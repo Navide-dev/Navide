@@ -18,6 +18,7 @@ import type {
   CatalogRelease,
   DataReattachState,
   VersionInstallProgress,
+  VersionInstallResult,
   VersionsBridge,
 } from '../../../../../shared/releaseCatalog'
 
@@ -29,7 +30,10 @@ function release(version: string, grade: CatalogRelease['grade'], impacts: Catal
   return { version, publishedAt: '2026-12-01T00:00:00Z', prerelease: false, grade, impacts, assets }
 }
 
-const mac = (v: string, install: CatalogAsset['install'] = 'auto') => ({ 'mac-arm64': asset(`Navide-${v}.zip`, install) })
+// Old macOS versions installed by hand ship as .dmg; one-click ones as .zip.
+const mac = (v: string, install: CatalogAsset['install'] = 'auto') => ({
+  'mac-arm64': asset(`Navide-${v}${install === 'manual' ? '.dmg' : '.zip'}`, install),
+})
 
 function catalog(): CatalogRelease[] {
   const rows: CatalogRelease[] = [
@@ -94,12 +98,16 @@ describe('Install another version', () => {
     expect(w.get('[data-testid="iv-row-0.2.1"]').text()).toContain('Not available on this platform')
   })
 
-  it('confirms a green version with only the restart and the interrupted panes', async () => {
+  it('confirms a green version with the restart, the interrupted panes and no automatic updates', async () => {
     const { bridge } = makeBridge()
     const w = await mountSection(bridge)
     await w.get('[data-testid="iv-install-0.2.54"]').trigger('click')
     const items = w.findAll('[data-testid="iv-dialog"] li')
-    expect(items.map((li) => li.text())).toEqual(['Navide restarts after the install.', 'Every running pane is interrupted.'])
+    expect(items.map((li) => li.text())).toEqual([
+      'Navide restarts after the install.',
+      'Every running pane is interrupted.',
+      "You'll be told when a new version is out, but it won't install by itself.",
+    ])
     await w.get('[data-testid="iv-dialog-ok"]').trigger('click')
     await flushPromises()
     expect(bridge.install).toHaveBeenCalledWith({ version: '0.2.54' })
@@ -111,6 +119,10 @@ describe('Install another version', () => {
     await w.get('[data-testid="iv-install-0.2.50"]').trigger('click')
     expect(w.get('[data-testid="iv-dialog"]').attributes('data-grade')).toBe('yellow')
     expect(w.findAll('[data-testid="iv-dialog-impact"]')).toHaveLength(2)
+    const yellow = w.get('[data-testid="iv-dialog"]').text()
+    expect(yellow).toContain('Navide restarts after the install.')
+    expect(yellow).toContain('Every running pane is interrupted.')
+    expect(yellow).toContain("won't install by itself")
     await w.get('[data-testid="iv-dialog-ok"]').trigger('click')
     await flushPromises()
     expect(bridge.install).toHaveBeenCalledWith({ version: '0.2.50' })
@@ -162,11 +174,105 @@ describe('Install another version', () => {
     const { bridge } = makeBridge({ getReattachState: vi.fn(async () => ({ available: true, promptDismissed: false, separatedVersion: '0.2.13' })) })
     const w = await mountSection(bridge)
     expect(w.get('[data-testid="iv-reattach"]').text()).toContain('0.2.13')
+    expect(w.get('[data-testid="iv-reattach-restart"]').text()).toContain('Navide restarts to reattach your data')
+    await w.get('[data-testid="iv-reattach-ok"]').trigger('click')
     await w.get('[data-testid="iv-reattach-ok"]').trigger('click')
     await flushPromises()
-    expect(bridge.reattachData).toHaveBeenCalled()
-    expect(w.find('[data-testid="iv-reattach"]').exists()).toBe(false)
-    expect(w.find('[data-testid="iv-reattach-done"]').exists()).toBe(true)
+    // Navide quits for it: one reattach, buttons off, and no "done" before the data has moved.
+    expect(bridge.reattachData).toHaveBeenCalledTimes(1)
+    expect(w.get('[data-testid="iv-reattach-ok"]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-testid="iv-reattach-later"]').attributes('disabled')).toBeDefined()
+    expect(w.text()).not.toContain('is back')
+  })
+
+  it('turns its reattach buttons off when another window started one', async () => {
+    let push: (s: DataReattachState) => void = () => {}
+    const { bridge } = makeBridge({
+      getReattachState: vi.fn(async () => ({ available: true, promptDismissed: false, separatedVersion: '0.2.13' })),
+      onReattachStateChanged: (cb) => {
+        push = cb
+        return () => {}
+      },
+    })
+    const w = await mountSection(bridge)
+    push({ available: true, promptDismissed: false, separatedVersion: '0.2.13', reattachPending: true })
+    await flushPromises()
+    expect(w.get('[data-testid="iv-reattach-ok"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('keeps "cancelled" when main stops, and says so only once it has', async () => {
+    let finish: (r: VersionInstallResult) => void = () => {}
+    const { bridge, emit } = makeBridge({
+      install: vi.fn(() => new Promise<VersionInstallResult>((resolve) => { finish = resolve })),
+    })
+    const w = await mountSection(bridge)
+    await w.get('[data-testid="iv-install-0.2.54"]').trigger('click')
+    await w.get('[data-testid="iv-dialog-ok"]').trigger('click')
+    emit({ version: '0.2.54', phase: 'verifying' })
+    await flushPromises()
+    await w.get('[data-testid="iv-cancel"]').trigger('click')
+    await flushPromises()
+    expect(bridge.cancelInstall).toHaveBeenCalled()
+    expect(w.get('[data-testid="iv-status"]').text()).toContain('Cancelling')
+    expect(w.get('[data-testid="iv-cancel"]').attributes('disabled')).toBeDefined()
+    emit({ version: '0.2.54', phase: 'cancelled' })
+    finish({ ok: false, message: 'cancelled' })
+    await flushPromises()
+    expect(w.find('[data-testid="iv-failure"]').exists()).toBe(false)
+    expect(w.get('[data-testid="iv-status"]').text()).toContain('Cancelled. Nothing was changed.')
+  })
+
+  it('tells a manual red version the truth: backup first, then it opens the current data', async () => {
+    const { bridge } = makeBridge()
+    const w = await mountSection(bridge)
+    await w.get('[data-testid="iv-install-0.1.49"]').trigger('click')
+    const dialog = w.get('[data-testid="iv-dialog"]')
+    expect(dialog.find('[data-testid="iv-dialog-manual"]').exists()).toBe(true)
+    expect(dialog.text()).toContain('backed up first')
+    expect(dialog.text()).toContain('uses your current data directly')
+    expect(dialog.get('[data-testid="iv-dialog-manual-red"]').text()).toContain('restore it from the backup')
+    expect(dialog.text()).not.toContain('separately')
+    expect(dialog.text()).not.toContain('Navide restarts')
+    await dialog.get('[data-testid="iv-dialog-open-backups"]').trigger('click')
+    expect(bridge.openBackupFolder).toHaveBeenCalled()
+    expect(w.get('[data-testid="iv-dialog-ok"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows the .dmg steps for an old macOS version', async () => {
+    const { bridge } = makeBridge({ install: vi.fn(async () => ({ ok: true, revealedPath: '/Users/u/Downloads/Navide/Navide-0.1.49.dmg' })) })
+    const w = await mountSection(bridge)
+    await w.get('[data-testid="iv-install-0.1.49"]').trigger('click')
+    await w.get('[data-testid="iv-ack"]').setValue(true)
+    await w.get('[data-testid="iv-dialog-ok"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="iv-manual-steps"]').text()).toContain('Open the .dmg and drag Navide into Applications')
+  })
+
+  it('follows the machine: every version downloads when this install cannot replace itself', async () => {
+    const { bridge } = makeBridge()
+    const base = await bridge.list()
+    const w = await mountSection({ ...bridge, list: vi.fn(async () => ({ ...base, installShape: { mode: 'manual' as const, reason: 'unsigned' as const } })) })
+    expect(w.get('[data-testid="iv-install-0.2.54"]').text()).toBe('Download')
+    await w.get('[data-testid="iv-install-0.2.54"]').trigger('click')
+    expect(w.find('[data-testid="iv-dialog-manual"]').exists()).toBe(true)
+  })
+
+  it.each([
+    [{ kind: 'switch' as const, dataAside: false }, "didn't finish. Your original version and data were not changed."],
+    [{ kind: 'switch' as const, dataAside: true }, 'still set aside; use Reattach Original Data'],
+    [{ kind: 'reattach' as const, dataAside: true }, "Reattaching your original data didn't finish"],
+  ])('explains the last failure by what failed (%o)', async (fields, expected) => {
+    const { bridge } = makeBridge({
+      getReattachState: vi.fn(async () => ({
+        available: false,
+        promptDismissed: false,
+        lastSwitchFailure: { version: '0.2.13', failure: 'separate-data-failed' as const, at: '2026-12-08T01:00:00Z', ...fields },
+      })),
+    })
+    const w = await mountSection(bridge)
+    const text = w.get('[data-testid="iv-last-failure"]').text()
+    expect(text).toContain(expected)
+    if (fields.dataAside) expect(text).not.toContain('were not changed')
   })
 
   it('says the last switch did not finish, that nothing changed, and why', async () => {

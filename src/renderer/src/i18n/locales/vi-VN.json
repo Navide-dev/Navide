@@ -8874,6 +8874,8 @@
       "cancel": "Hủy",
       "still-usable": "Không có gì thay đổi. Bạn vẫn dùng được phiên bản này.",
       "last-failure": "Việc đổi sang {version} chưa hoàn tất. Phiên bản và dữ liệu gốc không thay đổi.",
+      "last-failure-aside": "Việc đổi sang {version} chưa hoàn tất. Một phần dữ liệu gốc vẫn đang để riêng; hãy dùng Nối lại dữ liệu gốc để lấy lại.",
+      "last-failure-reattach": "Việc nối lại dữ liệu gốc chưa hoàn tất. Dữ liệu vẫn đang để riêng; hãy thử lại.",
       "phase": {
         "backing-up": "Đang sao lưu dữ liệu…",
         "downloading": "Đang tải {version}… {percent}%",
@@ -8882,7 +8884,8 @@
         "installing": "Đang cài {version}…",
         "restarting": "Đang khởi động lại…",
         "revealed": "Đã tải và kiểm tra {version}.",
-        "cancelled": "Đã hủy. Không có gì thay đổi."
+        "cancelled": "Đã hủy. Không có gì thay đổi.",
+        "cancelling": "Đang hủy…"
       },
       "failure": {
         "busy": "Đang có một phiên bản khác được cài.",
@@ -8905,7 +8908,9 @@
         "deb-run": "Trong terminal, tại thư mục tải xuống, chạy:",
         "reopen": "Mở lại Navide.",
         "mac-replace": "Giải nén tệp và kéo Navide vào thư mục Ứng dụng để thay bản hiện tại.",
-        "mac-open": "Mở Navide. Nếu macOS chặn, vào Cài đặt hệ thống › Quyền riêng tư & Bảo mật và bấm Vẫn mở."
+        "dmg": "Mở tệp .dmg và kéo Navide vào thư mục Ứng dụng để thay bản hiện tại.",
+        "mac-open": "Mở Navide. Nếu macOS chặn, vào Cài đặt hệ thống › Quyền riêng tư & Bảo mật và bấm Vẫn mở.",
+        "exe": "Chạy trình cài đặt đã tải xuống."
       },
       "dialog": {
         "title": "Cài {version}?",
@@ -8922,7 +8927,9 @@
           "relogin-claude": "Phiên bản này cần đăng nhập lại tài khoản Claude.",
           "finished-schedules-may-rerun": "Lịch đã kết thúc có thể chạy lại. Hãy tắt trước những lịch không cần."
         },
-        "manual": "Phiên bản này không cài được bằng một lần bấm. Sau khi tải xuống, hãy làm theo các bước hiển thị.",
+        "manual-backup": "Dữ liệu hiện tại được sao lưu đầy đủ trước.",
+        "manual-current-data": "Bạn tự cài phiên bản này, và sau khi cài nó dùng trực tiếp dữ liệu hiện tại.",
+        "manual-red": "Phiên bản này quá cũ, có thể đọc sai hoặc làm hỏng dữ liệu hiện tại. Muốn quay lại dữ liệu hiện tại, hãy khôi phục từ bản sao lưu.",
         "no-auto-update": "Bạn sẽ được báo khi có bản mới, nhưng bản đó không tự cài.",
         "ack": "Tôi hiểu. Cài {version}.",
         "cancel": "Hủy",
@@ -8934,9 +8941,8 @@
         "later": "Để sau",
         "ok": "Nối lại dữ liệu gốc",
         "failed": "Không nối lại được dữ liệu. Dữ liệu hiện tại không thay đổi.",
-        "done": "Dữ liệu gốc đã trở lại.",
-        "kept": "Dữ liệu của giai đoạn đó nằm tại:",
-        "close": "Đóng"
+        "kept": "Dữ liệu của giai đoạn đó sẽ được lưu tại:",
+        "restarting": "Navide sẽ khởi động lại để nối lại dữ liệu, và mọi pane đang chạy sẽ bị gián đoạn."
       }
     }
   },

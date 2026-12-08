@@ -138,6 +138,8 @@ describe('reconcileSwitchOutcome', () => {
     expect(record.separated).toBeUndefined()
     expect(record.lastSwitchFailure).toEqual({
       version: '0.2.13',
+      kind: 'switch',
+      dataAside: false,
       failure: 'separate-data-failed',
       at: '2026-12-08T03:00:09Z',
     })
@@ -156,7 +158,7 @@ describe('reconcileSwitchOutcome', () => {
     mkdirSync(moved)
     const paths = setup('install', [{ from: join(root, 'a'), to: moved }])
     const record = reconcileSwitchOutcome(paths)
-    expect(record.lastSwitchFailure?.failure).toBe('separate-data-failed')
+    expect(record.lastSwitchFailure).toMatchObject({ failure: 'separate-data-failed', kind: 'switch', dataAside: true })
     expect(record.separated?.version).toBe('0.2.13')
   })
 
@@ -188,7 +190,16 @@ describe('reconcileSwitchOutcome', () => {
     )
     const record = reconcileSwitchOutcome(paths)
     expect(record.separated).toEqual({ version: '0.2.13', at: '2026-12-08T03:00:00.000Z', moves: [moves[0]] })
-    expect(record.lastSwitchFailure?.failure).toBe('install-failed')
+    expect(record.lastSwitchFailure).toMatchObject({ failure: 'install-failed', kind: 'switch', dataAside: true })
+  })
+
+  it('records a failed reattach as one, with the original data still aside', () => {
+    const paths = setup('reattach', [{ from: join(root, 'Agent-Team-kept-S1'), to: join(root, 'Agent-Team') }])
+    writeFileSync(
+      paths.outcomePath,
+      '{"jobId":"job-1","status":"failed","failure":"separate-data-failed","stage":"move","at":"2026-12-08T03:00:09Z"}',
+    )
+    expect(reconcileSwitchOutcome(paths).lastSwitchFailure).toMatchObject({ kind: 'reattach', dataAside: true })
   })
 
   it('counts a reattach that finished every move as done even without an outcome', () => {

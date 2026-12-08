@@ -8874,6 +8874,8 @@
       "cancel": "取消",
       "still-usable": "目前的版本沒有變動，可以照常使用。",
       "last-failure": "換到 {version} 沒有完成，原本的版本和資料都沒有變動。",
+      "last-failure-aside": "換到 {version} 沒有完成，部分原本的資料還放在另一個位置；可以按「接回原本的資料」接回。",
+      "last-failure-reattach": "接回原本的資料沒有完成，資料還放在另一個位置，請再試一次。",
       "phase": {
         "backing-up": "正在備份目前的資料…",
         "downloading": "正在下載 {version}… {percent}%",
@@ -8882,7 +8884,8 @@
         "installing": "正在安裝 {version}…",
         "restarting": "即將重新啟動…",
         "revealed": "{version} 已下載，檔案確認無誤。",
-        "cancelled": "已取消，目前的版本沒有變動。"
+        "cancelled": "已取消，目前的版本沒有變動。",
+        "cancelling": "正在取消…"
       },
       "failure": {
         "busy": "已經有一個版本正在安裝。",
@@ -8905,7 +8908,9 @@
         "deb-run": "在終端機切到下載資料夾，執行：",
         "reopen": "重新打開 Navide。",
         "mac-replace": "解壓縮檔案，把 Navide 拖到「應用程式」資料夾並取代原本的。",
-        "mac-open": "打開 Navide；若被 macOS 擋下，到「系統設定 › 隱私權與安全性」按「強制打開」。"
+        "dmg": "打開 dmg，把 Navide 拖到「應用程式」資料夾並取代原本的。",
+        "mac-open": "打開 Navide；若被 macOS 擋下，到「系統設定 › 隱私權與安全性」按「強制打開」。",
+        "exe": "執行下載的安裝檔。"
       },
       "dialog": {
         "title": "安裝 {version}？",
@@ -8922,7 +8927,9 @@
           "relogin-claude": "這一版需要重新登入 Claude 帳號。",
           "finished-schedules-may-rerun": "已結束的排程可能再執行，建議先停用不需要的排程。"
         },
-        "manual": "這一版無法一鍵安裝，下載後請照畫面上的步驟安裝。",
+        "manual-backup": "會先完整備份目前的資料。",
+        "manual-current-data": "這一版要自己安裝，安裝後會直接使用目前的資料。",
+        "manual-red": "這一版太舊，可能讀錯或改壞目前的資料；要回到現在的資料，可以從備份還原。",
         "no-auto-update": "之後有新版會通知你，但不會自動安裝。",
         "ack": "我了解，要安裝 {version}",
         "cancel": "取消",
@@ -8934,9 +8941,8 @@
         "later": "稍後",
         "ok": "接回原本的資料",
         "failed": "無法接回資料，目前的資料沒有變動。",
-        "done": "已接回原本的資料。",
-        "kept": "那段期間的資料保存在：",
-        "close": "關閉"
+        "kept": "那段期間的資料會保存在：",
+        "restarting": "Navide 會重新啟動並接回資料，正在執行的分格會中斷。"
       }
     }
   },

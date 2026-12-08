@@ -51,7 +51,10 @@ const blockedWorkspace = ref<string | undefined>(undefined)
 const revealed = ref<{ release: CatalogRelease; asset: CatalogAsset; path: string } | null>(null)
 const reattach = ref<DataReattachState | null>(null)
 const lastFailure = ref<SwitchFailureRecord | null>(null)
-const reattachDone = ref<{ keptSeparatePath?: string } | null>(null)
+/** Pressed here; main's reattachPending covers presses in other windows. */
+const reattachStarted = ref(false)
+const reattachKeptPath = ref<string | undefined>(undefined)
+const cancelling = ref(false)
 const reattachError = ref(false)
 const backupError = ref(false)
 
@@ -59,13 +62,25 @@ const releases = computed(() => listing.value?.catalog?.releases ?? [])
 const shown = computed(() => (showAll.value ? releases.value : releases.value.slice(0, RECENT_COUNT)))
 const platform = computed<CatalogPlatform | null>(() => listing.value?.platform ?? null)
 const busy = computed(() => !!progress.value && RUNNING.has(progress.value.phase))
+const reattachPending = computed(() => reattachStarted.value || reattach.value?.reattachPending === true)
 
 function assetOf(release: CatalogRelease): CatalogAsset | undefined {
   return platform.value ? release.assets[platform.value] : undefined
 }
 
+/** Installed by hand: the row's own installer, or this machine (a .deb install, say). */
 function isManual(release: CatalogRelease): boolean {
-  return assetOf(release)?.install === 'manual'
+  return listing.value?.installShape?.mode === 'manual' || assetOf(release)?.install === 'manual'
+}
+
+/** The steps for a downloaded installer follow its file type. */
+function installerKind(fileName: string): 'dmg' | 'zip' | 'deb' | 'appimage' | 'exe' {
+  const lower = fileName.toLowerCase()
+  if (lower.endsWith('.dmg')) return 'dmg'
+  if (lower.endsWith('.deb')) return 'deb'
+  if (lower.endsWith('.appimage')) return 'appimage'
+  if (lower.endsWith('.exe')) return 'exe'
+  return 'zip'
 }
 
 function isCurrent(release: CatalogRelease): boolean {
@@ -95,6 +110,13 @@ function failureText(code: VersionInstallFailure, workspace?: string): string {
     return t('updater.versions.failure.project-database-busy', { project })
   }
   return t(`updater.versions.failure.${code}`)
+}
+
+/** The last switch that did not finish: whether it was a reattach, and whether data is still aside. */
+function lastFailureText(record: SwitchFailureRecord): string {
+  if (record.kind === 'reattach') return t('updater.versions.last-failure-reattach')
+  if (record.dataAside) return t('updater.versions.last-failure-aside', { version: record.version })
+  return `${t('updater.versions.last-failure', { version: record.version })} ${failureText(record.failure)}`
 }
 
 function publishedOn(release: CatalogRelease): string {
@@ -130,13 +152,17 @@ async function confirmInstall(): Promise<void> {
   failure.value = null
   blockedWorkspace.value = undefined
   revealed.value = null
+  cancelling.value = false
   progress.value = { version: release.version, phase: 'backing-up' }
   try {
     const result = await api.install({
       version: release.version,
       ...(release.grade === 'red' ? { acknowledgedRisk: true } : {}),
     })
-    if (!result.ok) {
+    if (!result.ok && !result.failure) {
+      // Cancelled: main stopped and says so with no failure.
+      progress.value = { version: release.version, phase: 'cancelled' }
+    } else if (!result.ok) {
       failure.value = result.failure ?? 'install-failed'
       blockedWorkspace.value = result.blockedWorkspace ?? blockedWorkspace.value
       progress.value = { version: release.version, phase: 'failed', failure: failure.value }
@@ -147,20 +173,25 @@ async function confirmInstall(): Promise<void> {
   } catch {
     failure.value = 'install-failed'
     progress.value = { version: release.version, phase: 'failed', failure: failure.value }
+  } finally {
+    cancelling.value = false
   }
 }
 
 function onProgress(next: VersionInstallProgress): void {
   progress.value = next
+  if (!RUNNING.has(next.phase)) cancelling.value = false
   if (next.phase === 'failed') {
     failure.value = next.failure ?? 'install-failed'
     blockedWorkspace.value = next.blockedWorkspace
   }
 }
 
+/** "Cancelled" shows once main has stopped (its progress event or the install result), not on the click. */
 async function cancelInstall(): Promise<void> {
-  await api?.cancelInstall()
-  if (progress.value) progress.value = { version: progress.value.version, phase: 'cancelled' }
+  cancelling.value = true
+  const result = (await api?.cancelInstall().catch(() => null)) ?? { ok: false }
+  if (!result.ok) cancelling.value = false
 }
 
 async function openBackupFolder(): Promise<void> {
@@ -169,18 +200,22 @@ async function openBackupFolder(): Promise<void> {
   backupError.value = !result.ok
 }
 
+/** Navide quits right after; the buttons stay off until then. */
 async function reattachData(): Promise<void> {
+  if (reattachPending.value) return
   reattachError.value = false
+  reattachStarted.value = true
   const result = (await api?.reattachData().catch(() => null)) ?? { ok: false, keptSeparatePath: undefined }
   if (result.ok) {
-    reattachDone.value = { keptSeparatePath: result.keptSeparatePath }
-    reattach.value = null
+    reattachKeptPath.value = result.keptSeparatePath
   } else {
+    reattachStarted.value = false
     reattachError.value = true
   }
 }
 
 function progressText(p: VersionInstallProgress): string {
+  if (cancelling.value) return t('updater.versions.phase.cancelling')
   if (p.phase === 'downloading') return t('updater.versions.phase.downloading', { version: p.version, percent: p.percent ?? 0 })
   return t(`updater.versions.phase.${p.phase}`, { version: p.version })
 }
@@ -209,19 +244,17 @@ onUnmounted(() => {
 <template>
   <SettingsSection :label="t('updater.versions.title')" data-settings-section="updates-versions" data-testid="install-version">
     <SettingsNotice v-if="lastFailure" tone="warning" data-testid="iv-last-failure">
-      <p>{{ t('updater.versions.last-failure', { version: lastFailure.version }) }} {{ failureText(lastFailure.failure) }}</p>
+      <p>{{ lastFailureText(lastFailure) }}</p>
     </SettingsNotice>
     <SettingsNotice v-if="reattach?.available" tone="info" data-testid="iv-reattach">
       <p>{{ t('updater.versions.reattach.prompt', { version: reattach.separatedVersion ?? '' }) }}</p>
+      <p data-testid="iv-reattach-restart">{{ t('updater.versions.reattach.restarting') }}</p>
+      <p v-if="reattachKeptPath">{{ t('updater.versions.reattach.kept') }} <PathText :path="reattachKeptPath" /></p>
       <p v-if="reattachError" class="iv-err" role="alert">{{ t('updater.versions.reattach.failed') }}</p>
       <template #action>
-        <button type="button" class="nv-btn nv-btn--sm" data-testid="iv-reattach-later" @click="reattach = null">{{ t('updater.versions.reattach.later') }}</button>
-        <button type="button" class="nv-btn nv-btn--sm nv-btn--primary" data-testid="iv-reattach-ok" @click="reattachData">{{ t('updater.versions.reattach.ok') }}</button>
+        <button type="button" class="nv-btn nv-btn--sm" :disabled="reattachPending" data-testid="iv-reattach-later" @click="reattach = null">{{ t('updater.versions.reattach.later') }}</button>
+        <button type="button" class="nv-btn nv-btn--sm nv-btn--primary" :disabled="reattachPending" data-testid="iv-reattach-ok" @click="reattachData">{{ t('updater.versions.reattach.ok') }}</button>
       </template>
-    </SettingsNotice>
-    <SettingsNotice v-if="reattachDone" tone="info" data-testid="iv-reattach-done">
-      <p>{{ t('updater.versions.reattach.done') }}</p>
-      <p v-if="reattachDone.keptSeparatePath">{{ t('updater.versions.reattach.kept') }} <PathText :path="reattachDone.keptSeparatePath" /></p>
     </SettingsNotice>
 
     <SettingsCard>
@@ -251,6 +284,7 @@ onUnmounted(() => {
               v-if="CANCELLABLE.has(progress.phase)"
               type="button"
               class="nv-btn nv-btn--sm"
+              :disabled="cancelling"
               data-testid="iv-cancel"
               @click="cancelInstall"
             >{{ t('updater.versions.cancel') }}</button>
@@ -261,15 +295,20 @@ onUnmounted(() => {
         <div v-if="revealed" class="iv-steps" data-testid="iv-manual-steps">
           <p class="iv-steps-title">{{ t('updater.versions.manual.title', { version: revealed.release.version }) }}</p>
           <p class="iv-hint">{{ t('updater.versions.manual.saved') }} <PathText :path="revealed.path" /></p>
-          <ol v-if="platform === 'linux-deb'">
+          <ol :data-kind="installerKind(revealed.asset.fileName)">
             <li>{{ t('updater.versions.manual.quit') }}</li>
-            <li>{{ t('updater.versions.manual.deb-run') }} <code class="iv-code">sudo apt install ./{{ revealed.asset.fileName }}</code></li>
-            <li>{{ t('updater.versions.manual.reopen') }}</li>
-          </ol>
-          <ol v-else>
-            <li>{{ t('updater.versions.manual.quit') }}</li>
-            <li>{{ t('updater.versions.manual.mac-replace') }}</li>
-            <li>{{ t('updater.versions.manual.mac-open') }}</li>
+            <template v-if="installerKind(revealed.asset.fileName) === 'deb'">
+              <li>{{ t('updater.versions.manual.deb-run') }} <code class="iv-code">sudo apt install ./{{ revealed.asset.fileName }}</code></li>
+              <li>{{ t('updater.versions.manual.reopen') }}</li>
+            </template>
+            <template v-else-if="installerKind(revealed.asset.fileName) === 'appimage'">
+              <li>{{ t('updater.versions.manual.deb-run') }} <code class="iv-code">chmod +x ./{{ revealed.asset.fileName }} &amp;&amp; ./{{ revealed.asset.fileName }}</code></li>
+            </template>
+            <li v-else-if="installerKind(revealed.asset.fileName) === 'exe'">{{ t('updater.versions.manual.exe') }}</li>
+            <template v-else>
+              <li>{{ installerKind(revealed.asset.fileName) === 'dmg' ? t('updater.versions.manual.dmg') : t('updater.versions.manual.mac-replace') }}</li>
+              <li>{{ t('updater.versions.manual.mac-open') }}</li>
+            </template>
           </ol>
         </div>
 
@@ -354,28 +393,34 @@ onUnmounted(() => {
           <template v-else-if="isManual(pending)">{{ t('updater.versions.dialog.download-title', { version: pending.version }) }}</template>
           <template v-else>{{ t('updater.versions.dialog.title', { version: pending.version }) }}</template>
         </h3>
-        <ul class="iv-dialog-list">
+        <!-- A version installed by hand does not run on separate data: it opens the
+             current data as it is, so the dialog says so and points at the backup. -->
+        <ul v-if="isManual(pending)" class="iv-dialog-list" data-testid="iv-dialog-manual">
+          <li>{{ t('updater.versions.dialog.manual-backup') }}</li>
+          <li>{{ t('updater.versions.dialog.manual-current-data') }}</li>
+          <li v-if="pending.grade === 'red'" data-testid="iv-dialog-manual-red">{{ t('updater.versions.dialog.manual-red') }}</li>
+          <li v-for="code in listedImpacts(pending)" :key="code" data-testid="iv-dialog-impact">{{ t(`updater.versions.dialog.impact.${code}`) }}</li>
+        </ul>
+        <ul v-else class="iv-dialog-list">
           <template v-if="pending.grade === 'red'">
             <li>{{ t('updater.versions.dialog.red-kept') }}</li>
             <li>{{ t('updater.versions.dialog.red-blank', { version: pending.version }) }}</li>
             <li data-testid="iv-dialog-relogin">{{ t('updater.versions.dialog.red-relogin') }}</li>
             <li>{{ t('updater.versions.dialog.red-reattach', { version: pending.version }) }}</li>
           </template>
-          <!-- Green says only what the click costs: a restart that takes every pane with it. -->
-          <template v-else-if="pending.grade === 'green'">
-            <li v-if="isManual(pending)">{{ t('updater.versions.dialog.manual') }}</li>
-            <template v-else>
-              <li data-testid="iv-dialog-restart">{{ t('updater.versions.dialog.restart') }}</li>
-              <li>{{ t('updater.versions.dialog.panes') }}</li>
-            </template>
-          </template>
-          <li v-else>{{ t('updater.versions.dialog.backup') }}</li>
-          <template v-if="pending.grade !== 'green'">
-            <li v-for="code in listedImpacts(pending)" :key="code" data-testid="iv-dialog-impact">{{ t(`updater.versions.dialog.impact.${code}`) }}</li>
-            <li v-if="isManual(pending)">{{ t('updater.versions.dialog.manual') }}</li>
-            <li>{{ t('updater.versions.dialog.no-auto-update') }}</li>
-          </template>
+          <li v-else-if="pending.grade === 'yellow'">{{ t('updater.versions.dialog.backup') }}</li>
+          <li v-for="code in listedImpacts(pending)" :key="code" data-testid="iv-dialog-impact">{{ t(`updater.versions.dialog.impact.${code}`) }}</li>
+          <li data-testid="iv-dialog-restart">{{ t('updater.versions.dialog.restart') }}</li>
+          <li>{{ t('updater.versions.dialog.panes') }}</li>
+          <li>{{ t('updater.versions.dialog.no-auto-update') }}</li>
         </ul>
+        <button
+          v-if="isManual(pending) && pending.grade === 'red'"
+          type="button"
+          class="nv-btn nv-btn--ghost nv-btn--sm iv-dialog-backups"
+          data-testid="iv-dialog-open-backups"
+          @click="openBackupFolder"
+        >{{ t('updater.versions.open-backups') }}</button>
         <label v-if="pending.grade === 'red'" class="iv-check">
           <input v-model="acknowledged" type="checkbox" data-testid="iv-ack" />
           <span>{{ t('updater.versions.dialog.ack', { version: pending.version }) }}</span>
@@ -438,5 +483,6 @@ onUnmounted(() => {
 .iv-dialog-title { margin: 0; font-size: var(--font-sm); overflow-wrap: anywhere; }
 .iv-dialog-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: var(--font-xs); line-height: 1.45; }
 .iv-check { display: flex; align-items: center; gap: 6px; font-size: var(--font-xs); font-weight: 600; }
+.iv-dialog-backups { align-self: flex-start; }
 .iv-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 </style>

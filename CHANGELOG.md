@@ -6,7 +6,8 @@ All notable released changes to Navide will be documented in this file. The form
 
 ### Added
 
-- Install any released version: Settings → Updates → **Install another version** lists every published Navide version, each marked by how well it works with your current data. Your data is fully backed up before switching, and the backups are kept for 30 days. Versions with known differences list what is affected before you confirm; versions too old for your current data warn you, need an explicit "I understand", and run on separate data while your original data is kept untouched, ready to reattach in one click when you update back. After a switch, new versions are announced but not installed on their own.
+- Install any released version: Settings → Updates → **Install another version** lists every published Navide version, each marked by how well it works with your current data. Your data is fully backed up before switching, and the backups are kept for 30 days. Versions with known differences list what is affected before you confirm; versions too old for your current data warn you and need an explicit "I understand". Those installed in one click run on separate data while your original data is kept untouched, ready to reattach in one click when you update back. After a switch, new versions are announced but not installed on their own.
+- Versions you install yourself (macOS versions before 0.1.50, and every version on a Linux .deb install) are downloaded, checked and shown in your Downloads folder. They do not get separate data: once installed, they open your current data directly, so the full backup taken first is the way back.
 
 ### Changed
 

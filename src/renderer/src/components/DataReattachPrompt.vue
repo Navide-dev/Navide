@@ -3,18 +3,20 @@
 // reattach the original data. Same wording as Settings → Updates → Install
 // another version. "Later" closes the card in every window for this launch
 // (main keeps that), while the offer stays in Settings until the data is
-// reattached.
-import { onMounted, onUnmounted, ref } from 'vue'
+// reattached. Reattaching quits Navide: main replies first, broadcasts the
+// state (reattachPending) about 100 ms later, then quits, so from the press
+// until the App ends every window's buttons stay off.
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { DataReattachState, VersionsBridge } from '../../../shared/releaseCatalog'
 import PathText from './settings/PathText.vue'
 
 const state = ref<DataReattachState | null>(null)
 const open = ref(false)
 const failed = ref(false)
-const done = ref<{ keptSeparatePath?: string } | null>(null)
-// Main broadcasts the change before reattachData resolves; the window that
-// asked keeps its card to show the outcome.
-let reattaching = false
+/** Pressed in this window; state.reattachPending covers the others. */
+const started = ref(false)
+const keptPath = ref<string | undefined>(undefined)
+const pending = computed(() => started.value || state.value?.reattachPending === true)
 
 function bridge(): VersionsBridge | undefined {
   return window.agentTeam?.versions
@@ -25,23 +27,26 @@ function later(): void {
   void bridge()?.dismissReattachPrompt().catch(() => {})
 }
 
-/** Another window pressed "Later" or reattached: close here too. */
+/** Another window pressed "Later", or the data no longer needs reattaching: close here too. */
 function onStateChanged(next: DataReattachState): void {
   const prev = state.value
   state.value = next
-  if (done.value || reattaching) return
   if (prev?.available !== next.available || prev?.promptDismissed !== next.promptDismissed) open.value = false
 }
 
 let stopListening: (() => void) | undefined
 
 async function reattach(): Promise<void> {
+  if (pending.value) return
   failed.value = false
-  reattaching = true
+  started.value = true
   const result = await bridge()?.reattachData().catch(() => null)
-  reattaching = false
-  if (result?.ok) done.value = { keptSeparatePath: result.keptSeparatePath }
-  else failed.value = true
+  if (result?.ok) {
+    keptPath.value = result.keptSeparatePath
+  } else {
+    started.value = false
+    failed.value = true
+  }
 }
 
 onMounted(async () => {
@@ -59,21 +64,14 @@ onUnmounted(() => stopListening?.())
 <template>
   <div v-if="open" class="nv-reattach" role="dialog" aria-modal="false" :aria-label="$t('updater.versions.reattach.ok')" data-testid="reattach-prompt">
     <div class="nv-reattach-text">
-      <template v-if="done">
-        <p>{{ $t('updater.versions.reattach.done') }}</p>
-        <p v-if="done.keptSeparatePath">{{ $t('updater.versions.reattach.kept') }} <PathText :path="done.keptSeparatePath" /></p>
-      </template>
-      <template v-else>
-        <p>{{ $t('updater.versions.reattach.prompt', { version: state?.separatedVersion ?? '' }) }}</p>
-        <p v-if="failed" class="nv-reattach-err" role="alert">{{ $t('updater.versions.reattach.failed') }}</p>
-      </template>
+      <p>{{ $t('updater.versions.reattach.prompt', { version: state?.separatedVersion ?? '' }) }}</p>
+      <p data-testid="reattach-prompt-restart">{{ $t('updater.versions.reattach.restarting') }}</p>
+      <p v-if="keptPath">{{ $t('updater.versions.reattach.kept') }} <PathText :path="keptPath" /></p>
+      <p v-if="failed" class="nv-reattach-err" role="alert">{{ $t('updater.versions.reattach.failed') }}</p>
     </div>
     <div class="nv-reattach-actions">
-      <button v-if="done" type="button" class="nv-btn nv-btn--sm" data-testid="reattach-prompt-close" @click="open = false">{{ $t('updater.versions.reattach.close') }}</button>
-      <template v-else>
-        <button type="button" class="nv-btn nv-btn--sm" data-testid="reattach-prompt-later" @click="later">{{ $t('updater.versions.reattach.later') }}</button>
-        <button type="button" class="nv-btn nv-btn--sm nv-btn--primary" data-testid="reattach-prompt-ok" @click="reattach">{{ $t('updater.versions.reattach.ok') }}</button>
-      </template>
+      <button type="button" class="nv-btn nv-btn--sm" :disabled="pending" data-testid="reattach-prompt-later" @click="later">{{ $t('updater.versions.reattach.later') }}</button>
+      <button type="button" class="nv-btn nv-btn--sm nv-btn--primary" :disabled="pending" data-testid="reattach-prompt-ok" @click="reattach">{{ $t('updater.versions.reattach.ok') }}</button>
     </div>
   </div>
 </template>

@@ -8874,6 +8874,8 @@
       "cancel": "Cancel",
       "still-usable": "Nothing was changed. You can keep using this version.",
       "last-failure": "The switch to {version} didn't finish. Your original version and data were not changed.",
+      "last-failure-aside": "The switch to {version} didn't finish. Part of your original data is still set aside; use Reattach Original Data to bring it back.",
+      "last-failure-reattach": "Reattaching your original data didn't finish. It is still set aside; try again.",
       "phase": {
         "backing-up": "Backing up your data…",
         "downloading": "Downloading {version}… {percent}%",
@@ -8882,7 +8884,8 @@
         "installing": "Installing {version}…",
         "restarting": "Restarting…",
         "revealed": "{version} is downloaded and checked.",
-        "cancelled": "Cancelled. Nothing was changed."
+        "cancelled": "Cancelled. Nothing was changed.",
+        "cancelling": "Cancelling…"
       },
       "failure": {
         "busy": "Another version is already being installed.",
@@ -8905,7 +8908,9 @@
         "deb-run": "In a terminal, in the download folder, run:",
         "reopen": "Open Navide again.",
         "mac-replace": "Unzip the file and drag Navide into Applications, replacing the current one.",
-        "mac-open": "Open Navide. If macOS blocks it, go to System Settings › Privacy & Security and click Open Anyway."
+        "dmg": "Open the .dmg and drag Navide into Applications, replacing the current one.",
+        "mac-open": "Open Navide. If macOS blocks it, go to System Settings › Privacy & Security and click Open Anyway.",
+        "exe": "Run the downloaded installer."
       },
       "dialog": {
         "title": "Install {version}?",
@@ -8922,7 +8927,9 @@
           "relogin-claude": "This version needs you to sign in to Claude again.",
           "finished-schedules-may-rerun": "Ended schedules may run again. Turn off the ones you don't need first."
         },
-        "manual": "This version can't be installed in one click. After the download, follow the steps shown.",
+        "manual-backup": "Your current data is fully backed up first.",
+        "manual-current-data": "You install this version yourself, and it then uses your current data directly.",
+        "manual-red": "This version is too old and may misread or damage your current data. To get your current data back, restore it from the backup.",
         "no-auto-update": "You'll be told when a new version is out, but it won't install by itself.",
         "ack": "I understand. Install {version}.",
         "cancel": "Cancel",
@@ -8934,9 +8941,8 @@
         "later": "Later",
         "ok": "Reattach Original Data",
         "failed": "Couldn't reattach your data. Your current data was not changed.",
-        "done": "Your original data is back.",
-        "kept": "Data from that period is kept at:",
-        "close": "Close"
+        "kept": "Data from that period will be kept at:",
+        "restarting": "Navide restarts to reattach your data, and every running pane is interrupted."
       }
     }
   },

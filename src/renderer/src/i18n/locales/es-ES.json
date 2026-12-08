@@ -8874,6 +8874,8 @@
       "cancel": "Cancelar",
       "still-usable": "No se cambió nada. Puedes seguir usando esta versión.",
       "last-failure": "El cambio a {version} no terminó. Tu versión y tus datos originales no cambiaron.",
+      "last-failure-aside": "El cambio a {version} no terminó. Parte de tus datos originales sigue aparte; usa Recuperar datos originales para traerla de vuelta.",
+      "last-failure-reattach": "La recuperación de tus datos originales no terminó. Siguen aparte; inténtalo de nuevo.",
       "phase": {
         "backing-up": "Haciendo copia de tus datos…",
         "downloading": "Descargando {version}… {percent}%",
@@ -8882,7 +8884,8 @@
         "installing": "Instalando {version}…",
         "restarting": "Reiniciando…",
         "revealed": "{version} se ha descargado y comprobado.",
-        "cancelled": "Cancelado. No se cambió nada."
+        "cancelled": "Cancelado. No se cambió nada.",
+        "cancelling": "Cancelando…"
       },
       "failure": {
         "busy": "Ya se está instalando otra versión.",
@@ -8905,7 +8908,9 @@
         "deb-run": "En una terminal, dentro de la carpeta de descargas, ejecuta:",
         "reopen": "Vuelve a abrir Navide.",
         "mac-replace": "Descomprime el archivo y arrastra Navide a Aplicaciones, sustituyendo la actual.",
-        "mac-open": "Abre Navide. Si macOS lo bloquea, ve a Ajustes del Sistema › Privacidad y seguridad y pulsa Abrir igualmente."
+        "dmg": "Abre el .dmg y arrastra Navide a Aplicaciones, sustituyendo la actual.",
+        "mac-open": "Abre Navide. Si macOS lo bloquea, ve a Ajustes del Sistema › Privacidad y seguridad y pulsa Abrir igualmente.",
+        "exe": "Ejecuta el instalador descargado."
       },
       "dialog": {
         "title": "¿Instalar {version}?",
@@ -8922,7 +8927,9 @@
           "relogin-claude": "Esta versión requiere volver a iniciar sesión en Claude.",
           "finished-schedules-may-rerun": "Las programaciones finalizadas pueden volver a ejecutarse. Desactiva antes las que no necesites."
         },
-        "manual": "Esta versión no se puede instalar con un clic. Tras la descarga, sigue los pasos que se muestran.",
+        "manual-backup": "Primero se hace una copia completa de tus datos actuales.",
+        "manual-current-data": "Esta versión la instalas tú, y después usa directamente tus datos actuales.",
+        "manual-red": "Esta versión es demasiado antigua y puede leer mal o dañar tus datos actuales. Para volver a tus datos actuales, restáuralos desde la copia.",
         "no-auto-update": "Te avisaremos cuando haya una versión nueva, pero no se instalará sola.",
         "ack": "Entiendo. Instalar {version}.",
         "cancel": "Cancelar",
@@ -8934,9 +8941,8 @@
         "later": "Más tarde",
         "ok": "Recuperar datos originales",
         "failed": "No se pudieron recuperar tus datos. Tus datos actuales no se cambiaron.",
-        "done": "Tus datos originales han vuelto.",
-        "kept": "Los datos de ese periodo están en:",
-        "close": "Cerrar"
+        "kept": "Los datos de ese periodo se guardarán en:",
+        "restarting": "Navide se reinicia para recuperar tus datos y todos los panes en ejecución se interrumpen."
       }
     }
   },

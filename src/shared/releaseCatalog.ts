@@ -304,6 +304,16 @@ export type CatalogSource = 'site' | 'github' | 'cache'
 
 export type CatalogListError = 'network' | CatalogParseError
 
+/**
+ * Why this machine cannot replace itself in one click: a .deb install, a Linux
+ * build not started from its AppImage, a dev run, or a macOS bundle without a
+ * readable signature.
+ */
+export type ManualInstallReason = 'deb' | 'not-appimage' | 'not-packaged' | 'unsigned'
+
+/** How every version installs on this machine; 'manual' overrides a row's own 'auto'. */
+export type CatalogInstallShape = { mode: 'auto' } | { mode: 'manual'; reason: ManualInstallReason }
+
 export interface CatalogListResult {
   ok: boolean
   catalog?: ReleaseCatalog
@@ -318,6 +328,7 @@ export interface CatalogListResult {
    * OneDrive, Dropbox and the like). The UI warns; it does not block installs.
    */
   backupInSyncedFolder?: boolean
+  installShape?: CatalogInstallShape
   error?: CatalogListError
   message?: string
 }
@@ -408,10 +419,19 @@ export interface DataReattachState {
    * settings page can show why on the next launch.
    */
   lastSwitchFailure?: SwitchFailureRecord
+  /** A reattach is scheduled and the App is about to quit for it; no second one starts. */
+  reattachPending?: boolean
 }
 
 export interface SwitchFailureRecord {
   version: string
+  /** What failed: switching to `version`, or reattaching the original data. */
+  kind?: 'switch' | 'reattach'
+  /**
+   * Some of the original data is still set aside (an undo did not finish, or
+   * the reattach did not), so it is not "unchanged"; reattach brings it back.
+   */
+  dataAside?: boolean
   failure: VersionInstallFailure
   /** ISO 8601 time of the failure. */
   at: string

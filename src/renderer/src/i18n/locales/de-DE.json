@@ -8874,6 +8874,8 @@
       "cancel": "Abbrechen",
       "still-usable": "Nichts wurde geändert. Du kannst diese Version weiter nutzen.",
       "last-failure": "Der Wechsel zu {version} wurde nicht abgeschlossen. Deine ursprüngliche Version und deine Daten wurden nicht geändert.",
+      "last-failure-aside": "Der Wechsel zu {version} wurde nicht abgeschlossen. Ein Teil deiner ursprünglichen Daten liegt noch woanders; hole ihn mit „Ursprüngliche Daten einbinden“ zurück.",
+      "last-failure-reattach": "Das Einbinden deiner ursprünglichen Daten wurde nicht abgeschlossen. Sie liegen noch woanders; versuche es erneut.",
       "phase": {
         "backing-up": "Daten werden gesichert…",
         "downloading": "{version} wird heruntergeladen… {percent}%",
@@ -8882,7 +8884,8 @@
         "installing": "{version} wird installiert…",
         "restarting": "Neustart…",
         "revealed": "{version} ist heruntergeladen und geprüft.",
-        "cancelled": "Abgebrochen. Nichts wurde geändert."
+        "cancelled": "Abgebrochen. Nichts wurde geändert.",
+        "cancelling": "Wird abgebrochen…"
       },
       "failure": {
         "busy": "Es wird bereits eine andere Version installiert.",
@@ -8905,7 +8908,9 @@
         "deb-run": "Führe im Terminal im Download-Ordner aus:",
         "reopen": "Öffne Navide erneut.",
         "mac-replace": "Entpacke die Datei und ziehe Navide in den Ordner Programme, um die aktuelle App zu ersetzen.",
-        "mac-open": "Öffne Navide. Blockiert macOS die App, klicke unter Systemeinstellungen › Datenschutz & Sicherheit auf Dennoch öffnen."
+        "dmg": "Öffne die .dmg-Datei und ziehe Navide in den Ordner Programme, um die aktuelle App zu ersetzen.",
+        "mac-open": "Öffne Navide. Blockiert macOS die App, klicke unter Systemeinstellungen › Datenschutz & Sicherheit auf Dennoch öffnen.",
+        "exe": "Führe das heruntergeladene Installationsprogramm aus."
       },
       "dialog": {
         "title": "{version} installieren?",
@@ -8922,7 +8927,9 @@
           "relogin-claude": "Diese Version erfordert eine erneute Anmeldung bei Claude.",
           "finished-schedules-may-rerun": "Beendete Zeitpläne können erneut laufen. Deaktiviere vorher die, die du nicht brauchst."
         },
-        "manual": "Diese Version lässt sich nicht mit einem Klick installieren. Folge nach dem Download den angezeigten Schritten.",
+        "manual-backup": "Deine aktuellen Daten werden zuerst vollständig gesichert.",
+        "manual-current-data": "Diese Version installierst du selbst; sie verwendet danach direkt deine aktuellen Daten.",
+        "manual-red": "Diese Version ist zu alt und kann deine aktuellen Daten falsch lesen oder beschädigen. Um zu deinen aktuellen Daten zurückzukehren, stelle sie aus der Sicherung wieder her.",
         "no-auto-update": "Du wirst über neue Versionen informiert, sie werden aber nicht automatisch installiert.",
         "ack": "Verstanden. {version} installieren.",
         "cancel": "Abbrechen",
@@ -8934,9 +8941,8 @@
         "later": "Später",
         "ok": "Ursprüngliche Daten einbinden",
         "failed": "Die Daten konnten nicht eingebunden werden. Deine aktuellen Daten wurden nicht geändert.",
-        "done": "Deine ursprünglichen Daten sind wieder da.",
-        "kept": "Daten aus diesem Zeitraum liegen unter:",
-        "close": "Schließen"
+        "kept": "Daten aus diesem Zeitraum werden hier aufbewahrt:",
+        "restarting": "Navide startet neu, um deine Daten einzubinden; alle laufenden Bereiche werden unterbrochen."
       }
     }
   },

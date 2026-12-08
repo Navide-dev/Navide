@@ -8874,6 +8874,8 @@
       "cancel": "取消",
       "still-usable": "当前版本没有变动，可以照常使用。",
       "last-failure": "切换到 {version} 没有完成，原来的版本和数据都没有变动。",
+      "last-failure-aside": "切换到 {version} 没有完成，部分原来的数据还放在另一个位置；可以点“接回原来的数据”接回。",
+      "last-failure-reattach": "接回原来的数据没有完成，数据还放在另一个位置，请再试一次。",
       "phase": {
         "backing-up": "正在备份当前数据…",
         "downloading": "正在下载 {version}… {percent}%",
@@ -8882,7 +8884,8 @@
         "installing": "正在安装 {version}…",
         "restarting": "即将重新启动…",
         "revealed": "{version} 已下载，文件校验无误。",
-        "cancelled": "已取消，当前版本没有变动。"
+        "cancelled": "已取消，当前版本没有变动。",
+        "cancelling": "正在取消…"
       },
       "failure": {
         "busy": "已有一个版本正在安装。",
@@ -8905,7 +8908,9 @@
         "deb-run": "在终端中进入下载文件夹，执行：",
         "reopen": "重新打开 Navide。",
         "mac-replace": "解压文件，把 Navide 拖到“应用程序”文件夹并替换原有的。",
-        "mac-open": "打开 Navide；如果被 macOS 拦截，到“系统设置 › 隐私与安全性”点“仍要打开”。"
+        "dmg": "打开 dmg，把 Navide 拖到“应用程序”文件夹并替换原有的。",
+        "mac-open": "打开 Navide；如果被 macOS 拦截，到“系统设置 › 隐私与安全性”点“仍要打开”。",
+        "exe": "运行下载的安装程序。"
       },
       "dialog": {
         "title": "安装 {version}？",
@@ -8922,7 +8927,9 @@
           "relogin-claude": "这个版本需要重新登录 Claude 账号。",
           "finished-schedules-may-rerun": "已结束的计划任务可能再次执行，建议先停用不需要的任务。"
         },
-        "manual": "这个版本无法一键安装，下载后请按界面上的步骤安装。",
+        "manual-backup": "会先完整备份当前数据。",
+        "manual-current-data": "这个版本需要自行安装，安装后会直接使用当前数据。",
+        "manual-red": "这个版本太旧，可能读错或改坏当前数据；要回到现在的数据，可以从备份还原。",
         "no-auto-update": "之后有新版本会通知你，但不会自动安装。",
         "ack": "我了解，要安装 {version}",
         "cancel": "取消",
@@ -8934,9 +8941,8 @@
         "later": "稍后",
         "ok": "接回原来的数据",
         "failed": "无法接回数据，当前数据没有变动。",
-        "done": "已接回原来的数据。",
-        "kept": "那段期间的数据保存在：",
-        "close": "关闭"
+        "kept": "那段期间的数据会保存在：",
+        "restarting": "Navide 会重新启动并接回数据，正在运行的分格会中断。"
       }
     }
   },

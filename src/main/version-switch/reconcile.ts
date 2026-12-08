@@ -37,10 +37,16 @@ export function reconcileSwitchOutcome(options: {
       else if (job.moves.length > 0) next.separated = { version: job.version, at: job.at, moves: job.moves }
       delete next.lastSwitchFailure
     } else {
-      if (job.kind === 'install' && outcome.undo === 'failed' && stillAway.length > 0) {
-        next.separated = { version: job.version, at: job.at, moves: stillAway }
+      const leftAside = job.kind === 'install' && outcome.undo === 'failed' && stillAway.length > 0
+      if (leftAside) next.separated = { version: job.version, at: job.at, moves: stillAway }
+      next.lastSwitchFailure = {
+        version: job.version,
+        kind: kindOf(job.kind),
+        // A failed reattach leaves the original aside by definition.
+        dataAside: job.kind === 'reattach' || leftAside,
+        failure: outcome.failure ?? 'install-failed',
+        at: outcome.at,
       }
-      next.lastSwitchFailure = { version: job.version, failure: outcome.failure ?? 'install-failed', at: outcome.at }
     }
   } else if (job.kind === 'reattach' && job.moves.length > 0 && reattachFinished(job.moves, exists)) {
     // Every rename of the reattach went through; only the outcome is missing.
@@ -52,6 +58,8 @@ export function reconcileSwitchOutcome(options: {
     if (stillAway.length > 0 && job.kind === 'install') next.separated = { version: job.version, at: job.at, moves: stillAway }
     next.lastSwitchFailure = {
       version: job.version,
+      kind: kindOf(job.kind),
+      dataAside: job.kind === 'reattach' || stillAway.length > 0,
       failure: job.moves.length > 0 || job.kind === 'reattach' ? 'separate-data-failed' : 'install-failed',
       at: new Date().toISOString(),
     }
@@ -60,6 +68,10 @@ export function reconcileSwitchOutcome(options: {
   writeSwitchRecord(options.recordPath, next)
   rmSync(options.outcomePath, { force: true })
   return next
+}
+
+function kindOf(kind: 'install' | 'reattach'): 'switch' | 'reattach' {
+  return kind === 'install' ? 'switch' : 'reattach'
 }
 
 /** Every rename landed: each target exists and no source is left behind (a source that is also a later target aside). */

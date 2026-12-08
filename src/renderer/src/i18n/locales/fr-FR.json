@@ -8874,6 +8874,8 @@
       "cancel": "Annuler",
       "still-usable": "Rien n’a changé. Vous pouvez continuer à utiliser cette version.",
       "last-failure": "Le passage à {version} n’a pas abouti. Votre version et vos données d’origine n’ont pas changé.",
+      "last-failure-aside": "Le passage à {version} n’a pas abouti. Une partie de vos données d’origine est encore à part ; utilisez Rattacher les données d’origine pour la récupérer.",
+      "last-failure-reattach": "Le rattachement de vos données d’origine n’a pas abouti. Elles sont encore à part ; réessayez.",
       "phase": {
         "backing-up": "Sauvegarde de vos données…",
         "downloading": "Téléchargement de {version}… {percent} %",
@@ -8882,7 +8884,8 @@
         "installing": "Installation de {version}…",
         "restarting": "Redémarrage…",
         "revealed": "{version} est téléchargée et vérifiée.",
-        "cancelled": "Annulé. Rien n’a changé."
+        "cancelled": "Annulé. Rien n’a changé.",
+        "cancelling": "Annulation…"
       },
       "failure": {
         "busy": "Une autre version est déjà en cours d’installation.",
@@ -8905,7 +8908,9 @@
         "deb-run": "Dans un terminal, dans le dossier de téléchargement, exécutez :",
         "reopen": "Rouvrez Navide.",
         "mac-replace": "Décompressez le fichier et glissez Navide dans Applications pour remplacer l’app actuelle.",
-        "mac-open": "Ouvrez Navide. Si macOS la bloque, allez dans Réglages Système › Confidentialité et sécurité et cliquez sur Ouvrir quand même."
+        "dmg": "Ouvrez le .dmg et glissez Navide dans Applications pour remplacer l’app actuelle.",
+        "mac-open": "Ouvrez Navide. Si macOS la bloque, allez dans Réglages Système › Confidentialité et sécurité et cliquez sur Ouvrir quand même.",
+        "exe": "Lancez le programme d’installation téléchargé."
       },
       "dialog": {
         "title": "Installer {version} ?",
@@ -8922,7 +8927,9 @@
           "relogin-claude": "Cette version demande de vous reconnecter à Claude.",
           "finished-schedules-may-rerun": "Les planifications terminées peuvent se relancer. Désactivez d’abord celles dont vous n’avez pas besoin."
         },
-        "manual": "Cette version ne s’installe pas en un clic. Après le téléchargement, suivez les étapes affichées.",
+        "manual-backup": "Vos données actuelles sont d’abord entièrement sauvegardées.",
+        "manual-current-data": "Vous installez cette version vous-même, et elle utilise ensuite directement vos données actuelles.",
+        "manual-red": "Cette version est trop ancienne et peut mal lire ou abîmer vos données actuelles. Pour retrouver vos données actuelles, restaurez-les depuis la sauvegarde.",
         "no-auto-update": "Vous serez prévenu des nouvelles versions, mais elles ne s’installeront pas seules.",
         "ack": "J’ai compris. Installer {version}.",
         "cancel": "Annuler",
@@ -8934,9 +8941,8 @@
         "later": "Plus tard",
         "ok": "Rattacher les données d’origine",
         "failed": "Impossible de rattacher vos données. Vos données actuelles n’ont pas changé.",
-        "done": "Vos données d’origine sont de retour.",
-        "kept": "Les données de cette période sont dans :",
-        "close": "Fermer"
+        "kept": "Les données de cette période seront conservées dans :",
+        "restarting": "Navide redémarre pour rattacher vos données, et tous les panes en cours sont interrompus."
       }
     }
   },
