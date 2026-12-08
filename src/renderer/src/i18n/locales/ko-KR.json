@@ -685,12 +685,6 @@
       "location-tab": "탭: {name}",
       "location-workspace": "프로젝트: {name}",
       "loop-tooltip": "Loop — 설정된 Loop 프롬프트를 이 pane에 보내요",
-      "more-menu": {
-        "label": "pane 추가 제어",
-        "loop": "Loop 시작",
-        "readback": "소리 내어 읽기",
-        "mute": "알림 꺼짐"
-      },
       "skill-cast-failed": "스킬 \"{name}\"을(를) 이 pane에 보내지 못했어요",
       "skill-cast-busy": "Loop가 다음 프롬프트를 보내는 중이에요 — 잠시 후 \"{name}\"을(를) 다시 보내세요",
       "loop-start-failed": "\"{name}\"(으)로 이 pane의 Loop를 시작하지 못했어요",

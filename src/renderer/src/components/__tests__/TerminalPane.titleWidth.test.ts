@@ -40,18 +40,6 @@ describe('TerminalPane – CLI header name width', () => {
   })
 })
 
-describe('TerminalPane – CLI header "…" in a narrow pane', () => {
-  it('ranks the name and "…" ahead of every badge, so the row clips badges first', () => {
-    expect(style).toMatch(/\.pane:not\(\.pane-agent\) \.header-main > \* \{ order: 4; \}/)
-    expect(style).toMatch(/\.pane:not\(\.pane-agent\) \.header-main > \.header-more \{ order: 1; \}/)
-    expect(style).toMatch(/\.pane:not\(\.pane-agent\) \.header-main > \.auto-name-mark \{ order: 0; \}/)
-  })
-
-  it('keeps only the name and "…" when they cannot share one line', () => {
-    expect(style).toMatch(/\.header-main > :not\(\.pipe-tag, \.title, \.title-edit, \.header-more\) \{ display: none; \}/)
-  })
-})
-
 describe('TerminalPane – CLI header never overlaps or clips a word', () => {
   const block = (q: string): string => {
     const at = style.lastIndexOf(`@container cli-pane-header (max-width: ${q})`)
@@ -59,9 +47,8 @@ describe('TerminalPane – CLI header never overlaps or clips a word', () => {
     return style.slice(at, style.indexOf('\n}\n', at))
   }
 
-  it('wraps a badge that does not fit onto a hidden second line instead of cutting it', () => {
-    expect(block('520px')).toMatch(/\.header-main \{ flex-wrap: wrap; align-content: flex-start; height: max\(calc\(var\(--font-3xs\) \+ 6px\), 1lh\); \}/)
-    expect(block('520px')).toMatch(/\.header-main > \.queued-inline \{ order: 3; \}/)
+  it('keeps every element in its own order: no width reorders the row', () => {
+    expect(style).not.toMatch(/\.pane:not\(\.pane-agent\) \.header-main > [^{]*\{[^}]*\border:/)
   })
 
   it('turns the status into a dot and the queue into its count when words do not fit', () => {
@@ -70,17 +57,11 @@ describe('TerminalPane – CLI header never overlaps or clips a word', () => {
     expect(narrow).toMatch(/> \.queued-inline::before \{ content: attr\(data-n\);/)
   })
 
-  it('keeps the waiting count on "…" when only the name and "…" remain', () => {
+  it('wraps in the same order when the name and the controls cannot share one line', () => {
     const tiny = block('140px')
-    expect(tiny).toMatch(/\.header-main \{[^}]*height: auto; \}/)
-    expect(tiny).toMatch(/\.header-more\[data-queued\]::after \{[^}]*content: attr\(data-queued\);/)
-    expect(tiny).toMatch(/:not\(:has\(> \.header-more\)\) > \.queued-inline \{ display: inline-block; \}/)
-  })
-
-  it('names what the row could not show in the "…" tip', () => {
-    expect(source).toContain(':data-queued="queuedMessages || undefined"')
-    expect(source).toContain(':data-n="queuedMessages"')
-    expect(source).toMatch(/desc: hiddenBadgeText \|\| undefined/)
-    expect(source).toContain('@mouseenter="collectHiddenBadges"')
+    expect(tiny).toMatch(/\.header-main \{[^}]*flex-wrap: wrap;[^}]*height: auto; \}/)
+    for (const control of ['.role-chip', '.ps-anchor', '.multi-answer-btn', '.rich-toggle', '.readback-toggle', '.muted-inline']) {
+      expect(tiny, `${control} must stay in the row`).toMatch(new RegExp(`:not\\([^)]*\\${control}[,)]`))
+    }
   })
 })

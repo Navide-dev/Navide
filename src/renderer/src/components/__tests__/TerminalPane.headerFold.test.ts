@@ -1,15 +1,16 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import type { Ref } from 'vue'
 import TerminalPane from '../TerminalPane.vue'
 import { createTerminalDockStub } from '../../ports/__tests__/terminalDock.stub'
-import { i18n } from '@navide/plugin-ui/foundation'
 
-// The narrow CLI header folds its controls behind "…", which opens them as a
-// floating menu (Teleported to body) so the header stays one row. Container
-// queries do the hiding (no layout in happy-dom), so this covers the button
-// and the menu: aria, keyboard, actions, and closing.
+// The CLI header keeps its controls in the row at every width, in the place
+// they have always had; a narrow header shrinks its badges instead of folding
+// the controls behind "…". Container queries do the shrinking (no layout in
+// happy-dom), so this covers the template and pins the CSS.
 // Same harness as TerminalPane.muteBadge.test.ts.
 
 const mockTerminal = vi.hoisted(() => ({ displayStatus: null as unknown as Ref<string> }))
@@ -33,7 +34,7 @@ vi.mock('@navide/terminal', async (importOriginal) => {
   }
 })
 
-function mountPane(props: Record<string, unknown>, plugins: unknown[] = []): VueWrapper {
+function mountPane(props: Record<string, unknown>): VueWrapper {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return mount(TerminalPane as any, {
     attachTo: document.body,
@@ -44,12 +45,13 @@ function mountPane(props: Record<string, unknown>, plugins: unknown[] = []): Vue
       cliProfiles: {},
       ...props,
     },
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    global: { mocks: { $t: (key: string) => key }, plugins: plugins as any[] }
+    global: { mocks: { $t: (key: string) => key } }
   })
 }
 
-describe('TerminalPane – header "…" menu', () => {
+const style = readFileSync(join(__dirname, '../TerminalPane.vue'), 'utf8').split('<style')[1]
+
+describe('TerminalPane – CLI header controls', () => {
   let wrapper: VueWrapper
 
   afterEach(() => {
@@ -57,104 +59,28 @@ describe('TerminalPane – header "…" menu', () => {
     document.body.innerHTML = ''
   })
 
-  const menu = () => document.querySelector<HTMLElement>('[data-testid="header-more-menu"]')
-
-  it('opens a menu with the folded controls, focused on the first item', async () => {
-    wrapper = mountPane({ agentKey: 'claude', muted: true, readbackAvailable: true, askSeveral: () => {} })
-    const more = wrapper.find('[data-testid="header-more-badges"]')
-    expect(more.attributes('aria-haspopup')).toBe('menu')
-    expect(more.attributes('aria-expanded')).toBe('false')
-    expect((wrapper.vm as unknown as { cliFoldedBadges: number }).cliFoldedBadges).toBe(5)
-
-    await more.trigger('click')
-    await new Promise((r) => setTimeout(r, 0))
-    const m = menu()
-    expect(m?.getAttribute('role')).toBe('menu')
-    expect(m?.id).toBe(more.attributes('aria-controls'))
-    expect(more.attributes('aria-expanded')).toBe('true')
-    expect(m?.querySelector('[data-testid="more-menu-loop"]')).not.toBeNull()
-    expect(m?.querySelector('[data-testid="more-menu-ask-several"]')).not.toBeNull()
-    expect(m?.querySelector('[data-testid="more-menu-readback"]')?.getAttribute('role')).toBe('menuitemcheckbox')
-    expect(m?.querySelector('[data-testid="more-menu-mute"]')?.getAttribute('aria-checked')).toBe('true')
-    expect(document.activeElement).toBe(m?.querySelector('[role^="menuitem"]'))
-    expect(wrapper.find('.pane').classes()).not.toContain('header-badges-open')
-  })
-
-  it('moves focus with the arrow keys and closes on Escape back to "…"', async () => {
-    wrapper = mountPane({ agentKey: 'claude', askSeveral: () => {} })
-    await wrapper.find('[data-testid="header-more-badges"]').trigger('click')
-    await new Promise((r) => setTimeout(r, 0))
-    const items = [...menu()!.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])')]
-    menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
-    expect(document.activeElement).toBe(items[1])
-    menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
-    menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
-    expect(document.activeElement).toBe(items[items.length - 1])
-    menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-    await wrapper.vm.$nextTick()
-    expect(menu()).toBeNull()
-    expect(document.activeElement).toBe(wrapper.find('[data-testid="header-more-badges"]').element)
-  })
-
-  it('runs the picked control and closes', async () => {
-    const askSeveral = vi.fn()
-    wrapper = mountPane({ agentKey: 'claude', muted: true, askSeveral })
-    await wrapper.find('[data-testid="header-more-badges"]').trigger('click')
-    menu()!.querySelector<HTMLElement>('[data-testid="more-menu-ask-several"]')!.click()
-    await wrapper.vm.$nextTick()
-    expect(askSeveral).toHaveBeenCalledOnce()
-    expect(menu()).toBeNull()
-
-    await wrapper.find('[data-testid="header-more-badges"]').trigger('click')
-    menu()!.querySelector<HTMLElement>('[data-testid="more-menu-mute"]')!.click()
-    await wrapper.find('[data-testid="header-more-badges"]').trigger('click')
-    menu()!.querySelector<HTMLElement>('[data-testid="more-menu-loop"]')!.click()
-    expect(wrapper.emitted('toggle-mute')).toHaveLength(1)
-    expect(wrapper.emitted('toggle-loop')).toHaveLength(1)
-    expect(wrapper.emitted('set-focus')).toBeUndefined()
-  })
-
-  it('closes on a mousedown outside the menu', async () => {
-    wrapper = mountPane({ agentKey: 'claude' })
-    await wrapper.find('[data-testid="header-more-badges"]').trigger('click')
-    expect(menu()).not.toBeNull()
-    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    await wrapper.vm.$nextTick()
-    expect(menu()).toBeNull()
-  })
-
-  it('names the routing chip in the "…" tip once it drops its CLI or leaves the row, never the pane name', async () => {
-    const routing = { category: 'Write code', layer: 'global', rank: 2, skipped: [], overridden: [], agent: 'goose' }
-    wrapper = mountPane({ agentKey: 'goose', routing }, [i18n])  // the chip translates its tooltip
-    const more = wrapper.get('[data-testid="header-more-badges"]')
-    const row = more.element.parentElement!
-    const chip = wrapper.get('[data-testid="routing-pane-chip"]').element as HTMLElement
-    const cliPart = chip.querySelector('.routing-chip-cli') as HTMLElement
-    const shown = [{ top: 0, left: 0, right: 10, bottom: 10 }] as unknown as DOMRectList
-    // Everything in the row is laid out and fits; only what a test hides is not.
-    row.getBoundingClientRect = () => ({ top: 0, bottom: 20, left: 0, right: 500 }) as DOMRect
-    for (const el of [...row.querySelectorAll<HTMLElement>('*')]) el.getClientRects = () => shown
-    const tip = () => (wrapper.vm as unknown as { hiddenBadgeText: string }).hiddenBadgeText
-
-    await more.trigger('mouseenter')
-    expect(tip()).toBe('')
-
-    // Category only: the CLI part is not displayed.
-    cliPart.getClientRects = () => [] as unknown as DOMRectList
-    await more.trigger('mouseenter')
-    expect(tip()).toBe('Write code → Goose (AAIF)')
-
-    // Out of the row entirely.
-    chip.getClientRects = () => [] as unknown as DOMRectList
-    await more.trigger('mouseenter')
-    expect(tip()).toBe('Write code → Goose (AAIF)')
-    expect(tip()).not.toContain('Claude')
-  })
-
-  it('is absent when there is nothing to fold', () => {
-    mockTerminal.displayStatus.value = 'exited'
-    wrapper = mountPane({ agentKey: 'terminal' })
+  it('shows every control in the header row, in its usual order, with no "…"', () => {
+    wrapper = mountPane({ agentKey: 'claude', muted: true, readbackAvailable: true, askSeveral: () => {}, setRole: () => {} })
+    const row = wrapper.get('.header-main').element
+    const order = ['.role-chip', '.ps-anchor', '.muted-inline', '.multi-answer-btn', '.readback-toggle', '.rich-toggle']
+    const at = order.map((sel) => [...row.children].findIndex((el) => el.matches(sel)))
+    expect(at.every((i) => i >= 0), `missing: ${order.filter((_, i) => at[i] < 0).join(', ')}`).toBe(true)
+    expect([...at].sort((x, y) => x - y)).toEqual(at)
     expect(wrapper.find('[data-testid="header-more-badges"]').exists()).toBe(false)
-    mockTerminal.displayStatus.value = 'idle'
+    expect(document.querySelector('[data-testid="header-more-menu"]')).toBeNull()
+  })
+
+  it('never hides a control at a narrow width', () => {
+    const queries = style.split('@container cli-pane-header').slice(1).map((q) => q.slice(0, q.indexOf('\n}\n')))
+    for (const q of queries) {
+      const width = Number(/max-width: (\d+)px/.exec(q)?.[1])
+      if (width <= 140) continue  // the tiniest header wraps instead; pinned in titleWidth
+      expect(q, `${width}px hides a control`).not.toMatch(/(role-chip|ps-anchor|multi-answer-btn|rich-toggle|readback-toggle|muted-inline)[^{}]*\{[^}]*display: none/)
+    }
+  })
+
+  it('lets the badges give way before the controls', () => {
+    expect(style).toMatch(/\.header-main :deep\(\.ps-anchor\),[^{]*\.multi-answer-btn,[^{]*\.readback-toggle,[^{]*\.muted-inline \{ flex: none; \}/)
+    expect(style).toMatch(/\.header-main > \.status \{ flex-shrink: 1; min-width: 3em;/)
   })
 })

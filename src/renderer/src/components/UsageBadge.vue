@@ -1244,7 +1244,7 @@ function acctTitle(profileId: string | null): string {
 }
 /* Narrow panes: the name collapses to its first character. The header
    declares `container: cli-pane-header` (TerminalPane.vue). */
-@container cli-pane-header (max-width: 360px) {
+@container cli-pane-header (max-width: 520px) {
   .usage-badge-name {
     max-width: none;
     width: 14px;

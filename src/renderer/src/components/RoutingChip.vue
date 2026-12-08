@@ -43,13 +43,13 @@ const tooltip = computed(() => (props.routing ? routingTooltipLines(props.routin
   text-overflow: ellipsis;
   cursor: default;
 }
-/* Same steps as the commander chips: as the pane header narrows the chip
-   keeps only its category, then leaves the row. The CLI stays in the header's
-   second line, and a live pane's "…" tip names whatever was dropped. */
+/* As the pane header narrows the chip keeps only its category, then an
+   ellipsized start of it; it never leaves the row. The CLI stays in the
+   header's second line and the full text in the tooltip. */
 @container cli-pane-header (max-width: 640px) {
   .routing-chip-cli { display: none; }
 }
 @container cli-pane-header (max-width: 520px) {
-  .routing-chip { display: none; }
+  .routing-chip { min-width: 2.6em; }
 }
 </style>

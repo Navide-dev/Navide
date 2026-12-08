@@ -60,11 +60,12 @@ describe('RoutingChip', () => {
   })
 
   // Container queries do the folding (no layout in happy-dom): pin the steps.
-  it('gives way before the pane name: shrinks first, then keeps the category, then leaves', () => {
+  it('gives way before the pane name: shrinks first, then keeps the category, never leaves the row', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/RoutingChip.vue'), 'utf8')
     expect(css).toMatch(/\.routing-chip \{[^}]*flex-shrink: 1000;/)
     expect(css).toMatch(/@container cli-pane-header \(max-width: 640px\) \{\s*\.routing-chip-cli \{ display: none; \}/)
-    expect(css).toMatch(/@container cli-pane-header \(max-width: 520px\) \{\s*\.routing-chip \{ display: none; \}/)
+    expect(css).toMatch(/@container cli-pane-header \(max-width: 520px\) \{\s*\.routing-chip \{ min-width: 2\.6em; \}/)
+    expect(css).not.toMatch(/\.routing-chip \{ display: none; \}/)
     // The restored placeholder's header is the same named container.
     const placeholder = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/RestoredPanePlaceholder.vue'), 'utf8')
     expect(placeholder).toMatch(/\.pane-header \{\s*container: cli-pane-header \/ inline-size;/)
