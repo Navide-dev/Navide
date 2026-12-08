@@ -123,12 +123,19 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: ceiling, re-armed on every park from when the waiting began. A parked pane
 #: closed while it waits drops out instead of cancelling the switch.
 #: Detection, ranking, the budget and the swap are unchanged.
+#: quota_failover was updated deliberately in 0.2.55 (user's MCP spec 12-08
+#: 17:28, item 3; Navide指揮 dispatch feat/pane-rebuild-mcp-0255): two
+#: read/record helpers serve the post-switch readiness check
+#: (pane_readiness.py, a commit listener): readiness_targets names
+#: the moved panes by their current id, record_readiness keeps its rows on the
+#: incident (Incident.readiness, to_dict "readiness"). Detection, ranking, the
+#: budget, the swap and settling are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "c258176eb513b2288763d52f4d1a733e96d636a94d6a4f669b7e7caaf6f7d11d", frozenset(),
+        "9c9355b56804de97ff76f4e7ff13834f7a540b4e3e051c1eeffb28f0c0d2e906", frozenset(),
     ),
 }
 

@@ -1068,6 +1068,9 @@ class Incident:
         self.stopped_at: float | None = None
         self.reminded_at: float | None = None
         self.reminders = 0
+        # The post-switch readiness check (pane_readiness.py): one row per
+        # moved pane, what it found and whether it rebuilt the pane.
+        self.readiness: list[dict[str, Any]] = []
 
     def stuck_expires_at(self) -> float | None:
         if self.stopped_at is None:
@@ -1108,6 +1111,7 @@ class Incident:
             "stoppedAt": _now_iso(self.stopped_at) if self.stopped_at is not None else None,
             "expiresAt": _now_iso(e) if (e := self.stuck_expires_at()) is not None and self.open else None,
             "remindedAt": _now_iso(self.reminded_at) if self.reminded_at is not None else None,
+            "readiness": [dict(r) for r in self.readiness],
         }
 
 
@@ -2892,6 +2896,29 @@ class QuotaFailoverService:
                 asyncio.ensure_future(listener(dict(event))).add_done_callback(_listener_done)
             except Exception:  # noqa: BLE001 — a notice must never reach the switch
                 log.exception("quota_failover: a commit listener could not start")
+
+    # ── readiness after a switch ──────────────────────────────────────────
+
+    def readiness_targets(self, transaction_id: str) -> list[str]:
+        """The panes a committed switch moved, each by the id it holds now: a
+        restarted pane reported its replacement through settle."""
+        tx = self.transactions.get(transaction_id)
+        if tx is None:
+            return []
+        ids = [str(p.get("newPaneId") or p.get("paneId") or "") for p in tx.panes.values()]
+        ids += [str(p.get("paneId") or "") for p in tx.hot_switched_panes]
+        return [i for i in dict.fromkeys(ids) if i]
+
+    async def record_readiness(self, transaction_id: str, rows: list[dict[str, Any]]) -> None:
+        """Keep what the readiness check found on the switch's incident."""
+        tx = self.transactions.get(transaction_id)
+        incident = self.incidents.get(tx.incident_id) if tx is not None else None
+        if incident is None:
+            return
+        now = self._now()
+        incident.readiness = [{**r, "checkedAt": _now_iso(now)} for r in rows]
+        incident.updated_at = now
+        await self._broadcast_changed()
 
     # ── settling ──────────────────────────────────────────────────────────
 
