@@ -11840,6 +11840,7 @@
     "unpin-body": "pane을 따라가게 하면 현재 로그인으로 다시 열고 대화를 이어 가요. 이 pane들이 끝나기를 기다리거나 이번에는 건너뛰세요. 유휴 pane은 지금 전환돼요.",
     "pin-default-refused": "기본 제공 기본 계정에는 전용 폴더가 없어 pane을 고정할 수 없어요. 먼저 다른 계정으로 전환하세요.",
     "pin-needs-dir-login": "이 pane을 {account}에 고정하려면 전용 폴더 안에서 한 번 로그인하세요. 로그인 화면이 열렸어요.",
+    "pin-released": "{pane}의 {account} 사용량이 소진되어 현재 로그인된 계정으로 계속합니다.",
     "fix-children-title": "하위 pane을 {account}에 고정할까요?",
     "fix-children-body": "선택한 Claude 하위 pane은 {account} 전용 폴더에서 다시 열리고 대화를 이어 가요. 이후 계정을 전환해도 함께 옮겨지지 않아요. 유휴 pane은 바로, 작업 중인 pane은 해당 턴이 끝난 뒤 다시 열리며 중단되지 않아요.",
     "fix-children-parent-follows": "이 pane 자체는 계속 계정 전환을 따라가요.",

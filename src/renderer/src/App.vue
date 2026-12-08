@@ -523,6 +523,7 @@ import {
   createAccountFollowStore,
   followingPaneRows,
   isAccountFixed,
+  releasesPinOnLimit,
   restoreSpawnPin,
   type AccountDirsGate,
 } from './lib/accountFollowPanes'
@@ -7085,6 +7086,12 @@ function setLoopEstimate(pane: ActivePane): void {
   pane.loopEstimateWeekly = estimate.weekly
 }
 
+/** The account a pane's limit belongs to: its own dir when it is fixed
+ *  there, else the live login. */
+function paneLimitSlot(pane: ActivePane): string | null {
+  return paneAccountFixed(pane) ? pane.profileId ?? null : cliProfilesApi.defaultProfileId(pane.agentKey)
+}
+
 /** The quota half of the pane health watch: light `usageLimitAt/Until` on a
  *  fresh limit message, and drop them once the quota is due back. */
 function checkPaneUsageLimit(
@@ -7135,7 +7142,7 @@ function checkPaneUsageLimit(
     // until the next natural poll, with the loop still feeding an exhausted
     // CLI. Once per sentence, not per poll: the consume above is what bounds
     // it, and the read boots a whole Claude Code.
-    refreshUsage(pane.agentKey, cliProfilesApi.defaultProfileId(pane.agentKey))
+    refreshUsage(pane.agentKey, paneLimitSlot(pane))
     return
   }
   if (hit === null) {
@@ -7147,7 +7154,7 @@ function checkPaneUsageLimit(
   if (isDismissedUsageLimit(watcher.dismissedLimitUntil, hit.resumeAt, now)) return
   pane.usageLimitAt = now
   pane.usageLimitUntil = hit.resumeAt
-  watcher.limitProfileId = cliProfilesApi.defaultProfileId(pane.agentKey)
+  watcher.limitProfileId = paneLimitSlot(pane)
   // The anchor the quota gate compares turn timestamps against. Stamped on
   // DETECTION rather than on the lift: the lift is a later moment, and
   // anchoring there rejected any retry that finished before it.
@@ -7183,6 +7190,7 @@ function checkPaneUsageLimit(
     text: hit.message,
     idempotencyKey: `${pane.id}:cli-text:${hit.resetAt ?? now}`,
   })
+  void releaseExhaustedPin(pane)
   // The badge's figure is up to CLAUDE_CLI_READ_INTERVAL old, so it would go on
   // advertising quota that is gone. One refresh per hit, never per poll: the
   // read boots a whole Claude Code.
@@ -7191,7 +7199,7 @@ function checkPaneUsageLimit(
   // absent one, which clears the built-in account's cooldown — so on a named
   // profile the refresh would land on the wrong slot and the badge would keep
   // its stale figure until the next natural read, a quarter of an hour later.
-  refreshUsage(pane.agentKey, cliProfilesApi.defaultProfileId(pane.agentKey))
+  refreshUsage(pane.agentKey, paneLimitSlot(pane))
   // Leave the announcement to the loop when one is running. notifyPaneState
   // dedupes consecutive same-kind notifications per pane, and both of these
   // are 'attention' — notifying here would SWALLOW the loop's own "paused,
@@ -7275,6 +7283,30 @@ function raiseFromQuotaReading(pane: ActivePane, watcher: PaneHealthWatcher, now
     source: 'usage-window',
     idempotencyKey: `${pane.id}:usage-window:${snap!.fetchedAt}`,
   })
+  void releaseExhaustedPin(pane)
+}
+
+/** A fixed pane's own account ran out. No account switch reaches a fixed
+ *  pane, so under the automatic policy it goes back to the live login —
+ *  which the failover does move — resuming its conversation, and the user is
+ *  told which pane moved off which account. A busy pane is waited for, never
+ *  interrupted, like the badge's "Make all follow". */
+async function releaseExhaustedPin(pane: ActivePane): Promise<void> {
+  const release = releasesPinOnLimit({
+    fixed: paneAccountFixed(pane),
+    policyMode: quotaFailover.state.value?.policy.mode,
+    remote: !!(pane.remote || pane.sshRemote),
+    isLogin: !!pane.isLogin,
+    canRebuild: pane.realized && paneCanRebuild(pane),
+  })
+  if (!release) return
+  const name = followPaneInput(pane).name
+  const account = followAccountLabel(pane.profileId ?? DEFAULT_SLOT_ID)
+  const sessions = followSessions([pane.id])
+  accountFollow.add(pane.id)
+  pipelineLog(`⟳ account-follow: ${pane.id.slice(0, 8)} out of quota on its own account, back to the live login`)
+  notifyRestore.toast(i18n.global.t('account-follow.pin-released', { pane: name, account }))
+  await moveFollowPanes([pane.id], '', sessions)
 }
 
 /** Account switch: the quota flag belongs to the account that hit the limit,

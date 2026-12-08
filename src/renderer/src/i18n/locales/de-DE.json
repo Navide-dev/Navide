@@ -11840,6 +11840,7 @@
     "unpin-body": "Wenn ein Bereich folgen soll, wird er mit der aktuellen Anmeldung neu geöffnet und setzt seine Unterhaltung fort. Warten Sie, bis diese fertig sind, oder überspringen Sie sie diesmal. Bereiche im Leerlauf wechseln jetzt.",
     "pin-default-refused": "Das integrierte Standardkonto hat keinen eigenen Ordner, daher kann kein Bereich daran gebunden werden. Wechseln Sie zuerst zu einem anderen Konto.",
     "pin-needs-dir-login": "Um diesen Bereich an {account} zu binden, melden Sie sich einmal in dessen eigenem Ordner an. Die Anmeldung wurde geöffnet.",
+    "pin-released": "{pane} hat das Kontingent von {account} aufgebraucht und läuft jetzt mit dem angemeldeten Konto weiter.",
     "fix-children-title": "Unterbereiche an {account} binden?",
     "fix-children-body": "Die markierten Claude-Unterbereiche werden im eigenen Ordner von {account} neu geöffnet und setzen ihre Unterhaltung fort. Kontowechsel verschieben sie danach nicht mehr. Freie werden sofort neu geöffnet; beschäftigte warten, bis ihr Durchgang fertig ist, und werden nie unterbrochen.",
     "fix-children-parent-follows": "Dieser Bereich selbst folgt weiterhin den Kontowechseln.",

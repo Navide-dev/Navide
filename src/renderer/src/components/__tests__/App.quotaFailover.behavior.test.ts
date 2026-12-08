@@ -349,6 +349,7 @@ describe('App quota reading consumers and gate authority', () => {
     const pane = { id: 'p1', agentKey: snapshot?.provider ?? 'claude', profileId: profileId as string | null | undefined, workspacePath: '/ws', usageLimitAt: null as number | null, quotaGateIncidentId: 'inc' as string | null }
     const report = vi.fn()
     const clear = vi.fn()
+    const release = vi.fn()
     const account = vi.fn((_agent: string, slot: string | null) => slot === 'slot-a' || slot === null || slot === '__default__' ? snapshot : undefined)
     const fns = appFunctions(['paneQuotaReading', 'raiseFromQuotaReading', 'checkPaneUsageLimit', 'releaseQuotaGate'], {
       panes: ref([pane]), accountUsageFor: account, usageFor: () => reading(),
@@ -357,8 +358,9 @@ describe('App quota reading consumers and gate authority', () => {
       isDismissedUsageLimit: () => false, quotaFailover: { report },
       clearPaneUsageLimit: clear, usageLimitDue, unseenTail: (s: string) => s,
       detectUsageLimit, QUOTA_READING_VETO, PANE_HEALTH_TAIL_CHARS: 2000,
+      releaseExhaustedPin: release,
     })
-    return { pane, report, clear, account, fns }
+    return { pane, report, clear, account, release, fns }
   }
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now) })
   afterEach(() => vi.useRealTimers())
@@ -373,6 +375,8 @@ describe('App quota reading consumers and gate authority', () => {
     h.fns.checkPaneUsageLimit(h.pane, '', 0, {})
     expect(h.report).toHaveBeenCalledWith(expect.objectContaining({ agentKey, source: 'usage-window', windowKind: window.kind }))
     expect(h.pane.usageLimitAt).toBe(now)
+    // A pane fixed to the spent account is offered back to the live login.
+    expect(h.release).toHaveBeenCalledWith(h.pane)
     expect(h.pane.quotaGateIncidentId).toBe('inc')
   })
 
@@ -715,6 +719,7 @@ describe('manual hot account change consumed by the next health tick', () => {
       quotaFailover: { agentHasActiveTransaction: () => false, report },
       forcedRestartAgentKey: () => null, fireLoopResume: vi.fn(),
       loopFailoverResumeArmed: new Map(), loopResumesAfterFailover: () => false,
+      releaseExhaustedPin: vi.fn(),
     }
     const fns = appFunctions(['verifiedHotSwitchedPanes', 'paneQuotaReading', 'clearPaneUsageLimits', 'clearPaneUsageLimit', 'checkPaneUsageLimit', 'raiseFromQuotaReading', 'clearPaneLoginExpired'], scope)
     const changed = backendHandler('cli_profiles.changed', { ...scope, ...fns })
@@ -781,5 +786,40 @@ describe('manual hot account change consumed by the next health tick', () => {
     expect(h.panes.value[0].profileId).toBe('__default__')
     h.fns.checkPaneUsageLimit(h.panes.value[0], '', 0, h.watcher)
     expect(h.report).not.toHaveBeenCalled()
+  })
+})
+
+describe('a limit hit on a pane fixed to its own account', () => {
+  const now = Date.parse('2026-09-21T06:00:00Z')
+  function fixedPaneHit(fixed: boolean) {
+    const pane = { id: 'p1', agentKey: 'claude', profileId: 'dir-b', workspacePath: '/ws', usageLimitAt: null as number | null, loopActive: true }
+    const watcher = { limitProfileId: null as string | null, limitBaseline: 0, dismissedLimitUntil: null, dismissedReadingAt: null }
+    const refreshUsage = vi.fn()
+    const fns = appFunctions(['checkPaneUsageLimit', 'paneLimitSlot'], {
+      cliProfilesApi: { defaultProfileId: () => 'live-a' },
+      paneAccountFixed: () => fixed,
+      refreshUsage, sendQuiet: vi.fn(async () => {}), quotaExhaustedPayload: () => ({}),
+      quotaFailover: { report: vi.fn() }, releaseExhaustedPin: vi.fn(),
+      isDismissedUsageLimit: () => false, unseenTail: (s: string) => s,
+      detectUsageLimit, QUOTA_READING_VETO, PANE_HEALTH_TAIL_CHARS: 2000,
+    })
+    fns.checkPaneUsageLimit(pane, "You've hit your session limit · resets 4:30pm (Asia/Taipei)", 60, watcher)
+    return { pane, watcher, refreshUsage }
+  }
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now) })
+  afterEach(() => vi.useRealTimers())
+
+  it('files the limit under, and refreshes, the account the pane runs on', () => {
+    const h = fixedPaneHit(true)
+    expect(h.pane.usageLimitAt).toBe(now)
+    expect(h.watcher.limitProfileId).toBe('dir-b')
+    expect(h.refreshUsage).toHaveBeenCalledWith('claude', 'dir-b')
+    expect(h.refreshUsage).not.toHaveBeenCalledWith('claude', 'live-a')
+  })
+
+  it('keeps the live account for a pane that follows it', () => {
+    const h = fixedPaneHit(false)
+    expect(h.watcher.limitProfileId).toBe('live-a')
+    expect(h.refreshUsage).toHaveBeenCalledWith('claude', 'live-a')
   })
 })
