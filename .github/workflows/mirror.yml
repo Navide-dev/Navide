@@ -276,6 +276,7 @@ jobs:
         id: catalog_publish
         if: steps.catalog_build.outcome == 'success'
         continue-on-error: true
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
           LATEST_REPLACED: ${{ steps.replace_latest.outcome == 'success' }}
@@ -301,7 +302,7 @@ jobs:
           status=0
           check() {
             for attempt in 1 2 3 4 5; do
-              if curl -fsSL --retry 3 -o release-catalog.check.json "$1" && cmp -s release-catalog.json release-catalog.check.json; then
+              if curl -fsSL --retry 3 --max-time 60 -o release-catalog.check.json "$1" && cmp -s release-catalog.json release-catalog.check.json; then
                 echo "$1 matches"
                 return 0
               fi
