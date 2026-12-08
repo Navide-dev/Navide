@@ -105,6 +105,7 @@ function harness(overrides: Partial<VersionSwitchDeps> = {}): Harness {
       jobs.push(job)
     },
     quitApp: () => calls.push('quit'),
+    updateStagedForQuit: () => false,
     inSyncedFolder: () => false,
     revealFile: (path) => calls.push(`reveal:${path}`),
     openFolder: async () => '',
@@ -221,6 +222,14 @@ describe('install', () => {
     const first = service.install({ version: '0.2.50' })
     await expect(service.install({ version: '0.2.54' })).resolves.toMatchObject({ failure: 'busy' })
     await first
+  })
+
+  it('waits while a regular update is staged to install on quit', async () => {
+    const h = harness({ updateStagedForQuit: () => true })
+    const result = await createVersionSwitchService(h.deps).install({ version: '0.2.50' })
+    expect(result).toMatchObject({ ok: false, failure: 'busy' })
+    expect(h.deps.fetchStream).not.toHaveBeenCalled()
+    expect(existsSync(backupRootFor(h.deps.dataDir))).toBe(false)
   })
 
   it('changes nothing when the script cannot be started', async () => {

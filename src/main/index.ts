@@ -140,7 +140,7 @@ import { registerStorageIpc } from './storage-ipc'
 import { interfaceScalePolicy, lockPageZoom } from './web-contents-zoom'
 import { createUiZoomStore, initialUiScaleFrom, type UiZoomStore } from './ui-zoom-store'
 import { installContextMenu, registerTerminalContextMenu } from './context-menu'
-import { inAppUpdateSupported, initUpdater } from './updater'
+import { inAppUpdateSupported, initUpdater, updateStagedForQuit } from './updater'
 import { registerVersionSwitchIpc } from './version-switch/ipc'
 import { withDeadline } from './deadline'
 import { MAX_RESTORE_ATTEMPTS, onScreenBounds, WindowRegistry, type AuxWindowEntry, type AuxWindowKind, type WindowBounds, type WindowEntry } from './window-registry'
@@ -7017,6 +7017,7 @@ app.whenReady().then(async () => {
   // Install another version / reattach data: both quit so a post-quit script
   // can replace the app or move data, and the user already agreed to that.
   registerVersionSwitchIpc({
+    updateStagedForQuit,
     quitForSwitch: () => { quitConfirmed = true; dockQuitInProgress = true; markCleanExitAndSettleRestores(); app.quit() },
   })
   // Detect an unclean previous exit and stash its windows for the restore

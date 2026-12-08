@@ -100,6 +100,14 @@ describe('initUpdater lifecycle', () => {
   // an update. Without the override, a feed that lags behind the installed
   // version (switching beta back to stable, a mirror not yet refreshed) would
   // offer — and, within one minor, silently download — a downgrade.
+  it('reports no staged update while nothing is armed for quit', async () => {
+    vi.resetModules()
+    const mod = await import('./updater')
+    expect(mod.updateStagedForQuit()).toBe(false)
+    mod.initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    expect(mod.updateStagedForQuit()).toBe(false)
+  })
+
   it('keeps downgrades off after applying the channel', async () => {
     const initUpdater = await loadInitUpdater()
     initUpdater({ enabled: true, currentVersion: '1.0.0' })

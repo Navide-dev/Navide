@@ -171,6 +171,15 @@ export function updaterCacheBusyStatus(): UpdateStatus | null {
   return status && CACHE_BUSY_STATUSES.includes(status) ? status : null
 }
 
+/**
+ * Whether a downloaded update is staged to install when the App quits. Once
+ * staged it cannot be withdrawn (see setAutoInstallOnQuit), so installing
+ * another version, which also replaces the App on quit, must wait.
+ */
+export function updateStagedForQuit(): boolean {
+  return service?.getState().quitInstallArmed === true
+}
+
 export function initUpdater(options: {
   enabled: boolean
   currentVersion: string

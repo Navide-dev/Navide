@@ -83,6 +83,8 @@ function relaunchArgv(shape: InstallShape): string[] {
 export function registerVersionSwitchIpc(options: {
   /** Quits for the install or reattach; the host waives its quit confirmation. */
   quitForSwitch: () => void
+  /** A regular update is staged to install on quit. */
+  updateStagedForQuit: () => boolean
 }): VersionSwitchService {
   const dataDir = backendDataDir(process.env)
   const userDataDir = app.getPath('userData')
@@ -117,6 +119,7 @@ export function registerVersionSwitchIpc(options: {
       })
     },
     quitApp: options.quitForSwitch,
+    updateStagedForQuit: options.updateStagedForQuit,
     inSyncedFolder: (path) => isInSyncedFolder(path, { platform: platformId(), home, env: process.env, exists: existsSync }),
     revealFile: (path) => shell.showItemInFolder(path),
     openFolder: async (path) => {

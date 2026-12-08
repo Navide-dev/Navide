@@ -56,6 +56,8 @@ export interface VersionSwitchDeps {
   /** Writes the script for this job and starts it detached. */
   launchScript: (job: ScriptJob) => void
   quitApp: () => void
+  /** A regular update is staged to install on quit; it would race the switch. */
+  updateStagedForQuit: () => boolean
   /** True when the data dir or the backups sit in a synced folder. */
   inSyncedFolder: (path: string) => boolean
   revealFile: (path: string) => void
@@ -143,6 +145,9 @@ export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwit
       if (!asset) return failed('no-installer-for-platform')
       if (release.grade === 'red' && request.acknowledgedRisk !== true) return failed('not-acknowledged')
       const manual = asset.install === 'manual' || deps.installShape.type === 'none'
+      if (!manual && deps.updateStagedForQuit()) {
+        return failed('busy', 'an update is staged to install when the App quits')
+      }
 
       if (!manual) {
         progress({ phase: 'backing-up' })
