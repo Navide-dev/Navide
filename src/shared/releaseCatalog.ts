@@ -295,6 +295,9 @@ export const RELEASE_CATALOG_IPC = {
   openBackupFolder: 'versions:open-backup-folder',
   getReattachState: 'versions:get-reattach-state',
   reattachData: 'versions:reattach-data',
+  dismissReattachPrompt: 'versions:dismiss-reattach-prompt',
+  /** main -> every window: DataReattachState after it changed. */
+  reattachStateChanged: 'versions:reattach-state-changed',
 } as const
 
 export type CatalogSource = 'site' | 'github' | 'cache'
@@ -371,6 +374,11 @@ export interface VersionInstallResult {
 export interface DataReattachState {
   /** The App is running on separate data and the original can be reattached. */
   available: boolean
+  /**
+   * "Later" was pressed in some window during this launch. Kept in memory by
+   * main only, so the prompt comes back on the next launch.
+   */
+  promptDismissed: boolean
   /** The version that ran on separate data, e.g. 0.2.13. */
   separatedVersion?: string
   /** ISO 8601 time the original data was moved aside. */
@@ -405,4 +413,7 @@ export interface VersionsBridge {
   openBackupFolder: () => Promise<{ ok: boolean; error?: string }>
   getReattachState: () => Promise<DataReattachState>
   reattachData: () => Promise<DataReattachResult>
+  /** "Later": hides the prompt in every window for the rest of this launch. */
+  dismissReattachPrompt: () => Promise<void>
+  onReattachStateChanged: (cb: (state: DataReattachState) => void) => () => void
 }
