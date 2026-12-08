@@ -467,6 +467,16 @@ class TestContractExtensions:
         assert g["nodes"][1]["slot"]["params"] == {"doneWhen": "message", "n": 2}
         assert pg.derive_stages_from_graph(g, [st]) == [st]
 
+    def test_slot_category_model_effort_round_trip_and_blank_dropped(self):
+        st = stage("01", ["plan"])
+        st["slots"][0].update({"category": "Images", "model": "opus", "effort": "high"})
+        g = pg.derive_graph_from_stages([st])
+        slot = g["nodes"][1]["slot"]
+        assert (slot["category"], slot["model"], slot["effort"]) == ("Images", "opus", "high")
+        assert pg.derive_stages_from_graph(g, [st]) == [st]
+        g["nodes"][1]["slot"]["model"] = "  "
+        assert "model" not in pg.derive_stages_from_graph(g, [st])[0]["slots"][0]
+
     def test_set_stage_meta_writes_onto_the_derived_stage(self, tmp_path):
         s = StagesStore(tmp_path / PIPELINES_FILE)
         out = s.apply_graph_ops("default", [

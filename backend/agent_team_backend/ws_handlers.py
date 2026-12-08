@@ -15479,6 +15479,13 @@ for _name, _commander_handler in commander_ws.HANDLERS.items():
     handler(_name)(_commander_handler)
 
 
+# ── Task routing (task_routing.*) ──────────────────────────────────────────
+from . import task_routing_ws  # noqa: E402
+
+for _name, _task_routing_handler in task_routing_ws.HANDLERS.items():
+    handler(_name)(_task_routing_handler)
+
+
 # ── Group chats (group_chat.*) ─────────────────────────────────────────────
 from . import group_chat_ws  # noqa: E402
 

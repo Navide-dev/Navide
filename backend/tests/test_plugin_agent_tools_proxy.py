@@ -244,7 +244,10 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.55 account names (previous pin a284e17e…): the
 #: cli_usage description documents `accountName` and `accountEmail` on each
 #: per-account snapshot. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "2cda33efbcd107e0f7212cd5f309c2457e0c95a28956607b2c0aa749dd4c948a"
+#: Re-pinned for 0.2.55 task routing (previous pin 2cda33ef…): the
+#: stage_define description lists a slot's optional category, model and
+#: effort. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "1ff9d58b23a8fc6e1ca0a71f9b84e225986b77dbf9f7d5a7f93d608fd34afef2"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -550,7 +553,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned for 0.2.54 Windows E (previous pin 73836c68…): ui_invoke_result
 #: and the ui_invoke description, as for MAIN_TOOLS_LIST_SHA256.
 #: Re-pinned with MAIN for 0.2.55 account names (previous pin 4866f89a…).
-ACP_ON_TOOLS_LIST_SHA256 = "726f0fd4c915679f89de28db815ba3fdd6190c83ca685c982caf12dbb85c4020"
+#: Re-pinned with MAIN for 0.2.55 task routing (previous pin 726f0fd4…).
+ACP_ON_TOOLS_LIST_SHA256 = "a4052dbcd6a17ac5282215c7dd33569d807ec0785cfbbc636f90df10a08eb869"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

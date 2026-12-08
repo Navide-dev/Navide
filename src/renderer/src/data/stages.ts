@@ -31,6 +31,23 @@ export interface StageSlot {
   /** Values of the slot role's declarative properties (RoleProperty.name →
    *  value). Absent on slots written before properties existed. */
   params?: Record<string, string | number | boolean>
+  /** Task category: the step's pane opens on that category's pick from the
+   *  task routing table. A set model or effort overrides that field. */
+  category?: string
+  model?: string
+  effort?: string
+}
+
+/** Optional per-step pick fields, same key on the wire and in the app. */
+const SLOT_ROUTING_FIELDS = ['category', 'model', 'effort'] as const
+
+function slotRouting(s: Record<string, unknown>): Pick<StageSlot, 'category' | 'model' | 'effort'> {
+  const out: Pick<StageSlot, 'category' | 'model' | 'effort'> = {}
+  for (const key of SLOT_ROUTING_FIELDS) {
+    const value = s[key]
+    if (typeof value === 'string' && value.trim()) out[key] = value.trim()
+  }
+  return out
 }
 
 export interface Stage {
@@ -392,6 +409,7 @@ export function stageDefToFrontend(raw: Record<string, unknown>): Stage {
     ...(s.params && typeof s.params === 'object'
       ? { params: s.params as Record<string, string | number | boolean> }
       : {}),
+    ...slotRouting(s),
   }))
 
   // Backward compat: old format had default_agent + kickoff_prompt instead of slots
@@ -438,6 +456,7 @@ export function stageToBackend(s: Stage): Record<string, unknown> {
       kickoff_body: slot.kickoffBody,
       is_commander: slot.isCommander ?? false,
       ...(slot.params ? { params: slot.params } : {}),
+      ...slotRouting(slot as unknown as Record<string, unknown>),
     })),
   }
 }

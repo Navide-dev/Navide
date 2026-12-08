@@ -328,6 +328,41 @@ def app_probe() -> Probe:
     )
 
 
+# ── guidance for commanders ──────────────────────────────────────────────
+
+GUIDANCE = (
+    "Before opening a pane for a task, decide which of these categories it belongs to and open the "
+    "pane on that category's first usable pick (its CLI, model and account), in order. When the kind "
+    "of work changes partway, open a new pane for the new category the same way, hand it that part, "
+    "and have it report back to the pane that asked. A CLI, model or account named in the request "
+    "itself overrides the table."
+)
+
+
+def guidance(workspace_path: str) -> dict[str, Any] | None:
+    """The task routing table as a commander reads it — ``{rule, categories:
+    [{name, hint, layer, picks}]}`` — or None when no table is set, so an
+    answer that carries it reads exactly as before for a user without one.
+    Blocking (database reads)."""
+    rows = categories(read_global(), read_project(workspace_path))
+    return {"rule": GUIDANCE, "categories": rows} if rows else None
+
+
+def guidance_text(workspace_path: str) -> str:
+    """``guidance`` as kickoff lines; empty when no table is set."""
+    doc = guidance(workspace_path)
+    if doc is None:
+        return ""
+    lines = ["Task routing:", doc["rule"]]
+    for row in doc["categories"]:
+        picks = " → ".join(
+            " ".join(filter(None, (p["cli"], p.get("model", ""), f"account {p['account']}" if p.get("account") else "")))
+            for p in row["picks"]
+        )
+        lines.append(f"- {row['name']}" + (f" ({row['hint']})" if row["hint"] else "") + f": {picks}")
+    return "\n".join(lines)
+
+
 # ── storage ──────────────────────────────────────────────────────────────
 
 

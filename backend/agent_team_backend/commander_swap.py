@@ -31,7 +31,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from . import commander_service
+from . import cli_routing, commander_service
 from .commander_service import CommanderService
 from .commander_store import Commander, CommanderBody, CommanderInvalid, _check_account_id
 
@@ -187,6 +187,9 @@ def build_kickoff(
         lines += ["", f"Your previous body, pane {old_body.pane_id}, is {where}."]
     lines += ["", "Chats and schedules bound to you now reach this pane. "
               "Add what you learn with commander_memory_append."]
+    routing = cli_routing.guidance_text(c.workspaces[0] if c.workspaces else "")
+    if routing:
+        lines += ["", routing]
     return "\n".join(lines), truncated
 
 
@@ -268,7 +271,7 @@ def rollback(svc: CommanderService, record: SwapRecord) -> None:
 
 # ── the swap ───────────────────────────────────────────────────────────────
 
-Opener = Callable[[str, str, str, str, str], Awaitable[dict[str, Any]]]
+Opener = Callable[[str, str, str, str, str, str], Awaitable[dict[str, Any]]]
 PaneAction = Callable[[str, str, str], Awaitable[dict[str, Any]]]
 
 
@@ -279,12 +282,13 @@ def _host_ctx() -> Any:
     return SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(query_params=params)))
 
 
-async def _open_pane(agent_key: str, name: str, task: str, workspace: str, account_id: str) -> dict[str, Any]:
+async def _open_pane(agent_key: str, name: str, task: str, workspace: str, account_id: str,
+                     model: str) -> dict[str, Any]:
     from .mcp_server import server as mcp
 
-    # No model or effort: the new body runs on its account's default.
+    # No effort: the new body runs on the CLI's default for it.
     return await mcp.cli_open_agent(agent_key, name, task, _host_ctx(), workspace_path=workspace,
-                                    account=account_id)
+                                    model=model, account=account_id)
 
 
 async def _pane_action(workspace: str, action: str, pane_id: str) -> dict[str, Any]:
@@ -330,7 +334,10 @@ async def swap(
             build_kickoff, svc, c, old_body=old_body, old_label=labels.get(c.agent_key, c.agent_key),
             new_label=labels[agent_key], retire_old=retire_old,
         )
-        opened = await open_pane(agent_key, c.name, kickoff, workspace, account_id)
+        # The commander's model belongs to its CLI: kept on an account swap
+        # within the CLI (commit() keeps it too), dropped for another CLI.
+        model = c.model if agent_key == c.agent_key else ""
+        opened = await open_pane(agent_key, c.name, kickoff, workspace, account_id, model)
         new_pane = str(opened.get("pane_id") or "") if opened.get("ok") else ""
         if not new_pane:
             raise CommanderInvalid(f"the new pane did not open: {opened.get('error') or 'unknown error'}")
