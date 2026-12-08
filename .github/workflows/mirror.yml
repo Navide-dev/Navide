@@ -139,6 +139,8 @@ jobs:
         id: catalog_build
         if: env.WHATS_NEW_ONLY != 'true'
         continue-on-error: true
+        # About 110 small gh calls; a hung one must not hold the mirror job.
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -197,11 +199,16 @@ jobs:
         if: env.WHATS_NEW_ONLY != 'true' && env.REFRESH_LATEST == 'true' && steps.latest_guard.outputs.is_latest != 'false'
         run: |
           # latest/ is replaced wholesale: --delete drops the previous
-          # version's binaries so the prefix never mixes two releases.
+          # version's binaries so the prefix never mixes two releases. The
+          # catalog is excluded so --delete keeps the previous one until this
+          # release's replaces it below; without it a failed catalog build
+          # would leave the App no version list at all.
           aws s3 sync mirror "s3://${MIRROR_BUCKET}/releases/latest/" --delete \
-            --exclude '*' --include '*.yml' --content-type 'application/x-yaml' --no-progress
+            --exclude '*' --include '*.yml' --exclude release-catalog.json \
+            --content-type 'application/x-yaml' --no-progress
           aws s3 sync mirror "s3://${MIRROR_BUCKET}/releases/latest/" --delete \
-            --exclude '*.yml' --content-type 'application/octet-stream' --no-progress
+            --exclude '*.yml' --exclude release-catalog.json \
+            --content-type 'application/octet-stream' --no-progress
           aws cloudfront create-invalidation --distribution-id "${MIRROR_DISTRIBUTION}" \
             --paths '/releases/latest/*' --query Invalidation.Id --output text
 
@@ -275,6 +282,10 @@ jobs:
         run: |
           aws s3 cp release-catalog.json "s3://${MIRROR_BUCKET}/releases/${TAG}/release-catalog.json" \
             --content-type 'application/json' --no-progress
+          # A re-run (a boundary fixed between releases) replaces a copy
+          # CloudFront may still cache.
+          aws cloudfront create-invalidation --distribution-id "${MIRROR_DISTRIBUTION}" \
+            --paths "/releases/${TAG}/release-catalog.json" --query Invalidation.Id --output text
           # The GitHub copy only matters on the Latest release (the App's
           # fallback is releases/latest/download/), so a backfill run of an
           # old tag leaves that release's assets alone.
@@ -285,11 +296,25 @@ jobs:
               --paths '/releases/latest/release-catalog.json' --query Invalidation.Id --output text
             gh release upload "${TAG}" release-catalog.json --repo "${GITHUB_REPOSITORY}" --clobber
           fi
+          # Each copy is checked on its own, a few times while the
+          # invalidation lands; one failing never skips the other.
+          status=0
           check() {
-            curl -fsSL --retry 3 -o release-catalog.check.json "$1" && cmp -s release-catalog.json release-catalog.check.json
+            for attempt in 1 2 3 4 5; do
+              if curl -fsSL --retry 3 -o release-catalog.check.json "$1" && cmp -s release-catalog.json release-catalog.check.json; then
+                echo "$1 matches"
+                return 0
+              fi
+              [ "${attempt}" -lt 5 ] && sleep 15
+            done
+            echo "::warning::$1 does not serve the release-catalog.json just built"
+            return 1
           }
-          check "https://dl.navide.dev/releases/${TAG}/release-catalog.json"
-          if [ "${LATEST_REPLACED}" = true ]; then check "https://dl.navide.dev/releases/latest/release-catalog.json"; fi
+          check "https://dl.navide.dev/releases/${TAG}/release-catalog.json" || status=1
+          if [ "${LATEST_REPLACED}" = true ]; then
+            check "https://dl.navide.dev/releases/latest/release-catalog.json" || status=1
+          fi
+          exit "${status}"
 
       - name: Warn when release-catalog.json was not published
         if: steps.catalog_build.outcome == 'failure' || steps.catalog_publish.outcome == 'failure'

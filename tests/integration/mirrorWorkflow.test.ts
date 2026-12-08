@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { parse } from 'yaml'
+import { isWindows } from '../../src/shared/osplat'
 
 describe('mirror workflow', () => {
   const workflow = parse(readFileSync('.github/workflows/mirror.yml', 'utf8'))
@@ -80,6 +84,53 @@ describe('mirror workflow', () => {
     for (const id of ['catalog_build', 'catalog_publish']) expect(warn.if).toContain(id)
     expect(warn.run).toContain('::warning::')
     expect(workflow.jobs.mirror.steps[0].with['sparse-checkout']).toContain('src/shared')
+  })
+
+  it('bounds the catalog build and keeps it out of the latest/ sync', () => {
+    const build = steps[indexOf('Build release-catalog.json')] as { 'timeout-minutes'?: number }
+    expect(build['timeout-minutes']).toBe(5)
+    // --delete would otherwise remove latest/'s catalog before this release's
+    // is built, leaving the App with no list at all when the build fails.
+    const replace = steps[indexOf('Replace releases/latest/')] as { run: string }
+    const syncs = replace.run.split('aws s3 sync').slice(1)
+    expect(syncs).toHaveLength(2)
+    for (const sync of syncs) expect(sync.split('\n\n')[0]).toMatch(/--exclude release-catalog\.json/)
+  })
+
+  it.skipIf(isWindows())('publishes the catalog: invalidates the tag copy and runs every check', () => {
+    const publish = steps[indexOf('Publish release-catalog.json')] as { run: string }
+    const root = mkdtempSync(join(tmpdir(), 'navide-mirror-catalog-'))
+    try {
+      const log = join(root, 'calls.log')
+      writeFileSync(join(root, 'step.sh'), publish.run)
+      writeFileSync(join(root, 'release-catalog.json'), '{}\n')
+      for (const tool of ['aws', 'gh', 'sleep']) {
+        writeFileSync(join(root, tool), `#!/usr/bin/env bash\necho "${tool} $*" >> "${log}"\n`)
+      }
+      // The tag copy is served stale (CloudFront), latest/ serves the new one.
+      writeFileSync(join(root, 'curl'), `#!/usr/bin/env bash
+echo "curl $*" >> "${log}"
+while [ "$#" -gt 1 ]; do [ "$1" = -o ] && out="$2"; shift; done
+case "$1" in */v0.2.55/*) echo stale > "$out" ;; *) cp release-catalog.json "$out" ;; esac
+`)
+      for (const tool of ['aws', 'gh', 'sleep', 'curl']) chmodSync(join(root, tool), 0o755)
+      const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', 'step.sh'], {
+        cwd: root,
+        encoding: 'utf8',
+        env: {
+          ...process.env, PATH: `${root}:${process.env.PATH}`, TAG: 'v0.2.55', MIRROR_BUCKET: 'bucket',
+          MIRROR_DISTRIBUTION: 'DIST', LATEST_REPLACED: 'true', GITHUB_REPOSITORY: 'o/r', GITHUB_STEP_SUMMARY: join(root, 'summary'),
+        },
+      })
+      const calls = readFileSync(log, 'utf8')
+      expect(calls).toContain('--paths /releases/v0.2.55/release-catalog.json')
+      expect(calls).toMatch(/curl .*\/releases\/latest\/release-catalog\.json/)
+      // The stale tag copy is retried, then reported; latest/ is still checked.
+      expect(calls.match(/curl .*\/releases\/v0\.2\.55\/release-catalog\.json/g)?.length).toBeGreaterThan(1)
+      expect(result.status).toBe(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('republishes only whats-new.json on a whats_new_only run', () => {

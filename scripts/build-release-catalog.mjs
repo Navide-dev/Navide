@@ -159,8 +159,12 @@ export function buildCatalog({ releases, manifests, boundaries, generatedAt, tag
   }
 }
 
+// One call never takes this long; a hung one fails the build instead of
+// holding the mirror job until its step timeout.
+const GH_TIMEOUT_MS = 60_000
+
 function gh(args) {
-  return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: GH_TIMEOUT_MS })
 }
 
 function fetchReleases() {
