@@ -14,6 +14,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { backup as sqliteBackup, DatabaseSync } from 'node:sqlite'
+import { isMac, isWindows } from '../../shared/osplat'
 
 /**
  * The full backup taken before switching to another App version.
@@ -107,7 +108,7 @@ function samePath(a: string, b: string): boolean {
   if (ra === rb) return true
   // macOS and Windows file systems are case-insensitive by default, which is
   // why userData "agent-team" and the backend's "Agent-Team" are one dir there.
-  if (process.platform === 'darwin' || process.platform === 'win32') {
+  if (isMac() || isWindows()) {
     if (ra.toLowerCase() !== rb.toLowerCase()) return false
     try {
       const sa = statSync(ra)

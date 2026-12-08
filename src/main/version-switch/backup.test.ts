@@ -295,8 +295,7 @@ describe('createVersionSwitchBackup', () => {
       freeBytes: PLENTY,
     })
     expect(hashTree(sources.dataDir)).toBe(before)
-    if (result.ok) expect(countRows(join(result.dir, 'data', 'navide.db'))).toBe(50)
-    else expect(result.code).toBe('failed')
+    expect(result).toMatchObject({ ok: false, code: 'failed' })
   })
 
   it('names the project whose database could not be read', async () => {

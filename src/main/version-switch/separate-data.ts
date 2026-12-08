@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
+import { isMac, isWindows } from '../../shared/osplat'
 
 /**
  * Separate data for a red version: before the older App starts, the current
@@ -35,7 +36,7 @@ function sameDir(a: string, b: string, exists: (path: string) => boolean): boole
   if (ra === rb) return true
   // Case-insensitive file systems (macOS, Windows): userData "agent-team" is
   // the backend's "Agent-Team".
-  return (process.platform === 'darwin' || process.platform === 'win32') && ra.toLowerCase() === rb.toLowerCase() && exists(rb)
+  return (isMac() || isWindows()) && ra.toLowerCase() === rb.toLowerCase() && exists(rb)
 }
 
 export function planSeparation(

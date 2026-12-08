@@ -1,0 +1,342 @@
+import {
+  type CatalogListResult,
+  type CatalogPlatform,
+  type DataReattachResult,
+  type DataReattachState,
+  type ReleaseCatalog,
+  type VersionInstallFailure,
+  type VersionInstallProgress,
+  type VersionInstallRequest,
+  type VersionInstallResult,
+} from '../../shared/releaseCatalog'
+import { holdAutoDownload, restoreAutoDownloadIfReturned } from './auto-download-hold'
+import { backupRootFor, createVersionSwitchBackup, pruneVersionSwitchBackups } from './backup'
+import { loadReleaseCatalog, type FetchText } from './catalog-source'
+import { downloadVerifiedInstaller, type FetchStream } from './download'
+import { reconcileSwitchOutcome } from './reconcile'
+import { planReattach, planSeparation } from './separate-data'
+import { readSwitchRecord, switchRecordPathFor, updateSwitchRecord } from './switch-record'
+import type { InstallStep, ScriptJob } from './switch-script'
+
+/**
+ * "Install another version", end to end: list, back up, download and verify,
+ * then hand the rest to the post-quit script and quit. Electron-free; the IPC
+ * layer (ipc.ts) supplies the platform pieces.
+ */
+
+/** How the running App was installed, which decides how another version can replace it. */
+export type InstallShape =
+  | { type: 'mac-bundle'; bundlePath: string; teamId: string }
+  | { type: 'nsis' }
+  | { type: 'appimage'; target: string }
+  /** dev runs, .deb installs: installers are only downloaded and shown. */
+  | { type: 'none' }
+
+export interface VersionSwitchDeps {
+  currentVersion: string
+  platform: CatalogPlatform | null
+  env: Record<string, string | undefined>
+  dataDir: string
+  userDataDir: string
+  cliProfilesDir: string
+  /** Small login files outside the profiles dir, e.g. ~/.claude.json. */
+  extraLoginFiles: string[]
+  /** userData/updater-settings.json */
+  updaterSettingsFile: string
+  /** Where verified installers are saved. */
+  downloadDir: string
+  catalogCachePath: string
+  listWorkspaces: () => Promise<string[]>
+  fetchText: FetchText
+  fetchStream: FetchStream
+  freeBytes?: (path: string) => number
+  installShape: InstallShape
+  appPid: number
+  relaunchArgv: string[]
+  /** Writes the script for this job and starts it detached. */
+  launchScript: (job: ScriptJob) => void
+  quitApp: () => void
+  /** True when the data dir or the backups sit in a synced folder. */
+  inSyncedFolder: (path: string) => boolean
+  revealFile: (path: string) => void
+  openFolder: (path: string) => Promise<string>
+  emitProgress: (progress: VersionInstallProgress) => void
+  emitReattachState: (state: DataReattachState) => void
+  now: () => Date
+  newJobId: () => string
+}
+
+export interface VersionSwitchService {
+  startup: () => void
+  list: (options?: { refresh?: boolean }) => Promise<CatalogListResult>
+  install: (request: VersionInstallRequest) => Promise<VersionInstallResult>
+  cancelInstall: () => { ok: boolean }
+  openBackupFolder: () => Promise<{ ok: boolean; error?: string }>
+  getReattachState: () => DataReattachState
+  dismissReattachPrompt: () => void
+  /** Resolves once the reattach is scheduled; `afterReply` then broadcasts and quits. */
+  reattachData: () => { result: DataReattachResult; afterReply: () => void }
+}
+
+const WAIT_FOR_EXIT_SECONDS = 120
+
+function stampOf(date: Date): string {
+  return date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
+}
+
+export function createVersionSwitchService(deps: VersionSwitchDeps): VersionSwitchService {
+  const recordPath = switchRecordPathFor(deps.dataDir)
+  const outcomePath = recordPath.replace(/\.json$/, '-outcome.json')
+  const backupRoot = backupRootFor(deps.dataDir)
+  let catalog: ReleaseCatalog | null = null
+  let busy = false
+  let controller: AbortController | null = null
+  let promptDismissed = false
+
+  const reattachState = (): DataReattachState => {
+    const record = readSwitchRecord(recordPath)
+    const separated = record.separated
+    const state: DataReattachState = {
+      available: Boolean(separated && separated.version !== deps.currentVersion),
+      promptDismissed,
+    }
+    if (separated) {
+      state.separatedVersion = separated.version
+      state.separatedAt = separated.at
+    }
+    if (record.lastSwitchFailure) state.lastSwitchFailure = record.lastSwitchFailure
+    return state
+  }
+
+  const list = async (options: { refresh?: boolean } = {}): Promise<CatalogListResult> => {
+    const base = {
+      currentVersion: deps.currentVersion,
+      platform: deps.platform,
+      backupInSyncedFolder: deps.inSyncedFolder(deps.dataDir) || deps.inSyncedFolder(backupRoot),
+    }
+    if (catalog && !options.refresh) return { ok: true, catalog, source: 'site', ...base }
+    const loaded = await loadReleaseCatalog({
+      env: deps.env,
+      fetchText: deps.fetchText,
+      cachePath: deps.catalogCachePath,
+    })
+    if (loaded.catalog) catalog = loaded.catalog
+    return { ...loaded, ...base }
+  }
+
+  const install = async (request: VersionInstallRequest): Promise<VersionInstallResult> => {
+    const version = request.version
+    const progress = (p: Omit<VersionInstallProgress, 'version'>): void => deps.emitProgress({ version, ...p })
+    const failed = (failure: VersionInstallFailure, message?: string, extra: Partial<VersionInstallResult> = {}): VersionInstallResult => {
+      progress({ phase: 'failed', failure, message, blockedWorkspace: extra.blockedWorkspace })
+      return { ok: false, failure, message, ...extra }
+    }
+
+    if (busy) return { ok: false, failure: 'busy' }
+    busy = true
+    controller = new AbortController()
+    try {
+      if (!catalog) await list()
+      const release = catalog?.releases.find((r) => r.version === version)
+      if (!release || version === deps.currentVersion) return failed('unknown-version')
+      const asset = deps.platform ? release.assets[deps.platform] : undefined
+      if (!asset) return failed('no-installer-for-platform')
+      if (release.grade === 'red' && request.acknowledgedRisk !== true) return failed('not-acknowledged')
+      const manual = asset.install === 'manual' || deps.installShape.type === 'none'
+
+      if (!manual) {
+        progress({ phase: 'backing-up' })
+        const workspaces = await deps.listWorkspaces()
+        const backup = await createVersionSwitchBackup({
+          sources: {
+            dataDir: deps.dataDir,
+            userDataDir: deps.userDataDir,
+            workspaceDirs: workspaces,
+            loginRoots: [deps.cliProfilesDir, ...deps.extraLoginFiles],
+          },
+          backupRoot,
+          fromVersion: deps.currentVersion,
+          toVersion: version,
+          now: deps.now(),
+          extraBytes: asset.size,
+          freeBytes: deps.freeBytes,
+        })
+        if (!backup.ok) {
+          if (backup.code === 'insufficient-space') return failed('insufficient-space')
+          if (backup.workspace) return failed('project-database-busy', backup.message, { blockedWorkspace: backup.workspace })
+          return failed('backup-failed', backup.message)
+        }
+      }
+
+      progress({ phase: 'downloading', percent: 0, transferredBytes: 0, totalBytes: asset.size })
+      const download = await downloadVerifiedInstaller({
+        version,
+        asset,
+        destDir: deps.downloadDir,
+        fetchStream: deps.fetchStream,
+        freeBytes: deps.freeBytes,
+        signal: controller.signal,
+        onProgress: (p) =>
+          progress({
+            phase: 'downloading',
+            percent: Math.floor((p.transferredBytes / p.totalBytes) * 100),
+            transferredBytes: p.transferredBytes,
+            totalBytes: p.totalBytes,
+          }),
+      })
+      if (!download.ok) {
+        if (download.cancelled) {
+          progress({ phase: 'cancelled' })
+          return { ok: false, message: 'cancelled' }
+        }
+        return failed(download.failure, download.message)
+      }
+      progress({ phase: 'verifying', percent: 100 })
+
+      if (manual) {
+        deps.revealFile(download.path)
+        progress({ phase: 'revealed' })
+        return { ok: true, revealedPath: download.path }
+      }
+
+      const step = installStepFor(deps.installShape, download.path)
+      if (!step) return failed('install-failed', 'this install cannot replace itself')
+
+      const now = deps.now()
+      const moves =
+        release.grade === 'red'
+          ? planSeparation(
+              {
+                dataDir: deps.dataDir,
+                userDataDir: deps.userDataDir,
+                cliProfilesDir: deps.cliProfilesDir,
+                workspaceDirs: await deps.listWorkspaces(),
+              },
+              stampOf(now),
+            )
+          : []
+      if (moves.length > 0) progress({ phase: 'separating-data' })
+
+      const jobId = deps.newJobId()
+      updateSwitchRecord(recordPath, (record) => ({
+        ...record,
+        pendingJob: { id: jobId, kind: 'install', version, moves, at: now.toISOString() },
+      }))
+
+      progress({ phase: 'installing' })
+      try {
+        deps.launchScript({
+          jobId,
+          kind: 'install',
+          appPid: deps.appPid,
+          version,
+          moves,
+          outcomePath,
+          waitSeconds: WAIT_FOR_EXIT_SECONDS,
+          install: step,
+          relaunch: deps.relaunchArgv,
+        })
+      } catch (error) {
+        updateSwitchRecord(recordPath, (record) => {
+          const next = { ...record }
+          delete next.pendingJob
+          return next
+        })
+        return failed('install-failed', error instanceof Error ? error.message : String(error))
+      }
+      // After the script is running, so a launch failure leaves nothing to undo.
+      holdAutoDownload({ settingsFile: deps.updaterSettingsFile, recordPath, targetVersion: version, now })
+      progress({ phase: 'restarting' })
+      deps.quitApp()
+      return { ok: true }
+    } finally {
+      busy = false
+      controller = null
+    }
+  }
+
+  return {
+    startup() {
+      reconcileSwitchOutcome({ recordPath, outcomePath })
+      restoreAutoDownloadIfReturned({
+        settingsFile: deps.updaterSettingsFile,
+        recordPath,
+        currentVersion: deps.currentVersion,
+      })
+      pruneVersionSwitchBackups(backupRoot, deps.now())
+    },
+    list,
+    install,
+    cancelInstall() {
+      if (!controller) return { ok: false }
+      controller.abort()
+      return { ok: true }
+    },
+    async openBackupFolder() {
+      const error = await deps.openFolder(backupRoot)
+      return error ? { ok: false, error } : { ok: true }
+    },
+    getReattachState: reattachState,
+    dismissReattachPrompt() {
+      promptDismissed = true
+      deps.emitReattachState(reattachState())
+    },
+    reattachData() {
+      const record = readSwitchRecord(recordPath)
+      const separated = record.separated
+      if (!separated || separated.version === deps.currentVersion) {
+        return { result: { ok: false, error: 'nothing to reattach' }, afterReply: () => {} }
+      }
+      const now = deps.now()
+      const plan = planReattach(separated.moves, { version: separated.version, stamp: stampOf(now) })
+      const jobId = deps.newJobId()
+      try {
+        updateSwitchRecord(recordPath, (r) => ({
+          ...r,
+          pendingJob: { id: jobId, kind: 'reattach', version: separated.version, moves: plan.moves, at: now.toISOString() },
+        }))
+        deps.launchScript({
+          jobId,
+          kind: 'reattach',
+          appPid: deps.appPid,
+          version: separated.version,
+          moves: plan.moves,
+          outcomePath,
+          waitSeconds: WAIT_FOR_EXIT_SECONDS,
+          install: null,
+          relaunch: deps.relaunchArgv,
+        })
+      } catch (error) {
+        updateSwitchRecord(recordPath, (r) => {
+          const next = { ...r }
+          delete next.pendingJob
+          next.lastSwitchFailure = { version: separated.version, failure: 'separate-data-failed', at: now.toISOString() }
+          return next
+        })
+        const message = error instanceof Error ? error.message : String(error)
+        return { result: { ok: false, error: message }, afterReply: () => deps.emitReattachState(reattachState()) }
+      }
+      return {
+        result: { ok: true, keptSeparatePath: plan.keptSeparatePath },
+        afterReply: () => {
+          deps.emitReattachState(reattachState())
+          deps.quitApp()
+        },
+      }
+    },
+  }
+}
+
+export function installStepFor(shape: InstallShape, file: string): InstallStep | null {
+  switch (shape.type) {
+    case 'mac-bundle':
+      return { type: 'mac-zip', zip: file, bundlePath: shape.bundlePath, teamId: shape.teamId }
+    case 'nsis':
+      return { type: 'command', argv: [file, '--updated', '/S', '--force-run'] }
+    case 'appimage':
+      return { type: 'appimage', file, target: shape.target }
+    case 'none':
+      return null
+  }
+}
+
