@@ -35,10 +35,12 @@ class Resolved:
     """What to send and what to report: ``pin`` is the explicit profile id for
     the spawn ("" = none, the old payload), ``mode`` what was asked for."""
 
-    def __init__(self, mode: str, pin: str = "", advisory: str = "") -> None:
+    def __init__(self, mode: str, pin: str = "", advisory: str = "", api_key: bool = False) -> None:
         self.mode = mode
         self.pin = pin
         self.advisory = advisory
+        # The pin is an API key account: the pane runs on that key alone.
+        self.api_key = api_key
 
 
 def _refusal(error_code: str, error: str) -> dict[str, Any]:
@@ -65,7 +67,7 @@ def _signed_in(slot_id: str) -> bool:
 def resolve(agent_key: str, account: str, caller_pane_id: str, caller_agent_key: str) -> Resolved | dict[str, Any]:
     """The pin for a cli_open_agent spawn, or a refusal dict for an account
     that cannot be used. ``caller_pane_id`` is "" for a caller with no pane."""
-    from agent_team_backend import app
+    from agent_team_backend import api_key_accounts, app
 
     asked = (account or "").strip()
     if asked in ("", INHERIT):
@@ -100,13 +102,13 @@ def resolve(agent_key: str, account: str, caller_pane_id: str, caller_agent_key:
         return _refusal("unknown-profile", f'no account "{asked}"; cli_accounts_list lists them')
     if row.get("agentKey") != agent_key:
         return _refusal("vendor-mismatch", f'account "{asked}" belongs to {row.get("agentKey")}, not {agent_key}')
+    if api_key_accounts.is_api_key(row):
+        return _api_key_pin(agent_key, asked, row)
     if agent_key != FOLDER_AGENT:
         return _refusal("unsupported", (
             f"{agent_key} panes all run on its live login; only claude can run one pane on another "
             "account. Use account \"active\", or cli_account_switch to change the live login"
         ))
-    if row.get("authKind") == "api-key":
-        return _refusal("unsupported", f'account "{asked}" is an API key account; only the user chooses to spend it')
     if asked == live:
         # The live login already is that account: a pin would only stop the
         # pane following a later switch, which nobody asked for.
@@ -119,12 +121,45 @@ def resolve(agent_key: str, account: str, caller_pane_id: str, caller_agent_key:
     return Resolved(asked, pin=asked)
 
 
+#: Where an agent is told the user can allow a key (the key's own page).
+ALLOW_AGENTS_HINT = (
+    'ask the user to turn on "Allow agents to open panes with this key" for it in '
+    "Settings → Accounts"
+)
+
+
+def api_key_not_allowed(profile_id: str) -> str:
+    """The refusal text for a key whose allowAgents is off."""
+    return f'account "{profile_id}" is an API key account agents may not use; {ALLOW_AGENTS_HINT}'
+
+
+def _api_key_pin(agent_key: str, asked: str, row: dict[str, Any]) -> Resolved | dict[str, Any]:
+    """An API key account: a key spends money, so only one the user allowed
+    (allowAgents). It is pinned to the new pane alone where the key can reach
+    one pane: claude's own folder (helper), the pane's own config dir or its
+    environment."""
+    from agent_team_backend import api_key_accounts
+    from agent_team_backend.cli_vendors.base import API_KEY_HELPER
+
+    if not api_key_accounts.agents_may_use(row):
+        return _refusal("unsupported", api_key_not_allowed(asked))
+    spec = api_key_accounts.delivery(agent_key)
+    if getattr(spec, "method", "") == API_KEY_HELPER or getattr(spec, "per_pane", False):
+        return Resolved(asked, pin=asked, api_key=True)
+    return _refusal("unsupported", (
+        f"a {agent_key} API key cannot run in one pane only; make it {agent_key}'s live login with "
+        f'cli_account_switch, then open the pane with account "active"'
+    ))
+
+
 def report(resolved: Resolved, new_pane_id: str, agent_key: str) -> dict[str, Any]:
     """cli_open_agent's `account` answer, read back from the pane that opened:
     {mode, profile_id, runs_on, fixed}. `fixed` is the renderer's own rule for
     a pane spawned with a pin it can run in: it no longer follows a switch."""
     from agent_team_backend import app
 
+    if resolved.api_key:
+        return {"mode": resolved.mode, "profile_id": resolved.pin, "runs_on": "api-key", "fixed": True}
     in_dir = _account_dir_of(new_pane_id) if new_pane_id else ""
     if in_dir:
         return {"mode": resolved.mode, "profile_id": in_dir, "runs_on": "account-dir", "fixed": True}

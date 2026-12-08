@@ -4426,6 +4426,8 @@ class ChannelManager:
                 lines.append(account_menu.text(lang, "fixed", count=menu.fixed_count))
             lines.append(account_menu.text(lang, "audited"))
             return "\n".join(lines)
+        if status == "switched-pane":
+            return "\n".join([account_menu.text(lang, "ok_pane", to=to_shown), account_menu.text(lang, "audited")])
         if status == "queued":
             waiting = result.get("waiting")
             count = waiting if isinstance(waiting, int) and not isinstance(waiting, bool) else "?"

@@ -1456,10 +1456,15 @@ async def cli_open_agent(
     has a folder of its own) and have signed in inside its own folder
     ("needs-user": the user signs it
     in through cli_account_sign_in with mode "folder"). Naming the live
-    account is the same as "active". This never switches the live login and
+    account is the same as "active". An API key account (cli_accounts_list
+    authKind "api-key") spends money, so it opens only when the user allowed
+    agents to use it (allowAgents true; otherwise "unsupported", and the
+    error says where the user turns it on), and only for a CLI whose key can
+    reach one pane ("unsupported" otherwise); the new pane alone runs on that
+    key. This never switches the live login and
     never moves another pane. When you passed `account`, or the pane opened
     on an account other than the live login, the answer carries `account`:
-    {mode, profile_id, runs_on: "account-dir"|"live", fixed}, for a CLI
+    {mode, profile_id, runs_on: "account-dir"|"live"|"api-key", fixed}, for a CLI
     Navide keeps accounts for. Ignored with `pane_id`, which reopens a pane
     on its own.
 
@@ -12647,7 +12652,21 @@ async def cli_failover_state(ctx: Context, agent: str = "") -> dict[str, Any]:
 #: file holds about it, nothing read from its credentials.
 _ACCOUNT_FIELDS = ("id", "agentKey", "name", "scope", "createdAt")
 # Says which kind an account is, so an agent can tell a key that costs money.
-_ACCOUNT_FIELDS = (*_ACCOUNT_FIELDS, "authKind")
+_ACCOUNT_FIELDS = (*_ACCOUNT_FIELDS, "authKind", "allowAgents")
+#: authKind of an account signed in with a login (the store leaves it unset).
+_LOGIN_AUTH_KIND = "login"
+
+
+def _account_kind(row: dict[str, Any]) -> dict[str, Any]:
+    """authKind for every account ("login" or "api-key") and, for an API key,
+    allowAgents: whether the user lets agents open panes on it."""
+    from agent_team_backend import api_key_accounts
+
+    if not api_key_accounts.is_api_key(row):
+        return {"authKind": _LOGIN_AUTH_KIND}
+    return {"authKind": row["authKind"], "allowAgents": api_key_accounts.agents_may_use(row)}
+
+
 #: The built-in Default row's id (cli_profiles' DEFAULT_SLOT_ID).
 _DEFAULT_ACCOUNT_ID = "__default__"
 
@@ -12676,10 +12695,13 @@ async def cli_accounts_list(ctx: Context, agent: str = "", include_panes: bool =
     paneCounts}, plus `agent` when a filter was applied and `panes` when
     include_panes is true.
       - `accounts` is every account row the user added: {id, agentKey, name,
-        email?, scope?, createdAt}. `scope` is the provider an account of a
-        multi-provider CLI is bound to. `email` is the email the account is
-        signed in with, when it can be read without touching a credential
-        (claude only) — so an "Account N" row still says whose it is.
+        email?, scope?, createdAt, authKind, allowAgents?}. `scope` is the
+        provider an account of a multi-provider CLI is bound to. `email` is
+        the email the account is signed in with, when it can be read without
+        touching a credential (claude only) — so an "Account N" row still says
+        whose it is. `authKind` is "login" or "api-key" (billed per use); an
+        API key row's `allowAgents` says whether the user lets agents open
+        panes on it (cli_open_agent `account`, cli_account_switch).
       - `defaultEmails` maps a vendor to the email its Default row is signed
         in with, under the same rule.
       - `active` maps a vendor to the account its CLI runs on now:
@@ -12734,6 +12756,8 @@ async def cli_accounts_list(ctx: Context, agent: str = "", include_panes: bool =
         {**_pick(row, _ACCOUNT_FIELDS), **({"email": email} if email else {})}
         for row, email in zip(rows, row_emails)
     ]
+    for account in result["accounts"]:
+        account.update(_account_kind(account))
     result["active"] = {
         key: str(value or _DEFAULT_ACCOUNT_ID)
         for key, value in (doc.get("defaults") or {}).items() if wanted(key)
@@ -12905,6 +12929,33 @@ def _account_store_name(profile_id: str) -> str | None:
     return str(profile.get("name") or "") or None if isinstance(profile, dict) else None
 
 
+def _api_key_switch_refusal(
+    agent_key: str, profile_id: str, profile: dict[str, Any], target_pane: str,
+) -> tuple[str, str] | None:
+    """Why a switch onto an API key account is refused, as (status, error), or
+    None when it may go ahead. A key spends money: only one the user allowed
+    agents to use (allowAgents), and only the way its CLI can run it — a
+    claude key per pane, a slot key (codex) as the live login."""
+    from agent_team_backend import api_key_accounts
+    from agent_team_backend.cli_vendors.base import API_KEY_CONFIG_FILE, API_KEY_HELPER
+    from agent_team_backend.mcp_server import open_agent_account
+
+    if not api_key_accounts.agents_may_use(profile):
+        return "api-key-account", open_agent_account.api_key_not_allowed(profile_id)
+    method = getattr(api_key_accounts.delivery(agent_key), "method", "")
+    if method == API_KEY_HELPER and target_pane:
+        return None
+    if method == API_KEY_CONFIG_FILE and not target_pane:
+        return None
+    if method == API_KEY_HELPER:
+        how = f"a {agent_key} API key runs per pane: pass pane_id to move one pane onto it"
+    elif method == API_KEY_CONFIG_FILE:
+        how = f"a {agent_key} API key becomes the live login of every {agent_key} pane: leave pane_id out"
+    else:
+        how = f"a {agent_key} API key is not switched to"
+    return "unsupported", f'{how}, or open a new pane on it with cli_open_agent(account="{profile_id}")'
+
+
 async def request_account_switch(
     agent_key: str,
     profile_id: str,
@@ -12999,11 +13050,12 @@ async def request_account_switch(
         }
     from agent_team_backend import api_key_accounts
 
-    if api_key_accounts.is_api_key(await asyncio.to_thread(_app_store_get, profile_id)):
-        return {
-            **await settle("api-key-account"),
-            "error": "this is an API key account; only the user chooses to spend it",
-        }
+    target_profile = await asyncio.to_thread(_app_store_get, profile_id)
+    if api_key_accounts.is_api_key(target_profile):
+        refusal = _api_key_switch_refusal(agent_key, profile_id, target_profile, target_pane)
+        if refusal is not None:
+            code, error = refusal
+            return {**await settle(code), "error": error}
     switch_args: dict[str, Any] = {
         "agentKey": agent_key, "profileId": profile_id, "reason": reason,
         "reasonTruncated": reason_truncated, "requestId": request_id,
@@ -13123,8 +13175,11 @@ async def cli_account_switch(
 
     agent is the vendor key ("claude", "codex", ...); profile_id is an
     account of that vendor as cli_accounts_list lists it, "__default__" for
-    the built-in Default. Only a CLI pane can call it. API key accounts are
-    the user's to choose ("api-key-account").
+    the built-in Default. Only a CLI pane can call it. An API key account
+    (authKind "api-key") spends money: it is refused ("api-key-account")
+    unless the user allowed agents to use it (allowAgents true, turned on in
+    Settings → Accounts). A claude key moves one pane (pass pane_id); a codex
+    key becomes the live login (no pane_id); anything else is "unsupported".
 
     Returns {ok: true, status, agent, profile_id, from, to, request_id}:
     status "switched", "switched-signed-out" (the account switched to has no
