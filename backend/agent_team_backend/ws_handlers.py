@@ -51,7 +51,6 @@ from . import (
     webhook_service,
 )
 from .cli_vendors.codex import command_with_resume_id as codex_command_with_resume_id
-from .cli_vendors.base import API_KEY_ENV
 from .cli_vendors.registry import VENDORS as CLI_VENDORS
 from .cli_vendors.registry import vendor as cli_vendor
 from .ipc import make_error, make_event, make_response
@@ -3220,6 +3219,24 @@ def _running_home_terminals(profile_id: str) -> list[str]:
     return running
 
 
+def _running_api_key_terminals(profile_id: str) -> list[str]:
+    """Terminal ids of the live panes running by themselves on ``profile_id``'s
+    API key (``api_key_accounts.PANE_KEY_METADATA_KEY``)."""
+    from . import api_key_accounts, app
+
+    running: list[str] = []
+    for tid, owner in list(app._PTY_OWNERS.items()):
+        lookup = getattr(getattr(owner, "terminals", None), "get", None)
+        term = lookup(tid) if callable(lookup) else None
+        if (
+            term is not None
+            and not getattr(term, "closed", False)
+            and getattr(term, "metadata", {}).get(api_key_accounts.PANE_KEY_METADATA_KEY) == profile_id
+        ):
+            running.append(tid)
+    return running
+
+
 def _running_account_dir_terminals(profile_id: str) -> list[str]:
     """Terminal ids of the live panes running on ``profile_id``'s own claude
     config dir (``ACCOUNT_DIR_METADATA_KEY``)."""
@@ -3533,15 +3550,14 @@ async def cli_profiles_set_pane_default(
     signed in inside its config dir can be chosen; ``profile_id`` null/""
     clears the choice so new panes follow the live credential again.
 
-    A CLI that takes its API key from the pane's environment accepts its API
-    key accounts here too: the key goes into each new pane's environment."""
+    A CLI that can give one pane its own API key (its environment or its own
+    config dir) accepts its API key accounts here too."""
     from . import api_key_accounts, app
 
     agent_key = str(payload.get("agent_key") or "")
     profile_id = str(payload.get("profile_id") or "")
     delivery = api_key_accounts.delivery(agent_key)
-    env_keys = delivery is not None and delivery.method == API_KEY_ENV
-    if agent_key != "claude" and not env_keys:
+    if agent_key != "claude" and not (delivery is not None and delivery.per_pane):
         await session.send_json(make_error(
             msg_id, msg_type, "BAD_REQUEST",
             f"per-account config dirs are claude-only, not {agent_key!r}",
@@ -9836,7 +9852,7 @@ async def _terminal_create_impl(
     for key in ("quota_transaction_id", "quota_original_pane_id", "credential_epoch",
                 "credential_store_verified", "credential_store_id", "credential_store_error",
                 "credential_launch_term_id", "guard_pane_token",
-                ACCOUNT_DIR_METADATA_KEY, "account_dir_login",
+                ACCOUNT_DIR_METADATA_KEY, "account_dir_login", "api_key_profile_id",
                 pane_config_fingerprint.METADATA_KEY):
         metadata.pop(key, None)
     agent_key = payload.get("agent_key") or ""
@@ -10192,6 +10208,29 @@ async def _terminal_create_impl(
             metadata["session_home_id"] = session_home.name
         # else: session lives in the real ~/.codex — resume with the
         # default env so codex can find it.
+        if env.get("CODEX_HOME") and not is_login:
+            # An API key account chosen for this pane goes into its own
+            # CODEX_HOME only; any other pane keeps the shared login.
+            from . import api_key_accounts
+
+            pane_home = Path(env["CODEX_HOME"])
+            try:
+                key_slot = await vault_to_thread(functools.partial(
+                    api_key_accounts.pane_key_for_spawn, "codex", metadata.get("profile_id"), pane_home,
+                    resuming=bool(resume_id),
+                ))
+                if await vault_to_thread(api_key_accounts.apply_pane_key, "codex", pane_home, key_slot):
+                    await asyncio.to_thread(app.codex_home_manager.relink_shared, pane_home)
+            except api_key_accounts.ApiKeyError as err:
+                await session.send_json(make_error(
+                    msg_id, msg_type, "API_KEY_UNAVAILABLE", err.message,
+                    {"agent_key": agent_key, "profile_id": str(metadata.get("profile_id") or "")},
+                ))
+                await _reclaim_codex_home(str(transaction.get("codex_home_id") or ""))
+                return
+            if key_slot:
+                metadata["profile_id"] = key_slot
+                metadata[api_key_accounts.PANE_KEY_METADATA_KEY] = key_slot
         if env.get("CODEX_HOME"):
             await _watch_codex_home_sessions(Path(env["CODEX_HOME"]))
         if not is_login:
@@ -10215,7 +10254,10 @@ async def _terminal_create_impl(
         from . import api_key_accounts
 
         try:
-            env.update(await vault_to_thread(api_key_accounts.pane_env, agent_key, metadata.get("profile_id")))
+            key_env = await vault_to_thread(api_key_accounts.pane_env, agent_key, metadata.get("profile_id"))
+            if key_env:
+                env.update(key_env)
+                metadata[api_key_accounts.PANE_KEY_METADATA_KEY] = str(metadata.get("profile_id"))
         except api_key_accounts.ApiKeyError as err:
             await session.send_json(make_error(
                 msg_id, msg_type, "API_KEY_UNAVAILABLE", err.message,
@@ -10262,6 +10304,7 @@ async def _terminal_create_impl(
         # Navide's own MCP endpoint first — it is core, not a plugin, and a
         # pane that misses it loses every navide tool. env is mutated in place
         # for the CLIs that take their wiring through a variable.
+        from . import api_key_accounts
         from .mcp_server import wiring as mcp_server_wiring
 
         payload["command"] = await asyncio.to_thread(
@@ -10273,6 +10316,7 @@ async def _terminal_create_impl(
             env,
             str(payload.get("cwd") or ""),
             warnings=wiring_warnings,
+            api_key_pane=bool(metadata.get(api_key_accounts.PANE_KEY_METADATA_KEY)),
         )
         payload["command"] = await asyncio.to_thread(
             app.plugin_wiring.apply_spawn_wiring,
@@ -10298,6 +10342,11 @@ async def _terminal_create_impl(
         from .skills import skills_wiring
 
         wiring_warnings.extend(skills_wiring.take_spawn_warnings(str(payload.get("pane_id") or "")))
+        # A key pane of a CLI that reads its key from config: merged into the
+        # document the wiring above wrote. Other panes are left untouched.
+        key_warning = await asyncio.to_thread(api_key_accounts.apply_pane_config, agent_key, metadata, env)
+        if key_warning:
+            wiring_warnings.append(key_warning)
         # What this pane loaded, so a later MCP or skills change can name it
         # stale (terminal.config_status). Read-only; the command is untouched.
         if agent_key:

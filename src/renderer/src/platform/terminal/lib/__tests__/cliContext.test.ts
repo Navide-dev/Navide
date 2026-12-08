@@ -126,6 +126,18 @@ describe('buildCliPaneBufferReply', () => {
 })
 
 describe('buildPaneStatusReply', () => {
+  it('reports a session that belongs to another account as its own kind of wait', () => {
+    const accountMismatch = { startedAs: 'another account', loggedInAs: 'someone@example.com', since: 5 }
+    const awaiting = buildPaneStatusReply(
+      { accountMismatch }, { displayStatus: 'awaiting', awaitingKind: 'permission', buffer: '' },
+    )
+    expect(awaiting.awaitingKind).toBe('account-mismatch')
+    expect(awaiting.accountMismatch).toEqual(accountMismatch)
+    const plain = buildPaneStatusReply({}, { displayStatus: 'awaiting', awaitingKind: 'permission', buffer: '' })
+    expect(plain.awaitingKind).toBe('permission')
+    expect(plain.accountMismatch).toBeUndefined()
+  })
+
   it('reports starting with no buffer for a pane with no realized ref', () => {
     expect(buildPaneStatusReply({ outputLogFile: '/ws/.agent-team/manual/x.log' }, null)).toEqual({
       status: 'starting',

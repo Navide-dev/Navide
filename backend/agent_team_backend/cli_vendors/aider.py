@@ -50,6 +50,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import AccountSwitchSpec, Dep, PlatformInstall, VendorSpec, dotenv_extract, dotenv_merge
 from ..log_readers.base import (
     ActivityEvent,
@@ -708,6 +709,15 @@ SPEC = VendorSpec(
     live_file=AIDER_KEYS_FILE_REL,
     slot_file="credential.json",
     identity_from_secret=identity_from_secret,
+    # An API key account: every .env file aider loads overrides the process
+    # environment, Navide's own oauth-keys.env included, but the AIDER_-
+    # prefixed form of ``--api-key <provider>=<key>`` is applied after them
+    # (aider 0.86.2 main.py), so it wins over all of them.
+    api_key=ApiKeyDelivery(
+        method=API_KEY_ENV,
+        env_vars_by_scope=tuple((scope, ("AIDER_API_KEY",)) for scope in AIDER_ACCOUNT_SCOPES),
+        env_value_format="{scope}={key}",
+    ),
     account_switch=AccountSwitchSpec(
         auth_scope="aider",
         method="manual",

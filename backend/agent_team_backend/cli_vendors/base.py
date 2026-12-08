@@ -665,6 +665,9 @@ class AccountSwitchSpec:
 API_KEY_HELPER = "helper"
 API_KEY_CONFIG_FILE = "config-file"
 API_KEY_ENV = "env"
+#: Inside a pane's own config dir: the id of the API key account whose key
+#: ``ApiKeyDelivery.write_pane_config`` put there. Never the key itself.
+API_KEY_PANE_MARKER = ".navide-api-key"
 
 
 @dataclass(frozen=True)
@@ -687,6 +690,33 @@ class ApiKeyDelivery:
     # "env" only, for a per-provider vendor: (scope, variables) pairs used
     # instead of ``env_vars`` when the account is bound to that scope.
     env_vars_by_scope: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # "env" only: (variable, value) pairs set beside the key in the same pane,
+    # for a CLI that takes a key only together with them. Never secret.
+    env_fixed: tuple[tuple[str, str], ...] = ()
+    # "env" only: the value each variable gets, with ``{scope}`` and ``{key}``
+    # filled in. "" = the key itself.
+    env_value_format: str = ""
+    # "env" only: a variable holding a JSON config document the CLI merges
+    # over every config file it reads. A key pane gets ``"{env:<variable>}"``
+    # set at ``config_env_key_path`` (``{scope}`` filled in) in that document,
+    # merged after Navide's own wiring wrote it; the key itself stays in the
+    # variable. Other panes' documents are left as they are.
+    config_env: str = ""
+    config_env_key_path: tuple[str, ...] = ()
+    # Whether the CLI's own settings under this home currently choose a sign-
+    # in that leaves a key unused. Read-only; the add screen says so.
+    key_ignored: Callable[[Path], bool] | None = None
+    # "env" only, for a CLI with a per-pane shim home (mcp_server/pane_home):
+    # a JSON settings file, relative to the vendor dir, that a key pane gets
+    # as its own copy of the user's with ``shim_settings`` merged in. Other
+    # panes keep the link to the user's file.
+    shim_settings_file: tuple[str, ...] = ()
+    shim_settings: tuple[tuple[str, str], ...] = ()
+    # "config-file" only: (pane config dir, key) writes the key into that
+    # pane's own config dir; (pane config dir, None) takes it out again. Owner-
+    # only file, never the shared config. The caller keeps the marker
+    # (``API_KEY_PANE_MARKER``) — see api_key_accounts.apply_pane_key.
+    write_pane_config: Callable[[Path, str | None], None] | None = None
     # Platforms where the delivery works; elsewhere the account is refused at
     # creation with "unsupported-platform".
     platforms: tuple[str, ...] = ("darwin", "linux", "win32")
@@ -694,6 +724,11 @@ class ApiKeyDelivery:
     @property
     def readable_by_other_programs(self) -> bool:
         return self.method == API_KEY_ENV
+
+    @property
+    def per_pane(self) -> bool:
+        """Can one pane run on a key while the others keep their account?"""
+        return self.method == API_KEY_ENV or self.write_pane_config is not None
 
     def env_vars_for(self, scope: str | None) -> tuple[str, ...]:
         for name, names in self.env_vars_by_scope:

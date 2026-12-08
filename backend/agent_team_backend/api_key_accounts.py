@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Mapping
 import httpx
 
 from . import cloud_secrets, osplat
-from .cli_vendors.base import API_KEY_ENV
+from .cli_vendors.base import API_KEY_ENV, API_KEY_PANE_MARKER
 from .credential_vault import LiveCredentials, vault_to_thread
 from .http_ssl import default_ssl_context
 from .ipc import make_event, make_response
@@ -50,6 +50,11 @@ log = logging.getLogger("agent_team_backend.api_keys")
 
 AUTH_KIND = "api-key"
 HELPER_FILE = "navide-api-key-helper"
+#: The helper on Windows: a PowerShell script, run through powershell.exe.
+WINDOWS_HELPER_FILE = HELPER_FILE + ".ps1"
+#: osplat._windows.DPAPI_MAGIC, which cannot be imported off Windows: the
+#: header its ``write_private`` puts before DPAPI-wrapped content.
+DPAPI_MAGIC = b"NAVIDE-DPAPI-1\n"
 TAKEOVER_EVENT = "quota_failover.api_key_takeover"
 CLAUDE_LOGIN_POLICY_KEYS = ("forceLoginOrgUUID", "forceLoginMethod")
 MANAGED_CLAUDE_SETTINGS = (
@@ -84,6 +89,25 @@ PROBE_TIMEOUT_S = 10.0
 _ANTHROPIC_OAUTH_PREFIX = "sk-ant-" + "oat"
 _ANTHROPIC_PREFIX = "sk-ant-"
 _OPENAI_PROJECT_PREFIX = "sk-" + "proj-"
+_GITHUB_CLASSIC_PREFIX = "gh" + "p_"
+_GEMINI_PREFIX = "AI" + "za"
+#: Prefixes only one vendor issues, and the CLI that takes those keys. A key
+#: with one of them pasted for any other single-vendor CLI is the wrong key; a
+#: key with none of them is let through.
+_VENDOR_PREFIXES: tuple[tuple[str, str], ...] = (
+    (_ANTHROPIC_PREFIX, "claude"),
+    (_OPENAI_PROJECT_PREFIX, "codex"),
+    ("xai-", "grok"),
+    (_GEMINI_PREFIX, "antigravity"),
+    ("github_" + "pat_", "copilot"),
+    ("gh" + "o_", "copilot"),
+    (_GITHUB_CLASSIC_PREFIX, "copilot"),
+)
+_QWEN_CODING_PLAN_PREFIX = "sk-" + "sp-"
+#: For a CLI that takes keys from several providers: the CLI whose prefix
+#: (``_VENDOR_PREFIXES``) a key for that provider carries. A key with another
+#: vendor's prefix is the wrong key for the provider.
+_SCOPE_PREFIX_OWNER = {"anthropic": "claude", "openai": "codex", "google": "antigravity", "gemini": "antigravity"}
 
 
 class ApiKeyError(Exception):
@@ -95,7 +119,7 @@ class ApiKeyError(Exception):
         self.message = message
 
 
-def validate_secret(agent_key: str, raw: Any) -> str:
+def validate_secret(agent_key: str, raw: Any, scope: str | None = None) -> str:
     """The key to store, or an ``ApiKeyError`` saying what is wrong with it."""
     if not isinstance(raw, str):
         raise ApiKeyError("invalid-secret", "Paste the API key.")
@@ -115,7 +139,40 @@ def validate_secret(agent_key: str, raw: Any) -> str:
         raise ApiKeyError("wrong-vendor", "This is an Anthropic key. Codex needs an OpenAI key.")
     if agent_key == "claude" and secret.startswith(_OPENAI_PROJECT_PREFIX):
         raise ApiKeyError("wrong-vendor", "This is an OpenAI key. Claude Code needs an Anthropic key.")
+    spec = delivery(agent_key)
+    if spec is not None and not spec.env_vars_by_scope:
+        owner = next((agent for prefix, agent in _VENDOR_PREFIXES if secret.startswith(prefix)), agent_key)
+        if owner != agent_key:
+            raise ApiKeyError("wrong-vendor", "This key belongs to a different vendor.")
+    if agent_key == "copilot" and secret.startswith(_GITHUB_CLASSIC_PREFIX):
+        raise ApiKeyError(
+            "classic-token",
+            "Copilot ignores classic tokens. Create a fine-grained token with the Copilot Requests permission.",
+        )
+    if agent_key == "antigravity" and not secret.startswith(_GEMINI_PREFIX):
+        raise ApiKeyError("not-gemini-key", "Paste a Gemini API key. It starts with AIza.")
+    if spec is not None and spec.env_vars_by_scope and isinstance(scope, str):
+        owner = next((agent for prefix, agent in _VENDOR_PREFIXES if secret.startswith(prefix)), None)
+        if owner is not None and owner not in (agent_key, _SCOPE_PREFIX_OWNER.get(scope)):
+            raise ApiKeyError("wrong-vendor", "This key belongs to a different vendor.")
+    if agent_key == "qwen" and not secret.startswith(_QWEN_CODING_PLAN_PREFIX):
+        raise ApiKeyError("not-coding-plan-key", "Paste a Coding Plan API key. It starts with sk-sp-.")
     return secret
+
+
+def _validate_scope(agent_key: str, raw: Any) -> str | None:
+    """The provider a key account of a multi-provider CLI is for. None for a
+    CLI whose key needs none (its ``env_vars``); the only one when the CLI
+    offers just one and nothing else."""
+    spec = delivery(agent_key)
+    scopes = [name for name, _ in spec.env_vars_by_scope]
+    if raw is None and (not scopes or spec.env_vars):
+        return None
+    if raw is None and len(scopes) == 1:
+        return scopes[0]
+    if raw not in scopes:
+        raise ApiKeyError("invalid-scope", "Choose the provider this key is for.")
+    return raw
 
 
 def _validate_agent(raw: Any) -> str:
@@ -146,14 +203,105 @@ def delivery_view() -> dict[str, dict[str, Any]]:
             "method": spec.method,
             "available": here in spec.platforms,
             "readableByOtherPrograms": spec.readable_by_other_programs,
+            "perPane": spec.per_pane or agent_key == "claude",
+            "scopes": [name for name, _ in spec.env_vars_by_scope],
+            "keyIgnoredNow": _key_ignored(spec),
         }
     return view
+
+
+def _key_ignored(spec: Any) -> bool:
+    if spec.key_ignored is None:
+        return False
+    try:
+        return bool(spec.key_ignored(Path.home()))
+    except Exception:  # noqa: BLE001 - a hint only; never breaks the accounts screen
+        return False
 
 
 def agents_may_use(profile: Mapping[str, Any] | None) -> bool:
     """May a commander or another agent open a pane on this account? A key
     spends money, so only when the user turned ``allowAgents`` on for it."""
     return is_api_key(profile) and profile.get("allowAgents") is True
+
+
+#: Terminal metadata naming the API key account one pane runs on by itself
+#: (its environment or its own config dir). Set by the backend only.
+PANE_KEY_METADATA_KEY = "api_key_profile_id"
+
+
+def pane_key_profile(directory: Path) -> str:
+    """The API key account whose key sits in this pane config dir, or ""."""
+    try:
+        return (directory / API_KEY_PANE_MARKER).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def pane_key_for_spawn(agent_key: str, pin: Any, home: Path | None, *, resuming: bool) -> str:
+    """The API key account a pane of a config-file CLI runs on by itself, or ""
+    for the shared login.
+
+    A resumed pane keeps the key its own dir already holds, while that account
+    exists and the pane's recorded pin names it too: whatever runs in the pane
+    can write the marker, so the marker alone never puts a pane on a key. A new
+    pane runs on its pin when the pin is an API key account other than the
+    live one: the live account reaches it through the shared login, so a
+    switch still moves it."""
+    spec = delivery(agent_key)
+    if spec is None or spec.write_pane_config is None:
+        return ""
+    chosen = str(pin or "")
+    if resuming and (home is None or pane_key_profile(home) != chosen):
+        return ""
+    profile = _store().get(chosen) if chosen else None
+    if not is_api_key(profile) or profile.get("agentKey") != agent_key:
+        return ""
+    if not resuming and _store().list()["defaults"].get(agent_key) == chosen:
+        return ""
+    return chosen
+
+
+def apply_pane_key(agent_key: str, directory: Path, profile_id: str) -> bool:
+    """Write ``profile_id``'s key into one pane's own config dir, with the
+    marker naming the account; with "" take out a key written there before.
+    The shared config is never touched. True when a key was taken out, so
+    the caller links the shared login back."""
+    spec = delivery(agent_key)
+    if spec is None or spec.write_pane_config is None:
+        return False
+    marker = directory / API_KEY_PANE_MARKER
+    if profile_id:
+        secret = read_secret(_require(profile_id))
+        try:
+            spec.write_pane_config(directory, secret)
+            osplat.secret_files.write_private_plain(marker, profile_id.encode("utf-8"))
+        except OSError as err:
+            log.warning("api key pane write failed (%s)", type(err).__name__)
+            raise ApiKeyError("store-failed", "Could not give the API key to this pane.") from None
+        return False
+    if not marker.exists():
+        return False
+    spec.write_pane_config(directory, None)
+    marker.unlink()
+    return True
+
+
+def drop_pane_keys(agent_key: str, directories: Any, profile_id: str) -> None:
+    """Take ``profile_id``'s key out of every pane config dir holding it."""
+    for directory in directories:
+        if directory.is_dir() and not directory.is_symlink() and pane_key_profile(directory) == profile_id:
+            apply_pane_key(agent_key, directory, "")
+
+
+def _pane_dirs(agent_key: str) -> list[Path]:
+    """The per-pane config dirs a config-file CLI's keys can sit in."""
+    if agent_key != "codex":
+        return []
+    from . import app
+
+    root = app.codex_home_manager.panes_root
+    return list(root.iterdir()) if root.is_dir() else []
 
 
 def pane_env(agent_key: str, profile_id: Any) -> dict[str, str]:
@@ -166,7 +314,41 @@ def pane_env(agent_key: str, profile_id: Any) -> dict[str, str]:
     if not is_api_key(profile) or profile.get("agentKey") != agent_key:
         return {}
     secret = read_secret(profile)
-    return {name: secret for name in spec.env_vars_for(profile.get("scope"))}
+    scope = profile.get("scope")
+    value = spec.env_value_format.format(scope=scope, key=secret) if spec.env_value_format else secret
+    return {**dict(spec.env_fixed), **{name: value for name in spec.env_vars_for(scope)}}
+
+
+def apply_pane_config(agent_key: str, metadata: Mapping[str, Any], env: dict[str, str]) -> str | None:
+    """Point a key pane's config document at its key, for a CLI that reads
+    the key from config (``ApiKeyDelivery.config_env``). Runs after Navide's
+    own wiring wrote that document and merges into it. A pane that runs on no
+    key of its own is left exactly as it is. Returns a line for the pane when
+    the document cannot take the key."""
+    spec = delivery(agent_key)
+    profile_id = metadata.get(PANE_KEY_METADATA_KEY)
+    if spec is None or not spec.config_env or not profile_id:
+        return None
+    profile = _store().get(str(profile_id))
+    if not is_api_key(profile) or profile.get("agentKey") != agent_key:
+        return None
+    variables = spec.env_vars_for(profile.get("scope"))
+    try:
+        document = json.loads(env.get(spec.config_env) or "{}")
+    except ValueError:
+        document = None
+    if not isinstance(document, dict) or not variables:
+        log.warning("%s for %s is not a JSON object; API key not wired", spec.config_env, agent_key)
+        return f"{spec.config_env} is not a JSON object; this pane may not use its API key"
+    node = document
+    path = [step.format(scope=profile.get("scope")) for step in spec.config_env_key_path]
+    for step in path[:-1]:
+        child = node.get(step)
+        node[step] = child = dict(child) if isinstance(child, dict) else {}
+        node = child
+    node[path[-1]] = "{env:" + variables[0] + "}"
+    env[spec.config_env] = json.dumps(document, separators=(",", ":"))
+    return None
 
 
 def _validate_name(raw: Any) -> str:
@@ -281,9 +463,9 @@ def _codex_login_policy() -> bool:
 
 
 def _auth_json(secret: str) -> str:
-    """What ``codex login --with-api-key`` writes. Codex serializes its AuthMode
-    in lowercase and leaves out the empty ``tokens`` and ``last_refresh``."""
-    return json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": secret})
+    from .cli_vendors.codex import api_key_auth_json
+
+    return api_key_auth_json(secret)
 
 
 def _write_key(agent_key: str, profile_id: str, secret: str | None) -> None:
@@ -504,8 +686,46 @@ async def take_over(service: Any, incident: Any) -> bool:
     return True
 
 
+def _is_windows(vault: Any) -> bool:
+    return getattr(vault, "_platform", "") == "win32"
+
+
+def helper_file(vault: Any) -> str:
+    return WINDOWS_HELPER_FILE if _is_windows(vault) else HELPER_FILE
+
+
+def _windows_helper_script(vault: Any, name: str) -> str:
+    """Print the key from its DPAPI-wrapped file: only the same Windows
+    account can unwrap it (osplat._windows ``write_private``)."""
+    path = str(vault.app_secret_path(name)).replace("'", "''")
+    magic = DPAPI_MAGIC.decode("ascii").rstrip("\n")
+    return (
+        "$ErrorActionPreference = 'Stop'\r\n"
+        "Add-Type -AssemblyName System.Security\r\n"
+        f"$bytes = [System.IO.File]::ReadAllBytes('{path}')\r\n"
+        f"$magic = [System.Text.Encoding]::ASCII.GetBytes('{magic}' + [char]10)\r\n"
+        "$wrapped = $bytes[$magic.Length..($bytes.Length - 1)]\r\n"
+        "$plain = [System.Security.Cryptography.ProtectedData]::Unprotect("
+        "[byte[]]$wrapped, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)\r\n"
+        "[Console]::Out.Write([System.Text.Encoding]::UTF8.GetString($plain))\r\n"
+    )
+
+
+def _helper_command(vault: Any, helper: Path) -> str:
+    """The ``apiKeyHelper`` value. On Windows it runs the script through
+    powershell.exe, with forward slashes so cmd and Git Bash read it alike."""
+    if _is_windows(vault):
+        return (
+            "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass "
+            f'-File "{helper.as_posix()}"'
+        )
+    return shlex.quote(str(helper))
+
+
 def _helper_script(vault: Any, profile_id: str) -> str:
     name = SECRET_NAME_PREFIX + profile_id
+    if _is_windows(vault):
+        return _windows_helper_script(vault, name)
     if vault._is_macos:
         read = (
             f"/usr/bin/security find-generic-password -a {shlex.quote(getpass.getuser())} "
@@ -523,31 +743,35 @@ def write_account_dir_settings(vault: Any, directory: Path, profile_id: str) -> 
     ``settings.json`` is the user's own, copied rather than linked, plus
     ``apiKeyHelper``. It is refreshed on every spawn. The helper holds no key:
     it only names where the key is stored."""
-    helper = directory / HELPER_FILE
+    helper = directory / helper_file(vault)
     osplat.secret_files.write_private_plain(helper, _helper_script(vault, profile_id).encode("utf-8"))
     helper.chmod(0o700)
     try:
         user = json.loads((vault._real_home / ".claude" / "settings.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         user = {}
-    settings = {**(user if isinstance(user, dict) else {}), "apiKeyHelper": shlex.quote(str(helper))}
+    settings = {**(user if isinstance(user, dict) else {}), "apiKeyHelper": _helper_command(vault, helper)}
     target = directory / "settings.json"
     if target.is_symlink():
         target.unlink()
     osplat.secret_files.write_private_plain(target, json.dumps(settings, indent=2).encode("utf-8"))
 
 
-def create(agent_key: Any, name: Any, secret: Any, monthly_reminder: Any = None) -> dict[str, Any]:
+def create(
+    agent_key: Any, name: Any, secret: Any, monthly_reminder: Any = None, scope: Any = None,
+) -> dict[str, Any]:
     agent = _validate_agent(agent_key)
     if _PLATFORM_BY_IMPL.get(osplat.impl_name, "") not in delivery(agent).platforms:
         raise ApiKeyError("unsupported-platform", "API key accounts for this CLI are not available on this computer yet.")
     clean_name = _validate_name(name)
     reminder = _validate_reminder(monthly_reminder)
-    clean_secret = validate_secret(agent, secret)
+    clean_scope = _validate_scope(agent, scope)
+    clean_secret = validate_secret(agent, secret, clean_scope)
     if login_policy_blocks(agent):
         raise ApiKeyError("login-policy", "This CLI's login policy does not allow adding an API key account.")
     profile = _store().create_api_key(
         agent_key=agent, name=clean_name, last4=clean_secret[-4:], monthly_reminder_usd=reminder,
+        scope=clean_scope,
     )
     try:
         if agent not in _SLOT_KEY_AGENTS:
@@ -580,7 +804,7 @@ def update(profile_id: Any, fields: Mapping[str, Any]) -> dict[str, Any]:
 def replace_secret(profile_id: Any, secret: Any) -> dict[str, Any]:
     profile = _require(profile_id)
     _refuse_if_live(profile)
-    clean_secret = validate_secret(profile["agentKey"], secret)
+    clean_secret = validate_secret(profile["agentKey"], secret, profile.get("scope"))
     _write_key(profile["agentKey"], profile["id"], clean_secret)
     return _store().update_api_key(profile["id"], {"last4": clean_secret[-4:]})
 
@@ -588,14 +812,19 @@ def replace_secret(profile_id: Any, secret: Any) -> dict[str, Any]:
 def delete(profile_id: Any) -> None:
     profile = _require(profile_id)
     _refuse_if_live(profile)
-    from .ws_handlers import _running_account_dir_terminals, _running_login_terminals
+    from .ws_handlers import _running_account_dir_terminals, _running_api_key_terminals, _running_login_terminals
 
-    if _running_login_terminals(profile["agentKey"], profile["id"]) or _running_account_dir_terminals(profile["id"]):
+    if (
+        _running_login_terminals(profile["agentKey"], profile["id"])
+        or _running_account_dir_terminals(profile["id"])
+        or _running_api_key_terminals(profile["id"])
+    ):
         raise ApiKeyError("account-in-use", "A pane is using this account. Close it before deleting the account.")
+    drop_pane_keys(profile["agentKey"], _pane_dirs(profile["agentKey"]), profile["id"])
     # The secret goes first: a failure keeps the account, so the key is never
     # left behind with nothing in the app pointing at it.
     _write_key(profile["agentKey"], profile["id"], None)
-    (_vault().account_dir_path(profile["id"]) / HELPER_FILE).unlink(missing_ok=True)
+    (_vault().account_dir_path(profile["id"]) / helper_file(_vault())).unlink(missing_ok=True)
     _store().delete(profile["id"])
 
 
@@ -666,7 +895,7 @@ async def ws_create(session: "Session", msg_id: str, msg_type: str, payload: dic
     async def work() -> dict[str, Any]:
         profile = await asyncio.to_thread(
             create, payload.get("agentKey"), payload.get("name"), payload.get("secret"),
-            payload.get("monthlyReminderUsd"),
+            payload.get("monthlyReminderUsd"), payload.get("scope"),
         )
         await _broadcast("api-key")
         return {"ok": True, "profile": profile}
@@ -716,7 +945,7 @@ async def ws_test(session: "Session", msg_id: str, msg_type: str, payload: dict)
             secret = await asyncio.to_thread(read_secret, profile)
         else:
             agent = _validate_agent(payload.get("agentKey"))
-            secret = validate_secret(agent, payload.get("secret"))
+            secret = validate_secret(agent, payload.get("secret"), payload.get("scope"))
         return {"ok": True, "result": await probe(agent, secret)}
 
     await _answer(session, msg_id, msg_type, work)

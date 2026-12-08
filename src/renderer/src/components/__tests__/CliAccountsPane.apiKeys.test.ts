@@ -76,6 +76,15 @@ describe('apiKeyAccountCalls', () => {
     })
   })
 
+  it('sends the provider a key is for only when there is one', async () => {
+    const send = vi.fn(async () => ({ ok: true, payload: { ok: true } }))
+    const calls = apiKeyAccountCalls({ send } as never)
+    await calls.create('opencode', 'n', FAKE_KEY, null, 'anthropic')
+    expect(send).toHaveBeenCalledWith('cli_profiles.api_key_create', {
+      agentKey: 'opencode', name: 'n', secret: FAKE_KEY, monthlyReminderUsd: null, scope: 'anthropic',
+    })
+  })
+
   it('answers instead of throwing when the backend is gone', async () => {
     const calls = apiKeyAccountCalls({ send: vi.fn(async () => { throw new Error('down') }) } as never)
     expect(await calls.remove('k1')).toEqual({ ok: false, error_code: 'internal-error' })
@@ -114,14 +123,25 @@ describe('AddAccountPanel', () => {
   })
 
   it('says so when a CLI has no API key support', () => {
-    expect(mountAdd(fakeCalls(), 'kimi').get('[data-way="api-key"]').attributes('disabled')).toBeDefined()
+    expect(mountAdd(fakeCalls(), 'devin').get('[data-way="api-key"]').attributes('disabled')).toBeDefined()
   })
 
-  it('turns off Claude API keys on Windows and says why before anything is pasted', () => {
+  it.each(['antigravity', 'copilot', 'cursor', 'droid', 'grok', 'kilo', 'kimi', 'muse', 'qwen'])(
+    'offers API keys for %s',
+    (agentKey) => {
+      expect(mountAdd(fakeCalls(), agentKey).get('[data-way="api-key"]').attributes('disabled')).toBeUndefined()
+    },
+  )
+
+  it.each(['aider', 'opencode'])('holds API keys for %s until a provider can be chosen', (agentKey) => {
+    expect(mountAdd(fakeCalls(), agentKey).get('[data-way="api-key"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('offers Claude API keys on Windows too', () => {
     platform.windows = true
     const way = mountAdd().get('[data-way="api-key"]')
-    expect(way.attributes('disabled')).toBeDefined()
-    expect(way.text()).toContain(i18n.global.t('settings.accounts.api-keys.error.unsupported-platform'))
+    expect(way.attributes('disabled')).toBeUndefined()
+    expect(way.text()).not.toContain(i18n.global.t('settings.accounts.api-keys.error.unsupported-platform'))
   })
 
   it('leaves Codex API keys on, on Windows too', () => {
@@ -198,7 +218,7 @@ describe('AddAccountPanel', () => {
 describe('ApiKeyDetail', () => {
   function mountDetail(calls = fakeCalls(), props: Record<string, unknown> = {}) {
     return mount(ApiKeyDetail, {
-      props: { calls, row: ROW, agentLabel: 'Claude Code', inUse: false, switching: false, ...props },
+      props: { calls, row: ROW, agentLabel: 'Claude Code', inUse: false, perPane: true, switching: false, ...props },
       global: { plugins: [i18n] },
     })
   }
@@ -285,15 +305,15 @@ describe('ApiKeyDetail', () => {
     expect(w.text()).toContain(i18n.global.t('settings.accounts.api-keys.detail.switch-hint'))
   })
 
-  it('offers a Codex account the plain switch', () => {
-    const w = mountDetail(fakeCalls(), { row: { ...ROW, agentKey: 'codex' } })
+  it('offers a key that is not chosen per pane the plain switch', () => {
+    const w = mountDetail(fakeCalls(), { row: { ...ROW, agentKey: 'codex' }, perPane: false })
     expect(w.get('[data-testid="api-key-switch"]').text()).toBe(i18n.global.t('settings.accounts.cli.set-default'))
     expect(w.text()).not.toContain(i18n.global.t('settings.accounts.api-keys.detail.switch-hint'))
   })
 
-  it('lets a Claude account in use be stopped; a Codex one has nothing to stop', () => {
+  it('lets a per-pane key in use be stopped; a swapped-in one has nothing to stop', () => {
     expect(mountDetail(fakeCalls(), { inUse: true }).find('[data-testid="api-key-stop-using"]').exists()).toBe(true)
-    const codex = mountDetail(fakeCalls(), { inUse: true, row: { ...ROW, agentKey: 'codex' } })
+    const codex = mountDetail(fakeCalls(), { inUse: true, row: { ...ROW, agentKey: 'codex' }, perPane: false })
     expect(codex.find('[data-testid="api-key-stop-using"]').exists()).toBe(false)
     expect(codex.find('[data-testid="api-key-switch"]').exists()).toBe(false)
   })
@@ -303,6 +323,7 @@ describe('CliAccountsPane with an API key account', () => {
   function fakeApi(profiles: unknown[], agentKey = 'claude') {
     const paneDefaults = ref<Record<string, string>>({})
     return {
+      apiKeyAgents: ref<Record<string, { perPane: boolean }>>({}),
       error: ref(''),
       supportedAgents: computed(() => [agentKey]),
       paneDefaults,
@@ -364,7 +385,20 @@ describe('CliAccountsPane with an API key account', () => {
     expect(api.setDefault).not.toHaveBeenCalled()
   })
 
-  it('switches a Codex API key account through set_default', async () => {
+  it('chooses a Codex API key account for new panes, leaving the live login alone', async () => {
+    const row = { ...ROW, agentKey: 'codex' }
+    const api = fakeApi([row], 'codex')
+    api.apiKeyAgents.value = { codex: { perPane: true } }
+    const w = mountPane(api)
+    await w.get(`[data-account="codex/${ROW.id}"]`).trigger('click')
+    expect(w.get('[data-testid="api-key-switch"]').text()).toBe(i18n.global.t('settings.accounts.api-keys.detail.use-for-new-panes'))
+    await w.get('[data-testid="api-key-switch"]').trigger('click')
+    await flushPromises()
+    expect(api.setPaneDefault).toHaveBeenCalledWith('codex', ROW.id)
+    expect(api.setDefault).not.toHaveBeenCalled()
+  })
+
+  it('switches a key the CLI cannot give one pane through set_default', async () => {
     const row = { ...ROW, agentKey: 'codex' }
     const api = fakeApi([row], 'codex')
     const w = mountPane(api)
