@@ -1,5 +1,12 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import type { DataReattachState, VersionInstallFailure, VersionsBridge } from './releaseCatalog'
+import type {
+  CatalogListResult,
+  DataReattachState,
+  VersionInstallFailure,
+  VersionInstallProgress,
+  VersionInstallResult,
+  VersionsBridge,
+} from './releaseCatalog'
 import {
   RELEASE_CATALOG_IPC,
   RELEASE_CATALOG_SCHEMA_VERSION,
@@ -158,5 +165,35 @@ describe('reattach prompt dismissal', () => {
       (cb: (state: DataReattachState) => void) => () => void
     >()
     expectTypeOf<DataReattachState['promptDismissed']>().toEqualTypeOf<boolean>()
+  })
+})
+
+describe('install blockers and warnings', () => {
+  it('names the project whose database blocks the backup', () => {
+    const progress: VersionInstallProgress = {
+      version: '0.2.50',
+      phase: 'failed',
+      failure: 'project-database-busy',
+      blockedWorkspace: '/Users/me/project',
+    }
+    const result: VersionInstallResult = { ok: false, failure: 'project-database-busy', blockedWorkspace: '/Users/me/project' }
+    expect(progress.blockedWorkspace).toBe(result.blockedWorkspace)
+    expectTypeOf<'project-database-busy'>().toMatchTypeOf<VersionInstallFailure>()
+    expectTypeOf<VersionInstallProgress['blockedWorkspace']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<VersionInstallResult['blockedWorkspace']>().toEqualTypeOf<string | undefined>()
+  })
+
+  it('reports a synced backup location without failing the list', () => {
+    const list: CatalogListResult = { ok: true, currentVersion: '0.2.55', platform: 'mac-arm64', backupInSyncedFolder: true }
+    expect(list.ok).toBe(true)
+    expectTypeOf<CatalogListResult['backupInSyncedFolder']>().toEqualTypeOf<boolean | undefined>()
+  })
+})
+
+describe('pending update', () => {
+  it('has its own failure for a downloaded update set to install on quit', () => {
+    expectTypeOf<'update-pending'>().toMatchTypeOf<VersionInstallFailure>()
+    const result: VersionInstallResult = { ok: false, failure: 'update-pending' }
+    expect(result.failure).toBe('update-pending')
   })
 })

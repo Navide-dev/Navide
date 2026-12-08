@@ -313,6 +313,11 @@ export interface CatalogListResult {
   currentVersion: string
   /** This machine's catalog platform; null when no installer can ever match. */
   platform: CatalogPlatform | null
+  /**
+   * The data folder or the backup location sits in a synced folder (iCloud,
+   * OneDrive, Dropbox and the like). The UI warns; it does not block installs.
+   */
+  backupInSyncedFolder?: boolean
   error?: CatalogListError
   message?: string
 }
@@ -340,11 +345,21 @@ export type VersionInstallPhase =
 
 export type VersionInstallFailure =
   | 'busy'
+  /**
+   * A regular update is downloaded and set to install on quit; switching now
+   * would race it.
+   */
+  | 'update-pending'
   | 'unknown-version'
   | 'no-installer-for-platform'
   | 'not-acknowledged'
   | 'insufficient-space'
   | 'backup-failed'
+  /**
+   * A project database still has a journal left by a crash, so no consistent
+   * read-only snapshot can be taken; blockedWorkspace names the project.
+   */
+  | 'project-database-busy'
   | 'download-failed'
   | 'checksum-mismatch'
   | 'separate-data-failed'
@@ -359,6 +374,8 @@ export interface VersionInstallProgress {
   totalBytes?: number
   /** Set when phase is 'failed'. */
   failure?: VersionInstallFailure
+  /** With 'project-database-busy': the project's path. */
+  blockedWorkspace?: string
   /** Diagnostic text for the failure; not shown verbatim to the user. */
   message?: string
 }
@@ -368,6 +385,8 @@ export interface VersionInstallResult {
   /** Manual installs: where the verified installer was saved. */
   revealedPath?: string
   failure?: VersionInstallFailure
+  /** With 'project-database-busy': the project's path. */
+  blockedWorkspace?: string
   message?: string
 }
 

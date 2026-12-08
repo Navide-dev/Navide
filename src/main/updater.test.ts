@@ -100,6 +100,51 @@ describe('initUpdater lifecycle', () => {
   // an update. Without the override, a feed that lags behind the installed
   // version (switching beta back to stable, a mirror not yet refreshed) would
   // offer — and, within one minor, silently download — a downgrade.
+  it('reports no staged update while nothing is armed for quit', async () => {
+    vi.resetModules()
+    const mod = await import('./updater')
+    expect(mod.updateStagedForQuit()).toBe(false)
+    mod.initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    expect(mod.updateStagedForQuit()).toBe(false)
+  })
+
+  // Installing another version replaces the App on quit; a regular update
+  // armed during the switch would race it.
+  it('arms no quit-time install while a version switch holds it, and re-arms on release', async () => {
+    vi.resetModules()
+    const mod = await import('./updater')
+    mod.initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    const setSettings = h.ipcHandlers.get('updater:set-settings')!
+    await setSettings({}, { autoInstallOnQuit: true } as Partial<UpdaterSettings>)
+
+    expect(mod.holdQuitInstallForSwitch()).toBe(true)
+    emit('update-available', { version: '1.0.1' })
+    await flush()
+    emit('update-downloaded', { version: '1.0.1' })
+    await flush()
+    await setSettings({}, { autoInstallOnQuit: true } as Partial<UpdaterSettings>)
+    await flush()
+    expect(h.autoUpdater.autoInstallOnAppQuit).toBe(false)
+    expect(mod.updateStagedForQuit()).toBe(false)
+
+    mod.releaseQuitInstallForSwitch()
+    await flush()
+    expect(h.autoUpdater.autoInstallOnAppQuit).toBe(true)
+  })
+
+  it('refuses to hold once an update is already armed for quit', async () => {
+    vi.resetModules()
+    const mod = await import('./updater')
+    mod.initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    await h.ipcHandlers.get('updater:set-settings')!({}, { autoInstallOnQuit: true } as Partial<UpdaterSettings>)
+    emit('update-available', { version: '1.0.1' })
+    await flush()
+    emit('update-downloaded', { version: '1.0.1' })
+    await flush()
+    expect(mod.updateStagedForQuit()).toBe(true)
+    expect(mod.holdQuitInstallForSwitch()).toBe(false)
+  })
+
   it('keeps downgrades off after applying the channel', async () => {
     const initUpdater = await loadInitUpdater()
     initUpdater({ enabled: true, currentVersion: '1.0.0' })

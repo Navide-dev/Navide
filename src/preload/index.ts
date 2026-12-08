@@ -8,6 +8,16 @@ import type {
   UpdaterSettings,
   UpdateState,
 } from '../shared/updater'
+import {
+  RELEASE_CATALOG_IPC,
+  type CatalogListResult,
+  type DataReattachResult,
+  type DataReattachState,
+  type VersionInstallProgress,
+  type VersionInstallRequest,
+  type VersionInstallResult,
+  type VersionsBridge,
+} from '../shared/releaseCatalog'
 import type {
   ExecutionPolicyApi,
   ManifestPermissionsSummary,
@@ -1419,6 +1429,28 @@ contextBridge.exposeInMainWorld('agentTeam', {
       return () => ipcRenderer.removeListener('updater:state-changed', listener)
     },
   },
+  versions: {
+    list: (options?: { refresh?: boolean }): Promise<CatalogListResult> =>
+      ipcRenderer.invoke(RELEASE_CATALOG_IPC.list, options),
+    install: (request: VersionInstallRequest): Promise<VersionInstallResult> =>
+      ipcRenderer.invoke(RELEASE_CATALOG_IPC.install, request),
+    cancelInstall: (): Promise<{ ok: boolean }> => ipcRenderer.invoke(RELEASE_CATALOG_IPC.cancelInstall),
+    onInstallProgress: (cb: (progress: VersionInstallProgress) => void): (() => void) => {
+      const listener = (_event: unknown, progress: VersionInstallProgress): void => cb(progress)
+      ipcRenderer.on(RELEASE_CATALOG_IPC.installProgress, listener)
+      return () => ipcRenderer.removeListener(RELEASE_CATALOG_IPC.installProgress, listener)
+    },
+    openBackupFolder: (): Promise<{ ok: boolean; error?: string }> =>
+      ipcRenderer.invoke(RELEASE_CATALOG_IPC.openBackupFolder),
+    getReattachState: (): Promise<DataReattachState> => ipcRenderer.invoke(RELEASE_CATALOG_IPC.getReattachState),
+    reattachData: (): Promise<DataReattachResult> => ipcRenderer.invoke(RELEASE_CATALOG_IPC.reattachData),
+    dismissReattachPrompt: (): Promise<void> => ipcRenderer.invoke(RELEASE_CATALOG_IPC.dismissReattachPrompt),
+    onReattachStateChanged: (cb: (state: DataReattachState) => void): (() => void) => {
+      const listener = (_event: unknown, state: DataReattachState): void => cb(state)
+      ipcRenderer.on(RELEASE_CATALOG_IPC.reattachStateChanged, listener)
+      return () => ipcRenderer.removeListener(RELEASE_CATALOG_IPC.reattachStateChanged, listener)
+    },
+  } satisfies VersionsBridge,
   gitAccounts: {
     isAvailable: (): Promise<{ ok: boolean; available?: boolean; error?: string }> =>
       ipcRenderer.invoke('git-accounts:available'),
