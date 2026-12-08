@@ -335,6 +335,58 @@ describe('createVersionSwitchBackup', () => {
     expect(result).toMatchObject({ ok: false, code: 'failed' })
     expect(readdirSync(backupRoot)).toEqual([])
   })
+
+  it("saves only Navide's own top-level databases, never Chromium's beside them", async () => {
+    // Windows and macOS: userData is the data dir, so Chromium's databases sit
+    // next to navide.db; the running Electron holds them locked on Windows.
+    const sources = seed()
+    makeDb(join(sources.dataDir, 'claude-quota-history.sqlite3'), 3)
+    makeDb(join(sources.dataDir, 'declarative_performance_observer.db'), 1)
+    put(join(sources.dataDir, 'Cookies.sqlite'), 'chromium')
+    // Linux: a separate userData dir holds the same Chromium files.
+    const userDataDir = join(root, 'config', 'agent-team')
+    makeDb(join(userDataDir, 'declarative_performance_observer.db'), 1)
+    const rels = planVersionSwitchBackup({ ...sources, userDataDir }).entries.map((e) => e.rel)
+    expect(rels).toEqual(expect.arrayContaining(['data/navide.db', 'data/claude-quota-history.sqlite3']))
+    expect(rels.filter((rel) => /declarative_performance_observer|Cookies/.test(rel))).toEqual([])
+
+    const result = await createVersionSwitchBackup({
+      sources,
+      backupRoot: backupRootFor(sources.dataDir),
+      fromVersion: '0.2.55',
+      toVersion: '0.2.50',
+      now: new Date('2026-12-08T02:30:00Z'),
+      freeBytes: PLENTY,
+      snapshotSqlite: (src, dest) => {
+        if (src.endsWith('declarative_performance_observer.db')) throw new Error('database is locked')
+        return snapshotSqliteFile(src, dest)
+      },
+    })
+    expect(result).toMatchObject({ ok: true })
+  })
+
+  it('names the database that failed and the original SQLite error code', async () => {
+    const sources = seed()
+    const result = await createVersionSwitchBackup({
+      sources,
+      backupRoot: backupRootFor(sources.dataDir),
+      fromVersion: '0.2.55',
+      toVersion: '0.2.50',
+      now: new Date('2026-12-08T02:30:00Z'),
+      freeBytes: PLENTY,
+      snapshotSqlite: () => {
+        // How node:sqlite reports a backup that stopped on a locked source.
+        throw Object.assign(new Error('not an error'), { code: 'ERR_SQLITE_ERROR', errcode: 5, errstr: 'database is locked' })
+      },
+    })
+    expect(result).toMatchObject({ ok: false, code: 'failed' })
+    if (result.ok) return
+    const message = 'message' in result ? result.message : ''
+    expect(message).toContain(join(sources.dataDir, 'navide.db'))
+    expect(message).toContain('ERR_SQLITE_ERROR')
+    expect(message).toContain('errcode 5')
+    expect(message).toContain('database is locked')
+  })
 })
 
 describe('pruneVersionSwitchBackups', () => {
