@@ -284,7 +284,7 @@ export function catalogPlatformFor(platform: string, arch: string): CatalogPlatf
 }
 
 // ---------------------------------------------------------------------------
-// Preload bridge: window.api.versions
+// Preload bridge: window.agentTeam.versions
 // ---------------------------------------------------------------------------
 
 export const RELEASE_CATALOG_IPC = {
