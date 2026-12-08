@@ -6,7 +6,8 @@
  * installers, so an App reads the boundaries known *today* rather than the
  * ones it shipped with. That is why the parser here is lenient about what it
  * does not recognise (new impact codes, new platforms) and strict about what
- * it must trust (checksums, URLs, versions).
+ * it must trust (checksums, versions, and URLs pinned to the two official
+ * download locations).
  */
 
 /** Bump only on a breaking change; additive fields keep the same version. */
@@ -115,15 +116,14 @@ function isIsoTime(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 10 && !Number.isNaN(Date.parse(value))
 }
 
-function isHttpsUrlFor(value: unknown, fileName: string): value is string {
-  if (typeof value !== 'string') return false
-  let url: URL
-  try {
-    url = new URL(value)
-  } catch {
-    return false
-  }
-  return url.protocol === 'https:' && decodeURIComponent(url.pathname).endsWith(`/${fileName}`)
+/** The only download-site URL an installer of this version may have. */
+export function catalogSiteUrl(version: string, fileName: string): string {
+  return `https://dl.navide.dev/releases/v${version}/${fileName}`
+}
+
+/** The only GitHub URL an installer of this version may have. */
+export function catalogGithubUrl(version: string, fileName: string): string {
+  return `https://github.com/Navide-dev/Navide/releases/download/v${version}/${fileName}`
 }
 
 export function isCatalogVersion(value: unknown): value is string {
@@ -154,12 +154,14 @@ function splitVersion(version: string): [number[], string | null] {
   return [core.split('.').map((part) => Number.parseInt(part, 10)), pre]
 }
 
-function parseAsset(value: unknown): CatalogAsset | string {
+function parseAsset(version: string, value: unknown): CatalogAsset | string {
   if (!isRecord(value)) return 'not an object'
   const { fileName, url, githubUrl, sha512, size, install } = value
   if (typeof fileName !== 'string' || !FILE_NAME_RE.test(fileName)) return 'bad fileName'
-  if (!isHttpsUrlFor(url, fileName)) return 'bad url'
-  if (!isHttpsUrlFor(githubUrl, fileName)) return 'bad githubUrl'
+  // Pinned exactly, not just checked for https: a catalog row must not be
+  // able to send the installer download to any other host or file.
+  if (url !== catalogSiteUrl(version, fileName)) return 'bad url'
+  if (githubUrl !== catalogGithubUrl(version, fileName)) return 'bad githubUrl'
   if (typeof sha512 !== 'string' || !SHA512_B64_RE.test(sha512)) return 'bad sha512'
   if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) return 'bad size'
   if (install !== 'auto' && install !== 'manual') return 'bad install'
@@ -200,7 +202,7 @@ function parseRelease(value: unknown, warnings: string[]): CatalogRelease | stri
       warnings.push(`${version}: unknown platform ${platform} dropped`)
       continue
     }
-    const asset = parseAsset(raw)
+    const asset = parseAsset(version, raw)
     if (typeof asset === 'string') {
       // A platform with a bad entry is offered as "not available" rather than
       // risking a download we cannot verify.
