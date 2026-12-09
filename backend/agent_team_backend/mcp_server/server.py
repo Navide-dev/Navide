@@ -13709,3 +13709,5 @@ from . import settings_tools as _settings_tools  # noqa: E402,F401
 from . import pane_rebuild_tool as _pane_rebuild_tool  # noqa: E402,F401
 # Pane rescue (plan_c798c5): after cli_rebuild_pane, for the same reason.
 from . import pane_rescue_tool as _pane_rescue_tool  # noqa: E402,F401
+# Registered after the rescue tools (0.2.55): switching a running pane to another CLI.
+from . import pane_cli_tool as _pane_cli_tool  # noqa: E402,F401

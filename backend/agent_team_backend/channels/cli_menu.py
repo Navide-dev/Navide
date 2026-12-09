@@ -1,0 +1,164 @@
+"""``/cli``: switch the bound pane to another CLI in place, from a chat (0.2.55).
+
+``/cli`` lists the CLIs the pane can move to, numbered; ``/cli <n>`` or
+``/cli <key>`` switches (direct chat only — a group chat sees the list).
+The switch is pane_cli_switch's, the same as the pane menu's."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .. import prompt_skills
+
+STRINGS: dict[str, dict[str, str]] = {
+    "zh-TW": {
+        "title": "🔀 切換 CLI（目前：{current}）",
+        "how": "回覆 /cli 加編號切換，例如 /cli 1。對話內容會交接給新的 CLI。",
+        "group": "在群組裡只能查看；請在私訊中切換。",
+        "unknown": "沒有這個選項。",
+        "working": "正在切換到 {label}，交接整理好後新的 CLI 會接手…",
+        "done": "已切換到 {label}，交接已交給新的 CLI。",
+        "restored": "切換沒有成功（{reason}），已接回原本的 {current}。",
+        "refused": "沒辦法切換：{reason}",
+    },
+    "en-US": {
+        "title": "🔀 Switch CLI (now: {current})",
+        "how": "Reply /cli with a number to switch, such as /cli 1. The conversation is handed over to the new CLI.",
+        "group": "A group chat can only view this; switch in a direct chat.",
+        "unknown": "There is no such option.",
+        "working": "Switching to {label}; the new CLI takes over once the handoff is ready…",
+        "done": "Switched to {label}; the handoff went to the new CLI.",
+        "restored": "The switch did not go through ({reason}); back on {current}.",
+        "refused": "Cannot switch: {reason}",
+    },
+    "ja-JP": {
+        "title": "🔀 CLI の切り替え（現在：{current}）",
+        "how": "/cli に番号を付けて返信すると切り替わります（例：/cli 1）。会話は新しい CLI に引き継がれます。",
+        "group": "グループでは表示のみです。切り替えは個別チャットで行ってください。",
+        "unknown": "その選択肢はありません。",
+        "working": "{label} に切り替えています。引き継ぎの準備ができると新しい CLI が引き継ぎます…",
+        "done": "{label} に切り替えました。引き継ぎを新しい CLI に渡しました。",
+        "restored": "切り替えできませんでした（{reason}）。元の {current} に戻しました。",
+        "refused": "切り替えできません：{reason}",
+    },
+    "zh-CN": {
+        "title": "🔀 切换 CLI（当前：{current}）",
+        "how": "回复 /cli 加编号切换，例如 /cli 1。对话内容会交接给新的 CLI。",
+        "group": "群组里只能查看；请在私聊中切换。",
+        "unknown": "没有这个选项。",
+        "working": "正在切换到 {label}，交接整理好后新的 CLI 会接手…",
+        "done": "已切换到 {label}，交接已交给新的 CLI。",
+        "restored": "切换没有成功（{reason}），已接回原来的 {current}。",
+        "refused": "无法切换：{reason}",
+    },
+    "ko-KR": {
+        "title": "🔀 CLI 전환 (현재: {current})",
+        "how": "/cli 뒤에 번호를 붙여 답장하면 전환됩니다(예: /cli 1). 대화 내용은 새 CLI에 인계됩니다.",
+        "group": "그룹 채팅에서는 보기만 할 수 있습니다. 개인 채팅에서 전환하세요.",
+        "unknown": "그런 항목이 없습니다.",
+        "working": "{label}(으)로 전환 중입니다. 인계가 준비되면 새 CLI가 이어받습니다…",
+        "done": "{label}(으)로 전환했습니다. 인계 내용을 새 CLI에 전달했습니다.",
+        "restored": "전환하지 못했습니다({reason}). 원래의 {current}(으)로 돌아왔습니다.",
+        "refused": "전환할 수 없습니다: {reason}",
+    },
+    "es-ES": {
+        "title": "🔀 Cambiar de CLI (ahora: {current})",
+        "how": "Responde /cli con un número para cambiar, por ejemplo /cli 1. La conversación pasa a la nueva CLI.",
+        "group": "En un grupo solo se puede ver; cambia desde un chat privado.",
+        "unknown": "Esa opción no existe.",
+        "working": "Cambiando a {label}; la nueva CLI continúa en cuanto el traspaso esté listo…",
+        "done": "Se cambió a {label}; el traspaso se entregó a la nueva CLI.",
+        "restored": "No se pudo cambiar ({reason}); se volvió a {current}.",
+        "refused": "No se puede cambiar: {reason}",
+    },
+    "fr-FR": {
+        "title": "🔀 Changer de CLI (actuelle : {current})",
+        "how": "Répondez /cli suivi d'un numéro pour changer, par exemple /cli 1. La conversation est transmise à la nouvelle CLI.",
+        "group": "Dans un groupe, la liste est en lecture seule ; changez dans une conversation privée.",
+        "unknown": "Cette option n'existe pas.",
+        "working": "Passage à {label} ; la nouvelle CLI prend le relais dès que la passation est prête…",
+        "done": "Passé à {label} ; la passation a été remise à la nouvelle CLI.",
+        "restored": "Le changement n'a pas abouti ({reason}) ; retour à {current}.",
+        "refused": "Impossible de changer : {reason}",
+    },
+    "de-DE": {
+        "title": "🔀 CLI wechseln (aktuell: {current})",
+        "how": "Antworte mit /cli und einer Nummer, etwa /cli 1. Das Gespräch wird an die neue CLI übergeben.",
+        "group": "In einer Gruppe nur zur Ansicht; wechsle in einem Direktchat.",
+        "unknown": "Diese Option gibt es nicht.",
+        "working": "Wechsel zu {label}; die neue CLI übernimmt, sobald die Übergabe bereit ist…",
+        "done": "Zu {label} gewechselt; die Übergabe ging an die neue CLI.",
+        "restored": "Der Wechsel hat nicht geklappt ({reason}); zurück bei {current}.",
+        "refused": "Wechsel nicht möglich: {reason}",
+    },
+    "pt-BR": {
+        "title": "🔀 Trocar de CLI (atual: {current})",
+        "how": "Responda /cli com um número para trocar, por exemplo /cli 1. A conversa é passada para a nova CLI.",
+        "group": "Em um grupo só é possível ver; troque em uma conversa privada.",
+        "unknown": "Essa opção não existe.",
+        "working": "Trocando para {label}; a nova CLI assume assim que a passagem estiver pronta…",
+        "done": "Trocado para {label}; a passagem foi entregue à nova CLI.",
+        "restored": "A troca não deu certo ({reason}); de volta ao {current}.",
+        "refused": "Não é possível trocar: {reason}",
+    },
+    "ru-RU": {
+        "title": "🔀 Сменить CLI (сейчас: {current})",
+        "how": "Ответьте /cli с номером, например /cli 1. Разговор будет передан новой CLI.",
+        "group": "В группе список только для просмотра; переключайтесь в личном чате.",
+        "unknown": "Такого варианта нет.",
+        "working": "Переключение на {label}; новая CLI продолжит, как только передача будет готова…",
+        "done": "Переключено на {label}; передача отправлена новой CLI.",
+        "restored": "Переключиться не удалось ({reason}); снова работает {current}.",
+        "refused": "Нельзя переключить: {reason}",
+    },
+    "vi-VN": {
+        "title": "🔀 Đổi CLI (hiện tại: {current})",
+        "how": "Trả lời /cli kèm số để đổi, ví dụ /cli 1. Cuộc trò chuyện sẽ được bàn giao cho CLI mới.",
+        "group": "Trong nhóm chỉ xem được; hãy đổi trong trò chuyện riêng.",
+        "unknown": "Không có lựa chọn này.",
+        "working": "Đang đổi sang {label}; CLI mới sẽ tiếp quản khi phần bàn giao sẵn sàng…",
+        "done": "Đã đổi sang {label}; phần bàn giao đã được gửi cho CLI mới.",
+        "restored": "Không đổi được ({reason}); đã quay lại {current}.",
+        "refused": "Không thể đổi: {reason}",
+    },
+}
+
+
+def text(lang: str, key: str, **kw: Any) -> str:
+    table = STRINGS.get(lang) or STRINGS[prompt_skills.DEFAULT_LANGUAGE]
+    template = table.get(key) or STRINGS[prompt_skills.DEFAULT_LANGUAGE][key]
+    return template.format(**kw) if kw else template
+
+
+def parse_command(body: str) -> str | None:
+    """``/cli [choice]`` (``body`` already stripped of an @mention): the choice ("" to
+    list), or None when it is not /cli."""
+    parts = (body or "").strip().split()
+    if not parts:
+        return None
+    head = parts[0].lower()
+    if "@" in head:
+        head = head.split("@", 1)[0]
+    if head != "/cli" or len(parts) > 2:
+        return None
+    return parts[1] if len(parts) == 2 else ""
+
+
+def choices(labels: dict[str, str], current: str) -> list[tuple[str, str]]:
+    """(key, label) of the CLIs a pane on ``current`` can move to, in label order."""
+    return sorted(((k, v) for k, v in labels.items() if k != current), key=lambda kv: kv[1].lower())
+
+
+def pick(rows: list[tuple[str, str]], choice: str) -> tuple[str, str] | None:
+    """The row ``choice`` names: a 1-based number or a CLI key."""
+    if choice.isdigit():
+        n = int(choice)
+        return rows[n - 1] if 1 <= n <= len(rows) else None
+    return next((r for r in rows if r[0] == choice.lower()), None)
+
+
+def body(lang: str, current: str, rows: list[tuple[str, str]], *, group: bool) -> str:
+    lines = [text(lang, "title", current=current)]
+    lines += [f"{i}. {label}" for i, (_k, label) in enumerate(rows, 1)]
+    lines.append(text(lang, "group" if group else "how"))
+    return "\n".join(lines)

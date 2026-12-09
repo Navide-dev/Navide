@@ -1,0 +1,127 @@
+"""cli_set_cli: switch a running pane to another CLI in place.
+
+What these pin: a pane the caller opened (directly or through panes it
+opened) is switched through pane_cli_switch with the caller's `handoff` and
+`ask_old`; a pane it did not open is refused; switching itself is queued
+until its own turn ends, then runs without asking itself for a note; a
+refusal the switch would give (an unknown CLI) comes back at once, also for
+a self-switch.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from agent_team_backend import agent_messaging, pane_cli_switch
+from agent_team_backend.mcp_server import pane_cli_tool, wiring
+from agent_team_backend.mcp_server import server as core
+
+
+@pytest.fixture(autouse=True)
+def _registry() -> Any:
+    agent_messaging._reset_for_test()
+    agent_messaging.register("pa", "lead", "/ws/alpha", agent_key="claude")
+    agent_messaging.register("pc", "child", "/ws/alpha", agent_key="claude", spawned_by="pa", opened_by="pa")
+    agent_messaging.register("pg", "grandchild", "/ws/alpha", agent_key="claude", spawned_by="pc", opened_by="pc")
+    agent_messaging.register("po", "other", "/ws/alpha", agent_key="claude")
+    yield
+    agent_messaging._reset_for_test()
+
+
+@pytest.fixture
+def switched(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    async def precheck(pane: Any, agent_key: str, account_id: str = "") -> dict[str, Any] | None:
+        if agent_key == "nope":
+            return {"ok": False, "error": "unknown CLI", "error_code": "unknown-cli"}
+        return None
+
+    async def switch(pane: Any, agent_key: str, **kw: Any) -> dict[str, Any]:
+        calls.append({"pane_id": pane.pane_id, "agent_key": agent_key, **kw})
+        return {"ok": True, "pane_id": f"{pane.pane_id}-new", "agent_key": agent_key}
+
+    monkeypatch.setattr(pane_cli_switch, "precheck", precheck)
+    monkeypatch.setattr(pane_cli_switch, "switch_pane_cli", switch)
+    return calls
+
+
+def _ctx(pane_id: str = "pa") -> Any:
+    params = {"pane": pane_id, "t": wiring.caller_token(pane_id)}
+    return SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(query_params=params)))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["child", "grandchild"])
+async def test_a_pane_you_opened_is_switched(switched: list[dict[str, Any]], target: str) -> None:
+    out = await pane_cli_tool.cli_set_cli(target, "codex", _ctx(), account="acct-codex")
+    assert out["ok"] is True
+    call = switched[0]
+    assert call["agent_key"] == "codex" and call["account_id"] == "acct-codex"
+    assert call["source"] == "agent" and call["ask_old"] is True and call["note"] == ""
+
+
+@pytest.mark.asyncio
+async def test_your_own_handoff_replaces_asking_the_old_cli(switched: list[dict[str, Any]]) -> None:
+    await pane_cli_tool.cli_set_cli("child", "codex", _ctx(), handoff="next: the PDF")
+    assert switched[0]["note"] == "next: the PDF" and switched[0]["ask_old"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_pane_you_did_not_open_is_refused(switched: list[dict[str, Any]]) -> None:
+    out = await pane_cli_tool.cli_set_cli("other", "codex", _ctx())
+    assert out["ok"] is False and out["error_code"] == "set-cli-not-permitted"
+    assert switched == []
+    # Opened-by goes one way: a child may not switch its opener.
+    out = await pane_cli_tool.cli_set_cli("lead", "codex", _ctx("pc"))
+    assert out["error_code"] == "set-cli-not-permitted"
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_comes_back_at_once_also_for_yourself(switched: list[dict[str, Any]]) -> None:
+    for target in ("child", "lead"):
+        out = await pane_cli_tool.cli_set_cli(target, "nope", _ctx())
+        assert out["error_code"] == "unknown-cli"
+    assert switched == []
+
+
+@pytest.mark.asyncio
+async def test_switching_yourself_waits_for_this_turn_to_end(
+    switched: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pane_cli_tool, "SELF_SWITCH_POLL_S", 0)
+    states = iter([{"status": "running"}, {"status": "running"}, {"status": "idle"}])
+    looks: list[str] = []
+
+    async def window(workspace: str, kind: str, **kw: Any) -> dict[str, Any]:
+        looks.append(kw["action"])
+        return {"ok": True, "result": next(states)}
+
+    monkeypatch.setattr(core, "_ui_request", window)
+    out = await pane_cli_tool.cli_set_cli("lead", "codex", _ctx(), handoff="mine")
+    assert out == {"ok": True, "queued": True, "target": "alpha/lead", "agent_key": "codex"}
+    assert switched == []
+    await asyncio.gather(*pane_cli_tool._PENDING)
+    assert looks == ["ui.pane.getStatus"] * 3
+    assert switched[0]["pane_id"] == "pa" and switched[0]["note"] == "mine" and switched[0]["ask_old"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_self_switch_is_dropped_if_the_turn_never_ends(
+    switched: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pane_cli_tool, "SELF_SWITCH_POLL_S", 0)
+    monkeypatch.setattr(pane_cli_tool, "SELF_SWITCH_WAIT_S", 0.05)
+
+    async def window(workspace: str, kind: str, **kw: Any) -> dict[str, Any]:
+        await asyncio.sleep(0.01)
+        return {"ok": True, "result": {"status": "running"}}
+
+    monkeypatch.setattr(core, "_ui_request", window)
+    await pane_cli_tool.cli_set_cli("lead", "codex", _ctx())
+    await asyncio.gather(*pane_cli_tool._PENDING)
+    assert switched == []

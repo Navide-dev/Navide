@@ -146,19 +146,9 @@ def _audit(pane: Any, who: str, agent_key: str, *, source: str, refused: str = "
         log.warning("set_cli: audit write failed", exc_info=True)
 
 
-async def switch_pane_cli(
-    pane: Any, agent_key: str, *, account_id: str = "", caller: Any, who: str, source: str,
-    ask_old: bool = True,
-) -> dict[str, Any]:
-    """Switch *pane* (a resolved registry entry) to *agent_key*, optionally
-    on *account_id* (a CLI account id, never a credential). With *ask_old*
-    the old CLI is first asked for its own handoff (request_note); without
-    one the switch goes on with Navide's summary alone, and `note` in the
-    answer says why. Caller-side checks (addressing, own pane) are the
-    caller's. Returns {ok, target, pane_id, agent_key, handoff_path, note,
-    commander?} or {ok: false, error, error_code}."""
+async def precheck(pane: Any, agent_key: str, account_id: str = "") -> dict[str, Any] | None:
+    """The refusal for a switch that cannot happen, or None."""
     from .commander_swap import _vendor_labels
-    from .mcp_server import server as core
 
     agent_key = str(agent_key or "").strip()
     account_id = str(account_id or "").strip()
@@ -173,6 +163,31 @@ async def switch_pane_cli(
         return _refusal("same-cli", f"the pane already runs {labels[agent_key]}", target=target)
     if account_id and not await asyncio.to_thread(_account_ok, agent_key, account_id):
         return _refusal("unknown-account", f"{account_id!r} is not a {labels[agent_key]} account", target=target)
+    return None
+
+
+async def switch_pane_cli(
+    pane: Any, agent_key: str, *, account_id: str = "", caller: Any, who: str, source: str,
+    ask_old: bool = True, note: str = "",
+) -> dict[str, Any]:
+    """Switch *pane* (a resolved registry entry) to *agent_key*, optionally
+    on *account_id* (a CLI account id, never a credential). With *ask_old*
+    the old CLI is first asked for its own handoff (request_note); without
+    one the switch goes on with Navide's summary alone, and `note` in the
+    answer says why. A *note* given here (the old CLI wrote it itself) is
+    used instead of asking. Caller-side checks (addressing, own pane) are the
+    caller's. Returns {ok, target, pane_id, agent_key, handoff_path, note,
+    commander?} or {ok: false, error, error_code}."""
+    from .commander_swap import _vendor_labels
+    from .mcp_server import server as core
+
+    agent_key = str(agent_key or "").strip()
+    account_id = str(account_id or "").strip()
+    target = pane.qualified_name
+    refused = await precheck(pane, agent_key, account_id)
+    if refused is not None:
+        return refused
+    labels = await asyncio.to_thread(_vendor_labels)
     if pane.pane_id in _IN_FLIGHT:
         return _refusal("switch-in-progress", "a CLI switch for this pane is already running", target=target)
     _IN_FLIGHT.add(pane.pane_id)
@@ -182,7 +197,10 @@ async def switch_pane_cli(
         old_label = labels.get(pane.agent_key, pane.agent_key or "the previous CLI")
         new_label = labels[agent_key]
         commander_id = await asyncio.to_thread(commander_service.current().store.commander_of_body, pane.pane_id)
-        note, why = await request_note(pane, new_label) if ask_old else ("", "skipped")
+        if note.strip():
+            why = ""
+        else:
+            note, why = await request_note(pane, new_label) if ask_old else ("", "skipped")
         # Read now: the conversation log is found through the old pane's live
         # registration, which goes when its CLI stops.
         src = await cli_handoff.gather(
@@ -231,4 +249,4 @@ async def switch_pane_cli(
         _IN_FLIGHT.discard(pane.pane_id)
 
 
-__all__ = ["switch_pane_cli"]
+__all__ = ["precheck", "request_note", "switch_pane_cli"]

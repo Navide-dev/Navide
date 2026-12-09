@@ -105,6 +105,7 @@ BOT_COMMANDS = [
     {"command": "resume", "description": "恢復被中斷的分格"},
     {"command": "model", "description": "切換分格的模型"},
     {"command": "account", "description": "切換 CLI 帳號"},
+    {"command": "cli", "description": "把分格換成另一種 CLI"},
     {"command": "shipped", "description": "最近上線了什麼"},
 ]
 # BOT_COMMANDS's descriptions in each Navide language (zh-TW is BOT_COMMANDS itself).
@@ -121,6 +122,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "resume": "Resume an interrupted pane",
         "model": "Switch the pane's model",
         "account": "Switch the CLI account",
+        "cli": "Switch the pane to another CLI",
         "shipped": "What shipped recently",
     },
     "ja-JP": {
@@ -134,6 +136,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "resume": "中断した pane を再開",
         "model": "pane のモデルを切り替え",
         "account": "CLI のアカウントを切り替え",
+        "cli": "pane を別の CLI に切り替え",
         "shipped": "最近リリースされた変更",
     },
     "zh-CN": {
@@ -147,6 +150,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "resume": "恢复被中断的分格",
         "model": "切换分格的模型",
         "account": "切换 CLI 账号",
+        "cli": "把分格换成另一种 CLI",
         "shipped": "最近上线了什么",
     },
     "ko-KR": {
@@ -160,6 +164,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "resume": "중단된 pane 재개",
         "model": "pane 모델 전환",
         "account": "CLI 계정 전환",
+        "cli": "pane을 다른 CLI로 전환",
         "shipped": "최근 배포된 변경",
     },
     "es-ES": {
@@ -173,6 +178,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "resume": "Reanudar un pane interrumpido",
         "model": "Cambiar el modelo del pane",
         "account": "Cambiar la cuenta de la CLI",
+        "cli": "Cambiar el pane a otra CLI",
         "shipped": "Qué se ha publicado últimamente",
     },
     "fr-FR": {
@@ -186,6 +192,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "resume": "Reprendre un pane interrompu",
         "model": "Changer le modèle du pane",
         "account": "Changer le compte de la CLI",
+        "cli": "Passer le pane à une autre CLI",
         "shipped": "Ce qui a été mis en production récemment",
     },
     "de-DE": {
@@ -199,6 +206,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "resume": "Ein unterbrochenes pane fortsetzen",
         "model": "Das Modell des pane wechseln",
         "account": "Das CLI-Konto wechseln",
+        "cli": "Den pane auf eine andere CLI umstellen",
         "shipped": "Was zuletzt ausgeliefert wurde",
     },
     "pt-BR": {
@@ -212,6 +220,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "resume": "Retomar um pane interrompido",
         "model": "Trocar o modelo do pane",
         "account": "Trocar a conta da CLI",
+        "cli": "Trocar o pane para outra CLI",
         "shipped": "O que foi entregue recentemente",
     },
     "ru-RU": {
@@ -225,6 +234,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "resume": "Возобновить прерванный pane",
         "model": "Сменить модель pane",
         "account": "Сменить аккаунт CLI",
+        "cli": "Переключить pane на другую CLI",
         "shipped": "Что недавно выпущено",
     },
     "vi-VN": {
@@ -238,6 +248,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "resume": "Tiếp tục pane bị ngắt",
         "model": "Đổi mô hình của pane",
         "account": "Đổi tài khoản CLI",
+        "cli": "Chuyển pane sang CLI khác",
         "shipped": "Những gì vừa được phát hành",
     },
 }

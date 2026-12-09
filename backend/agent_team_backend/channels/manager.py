@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from . import account_menu, held, inbound, media, model_menu, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
+from . import account_menu, cli_menu, held, inbound, media, model_menu, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from .mirror import (
@@ -429,6 +429,11 @@ class Seams:
     # agent_key -> the quota failover's ranked accounts (quota_failover.candidates): rows of
     # {slotId, excluded, ...}, eligible first; [] when unknown. Never a quota fetch
     failover_candidates: Callable[[str], Awaitable[list[dict[str, Any]]]] = lambda _a: _no_rows()
+    # {agent_key: label} of the CLIs a pane can be switched to; {} when unknown. Blocking
+    cli_labels: Callable[[], dict[str, str]] = lambda: {}
+    # (pane_id, agent_key, who) -> pane_cli_switch's answer: {ok, pane_id, agent_key, note, ...}
+    # or {ok: False, error, error_code, restored?}; audited as from `who`
+    switch_cli: Callable[[str, str, str], Awaitable[dict[str, Any]]] = lambda *_a: _no_set_model()
 
 
 async def _no_card() -> dict[str, Any]:
@@ -2751,6 +2756,11 @@ class ChannelManager:
             self._not_to_pane(msg, "a model command")
             await self._model_command(msg, binding, pane_id, model_cmd)
             return
+        cli_cmd = cli_menu.parse_command(command)
+        if cli_cmd is not None:
+            self._not_to_pane(msg, "a cli command")
+            await self._cli_command(msg, pane_id, cli_cmd)
+            return
         account_cmd = account_menu.parse_command(command)
         if account_cmd is not False:
             self._not_to_pane(msg, "an account command")
@@ -4432,6 +4442,31 @@ class ChannelManager:
             held_wait = self._model_waits.get(row.pane_id)
             if held_wait is not None and held_wait[0] is me:
                 del self._model_waits[row.pane_id]
+
+    # --- /cli: switch the pane to another CLI in place (channels.cli_menu) -----------------
+
+    async def _cli_command(self, msg: InboundMessage, pane_id: str, choice: str) -> None:
+        """``/cli`` lists the CLIs the pane can move to; ``/cli <n|key>`` switches (direct chat)."""
+        lang = prompt_skills.language(await self._ui_settings())
+        labels = await asyncio.to_thread(self._seams.cli_labels)
+        agent = self._seams.pane_agent(pane_id) or "claude"
+        current = labels.get(agent, agent)
+        rows = cli_menu.choices(labels, agent)
+        group = self._kind_at(Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)) != "direct"
+        row = cli_menu.pick(rows, choice) if choice else None
+        if group or row is None:
+            head = [cli_menu.text(lang, "unknown")] if choice and row is None else []
+            await self._reply(msg, "\n".join([*head, cli_menu.body(lang, current, rows, group=group)]))
+            return
+        key, label = row
+        await self._reply(msg, cli_menu.text(lang, "working", label=label))
+        result = await self._seams.switch_cli(pane_id, key, self._model_who(msg))
+        if result.get("ok"):
+            await self._reply(msg, cli_menu.text(lang, "done", label=label))
+            return
+        reason = redact.redact_text(str(result.get("error") or result.get("error_code") or "?"))
+        key_ = "restored" if result.get("restored") else "refused"
+        await self._reply(msg, cli_menu.text(lang, key_, reason=reason, current=current))
 
     # --- /account: switch the CLI account from the chat (channels.account_menu) ------------
 
