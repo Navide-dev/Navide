@@ -13672,7 +13672,11 @@
       "cancel": "Hủy",
       "done": "Đang chạy trên {agent} trong “{name}”.",
       "done-truncated": "Bộ nhớ khá dài; toàn văn đã được lưu để pane mới đọc.",
-      "retire-failed": "Không cất được pane cũ; hãy tự đóng nó khi bạn xong việc."
+      "retire-failed": "Không cất được pane cũ; hãy tự đóng nó khi bạn xong việc.",
+      "mode-inplace": "Đổi ngay trong pane này (khuyên dùng)",
+      "mode-new": "Mở pane mới",
+      "how-text-inplace": "{agent} tiếp quản trong cùng pane, nhận bàn giao công việc gần đây, vai trò và bộ nhớ. Trò chuyện và lịch giữ nguyên. Nếu {agent} không khởi động, cuộc trò chuyện cũ sẽ tiếp tục.",
+      "done-inplace": "Đã đổi sang {agent} trong cùng pane và bàn giao công việc."
     },
     "create": {
       "title": "Tạo Navide bot",
@@ -14032,5 +14036,14 @@
       "auto": "Tự khôi phục khung bị dừng",
       "auto-hint": "Khung bị dừng sẽ được khôi phục và được nhắc tiếp tục. Bạn sẽ được báo khi có khung cần bạn xử lý."
     }
+  },
+  "paneCliSwitch": {
+    "menu": "Đổi CLI…",
+    "title": "Đổi CLI · {name}",
+    "current": "Hiện tại: {agent}",
+    "how": "{agent} tiếp quản trong cùng pane, nhận bàn giao công việc gần đây. Trò chuyện, lịch và tin nhắn đang chờ vẫn ở pane này. Nếu {agent} không khởi động, cuộc trò chuyện cũ sẽ tiếp tục.",
+    "failed": "Không tải được danh sách CLI.",
+    "restored": "Không đổi được ({reason}); đã quay lại {agent}.",
+    "refused": "Không thể đổi: {reason}"
   }
 }

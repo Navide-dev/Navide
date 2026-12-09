@@ -13672,7 +13672,11 @@
       "cancel": "Annuler",
       "done": "Tourne maintenant sur {agent} dans « {name} ».",
       "done-truncated": "La mémoire était longue ; le texte complet a été enregistré pour que le nouveau pane le lise.",
-      "retire-failed": "L’ancien pane n’a pas pu être rangé ; fermez-le vous-même une fois terminé."
+      "retire-failed": "L’ancien pane n’a pas pu être rangé ; fermez-le vous-même une fois terminé.",
+      "mode-inplace": "Changer dans ce pane (recommandé)",
+      "mode-new": "Ouvrir un nouveau pane",
+      "how-text-inplace": "{agent} prend le relais dans le même pane, avec le travail récent, le rôle et la mémoire transmis. Les discussions et les planifications restent en place. Si {agent} ne démarre pas, la conversation précédente reprend.",
+      "done-inplace": "Passé à {agent} dans le même pane ; le travail lui a été transmis."
     },
     "create": {
       "title": "Créer un Navide bot",
@@ -14032,5 +14036,14 @@
       "auto": "Relancer automatiquement les panneaux arrêtés",
       "auto-hint": "Un panneau arrêté est relancé et invité à reprendre. Vous êtes prévenu quand l’un d’eux a besoin de vous."
     }
+  },
+  "paneCliSwitch": {
+    "menu": "Changer de CLI…",
+    "title": "Changer de CLI · {name}",
+    "current": "Actuelle : {agent}",
+    "how": "{agent} prend le relais dans le même pane, avec le travail récent transmis. Les discussions, les planifications et les messages en attente restent dans ce pane. Si {agent} ne démarre pas, la conversation précédente reprend.",
+    "failed": "Impossible de charger les CLI disponibles.",
+    "restored": "Le changement n'a pas abouti ({reason}) ; retour à {agent}.",
+    "refused": "Impossible de changer : {reason}"
   }
 }

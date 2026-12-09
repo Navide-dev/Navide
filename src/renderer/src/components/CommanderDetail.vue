@@ -126,6 +126,11 @@ async function act(kind: 'downgrade' | 'archive'): Promise<void> {
   if (ok) close()
 }
 
+function onSwitchedInPlace(agent: string): void {
+  swapOpen.value = false
+  swapNotice.value = t('commander.swap.done-inplace', { agent })
+}
+
 function onSwapped(result: CommanderSwapResult): void {
   swapOpen.value = false
   const notes = [t('commander.swap.done', { agent: props.agentLabel(result.commander.agent_key), name: result.name })]
@@ -376,6 +381,7 @@ const counts = computed(() =>
         :agent-label="agentLabel"
         @close="swapOpen = false"
         @done="onSwapped"
+        @switched="onSwitchedInPlace"
       />
     </div>
   </Teleport>

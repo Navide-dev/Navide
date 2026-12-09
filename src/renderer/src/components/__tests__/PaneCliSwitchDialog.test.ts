@@ -1,0 +1,76 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { i18n } from '@navide/plugin-ui/foundation'
+import PaneCliSwitchDialog from '../PaneCliSwitchDialog.vue'
+
+const t = i18n.global.t
+let mounted: ReturnType<typeof mount> | null = null
+
+const OPTIONS = {
+  agents: [{ agent_key: 'claude', label: 'Claude Code' }, { agent_key: 'codex', label: 'Codex' }],
+  accounts: [{ id: 'acct-work', agent_key: 'claude', name: 'Work' }],
+}
+
+function open(answer: unknown, agentKey = 'claude') {
+  const sent: { type: string; payload: Record<string, unknown> }[] = []
+  const send = async (type: string, payload: Record<string, unknown>) => {
+    sent.push({ type, payload })
+    return { ok: true, payload: type === 'pane.switch_cli_options' ? OPTIONS : answer, error: null }
+  }
+  mounted = mount(PaneCliSwitchDialog, {
+    props: { paneId: 'p1', paneName: 'Lead', agentKey, send },
+    global: { plugins: [i18n] },
+  })
+  return { wrapper: mounted, sent }
+}
+
+describe('PaneCliSwitchDialog', () => {
+  afterEach(() => {
+    mounted?.unmount()
+    mounted = null
+  })
+
+  it('defaults to another CLI and sends the pane, CLI and account id', async () => {
+    const { wrapper, sent } = open({ ok: true })
+    await flushPromises()
+    expect(wrapper.text()).toContain(t('paneCliSwitch.current', { agent: 'Claude Code' }))
+    expect(wrapper.find('[data-agent="codex"]').attributes('aria-checked')).toBe('true')
+    // Codex runs on its own sign-in: no account to pick.
+    expect(wrapper.find('[data-testid="pane-cli-switch-account"]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-testid="pane-cli-switch-submit"]').trigger('click')
+    await flushPromises()
+    expect(sent[1]).toEqual({ type: 'pane.switch_cli', payload: { pane_id: 'p1', agent_key: 'codex', account_id: '' } })
+    expect(wrapper.emitted('done')?.[0]).toEqual(['Codex'])
+  })
+
+  it('may move to another account of the same CLI, but not to nothing new', async () => {
+    const { wrapper, sent } = open({ ok: true })
+    await flushPromises()
+    await wrapper.find('[data-agent="claude"]').trigger('click')
+    expect(wrapper.find('[data-testid="pane-cli-switch-submit"]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-testid="pane-cli-switch-account"]').setValue('acct-work')
+    await wrapper.find('[data-testid="pane-cli-switch-submit"]').trigger('click')
+    await flushPromises()
+    expect(sent[1].payload).toEqual({ pane_id: 'p1', agent_key: 'claude', account_id: 'acct-work' })
+  })
+
+  it('says the old CLI is back when the new one did not start', async () => {
+    const { wrapper } = open({ ok: false, error: 'did not start', error_code: 'switch-spawn-failed', restored: true })
+    await flushPromises()
+    await wrapper.find('[data-testid="pane-cli-switch-submit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="pane-cli-switch-error"]').text())
+      .toBe(t('paneCliSwitch.restored', { agent: 'Claude Code', reason: 'did not start' }))
+    expect(wrapper.emitted('done')).toBeUndefined()
+  })
+
+  it('says why a switch was refused', async () => {
+    const { wrapper } = open({ ok: false, error: 'the pane is working', error_code: 'pane-busy' })
+    await flushPromises()
+    await wrapper.find('[data-testid="pane-cli-switch-submit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="pane-cli-switch-error"]').text())
+      .toBe(t('paneCliSwitch.refused', { reason: 'the pane is working' }))
+  })
+})

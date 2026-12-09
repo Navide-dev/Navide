@@ -25,6 +25,8 @@ import type {
 const RPC_TIMEOUT_MS = 15_000
 /** commander.swap_cli opens a pane and waits for it to come up. */
 const SWAP_TIMEOUT_MS = 120_000
+/** An in-place switch asks the old CLI for notes (up to 90 s) before starting the new one. */
+const SWITCH_TIMEOUT_MS = 240_000
 /** Detected states change without an event (a pane goes quiet), so the trees
  *  are re-read on this interval while anything is listed. */
 const TREE_POLL_MS = 30_000
@@ -309,6 +311,31 @@ export function createCommanderStore() {
     }
   }
 
+  /** Switch the commander's own pane to another CLI in place (0.2.55): the
+   *  pane stays, the work is handed over, the commander follows. False on a
+   *  refusal, with opError saying why. */
+  async function switchCliInPlace(paneId: string, agentKey: string, accountId: string): Promise<boolean> {
+    if (!backend) return false
+    opError.value = ''
+    busy.value = true
+    try {
+      const resp = await backend.send<{ ok: boolean; error?: string; restored?: boolean }>(
+        'pane.switch_cli', { pane_id: paneId, agent_key: agentKey, account_id: accountId }, SWITCH_TIMEOUT_MS,
+      )
+      if (!resp.ok || !resp.payload?.ok) {
+        opError.value = resp.payload?.error || resp.error?.message || 'pane.switch_cli failed'
+        return false
+      }
+      await refresh()
+      return true
+    } catch (err) {
+      opError.value = err instanceof Error ? err.message : String(err)
+      return false
+    } finally {
+      busy.value = false
+    }
+  }
+
   /** Move the commander onto a new body on another CLI / account. Opening the
    *  new pane can take a while, so this waits longer than the other calls. */
   async function swapCli(id: string, agentKey: string, accountId: string, retireOld: boolean): Promise<CommanderSwapResult | null> {
@@ -379,7 +406,7 @@ export function createCommanderStore() {
   return {
     commanders, trees, loaded, listError, opError, busy, detailId, createOpen, createPaneId, drawerId, dispatchCard,
     paneMarks, bodyPanes, byId,
-    swapPreview, swapCli,
+    swapPreview, swapCli, switchCliInPlace,
     bind, unbind, refresh, loadTree,
     create, upgradePane, update, downgrade, archive, getDetail, openDetail, openCreate,
     openDrawer, openDispatchCard, closeDispatchCard, writeMemory,

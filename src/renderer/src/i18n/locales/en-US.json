@@ -13672,7 +13672,11 @@
       "cancel": "Cancel",
       "done": "Now running on {agent} in “{name}”.",
       "done-truncated": "The memory was long; the full text was saved for the new pane to read.",
-      "retire-failed": "The old pane could not be put away; close it yourself when you are done."
+      "retire-failed": "The old pane could not be put away; close it yourself when you are done.",
+      "mode-inplace": "Switch in this pane (recommended)",
+      "mode-new": "Open a new pane",
+      "how-text-inplace": "{agent} takes over in the same pane, with the recent work, duty and memory handed over to it. Chats and schedules stay where they are. If {agent} does not start, the previous conversation picks up again.",
+      "done-inplace": "Now on {agent} in the same pane, with the work handed over."
     },
     "create": {
       "title": "Create Navide bot",
@@ -14032,5 +14036,14 @@
       "auto": "Bring stopped panes back automatically",
       "auto-hint": "A pane that stops is brought back and told to continue. You are told when one needs you."
     }
+  },
+  "paneCliSwitch": {
+    "menu": "Switch CLI…",
+    "title": "Switch CLI · {name}",
+    "current": "Now: {agent}",
+    "how": "{agent} takes over in the same pane, with the recent work handed over to it. Chats, schedules and waiting messages stay with this pane. If {agent} does not start, the previous conversation picks up again.",
+    "failed": "Could not load the CLIs to switch to.",
+    "restored": "The switch did not go through ({reason}); back on {agent}.",
+    "refused": "Cannot switch: {reason}"
   }
 }

@@ -20,7 +20,7 @@ const PREVIEW: CommanderSwapPreview = {
   accounts: [{ id: 'acct-work', agent_key: 'claude', name: 'Work' }],
 }
 
-async function openSwap(swap: unknown) {
+async function openSwap(swap: unknown, switched: unknown = { ok: true, pane_id: 'body-2', agent_key: 'codex' }) {
   const summary = commanderSummary()
   const backend = fakeBackend({
     'commander.list': { commanders: [summary] },
@@ -28,6 +28,7 @@ async function openSwap(swap: unknown) {
     'commander.get': { commander: summary, memory: '', tree: tree('c1', []) },
     'commander.swap_preview': PREVIEW,
     'commander.swap_cli': swap,
+    'pane.switch_cli': switched,
   })
   const store = useCommanders()
   store.bind(backend)
@@ -55,6 +56,7 @@ describe('CommanderSwapDialog', () => {
 
   it('lists what comes along and what stays behind, defaulting to another CLI', async () => {
     const { wrapper } = await openSwap(undefined)
+    await wrapper.find('[data-testid="commander-swap-newpane"]').setValue(true)
     const carry = wrapper.find('[data-testid="commander-swap-carry"]').text()
     expect(carry).toContain(t('commander.swap.carry-memory', { count: 128 }))
     expect(carry).toContain(t('commander.swap.carry-bindings', { count: 3 }))
@@ -71,6 +73,7 @@ describe('CommanderSwapDialog', () => {
     const { wrapper, backend } = await openSwap({
       pane_id: 'p2', name: 'Navide指揮', old_body: 'put_away', handoff_truncated: false, commander: swapped,
     })
+    await wrapper.find('[data-testid="commander-swap-newpane"]').setValue(true)
     await wrapper.find('[data-agent="claude"]').trigger('click')
     await wrapper.find('[data-testid="commander-swap-account"]').setValue('acct-work')
     await wrapper.find('[data-testid="commander-swap-retire"]').setValue(true)
@@ -86,6 +89,7 @@ describe('CommanderSwapDialog', () => {
 
   it('keeps the dialog open with the error when the swap was undone', async () => {
     const { wrapper, store } = await openSwap(refusal('BAD_REQUEST', 'the swap was undone: boom'))
+    await wrapper.find('[data-testid="commander-swap-newpane"]').setValue(true)
     await wrapper.find('[data-testid="commander-swap-submit"]').trigger('click')
     await flushPromises()
 
@@ -97,5 +101,29 @@ describe('CommanderSwapDialog', () => {
     const { wrapper } = await openSwap(undefined)
     await wrapper.find('[data-agent="claude"]').trigger('click')
     expect(wrapper.find('[data-testid="commander-swap-submit"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('switches the commander\'s own pane in place by default', async () => {
+    const { wrapper, backend } = await openSwap(undefined)
+    expect(wrapper.find('[data-testid="commander-swap-inplace"]').element).toHaveProperty('checked', true)
+    // Nothing is left behind in place: the old conversation is handed over.
+    expect(wrapper.find('[data-testid="commander-swap-left"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="commander-swap-retire"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="commander-swap-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(backend.sent.find((m) => m.type === 'pane.switch_cli')?.payload)
+      .toEqual({ pane_id: 'body-1', agent_key: 'codex', account_id: '' })
+    expect(backend.sent.some((m) => m.type === 'commander.swap_cli')).toBe(false)
+    expect(wrapper.find('[data-testid="commander-swap"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="commander-swap-notice"]').text())
+      .toContain(t('commander.swap.done-inplace', { agent: 'Codex' }))
+  })
+
+  it('keeps the dialog open with the reason when an in-place switch is refused', async () => {
+    const { wrapper } = await openSwap(undefined, { ok: false, error: 'the pane is working', error_code: 'pane-busy' })
+    await wrapper.find('[data-testid="commander-swap-submit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="commander-swap-error"]').text()).toContain('the pane is working')
   })
 })

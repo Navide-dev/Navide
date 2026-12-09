@@ -70,4 +70,16 @@ describe('switchPaneCli: the same pane on another CLI', () => {
     expect(switcher).toContain('succession: !restored')
     expect(switcher).toContain('agent: restored ? snap.agentKey : opts.agentKey')
   })
+
+  it('offers Switch CLI on the pane menu for a running CLI pane, opening the dialog', () => {
+    const item = appSource.slice(appSource.indexOf('data-testid="ctx-switch-cli"') - 200, appSource.indexOf('data-testid="ctx-switch-cli"') + 300)
+    expect(item).toContain('v-if="ctxCanSwitchCli"')
+    expect(item).toContain('cliSwitchPaneId = paneCtxMenu!.paneId')
+    const gate = appSource.slice(appSource.indexOf('const ctxCanSwitchCli'), appSource.indexOf('const ctxCanSwitchCli') + 400)
+    expect(gate).toContain("pane.agentKey !== 'terminal'")
+    expect(gate).toContain('!pane.isLogin')
+    expect(gate).toContain('pane.realized !== false')
+    expect(appSource).toMatch(/<PaneCliSwitchDialog\s+v-if="cliSwitchPane"/)
+  })
 })
+

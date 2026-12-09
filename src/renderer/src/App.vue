@@ -595,6 +595,7 @@ const SshRemoteDialog = defineAsyncComponent(() => import('./components/SshRemot
 const ArenaPanel = defineAsyncComponent(() => import('./components/ArenaPanel.vue'))
 const ArenaAnswerBoard = defineAsyncComponent(() => import('./components/ArenaAnswerBoard.vue'))
 const AccountFollowSwitchDialog = defineAsyncComponent(() => import('./components/AccountFollowSwitchDialog.vue'))
+const PaneCliSwitchDialog = defineAsyncComponent(() => import('./components/PaneCliSwitchDialog.vue'))
 const PipelineManagerModal = defineAsyncComponent(() => import('./components/PipelineManagerModal.vue'))
 const AnnouncementsPanel = defineAsyncComponent(() => import('./components/AnnouncementsPanel.vue'))
 const EvolvePanel = defineAsyncComponent(() => import('./components/EvolvePanel.vue'))
@@ -28189,6 +28190,15 @@ function lastQuestionOf(paneId: string): string {
   return pane?.kickoffPrompt || ''
 }
 
+/** The pane the "Switch CLI" dialog is open for (pane menu, 0.2.55). */
+const cliSwitchPaneId = ref<string | null>(null)
+const cliSwitchPane = computed(() => panes.value.find((p) => p.id === cliSwitchPaneId.value) ?? null)
+/** The right-clicked pane runs a CLI that could be switched (ui.pane.setCli's own gates decide the rest). */
+const ctxCanSwitchCli = computed(() => {
+  const pane = paneCtxMenu.value ? panes.value.find((p) => p.id === paneCtxMenu.value!.paneId) : undefined
+  return !!pane && pane.agentKey !== 'terminal' && !pane.isLogin && pane.realized !== false
+})
+
 /** "Ask several" from a pane (header button, right-click, ⌥⌘M on the
  *  focused pane) or from nowhere (＋ menu). */
 function openMultiAnswer(paneId?: string, workspace?: string): void {
@@ -30162,6 +30172,15 @@ function paneIsCommander(p: ActivePane): boolean {
     @fresh="settleRestoreScope('fresh')"
     @cancel="settleRestoreScope(null)"
   />
+  <PaneCliSwitchDialog
+    v-if="cliSwitchPane"
+    :pane-id="cliSwitchPane.id"
+    :pane-name="cliSwitchPane.messagingName || cliSwitchPane.id"
+    :agent-key="cliSwitchPane.agentKey"
+    :send="backend.send"
+    @close="cliSwitchPaneId = null"
+    @done="cliSwitchPaneId = null"
+  />
   <AccountFollowSwitchDialog
     v-if="followDialog"
     :open="followDialog !== null"
@@ -31475,6 +31494,12 @@ function paneIsCommander(p: ActivePane): boolean {
           :title="$t('commander.action.upgrade-tooltip')"
           @click="commanders.openCreate(paneCtxMenu!.paneId); closePaneCtxMenu()"
         ><MenuIcon name="star" />{{ $t('commander.action.upgrade') }}</div>
+        <div
+          v-if="ctxCanSwitchCli"
+          class="pane-ctx-item"
+          data-testid="ctx-switch-cli"
+          @click="cliSwitchPaneId = paneCtxMenu!.paneId; closePaneCtxMenu()"
+        ><MenuIcon name="compare" />{{ $t('paneCliSwitch.menu') }}</div>
         <template v-if="(arenaEnabled || multiAnswerEnabled) && paneCtxView && paneCtxView.agentKey !== 'terminal'">
           <div class="pane-ctx-sep"></div>
           <div

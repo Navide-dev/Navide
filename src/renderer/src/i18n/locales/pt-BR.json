@@ -13672,7 +13672,11 @@
       "cancel": "Cancelar",
       "done": "Agora rodando no {agent} em “{name}”.",
       "done-truncated": "A memória era longa; o texto completo foi salvo para o novo pane ler.",
-      "retire-failed": "Não foi possível guardar o pane antigo; feche-o você mesmo quando terminar."
+      "retire-failed": "Não foi possível guardar o pane antigo; feche-o você mesmo quando terminar.",
+      "mode-inplace": "Trocar neste pane (recomendado)",
+      "mode-new": "Abrir um novo pane",
+      "how-text-inplace": "{agent} assume no mesmo pane, com o trabalho recente, a função e a memória passados a ele. Conversas e agendamentos continuam onde estão. Se {agent} não iniciar, a conversa anterior é retomada.",
+      "done-inplace": "Agora com {agent} no mesmo pane; o trabalho foi passado a ele."
     },
     "create": {
       "title": "Criar Navide bot",
@@ -14032,5 +14036,14 @@
       "auto": "Recuperar automaticamente painéis parados",
       "auto-hint": "Um painel que para é recuperado e orientado a continuar. Você é avisado quando um precisa de você."
     }
+  },
+  "paneCliSwitch": {
+    "menu": "Trocar de CLI…",
+    "title": "Trocar de CLI · {name}",
+    "current": "Atual: {agent}",
+    "how": "{agent} assume no mesmo pane, com o trabalho recente passado a ele. Conversas, agendamentos e mensagens em espera ficam neste pane. Se {agent} não iniciar, a conversa anterior é retomada.",
+    "failed": "Não foi possível carregar as CLIs disponíveis.",
+    "restored": "A troca não deu certo ({reason}); de volta ao {agent}.",
+    "refused": "Não é possível trocar: {reason}"
   }
 }

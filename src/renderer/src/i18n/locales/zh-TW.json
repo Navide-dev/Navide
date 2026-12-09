@@ -13672,7 +13672,11 @@
       "cancel": "取消",
       "done": "已改用 {agent}，新分格「{name}」。",
       "done-truncated": "記憶較長，完整內容已存成檔案給新分格讀取。",
-      "retire-failed": "舊分格沒能收起，確認完後請自行關閉。"
+      "retire-failed": "舊分格沒能收起，確認完後請自行關閉。",
+      "mode-inplace": "在原分格切換（建議）",
+      "mode-new": "另開新分格",
+      "how-text-inplace": "{agent} 會在同一個分格接手：最近的工作、職責與記憶整理成交接給它，聊天室與排程不用轉。{agent} 沒有啟動時，會接回原本的對話。",
+      "done-inplace": "已在原分格改用 {agent}，交接已交給它。"
     },
     "create": {
       "title": "建立 Navide bot",
@@ -14032,5 +14036,14 @@
       "auto": "自動接回停住的分格",
       "auto-hint": "分格停住時自動接回並請它繼續；需要你處理時會通知你。"
     }
+  },
+  "paneCliSwitch": {
+    "menu": "切換 CLI…",
+    "title": "切換 CLI · {name}",
+    "current": "目前：{agent}",
+    "how": "{agent} 會在同一個分格接手，最近的工作整理成交接給它；聊天室、排程與排隊中的訊息都留在這個分格。{agent} 沒有啟動時，會接回原本的對話。",
+    "failed": "讀不到可切換的 CLI。",
+    "restored": "沒有切換成功（{reason}），已接回原本的 {agent}。",
+    "refused": "沒辦法切換：{reason}"
   }
 }
