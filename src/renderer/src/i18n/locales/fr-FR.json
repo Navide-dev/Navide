@@ -14010,7 +14010,8 @@
       "rescuing": "Relance…",
       "needs-you": "Vous attend",
       "waiting": "Se règle tout seul",
-      "failed": "Impossible de relancer {name}"
+      "held": "Travail encore en cours",
+      "failed": "Impossible de relancer {name} : {reason}"
     },
     "problem": {
       "exited": "La CLI s’est fermée",
@@ -14024,6 +14025,15 @@
       "trust-folder": "Invite de confiance du dossier",
       "hung-busy": "Aucune sortie depuis longtemps",
       "quota": "Quota épuisé, en attente de réinitialisation"
+    },
+    "fail": {
+      "no-conversation": "La conversation d’origine est introuvable",
+      "live-work": "Du travail y tourne encore",
+      "in-progress": "Déjà en cours de relance",
+      "busy": "Occupé pour le moment",
+      "not-started": "La CLI n’a pas démarré",
+      "pane-gone": "Le volet n’est plus ouvert",
+      "generic": "Réessayez"
     },
     "handoff": {
       "resumed": "Ce panneau s’était arrêté et a été relancé. Reprenez là où vous vous étiez arrêté.",

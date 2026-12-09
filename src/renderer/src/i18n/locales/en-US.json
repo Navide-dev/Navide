@@ -14010,7 +14010,8 @@
       "rescuing": "Bringing back…",
       "needs-you": "Needs you",
       "waiting": "Clears on its own",
-      "failed": "Could not bring back {name}"
+      "held": "Work still running",
+      "failed": "Could not bring back {name}: {reason}"
     },
     "problem": {
       "exited": "CLI has exited",
@@ -14024,6 +14025,15 @@
       "trust-folder": "Folder trust prompt",
       "hung-busy": "No output for a long time",
       "quota": "Out of usage, waiting for reset"
+    },
+    "fail": {
+      "no-conversation": "The original conversation was not found",
+      "live-work": "Work is still running in it",
+      "in-progress": "Already being brought back",
+      "busy": "It is busy right now",
+      "not-started": "The CLI did not start",
+      "pane-gone": "The pane is no longer open",
+      "generic": "Try again"
     },
     "handoff": {
       "resumed": "This pane had stopped and has been brought back. Continue from where you left off.",

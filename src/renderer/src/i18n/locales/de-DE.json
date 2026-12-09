@@ -14010,7 +14010,8 @@
       "rescuing": "Wird zurückgeholt…",
       "needs-you": "Braucht dich",
       "waiting": "Erledigt sich selbst",
-      "failed": "{name} konnte nicht zurückgeholt werden"
+      "held": "Arbeit läuft noch",
+      "failed": "{name} konnte nicht zurückgeholt werden: {reason}"
     },
     "problem": {
       "exited": "CLI wurde beendet",
@@ -14024,6 +14025,15 @@
       "trust-folder": "Ordner-Vertrauensabfrage",
       "hung-busy": "Lange keine Ausgabe",
       "quota": "Kontingent aufgebraucht, warte auf Zurücksetzung"
+    },
+    "fail": {
+      "no-conversation": "Die ursprüngliche Unterhaltung wurde nicht gefunden",
+      "live-work": "Darin läuft noch Arbeit",
+      "in-progress": "Wird bereits zurückgeholt",
+      "busy": "Gerade beschäftigt",
+      "not-started": "Die CLI ist nicht gestartet",
+      "pane-gone": "Der Bereich ist nicht mehr offen",
+      "generic": "Bitte erneut versuchen"
     },
     "handoff": {
       "resumed": "Dieser Bereich war angehalten und wurde zurückgeholt. Mach dort weiter, wo du aufgehört hast.",

@@ -14010,7 +14010,8 @@
       "rescuing": "다시 연결 중…",
       "needs-you": "확인 필요",
       "waiting": "저절로 해결됨",
-      "failed": "\"{name}\"을(를) 다시 연결하지 못했습니다"
+      "held": "작업 실행 중",
+      "failed": "\"{name}\"을(를) 다시 연결하지 못했습니다: {reason}"
     },
     "problem": {
       "exited": "CLI 종료됨",
@@ -14024,6 +14025,15 @@
       "trust-folder": "폴더 신뢰 확인",
       "hung-busy": "오랫동안 출력 없음",
       "quota": "사용량 소진, 초기화 대기"
+    },
+    "fail": {
+      "no-conversation": "원래 대화를 찾을 수 없습니다",
+      "live-work": "아직 작업이 실행 중입니다",
+      "in-progress": "이미 다시 연결하는 중입니다",
+      "busy": "지금 작업 중입니다",
+      "not-started": "CLI가 시작되지 않았습니다",
+      "pane-gone": "창이 더 이상 열려 있지 않습니다",
+      "generic": "다시 시도하세요"
     },
     "handoff": {
       "resumed": "이 창은 멈춰 있다가 다시 연결되었습니다. 중단한 곳부터 계속하세요.",

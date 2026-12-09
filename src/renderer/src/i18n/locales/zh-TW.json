@@ -14010,7 +14010,8 @@
       "rescuing": "接回中…",
       "needs-you": "需要你處理",
       "waiting": "會自己恢復",
-      "failed": "「{name}」沒有接回來"
+      "held": "還有程式在跑",
+      "failed": "「{name}」沒有接回來：{reason}"
     },
     "problem": {
       "exited": "CLI 已退出",
@@ -14024,6 +14025,15 @@
       "trust-folder": "信任資料夾提示",
       "hung-busy": "很久沒有輸出",
       "quota": "額度用完，等重置"
+    },
+    "fail": {
+      "no-conversation": "找不到原本的對話",
+      "live-work": "分格裡還有程式在跑",
+      "in-progress": "已經在接回中",
+      "busy": "分格正在忙",
+      "not-started": "CLI 沒有啟動",
+      "pane-gone": "分格已經關閉",
+      "generic": "請再試一次"
     },
     "handoff": {
       "resumed": "這個分格停住後已接回。請從中斷處繼續。",

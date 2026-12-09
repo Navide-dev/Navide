@@ -194,3 +194,35 @@ export function missedMessagesHandoff(
 export function workUnderPane(probe: ReclaimProbe | null, screenTail: string): boolean {
   return liveWorkHold(probe, screenTail) !== null
 }
+
+/** How long a pane's process-tree reading is reused before it is read again. */
+export const RESCUE_PROBE_EVERY_MS = 3 * 60_000
+
+/** Whether a kept process-tree reading still answers for a pane. Only while
+ *  the pane is in the state it was read in: work found under a running CLI
+ *  says nothing once that CLI has ended, and kept it held — listed as
+ *  recovering on its own — next to an ended pane offered Bring back. */
+export function reuseRescueProbe(cached: { at: number; ended: boolean } | undefined, ended: boolean, now: number): boolean {
+  return !!cached && cached.ended === ended && now - cached.at < RESCUE_PROBE_EVERY_MS
+}
+
+const FAILURE_KEYS: Readonly<Record<string, string>> = {
+  'not-resumable': 'no-conversation',
+  'no-session': 'no-conversation',
+  'session-mismatch': 'no-conversation',
+  'live-work': 'live-work',
+  locked: 'in-progress',
+  'in-progress': 'in-progress',
+  busy: 'busy',
+  'spawn-failed': 'not-started',
+  'realize-failed': 'not-started',
+  'probe-failed': 'not-started',
+  'missing-pane': 'pane-gone',
+  'unknown-pane-id': 'pane-gone',
+  'pane-not-open': 'pane-gone',
+}
+
+/** The i18n key that tells the user why a pane did not come back. */
+export function rescueFailureKey(reason: string | undefined): string {
+  return `rescue.fail.${(reason && FAILURE_KEYS[reason]) || 'generic'}`
+}

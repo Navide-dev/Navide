@@ -14010,7 +14010,8 @@
       "rescuing": "Recuperando…",
       "needs-you": "Precisa de você",
       "waiting": "Resolve sozinho",
-      "failed": "Não foi possível recuperar {name}"
+      "held": "Trabalho ainda em andamento",
+      "failed": "Não foi possível recuperar {name}: {reason}"
     },
     "problem": {
       "exited": "A CLI foi encerrada",
@@ -14024,6 +14025,15 @@
       "trust-folder": "Aviso de confiança na pasta",
       "hung-busy": "Sem saída há muito tempo",
       "quota": "Sem uso disponível, aguardando o reinício"
+    },
+    "fail": {
+      "no-conversation": "A conversa original não foi encontrada",
+      "live-work": "Ainda há trabalho em andamento nele",
+      "in-progress": "Já está sendo recuperado",
+      "busy": "Está ocupado agora",
+      "not-started": "A CLI não iniciou",
+      "pane-gone": "O painel não está mais aberto",
+      "generic": "Tente novamente"
     },
     "handoff": {
       "resumed": "Este painel tinha parado e foi recuperado. Continue de onde parou.",

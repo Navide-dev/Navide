@@ -14010,7 +14010,8 @@
       "rescuing": "復帰中…",
       "needs-you": "対応が必要",
       "waiting": "自然に解消します",
-      "failed": "「{name}」を復帰できませんでした"
+      "held": "処理が実行中",
+      "failed": "「{name}」を復帰できませんでした：{reason}"
     },
     "problem": {
       "exited": "CLI が終了",
@@ -14024,6 +14025,15 @@
       "trust-folder": "フォルダ信頼の確認",
       "hung-busy": "長時間出力なし",
       "quota": "使用量切れ、リセット待ち"
+    },
+    "fail": {
+      "no-conversation": "元の会話が見つかりません",
+      "live-work": "まだ処理が実行中です",
+      "in-progress": "すでに復帰中です",
+      "busy": "現在処理中です",
+      "not-started": "CLI が起動しませんでした",
+      "pane-gone": "ペインはもう開いていません",
+      "generic": "もう一度お試しください"
     },
     "handoff": {
       "resumed": "このペインは止まっていたため復帰しました。中断したところから続けてください。",
