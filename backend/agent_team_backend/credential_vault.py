@@ -398,6 +398,11 @@ class CredentialVaultError(RuntimeError):
     """A credential read/write against the live location or a slot failed."""
 
 
+class CredentialScopeError(CredentialVaultError):
+    """The call named no provider scope the vendor declares (or one it takes
+    none for): nothing was read, so it says nothing about a login."""
+
+
 #: Shape of the injectable Keychain runner: takes the `security` argv (plus
 #: optional stdin) and returns (returncode, stdout). Named for the annotation
 #: on CredentialVault.__init__, which had no definition to resolve to.
@@ -848,12 +853,12 @@ class CredentialVault:
                 # (and every profile of that vendor) can only mean it.
                 return scopes[0]
             if scope not in scopes:
-                raise CredentialVaultError(
+                raise CredentialScopeError(
                     f"{agent_key} needs a provider scope from {list(scopes)}, got {scope!r}"
                 )
             return scope
         if scope:
-            raise CredentialVaultError(f"{agent_key} takes no provider scope, got {scope!r}")
+            raise CredentialScopeError(f"{agent_key} takes no provider scope, got {scope!r}")
         return None
 
     def _is_vendor_keychain(self, agent_key: str) -> bool:

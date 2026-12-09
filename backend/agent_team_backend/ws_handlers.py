@@ -3440,15 +3440,43 @@ def _slot_login_reason(agent_key: str, slot_id: str) -> str | None:
     (long-lived token) carries nothing to judge, so it counts as usable.
     Blocking reads (Keychain) — thread it."""
     from . import app
-    from .credential_vault import _claude_credential_is_wiped
+    from .credential_vault import CredentialScopeError, _claude_credential_is_wiped
+    from .profiles_store import declared_scopes, profile_scope
     from .usage_service import claude_token_expired, parse_claude_credentials
 
-    try:
-        creds = app.credential_vault.read_slot(agent_key, slot_id)
-    except Exception:  # noqa: BLE001 — a read failure must not invent a logout
-        return None
-    if creds.secret is None:
-        return "signed-out"
+    vault = app.credential_vault
+    # A vendor declaring several provider scopes keeps one entry per scope and
+    # its slot cannot be read unscoped. A named account reads its own scope;
+    # the built-in default (or an account bound to none) is signed in when any
+    # one scope holds a credential.
+    scope = None
+    if slot_id != DEFAULT_SLOT_ID:
+        try:
+            profile = next(
+                (p for p in app.cli_profiles_store.list().get("profiles") or [] if p.get("id") == slot_id),
+                None,
+            )
+        except Exception:  # noqa: BLE001 — unattributed: judged on every scope
+            profile = None
+        scope = profile_scope(profile, agent_key)
+    scopes: tuple[str | None, ...] = (
+        (scope,) if scope is not None else declared_scopes(agent_key) or (None,)
+    )
+    unread = False
+    for s in scopes:
+        try:
+            creds = vault.read_slot(agent_key, slot_id, **({"scope": s} if s is not None else {}))
+        except CredentialScopeError:
+            # Refused before any read: it tells nothing about a login and
+            # must not pass as signed in.
+            return "signed-out"
+        except Exception:  # noqa: BLE001 — a read failure must not invent a logout
+            unread = True
+            continue
+        if creds.secret is not None:
+            break
+    else:
+        return None if unread else "signed-out"
     if agent_key != "claude":
         return None
     # A wiped blob parses as "no OAuth block to judge", which the expiry check
