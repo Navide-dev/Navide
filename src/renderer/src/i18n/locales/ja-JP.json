@@ -428,6 +428,7 @@
     "hold-settling": "送信先の状態が安定するのを待っています",
     "hold-composer": "入力欄に前回送信した内容が残っています",
     "hold-model-switch": "送信先のペインはモデルを切り替え中です",
+    "hold-quota": "送信先のペインは利用上限のメニューで止まっています。メニューが閉じてから送信します",
     "hold-pty-blocked": "書き込み済みです。送信先が入力を読み取るのを待っています",
     "hold-remote-ack": "送信済みです。送信先ウィンドウの報告を待っています",
     "hold-cancelling": "取り消し中です。送信先ウィンドウの応答を待っています",
@@ -1428,6 +1429,10 @@
         "general-quota-failover-loop": {
           "title": "ループ中に利用枠を使い切ったら、切り替え後すぐに再開する",
           "summary": "ループ中の pane がアカウントを切り替え、リセットを待たずに続行"
+        },
+        "general-quota-reset-resume": {
+          "title": "上限が戻ったら自動で続ける",
+          "summary": "上限のリセット後、止まったペインを自動で続ける"
         },
         "general-account-follow-switch": {
           "title": "Claude アカウントの切り替え時に、固定したペインも一緒に切り替える",
@@ -9809,6 +9814,8 @@
     "failover-hint": "CLI アカウントの利用枠が尽きたときの動作です：何もしない、切り替え先のアカウントを表示する（初期設定）、または自動で切り替える（最低 10 分の間隔を空けます）。",
     "failover-loop-title": "ループ中に利用枠を使い切ったら、切り替え後すぐに再開する",
     "failover-loop-hint": "ループ実行中のペインの利用枠が尽きたら、利用枠のあるアカウントに切り替えてすぐ続行します（「自動で切り替える」が必要）。",
+    "quota-reset-resume-title": "上限が戻ったら自動で続ける",
+    "quota-reset-resume-hint": "利用上限で止まったペインは、上限がリセットされると元の作業を続けます。",
     "follow-switch-title": "Claude アカウントの切り替え時に、固定したペインも一緒に切り替える",
     "follow-switch-hint": "アカウント専用のサインインフォルダーで動く Claude ペインを、切り替え時に新しいアカウントへ移して会話を再開します。",
     "failover-mode-off": "無効",
@@ -13968,5 +13975,16 @@
       "too-many-categories": "カテゴリが多すぎます。",
       "generic": "保存できませんでした。もう一度お試しください。"
     }
+  },
+  "pane-check": {
+    "title": "{count} 個のペインが復帰していません",
+    "separator": "：",
+    "problem-exited": "CLI が終了し、再起動できませんでした",
+    "problem-still-starting": "起動が終わりません",
+    "problem-account-dialog": "アカウントの確認画面で止まっています",
+    "problem-limit-menu": "利用上限のメニューで止まっています",
+    "problem-login-expired": "ログインの期限が切れています。もう一度ログインしてください",
+    "problem-wrong-account": "現在のアカウントに切り替わっていません",
+    "problem-queue-stuck": "待機中のメッセージが送れません"
   }
 }

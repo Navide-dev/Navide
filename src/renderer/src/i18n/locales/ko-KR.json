@@ -428,6 +428,7 @@
     "hold-settling": "대상이 안정되기를 기다리는 중",
     "hold-composer": "입력란에 아직 마지막 푸시가 남아 있어요",
     "hold-model-switch": "대상 pane이 모델을 바꾸는 중이에요",
+    "hold-quota": "대상 pane이 사용 한도 메뉴에 멈춰 있어요. 메뉴가 닫히면 보내요",
     "hold-pty-blocked": "기록함 — 대상이 입력을 읽기를 기다리는 중",
     "hold-remote-ack": "보냄 — 대상 창의 보고를 기다리는 중",
     "hold-cancelling": "철회 중 — 대상 창의 응답을 기다리는 중",
@@ -1371,6 +1372,10 @@
         "general-quota-failover-loop": {
           "title": "할당량 소진으로 전환한 직후 Loop 재개",
           "summary": "Loop 중인 pane은 초기화를 기다리지 않고 계정을 전환해서 계속해요"
+        },
+        "general-quota-reset-resume": {
+          "title": "한도가 돌아오면 자동으로 계속",
+          "summary": "한도가 초기화되면 멈춘 pane을 자동으로 계속"
         },
         "general-account-follow-switch": {
           "title": "Claude 계정 전환 시 고정된 pane도 함께 이동",
@@ -9802,6 +9807,8 @@
     "failover-hint": "CLI 계정의 할당량이 떨어졌을 때 Navide가 할 일이에요: 아무것도 안 함, 전환할 계정 표시(기본값), 또는 자동 전환(최소 10분 간격).",
     "failover-loop-title": "할당량 소진 시 전환 직후 Loop 재개",
     "failover-loop-hint": "루프 중인 pane의 할당량이 떨어지면 할당량이 남은 계정으로 바꾸고 바로 계속해요. \"자동 전환\"이 필요해요.",
+    "quota-reset-resume-title": "한도가 돌아오면 자동으로 계속",
+    "quota-reset-resume-hint": "사용 한도로 멈춘 pane은 한도가 초기화되면 하던 작업을 이어서 해요.",
     "follow-switch-title": "Claude 계정 전환 시 고정된 pane도 함께 이동",
     "follow-switch-hint": "계정 전용 로그인 폴더를 쓰는 Claude pane을 전환할 때 새 계정으로 옮기고 대화를 재개해요.",
     "failover-mode-off": "끔",
@@ -13968,5 +13975,16 @@
       "too-many-categories": "범주가 너무 많습니다.",
       "generic": "저장하지 못했습니다. 다시 시도하세요."
     }
+  },
+  "pane-check": {
+    "title": "pane {count}개가 돌아오지 않았어요",
+    "separator": ": ",
+    "problem-exited": "CLI가 종료됐고 다시 열지 못했어요",
+    "problem-still-starting": "시작이 끝나지 않아요",
+    "problem-account-dialog": "계정 확인 화면에서 멈췄어요",
+    "problem-limit-menu": "사용 한도 메뉴에서 멈췄어요",
+    "problem-login-expired": "로그인이 만료됐어요. 다시 로그인하세요",
+    "problem-wrong-account": "현재 계정으로 바뀌지 않았어요",
+    "problem-queue-stuck": "대기 중인 메시지가 들어가지 않아요"
   }
 }

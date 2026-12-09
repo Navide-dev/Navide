@@ -428,6 +428,7 @@
     "hold-settling": "Waiting for the target to settle",
     "hold-composer": "Input box still holds the last push",
     "hold-model-switch": "Target pane is switching its model",
+    "hold-quota": "Target pane is on its usage-limit menu; it goes in once the menu is gone",
     "hold-pty-blocked": "Written — waiting for the target to read its input",
     "hold-remote-ack": "Sent — awaiting the target window's report",
     "hold-cancelling": "Withdrawing — awaiting the target window's answer",
@@ -1371,6 +1372,10 @@
         "general-quota-failover-loop": {
           "title": "Resume a loop right after switching when quota runs out",
           "summary": "Looping panes switch account and continue without waiting for the reset"
+        },
+        "general-quota-reset-resume": {
+          "title": "Continue when the quota is back",
+          "summary": "Continue automatically when the quota resets"
         },
         "general-account-follow-switch": {
           "title": "Move pinned panes along when switching Claude accounts",
@@ -9802,6 +9807,8 @@
     "failover-hint": "What Navide does when a CLI account runs out of quota: nothing, list accounts to switch to (default), or switch automatically, at least 10 minutes apart.",
     "failover-loop-title": "Resume a loop right after switching when quota runs out",
     "failover-loop-hint": "When a looping pane runs out of quota, switches to an account with quota and continues right away; requires \"Switch automatically\".",
+    "quota-reset-resume-title": "Continue when the quota is back",
+    "quota-reset-resume-hint": "A pane stopped by its usage limit continues its task once the limit resets.",
     "follow-switch-title": "Move pinned panes along when switching Claude accounts",
     "follow-switch-hint": "Moves Claude panes that use an account’s own sign-in folder to the new account when you switch, resuming their conversations.",
     "failover-mode-off": "Off",
@@ -13968,5 +13975,16 @@
       "too-many-categories": "Too many categories.",
       "generic": "Couldn't save. Try again."
     }
+  },
+  "pane-check": {
+    "title": "{count} pane(s) did not come back",
+    "separator": ": ",
+    "problem-exited": "the CLI ended and could not be reopened",
+    "problem-still-starting": "never finished starting",
+    "problem-account-dialog": "stuck on the account prompt",
+    "problem-limit-menu": "stuck on the usage-limit menu",
+    "problem-login-expired": "signed out; sign in again",
+    "problem-wrong-account": "not on the current account",
+    "problem-queue-stuck": "queued messages are not going in"
   }
 }

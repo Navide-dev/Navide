@@ -428,6 +428,7 @@
     "hold-settling": "Đang chờ đích ổn định",
     "hold-composer": "Ô nhập vẫn còn lần đẩy trước",
     "hold-model-switch": "Pane đích đang đổi mô hình",
+    "hold-quota": "Pane đích đang ở menu hết hạn mức; tin nhắn sẽ được gửi khi menu đóng",
     "hold-pty-blocked": "Đã ghi — đang chờ đích đọc dữ liệu nhập",
     "hold-remote-ack": "Đã gửi — đang chờ cửa sổ đích báo lại",
     "hold-cancelling": "Đang rút lại — đang chờ cửa sổ đích trả lời",
@@ -1371,6 +1372,10 @@
         "general-quota-failover-loop": {
           "title": "Tiếp tục loop ngay sau khi chuyển tài khoản do hết hạn mức",
           "summary": "Pane đang chạy loop sẽ chuyển tài khoản và tiếp tục mà không chờ đặt lại"
+        },
+        "general-quota-reset-resume": {
+          "title": "Tự tiếp tục khi có lại hạn mức",
+          "summary": "Tự động tiếp tục khi hạn mức được đặt lại"
         },
         "general-account-follow-switch": {
           "title": "Chuyển theo các pane đã ghim khi đổi tài khoản Claude",
@@ -9802,6 +9807,8 @@
     "failover-hint": "Navide làm gì khi tài khoản CLI hết hạn mức: không làm gì, liệt kê tài khoản có thể chuyển (mặc định), hoặc tự chuyển, cách nhau ít nhất 10 phút.",
     "failover-loop-title": "Tiếp tục loop ngay sau khi chuyển do hết hạn mức",
     "failover-loop-hint": "Khi pane đang chạy loop hết hạn mức, chuyển sang tài khoản còn hạn mức và tiếp tục ngay; cần bật \"Tự động chuyển\".",
+    "quota-reset-resume-title": "Tự tiếp tục khi có lại hạn mức",
+    "quota-reset-resume-hint": "Pane bị dừng vì hết hạn mức sẽ tiếp tục công việc khi hạn mức được đặt lại.",
     "follow-switch-title": "Kéo theo các pane đã ghim khi chuyển tài khoản Claude",
     "follow-switch-hint": "Khi chuyển tài khoản, đưa các pane Claude dùng thư mục đăng nhập riêng của tài khoản sang tài khoản mới và tiếp tục hội thoại của chúng.",
     "failover-mode-off": "Tắt",
@@ -13968,5 +13975,16 @@
       "too-many-categories": "Quá nhiều danh mục.",
       "generic": "Không lưu được. Hãy thử lại."
     }
+  },
+  "pane-check": {
+    "title": "{count} pane chưa quay lại",
+    "separator": ": ",
+    "problem-exited": "CLI đã thoát và không mở lại được",
+    "problem-still-starting": "chưa khởi động xong",
+    "problem-account-dialog": "đang kẹt ở màn hình tài khoản",
+    "problem-limit-menu": "đang kẹt ở menu hết hạn mức",
+    "problem-login-expired": "phiên đăng nhập đã hết hạn; hãy đăng nhập lại",
+    "problem-wrong-account": "chưa chuyển sang tài khoản hiện tại",
+    "problem-queue-stuck": "tin nhắn đang chờ không gửi vào được"
   }
 }

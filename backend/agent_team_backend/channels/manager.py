@@ -4905,6 +4905,20 @@ class ChannelManager:
                 log.warning("channels: a shipped-log digest to %s failed: %s", b.platform, exc)
         return sent
 
+    async def notify_panes_not_recovered(self, text: str, workspace: str = "") -> int:
+        """Panes a window could not bring back after an account switch, a restore or
+        a backend restart (plan 0-2-55_72703f G4), already worded by the window in
+        the user's language: to the direct chats bound to that workspace's panes;
+        without a workspace, the main bot's. Returns how many chats it reached."""
+        sent = 0
+        for b in self._workspace_chats(workspace) if workspace else self._owner_chats():
+            try:
+                await self.mirror.send(b.location(), redact.redact_text(text))
+                sent += 1
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: a pane recovery notice to %s failed: %s", b.platform, exc)
+        return sent
+
     async def notify_schedule_not_sent(self, *, name: str, target_pane_id: str, workspace: str,
                                        wake_code: str = "", owner_pane_id: str = "") -> int:
         """A scheduled message that did not reach its pane (scheduler.LiveBridge.notify_not_sent),

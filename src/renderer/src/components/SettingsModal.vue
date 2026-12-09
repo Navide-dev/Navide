@@ -107,6 +107,7 @@ import {
 import { CLI_AGENT_SPECS } from '@navide/plugin-shell'
 import { useQuotaFailover, type FailoverMode } from '../composables/useQuotaFailover'
 import { LOOP_FAILOVER_RESUME_SETTING_KEY } from '../lib/loopFailoverResume'
+import { QUOTA_RESET_RESUME_SETTING_KEY } from '../lib/quotaResetResume'
 import { FOLLOW_SWITCH_AGENT, setAccountFollowSwitch, useAccountFollowSwitchFlag } from '../lib/accountFollowSwitch'
 import { accountLabel, DEFAULT_PROFILE_ID } from '../lib/accountLabel'
 import { platformId } from '../../../shared/osplat'
@@ -1387,6 +1388,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     keywords: 'loop quota exhausted account switch failover auto resume continue 迴圈 額度 耗盡 切換 帳號 自動 繼續 接續',
   },
   {
+    id: 'general-quota-reset-resume',
+    tab: 'general',
+    section: 'general-quota-reset-resume',
+    title: t('settings.search.item.general-quota-reset-resume.title'),
+    group: t('settings.nav.group.general'),
+    summary: t('settings.search.item.general-quota-reset-resume.summary'),
+    keywords: 'quota limit reset resume continue usage 額度 用完 重置 恢復 自動 繼續 接續',
+  },
+  {
     id: 'general-account-follow-switch',
     tab: 'general',
     section: 'general-account-follow-switch',
@@ -1890,6 +1900,11 @@ async function onFailoverModeChange(raw: string): Promise<void> {
 const loopFailoverResumeModel = ref(settingsGet<boolean>(LOOP_FAILOVER_RESUME_SETTING_KEY, false) === true)
 function onLoopFailoverResumeChange(): void {
   settingsSet(LOOP_FAILOVER_RESUME_SETTING_KEY, loopFailoverResumeModel.value)
+}
+// A pane the usage limit stopped carries on once the quota is back. Default on.
+const quotaResetResumeModel = ref(settingsGet<boolean>(QUOTA_RESET_RESUME_SETTING_KEY, true) !== false)
+function onQuotaResetResumeChange(): void {
+  settingsSet(QUOTA_RESET_RESUME_SETTING_KEY, quotaResetResumeModel.value)
 }
 // Opt-in: a claude switch offers to move the panes pinned to another account's
 // own config dir, and an out-of-quota pane offers "switch account and resume".
@@ -4583,6 +4598,20 @@ watch(activeTab, (tab) => {
                     :disabled="failoverMode !== 'auto'"
                     :aria-label="$t('usage.failover-loop-title')"
                     @update:modelValue="onLoopFailoverResumeChange"
+                  />
+                </template>
+              </SettingRow>
+              <SettingRow
+                data-settings-section="general-quota-reset-resume"
+                :title="$t('usage.quota-reset-resume-title')"
+                :description="$t('usage.quota-reset-resume-hint')"
+              >
+                <template #control>
+                  <ToggleSwitch
+                    v-model="quotaResetResumeModel"
+                    data-testid="quota-reset-resume"
+                    :aria-label="$t('usage.quota-reset-resume-title')"
+                    @update:modelValue="onQuotaResetResumeChange"
                   />
                 </template>
               </SettingRow>
