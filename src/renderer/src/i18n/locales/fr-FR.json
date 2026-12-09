@@ -558,7 +558,11 @@
       "exited": "L’agent s’est arrêté (code de sortie {code}).",
       "placeholder": "Écrivez à l’agent. Entrée envoie, Maj+Entrée ajoute une ligne.",
       "send": "Envoyer",
-      "cancel": "Annuler le tour"
+      "cancel": "Annuler le tour",
+      "resumed": "La conversation précédente a été reprise.",
+      "resume-unsupported": "Cet agent ne peut pas rouvrir les conversations précédentes ; une nouvelle a été commencée.",
+      "resume-failed": "La conversation précédente n’a pas pu être rouverte ; une nouvelle a été commencée.",
+      "reconnect": "Reconnecter"
     },
     "opened-by": "Ouvert par {parent}",
     "git": {

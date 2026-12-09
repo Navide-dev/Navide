@@ -558,7 +558,11 @@
       "exited": "Der Agent wurde beendet (Exit-Code {code}).",
       "placeholder": "Nachricht an den Agent. Enter zum Senden, Shift+Enter für eine neue Zeile.",
       "send": "Senden",
-      "cancel": "Runde abbrechen"
+      "cancel": "Runde abbrechen",
+      "resumed": "Die frühere Unterhaltung wurde fortgesetzt.",
+      "resume-unsupported": "Dieser Agent kann frühere Unterhaltungen nicht wieder öffnen, daher wurde eine neue begonnen.",
+      "resume-failed": "Die frühere Unterhaltung ließ sich nicht wieder öffnen, daher wurde eine neue begonnen.",
+      "reconnect": "Erneut verbinden"
     },
     "opened-by": "Geöffnet von {parent}",
     "git": {

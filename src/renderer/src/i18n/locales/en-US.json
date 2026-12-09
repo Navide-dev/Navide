@@ -558,7 +558,11 @@
       "exited": "The agent has stopped (exit code {code}).",
       "placeholder": "Message the agent. Enter sends, Shift+Enter adds a line.",
       "send": "Send",
-      "cancel": "Cancel Turn"
+      "cancel": "Cancel Turn",
+      "resumed": "Picked up the earlier conversation.",
+      "resume-unsupported": "This agent can't reopen earlier conversations, so a new one was started.",
+      "resume-failed": "The earlier conversation couldn't be reopened, so a new one was started.",
+      "reconnect": "Reconnect"
     },
     "opened-by": "Opened by {parent}",
     "git": {

@@ -558,7 +558,11 @@
       "exited": "agent は停止しました（終了コード {code}）。",
       "placeholder": "agent にメッセージを送ります。Enter で送信、Shift+Enter で改行。",
       "send": "送信",
-      "cancel": "このターンを取り消す"
+      "cancel": "このターンを取り消す",
+      "resumed": "前回の会話を再開しました。",
+      "resume-unsupported": "この agent は前回の会話を再開できないため、新しい会話を始めました。",
+      "resume-failed": "前回の会話を再開できなかったため、新しい会話を始めました。",
+      "reconnect": "再接続"
     },
     "opened-by": "「{parent}」が開いた",
     "git": {

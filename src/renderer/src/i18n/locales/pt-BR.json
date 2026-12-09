@@ -558,7 +558,11 @@
       "exited": "O agent parou (código de saída {code}).",
       "placeholder": "Escreva para o agent. Enter envia, Shift+Enter adiciona uma linha.",
       "send": "Enviar",
-      "cancel": "Cancelar turno"
+      "cancel": "Cancelar turno",
+      "resumed": "A conversa anterior foi retomada.",
+      "resume-unsupported": "Este agent não consegue reabrir conversas anteriores, então uma nova foi iniciada.",
+      "resume-failed": "Não foi possível reabrir a conversa anterior, então uma nova foi iniciada.",
+      "reconnect": "Reconectar"
     },
     "opened-by": "Aberto por {parent}",
     "git": {

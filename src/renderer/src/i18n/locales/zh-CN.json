@@ -558,7 +558,11 @@
       "exited": "agent 已停止（退出码 {code}）。",
       "placeholder": "给 agent 发消息。Enter 发送，Shift+Enter 换行。",
       "send": "发送",
-      "cancel": "取消本轮"
+      "cancel": "取消本轮",
+      "resumed": "已接回之前的对话。",
+      "resume-unsupported": "这个 agent 无法接回之前的对话，已改开新的对话。",
+      "resume-failed": "无法接回之前的对话，已改开新的对话。",
+      "reconnect": "接回"
     },
     "opened-by": "由「{parent}」打开",
     "git": {

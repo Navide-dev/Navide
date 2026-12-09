@@ -1,6 +1,9 @@
 """WebSocket requests for ACP panes (acp.*), and their events to the window.
 
-Requests: ``acp.create``, ``acp.prompt``, ``acp.cancel``,
+Requests: ``acp.create`` (``load_session_id`` names an earlier ACP session
+to reopen; ``resume`` reopens the one the pane had last, see
+acp_session_store; the answer's ``resumed`` says whether it was reopened or a
+new session was opened instead), ``acp.prompt``, ``acp.cancel``,
 ``acp.permission_answer``, ``acp.kill``, ``acp.list``. Events (from
 ``AcpSessionService``) go to the window that created the session:
 ``acp.state``, ``acp.update``, ``acp.permission``, ``acp.permission_closed``,
@@ -34,6 +37,7 @@ from datetime import datetime, timezone
 import time
 from typing import TYPE_CHECKING, Any
 
+from . import acp_session_store
 from .acp_sessions import AcpSession, AcpSessionService, AcpStartError
 from .acp_vendors import acp_launch
 from .cli_vendors.registry import vendor as cli_vendor
@@ -283,7 +287,7 @@ async def acp_create(session: "Session", msg_id: str, msg_type: str, payload: di
     try:
         created = await get_service().create(
             pane_id=pane_id, agent_key=agent_key, argv=argv, cwd=cwd,
-            env=_spawn_env(cli_vendor(agent_key)), load_session_id=str(payload.get("load_session_id") or ""),
+            env=_spawn_env(cli_vendor(agent_key)), load_session_id=await _session_to_reopen(pane_id, payload),
             output_log_file=output_log_file,
         )
     except AcpStartError as err:
@@ -298,6 +302,7 @@ async def acp_create(session: "Session", msg_id: str, msg_type: str, payload: di
             starting.discard(session)
             if not starting:
                 del _STARTING[pane_id]
+    await asyncio.to_thread(acp_session_store.remember, pane_id, created.acp_session_id)
     _CREATORS[created.id] = getattr(session, "window_id", "")
     if getattr(session, "dead", False):
         # The window went away while the agent started: ownerless from now.
@@ -305,6 +310,16 @@ async def acp_create(session: "Session", msg_id: str, msg_type: str, payload: di
     else:
         _set_owner(created.id, session)
     await session.send_json(make_response(msg_id, msg_type, {"session": created.snapshot()}))
+
+
+async def _session_to_reopen(pane_id: str, payload: dict) -> str:
+    """The earlier ACP session a start asks its agent to reopen: the one the
+    window names (``load_session_id``), else with ``resume`` the one this pane
+    had last (acp_session_store); "" for a new session."""
+    named = str(payload.get("load_session_id") or "")
+    if named or not payload.get("resume"):
+        return named
+    return await asyncio.to_thread(acp_session_store.last_session, pane_id)
 
 
 async def _with_session(session: "Session", msg_id: str, msg_type: str, payload: dict, act) -> None:
@@ -371,6 +386,7 @@ async def acp_kill(session: "Session", msg_id: str, msg_type: str, payload: dict
             ))
             return
         stopped = await get_service().abandon(pane_id) if _SERVICE is not None else False
+        await asyncio.to_thread(acp_session_store.forget, pane_id)
         await session.send_json(make_response(msg_id, msg_type, {"stopped": stopped}))
         return
     if _SERVICE is None:  # nothing to stop; as kill() answers an unknown session
@@ -378,7 +394,10 @@ async def acp_kill(session: "Session", msg_id: str, msg_type: str, payload: dict
         return
 
     async def act(service: AcpSessionService, session_id: str) -> dict[str, Any]:
+        item = service.get(session_id)
         await service.kill(session_id)
+        if item is not None:  # the pane was closed: nothing to reopen later
+            await asyncio.to_thread(acp_session_store.forget, item.pane_id)
         return {}
 
     await _with_session(session, msg_id, msg_type, payload, act)

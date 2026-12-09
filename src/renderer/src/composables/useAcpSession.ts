@@ -52,6 +52,14 @@ export function useAcpSession(paneId: string, port: AcpPort) {
   const lastActivityAt = ref(0)
   const startingStartedAt = ref<number | null>(null)
   const turnEndedAt = ref(0)
+  // The agent's own session id (what a later start asks it to reopen), and how
+  // the last start's reopen went: 'resume' | 'load' (reopened), 'new' (a new
+  // session instead), '' (no reopen asked).
+  const acpSessionId = ref('')
+  const resumed = ref<'' | 'resume' | 'load' | 'new'>('')
+  // When resumed is 'new': whether the agent could have reopened (it refused
+  // that session) or cannot reopen at all.
+  const resumeCapable = ref(false)
 
   const displayStatus = computed(() => acpDisplayStatus(state.value, permissions.length))
   const status = computed(() => acpTerminalStatus(state.value))
@@ -108,19 +116,38 @@ export function useAcpSession(paneId: string, port: AcpPort) {
     }
   }))
 
-  /** Start the agent (acp.create). Resolves once it is idle or has failed. */
-  async function create(opts: { agentKey: string; cwd: string; outputLogFile?: string }): Promise<void> {
-    if (creating) return creating
+  /** Start the agent (acp.create). Resolves once it is idle or has failed.
+   *  `loadSessionId` asks the agent to reopen that session; `resume`, the one
+   *  this pane had last. Called again after the agent stopped, it starts anew. */
+  async function create(opts: {
+    agentKey: string; cwd: string; outputLogFile?: string; loadSessionId?: string; resume?: boolean
+  }): Promise<void> {
+    if (creating && state.value !== 'exited' && state.value !== 'failed') return creating
+    if (creating) {
+      // A restart of a stopped agent: what the last one left is cleared.
+      sessionId.value = ''
+      killRequested = false
+      error.value = ''
+      exitCode.value = null
+      stderrTail.value = ''
+      permissions.splice(0, permissions.length)
+    }
+    resumed.value = ''
     state.value = 'starting'
     startingStartedAt.value = Date.now()
     creating = (async () => {
       try {
-        const reply = await port.send<{ session?: { session_id?: string; state?: string } }>(
+        const reply = await port.send<{ session?: {
+          session_id?: string; state?: string; acp_session_id?: string; resumed?: string
+          load_session?: boolean; resume_session?: boolean
+        } }>(
           'acp.create',
           {
             pane_id: paneId, agent_key: opts.agentKey, cwd: opts.cwd,
             // The pane's output log (Agent History, cli_read_log): the backend appends the transcript.
             ...(opts.outputLogFile ? { output_log_file: opts.outputLogFile } : {}),
+            ...(opts.loadSessionId ? { load_session_id: opts.loadSessionId } : {}),
+            ...(opts.resume ? { resume: true } : {}),
           },
           CREATE_TIMEOUT_MS,
         )
@@ -135,8 +162,13 @@ export function useAcpSession(paneId: string, port: AcpPort) {
           stderrTail.value = String(reply.error?.details?.stderr_tail ?? '')
           return
         }
-        sessionId.value = reply.payload.session.session_id
-        state.value = (reply.payload.session.state as AcpState) || 'idle'
+        const opened = reply.payload.session
+        sessionId.value = opened.session_id ?? ''
+        acpSessionId.value = opened.acp_session_id ?? ''
+        resumed.value = opened.resumed === 'resume' || opened.resumed === 'load' || opened.resumed === 'new'
+          ? opened.resumed : ''
+        resumeCapable.value = !!(opened.load_session || opened.resume_session)
+        state.value = (opened.state as AcpState) || 'idle'
         if (killRequested) await kill()
       } catch (err) {
         state.value = 'failed'
@@ -208,7 +240,7 @@ export function useAcpSession(paneId: string, port: AcpPort) {
   }
 
   return {
-    state, sessionId, queued, transcript, permissions, error, exitCode, stderrTail,
+    state, sessionId, acpSessionId, resumed, resumeCapable, queued, transcript, permissions, error, exitCode, stderrTail,
     textSeen, lastActivityAt, startingStartedAt, turnEndedAt, displayStatus, status, text,
     create, prompt, cancel, answer, kill, dispose, onFirstOutput,
   }

@@ -16,7 +16,8 @@ import { acpMessagingHoldKey } from './acpPane'
 
 /** What AcpPane exposes (its defineExpose, as a template ref unwraps it). */
 export interface AcpPaneApi {
-  spawn(opts: { cwd: string; agentKey: string; outputLogFile?: string }): Promise<void>
+  /** `resume`: ask the agent to reopen the session this pane had last. */
+  spawn(opts: { cwd: string; agentKey: string; outputLogFile?: string; resume?: boolean }): Promise<void>
   kill(): Promise<void>
   interrupt(): Promise<boolean>
   /** Send text as a prompt (acp.prompt); how it went. */

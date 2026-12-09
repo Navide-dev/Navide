@@ -558,7 +558,11 @@
       "exited": "agent 已停止（結束碼 {code}）。",
       "placeholder": "傳訊息給 agent。Enter 送出，Shift+Enter 換行。",
       "send": "送出",
-      "cancel": "取消這一回合"
+      "cancel": "取消這一回合",
+      "resumed": "已接回先前的對話。",
+      "resume-unsupported": "這個 agent 無法接回先前的對話，已改開新的對話。",
+      "resume-failed": "無法接回先前的對話，已改開新的對話。",
+      "reconnect": "接回"
     },
     "opened-by": "由「{parent}」開啟",
     "git": {

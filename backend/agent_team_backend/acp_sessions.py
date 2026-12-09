@@ -124,6 +124,12 @@ class AcpSession:
     turn_text: list[str] = field(default_factory=list)
     # The agent's descendants as last recorded (pid -> start-time identity).
     descendants: dict[int, str] = field(default_factory=dict)
+    # A start asked to reopen this earlier ACP session id ("" = it did not).
+    resume_requested: str = ""
+    # How that went: "resume" | "load" (reopened) | "new" (a new session was
+    # opened instead; resume_note says why). "" when no reopen was asked.
+    resumed: str = ""
+    resume_note: str = ""
 
     def stderr_tail(self) -> str:
         if self.stderr_path is None:
@@ -152,6 +158,10 @@ class AcpSession:
                 for p in self.permissions.values()
             ],
             "load_session": bool(self.init and self.init.load_session),
+            "resume_session": bool(self.init and self.init.resume_session),
+            "resume_requested": self.resume_requested,
+            "resumed": self.resumed,
+            "resume_note": self.resume_note,
             "agent_info": dict(self.init.agent_info) if self.init else {},
         }
 
@@ -332,10 +342,7 @@ class AcpSessionService:
         try:
             session.init = await client.initialize(CLIENT_INFO)
             if load_session_id:
-                if not session.init.load_session:
-                    raise AcpStartError("acp-no-load", "this agent cannot load an earlier session")
-                await client.load_session(load_session_id, cwd, mcp_servers)
-                session.acp_session_id = load_session_id
+                await self._reopen(session, load_session_id, cwd, mcp_servers)
             else:
                 session.acp_session_id = await client.new_session(cwd, mcp_servers)
         except AcpStartError as err:
@@ -353,6 +360,35 @@ class AcpSessionService:
         if session.queue:
             self._start_turn(session, session.queue.pop(0))
         return session
+
+    async def _reopen(
+        self, session: AcpSession, earlier: str, cwd: str, mcp_servers: list[dict[str, Any]] | None,
+    ) -> None:
+        """Reopen ``earlier``: session/resume when the agent offers it, else
+        session/load; when it offers neither, or refuses that session, a new
+        session is opened instead and ``session.resumed`` says "new" with the
+        reason, so the pane never claims a reconnect that did not happen."""
+        assert session.init is not None
+        session.resume_requested = earlier
+        client = session.client
+        how = "resume" if session.init.resume_session else "load" if session.init.load_session else ""
+        if how:
+            try:
+                if how == "resume":
+                    await client.resume_session(earlier, cwd, mcp_servers)
+                else:
+                    await client.load_session(earlier, cwd, mcp_servers)
+            except AcpError as err:
+                session.resume_note = f"the agent could not reopen the earlier session: {err.message or err.code}"
+                log.info("ACP %s: %s of %s refused (%s); opening a new session", session.id, how, earlier, err)
+            else:
+                session.acp_session_id = earlier
+                session.resumed = how
+                return
+        else:
+            session.resume_note = "this agent cannot reopen an earlier session"
+        session.acp_session_id = await client.new_session(cwd, mcp_servers)
+        session.resumed = "new"
 
     async def _abandon_if_closed(self, session: AcpSession) -> None:
         """The pane was closed while this start ran: stop what it started, now."""
