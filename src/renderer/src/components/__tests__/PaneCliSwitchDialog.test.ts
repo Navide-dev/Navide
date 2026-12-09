@@ -85,5 +85,25 @@ describe('PaneCliSwitchDialog', () => {
     await mounted.find('[data-testid="pane-cli-switch"]').trigger('keydown', { key: 'Escape' })
     expect(mounted.emitted('close')).toHaveLength(1)
   })
+
+  it('shows a CLI that is not installed greyed out and never picks it', async () => {
+    const options = {
+      agents: [
+        { agent_key: 'claude', label: 'Claude Code', installed: true },
+        { agent_key: 'aider', label: 'Aider', installed: true },
+        { agent_key: 'codex', label: 'Codex', installed: false },
+      ],
+      accounts: [],
+    }
+    mounted = mount(PaneCliSwitchDialog, {
+      props: { paneId: 'p1', paneName: 'Lead', agentKey: 'claude', send: async () => ({ ok: true, payload: options, error: null }) },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+    const codex = mounted.find('[data-agent="codex"]')
+    expect(codex.attributes('disabled')).toBeDefined()
+    expect(codex.text()).toBe(i18n.global.t('label.agent-not-installed', { label: 'Codex' }))
+    expect(mounted.find('[data-agent="aider"]').attributes('aria-checked')).toBe('true')
+  })
 })
 

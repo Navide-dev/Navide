@@ -8,7 +8,14 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, commander_swap, pane_cli_switch, pane_cli_switch_ws, ws_handlers
+from agent_team_backend import (
+    agent_messaging,
+    commander_swap,
+    onboarding_deps,
+    pane_cli_switch,
+    pane_cli_switch_ws,
+    ws_handlers,
+)
 
 
 class Session:
@@ -41,9 +48,25 @@ async def test_only_a_main_window(message: str) -> None:
 async def test_options_list_clis_and_accounts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(commander_swap, "_vendor_labels", lambda: {"codex": "Codex", "claude": "Claude Code"})
     monkeypatch.setattr(commander_swap, "_accounts", lambda: [{"id": "a1", "agent_key": "claude", "name": "Work"}])
+    monkeypatch.setattr(onboarding_deps, "quick_status", lambda: {"deps": []})
     sent = await _call("pane.switch_cli_options")
     assert [a["agent_key"] for a in sent["payload"]["agents"]] == ["claude", "codex"]
     assert sent["payload"]["accounts"] == [{"id": "a1", "agent_key": "claude", "name": "Work"}]
+
+
+async def test_options_put_a_cli_that_is_not_installed_last(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Switching to a CLI this machine lacks can only fail. "unknown" (PATH not
+    # probed yet) is not "missing", as on the + menu.
+    monkeypatch.setattr(commander_swap, "_vendor_labels", lambda: {"codex": "Codex", "claude": "Claude Code", "aider": "Aider"})
+    monkeypatch.setattr(commander_swap, "_accounts", lambda: [])
+    monkeypatch.setattr(onboarding_deps, "quick_status", lambda: {"deps": [
+        {"id": "claude", "group": "agent_cli", "status": "missing"},
+        {"id": "aider", "group": "agent_cli", "status": "unknown"},
+        {"id": "codex", "group": "agent_cli", "status": "ok"},
+    ]})
+    agents = (await _call("pane.switch_cli_options"))["payload"]["agents"]
+    assert [(a["agent_key"], a["installed"]) for a in agents][-1] == ("claude", False)
+    assert all(a["installed"] for a in agents[:-1])
 
 
 async def test_switch_goes_through_pane_cli_switch(monkeypatch: pytest.MonkeyPatch) -> None:

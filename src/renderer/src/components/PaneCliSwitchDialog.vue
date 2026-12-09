@@ -6,7 +6,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 type Send = (type: string, payload: Record<string, unknown>, timeoutMs?: number) => Promise<{ ok: boolean; payload: unknown; error: { message: string } | null }>
-interface Options { agents: { agent_key: string; label: string }[]; accounts: { id: string; agent_key: string; name: string }[] }
+interface Options { agents: { agent_key: string; label: string; installed?: boolean }[]; accounts: { id: string; agent_key: string; name: string }[] }
 interface SwitchAnswer { ok: boolean; error?: string; error_code?: string; restored?: boolean }
 
 const props = defineProps<{ paneId: string; paneName: string; agentKey: string; send: Send }>()
@@ -35,7 +35,7 @@ onMounted(async () => {
     return
   }
   options.value = loaded
-  agentKey.value = loaded.agents.find((a) => a.agent_key !== props.agentKey)?.agent_key ?? ''
+  agentKey.value = loaded.agents.find((a) => a.agent_key !== props.agentKey && a.installed !== false)?.agent_key ?? ''
 })
 
 const label = (key: string): string => options.value?.agents.find((a) => a.agent_key === key)?.label || key
@@ -96,8 +96,9 @@ function onKeydown(e: KeyboardEvent): void {
             :class="{ active: agentKey === a.agent_key }"
             :aria-checked="agentKey === a.agent_key"
             :data-agent="a.agent_key"
+            :disabled="a.installed === false"
             @click="pick(a.agent_key)"
-          >{{ a.label }}</button>
+          >{{ a.installed === false ? t('label.agent-not-installed', { label: a.label }) : a.label }}</button>
         </div>
         <div class="pcs-row">
           <label class="pcs-label" for="pcs-account">{{ t('commander.swap.account') }}</label>
@@ -129,6 +130,7 @@ function onKeydown(e: KeyboardEvent): void {
 .pcs-h { margin: 14px 0 8px; font-size: var(--font-2xs); font-weight: 600; color: var(--text-secondary); }
 .pcs-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 112px; overflow: auto; }
 .pcs-chip { background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: 999px; padding: 3px 12px; font-size: var(--font-xs); cursor: pointer; white-space: nowrap; }
+.pcs-chip:disabled { opacity: 0.45; cursor: default; }
 .pcs-chip.active { border-color: var(--accent-fg); background: var(--accent-subtle); color: var(--accent-fg); }
 .pcs-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .pcs-label { font-size: var(--font-xs); color: var(--text-secondary); white-space: nowrap; }
