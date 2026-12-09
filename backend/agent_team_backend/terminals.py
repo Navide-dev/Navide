@@ -1568,15 +1568,22 @@ class TerminalService:
             task.add_done_callback(self._on_graceful_kill_done)
             return
 
+        # force asks for the pane to be gone, not for the CLI to lose its last
+        # turn: on POSIX the first signal is SIGTERM either way and
+        # _escalate_kill SIGKILLs whatever is left after the grace, as the
+        # graceful path does. A pane rebuilt with force resumes the very
+        # transcript this SIGTERM lets the CLI finish. Windows has no SIGTERM
+        # to give, so it keeps the signal it was asked for.
+        first_force = force and os.name == "nt"
         log.info(
             "terminal kill: path=legacy session=%s pane=%s vendor=%s "
-            "signal=%s grace=%.1fs",
+            "signal=%s grace=%.1fs force=%s",
             session.id, session.pane_id, session.agent_key,
-            "SIGKILL" if force else "SIGTERM", _KILL_ESCALATION_GRACE_S,
+            "SIGKILL" if first_force else "SIGTERM", _KILL_ESCALATION_GRACE_S, force,
         )
         try:
             pgid = osplat.process_tree.group_of(session.proc.pid)
-            osplat.process_tree.kill_group(pgid, force=force)
+            osplat.process_tree.kill_group(pgid, force=first_force)
         except ProcessLookupError:
             # Group already gone — closing the PTY master HUPs the child, so
             # it often dies before the SIGTERM lands. The escalation task
@@ -1589,7 +1596,7 @@ class TerminalService:
             # first hear about this as the SIGHUP from the close below and lose
             # the chance to flush the transcript that resume depends on.
             try:
-                osplat.process_tree.kill_group(fg_pgid, force=force)
+                osplat.process_tree.kill_group(fg_pgid, force=first_force)
             except (ProcessLookupError, PermissionError):
                 pass
 

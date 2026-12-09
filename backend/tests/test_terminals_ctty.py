@@ -259,6 +259,37 @@ async def test_kill_reaches_the_cli_in_its_own_foreground_group(tmp_path, monkey
     )
 
 
+async def test_a_forced_kill_still_lets_the_cli_finish_its_turn(tmp_path, monkeypatch):
+    """kill(force=True) — a rebuild, an in-place CLI switch — used to SIGKILL
+    the CLI outright, so a pane resumed right after lost the turn the CLI was
+    still writing. The first signal is SIGTERM; SIGKILL comes after the grace."""
+    monkeypatch.setattr(terminals, "_KILL_ESCALATION_GRACE_S", 10.0)
+    marker = tmp_path / "sigterm-landed"
+    received: list[str] = []
+    svc = TerminalService(_collect(received))
+    session = svc.create(
+        pane_id="p1",
+        agent_key=None,
+        command=[sys.executable, "-u", "-c", _SHELL_WITH_JOB_CONTROL, str(marker), "0.2"],
+        cwd=".",
+    )
+    for _ in range(500):
+        await asyncio.sleep(0.01)
+        if any("PROBE:FG" in chunk for chunk in received):
+            break
+    assert any("PROBE:FG" in c for c in received), (
+        f"inner process never took the foreground; saw: {''.join(received)!r}"
+    )
+
+    await svc.kill(session.id, force=True)
+
+    for _ in range(500):
+        await asyncio.sleep(0.01)
+        if marker.exists():
+            break
+    assert marker.exists(), "a forced kill SIGKILLed the CLI before its SIGTERM handler finished"
+
+
 async def test_kill_gives_the_cli_the_grace_after_its_shell_is_gone(tmp_path, monkeypatch, caplog):
     """The SIGKILL escalation must wait for the CLI's foreground group, not
     only for the shell.
