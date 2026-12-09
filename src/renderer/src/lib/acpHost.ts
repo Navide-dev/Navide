@@ -8,7 +8,7 @@
 // pane up in paneRefs simply finds no ref for an ACP pane and skips it, which
 // is the safe default until a feature is hooked up here on purpose.
 
-import { reactive } from 'vue'
+import { reactive, shallowReactive } from 'vue'
 import type { DisplayStatus } from '@navide/terminal'
 import type { AcpPort, AcpPromptResult } from '../composables/useAcpSession'
 import type { MessageReason } from '../composables/useAgentMessaging'
@@ -99,7 +99,8 @@ export type AcpDeliverResult = boolean | null | { failed: MessageReason } | { un
 export function createAcpHost(deps: AcpHostDeps) {
   // Reactive: the template picks AcpPane or TerminalPane by owns().
   const ids = reactive(new Set<string>())
-  const refs = new Map<string, AcpPaneApi>()
+  // Shallow-reactive: a status read before the pane mounted updates once it has.
+  const refs = shallowReactive(new Map<string, AcpPaneApi>())
   const store = deps.store ?? defaultStore()
   // Panes being brought back: queued by restore(), matched to the new pane id
   // by claim() (same CLI and folder), read by start().
@@ -256,6 +257,12 @@ export function createAcpHost(deps: AcpHostDeps) {
     }
   }
 
+  /** The pane's badge word (what paneDisplayStatus answers for an ACP pane):
+   *  'starting' until the pane has mounted, then the agent's own state. */
+  function displayStatus(id: string): DisplayStatus {
+    return refs.get(id)?.displayStatus ?? 'starting'
+  }
+
   /** The messaging gate's answer for an ACP pane (its own state is exact). */
   function holdKey(id: string): string | null {
     return acpMessagingHoldKey(refs.get(id)?.displayStatus)
@@ -279,7 +286,7 @@ export function createAcpHost(deps: AcpHostDeps) {
     return false
   }
 
-  return { port: deps.port, owns, claim, setRef, start, kill, interrupt, holdKey, deliver, hasSaved, restore }
+  return { port: deps.port, owns, claim, setRef, start, kill, interrupt, holdKey, deliver, hasSaved, restore, displayStatus }
 }
 
 export type AcpHost = ReturnType<typeof createAcpHost>

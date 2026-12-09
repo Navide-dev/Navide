@@ -2936,6 +2936,7 @@ function registerPaneMessaging(pane: ActivePane, preferredName?: string): void {
  *  for that (`not-opened`) which it substitutes rather than trusting ours. */
 function paneDisplayStatus(pane: ActivePane): DisplayStatus | '' {
   if (!pane.realized) return ''
+  if (acp.owns(pane.id)) return acp.displayStatus(pane.id)
   const ref = paneRefs[pane.id]
   return (
     (ref?.displayStatus as DisplayStatus | undefined) ??

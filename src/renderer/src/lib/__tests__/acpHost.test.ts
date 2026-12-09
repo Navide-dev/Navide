@@ -256,3 +256,16 @@ describe('bringing ACP panes back after a restart', () => {
     expect(store.saved().map((p: { paneId: string }) => p.paneId)).toEqual(['new-1'])
   })
 })
+
+describe('an ACP pane\'s badge word', () => {
+  it('is the pane\'s own once mounted, and starting before', () => {
+    const { host, api } = setup()
+    host.claim('p1', { display: 'acp', agentKey: 'opencode' })
+    expect(host.displayStatus('p1')).toBe('starting')
+
+    host.setRef('p1', api)
+    expect(host.displayStatus('p1')).toBe('idle')
+    host.setRef('p1', { ...api, displayStatus: 'running' })
+    expect(host.displayStatus('p1')).toBe('running')
+  })
+})
