@@ -309,3 +309,43 @@ async def test_kill_gives_the_cli_the_grace_after_its_shell_is_gone(tmp_path, mo
     assert waited_ms < 5000, (
         f"the escalation sat out the grace after the CLI had exited: {escalation}"
     )
+
+
+async def test_kill_all_gives_the_cli_the_grace_after_its_shell_is_gone(tmp_path):
+    """The app-quit sweep must wait for the CLI's foreground group too, and
+    still finish early once that CLI is done.
+
+    Same race as the single-pane kill: the shell exits on SIGTERM, the shared
+    wait used to end with it, and the CLI's group was SIGKILLed while its
+    handler was still flushing.
+    """
+    marker = tmp_path / "sigterm-landed"
+    received: list[str] = []
+    svc = TerminalService(_collect(received))
+    svc.create(
+        pane_id="p1",
+        agent_key=None,
+        command=[sys.executable, "-u", "-c", _SHELL_WITH_JOB_CONTROL, str(marker), "0.2"],
+        cwd=".",
+    )
+    for _ in range(500):
+        await asyncio.sleep(0.01)
+        if any("PROBE:FG" in chunk for chunk in received):
+            break
+    assert any("PROBE:FG" in c for c in received), (
+        f"inner process never took the foreground; saw: {''.join(received)!r}"
+    )
+
+    grace = 5.0
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    await svc.kill_all(grace=grace)
+    elapsed = loop.time() - started
+
+    assert marker.exists(), (
+        "kill_all SIGKILLed the CLI before its SIGTERM handler finished — the "
+        "shutdown grace ended with the shell instead of the CLI"
+    )
+    assert elapsed < grace / 2, (
+        f"kill_all sat out the grace after the CLI had exited: {elapsed:.2f}s"
+    )
