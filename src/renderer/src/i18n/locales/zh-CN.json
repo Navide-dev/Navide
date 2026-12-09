@@ -685,12 +685,6 @@
       "location-tab": "标签页：{name}",
       "location-workspace": "工作区：{name}",
       "loop-tooltip": "Loop — 将设置的 Loop 提示词送入此分格",
-      "more-menu": {
-        "label": "更多分格控件",
-        "loop": "开始 Loop",
-        "readback": "朗读",
-        "mute": "通知已静音"
-      },
       "skill-cast-failed": "无法将技能“{name}”送入此分格",
       "skill-cast-busy": "Loop 正在送出下一则提示词 — 请稍后再施放“{name}”",
       "loop-start-failed": "无法在此分格以“{name}”启动 Loop",
