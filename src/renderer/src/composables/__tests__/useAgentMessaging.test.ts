@@ -651,6 +651,88 @@ describe('useAgentMessaging', () => {
       expect(m.messages.value.map((x) => x.status)).toEqual(['failed', 'failed'])
     })
 
+    // App restart (G8): the IDA commander's queue was left `queued` in the
+    // store and came back `failed`, so nothing it had been promised arrived.
+    describe('reviving what the previous window left queued', () => {
+      const queuedRow = (over: Partial<PersistedMessageRow> = {}): PersistedMessageRow => ({
+        uid: 'oldboot:7',
+        created_at: 1_000_000 - 60_000,
+        status: 'queued',
+        sender: 'IDA-child',
+        recipient: 'IDA指揮',
+        content: 'report',
+        recipient_workspace: '/w/ida',
+        ...over,
+      })
+
+      it('re-queues a row of this pane\'s workspace once the pane registers, and delivers it', async () => {
+        const updates: PersistedMessageUpdate[][] = []
+        m.configureMessaging({ ...deps, persistUpdate: (u) => { updates.push(u) } })
+        m.hydrateLog([queuedRow()])
+        expect(m.messages.value[0].status).toBe('failed')
+
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        expect(m.messages.value[0].status).toBe('queued')
+        expect(m.messages.value[0].reason).toBeUndefined()
+        expect(updates.flat()).toContainEqual({ uid: 'oldboot:7', status: 'queued' })
+
+        m.pump()
+        await flush()
+        expect(delivered).toHaveLength(1)
+        expect(delivered[0].paneId).toBe('p1')
+        expect(delivered[0].text).toContain('report')
+        expect(m.messages.value[0].status).toBe('delivered')
+      })
+
+      it('revives for a pane that registered before the snapshot arrived', async () => {
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        m.hydrateLog([queuedRow()])
+        expect(m.messages.value[0].status).toBe('queued')
+        m.pump()
+        await flush()
+        expect(delivered).toHaveLength(1)
+      })
+
+      it('leaves a same-named pane of another workspace alone', () => {
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/other')
+        m.hydrateLog([queuedRow()])
+        expect(m.messages.value[0].status).toBe('failed')
+      })
+
+      it('never revives a row that was mid-delivery, an unstamped row, or an outbound one', () => {
+        m.hydrateLog([
+          queuedRow({ uid: 'o:1', status: 'delivering' }),
+          queuedRow({ uid: 'o:2', recipient_workspace: undefined }),
+          queuedRow({ uid: 'o:3', remote: 'outbound' }),
+          queuedRow({ uid: 'o:4', created_at: 1_000_000 - 7 * 3_600_000 }),
+        ])
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        expect(m.messages.value.map((x) => x.status)).toEqual(['failed', 'failed', 'failed', 'failed'])
+      })
+
+      it('reports a revived cli_send row under its msg_key, fenced when the sender is not a pane here', async () => {
+        const reports: Array<[string, boolean]> = []
+        m.configureMessaging({ ...deps, reportDelivery: (k, ok) => { reports.push([k, ok]) } })
+        m.hydrateLog([queuedRow({ sender: 'telegram:neil', correlation_id: 'px:mcp:ab12' })])
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        m.pump()
+        await flush()
+        expect(delivered).toHaveLength(1)
+        expect(delivered[0].text).toContain('px:mcp:ab12')
+        expect(reports).toEqual([['px:mcp:ab12', true]])
+      })
+
+      it('revives a row only once', async () => {
+        m.hydrateLog([queuedRow()])
+        m.registerPane('p1', 'claude', 'IDA指揮', '/w/ida')
+        m.unregisterPane('p1')
+        m.registerPane('p2', 'claude', 'IDA指揮', '/w/ida')
+        m.pump()
+        await flush()
+        expect(delivered).toHaveLength(0)
+      })
+    })
+
     it('keeps rows this window already logged', () => {
       m.registerPane('p1', 'claude')
       m.registerPane('p2', 'codex')
