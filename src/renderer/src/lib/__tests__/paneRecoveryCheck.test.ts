@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deadBeforeSwitch, noteSwitchStart, paneProblems, remediesFor, remedyFor, SWITCH_SNAPSHOT_TTL_MS, unrecoveredLines, type PaneCheckInput, type SwitchSnapshot } from '../paneRecoveryCheck'
+import { deadBeforeSwitch, markSwitchChecked, noteSwitchStart, paneProblems, remediesFor, remedyFor, SWITCH_SNAPSHOT_TTL_MS, unrecoveredLines, type PaneCheckInput, type SwitchSnapshot } from '../paneRecoveryCheck'
 
 const healthy: PaneCheckInput = {
   status: 'idle',
@@ -82,11 +82,35 @@ describe('the panes dead before a switch', () => {
     expect([...deadBeforeSwitch(snaps, 'claude', ['old', 'killed-by-switch'], 200_000)]).toEqual(['old'])
   })
 
-  it('takes the earliest fresh one when the switch names no CLI', () => {
+  // Review 12-09 (2): another CLI's switch says nothing about this one.
+  it("never takes another CLI's snapshot for a switch that names none", () => {
     const snaps = new Map<string, SwitchSnapshot>()
-    noteSwitchStart(snaps, 'codex', ['a', 'b'], 5_000)
     noteSwitchStart(snaps, 'claude', ['a'], 1_000)
-    expect([...deadBeforeSwitch(snaps, undefined, ['a', 'b', 'c'], 9_000)]).toEqual(['a'])
+    expect([...deadBeforeSwitch(snaps, undefined, ['a', 'b'], 9_000)]).toEqual(['a', 'b'])
+    noteSwitchStart(snaps, undefined, ['a'], 2_000)
+    expect([...deadBeforeSwitch(snaps, undefined, ['a', 'b'], 9_000)]).toEqual(['a'])
+    // Nor a CLI-less switch's for a named CLI.
+    expect([...deadBeforeSwitch(new Map([['', { at: 1_000, dead: new Set(['a']), checked: false }]]), 'claude', ['a', 'b'], 9_000)]).toEqual(['a', 'b'])
+  })
+
+  // Review 12-09 (1): a second, separate switch within the window must not
+  // reuse the first one's snapshot, or a pane the user exited in between is
+  // taken as the second switch's doing and reopened.
+  it('starts anew for a switch that begins after the last one was checked', () => {
+    const snaps = new Map<string, SwitchSnapshot>()
+    noteSwitchStart(snaps, 'claude', [], 1_000)
+    markSwitchChecked(snaps, 'claude')
+    // The user /exits a pane, then switches again ten minutes later.
+    noteSwitchStart(snaps, 'claude', ['user-exited'], 600_000)
+    expect([...deadBeforeSwitch(snaps, 'claude', ['user-exited', 'killed'], 700_000)]).toEqual(['user-exited'])
+  })
+
+  it('keeps the snapshot through a check for a later event of the same switch', () => {
+    const snaps = new Map<string, SwitchSnapshot>()
+    noteSwitchStart(snaps, 'claude', ['old'], 1_000)
+    markSwitchChecked(snaps, 'claude')
+    // Its settle schedules another check, which starts nothing new.
+    expect([...deadBeforeSwitch(snaps, 'claude', ['old', 'killed'], 300_000)]).toEqual(['old'])
   })
 
   it('falls back to the panes dead now once no snapshot is fresh', () => {
