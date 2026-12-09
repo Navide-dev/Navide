@@ -303,6 +303,7 @@ async def test_pane_recovery_failure_goes_to_the_workspaces_chats(
             return 1
 
     monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    monkeypatch.setattr(app, "is_main_window", lambda session: True)
     got = await _call(h.session(), "panes.recovery_failed", {"text": "1 pane did not come back\nweb: exited",
                                                              "workspace_path": "/ws/a"})
     assert got["ok"] and got["payload"] == {"ok": True, "told": 1}
@@ -320,7 +321,29 @@ async def test_pane_recovery_failure_needs_text_and_survives_a_failing_notice(
             raise RuntimeError("chat down")
 
     monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    monkeypatch.setattr(app, "is_main_window", lambda session: True)
     got = await _call(h.session(), "panes.recovery_failed", {"text": "  "})
     assert not got["ok"] and got["error"]["code"] == "BAD_REQUEST"
     got = await _call(h.session(), "panes.recovery_failed", {"text": "x" * 9000})
     assert got["ok"] and got["payload"] == {"ok": True, "told": 0}
+
+
+@pytest.mark.asyncio
+async def test_pane_recovery_failure_is_refused_outside_a_main_window(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Review 12-09: a plugin or editor session must not make the chats speak.
+    from agent_team_backend import channels
+
+    told: list[str] = []
+
+    class Manager:
+        async def notify_panes_not_recovered(self, text: str, workspace: str) -> int:
+            told.append(text)
+            return 1
+
+    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    monkeypatch.setattr(app, "is_main_window", lambda session: False)
+    got = await _call(h.session(), "panes.recovery_failed", {"text": "1 pane did not come back"})
+    assert not got["ok"] and got["error"]["code"] == "FORBIDDEN"
+    assert told == []

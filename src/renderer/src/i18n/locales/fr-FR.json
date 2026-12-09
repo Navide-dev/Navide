@@ -428,7 +428,7 @@
     "hold-settling": "En attente de la stabilisation de la cible",
     "hold-composer": "La zone de saisie contient encore le dernier envoi",
     "hold-model-switch": "Le pane cible est en train de changer de modèle",
-    "hold-quota": "Le pane cible n’a plus de quota ; le message part dès que le quota revient",
+    "hold-quota": "Le pane cible est sur son menu de limite d’utilisation ; le message part dès que le menu disparaît",
     "hold-pty-blocked": "Écrit : en attente de la lecture de son entrée par la cible",
     "hold-remote-ack": "Envoyé : en attente du compte rendu de la fenêtre cible",
     "hold-cancelling": "Retrait en cours : en attente de la réponse de la fenêtre cible",

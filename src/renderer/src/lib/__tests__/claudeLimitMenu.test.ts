@@ -112,20 +112,18 @@ describe('paneParkedOnLimitMenu', () => {
 // G5 (plan 0-2-55_72703f): the menu's rows are numbered, so a queued message
 // starting with "3" could pick "Switch to usage credits".
 describe('quotaHoldsMessages', () => {
-  it('holds while the CLI said it is out of quota', () => {
-    expect(quotaHoldsMessages({ usageLimitAt: 1, agentKey: 'codex', screen: PROMPT })).toBe(true)
+  it("holds while Claude's limit menu is the live thing on screen", () => {
+    expect(quotaHoldsMessages({ agentKey: 'claude', screen: MENU })).toBe(true)
   })
 
-  it("holds while Claude's limit menu is the live thing on screen, flag or not", () => {
-    expect(quotaHoldsMessages({ usageLimitAt: null, agentKey: 'claude', screen: MENU })).toBe(true)
-  })
-
-  it('lets messages through at a free prompt', () => {
-    expect(quotaHoldsMessages({ usageLimitAt: null, agentKey: 'claude', screen: PROMPT })).toBe(false)
-    expect(quotaHoldsMessages({ usageLimitAt: undefined, agentKey: 'claude', screen: `${MENU}\n${PROMPT}` })).toBe(false)
+  // Review 12-09: a flag alone held every message, a chat user's too, until
+  // the reset, and a wrong flag held them for good where no check could see.
+  it('lets messages through at a free prompt, whatever the quota flag says', () => {
+    expect(quotaHoldsMessages({ agentKey: 'claude', screen: PROMPT })).toBe(false)
+    expect(quotaHoldsMessages({ agentKey: 'claude', screen: `${MENU}\n${PROMPT}` })).toBe(false)
   })
 
   it("reads the menu only on Claude's screen", () => {
-    expect(quotaHoldsMessages({ usageLimitAt: null, agentKey: 'codex', screen: MENU })).toBe(false)
+    expect(quotaHoldsMessages({ agentKey: 'codex', screen: MENU })).toBe(false)
   })
 })

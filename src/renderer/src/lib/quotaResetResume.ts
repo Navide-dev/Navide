@@ -20,10 +20,13 @@ export interface QuotaResetResumeInput {
   /** A failover switch holds the pane (quotaGateIncidentId): the incident,
    *  not the clock, says when it goes on. */
   quotaGated: boolean
+  /** This limit (its reset time) already got its continue: a reading at the
+   *  line can clear and raise the flag again, and each clear is not another. */
+  alreadyResumed: boolean
 }
 
 /** Whether a pane whose usage-limit flag just went (the reset came, or a
  *  reading says the quota is back) is told to continue its task. */
 export function shouldResumeAfterQuotaReset(input: QuotaResetResumeInput): boolean {
-  return input.enabled && input.realized && !input.isLogin && !input.loopActive && !input.quotaGated
+  return input.enabled && input.realized && !input.isLogin && !input.loopActive && !input.quotaGated && !input.alreadyResumed
 }

@@ -428,7 +428,7 @@
     "hold-settling": "等待目标静置",
     "hold-composer": "输入框仍握着上一次推送的文字",
     "hold-model-switch": "目标分格正在切换模型",
-    "hold-quota": "目标分格的额度已用完，额度恢复后送出",
+    "hold-quota": "目标分格停在额度用完的菜单，菜单离开后送出",
     "hold-pty-blocked": "已写入，等待目标读取输入",
     "hold-remote-ack": "已送出，等待对方窗口回报",
     "hold-cancelling": "撤回中，等待对方窗口回应",

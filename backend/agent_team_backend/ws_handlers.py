@@ -3528,13 +3528,17 @@ PANE_RECOVERY_NOTICE_MAX = 3500
 async def panes_recovery_failed(
     session: "Session", msg_id: str, msg_type: str, payload: dict
 ) -> None:
-    """A window could not bring some panes back after an account switch, a
-    restore or a backend restart (plan 0-2-55_72703f G4): pass its notice,
+    """A main window could not bring some panes back after an account switch,
+    a restore or a backend restart (plan 0-2-55_72703f G4): pass its notice,
     which names the panes and what is wrong, to the workspace's bound chats.
     The window shows its own notice."""
     from . import app
     from .channels import get_manager
 
+    # A plugin or editor session cannot make the chats speak.
+    if not app.is_main_window(session):
+        await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only a Navide main window may do this"))
+        return
     text = str(payload.get("text") or "").strip()[:PANE_RECOVERY_NOTICE_MAX]
     if not text:
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "text is required"))

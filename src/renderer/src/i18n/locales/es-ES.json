@@ -428,7 +428,7 @@
     "hold-settling": "Esperando a que el destino se calme",
     "hold-composer": "El cuadro de entrada aún contiene el último envío",
     "hold-model-switch": "El pane de destino está cambiando de modelo",
-    "hold-quota": "El pane de destino se quedó sin cuota; se envía cuando vuelva la cuota",
+    "hold-quota": "El pane de destino está en su menú de límite de uso; se envía cuando el menú desaparezca",
     "hold-pty-blocked": "Escrito: esperando a que el destino lea su entrada",
     "hold-remote-ack": "Enviado: esperando el informe de la ventana de destino",
     "hold-cancelling": "Retirando: esperando la respuesta de la ventana de destino",

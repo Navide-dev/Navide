@@ -396,7 +396,7 @@ import { accountUsageFor, formatRemaining, hasHeadlineHeadroom, initUsage, isExh
 import { judgeReading, quotaSemanticsFor } from './lib/quotaFailover'
 import { leaveLimitMenuAndResume, paneParkedOnLimitMenu, quotaHoldsMessages, screenShowsLimitMenu } from './lib/claudeLimitMenu'
 import { QUOTA_RESET_RESUME_SETTING_KEY, shouldResumeAfterQuotaReset } from './lib/quotaResetResume'
-import { PANE_CHECK_DELAY_MS, PANE_RECHECK_MS, paneProblems, remediesFor, unrecoveredLines, type PaneCheckInput, type PaneProblem, type PaneRemedy } from './lib/paneRecoveryCheck'
+import { deadBeforeSwitch, noteSwitchStart, PANE_CHECK_DELAY_MS, PANE_RECHECK_MS, paneProblems, remediesFor, unrecoveredLines, type PaneCheckInput, type PaneProblem, type PaneRemedy, type SwitchSnapshot } from './lib/paneRecoveryCheck'
 import {
   LOOP_RESUME_SETTING_KEY,
   DEFAULT_LOOP_RESUME,
@@ -3429,12 +3429,11 @@ function isPaneIdleForMessaging(paneId: string): boolean {
 function deliveryHoldKey(paneId: string, opts: { ignoreTyping?: boolean } = {}): string | null {
   const key = messagingHoldKey(paneId, opts)
   if (key !== null && key !== 'mid-turn' && key !== 'settling') return key
-  // Out of quota, or Claude's numbered limit menu up: a message waits for the
-  // reset (lib/claudeLimitMenu). Here and not in messagingHoldKey, whose other
+  // Claude's numbered limit menu up: a message waits until it is left
+  // (lib/claudeLimitMenu). Here and not in messagingHoldKey, whose other
   // readers (the switch's own continue) type past the menu once it is left.
   const pane = panes.value.find((p) => p.id === paneId)
   if (pane && quotaHoldsMessages({
-    usageLimitAt: pane.usageLimitAt,
     agentKey: paneScreenAgentKey(pane) ?? pane.agentKey,
     screen: paneVisibleScreen(paneId),
   })) return 'quota'
@@ -7210,9 +7209,10 @@ function checkPaneUsageLimit(
     // the flag go once the window is due.
     watcher.limitBaseline = bytes
     if (usageLimitDue(pane.usageLimitAt, pane.usageLimitUntil ?? null, now)) {
+      const limit = pane.usageLimitUntil ?? pane.usageLimitAt
       pane.usageLimitAt = null
       pane.usageLimitUntil = null
-      void resumeAfterQuotaReset(pane.id)
+      void resumeAfterQuotaReset(pane.id, limit)
       return
     }
     // The account outranks the deadline the buffer named. A reading that
@@ -7227,8 +7227,9 @@ function checkPaneUsageLimit(
     // until that reset passed. See clearPaneUsageLimit.
     const snap = paneQuotaReading(pane)
     if (readingIsCurrent(snap) && judgeReading(snap, quotaSemanticsFor(pane.agentKey), now).positive) {
+      const limit = pane.usageLimitUntil ?? pane.usageLimitAt
       clearPaneUsageLimit(pane, 'quota-back', false)
-      void resumeAfterQuotaReset(pane.id)
+      void resumeAfterQuotaReset(pane.id, limit)
     }
     return
   }
@@ -7934,10 +7935,15 @@ async function leaveLimitMenuOnly(paneId: string): Promise<boolean> {
   return outcome !== 'menu-stuck'
 }
 
+/** The limit (its reset time, else when it was seen) each pane was last told
+ *  to continue after: one continue per limit. */
+const quotaResetResumedFor = new Map<string, number>()
+
 /** The usage limit of a pane went (its reset came, or a reading says the
  *  quota is back) with no account switch behind it: the task it was stopped
- *  in carries on (lib/quotaResetResume, G6). A loop resumes on its own path. */
-async function resumeAfterQuotaReset(paneId: string): Promise<void> {
+ *  in carries on (lib/quotaResetResume, G6). A loop resumes on its own path.
+ *  `limit` names the limit that went (usageLimitUntil ?? usageLimitAt). */
+async function resumeAfterQuotaReset(paneId: string, limit: number | null | undefined): Promise<void> {
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane || !shouldResumeAfterQuotaReset({
     enabled: settingsGet<boolean>(QUOTA_RESET_RESUME_SETTING_KEY, true) !== false,
@@ -7945,8 +7951,10 @@ async function resumeAfterQuotaReset(paneId: string): Promise<void> {
     isLogin: !!pane.isLogin,
     loopActive: !!pane.loopActive,
     quotaGated: pane.quotaGateIncidentId != null,
+    alreadyResumed: limit != null && quotaResetResumedFor.get(paneId) === limit,
   })) return
   if (continueInFlight.has(paneId)) return
+  if (limit != null) quotaResetResumedFor.set(paneId, limit)
   continueInFlight.add(paneId)
   try {
     const ref = paneRefs[paneId]
@@ -7993,6 +8001,17 @@ interface PaneRecoveryScope {
   deadBefore: Set<string>
 }
 const paneRecoveryTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; scope: PaneRecoveryScope }>()
+/** The panes dead when each CLI's switch began (lib/paneRecoveryCheck). */
+const switchSnapshots = new Map<string, SwitchSnapshot>()
+
+function deadPaneIds(): string[] {
+  return panes.value.filter((p) => paneIsDead(p.id)).map((p) => p.id)
+}
+
+/** A switch of `agentKey` began: what is dead now was not its doing. */
+function noteAccountSwitchStart(agentKey: string | undefined): void {
+  noteSwitchStart(switchSnapshots, agentKey, deadPaneIds(), Date.now())
+}
 
 function paneIsDead(paneId: string): boolean {
   const ref = paneRefs[paneId]
@@ -8009,9 +8028,11 @@ function schedulePaneRecoveryCheck(reason: PaneRecoveryReason, opts: { agentKey?
   const scope: PaneRecoveryScope = pending?.scope ?? {
     reason,
     agentKey: opts.agentKey,
-    // A switch finds panes someone left exited; a restore or a backend
-    // restart has just started every pane it looks at.
-    deadBefore: reason === 'switch' ? new Set(panes.value.filter((p) => paneIsDead(p.id)).map((p) => p.id)) : new Set(),
+    // A switch finds panes someone left exited: the ones dead when it began
+    // (not when it settled, by then it has killed some itself). A restore or a
+    // backend restart has just started every pane it looks at, so none is
+    // taken as dead before it.
+    deadBefore: reason === 'switch' ? new Set(deadBeforeSwitch(switchSnapshots, opts.agentKey, deadPaneIds(), Date.now())) : new Set(),
   }
   if (opts.paneIds) scope.paneIds = new Set([...(scope.paneIds ?? []), ...opts.paneIds])
   const timer = setTimeout(() => {
@@ -13137,6 +13158,7 @@ quotaFailover.initQuotaFailover(backend, {
   slotLabel: (agentKey, slotId) =>
     accountLabel(cliProfilesApi, agentKey, slotId === '__default__' ? null : slotId, i18n.global.t),
   onSwitchCommitted: (ev: QuotaCommitEvent) => {
+    noteAccountSwitchStart(ev.agentKey)
     schedulePaneRecoveryCheck('switch', { agentKey: ev.agentKey })
     for (const proof of verifiedHotSwitchedPanes(ev.agentKey, ev.hotSwitchedPanes, ev.toSlotId) ?? []) {
       panes.value.find((p) => p.id === proof.paneId)!.profileId = proof.profileId ?? '__default__'
@@ -15254,6 +15276,7 @@ async function accountSwitchBusyPaneCount(agentKey: string): Promise<number> {
 }
 
 async function agentAccountSwitch(args: Record<string, unknown>, callerPaneId: string): Promise<Record<string, unknown>> {
+  noteAccountSwitchStart(String(args.agentKey ?? ''))
   const ctx = switchToastContext(args, callerPaneId)
   const outcome = await runAgentAccountSwitch(args, {
     accounts: cliProfilesApi,
@@ -15289,6 +15312,7 @@ async function agentPaneAccountSwitch(args: Record<string, unknown>, callerPaneI
   // The backend refuses these first; this keeps the renderer from moving one.
   const switchPane = panes.value.find((p) => p.id === String(args.paneId ?? ''))
   if (switchPane?.remote || switchPane?.sshRemote) return { status: 'refused', code: 'REMOTE_PANE' }
+  noteAccountSwitchStart(switchPane?.agentKey)
   const ctx = switchToastContext(args, callerPaneId)
   const outcome = await runAgentPaneAccountSwitch(args, {
     accounts: cliProfilesApi,
@@ -21570,6 +21594,7 @@ backend.on('cli_profiles.changed', (raw) => {
       .map((p) => [p.id, p.usageLimitUntil ?? null] as const),
   )
   if (ev?.reason === 'set_default' && ev.agent_key) {
+    noteAccountSwitchStart(ev.agent_key)
     const hotSwitched = verifiedHotSwitchedPanes(ev.agent_key, ev.hotSwitchedPanes, ev.defaults?.[ev.agent_key])
     // A switch the quota-failover transaction made clears the flag but must
     // not resume a parked loop or replay anything (the plan's no-auto-continue

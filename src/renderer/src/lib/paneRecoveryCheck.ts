@@ -99,3 +99,45 @@ export interface UnrecoveredPane {
 export function unrecoveredLines(rows: readonly UnrecoveredPane[], label: (p: PaneProblem) => string, sep: string): string {
   return rows.map((row) => `${row.name}${sep}${row.problems.map(label).join(', ')}`).join('\n')
 }
+
+/** How long a switch's snapshot of dead panes stands for later events of the
+ *  same switch (its queued restarts, its settle). */
+export const SWITCH_SNAPSHOT_TTL_MS = 30 * 60_000
+
+export interface SwitchSnapshot {
+  at: number
+  dead: ReadonlySet<string>
+}
+
+/** A switch of `agentKey` ('' when it names no CLI) began: remember the panes
+ *  dead at that moment. A fresh snapshot is kept, so a later event of the same
+ *  switch, after it killed and restarted panes, does not replace it. */
+export function noteSwitchStart(
+  snapshots: Map<string, SwitchSnapshot>,
+  agentKey: string | undefined,
+  deadNow: Iterable<string>,
+  now: number,
+): void {
+  const key = agentKey || ''
+  const kept = snapshots.get(key)
+  if (kept && now - kept.at < SWITCH_SNAPSHOT_TTL_MS) return
+  snapshots.set(key, { at: now, dead: new Set(deadNow) })
+}
+
+/** The panes dead before the switch a check is for: the earliest fresh
+ *  snapshot of that CLI's (or of any CLI's, for a switch naming none), or the
+ *  panes dead now when there is none. */
+export function deadBeforeSwitch(
+  snapshots: ReadonlyMap<string, SwitchSnapshot>,
+  agentKey: string | undefined,
+  deadNow: Iterable<string>,
+  now: number,
+): ReadonlySet<string> {
+  let best: SwitchSnapshot | undefined
+  for (const [key, snap] of snapshots) {
+    if (now - snap.at >= SWITCH_SNAPSHOT_TTL_MS) continue
+    if (agentKey && key !== agentKey && key !== '') continue
+    if (!best || snap.at < best.at) best = snap
+  }
+  return best ? best.dead : new Set(deadNow)
+}

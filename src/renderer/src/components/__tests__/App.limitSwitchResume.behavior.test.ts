@@ -23,6 +23,7 @@ function transpile(code: string): string {
 // (G4 pane check, G6 resume after the quota reset).
 const appDefaults: Record<string, unknown> = {
   schedulePaneRecoveryCheck: () => {},
+  noteAccountSwitchStart: () => {},
   resumeAfterQuotaReset: async () => {},
   leaveLimitMenuOnly: async () => true,
   limitMenuShown: () => false,

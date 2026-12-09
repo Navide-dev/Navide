@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { paneProblems, remediesFor, remedyFor, unrecoveredLines, type PaneCheckInput } from '../paneRecoveryCheck'
+import { deadBeforeSwitch, noteSwitchStart, paneProblems, remediesFor, remedyFor, SWITCH_SNAPSHOT_TTL_MS, unrecoveredLines, type PaneCheckInput, type SwitchSnapshot } from '../paneRecoveryCheck'
 
 const healthy: PaneCheckInput = {
   status: 'idle',
@@ -68,5 +68,34 @@ describe('unrecoveredLines', () => {
       ': ',
     )
     expect(text).toBe('IDA指揮: ACCOUNT-DIALOG\nweb: EXITED, QUEUE-STUCK')
+  })
+})
+
+// Review 12-09: a queued switch that settles more than 90 s after it applied,
+// or one that names no CLI, read the panes it killed as dead before it.
+describe('the panes dead before a switch', () => {
+  it('are the ones dead when the switch began, kept through later events', () => {
+    const snaps = new Map<string, SwitchSnapshot>()
+    noteSwitchStart(snaps, 'claude', ['old'], 1_000)
+    // The settle, minutes later: a pane the switch killed is dead by now.
+    noteSwitchStart(snaps, 'claude', ['old', 'killed-by-switch'], 200_000)
+    expect([...deadBeforeSwitch(snaps, 'claude', ['old', 'killed-by-switch'], 200_000)]).toEqual(['old'])
+  })
+
+  it('takes the earliest fresh one when the switch names no CLI', () => {
+    const snaps = new Map<string, SwitchSnapshot>()
+    noteSwitchStart(snaps, 'codex', ['a', 'b'], 5_000)
+    noteSwitchStart(snaps, 'claude', ['a'], 1_000)
+    expect([...deadBeforeSwitch(snaps, undefined, ['a', 'b', 'c'], 9_000)]).toEqual(['a'])
+  })
+
+  it('falls back to the panes dead now once no snapshot is fresh', () => {
+    const snaps = new Map<string, SwitchSnapshot>()
+    noteSwitchStart(snaps, 'claude', ['a'], 0)
+    const later = SWITCH_SNAPSHOT_TTL_MS + 1
+    expect([...deadBeforeSwitch(snaps, 'claude', ['a', 'b'], later)]).toEqual(['a', 'b'])
+    // A new switch then starts a new snapshot.
+    noteSwitchStart(snaps, 'claude', ['a', 'b'], later)
+    expect([...deadBeforeSwitch(snaps, 'claude', ['a', 'b', 'c'], later + 1)]).toEqual(['a', 'b'])
   })
 })

@@ -68,3 +68,17 @@ describe('the check', () => {
     expect(report).toContain("sendQuiet('panes.recovery_failed', { text: `${title}\\n${list}`, workspace_path: currentWorkspace.value ?? '' })")
   })
 })
+
+describe('what was dead before a switch', () => {
+  it('is read when the switch began, not when its check runs', () => {
+    for (const start of [
+      'async function agentAccountSwitch(',
+      'async function agentPaneAccountSwitch(',
+    ]) expect(block(start, '\n}\n')).toContain('noteAccountSwitchStart(')
+    expect(profilesChanged).toContain('noteAccountSwitchStart(ev.agent_key)')
+    expect(committed).toContain('noteAccountSwitchStart(ev.agentKey)')
+    const schedule = block('function schedulePaneRecoveryCheck(', '\n}\n')
+    expect(schedule).toContain('deadBeforeSwitch(switchSnapshots, opts.agentKey, deadPaneIds(), Date.now())')
+  })
+})
+

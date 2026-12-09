@@ -428,7 +428,7 @@
     "hold-settling": "Warten, bis sich das Ziel beruhigt",
     "hold-composer": "Das Eingabefeld enthält noch die letzte Übergabe",
     "hold-model-switch": "Der Zielbereich wechselt gerade sein Modell",
-    "hold-quota": "Der Zielbereich hat kein Kontingent mehr; die Nachricht geht raus, sobald es zurück ist",
+    "hold-quota": "Der Zielbereich steht im Menü zum Nutzungslimit; die Nachricht geht raus, sobald das Menü weg ist",
     "hold-pty-blocked": "Geschrieben – warten, bis das Ziel seine Eingabe liest",
     "hold-remote-ack": "Gesendet – warten auf die Rückmeldung des Zielfensters",
     "hold-cancelling": "Wird zurückgezogen – warten auf die Antwort des Zielfensters",

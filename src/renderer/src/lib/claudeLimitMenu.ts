@@ -37,18 +37,13 @@ export function screenShowsLimitMenu(screen: string): boolean {
   return LIMIT_MENU_RE.test(collapse(lines.slice(-MENU_BLOCK_LINES)))
 }
 
-/** Whether a queued message waits instead of being typed: the CLI said it is
- *  out of quota (the health watch's `usageLimitAt`), or Claude's limit menu is
- *  the live thing on screen. The menu's rows are numbered, so a message
- *  starting with "3" would pick "Switch to usage credits"; and a CLI out of
- *  quota answers nothing but the limit. Either way the message goes in once
- *  the quota is back (or the menu was left after a switch). */
-export function quotaHoldsMessages(input: {
-  usageLimitAt: number | null | undefined
-  agentKey: string
-  screen: string
-}): boolean {
-  return input.usageLimitAt != null || (input.agentKey === 'claude' && screenShowsLimitMenu(input.screen))
+/** Whether a queued message waits instead of being typed: Claude's limit
+ *  menu is the live thing on screen. Its rows are numbered, so a message
+ *  starting with "3" would pick "Switch to usage credits". Only the menu on
+ *  screen holds: the quota flag alone is a reading that can be wrong, and a
+ *  hold on it would keep every message, a chat user's too, until the reset. */
+export function quotaHoldsMessages(input: { agentKey: string; screen: string }): boolean {
+  return input.agentKey === 'claude' && screenShowsLimitMenu(input.screen)
 }
 
 /** The key that leaves the menu: its own cancel, never a choice. */

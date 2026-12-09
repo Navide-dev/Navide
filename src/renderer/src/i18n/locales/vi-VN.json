@@ -428,7 +428,7 @@
     "hold-settling": "Đang chờ đích ổn định",
     "hold-composer": "Ô nhập vẫn còn lần đẩy trước",
     "hold-model-switch": "Pane đích đang đổi mô hình",
-    "hold-quota": "Pane đích đã hết hạn mức; tin nhắn sẽ được gửi khi hạn mức có lại",
+    "hold-quota": "Pane đích đang ở menu hết hạn mức; tin nhắn sẽ được gửi khi menu đóng",
     "hold-pty-blocked": "Đã ghi — đang chờ đích đọc dữ liệu nhập",
     "hold-remote-ack": "Đã gửi — đang chờ cửa sổ đích báo lại",
     "hold-cancelling": "Đang rút lại — đang chờ cửa sổ đích trả lời",

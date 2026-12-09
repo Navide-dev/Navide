@@ -23,15 +23,17 @@ const loopResume = block('async function fireLoopResume(', '\n}\n')
 describe('after the usage limit resets', () => {
   it('an ordinary pane is told to continue, whichever way the flag went', () => {
     const due = check.slice(check.indexOf('if (usageLimitDue('))
-    expect(due.slice(0, due.indexOf('return'))).toContain('void resumeAfterQuotaReset(pane.id)')
+    expect(due.slice(0, due.indexOf('return'))).toContain('void resumeAfterQuotaReset(pane.id, limit)')
     const back = check.slice(check.indexOf("clearPaneUsageLimit(pane, 'quota-back', false)"))
-    expect(back.slice(0, back.indexOf('return'))).toContain('void resumeAfterQuotaReset(pane.id)')
+    expect(back.slice(0, back.indexOf('return'))).toContain('void resumeAfterQuotaReset(pane.id, limit)')
   })
 
   it('only as the user set it, never a loop or a pane failover holds', () => {
     expect(resume).toContain('shouldResumeAfterQuotaReset({')
     expect(resume).toContain('settingsGet<boolean>(QUOTA_RESET_RESUME_SETTING_KEY, true) !== false')
     expect(resume).toContain('quotaGated: pane.quotaGateIncidentId != null')
+    // One continue per limit (its reset time).
+    expect(resume).toContain('alreadyResumed: limit != null && quotaResetResumedFor.get(paneId) === limit')
   })
 
   it("leaves Claude's limit menu with its own cancel before typing", () => {

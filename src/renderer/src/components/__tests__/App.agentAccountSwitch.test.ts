@@ -108,6 +108,7 @@ function harness(opts: { panesRunning?: boolean } = {}) {
     paneResumeSessionId: () => 'sess',
     pipelineLog: vi.fn(),
     schedulePaneRecoveryCheck: vi.fn(),
+    noteAccountSwitchStart: vi.fn(),
     notifyRestore: { toast: vi.fn(), confirm },
     i18n: { global: { t: (key: string, params?: Record<string, unknown>) => `${key} ${JSON.stringify(params ?? {})}` } },
   }
