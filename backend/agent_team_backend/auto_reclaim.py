@@ -248,14 +248,30 @@ def live_cli_count() -> int:
     )
 
 
-async def panes_with_live_work(pane_ids: list[str]) -> set[str]:
+#: Pane id -> the work last written to the ledger as deferred for it, as its
+#: sorted program names. A round runs every few seconds under pressure; the
+#: same pane kept for the same work is written once, not every round (it
+#: filled the ledger in hours). Programs, not pids: ``make -j8`` or test
+#: workers start new pids every round and are still the same work.
+_DEFERRED_LOGGED: dict[str, str] = {}
+
+
+async def panes_with_live_work(pane_ids: list[str], windows: Mapping[str, str] | None = None) -> set[str]:
     """The panes whose CLI still runs work it started (reclaim_guard), each
-    written to the error ledger (ui_diagnostics) as deferred."""
-    from . import app, error_ledger, osplat, reclaim_guard
+    written to the error ledger (ui_diagnostics) as deferred, with the window
+    that holds it (``windows``: pane id -> window id), once per change of work."""
+    from . import agent_messaging, app, error_ledger, osplat, reclaim_guard
 
     terminals = app._TERMINALS  # noqa: SLF001 — None before any pane started: nothing to probe
     if terminals is None or not pane_ids:
         return set()
+    live = {s.pane_id for s in terminals.live_sessions()}
+    # A PTY reattached after a window reload keeps the pane's old id; what is
+    # known about it is kept under the id the pane has now.
+    live |= {agent_messaging.resolve_alias(p) for p in live} - {""}
+    reclaim_guard.WORK.prune(live)
+    for gone in [p for p in _DEFERRED_LOGGED if p not in live]:
+        del _DEFERRED_LOGGED[gone]
 
     def probe_all() -> list[tuple[str, dict[str, Any]]]:
         snap = osplat.process_tree.snapshot()
@@ -263,13 +279,19 @@ async def panes_with_live_work(pane_ids: list[str]) -> set[str]:
 
     held: set[str] = set()
     for pane_id, found in await asyncio.to_thread(probe_all):
-        if found["work_count"]:
-            held.add(pane_id)
+        if not found["work_count"]:
+            _DEFERRED_LOGGED.pop(pane_id, None)
+            continue
+        held.add(pane_id)
+        programs = " ".join(sorted({reclaim_guard.program_of(p["command"]) for p in found["work"]}))
+        if _DEFERRED_LOGGED.get(pane_id) != programs:
+            _DEFERRED_LOGGED[pane_id] = programs
             error_ledger.record(
                 "backend", "warn", "reclaim.deferred",
                 "memory-auto-reclaim: kept for the next round — still running: "
                 + reclaim_guard.describe(found["work"], found["work_count"]),
                 pane_id=pane_id,
+                **({"window": windows[pane_id]} if windows and windows.get(pane_id) else {}),
             )
     return held
 
@@ -306,7 +328,7 @@ class AutoReclaimer:
         settings: Callable[[], Mapping[str, Any]] = resource_limits.current,
         live_count: Callable[[], int] = live_cli_count,
         scheduled: Callable[[], Any] = scheduled_pane_ids,
-        live_work: Callable[[list[str]], Any] = panes_with_live_work,
+        live_work: Callable[..., Any] = panes_with_live_work,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.windows: Windows = windows or LiveWindows()
@@ -359,7 +381,10 @@ class AutoReclaimer:
             candidates = await self.windows.candidates(idle_minutes)
             protected = await self._scheduled()
             open_ids = [str(c["paneId"]) for c in candidates if str(c["paneId"]) not in protected]
-            protected |= await self._live_work(open_ids)
+            window_ids = {
+                str(c["paneId"]): getattr(c.get("window"), "window_id", "") or "" for c in candidates
+            }
+            protected |= await self._live_work(open_ids, windows=window_ids)
             chosen = pick(candidates, protected, need)
             self._last = pick(candidates, set(), None)
             by_window: dict[int, tuple[Any, list[str]]] = {}

@@ -68,7 +68,7 @@ need_any_platform() { case "$1" in linux|windows|macos) ;; *) die "first argumen
 # tart on the VM host (local, or over ssh)
 tartr() {
   if [ -z "$VM_HOST" ]; then "$TART" "$@"
-  else ssh "${HOST_SSH_OPTS[@]}" "$VM_HOST" "$(printf '%q ' "$TART" "$@")"; fi
+  else ssh -n "${HOST_SSH_OPTS[@]}" "$VM_HOST" "$(printf '%q ' "$TART" "$@")"; fi
 }
 
 vmr() {

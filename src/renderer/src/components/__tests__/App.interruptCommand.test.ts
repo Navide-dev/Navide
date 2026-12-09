@@ -64,7 +64,7 @@ describe('ui.pane.interrupt wiring', () => {
   })
 
   it('refuses a pane it cannot find rather than silently doing nothing', () => {
-    expect(cmd).toContain('if (!pane) throw new Error(`ui.pane.interrupt: pane "${paneId}" not found`)')
+    expect(cmd).toContain("if (!pane) throw unknownPaneIdError('ui.pane.interrupt', paneId)")
   })
 
   it('reads the pane state BEFORE the interrupt, not after', () => {

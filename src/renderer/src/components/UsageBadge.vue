@@ -29,6 +29,7 @@ import {
   accountLabel as resolveAccountLabel,
 } from '../lib/accountLabel'
 import { useQuotaFailover, type FailoverMode } from '../composables/useQuotaFailover'
+import { isApiKeyProfile, keyRunsPerPane } from './accounts/apiKeyAccount'
 import { useQueuedAccountSwitches } from '../composables/useQueuedAccountSwitches'
 import { useNotify } from '@navide/plugin-ui/foundation'
 import { executeCommand } from '@navide/plugin-ui/shared'
@@ -560,7 +561,31 @@ async function chooseDefault(id: string): Promise<void> {
   }
 }
 
+// A per-pane API key account has no login to swap in, so its row never goes
+// through a switch: the row chooses it for new panes, and its side button
+// reopens this pane on it.
+function isPaneKey(id: string): boolean {
+  return !!id && keyRunsPerPane(props.cliProfiles.apiKeyAgents?.value, props.agentKey) && isApiKeyProfile(props.cliProfiles.findProfile(id))
+}
+function keyIsNewPaneDefault(id: string): boolean {
+  return isPaneKey(id) && props.cliProfiles.paneDefaults?.value?.[props.agentKey] === id
+}
+function canReopenOnKey(id: string): boolean {
+  return isPaneKey(id) && !!dirActions && !!props.paneId && props.paneProfileId !== id
+}
+async function useKeyForNewPanes(id: string): Promise<void> {
+  if (switching.value !== null || keyIsNewPaneDefault(id)) return
+  switching.value = id
+  try {
+    const chosen = await props.cliProfiles.setPaneDefault(props.agentKey, id)
+    if (!chosen.ok && chosen.message) void notifyAlert(chosen.message, { title: t('cli-account.switch-title') })
+  } finally {
+    switching.value = null
+  }
+}
+
 function onRowClick(id: string): void {
+  if (isPaneKey(id)) return void useKeyForNewPanes(id)
   if (paneOnlyMode.value) return moveThisPane(id)
   void (followMode.value ? chooseDefault(id) : selectProfile(id))
 }
@@ -860,6 +885,9 @@ function acctTitle(profileId: string | null): string {
           </option>
         </select>
       </div>
+      <!-- The whole account the badge may have cut short or reduced to its
+           initial, next to the figures below. -->
+      <div v-if="showName" class="usage-pop-account">{{ chipTooltip }}</div>
       <div v-if="paneFollow !== undefined" class="usage-pane-follow">
         <div class="usage-pane-follow-top">
           <span class="usage-pane-follow-label">
@@ -1064,10 +1092,19 @@ function acctTitle(profileId: string | null): string {
                 >{{ $t('usage.reading-short') }}</span
               >
               <span v-if="switching === p.id" class="usage-acct-spin" aria-hidden="true" />
-              <span v-else-if="activeProfileId === p.id" class="usage-acct-tick">✓</span>
+              <span v-else-if="activeProfileId === p.id || keyIsNewPaneDefault(p.id)" class="usage-acct-tick">✓</span>
             </button>
             <button
-              v-if="!followMode && !liveMode && renamingId !== p.id && canContinueWith(p.id)"
+              v-if="renamingId !== p.id && canReopenOnKey(p.id)"
+              class="usage-acct-continue"
+              data-testid="pop-key-reopen"
+              :title="$t('usage.key-reopen-tooltip', { account: rowLabel(p.id) })"
+              @click.stop="continueWith(p.id)"
+            >
+              {{ $t('usage.key-reopen') }}
+            </button>
+            <button
+              v-else-if="!followMode && !liveMode && renamingId !== p.id && !isPaneKey(p.id) && canContinueWith(p.id)"
               class="usage-acct-continue"
               :title="$t('usage.continue-with-tooltip', { account: rowLabel(p.id) })"
               @click.stop="continueWith(p.id)"
@@ -1075,7 +1112,7 @@ function acctTitle(profileId: string | null): string {
               {{ $t('usage.continue-with') }}
             </button>
             <button
-              v-else-if="!followMode && !liveMode && renamingId !== p.id && needsDirSignIn(p.id)"
+              v-else-if="!followMode && !liveMode && renamingId !== p.id && !isPaneKey(p.id) && needsDirSignIn(p.id)"
               class="usage-acct-signin"
               :title="$t('usage.dir-sign-in-tooltip')"
               @click.stop="signInDir(p.id)"
@@ -1224,6 +1261,19 @@ function acctTitle(profileId: string | null): string {
     display: inline;
   }
 }
+/* Narrower still (three panes in a small window): the figure alone, so it
+   always fits beside the name. The account and the trailing note are in the
+   tooltip and popover; a cached figure keeps its dashed border. */
+@container cli-pane-header (max-width: 300px) {
+  .usage-badge small {
+    display: none;
+  }
+}
+@container cli-pane-header (max-width: 200px) {
+  .usage-badge-name {
+    display: none;
+  }
+}
 .usage-pop {
   position: fixed;
   z-index: 300;
@@ -1241,6 +1291,12 @@ function acctTitle(profileId: string | null): string {
   align-items: baseline;
   gap: 8px;
   margin-bottom: 6px;
+}
+.usage-pop-account {
+  margin: -2px 0 6px;
+  font-size: var(--font-2xs);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 .usage-pop-provider {
   font-weight: 700;

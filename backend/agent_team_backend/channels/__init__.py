@@ -144,6 +144,9 @@ def default_seams() -> Seams:
         )
         result = reply.get("result") or {}
         kind = str(result.get("awaitingKind") or "")
+        # Claude Code's account dialog is a menu of rows (its copy row answers it).
+        if kind == "account-mismatch":
+            kind = "question"
         if kind not in ("permission", "question"):
             kind = "permission" if result.get("status") == "awaiting" else ""
         options = result.get("awaitingOptions")
@@ -322,7 +325,7 @@ def default_seams() -> Seams:
             "known": known,
         }
 
-    async def set_model(pane_id: str, model: str, effort: str, who: str) -> dict[str, Any]:
+    async def set_model(pane_id: str, model: str, effort: str, who: str, *, restart: bool = True) -> dict[str, Any]:
         from ..mcp_server import pane_model_tool
 
         pane = agent_messaging.current(pane_id)
@@ -332,15 +335,27 @@ def default_seams() -> Seams:
             return {"ok": False, "error": "a terminal pane has no model", "error_code": "not-agent-pane"}
         # No caller: a chat sender is not a pane, so the window sees a host request.
         result = await pane_model_tool.switch_pane_model(
-            pane, model, effort, caller=None, who=who, source="channel",
+            pane, model, effort, caller=None, who=who, source="channel", restart=restart,
         )
-        if not result.get("ok"):
+        # needs-restart is a question for the chat, not a refusal: nothing was switched yet.
+        if not result.get("ok") and result.get("error_code") != "needs-restart":
             # A chat's refused attempt is on the record too (a switch is audited on its own).
             await run_in_db_thread(
                 pane_model_tool._audit, pane, who, model, effort, "",
                 source="channel", refused=str(result.get("error_code") or "failed"),
             )
         return result
+
+    async def list_models(pane_id: str) -> dict[str, Any]:
+        pane = agent_messaging.current(pane_id)
+        if pane is None:
+            return {"ok": False, "error_code": "pane-gone"}
+        reply = await mcp._ui_request(
+            pane.workspace_path, "invoke", caller=None, route_pane_id=pane.pane_id,
+            action="ui.pane.listModels", args={"paneId": pane.pane_id},
+        )
+        payload = reply.get("result") if reply.get("ok") else None
+        return payload if isinstance(payload, dict) else {"ok": False, "error_code": "no-window"}
 
     async def account_menu(pane_id: str) -> dict[str, Any]:
         # The rows the window's usage badge shows for the pane's CLI (ui.accounts.channelMenu);
@@ -357,6 +372,20 @@ def default_seams() -> Seams:
         result = reply.get("result")
         return result if isinstance(result, dict) else {"status": "no-window"}
 
+    def cli_labels() -> dict[str, str]:
+        from ..commander_swap import _vendor_labels
+
+        return {k: v for k, v in _vendor_labels().items() if k != mcp._TERMINAL_AGENT}
+
+    async def switch_cli(pane_id: str, agent_key: str, who: str) -> dict[str, Any]:
+        from .. import pane_cli_switch
+
+        pane = agent_messaging.current(pane_id)
+        if pane is None:
+            return {"ok": False, "error": "pane is gone", "error_code": "pane-gone"}
+        # No caller: a chat sender is not a pane, so the window sees a host request.
+        return await pane_cli_switch.switch_pane_cli(pane, agent_key, caller=None, who=who, source="channel")
+
     async def failover_candidates(agent_key: str) -> list[dict[str, Any]]:
         # The ranking an automatic failover uses; reads cached snapshots and the vault only.
         from .. import app
@@ -369,7 +398,7 @@ def default_seams() -> Seams:
     async def switch_account(pane_id: str, profile_id: str, from_id: str, who: str,
                              on_settled: Any = None) -> dict[str, Any]:
         # The shared no-confirm switch (mcp_server request_account_switch): the same as a
-        # click in the window, busy panes queued until idle, written to account_switch_log.
+        # click in the window with its restart confirmed, written to account_switch_log.
         # Also put on the pane's Guard audit trail, as a chat's model switch is.
         pane = agent_messaging.current(pane_id)
         if pane is None:
@@ -384,10 +413,14 @@ def default_seams() -> Seams:
             if on_settled is not None:
                 await on_settled(answer)
 
+        # A claude API key runs per pane: the chat moves only the pane it drives onto it.
+        from .. import api_key_accounts
+
+        key_pane = api_key_accounts.is_api_key(await asyncio.to_thread(mcp._app_store_get, profile_id))
         answer = _switch_answer(await request(
             # The chat platform names the source ("telegram"); `who` is "<platform>:<sender>".
             agent_key=pane.agent_key or "", profile_id=profile_id, source=who.split(":", 1)[0] or "channel", who=who,
-            reason="", expected_from=from_id, on_done=done,
+            reason="", expected_from=from_id, on_done=done, pane_id=pane.pane_id if key_pane else "",
         ))
         if answer["status"] != "queued":
             await run_in_db_thread(_audit_account_switch, pane, who, from_id, profile_id, answer["status"])
@@ -420,6 +453,11 @@ def default_seams() -> Seams:
             return _last_turn_text(reader, path, since_s) if path is not None else ""
 
         return await asyncio.to_thread(read)
+
+    def hook_turn_msgs(pane_id: str) -> str:
+        from .. import app
+
+        return app.take_hook_turn_msgs(pane_id)
 
     async def pane_card(pane_id: str) -> dict[str, Any]:
         pane = agent_messaging.current(pane_id)
@@ -457,9 +495,10 @@ def default_seams() -> Seams:
         agent_mcp=agent_mcp, navide_mcp=navide_mcp, navide_mcp_tools=navide_mcp_tools,
         wake_target=wake_target, windows_open=windows_open, pane_live=pane_live, wake=wake, wake_fresh=wake_fresh,
         turn_text=turn_text,
-        is_login_pane=login_panes.is_login_pane, pane_model=pane_model, set_model=set_model,
+        hook_turn_msgs=hook_turn_msgs,
+        is_login_pane=login_panes.is_login_pane, pane_model=pane_model, set_model=set_model, list_models=list_models,
         account_menu=account_menu, switch_account=switch_account, pane_card=pane_card,
-        failover_candidates=failover_candidates,
+        failover_candidates=failover_candidates, cli_labels=cli_labels, switch_cli=switch_cli,
     )
 
 
@@ -519,7 +558,7 @@ def _audit_account_switch(pane: Any, who: str, from_id: str, to_id: str, status:
     from which account to which, and how it ended. Ids only, never an email."""
     from ..guard import runtime as guard_runtime
 
-    done = status in ("switched", "switched-signed-out")
+    done = status in ("switched", "switched-signed-out", "switched-pane")
     what = f"account {from_id} -> {to_id}"
     try:
         guard_runtime.store().audit_add({
@@ -630,12 +669,70 @@ def _registered_pane(pane_id: str, workspace_path: str, session_id: str) -> Any 
     return None
 
 
+def _own_record(workspace_path: str, pane_id: str) -> Any | None:
+    """The newest record filed under ``pane_id`` itself, else None."""
+    from .. import app
+
+    project = app.project_store.peek(workspace_path)
+    return next((r for r in reversed(project.panes if project else []) if r.pane_id == pane_id), None)
+
+
+def _successor_chain_end(workspace_path: str, pane_id: str) -> Any | None:
+    """The record at the end of ``pane_id``'s succession chain (pane_succession), or None when
+    no pane took it over. A loop or a successor with no record ends the walk where it is."""
+    from .. import app
+
+    project = app.project_store.peek(workspace_path)
+    by_id = {r.pane_id: r for r in (project.panes if project else [])}
+    record = by_id.get(pane_id)
+    if record is None or not getattr(record, "succeeded_by", ""):
+        return None
+    seen = {pane_id}
+    while getattr(record, "succeeded_by", "") and record.succeeded_by not in seen \
+            and record.succeeded_by in by_id:
+        seen.add(record.succeeded_by)
+        record = by_id[record.succeeded_by]
+    return record if record.pane_id != pane_id else None
+
+
 async def wake_pane(pane_id: str, workspace_path: str, session_id: str) -> dict[str, Any]:
     """The chat's wake (see _wake_pane), with one log line per outcome."""
+    successor = await asyncio.to_thread(_successor_chain_end, workspace_path, pane_id)
+    if successor is not None:
+        # Taken over: the old conversation is never reopened. The successor is woken (or
+        # just found online) on its own latest conversation instead.
+        result = await _wake_successor(successor, workspace_path)
+        log.info("channels: wake of %s in %s went to the pane that took it over, %s: %s",
+                 pane_id, workspace_path, successor.pane_id,
+                 "ok" if result.get("ok") else result.get("code") or "?")
+        return result
+    own = await asyncio.to_thread(_own_record, workspace_path, pane_id)
+    latest = (getattr(own, "session_id", "") or "").strip() if own is not None else ""
+    if latest and latest != session_id:
+        # The pane moved on to another conversation (a /login, a rotation) after its chat
+        # last learnt one: the wake resumes where the pane actually was.
+        log.info("channels: wake of %s resumes its latest conversation %s, not %s",
+                 pane_id, latest, session_id)
+        session_id = latest
     result = await _wake_pane(pane_id, workspace_path, session_id)
     log.info("channels: wake of %s in %s: %s", pane_id, workspace_path,
              "ok" if result.get("ok") else result.get("code") or "?")
     return result
+
+
+async def _wake_successor(record: Any, workspace_path: str) -> dict[str, Any]:
+    """Bring the pane that took a closed one over to the chat: online already, or woken onto
+    its own conversation. The answer says so (``succeeded``) and names it."""
+    name = (getattr(record, "custom_name", "") or getattr(record, "auto_name", "") or "").strip()
+    entry = _held_entry(record.pane_id)
+    if entry is not None and getattr(entry, "realized", True):
+        return {"ok": True, "pane_id": entry.pane_id, "succeeded": True,
+                "pane_name": getattr(entry, "name", "") or name}
+    session_id = (getattr(record, "session_id", "") or "").strip()
+    if getattr(record, "spawn_status", "") == "removed" and not session_id:
+        return {"ok": False, "code": "no-record", "started": False}
+    result = await _wake_pane(record.pane_id, workspace_path, session_id)
+    return {**result, "succeeded": True, "pane_name": name} if result.get("ok") else result
 
 
 def _has_live_record(workspace_path: str, pane_id: str) -> bool:

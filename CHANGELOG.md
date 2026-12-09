@@ -2,6 +2,73 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Install any released version: Settings → Updates → **Install another version** lists every published Navide version, each marked by how well it works with your current data. Your data is fully backed up before switching, and the backups are kept for 30 days. Versions with known differences list what is affected before you confirm; versions too old for your current data warn you and need an explicit "I understand". Those installed in one click run on separate data while your original data is kept untouched, ready to reattach in one click when you update back. After a switch, new versions are announced but not installed on their own. If the switch cannot go ahead because the project database is busy or the backup folder is inside a synced folder, Navide tells you why.
+- Versions you install yourself (macOS versions before 0.1.50, and every version on a Linux .deb install) are downloaded, checked and shown in your Downloads folder. They do not get separate data: once installed, they open your current data directly, so the full backup taken first is the way back.
+- Task assignment: Settings → Accounts & Agents → **Task assignment** lets you name kinds of work, such as images and video or coding, and list in order which CLI, model and account each kind opens on, for all projects or just this one. A new pane opens on the first choice that can be used right now; when it falls back to a later choice, a notice says why, and a chat bound to the pane is told too. Commanders and pipeline steps open their panes through the same list, a pipeline step can pick a category in its settings, and agents can open a pane by category. A pane opened this way shows its category in its header, also after a reload.
+- API key accounts for more CLIs:
+  - Grok, Kimi, Cursor, Droid, Kilo, Muse, Copilot, Antigravity, OpenCode, Aider, Qwen, MiniMax Code, Pi, Goose, OpenClaw and Hermes can now run on an API key, billed by usage. A key goes only to the panes that use it. A key that belongs to another vendor is refused when you paste it.
+  - When you paste a key, you choose the provider it is for. If you are already signed in to that provider, Navide tells you the sign-in is used first, so the key will not be used. CLIs that only work with a key list only keys.
+  - A Codex pane can run on its own API key while your other Codex panes stay on your sign-in.
+  - Claude Code API key accounts now work on Windows.
+- Pick the account when you open a pane: the **+** menu and opening a pane by hand let you choose the account, API keys included. A pane running on a key shows an **API key** label in its header.
+- **Let agents open panes with this key**, off by default: when you turn it on for a key, a commander or agent opening a new pane can pick that key, and in a chat `/account` lists the allowed Claude keys and moves only that chat's pane to the one you pick. Usage is billed to the key. Agents cannot reach a key you have not allowed, including through **Use for new panes**, which now works for panes of every CLI.
+- Agents can rebuild panes: the `cli_rebuild_pane` tool restarts the panes you name, all at once, without taking focus. About 45 seconds after an automatic account switch, a pane still showing an error or still on the wrong account is rebuilt once on its own.
+- Switch a pane to another CLI without opening a new one: a commander or any CLI pane can move from, say, Claude Code to Codex in the same place, keeping its name, role, chat bindings, schedules and waiting messages. The new CLI starts with a handoff of the recent work, written by the old CLI when it still can and by Navide otherwise, with credentials removed. If the new CLI does not start, the old one picks up its conversation again. Start it from the pane's menu, a commander's page, `/cli` in a chat, or the `cli_set_cli` tool.
+
+### Changed
+
+- Switching a CLI account from Telegram now works like the switch button in the Navide window: the account changes at once and every pane of that CLI restarts on it, including panes that are working. It no longer waits for all panes to go idle, which could hold the switch indefinitely while a pane sat at its usage limit. An agent's switch (`cli_account_switch`) still waits for working panes. In a chat, `/account` also lists the Claude API keys you allowed agents to use.
+- Notifications now appear at the bottom right, above the status bar, so they no longer cover the buttons in the title bar.
+- A new account is named after the email it signed in with instead of "Account N", and the usage and account lists agents read name each account.
+- The Formatted view's input box now says you can type `@` to pick a file and `/` for a command, for the CLIs that support them.
+- File and folder names in the Formatted view show as small labels with an icon for the kind of file. Hover one to see the whole path; a click opens it as before.
+- Formatted view, easier to read back:
+  - A long prompt shows its first four lines; **Show all** opens the rest and **Show less** folds it again.
+  - Once a turn ends, its steps fold into one line, such as "23 steps · Read 9 files · Changed 4 files · Ran 6 commands". Click it to see every step. Failed steps stay in view.
+  - A turn cut off when Navide reopened is marked at its end with the time it was resumed and a **Continue** button. After you press it, the mark says **Continued** and the new turn appears below.
+
+### Fixed
+
+- Reloading the window no longer closes panes that are still working. Panes with commands running in the background, or with a message you have not sent yet, stay open after a reload. Other panes are reclaimed again once they have been idle for your full idle time after the reload; before, every pane that came back was treated as never used and stayed open until its agent printed something or you typed in it.
+- Updates no longer bring back an older version on their own: after switching the update channel, or while the download site still lists an older release, Navide stays on the version you have.
+- `/model` in a chat now lists the exact models the pane's Claude Code offers, the current one ticked, and switches to the one you pick. Picking `opus` on a pane running an older Opus no longer restarts it, and when a switch does need a restart, the chat asks first. To read the list, the pane's model menu opens and closes once, so you may see it flash in the pane.
+- A pane that ran out of usage no longer stays stuck after the account is switched:
+  - Switching accounts, from Settings, a chat or an agent, brings a pane that stopped at its usage limit back on the new account, and it carries on where it stopped. The pane that opened it is told it is back.
+  - Its old usage-limit message no longer makes the new account look used up.
+  - An automatic switch no longer gives up when a pane starts working just before the switch: it waits for that pane, as it already did before asking.
+  - A pane stopped by its usage limit counts as finished, so it no longer looks busy while it waits.
+  - A switch an agent or a chat asked for is recorded as done once it happens, with the account names, instead of staying "queued".
+  - A pane that stops after a switch with "This session belongs to another account" no longer stays stuck: Navide copies the conversation to the account you are signed in to now and carries on. This hands the history of that conversation to the other sign-in. The pane is marked **Copied to** and the account name until you dismiss it. This message is no longer mistaken for the new account running out of usage, so later automatic switches keep working.
+- Busy panes no longer slow the rest of the window: while several panes stream a lot of output, clicks, status updates and replies from Navide no longer wait for that output to be drawn first, so the window stays responsive. Each pane's output still arrives in the same order. Output shows up just as fast as before.
+- Windows: opening and closing many panes no longer makes Navide's background process slowly use more memory over a long session.
+- Remote panes: Claude in a remote container or SSH pane now starts with spinner tips off, as local panes already did, so the "Tip" line no longer wraps and stalls a narrow pane mid-turn. If your own Claude settings on that machine turn tips on or off, Navide leaves them alone.
+- Windows and Linux: the full-text tooltip on shortened names no longer covers the window's minimise, maximise and close buttons. It still shows above dialogs, menus and notifications.
+- Webhook triggers: the Unattended explanation in Settings and in the manual now says what really happens to a command Guard rates Critical: it is not refused at once, it waits for an approval nobody gives and does not run, and the run stops after the trigger's wait (30 minutes by default).
+- Pane commands and messages:
+  - A message sent to a pane whose CLI has ended no longer waits forever: it fails at once with the error `pane-exited` ("the pane's CLI has ended"), and the sender is told to reopen that pane and send again. While Navide is still bringing the pane back after a restart, the message waits and is delivered once the pane is back.
+  - Closing, checking or otherwise acting on a pane id that does not exist now fails with the error `unknown-pane-id` ("no pane has that id"), instead of reporting success (closing) or an error with no code. `cli_close_agent`, the tool an agent uses to close a pane, no longer says a pane was closed when it was not.
+  - `cli_read_incoming`, the tool an agent uses to read the messages sent to it, marks as read only the messages it actually returned.
+- Idle pane reclaim:
+  - A pane whose agent started a long job that kept running on its own, after the command that started it had finished, is no longer reclaimed while that job runs.
+  - Other work the agent left running, such as a download, a build or an `ssh` session, keeps the pane from being reclaimed only while it is really working: it uses the processor or moves data. A dev server or file watcher that sits idle no longer keeps the pane open. On Linux, network traffic counts too, so an `ssh` session waiting on its connection is no longer mistaken for idle.
+  - After the computer wakes from sleep, a pane is judged by what its work does now, not by readings taken before the sleep.
+  - Windows: reclaiming or closing one pane can no longer end the processes of another pane.
+  - A pane with text typed or pasted in its input box but not sent is no longer reclaimed, however long ago the text was typed. Before, the protection stopped a minute after the last key, so the timed reclaim and "reclaim now" could take a pane together with its unsent text.
+- Finished panes no longer show as working:
+  - When the computer is busy and several panes print at once, a pane whose turn has ended no longer goes back to RUNNING while the end of its output is still arriving, so it can be reclaimed and given its next message.
+  - A background pane whose last lines were still on their way when the turn ended no longer shows as working for another 10 seconds.
+  - When a pane cannot be reclaimed because it looks busy, the answer says how long after its turn ended the last output came and how long ago that was.
+- Messages to a short pane: a message or task sent while the agent is working is no longer reported as failed just because the pane did not redraw during the turn.
+- Lost output is shown: when part of a pane's output could not be shown because the window could not keep up, one notice tells you which panes it happened to, and the log records how much was lost in total.
+
+### Known limitations
+
+- macOS: if the Mac loses power at the exact moment Navide swaps in the other version, Navide may be missing from Applications. Your data is not affected; download Navide again from navide.dev.
+
 ## [0.2.54] — 2026-12-06
 
 ### Added

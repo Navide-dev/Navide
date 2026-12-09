@@ -34,6 +34,16 @@ const names = [
   'resumeLoopAfterFailover', 'loopResumesAfterFailover', 'verifiedHotSwitchedPanes',
   'leaveLimitMenuAfterSwitch',
 ]
+// App.vue names these helpers reach that the scopes below do not exercise
+// (G4 pane check, G6 resume after the quota reset).
+const appDefaults: Record<string, unknown> = {
+  schedulePaneRecoveryCheck: () => {},
+  noteAccountSwitchStart: () => {},
+  resumeAfterQuotaReset: async () => {},
+  leaveLimitMenuOnly: async () => true,
+  limitMenuShown: () => false,
+}
+
 function appFunctions(names: string[], scope: Record<string, unknown>) {
   const selected = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ''))
   const missing = names.filter((name) => !selected.some((node) => (node as ts.FunctionDeclaration).name?.text === name))
@@ -41,7 +51,7 @@ function appFunctions(names: string[], scope: Record<string, unknown>) {
   const js = ts.transpileModule(selected.map((node) => node.getText(ast)).join('\n'), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
   }).outputText
-  return new Function(...Object.keys(scope), `${js}\nreturn { ${names.filter((name) => !missing.includes(name)).join(',')} }`)(...Object.values(scope)) as Record<string, (...args: any[]) => any>
+  return new Function(...Object.keys({ ...appDefaults, ...scope }), `${js}\nreturn { ${names.filter((name) => !missing.includes(name)).join(',')} }`)(...Object.values({ ...appDefaults, ...scope })) as Record<string, (...args: any[]) => any>
 }
 
 function backendHandler(event: string, scope: Record<string, unknown>) {
@@ -49,7 +59,7 @@ function backendHandler(event: string, scope: Record<string, unknown>) {
     node.expression.expression.getText(ast) === 'backend.on' && node.expression.arguments[0]?.getText(ast) === `'${event}'`) as ts.ExpressionStatement
   const callback = (registration.expression as ts.CallExpression).arguments[1]
   const js = ts.transpileModule(`const handler = ${callback.getText(ast)}`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
-  return new Function(...Object.keys(scope), `${js}\nreturn handler`)(...Object.values(scope)) as (payload: unknown) => void
+  return new Function(...Object.keys({ ...appDefaults, ...scope }), `${js}\nreturn handler`)(...Object.values({ ...appDefaults, ...scope })) as (payload: unknown) => void
 }
 
 function quotaCommitHandler(scope: Record<string, unknown>) {
@@ -58,7 +68,7 @@ function quotaCommitHandler(scope: Record<string, unknown>) {
   const hooks = (registration.expression as ts.CallExpression).arguments[1] as ts.ObjectLiteralExpression
   const callback = (hooks.properties.find((node) => node.name?.getText(ast) === 'onSwitchCommitted') as ts.PropertyAssignment).initializer
   const js = ts.transpileModule(`const handler = ${callback.getText(ast)}`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
-  return new Function(...Object.keys(scope), `${js}\nreturn handler`)(...Object.values(scope)) as (payload: unknown) => void
+  return new Function(...Object.keys({ ...appDefaults, ...scope }), `${js}\nreturn handler`)(...Object.values({ ...appDefaults, ...scope })) as (payload: unknown) => void
 }
 
 /** Scope for loopResumesAfterFailover: the opt-in setting and the policy. */
@@ -349,6 +359,7 @@ describe('App quota reading consumers and gate authority', () => {
     const pane = { id: 'p1', agentKey: snapshot?.provider ?? 'claude', profileId: profileId as string | null | undefined, workspacePath: '/ws', usageLimitAt: null as number | null, quotaGateIncidentId: 'inc' as string | null }
     const report = vi.fn()
     const clear = vi.fn()
+    const release = vi.fn()
     const account = vi.fn((_agent: string, slot: string | null) => slot === 'slot-a' || slot === null || slot === '__default__' ? snapshot : undefined)
     const fns = appFunctions(['paneQuotaReading', 'raiseFromQuotaReading', 'checkPaneUsageLimit', 'releaseQuotaGate'], {
       panes: ref([pane]), accountUsageFor: account, usageFor: () => reading(),
@@ -357,8 +368,9 @@ describe('App quota reading consumers and gate authority', () => {
       isDismissedUsageLimit: () => false, quotaFailover: { report },
       clearPaneUsageLimit: clear, usageLimitDue, unseenTail: (s: string) => s,
       detectUsageLimit, QUOTA_READING_VETO, PANE_HEALTH_TAIL_CHARS: 2000,
+      releaseExhaustedPin: release,
     })
-    return { pane, report, clear, account, fns }
+    return { pane, report, clear, account, release, fns }
   }
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now) })
   afterEach(() => vi.useRealTimers())
@@ -373,6 +385,8 @@ describe('App quota reading consumers and gate authority', () => {
     h.fns.checkPaneUsageLimit(h.pane, '', 0, {})
     expect(h.report).toHaveBeenCalledWith(expect.objectContaining({ agentKey, source: 'usage-window', windowKind: window.kind }))
     expect(h.pane.usageLimitAt).toBe(now)
+    // A pane fixed to the spent account is offered back to the live login.
+    expect(h.release).toHaveBeenCalledWith(h.pane)
     expect(h.pane.quotaGateIncidentId).toBe('inc')
   })
 
@@ -465,6 +479,8 @@ function restartScope(interrupted: Array<[string, string]> = []) {
     failoverInterruptedPanes: new Map(interrupted),
     shouldContinueAfterFailoverRestart,
     armFailoverContinue: vi.fn(),
+    carryLimitDismissal: vi.fn(),
+    paneHealthWatchers: new Map<string, { dismissedLimitUntil: number | null }>(),
   }
 }
 
@@ -602,9 +618,38 @@ describe('App quota spawn hooks', () => {
     })
     const ev = { transactionId: 'tx-1', fromSlotId: 'a12', toSlotId: 'a10', state: 'committed', switchMode: 'restart', restartStrategy: 'resume' }
     await fns.quotaRestartPane({ paneId: 'old-pane' }, ev)
-    if (armed) expect(scope.armFailoverContinue).toHaveBeenCalledWith('new-pane', ev)
+    if (armed) expect(scope.armFailoverContinue).toHaveBeenCalledWith('new-pane', ev, 'old-pane')
     else expect(scope.armFailoverContinue).not.toHaveBeenCalled()
     expect(scope.failoverInterruptedPanes.size).toBe(0)
+  })
+
+  it('hands the limit the old pane sat at to its replacement, so the resumed repaint is not a new hit', async () => {
+    const rebuild = vi.fn(async (_id: string, opts: any) => { opts.onReplaced('new-pane') })
+    const scope = restartScope()
+    const fns = appFunctions(['quotaRestartPane', 'loopResumesAfterFailover'], {
+      ...scope,
+      rebuildPaneViaResume: rebuild, panes: ref([{ id: 'old-pane', usageLimitUntil: 1234 }, { id: 'new-pane' }]),
+      paneRefs: { 'new-pane': { sessionId: 'new-term' } }, paneResumeSessionId: () => 's',
+      loopFailoverResumeArmed: new Map(), ...loopFailoverScope(false),
+    })
+    await fns.quotaRestartPane({ paneId: 'old-pane' }, { transactionId: 'tx-1', state: 'committed', switchMode: 'restart', restartStrategy: 'resume' })
+    expect(scope.carryLimitDismissal).toHaveBeenCalledWith(1234, 'new-pane')
+  })
+
+  it('still hands the reset over when the commit broadcast cleared the flag first', async () => {
+    const rebuild = vi.fn(async (_id: string, opts: any) => { opts.onReplaced('new-pane') })
+    const scope = restartScope()
+    // clearPaneUsageLimits ran on cli_profiles.changed: the flag is gone and
+    // the reset sits on the old pane's watcher.
+    scope.paneHealthWatchers.set('old-pane', { dismissedLimitUntil: 1234 })
+    const fns = appFunctions(['quotaRestartPane', 'loopResumesAfterFailover'], {
+      ...scope,
+      rebuildPaneViaResume: rebuild, panes: ref([{ id: 'old-pane', usageLimitUntil: null }, { id: 'new-pane' }]),
+      paneRefs: { 'new-pane': { sessionId: 'new-term' } }, paneResumeSessionId: () => 's',
+      loopFailoverResumeArmed: new Map(), ...loopFailoverScope(false),
+    })
+    await fns.quotaRestartPane({ paneId: 'old-pane' }, { transactionId: 'tx-1', state: 'committed', switchMode: 'restart', restartStrategy: 'resume' })
+    expect(scope.carryLimitDismissal).toHaveBeenCalledWith(1234, 'new-pane')
   })
 
   it('the carry-on message goes in once, when the resumed CLI is free and no limit is lit', async () => {
@@ -613,7 +658,9 @@ describe('App quota spawn hooks', () => {
       const pane: Record<string, any> = { id: 'new-pane', usageLimitAt: null, resumeContinueAvailable: true }
       const inject = vi.fn(async () => true)
       let status = 'running'
-      const fns = appFunctions(['armFailoverContinue'], {
+      const sendQuiet = vi.fn(async () => {})
+      const fns = appFunctions(['armFailoverContinue', 'armPaneContinue', 'announceResumedFromLimit'], {
+        sendQuiet,
         panes: ref([pane]),
         paneRefs: { 'new-pane': { get displayStatus() { return status } } },
         // Both accounts are named after their email: the text must not carry it.
@@ -627,7 +674,7 @@ describe('App quota spawn hooks', () => {
         acquireInjectionSlot: async () => {}, releaseInjectionSlot: () => {},
         injectPane: inject, LOOP_LIMIT_POLL_MS: 5000,
       })
-      fns.armFailoverContinue('new-pane', { agentKey: 'claude', fromSlotId: 'a12', toSlotId: 'a10' })
+      fns.armFailoverContinue('new-pane', { agentKey: 'claude', fromSlotId: 'a12', toSlotId: 'a10' }, 'old-pane')
       await vi.advanceTimersByTimeAsync(5000)
       expect(inject).not.toHaveBeenCalled()
       status = 'idle'
@@ -637,6 +684,10 @@ describe('App quota spawn hooks', () => {
       expect(inject).toHaveBeenCalledWith('new-pane', failoverContinueText('Account 12', 'Account a10'), 'failover-continue', true)
       expect(String((inject.mock.calls[0] as unknown[])[1])).not.toContain('@')
       expect(pane.resumeContinueAvailable).toBe(false)
+      // Whoever opened the pane hears it is back (switch_resume_notice).
+      expect(sendQuiet).toHaveBeenCalledWith('cli_profiles.switch_resumed', expect.objectContaining({
+        pane_id: 'new-pane', previous_pane_id: 'old-pane', agent_key: 'claude', profile_id: 'a10',
+      }))
     } finally {
       vi.useRealTimers()
     }
@@ -678,6 +729,7 @@ describe('manual hot account change consumed by the next health tick', () => {
       quotaFailover: { agentHasActiveTransaction: () => false, report },
       forcedRestartAgentKey: () => null, fireLoopResume: vi.fn(),
       loopFailoverResumeArmed: new Map(), loopResumesAfterFailover: () => false,
+      releaseExhaustedPin: vi.fn(),
     }
     const fns = appFunctions(['verifiedHotSwitchedPanes', 'paneQuotaReading', 'clearPaneUsageLimits', 'clearPaneUsageLimit', 'checkPaneUsageLimit', 'raiseFromQuotaReading', 'clearPaneLoginExpired'], scope)
     const changed = backendHandler('cli_profiles.changed', { ...scope, ...fns })
@@ -744,5 +796,40 @@ describe('manual hot account change consumed by the next health tick', () => {
     expect(h.panes.value[0].profileId).toBe('__default__')
     h.fns.checkPaneUsageLimit(h.panes.value[0], '', 0, h.watcher)
     expect(h.report).not.toHaveBeenCalled()
+  })
+})
+
+describe('a limit hit on a pane fixed to its own account', () => {
+  const now = Date.parse('2026-09-21T06:00:00Z')
+  function fixedPaneHit(fixed: boolean) {
+    const pane = { id: 'p1', agentKey: 'claude', profileId: 'dir-b', workspacePath: '/ws', usageLimitAt: null as number | null, loopActive: true }
+    const watcher = { limitProfileId: null as string | null, limitBaseline: 0, dismissedLimitUntil: null, dismissedReadingAt: null }
+    const refreshUsage = vi.fn()
+    const fns = appFunctions(['checkPaneUsageLimit', 'paneLimitSlot'], {
+      cliProfilesApi: { defaultProfileId: () => 'live-a' },
+      paneAccountFixed: () => fixed,
+      refreshUsage, sendQuiet: vi.fn(async () => {}), quotaExhaustedPayload: () => ({}),
+      quotaFailover: { report: vi.fn() }, releaseExhaustedPin: vi.fn(),
+      isDismissedUsageLimit: () => false, unseenTail: (s: string) => s,
+      detectUsageLimit, QUOTA_READING_VETO, PANE_HEALTH_TAIL_CHARS: 2000,
+    })
+    fns.checkPaneUsageLimit(pane, "You've hit your session limit · resets 4:30pm (Asia/Taipei)", 60, watcher)
+    return { pane, watcher, refreshUsage }
+  }
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now) })
+  afterEach(() => vi.useRealTimers())
+
+  it('files the limit under, and refreshes, the account the pane runs on', () => {
+    const h = fixedPaneHit(true)
+    expect(h.pane.usageLimitAt).toBe(now)
+    expect(h.watcher.limitProfileId).toBe('dir-b')
+    expect(h.refreshUsage).toHaveBeenCalledWith('claude', 'dir-b')
+    expect(h.refreshUsage).not.toHaveBeenCalledWith('claude', 'live-a')
+  })
+
+  it('keeps the live account for a pane that follows it', () => {
+    const h = fixedPaneHit(false)
+    expect(h.watcher.limitProfileId).toBe('live-a')
+    expect(h.refreshUsage).toHaveBeenCalledWith('claude', 'live-a')
   })
 })

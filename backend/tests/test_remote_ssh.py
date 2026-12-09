@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import builtins
 import io
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -824,3 +825,11 @@ def test_a_pane_without_the_tmux_box_runs_no_tmux_at_all(cli):
     else:
         argv = remote_ssh.cli_pane_argv(spec, pane_id="p1", local_port=1234, remote_port=45000, nonce=_NONCE)
     assert "tmux" not in " ".join(argv) and "mkfifo" not in " ".join(argv)
+
+
+def test_an_ssh_claude_pane_starts_with_spinner_tips_off(fake_host):
+    """B13 (0.2.55): local claude panes start with tips off; SSH ones too."""
+    _run_on_host(fake_host, _claude_argv(_cli_spec(dir="~/proj", sessionId="0f0e")), b"tok\n")
+    argv = _wait_for(fake_host["state"] / "claude.argv").splitlines()
+    assert "--session-id" in argv and "--mcp-config" in argv
+    assert json.loads(argv[argv.index("--settings") + 1]) == {"spinnerTipsEnabled": False}

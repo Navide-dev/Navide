@@ -48,7 +48,7 @@ describe('TerminalPane – CLI header "…" in a narrow pane', () => {
   })
 
   it('keeps only the name and "…" when they cannot share one line', () => {
-    expect(style).toMatch(/\.header-main > :not\(\.pipe-tag, \.title, \.title-edit, \.header-more\) \{ display: none; \}/)
+    expect(style).toMatch(/\.header-main > :not\(\.pipe-tag, \.title, \.title-edit, \.header-more, \.usage-badge\) \{ display: none; \}/)
   })
 })
 

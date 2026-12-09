@@ -295,15 +295,60 @@ export function modelPickerKeys(screen: string, label: string): string[] | null 
   if (cursor < 0) return null
   const names = options.map(pickerName)
   const hits = names.flatMap((n, i) => (namesModel(n, label) ? [i] : []))
-  if (hits.length !== 1) return null
-  return [...moves(cursor, hits[0]), 's']
+  if (!hits.length) return null
+  // A bare family can show twice: a pane running a model outside the main
+  // list gets a row of its own (Claude Code 2.1.337). The alias means the
+  // newest one, as `--model opus` does.
+  const newest = hits.reduce((a, b) => (newerVersion(names[b], names[a]) ? b : a))
+  if (hits.length > 1 && /\d/.test(label)) return null
+  return [...moves(cursor, newest), 's']
 }
 
-/** A lowercased model name ("sonnet 5.5") is `label`, or the one version of
- *  a bare family label ("Sonnet"). */
+/** A lowercased model name ("sonnet 5.5") is `label`, a version of a bare
+ *  family label ("Sonnet"), or the Default row for "Default". */
 function namesModel(name: string, label: string): boolean {
   const want = squash(label).toLowerCase()
+  if (want === 'default') return name === 'default' || name.startsWith('default (')
   return name === want || (!/\d/.test(want) && name.startsWith(`${want} `) && /^\d+(?:\.\d+)*$/.test(name.slice(want.length + 1)))
+}
+
+/** True when row name `a` ("opus 5.5") carries a higher version than `b`. */
+function newerVersion(a: string, b: string): boolean {
+  const version = (n: string) => (n.split(' ').pop() ?? '').split('.').map(Number)
+  const [x, y] = [version(a), version(b)]
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0)
+  }
+  return false
+}
+
+/** The picker open now, cut from the last "Select model" title down: an
+ *  older picker higher up the screen (its rows, its old ✔) is left out. Null
+ *  unless its session-only footer is within the bottom `tailLines` rows, so a
+ *  closed picker still on screen does not count. */
+export function latestModelPicker(screen: string, tailLines: number): string | null {
+  const lines = screen.split('\n')
+  let title = -1
+  for (let i = lines.length - 1; i >= 0; i--) if (MODEL_PICKER_TITLE.test(lines[i])) { title = i; break }
+  if (title < 0) return null
+  const tail = squash(lines.slice(Math.max(title, lines.length - tailLines)).join(' '))
+  return MODEL_PICKER_SESSION_ONLY.test(tail) ? lines.slice(title).join('\n') : null
+}
+
+/** Every row of claude's /model picker by its name column ("Opus 4.8",
+ *  "Default (recommended)"), the one the pane runs on marked current. Rows
+ *  under "More models" are not listed until it is opened, so they are not
+ *  here, and a pane running on one of them (or on a "1M context" row, which
+ *  claudeModelId names no id for) shows no current row in the chat menu. Null
+ *  off the picker. */
+export function modelPickerChoices(screen: string): { name: string; current: boolean }[] | null {
+  if (!MODEL_PICKER_TITLE.test(screen)) return null
+  const { options } = parseMenu(screen)
+  if (!options.length) return null
+  return options.map((o) => {
+    const column = o.split(/\s{2,}/)[0]
+    return { name: squash(column.replace(/[✔✓]/g, '')), current: /[✔✓]/.test(column) }
+  })
 }
 
 // After `s`, a pane that already has a conversation asks once more (Claude

@@ -221,7 +221,9 @@ def cli_argv(agent_key: str, url: str) -> list[str]:
         for entry in document.get("mcpServers", {}).values():
             # Expanded by Claude Code from the container's environment.
             entry["headers"] = {"Authorization": f"Bearer ${{{wiring.TOKEN_ENV}}}"}
-        return ["claude", "--mcp-config", json.dumps(document, separators=(",", ":"))]
+        from .claude_hooks import remote_quiet_tips
+
+        return remote_quiet_tips(["claude", "--mcp-config", json.dumps(document, separators=(",", ":"))])
     if agent_key == "codex":
         name = wiring.SERVER_NAME
         return [

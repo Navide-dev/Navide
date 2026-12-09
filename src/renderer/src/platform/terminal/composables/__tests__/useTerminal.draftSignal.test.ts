@@ -128,6 +128,20 @@ describe('useTerminal — draft and keystroke signals', () => {
     scope.stop()
   })
 
+  // An Enter Navide pressed into the pane (injectText) submits whatever the
+  // line held, the user's leftover included. Without this the tracker kept
+  // that text forever and, where no input box can be read, the reclaim's
+  // draft guard held the pane on a draft that was already sent.
+  it('forgets the tracked line once an injected Enter submitted it', async () => {
+    const { scope, terminal } = await spawnedTerminal()
+    type('leftover draft')
+    expect(terminal.draftText()).toBe('leftover draft')
+    terminal.noteLineSubmitted()
+    expect(terminal.draftText()).toBe('')
+    expect(terminal.hasDraft.value).toBe(false)
+    scope.stop()
+  })
+
   it('clears the draft when backspace empties the line', async () => {
     const { scope, terminal } = await spawnedTerminal()
     type('ab')

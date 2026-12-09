@@ -86,6 +86,16 @@ describe('ui.pane.reclaim wiring', () => {
     expect(cmd).toContain('reclaimRefusalReason(r.reason)')
     expect(cmd).toContain('r.message')
   })
+
+  // 0.2.55 B5: a not-idle refusal says whether the pane is busy or its finished
+  // turn's output is still arriving.
+  it('adds the output timing to a not-idle refusal only', () => {
+    expect(cmd).toContain("...(r.reason === 'not-idle' ? notIdleOutputTiming(r.paneId) : {})")
+    const timing = block('function notIdleOutputTiming(', '\n}\n')
+    expect(timing).toContain('paneRefs[paneId]?.turnEndOutputStats?.()')
+    expect(timing).toContain('output_after_turn_end_ms: stats?.outputAfterTurnEndMs ?? null')
+    expect(timing).toContain('last_clean_age_ms: stats?.lastCleanAgeMs ?? null')
+  })
 })
 
 describe('the reclaim retrospective (S5b) stays out of the reclaim itself', () => {

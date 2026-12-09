@@ -92,10 +92,12 @@ describe('the flag lifecycle', () => {
     )
     expect(calls.length).toBeGreaterThan(2)
     // F: the background retry of an interrupted pane is a fourth such rebuild.
-    expect(calls.filter((c) => c.includes('offerContinue'))).toHaveLength(4)
+    // G4: reopening a CLI found dead after a switch or restart is a fifth.
+    expect(calls.filter((c) => c.includes('offerContinue'))).toHaveLength(5)
     expect(fn('retryInterruptedPane')).toContain('offerContinue: true')
     expect(fn('flushPtyLostResumes')).toContain('offerContinue: true')
     expect(fn('quotaRestartPane')).toContain('offerContinue: true')
+    expect(fn('remedyPane')).toContain('offerContinue: true')
   })
 
   it('is put out by any injection reaching the prompt', () => {
@@ -129,6 +131,62 @@ describe('the flag lifecycle', () => {
     expect(decl).toBeGreaterThan(-1)
     const doc = appSource.slice(Math.max(0, decl - 500), decl)
     expect(doc).toContain('Not persisted')
+  })
+})
+
+describe('a pane a relaunch resumed after its turn was cut off', () => {
+  // The backend replays a recent transcript's tail when it starts, and the dead
+  // turn's records have no turn end: stamped as live they held the pane
+  // mid-turn, so Continue (here and in the Formatted view) sent nothing.
+  const start = appSource.indexOf("ev.event_type === 'agent_active'")
+  const activeBranch = appSource.slice(start, appSource.indexOf('\n  }\n', start))
+
+  it('does not stamp the turn clock with a record written before the resume', () => {
+    expect(activeBranch).toMatch(/const work = !replayed && ev\.notification_type !== 'idle_prompt'/)
+  })
+
+  it('keeps Continue on offer through the replay', () => {
+    expect(activeBranch).toMatch(/if \(work && activePane\?\.resumeContinueAvailable\) activePane\.resumeContinueAvailable = false/)
+  })
+
+  it('counts only work, not the idle reminder or a late tool result, as picking the turn up', () => {
+    // idle_prompt fires on a CLI parked at its prompt, and a tool result can
+    // land after the turn: neither is the user or the agent going on.
+    expect(activeBranch).toContain("const work = !replayed && ev.notification_type !== 'idle_prompt' && !isToolResultHook(ev.detail)")
+    expect(activeBranch).toContain('    if (work) {')
+  })
+
+  it('is marked only when a fresh CLI resumed it, never on a live reattach', () => {
+    // A reattached CLI never stopped: its turn may still be running.
+    const body = fn('performRealizeRestoredPane')
+    expect(body).toMatch(/isResume && placeholder\.interruptedAtLaunch && !opts\?\.liveReattach \? resumeStartedAt : undefined/)
+  })
+
+  it('dates the resume from before the CLI started, so its own records count', () => {
+    const body = fn('performRealizeRestoredPane')
+    const before = body.indexOf('const resumeStartedAt = Date.now()')
+    expect(before).toBeGreaterThan(-1)
+    expect(before).toBeLessThan(body.indexOf('await spawnRestoredPane('))
+  })
+
+  it('carries the mark on the pane from the moment it exists, so no replay lands before it', () => {
+    // Set after spawnRestoredPane returned, a replay in between stamped the
+    // activity clock: the boot hold read the CLI as up and the queue typed
+    // into a CLI still repainting its resume.
+    expect(fn('spawnRestoredPane')).toContain('relaunchInterrupted: opts.relaunchResumedAt ? { resumedAt: opts.relaunchResumedAt, continued: false } : undefined')
+    expect(fn('spawnPane')).toContain('relaunchInterrupted: opts.relaunchInterrupted,')
+    const body = fn('performRealizeRestoredPane')
+    expect(body).not.toContain('revived.relaunchInterrupted =')
+    expect(body).not.toContain('paneTurnCompleteAt.set(newId,')
+  })
+
+  it('reads replays as history on this machine only', () => {
+    // A remote container or SSH host keeps its own clock.
+    expect(activeBranch).toContain('isReplayedBeforeResume(ev.timestamp, relaunchReplayCutoff(')
+  })
+
+  it('says it continued when the user picks the turn up without the button', () => {
+    expect(activeBranch).toMatch(/if \(work && activePane\?\.relaunchInterrupted && !activePane\.relaunchInterrupted\.continued\) activePane\.relaunchInterrupted\.continued = true/)
   })
 })
 

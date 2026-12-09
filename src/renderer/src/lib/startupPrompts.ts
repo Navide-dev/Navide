@@ -36,12 +36,14 @@
 
 import { AGENT_SPECS } from '@navide/plugin-shell'
 
+import { readAccountMismatch } from './accountMismatch'
+
 export const ADD_DIR_OPTIONS = ['No, exit', 'Yes, add it'] as const
 export const CLAUDE_TRUST_YES = 'Yes, I trust this folder'
 
 export interface StartupPrompt {
   /** Which known prompt this is. */
-  kind: 'claude.add-dir' | 'workspace-trust'
+  kind: 'claude.add-dir' | 'workspace-trust' | 'claude.session-other-account'
   /** The folder it asks about, as drawn (a wrapped path rejoined). '' for a
    *  workspace trust dialog: which folder it names is decided against the
    *  workspace (namesFolder, claudeTrustNamesFolder), not read off the screen. */
@@ -275,6 +277,12 @@ const SENSITIVE = /\b(?:sign(?:ed)?[ -]?in|log[ -]?in|logout|api[ -]?key|token|a
 /** The known startup prompt live on this pane's screen, or null. */
 export function readStartupPrompt(agentKey: string, screen: string, cols = 0): StartupPrompt | null {
   const text = collapse(screen)
+  // A resumed session that another login started (lib/accountMismatch.ts):
+  // left to the account-mismatch handling, never answered here.
+  const mismatch = readAccountMismatch(agentKey, screen)
+  if (mismatch) {
+    return { kind: 'claude.session-other-account', folder: '', prompt: text, options: mismatch.options, cursorOn: mismatch.cursorOn }
+  }
   const m = agentKey === 'claude' ? CLAUDE_ADD_DIR.exec(text) : null
   if (!m) {
     if (!WORKSPACE_TRUST.some((re) => re.test(text))) return null
@@ -360,6 +368,9 @@ export function decideStartupPrompt(
       why: `the trust dialog names ${workspace}, the workspace the user opened this pane in`,
       choose: prompt.readCursor ? CLAUDE_TRUST_YES : '',
     }
+  }
+  if (prompt.kind === 'claude.session-other-account') {
+    return { action: 'block', why: 'the session belongs to another account' }
   }
   const folder = noSpace(prompt.folder)
   const text = prompt.prompt.split(prompt.folder).join(' ')

@@ -336,6 +336,11 @@
         "effort-malformed": "L’effort doit être un mot unique : sans espace, et il ne peut pas commencer par « - ».",
         "effort-invalid": "« {agent} » n’accepte que ces efforts : {accepted}. Reçu : « {effort} »."
       }
+    },
+    "account": {
+      "label": "Compte",
+      "follow": "Suivre le compte actuel",
+      "key-option": "{name} · clé API · facturée à l’usage"
     }
   },
   "voice": {
@@ -423,6 +428,7 @@
     "hold-settling": "En attente de la stabilisation de la cible",
     "hold-composer": "La zone de saisie contient encore le dernier envoi",
     "hold-model-switch": "Le pane cible est en train de changer de modèle",
+    "hold-quota": "Le pane cible est sur son menu de limite d’utilisation ; le message part dès que le menu disparaît",
     "hold-pty-blocked": "Écrit : en attente de la lecture de son entrée par la cible",
     "hold-remote-ack": "Envoyé : en attente du compte rendu de la fenêtre cible",
     "hold-cancelling": "Retrait en cours : en attente de la réponse de la fenêtre cible",
@@ -435,6 +441,7 @@
     "loop-paused-title": "Boucle de messages en pause",
     "loop-paused-body": "{a} et {b} s’envoyaient sans cesse les mêmes messages. Les répétitions entre eux sont retenues {minutes} min.",
     "reason-pane-closed": "Le pane cible a été fermé avant la remise",
+    "reason-pane-exited": "La CLI du pane cible s’est arrêtée — rouvrez ce pane, puis renvoyez le message",
     "reason-dropped": "Retiré du journal avant d’avoir pu être remis",
     "reason-inject-failed": "Échec de l’injection : la CLI cible n’a jamais affiché le message",
     "reason-inject-timeout": "Délai de livraison dépassé : le backend de Navide n’a pas répondu à temps, même après plusieurs essais",
@@ -626,6 +633,8 @@
       "clipboard-send-failed": "Seule une partie du collage a atteint {pane} – le reste s’est perdu en chemin",
       "clipboard-send-failed-all": "Le collage n’a jamais atteint {pane} – {chars} caractères se sont perdus en chemin",
       "open-file-failed": "Impossible d’ouvrir {file} – l’éditeur n’a pas répondu",
+      "output-lost": "Une partie de la sortie de {panes} n’a pas été affichée : la fenêtre n’a pas suivi.",
+      "output-lost-more": "{count} autre pane | {count} autres panes",
       "unofficial-cli": "Le {cli} du volet {pane} n’est pas la version officielle et risque de ne pas fonctionner correctement.",
       "startup-not-found": "{cli} est introuvable. Vérifiez qu’il est bien installé.",
       "startup-busy": "Le système est surchargé et la vérification de démarrage de {cli} a pris trop de temps. Réessayez dans un instant.",
@@ -709,6 +718,11 @@
       "login-expired-badge": "⚠ Connexion expirée",
       "switch-interrupted-badge": "⚠ Changement interrompu",
       "switch-interrupted-tooltip": "Le passage à {account} a interrompu le tour en cours de ce volet ; la conversation a été reprise, vérifiez s'il faut continuer. Cliquez pour fermer.",
+      "account-copied-badge": "Copié vers {account}",
+      "account-copied-badge-other": "Copié vers un autre compte",
+      "account-copied-tooltip": "Cette conversation continue désormais sur ce compte. Cliquez pour fermer.",
+      "account-mismatch-notify-title": "Un volet attend la confirmation du compte",
+      "account-mismatch-notify-body": "Choisissez l’option de copie dans ce volet pour que la conversation continue.",
       "exit-fault-badge": "⚠ Arrêtée (code {code})",
       "exit-fault-tooltip": "La CLI s’est terminée avec le code de sortie {code}. Elle a peut-être planté ; le code est aussi consigné dans le registre des erreurs.",
       "stuck-badge": "⏳ Aucune activité depuis {minutes} min ou plus",
@@ -782,6 +796,7 @@
       "copy": "Copier",
       "copied": "Copié",
       "you": "Vous",
+      "open-path": "Cliquer pour ouvrir",
       "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)",
       "full": {
         "truncated": "… (trop long : les 100 000 premiers caractères sont affichés)",
@@ -798,6 +813,8 @@
       },
       "input": {
         "placeholder": "Message pour la CLI : Entrée envoie, ⇧↩ ajoute une ligne",
+        "placeholder-files-commands": "Message pour la CLI : {'@'} pour les fichiers, / pour les commandes, Entrée envoie, ⇧↩ ajoute une ligne",
+        "placeholder-commands": "Message pour la CLI : / pour les commandes, Entrée envoie, ⇧↩ ajoute une ligne",
         "label": "Saisie pour la CLI",
         "closed": "La CLI de ce panneau est terminée ; impossible de saisir."
       },
@@ -833,8 +850,42 @@
         "show-less": "Afficher moins",
         "cut": "…(coupé ici — Terminal contient le texte complet)",
         "running": "En cours…",
-        "image": "Image jointe"
+        "image": "Image jointe",
+        "summary": {
+          "total": "{count} étape | {count} étapes",
+          "read": "{count} fichier lu | {count} fichiers lus",
+          "changed": "{count} fichier modifié | {count} fichiers modifiés",
+          "commands": "{count} commande exécutée | {count} commandes exécutées"
+        }
+      },
+      "your-prompt": {
+        "show-all": "Tout afficher",
+        "show-all-lines": "Tout afficher ({count} ligne) | Tout afficher ({count} lignes)",
+        "show-less": "Réduire"
+      },
+      "relaunch": {
+        "note": "Ce tour a été interrompu à la réouverture de Navide. La conversation a été reprise.",
+        "resumed-at": "Reprise à {time}",
+        "continue": "Continuer",
+        "continued": "Poursuivi"
       }
+    },
+    "routing": {
+      "source-global": "Source : réglages globaux",
+      "source-project": "Source : réglages de ce projet",
+      "source-command": "Source : cette demande",
+      "pick": "Choix {rank} de la liste",
+      "reason": {
+        "no-cli": "Non installé",
+        "no-quota": "Quota épuisé",
+        "unknown-account": "Compte introuvable",
+        "account-of-another-cli": "Le compte appartient à une autre CLI",
+        "agents-not-allowed": "Cette clé API n’est pas ouverte aux agents",
+        "signed-out": "Non connecté",
+        "login-pending": "Connexion pas terminée",
+        "other": "Inutilisable pour le moment"
+      },
+      "backup-toast": "« {pane} » ({category}) s’est ouvert sur {cli}, le choix de secours, car {skipped} est inutilisable pour le moment"
     }
   },
   "action": {
@@ -1328,6 +1379,10 @@
           "title": "Reprendre une boucle juste après le changement de compte quand le quota est épuisé",
           "summary": "Les panes en boucle changent de compte et continuent sans attendre la réinitialisation"
         },
+        "general-quota-reset-resume": {
+          "title": "Reprendre quand le quota revient",
+          "summary": "Reprendre automatiquement à la réinitialisation du quota"
+        },
         "general-account-follow-switch": {
           "title": "Déplacer les panes épinglés lors du changement de compte Claude",
           "summary": "Proposer de reprendre les panes dans le dossier propre d’un autre compte après un changement ou quand le quota est épuisé"
@@ -1404,6 +1459,9 @@
         "general-pipeline-limits": {
           "title": "Limites des pipelines",
           "summary": "Boucles, relances, attente entre relances et imbrication des sous-pipelines"
+        },
+        "task-routing": {
+          "summary": "Choisissez dans l’ordre la CLI, le modèle et le compte de chaque type de tâche."
         }
       },
       "no-results": "Aucun paramètre correspondant",
@@ -2564,6 +2622,10 @@
             "agents": {
               "what": "Agents permanents comme Hermes Agent et OpenClaw, par identité, avec canal, planifications, mémoire et options de lancement",
               "more": "S’ouvre aussi depuis “Réglages de l’agent…” d’un pane d’agent"
+            },
+            "taskRouting": {
+              "what": "La CLI, le modèle et le compte de chaque type de tâche, dans l’ordre, pour tous les projets ou seulement celui-ci",
+              "more": "Une étape de pipeline peut aussi choisir l’une de ces catégories dans ses réglages."
             },
             "mcp": {
               "what": "Ajouter, activer et inspecter des serveurs MCP",
@@ -7929,12 +7991,12 @@
           "cloud": "Connecter un service cloud",
           "cloud-desc": "Amazon Bedrock, Google Vertex ou Microsoft Foundry.",
           "endpoint": "Connecter un point de terminaison personnalisé",
-          "endpoint-desc": "Une passerelle d’entreprise ou un autre service compatible.",
-          "coming-soon": "Bientôt disponible"
+          "endpoint-desc": "Une passerelle d’entreprise ou un autre service compatible."
         },
         "form": {
           "title": "Coller une clé API",
           "billing": "Ce compte est facturé à l’usage. Il n’utilise pas le quota de votre abonnement.",
+          "store-unavailable": "Impossible d’enregistrer des clés sur cet ordinateur pour le moment, l’enregistrement échouera.",
           "name": "Nom",
           "key": "Clé API",
           "key-new": "Nouvelle clé API",
@@ -7946,7 +8008,11 @@
           "test-ok": "La clé fonctionne.",
           "test-rejected": "Le fournisseur a refusé cette clé.",
           "test-unknown": "Impossible de vérifier la clé. Vous pouvez tout de même l’enregistrer.",
-          "save": "Enregistrer le compte"
+          "save": "Enregistrer le compte",
+          "env-disclosure": "Cette CLI lit la clé dans son environnement : les autres programmes exécutés sous votre compte sur cet ordinateur peuvent aussi la lire.",
+          "provider": "Fournisseur",
+          "key-ignored-now": "{agent} est réglé sur un autre mode de connexion, cette clé ne sera donc pas utilisée.",
+          "key-ignored-scope": "Vous êtes déjà connecté à ce fournisseur. La connexion passe en premier, cette clé ne sera donc pas utilisée."
         },
         "safe": {
           "local": "Stockée uniquement sur cet ordinateur",
@@ -7964,11 +8030,20 @@
           "use-for-new-panes": "Utiliser pour les nouveaux panneaux",
           "stop-using": "Ne plus utiliser pour les nouveaux panneaux",
           "switch-hint": "Les nouveaux panneaux démarrent sur ce compte. Les panneaux ouverts gardent leur compte jusqu’à leur redémarrage.",
-          "pane-unavailable": "Les panneaux ne peuvent pas encore utiliser ce compte."
+          "pane-unavailable": "Les panneaux ne peuvent pas encore utiliser ce compte.",
+          "allow-agents": "Autoriser les agents à ouvrir des panneaux avec cette clé",
+          "allow-agents-hint": "Une fois activé, un commandant ou un agent qui ouvre un nouveau panneau peut choisir cette clé. L’usage est facturé sur cette clé.",
+          "offer-use": "« {name} » enregistrée. Utiliser cette clé pour les nouveaux panneaux {agent} ?",
+          "offer-later": "Pas maintenant",
+          "offer-use-confirm": "Utiliser"
         },
         "error": {
           "subscription-token": "Ceci est un jeton d’abonnement, pas une clé API. Créez une clé API dans la console du fournisseur.",
           "wrong-vendor": "Cette clé appartient à un autre fournisseur.",
+          "classic-token": "Copilot n’accepte pas les jetons classiques. Créez un jeton à granularité fine avec l’autorisation Copilot Requests.",
+          "not-gemini-key": "Collez une clé API Gemini. Elle commence par AIza.",
+          "not-coding-plan-key": "Collez une clé API Coding Plan. Elle commence par sk-sp-.",
+          "invalid-scope": "Choisissez le fournisseur de cette clé.",
           "invalid-secret": "Ceci ne ressemble pas à une clé API.",
           "invalid-name": "Saisissez un nom de 60 caractères maximum.",
           "invalid-reminder": "Saisissez un montant mensuel supérieur à zéro pour la note de budget.",
@@ -8023,7 +8098,7 @@
         "agent-switch-pane-queued": "{agent} déplacera le volet {pane} vers {to} à la fin de son tour. Raison : {reason}",
         "agent-switch-not-done": "La bascule en attente de {agent} ({vendor} → {to}) n’a pas eu lieu ({status}).",
         "switch-log-title": "Journal des changements de compte",
-        "switch-log-hint": "Changements faits par un agent (cli_account_switch) ou un bouton de discussion, sans clic ici. Conservés 90 jours.",
+        "switch-log-hint": "Changements faits par un agent ou un bouton de discussion, sans clic ici. Conservés 90 jours.",
         "switch-log-empty": "Aucun changement pour l’instant.",
         "switch-log-refresh": "Actualiser",
         "switch-log-col-time": "Heure",
@@ -8814,7 +8889,114 @@
     "download-now": "Télécharger la mise à jour",
     "later": "Plus tard",
     "restart-confirm-title": "Redémarrer pour installer la mise à jour ?",
-    "restart-confirm-body": "Navide v{version} est téléchargée. L’application va se fermer puis se rouvrir pour terminer l’installation. Redémarrer maintenant ?"
+    "restart-confirm-body": "Navide v{version} est téléchargée. L’application va se fermer puis se rouvrir pour terminer l’installation. Redémarrer maintenant ?",
+    "versions": {
+      "title": "Installer une autre version",
+      "loading": "Chargement des versions…",
+      "list-failed": "Impossible de charger la liste des versions.",
+      "retry": "Réessayer",
+      "cached": "Hors ligne. Affichage de la dernière liste obtenue.",
+      "col": {
+        "version": "Version",
+        "date": "Publiée le",
+        "compat": "Compatibilité",
+        "action": "Opération"
+      },
+      "current": "Utilisée",
+      "preview": "Préversion",
+      "install": "Installer",
+      "download": "Télécharger",
+      "not-on-platform": "Non disponible sur cette plateforme",
+      "grade": {
+        "green": "Prête à l’emploi",
+        "yellow": "Certaines fonctions peuvent être affectées",
+        "red": "Ancienne, utilise des données à part",
+        "red-manual": "Ancienne, à installer vous-même"
+      },
+      "impact": {
+        "relogin-claude": "Reconnexion à Claude nécessaire",
+        "finished-schedules-may-rerun": "Les planifications terminées peuvent se relancer"
+      },
+      "show-all": "Afficher les {count} versions",
+      "show-recent": "Afficher seulement les {count} dernières",
+      "backup-note": "Vos données sont entièrement sauvegardées avant le changement. Les sauvegardes sont conservées 30 jours.",
+      "backup-synced": "Vos données ou sauvegardes se trouvent dans un dossier synchronisé avec le cloud, les sauvegardes seront donc synchronisées aussi.",
+      "open-backups": "Ouvrir le dossier de sauvegarde",
+      "open-backups-failed": "Impossible d’ouvrir le dossier de sauvegarde.",
+      "cancel": "Annuler",
+      "still-usable": "Rien n’a changé. Vous pouvez continuer à utiliser cette version.",
+      "last-failure": "Le passage à {version} n’a pas abouti. Votre version et vos données d’origine n’ont pas changé.",
+      "last-failure-aside": "Le passage à {version} n’a pas abouti. Une partie de vos données d’origine est encore à part ; utilisez Rattacher les données d’origine pour la récupérer.",
+      "last-failure-reattach": "Le rattachement de vos données d’origine n’a pas abouti. Elles sont encore à part ; réessayez.",
+      "phase": {
+        "backing-up": "Sauvegarde de vos données…",
+        "downloading": "Téléchargement de {version}… {percent} %",
+        "verifying": "Vérification du fichier…",
+        "separating-data": "Préparation de données à part…",
+        "installing": "Installation de {version}…",
+        "restarting": "Redémarrage…",
+        "revealed": "{version} est téléchargée et vérifiée.",
+        "cancelled": "Annulé. Rien n’a changé.",
+        "cancelling": "Annulation…"
+      },
+      "failure": {
+        "busy": "Une autre version est déjà en cours d’installation.",
+        "update-pending": "Une mise à jour est téléchargée et attend d’être installée à la fermeture. Redémarrez Navide pour la terminer, ou désactivez « {setting} », puis changez de version.",
+        "unknown-version": "Cette version est introuvable.",
+        "no-installer-for-platform": "Cette version n’est pas disponible sur cette plateforme.",
+        "not-acknowledged": "Confirmez d’abord l’avertissement.",
+        "insufficient-space": "Espace disque insuffisant. Rien n’a été installé.",
+        "backup-failed": "Impossible de sauvegarder vos données. Rien n’a été installé.",
+        "project-database-busy": "Impossible de sauvegarder les données du projet « {project} ». Ouvrez ce projet une fois dans Navide, puis revenez changer de version.",
+        "download-failed": "Échec du téléchargement. Vérifiez votre connexion et réessayez.",
+        "checksum-mismatch": "Le fichier téléchargé ne correspond pas au fichier officiel. Rien n’a été installé.",
+        "separate-data-failed": "Impossible de préparer des données à part. Rien n’a été installé.",
+        "install-failed": "Échec de l’installation."
+      },
+      "manual": {
+        "title": "Installer {version} vous-même",
+        "saved": "Enregistré dans :",
+        "quit": "Quittez Navide.",
+        "deb-run": "Dans un terminal, dans le dossier de téléchargement, exécutez :",
+        "reopen": "Rouvrez Navide.",
+        "mac-replace": "Décompressez le fichier et glissez Navide dans Applications pour remplacer l’app actuelle.",
+        "dmg": "Ouvrez le .dmg et glissez Navide dans Applications pour remplacer l’app actuelle.",
+        "mac-open": "Ouvrez Navide. Si macOS la bloque, allez dans Réglages Système › Confidentialité et sécurité et cliquez sur Ouvrir quand même.",
+        "exe": "Lancez le programme d’installation téléchargé."
+      },
+      "dialog": {
+        "title": "Installer {version} ?",
+        "red-title": "{version} est trop ancienne pour vos données actuelles",
+        "download-title": "Télécharger {version} ?",
+        "restart": "Navide redémarre après l’installation.",
+        "panes": "Tous les panes en cours sont interrompus.",
+        "backup": "Vos données actuelles sont d’abord entièrement sauvegardées et restent utilisées.",
+        "red-kept": "Vos données actuelles sont conservées telles quelles. Rien n’est supprimé ni modifié.",
+        "red-blank": "{version} démarre à vide, sans vos réglages, comptes ni conversations actuels.",
+        "red-relogin": "Après le changement, reconnectez-vous à Claude et à vos autres comptes.",
+        "red-reattach": "Quand vous reviendrez à une version plus récente, vous pourrez rattacher vos données d’origine en un clic. Les données ajoutées sous {version} sont conservées à part, sans fusion.",
+        "impact": {
+          "relogin-claude": "Cette version demande de vous reconnecter à Claude.",
+          "finished-schedules-may-rerun": "Les planifications terminées peuvent se relancer. Désactivez d’abord celles dont vous n’avez pas besoin."
+        },
+        "manual-backup": "Vos données actuelles sont d’abord entièrement sauvegardées.",
+        "manual-current-data": "Vous installez cette version vous-même, et elle utilise ensuite directement vos données actuelles.",
+        "manual-red": "Cette version est trop ancienne et peut mal lire ou abîmer vos données actuelles. Pour retrouver vos données actuelles, restaurez-les depuis la sauvegarde.",
+        "no-auto-update": "Vous serez prévenu des nouvelles versions, mais elles ne s’installeront pas seules.",
+        "ack": "J’ai compris. Installer {version}.",
+        "cancel": "Annuler",
+        "ok": "Installer {version}",
+        "download-ok": "Télécharger {version}"
+      },
+      "reattach": {
+        "prompt": "Vous avez utilisé des données à part sous {version}. Rattacher vos données d’origine ?",
+        "later": "Plus tard",
+        "ok": "Rattacher les données d’origine",
+        "failed": "Impossible de rattacher vos données. Vos données actuelles n’ont pas changé.",
+        "kept": "Les données de cette période seront conservées dans :",
+        "restarting": "Navide redémarre pour rattacher vos données, et tous les panes en cours sont interrompus."
+      }
+    }
   },
   "announce": {
     "title": "Annonces",
@@ -9631,6 +9813,8 @@
     "failover-hint": "Ce que fait Navide quand un compte CLI épuise son quota : rien, lister les comptes possibles (par défaut) ou changer automatiquement, avec au moins 10 minutes d’intervalle.",
     "failover-loop-title": "Reprendre une boucle juste après le changement à l’épuisement du quota",
     "failover-loop-hint": "Quand un pane en Loop épuise son quota, passe à un compte qui en a encore et continue aussitôt ; nécessite « Changer automatiquement ».",
+    "quota-reset-resume-title": "Reprendre quand le quota revient",
+    "quota-reset-resume-hint": "Un pane arrêté par sa limite d’utilisation reprend sa tâche dès que la limite est réinitialisée.",
     "follow-switch-title": "Déplacer les panes épinglés lors d’un changement de compte Claude",
     "follow-switch-hint": "Lors d’un changement de compte, déplace vers le nouveau compte les panes Claude qui utilisent le dossier de connexion propre à un compte, en reprenant leurs conversations.",
     "failover-mode-off": "Désactivé",
@@ -9673,7 +9857,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "Enregistrer",
     "settings-signing-saved": "Enregistré ✓",
-    "settings-signing-error": "Échec"
+    "settings-signing-error": "Échec",
+    "api-key-chip": "Clé API",
+    "api-key-chip-tooltip": "Ce panneau utilise une clé API. L’usage est facturé sur cette clé.",
+    "key-reopen": "Rouvrir ›",
+    "key-reopen-tooltip": "Rouvrir ce panneau avec {account} et reprendre la conversation"
   },
   "onboard": {
     "step": {
@@ -11661,6 +11849,8 @@
     "unpin-body": "Faire suivre un pane le rouvre avec la connexion actuelle et reprend sa conversation. Attendez qu’ils aient terminé, ou ignorez-les cette fois-ci. Les panes inactifs changent maintenant.",
     "pin-default-refused": "Le compte par défaut intégré n’a pas de dossier propre, un pane ne peut donc pas y être rattaché. Passez d’abord à un autre compte.",
     "pin-needs-dir-login": "Pour rattacher ce pane à {account}, connectez-vous une fois dans son propre dossier. La connexion a été ouverte.",
+    "pin-released": "{pane} a épuisé le quota de {account} et continue désormais avec le compte connecté.",
+    "account-substituted": "{pane} : {requested} n’est pas connecté, il s’exécute donc avec {account}.",
     "fix-children-title": "Rattacher les sous-panes à {account} ?",
     "fix-children-body": "Les sous-panes Claude cochés sont rouverts dans le dossier propre de {account} et reprennent leur conversation. Les changements de compte ne les déplacent plus. Les panes libres sont rouverts tout de suite ; les panes occupés attendent la fin de leur tour et ne sont jamais interrompus.",
     "fix-children-parent-follows": "Ce pane continue de suivre les changements de compte.",
@@ -12718,7 +12908,7 @@
       "confirmTitle": "Avant d’exécuter sans surveillance",
       "skips": "L’agent ignore les demandes d’autorisation. Personne ne confirme ses appels d’outils.",
       "external": "Il traite du contenu externe, et ce contenu peut tenter de l’orienter.",
-      "scripts": "Guard n’arrête que les commandes qu’il reconnaît. Il ne peut pas arrêter un agent qui écrit un script puis l’exécute.",
+      "scripts": "Guard ne refuse pas tout de suite une commande qu’il classe critique. La commande attend une approbation que personne ne donne, elle ne s’exécute donc pas, et l’exécution s’arrête après le délai d’attente de ce déclencheur (30 minutes par défaut). Les commandes que Guard ne reconnaît pas passent, y compris un script que l’agent écrit puis exécute.",
       "hook": "Si le hook de Guard ne peut pas répondre, l’appel est refusé. Si le processus du hook est lui-même tué ou bloqué, l’appel passe.",
       "tick": "Je comprends que l’agent traite du contenu externe sans confirmation."
     },
@@ -13489,7 +13679,11 @@
       "cancel": "Annuler",
       "done": "Tourne maintenant sur {agent} dans « {name} ».",
       "done-truncated": "La mémoire était longue ; le texte complet a été enregistré pour que le nouveau pane le lise.",
-      "retire-failed": "L’ancien pane n’a pas pu être rangé ; fermez-le vous-même une fois terminé."
+      "retire-failed": "L’ancien pane n’a pas pu être rangé ; fermez-le vous-même une fois terminé.",
+      "mode-inplace": "Changer dans ce pane (recommandé)",
+      "mode-new": "Ouvrir un nouveau pane",
+      "how-text-inplace": "{agent} prend le relais dans le même pane, avec le travail récent, le rôle et la mémoire transmis. Les discussions et les planifications restent en place. Si {agent} ne démarre pas, la conversation précédente reprend.",
+      "done-inplace": "Passé à {agent} dans le même pane ; le travail lui a été transmis."
     },
     "create": {
       "title": "Créer un Navide bot",
@@ -13514,7 +13708,7 @@
       "account-default": "Le compte par défaut de la CLI",
       "machine": "S’exécute sur",
       "machine-local": "Cet ordinateur",
-      "machine-remote-next": "Autres appareils sur Navide Cloud (prochaine version)",
+      "machine-remote-next": "Autres appareils sur Navide Cloud",
       "bindings": "Liaisons",
       "bindings-later": "Les discussions Telegram et les planifications se règlent dans l’onglet Liaisons du bot une fois celui-ci créé.",
       "template": "Modèle",
@@ -13762,5 +13956,126 @@
     "on": "Activé",
     "off": "Désactivé",
     "auto": "Automatique"
+  },
+  "taskRouting": {
+    "nav": "Répartition des tâches",
+    "scope": {
+      "global": "Tous les projets",
+      "project": "Ce projet"
+    },
+    "name": "Catégorie",
+    "hint": "Résumé",
+    "hint-placeholder": "p. ex. images et vidéo",
+    "rank": "Choix {rank}",
+    "add-category": "Ajouter une catégorie",
+    "add-pick": "Ajouter un choix",
+    "customize": "Définir pour ce projet",
+    "use-global": "Utiliser le réglage de tous les projets",
+    "tag-project": "Ce projet uniquement",
+    "tag-global": "Tous les projets",
+    "move-up": "Monter",
+    "move-down": "Descendre",
+    "empty": "Aucune catégorie pour l’instant. Ajoutez-en une : chaque tâche démarre sur le premier choix disponible.",
+    "saved": "Enregistré",
+    "no-category": "Aucune",
+    "error": {
+      "invalid-name": "Donnez un nom à chaque catégorie.",
+      "duplicate-name": "Chaque catégorie doit avoir un nom différent.",
+      "invalid-hint": "Un résumé est trop long.",
+      "invalid-pick": "Un modèle ou un compte est trop long.",
+      "too-many-categories": "Trop de catégories.",
+      "generic": "Échec de l’enregistrement. Réessayez."
+    }
+  },
+  "pane-check": {
+    "title": "{count} pane(s) ne sont pas revenus",
+    "separator": " : ",
+    "problem-exited": "la CLI s’est arrêtée et n’a pas pu être rouverte",
+    "problem-still-starting": "n’a jamais fini de démarrer",
+    "problem-account-dialog": "bloqué sur l’invite de compte",
+    "problem-limit-menu": "bloqué sur le menu de limite d’utilisation",
+    "problem-login-expired": "session expirée ; reconnectez-vous",
+    "problem-wrong-account": "pas sur le compte actuel",
+    "problem-queue-stuck": "les messages en attente ne passent pas"
+  },
+  "rescue": {
+    "menu": {
+      "open": "Bilan des panneaux"
+    },
+    "panel": {
+      "title": "Bilan des panneaux",
+      "checking": "Vérification…",
+      "check-again": "Vérifier à nouveau",
+      "rescue-all": "Tout relancer ({count})",
+      "all-fine": "Aucun panneau n’est arrêté.",
+      "show-pane": "Afficher ce panneau",
+      "missed": "{count} messages manqués",
+      "work-done": "Le travail semble terminé",
+      "keep": "Relancer",
+      "close": "Fermer",
+      "rescue": "Relancer",
+      "rescuing": "Relance…",
+      "needs-you": "Vous attend",
+      "waiting": "Se règle tout seul",
+      "held": "Travail encore en cours",
+      "failed": "Impossible de relancer {name} : {reason}"
+    },
+    "problem": {
+      "exited": "La CLI s’est fermée",
+      "still-starting": "Démarrage en cours",
+      "account-dialog": "Invite de compte",
+      "limit-menu": "Menu de limite d’utilisation",
+      "login-expired": "Connexion expirée",
+      "wrong-account": "Mauvais compte",
+      "queue-stuck": "Messages non remis",
+      "update-prompt": "Invite de mise à jour",
+      "trust-folder": "Invite de confiance du dossier",
+      "hung-busy": "Aucune sortie depuis longtemps",
+      "quota": "Quota épuisé, en attente de réinitialisation"
+    },
+    "fail": {
+      "no-conversation": "La conversation d’origine est introuvable",
+      "live-work": "Du travail y tourne encore",
+      "in-progress": "Déjà en cours de relance",
+      "busy": "Occupé pour le moment",
+      "not-started": "La CLI n’a pas démarré",
+      "pane-gone": "Le volet n’est plus ouvert",
+      "generic": "Réessayez"
+    },
+    "handoff": {
+      "resumed": "Ce panneau s’était arrêté et a été relancé. Reprenez là où vous vous étiez arrêté.",
+      "intro": "{count} messages ne vous sont pas parvenus pendant l’arrêt. Chacun n’apparaît qu’une fois. Avant d’agir, vérifiez que chacun est toujours d’actualité et ignorez ceux déjà traités.",
+      "stale": "(peut-être dépassé)",
+      "repeated": "(envoyé {count} fois)"
+    },
+    "list-separator": ", ",
+    "setting": {
+      "auto": "Relancer automatiquement les panneaux arrêtés",
+      "auto-hint": "Un panneau arrêté est relancé et invité à reprendre. Vous êtes prévenu quand l’un d’eux a besoin de vous."
+    }
+  },
+  "paneCliSwitch": {
+    "menu": "Changer de CLI…",
+    "title": "Changer de CLI · {name}",
+    "current": "Actuelle : {agent}",
+    "current-chip": "{label} (actuel)",
+    "how": "{agent} prend le relais dans le même pane, avec le travail récent transmis. Les discussions, les planifications et les messages en attente restent dans ce pane. Si {agent} ne démarre pas, la conversation précédente reprend.",
+    "failed": "Impossible de charger les CLI disponibles.",
+    "restored": "Le changement n'a pas abouti ({reason}) ; retour à {agent}.",
+    "refused": "Impossible de changer : {reason}",
+    "reason": {
+      "busy": "le pane est occupé ; réessayez dans un instant",
+      "spawn-failed": "le nouveau CLI n'a pas démarré",
+      "not-installed": "ce CLI n'est pas installé sur cet ordinateur",
+      "same-cli": "le pane utilise déjà ce CLI",
+      "unknown-account": "compte introuvable",
+      "in-progress": "ce pane est déjà en cours de changement",
+      "not-open": "le pane n'est pas encore ouvert",
+      "locked": "le pane est en cours de reconstruction ; réessayez dans un instant",
+      "unsupported": "ce type de pane ne peut pas changer de CLI",
+      "gone": "le pane est fermé",
+      "unknown-cli": "ce CLI n'existe pas",
+      "generic": "le changement n'a pas abouti"
+    }
   }
 }

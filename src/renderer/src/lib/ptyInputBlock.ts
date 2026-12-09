@@ -166,6 +166,12 @@ export const MESSAGE_OUTPUT_ROUNDS = 3
  *  grace a kickoff gets (KICKOFF_ECHO_WAIT_MS). */
 export const MESSAGE_UNECHOED_GRACE_MS = 120_000
 
+/** How long a capped watch (kickoff, stage prompt) lets an in-turn silence
+ *  go uncounted. Past it the silent rounds count again, so a turn that never
+ *  reports its end cannot hold a kickoff for good. The messaging path, which
+ *  has no cap, waits out a turn of any length. */
+export const IN_TURN_SILENT_MAX_MS = 5 * 60_000
+
 export type EchoWatchResult<E> =
   /** Our text is in the composer. */
   | { outcome: 'ready'; echo: E }
@@ -208,6 +214,12 @@ export interface EchoWatchDeps<E> {
   /** An unbounded watch's floor before painting rounds can give up; defaults
    *  to {@link MESSAGE_UNECHOED_GRACE_MS}. */
   unechoedGraceMs?: number
+  /** Whether the CLI is in a turn it reported starting and has not reported
+   *  ending. Claude Code on a short Windows pane barely repaints during a
+   *  turn, so a silent round then says nothing about the bytes: it neither
+   *  counts toward `maxSilentRounds` nor holds the message. The count resumes
+   *  when the turn ends, or for a capped watch after IN_TURN_SILENT_MAX_MS. */
+  inTurn?: () => boolean
   pollMs?: number
 }
 
@@ -253,6 +265,10 @@ export async function awaitEcho<E>(deps: EchoWatchDeps<E>): Promise<EchoWatchRes
         ) return { outcome: 'unechoed' }
         continue
       }
+      if (
+        deps.inTurn?.() &&
+        (deps.maxSilentRounds === null || deps.now() - startedAt < IN_TURN_SILENT_MAX_MS)
+      ) continue
       silentRounds++
       if (deps.maxSilentRounds !== null && silentRounds >= deps.maxSilentRounds) {
         return { outcome: 'silent' }

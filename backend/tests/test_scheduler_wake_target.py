@@ -200,3 +200,16 @@ async def test_a_plain_gone_target_is_told_at_once_and_reaches_the_chats(env, mo
     assert [n["payload"]["id"] for n in notices] == [job["id"]]
     assert told == [{"name": "weekly", "target_pane_id": "gone-1", "workspace": env["ws"],
                      "wake_code": "", "owner_pane_id": ""}]
+
+
+async def test_a_target_taken_over_by_another_pane_hands_it_the_job(env) -> None:
+    """Pane succession: the wake answers with the pane that took the closed target over,
+    which runs another conversation; the job follows it all the same."""
+    record(env["ws"], "old-1", "sess-a")
+    agent_messaging.register("succ-2", "自動化運作-續", env["ws"], "claude")
+    env["wake_answer"].clear()
+    env["wake_answer"].update({"ok": True, "pane_id": "succ-2", "succeeded": True})
+    job = await run(env["service"], env["ws"])
+    assert env["sent"][-1]["pane_id"] == "succ-2"
+    assert job["action"]["pane_id"] == "succ-2"
+    assert job["state"]["rebound_from"] == "old-1"

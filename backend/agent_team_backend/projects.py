@@ -18,6 +18,7 @@ import os
 import re
 import threading
 import time
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -142,6 +143,8 @@ class PaneRecord:
     report_cross: bool = False      # report_to is a parent in ANOTHER project (cli_open_agent with workspace_path); set only by that spawn, never inferred from the name
     remote: dict[str, Any] = field(default_factory=dict)  # remote container target {host, container, network} (remote_devcontainer.parse_remote), or an SSH Remote spec {kind: "ssh", ...} (remote_ssh.record_spec); {} = a local pane, which is every record written before this field existed
     last_live_launch: str = ""      # launch id (launch_id.py) the pane's CLI last spawned in; cleared by an idle reclaim. "" = no live CLI known, which is every record written before this field existed. Read by the 'auto' resume scope.
+    succeeded_by: str = ""          # pane_id of the pane that took this closed pane over (pane_succession); "" = closed with no successor, or still live. A wake follows it instead of reopening this record's session.
+    routing: dict[str, Any] | None = None  # cli_open_agent(category=...)'s pick (taskRouting.ts TaskRouting), for the pane's header badge; None = not opened by a category, which is every record written before this field existed (omitted from to_dict)
 
 
 @dataclass
@@ -318,6 +321,10 @@ class Project:
             for key in ("surface", "window_kind"):
                 if not pane[key]:
                     del pane[key]
+            if pane["routing"] is None:
+                del pane["routing"]
+            if not pane["succeeded_by"]:
+                del pane["succeeded_by"]
         return d
 
     @classmethod
@@ -911,6 +918,66 @@ class ProjectStore:
         return bool(named) and all(p.spawn_status == "removed" for p in named)
 
     @staticmethod
+    def _live_heir(project: "Project", successor: str, pane_id: str) -> str:
+        """`successor` when it names a live record other than `pane_id`, else ""."""
+        if not successor or successor == pane_id:
+            return ""
+        live = any(p.pane_id == successor and p.spawn_status != "removed" for p in project.panes)
+        return successor if live else ""
+
+    @classmethod
+    def _hand_children_to(cls, project: "Project", dying: "PaneRecord", heir: str) -> None:
+        """Re-parent a closing pane's children onto the pane taking it over.
+
+        A child that would close a loop through the heir (old → A → heir: A under
+        heir under A) moves up a level instead, as on a plain close; the heir
+        itself, when it was one of the children, takes the dying pane's parent.
+        `opened_by` follows the heir like `spawned_by` (see _rekey_spawned_by).
+        """
+        grandparent = dying.spawned_by
+        for child in project.panes:
+            if child.opened_by == dying.pane_id:
+                child.opened_by = "" if child.pane_id == heir else heir
+            if child.spawned_by != dying.pane_id:
+                continue
+            if child.pane_id != heir and not cls._would_cycle(project, child.pane_id, heir, skip=dying.pane_id):
+                child.spawned_by = heir
+            elif grandparent and grandparent != child.pane_id and not cls._would_cycle(
+                    project, child.pane_id, grandparent, skip=dying.pane_id):
+                child.spawned_by = grandparent
+            else:
+                child.spawned_by = ""
+
+    def record_late_succession(
+        self, workspace_path: str, *, closed_pane_id: str, successor: str
+    ) -> bool:
+        """A pane took a closed one over after the close (renamed back to its name).
+
+        The close already moved the children up a level; the ones the closed
+        pane opened (`opened_by` is never moved by a re-parent) come back under
+        the successor. Returns whether the closed record was marked.
+        """
+        with self._save_lock:
+            project = self.peek(workspace_path)
+            if project is None:
+                return False
+            closed = [p for p in project.panes
+                      if p.pane_id == closed_pane_id and p.spawn_status == "removed" and not p.succeeded_by]
+            heir = self._live_heir(project, successor, closed_pane_id)
+            if not closed or not heir:
+                return False
+            for pane in closed:
+                pane.succeeded_by = heir
+            for child in project.panes:
+                if child.opened_by == closed_pane_id and child.spawn_status != "removed" \
+                        and child.pane_id != heir \
+                        and not self._would_cycle(project, child.pane_id, heir):
+                    child.spawned_by = heir
+                    child.opened_by = heir
+            self.save(project)
+        return True
+
+    @staticmethod
     def _adopt_orphans(project: "Project", dying: "PaneRecord") -> None:
         """Re-parent a closing pane's children onto its own parent.
 
@@ -1006,6 +1073,7 @@ class ProjectStore:
         launch_id: str = "",
         opened_by: str = "",
         remote: dict[str, Any] | None = None,
+        routing: dict[str, Any] | None = None,
     ) -> Project:
         with self._save_lock:
             project = self.load_or_create(workspace_path)
@@ -1074,6 +1142,9 @@ class ProjectStore:
             # (validated by the caller); a local spawn leaves the record exactly
             # as before.
             if remote: pane.remote = dict(remote)
+            # Only a cli_open_agent(category=...) spawn passes this; a restore or
+            # rebuild re-spawn omits it and keeps the badge already recorded.
+            if routing: pane.routing = dict(routing)
             # A rebuild hop owns its session: retire any OTHER spawned manual
             # record sharing it (legacy duplicate accumulation) so restore cannot
             # resurrect a ghost pane. Gated on previous_pane_id for the same
@@ -1150,6 +1221,8 @@ class ProjectStore:
         *,
         pane_id: str,
         session_id: str = "",
+        live_pane_ids: Collection[str] = (),
+        successor: str = "",
     ) -> tuple[Project, list[str]]:
         """Mark a manual pane removed so it isn't re-spawned on the next restart.
 
@@ -1163,6 +1236,14 @@ class ProjectStore:
         The fallback is never a parallel OR, for the same reason it is gated in
         _find_manual_pane: a plain spawn may deliberately resume the session of
         a pane that is still live, and closing one must not retire the other.
+        `live_pane_ids` names the other panes still on screen: the fallback
+        never matches their records. A pane whose own record is already gone (a
+        rebuild sharing its session retired it) otherwise fell back onto the
+        live pane's record, and the caller then swept that pane's PTY.
+
+        `successor` names the live pane taking this one over (pane_succession):
+        the children move to it instead of up a level, and the record says who
+        took it over so a later wake follows it rather than reopening the session.
 
         Returns the project and the ids of the records actually marked removed,
         so the caller can take down every PTY that just lost its record.
@@ -1176,11 +1257,17 @@ class ProjectStore:
             ]
             matches = [p for p in live if p.pane_id == pane_id]
             if not matches and sid:
-                matches = [p for p in live if p.session_id == sid]
+                keep = set(live_pane_ids)
+                matches = [p for p in live if p.session_id == sid and p.pane_id not in keep]
             if not matches:
                 return project, []
+            heir = self._live_heir(project, successor, pane_id)
             for pane in matches:
-                self._adopt_orphans(project, pane)
+                if heir:
+                    self._hand_children_to(project, pane, heir)
+                    pane.succeeded_by = heir
+                else:
+                    self._adopt_orphans(project, pane)
                 pane.spawn_status = "removed"
                 pane.removed_at = _now_iso()
             self.save(project)

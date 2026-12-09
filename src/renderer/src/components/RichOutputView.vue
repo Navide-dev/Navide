@@ -19,6 +19,7 @@ import RichComposer from './RichComposer.vue'
 import RichPromptCard from './RichPromptCard.vue'
 import RichTurnSteps from './RichTurnSteps.vue'
 import RichFullReply from './RichFullReply.vue'
+import RichPromptText from './RichPromptText.vue'
 
 const props = defineProps<{
   turns: readonly RichTurn[]
@@ -26,7 +27,7 @@ const props = defineProps<{
   /** The turn to open at, the one the terminal was showing; null opens at the bottom. */
   anchorTurnId?: number | null
 }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const store = inject(richTurnsKey, null)
 
 // Per turn, the reply it was last rendered from: a turn's reply is filled in
@@ -120,6 +121,28 @@ function fullState(turn: RichTurn): string {
 function showFull(turn: RichTurn): void {
   if (props.paneId) void store?.loadFull(props.paneId, turn)
 }
+
+// A turn the last quit cut off, on a pane a restore resumed: the latest turn
+// that started before the resume (the latest one, when turns carry no start).
+const relaunch = computed(() => input?.relaunchInterrupted?.value ?? null)
+const relaunchTurnId = computed<number | null>(() => {
+  const mark = relaunch.value
+  if (!mark) return null
+  for (let i = props.turns.length - 1; i >= 0; i--) {
+    const started = Date.parse(props.turns[i].startedAt ?? '')
+    if (Number.isNaN(started) || started <= mark.resumedAt) return props.turns[i].id
+  }
+  return null
+})
+// The date too when the resume was not today.
+const relaunchTime = computed(() => {
+  if (!relaunch.value) return ''
+  const at = new Date(relaunch.value.resumedAt)
+  const today = at.toDateString() === new Date().toDateString()
+  return at.toLocaleString(locale.value, today
+    ? { hour: '2-digit', minute: '2-digit' }
+    : { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+})
 
 function reload(): void {
   if (props.paneId) void store?.load(props.paneId)
@@ -345,14 +368,15 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
         <section v-for="(item, i) in rendered" :key="item.turn.id" class="rich-turn" :data-turn-id="item.turn.id">
           <div v-if="item.turn.prompt" class="rich-prompt" data-testid="rich-prompt">
             <span class="rich-prompt-who">{{ $t('pane.rich.you') }}</span>
-            <span class="rich-prompt-text">{{ item.turn.promptFull || item.turn.prompt }}</span>
+            <RichPromptText :text="item.turn.promptFull || item.turn.prompt" />
           </div>
           <!-- Live steps grow on the latest turn until its reply lands. -->
           <RichTurnSteps
             v-if="item.turn.steps?.length || item.turn.stepsDropped"
             :steps="item.turn.steps ?? []"
             :dropped="item.turn.stepsDropped"
-            :live="i === rendered.length - 1 && !item.turn.reply"
+            :live="i === rendered.length - 1 && !item.turn.reply && item.turn.id !== relaunchTurnId"
+            :cut-off="item.turn.id === relaunchTurnId"
           >
             <template #text="{ out, at }">
               <!-- v-html: same renderMarkdown output and guarantees as the reply below -->
@@ -384,6 +408,18 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
             </template>
             <template v-else>{{ $t('pane.rich.truncated') }}</template>
           </p>
+          <div v-if="relaunch && item.turn.id === relaunchTurnId" class="rich-relaunch" data-testid="rich-relaunch" data-copy-skip>
+            <span class="rich-relaunch-text">{{ $t('pane.rich.relaunch.note') }}</span>
+            <span class="rich-relaunch-time">{{ $t('pane.rich.relaunch.resumed-at', { time: relaunchTime }) }}</span>
+            <span v-if="relaunch.continued" class="rich-relaunch-done" data-testid="rich-relaunch-continued">{{ $t('pane.rich.relaunch.continued') }}</span>
+            <button
+              v-else-if="input?.continueAvailable?.value"
+              type="button"
+              class="rich-full-btn"
+              data-testid="rich-relaunch-continue"
+              @click="input?.continueResume?.()"
+            >{{ $t('pane.rich.relaunch.continue') }}</button>
+          </div>
         </section>
       </template>
     </div>
@@ -481,6 +517,24 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-full-btn:hover:not(:disabled) { border-color: var(--accent-focus); }
 .rich-full-btn:disabled { cursor: default; opacity: 0.7; }
+.rich-relaunch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border: 1px solid var(--attention-muted);
+  border-left: 3px solid var(--attention-fg);
+  border-radius: var(--radius-sm);
+  background: var(--attention-subtle);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  user-select: none;
+}
+.rich-relaunch-text { flex: 1 1 auto; min-width: 0; }
+.rich-relaunch-time,
+.rich-relaunch-done { color: var(--text-secondary); }
 .rich-turn {
   max-width: 880px;
   margin: 0 auto 20px;

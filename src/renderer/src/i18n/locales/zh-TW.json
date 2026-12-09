@@ -336,6 +336,11 @@
         "effort-malformed": "effort 只能是單一個字 — 不可含空白，也不可用「-」開頭",
         "effort-invalid": "「{agent}」的 effort 只接受：{accepted}，收到的是「{effort}」"
       }
+    },
+    "account": {
+      "label": "帳號",
+      "follow": "跟隨目前帳號",
+      "key-option": "{name} · API 金鑰 · 依用量計費"
     }
   },
   "voice": {
@@ -423,6 +428,7 @@
     "hold-settling": "等待目標靜置",
     "hold-composer": "輸入框仍握著上一次推送的文字",
     "hold-model-switch": "目標分格正在切換模型",
+    "hold-quota": "目標分格停在額度用完的選單，選單離開後送出",
     "hold-pty-blocked": "已寫入，等待目標讀取輸入",
     "hold-remote-ack": "已送出，等待對方視窗回報",
     "hold-cancelling": "撤回中，等待對方視窗回應",
@@ -435,6 +441,7 @@
     "loop-paused-title": "訊息迴圈已暫停",
     "loop-paused-body": "{a} 和 {b} 一直互傳相同的訊息，兩者之間重複的內容暫停 {minutes} 分鐘。",
     "reason-pane-closed": "目標分格在投遞前已關閉",
+    "reason-pane-exited": "目標分格的 CLI 已結束，請重新開啟該分格後再傳送",
     "reason-dropped": "訊息在投遞前已從記錄中移除",
     "reason-inject-failed": "注入失敗 — 目標 CLI 沒有回應這則訊息",
     "reason-inject-timeout": "送達逾時 — Navide 後端多次重試仍未及時回應",
@@ -626,6 +633,8 @@
       "clipboard-send-failed": "只有部分內容送達 {pane} — 其餘在傳送途中遺失",
       "clipboard-send-failed-all": "貼上的內容完全沒有送達 {pane} — {chars} 個字元在傳送途中遺失",
       "open-file-failed": "無法開啟 {file} — 編輯器沒有回應",
+      "output-lost": "{panes} 有部分輸出沒有顯示出來：視窗當時來不及接收。",
+      "output-lost-more": "另外 {count} 個分格",
       "unofficial-cli": "「{pane}」用的 {cli} 不是官方版本，可能無法正常運作。",
       "startup-not-found": "找不到 {cli}，請確認已經安裝。",
       "startup-busy": "系統忙碌，{cli} 的啟動檢查逾時，請稍後再試。",
@@ -709,6 +718,11 @@
       "login-expired-badge": "⚠ 登入過期",
       "switch-interrupted-badge": "⚠ 切換中斷",
       "switch-interrupted-tooltip": "切換到 {account} 時，這個分格正在進行的那一輪被中斷了；對話已接回，請確認要不要繼續。點一下關閉。",
+      "account-copied-badge": "已複製到 {account} 續跑",
+      "account-copied-badge-other": "已複製到其他帳號續跑",
+      "account-copied-tooltip": "這段對話已改在這個帳號繼續。點一下關閉。",
+      "account-mismatch-notify-title": "分格停在帳號確認",
+      "account-mismatch-notify-body": "請在這個分格選擇複製的選項，對話才會繼續。",
       "exit-fault-badge": "⚠ 已結束（代碼 {code}）",
       "exit-fault-tooltip": "CLI 以結束代碼 {code} 結束，可能是當掉了；這個代碼也記錄在錯誤帳本裡。",
       "stuck-badge": "⏳ 超過 {minutes} 分鐘沒有動靜",
@@ -782,6 +796,7 @@
       "copy": "複製",
       "copied": "已複製",
       "you": "你",
+      "open-path": "點一下開啟",
       "truncated": "…（內容過長已截斷，完整內容請切回終端）",
       "full": {
         "truncated": "…（內容過長，先顯示前 10 萬字）",
@@ -798,6 +813,8 @@
       },
       "input": {
         "placeholder": "輸入要給 CLI 的內容：Enter 送出，⇧↩ 換行",
+        "placeholder-files-commands": "輸入要給 CLI 的內容：{'@'} 引用檔案，/ 指令，Enter 送出，⇧↩ 換行",
+        "placeholder-commands": "輸入要給 CLI 的內容：/ 指令，Enter 送出，⇧↩ 換行",
         "label": "給 CLI 的輸入",
         "closed": "這個分格的 CLI 已結束，無法輸入。"
       },
@@ -833,8 +850,42 @@
         "show-less": "收起",
         "cut": "…（到此截斷，完整內容請看 Terminal）",
         "running": "執行中…",
-        "image": "附圖"
+        "image": "附圖",
+        "summary": {
+          "total": "{count} 個步驟",
+          "read": "讀 {count} 個檔案",
+          "changed": "改 {count} 個檔案",
+          "commands": "執行 {count} 個指令"
+        }
+      },
+      "your-prompt": {
+        "show-all": "顯示全文",
+        "show-all-lines": "顯示全文（共 {count} 行）",
+        "show-less": "收起"
+      },
+      "relaunch": {
+        "note": "這一輪在 Navide 重新開啟時中斷，對話已接回。",
+        "resumed-at": "{time} 接回",
+        "continue": "繼續",
+        "continued": "已繼續"
       }
+    },
+    "routing": {
+      "source-global": "來源：全域設定",
+      "source-project": "來源：這個專案的設定",
+      "source-command": "來源：這次的指令",
+      "pick": "第 {rank} 順位",
+      "reason": {
+        "no-cli": "沒有安裝這個 CLI",
+        "no-quota": "額度用完",
+        "unknown-account": "找不到這個帳號",
+        "account-of-another-cli": "帳號屬於其他 CLI",
+        "agents-not-allowed": "這把 API 金鑰沒開放給 agent 使用",
+        "signed-out": "沒有登入",
+        "login-pending": "登入還沒完成",
+        "other": "目前不能用"
+      },
+      "backup-toast": "分格「{pane}」（{category}）改用備用的 {cli}，因為 {skipped} 目前不能用"
     }
   },
   "action": {
@@ -1328,6 +1379,10 @@
           "title": "迴圈遇到額度耗盡時，切換後立即繼續",
           "summary": "跑迴圈的分格切換帳號後直接繼續，不等額度重置"
         },
+        "general-quota-reset-resume": {
+          "title": "額度恢復後自動繼續",
+          "summary": "額度重置後，停下的分格自動繼續"
+        },
         "general-account-follow-switch": {
           "title": "切換 Claude 帳號時，固定帳號的分格一起換",
           "summary": "切換後或額度用完時，讓在其他帳號資料夾裡執行的分格換帳號並接回對話"
@@ -1404,6 +1459,9 @@
         "general-pipeline-limits": {
           "title": "流程上限",
           "summary": "迴圈、重試、重試等待與子流程層數"
+        },
+        "task-routing": {
+          "summary": "設定每類工作照順序用哪個 CLI、模型和帳號。"
         }
       },
       "no-results": "找不到相符設定",
@@ -2564,6 +2622,10 @@
             "agents": {
               "what": "長駐型 Agent（Hermes Agent、OpenClaw），依身分列出：頻道、排程、記憶位置、啟動旗標",
               "more": "也可從 Agent 分格的「Agent 設定…」開啟"
+            },
+            "taskRouting": {
+              "what": "每類工作照順序用哪個 CLI、模型和帳號，可套用到所有專案或只限這個專案",
+              "more": "Pipeline 步驟也可以在設定裡選一個類別"
             },
             "mcp": {
               "what": "MCP server 的新增、啟用與檢視",
@@ -7929,12 +7991,12 @@
           "cloud": "連接雲端服務",
           "cloud-desc": "Amazon Bedrock、Google Vertex 或 Microsoft Foundry。",
           "endpoint": "連接自訂端點",
-          "endpoint-desc": "公司閘道或其他相容服務。",
-          "coming-soon": "即將推出"
+          "endpoint-desc": "公司閘道或其他相容服務。"
         },
         "form": {
           "title": "貼上 API key",
           "billing": "這個帳號依用量計費，不會使用訂閱額度。",
+          "store-unavailable": "這台電腦現在無法儲存金鑰，按儲存會失敗。",
           "name": "名稱",
           "key": "API 金鑰",
           "key-new": "新的 API key",
@@ -7946,7 +8008,11 @@
           "test-ok": "金鑰可以使用。",
           "test-rejected": "廠商拒絕了這組金鑰。",
           "test-unknown": "無法檢查金鑰，但仍可儲存。",
-          "save": "儲存帳號"
+          "save": "儲存帳號",
+          "env-disclosure": "這個 CLI 從環境變數讀金鑰，這台電腦上以你身分執行的其他程式也讀得到這把金鑰。",
+          "provider": "供應商",
+          "key-ignored-now": "{agent} 目前設定為其他登入方式，這把金鑰不會生效。",
+          "key-ignored-scope": "這家已有登入資料，會優先使用登入，這把金鑰不會生效。"
         },
         "safe": {
           "local": "只存放在這台電腦",
@@ -7964,11 +8030,20 @@
           "use-for-new-panes": "用於新分格",
           "stop-using": "新分格不再使用",
           "switch-hint": "新開的分格會用這個帳號。已開的分格要重開才會換。",
-          "pane-unavailable": "分格目前還不能使用這個帳號。"
+          "pane-unavailable": "分格目前還不能使用這個帳號。",
+          "allow-agents": "允許 Agent 用這把金鑰開分格",
+          "allow-agents-hint": "開啟後，指揮或 Agent 開新分格時可以選這把金鑰，費用算在這把金鑰。",
+          "offer-use": "已儲存「{name}」。新開的 {agent} 分格要用這把金鑰嗎？",
+          "offer-later": "先不要",
+          "offer-use-confirm": "使用"
         },
         "error": {
           "subscription-token": "這是訂閱權杖，不是 API key。請到廠商的主控台建立 API key。",
           "wrong-vendor": "這組金鑰屬於其他廠商。",
+          "classic-token": "Copilot 不接受傳統權杖，請建立具「Copilot Requests」權限的細粒度權杖。",
+          "not-gemini-key": "請貼上 Gemini API 金鑰，開頭是 AIza。",
+          "not-coding-plan-key": "請貼上 Coding Plan API 金鑰，開頭是 sk-sp-。",
+          "invalid-scope": "請選擇這把金鑰要用的供應商。",
           "invalid-secret": "這看起來不是 API key。",
           "invalid-name": "請輸入 60 個字元以內的名稱。",
           "invalid-reminder": "請輸入大於零的每月預算備註金額。",
@@ -8023,7 +8098,7 @@
         "agent-switch-pane-queued": "{agent} 會在分格 {pane} 這一輪結束後，把它移到 {to}。理由：{reason}",
         "agent-switch-not-done": "{agent} 排隊中的切換（{vendor} → {to}）沒有執行（{status}）。",
         "switch-log-title": "帳號切換紀錄",
-        "switch-log-hint": "由 agent（cli_account_switch）或聊天室按鈕發起、不經這裡點選的切換。保存 90 天。",
+        "switch-log-hint": "由 agent 或聊天室按鈕發起、不經這裡點選的切換。保存 90 天。",
         "switch-log-empty": "目前沒有切換紀錄。",
         "switch-log-refresh": "重新整理",
         "switch-log-col-time": "時間",
@@ -8814,7 +8889,114 @@
     "download-now": "下載更新",
     "later": "稍後再說",
     "restart-confirm-title": "重新啟動以安裝更新？",
-    "restart-confirm-body": "Navide v{version} 已下載完成。App 會關閉並重新開啟以完成安裝。要現在重新啟動嗎？"
+    "restart-confirm-body": "Navide v{version} 已下載完成。App 會關閉並重新開啟以完成安裝。要現在重新啟動嗎？",
+    "versions": {
+      "title": "安裝其他版本",
+      "loading": "正在取得版本清單…",
+      "list-failed": "無法取得版本清單。",
+      "retry": "重試",
+      "cached": "目前無法連線，顯示上次取得的清單。",
+      "col": {
+        "version": "版本",
+        "date": "發佈日",
+        "compat": "相容",
+        "action": "操作"
+      },
+      "current": "使用中",
+      "preview": "預覽版",
+      "install": "安裝",
+      "download": "下載",
+      "not-on-platform": "這個平台沒有這一版",
+      "grade": {
+        "green": "可直接使用",
+        "yellow": "部分功能可能受影響",
+        "red": "較舊，會用另一份資料",
+        "red-manual": "較舊，需自行安裝"
+      },
+      "impact": {
+        "relogin-claude": "需要重新登入 Claude",
+        "finished-schedules-may-rerun": "已結束的排程可能再執行"
+      },
+      "show-all": "顯示全部 {count} 個版本",
+      "show-recent": "只顯示最近 {count} 版",
+      "backup-note": "換版前會先完整備份目前的資料，備份保留 30 天。",
+      "backup-synced": "資料或備份放在會同步到雲端的資料夾，備份也會一起同步上去。",
+      "open-backups": "打開備份資料夾",
+      "open-backups-failed": "無法打開備份資料夾。",
+      "cancel": "取消",
+      "still-usable": "目前的版本沒有變動，可以照常使用。",
+      "last-failure": "換到 {version} 沒有完成，原本的版本和資料都沒有變動。",
+      "last-failure-aside": "換到 {version} 沒有完成，部分原本的資料還放在另一個位置；可以按「接回原本的資料」接回。",
+      "last-failure-reattach": "接回原本的資料沒有完成，資料還放在另一個位置，請再試一次。",
+      "phase": {
+        "backing-up": "正在備份目前的資料…",
+        "downloading": "正在下載 {version}… {percent}%",
+        "verifying": "正在確認檔案…",
+        "separating-data": "正在準備另一份資料…",
+        "installing": "正在安裝 {version}…",
+        "restarting": "即將重新啟動…",
+        "revealed": "{version} 已下載，檔案確認無誤。",
+        "cancelled": "已取消，目前的版本沒有變動。",
+        "cancelling": "正在取消…"
+      },
+      "failure": {
+        "busy": "已經有一個版本正在安裝。",
+        "update-pending": "已下載好更新，正等著在結束時安裝。請先重新啟動 Navide 完成更新，或關掉「{setting}」，再來換版。",
+        "unknown-version": "找不到這一版。",
+        "no-installer-for-platform": "這個平台沒有這一版。",
+        "not-acknowledged": "請先勾選確認。",
+        "insufficient-space": "磁碟空間不足，沒有安裝。",
+        "backup-failed": "無法備份目前的資料，沒有安裝。",
+        "project-database-busy": "無法備份專案「{project}」的資料。請先在 Navide 開啟這個專案一次，再回來換版。",
+        "download-failed": "下載失敗，請檢查網路連線後再試一次。",
+        "checksum-mismatch": "下載的檔案和官方的不符，沒有安裝。",
+        "separate-data-failed": "無法準備另一份資料，沒有安裝。",
+        "install-failed": "安裝失敗。"
+      },
+      "manual": {
+        "title": "自行安裝 {version}",
+        "saved": "已存到：",
+        "quit": "結束 Navide。",
+        "deb-run": "在終端機切到下載資料夾，執行：",
+        "reopen": "重新打開 Navide。",
+        "mac-replace": "解壓縮檔案，把 Navide 拖到「應用程式」資料夾並取代原本的。",
+        "dmg": "打開 dmg，把 Navide 拖到「應用程式」資料夾並取代原本的。",
+        "mac-open": "打開 Navide；若被 macOS 擋下，到「系統設定 › 隱私權與安全性」按「強制打開」。",
+        "exe": "執行下載的安裝檔。"
+      },
+      "dialog": {
+        "title": "安裝 {version}？",
+        "red-title": "{version} 太舊，和目前的資料不相容",
+        "download-title": "下載 {version}？",
+        "restart": "安裝後 Navide 會重新啟動。",
+        "panes": "正在執行的分格都會中斷。",
+        "backup": "目前的資料會先完整備份，並繼續使用。",
+        "red-kept": "目前的資料會整份保留，不會刪除或修改。",
+        "red-blank": "{version} 會從空白開始，看不到現有的設定、帳號和對話。",
+        "red-relogin": "換版後要重新登入 Claude 等帳號。",
+        "red-reattach": "之後更新回新版時，可以一鍵接回原本的資料；在 {version} 期間新增的資料會另外保存，不會合併。",
+        "impact": {
+          "relogin-claude": "這一版需要重新登入 Claude 帳號。",
+          "finished-schedules-may-rerun": "已結束的排程可能再執行，建議先停用不需要的排程。"
+        },
+        "manual-backup": "會先完整備份目前的資料。",
+        "manual-current-data": "這一版要自己安裝，安裝後會直接使用目前的資料。",
+        "manual-red": "這一版太舊，可能讀錯或改壞目前的資料；要回到現在的資料，可以從備份還原。",
+        "no-auto-update": "之後有新版會通知你，但不會自動安裝。",
+        "ack": "我了解，要安裝 {version}",
+        "cancel": "取消",
+        "ok": "安裝 {version}",
+        "download-ok": "下載 {version}"
+      },
+      "reattach": {
+        "prompt": "你之前在 {version} 期間使用另一份資料。要接回原本的資料嗎？",
+        "later": "稍後",
+        "ok": "接回原本的資料",
+        "failed": "無法接回資料，目前的資料沒有變動。",
+        "kept": "那段期間的資料會保存在：",
+        "restarting": "Navide 會重新啟動並接回資料，正在執行的分格會中斷。"
+      }
+    }
   },
   "announce": {
     "title": "公告通知",
@@ -9631,6 +9813,8 @@
     "failover-hint": "CLI 帳號額度用完時 Navide 的做法：不處理、列出可切換的帳號（預設），或自動切換（兩次至少間隔 10 分鐘）。",
     "failover-loop-title": "迴圈遇到額度耗盡時，切換後立即繼續",
     "failover-loop-hint": "跑 loop 的分格額度用完時，切到還有額度的帳號並立刻繼續；需要選「自動切換」。",
+    "quota-reset-resume-title": "額度恢復後自動繼續",
+    "quota-reset-resume-hint": "因額度用完而停下的分格，額度重置後會接著做原本的工作。",
     "follow-switch-title": "切換 Claude 帳號時，固定帳號的分格一起換",
     "follow-switch-hint": "切換帳號時，把使用帳號專屬登入資料夾的 Claude 分格一併移到新帳號並接續對話。",
     "failover-mode-off": "關閉",
@@ -9673,7 +9857,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "儲存",
     "settings-signing-saved": "已儲存 ✓",
-    "settings-signing-error": "失敗"
+    "settings-signing-error": "失敗",
+    "api-key-chip": "API 金鑰",
+    "api-key-chip-tooltip": "這個分格使用 API 金鑰，費用算在這把金鑰。",
+    "key-reopen": "重開 ›",
+    "key-reopen-tooltip": "用 {account} 重開這個分格並接續對話"
   },
   "onboard": {
     "step": {
@@ -11661,6 +11849,8 @@
     "unpin-body": "改為跟隨會用目前的登入重開分格，並接續對話。可以等它們跑完再改，或這次先跳過。閒置的分格會立即改。",
     "pin-default-refused": "內建的 Default 帳號沒有自己的資料夾，無法固定。請先切換到其他帳號。",
     "pin-needs-dir-login": "要把這個分格固定在 {account}，需要先在它的帳號資料夾登入一次。已開啟登入視窗。",
+    "pin-released": "{pane} 在 {account} 的額度用完，已改用目前登入的帳號繼續。",
+    "account-substituted": "{pane}：{requested} 尚未登入，改用 {account} 執行。",
     "fix-children-title": "把旗下子分格固定到 {account}？",
     "fix-children-body": "勾選的 Claude 子分格會在 {account} 自己的帳號資料夾重新開啟並接回對話，之後切換帳號時不會跟著換。閒置的立即重開；忙碌中的等這一輪跑完才重開，不會中斷。",
     "fix-children-parent-follows": "母分格本身仍跟隨帳號切換。",
@@ -12718,7 +12908,7 @@
       "confirmTitle": "開啟無人值守之前",
       "skips": "agent 會跳過權限確認，沒有人會確認它的工具呼叫。",
       "external": "它處理的是外部內容，這些內容可能試圖操控它。",
-      "scripts": "Guard 只攔得到認得的指令，擋不住 agent 先寫腳本再執行。",
+      "scripts": "Guard 不會立刻拒絕判定為「嚴重」的指令。指令會等人核准，沒有人回應就不會執行，這次執行會在這個觸發的等待時間（預設 30 分鐘）後中止。Guard 認不出的指令會直接執行，agent 先寫腳本再執行也一樣。",
       "hook": "Guard 的 hook 無法回應時會拒絕這次呼叫；但 hook 程序本身被殺掉或卡住時，呼叫會直接放行。",
       "tick": "我了解 agent 會在沒有確認的情況下處理外部內容。"
     },
@@ -13489,7 +13679,11 @@
       "cancel": "取消",
       "done": "已改用 {agent}，新分格「{name}」。",
       "done-truncated": "記憶較長，完整內容已存成檔案給新分格讀取。",
-      "retire-failed": "舊分格沒能收起，確認完後請自行關閉。"
+      "retire-failed": "舊分格沒能收起，確認完後請自行關閉。",
+      "mode-inplace": "在原分格切換（建議）",
+      "mode-new": "另開新分格",
+      "how-text-inplace": "{agent} 會在同一個分格接手：最近的工作、職責與記憶整理成交接給它，聊天室與排程不用轉。{agent} 沒有啟動時，會接回原本的對話。",
+      "done-inplace": "已在原分格改用 {agent}，交接已交給它。"
     },
     "create": {
       "title": "建立 Navide bot",
@@ -13514,7 +13708,7 @@
       "account-default": "CLI 預設帳號",
       "machine": "在哪台機器跑",
       "machine-local": "本機（這台電腦）",
-      "machine-remote-next": "Navide Cloud 的其他裝置（下一版）",
+      "machine-remote-next": "Navide Cloud 的其他裝置",
       "bindings": "綁定",
       "bindings-later": "Telegram 對話與排程可以建立後再到 bot 的「綁定」分頁設定。",
       "template": "範本",
@@ -13762,5 +13956,126 @@
     "on": "開",
     "off": "關",
     "auto": "自動"
+  },
+  "taskRouting": {
+    "nav": "任務分配",
+    "scope": {
+      "global": "所有專案",
+      "project": "這個專案"
+    },
+    "name": "類別",
+    "hint": "說明",
+    "hint-placeholder": "例如：看圖、影片",
+    "rank": "第 {rank} 順位",
+    "add-category": "新增類別",
+    "add-pick": "新增人選",
+    "customize": "這個專案另外設定",
+    "use-global": "改用所有專案的設定",
+    "tag-project": "這個專案專用",
+    "tag-global": "所有專案",
+    "move-up": "上移",
+    "move-down": "下移",
+    "empty": "還沒有類別。新增一個類別，開分格時就會照順序選第一個能用的。",
+    "saved": "已儲存",
+    "no-category": "不指定",
+    "error": {
+      "invalid-name": "每個類別都要有名稱。",
+      "duplicate-name": "類別名稱不能重複。",
+      "invalid-hint": "說明太長。",
+      "invalid-pick": "模型或帳號太長。",
+      "too-many-categories": "類別太多。",
+      "generic": "沒有儲存成功，請再試一次。"
+    }
+  },
+  "pane-check": {
+    "title": "有 {count} 個分格沒有接回",
+    "separator": "：",
+    "problem-exited": "CLI 已結束，重開失敗",
+    "problem-still-starting": "一直沒有啟動完成",
+    "problem-account-dialog": "卡在帳號選擇畫面",
+    "problem-limit-menu": "卡在額度用完的選單",
+    "problem-login-expired": "登入已過期，請重新登入",
+    "problem-wrong-account": "沒有換到目前的帳號",
+    "problem-queue-stuck": "排隊的訊息送不進去"
+  },
+  "rescue": {
+    "menu": {
+      "open": "分格健檢"
+    },
+    "panel": {
+      "title": "分格健檢",
+      "checking": "檢查中…",
+      "check-again": "重新檢查",
+      "rescue-all": "全部接回（{count}）",
+      "all-fine": "沒有停住的分格。",
+      "show-pane": "顯示這個分格",
+      "missed": "{count} 則漏掉的訊息",
+      "work-done": "工作看起來已完成",
+      "keep": "接回",
+      "close": "關閉",
+      "rescue": "接回",
+      "rescuing": "接回中…",
+      "needs-you": "需要你處理",
+      "waiting": "會自己恢復",
+      "held": "還有程式在跑",
+      "failed": "「{name}」沒有接回來：{reason}"
+    },
+    "problem": {
+      "exited": "CLI 已退出",
+      "still-starting": "還在啟動",
+      "account-dialog": "帳號選單",
+      "limit-menu": "額度用完選單",
+      "login-expired": "登入過期",
+      "wrong-account": "帳號不對",
+      "queue-stuck": "訊息送不進去",
+      "update-prompt": "更新提示",
+      "trust-folder": "信任資料夾提示",
+      "hung-busy": "很久沒有輸出",
+      "quota": "額度用完，等重置"
+    },
+    "fail": {
+      "no-conversation": "找不到原本的對話",
+      "live-work": "分格裡還有程式在跑",
+      "in-progress": "已經在接回中",
+      "busy": "分格正在忙",
+      "not-started": "CLI 沒有啟動",
+      "pane-gone": "分格已經關閉",
+      "generic": "請再試一次"
+    },
+    "handoff": {
+      "resumed": "這個分格停住後已接回。請從中斷處繼續。",
+      "intro": "你停住期間有 {count} 則訊息沒送到，每則只列一次。動手前先確認每則是否仍然適用，已經處理過的請跳過。",
+      "stale": "（可能已過期）",
+      "repeated": "（送了 {count} 次）"
+    },
+    "list-separator": "、",
+    "setting": {
+      "auto": "自動接回停住的分格",
+      "auto-hint": "分格停住時自動接回並請它繼續；需要你處理時會通知你。"
+    }
+  },
+  "paneCliSwitch": {
+    "menu": "切換 CLI…",
+    "title": "切換 CLI · {name}",
+    "current": "目前：{agent}",
+    "current-chip": "{label}（目前）",
+    "how": "{agent} 會在同一個分格接手，最近的工作整理成交接給它；聊天室、排程與排隊中的訊息都留在這個分格。{agent} 沒有啟動時，會接回原本的對話。",
+    "failed": "讀不到可切換的 CLI。",
+    "restored": "沒有切換成功（{reason}），已接回原本的 {agent}。",
+    "refused": "沒辦法切換：{reason}",
+    "reason": {
+      "busy": "分格還在忙，稍後再試",
+      "spawn-failed": "新的 CLI 沒有啟動",
+      "not-installed": "這台電腦沒有安裝這個 CLI",
+      "same-cli": "分格已經在用這個 CLI",
+      "unknown-account": "找不到這個帳號",
+      "in-progress": "這個分格正在切換",
+      "not-open": "分格還沒開啟",
+      "locked": "分格正在重建，稍後再試",
+      "unsupported": "這種分格不能切換 CLI",
+      "gone": "分格已經關閉",
+      "unknown-cli": "沒有這個 CLI",
+      "generic": "切換沒有完成"
+    }
   }
 }

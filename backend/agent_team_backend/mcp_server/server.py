@@ -1294,6 +1294,84 @@ _TERMINAL_NO_PROMPT_CHECK = (
 )
 
 
+#: The routing a category spawn resolved, carried into its agent_spawn.request
+#: so the window can label the pane (set only around that one inner call).
+_spawn_routing: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "cli_open_agent_spawn_routing", default=None,
+)
+
+
+async def _notify_routing_fallback(answer: dict[str, Any], routing: dict[str, Any], workspace: str,
+                                   caller_pane: str) -> None:
+    """A category pane opened on a backup pick: tell the chats bound to it,
+    its workspace or its opener which CLI it used and why."""
+    from agent_team_backend.channels import get_manager
+
+    manager = get_manager()
+    if manager is None:
+        return
+    try:
+        await manager.notify_routing_fallback(
+            str(answer.get("name") or ""), str(answer.get("pane_id") or ""), workspace, caller_pane,
+            category=routing["category"], used=routing["agent"], skipped=routing["skipped"],
+        )
+    except Exception as err:  # noqa: BLE001 — the pane is open; a chat notice is best effort
+        _log.warning("task routing fallback notice failed: %s", err)
+
+
+async def _open_agent_by_category(category: str, caller: Any, **args: Any) -> dict[str, Any]:
+    """cli_open_agent with `category`: resolve the task routing table for the
+    pane's workspace, then open on the chosen pick (see cli_open_agent)."""
+    from agent_team_backend import agent_messaging, cli_routing
+
+    workspace = (args["workspace_path"] or "").strip()
+    if not workspace and caller.kind == "pane":
+        entry = agent_messaging.get(caller.pane_id)
+        workspace = entry.workspace_path if entry is not None else ""
+    command = {k: args[k] for k in cli_routing.COMMAND_FIELDS}
+    from agent_team_backend.mcp_server import open_agent_account
+
+    caller_pane = caller.pane_id if caller.kind == "pane" else ""
+    caller_entry = agent_messaging.get(caller_pane) if caller_pane else None
+
+    async def inherited(agent: str) -> str | dict[str, Any]:
+        # A pick with no account opens on the caller's ("inherit"): check that
+        # one, and a pick the spawn would refuse is not usable.
+        chosen = await asyncio.to_thread(
+            open_agent_account.resolve, agent, "", caller_pane, caller_entry.agent_key if caller_entry else "",
+        )
+        return chosen if isinstance(chosen, dict) else chosen.pin
+
+    resolved = await cli_routing.resolve_for_workspace(category, workspace, command, inherited=inherited)
+    if not resolved["ok"]:
+        return resolved
+    pick = resolved["pick"]
+    if not resolved["matched"] and not pick["agent"]:
+        known = await asyncio.to_thread(
+            lambda: [c["name"] for c in cli_routing.categories(cli_routing.read_global(),
+                                                                cli_routing.read_project(workspace))]
+        )
+        return {
+            "ok": False,
+            "error": f"no task routing category {category!r}; name one of the categories or pass `agent`",
+            "error_code": "unknown-category",
+            "categories": known,
+        }
+    routing = None
+    if resolved["matched"]:
+        routing = {k: resolved[k] for k in ("category", "layer", "rank", "skipped", "overridden")}
+    token = _spawn_routing.set({**routing, "agent": pick["agent"]} if routing else None)
+    try:
+        answer = await cli_open_agent(**{**args, **pick, "category": ""})
+    finally:
+        _spawn_routing.reset(token)
+    if answer.get("ok") and routing is not None:
+        answer["routing"] = routing
+        if routing["skipped"]:
+            await _notify_routing_fallback(answer, {**routing, "agent": pick["agent"]}, workspace, caller_pane)
+    return answer
+
+
 @server.tool()
 async def cli_open_agent(
     agent: str,
@@ -1310,6 +1388,7 @@ async def cli_open_agent(
     window_id: str = "",
     account: str = "",
     submit: bool = True,
+    category: str = "",
 ) -> dict[str, Any]:
     """Open a new CLI pane and give it a task.
 
@@ -1456,10 +1535,20 @@ async def cli_open_agent(
     has a folder of its own) and have signed in inside its own folder
     ("needs-user": the user signs it
     in through cli_account_sign_in with mode "folder"). Naming the live
-    account is the same as "active". This never switches the live login and
+    account is the same as "active". An API key account (cli_accounts_list
+    authKind "api-key") spends money, so it opens only when the user allowed
+    agents to use it (allowAgents true; otherwise "unsupported", and the
+    error says where the user turns it on), and only for a CLI whose key can
+    reach one pane ("unsupported" otherwise); the new pane alone runs on that
+    key. A pane opened without an account starts on the key the user chose
+    for new panes, when there is one: refused ("agents-not-allowed") unless
+    that key allows agents too. With no account named and no key chosen for
+    new panes, it starts on the live login; when that is an API key agents
+    may not use, it is refused the same way ("agents-not-allowed"). This
+    never switches the live login and
     never moves another pane. When you passed `account`, or the pane opened
     on an account other than the live login, the answer carries `account`:
-    {mode, profile_id, runs_on: "account-dir"|"live", fixed}, for a CLI
+    {mode, profile_id, runs_on: "account-dir"|"live"|"api-key", fixed}, for a CLI
     Navide keeps accounts for. Ignored with `pane_id`, which reopens a pane
     on its own.
 
@@ -1475,8 +1564,24 @@ async def cli_open_agent(
     `ui.pane.focus` and `ui.pane.getStatus` take through ui_invoke, all of which
     refuse a pane NAME. Keep it if you may want to close or focus what you
     opened; `address` remains the right thing to send to.
-    Returns {ok, name, address, pane_id, kickoff, hint?, account?, advisories?}
-    or {ok: false, error}.
+    `category` opens the pane on the user's task routing table instead of a
+    CLI you choose: name the kind of work (a row of cli_whoami's
+    `commander.routing`, e.g. "看圖影片") and `agent` may be left empty. The
+    project's own rows replace the global ones of the same name, and whatever
+    you DO pass — `agent`, `model`, `effort`, `account` — overrides the table
+    (a named `agent` is used as given; the others override every pick). The
+    row's picks are tried in order and the first one that is signed in, has
+    quota left and, for an API key account, is allowed for agents is opened;
+    the answer then carries `routing` {category, layer: "project"|"global"|
+    "command", rank, skipped: [{rank, agent, model, effort, account, reason}],
+    overridden}. When every pick is unusable nothing opens: error_code
+    "no-usable-pick" with `skipped`, and nothing outside the table is tried.
+    A category in neither table with no `agent` is "unknown-category" (with
+    the `categories` that exist); with an `agent` it opens as if no category
+    was given.
+
+    Returns {ok, name, address, pane_id, kickoff, hint?, account?, routing?,
+    advisories?} or {ok: false, error}.
 
     Passing `pane_id` REOPENS an existing pane instead of creating one: the
     one whose cli_list_targets row says `realized: false` — a restore
@@ -1538,6 +1643,12 @@ async def cli_open_agent(
                 "error_code": "conflicting-target",
             }
         return await _reopen_pane(reopen_id)
+    if (category or "").strip():
+        return await _open_agent_by_category(
+            category.strip(), caller, agent=agent, name=name, task=task, ctx=ctx,
+            workspace_path=workspace_path, model=model, effort=effort, session_id=session_id,
+            run_group_id=run_group_id, window=window, window_id=window_id, account=account, submit=submit,
+        )
     agent_key = (agent or "").strip()
     pane_name = (name or "").strip()
     if not agent_key:
@@ -1736,6 +1847,8 @@ async def cli_open_agent(
         # login: the payload is then exactly what it was before `account`.
         if account_choice.pin:
             spawn_payload["profile_id"] = account_choice.pin
+        if _spawn_routing.get():
+            spawn_payload["routing"] = _spawn_routing.get()
         # The window turns this into the vendor's own resume command; absent
         # means a fresh conversation, which is what every older build does with
         # a key it does not know.
@@ -2149,6 +2262,19 @@ async def _prepare_cross_workspace(
     return prepared or "adopted", None
 
 
+def _stuck_pane_hint(pane: Any) -> dict[str, str]:
+    """A pane whose CLI exited or crashed is open but not working; opening or
+    reclaiming it does nothing for it. Point at the tool that does."""
+    status = getattr(pane, "display_status", "") or ""
+    if status not in ("error", "exited"):
+        return {}
+    return {
+        "status": status,
+        "hint": f"the pane's CLI has {'exited' if status == 'exited' else 'stopped on an error'}; "
+                "rebuild it with cli_rebuild_pane",
+    }
+
+
 async def _reopen_pane(pane_id: str) -> dict[str, Any]:
     """cli_open_agent(pane_id=...): open a restore placeholder in place."""
     from agent_team_backend import agent_messaging
@@ -2173,6 +2299,7 @@ async def _reopen_pane(pane_id: str) -> dict[str, Any]:
             "realized": True,
             "reason": "already-open",
             "reopened": False,
+            **_stuck_pane_hint(entry),
         }
     opened = await _open_placeholder(entry)
     if not opened["ok"]:
@@ -2518,8 +2645,8 @@ _OPEN_SUCCESSOR_POLL_S = 0.05
 
 def _window_lost_id(ui: dict[str, Any]) -> bool:
     """Whether ui.pane.open was refused because the window holds no pane under that id
-    (the renderer's ``unknown pane <id>``)."""
-    return not ui.get("ok") and str(ui.get("error") or "").startswith("unknown pane")
+    (the renderer's ``unknown-pane-id``)."""
+    return not ui.get("ok") and ui.get("error_code") == "unknown-pane-id"
 
 
 async def _await_successor(pane_id: str) -> Any | None:
@@ -3617,7 +3744,8 @@ async def cli_check_message(msg_key: str, ctx: Context) -> dict[str, Any]:
     the target kept sending each other the same messages, so repeats between
     you are held for a few minutes; send something new, or wait), "inject-failed" (typing it into the
     pane did not take), "pane-closed" (the target went away before delivery),
-    "no-report" (the delivery attempt never reported an outcome). Two reasons
+    "pane-exited" (the target pane's CLI has exited; reopen that pane, then
+    resend), "no-report" (the delivery attempt never reported an outcome). Two reasons
     do NOT mean something went wrong: "read" pairs with "delivered" and means
     the recipient took the message with cli_read_incoming instead of having it
     typed in, and "cancelled" pairs with the status of the same name.
@@ -6762,6 +6890,15 @@ _DEDICATED_CLOSE_ACTIONS = {
     # Typing /model or rebuilding a pane; cli_set_model checks the pane is
     # idle and records the switch, which a raw invoke would skip.
     "ui.pane.setModel": "cli_set_model",
+    # Restarts a pane on another CLI; cli_set_cli writes the handoff from the
+    # old CLI's log first and records the switch, which a raw invoke would skip.
+    "ui.pane.setCli": "cli_set_cli",
+    # Rebuilds panes past their busy guard with force; cli_rebuild_pane records
+    # the rebuild (and the force) in the Guard audit trail.
+    "ui.pane.rebuild": "cli_rebuild_pane",
+    # Rebuilds and answers prompts on a stopped pane; cli_rescue_pane refuses
+    # the caller's own pane and other devices first.
+    "ui.pane.rescue": "cli_rescue_pane",
     # Types a question into panes for a run cli_multi_ask started; cli_multi_ask is
     # what checks the caller asks as itself, in its own workspace.
     "ui.arena.dispatchAnswerRun": "cli_multi_ask",
@@ -6812,6 +6949,8 @@ _UI_INVOKE_SLOW_ACTIONS = frozenset({
     "ui.pane.open",
     # cli_set_model's restart fallback resumes the pane around a new CLI.
     "ui.pane.setModel",
+    # cli_set_cli stops the pane's CLI and starts another in its place.
+    "ui.pane.setCli",
     "ui.pipeline.start",
     "ui.pipeline.next",
     "ui.pipeline.resume",
@@ -6832,6 +6971,10 @@ _UI_INVOKE_SLOW_ACTIONS = frozenset({
     # and a terminal.create back to back, past the default budget even on an
     # idle host, so a rebuild that succeeded read as ui_action_timeout.
     "workbench.action.rebuildFocusedPane",
+    # The same rebuild on named panes (cli_rebuild_pane), several at a time.
+    "ui.pane.rebuild",
+    # A rescue may rebuild the pane and then answer its startup prompts.
+    "ui.pane.rescue",
 })
 _ui_invoke_pending: PendingRegistry[dict[str, Any]] = PendingRegistry()
 
@@ -8017,7 +8160,11 @@ async def cli_usage(ctx: Context, agent: str = "") -> dict[str, Any]:
     a filter was applied. `providers` maps a vendor key to its current
     snapshot; `accounts` maps a vendor key to that vendor's per-account
     snapshots, keyed by account slot, for the vendors where Navide tracks more
-    than one login. `enabled` false means quota polling is switched off, so
+    than one login. Each per-account snapshot also carries `accountName`, what
+    to call that account: the name the user gave it, else the email it is
+    signed in with, else its stored name ("Account N", "Default"); and
+    `accountEmail` when the email can be read without touching a credential
+    (claude only). `enabled` false means quota polling is switched off, so
     whatever is here is only what was read last. A vendor with no entry at all
     is one Navide cannot read a quota for — which is not the same claim as a
     vendor with quota left. A snapshot with status "unverified" is not an
@@ -8054,10 +8201,41 @@ async def cli_usage(ctx: Context, agent: str = "") -> dict[str, Any]:
         providers = {key: snap for key, snap in providers.items() if key == agent}
         accounts = {key: snap for key, snap in accounts.items() if key == agent}
     result["providers"] = providers
-    result["accounts"] = accounts
+    result["accounts"] = await asyncio.to_thread(_label_account_snapshots, accounts)
     result["enabled"] = payload.get("enabled")
     result["intervalSec"] = payload.get("intervalSec")
     return result
+
+
+def _label_account_snapshots(accounts: dict[str, Any]) -> dict[str, Any]:
+    """``accounts`` with `accountName` (and `accountEmail` when known) added to
+    a copy of each snapshot; the vendor's own fields stay as they were.
+    Blocking (reads the account store and display files)."""
+    from agent_team_backend import app as _app
+    from agent_team_backend.mcp_server import account_labels
+
+    slots = {
+        key: list(snaps) for key, snaps in accounts.items() if isinstance(snaps, dict)
+    }
+    if not slots:
+        return accounts
+    names = account_labels.labels(_app.credential_vault, _app.cli_profiles_store.list(), slots)
+    labelled: dict[str, Any] = {}
+    for key, snaps in accounts.items():
+        if not isinstance(snaps, dict):
+            labelled[key] = snaps
+            continue
+        labelled[key] = {}
+        for slot_id, snap in snaps.items():
+            label = names.get(key, {}).get(slot_id) or {}
+            if not isinstance(snap, dict) or not label:
+                labelled[key][slot_id] = snap
+                continue
+            extra = {"accountName": label["name"]}
+            if label.get("email"):
+                extra["accountEmail"] = label["email"]
+            labelled[key][slot_id] = {**snap, **extra}
+    return labelled
 
 
 def _recent_workspace_rows() -> dict[str, Any]:
@@ -9348,6 +9526,14 @@ async def cli_reclaim_agent(target: PaneAddress, ctx: Context, pane_id: str = ""
         "reason": str(refused.get("reason") or "unknown"),
         "error": str(refused.get("detail") or "the window did not reclaim this pane"),
         "error_code": "reclaim-refused",
+        **(_stuck_pane_hint(pane) if refused.get("reason") == "preparing" else {}),
+        # not-idle only: whether the pane is busy or its finished turn's output
+        # is still arriving.
+        **{
+            key: refused[key]
+            for key in ("output_after_turn_end_ms", "last_clean_age_ms")
+            if key in refused
+        },
     }
 
 
@@ -9760,7 +9946,10 @@ async def stage_define(
                   {id, title, short_title, question, description, sentinel,
                   recommended_roles, allow_questions, doc_query, slots}, and
                   each slot {agent_key, role_key, label, kickoff_body,
-                  is_commander}. Read one out of pipeline_list first and edit
+                  is_commander}, plus optional `category` (the slot's pane
+                  opens on that task routing category's pick instead of
+                  agent_key), `model` and `effort` (override the pick, or
+                  the CLI default). Read one out of pipeline_list first and edit
                   that shape rather than composing one blind — but note
                   pipeline_list deliberately omits kickoff_body, so an upsert
                   built from it alone would blank the kickoffs of the slots it
@@ -12584,13 +12773,27 @@ async def cli_failover_state(ctx: Context, agent: str = "") -> dict[str, Any]:
 #: file holds about it, nothing read from its credentials.
 _ACCOUNT_FIELDS = ("id", "agentKey", "name", "scope", "createdAt")
 # Says which kind an account is, so an agent can tell a key that costs money.
-_ACCOUNT_FIELDS = (*_ACCOUNT_FIELDS, "authKind")
+_ACCOUNT_FIELDS = (*_ACCOUNT_FIELDS, "authKind", "allowAgents")
+#: authKind of an account signed in with a login (the store leaves it unset).
+_LOGIN_AUTH_KIND = "login"
+
+
+def _account_kind(row: dict[str, Any]) -> dict[str, Any]:
+    """authKind for every account ("login" or "api-key") and, for an API key,
+    allowAgents: whether the user lets agents open panes on it."""
+    from agent_team_backend import api_key_accounts
+
+    if not api_key_accounts.is_api_key(row):
+        return {"authKind": _LOGIN_AUTH_KIND}
+    return {"authKind": row["authKind"], "allowAgents": api_key_accounts.agents_may_use(row)}
+
+
 #: The built-in Default row's id (cli_profiles' DEFAULT_SLOT_ID).
 _DEFAULT_ACCOUNT_ID = "__default__"
 
 
 @server.tool()
-async def cli_accounts_list(ctx: Context, agent: str = "") -> dict[str, Any]:
+async def cli_accounts_list(ctx: Context, agent: str = "", include_panes: bool = False) -> dict[str, Any]:
     """List the CLI accounts Navide keeps, and which one each CLI runs on.
 
     The same accounts Settings → Accounts shows, read from Navide's account
@@ -12606,17 +12809,30 @@ async def cli_accounts_list(ctx: Context, agent: str = "") -> dict[str, Any]:
     same key cli_whoami reports as agent_key. Left empty, every vendor comes
     back.
 
-    Returns {ok, accounts, active, defaultNames, paneDefaults, panes}, plus
-    `agent` when a filter was applied.
+    include_panes true adds `panes`, one row per open pane; left false, only
+    `paneCounts` comes back, which stays small however many panes are open.
+
+    Returns {ok, accounts, active, defaultNames, defaultEmails, paneDefaults,
+    paneCounts}, plus `agent` when a filter was applied and `panes` when
+    include_panes is true.
       - `accounts` is every account row the user added: {id, agentKey, name,
-        scope?, createdAt}. `scope` is the provider an account of a
-        multi-provider CLI is bound to.
+        email?, scope?, createdAt, authKind, allowAgents?}. `scope` is the
+        provider an account of a multi-provider CLI is bound to. `email` is
+        the email the account is signed in with, when it can be read without
+        touching a credential (claude only) — so an "Account N" row still says
+        whose it is. `authKind` is "login" or "api-key" (billed per use); an
+        API key row's `allowAgents` says whether the user lets agents open
+        panes on it (cli_open_agent `account`, cli_account_switch).
+      - `defaultEmails` maps a vendor to the email its Default row is signed
+        in with, under the same rule.
       - `active` maps a vendor to the account its CLI runs on now:
         "__default__" is the built-in Default row (the login the CLI had
         before any account was added), which has no row in `accounts`.
       - `defaultNames` holds the names the user gave a vendor's Default row.
       - `paneDefaults` maps a vendor to the account new panes are pinned to,
         when the user chose one that differs from `active`.
+      - `paneCounts` maps a vendor to {account id: how many open panes on
+        this machine run on it}, counted the way `panes` files them.
       - `panes` is every open pane on this machine of a vendor with accounts:
         {paneId, name, address, agentKey, profileId, runsOn}. `profileId` is
         the account the pane runs on now; `runsOn` "account-dir" means inside
@@ -12639,10 +12855,30 @@ async def cli_accounts_list(ctx: Context, agent: str = "") -> dict[str, Any]:
     result: dict[str, Any] = {"ok": True}
     if agent:
         result["agent"] = agent
+    rows = [row for row in doc.get("profiles") or [] if wanted(str(row.get("agentKey") or ""))]
+    from agent_team_backend.mcp_server import account_labels
+
+    def emails() -> tuple[list[str | None], dict[str, str]]:
+        per_row = [
+            account_labels.account_email(
+                _app.credential_vault, doc, str(row.get("agentKey") or ""), str(row.get("id") or ""))
+            for row in rows
+        ]
+        defaults: dict[str, str] = {}
+        for key in doc.get("defaults") or {}:
+            if wanted(key):
+                email = account_labels.account_email(_app.credential_vault, doc, key, _DEFAULT_ACCOUNT_ID)
+                if email:
+                    defaults[key] = email
+        return per_row, defaults
+
+    row_emails, default_emails = await asyncio.to_thread(emails)
     result["accounts"] = [
-        _pick(row, _ACCOUNT_FIELDS)
-        for row in doc.get("profiles") or [] if wanted(str(row.get("agentKey") or ""))
+        {**_pick(row, _ACCOUNT_FIELDS), **({"email": email} if email else {})}
+        for row, email in zip(rows, row_emails)
     ]
+    for account in result["accounts"]:
+        account.update(_account_kind(account))
     result["active"] = {
         key: str(value or _DEFAULT_ACCOUNT_ID)
         for key, value in (doc.get("defaults") or {}).items() if wanted(key)
@@ -12650,12 +12886,20 @@ async def cli_accounts_list(ctx: Context, agent: str = "") -> dict[str, Any]:
     result["defaultNames"] = {
         key: value for key, value in (doc.get("defaultNames") or {}).items() if wanted(key)
     }
+    result["defaultEmails"] = default_emails
     result["paneDefaults"] = {
         key: value for key, value in (doc.get("paneDefaults") or {}).items() if wanted(key)
     }
     from agent_team_backend.mcp_server import pane_accounts
 
-    result["panes"] = pane_accounts.pane_rows(doc, agent)
+    panes = pane_accounts.pane_rows(doc, agent)
+    counts: dict[str, dict[str, int]] = {}
+    for pane in panes:
+        per_vendor = counts.setdefault(pane["agentKey"], {})
+        per_vendor[pane["profileId"]] = per_vendor.get(pane["profileId"], 0) + 1
+    result["paneCounts"] = counts
+    if include_panes:
+        result["panes"] = panes
     return result
 
 
@@ -12806,6 +13050,33 @@ def _account_store_name(profile_id: str) -> str | None:
     return str(profile.get("name") or "") or None if isinstance(profile, dict) else None
 
 
+def _api_key_switch_refusal(
+    agent_key: str, profile_id: str, profile: dict[str, Any], target_pane: str,
+) -> tuple[str, str] | None:
+    """Why a switch onto an API key account is refused, as (status, error), or
+    None when it may go ahead. A key spends money: only one the user allowed
+    agents to use (allowAgents), and only the way its CLI can run it — a
+    claude key per pane, a slot key (codex) as the live login."""
+    from agent_team_backend import api_key_accounts
+    from agent_team_backend.cli_vendors.base import API_KEY_CONFIG_FILE, API_KEY_HELPER
+    from agent_team_backend.mcp_server import open_agent_account
+
+    if not api_key_accounts.agents_may_use(profile):
+        return "api-key-account", open_agent_account.api_key_not_allowed(profile_id)
+    method = getattr(api_key_accounts.delivery(agent_key), "method", "")
+    if method == API_KEY_HELPER and target_pane:
+        return None
+    if method == API_KEY_CONFIG_FILE and not target_pane:
+        return None
+    if method == API_KEY_HELPER:
+        how = f"a {agent_key} API key runs per pane: pass pane_id to move one pane onto it"
+    elif method == API_KEY_CONFIG_FILE:
+        how = f"a {agent_key} API key becomes the live login of every {agent_key} pane: leave pane_id out"
+    else:
+        how = f"a {agent_key} API key is not switched to"
+    return "unsupported", f'{how}, or open a new pane on it with cli_open_agent(account="{profile_id}")'
+
+
 async def request_account_switch(
     agent_key: str,
     profile_id: str,
@@ -12825,8 +13096,10 @@ async def request_account_switch(
     cli_account_switch and the Telegram account button both come through here.
     Nothing asks the user. The window runs its own switch (Settings → Accounts'
     path, or the badge's "switch only this pane" with `pane_id`); where the
-    user's click would ask before restarting a working pane, this instead
-    queues the switch until those panes are idle and returns "queued" at once.
+    user's click would ask before restarting a working pane, an agent's request
+    (source "mcp") instead queues the switch until those panes are idle and
+    returns "queued" at once, while a chat button is the user's own press and
+    restarts them as the confirmed click does.
     A newer request for the same CLI (or the same pane) replaces a queued one.
 
     Every request is written to account_switch_log and the window shows a
@@ -12898,11 +13171,12 @@ async def request_account_switch(
         }
     from agent_team_backend import api_key_accounts
 
-    if api_key_accounts.is_api_key(await asyncio.to_thread(_app_store_get, profile_id)):
-        return {
-            **await settle("api-key-account"),
-            "error": "this is an API key account; only the user chooses to spend it",
-        }
+    target_profile = await asyncio.to_thread(_app_store_get, profile_id)
+    if api_key_accounts.is_api_key(target_profile):
+        refusal = _api_key_switch_refusal(agent_key, profile_id, target_profile, target_pane)
+        if refusal is not None:
+            code, error = refusal
+            return {**await settle(code), "error": error}
     switch_args: dict[str, Any] = {
         "agentKey": agent_key, "profileId": profile_id, "reason": reason,
         "reasonTruncated": reason_truncated, "requestId": request_id,
@@ -13022,8 +13296,11 @@ async def cli_account_switch(
 
     agent is the vendor key ("claude", "codex", ...); profile_id is an
     account of that vendor as cli_accounts_list lists it, "__default__" for
-    the built-in Default. Only a CLI pane can call it. API key accounts are
-    the user's to choose ("api-key-account").
+    the built-in Default. Only a CLI pane can call it. An API key account
+    (authKind "api-key") spends money: it is refused ("api-key-account")
+    unless the user allowed agents to use it (allowAgents true, turned on in
+    Settings → Accounts). A claude key moves one pane (pass pane_id); a codex
+    key becomes the live login (no pane_id); anything else is "unsupported".
 
     Returns {ok: true, status, agent, profile_id, from, to, request_id}:
     status "switched", "switched-signed-out" (the account switched to has no
@@ -13428,3 +13705,9 @@ from . import group_chat_tools as _group_chat_tools  # noqa: E402,F401
 from . import arena_tools as _arena_tools  # noqa: E402,F401
 # Registered after it (0.2.54): the settings_* tools (plan cli-settings-mcp_9b3777).
 from . import settings_tools as _settings_tools  # noqa: E402,F401
+# Registered after them (0.2.55): rebuilding named panes.
+from . import pane_rebuild_tool as _pane_rebuild_tool  # noqa: E402,F401
+# Pane rescue (plan_c798c5): after cli_rebuild_pane, for the same reason.
+from . import pane_rescue_tool as _pane_rescue_tool  # noqa: E402,F401
+# Registered after the rescue tools (0.2.55): switching a running pane to another CLI.
+from . import pane_cli_tool as _pane_cli_tool  # noqa: E402,F401

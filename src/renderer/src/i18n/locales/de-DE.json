@@ -336,6 +336,11 @@
         "effort-malformed": "Der Aufwand muss ein einzelnes Wort sein: keine Leerzeichen, und er darf nicht mit „-“ beginnen.",
         "effort-invalid": "„{agent}“ akzeptiert nur diese Aufwandsstufen: {accepted}. Erhalten: „{effort}“."
       }
+    },
+    "account": {
+      "label": "Konto",
+      "follow": "Aktuellem Konto folgen",
+      "key-option": "{name} · API-Schlüssel · nach Nutzung abgerechnet"
     }
   },
   "voice": {
@@ -423,6 +428,7 @@
     "hold-settling": "Warten, bis sich das Ziel beruhigt",
     "hold-composer": "Das Eingabefeld enthält noch die letzte Übergabe",
     "hold-model-switch": "Der Zielbereich wechselt gerade sein Modell",
+    "hold-quota": "Der Zielbereich steht im Menü zum Nutzungslimit; die Nachricht geht raus, sobald das Menü weg ist",
     "hold-pty-blocked": "Geschrieben – warten, bis das Ziel seine Eingabe liest",
     "hold-remote-ack": "Gesendet – warten auf die Rückmeldung des Zielfensters",
     "hold-cancelling": "Wird zurückgezogen – warten auf die Antwort des Zielfensters",
@@ -435,6 +441,7 @@
     "loop-paused-title": "Nachrichtenschleife pausiert",
     "loop-paused-body": "{a} und {b} haben sich immer wieder dieselben Nachrichten geschickt. Wiederholungen zwischen ihnen werden {minutes} Min. zurückgehalten.",
     "reason-pane-closed": "Der Zielbereich wurde vor der Zustellung geschlossen",
+    "reason-pane-exited": "Die CLI im Zielbereich wurde beendet – öffne den Bereich erneut und sende dann noch einmal",
     "reason-dropped": "Aus dem Protokoll entfernt, bevor sie zugestellt werden konnte",
     "reason-inject-failed": "Einspeisen fehlgeschlagen – die Ziel-CLI hat die Nachricht nie angezeigt",
     "reason-inject-timeout": "Zustellung abgelaufen – das Navide-Backend hat auch nach Wiederholungen nicht rechtzeitig geantwortet",
@@ -626,6 +633,8 @@
       "clipboard-send-failed": "Nur ein Teil des Eingefügten hat {pane} erreicht – der Rest ging unterwegs verloren",
       "clipboard-send-failed-all": "Das Eingefügte hat {pane} nie erreicht – {chars} Zeichen gingen unterwegs verloren",
       "open-file-failed": "{file} konnte nicht geöffnet werden – der Editor hat nicht reagiert",
+      "output-lost": "Ein Teil der Ausgabe von {panes} wurde nicht angezeigt – das Fenster kam nicht hinterher.",
+      "output-lost-more": "{count} weiterer Bereich | {count} weitere Bereiche",
       "unofficial-cli": "{cli} in „{pane}“ ist nicht die offizielle Version und funktioniert möglicherweise nicht richtig.",
       "startup-not-found": "{cli} wurde nicht gefunden. Prüfen Sie, ob es installiert ist.",
       "startup-busy": "Das System ist ausgelastet, die Startprüfung von {cli} hat zu lange gedauert. Versuchen Sie es gleich noch einmal.",
@@ -709,6 +718,11 @@
       "login-expired-badge": "⚠ Anmeldung abgelaufen",
       "switch-interrupted-badge": "⚠ Wechsel unterbrochen",
       "switch-interrupted-tooltip": "Der Wechsel zu {account} hat den laufenden Durchgang dieses Bereichs unterbrochen; das Gespräch wurde fortgesetzt – prüfe, ob du weitermachen willst. Klicken zum Schließen.",
+      "account-copied-badge": "Nach {account} kopiert",
+      "account-copied-badge-other": "In anderes Konto kopiert",
+      "account-copied-tooltip": "Dieses Gespräch geht jetzt mit diesem Konto weiter. Klicken zum Schließen.",
+      "account-mismatch-notify-title": "Ein Bereich wartet auf sein Konto",
+      "account-mismatch-notify-body": "Wähle in diesem Bereich die Kopieroption, damit das Gespräch weiterläuft.",
       "exit-fault-badge": "⚠ Beendet (Code {code})",
       "exit-fault-tooltip": "Die CLI wurde mit dem Exit-Code {code} beendet. Sie ist möglicherweise abgestürzt; der Code ist auch im Fehlerprotokoll vermerkt.",
       "stuck-badge": "⏳ Keine Aktivität seit {minutes}+ Min.",
@@ -782,6 +796,7 @@
       "copy": "Kopieren",
       "copied": "Kopiert",
       "you": "Du",
+      "open-path": "Zum Öffnen klicken",
       "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)",
       "full": {
         "truncated": "… (zu lang – die ersten 100.000 Zeichen werden angezeigt)",
@@ -798,6 +813,8 @@
       },
       "input": {
         "placeholder": "Nachricht an die CLI – Enter sendet, ⇧↩ fügt eine Zeile ein",
+        "placeholder-files-commands": "Nachricht an die CLI – {'@'} für Dateien, / für Befehle, Enter sendet, ⇧↩ fügt eine Zeile ein",
+        "placeholder-commands": "Nachricht an die CLI – / für Befehle, Enter sendet, ⇧↩ fügt eine Zeile ein",
         "label": "Eingabe für die CLI",
         "closed": "Die CLI dieses Bereichs wurde beendet; Eingaben sind nicht möglich."
       },
@@ -833,8 +850,42 @@
         "show-less": "Weniger anzeigen",
         "cut": "…(hier gekürzt — Terminal enthält den vollständigen Text)",
         "running": "Läuft…",
-        "image": "Angehängtes Bild"
+        "image": "Angehängtes Bild",
+        "summary": {
+          "total": "{count} Schritt | {count} Schritte",
+          "read": "{count} Datei gelesen | {count} Dateien gelesen",
+          "changed": "{count} Datei geändert | {count} Dateien geändert",
+          "commands": "{count} Befehl ausgeführt | {count} Befehle ausgeführt"
+        }
+      },
+      "your-prompt": {
+        "show-all": "Alles anzeigen",
+        "show-all-lines": "Alles anzeigen ({count} Zeile) | Alles anzeigen ({count} Zeilen)",
+        "show-less": "Weniger anzeigen"
+      },
+      "relaunch": {
+        "note": "Dieser Durchgang wurde beim Neustart von Navide unterbrochen; das Gespräch wurde wieder aufgenommen.",
+        "resumed-at": "Fortgesetzt um {time}",
+        "continue": "Weiter",
+        "continued": "Weitergeführt"
       }
+    },
+    "routing": {
+      "source-global": "Quelle: globale Einstellungen",
+      "source-project": "Quelle: Einstellungen dieses Projekts",
+      "source-command": "Quelle: diese Anfrage",
+      "pick": "Platz {rank} der Liste",
+      "reason": {
+        "no-cli": "Nicht installiert",
+        "no-quota": "Kontingent aufgebraucht",
+        "unknown-account": "Konto nicht gefunden",
+        "account-of-another-cli": "Konto gehört zu einer anderen CLI",
+        "agents-not-allowed": "Dieser API-Schlüssel ist nicht für Agents freigegeben",
+        "signed-out": "Nicht angemeldet",
+        "login-pending": "Anmeldung nicht abgeschlossen",
+        "other": "Derzeit nicht nutzbar"
+      },
+      "backup-toast": "„{pane}“ ({category}) wurde mit der Ersatz-CLI {cli} geöffnet, weil {skipped} derzeit nicht nutzbar ist"
     }
   },
   "action": {
@@ -1328,6 +1379,10 @@
           "title": "Loop direkt nach dem Kontowechsel bei aufgebrauchtem Kontingent fortsetzen",
           "summary": "Bereiche im Loop wechseln das Konto und machen weiter, ohne auf das Zurücksetzen zu warten"
         },
+        "general-quota-reset-resume": {
+          "title": "Weitermachen, wenn das Kontingent zurück ist",
+          "summary": "Nach dem Zurücksetzen des Kontingents automatisch weitermachen"
+        },
         "general-account-follow-switch": {
           "title": "Angeheftete Bereiche beim Wechsel des Claude-Kontos mitnehmen",
           "summary": "Nach einem Wechsel oder bei aufgebrauchtem Kontingent anbieten, Bereiche im eigenen Ordner eines anderen Kontos fortzusetzen"
@@ -1404,6 +1459,9 @@
         "general-pipeline-limits": {
           "title": "Pipeline-Grenzen",
           "summary": "Schleifen, Wiederholungen, Wartezeit und Verschachtelung von Unter-Pipelines"
+        },
+        "task-routing": {
+          "summary": "Lege der Reihe nach fest, mit welcher CLI, welchem Modell und Konto jede Art von Aufgabe startet."
         }
       },
       "no-results": "Keine passenden Einstellungen",
@@ -2564,6 +2622,10 @@
             "agents": {
               "what": "Dauerhaft laufende Agenten wie Hermes Agent und OpenClaw, nach Identität: Kanal, Zeitpläne, Speicherort, Startflags",
               "more": "Auch über „Agent-Einstellungen…“ eines Agentenbereichs erreichbar"
+            },
+            "taskRouting": {
+              "what": "Mit welcher CLI, welchem Modell und Konto jede Art von Aufgabe der Reihe nach startet, für alle Projekte oder nur dieses",
+              "more": "Auch ein Pipeline-Schritt kann in seinen Einstellungen eine dieser Kategorien wählen."
             },
             "mcp": {
               "what": "MCP-Server hinzufügen, aktivieren und prüfen",
@@ -7929,12 +7991,12 @@
           "cloud": "Cloud-Dienst verbinden",
           "cloud-desc": "Amazon Bedrock, Google Vertex oder Microsoft Foundry.",
           "endpoint": "Benutzerdefinierten Endpunkt verbinden",
-          "endpoint-desc": "Ein Unternehmens-Gateway oder ein anderer kompatibler Dienst.",
-          "coming-soon": "Demnächst verfügbar"
+          "endpoint-desc": "Ein Unternehmens-Gateway oder ein anderer kompatibler Dienst."
         },
         "form": {
           "title": "API-Schlüssel einfügen",
           "billing": "Dieses Konto wird nach Nutzung abgerechnet. Es verwendet nicht Ihr Abonnement-Kontingent.",
+          "store-unavailable": "Schlüssel können auf diesem Computer gerade nicht gespeichert werden, das Speichern schlägt fehl.",
           "name": "Bezeichnung",
           "key": "API-Schlüssel",
           "key-new": "Neuer API-Schlüssel",
@@ -7946,7 +8008,11 @@
           "test-ok": "Der Schlüssel funktioniert.",
           "test-rejected": "Der Anbieter hat diesen Schlüssel abgelehnt.",
           "test-unknown": "Der Schlüssel konnte nicht geprüft werden. Sie können ihn trotzdem speichern.",
-          "save": "Konto speichern"
+          "save": "Konto speichern",
+          "env-disclosure": "Diese CLI liest den Schlüssel aus ihrer Umgebung. Andere Programme, die auf diesem Computer unter deinem Konto laufen, können ihn ebenfalls lesen.",
+          "provider": "Anbieter",
+          "key-ignored-now": "{agent} ist auf eine andere Anmeldung eingestellt, daher wird dieser Schlüssel nicht verwendet.",
+          "key-ignored-scope": "Für diesen Anbieter gibt es bereits eine Anmeldung. Sie hat Vorrang, daher wird dieser Schlüssel nicht verwendet."
         },
         "safe": {
           "local": "Nur auf diesem Computer gespeichert",
@@ -7964,11 +8030,20 @@
           "use-for-new-panes": "Für neue Bereiche verwenden",
           "stop-using": "Nicht mehr für neue Bereiche verwenden",
           "switch-hint": "Neue Bereiche starten mit diesem Konto. Geöffnete Bereiche behalten ihr Konto bis zum Neustart.",
-          "pane-unavailable": "Bereiche können dieses Konto noch nicht verwenden."
+          "pane-unavailable": "Bereiche können dieses Konto noch nicht verwenden.",
+          "allow-agents": "Agenten dürfen mit diesem Schlüssel Bereiche öffnen",
+          "allow-agents-hint": "Wenn aktiv, kann ein Kommandant oder Agent beim Öffnen eines neuen Bereichs diesen Schlüssel wählen. Die Nutzung wird über diesen Schlüssel abgerechnet.",
+          "offer-use": "„{name}“ gespeichert. Diesen Schlüssel für neue {agent}-Bereiche verwenden?",
+          "offer-later": "Nicht jetzt",
+          "offer-use-confirm": "Verwenden"
         },
         "error": {
           "subscription-token": "Das ist ein Abonnement-Token, kein API-Schlüssel. Erstellen Sie einen API-Schlüssel in der Konsole des Anbieters.",
           "wrong-vendor": "Dieser Schlüssel gehört zu einem anderen Anbieter.",
+          "classic-token": "Copilot akzeptiert keine klassischen Tokens. Erstelle ein detailliertes Token mit der Berechtigung „Copilot Requests“.",
+          "not-gemini-key": "Füge einen Gemini-API-Schlüssel ein. Er beginnt mit AIza.",
+          "not-coding-plan-key": "Füge einen Coding-Plan-API-Schlüssel ein. Er beginnt mit sk-sp-.",
+          "invalid-scope": "Wähle den Anbieter für diesen Schlüssel.",
           "invalid-secret": "Das sieht nicht nach einem API-Schlüssel aus.",
           "invalid-name": "Geben Sie einen Namen mit höchstens 60 Zeichen ein.",
           "invalid-reminder": "Geben Sie für die monatliche Budgetnotiz einen Betrag über null ein.",
@@ -8023,7 +8098,7 @@
         "agent-switch-pane-queued": "{agent} verschiebt den Bereich {pane} zu {to}, sobald sein aktueller Durchgang endet. Grund: {reason}",
         "agent-switch-not-done": "Der wartende Wechsel von {agent} ({vendor} → {to}) wurde nicht ausgeführt ({status}).",
         "switch-log-title": "Kontowechsel-Protokoll",
-        "switch-log-hint": "Wechsel, die ein Agent (cli_account_switch) oder eine Chat-Schaltfläche ohne Klick hier ausgelöst hat. 90 Tage aufbewahrt.",
+        "switch-log-hint": "Wechsel, die ein Agent oder eine Chat-Schaltfläche ohne Klick hier ausgelöst hat. 90 Tage aufbewahrt.",
         "switch-log-empty": "Noch keine Wechsel.",
         "switch-log-refresh": "Aktualisieren",
         "switch-log-col-time": "Zeit",
@@ -8814,7 +8889,114 @@
     "download-now": "Update herunterladen",
     "later": "Später",
     "restart-confirm-title": "Neu starten, um das Update zu installieren?",
-    "restart-confirm-body": "Navide v{version} ist heruntergeladen. Die App wird geschlossen und wieder geöffnet, um die Installation abzuschließen. Jetzt neu starten?"
+    "restart-confirm-body": "Navide v{version} ist heruntergeladen. Die App wird geschlossen und wieder geöffnet, um die Installation abzuschließen. Jetzt neu starten?",
+    "versions": {
+      "title": "Andere Version installieren",
+      "loading": "Versionen werden geladen…",
+      "list-failed": "Die Versionsliste konnte nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "cached": "Offline. Die zuletzt geladene Liste wird angezeigt.",
+      "col": {
+        "version": "Version",
+        "date": "Veröffentlicht",
+        "compat": "Kompatibilität",
+        "action": "Aktion"
+      },
+      "current": "In Verwendung",
+      "preview": "Vorabversion",
+      "install": "Installieren",
+      "download": "Herunterladen",
+      "not-on-platform": "Für diese Plattform nicht verfügbar",
+      "grade": {
+        "green": "Direkt nutzbar",
+        "yellow": "Einige Funktionen können betroffen sein",
+        "red": "Älter; nutzt getrennte Daten",
+        "red-manual": "Älter; selbst installieren"
+      },
+      "impact": {
+        "relogin-claude": "Erneut bei Claude anmelden",
+        "finished-schedules-may-rerun": "Beendete Zeitpläne laufen evtl. erneut"
+      },
+      "show-all": "Alle {count} Versionen anzeigen",
+      "show-recent": "Nur die neuesten {count} anzeigen",
+      "backup-note": "Vor dem Wechsel werden deine Daten vollständig gesichert. Sicherungen bleiben 30 Tage erhalten.",
+      "backup-synced": "Deine Daten oder Sicherungen liegen in einem Ordner, der mit der Cloud synchronisiert wird; die Sicherungen werden also mit synchronisiert.",
+      "open-backups": "Sicherungsordner öffnen",
+      "open-backups-failed": "Der Sicherungsordner konnte nicht geöffnet werden.",
+      "cancel": "Abbrechen",
+      "still-usable": "Nichts wurde geändert. Du kannst diese Version weiter nutzen.",
+      "last-failure": "Der Wechsel zu {version} wurde nicht abgeschlossen. Deine ursprüngliche Version und deine Daten wurden nicht geändert.",
+      "last-failure-aside": "Der Wechsel zu {version} wurde nicht abgeschlossen. Ein Teil deiner ursprünglichen Daten liegt noch woanders; hole ihn mit „Ursprüngliche Daten einbinden“ zurück.",
+      "last-failure-reattach": "Das Einbinden deiner ursprünglichen Daten wurde nicht abgeschlossen. Sie liegen noch woanders; versuche es erneut.",
+      "phase": {
+        "backing-up": "Daten werden gesichert…",
+        "downloading": "{version} wird heruntergeladen… {percent}%",
+        "verifying": "Datei wird geprüft…",
+        "separating-data": "Getrennte Daten werden vorbereitet…",
+        "installing": "{version} wird installiert…",
+        "restarting": "Neustart…",
+        "revealed": "{version} ist heruntergeladen und geprüft.",
+        "cancelled": "Abgebrochen. Nichts wurde geändert.",
+        "cancelling": "Wird abgebrochen…"
+      },
+      "failure": {
+        "busy": "Es wird bereits eine andere Version installiert.",
+        "update-pending": "Ein Update ist heruntergeladen und wird beim Beenden installiert. Starte Navide neu, um es abzuschließen, oder schalte „{setting}“ aus und wechsle dann die Version.",
+        "unknown-version": "Diese Version wurde nicht gefunden.",
+        "no-installer-for-platform": "Diese Version ist für diese Plattform nicht verfügbar.",
+        "not-acknowledged": "Bestätige zuerst den Hinweis.",
+        "insufficient-space": "Nicht genug Speicherplatz. Es wurde nichts installiert.",
+        "backup-failed": "Die Daten konnten nicht gesichert werden. Es wurde nichts installiert.",
+        "project-database-busy": "Die Daten des Projekts „{project}“ konnten nicht gesichert werden. Öffne dieses Projekt einmal in Navide und wechsle dann die Version.",
+        "download-failed": "Download fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.",
+        "checksum-mismatch": "Die heruntergeladene Datei stimmt nicht mit der offiziellen überein. Es wurde nichts installiert.",
+        "separate-data-failed": "Getrennte Daten konnten nicht vorbereitet werden. Es wurde nichts installiert.",
+        "install-failed": "Installation fehlgeschlagen."
+      },
+      "manual": {
+        "title": "{version} selbst installieren",
+        "saved": "Gespeichert unter:",
+        "quit": "Beende Navide.",
+        "deb-run": "Führe im Terminal im Download-Ordner aus:",
+        "reopen": "Öffne Navide erneut.",
+        "mac-replace": "Entpacke die Datei und ziehe Navide in den Ordner Programme, um die aktuelle App zu ersetzen.",
+        "dmg": "Öffne die .dmg-Datei und ziehe Navide in den Ordner Programme, um die aktuelle App zu ersetzen.",
+        "mac-open": "Öffne Navide. Blockiert macOS die App, klicke unter Systemeinstellungen › Datenschutz & Sicherheit auf Dennoch öffnen.",
+        "exe": "Führe das heruntergeladene Installationsprogramm aus."
+      },
+      "dialog": {
+        "title": "{version} installieren?",
+        "red-title": "{version} ist zu alt für deine aktuellen Daten",
+        "download-title": "{version} herunterladen?",
+        "restart": "Navide startet nach der Installation neu.",
+        "panes": "Alle laufenden Bereiche werden unterbrochen.",
+        "backup": "Deine aktuellen Daten werden zuerst vollständig gesichert und weiter verwendet.",
+        "red-kept": "Deine aktuellen Daten bleiben unverändert erhalten. Nichts wird gelöscht oder geändert.",
+        "red-blank": "{version} startet leer, ohne deine aktuellen Einstellungen, Konten und Chats.",
+        "red-relogin": "Nach dem Wechsel musst du dich erneut bei Claude und deinen anderen Konten anmelden.",
+        "red-reattach": "Wenn du wieder auf eine neuere Version aktualisierst, kannst du deine ursprünglichen Daten mit einem Klick wieder einbinden. Daten aus {version} werden getrennt aufbewahrt und nicht zusammengeführt.",
+        "impact": {
+          "relogin-claude": "Diese Version erfordert eine erneute Anmeldung bei Claude.",
+          "finished-schedules-may-rerun": "Beendete Zeitpläne können erneut laufen. Deaktiviere vorher die, die du nicht brauchst."
+        },
+        "manual-backup": "Deine aktuellen Daten werden zuerst vollständig gesichert.",
+        "manual-current-data": "Diese Version installierst du selbst; sie verwendet danach direkt deine aktuellen Daten.",
+        "manual-red": "Diese Version ist zu alt und kann deine aktuellen Daten falsch lesen oder beschädigen. Um zu deinen aktuellen Daten zurückzukehren, stelle sie aus der Sicherung wieder her.",
+        "no-auto-update": "Du wirst über neue Versionen informiert, sie werden aber nicht automatisch installiert.",
+        "ack": "Verstanden. {version} installieren.",
+        "cancel": "Abbrechen",
+        "ok": "{version} installieren",
+        "download-ok": "{version} herunterladen"
+      },
+      "reattach": {
+        "prompt": "Unter {version} hast du getrennte Daten verwendet. Ursprüngliche Daten wieder einbinden?",
+        "later": "Später",
+        "ok": "Ursprüngliche Daten einbinden",
+        "failed": "Die Daten konnten nicht eingebunden werden. Deine aktuellen Daten wurden nicht geändert.",
+        "kept": "Daten aus diesem Zeitraum werden hier aufbewahrt:",
+        "restarting": "Navide startet neu, um deine Daten einzubinden; alle laufenden Bereiche werden unterbrochen."
+      }
+    }
   },
   "announce": {
     "title": "Mitteilungen",
@@ -9631,6 +9813,8 @@
     "failover-hint": "Was Navide tut, wenn einem CLI-Konto das Kontingent ausgeht: nichts, wechselbare Konten auflisten (Standard) oder automatisch wechseln, mit mindestens 10 Minuten Abstand.",
     "failover-loop-title": "Loop direkt nach dem Wechsel fortsetzen, wenn das Kontingent aufgebraucht ist",
     "failover-loop-hint": "Wenn einem Bereich mit Loop das Kontingent ausgeht, zu einem Konto mit Kontingent wechseln und sofort fortfahren; erfordert „Automatisch wechseln“.",
+    "quota-reset-resume-title": "Weitermachen, wenn das Kontingent zurück ist",
+    "quota-reset-resume-hint": "Ein Bereich, den sein Nutzungslimit gestoppt hat, setzt seine Aufgabe fort, sobald das Limit zurückgesetzt ist.",
     "follow-switch-title": "Angeheftete Bereiche beim Wechsel des Claude-Kontos mitnehmen",
     "follow-switch-hint": "Nimmt Claude-Bereiche, die den eigenen Anmeldeordner eines Kontos nutzen, beim Wechsel auf das neue Konto mit und setzt ihre Unterhaltungen fort.",
     "failover-mode-off": "Aus",
@@ -9673,7 +9857,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "Speichern",
     "settings-signing-saved": "Gespeichert ✓",
-    "settings-signing-error": "Fehlgeschlagen"
+    "settings-signing-error": "Fehlgeschlagen",
+    "api-key-chip": "API-Schlüssel",
+    "api-key-chip-tooltip": "Dieser Bereich läuft mit einem API-Schlüssel. Die Nutzung wird über den Schlüssel abgerechnet.",
+    "key-reopen": "Neu öffnen ›",
+    "key-reopen-tooltip": "Diesen Bereich mit {account} neu öffnen und das Gespräch fortsetzen"
   },
   "onboard": {
     "step": {
@@ -11661,6 +11849,8 @@
     "unpin-body": "Wenn ein Bereich folgen soll, wird er mit der aktuellen Anmeldung neu geöffnet und setzt seine Unterhaltung fort. Warten Sie, bis diese fertig sind, oder überspringen Sie sie diesmal. Bereiche im Leerlauf wechseln jetzt.",
     "pin-default-refused": "Das integrierte Standardkonto hat keinen eigenen Ordner, daher kann kein Bereich daran gebunden werden. Wechseln Sie zuerst zu einem anderen Konto.",
     "pin-needs-dir-login": "Um diesen Bereich an {account} zu binden, melden Sie sich einmal in dessen eigenem Ordner an. Die Anmeldung wurde geöffnet.",
+    "pin-released": "{pane} hat das Kontingent von {account} aufgebraucht und läuft jetzt mit dem angemeldeten Konto weiter.",
+    "account-substituted": "{pane}: {requested} ist nicht angemeldet, daher läuft es mit {account}.",
     "fix-children-title": "Unterbereiche an {account} binden?",
     "fix-children-body": "Die markierten Claude-Unterbereiche werden im eigenen Ordner von {account} neu geöffnet und setzen ihre Unterhaltung fort. Kontowechsel verschieben sie danach nicht mehr. Freie werden sofort neu geöffnet; beschäftigte warten, bis ihr Durchgang fertig ist, und werden nie unterbrochen.",
     "fix-children-parent-follows": "Dieser Bereich selbst folgt weiterhin den Kontowechseln.",
@@ -12718,7 +12908,7 @@
       "confirmTitle": "Bevor du unbeaufsichtigt ausführst",
       "skips": "Der Agent überspringt Berechtigungsabfragen. Niemand bestätigt seine Tool-Aufrufe.",
       "external": "Er arbeitet mit externen Inhalten, und diese können versuchen, ihn zu steuern.",
-      "scripts": "Guard stoppt nur Befehle, die es erkennt. Es kann keinen Agenten stoppen, der ein Skript schreibt und dann ausführt.",
+      "scripts": "Guard lehnt einen Befehl, den es als kritisch einstuft, nicht sofort ab. Der Befehl wartet auf eine Freigabe, die niemand erteilt, wird also nicht ausgeführt, und der Lauf stoppt nach der Wartezeit dieses Triggers (standardmäßig 30 Minuten). Befehle, die Guard nicht erkennt, gehen durch, auch ein Skript, das der Agent schreibt und dann ausführt.",
       "hook": "Kann Guards Hook nicht antworten, wird der Aufruf abgelehnt. Wird der Hook-Prozess selbst beendet oder hängt er, geht der Aufruf durch.",
       "tick": "Ich verstehe, dass der Agent ohne Bestätigung mit externen Inhalten arbeitet."
     },
@@ -13489,7 +13679,11 @@
       "cancel": "Abbrechen",
       "done": "Läuft jetzt mit {agent} in „{name}“.",
       "done-truncated": "Das Gedächtnis war lang; der vollständige Text wurde gespeichert, damit der neue Bereich ihn lesen kann.",
-      "retire-failed": "Der alte Bereich konnte nicht weggeräumt werden; schließen Sie ihn selbst, wenn Sie fertig sind."
+      "retire-failed": "Der alte Bereich konnte nicht weggeräumt werden; schließen Sie ihn selbst, wenn Sie fertig sind.",
+      "mode-inplace": "In diesem Bereich wechseln (empfohlen)",
+      "mode-new": "Neuen Bereich öffnen",
+      "how-text-inplace": "{agent} übernimmt im selben Bereich, mit der jüngsten Arbeit, Aufgabe und dem Gedächtnis als Übergabe. Chats und Zeitpläne bleiben, wo sie sind. Startet {agent} nicht, geht das bisherige Gespräch weiter.",
+      "done-inplace": "Jetzt mit {agent} im selben Bereich; die Arbeit wurde übergeben."
     },
     "create": {
       "title": "Navide bot erstellen",
@@ -13514,7 +13708,7 @@
       "account-default": "Standardkonto der CLI",
       "machine": "Läuft auf",
       "machine-local": "Dieser Computer",
-      "machine-remote-next": "Andere Geräte in Navide Cloud (nächste Version)",
+      "machine-remote-next": "Andere Geräte in Navide Cloud",
       "bindings": "Verknüpfungen",
       "bindings-later": "Telegram-Chats und Zeitpläne lassen sich nach dem Erstellen im Tab Verknüpfungen des Bots festlegen.",
       "template": "Vorlage",
@@ -13762,5 +13956,126 @@
     "on": "An",
     "off": "Aus",
     "auto": "Automatisch"
+  },
+  "taskRouting": {
+    "nav": "Aufgabenverteilung",
+    "scope": {
+      "global": "Alle Projekte",
+      "project": "Dieses Projekt"
+    },
+    "name": "Kategorie",
+    "hint": "Beschreibung",
+    "hint-placeholder": "z. B. Bilder und Videos",
+    "rank": "{rank}. Wahl",
+    "add-category": "Kategorie hinzufügen",
+    "add-pick": "Wahl hinzufügen",
+    "customize": "Für dieses Projekt festlegen",
+    "use-global": "Einstellung aller Projekte verwenden",
+    "tag-project": "Nur dieses Projekt",
+    "tag-global": "Alle Projekte",
+    "move-up": "Nach oben",
+    "move-down": "Nach unten",
+    "empty": "Noch keine Kategorien. Füge eine hinzu, dann startet jede Aufgabe mit der ersten nutzbaren Wahl.",
+    "saved": "Gespeichert",
+    "no-category": "Keine",
+    "error": {
+      "invalid-name": "Gib jeder Kategorie einen Namen.",
+      "duplicate-name": "Jede Kategorie braucht einen anderen Namen.",
+      "invalid-hint": "Eine Beschreibung ist zu lang.",
+      "invalid-pick": "Ein Modell oder Konto ist zu lang.",
+      "too-many-categories": "Zu viele Kategorien.",
+      "generic": "Speichern fehlgeschlagen. Versuche es erneut."
+    }
+  },
+  "pane-check": {
+    "title": "{count} Bereich(e) sind nicht zurückgekommen",
+    "separator": ": ",
+    "problem-exited": "die CLI wurde beendet und ließ sich nicht wieder öffnen",
+    "problem-still-starting": "ist nie fertig gestartet",
+    "problem-account-dialog": "hängt an der Kontoabfrage",
+    "problem-limit-menu": "hängt am Menü zum Nutzungslimit",
+    "problem-login-expired": "abgemeldet; bitte neu anmelden",
+    "problem-wrong-account": "nicht auf dem aktuellen Konto",
+    "problem-queue-stuck": "wartende Nachrichten kommen nicht an"
+  },
+  "rescue": {
+    "menu": {
+      "open": "Bereichs-Check"
+    },
+    "panel": {
+      "title": "Bereichs-Check",
+      "checking": "Prüfe…",
+      "check-again": "Erneut prüfen",
+      "rescue-all": "Alle zurückholen ({count})",
+      "all-fine": "Kein Bereich ist angehalten.",
+      "show-pane": "Diesen Bereich zeigen",
+      "missed": "{count} verpasste Nachrichten",
+      "work-done": "Arbeit scheint fertig",
+      "keep": "Zurückholen",
+      "close": "Schließen",
+      "rescue": "Zurückholen",
+      "rescuing": "Wird zurückgeholt…",
+      "needs-you": "Braucht dich",
+      "waiting": "Erledigt sich selbst",
+      "held": "Arbeit läuft noch",
+      "failed": "{name} konnte nicht zurückgeholt werden: {reason}"
+    },
+    "problem": {
+      "exited": "CLI wurde beendet",
+      "still-starting": "Startet noch",
+      "account-dialog": "Konto-Abfrage",
+      "limit-menu": "Menü zum Nutzungslimit",
+      "login-expired": "Anmeldung abgelaufen",
+      "wrong-account": "Falsches Konto",
+      "queue-stuck": "Nachrichten nicht zugestellt",
+      "update-prompt": "Update-Hinweis",
+      "trust-folder": "Ordner-Vertrauensabfrage",
+      "hung-busy": "Lange keine Ausgabe",
+      "quota": "Kontingent aufgebraucht, warte auf Zurücksetzung"
+    },
+    "fail": {
+      "no-conversation": "Die ursprüngliche Unterhaltung wurde nicht gefunden",
+      "live-work": "Darin läuft noch Arbeit",
+      "in-progress": "Wird bereits zurückgeholt",
+      "busy": "Gerade beschäftigt",
+      "not-started": "Die CLI ist nicht gestartet",
+      "pane-gone": "Der Bereich ist nicht mehr offen",
+      "generic": "Bitte erneut versuchen"
+    },
+    "handoff": {
+      "resumed": "Dieser Bereich war angehalten und wurde zurückgeholt. Mach dort weiter, wo du aufgehört hast.",
+      "intro": "{count} Nachrichten haben dich während des Stillstands nicht erreicht. Jede steht nur einmal da. Prüfe vor dem Handeln, ob sie noch gilt, und überspringe bereits Erledigtes.",
+      "stale": "(evtl. veraltet)",
+      "repeated": "({count}-mal gesendet)"
+    },
+    "list-separator": ", ",
+    "setting": {
+      "auto": "Angehaltene Bereiche automatisch zurückholen",
+      "auto-hint": "Ein angehaltener Bereich wird zurückgeholt und gebeten weiterzumachen. Du wirst benachrichtigt, wenn einer dich braucht."
+    }
+  },
+  "paneCliSwitch": {
+    "menu": "CLI wechseln…",
+    "title": "CLI wechseln · {name}",
+    "current": "Aktuell: {agent}",
+    "current-chip": "{label} (aktuell)",
+    "how": "{agent} übernimmt im selben Bereich, mit der jüngsten Arbeit als Übergabe. Chats, Zeitpläne und wartende Nachrichten bleiben in diesem Bereich. Startet {agent} nicht, geht das bisherige Gespräch weiter.",
+    "failed": "Die verfügbaren CLIs konnten nicht geladen werden.",
+    "restored": "Der Wechsel hat nicht geklappt ({reason}); zurück bei {agent}.",
+    "refused": "Wechsel nicht möglich: {reason}",
+    "reason": {
+      "busy": "der Bereich ist beschäftigt; gleich noch einmal versuchen",
+      "spawn-failed": "das neue CLI ist nicht gestartet",
+      "not-installed": "dieses CLI ist auf diesem Computer nicht installiert",
+      "same-cli": "der Bereich nutzt dieses CLI bereits",
+      "unknown-account": "Konto nicht gefunden",
+      "in-progress": "dieser Bereich wird bereits gewechselt",
+      "not-open": "der Bereich ist noch nicht geöffnet",
+      "locked": "der Bereich wird neu aufgebaut; gleich noch einmal versuchen",
+      "unsupported": "diese Art Bereich kann das CLI nicht wechseln",
+      "gone": "der Bereich ist geschlossen",
+      "unknown-cli": "dieses CLI gibt es nicht",
+      "generic": "der Wechsel wurde nicht abgeschlossen"
+    }
   }
 }

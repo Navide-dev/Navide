@@ -833,6 +833,31 @@ class Attribution:
                 session_file=session_file,
             )
 
+    def claim_session_for_pane(
+        self, *, vendor: str, pane_id: str, session_id: str, session_file: str = "",
+    ) -> SessionBinding | None:
+        """Claim ``session_id`` for ``pane_id`` on the pane's own word: a hook that
+        fired inside the pane and carried its spawn token. Claude Code can change
+        the session id under a live pane (/login, /clear), and a pane that already
+        claimed a session is never a first-claim candidate again, so nothing else
+        would ever bind the new id. Never takes a session another pane owns;
+        returns None when nothing new was claimed."""
+        if not session_id:
+            return None
+        with self._lock:
+            reg = self._panes.get(pane_id)
+            if reg is None or reg.vendor != vendor or session_id in self._session_owner:
+                return None
+            self._session_owner[session_id] = pane_id
+            reg.claimed_session_ids.add(session_id)
+            binding = SessionBinding(
+                pane_id=pane_id, resume_id=session_id,
+                workspace_path=reg.workspace_path, stage_id=reg.stage_id,
+                session_file=session_file,
+            )
+        log.info("bound %s session=%s → pane=%s via its spawn token", vendor, session_id, pane_id)
+        return binding
+
     def bound_session_ids(self) -> frozenset[str]:
         """Every session id a pane has claimed (the session archive leaves these alone)."""
         with self._lock:

@@ -241,7 +241,23 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.54 Windows E (previous pin 6de42652…): ui_invoke_result
 #: reads back a ui_invoke that timed out, and the ui_invoke description says a
 #: timeout is not a failure. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "651438ee3c74673d50196eb1e739aa99aef9a7893c6878d9110c9f5023c351e6"
+#: Re-pinned for 0.2.55 account names (previous pin a284e17e…): the
+#: cli_usage description documents `accountName` and `accountEmail` on each
+#: per-account snapshot. No other tool changed.
+#: Re-pinned for 0.2.55 agent key access (previous pin 2cda33ef…): the
+#: cli_open_agent description says when an API key account may be opened.
+#: No other tool changed.
+#: Re-pinned for 0.2.55 task routing (previous pin b767341f…): the
+#: stage_define description lists a slot's optional category, model and
+#: effort. No other tool changed.
+#: Re-pinned for 0.2.55 agent default key gate (previous pin bec0d061…): the
+#: cli_open_agent description says a pane opened with no account is refused
+#: on a pane-default key agents may not use. No other tool changed.
+#: Re-pinned for 0.2.55 task routing (previous pin fd0bc29f…): cli_open_agent
+#: takes `category` and its description says how the pick is made, and that a
+#: pane with no account and no pane default is gated on the live login. No
+#: other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "86492d44e5c03d773d664ede0908f160ae28816d7323a327ddd725b392ca6053"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -264,6 +280,12 @@ GROUP_CHAT_CORE_TOOLS = frozenset({"group_list", "group_read", "group_say", "gro
 #: Ask several (0.2.52, arena_tools.py), registered after the group chat tools.
 ARENA_CORE_TOOLS = frozenset({"cli_multi_ask"})
 #: The settings tools (0.2.54, settings_tools.py), registered after cli_multi_ask.
+#: Rebuilding named panes (0.2.55, pane_rebuild_tool.py), registered after the settings tools.
+REBUILD_CORE_TOOLS = frozenset({"cli_rebuild_pane"})
+#: Pane rescue (0.2.55, pane_rescue_tool.py), registered after cli_rebuild_pane.
+RESCUE_CORE_TOOLS = frozenset({"cli_rescue_scan", "cli_rescue_pane"})
+#: Switching a pane to another CLI (0.2.55, pane_cli_tool.py), registered after cli_rebuild_pane.
+SET_CLI_CORE_TOOLS = frozenset({"cli_set_cli"})
 SETTINGS_CORE_TOOLS = frozenset({"settings_list", "settings_get", "settings_set", "settings_reset",
                                  "settings_request_status"})
 #: Core tools added after that digest by plan mcp_614482 (read-only failover state and accounts, account sign-in).
@@ -501,7 +523,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
     added = (B2C_CORE_TOOLS | ACCOUNT_CORE_TOOLS | FORM_CORE_TOOLS | TESTPLACE_CORE_TOOLS | W1_CORE_TOOLS
              | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
              | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
-             | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS)
+             | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS
+             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
     module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -546,7 +569,12 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for the 0.2.54 settings tools (previous pin 2d2d9995…).
 #: Re-pinned for 0.2.54 Windows E (previous pin 73836c68…): ui_invoke_result
 #: and the ui_invoke description, as for MAIN_TOOLS_LIST_SHA256.
-ACP_ON_TOOLS_LIST_SHA256 = "e554d7d57d6ae5e2d4ee68430daed389fe71422ef7c295d1dc5d34ecc0daf612"
+#: Re-pinned with MAIN for 0.2.55 account names (previous pin 4866f89a…).
+#: Re-pinned with MAIN for 0.2.55 agent key access (previous pin 726f0fd4…).
+#: Re-pinned with MAIN for 0.2.55 task routing (previous pin c297ed8c…).
+#: Re-pinned with MAIN for 0.2.55 agent default key gate (previous pin f6413a80…).
+#: Re-pinned with MAIN for 0.2.55 task routing on cli_open_agent (previous pin 20e7816d…).
+ACP_ON_TOOLS_LIST_SHA256 = "0fd4aa26ccd94bad04305ecbb36735d53c1b473f3b7fcb724d4942c70271efb5"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
@@ -557,7 +585,8 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
         added = (B2C_CORE_TOOLS | ACCOUNT_CORE_TOOLS | FORM_CORE_TOOLS | TESTPLACE_CORE_TOOLS | W1_CORE_TOOLS
                  | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
                  | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
-                 | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS)
+                 | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS
+             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
         text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()

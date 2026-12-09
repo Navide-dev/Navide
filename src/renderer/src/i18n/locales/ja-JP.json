@@ -336,6 +336,11 @@
         "effort-malformed": "推論の強度には単一の語を指定してください。空白を含めたり、\"-\" で始めたりすることはできません。",
         "effort-invalid": "\"{agent}\" が受け付ける推論の強度は {accepted} のみです。指定された値は \"{effort}\" です。"
       }
+    },
+    "account": {
+      "label": "アカウント",
+      "follow": "現在のアカウントに従う",
+      "key-option": "{name} · API キー · 従量課金"
     }
   },
   "voice": {
@@ -423,6 +428,7 @@
     "hold-settling": "送信先の状態が安定するのを待っています",
     "hold-composer": "入力欄に前回送信した内容が残っています",
     "hold-model-switch": "送信先のペインはモデルを切り替え中です",
+    "hold-quota": "送信先のペインは利用上限のメニューで止まっています。メニューが閉じてから送信します",
     "hold-pty-blocked": "書き込み済みです。送信先が入力を読み取るのを待っています",
     "hold-remote-ack": "送信済みです。送信先ウィンドウの報告を待っています",
     "hold-cancelling": "取り消し中です。送信先ウィンドウの応答を待っています",
@@ -435,6 +441,7 @@
     "loop-paused-title": "メッセージのループを一時停止しました",
     "loop-paused-body": "{a} と {b} が同じメッセージを送り合い続けました。両者間の繰り返しの内容は {minutes} 分間保留します。",
     "reason-pane-closed": "配信前に送信先のペインが閉じられました",
+    "reason-pane-exited": "送信先のペインの CLI は終了しています。ペインを開き直してから再送してください",
     "reason-dropped": "配信前にログから削除されました",
     "reason-inject-failed": "入力の挿入に失敗しました。送信先の CLI がメッセージを表示しませんでした",
     "reason-inject-timeout": "配信がタイムアウトしました。再試行しても Navide のバックエンドが時間内に応答しませんでした",
@@ -626,6 +633,8 @@
       "clipboard-send-failed": "貼り付けた内容の一部だけが {pane} に届きました。残りは送信中に失われました",
       "clipboard-send-failed-all": "貼り付けた内容が {pane} に届きませんでした。{chars} 文字が送信中に失われました",
       "open-file-failed": "{file} を開けませんでした。エディターが応答しませんでした",
+      "output-lost": "{panes} の出力の一部が表示されませんでした（ウィンドウの受信が追いつきませんでした）。",
+      "output-lost-more": "ほか {count} 個のペイン",
       "unofficial-cli": "「{pane}」の {cli} は公式版ではないため、正しく動作しない可能性があります。",
       "startup-not-found": "{cli} が見つかりません。インストールされているか確認してください。",
       "startup-busy": "システムが混み合っているため、{cli} の起動チェックがタイムアウトしました。少し待ってからもう一度お試しください。",
@@ -709,6 +718,11 @@
       "login-expired-badge": "⚠ ログイン期限切れ",
       "switch-interrupted-badge": "⚠ 切り替えで中断",
       "switch-interrupted-tooltip": "{account} への切り替えで、このペインで実行中だったターンが中断されました。会話は再開済みです。続けるか確認してください。クリックで閉じます。",
+      "account-copied-badge": "{account} にコピーして続行",
+      "account-copied-badge-other": "別のアカウントにコピーして続行",
+      "account-copied-tooltip": "この会話はこのアカウントで続いています。クリックで閉じます。",
+      "account-mismatch-notify-title": "ペインがアカウントの確認で止まっています",
+      "account-mismatch-notify-body": "会話を続けるには、このペインでコピーの選択肢を選んでください。",
       "exit-fault-badge": "⚠ 終了（コード {code}）",
       "exit-fault-tooltip": "CLI が終了コード {code} で終了しました。クラッシュした可能性があります。コードはエラー台帳にも記録されています。",
       "stuck-badge": "⏳ {minutes} 分以上動きなし",
@@ -782,6 +796,7 @@
       "copy": "コピー",
       "copied": "コピーしました",
       "you": "あなた",
+      "open-path": "クリックで開く",
       "truncated": "…（長すぎるため省略しました。全文はターミナルに戻すと見られます）",
       "full": {
         "truncated": "…（長すぎるため、最初の 10 万文字を表示しています）",
@@ -798,6 +813,8 @@
       },
       "input": {
         "placeholder": "CLI へのメッセージ：Enter で送信、⇧↩ で改行",
+        "placeholder-files-commands": "CLI へのメッセージ：{'@'} でファイル参照、/ でコマンド、Enter で送信、⇧↩ で改行",
+        "placeholder-commands": "CLI へのメッセージ：/ でコマンド、Enter で送信、⇧↩ で改行",
         "label": "CLI への入力",
         "closed": "このペインの CLI は終了しているため、入力できません。"
       },
@@ -833,8 +850,42 @@
         "show-less": "折りたたむ",
         "cut": "…（ここで省略 — 全文は Terminal にあります）",
         "running": "実行中…",
-        "image": "添付画像"
+        "image": "添付画像",
+        "summary": {
+          "total": "{count} ステップ",
+          "read": "{count} ファイルを読み取り",
+          "changed": "{count} ファイルを変更",
+          "commands": "{count} コマンドを実行"
+        }
+      },
+      "your-prompt": {
+        "show-all": "全文を表示",
+        "show-all-lines": "全文を表示（{count} 行）",
+        "show-less": "折りたたむ"
+      },
+      "relaunch": {
+        "note": "このターンは Navide の再起動で中断されました。会話は再開済みです。",
+        "resumed-at": "{time} に再開",
+        "continue": "続ける",
+        "continued": "続行済み"
       }
+    },
+    "routing": {
+      "source-global": "設定元：全体の設定",
+      "source-project": "設定元：このプロジェクトの設定",
+      "source-command": "設定元：今回の指示",
+      "pick": "リストの {rank} 番目",
+      "reason": {
+        "no-cli": "インストールされていません",
+        "no-quota": "使用量の上限に達しました",
+        "unknown-account": "アカウントが見つかりません",
+        "account-of-another-cli": "別の CLI のアカウントです",
+        "agents-not-allowed": "この API キーはエージェントに開放されていません",
+        "signed-out": "ログインしていません",
+        "login-pending": "ログインが完了していません",
+        "other": "現在は使えません"
+      },
+      "backup-toast": "「{pane}」（{category}）は {skipped} が使えないため、予備の {cli} で開きました"
     }
   },
   "action": {
@@ -1385,6 +1436,10 @@
           "title": "ループ中に利用枠を使い切ったら、切り替え後すぐに再開する",
           "summary": "ループ中の pane がアカウントを切り替え、リセットを待たずに続行"
         },
+        "general-quota-reset-resume": {
+          "title": "上限が戻ったら自動で続ける",
+          "summary": "上限のリセット後、止まったペインを自動で続ける"
+        },
         "general-account-follow-switch": {
           "title": "Claude アカウントの切り替え時に、固定したペインも一緒に切り替える",
           "summary": "切り替え後や利用枠を使い切ったときに、別アカウントのフォルダーで動くペインをアカウントを替えて会話を再開させます"
@@ -1404,6 +1459,9 @@
         "general-pipeline-limits": {
           "title": "パイプラインの上限",
           "summary": "ループ、再試行、待ち時間、サブパイプラインの階層"
+        },
+        "task-routing": {
+          "summary": "作業の種類ごとに、使う CLI・モデル・アカウントを順番に選びます。"
         }
       },
       "no-results": "一致する設定はありません",
@@ -2564,6 +2622,10 @@
             "agents": {
               "what": "Hermes Agent や OpenClaw などの常駐型 Agent を ID ごとに表示。チャンネル、スケジュール、メモリの場所、起動フラグ",
               "more": "エージェントペインの「エージェント設定…」からも開けます"
+            },
+            "taskRouting": {
+              "what": "作業の種類ごとに使う CLI・モデル・アカウントを順番に指定。すべてのプロジェクト、またはこのプロジェクトだけに適用",
+              "more": "Pipeline のステップも設定でカテゴリを選べます"
             },
             "mcp": {
               "what": "MCP サーバーの追加、有効化、確認",
@@ -7929,12 +7991,12 @@
           "cloud": "クラウドサービスに接続",
           "cloud-desc": "Amazon Bedrock、Google Vertex、Microsoft Foundry。",
           "endpoint": "カスタムエンドポイントに接続",
-          "endpoint-desc": "社内ゲートウェイやその他の互換サービス。",
-          "coming-soon": "近日公開"
+          "endpoint-desc": "社内ゲートウェイやその他の互換サービス。"
         },
         "form": {
           "title": "API キーを貼り付け",
           "billing": "このアカウントは使用量に応じて課金され、サブスクリプションの利用枠は使いません。",
+          "store-unavailable": "このコンピュータには現在キーを保存できないため、保存は失敗します。",
           "name": "名前",
           "key": "API キー",
           "key-new": "新しい API キー",
@@ -7946,7 +8008,11 @@
           "test-ok": "キーは有効です。",
           "test-rejected": "ベンダーがこのキーを拒否しました。",
           "test-unknown": "キーを確認できませんでした。このまま保存することもできます。",
-          "save": "アカウントを保存"
+          "save": "アカウントを保存",
+          "env-disclosure": "この CLI は環境変数からキーを読み取るため、このコンピューターであなたとして動く他のプログラムもこのキーを読み取れます。",
+          "provider": "プロバイダー",
+          "key-ignored-now": "{agent} は別のログイン方法に設定されているため、このキーは使われません。",
+          "key-ignored-scope": "このプロバイダーにはログイン情報があり、そちらが優先されるため、このキーは使われません。"
         },
         "safe": {
           "local": "このコンピューターにのみ保存",
@@ -7964,11 +8030,20 @@
           "use-for-new-panes": "新しいペインで使う",
           "stop-using": "新しいペインでの使用をやめる",
           "switch-hint": "新しいペインはこのアカウントで起動します。開いているペインは再起動すると切り替わります。",
-          "pane-unavailable": "ペインはまだこのアカウントを使用できません。"
+          "pane-unavailable": "ペインはまだこのアカウントを使用できません。",
+          "allow-agents": "エージェントがこのキーでペインを開くことを許可",
+          "allow-agents-hint": "オンにすると、指揮役やエージェントが新しいペインを開くときにこのキーを選べます。料金はこのキーに請求されます。",
+          "offer-use": "「{name}」を保存しました。新しい {agent} ペインでこのキーを使いますか？",
+          "offer-later": "今はしない",
+          "offer-use-confirm": "使う"
         },
         "error": {
           "subscription-token": "これはサブスクリプションのトークンで、API キーではありません。ベンダーのコンソールで API キーを作成してください。",
           "wrong-vendor": "このキーは別のベンダーのものです。",
+          "classic-token": "Copilot ではクラシックトークンは使えません。Copilot Requests 権限付きの細粒度トークンを作成してください。",
+          "not-gemini-key": "Gemini の API キーを貼り付けてください。AIza で始まります。",
+          "not-coding-plan-key": "Coding Plan の API キーを貼り付けてください。sk-sp- で始まります。",
+          "invalid-scope": "このキーを使うプロバイダーを選んでください。",
           "invalid-secret": "API キーではないようです。",
           "invalid-name": "60 文字以内で名前を入力してください。",
           "invalid-reminder": "毎月の予算メモには 0 より大きい金額を入力してください。",
@@ -8023,7 +8098,7 @@
         "agent-switch-pane-queued": "{agent} はペイン {pane} の今のターンが終わったら {to} に移します。理由：{reason}",
         "agent-switch-not-done": "{agent} の待機中の切り替え（{vendor} → {to}）は実行されませんでした（{status}）。",
         "switch-log-title": "アカウント切り替え履歴",
-        "switch-log-hint": "エージェント（cli_account_switch）やチャットのボタンによる、ここでのクリックなしの切り替えです。90 日間保存されます。",
+        "switch-log-hint": "エージェントやチャットのボタンによる、ここでのクリックなしの切り替えです。90 日間保存されます。",
         "switch-log-empty": "切り替えはまだありません。",
         "switch-log-refresh": "更新",
         "switch-log-col-time": "時刻",
@@ -8814,7 +8889,114 @@
     "download-now": "アップデートをダウンロード",
     "later": "後で",
     "restart-confirm-title": "再起動してアップデートをインストールしますか？",
-    "restart-confirm-body": "Navide v{version} をダウンロードしました。インストールを完了するため、アプリを閉じて開き直します。今すぐ再起動しますか？"
+    "restart-confirm-body": "Navide v{version} をダウンロードしました。インストールを完了するため、アプリを閉じて開き直します。今すぐ再起動しますか？",
+    "versions": {
+      "title": "ほかのバージョンをインストール",
+      "loading": "バージョン一覧を取得しています…",
+      "list-failed": "バージョン一覧を取得できませんでした。",
+      "retry": "再試行",
+      "cached": "オフラインのため、前回取得した一覧を表示しています。",
+      "col": {
+        "version": "バージョン",
+        "date": "公開日",
+        "compat": "互換性",
+        "action": "操作"
+      },
+      "current": "使用中",
+      "preview": "プレビュー版",
+      "install": "インストール",
+      "download": "ダウンロード",
+      "not-on-platform": "このプラットフォーム向けはありません",
+      "grade": {
+        "green": "そのまま使えます",
+        "yellow": "一部の機能に影響があります",
+        "red": "古い版のため別のデータを使います",
+        "red-manual": "古い版のため手動でインストール"
+      },
+      "impact": {
+        "relogin-claude": "Claude に再ログインが必要",
+        "finished-schedules-may-rerun": "終了したスケジュールが再実行される可能性"
+      },
+      "show-all": "全 {count} バージョンを表示",
+      "show-recent": "最新の {count} 件だけ表示",
+      "backup-note": "切り替える前に現在のデータを完全にバックアップします。バックアップは 30 日間保存されます。",
+      "backup-synced": "データまたはバックアップがクラウドと同期するフォルダにあるため、バックアップも同期されます。",
+      "open-backups": "バックアップフォルダを開く",
+      "open-backups-failed": "バックアップフォルダを開けませんでした。",
+      "cancel": "キャンセル",
+      "still-usable": "現在のバージョンは変更されていません。そのまま使えます。",
+      "last-failure": "{version} への切り替えは完了しませんでした。元のバージョンとデータは変更されていません。",
+      "last-failure-aside": "{version} への切り替えは完了しませんでした。元のデータの一部がまだ別の場所にあります。「元のデータに戻す」で戻せます。",
+      "last-failure-reattach": "元のデータへの復帰は完了しませんでした。データはまだ別の場所にあります。もう一度お試しください。",
+      "phase": {
+        "backing-up": "データをバックアップしています…",
+        "downloading": "{version} をダウンロード中… {percent}%",
+        "verifying": "ファイルを確認しています…",
+        "separating-data": "別のデータを準備しています…",
+        "installing": "{version} をインストールしています…",
+        "restarting": "まもなく再起動します…",
+        "revealed": "{version} をダウンロードし、ファイルを確認しました。",
+        "cancelled": "キャンセルしました。現在のバージョンは変更されていません。",
+        "cancelling": "キャンセルしています…"
+      },
+      "failure": {
+        "busy": "別のバージョンをインストール中です。",
+        "update-pending": "ダウンロード済みの更新が終了時のインストールを待っています。Navide を再起動して更新を完了するか、「{setting}」をオフにしてから切り替えてください。",
+        "unknown-version": "このバージョンが見つかりません。",
+        "no-installer-for-platform": "このプラットフォーム向けのこのバージョンはありません。",
+        "not-acknowledged": "先に確認のチェックを入れてください。",
+        "insufficient-space": "ディスクの空き容量が足りないため、インストールしませんでした。",
+        "backup-failed": "データをバックアップできなかったため、インストールしませんでした。",
+        "project-database-busy": "プロジェクト「{project}」のデータをバックアップできませんでした。Navide でそのプロジェクトを一度開いてから、もう一度切り替えてください。",
+        "download-failed": "ダウンロードに失敗しました。接続を確認してもう一度お試しください。",
+        "checksum-mismatch": "ダウンロードしたファイルが公式のものと一致しないため、インストールしませんでした。",
+        "separate-data-failed": "別のデータを準備できなかったため、インストールしませんでした。",
+        "install-failed": "インストールに失敗しました。"
+      },
+      "manual": {
+        "title": "{version} を手動でインストール",
+        "saved": "保存先：",
+        "quit": "Navide を終了します。",
+        "deb-run": "ターミナルでダウンロードフォルダに移動し、次を実行します：",
+        "reopen": "Navide をもう一度開きます。",
+        "mac-replace": "ファイルを解凍し、Navide を「アプリケーション」フォルダにドラッグして置き換えます。",
+        "dmg": "dmg を開き、Navide を「アプリケーション」フォルダにドラッグして置き換えます。",
+        "mac-open": "Navide を開きます。macOS にブロックされた場合は「システム設定 › プライバシーとセキュリティ」で「このまま開く」をクリックします。",
+        "exe": "ダウンロードしたインストーラを実行します。"
+      },
+      "dialog": {
+        "title": "{version} をインストールしますか？",
+        "red-title": "{version} は古く、現在のデータと互換性がありません",
+        "download-title": "{version} をダウンロードしますか？",
+        "restart": "インストール後に Navide が再起動します。",
+        "panes": "実行中のペインはすべて中断されます。",
+        "backup": "現在のデータを先に完全にバックアップし、そのまま使い続けます。",
+        "red-kept": "現在のデータはそのまま保持され、削除も変更もされません。",
+        "red-blank": "{version} は空の状態で始まり、現在の設定・アカウント・会話は表示されません。",
+        "red-relogin": "切り替えた後、Claude などのアカウントに再ログインが必要です。",
+        "red-reattach": "新しいバージョンに戻したとき、元のデータをワンクリックで戻せます。{version} の間に追加したデータは別に保存され、統合されません。",
+        "impact": {
+          "relogin-claude": "このバージョンでは Claude アカウントへの再ログインが必要です。",
+          "finished-schedules-may-rerun": "終了したスケジュールが再実行される可能性があります。不要なスケジュールは先に無効にしてください。"
+        },
+        "manual-backup": "先に現在のデータを完全にバックアップします。",
+        "manual-current-data": "このバージョンは手動でインストールし、インストール後は現在のデータをそのまま使います。",
+        "manual-red": "このバージョンは古いため、現在のデータを誤って読んだり壊したりする可能性があります。現在のデータに戻すには、バックアップから復元してください。",
+        "no-auto-update": "新しいバージョンが出たら通知しますが、自動ではインストールしません。",
+        "ack": "理解しました。{version} をインストールします",
+        "cancel": "キャンセル",
+        "ok": "{version} をインストール",
+        "download-ok": "{version} をダウンロード"
+      },
+      "reattach": {
+        "prompt": "{version} の間は別のデータを使っていました。元のデータに戻しますか？",
+        "later": "後で",
+        "ok": "元のデータに戻す",
+        "failed": "データを戻せませんでした。現在のデータは変更されていません。",
+        "kept": "その期間のデータの保存先：",
+        "restarting": "Navide が再起動してデータを戻します。実行中のペインはすべて中断されます。"
+      }
+    }
   },
   "announce": {
     "title": "お知らせ",
@@ -9638,6 +9820,8 @@
     "failover-hint": "CLI アカウントの利用枠が尽きたときの動作です：何もしない、切り替え先のアカウントを表示する（初期設定）、または自動で切り替える（最低 10 分の間隔を空けます）。",
     "failover-loop-title": "ループ中に利用枠を使い切ったら、切り替え後すぐに再開する",
     "failover-loop-hint": "ループ実行中のペインの利用枠が尽きたら、利用枠のあるアカウントに切り替えてすぐ続行します（「自動で切り替える」が必要）。",
+    "quota-reset-resume-title": "上限が戻ったら自動で続ける",
+    "quota-reset-resume-hint": "利用上限で止まったペインは、上限がリセットされると元の作業を続けます。",
     "follow-switch-title": "Claude アカウントの切り替え時に、固定したペインも一緒に切り替える",
     "follow-switch-hint": "アカウント専用のサインインフォルダーで動く Claude ペインを、切り替え時に新しいアカウントへ移して会話を再開します。",
     "failover-mode-off": "無効",
@@ -9673,7 +9857,11 @@
     "failover-unverified": "実際のアカウントでは未検証",
     "failover-platform-unsupported": "このプラットフォームでは非対応",
     "failover-no-adapter": "アカウント切り替えアダプターなし",
-    "failover-audit-degraded": "切り替えの監査記録を書き込めなかったため、書き込めるようになるまで自動切り替えを停止しています。手動での切り替えは引き続き利用できます。"
+    "failover-audit-degraded": "切り替えの監査記録を書き込めなかったため、書き込めるようになるまで自動切り替えを停止しています。手動での切り替えは引き続き利用できます。",
+    "api-key-chip": "API キー",
+    "api-key-chip-tooltip": "このペインは API キーで動いています。料金はこのキーに請求されます。",
+    "key-reopen": "開き直す ›",
+    "key-reopen-tooltip": "{account} でこのペインを開き直し、会話を続けます"
   },
   "onboard": {
     "step": {
@@ -11661,6 +11849,8 @@
     "unpin-body": "追従にすると、ペインを現在のログインで開き直して会話を続けます。終わるのを待つか、今回はスキップするかを選べます。待機中のペインはすぐに切り替わります。",
     "pin-default-refused": "組み込みの既定アカウントには専用フォルダーがないため、固定できません。先に別のアカウントに切り替えてください。",
     "pin-needs-dir-login": "このペインを {account} に固定するには、そのアカウントの専用フォルダーで一度サインインしてください。サインインを開きました。",
+    "pin-released": "{pane} は {account} の使用量上限に達したため、現在ログイン中のアカウントで続行します。",
+    "account-substituted": "{pane}：{requested} はログインしていないため、{account} で実行しています。",
     "fix-children-title": "子ペインを {account} に固定しますか？",
     "fix-children-body": "チェックした Claude の子ペインは {account} の専用フォルダーで開き直し、会話を再開します。以後のアカウント切り替えでは移動しません。空いているものはすぐに、処理中のものはそのターンが終わってから開き直し、中断はしません。",
     "fix-children-parent-follows": "このペイン自体は引き続きアカウント切り替えに追従します。",
@@ -12718,7 +12908,7 @@
       "confirmTitle": "無人実行をオンにする前に",
       "skips": "エージェントは権限確認をスキップします。ツール呼び出しを確認する人はいません。",
       "external": "エージェントは外部の内容を扱い、その内容がエージェントを操ろうとする場合があります。",
-      "scripts": "Guard が止めるのは認識できるコマンドだけです。エージェントがスクリプトを書いてから実行するのは止められません。",
+      "scripts": "Guard は「重大」と判定したコマンドをすぐには拒否しません。コマンドは承認を待ち、誰も応答しないので実行されず、実行全体はこのトリガーの待ち時間（既定 30 分）が過ぎると停止します。Guard が認識できないコマンドはそのまま実行されます。エージェントがスクリプトを書いてから実行する場合も同じです。",
       "hook": "Guard のフックが応答できないときは呼び出しを拒否します。ただし、フックのプロセス自体が強制終了されたり固まったりすると、呼び出しは通ります。",
       "tick": "エージェントが確認なしで外部の内容を処理することを理解しました。"
     },
@@ -13489,7 +13679,11 @@
       "cancel": "キャンセル",
       "done": "「{name}」で {agent} に切り替えました。",
       "done-truncated": "メモリが長かったため、全文をファイルに保存し、新しいペインが読めるようにしました。",
-      "retire-failed": "古いペインを片付けられませんでした。確認が済んだら手動で閉じてください。"
+      "retire-failed": "古いペインを片付けられませんでした。確認が済んだら手動で閉じてください。",
+      "mode-inplace": "このペインで切り替え（おすすめ）",
+      "mode-new": "新しいペインを開く",
+      "how-text-inplace": "{agent} が同じペインで引き継ぎます。最近の作業・職務・メモリをまとめて渡し、チャットとスケジュールはそのままです。{agent} が起動しないときは、元の会話を再開します。",
+      "done-inplace": "同じペインで {agent} に切り替え、引き継ぎを渡しました。"
     },
     "create": {
       "title": "Navide bot を作成",
@@ -13514,7 +13708,7 @@
       "account-default": "CLI の既定のアカウント",
       "machine": "実行するマシン",
       "machine-local": "このコンピューター",
-      "machine-remote-next": "Navide Cloud 上のほかのデバイス（次のバージョン）",
+      "machine-remote-next": "Navide Cloud 上のほかのデバイス",
       "bindings": "紐付け",
       "bindings-later": "Telegram のチャットとスケジュールは、作成後に bot の「紐付け」タブで設定できます。",
       "template": "テンプレート",
@@ -13762,5 +13956,126 @@
     "on": "オン",
     "off": "オフ",
     "auto": "自動"
+  },
+  "taskRouting": {
+    "nav": "タスクの割り当て",
+    "scope": {
+      "global": "すべてのプロジェクト",
+      "project": "このプロジェクト"
+    },
+    "name": "カテゴリ",
+    "hint": "説明",
+    "hint-placeholder": "例：画像や動画",
+    "rank": "第 {rank} 候補",
+    "add-category": "カテゴリを追加",
+    "add-pick": "候補を追加",
+    "customize": "このプロジェクト用に設定",
+    "use-global": "すべてのプロジェクトの設定を使う",
+    "tag-project": "このプロジェクト専用",
+    "tag-global": "すべてのプロジェクト",
+    "move-up": "上へ",
+    "move-down": "下へ",
+    "empty": "カテゴリはまだありません。追加すると、タスクは使える最初の候補から順に選ばれます。",
+    "saved": "保存しました",
+    "no-category": "なし",
+    "error": {
+      "invalid-name": "すべてのカテゴリに名前を付けてください。",
+      "duplicate-name": "カテゴリ名が重複しています。",
+      "invalid-hint": "説明が長すぎます。",
+      "invalid-pick": "モデルまたはアカウントが長すぎます。",
+      "too-many-categories": "カテゴリが多すぎます。",
+      "generic": "保存できませんでした。もう一度お試しください。"
+    }
+  },
+  "pane-check": {
+    "title": "{count} 個のペインが復帰していません",
+    "separator": "：",
+    "problem-exited": "CLI が終了し、再起動できませんでした",
+    "problem-still-starting": "起動が終わりません",
+    "problem-account-dialog": "アカウントの確認画面で止まっています",
+    "problem-limit-menu": "利用上限のメニューで止まっています",
+    "problem-login-expired": "ログインの期限が切れています。もう一度ログインしてください",
+    "problem-wrong-account": "現在のアカウントに切り替わっていません",
+    "problem-queue-stuck": "待機中のメッセージが送れません"
+  },
+  "rescue": {
+    "menu": {
+      "open": "ペインの健康チェック"
+    },
+    "panel": {
+      "title": "ペインの健康チェック",
+      "checking": "確認中…",
+      "check-again": "もう一度確認",
+      "rescue-all": "すべて復帰（{count}）",
+      "all-fine": "止まっているペインはありません。",
+      "show-pane": "このペインを表示",
+      "missed": "届かなかったメッセージ {count} 件",
+      "work-done": "作業は完了しているようです",
+      "keep": "復帰",
+      "close": "閉じる",
+      "rescue": "復帰",
+      "rescuing": "復帰中…",
+      "needs-you": "対応が必要",
+      "waiting": "自然に解消します",
+      "held": "処理が実行中",
+      "failed": "「{name}」を復帰できませんでした：{reason}"
+    },
+    "problem": {
+      "exited": "CLI が終了",
+      "still-starting": "起動中",
+      "account-dialog": "アカウント選択画面",
+      "limit-menu": "使用量上限メニュー",
+      "login-expired": "ログイン期限切れ",
+      "wrong-account": "アカウント違い",
+      "queue-stuck": "メッセージが届かない",
+      "update-prompt": "更新の案内",
+      "trust-folder": "フォルダ信頼の確認",
+      "hung-busy": "長時間出力なし",
+      "quota": "使用量切れ、リセット待ち"
+    },
+    "fail": {
+      "no-conversation": "元の会話が見つかりません",
+      "live-work": "まだ処理が実行中です",
+      "in-progress": "すでに復帰中です",
+      "busy": "現在処理中です",
+      "not-started": "CLI が起動しませんでした",
+      "pane-gone": "ペインはもう開いていません",
+      "generic": "もう一度お試しください"
+    },
+    "handoff": {
+      "resumed": "このペインは止まっていたため復帰しました。中断したところから続けてください。",
+      "intro": "停止中に届かなかったメッセージが {count} 件あります。各 1 回だけ載せています。対応する前にまだ有効か確認し、処理済みのものは飛ばしてください。",
+      "stale": "（古い可能性あり）",
+      "repeated": "（{count} 回送信）"
+    },
+    "list-separator": "、",
+    "setting": {
+      "auto": "止まったペインを自動で復帰",
+      "auto-hint": "ペインが止まると自動で復帰し、続きを頼みます。対応が必要なときは通知します。"
+    }
+  },
+  "paneCliSwitch": {
+    "menu": "CLI を切り替え…",
+    "title": "CLI の切り替え · {name}",
+    "current": "現在：{agent}",
+    "current-chip": "{label}（現在）",
+    "how": "{agent} が同じペインで引き継ぎ、最近の作業をまとめて渡します。チャット・スケジュール・待機中のメッセージはこのペインに残ります。{agent} が起動しないときは、元の会話を再開します。",
+    "failed": "切り替え先の CLI を読み込めませんでした。",
+    "restored": "切り替えできませんでした（{reason}）。元の {agent} に戻しました。",
+    "refused": "切り替えできません：{reason}",
+    "reason": {
+      "busy": "ペインが作業中です。しばらくしてからもう一度お試しください",
+      "spawn-failed": "新しい CLI が起動しませんでした",
+      "not-installed": "このコンピューターにこの CLI がインストールされていません",
+      "same-cli": "ペインはすでにこの CLI を使っています",
+      "unknown-account": "アカウントが見つかりません",
+      "in-progress": "このペインは切り替え中です",
+      "not-open": "ペインがまだ開いていません",
+      "locked": "ペインを再構築中です。しばらくしてからお試しください",
+      "unsupported": "この種類のペインは CLI を切り替えられません",
+      "gone": "ペインは閉じられています",
+      "unknown-cli": "その CLI はありません",
+      "generic": "切り替えが完了しませんでした"
+    }
   }
 }

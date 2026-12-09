@@ -40,6 +40,22 @@ command, however quiet: ``while :; do read x; done`` waits without CPU, and on
 Windows the ``sleep`` of a Git Bash loop is not always in the table. Nothing is
 ever cut off by a count or a timeout: work holds the pane for as long as it
 runs.
+
+Work can also leave the tree (0-2-54_155c0b n17 ①): a job started with
+``nohup`` or ``setsid`` is reparented away, and Windows, which never reparents,
+shows a process whose parent exited with ppid 0. Work a previous probe of the
+pane found below the CLI that is still alive (same pid and start time) and
+still using at least ``ACTIVE_CPU_SHARE`` of a core, or still reading or
+writing at least ``ACTIVE_IO_BYTES_PER_S`` (a slow download, ssh, rsync; see
+``read_io`` for what each platform counts), is still work, with everything
+below it. Being outside the
+tree is not enough on its own: a Windows job has no breakaway, so every daemon
+a tool starts stays in it, and a build server or a credential agent idles
+there for hours. Known daemons (``DAEMON_PROGRAMS``, ``_DAEMON_MARKERS``) never
+count once outside the tree, busy or not. The job's other members are listed as
+alive only. Left uncovered: work that leaves the tree before any probe saw it,
+work outside the tree that waits without CPU, and a pure-builtin loop an
+interactive shell reads from stdin.
 """
 
 from __future__ import annotations
@@ -47,7 +63,7 @@ from __future__ import annotations
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from . import osplat
@@ -70,6 +86,22 @@ _MCP = re.compile(r"mcp", re.IGNORECASE)
 #: ps prints the helper's path unquoted, and it has a space in it.
 _PANE_HELPER_PATH = re.compile(r"(?:^|[\\/])navide-pane(?:\.exe)?(?:\s|$)", re.IGNORECASE)
 
+#: Programs that outlive whatever started them: credential agents, device and
+#: compiler servers, Windows console hosts and error reporting. Outside the
+#: tree they are never the pane's work.
+DAEMON_PROGRAMS = frozenset({
+    "gpg-agent", "keyboxd", "dirmngr", "scdaemon", "ssh-agent", "adb",
+    "vbcscompiler", "conhost", "openconsole", "werfault", "werfaultsecure",
+})
+#: Daemons run by a generic program (java, node, dotnet, git, MSBuild).
+_DAEMON_MARKERS = re.compile(
+    r"fsmonitor--daemon|GradleDaemon|org\.gradle\.launcher\.daemon|kotlin-daemon"
+    r"|[\\/]nx[\\/]src[\\/]daemon[\\/]|A-server\.jar|^bazel\(|VBCSCompiler|/nodeReuse:true"
+    # An unquoted path with a space in it hides the program from program_of.
+    r"|[\\/](?:conhost|openconsole|werfault|werfaultsecure)\.exe\b",
+    re.IGNORECASE,
+)
+
 #: Processes named in an answer, and characters kept of each command line.
 REPORT_LIMIT = 10
 COMMAND_LIMIT = 200
@@ -83,6 +115,29 @@ IdleShell = Callable[[int], bool]
 #: Seconds two CPU readings must be apart before an unchanged reading means
 #: idle: a loop between two iterations is not caught in a narrow window.
 MIN_SAMPLE_GAP_S = 5.0
+#: Share of one core work outside the tree must use, between two readings at
+#: least MIN_SAMPLE_GAP_S apart, to hold the pane. A dev server, watcher or
+#: esbuild service left running wakes on timers and polls: about 0.1-0.5% of a
+#: core while nothing changes. A build, a test run, a download or a recording
+#: uses tens of percent. 1% sits well above the first and far below the
+#: second. Work in the tree keeps the stricter rule (any CPU at all).
+ACTIVE_CPU_SHARE = 0.01
+#: Seconds past which the previous reading of work outside the tree is too old
+#: to judge by. Probes come every 15-60 s while a pane is a candidate; a gap of
+#: 10 minutes is many missed rounds, which in practice is a machine that slept
+#: (Windows' monotonic clock counts sleep), and the CPU spread over that gap
+#: says nothing about now. Such a reading is taken again, as on first sight.
+STALE_READING_S = 600.0
+#: Average bytes a second work outside the tree must read or write between two
+#: readings at least MIN_SAMPLE_GAP_S apart to hold the pane. A rate, not a
+#: per-reading amount, so the answer does not change with how far apart probes
+#: are (15-60 s). Windows counts console and pipe writes, and a dev server's
+#: heartbeat line is a few dozen bytes a minute (well under 1 B/s); the slowest
+#: download, rsync or ssh transfer worth protecting moves tens of KB/s or more.
+#: 4 KiB/s sits far above the first and below the second.
+ACTIVE_IO_BYTES_PER_S = 4096
+#: ``pid -> (create_time, bytes read + written)``, None when it cannot be read.
+IoOf = Callable[[int], "tuple[float, int] | None"]
 
 
 def read_cpu(pid: int) -> tuple[float, float] | None:
@@ -97,6 +152,31 @@ def read_cpu(pid: int) -> tuple[float, float] | None:
         return None
 
 
+def read_io(pid: int) -> tuple[float, int] | None:
+    """A process's start time and the bytes it has read and written.
+
+    What is counted differs by platform. Linux: ``read_chars`` /
+    ``write_chars``, every byte passed through read and write calls, sockets,
+    pipes and terminals included (``read_bytes`` / ``write_bytes`` there count
+    only what reached storage, so a socket would read as idle). Windows:
+    ``read_bytes`` / ``write_bytes``, every read and write the process made,
+    files, network, pipes and console included. Elsewhere without ``*_chars``:
+    ``read_bytes`` / ``write_bytes``. None where io_counters cannot be read:
+    macOS has none, and another user's process denies it."""
+    import psutil
+
+    try:
+        proc = psutil.Process(pid)
+        counters = proc.io_counters()
+        if hasattr(counters, "read_chars") and hasattr(counters, "write_chars"):
+            moved = int(counters.read_chars) + int(counters.write_chars)
+        else:
+            moved = int(counters.read_bytes) + int(counters.write_bytes)
+        return proc.create_time(), moved
+    except (psutil.Error, OSError, AttributeError, NotImplementedError):
+        return None
+
+
 class ShellCpuHistory:
     """The last CPU reading of each shell seen, keyed by pid and start time so
     a recycled pid is a new process, not the old one gone quiet."""
@@ -104,6 +184,7 @@ class ShellCpuHistory:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._seen: dict[tuple[int, float], tuple[float, float]] = {}
+        self._io: dict[tuple[int, float], tuple[int, float]] = {}
         self._lock = threading.Lock()
 
     def idle(self, pid: int, cpu_of: CpuOf) -> bool:
@@ -121,15 +202,108 @@ class ShellCpuHistory:
                 return False
             return now - prev[1] >= MIN_SAMPLE_GAP_S
 
+    def note_io(self, pid: int, io_of: IoOf) -> bool:
+        """Record ``pid``'s IO; True when it moved at least
+        ``ACTIVE_IO_BYTES_PER_S`` on average since a record at least
+        ``MIN_SAMPLE_GAP_S`` old. A record too recent to compare with is kept
+        as the baseline."""
+        reading = io_of(pid)
+        if reading is None:
+            return False
+        key = (pid, reading[0])
+        now = self._clock()
+        with self._lock:
+            prev = self._io.get(key)
+            if prev is not None and now - prev[1] < MIN_SAMPLE_GAP_S:
+                return False
+            self._io[key] = (reading[1], now)
+        if prev is None:
+            return False
+        return (reading[1] - prev[0]) / (now - prev[1]) >= ACTIVE_IO_BYTES_PER_S
+
+    def active(self, pid: int, cpu_of: CpuOf, share: float = ACTIVE_CPU_SHARE, io_of: IoOf | None = None) -> bool:
+        """True when ``pid`` moved bytes at ``ACTIVE_IO_BYTES_PER_S`` or more
+        since the last record (``io_of``), or
+        used at least ``share`` of a core since a reading at least
+        ``MIN_SAMPLE_GAP_S`` old. A reading too recent to tell, one older than
+        ``STALE_READING_S``, an unreadable one or a first sighting: True
+        (work). Without IO readings the CPU alone decides."""
+        moved = io_of is not None and self.note_io(pid, io_of)
+        reading = cpu_of(pid)
+        if reading is None:
+            return True
+        created, cpu = reading
+        now = self._clock()
+        with self._lock:
+            prev = self._seen.get((pid, created))
+            if prev is None:
+                self._seen[(pid, created)] = (cpu, now)
+                return True
+            elapsed = now - prev[1]
+            if elapsed > STALE_READING_S:
+                self._seen[(pid, created)] = (cpu, now)
+                return True
+            if elapsed < MIN_SAMPLE_GAP_S:
+                return True
+            self._seen[(pid, created)] = (cpu, now)
+            return moved or (cpu - prev[0]) / elapsed >= share
+
     def forget_missing(self, live_pids: Any) -> None:
         """Drop readings of processes no longer in the table."""
         with self._lock:
             for key in [k for k in self._seen if k[0] not in live_pids]:
                 del self._seen[key]
+            for key in [k for k in self._io if k[0] not in live_pids]:
+                del self._io[key]
 
 
 #: Shared by the window's probes and the memory auto-reclaim.
 HISTORY = ShellCpuHistory()
+
+
+class WorkHistory:
+    """The work each pane's last probe found, as (pid, start time), so work
+    that has since left the tree is still known for as long as it runs."""
+
+    def __init__(self) -> None:
+        self._seen: dict[str, set[tuple[int, str]]] = {}
+        self._lock = threading.Lock()
+
+    def departed(self, key: str, snap: dict[int, Any]) -> list[int]:
+        """Last round's work still alive: same pid and the same start time."""
+        with self._lock:
+            seen = list(self._seen.get(key, ()))
+        return [pid for pid, start in seen if pid in snap and snap[pid][2] == start]
+
+    def remember(self, key: str, pids: list[int], snap: dict[int, Any]) -> None:
+        found = {(pid, snap[pid][2]) for pid in pids if pid in snap and snap[pid][2]}
+        with self._lock:
+            if found:
+                self._seen[key] = found
+            else:
+                self._seen.pop(key, None)
+
+    def forget(self, key: str) -> None:
+        with self._lock:
+            self._seen.pop(key, None)
+
+    def adopt(self, key: str, former_keys: Iterable[str]) -> None:
+        """Move what was known under a pane's former ids to ``key``: a window
+        reload gave the pane a new id, and its work did not stop."""
+        with self._lock:
+            for former in former_keys:
+                if former and former != key and former in self._seen:
+                    self._seen.setdefault(key, set()).update(self._seen.pop(former))
+
+    def prune(self, live_keys: Any) -> None:
+        """Drop every pane not in ``live_keys`` (closed)."""
+        with self._lock:
+            for key in [k for k in self._seen if k not in live_keys]:
+                del self._seen[key]
+
+
+#: Shared by the window's probes and the memory auto-reclaim.
+WORK = WorkHistory()
 
 
 def _tokens(command: str, limit: int = 4) -> list[str]:
@@ -296,9 +470,16 @@ def _describe(pids: list[int], command_of: CommandOf) -> list[dict[str, Any]]:
     return out
 
 
+def is_daemon(command: str) -> bool:
+    """A process that outlives the job that started it (``DAEMON_PROGRAMS``,
+    ``_DAEMON_MARKERS``)."""
+    return program_of(command) in DAEMON_PROGRAMS or bool(_DAEMON_MARKERS.search(command))
+
+
 def probe(
     root_pids: list[int], *, process_tree: Any = None, snap: dict[int, Any] | None = None,
     cpu_of: CpuOf = read_cpu, history: ShellCpuHistory | None = None,
+    pane_key: str = "", work_history: WorkHistory | None = None, io_of: IoOf = read_io,
 ) -> dict[str, Any]:
     """What the pane whose CLI trees start at ``root_pids`` is running.
 
@@ -308,7 +489,12 @@ def probe(
     ``REPORT_LIMIT`` each, command lines redacted and cut to ``COMMAND_LIMIT``.
     ``work_count`` / ``alive_count`` are the full counts. ``snap`` reuses one
     table read across several panes; ``cpu_of`` and ``history`` (default:
-    ``HISTORY``) tell an idle shell from a working one."""
+    ``HISTORY``) tell an idle shell from a working one. Where the process tree
+    lists a root's job (``job_members``, Windows), members the walk did not
+    reach are listed as alive. With ``pane_key``, ``work_history`` keeps this
+    round's work for the next, which counts any of it still alive outside the
+    tree and still using at least ``ACTIVE_CPU_SHARE`` of a core, known
+    daemons left out."""
     history = history or HISTORY
     tree = process_tree or osplat.process_tree
     if snap is None:
@@ -327,9 +513,38 @@ def probe(
     children = children_map(snap)
     work: list[int] = []
     alive: list[int] = []
+    job_members = getattr(tree, "job_members", None)
+    in_tree = set(roots)
     for root in roots:
+        below = walk_descendants(children, root)
+        in_tree.update(below)
         work += work_pids(root, snap, command_of, lambda pid: history.idle(pid, cpu_of))
-        alive += walk_descendants(children, root)
+        alive += below
+        if job_members is not None:
+            alive += [pid for pid in job_members(root) or [] if pid not in in_tree and pid in snap]
+    if pane_key and work_history is not None:
+        # Quiet this round is not gone: work outside the tree stays known for
+        # as long as it lives, and holds the pane again whenever it uses CPU.
+        known = [
+            pid for pid in work_history.departed(pane_key, snap)
+            if pid not in in_tree and not is_daemon(command_of(pid) or "")
+        ]
+        departed = [pid for pid in known if history.active(pid, cpu_of, io_of=io_of)]
+        for pid in list(departed):
+            departed += [
+                p for p in walk_descendants(children, pid)
+                if p not in in_tree and p not in departed and not is_daemon(command_of(p) or "")
+            ]
+        alive += departed
+        work += departed
+        # A CPU reading of every piece of work, so next round can tell one
+        # that left the tree and went quiet from one still running.
+        for pid in work:
+            history.idle(pid, cpu_of)
+            history.note_io(pid, io_of)
+        work_history.remember(pane_key, work + known, snap)
+    work = list(dict.fromkeys(work))
+    alive = list(dict.fromkeys(alive))
     return {
         "probe_ok": True,
         "work": _describe(work, command_of),
@@ -340,19 +555,45 @@ def probe(
 
 
 def probe_pane(
-    pane_id: str, terminals: Any, *, process_tree: Any = None, snap: dict[int, Any] | None = None,
+    pane_id: str, terminals: Any, *, former_pane_ids: Iterable[str] = (),
+    process_tree: Any = None, snap: dict[int, Any] | None = None,
     cpu_of: CpuOf = read_cpu, history: ShellCpuHistory | None = None,
+    work_history: WorkHistory | None = None, io_of: IoOf = read_io,
 ) -> dict[str, Any]:
     """``probe`` for every live CLI session of one pane (blocking: run it in a
-    thread)."""
-    roots = [
-        s.proc.pid
-        for sid in terminals.live_session_ids_for_pane(pane_id)
-        if (s := terminals.get(sid)) is not None
-    ] if pane_id else []
+    thread), remembering its work across rounds in ``work_history`` (default:
+    ``WORK``).
+
+    A PTY reattached after a window reload keeps the pane id it was created
+    with, while the pane came back under a fresh one. Its former ids come from
+    the alias table (complete across repeated reloads, as in
+    ws_handlers._sweep_pane_ptys) and from ``former_pane_ids``, the ones the
+    window itself knows — the alias table only has them for a pane that
+    registered for messaging."""
+    from . import agent_messaging
+
+    known_ids = list(dict.fromkeys(
+        (pane_id, *agent_messaging.former_ids(pane_id), *former_pane_ids)
+    )) if pane_id else []
+    session_ids = list(dict.fromkeys(
+        sid for known_id in known_ids if known_id
+        for sid in terminals.live_session_ids_for_pane(known_id)
+    ))
+    roots = [s.proc.pid for sid in session_ids if (s := terminals.get(sid)) is not None]
+    (work_history or WORK).adopt(pane_id, known_ids[1:])
     if not roots:
-        return {"probe_ok": False, "work": [], "alive": [], "work_count": 0, "alive_count": 0}
-    return probe(roots, process_tree=process_tree, snap=snap, cpu_of=cpu_of, history=history)
+        # No live session under any of the pane's ids: its CLI has ended, so
+        # nothing below it can be lost. Only a session whose tree cannot be
+        # read (probe) is reported as not sure.
+        (work_history or WORK).forget(pane_id)
+        return {
+            "probe_ok": True, "no_session": True,
+            "work": [], "alive": [], "work_count": 0, "alive_count": 0,
+        }
+    return probe(
+        roots, process_tree=process_tree, snap=snap, cpu_of=cpu_of, history=history,
+        pane_key=pane_id, work_history=work_history or WORK, io_of=io_of,
+    )
 
 
 def describe(processes: list[dict[str, Any]], total: int) -> str:

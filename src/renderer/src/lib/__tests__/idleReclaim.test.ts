@@ -3,10 +3,11 @@ import {
   autoReclaimBlockedBy,
   createReclaimSkipLog,
   idleReclaimSwitchOn,
-  reclaimSkipWorthLogging,
+  reclaimSkipLevel,
   describeReclaimSkip,
   describeProcesses,
   liveWorkHold,
+  idleSweepHeldAfterLoad,
   screenShowsLiveShells,
   type ReclaimProbe,
   IDLE_RECLAIM_DEFAULT_MINUTES,
@@ -19,6 +20,7 @@ import {
   namedReclaimBlockedBy,
   forcedReclaimBlockedBy,
   reclaimBlockedBy,
+  reclaimDraftHeld,
   RECLAIM_NOW_THRESHOLD_MS,
   type ReclaimCandidate,
 } from '../idleReclaim'
@@ -467,7 +469,20 @@ describe('background work keeps a pane from the automatic reclaims', () => {
   it('falls back to the screen only when the tree could not be read', () => {
     expect(liveWorkHold(probe(0, false), 'Baked for 3m 52s · shell still running')).toBe('screen-shells')
     expect(liveWorkHold(null, '  ⏵⏵ bypass permissions on · 2 shells')).toBe('screen-shells')
-    expect(liveWorkHold(null, '> ')).toBeNull()
+  })
+
+  // An unreadable tree is not an empty one (reclaim_guard.py): a reload left
+  // every reattached pane unreadable, and reading that as "nothing running"
+  // reclaimed seven working panes at once — their detached workers with them.
+  // The backend found no live session under the pane's ids: its CLI has ended.
+  it('goes ahead when the pane has no session left', () => {
+    expect(liveWorkHold({ ...probe(0), no_session: true }, '> ')).toBeNull()
+  })
+
+  it('keeps the pane when the tree could not be read, whatever the screen says', () => {
+    expect(liveWorkHold(probe(0, false), '> ')).toBe('probe-unreadable')
+    expect(liveWorkHold(null, '> ')).toBe('probe-unreadable')
+    expect(liveWorkHold(null, '')).toBe('probe-unreadable')
   })
 
   it('recognises the shell hints the CLI prints', () => {
@@ -496,6 +511,28 @@ describe('createReclaimSkipLog', () => {
     expect(log.note('b', 'too-recent')).toBe(true)
   })
 
+  // A busy pane flips between not-idle and too-recent every turn; now that both
+  // are recorded, that flip must not add two entries per turn.
+  it('takes not-idle and too-recent as one reason, a pane in use', () => {
+    const log = createReclaimSkipLog()
+    expect(log.note('a', 'not-idle')).toBe(true)
+    expect(log.note('a', 'too-recent')).toBe(false)
+    expect(log.note('a', 'not-idle')).toBe(false)
+    expect(log.note('a', 'has-draft')).toBe(true)
+    expect(log.note('a', 'too-recent')).toBe(true)
+  })
+
+  // Review M1: a commander pane kept for focus at 5 minutes idle wrote an info
+  // breadcrumb, and that entry took the slot, so at 12 hours idle — the case
+  // n12 is about — the warn never reached the ledger.
+  it('writes the same reason again once it moves from info to warn', () => {
+    const log = createReclaimSkipLog()
+    expect(log.note('a', 'focused', 'info')).toBe(true)
+    expect(log.note('a', 'focused', 'info')).toBe(false)
+    expect(log.note('a', 'focused', 'warn')).toBe(true)
+    expect(log.note('a', 'focused', 'warn')).toBe(false)
+  })
+
   it('forgets a reclaimed pane and prunes closed ones', () => {
     const log = createReclaimSkipLog()
     log.note('a', 'focused')
@@ -515,6 +552,12 @@ describe('describeReclaimSkip', () => {
       .toBe('idle-sweep: kept rB — focused; idle 42 min, threshold 15 min')
     expect(describeReclaimSkip('rB', 'never-touched', 0, 30 * 60_000, now))
       .toBe('idle-sweep: kept rB — never-touched; idle never touched, threshold 30 min')
+  })
+
+  it('names the reclaim that kept it', () => {
+    const now = 100 * 60_000
+    expect(describeReclaimSkip('rB', 'no-resume-id', now - 3 * 60_000, 30 * 60_000, now, 'memory-auto-reclaim'))
+      .toBe('memory-auto-reclaim: kept rB — no-resume-id; idle 3 min, threshold 30 min')
   })
 })
 
@@ -540,21 +583,101 @@ describe('a threshold stored as a JSON number', () => {
   })
 })
 
-// Only a pane quiet past the threshold yet still kept is worth an entry; a pane
-// in use flips through too-recent / not-idle / focused every turn.
-describe('reclaimSkipWorthLogging', () => {
+// Every kept pane leaves a trace (0-2-54_155c0b n12: a pane kept for being in
+// use, or kept before its threshold, left nothing, so "why was it not
+// reclaimed" could not be answered). Only the level differs: a pane quiet past
+// the threshold yet still kept goes to the ledger (warn); a pane in use, or one
+// not yet due, is a breadcrumb (info) in the window's own buffer.
+describe('reclaimSkipLevel', () => {
   const now = 100 * 60_000
   const threshold = 15 * 60_000
 
-  it('logs a pane past the threshold, or never touched, kept for another reason', () => {
-    expect(reclaimSkipWorthLogging('focused', now - 20 * 60_000, threshold, now)).toBe(true)
-    expect(reclaimSkipWorthLogging('has-queued-messages', now - threshold, threshold, now)).toBe(true)
-    expect(reclaimSkipWorthLogging('never-touched', 0, threshold, now)).toBe(true)
+  it('sends a pane past the threshold, or never touched, kept for another reason to the ledger', () => {
+    expect(reclaimSkipLevel('focused', now - 20 * 60_000, threshold, now)).toBe('warn')
+    expect(reclaimSkipLevel('has-queued-messages', now - threshold, threshold, now)).toBe('warn')
+    expect(reclaimSkipLevel('never-touched', 0, threshold, now)).toBe('warn')
   })
 
-  it('does not log a pane in use', () => {
-    expect(reclaimSkipWorthLogging('too-recent', now - 5 * 60_000, threshold, now)).toBe(false)
-    expect(reclaimSkipWorthLogging('not-idle', now - 40 * 60_000, threshold, now)).toBe(false)
-    expect(reclaimSkipWorthLogging('focused', now - 5 * 60_000, threshold, now)).toBe(false)
+  it('still records a pane in use, or not yet due, as a breadcrumb', () => {
+    expect(reclaimSkipLevel('too-recent', now - 5 * 60_000, threshold, now)).toBe('info')
+    expect(reclaimSkipLevel('not-idle', now - 40 * 60_000, threshold, now)).toBe('info')
+    expect(reclaimSkipLevel('focused', now - 5 * 60_000, threshold, now)).toBe('info')
+    expect(reclaimSkipLevel('no-resume-id', now - 5 * 60_000, threshold, now)).toBe('info')
+  })
+})
+
+describe('reclaimDraftHeld — unsent text kept however long ago it was typed', () => {
+  // VM 0.2.55 D11: "draft not sent" typed at 01:47, reclaimed at 02:03:51.
+  // The delivery gate's hasDraft stops counting a minute after the last key,
+  // and the sweep only acts 15+ minutes after it, so the old guard never held.
+  const HOUR = 60 * 60_000
+  const held = (over: Partial<Parameters<typeof reclaimDraftHeld>[0]>): boolean =>
+    reclaimDraftHeld({ draft: '', box: null, navideTypedLast: false, lastKeyAt: NOW - 20 * 60_000, now: NOW, ...over })
+
+  it('holds a tracked draft the input box still shows', () => {
+    expect(held({ draft: 'draft not sent', box: 'draft not sent' })).toBe(true)
+  })
+
+  it('holds a collapsed paste of the user even with nothing tracked', () => {
+    // A multi-line paste ending in a newline leaves the tracker empty and the
+    // box showing only the placeholder.
+    expect(held({ draft: '', box: '[Pasted text #1 +12 lines]' })).toBe(true)
+  })
+
+  it('does not hold a collapsed paste Navide typed', () => {
+    expect(held({ draft: '', box: '[Pasted text #1 +12 lines]', navideTypedLast: true })).toBe(false)
+  })
+
+  it('does not hold an empty box, whatever was tracked', () => {
+    expect(held({ draft: '', box: '' })).toBe(false)
+    expect(held({ draft: 'draft not sent', box: '' })).toBe(false)
+  })
+
+  it('does not hold when the box shows something other than the tracked text', () => {
+    expect(held({ draft: 'draft not sent', box: 'something else entirely' })).toBe(false)
+  })
+
+  it('holds a tracked draft when no input box can be read (other CLIs)', () => {
+    expect(held({ draft: 'draft not sent', box: null })).toBe(true)
+  })
+
+  it('stops holding an unverifiable draft four hours after the last key', () => {
+    expect(held({ draft: 'draft not sent', box: null, lastKeyAt: NOW - 4 * HOUR + 60_000 })).toBe(true)
+    expect(held({ draft: 'draft not sent', box: null, lastKeyAt: NOW - 4 * HOUR })).toBe(false)
+    expect(held({ draft: 'draft not sent', box: null, lastKeyAt: 0 })).toBe(false)
+  })
+
+  it('does not hold a single-key answer the CLI consumed', () => {
+    expect(held({ draft: '1', box: null })).toBe(false)
+    expect(held({ draft: 'y', box: '' })).toBe(false)
+  })
+
+  it('holds a two-character CJK draft', () => {
+    expect(held({ draft: '好的', box: null })).toBe(true)
+    expect(held({ draft: '好的', box: '好的' })).toBe(true)
+  })
+
+  it('keeps a pane idle past the threshold when its draft is still in the box', () => {
+    const pane = idleForHours({ hasDraft: held({ draft: 'draft not sent', box: 'draft not sent' }) })
+    expect(reclaimBlockedBy(pane, THRESHOLD, NOW)).toBe('has-draft')
+    expect(namedReclaimBlockedBy(pane, NOW)).toBe('has-draft')
+  })
+})
+
+// A reload empties everything the window held in memory about its panes — who
+// is mid-turn, who typed what — and dates each reattached pane from its PTY's
+// silence, so every pane quiet for the threshold looked reclaimable on the
+// first round. The timed sweep waits one threshold from the window's load.
+describe('the timed sweep after the window loads', () => {
+  const LOADED = NOW - 60_000
+
+  it('holds for one threshold after the load', () => {
+    expect(idleSweepHeldAfterLoad(LOADED, THRESHOLD, LOADED)).toBe(true)
+    expect(idleSweepHeldAfterLoad(LOADED, THRESHOLD, LOADED + 60_000)).toBe(true)
+    expect(idleSweepHeldAfterLoad(LOADED, THRESHOLD, LOADED + THRESHOLD - 1)).toBe(true)
+  })
+
+  it('runs once a threshold has passed', () => {
+    expect(idleSweepHeldAfterLoad(LOADED, THRESHOLD, LOADED + THRESHOLD)).toBe(false)
   })
 })

@@ -434,3 +434,23 @@ def test_install_and_removal_keep_a_symlinked_settings_file_and_its_mode(tmp_pat
     assert link.is_symlink() and not hooks_present(real)
     assert stat.S_IMODE(os.stat(real).st_mode) == 0o600
     assert json.loads(real.read_text(encoding="utf-8"))["env"] == {"ANTHROPIC_API_KEY": "sk-secret"}
+
+
+def test_claudes_signal_hooks_send_the_panes_spawn_token(tmp_path) -> None:
+    """The Stop hook is how a chat reply leaves a pane. When Claude Code changes the
+    session id under a live pane (/login, /clear) the id names no pane, and only the
+    spawn token in the pane's environment still does."""
+    from agent_team_backend import guard_hooks
+    from agent_team_backend.claude_hooks import install_hooks
+
+    settings_file = tmp_path / "settings.json"
+    port_file = tmp_path / "port"
+    port_file.write_text("1234")
+    install_hooks(str(port_file), settings_file=settings_file)
+
+    hooks = json.loads(settings_file.read_text())["hooks"]
+    stop = [h["command"] for e in hooks["Stop"] for h in e["hooks"] if "kind=stop" in h["command"]]
+    assert stop and all(guard_hooks.PANE_TOKEN_HEADER in c and guard_hooks.PANE_TOKEN_ENV in c
+                        for c in stop)
+    # qwen borrows the builder and keeps its own text.
+    assert guard_hooks.PANE_TOKEN_HEADER not in _build_curl_command(str(port_file), "stop", endpoint="qwen")

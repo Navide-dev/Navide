@@ -5,13 +5,15 @@
 // (folded by default, errors marked, long output clipped), and attached
 // images as the placeholders the terminal prints. A long turn renders its
 // latest STEPS_WINDOW items first, and folded bodies are not rendered at all.
+// Once the turn has ended its steps fold into one line that counts them, a
+// failed call left out in the open; a click shows the list again.
 // Mid-turn words go back to the parent through the #text slot, so they share
 // the reply's styles, link handling and copy buttons.
 import { computed, inject, reactive, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { renderMarkdown, type RenderedMarkdown, type RichStep } from '../lib/richTurns'
-import { STEPS_WINDOW, clipOutput, firstLine, groupSteps, inputText, toolSummary } from '../lib/richSteps'
+import { STEPS_WINDOW, clipOutput, firstLine, groupSteps, inputText, stepsSummary, toolSummary } from '../lib/richSteps'
 import RichLinkText from './RichLinkText.vue'
 import { richTurnsKey } from '../composables/useRichTurns'
 
@@ -21,6 +23,9 @@ const props = defineProps<{
   dropped?: number
   /** The turn is still running: a call with no output yet is in progress. */
   live?: boolean
+  /** A quit cut the turn off: folded, its last call with no output stays in
+   *  view, where it stopped. */
+  cutOff?: boolean
 }>()
 defineSlots<{ text(props: { out: RenderedMarkdown; at: number }): unknown }>()
 const { t } = useI18n()
@@ -44,9 +49,27 @@ function markdown(text: string): RenderedMarkdown {
 }
 
 const items = computed(() => groupSteps(props.steps))
+const unfolded = ref(false)
+const folded = computed(() => !props.live && !unfolded.value && items.value.length > 0)
+const summary = computed(() => {
+  const s = stepsSummary(items.value)
+  const parts = [t('pane.rich.steps.summary.total', s.total)]
+  if (s.read) parts.push(t('pane.rich.steps.summary.read', s.read))
+  if (s.changed) parts.push(t('pane.rich.steps.summary.changed', s.changed))
+  if (s.commands) parts.push(t('pane.rich.steps.summary.commands', s.commands))
+  return parts.join(' · ')
+})
 const showAll = ref(false)
-const hidden = computed(() => (showAll.value ? 0 : Math.max(0, items.value.length - STEPS_WINDOW)))
-const shown = computed(() => (hidden.value ? items.value.slice(hidden.value) : items.value))
+const hidden = computed(() => (showAll.value || folded.value ? 0 : Math.max(0, items.value.length - STEPS_WINDOW)))
+const shown = computed(() => {
+  if (folded.value) {
+    const list = items.value
+    const last = list[list.length - 1]
+    const stopped = props.cutOff && last?.kind === 'tool' && last.call && !last.result ? last : undefined
+    return list.filter((item) => item === stopped || (item.kind === 'tool' && item.result?.is_error))
+  }
+  return hidden.value ? items.value.slice(hidden.value) : items.value
+})
 
 // Attached images: a thumbnail when the log named or carried the file, read
 // on this machine through the backend; the label alone otherwise, as before.
@@ -73,7 +96,19 @@ function toggle(set: Set<string>, key: string): void {
 
 <template>
   <div class="rich-steps" data-testid="rich-steps">
-    <p v-if="dropped" class="rich-steps-note" data-testid="rich-steps-dropped" data-copy-skip>{{ t('pane.rich.steps.dropped') }}</p>
+    <button
+      v-if="!live && items.length"
+      type="button"
+      class="rich-steps-summary"
+      data-testid="rich-steps-summary"
+      data-copy-skip
+      :aria-expanded="!folded"
+      @click="unfolded = !unfolded"
+    >
+      <span class="rich-tool-caret" :class="{ open: !folded }" aria-hidden="true">›</span>
+      <span v-truncate class="rich-steps-summary-text">{{ summary }}</span>
+    </button>
+    <p v-if="dropped && !folded" class="rich-steps-note" data-testid="rich-steps-dropped" data-copy-skip>{{ t('pane.rich.steps.dropped') }}</p>
     <button
       v-if="hidden"
       type="button"
@@ -199,6 +234,30 @@ function toggle(set: Set<string>, key: string): void {
   font-size: var(--font-2xs);
   padding: 0 8px;
   cursor: pointer;
+}
+.rich-steps-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.rich-steps-summary:hover { background: var(--bg-muted); color: var(--text-primary); }
+.rich-steps-summary:focus-visible { outline: 1px solid var(--accent-focus); outline-offset: -1px; }
+.rich-steps-summary-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .rich-steps-more:hover { border-color: var(--accent-focus); color: var(--text-primary); }
 .rich-step-words {

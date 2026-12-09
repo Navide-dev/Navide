@@ -107,11 +107,13 @@ import {
 import { CLI_AGENT_SPECS } from '@navide/plugin-shell'
 import { useQuotaFailover, type FailoverMode } from '../composables/useQuotaFailover'
 import { LOOP_FAILOVER_RESUME_SETTING_KEY } from '../lib/loopFailoverResume'
+import { QUOTA_RESET_RESUME_SETTING_KEY } from '../lib/quotaResetResume'
 import { FOLLOW_SWITCH_AGENT, setAccountFollowSwitch, useAccountFollowSwitchFlag } from '../lib/accountFollowSwitch'
 import { accountLabel, DEFAULT_PROFILE_ID } from '../lib/accountLabel'
 import { platformId } from '../../../shared/osplat'
 import { useUpdater } from '../composables/useUpdater'
 import { updateStages } from '../lib/updaterStages'
+import InstallVersionSection from './settings/InstallVersionSection.vue'
 import type { UpdateChannel } from '../../../shared/updater'
 import {
   CHECK_FAILURE_THRESHOLD_RANGE,
@@ -167,6 +169,7 @@ import type { AgentIdentitySummary } from '../lib/agentIdentity'
 import SecurityPane from './settings/SecurityPane.vue'
 import AppLockPane from './settings/AppLockPane.vue'
 import WebhooksPane from './settings/WebhooksPane.vue'
+import TaskRoutingTable from './settings/TaskRoutingTable.vue'
 import LocalAccountsPane, { type LocalAccountsTarget } from './settings/LocalAccountsPane.vue'
 import NavideCloudMark from './NavideCloudMark.vue'
 import SettingsNavItem from './settings/SettingsNavItem.vue'
@@ -284,7 +287,7 @@ const reclaimNowSize = computed(() => formatBytes(props.reclaimableNowBytes ?? 0
 /** Active high-risk credential findings, shown as the nav badge. */
 const credentialsHighCount = ref(0)
 
-type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'localAccounts' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents'
+type Tab = 'webhooks' | 'mcp' | 'skills' | 'credentials' | 'prompts' | 'memory' | 'analyzer' | 'cliAgents' | 'cliExtensions' | 'general' | 'cross-device' | 'updates' | 'appearance' | 'language' | 'statusBadges' | 'layout' | 'notifications' | 'voice' | 'appLock' | 'accounts' | 'localAccounts' | 'extensions' | 'marketplace' | 'disclosureOverview' | 'keybindings' | 'channels' | 'security' | 'help' | 'agents' | 'taskRouting'
 
 /** Topics inside the Help tab — read-only reference material, no settings. */
 type HelpTopic =
@@ -1259,6 +1262,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     keywords: 'webhook webhooks trigger http github hmac tunnel pipeline 觸發 外部 簽章',
   },
   {
+    id: 'task-routing',
+    tab: 'taskRouting',
+    section: 'taskRouting',
+    title: t('taskRouting.nav'),
+    group: t('settings.nav.group.accountsAgents'),
+    summary: t('settings.search.item.task-routing.summary'),
+    keywords: 'task routing category categories cli model effort account order 任務 分配 類別 模型 帳號 順位',
+  },
+  {
     id: 'local-accounts',
     tab: 'localAccounts',
     section: 'localAccounts',
@@ -1376,6 +1388,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     keywords: 'loop quota exhausted account switch failover auto resume continue 迴圈 額度 耗盡 切換 帳號 自動 繼續 接續',
   },
   {
+    id: 'general-quota-reset-resume',
+    tab: 'general',
+    section: 'general-quota-reset-resume',
+    title: t('settings.search.item.general-quota-reset-resume.title'),
+    group: t('settings.nav.group.general'),
+    summary: t('settings.search.item.general-quota-reset-resume.summary'),
+    keywords: 'quota limit reset resume continue usage 額度 用完 重置 恢復 自動 繼續 接續',
+  },
+  {
     id: 'general-account-follow-switch',
     tab: 'general',
     section: 'general-account-follow-switch',
@@ -1383,6 +1404,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     group: t('settings.nav.group.general'),
     summary: t('settings.search.item.general-account-follow-switch.summary'),
     keywords: 'pinned pane account switch claude quota resume folder 固定 帳號 切換 額度 接回 資料夾',
+  },
+  {
+    id: 'general-pane-rescue',
+    tab: 'general',
+    section: 'general-pane-rescue',
+    title: t('rescue.setting.auto'),
+    group: t('settings.nav.group.general'),
+    summary: t('rescue.setting.auto-hint'),
+    keywords: 'pane stopped stuck exited rescue bring back health check 分格 停住 卡住 退出 急救 接回 健檢',
   },
   {
     id: 'accounts',
@@ -1880,11 +1910,22 @@ const loopFailoverResumeModel = ref(settingsGet<boolean>(LOOP_FAILOVER_RESUME_SE
 function onLoopFailoverResumeChange(): void {
   settingsSet(LOOP_FAILOVER_RESUME_SETTING_KEY, loopFailoverResumeModel.value)
 }
+// A pane the usage limit stopped carries on once the quota is back. Default on.
+const quotaResetResumeModel = ref(settingsGet<boolean>(QUOTA_RESET_RESUME_SETTING_KEY, true) !== false)
+function onQuotaResetResumeChange(): void {
+  settingsSet(QUOTA_RESET_RESUME_SETTING_KEY, quotaResetResumeModel.value)
+}
 // Opt-in: a claude switch offers to move the panes pinned to another account's
 // own config dir, and an out-of-quota pane offers "switch account and resume".
 const accountFollowSwitchModel = ref(useAccountFollowSwitchFlag().value)
 function onAccountFollowSwitchChange(): void {
   setAccountFollowSwitch(accountFollowSwitchModel.value)
+}
+// The rescue watch (App.vue sweepPanesForRescue): stopped panes are brought
+// back on their own. Default on.
+const paneRescueAutoModel = ref(settingsGet<boolean>('agentTeam.paneRescue.auto', true) !== false)
+function onPaneRescueAutoChange(): void {
+  settingsSet('agentTeam.paneRescue.auto', paneRescueAutoModel.value)
 }
 interface FailoverCapabilityRow {
   agentKey: string
@@ -2116,6 +2157,9 @@ const settingsScopeNotes: Record<SettingsTab, { scope: SettingsScope; storage: k
   cliAgents: { scope: 'userWorkspace', storage: 'localStorage' },
   // Agent identities (name, colour, last session) in the ui settings store.
   agents: { scope: 'user', storage: 'localStorage' },
+  // The all-projects table is in the ui settings store, a project's own
+  // rows in that workspace's navide.db.
+  taskRouting: { scope: 'userWorkspace', storage: 'mainProcess' },
   // Each CLI's own files, read in place; the cards show their paths.
   cliExtensions: { scope: 'user', storage: 'cliFiles' },
   general: { scope: 'user', storage: 'localStorage' },
@@ -3280,6 +3324,11 @@ watch(activeTab, (tab) => {
               <SettingsNavItem :label="$t('settings.nav.agents')" :active="activeTab === 'agents'" data-testid="settings-nav-agents" @select="activeTab = 'agents'">
                 <template #icon>
                   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="6" r="3"/><path d="M3 13.5c.8-2.2 2.7-3.3 5-3.3s4.2 1.1 5 3.3"/><path d="M12.2 2.2l.5 1 1 .5-1 .5-.5 1-.5-1-1-.5 1-.5Z"/></svg>
+                </template>
+              </SettingsNavItem>
+              <SettingsNavItem :label="$t('taskRouting.nav')" :active="activeTab === 'taskRouting'" data-testid="settings-nav-task-routing" @select="activeTab = 'taskRouting'">
+                <template #icon>
+                  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8h4"/><path d="M6.5 8c1.5 0 2-4.5 4-4.5h3"/><path d="M6.5 8c1.5 0 2 4.5 4 4.5h3"/><path d="M12 2l1.5 1.5L12 5M12 11l1.5 1.5L12 14"/></svg>
                 </template>
               </SettingsNavItem>
               <SettingsNavItem :label="$t('settings.nav.analyzer')" :active="activeTab === 'analyzer'" @select="activeTab = 'analyzer'">
@@ -4568,6 +4617,20 @@ watch(activeTab, (tab) => {
                 </template>
               </SettingRow>
               <SettingRow
+                data-settings-section="general-quota-reset-resume"
+                :title="$t('usage.quota-reset-resume-title')"
+                :description="$t('usage.quota-reset-resume-hint')"
+              >
+                <template #control>
+                  <ToggleSwitch
+                    v-model="quotaResetResumeModel"
+                    data-testid="quota-reset-resume"
+                    :aria-label="$t('usage.quota-reset-resume-title')"
+                    @update:modelValue="onQuotaResetResumeChange"
+                  />
+                </template>
+              </SettingRow>
+              <SettingRow
                 data-settings-section="general-account-follow-switch"
                 :title="$t('usage.follow-switch-title')"
                 :description="$t('usage.follow-switch-hint')"
@@ -4608,6 +4671,20 @@ watch(activeTab, (tab) => {
                   </tbody>
                 </table>
               </div>
+              <SettingRow
+                data-settings-section="general-pane-rescue"
+                :title="$t('rescue.setting.auto')"
+                :description="$t('rescue.setting.auto-hint')"
+              >
+                <template #control>
+                  <ToggleSwitch
+                    v-model="paneRescueAutoModel"
+                    data-testid="pane-rescue-auto"
+                    :aria-label="$t('rescue.setting.auto')"
+                    @update:modelValue="onPaneRescueAutoChange"
+                  />
+                </template>
+              </SettingRow>
 
               <SettingRow
                 v-if="isDev"
@@ -5161,6 +5238,8 @@ watch(activeTab, (tab) => {
               </SettingRow>
             </SettingsCard>
           </SettingsSection>
+
+          <InstallVersionSection v-if="activeTab === 'updates'" />
         </div>
 
         <!-- ══ APPEARANCE TAB ══ -->
@@ -5474,6 +5553,11 @@ watch(activeTab, (tab) => {
             @rename="(id, name) => emit('agent-rename', id, name)"
             @go-tab="(tab) => (activeTab = tab)"
           />
+        </div>
+
+        <div v-show="activeTab === 'taskRouting'" class="s-body s-body--wide task-routing-body" data-settings-section="taskRouting">
+          <h1 class="s-page-title">{{ $t('taskRouting.nav') }}</h1>
+          <TaskRoutingTable v-if="activeTab === 'taskRouting'" :backend="props.backend" :workspace-path="props.workspacePath" :accounts="props.cliProfilesApi" />
         </div>
 
         <div v-show="activeTab === 'channels'" class="s-body channels-body" data-settings-section="channels">
@@ -6290,6 +6374,7 @@ watch(activeTab, (tab) => {
 .voice-body { overflow-y: auto; padding: 18px 22px; }
 .channels-body { overflow-y: auto; padding: 18px 22px; }
 .agents-body { overflow-y: auto; padding: 18px 22px; }
+.task-routing-body { overflow-y: auto; padding: 18px 22px; }
 .security-body { overflow-y: auto; padding: 18px 22px; }
 .webhooks-body { overflow-y: auto; padding: 18px 22px; }
 /* Same reason: a scrolling list of status rows needs the gutter and its own

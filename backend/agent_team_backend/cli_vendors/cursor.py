@@ -81,6 +81,7 @@ from ..log_readers.base import (
     user_prompt_text,
 )
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
+from .base import API_KEY_ENV, ApiKeyDelivery
 from .base import (
     PlatformInstall,
     AccountSwitchSpec,
@@ -860,6 +861,7 @@ SPEC = VendorSpec(
     # Restart, then ``cursor-agent --resume=<uuid>``.
     slot_file="credential.json",
     identity_from_secret=identity_from_secret,
+    api_key=ApiKeyDelivery(method=API_KEY_ENV, env_vars=("CURSOR_API_KEY",)),
     account_switch=AccountSwitchSpec(
         auth_scope="cursor",
         method="restart",

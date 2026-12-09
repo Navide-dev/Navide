@@ -18,6 +18,11 @@ const LOCALES = localesIn(localeDirs[0])
 
 // Keys that are meant to be plurals (called with a count).
 const PLURAL_KEYS = [
+  'pane.rich.steps.summary.total',
+  'pane.rich.steps.summary.read',
+  'pane.rich.steps.summary.changed',
+  'pane.rich.steps.summary.commands',
+  'pane.rich.your-prompt.show-all-lines',
   'plans.share.days',
   'settings.credentials.banner-high',
   'settings.cliAgents.chip.accounts',
@@ -59,6 +64,7 @@ const PLURAL_KEYS = [
   'pane.terminal.session-resumed',
   'pane.terminal.session-resume-failed',
   'pane.terminal.idle-reclaimed',
+  'pane.terminal.output-lost-more',
   'pane.terminal.rebuild-busy-skipped-batch',
   'pane.terminal.rebuild-running-confirm-body-batch',
   'pane.terminal.rebuild-batch-confirm-body',

@@ -653,6 +653,14 @@ class TerminalService:
         # was logged; cleared once the buffer has fully drained so the next
         # overflow reports again.
         self._out_dropped: dict[str, int] = {}
+        # Total bytes dropped in the current overflow episode.  Unlike
+        # _out_dropped, which the log mirror zeroes once it marked the gap,
+        # this runs to the episode's end, where it is logged and announced.
+        self._drop_episode: dict[str, int] = {}
+        # Bytes of the flush a drain (or a resize barrier) is sending that the
+        # window has not taken yet, the frame on the wire included.  With
+        # _out_buf_bytes it is what output_backlog_bytes reports.
+        self._unsent_in_flight: dict[str, int] = {}
         # Per-session pending INPUT bytes not yet accepted by the non-blocking
         # PTY master (EAGAIN / partial write). Drained via add_writer.
         self._in_buffers: dict[str, bytearray] = {}    # session_id -> pending bytes
@@ -1317,8 +1325,13 @@ class TerminalService:
             # its debounce timer may already have fired into nothing.  (A
             # waiting barrier re-acquires on its next turn, so the lock reads
             # free here; the drain this starts is what it will wait on.)
-            if not session.closed and not lock.locked() and self._out_buffers.get(session.id):
-                self._flush_output(session)
+            if not session.closed and not lock.locked():
+                if self._out_buffers.get(session.id):
+                    self._flush_output(session)
+                elif session.id not in self._drain_tasks:
+                    # Everything went out: an overflow episode ends here too.
+                    self._out_dropped.pop(session.id, None)
+                    self._end_drop_episode(session)
 
     async def _drain_output_behind_barrier(self, session: TerminalSession) -> None:
         if session.closed:
@@ -1377,16 +1390,61 @@ class TerminalService:
         """Send one flush's payload in pieces, giving up on the rest of it when
         a piece is not taken within _DRAIN_PIECE_TIMEOUT_S."""
         pieces = self._split_chunks(combined)
-        for i, piece in enumerate(pieces):
-            if await self._emit_frame(session, piece):
-                continue
+        unsent = len(combined)
+        self._unsent_in_flight[session.id] = unsent
+        piece = b""
+        try:
+            for piece in pieces:
+                taken = await self._emit_frame(session, piece)
+                # Taken or not, this frame is out of our hands: an untaken one
+                # is still on the wire (_emit_frame never cancels a send).
+                unsent -= len(piece)
+                self._unsent_in_flight[session.id] = unsent
+                if taken:
+                    continue
+                log.warning(
+                    "pty output drain stalled session=%s agent=%s waited=%.0fs "
+                    "dropped=%d bytes (window not taking output)",
+                    session.id, session.agent_key, _DRAIN_PIECE_TIMEOUT_S, unsent,
+                )
+                self._announce_output_lost(session, unsent)
+                return
+        except asyncio.CancelledError:
+            # _close cancelled the drain mid-frame: that frame still goes out,
+            # what it had not sent yet is dropped.
+            self._announce_output_lost(session, unsent - len(piece))
+            raise
+        finally:
+            self._unsent_in_flight.pop(session.id, None)
+
+    def _end_drop_episode(self, session: TerminalSession, extra: int = 0) -> None:
+        """Close the session's overflow episode: log its total (the start
+        warning only names the first drop) and tell the window.  `extra` is
+        output discarded along with the episode's end (a close mid-drain)."""
+        total = self._drop_episode.pop(session.id, 0)
+        if total:
             log.warning(
-                "pty output drain stalled session=%s agent=%s waited=%.0fs "
-                "dropped=%d bytes (window not taking output)",
-                session.id, session.agent_key, _DRAIN_PIECE_TIMEOUT_S,
-                sum(len(p) for p in pieces[i + 1:]),
+                "pty output drop episode ended session=%s agent=%s total=%d bytes",
+                session.id, session.agent_key, total,
             )
-            return
+        self._announce_output_lost(session, total + extra)
+
+    def _announce_output_lost(self, session: TerminalSession, nbytes: int) -> None:
+        """Tell the window that `nbytes` of this session's output will never
+        reach it, so the pane can say so instead of silently showing less."""
+        if nbytes > 0:
+            self._emit_session_event(session, "terminal.output_lost", {"bytes": nbytes})
+
+    def output_backlog_bytes(self, pane_id: str) -> int:
+        """Output a pane's PTYs produced that the window has not taken yet:
+        buffered here, or in a drain still on the wire.  A turn end reports it
+        so the window can tell the turn's own late output from new work."""
+        if not pane_id:
+            return 0
+        return sum(
+            self._out_buf_bytes.get(sid, 0) + self._unsent_in_flight.get(sid, 0)
+            for sid in self.live_session_ids_for_pane(pane_id)
+        )
 
     async def _emit_frame(self, session: TerminalSession, piece: bytes) -> bool:
         """Send one output frame; False when the window has not taken it
@@ -1510,15 +1568,22 @@ class TerminalService:
             task.add_done_callback(self._on_graceful_kill_done)
             return
 
+        # force asks for the pane to be gone, not for the CLI to lose its last
+        # turn: the first signal is the soft one either way and _escalate_kill
+        # SIGKILLs whatever is left after the grace, as the graceful path
+        # does. A pane rebuilt with force resumes the very transcript this
+        # SIGTERM lets the CLI finish. (On Windows both map to termination;
+        # see osplat.spec.ProcessTree.)
+        first_force = False
         log.info(
             "terminal kill: path=legacy session=%s pane=%s vendor=%s "
-            "signal=%s grace=%.1fs",
+            "signal=SIGTERM grace=%.1fs force=%s",
             session.id, session.pane_id, session.agent_key,
-            "SIGKILL" if force else "SIGTERM", _KILL_ESCALATION_GRACE_S,
+            _KILL_ESCALATION_GRACE_S, force,
         )
         try:
             pgid = osplat.process_tree.group_of(session.proc.pid)
-            osplat.process_tree.kill_group(pgid, force=force)
+            osplat.process_tree.kill_group(pgid, force=first_force)
         except ProcessLookupError:
             # Group already gone — closing the PTY master HUPs the child, so
             # it often dies before the SIGTERM lands. The escalation task
@@ -1531,7 +1596,7 @@ class TerminalService:
             # first hear about this as the SIGHUP from the close below and lose
             # the chance to flush the transcript that resume depends on.
             try:
-                osplat.process_tree.kill_group(fg_pgid, force=force)
+                osplat.process_tree.kill_group(fg_pgid, force=first_force)
             except (ProcessLookupError, PermissionError):
                 pass
 
@@ -1543,7 +1608,7 @@ class TerminalService:
         self._loop.create_task(
             self._escalate_kill(
                 session, pgid, _KILL_ESCALATION_GRACE_S, descendants=descendants,
-                fg_pgid=fg_pgid,
+                fg_pgid=fg_pgid, wait_fg_group=True,
             )
         )
 
@@ -1723,12 +1788,23 @@ class TerminalService:
         descendants: dict[int, str] | None = None,
         reaped: asyncio.Event | None = None,
         fg_pgid: int = 0,
+        wait_fg_group: bool = False,
     ) -> None:
         deadline = self._loop.time() + grace
+
+        def _still_running() -> bool:
+            if session.proc.poll() is None:
+                return True
+            # The shell dies at once (SIGTERM, or the SIGHUP from the closed
+            # master) while the CLI in its own foreground group may still be
+            # in its SIGTERM handler flushing the transcript. Ending the grace
+            # with the shell SIGKILLed that CLI ~50ms after the SIGTERM.
+            return wait_fg_group and _fg_group_in_session(fg_pgid, session.proc.pid)
+
         # ASYNC110 suppressed: bounded poll (<= grace) with awaited sleeps —
         # the loop is never blocked, and there is no event source for
         # child-exit here.
-        while session.proc.poll() is None and self._loop.time() < deadline:  # noqa: ASYNC110
+        while _still_running() and self._loop.time() < deadline:  # noqa: ASYNC110
             await asyncio.sleep(0.05)
         escalated = session.proc.poll() is None and pgid > 0
         log.info(
@@ -1926,6 +2002,14 @@ class TerminalService:
             # master is open: the SIGKILL round below needs it too.
             fg_pgid = session.handle.foreground_group()
             targets.append((session, pgid, fg_pgid if fg_pgid != pgid else 0))
+
+        def _running(session: TerminalSession, fg_pgid: int) -> bool:
+            # The CLI's own group counts: a shell that exits on the SIGTERM
+            # would otherwise end the wait while the CLI is still flushing.
+            return session.proc.poll() is None or _fg_group_in_session(
+                fg_pgid, session.proc.pid
+            )
+
         # SIGTERM in waves (see _SHUTDOWN_WAVE_SIZE): each wave's CLIs run
         # their exit hooks before the next wave starts, unless the wave is
         # slower than the gap. Sessions already signalled keep their grace
@@ -1937,7 +2021,7 @@ class TerminalService:
                 previous = targets[start - _SHUTDOWN_WAVE_SIZE:start]
                 # ASYNC110 suppressed: bounded poll with awaited sleeps.
                 while (  # noqa: ASYNC110
-                    any(s.proc.poll() is None for s, _, _ in previous)
+                    any(_running(s, fg) for s, _, fg in previous)
                     and self._loop.time() < gap_end
                 ):
                     await asyncio.sleep(0.05)
@@ -1971,7 +2055,7 @@ class TerminalService:
         deadline = self._loop.time() + effective
         # ASYNC110 suppressed: bounded poll with awaited sleeps, as above.
         while (  # noqa: ASYNC110
-            any(s.proc.poll() is None for s, _, _ in targets)
+            any(_running(s, fg) for s, _, fg in targets)
             and self._loop.time() < deadline
         ):
             await asyncio.sleep(0.05)
@@ -2105,12 +2189,13 @@ class TerminalService:
                 buf_size -= len(old)
                 dropped += len(old)
             self._out_buf_bytes[session.id] = buf_size
-            if session.id not in self._out_dropped:
+            if session.id not in self._drop_episode:
                 log.warning(
                     "pty output dropped session=%s agent=%s bytes=%d (ws not draining)",
                     session.id, session.agent_key, dropped,
                 )
             self._out_dropped[session.id] = self._out_dropped.get(session.id, 0) + dropped
+            self._drop_episode[session.id] = self._drop_episode.get(session.id, 0) + dropped
         elif buf_size >= _BUF_CAP:
             # Cancel the pending debounce timer and flush now to avoid OOM.
             existing = self._out_handles.pop(session.id, None)
@@ -2232,6 +2317,7 @@ class TerminalService:
         chunks = self._out_buffers.pop(session.id, None)
         if not chunks:
             self._out_dropped.pop(session.id, None)
+            self._end_drop_episode(session)
             return
         combined = b"".join(chunks)
 
@@ -2303,8 +2389,9 @@ class TerminalService:
                     # already be reused), so no further pause/resume — drop
                     # whatever was deferred to us.
                     self._out_buffers.pop(session.id, None)
-                    self._out_buf_bytes.pop(session.id, None)
+                    deferred = self._out_buf_bytes.pop(session.id, None) or 0
                     self._out_dropped.pop(session.id, None)
+                    self._end_drop_episode(session, deferred)
                     return
                 # Output that arrived while this drain was on the wire is
                 # still buffered (flushes defer to the in-flight drain).  Under
@@ -2318,6 +2405,7 @@ class TerminalService:
                 else:
                     # Fully drained: the next overflow is a new episode.
                     self._out_dropped.pop(session.id, None)
+                    self._end_drop_episode(session)
 
         self._drain_tasks[session.id] = self._loop.create_task(_drain())
 

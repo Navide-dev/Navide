@@ -9,6 +9,8 @@ turn", which are indistinguishable on the PTY.
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -331,6 +333,34 @@ def test_stop_hook_records_pane_activity_so_wait_idle_sees_it(
         app_module._pane_activity.clear()
 
 
+def test_stop_failure_hook_ends_a_working_turn(client: TestClient, events: list[dict], monkeypatch) -> None:
+    """A usage limit fires StopFailure, never Stop: the pane must stop reading
+    as working, or an account switch waits on it for good (12-06)."""
+    app_module._pane_activity.clear()
+    monkeypatch.setattr(
+        app_module.attribution, "pane_for_session", lambda _sid: ("pl", "/ws/alpha", "")
+    )
+    try:
+        client.post(
+            "/hooks/claude",
+            headers={"X-Agent-Team-Event": "pre_tool_use"},
+            json={"session_id": "s-1", "cwd": "/ws/alpha", "tool_name": "Bash"},
+        )
+        assert app_module._pane_activity["pl"]["event_type"] == "agent_active"
+        response = client.post(
+            "/hooks/claude",
+            headers={"X-Agent-Team-Event": "stop_failure"},
+            json={"session_id": "s-1", "cwd": "/ws/alpha", "error": "rate_limit"},
+        )
+        assert response.status_code == 200
+        assert app_module._pane_activity["pl"]["event_type"] == "turn_complete"
+        last = [e for e in events if e["type"] == "agent.activity"][-1]["payload"]
+        assert last["event_type"] == "turn_complete"
+        assert last["detail"] == "hook:stop_failure"
+    finally:
+        app_module._pane_activity.clear()
+
+
 def test_stop_hook_does_not_blank_the_turn_text_the_log_reader_recorded(stepped_wall, 
     client: TestClient, events: list[dict], monkeypatch
 ) -> None:
@@ -550,12 +580,13 @@ def test_kiro_stop_hook_names_its_pane_by_the_spawn_token(
         app_module._pane_activity.clear()
 
 
-@pytest.mark.parametrize("vendor", ["claude", "copilot", "qwen"])
+@pytest.mark.parametrize("vendor", ["copilot", "qwen"])
 def test_the_spawn_token_does_not_name_a_pane_for_the_other_hook_vendors(
     vendor: str, client: TestClient, events: list[dict], monkeypatch
 ) -> None:
-    """claude and copilot hooks send the same token header. Their turn ends
-    still wait for the log path to attribute the session, as before."""
+    """copilot and qwen hooks may send the same token header. Their turn ends
+    still wait for the log path to attribute the session, as before. (claude's
+    is covered below: its session id can change under a live pane.)"""
     from agent_team_backend import guard_hooks
 
     app_module._pane_activity.clear()
@@ -1115,5 +1146,197 @@ def test_a_log_end_of_an_earlier_turn_does_not_mark_the_hooks_text_posted(steppe
     try:
         _post(client, "stop", last_assistant_message="reply two")
         assert seen == [("pw", "reply two", False)]
+    finally:
+        app_module._pane_activity.clear()
+
+
+def test_a_turn_end_reports_the_output_still_on_its_way(
+    client: TestClient, events: list[dict], monkeypatch
+) -> None:
+    """Under load the turn's last output can sit in the backend behind the
+    turn end. The broadcast says how much, so the window does not take that
+    late output for new work (0.2.55 B5)."""
+    from types import SimpleNamespace
+
+    app_module._pane_activity.clear()
+    monkeypatch.setattr(
+        app_module.attribution, "pane_for_session", lambda _sid: ("pb", "/ws/alpha", "")
+    )
+    monkeypatch.setattr(
+        app_module, "_TERMINALS",
+        SimpleNamespace(output_backlog_bytes=lambda pane: 4321 if pane == "pb" else 0),
+    )
+    try:
+        client.post(
+            "/hooks/claude",
+            headers={"X-Agent-Team-Event": "pre_tool_use"},
+            json={"session_id": "s-1", "cwd": "/ws/alpha", "tool_name": "Bash"},
+        )
+        client.post(
+            "/hooks/claude",
+            headers={"X-Agent-Team-Event": "stop"},
+            json={"session_id": "s-1", "cwd": "/ws/alpha"},
+        )
+        active, done = [e["payload"] for e in events if e["type"] == "agent.activity"]
+        assert done["event_type"] == "turn_complete"
+        assert done["output_backlog_bytes"] == 4321
+        assert "output_backlog_bytes" not in active
+    finally:
+        app_module._pane_activity.clear()
+
+
+# --- a claude session id that changed under a live pane (/login, /clear …) ---------
+#
+# 2026-12-09: a pane launched with --resume <old> ran /login; Claude Code went on
+# writing a NEW session id. Nothing claimed it for the pane, so every Stop hook
+# after that resolved no pane and the chat never got its MSG-block replies.
+
+_MSG_REPLY = "---MSG-START--- to: telegram:alice re: host:mcp:abc\nhere you go\n---MSG-END---"
+
+
+@pytest.fixture()
+def rotated(monkeypatch, tmp_path):
+    """A real Attribution with claude pane "pw" registered under session "old-sid",
+    the pane's live PTY carrying spawn token "tok", and session persistence captured."""
+    from agent_team_backend.log_readers.attribution import Attribution
+
+    fresh = Attribution(list(app_module.attribution._readers.values()),
+                        workspaces_path=tmp_path / "workspace-associations.json")
+    fresh.register_pane("pw", vendor="claude", cwd="/ws/alpha", workspace_path="/ws/alpha",
+                        explicit_session_id="old-sid", defer_baseline=True)
+    monkeypatch.setattr(app_module, "attribution", fresh)
+    _token_pane(monkeypatch, "pw", "tok")
+    persisted: list[tuple] = []
+    monkeypatch.setattr(app_module.project_store, "record_detected_session",
+                        lambda ws, *, pane_id, session_id: persisted.append((ws, pane_id, session_id))
+                        or SimpleNamespace(ui_spawn_history=None))
+    monkeypatch.setattr(app_module.spawn_history_store, "patch_entry", lambda *a, **k: None)
+    monkeypatch.setattr(app_module, "track_live_session", lambda **_k: None)
+    app_module._pane_activity.clear()
+    yield SimpleNamespace(attribution=fresh, persisted=persisted)
+    app_module._pane_activity.clear()
+
+
+def _rotated_post(client: TestClient, kind: str, token: str = "tok", **body):
+    from agent_team_backend import guard_hooks
+
+    headers = {"X-Agent-Team-Event": kind}
+    if token:
+        headers[guard_hooks.PANE_TOKEN_HEADER] = token
+    return client.post("/hooks/claude", headers=headers,
+                       json={"session_id": "new-sid", "cwd": "/ws/alpha", **body})
+
+
+def test_a_claude_stop_hook_after_the_session_id_changed_still_reaches_the_chat(
+    client: TestClient, events: list[dict], monkeypatch, rotated
+) -> None:
+    seen = _reply_listener(monkeypatch)
+    # Compaction moved the pane's CLI to a new id: its SessionStart claims it.
+    resp = _rotated_post(client, "session_start", hook_event_name="SessionStart", source="compact",
+                         transcript_path="/home/.claude/projects/-ws-alpha/new-sid.jsonl")
+    assert resp.status_code == 200 and resp.json() == {"ok": True}
+    assert seen == [] and "pw" not in app_module._pane_activity  # not a turn event
+    resp = _rotated_post(client, "stop", last_assistant_message=_MSG_REPLY,
+                         transcript_path="/home/.claude/projects/-ws-alpha/new-sid.jsonl")
+    assert resp.status_code == 200
+    # The MSG block reaches the chat listeners for the pane it came from.
+    assert seen == [("pw", _MSG_REPLY, False)]
+    assert app_module._pane_activity["pw"]["event_type"] == "turn_complete"
+    # And the new id is the pane's from now on: the log reader and every later
+    # hook find it without the token, and a restore resumes the new id.
+    assert rotated.attribution.pane_for_session("new-sid")[0] == "pw"
+    assert rotated.persisted == [("/ws/alpha", "pw", "new-sid")]
+    detected = [e["payload"] for e in events if e["type"] == "session.detected"]
+    assert detected and detected[0]["session_id"] == "new-sid" and detected[0]["pane_id"] == "pw"
+
+
+def test_a_wrong_or_missing_token_claims_nothing(
+    client: TestClient, events: list[dict], monkeypatch, rotated
+) -> None:
+    seen = _reply_listener(monkeypatch)
+    for token in ("wrong", ""):
+        _rotated_post(client, "session_start", token=token, hook_event_name="SessionStart", source="clear")
+        _rotated_post(client, "stop", token=token, last_assistant_message=_MSG_REPLY)
+    assert seen == []
+    assert rotated.attribution.pane_for_session("new-sid") == (None, None, None)
+    assert rotated.persisted == []
+
+
+def test_the_token_never_takes_a_session_another_pane_owns(
+    client: TestClient, events: list[dict], monkeypatch, rotated
+) -> None:
+    rotated.attribution.register_pane("other", vendor="claude", cwd="/ws/alpha",
+                                      workspace_path="/ws/alpha",
+                                      explicit_session_id="new-sid", defer_baseline=True)
+    seen = _reply_listener(monkeypatch)
+    _rotated_post(client, "session_start", hook_event_name="SessionStart", source="resume")
+    _rotated_post(client, "stop", last_assistant_message="the other pane's turn")
+    # The session's owner answers, as before; the token does not move it.
+    assert seen == [("other", "the other pane's turn", False)]
+    assert rotated.attribution.pane_for_session("new-sid")[0] == "other"
+    assert rotated.persisted == []
+
+
+def test_a_claude_p_the_agent_runs_in_its_pane_is_never_taken_for_the_pane(
+    client: TestClient, events: list[dict], monkeypatch, rotated
+) -> None:
+    """A `claude -p` run from the pane's shell inherits the pane's spawn token. Its
+    session starts fresh and its Stop hook is its own: neither may claim its id
+    for the pane, move the pane's resume id, or reach the pane's chat."""
+    seen = _reply_listener(monkeypatch)
+    _rotated_post(client, "session_start", hook_event_name="SessionStart", source="startup")
+    _rotated_post(client, "stop", last_assistant_message=_MSG_REPLY)
+    assert seen == []
+    assert rotated.attribution.pane_for_session("new-sid") == (None, None, None)
+    assert rotated.attribution.pane_for_session("old-sid")[0] == "pw"
+    assert rotated.persisted == []
+    assert not [e for e in events if e["type"] == "session.detected"]
+
+
+def test_a_stop_hook_hands_over_the_msg_blocks_its_turn_wrote_earlier(
+    client: TestClient, events: list[dict], monkeypatch, tmp_path
+) -> None:
+    """The hook carries only the turn's final message; an MSG block written before
+    it is read back from the transcript for the chat channel to take."""
+    import json as _json
+
+    early = "---MSG-START--- to: telegram:alice\nback online\n---MSG-END---"
+    transcript = tmp_path / "s-1.jsonl"
+    transcript.write_text("".join(_json.dumps(r) + "\n" for r in [
+        {"type": "user", "message": {"role": "user", "content": "are you back?"}},
+        {"type": "assistant", "message": {"stop_reason": "tool_use", "content": [{"type": "text", "text": early}]}},
+        {"type": "assistant", "message": {"stop_reason": "end_turn", "content": [{"type": "text", "text": "standing by"}]}},
+    ]), encoding="utf-8")
+    app_module._pane_activity.clear()
+    monkeypatch.setattr(app_module, "_hook_turn_msgs", {})
+    monkeypatch.setattr(app_module.attribution, "pane_for_session", lambda _sid: ("pw", "/ws/alpha", ""))
+    taken: list[str] = []
+    monkeypatch.setattr(app_module, "hook_reply_listeners",
+                        [lambda p, t, e: taken.append(app_module.take_hook_turn_msgs(p))])
+    try:
+        _post(client, "stop", last_assistant_message="standing by", transcript_path=str(transcript))
+        assert taken == [early]
+        assert app_module._hook_turn_msgs == {}
+        # A turn that ended without words: its earlier blocks are the reply itself.
+        wordless = tmp_path / "s-2.jsonl"
+        wordless.write_text("".join(_json.dumps(r) + "\n" for r in [
+            {"type": "user", "message": {"role": "user", "content": "are you back?"}},
+            {"type": "assistant", "message": {"stop_reason": "tool_use", "content": [{"type": "text", "text": early}]}},
+            {"type": "assistant", "message": {"stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": "."}]}},
+        ]), encoding="utf-8")
+        seen: list[str] = []
+        monkeypatch.setattr(app_module, "hook_reply_listeners", [lambda p, t, e: seen.append(t)])
+        _post(client, "stop", last_assistant_message="", transcript_path=str(wordless))
+        # The listeners get the turn's own (empty) text, so arena and group chat see a
+        # textless turn, not raw MSG blocks as the pane's answer; the chat channel takes
+        # the blocks addressed to it.
+        assert seen == [""] and app_module._hook_turn_msgs == {"pw": early}
+        app_module._hook_turn_msgs.clear()
+        monkeypatch.setattr(app_module, "hook_reply_listeners",
+                            [lambda p, t, e: taken.append(app_module.take_hook_turn_msgs(p))])
+        # A turn with no earlier block leaves nothing behind for the next one to take.
+        taken.clear()
+        _post(client, "stop", last_assistant_message="old turn done", transcript_path=str(tmp_path / "none.jsonl"))
+        assert taken == [""]
     finally:
         app_module._pane_activity.clear()

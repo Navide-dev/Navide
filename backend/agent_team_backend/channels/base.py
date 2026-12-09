@@ -202,11 +202,13 @@ class ChannelAuthError(Exception):
 
 
 class ChannelSendError(Exception):
-    """A send failed. ``retryable`` is true only when the request provably did not go out."""
+    """A send failed. ``retryable`` is true only when the request provably did not go out.
+    ``retry_after``: seconds the platform asked to wait before the next try (a rate limit)."""
 
-    def __init__(self, message: str, *, retryable: bool = False) -> None:
+    def __init__(self, message: str, *, retryable: bool = False, retry_after: float | None = None) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.retry_after = retry_after
 
 
 def backoff_delay(attempt: int, rand: float) -> float:

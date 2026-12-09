@@ -8,7 +8,8 @@ import { FOLLOW_SWITCH_AGENT } from './accountFollowSwitch'
  * bindings (the rebuild hands its identity to the replacement). A pane that
  * was mid-turn loses that turn; it is told apart so the user hears about it —
  * the badge, the toast and the bound chats — instead of finding a half-done
- * answer later.
+ * answer later. A pane the usage limit had stopped is told to carry on once it
+ * is back, as an automatic switch's restart already does.
  */
 export interface SwitchRestartDeps {
   /** A turn is running in the pane right now. */
@@ -25,6 +26,16 @@ export interface SwitchRestartDeps {
   ) => Promise<string | undefined>
   /** Called once per pane whose running turn the restart cut off. */
   interrupted: (newPaneId: string, previousPaneId: string) => void
+  /** The pane is stopped at its usage limit (the limit menu, or the limit
+   *  sentence lit) right now. Optional: callers without it never continue. */
+  atLimit?: (paneId: string) => boolean
+  /** Called once per pane the usage limit had stopped, after it came back on
+   *  the new account: tell it (and whoever opened it) to carry on. */
+  resumedFromLimit?: (newPaneId: string, previousPaneId: string) => void
+  /** Called as soon as a pane the usage limit had stopped has its
+   *  replacement, before the resumed CLI repaints its history: that repaint
+   *  shows the old limit banner again, which is not the new account's. */
+  replacedAtLimit?: (newPaneId: string, previousPaneId: string) => void
 }
 
 export async function restartPaneForAccountSwitch(
@@ -34,15 +45,20 @@ export async function restartPaneForAccountSwitch(
 ): Promise<string | undefined> {
   const claude = agentKey === FOLLOW_SWITCH_AGENT
   const wasRunning = claude && deps.running(paneId)
+  const wasAtLimit = claude && (deps.atLimit?.(paneId) ?? false)
   let replacement: string | null = null
   const failure = await deps.rebuild(paneId, {
     suppressBusyToast: true,
     forceWhenRunning: true,
     ...(claude ? { preserveScrollback: true } : {}),
     ...(wasRunning ? { offerContinue: true } : {}),
-    onReplaced: (id) => { replacement = id },
+    onReplaced: (id) => {
+      replacement = id
+      if (wasAtLimit) deps.replacedAtLimit?.(id, paneId)
+    },
   })
   if (failure === undefined && wasRunning && replacement) deps.interrupted(replacement, paneId)
+  if (failure === undefined && wasAtLimit) deps.resumedFromLimit?.(replacement ?? paneId, paneId)
   return failure
 }
 

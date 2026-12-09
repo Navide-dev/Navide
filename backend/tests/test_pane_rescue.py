@@ -1,0 +1,134 @@
+"""Pane rescue records and notices (plan_c798c5 C3)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import stat
+
+import pytest
+
+from agent_team_backend import pane_rescue
+
+
+@pytest.fixture(autouse=True)
+def _data_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path))
+    sent: dict[str, list] = {"commander": [], "chats": []}
+
+    async def to_commander(pane_id: str, text: str) -> None:
+        sent["commander"].append((pane_id, text))
+
+    async def to_chats(text: str, pane_id: str, workspace_path: str) -> None:
+        sent["chats"].append((pane_id, text))
+
+    monkeypatch.setattr(pane_rescue, "_send_to_commander", to_commander)
+    monkeypatch.setattr(pane_rescue, "_send_to_chats", to_chats)
+    monkeypatch.setattr(pane_rescue, "_language", lambda: _async("zh-TW"))
+    monkeypatch.setattr(pane_rescue, "_last_notice", {})
+    return sent
+
+
+async def _async(value):
+    return value
+
+
+def _entry(**over):
+    base = {
+        "at": 1_000, "trigger": "auto", "pane_id": "p1", "new_pane_id": None, "name": "發版準備-0255-續",
+        "workspace_path": "/w", "agent_key": "claude", "problems": ["exited"], "problems_text": "CLI 已退出",
+        "done": ["reopen"], "needs_user": [], "suggest_close": False, "missed_sent": 2, "ok": True, "reason": None,
+    }
+    base.update(over)
+    return base
+
+
+def test_every_rescue_is_kept_and_read_back_newest_first(tmp_path):
+    asyncio.run(pane_rescue.record(_entry(at=1)))
+    asyncio.run(pane_rescue.record(_entry(at=2, pane_id="p2", trigger="manual")))
+    rows = pane_rescue.recent()
+    assert [r["pane_id"] for r in rows] == ["p2", "p1"]
+    path = tmp_path / pane_rescue.LOG_NAME
+    if os.name != "nt":  # NTFS has no mode bits
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert json.loads(path.read_text(encoding="utf-8").splitlines()[0])["name"] == "發版準備-0255-續"
+
+
+def test_recent_filters_by_workspace():
+    asyncio.run(pane_rescue.record(_entry(workspace_path="/a")))
+    asyncio.run(pane_rescue.record(_entry(workspace_path="/b")))
+    assert [r["workspace_path"] for r in pane_rescue.recent(workspace_path="/a")] == ["/a"]
+
+
+def test_an_automatic_rescue_tells_the_commander_and_the_chats(_data_dir):
+    asyncio.run(pane_rescue.record(_entry()))
+    assert len(_data_dir["commander"]) == 1 and len(_data_dir["chats"]) == 1
+    text = _data_dir["chats"][0][1]
+    assert "發版準備-0255-續" in text and "CLI 已退出" in text and "2" in text
+
+
+def test_one_pane_is_told_about_once_a_minute(_data_dir):
+    asyncio.run(pane_rescue.record(_entry()))
+    asyncio.run(pane_rescue.record(_entry()))
+    assert len(_data_dir["commander"]) == 1 and len(_data_dir["chats"]) == 1
+    assert len(pane_rescue.recent()) == 2
+
+
+def test_a_click_is_only_kept(_data_dir):
+    asyncio.run(pane_rescue.record(_entry(trigger="manual")))
+    asyncio.run(pane_rescue.record(_entry(trigger="agent")))
+    assert _data_dir["commander"] == [] and _data_dir["chats"] == []
+
+
+@pytest.mark.parametrize("over,key_word", [
+    ({"ok": False, "done": [], "reason": "spawn-failed"}, "沒有成功"),
+    ({"ok": False, "done": [], "needs_user": ["login-expired"], "problems_text": "登入過期"}, "需要你處理"),
+    ({"done": [], "suggest_close": True, "missed_sent": 0}, "已完成"),
+])
+def test_the_notice_says_what_happened(_data_dir, over, key_word):
+    asyncio.run(pane_rescue.record(_entry(**over)))
+    assert key_word in _data_dir["chats"][0][1]
+
+
+def test_the_log_is_trimmed_when_it_grows(monkeypatch, tmp_path):
+    monkeypatch.setattr(pane_rescue, "MAX_BYTES", 2_000)
+    for i in range(40):
+        asyncio.run(pane_rescue.record(_entry(at=i, trigger="manual")))
+    assert (tmp_path / pane_rescue.LOG_NAME).stat().st_size <= 2_000
+    assert pane_rescue.recent(limit=1)[0]["at"] == 39
+
+
+def test_a_rebuilt_pane_cannot_dodge_the_gap_by_its_new_id(_data_dir):
+    asyncio.run(pane_rescue.record(_entry(pane_id="p1", new_pane_id="p2")))
+    asyncio.run(pane_rescue.record(_entry(pane_id="p2", new_pane_id="p3")))
+    assert len(_data_dir["commander"]) == 1
+
+
+def test_old_gaps_are_dropped(_data_dir, monkeypatch):
+    asyncio.run(pane_rescue.record(_entry(name="a")))
+    clock = pane_rescue.time.monotonic() + pane_rescue.NOTICE_GAP_S + 1
+    monkeypatch.setattr(pane_rescue.time, "monotonic", lambda: clock)
+    asyncio.run(pane_rescue.record(_entry(name="b")))
+    assert list(pane_rescue._last_notice) == ["/w\u0000b"]
+
+
+def test_who_asked_for_it_is_kept(_data_dir):
+    asyncio.run(pane_rescue.record(_entry(trigger="agent", by="Navide指揮")))
+    assert pane_rescue.recent()[0]["by"] == "Navide指揮"
+
+
+async def test_only_a_main_window_may_record_a_rescue(_data_dir):
+    from tests.test_settings_ws_integration import _request, _session
+
+    refused = await _request(_session(), "pane_rescue.record", _entry())
+    assert refused["error"]["code"] == "FORBIDDEN"
+    assert pane_rescue.recent() == [] and _data_dir["commander"] == []
+
+    window = _session()
+    window.navide_window = True
+    window.ui_bus_ready = True
+    window.window_id = "win-a-00000001"
+    kept = await _request(window, "pane_rescue.record", _entry())
+    assert kept["payload"]["ok"] is True
+    assert len(pane_rescue.recent()) == 1

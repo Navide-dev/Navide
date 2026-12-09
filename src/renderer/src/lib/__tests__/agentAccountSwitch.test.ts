@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   agentFacingAccountName,
   planAgentAccountSwitch,
+  chatPress,
   runAgentAccountSwitch,
   switchRequester,
   type AgentAccountSwitchAccounts,
@@ -83,9 +84,18 @@ describe('switchRequester', () => {
   })
 })
 
+describe('chatPress', () => {
+  it('is a chat button, never an agent or an unnamed request', () => {
+    expect(chatPress({ requester: { source: 'telegram', name: 'telegram:me' } })).toBe(true)
+    expect(chatPress({ requester: { source: 'mcp', name: 'builder' } })).toBe(false)
+    expect(chatPress({})).toBe(false)
+  })
+})
+
 describe('runAgentAccountSwitch', () => {
   function deps(over: { result?: SetDefaultResult; busy?: number } = {}) {
     const calls: Array<[string, string | null]> = []
+    const asClick: Array<boolean | undefined> = []
     const settled: Array<Record<string, unknown>> = []
     let busy = over.busy ?? 0
     const queue = createAccountSwitchQueue({ setTimer: () => 0, clearTimer: () => undefined })
@@ -93,6 +103,7 @@ describe('runAgentAccountSwitch', () => {
       accounts: accounts(),
       switchAccount: async (agentKey, profileId, opts) => {
         calls.push([agentKey, profileId])
+        asClick.push(opts.unattended.asClick)
         if (over.result) return over.result
         // The handler's PANES_RUNNING branch: the unattended hook answers.
         return (await opts.unattended.restartRunning(1)) ? { ok: true } : { ok: false, code: 'PANES_RUNNING' }
@@ -101,7 +112,7 @@ describe('runAgentAccountSwitch', () => {
       queue,
       onSettled: (outcome) => settled.push(outcome),
     }
-    return { d, calls, settled, queue, setBusy: (n: number) => { busy = n } }
+    return { d, calls, asClick, settled, queue, setBusy: (n: number) => { busy = n } }
   }
   const args = { agentKey: 'claude', profileId: 'p-b', reason: 'quota ran out' }
 
@@ -126,6 +137,15 @@ describe('runAgentAccountSwitch', () => {
     expect((await runAgentAccountSwitch({ ...args, profileId: 'p-a' }, d)).status).toBe('already-active')
     expect((await runAgentAccountSwitch({ ...args, expectedFrom: 'p-c' }, d)).status).toBe('stale')
     expect(calls).toEqual([])
+  })
+
+  it('a chat press switches now even with busy panes, as the confirmed click', async () => {
+    const { d, calls, asClick, queue } = deps({ busy: 2 })
+    const chat = { ...args, requester: { source: 'telegram', name: 'telegram:me' } }
+    expect(await runAgentAccountSwitch(chat, d)).toEqual({ status: 'switched', from: 'Account 1', to: 'Work', fromProfileId: 'p-a' })
+    expect(calls).toEqual([['claude', 'p-b']])
+    expect(asClick).toEqual([true])
+    expect(queue.size).toBe(0)
   })
 
   it('queues behind busy panes and runs once they are idle', async () => {

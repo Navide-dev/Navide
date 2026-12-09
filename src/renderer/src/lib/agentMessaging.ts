@@ -387,6 +387,12 @@ export function hasReplyRoute(ev: { origin?: string; from_pane_id?: string; from
   return !!ev.from_pane_id || isExternalDelivery(ev)
 }
 
+/** Added to a message revived after an App restart (useAgentMessaging
+ *  requeueRestored): its `queued` status may have been written before the
+ *  delivery that already happened was, so it may be a second copy. */
+export const RESTORED_DELIVERY_NOTE =
+  '（Navide：這則訊息在 App 重開前排隊中，可能已經送達過一次；請先確認是否已處理，避免重複執行）'
+
 /** The reply hint for a sender hasReplyRoute() says no MSG block can reach. */
 export const LAST_OUTPUT_REPLY_HINT =
   '（呼叫方沒有回信管道，不要用 MSG 區塊回覆：直接把回覆輸出在這個回合的最後；呼叫方會讀取你的最後輸出）'
@@ -475,12 +481,14 @@ export function neutralizeExternalBoundary(content: string): string {
 export function renderEnvelope(
   sender: string,
   content: string,
-  opts: { includeReplyHint?: boolean; correlationId?: string; external?: boolean; noReplyRoute?: boolean } = {},
+  opts: { includeReplyHint?: boolean; correlationId?: string; external?: boolean; noReplyRoute?: boolean; restored?: boolean } = {},
 ): string {
   const body = sanitizeMessageContent(content)
   const lines = opts.external
     ? [`${MSG_ENVELOPE_PREFIX} ${sender}`, EXTERNAL_CONTENT_START, neutralizeExternalBoundary(body), EXTERNAL_CONTENT_END]
     : [`${MSG_ENVELOPE_PREFIX} ${sender}`, body]
+  // Outside the fence: Navide's own word, not the sender's.
+  if (opts.restored) lines.push(RESTORED_DELIVERY_NOTE)
   if (opts.includeReplyHint !== false && opts.noReplyRoute) {
     lines.push(lastOutputReplyHint(opts.correlationId))
   } else if (opts.includeReplyHint !== false) {
@@ -834,6 +842,38 @@ export function messagingGateStatus(
  * still not a new turn: markAgentTurnStart ignores records in its settle
  * window, and a person typing has already cleared the STOP before theirs.
  */
+/**
+ * Whether an agent_active record is history a restore replayed, not work: a
+ * pane a relaunch resumed after its turn was cut off (`resumedAt`, when that
+ * resume started) gets its transcript's recent tail broadcast again by the
+ * backend, and the dead turn's records carry no turn end. Written before the
+ * resumed CLI started, they cannot be its work. A record without a time of its
+ * own (a hook) and every record of a pane no relaunch resumed still count.
+ */
+export function isReplayedBeforeResume(timestamp: string | undefined, resumedAt: number | undefined): boolean {
+  if (!resumedAt || !timestamp) return false
+  const at = Date.parse(timestamp)
+  return !Number.isNaN(at) && at < resumedAt
+}
+
+/**
+ * The resume time replays are judged against (isReplayedBeforeResume), for a
+ * pane on this machine only: a remote container or SSH host stamps its records
+ * by its own clock, which may drift from ours. Not for cursor either: its store
+ * has no time per record, so the backend stamps a whole pass with meta.json's
+ * time. A relaunch does replay cursor records (the watcher restores the read
+ * position from its checkpoint, so those written between the last poll and
+ * the quit come through), but they carry that pass time, not their own, and a
+ * resume that rewrites meta.json moves it past the cutoff: the filter would
+ * judge them by the wrong time either way.
+ */
+export function relaunchReplayCutoff(
+  pane: { relaunchInterrupted?: { resumedAt: number }; remote?: unknown; sshRemote?: unknown; agentKey?: string } | undefined,
+): number | undefined {
+  if (!pane || pane.remote || pane.sshRemote || pane.agentKey === 'cursor') return undefined
+  return pane.relaunchInterrupted?.resumedAt
+}
+
 export function agentTurnActivityAt(timestamp: string | undefined, now: number): number {
   const at = timestamp ? Date.parse(timestamp) : NaN
   return Number.isNaN(at) ? now : at

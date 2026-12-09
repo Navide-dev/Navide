@@ -97,10 +97,30 @@ import time
 from pathlib import Path
 
 from .base import ExtensionsSource, ExtensionsSpec  # noqa: F401
+from .base import API_KEY_ENV, ApiKeyDelivery, KeyHome
 from .base import AccountSwitchSpec, Dep, VendorSpec
 
 MCODE_BUILD_ENV = "prod"
 MCODE_REGIONS = ("cn", "en")
+
+
+def _mcode_key_config(user: str | None, key: str, scope: str | None) -> str:
+    """A key pane's ``config.yaml``: the user's, running on the MiniMax API
+    key. mcode 0.4.12 reads the key only from here (``minimax_api.apiKey``,
+    picked by ``minimaxModelSource``); ``provider set-minimax-key`` writes
+    exactly these two, verified with a synthetic key."""
+    import yaml
+
+    try:
+        document = yaml.safe_load(user) if user else {}
+    except yaml.YAMLError:
+        document = {}
+    if not isinstance(document, dict):
+        document = {}
+    current = document.get("minimax_api")
+    document["minimax_api"] = {**(current if isinstance(current, dict) else {}), "apiKey": key}
+    document["minimaxModelSource"] = "minimax_api_key"
+    return yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
 MCODE_CLIENT_ID = "mcode-public"
 MCODE_AUDIENCE = "agent-backend"
 MCODE_LOCK_STALE_S = 30.0
@@ -357,6 +377,21 @@ SPEC = VendorSpec(
     login_home_secret_file=("auth", "auth.json"),
     login_home_env="MINIMAX_DATA_DIR",
     identity_from_secret=identity_from_secret,
+    # An API key account. The CLI reads no key from the environment, only
+    # from its data folder's config.yaml, so a key pane gets a folder of its
+    # own (KeyHome) whose config.yaml holds the key; MAVIS_REGION picks the
+    # account's region, as for a login.
+    api_key=ApiKeyDelivery(
+        method=API_KEY_ENV,
+        env_vars_by_scope=tuple((region, ()) for region in MCODE_REGIONS),
+        scope_env=lambda scope, home: {"MAVIS_REGION": scope} if scope in MCODE_REGIONS else {},
+        key_home=KeyHome(
+            env_var="MINIMAX_DATA_DIR",
+            real_dir=(".minimax",),
+            key_file="config.yaml",
+            write=_mcode_key_config,
+        ),
+    ),
     account_switch=AccountSwitchSpec(
         auth_scope="mcode",
         method="restart",

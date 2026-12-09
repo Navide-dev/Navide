@@ -175,9 +175,12 @@ describe('every rebuild/restore spawnPane call site carries the model', () => {
     // plus the two cli_open_agent paths — createRequestedPane and
     // createStandaloneRequestedPane declare isResume when `session_id` names a
     // conversation to continue, which makes them reconstruction sites too.
+    // switchPaneCli adds two: the new CLI, which asks for its own default on
+    // purpose (model: '' — the old model belongs to the old CLI), and the old
+    // CLI resumed on its own model when the new one does not start.
     // Exact, not a floor: a new reconstruction path has to come here and be
     // added to the walk rather than quietly launching on the vendor default.
-    expect(rebuildSites.map(([where]) => where)).toHaveLength(6)
+    expect(rebuildSites.map(([where]) => where)).toHaveLength(8)
   })
 
   it.each(rebuildSites)('%s asks spawnPane for the pane\'s model', (_where, options) => {
@@ -273,7 +276,7 @@ describe('cli_open_agent — the MCP path from event to persistence', () => {
     expect(body).toContain('model: string')
     expect(body).toContain('effort: string')
     expect(body).toContain(
-      'evaluateSpawnRequest(\n    { agent: ev.agent_key, name: ev.name, task: ev.task, model: ev.model, effort: ev.effort, resumesSession:',
+      'evaluateSpawnRequest(\n    { agent: ev.agent_key, name: resumeHolder ? resumeHolder.name : ev.name, task: ev.task, model: ev.model, effort: ev.effort, resumesSession:',
     )
   })
 
@@ -433,6 +436,10 @@ describe('a remote caller cannot supply a raw command', () => {
       'onManualResume', // the user pressing resume, with their own binary choice
       'rebuildPaneViaResume', // rebuild of a live pane; buildResumeCommand made it
       'spawnRestoredPane', // restore; the override arrives already rebuilt
+      // ui.pane.setCli is MCP-reachable, but its caller names a CLI, never a
+      // command: the only override is the old CLI resumed on the pane's own
+      // session, built here by buildResumeCommand.
+      'switchPaneCli',
     ])
   })
 })

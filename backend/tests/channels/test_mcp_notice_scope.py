@@ -36,7 +36,8 @@ def _manager(bindings: list[Any], sent: list[tuple[str, str]]) -> Any:
                                pane_workspace=lambda p: PANES.get(p, "")),
         mirror=SimpleNamespace(send=send),
     )
-    for name in ("notify_mcp_never_connected", "notify_mcp_disconnected", "_notify_mcp_connection"):
+    for name in ("notify_mcp_never_connected", "notify_mcp_disconnected", "_notify_mcp_connection",
+                 "_notify_pane_chats", "notify_routing_fallback"):
         setattr(fake, name, MethodType(getattr(ChannelManager, name), fake))
     return fake
 
@@ -100,3 +101,16 @@ async def test_the_pane_that_opened_it_hears_too_but_not_its_workspace(wired) ->
     await app._notify_mcp_gave_up(entry, "never-connected")
 
     assert [chat for chat, _ in sent] == ["nav-chat"]
+
+
+async def test_a_routing_fallback_reaches_the_same_chats_and_names_the_backup(wired) -> None:
+    from agent_team_backend import channels
+
+    _, sent, _ = wired
+    skipped = [{"agent": "mcode", "reason": "signed-out"}, {"agent": "mcode", "reason": "no-quota"},
+               {"agent": "codex", "reason": "no-quota"}]
+    await channels.get_manager().notify_routing_fallback(
+        "viewer", "client", "/ws/client", "", category="Images", used="antigravity", skipped=skipped)
+
+    assert [chat for chat, _ in sent] == ["client-chat"]
+    assert "Images" in sent[0][1] and "antigravity" in sent[0][1] and "mcode, codex" in sent[0][1]

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { vTruncate } from '@navide/plugin-ui/foundation'
+import RoutingChip from './RoutingChip.vue'
+import type { TaskRouting } from '../lib/taskRouting'
 
 const props = defineProps<{
   paneId: string
@@ -8,6 +10,8 @@ const props = defineProps<{
   autoNamed?: boolean
   subtitle?: string
   pipeTag?: string
+  /** Same badge as TerminalPane's: how cli_open_agent's category picked the CLI. */
+  routing?: TaskRouting
   isFocus?: boolean
   realizing?: boolean
   /** The pane was working when the app was restarted, and the relaunch did not
@@ -52,6 +56,7 @@ function activate(): void {
           class="auto-name-mark"
           :title="$t('pane.terminal.auto-named-tooltip')"
         >◦</span>
+        <RoutingChip v-if="routing" :routing="routing" />
         <span
           v-if="interrupted"
           class="interrupted-mark"
@@ -95,7 +100,10 @@ function activate(): void {
   outline-offset: -2px;
 }
 
+/* Named like the live pane's header, so the badges in it (the routing chip)
+   fold at the same widths. */
 .pane-header {
+  container: cli-pane-header / inline-size;
   display: flex;
   flex-direction: column;
   align-items: stretch;

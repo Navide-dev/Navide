@@ -24,6 +24,25 @@ export interface CliProfile {
   scope?: string | null
 }
 
+/** How an API key account's key reaches a pane of one CLI, as the backend
+ *  reports it (`cli_profiles.list` → api_key_agents). Only CLIs that take API
+ *  key accounts are listed. `available`: works on this computer.
+ *  `readableByOtherPrograms`: the key sits in the pane's environment, where
+ *  other programs running as the user can read it. `perPane`: a key is
+ *  chosen for new panes, and the other panes keep their account. */
+export interface ApiKeyAgentDelivery {
+  method: 'helper' | 'config-file' | 'env'
+  available: boolean
+  readableByOtherPrograms: boolean
+  perPane: boolean
+  /** The providers a key can be for; empty for a CLI with one. */
+  scopes?: string[]
+  /** The CLI's own settings currently pick a sign-in that leaves a key unused. */
+  keyIgnoredNow?: boolean
+  /** The same per provider: the providers whose keys the CLI's own settings leave unused. */
+  keyIgnoredScopes?: string[]
+}
+
 /** What a vendor declares about switching accounts, as the backend reports it
  *  (`cli_profiles.list` → account_capabilities; the same object as
  *  quota_failover.get_state → capabilities). `supported` is not "automatic"
@@ -252,6 +271,9 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
   const paneDefaults = ref<CliProfilePaneDefaults>({})
   const slotOrder = ref<CliProfileSlotOrder>({})
   const supportedAgents = ref<string[]>([])
+  const apiKeyAgents = ref<Record<string, ApiKeyAgentDelivery>>({})
+  /** CLIs with no sign-in accounts that take API key accounts. */
+  const apiKeyOnlyAgents = ref<string[]>([])
   const loaded = ref<boolean>(false)
   const loading = ref<boolean>(false)
   const error = ref<string>('')
@@ -275,6 +297,8 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
         slotOrder?: CliProfileSlotOrder
         supported_agents: string[]
         account_capabilities?: Record<string, CliAccountCapability>
+        api_key_agents?: Record<string, ApiKeyAgentDelivery>
+        api_key_only_agents?: string[]
       }>('cli_profiles.list', {})
       if (!resp.ok || !resp.payload) {
         error.value = resp.error?.message ?? 'failed to load CLI profiles'
@@ -290,6 +314,8 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
       slotOrder.value = resp.payload.slotOrder ?? {}
       supportedAgents.value = resp.payload.supported_agents
       accountCapabilities.value = resp.payload.account_capabilities ?? {}
+      apiKeyAgents.value = resp.payload.api_key_agents ?? {}
+      apiKeyOnlyAgents.value = resp.payload.api_key_only_agents ?? []
       loaded.value = true
     } catch (err) {
       error.value = String((err as Error).message ?? err)
@@ -716,6 +742,8 @@ export function useCliProfiles(backend: ReturnType<typeof useBackend>) {
     identities,
     duplicates,
     supportedAgents,
+    apiKeyAgents,
+    apiKeyOnlyAgents,
     loaded,
     loading,
     error,
@@ -757,8 +785,10 @@ export type CliAccountSwitchHandler = (
     restoreLive?: { liveFingerprint: string }
     /** A switch nobody clicked (an agent's or a chat button's): no dialog.
      *  `restartRunning` answers instead of the restart confirm, and a live
-     *  login only the user could vouch for is refused (LIVE_DRIFT). */
-    unattended?: { restartRunning: (count: number) => Promise<boolean> }
+     *  login only the user could vouch for is refused (LIVE_DRIFT).
+     *  `asClick` (a chat button press) restarts working panes as the click
+     *  does, instead of leaving them until they are idle. */
+    unattended?: { restartRunning: (count: number) => Promise<boolean>; asClick?: boolean }
   },
 ) => Promise<SetDefaultResult>
 
@@ -879,7 +909,9 @@ export function createCliAccountSwitchHandler(
     return afterSwitch(agentKey, await api.setDefault(agentKey, profileId, {
       force: true,
       ...(restoreLive ? { restoreLive } : {}),
-      ...(unattended ? { unattended: true } : {}),
+      // A chat press restarts the panes as the click does; an agent's
+      // switch leaves working ones until they are idle.
+      ...(unattended && !unattended.asClick ? { unattended: true } : {}),
     }))
   }
 }

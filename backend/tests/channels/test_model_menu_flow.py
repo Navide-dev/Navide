@@ -21,10 +21,13 @@ class Switches:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, str, str]] = []
+        self.restarts: list[bool] = []  # each ask's `restart`: may the switch restart the pane
         self.results: list[dict[str, Any]] = []
 
-    async def __call__(self, pane_id: str, model: str, effort: str, who: str) -> dict[str, Any]:
+    async def __call__(self, pane_id: str, model: str, effort: str, who: str, *,
+                       restart: bool = True) -> dict[str, Any]:
         self.calls.append((pane_id, model, effort, who))
+        self.restarts.append(restart)
         if self.results:
             return self.results.pop(0)
         return {"ok": True, "pane_id": pane_id, "method": "picker"}
@@ -73,8 +76,9 @@ async def test_one_pane_switches_in_two_presses_and_says_how(env: Env) -> None:
     assert switches.calls == [("pane-1", "sonnet", "", "telegram:alice")]
     # The menu's buttons are gone and the result is its own message.
     mid, body, rows = env.tg.menu_edits[-1]
-    assert mid == "menu1" and rows == [] and "sonnet" in body
-    assert any("✅" in t and "sonnet" in t and "picker" in t for t in env.tg.texts())
+    assert mid == "menu1" and rows == [] and "Sonnet" in body
+    report = next(t for t in env.tg.texts() if "✅" in t)
+    assert "Sonnet" in report and "picker" not in report
     event = next(p for kind, p in env.fake.events if kind == "channels.model_switched")
     assert event["model"] == "sonnet" and event["who"] == "telegram:alice" and event["new_pane_id"] == "pane-1"
 
@@ -168,8 +172,10 @@ async def test_an_effort_restarts_and_the_new_id_is_reported(env: Env) -> None:
     assert [label for label, _ in _edited_buttons(env)][:2] == ["low", "high"]
     await _press(env, _data(_edited_buttons(env), "high"))
     assert switches.calls == [("pane-1", "opus", "high", "telegram:alice")]
+    assert switches.restarts == [True]  # the effort step said it restarts
     report = env.tg.texts()[-1]
-    assert "opus · high" in report and "pane-1 → pane-9" in report and "restart" in report
+    assert "Opus · high" in report and mm.text("zh-TW", "restarted") in report
+    assert "pane-1" not in report and "pane-9" not in report and "restart" not in report
 
 
 async def test_a_busy_pane_is_switched_once_idle(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -280,3 +286,126 @@ async def test_a_wait_rechecks_the_sender_and_the_binding_before_switching(
     await _until(lambda: env.m._model_waits == {})
     assert len(switches.calls) == 1  # only the first, busy attempt
     assert not any("✅" in t for t in env.tg.texts())
+
+
+PICKER = [{"id": "default", "label": "Default (recommended)", "current": False},
+          {"id": "claude-opus-5-5", "label": "Opus 5.5", "current": False},
+          {"id": "claude-fable-5-2", "label": "Fable 5.2", "current": False},
+          {"id": "claude-opus-4-8", "label": "Opus 4.8", "current": True}]
+
+
+def _listing(env: Env, answers: list[dict[str, Any]]) -> list[str]:
+    """The list_models seam: answers in turn, recording each pane it was asked about."""
+    asked: list[str] = []
+
+    async def list_models(pane_id: str) -> dict[str, Any]:
+        asked.append(pane_id)
+        return answers.pop(0) if answers else {"ok": False, "error_code": "pane-busy"}
+
+    env.m._seams.list_models = list_models
+    return asked
+
+
+async def test_a_claude_pane_offers_the_exact_models_its_own_picker_lists(env: Env) -> None:
+    switches = _setup(env)
+    asked = _listing(env, [{"ok": True, "models": PICKER}])
+    await env.inbound("/model")
+    assert asked == ["pane-1"]
+    labels = [label for label, _ in _buttons(env)]
+    assert labels[:4] == ["Default (recommended)", "Opus 5.5", "Fable 5.2", "✓ Opus 4.8"]
+    assert "Opus 4.8" in env.tg.menus[-1][1]  # "now on" names the exact model
+    await _press(env, _data(_buttons(env), "Opus 5.5"))
+    assert switches.calls == [("pane-1", "claude-opus-5-5", "", "telegram:alice")]
+    assert switches.restarts == [False]  # never restarted unasked
+    report = next(t for t in env.tg.texts() if "✅" in t)
+    assert "Opus 5.5" in report
+
+
+async def test_without_a_picker_list_the_families_are_offered(env: Env) -> None:
+    _setup(env)
+    _listing(env, [{"ok": False, "error_code": "pane-busy"}])
+    await env.inbound("/model")
+    assert [label for label, _ in _buttons(env)][:4] == ["✓ Opus", "Sonnet", "Haiku", "Fable"]
+
+
+async def test_a_switch_that_needs_a_restart_asks_first_and_keeps_the_pane(env: Env) -> None:
+    switches = _setup(env)
+    _listing(env, [{"ok": True, "models": PICKER}])
+    switches.results += [{"ok": False, "error_code": "needs-restart", "error": "x", "fallback": "model-not-in-picker"},
+                         {"ok": True, "pane_id": "pane-9", "method": "restart"}]
+    await env.inbound("/model")
+    await _press(env, _data(_buttons(env), "Fable"))
+    assert switches.restarts == [False]
+    body = env.tg.menu_edits[-1][1]
+    assert "Fable 5.2" in body and mm.text("zh-TW", "restart_button") in [l for l, _ in _edited_buttons(env)]
+    assert "model-not-in-picker" not in body and not any("✅" in t for t in env.tg.texts())
+    await _press(env, _data(_edited_buttons(env), mm.text("zh-TW", "restart_button")))
+    assert switches.calls[-1] == ("pane-1", "claude-fable-5-2", "", "telegram:alice")
+    assert switches.restarts == [False, True]
+    report = env.tg.texts()[-1]
+    assert "✅" in report and mm.text("zh-TW", "restarted") in report
+    for internal in ("model-not-in-picker", "restart)", "pane-1", "pane-9", "fallback"):
+        assert internal not in report
+
+
+async def test_cancel_at_the_restart_question_restarts_nothing(env: Env) -> None:
+    switches = _setup(env)
+    switches.results.append({"ok": False, "error_code": "needs-restart", "error": "x"})
+    await env.inbound("/model")
+    await _press(env, _data(_buttons(env), "Sonnet"))
+    await _press(env, _data(_edited_buttons(env), "✖"))
+    assert switches.restarts == [False]
+
+
+async def test_a_typed_switch_that_needs_a_restart_asks_too(env: Env) -> None:
+    switches = _setup(env)
+    switches.results += [{"ok": False, "error_code": "needs-restart", "error": "x"},
+                         {"ok": True, "pane_id": "pane-9", "method": "restart"}]
+    await env.inbound("/model claude-opus-4-1")
+    assert switches.restarts == [False]
+    await _press(env, _data(_buttons(env), mm.text("zh-TW", "restart_button")))
+    assert switches.restarts == [False, True] and switches.calls[-1][1] == "claude-opus-4-1"
+
+
+async def test_a_restart_agreed_to_survives_the_busy_wait(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
+    switches = _setup(env)
+    switches.results += [{"ok": False, "error_code": "needs-restart", "error": "x"},
+                         {"ok": False, "error_code": "pane-busy", "error": "busy", "hold": "mid-turn"},
+                         {"ok": True, "pane_id": "pane-9", "method": "restart"}]
+    await env.inbound("/model")
+    await _press(env, _data(_buttons(env), "Sonnet"))
+    await _press(env, _data(_edited_buttons(env), mm.text("zh-TW", "restart_button")))
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
+    await _press(env, _data(_edited_buttons(env), "閒置後切換"))
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await _until(lambda: len(switches.calls) == 3)
+    assert switches.restarts == [False, True, True]
+    await _until(lambda: any("✅" in t for t in env.tg.texts()))
+    assert not any("這次沒有切換" in t for t in env.tg.texts())
+
+
+async def test_without_buttons_a_queued_switch_keeps_its_restart(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
+    switches = _setup(env)
+    env.tg.capabilities = Capabilities(threads=True, create_location=True, edit=True, typing=True,
+                                       buttons=False, text_limit=4000)
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
+    switches.results.append({"ok": False, "error_code": "pane-busy", "error": "busy"})
+    await env.inbound("/model claude-opus-4-1")
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await _until(lambda: len(switches.calls) == 2)
+    assert switches.restarts == [True, True]
+
+
+async def test_a_queued_switch_never_agreed_to_restart_says_how(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mgr_mod, "MODEL_WAIT_POLL_S", 0.01)
+    switches = _setup(env)
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "running"}
+    switches.results += [{"ok": False, "error_code": "pane-busy", "error": "busy"},
+                         {"ok": False, "error_code": "needs-restart", "error": "x"}]
+    await env.inbound("/model sonnet")
+    env.fake.states["pane-1"] = {"exists": True, "busy": False, "display_status": "idle"}
+    await _until(lambda: len(switches.calls) == 2)
+    assert switches.restarts == [False, False]
+    await _until(lambda: any("這次沒有切換" in t for t in env.tg.texts()))

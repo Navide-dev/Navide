@@ -107,6 +107,8 @@ function harness(opts: { panesRunning?: boolean } = {}) {
     }),
     paneResumeSessionId: () => 'sess',
     pipelineLog: vi.fn(),
+    schedulePaneRecoveryCheck: vi.fn(),
+    noteAccountSwitchStart: vi.fn(),
     notifyRestore: { toast: vi.fn(), confirm },
     i18n: { global: { t: (key: string, params?: Record<string, unknown>) => `${key} ${JSON.stringify(params ?? {})}` } },
   }
@@ -159,6 +161,21 @@ describe('App.vue ui.accounts.switch: the user\'s switch without the questions',
     expect(await h.agentAccountSwitch(args(), 'pa')).toMatchObject({ status: 'switched' })
     expect(h.setDefault.mock.calls.at(-1)).toEqual(['codex', 'p-b', { force: true, unattended: true }])
     expect(h.confirm).not.toHaveBeenCalled()
+  })
+
+  // A chat button is the user's own press: it does what their click does once
+  // they confirm the restart — switch now, restart every pane, working or not.
+  it('a chat press with a working pane switches now and restarts as the click does', async () => {
+    const h = harness({ panesRunning: true })
+    h.status.w1 = 'running'
+    const chat = args({ requester: { source: 'telegram', name: 'telegram:me' } })
+    expect(await h.agentAccountSwitch(chat, '')).toMatchObject({ status: 'switched', from: 'Account 1', to: 'Account 2' })
+    expect(h.setDefault.mock.calls.at(-1)).toEqual(['codex', 'p-b', { force: true }])
+    expect(h.queue.size).toBe(0)
+    expect(h.confirm).not.toHaveBeenCalled()
+    h.confirm.mockResolvedValueOnce(true)
+    await h.cliAccountSwitch('codex', 'p-c') // the click, confirmed: the same call
+    expect(h.setDefault.mock.calls.at(-1)).toEqual(['codex', 'p-c', { force: true }])
   })
 
   it('the user\'s own click with running panes still asks, as before', async () => {
@@ -256,7 +273,8 @@ describe('App.vue ui.accounts.switch: the user\'s switch without the questions',
     expect(h.queue.has('restart:w1')).toBe(true)
     h.status.w1 = 'idle'
     await h.queue.tick()
-    expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', { suppressBusyToast: true })
+    // Once idle it is never forced; onReplaced only learns the replacement.
+    expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', { suppressBusyToast: true, onReplaced: expect.any(Function) })
     expect(h.confirm).not.toHaveBeenCalled()
   })
 

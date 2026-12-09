@@ -41,6 +41,38 @@ describe('restartPaneForAccountSwitch', () => {
     }
   })
 
+  it('tells a pane the usage limit had stopped to carry on, once it is back on the new account', async () => {
+    // 12-06: a pane on the limit menu was moved by a switch from a chat
+    // button and sat at its prompt, never told the account had changed.
+    const { d } = deps({ running: false, replacement: 'new-pane' })
+    const resumedFromLimit = vi.fn()
+    await restartPaneForAccountSwitch('old-pane', 'claude', { ...d, atLimit: () => true, resumedFromLimit })
+    expect(resumedFromLimit).toHaveBeenCalledExactlyOnceWith('new-pane', 'old-pane')
+  })
+
+  it('hands the old limit to the replacement the moment it exists, so its repaint is not a new hit', async () => {
+    const { d } = deps({ running: false, replacement: 'new-pane' })
+    const order: string[] = []
+    const replacedAtLimit = vi.fn(() => { order.push('replaced') })
+    const resumedFromLimit = vi.fn(() => { order.push('resumed') })
+    await restartPaneForAccountSwitch('old-pane', 'claude', { ...d, atLimit: () => true, replacedAtLimit, resumedFromLimit })
+    expect(replacedAtLimit).toHaveBeenCalledExactlyOnceWith('new-pane', 'old-pane')
+    expect(order).toEqual(['replaced', 'resumed'])
+    const idle = deps({ running: false, replacement: 'new-pane' })
+    const notAtLimit = vi.fn()
+    await restartPaneForAccountSwitch('old-pane', 'claude', { ...idle.d, atLimit: () => false, replacedAtLimit: notAtLimit })
+    expect(notAtLimit).not.toHaveBeenCalled()
+  })
+
+  it('does not tell a pane the limit had not stopped, or one whose rebuild failed', async () => {
+    for (const [atLimit, failure] of [[false, undefined], [true, 'spawn-failed']] as const) {
+      const { d } = deps({ running: false, failure })
+      const resumedFromLimit = vi.fn()
+      await restartPaneForAccountSwitch('old-pane', 'claude', { ...d, atLimit: () => atLimit, resumedFromLimit })
+      expect(resumedFromLimit).not.toHaveBeenCalled()
+    }
+  })
+
   it('leaves other vendors on the rebuild they always had', async () => {
     const { rebuild, interrupted, d } = deps({ running: true })
     await restartPaneForAccountSwitch('old-pane', 'codex', d)

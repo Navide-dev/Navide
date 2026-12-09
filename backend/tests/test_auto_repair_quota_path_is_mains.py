@@ -114,12 +114,47 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: history; the latest counted swap and the count inside the 10-minute gap
 #: come off a partial index (schema step 2, quota_failover_switches_counted),
 #: and `used` is the count inside the gap.
+#: quota_failover was updated deliberately in 0.2.55 (12-06 pane stuck on the
+#: limit menu for two hours; user-authorized 12-06 22:22, plan 0-2-55_2e36ec
+#: F1): a pane the commit finds working no longer cancels the switch
+#: ("pane-became-busy"). The transaction goes back to waiting-safe
+#: (_park_busy) and the backend asks that pane's window again once it is no
+#: longer working (recommit:<id>, _recommit), under the same WAIT_SAFE_MAX_S
+#: ceiling, re-armed on every park from when the waiting began. A parked pane
+#: closed while it waits drops out instead of cancelling the switch.
+#: Detection, ranking, the budget and the swap are unchanged.
+#: quota_failover was updated deliberately in 0.2.55 (user's MCP spec 12-08
+#: 17:28, item 3; Navide指揮 dispatch feat/pane-rebuild-mcp-0255): two
+#: read/record helpers serve the post-switch readiness check
+#: (pane_readiness.py, a commit listener): readiness_targets names
+#: the moved panes by their current id, record_readiness keeps its rows on the
+#: incident (Incident.readiness, to_dict "readiness"). Detection, ranking, the
+#: budget, the swap and settling are unchanged.
+#: quota_failover was updated deliberately in 0.2.55 (12-08 automatic switching
+#: stopped after a resumed pane repainted the old account's limit; Navide指揮
+#: dispatch fix/account-mismatch-failover-0255, item 5): a cli-text report
+#: whose text was seen before the last committed swap is untrusted
+#: ("cli-text-stale-epoch"), and one that would chain onto an earlier run while
+#: the account's own reading, taken after that swap, shows quota left is
+#: untrusted too ("cli-text-usage-has-headroom", _cli_text_contradicted).
+#: Ranking, the budget, the swap and settling are unchanged.
+#: quota_failover was updated deliberately in 0.2.55 (12-08 "automatic switching
+#: is still blocked"; Navide指揮 dispatch fix/failover-rearm-0255, items a-c):
+#: (a) a run stopped for "no-candidate", "chained-exhaustion" or the swap
+#: spacing is re-armed when another account reads fresh headroom after the
+#: stop (_rearm_recovered, once per account per run, "auto" policy only);
+#: (b) when such a run expires while the pool is still on the spent account,
+#: the poll may open a fresh run from the same window; (c) a switch made
+#: outside this module counts as the last account change for cli-text
+#: staleness, and limit text that would chain inside CLI_TEXT_REPAINT_GRACE_S
+#: of a switch is believed only when the account's reading says spent.
+#: Ranking, the budget and the swap are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "5f7b46c654201e0f902de4eeab7385d8520d1073f01d613f1be4b22ae3fca262", frozenset(),
+        "eac58614f3b59e254a1b079c0a6e1b4d9a4f6ffc46f21ab2bb0419bea8ec129b", frozenset(),
     ),
 }
 

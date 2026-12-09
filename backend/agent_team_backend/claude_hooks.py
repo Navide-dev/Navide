@@ -37,6 +37,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -69,6 +70,13 @@ _HOOK_EVENTS: dict[str, str] = {
     "PermissionRequest": "permission_request",
     "PostToolUse": "post_tool_use",
     "PostToolUseFailure": "post_tool_use_failure",
+    # Fires instead of Stop when an API error ends the turn (a usage limit, an
+    # auth failure). Without it a pane at the limit menu never ends its turn
+    # for the backend, and an account switch waits on it as if it were busy.
+    "StopFailure": "stop_failure",
+    # Reported so a pane whose CLI changed its session id (/clear, compaction,
+    # a resume) claims the new id by its spawn token — see app.cli_hook.
+    "SessionStart": "session_start",
 }
 
 #: The three events written only for a Claude Code that knows all of them. A
@@ -81,6 +89,10 @@ _PERMISSION_HOLD_EVENTS: frozenset[str] = frozenset(
     {"PermissionRequest", "PostToolUse", "PostToolUseFailure"}
 )
 _PERMISSION_HOLD_SINCE = (2, 1, 15)
+
+#: StopFailure is new in Claude Code 2.1.78 (its CHANGELOG). An older or
+#: unknown version does not get it, for the same whole-file reason as above.
+_STOP_FAILURE_SINCE = (2, 1, 78)
 
 #: Report-only events that fire once per tool call. Claude Code runs a command
 #: hook flagged `"async": true` in the background without waiting for it, so
@@ -150,8 +162,12 @@ def _build_curl_command(port_file: str, event_kind: str, endpoint: str = "claude
     so hook commands written by earlier builds keep the exact same text (the
     installer compares by marker, but an unchanged command also means an
     unchanged settings.json diff).
+
+    Claude's hooks also send the pane's spawn token: Claude Code can change the
+    session id under a live pane (/login, /clear), and until something claims the
+    new id for the pane, the token is the only thing that still names it.
     """
-    from . import hook_auth
+    from . import guard_hooks, hook_auth
 
     # Claude's Stop hook only: qwen borrows this builder, and nothing has
     # established that its CLI reads a hook's stdout the same way.
@@ -166,6 +182,7 @@ def _build_curl_command(port_file: str, event_kind: str, endpoint: str = "claude
         event=event_kind,
         timeout_s=_STOP_TIMEOUT_S if keeps_body else 2,
         keep_body=keeps_body,
+        env_header=(guard_hooks.PANE_TOKEN_HEADER, guard_hooks.PANE_TOKEN_ENV) if endpoint == "claude" else None,
         bash_builtin=True,
     )
 
@@ -403,14 +420,18 @@ def _build_rewake_command(port_file: str) -> str:
     it never proved even the weaker thing it claimed (that the caller had been
     through this machine's installer). Reading the file at fire time also
     keeps a pane that was started before a backend restart working.
+
+    It sends the pane's spawn token too, so a SessionStart with a new session id
+    (/clear, /login) is claimed for the pane it fired in.
     """
-    from . import hook_auth
+    from . import guard_hooks, hook_auth
 
     return f"{_AGENT_TEAM_MARKER} kind=rewake\n" + osplat.scripts.hook_rewake(
         port_file=port_file,
         header_file=str(hook_auth.header_file()),
         url_path="/hooks/claude/rewake",
         timeout_s=_REWAKE_CURL_TIMEOUT_S,
+        env_header=(guard_hooks.PANE_TOKEN_HEADER, guard_hooks.PANE_TOKEN_ENV),
         bash_builtin=True,
     )
 
@@ -567,6 +588,7 @@ def install_hooks(
 
     version = _known_claude_version()
     permission_hold = version is not None and version >= _PERMISSION_HOLD_SINCE
+    stop_failure = version is not None and version >= _STOP_FAILURE_SINCE
 
     added = 0
     for event_name in [*_HOOK_EVENTS, *(e for e in _REWAKE_EVENTS if e not in _HOOK_EVENTS)]:
@@ -599,7 +621,8 @@ def install_hooks(
         ours: list[dict[str, Any]] = []
         # Gated off, the prior entries stripped above are simply not written
         # back, which is also how a downgraded Claude Code loses them.
-        gated_off = event_name in _PERMISSION_HOLD_EVENTS and not permission_hold
+        gated_off = (event_name in _PERMISSION_HOLD_EVENTS and not permission_hold
+                     or event_name == "StopFailure" and not stop_failure)
         if event_kind and not gated_off and f"{event_name}:{event_kind}" not in skip:
             signal = osplat.scripts.hook_entry(_build_curl_command(port_file, event_kind))
             if event_name in _ASYNC_EVENTS:
@@ -616,8 +639,8 @@ def install_hooks(
         if ours:
             cleaned.append({"hooks": ours})
             added += 1
-        # An event we contribute nothing to (SessionStart with the rewake
-        # channel off) must not leave an empty wrapper behind, and must not
+        # An event we contribute nothing to (one skipped or gated off) must
+        # not leave an empty wrapper behind, and must not
         # keep a key we are the only reason for.
         if cleaned:
             hooks_section[event_name] = cleaned
@@ -812,6 +835,21 @@ def quiet_spinner_tips(command: Any, *, config_dir: Path, cwd: str) -> Any:
     except Exception as err:  # noqa: BLE001 — a spawn is never broken over this
         log.warning("claude spinner tips left on for this pane: %s", err)
     return command
+
+
+def remote_quiet_tips(argv: list[str]) -> list[str]:
+    """``argv``, a claude started on another host or in a container, with
+    spinner tips off unless the user's own settings there name them: the
+    same three files as :func:`user_sets_spinner_tips`, checked by ``sh``
+    where they live. The setting rides as content; nothing is written there."""
+    quiet = json.dumps({SPINNER_TIPS_KEY: False}, separators=(",", ":"))
+    check = (
+        'd="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; '
+        f"grep -qs {shlex.quote(json.dumps(SPINNER_TIPS_KEY))} "
+        '"$d/settings.json" .claude/settings.json .claude/settings.local.json '
+        f'&& exec "$@"; exec "$@" {SETTINGS_FLAG} {shlex.quote(quiet)}'
+    )
+    return ["sh", "-c", check, "sh", *argv]
 
 
 def _replace_in_command(command: Any, old: str, new: str) -> Any:

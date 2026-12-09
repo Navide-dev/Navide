@@ -27,9 +27,10 @@ Nothing here talks to a real model, chat service or account:
 | `host/collect.sh` | VM host | Copy the evidence out before the revert |
 | `host/plugin-accept.sh`, `host/plugin-matrix.py` | VM host | The third-party plugin acceptance round and its capability × platform table ([vm-plugin-acceptance.md](../../docs/en-US/vm-plugin-acceptance.md)) |
 | `host/macos-base.sh`, `host/macos-up.sh`, `host/macos-smoke.sh` | VM host | macOS: build the clean tart base once; install the dmg and start the app; one timed smoke round |
+| `host/realcli.sh` | VM host | The real-CLI round on a fake API key: deliver it over ssh stdin, open real-CLI panes on it, check which key wins, search for leaks, delete it ([Real CLI round](#real-cli-round-realclipy-realclish)) |
 | `host/replay-verdicts.py` | anywhere | Re-judge an earlier round's `results.jsonl` with the current rules, no VM |
 | `guest/` | guest (`~/wh`) | The test scripts. Python 3.12 standard library only, plus PowerShell on Windows |
-| `replay/`, `tests/` | anywhere | Hints for replaying a round; unit tests of `guest/verdicts.py` and `host/plugin-matrix.py` |
+| `replay/`, `tests/` | anywhere | Hints for replaying a round; unit tests of `guest/verdicts.py`, `guest/realcli_scan.py` and `host/plugin-matrix.py` |
 
 The guest working folder is always `~/wh` (`%USERPROFILE%\wh` on Windows).
 
@@ -214,6 +215,123 @@ Same calling convention (`<script> <root> <phase>`, after `macsmoke.py` left wor
 file's header lists its phases and environment variables. `acct.py` covers the Claude account items with fake
 logins built at run time, `ui3.py` the new-pane menu, role chip and commander rebuild, `post.py` the post-release
 smoke of the published build (set `INSTALL=fresh` or `INSTALL=update`), `c0251.py` the 0.2.51 feature items.
+
+## Real CLI round (`realcli.py`, `realcli.sh`)
+
+The rest of this folder runs the real Claude Code against the local stub and a fake Codex. This round opens panes on
+an API-key account with the real CLI, to check how the key gets to it: delivery, the account picker, agent access,
+where the key ends up on disk, and which key wins when the user's own settings name another one.
+
+**Only a fake key goes into a VM.** The VMs run on another machine, and a real key never leaves this one. Each round
+uses a canary: a fake key in the right format, made at run time (`realcli_scan.make_canary`), kept in a 0600 file
+under `$CANARY_DIR` for the round, and dropped at the end.
+
+| What | Where |
+|---|---|
+| Delivery, picker, agent access, leak search, delete, settings precedence, the 401 from the real endpoint | This round, in the VMs, on a canary |
+| A turn on a real key, the first start without a sign-in screen, Codex on a key, spend in the Console | F7, on this Mac's own app, with the key the user adds there themselves; agents never read or print it |
+
+- Delivery: `realcli.sh` pipes the canary into ssh's standard input; `realcli.py` in the guest reads stdin and hands
+  it to the app's own "add API key account" handler. It is never in an argument, a copied file, a log or the output
+  (every printed line is redacted).
+- Store: the app keeps it where it keeps every key (Linux: an owner-only file under
+  `~/.navide/cli-profiles/__secrets__*`; macOS: the login keychain; Windows: a DPAPI file in the same folder).
+- End of every round: close the panes, `delete` the account, `restub`, `canary-drop`, then revert the snapshot or
+  delete the clone. Do not keep the clone.
+
+**How the script talks to the app.** API-key calls are refused unless they come from a main window
+(`app.is_main_window`). `realcli.py` connects to the backend like the window does: it takes the `ws.welcome`
+challenge, has the main window sign it through `window.agentTeam.proveWindow` (CDP port 9223), sends
+`window.prove`, then `ui.invoke.ready` with no workspaces and no focus so the real window keeps getting UI actions.
+Panes are opened with `cli_open_agent account=<id>` through external MCP access, as `lineage.py` does.
+
+**Steps** (all on the VM host; `<p>` is `linux`, `macos` or `windows`):
+
+```bash
+H=scripts/vm-retest/host
+$H/realcli.sh <p> push
+$H/realcli.sh <p> unstub                       # take the local fake model out of ~/.claude/settings.json
+$H/realcli.sh <p> canary-new claude
+$H/realcli.sh <p> add claude vm-canary         # prints the account id
+$H/realcli.sh <p> gate <id> wr                 # agent access off: refused; on: opens
+$H/realcli.sh <p> open <id> wr r1
+$H/realcli.sh <p> reach wr r1                  # the fake key reaches the real endpoint and gets 401
+$H/realcli.sh <p> scan claude                  # pane open: key only in the store and r1's key folder
+$H/realcli.sh <p> close wr r1
+$H/realcli.sh <p> precedence <id> wr key       # settings.json env ANTHROPIC_API_KEY against the account's key
+$H/realcli.sh <p> precedence <id> wr token     # the same with ANTHROPIC_AUTH_TOKEN
+$H/realcli.sh <p> precedence <id> wr url       # ANTHROPIC_BASE_URL alone
+$H/realcli.sh <p> delete <id>
+$H/realcli.sh <p> scan claude after            # after delete: no hit anywhere, the store included
+$H/realcli.sh <p> collect <out dir> claude
+$H/realcli.sh <p> canary-drop
+$H/realcli.sh <p> restub
+```
+
+`realcli.jsonl` in the guest root holds one row per step (`PASS`, `FAIL`, `INFO`, `STOP`), the same shape as
+`results.jsonl`.
+
+| Step | Passes when |
+|---|---|
+| `add` | The account is created with `authKind: api-key` and agent access is on |
+| `gate` | With agent access off `cli_open_agent account=<id>` is refused; with it on the pane opens |
+| `open` | `account.runs_on` is `api-key` and `account.profile_id` is the id; the pane answers `cli_get_status` |
+| `reach` | See "Reading `reach`" below |
+| `close` | The pane closes and its folder under `~/.navide-panes/api-key/` is gone |
+| `scan` | No file outside the secure store and the open panes' key folders, and no process command line, holds the key. Environment hits are reported (a Claude pane must have none: it uses `apiKeyHelper`) |
+| `precedence key`, `precedence token` | See "Reading `precedence`" below |
+| `delete` | The account is gone from `cli_profiles.list`; its secret file (or keychain item on macOS) and helper are gone |
+| `scan … after` | After `delete`: the key is nowhere, the secure store included |
+| `collect` | gitleaks finds nothing and the key is in none of the copied files |
+
+**Reading `reach`.** The pane gets one prompt. The key is fake, so the expected answer is a refusal from the real
+endpoint, not a reply:
+
+- `PASS`: the pane log shows the API's refusal (`invalid x-api-key`, `Invalid API key`, `authentication_error`,
+  `401`), and no sign-in screen. The CLI took the account's key, sent it to the API, and the API read it.
+- `FAIL`: a sign-in screen (`Select login method`, …): the CLI never got the key. Or Claude Code asks whether to use
+  a key it found (`Detected a custom API key`, `Do you want to use this API key`): another key is competing with the
+  account's. Or none of these in 2 minutes.
+- Run `unstub` first; otherwise the stub answers and the request never leaves the guest.
+
+**Reading `precedence`.** A key account's `settings.json` is the user's `~/.claude/settings.json` plus `apiKeyHelper`
+(`api_key_accounts.py:850-853`), so anything in that file's `env` comes along. The step puts a second fake key in that
+`env` (`ANTHROPIC_API_KEY` for `key`, `ANTHROPIC_AUTH_TOKEN` for `token`), with `ANTHROPIC_BASE_URL` pointing at
+`guest/realcli_capture.py` on 127.0.0.1:8961. It opens a pane on the account and sends one prompt. The stand-in writes
+only a sha256 of each credential it receives and answers 401. The user's settings are put back afterwards.
+
+- `PASS helper-wins`: only the account's key reached the API.
+- `FAIL env-wins`: the settings key reached the API. That is a product bug: the account the user picked is not the one
+  used.
+- `FAIL env-key-prompt`: Claude Code asked whether to use the settings key. A key account must never ask this.
+- `INFO no-request` / `unknown-credential`: nothing came in, or another credential did; read the pane log and rerun.
+- `url` is `INFO`: the account's key going to the user's own `ANTHROPIC_BASE_URL` is that user's proxy at work.
+
+**Items that need a model answering a real key** (the 0.2.55 report lists where each was left). A fake key cannot run
+these in a VM; they go with F7 on this Mac, or stay on the stub:
+
+1. A message sent while the pane is busy waits, and arrives at turn end.
+2. The "received" report for a message.
+3. Windows: a pane that is mid-turn and quiet for a long time is not reclaimed.
+4. Automatic account switch when a quota runs out (only the screen and the notice were checked so far).
+5. Resume shows the earlier conversation.
+6. Reclaim, and `cli_send` to a real agent.
+7. An agent calling Navide MCP tools; a real Telegram reply.
+8. Codex replies update live in the pane.
+
+**Kiro sign-in isolation** (no key involved; on hold until someone can sign in in the guest's browser). Install
+`kiro-cli` in the guest following kiro.dev/docs/cli (never on the host), sign in once in the guest's browser with
+`kiro-cli login`, then:
+
+- `realcli.sh <p> kiro-whoami` runs `kiro-cli whoami` with the default home and with a fresh empty `KIRO_HOME`.
+  The verdict is `ISOLATED` (the fresh home does not see the login: a per-pane `KIRO_HOME` keeps a key pane apart from
+  the browser login), `SHARED` (the login is stored outside `KIRO_HOME`: a key pane would be overridden by it), or
+  `NO-LOGIN` (sign in first). Only the verdict, the login kind and the exit code are written, never the identity.
+- `realcli.sh <p> kiro-files` lists the names and sizes (never the contents) of kiro-cli's files, to see where the
+  login is stored.
+
+Windows: the stdin hand-off goes through PowerShell (`[Console]::In` piped to Python); `reach` and `precedence` need
+Claude key accounts on Windows (F8) in the build under test.
 
 ## Results: PASS, FAIL, SKIP
 

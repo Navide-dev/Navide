@@ -15,6 +15,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'done', result: CommanderSwapResult): void
+  (e: 'switched', agentLabel: string): void
 }>()
 
 const { t } = useI18n()
@@ -25,6 +26,11 @@ const loading = ref(true)
 const agentKey = ref('')
 const accountId = ref('')
 const retireOld = ref(false)
+/** In place (0.2.55, the default when the commander's pane is open) or a new pane. */
+const inPlace = ref(true)
+/** The commander's own pane, when it is open: only that one can switch in place. */
+const bodyPaneId = computed(() => (preview.value?.body_live ? preview.value.left_behind[0]?.pane_id ?? '' : ''))
+const willSwitchInPlace = computed(() => inPlace.value && !!bodyPaneId.value)
 /** The one CLI that can run a single pane on an account other than its live
  *  sign-in (cli_open_agent's account rule); the rest use their sign-in. */
 const ACCOUNT_AGENT = 'claude'
@@ -35,7 +41,7 @@ onMounted(async () => {
   preview.value = answer
   loading.value = false
   if (!answer) return
-  const others = answer.agents.filter((a) => a.agent_key !== answer.current.agent_key)
+  const others = answer.agents.filter((a) => a.agent_key !== answer.current.agent_key && a.installed !== false)
   agentKey.value = others[0]?.agent_key ?? answer.current.agent_key
 })
 
@@ -61,6 +67,10 @@ function pick(key: string): void {
 
 async function submit(): Promise<void> {
   if (!canSubmit.value) return
+  if (willSwitchInPlace.value) {
+    if (await store.switchCliInPlace(bodyPaneId.value, agentKey.value, accountId.value, label(props.commander.agent_key))) emit('switched', label(agentKey.value))
+    return
+  }
   const result = await store.swapCli(props.commander.id, agentKey.value, accountId.value, retireOld.value)
   if (result) emit('done', result)
 }
@@ -94,8 +104,9 @@ function onKeydown(e: KeyboardEvent): void {
               :class="{ active: agentKey === a.agent_key }"
               :aria-checked="agentKey === a.agent_key"
               :data-agent="a.agent_key"
+              :disabled="a.installed === false"
               @click="pick(a.agent_key)"
-            >{{ a.label }}</button>
+            >{{ a.installed === false ? t('label.agent-not-installed', { label: a.label }) : a.label }}</button>
           </div>
           <div class="cs-row">
             <label class="cs-label" for="cs-account">{{ t('commander.swap.account') }}</label>
@@ -118,7 +129,7 @@ function onKeydown(e: KeyboardEvent): void {
           </ul>
         </section>
 
-        <section class="cs-section">
+        <section v-if="!willSwitchInPlace" class="cs-section">
           <h3>{{ t('commander.swap.left') }}</h3>
           <ul class="cs-list" data-testid="commander-swap-left">
             <li v-for="l in preview.left_behind" :key="l.pane_id"><span class="cs-warn" aria-hidden="true">⚠</span>{{ t('commander.swap.left-session', { agent: label(l.agent_key) }) }}</li>
@@ -128,8 +139,12 @@ function onKeydown(e: KeyboardEvent): void {
 
         <section class="cs-section">
           <h3>{{ t('commander.swap.how') }}</h3>
-          <p class="cs-text">{{ t('commander.swap.how-text', { agent: label(agentKey) }) }}</p>
-          <div v-if="preview.left_behind.length" class="cs-radios" role="radiogroup" :aria-label="t('commander.swap.old')">
+          <div v-if="bodyPaneId" class="cs-radios cs-radios--first" role="radiogroup" :aria-label="t('commander.swap.how')">
+            <label><input v-model="inPlace" type="radio" :value="true" data-testid="commander-swap-inplace" /> {{ t('commander.swap.mode-inplace') }}</label>
+            <label><input v-model="inPlace" type="radio" :value="false" data-testid="commander-swap-newpane" /> {{ t('commander.swap.mode-new') }}</label>
+          </div>
+          <p class="cs-text">{{ willSwitchInPlace ? t('commander.swap.how-text-inplace', { agent: label(agentKey) }) : t('commander.swap.how-text', { agent: label(agentKey) }) }}</p>
+          <div v-if="preview.left_behind.length && !willSwitchInPlace" class="cs-radios" role="radiogroup" :aria-label="t('commander.swap.old')">
             <span class="cs-label">{{ t('commander.swap.old') }}</span>
             <label><input v-model="retireOld" type="radio" :value="false" /> {{ t('commander.swap.old-keep') }}</label>
             <label><input v-model="retireOld" type="radio" :value="true" data-testid="commander-swap-retire" /> {{ t('commander.swap.old-retire') }}</label>
@@ -162,6 +177,7 @@ function onKeydown(e: KeyboardEvent): void {
 .cs-section h3 { margin: 0 0 8px; font-size: var(--font-2xs); font-weight: 600; color: var(--text-secondary); }
 .cs-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 112px; overflow: auto; }
 .cs-chip { background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: 999px; padding: 3px 12px; font-size: var(--font-xs); cursor: pointer; white-space: nowrap; }
+.cs-chip:disabled { opacity: 0.45; cursor: default; }
 .cs-chip.active { border-color: var(--accent-fg); background: var(--accent-subtle); color: var(--accent-fg); }
 .cs-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .cs-label { font-size: var(--font-xs); color: var(--text-secondary); white-space: nowrap; }
@@ -172,6 +188,7 @@ function onKeydown(e: KeyboardEvent): void {
 .cs-warn { color: var(--attention-fg, var(--warning-fg)); }
 .cs-text { margin: 0; font-size: var(--font-xs); color: var(--text-primary); line-height: var(--lh-base); }
 .cs-radios { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; font-size: var(--font-xs); color: var(--text-primary); }
+.cs-radios--first { margin: 0 0 8px; }
 .cs-radios label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .cs-muted { margin: 6px 0 0; color: var(--text-muted); font-size: var(--font-2xs); }
 .cs-error { margin: 12px 0 0; color: var(--danger-fg); font-size: var(--font-xs); }

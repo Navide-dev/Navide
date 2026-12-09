@@ -22,11 +22,15 @@ import { cliName } from '../lib/helpCliFacts'
 import { statusBadgeStyle } from '../composables/useStatusBadgePrefs'
 import { setBatchDragImage } from '../lib/batchDragImage'
 import { i18n } from '@navide/plugin-ui/foundation'
+import { windowOutputLostNotice } from '../lib/windowOutputLostNotice'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { vIconTip } from '../lib/iconTip'
 import { invokeCommand, isMacPlatform } from '@navide/plugin-ui/shared'
 import RebuildIcon from './RebuildIcon.vue'
 import UsageBadge from './UsageBadge.vue'
+import ApiKeyPaneChip from './accounts/ApiKeyPaneChip.vue'
+import RoutingChip from './RoutingChip.vue'
+import type { TaskRouting } from '../lib/taskRouting'
 import PaneChannelButton from './PaneChannelButton.vue'
 import PaneGuardBadge from './PaneGuardBadge.vue'
 import CliRiskPill from './CliRiskPill.vue'
@@ -48,6 +52,7 @@ import { roleDisplayLabel } from '../lib/roleLabel'
 import { SSH_MCP_CLIS, SSH_TERMINAL, sshTargetLabel, type SshRemoteTarget } from '../composables/useSshRemotePrefs'
 import { useSshReconnect } from '../composables/useSshReconnect'
 import { clearSwitchInterrupted, switchInterruptedMark } from '../composables/useSwitchInterrupted'
+import { accountCopiedMark, clearAccountCopied } from '../composables/useAccountCopied'
 import { formatClock } from '../lib/schedulerJobs'
 import {
   REMOTE_AGENT_LABELS,
@@ -74,6 +79,8 @@ interface Props {
   sessionHomeId?: string
   conversationLogPath?: string
   pipeTag?: string
+  /** How cli_open_agent's category picked this pane's CLI; absent otherwise. */
+  routing?: TaskRouting
   isCommander?: boolean
   isFocus?: boolean
   /** True when this pane is part of the multi-select set (Cmd/Ctrl/Shift-click
@@ -159,6 +166,9 @@ interface Props {
    *  restore with `--resume`: the CLI reloaded its transcript but is parked at
    *  the prompt, so whatever it was doing is never picked up on its own. */
   continueAvailable?: boolean
+  /** Set when a restore resumed this pane after the last quit cut its turn
+   *  off: the Formatted view marks that turn. */
+  relaunchInterrupted?: { resumedAt: number; continued: boolean }
   terminalPort: TerminalDockPort
   cliProfiles: ReturnType<typeof useCliProfiles>
   /** The CLI account this pane was started on (its restore pin). */
@@ -351,6 +361,10 @@ function onClipboardFailure(reason: ClipboardFailureReason, chars: number): void
   )
 }
 
+function onOutputLost(): void {
+  windowOutputLostNotice.note(props.title || props.paneId)
+}
+
 function onOpenFileFailure(filepath: string): void {
   notifyToast(i18n.global.t('pane.terminal.open-file-failed', { file: filepath }), { type: 'error' })
 }
@@ -396,6 +410,7 @@ const terminal = useTerminal(props.paneId, props.terminalPort, {
   onClipboardFailure,
   onOpenFileFailure,
   onUnofficialCli,
+  onOutputLost,
   describeStartupFailure,
   onPtyLostWhileDisconnected: () => emit('pty-lost'),
   // A remote pane's key is 'remote'; its PTY carries the TUI of the CLI run
@@ -497,6 +512,7 @@ const statusTooltipKey = computed<string>(() => {
 // good (the user took over), as does an active loop (already driving the pane).
 // An account switch restarted this pane mid-turn (plan fb667e); dismissed by a click.
 const switchInterrupted = computed(() => switchInterruptedMark(props.paneId))
+const accountCopied = computed(() => accountCopiedMark(props.paneId))
 
 const showContinueButton = computed<boolean>(
   () =>
@@ -691,6 +707,9 @@ provide(paneInputKey, {
   contextMenu: (selection) => props.terminalPort.showContextMenu?.(selection),
   openPath: (raw) => terminal.openPathLink(raw),
   focusTerminal: () => terminal.focus(),
+  relaunchInterrupted: computed(() => props.relaunchInterrupted ?? null),
+  continueAvailable: showContinueButton,
+  continueResume: () => emit('continue-resume'),
 })
 
 // ── Agent pane ───────────────────────────────────────────────────────────────
@@ -777,7 +796,10 @@ function collectHiddenBadges(): void {
     .filter((el) => {
       const r = el.getBoundingClientRect()
       const gone = el.getClientRects().length === 0 || r.top >= box.bottom || r.left >= box.right
-      return gone || el.scrollWidth > el.clientWidth + 1
+      // A badge that folds part of itself away (the routing chip keeps only
+      // its category) counts as cut short.
+      const folded = [...el.querySelectorAll('[data-fold-part]')].some((p) => p.getClientRects().length === 0)
+      return gone || folded || el.scrollWidth > el.clientWidth + 1
     })
     .map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())
     .filter(Boolean)
@@ -971,6 +993,8 @@ defineExpose({
   // the transcript that PTY is really writing to.
   attachedOutputLogFile: terminal.attachedOutputLogFile,
   attachedBypassDropped: terminal.attachedBypassDropped,
+  // True once this pane took back a PTY that outlived a window reload.
+  reattached: terminal.reattached,
   error: terminal.error,
   lastCommand: terminal.lastCommand,
   cleanBuffer: terminal.cleanBuffer,
@@ -982,6 +1006,7 @@ defineExpose({
   // The person at the keyboard, for App.vue's messaging idle gate.
   hasDraft: terminal.hasDraft,
   draftText: terminal.draftText,
+  noteLineSubmitted: terminal.noteLineSubmitted,
   // The prompt last sent with Enter, for Restore (lib/claudeComposer.ts).
   lastSubmittedPrompt: terminal.lastSubmittedPrompt,
   lastUserKeyAt: terminal.lastUserKeyAt,
@@ -992,6 +1017,7 @@ defineExpose({
   // dictation types its text through it.
   insertText: terminal.insertText,
   markTurnComplete: terminal.markTurnComplete,
+  turnEndOutputStats: terminal.turnEndOutputStats,
   markNeedsInput: terminal.markNeedsInput,
   clearNeedsInput: terminal.clearNeedsInput,
   markBoxOnScreen: terminal.markBoxOnScreen,
@@ -1313,6 +1339,7 @@ onMounted(() => {
           @click.stop="toggleRoleMenu"
           @dblclick.stop
         >{{ roleKey ? roleLabel : $t('pipelineEditor.inspector.role') }} ▾</span>
+        <RoutingChip v-if="routing" :routing="routing" />
         <Teleport to="body">
           <div
             v-if="roleMenuPos"
@@ -1448,6 +1475,14 @@ onMounted(() => {
           @click.stop="clearSwitchInterrupted(paneId)"
         >{{ $t('pane.terminal.switch-interrupted-badge') }}</span>
         <span
+          v-if="accountCopied"
+          v-truncate
+          class="account-copied-inline"
+          role="button"
+          :title="$t('pane.terminal.account-copied-tooltip')"
+          @click.stop="clearAccountCopied(paneId)"
+        >{{ accountCopied.account ? $t('pane.terminal.account-copied-badge', { account: accountCopied.account }) : $t('pane.terminal.account-copied-badge-other') }}</span>
+        <span
           v-if="mcpNeverConnected"
           v-truncate
           class="mcp-never-connected-inline"
@@ -1577,6 +1612,7 @@ onMounted(() => {
           :pane-follow="accountFollow"
           @toggle-pane-follow="emit('toggle-account-follow')"
         />
+        <ApiKeyPaneChip v-if="agentKey" :cli-profiles="cliProfiles" :profile-id="profileId" />
         <span
           v-if="accountFollow === 'fixed'"
           class="account-pin-indicator"
@@ -2292,7 +2328,8 @@ onMounted(() => {
 .login-expired-inline:hover {
   border-color: var(--attention-fg);
 }
-.switch-interrupted-inline {
+.switch-interrupted-inline,
+.account-copied-inline {
   font-size: var(--font-3xs);
   font-weight: 600;
   color: var(--attention-fg);
@@ -2305,7 +2342,8 @@ onMounted(() => {
   flex-shrink: 0;
   cursor: pointer;
 }
-.switch-interrupted-inline:hover {
+.switch-interrupted-inline:hover,
+.account-copied-inline:hover {
   border-color: var(--attention-fg);
 }
 .mcp-never-connected-inline {
@@ -2634,11 +2672,12 @@ onMounted(() => {
 .pane.pane-agent-narrow:not(.agent-badges-open) .header-main :deep(.pane-guard) { display: none; }
 .pane.pane-agent-narrow .header-main > .agent-more-badges { order: 5; }
 .pane.pane-agent-narrow.agent-badges-open .header-main { flex-wrap: wrap; }
-/* CLI pane header, ranked: name > status > account > chat > warnings > the
-   rest. The row never runs under the corner buttons, the name keeps a readable
-   width, and as the header narrows the extras give way in three steps:
-   warnings drop to their icon, the controls fold behind "…", then the chat
-   chip keeps only its icon. Every folded label stays in its tooltip. */
+/* CLI pane header, ranked: name > account quota > status > chat > warnings >
+   the rest. The row never runs under the corner buttons, the name keeps a
+   readable width, the quota is never dropped, and below 820px the extras give
+   way in steps: warnings drop to their icon and the controls fold behind "…",
+   then the chat chip keeps only its icon. Every folded label stays in its
+   tooltip. Wider headers keep every control in place. */
 .pane:not(.pane-agent) .header-main { min-width: 0; overflow: hidden; }
 /* The floor never exceeds the name itself: min-width outranks max-width, so a
    plain min(7em, 40%) held a short name at 7em and pushed the next badge away. */
@@ -2648,12 +2687,12 @@ onMounted(() => {
   min-width: calc-size(max-content, min(size, 7em, 40%));
   max-width: max-content;
 }
-.pane:not(.pane-agent) .header-sub { color: var(--text-muted); }
 /* Text notices give way before the name and the primary badges: they shrink
    to their leading mark plus an ellipsis, the full text in the tooltip. */
 .pane:not(.pane-agent) .header-main > .loop-inline,
 .pane:not(.pane-agent) .header-main > .login-expired-inline,
 .pane:not(.pane-agent) .header-main > .switch-interrupted-inline,
+.pane:not(.pane-agent) .header-main > .account-copied-inline,
 .pane:not(.pane-agent) .header-main > .mcp-never-connected-inline,
 .pane:not(.pane-agent) .header-main > .exit-fault-inline,
 .pane:not(.pane-agent) .header-main > .stuck-inline,
@@ -2727,14 +2766,12 @@ onMounted(() => {
 .more-menu-mark { flex: none; width: 12px; text-align: center; color: var(--accent-fg); }
 .more-menu-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more-menu-sep { height: 1px; margin: 4px 2px; background: var(--border-muted); }
-@container cli-pane-header (max-width: 1000px) {
+@container cli-pane-header (max-width: 820px) {
   .pane:not(.pane-agent) .header-main :deep(.pgd-label),
   .pane:not(.pane-agent) .header-main :deep(.cli-risk-label),
   .pane:not(.pane-agent) .header-main :deep(.pch-chip-level) { display: none; }
   .pane:not(.pane-agent) .header-main :deep(.pgd-badge),
   .pane:not(.pane-agent) .header-main :deep(.cli-risk-inline) { padding: 1px 2px; }
-}
-@container cli-pane-header (max-width: 820px) {
   .pane:not(.pane-agent) .header-main { gap: 6px; }
   .pane:not(.pane-agent) .header-more { display: inline-flex; }
   .pane:not(.pane-agent) .header-main > .role-chip,
@@ -2755,22 +2792,32 @@ onMounted(() => {
      fit wraps to a second line the row never shows, and "…" names it. The
      height is one line: the tallest badge ("…", 3xs text plus 6px) or the name. */
   .pane:not(.pane-agent) .header-main { flex-wrap: wrap; align-content: flex-start; height: max(calc(var(--font-3xs) + 6px), 1lh); }
-  /* Ranked by position: the row drops badges from its end, so the name and
-     "…" go first and every badge after them. "…" can no longer be pushed out
-     of a narrow pane by the badges it sits behind; the status and the waiting
-     messages come next. */
+  /* Ranked by position: the row drops badges from its end, so the name, the
+     account quota and "…" go first and every badge after them. Neither the
+     quota nor "…" can be pushed out of a narrow pane by the badges it sits
+     behind; the status, the chat button and the waiting messages come next. */
   .pane:not(.pane-agent) .header-main > * { order: 4; }
   .pane:not(.pane-agent) .header-main > .pipe-tag,
   .pane:not(.pane-agent) .header-main > .title,
   .pane:not(.pane-agent) .header-main > .title-edit,
   .pane:not(.pane-agent) .header-main > .auto-name-mark { order: 0; }
+  .pane:not(.pane-agent) .header-main > :deep(.usage-badge) { order: 1; }
   .pane:not(.pane-agent) .header-main > .header-more { order: 1; }
-  .pane:not(.pane-agent) .header-main > .status { order: 2; }
+  .pane:not(.pane-agent) .header-main > .status,
+  .pane:not(.pane-agent) .header-main > :deep(.pane-channel) { order: 2; }
   .pane:not(.pane-agent) .header-main > .queued-inline { order: 3; }
 }
 /* No room for words: the status shrinks to its coloured dot and the queue to
    its count. Both keep their meaning in the "…" tip, never a clipped word. */
 @container cli-pane-header (max-width: 300px) {
+  /* A shorter floor so the name, the quota, "…", the status dot and the chat
+     button share the line; the name still grows into whatever is left. */
+  .pane:not(.pane-agent) .header-main { gap: 3px; }
+  .pane:not(.pane-agent) .header-main > .title {
+    flex-basis: min(4em, 40%);
+    min-width: min(4em, 40%);
+    min-width: calc-size(max-content, min(size, 4em, 40%));
+  }
   .pane:not(.pane-agent) .header-main > .status {
     flex: none;
     width: 8px;
@@ -2791,7 +2838,7 @@ onMounted(() => {
    Waiting messages stay in sight as a count on "…" itself. */
 @container cli-pane-header (max-width: 140px) {
   .pane:not(.pane-agent) .header-main { flex-wrap: wrap; row-gap: 2px; height: auto; }
-  .pane:not(.pane-agent) .header-main > :not(.pipe-tag, .title, .title-edit, .header-more) { display: none; }
+  .pane:not(.pane-agent) .header-main > :not(.pipe-tag, .title, .title-edit, .header-more, .usage-badge) { display: none; }
   .pane:not(.pane-agent) .header-main:not(:has(> .header-more)) > .queued-inline { display: inline-block; }
   .pane:not(.pane-agent) .header-more[data-queued] { position: relative; margin-right: 8px; }
   .pane:not(.pane-agent) .header-more[data-queued]::after {

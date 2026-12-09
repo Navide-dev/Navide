@@ -283,7 +283,8 @@ async def send_request(
             raise ChannelSendError(f"request may have gone out: {exc}", retryable=False) from exc
         if resp.status_code == 429:
             if attempt >= SEND_MAX_RETRIES:
-                raise ChannelSendError("rate limited", retryable=True)
+                raise ChannelSendError("rate limited", retryable=True,
+                                       retry_after=parse_retry_after(resp, _json_or_none(resp)))
             attempt += 1
             await sleep(parse_retry_after(resp, _json_or_none(resp)))
             continue

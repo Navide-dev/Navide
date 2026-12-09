@@ -53,6 +53,13 @@ export function failoverContinueText(from: string, to: string): string {
   return `[Navide] 額度已從 ${from} 切換到 ${to}，請從中斷處繼續；已完成的步驟不要重做。`
 }
 
+/** The same message after a switch that did not come from the automatic
+ *  failover (Settings, a chat button, cli_account_switch): only the account
+ *  the pane is on now is known when it restarts. */
+export function switchContinueText(to: string): string {
+  return `[Navide] 帳號已切換到 ${to}，上一輪因額度用完而中斷，請從中斷處繼續；已完成的步驟不要重做。`
+}
+
 /** Whether a restarted pane gets that message: only one the quota stopped
  *  mid-turn (it sat on the limit menu, or printed the limit sentence) and
  *  whose loop does not resume it already. A pane the user stopped, or one

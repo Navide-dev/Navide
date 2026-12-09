@@ -12,6 +12,7 @@
  * snapshot so every "no" is testable on its own: the reasons are the interesting
  * part, not the yes.
  */
+import { composerOwner, isDraftLength } from './claudeComposer'
 
 /** Everything the decision reads, flattened out of App.vue's pane state. */
 export interface ReclaimCandidate {
@@ -39,7 +40,9 @@ export interface ReclaimCandidate {
    *  idle after seconds without output, so a long, quiet turn — one tool call,
    *  a pane too small to repaint — looked idle and was reclaimed mid-turn. */
   turnInFlight: boolean
-  /** Typed but unsent text. It lives only in the CLI's input line. */
+  /** Typed but unsent text. It lives only in the CLI's input line. Built from
+   *  reclaimDraftHeld, not the delivery gate's hasDraft alone: that one stops
+   *  counting a minute after the last key, long before any sweep acts. */
   hasDraft: boolean
   /** Newest of (agent output, user keystroke). 0 when neither ever happened. */
   lastTouchedAt: number
@@ -144,6 +147,54 @@ export function reclaimBlockedBy(
   return null
 }
 
+/** How long a draft that cannot be checked against the screen keeps its pane.
+ *
+ *  Where no input box can be read (any CLI but Claude Code, or a Claude screen
+ *  with no box located), the tracker is all there is, and it can be wrong in a
+ *  way nothing corrects: menu answers that never cleared it (`y`, `y`, `y`
+ *  piling up when the prompt's end was not seen), or a line the CLI consumed
+ *  some other way. Held forever, such a pane would never be reclaimed. Four
+ *  hours outlasts any real pause over a half-written line — a lunch break, a
+ *  long meeting — while a wrong guess costs one resume at most a few hours
+ *  late instead of the pane for good. */
+export const UNVERIFIED_DRAFT_HOLD_MS = 4 * 60 * 60_000
+
+/** Whether a pane still holds a line the user typed and has not sent, for the
+ *  has-draft guard.
+ *
+ *  - `draft`: what the pane tracked the user typing (useTerminal's draftText,
+ *    which does not expire);
+ *  - `box`: Claude Code's input box as the screen shows it, or null when there
+ *    is none to read (another CLI, or no box located);
+ *  - `navideTypedLast`: Navide typed into the pane after the user's last key,
+ *    which makes a collapsed paste in the box Navide's own;
+ *  - `lastKeyAt`: the user's last key, 0 if never.
+ *
+ *  The delivery gate's hasDraft cannot be used here: it expires a minute after
+ *  the last key, and the sweep acts only 15+ minutes after it, so by the time a
+ *  pane was old enough it never held.
+ *
+ *  Where the box can be read it decides, the way the delivery gate reads it
+ *  (composerOwner): the user's line, or a collapsed paste of theirs — whose
+ *  content is not on screen and which may have left nothing in the tracker.
+ *  Otherwise the tracked line counts when it is longer than a single-key
+ *  answer, for UNVERIFIED_DRAFT_HOLD_MS after the last key. */
+export function reclaimDraftHeld(input: {
+  draft: string
+  box: string | null
+  navideTypedLast: boolean
+  lastKeyAt: number
+  now: number
+}): boolean {
+  const { draft, box } = input
+  if (box !== null) {
+    if (!box) return false
+    const owner = composerOwner(box, { draft, navideTypedLast: input.navideTypedLast })
+    return owner === 'user' || owner === 'user-paste'
+  }
+  return isDraftLength(draft) && input.lastKeyAt > 0 && input.now - input.lastKeyAt < UNVERIFIED_DRAFT_HOLD_MS
+}
+
 /** Whether this pane is the one in front of the user.
  *
  *  Two ids, because neither on its own is the answer. `requested` is what was
@@ -220,15 +271,21 @@ export function forcedReclaimBlockedBy(pane: ReclaimCandidate, now: number): Rec
 /** The last reason the timed sweep logged for each pane it kept, so a pane
  *  kept for the same reason is logged once rather than every round.
  *
- *  `note` answers whether this reason is news for the pane. `forget` drops a
- *  pane (reclaimed, or no longer blocked, so a later block is news again);
- *  `prune` drops every pane not in `liveIds` (closed). */
+ *  `note` answers whether this reason, at this level, is news for the pane.
+ *  The level is part of it, so a reason first kept as an info breadcrumb is
+ *  written again as warn once the pane is past the threshold. not-idle and
+ *  too-recent count as one reason, a pane in use: a busy pane flips between
+ *  them every turn. `forget` drops a pane (reclaimed, or no longer blocked, so
+ *  a later block is news again); `prune` drops every pane not in `liveIds`
+ *  (closed). */
 export function createReclaimSkipLog() {
-  const last = new Map<string, ReclaimBlock>()
+  const last = new Map<string, string>()
+  const key = (reason: ReclaimBlock, level: string): string =>
+    `${reason === 'too-recent' || reason === 'not-idle' ? 'in-use' : reason}:${level}`
   return {
-    note(paneId: string, reason: ReclaimBlock): boolean {
-      if (last.get(paneId) === reason) return false
-      last.set(paneId, reason)
+    note(paneId: string, reason: ReclaimBlock, level = ''): boolean {
+      if (last.get(paneId) === key(reason, level)) return false
+      last.set(paneId, key(reason, level))
       return true
     },
     forget(paneId: string): void {
@@ -240,31 +297,35 @@ export function createReclaimSkipLog() {
   }
 }
 
-/** Whether a kept pane is worth a ledger entry: it has been quiet past the
- *  threshold (or never touched) and something else is still keeping it.
- *  too-recent and not-idle are a pane in use — every busy pane flips through
- *  them each turn, and logging them would bury the entries that matter. */
-export function reclaimSkipWorthLogging(
+/** Where a kept pane's entry goes. Every kept pane is recorded, so "why was it
+ *  not reclaimed" always has an answer (0-2-54_155c0b n12). One quiet past the
+ *  threshold (or never touched) and still kept goes to the ledger (warn). One
+ *  in use (too-recent, not-idle) or not yet due is a breadcrumb (info) in the
+ *  window's own buffer: every busy pane passes through those each turn, and in
+ *  the ledger they would bury the entries that matter. */
+export function reclaimSkipLevel(
   reason: ReclaimBlock,
   lastTouchedAt: number,
   thresholdMs: number,
   now: number,
-): boolean {
-  if (reason === 'too-recent' || reason === 'not-idle') return false
-  return lastTouchedAt === 0 || now - lastTouchedAt >= thresholdMs
+): 'warn' | 'info' {
+  if (reason === 'too-recent' || reason === 'not-idle') return 'info'
+  return lastTouchedAt === 0 || now - lastTouchedAt >= thresholdMs ? 'warn' : 'info'
 }
 
-/** "rB kept — focused; idle 42 min, threshold 15 min" for a reclaim.skipped
- *  entry. Names, reasons and times only: no screen or draft text. */
+/** "idle-sweep: kept rB — focused; idle 42 min, threshold 15 min" for a
+ *  reclaim.skipped entry; `source` names the reclaim that kept it. Names,
+ *  reasons and times only: no screen or draft text. */
 export function describeReclaimSkip(
   label: string,
   reason: ReclaimBlock,
   lastTouchedAt: number,
   thresholdMs: number,
   now: number,
+  source = 'idle-sweep',
 ): string {
   const idle = lastTouchedAt > 0 ? `${Math.floor((now - lastTouchedAt) / 60_000)} min` : 'never touched'
-  return `idle-sweep: kept ${label} — ${reason}; idle ${idle}, threshold ${Math.round(thresholdMs / 60_000)} min`
+  return `${source}: kept ${label} — ${reason}; idle ${idle}, threshold ${Math.round(thresholdMs / 60_000)} min`
 }
 
 /** Lower bound on the configured threshold, so a bad stored value cannot turn
@@ -315,8 +376,12 @@ export function idleReclaimThresholdMs(stored: string): number {
  *  idleMinutes as the threshold. The focused pane is always kept. Anything but
  *  a positive number of minutes reads as one minute, never as "now". */
 export function autoReclaimBlockedBy(pane: ReclaimCandidate, idleMinutes: number, now: number): ReclaimBlock | null {
-  const minutes = Number.isFinite(idleMinutes) && idleMinutes >= 1 ? idleMinutes : 1
-  return reclaimBlockedBy(pane, minutes * 60_000, now)
+  return reclaimBlockedBy(pane, autoReclaimThresholdMs(idleMinutes), now)
+}
+
+/** The memory auto-reclaim's threshold for the user's idleMinutes. */
+export function autoReclaimThresholdMs(idleMinutes: number): number {
+  return (Number.isFinite(idleMinutes) && idleMinutes >= 1 ? idleMinutes : 1) * 60_000
 }
 
 /** What the backend found below a pane's CLI (`pane.reclaim_probe`,
@@ -329,6 +394,8 @@ export interface ReclaimProbe {
   alive: { pid: number; command: string }[]
   work_count: number
   alive_count: number
+  /** No live session under the pane's ids: its CLI has ended. */
+  no_session?: boolean
 }
 
 /** Lines of the screen's bottom read for the shell hint below. */
@@ -343,12 +410,26 @@ export function screenShowsLiveShells(tail: string): boolean {
 
 /** Why an automatic reclaim waits for another round, or null to go ahead.
  *
- *  The process tree decides whenever it could be read. The screen is only a
- *  fallback for when it could not: a line like "shell still running" can stay
- *  on screen after the shell is done, so on its own it is not proof. */
-export function liveWorkHold(probe: ReclaimProbe | null, screenTail: string): 'live-children' | 'screen-shells' | null {
+ *  The process tree decides whenever it could be read. When it could not, the
+ *  pane is kept: an unreadable tree is not an empty one (reclaim_guard.py), and
+ *  a reclaim also ends work that left the tree. The screen only names the
+ *  reason better: a line like "shell still running" can stay on screen after
+ *  the shell is done, so on its own it is not proof. */
+export function liveWorkHold(
+  probe: ReclaimProbe | null, screenTail: string,
+): 'live-children' | 'screen-shells' | 'probe-unreadable' | null {
   if (probe?.probe_ok) return probe.work_count > 0 ? 'live-children' : null
-  return screenShowsLiveShells(screenTail) ? 'screen-shells' : null
+  return screenShowsLiveShells(screenTail) ? 'screen-shells' : 'probe-unreadable'
+}
+
+/** Whether the timed sweep still waits after the window loaded.
+ *
+ *  A reload empties what the window knew about its panes in memory — which are
+ *  mid-turn, what the user typed — and dates each reattached pane from its
+ *  PTY's silence, so every quiet pane is old enough on the first round. The
+ *  sweep restarts its clock at the load instead, as a fresh pane would. */
+export function idleSweepHeldAfterLoad(loadedAt: number, thresholdMs: number, now: number): boolean {
+  return now - loadedAt < thresholdMs
 }
 
 /** "123 node perf.js; 456 zsh -c …" for a diagnostics entry. */

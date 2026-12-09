@@ -798,7 +798,8 @@
     "commander.swap.cancel",
     "commander.swap.done",
     "settings.localAccounts.plugins.count",
-    "commander.create.body-ambiguous"
+    "commander.create.body-ambiguous",
+    "updater.versions.col.version"
   ],
   "de-DE": [
     "account.title",
@@ -1164,7 +1165,8 @@
     "commander.swap.done-truncated",
     "commander.swap.retire-failed",
     "commander.create.body-ambiguous",
-    "resource.level.normal"
+    "resource.level.normal",
+    "updater.versions.col.version"
   ],
   "pt-BR": [
     "account.title",

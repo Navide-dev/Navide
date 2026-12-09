@@ -166,6 +166,27 @@ async def test_whoami_dispatcher_gone(svc: CommanderService, captured: Any) -> N
     assert worker["dispatched_by"] == {"pane_id": "w1", "gone": True}
 
 
+async def test_whoami_carries_the_task_routing_table_for_the_pane_workspace(
+    svc: CommanderService, captured: Any, monkeypatch: Any
+) -> None:
+    from agent_team_backend import cli_routing
+
+    _commander(svc)
+    await _open("boss", "w1")
+    doc = {"rule": cli_routing.GUIDANCE, "categories": [{"name": "Images", "hint": "", "layer": "global",
+                                                          "picks": [{"cli": "mcode"}]}]}
+    seen: list[str] = []
+
+    def fake(workspace: str) -> Any:
+        seen.append(workspace)
+        return doc
+
+    monkeypatch.setattr(cli_routing, "guidance", fake)
+    assert (await plan_mcp.cli_whoami(_ctx("boss")))["commander"]["routing"] == doc
+    assert (await plan_mcp.cli_whoami(_ctx("w1")))["commander"]["routing"] == doc
+    assert seen == [agent_messaging.get("boss").workspace_path, agent_messaging.get("w1").workspace_path]
+
+
 async def test_whoami_has_no_commander_key_for_an_ordinary_pane(svc: CommanderService) -> None:
     agent_messaging.register("plain", "plain", "/ws/alpha")
     assert "commander" not in await plan_mcp.cli_whoami(_ctx("plain"))

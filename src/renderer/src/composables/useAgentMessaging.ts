@@ -40,6 +40,9 @@ export type MessageStatus = 'queued' | 'delivering' | 'delivered' | 'failed' | '
 export interface MessageHold {
   key: string
   n?: number
+  /** The whole queue's length, sent to the backend for a user-lane message
+   *  only (its chat is told when the queue is long). Never stored on a row. */
+  queued?: number
 }
 
 /**
@@ -162,6 +165,10 @@ export interface AgentMessage {
    *  did not cross a workspace boundary, so the log shows no cross-workspace
    *  badge for it. */
   sameWorkspace?: boolean
+  /** How a routed message's envelope was fenced: `routed` plus `external` and
+   *  `no-reply-route` as they applied. Persisted (`envelope_flags`) so a row
+   *  revived after an App restart gets the same envelope; see requeueRestored. */
+  envelopeFlags?: string
 }
 
 /** A log row as the backend store holds it (snake_case DB columns; `from`/`to`
@@ -187,6 +194,12 @@ export interface PersistedMessageRow {
   reply_to?: string
   /** See AgentMessage.correlationId. */
   correlation_id?: string
+  /** The workspace of the pane the row was addressed to, stamped by the backend
+   *  when the row was first written (agent_msg.log_append). Read only to tell
+   *  which restored rows belong to this window's panes; see hydrateLog(). */
+  recipient_workspace?: string
+  /** See AgentMessage.envelopeFlags. */
+  envelope_flags?: string
 }
 
 /** A status patch for an already-persisted row. */
@@ -263,6 +276,15 @@ export interface MessagingDeps {
    *  be derived from the same gate as isPaneIdle so the log cannot claim a
    *  reason the gate does not actually apply. Absent → a generic 'busy'. */
   idleHoldKey?: (paneId: string) => string | null
+  /** True when the pane's CLI has ended and the pane is left on screen
+   *  (exited). Nothing will be typed into it again until someone rebuilds it,
+   *  which moves the queue first (handOverQueue), so what is queued for it
+   *  fails as 'pane-exited' and each sender is told. A restore placeholder is
+   *  not exited: its queue waits for it to be opened. */
+  paneExited?: (paneId: string) => boolean
+  /** Told on every handOverQueue(), queued messages or not: the pane under
+   *  `fromId` is now `toId`, for what the window keys on the pane id. */
+  onQueueHandOver?: (fromId: string, toId: string) => void
   /** Why the head message must not be typed into this pane at all, checked
    *  once the gate is open (so it sees the pane as it will be typed into), or
    *  null. A refusal fails the message instead of holding it — waiting would
@@ -429,8 +451,19 @@ export function isBroadcastTarget(to: string): boolean {
   return t === 'all' || t === '*'
 }
 
+/** Verdict for a message whose target pane's CLI has exited. See
+ *  failExitedPaneQueues(). */
+const PANE_EXITED_REASON: MessageReason = { key: 'pane-exited' }
 /** Reason written onto rows that were still in flight when the window died. */
 const HYDRATE_LOST_REASON: MessageReason = { key: 'window-reloaded' }
+/** How old a row the previous window left queued may be and still be revived.
+ *  A restart takes minutes; a row older than this was abandoned long ago, and
+ *  typing it in now would only surprise its recipient. */
+const REVIVE_MAX_AGE_MS = 6 * 3_600_000
+/** How long after the snapshot arrives a restored pane may still claim its
+ *  rows. Restore registers its panes right away; a pane registering later is a
+ *  project moved over from another window, which may have revived them itself. */
+const REVIVE_WINDOW_MS = 10 * 60_000
 /** Verdict reported back for a message the sender withdrew. Travels the same
  *  reportDelivery path as a failure, and the sending window reads the key to
  *  land its own row on `cancelled` rather than `failed`. */
@@ -500,6 +533,7 @@ function toPersistedRow(m: AgentMessage): PersistedMessageRow {
     kind: m.kind,
     reply_to: m.inReplyTo,
     correlation_id: m.correlationId,
+    envelope_flags: m.envelopeFlags,
   }
 }
 
@@ -524,6 +558,7 @@ function fromPersistedRow(row: PersistedMessageRow): AgentMessage {
   if (row.kind === 'notice' || row.kind === 'fallback' || row.kind === 'ack') m.kind = row.kind
   if (row.reply_to) m.inReplyTo = row.reply_to
   if (row.correlation_id) m.correlationId = row.correlation_id
+  if (row.envelope_flags) m.envelopeFlags = row.envelope_flags
   return m
 }
 
@@ -542,6 +577,14 @@ const nameByPane = new Map<string, string>()
 const paneByName = new Map<string, string>()
 /** Each registered pane's CLI vendor (agentKey), for stamping messages. */
 const agentByPane = new Map<string, string>()
+/** Each registered pane's workspace, when its caller named one. */
+const workspaceByPane = new Map<string, string>()
+/** Restored rows the previous window left queued, by message id, with the
+ *  workspace their recipient belonged to. A pane of that workspace registering
+ *  under the row's recipient name takes them back; see reviveRestored(). */
+const revivable = new Map<number, string>()
+/** When the snapshot that filled {@link revivable} arrived. */
+let revivableSince = 0
 /** FIFO of message ids per target paneId. */
 const queues = new Map<string, number[]>()
 /** Target paneIds with an injection currently in flight. */
@@ -551,6 +594,15 @@ const envelopes = new Map<number, string>()
 /** Ids of terminal messages to type without Enter (cli_send submit: false).
  *  Ids are never reused, so an entry left behind cannot misfire. */
 const prefills = new Set<number>()
+/** Ids of a person's own messages (a chat channel), queued in the user lane:
+ *  the front of a pane's queue, behind only the message already going in.
+ *  Cleared when the message settles (ackInbound). */
+const userLane = new Set<number>()
+/** User-lane messages a pane has taken in a row while an agent message waited;
+ *  at USER_LANE_BURST the next
+ *  agent message goes first, so a chat forwarding a flood cannot starve it. */
+const userStreak = new Map<string, number>()
+const USER_LANE_BURST = 5
 /** One side's message, as the loop guard remembers it. */
 interface LoopTurn { side: string; words: Set<string>; at: number }
 /** Loop-guard state per unordered pair; see LOOP_ECHO_THRESHOLD. */
@@ -622,7 +674,9 @@ function uniqueHandle(base: string): string {
   return uniqueMessagingName(isReservedName(base) ? `${base}-2` : base, paneByName.keys())
 }
 
-function registerPane(paneId: string, agentKey: string, preferredName?: string): string {
+function registerPane(paneId: string, agentKey: string, preferredName?: string, workspacePath?: string): string {
+  // Trailing slash dropped, as the backend stamps it (agent_messaging._normalize_workspace).
+  if (workspacePath) workspaceByPane.set(paneId, workspacePath.replace(/\/+$/, '') || workspacePath)
   const existing = nameByPane.get(paneId)
   if (existing) return existing
   // A requested handle (persisted name / pane title) keeps its base and only
@@ -632,6 +686,7 @@ function registerPane(paneId: string, agentKey: string, preferredName?: string):
   nameByPane.set(paneId, name)
   paneByName.set(name, paneId)
   agentByPane.set(paneId, agentKey)
+  reviveRestored(paneId)
   return name
 }
 
@@ -691,6 +746,7 @@ function unregisterPane(paneId: string): void {
   if (name) paneByName.delete(name)
   nameByPane.delete(paneId)
   agentByPane.delete(paneId)
+  workspaceByPane.delete(paneId)
 }
 
 /** Move a pane's undelivered messages onto the id that replaces it. Opening a
@@ -702,6 +758,7 @@ function unregisterPane(paneId: string): void {
  *  where it is: that attempt finishes against the pane it started on. */
 function handOverQueue(fromPaneId: string, toPaneId: string): void {
   if (!fromPaneId || !toPaneId || fromPaneId === toPaneId) return
+  deps?.onQueueHandOver?.(fromPaneId, toPaneId)
   const q = queues.get(fromPaneId)
   if (!q || q.length === 0) return
   const kept = delivering.has(fromPaneId) ? q.slice(0, 1) : []
@@ -714,6 +771,69 @@ function handOverQueue(fromPaneId: string, toPaneId: string): void {
   queues.set(toPaneId, [...(queues.get(toPaneId) ?? []), ...moved])
   if (kept.length) queues.set(fromPaneId, kept)
   else queues.delete(fromPaneId)
+}
+
+/** Failures that prove the text never reached the pane: it closed or exited
+ *  first, or the injection itself failed. A successor is owed these; a loop
+ *  pause or an unknown target is not its to undo. */
+const SUCCESSION_RESEND_KEYS = new Set(['pane-closed', 'pane-exited', 'inject-failed', 'inject-error'])
+/** Failures after which the text may well have gone in (the confirmation timed
+ *  out): never sent twice, only listed for the successor to check. */
+const SUCCESSION_UNSURE_KEYS = new Set(['inject-timeout', 'push-stuck'])
+/** How old a failed row may be and still concern the pane that took its target over. */
+const SUCCESSION_RESEND_WINDOW_MS = 3_600_000
+const SUCCESSION_PREVIEW_CHARS = 80
+
+/** Whether a row's text came from outside this window's panes, by the same
+ *  reading requeueRestored fences it with: flagged external, routed in with no
+ *  record of how (fenced as external then too), or sent from a chat. */
+function isExternalRow(m: AgentMessage): boolean {
+  const flags = (m.envelopeFlags ?? '').split(' ')
+  if (flags.includes('external')) return true
+  if (m.correlationId && !flags.includes('routed')) return true
+  return isChannelTarget(m.from)
+}
+
+function clockOf(ms: number): string {
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/** A closed pane was taken over (pane succession, after handOverQueue): what
+ *  surely failed to reach it in the last hour goes to the successor, as a
+ *  possible second copy (requeueRestored's envelope says so); what may have
+ *  reached it is listed in one notice for the successor to check. Notices, acks
+ *  and report fallbacks stay where they are. Returns how many were requeued. */
+function handOverFailed(fromName: string, toPaneId: string): number {
+  const toName = nameByPane.get(toPaneId)
+  if (!deps || !fromName || !toName) return 0
+  const since = deps.now() - SUCCESSION_RESEND_WINDOW_MS
+  let moved = 0
+  const unsure: AgentMessage[] = []
+  for (const m of [...messageById.values()]) {
+    if (m.status !== 'failed' || m.to !== fromName || m.kind || m.createdAt < since || !m.reason) continue
+    if (SUCCESSION_RESEND_KEYS.has(m.reason.key)) {
+      requeueRestored(toPaneId, m)
+      moved++
+    } else if (SUCCESSION_UNSURE_KEYS.has(m.reason.key)) {
+      unsure.push(m)
+    }
+  }
+  if (unsure.length) {
+    // A notice goes in as written, with no fence: content from outside (a chat,
+    // another device, a row whose origin was not stored) is named, never quoted.
+    const lines = unsure.map((m) => {
+      if (isExternalRow(m)) return `- 來自 ${m.from}（${clockOf(m.createdAt)}）：外部內容，不在這裡列出原文`
+      const text = m.content.replace(/\s+/g, ' ').trim()
+      const preview = text.length > SUCCESSION_PREVIEW_CHARS ? `${text.slice(0, SUCCESSION_PREVIEW_CHARS)}…` : text
+      return `- 來自 ${m.from}：${preview}`
+    })
+    sendMessage(NOTICE_SENDER, toName,
+      `交接提醒：你接手了已關閉的分格「${fromName}」。以下 ${unsure.length} 則訊息送出後沒有確認，` +
+        `可能已經送到，也可能沒有，所以沒有重送，請自行確認：\n${lines.join('\n')}`,
+      { kind: 'notice' })
+  }
+  return moved
 }
 
 function nameOf(paneId: string): string | null {
@@ -826,8 +946,8 @@ function annotateHold(q: number[], headKey: string | null): void {
   q.forEach((id, i) => {
     const m = findMessage(id)
     if (!m || m.status !== 'queued') return
-    if (i > 0) setHold(m, { key: 'behind', n: i })
-    else if (headKey) setHold(m, { key: headKey })
+    if (i > 0) setHold(m, { key: 'behind', n: i }, q.length)
+    else if (headKey) setHold(m, { key: headKey }, q.length)
     else setHold(m, undefined)
   })
 }
@@ -835,12 +955,14 @@ function annotateHold(q: number[], headKey: string | null): void {
 /** Assign only on a real change. pump() re-annotates every second, and a fresh
  *  object each tick would invalidate the log panel on every one of them even
  *  though nothing it displays moved. */
-function setHold(m: AgentMessage, hold: MessageHold | undefined): void {
+function setHold(m: AgentMessage, hold: MessageHold | undefined, queued?: number): void {
   if (m.hold?.key === hold?.key && m.hold?.n === hold?.n) return
-  const keyChanged = m.hold?.key !== hold?.key
+  // A person's own message reports its position too: the chat is told where
+  // it stands in the queue, and that moves as messages ahead of it go in.
+  const report = m.hold?.key !== hold?.key || userLane.has(m.id)
   if (hold) m.hold = hold
   else delete m.hold
-  if (keyChanged) reportHoldChange(m, hold)
+  if (report) reportHoldChange(m, hold, queued)
 }
 
 /**
@@ -851,13 +973,14 @@ function setHold(m: AgentMessage, hold: MessageHold | undefined): void {
  *
  * Only a changed hold KEY is worth the round trip: `n` moving as the queue
  * drains says nothing about why the head is stuck, and pump() re-annotates
- * every second. Delivery clears the hold on the backend's side, so there is
+ * every second. The exception is a user-lane message, whose position the chat
+ * is shown (see setHold). Delivery clears the hold on the backend's side, so there is
  * nothing to send when a message leaves the queue.
  */
-function reportHoldChange(m: AgentMessage, hold: MessageHold | undefined): void {
+function reportHoldChange(m: AgentMessage, hold: MessageHold | undefined, queued?: number): void {
   const msgKey = remoteInbound.get(m.id)
   if (msgKey === undefined) return
-  deps?.reportHold?.(msgKey, hold ?? null)
+  deps?.reportHold?.(msgKey, hold && queued !== undefined && userLane.has(m.id) ? { ...hold, queued } : hold ?? null)
 }
 
 /** Mark a message as the answer to the one whose envelope handed out `corrId`.
@@ -930,7 +1053,13 @@ function pushLog(m: AgentMessage): void {
  * They are shown as `failed`, but the coercion is NEVER written back: the store
  * is global, so the same row may be live and about to deliver in another window,
  * and persisting `failed` over it would corrupt that window's log. A later
- * hydrate simply re-coerces. Nothing is re-enqueued.
+ * hydrate simply re-coerces.
+ *
+ * A row left `queued` whose recipient belonged to one of THIS
+ * window's workspaces is the exception: one project lives in one window, so no
+ * other window can be delivering it, and an App restart must not lose what was
+ * waiting for a pane (the IDA commander's 18 queued messages). It is revived
+ * once its pane registers again; see reviveRestored().
  */
 function hydrateLog(rows: PersistedMessageRow[]): void {
   // The snapshot arrives asynchronously; anything this window already logged
@@ -943,13 +1072,91 @@ function hydrateLog(rows: PersistedMessageRow[]): void {
   const restored = (rows ?? [])
     .filter((row) => !liveUids.has(String(row.uid)))
     .map(fromPersistedRow)
+  const now = deps?.now() ?? Date.now()
+  const workspaceByUid = new Map((rows ?? []).map((row) => [String(row.uid), row.recipient_workspace]))
   for (const m of restored) {
     if (m.status !== 'queued' && m.status !== 'delivering') continue
+    // `delivering` may already have been typed in: reviving it could run it twice.
+    const workspace = workspaceByUid.get(m.uid)
+    if (m.status === 'queued' && workspace && m.remote !== 'outbound' && m.kind !== 'ack'
+        && now - m.createdAt <= REVIVE_MAX_AGE_MS) {
+      revivable.set(m.id, workspace)
+    }
     m.status = 'failed'
     m.reason = HYDRATE_LOST_REASON
   }
   messages.value = capLog([...restored, ...live]).kept
   reindexMessages()
+  if (revivable.size === 0) return
+  revivableSince = now
+  for (const paneId of [...nameByPane.keys()]) reviveRestored(paneId)
+}
+
+/** Put the restored rows addressed to this pane back on its queue, each once.
+ *  A row matches when the pane answers to its recipient name and belongs to the
+ *  workspace the backend stamped on it. */
+function reviveRestored(paneId: string): void {
+  if (!deps || revivable.size === 0) return
+  if (deps.now() - revivableSince > REVIVE_WINDOW_MS) {
+    revivable.clear()
+    return
+  }
+  const name = nameByPane.get(paneId)
+  const workspace = workspaceByPane.get(paneId)
+  if (!name || !workspace) return
+  for (const [id, rowWorkspace] of [...revivable]) {
+    const m = findMessage(id)
+    if (!m || m.status !== 'failed') {
+      revivable.delete(id)
+      continue
+    }
+    if (rowWorkspace !== workspace || m.to !== name) continue
+    revivable.delete(id)
+    requeueRestored(paneId, m)
+  }
+}
+
+/** Rebuild the envelope of a restored row and queue it.
+ *
+ *  `queued` does not prove the message never went in: status writes are
+ *  batched (200 ms), held in memory while the backend is away, and not awaited
+ *  on exit. So the envelope says it may be a second copy. A routed row (it
+ *  carries the sender's msg_key) is reported back under that key and fenced
+ *  as it was the first time; a row from before that was stored is fenced as
+ *  external content, never trusted. A plain terminal is never typed into
+ *  again: whether a command was a prefill, and whether Guard refused it, was
+ *  not stored, and a shell runs whatever reaches it.
+ *
+ *  Messages that reach the pane between the restart and the snapshot's arrival
+ *  are already queued, so the revived ones go in after them. */
+function requeueRestored(paneId: string, m: AgentMessage): void {
+  if (agentByPane.get(paneId) === TERMINAL_AGENT_KEY) return
+  const msgKey = m.correlationId
+  const flags = (m.envelopeFlags ?? '').split(' ')
+  const known = flags.includes('routed')
+  const external = msgKey ? (known ? flags.includes('external') : true) : false
+  const noReplyRoute = !!msgKey && known && flags.includes('no-reply-route')
+  m.status = 'queued'
+  delete m.reason
+  const correlationId = msgKey ?? m.uid
+  envelopes.set(
+    m.id,
+    m.kind === 'notice'
+      ? m.content
+      : renderEnvelope(m.from, m.content, { correlationId, external, noReplyRoute, restored: true }),
+  )
+  correlations.set(correlationId, { id: m.id, sentAt: m.createdAt })
+  if (msgKey) {
+    remoteInbound.set(m.id, msgKey)
+    acceptedMsgKeys.add(msgKey)
+  }
+  deps?.persistUpdate?.([{ uid: m.uid, status: 'queued' }])
+  const q = queues.get(paneId) ?? []
+  // A person's chat message keeps its place ahead of agent messages across a
+  // restart, as it had before it.
+  if (external && isChannelTarget(m.from)) enqueueUserLane(paneId, q, m.id)
+  else q.push(m.id)
+  queues.set(paneId, q)
 }
 
 /** A pane's name as the loop guard knows it. A pane of this window keys on
@@ -1054,6 +1261,7 @@ function ackInbound(id: number, ok: boolean, reason: MessageReason | null): void
   const msgKey = remoteInbound.get(id)
   if (msgKey === undefined) return
   remoteInbound.delete(id)
+  userLane.delete(id)
   deps?.reportDelivery?.(msgKey, ok, reason)
 }
 
@@ -1250,7 +1458,8 @@ function inboundScope(args: {
  * Accept a cross-workspace message addressed to a pane in THIS window. Returns
  * false when the target is not ours, which is how each window filters the
  * broadcast. Delivery then runs through the ordinary queue, so the idle gate,
- * FIFO order and injection verification are unchanged.
+ * FIFO order and injection verification are unchanged — except that a
+ * person's own message takes the user lane (enqueueUserLane).
  */
 function acceptRemoteMessage(args: {
   msgKey: string
@@ -1281,6 +1490,9 @@ function acceptRemoteMessage(args: {
   /** The backend's cross_workspace flag. Only an explicit false marks the row
    *  sameWorkspace; absent keeps the cross-workspace badge. */
   crossWorkspace?: boolean
+  /** A person's own message (a chat channel): queued in the user lane, ahead
+   *  of every agent message — see enqueueUserLane. */
+  userInput?: boolean
 }): boolean {
   if (!deps) return false
   const localName = nameByPane.get(args.targetPaneId)
@@ -1332,6 +1544,8 @@ function acceptRemoteMessage(args: {
     correlationId: args.msgKey,
   }
   if (args.kind === 'ack') msg.kind = 'ack'
+  msg.envelopeFlags = ['routed', args.external && 'external', args.noReplyRoute && 'no-reply-route']
+    .filter(Boolean).join(' ')
   stampAgents(msg, args.fromAgent, agentByPane.get(args.targetPaneId))
   if (args.replyTo) linkReply(msg, args.replyTo)
   pushLog(msg)
@@ -1368,10 +1582,38 @@ function acceptRemoteMessage(args: {
   if (toTerminal && args.prefill) prefills.add(msg.id)
   correlations.set(args.msgKey, { id: msg.id, sentAt: msg.createdAt })
   remoteInbound.set(msg.id, args.msgKey)
-  q.push(msg.id)
+  if (args.userInput) enqueueUserLane(args.targetPaneId, q, msg.id)
+  else q.push(msg.id)
   queues.set(args.targetPaneId, q)
   pump()
   return true
+}
+
+/**
+ * Queue a person's message in the user lane: behind the head when the head is
+ * already going in (or reserved for a reader), and behind the person's earlier
+ * messages, but ahead of every agent message. The lane is always the front of
+ * the queue, so agent messages keep appending at the tail in their own order.
+ */
+function enqueueUserLane(paneId: string, q: number[], id: number): void {
+  let at = 0
+  const head = q[0]
+  if (head !== undefined && (delivering.has(paneId) || isReadReserved(head) || findMessage(head)?.status !== 'queued'
+    // An agent message let through after a burst keeps its turn (yieldToAgent).
+    || ((userStreak.get(paneId) ?? 0) >= USER_LANE_BURST && !userLane.has(head)))) {
+    at = 1
+  }
+  while (at < q.length && userLane.has(q[at])) at++
+  q.splice(at, 0, id)
+  userLane.add(id)
+}
+
+/** After USER_LANE_BURST user-lane messages in a row, bring the first agent
+ *  message to the head so it goes in next. */
+function yieldToAgent(paneId: string, q: number[]): void {
+  if ((userStreak.get(paneId) ?? 0) < USER_LANE_BURST || !userLane.has(q[0])) return
+  const i = q.findIndex((id) => !userLane.has(id))
+  if (i > 0) q.unshift(...q.splice(i, 1))
 }
 
 /**
@@ -1552,6 +1794,7 @@ function pump(): void {
   // After the pause check, not before: while delivery is paused everything is
   // held on purpose, and the notice itself would be stuck in the same queue.
   expireStaleTerminalMessages(now)
+  failExitedPaneQueues()
   notifyStaleHolds(now)
   for (const paneId of queues.keys()) void pumpPane(paneId)
 }
@@ -1568,6 +1811,23 @@ function expireStaleTerminalMessages(now: number): void {
       q.splice(q.indexOf(id), 1)
       failMessage(id, TERMINAL_STALE_REASON)
       ackInbound(id, false, TERMINAL_STALE_REASON)
+    }
+  }
+}
+
+/** Fail what is queued for a pane whose CLI has exited — see
+ *  MessagingDeps.paneExited. Only queued rows: a head already being typed or
+ *  reserved by a reader finishes on its own path. */
+function failExitedPaneQueues(): void {
+  if (!deps?.paneExited) return
+  for (const [paneId, q] of queues) {
+    if (!deps.paneExited(paneId)) continue
+    for (const id of [...q]) {
+      const m = findMessage(id)
+      if (!m || m.status !== 'queued' || isReadReserved(id)) continue
+      q.splice(q.indexOf(id), 1)
+      failMessage(id, PANE_EXITED_REASON)
+      ackInbound(id, false, PANE_EXITED_REASON)
     }
   }
 }
@@ -1605,6 +1865,7 @@ async function pumpPane(paneId: string): Promise<void> {
   // it can go out first either, so the whole pane waits — bounded by
   // expireReadReservations().
   if (isReadReserved(q[0])) return
+  yieldToAgent(paneId, q)
   // A push channel answers to its own gates, which the caller has already
   // applied — so a pane it accepts needs no second opinion from the typed
   // path's gate, which is exactly what makes a message reach a pane someone is
@@ -1632,6 +1893,10 @@ async function pumpPane(paneId: string): Promise<void> {
     return
   }
   delivering.add(paneId)
+  // Counts only while an agent message waits: a burst with none behind it
+  // owes nobody a turn.
+  if (userLane.has(id) && q.some((x) => !userLane.has(x))) userStreak.set(paneId, (userStreak.get(paneId) ?? 0) + 1)
+  else userStreak.delete(paneId)
   msg.status = 'delivering'
   deps.persistUpdate?.([{ uid: msg.uid, status: 'delivering' }])
   let ackOk = false
@@ -1990,8 +2255,9 @@ function releaseReservation(msg: AgentMessage): void {
  * Only the reservations this pane actually holds are settled, so a stale or
  * confused settle cannot consume somebody else's mail.
  */
-function settleIncomingRead(paneId: string, uids: string[], ok: boolean): void {
-  if (!deps) return
+function settleIncomingRead(paneId: string, uids: string[], ok: boolean): string[] {
+  const settled: string[] = []
+  if (!deps) return settled
   for (const uid of uids) {
     const msg = findByUid(uid)
     if (!msg) continue
@@ -2003,10 +2269,12 @@ function settleIncomingRead(paneId: string, uids: string[], ok: boolean): void {
     if (ok && unqueue(msg.id)) {
       readReserved.delete(msg.id)
       markRead(msg)
+      settled.push(uid)
       continue
     }
     releaseReservation(msg)
   }
+  return settled
 }
 
 /**
@@ -2052,6 +2320,12 @@ function queuedLocation(id: number): { paneId: string; q: number[]; index: numbe
  *  Shared by unqueue() and reserveIncoming(), which need the same answer to
  *  different questions ("may I remove this?" / "may I reserve this?") and must
  *  not be able to disagree about it. */
+/** A message is being typed into the pane right now (pumpPane or a hook drain
+ *  holds it). Stopping the CLI then could lose it. */
+function isDelivering(paneId: string): boolean {
+  return delivering.has(paneId)
+}
+
 function heldInFlight(loc: { paneId: string; index: number }): boolean {
   return loc.index === 0 && delivering.has(loc.paneId)
 }
@@ -2315,6 +2589,9 @@ export function _resetMessagingForTest(): void {
   nameByPane.clear()
   paneByName.clear()
   agentByPane.clear()
+  workspaceByPane.clear()
+  revivable.clear()
+  revivableSince = 0
   queues.clear()
   delivering.clear()
   envelopes.clear()
@@ -2328,6 +2605,8 @@ export function _resetMessagingForTest(): void {
   unconfirmedOutbound.clear()
   correlations.clear()
   readReserved.clear()
+  userLane.clear()
+  userStreak.clear()
   pushUnclearCount.clear()
   pushLost.clear()
   pushAttempts = 0
@@ -2346,6 +2625,8 @@ export function useAgentMessaging() {
     setDerivedName,
     unregisterPane,
     handOverQueue,
+    handOverFailed,
+    isDelivering,
     queuedCountFor,
     nameOf,
     paneIdOf,

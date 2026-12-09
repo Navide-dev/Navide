@@ -341,7 +341,8 @@ describe('automatic reclaims and background work', () => {
 
   it('asks the backend what is still running and keeps the pane when something is', () => {
     const fn = autoFn()
-    expect(fn).toContain("backend.send<ReclaimProbe>('pane.reclaim_probe', { pane_id: paneId }))?.payload")
+    expect(fn).toContain("backend.send<ReclaimProbe>('pane.reclaim_probe', {")
+    expect(fn).toContain('}))?.payload ?? null')
     expect(fn).toContain('liveWorkHold(probe, tail)')
     expect(fn).toContain("code: 'reclaim.deferred'")
     expect(fn.indexOf("code: 'reclaim.deferred'")).toBeLessThan(fn.indexOf('await reclaimIdlePane(paneId)'))
@@ -400,10 +401,13 @@ describe('the timed sweep records why it kept a pane', () => {
 
   it('logs a changed reason to the ledger as reclaim.skipped', () => {
     const fn = dueFn()
-    expect(fn).toContain('idleSweepSkips.note(pane.id, blocked)')
-    expect(fn.indexOf('reclaimSkipWorthLogging(blocked')).toBeLessThan(fn.indexOf('idleSweepSkips.note(pane.id, blocked)'))
     expect(fn).toContain("code: 'reclaim.skipped'")
-    expect(fn).toContain("level: 'warn'")
+    // n12: no reason is dropped; reclaimSkipLevel only picks warn or info.
+    expect(fn).not.toContain('reclaimSkipWorthLogging')
+    // M1: the level is judged first and is part of what counts as news, so
+    // an info entry for a reason cannot stop the warn for it later.
+    expect(fn).toContain('const level = reclaimSkipLevel(blocked, candidate.lastTouchedAt, thresholdMs, now)')
+    expect(fn.indexOf('const level = reclaimSkipLevel(')).toBeLessThan(fn.indexOf('idleSweepSkips.note(pane.id, blocked, level)'))
     expect(fn).toContain('idleSweepSkips.prune(')
   })
 
@@ -411,6 +415,28 @@ describe('the timed sweep records why it kept a pane', () => {
     const sweep = block('async function sweepIdlePanes(', '/** Panes the user could reclaim')
     expect(sweep).toContain('const due = idleSweepDue(now)')
     expect(sweep).toContain('idleSweepSkips.forget(paneId)')
+  })
+})
+
+// n12: the memory auto-reclaim judged every pane silently, so a pane it passed
+// over left no trace at all. Both of its judgments now say why, once per change
+// of reason, like the timed sweep.
+describe('the memory auto-reclaim records why it kept a pane', () => {
+  it('logs the panes it leaves off the candidate list', () => {
+    const fn = block("registerCommand('ui.pane.autoReclaimCandidates'", "registerCommand('ui.pane.autoReclaim',")
+    expect(fn).toContain('noteAutoReclaimSkip(p, blocked, idleMinutes, now)')
+  })
+
+  it('logs a pane it judges again and keeps', () => {
+    const fn = block('async function autoReclaimPanes(', '/** ')
+    expect(fn).toContain('noteAutoReclaimSkip(pane, blocked, idleMinutes,')
+  })
+
+  it('logs through the shared skip log with the memory source', () => {
+    const fn = block('function noteAutoReclaimSkip(', '\n}\n')
+    expect(fn.indexOf('const level = reclaimSkipLevel(')).toBeLessThan(fn.indexOf('autoReclaimSkips.note(pane.id, reason, level)'))
+    expect(fn).toContain("code: 'reclaim.skipped'")
+    expect(fn).toContain("'memory-auto-reclaim'")
   })
 })
 
@@ -424,5 +450,93 @@ describe('the timed sweep records being switched off', () => {
     expect(fn).toContain("code: 'reclaim.sweep-off'")
     expect(fn).toContain('if (!idleSweepOffLogged) recordDiagnostic(')
     expect(fn).toContain('idleSweepOffLogged = false')
+  })
+})
+
+// The decision is reclaimDraftHeld (lib/idleReclaim.ts); what can go wrong in
+// App.vue is what it is handed.
+describe('idle reclaim — draft wiring', () => {
+  const draftFn = () => block('function paneDraftHeldForReclaim(', 'function paneHeldByStageRouter(')
+
+  it('feeds the has-draft guard from the non-expiring tracker as well as hasDraft', () => {
+    const fn = block('function reclaimCandidate(', 'function paneReclaimable(')
+    expect(fn).toContain('hasDraft: !!(ref?.hasDraft as unknown as boolean) || paneDraftHeldForReclaim(pane)')
+  })
+
+  // A multi-line paste ending in a newline leaves the tracker empty while the
+  // box shows "[Pasted text #1 +N lines]": a Claude pane must still read it.
+  // A paste goes through noteUserInput, which stamps lastUserKeyAt, so only a
+  // pane nobody ever typed or pasted into may skip the read.
+  it('reads the Claude input box even when nothing was tracked, once anyone typed', () => {
+    const fn = draftFn()
+    const read = fn.indexOf('claudeComposerText(paneVisibleScreen(pane.id))')
+    expect(read).toBeGreaterThan(-1)
+    const early = fn.slice(0, read).match(/if \(.*\) return false/g) ?? []
+    expect(early).toEqual(['if (!draft.trim() && !lastKeyAt && !reattached) return false'])
+  })
+
+  // A reload starts every tracker empty and lastUserKeyAt at 0, so a draft the
+  // user left in a reattached CLI was never read and the pane was reclaimed.
+  it('reads the box of a pane the window reattached after a reload', () => {
+    const fn = draftFn()
+    expect(fn).toContain('const reattached = !!(ref?.reattached as unknown as boolean)')
+  })
+
+  // reclaimableNowIds and ctxReclaimWhy are computeds that build a candidate
+  // for every pane; reading each Claude screen there costs on every render.
+  it('skips the screen read for a pane never typed or pasted into', () => {
+    const fn = draftFn()
+    const skip = fn.indexOf('if (!draft.trim() && !lastKeyAt && !reattached) return false')
+    expect(skip).toBeGreaterThan(-1)
+    expect(skip).toBeLessThan(fn.indexOf('paneVisibleScreen('))
+  })
+
+  it('hands the decision who typed last and when the last key was', () => {
+    const fn = draftFn()
+    expect(fn).toContain('navideTypedLast: paneNavideTypedLast(pane.id)')
+    expect(fn).toMatch(/\blastKeyAt[,:]/)
+  })
+
+  // The tracker only hears the user's own keys; an injected Enter submits
+  // whatever the line held and must clear it, on both submit paths.
+  it('clears the draft tracker after every injected Enter', () => {
+    const fn = block('async function injectText(', '\nfunction ')
+    const enters = fn.split("data: '\\r'").length - 1
+    expect(enters).toBeGreaterThanOrEqual(2)
+    expect(fn.split('paneLineSubmitted(paneId)').length - 1).toBeGreaterThanOrEqual(enters)
+  })
+
+  // Each candidate reads the screen; build it once per pane per round.
+  it('builds each auto-reclaim candidate once', () => {
+    const fn = block("registerCommand('ui.pane.autoReclaimCandidates'", "registerCommand('ui.pane.autoReclaim',")
+    expect(fn.split('reclaimCandidate(').length - 1).toBe(1)
+  })
+})
+
+// R2-5: a reload made every reattached pane's probe unreadable, every in-memory
+// hold empty, and every quiet pane old enough at once; the first sweep then
+// reclaimed seven working panes.
+describe('idle reclaim after a window reload', () => {
+  const autoFn = () => block('async function autoReclaimIdlePane(', 'async function reclaimIdlePane(')
+  const sweep = () => block('async function sweepIdlePanes(', '/** Panes the user could reclaim')
+
+  // A restored pane's PTY still runs under the id it had before the reload;
+  // the probe must be told it on every round, not only the first.
+  it('hands the probe the pane ids it was known by before the reload', () => {
+    const fn = autoFn()
+    expect(fn).toContain('const formerPaneIds = panes.value.find((p) => p.id === paneId)?.formerPaneIds ?? []')
+    expect(fn).toContain('pane_id: paneId, former_pane_ids: formerPaneIds,')
+  })
+
+  it('names an unreadable process tree as the reason a pane was kept', () => {
+    expect(autoFn()).toContain("hold === 'probe-unreadable'")
+  })
+
+  it('holds the timed sweep for one threshold after the window loads', () => {
+    expect(appSource).toContain('const idleSweepLoadedAt = Date.now()')
+    const fn = sweep()
+    const held = fn.indexOf('idleSweepHeldAfterLoad(idleSweepLoadedAt, idleReclaimThresholdMs(idleReclaimMinutes.value), now)')
+    expect(held).toBeGreaterThan(-1)
+    expect(held).toBeLessThan(fn.indexOf('idleSweepDue(now)'))
   })
 })

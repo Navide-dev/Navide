@@ -135,6 +135,10 @@ function applyChannel(next: UpdaterSettings): void {
   // ready. 'latest' is electron-updater's stable channel.
   autoUpdater.channel = next.channel === 'beta' ? 'beta' : 'latest'
   autoUpdater.allowPrerelease = next.channel === 'beta'
+  // The channel setter turns allowDowngrade on as a side effect, which would
+  // offer (and, within one minor, auto-download) any feed version older than
+  // the installed one. Installing an older version is an explicit choice.
+  autoUpdater.allowDowngrade = false
 }
 
 function startPeriodicCheck(): void {
@@ -165,6 +169,37 @@ const CACHE_BUSY_STATUSES: readonly UpdateStatus[] = ['downloading', 'downloaded
 export function updaterCacheBusyStatus(): UpdateStatus | null {
   const status = service?.getState().status
   return status && CACHE_BUSY_STATUSES.includes(status) ? status : null
+}
+
+/**
+ * Whether a downloaded update is staged to install when the App quits. Once
+ * staged it cannot be withdrawn (see setAutoInstallOnQuit), so installing
+ * another version, which also replaces the App on quit, must wait.
+ */
+export function updateStagedForQuit(): boolean {
+  return service?.getState().quitInstallArmed === true
+}
+
+// Set while a version switch is under way: no regular update may be armed to
+// install on quit until it is released.
+let switchHold = false
+
+/**
+ * Hold quit-time installs for a version switch. False when an update is
+ * already armed, which cannot be withdrawn: the switch must not go ahead.
+ */
+export function holdQuitInstallForSwitch(): boolean {
+  if (updateStagedForQuit()) return false
+  switchHold = true
+  service?.setAutoInstallOnQuit(false)
+  return true
+}
+
+/** The switch did not happen after all: the user's own setting applies again. */
+export function releaseQuitInstallForSwitch(): void {
+  if (!switchHold) return
+  switchHold = false
+  if (settings) service?.setAutoInstallOnQuit(settings.autoInstallOnQuit)
 }
 
 export function initUpdater(options: {
@@ -236,7 +271,7 @@ export function initUpdater(options: {
         applyChannel(settings)
         // Applies to the update already sitting in the cache too — turning the
         // switch on should not require re-downloading anything.
-        service!.setAutoInstallOnQuit(settings.autoInstallOnQuit)
+        service!.setAutoInstallOnQuit(settings.autoInstallOnQuit && !switchHold)
         if (settings.autoCheck) {
           startPeriodicCheck()
           // Turned on at runtime: check right away instead of waiting for the

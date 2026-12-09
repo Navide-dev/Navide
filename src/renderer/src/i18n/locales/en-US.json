@@ -336,6 +336,11 @@
         "effort-malformed": "The effort must be a single word: no spaces, and it cannot start with \"-\".",
         "effort-invalid": "\"{agent}\" only accepts these efforts: {accepted}. Got \"{effort}\"."
       }
+    },
+    "account": {
+      "label": "Account",
+      "follow": "Follow current account",
+      "key-option": "{name} · API key · billed by usage"
     }
   },
   "voice": {
@@ -423,6 +428,7 @@
     "hold-settling": "Waiting for the target to settle",
     "hold-composer": "Input box still holds the last push",
     "hold-model-switch": "Target pane is switching its model",
+    "hold-quota": "Target pane is on its usage-limit menu; it goes in once the menu is gone",
     "hold-pty-blocked": "Written — waiting for the target to read its input",
     "hold-remote-ack": "Sent — awaiting the target window's report",
     "hold-cancelling": "Withdrawing — awaiting the target window's answer",
@@ -435,6 +441,7 @@
     "loop-paused-title": "Message loop paused",
     "loop-paused-body": "{a} and {b} kept sending each other the same messages. Repeats between them are held for {minutes} min.",
     "reason-pane-closed": "The target pane closed before delivery",
+    "reason-pane-exited": "The target pane's CLI has exited — reopen that pane, then resend",
     "reason-dropped": "Dropped from the log before it could be delivered",
     "reason-inject-failed": "Injection failed — the target CLI never echoed the message",
     "reason-inject-timeout": "Delivery timed out — Navide's backend did not answer in time, even after retries",
@@ -626,6 +633,8 @@
       "clipboard-send-failed": "Only part of the paste reached {pane} — the rest was lost on the way",
       "clipboard-send-failed-all": "The paste never reached {pane} — {chars} characters were lost on the way",
       "open-file-failed": "Could not open {file} — the editor did not respond",
+      "output-lost": "Part of the output of {panes} was not shown — the window could not keep up.",
+      "output-lost-more": "{count} more pane | {count} more panes",
       "unofficial-cli": "The {cli} in {pane} is not the official version and may not work properly.",
       "startup-not-found": "Could not find {cli}. Check that it is installed.",
       "startup-busy": "The system is busy and the startup check for {cli} timed out. Try again in a moment.",
@@ -709,6 +718,11 @@
       "login-expired-badge": "⚠ Login expired",
       "switch-interrupted-badge": "⚠ Switch interrupted",
       "switch-interrupted-tooltip": "Switching to {account} interrupted the turn this pane was running; the conversation was resumed — check whether to continue. Click to dismiss.",
+      "account-copied-badge": "Copied to {account}",
+      "account-copied-badge-other": "Copied to another account",
+      "account-copied-tooltip": "This conversation now continues on this account. Click to dismiss.",
+      "account-mismatch-notify-title": "A pane is waiting on its account",
+      "account-mismatch-notify-body": "Pick the copy option in this pane to keep the conversation going.",
       "exit-fault-badge": "⚠ Exited (code {code})",
       "exit-fault-tooltip": "The CLI ended with exit code {code}. It may have crashed; the code is also recorded in the error ledger.",
       "stuck-badge": "⏳ No activity {minutes}+ min",
@@ -782,6 +796,7 @@
       "copy": "Copy",
       "copied": "Copied",
       "you": "You",
+      "open-path": "Click to open",
       "truncated": "…(cut here — switch back to Terminal for the full reply)",
       "full": {
         "truncated": "… (too long — showing the first 100,000 characters)",
@@ -798,6 +813,8 @@
       },
       "input": {
         "placeholder": "Message the CLI — Enter sends, ⇧↩ adds a line",
+        "placeholder-files-commands": "Message the CLI — {'@'} for files, / for commands, Enter sends, ⇧↩ adds a line",
+        "placeholder-commands": "Message the CLI — / for commands, Enter sends, ⇧↩ adds a line",
         "label": "Input to the CLI",
         "closed": "This pane's CLI has exited; there is nothing to type into."
       },
@@ -833,8 +850,42 @@
         "show-less": "Show less",
         "cut": "…(cut here — Terminal has the full text)",
         "running": "Running…",
-        "image": "Attached image"
+        "image": "Attached image",
+        "summary": {
+          "total": "{count} step | {count} steps",
+          "read": "Read {count} file | Read {count} files",
+          "changed": "Changed {count} file | Changed {count} files",
+          "commands": "Ran {count} command | Ran {count} commands"
+        }
+      },
+      "your-prompt": {
+        "show-all": "Show all",
+        "show-all-lines": "Show all ({count} line) | Show all ({count} lines)",
+        "show-less": "Show less"
+      },
+      "relaunch": {
+        "note": "This turn was interrupted when Navide reopened; the conversation was resumed.",
+        "resumed-at": "Resumed at {time}",
+        "continue": "Continue",
+        "continued": "Continued"
       }
+    },
+    "routing": {
+      "source-global": "From: global settings",
+      "source-project": "From: this project's settings",
+      "source-command": "From: this request",
+      "pick": "Pick {rank} on the list",
+      "reason": {
+        "no-cli": "Not installed",
+        "no-quota": "Out of quota",
+        "unknown-account": "Account not found",
+        "account-of-another-cli": "Account belongs to another CLI",
+        "agents-not-allowed": "This API key isn't open to agents",
+        "signed-out": "Not signed in",
+        "login-pending": "Sign-in not finished",
+        "other": "Can't be used right now"
+      },
+      "backup-toast": "“{pane}” ({category}) opened on the backup {cli} because {skipped} can't be used right now"
     }
   },
   "action": {
@@ -1328,6 +1379,10 @@
           "title": "Resume a loop right after switching when quota runs out",
           "summary": "Looping panes switch account and continue without waiting for the reset"
         },
+        "general-quota-reset-resume": {
+          "title": "Continue when the quota is back",
+          "summary": "Continue automatically when the quota resets"
+        },
         "general-account-follow-switch": {
           "title": "Move pinned panes along when switching Claude accounts",
           "summary": "Offer to resume panes on another account's own folder after a switch or when quota runs out"
@@ -1404,6 +1459,9 @@
         "general-pipeline-limits": {
           "title": "Pipeline limits",
           "summary": "Loops, retries, retry wait and sub-pipeline nesting"
+        },
+        "task-routing": {
+          "summary": "Choose which CLI, model and account each kind of task opens on, in order."
         }
       },
       "no-results": "No matching settings",
@@ -2564,6 +2622,10 @@
             "agents": {
               "what": "Long-lived agents such as Hermes Agent and OpenClaw, by identity: channel, schedules, memory location, launch flags",
               "more": "Opened from an agent pane’s “Agent settings…” too"
+            },
+            "taskRouting": {
+              "what": "Which CLI, model and account each kind of task opens on, in order, for all projects or just this one",
+              "more": "A pipeline step can pick one of these categories in its settings."
             },
             "mcp": {
               "what": "Adding, enabling and inspecting MCP servers",
@@ -7929,12 +7991,12 @@
           "cloud": "Connect a cloud service",
           "cloud-desc": "Amazon Bedrock, Google Vertex or Microsoft Foundry.",
           "endpoint": "Connect a custom endpoint",
-          "endpoint-desc": "A company gateway or another compatible service.",
-          "coming-soon": "Coming soon"
+          "endpoint-desc": "A company gateway or another compatible service."
         },
         "form": {
           "title": "Paste an API key",
           "billing": "This account is billed by usage. It does not use your subscription quota.",
+          "store-unavailable": "Keys can’t be saved on this computer right now, so saving will fail.",
           "name": "Name",
           "key": "API key",
           "key-new": "New API key",
@@ -7946,7 +8008,11 @@
           "test-ok": "The key works.",
           "test-rejected": "The vendor rejected this key.",
           "test-unknown": "Could not check the key. You can still save it.",
-          "save": "Save account"
+          "save": "Save account",
+          "env-disclosure": "This CLI reads the key from its environment, so other programs running as you on this computer can read it too.",
+          "provider": "Provider",
+          "key-ignored-now": "{agent} is set to sign in another way, so this key will not be used.",
+          "key-ignored-scope": "You are already signed in to this provider. The sign-in is used first, so this key will not be used."
         },
         "safe": {
           "local": "Stored only on this computer",
@@ -7964,11 +8030,20 @@
           "use-for-new-panes": "Use for new panes",
           "stop-using": "Stop using for new panes",
           "switch-hint": "New panes start on this account. Panes already open keep their account until they restart.",
-          "pane-unavailable": "Panes cannot use this account yet."
+          "pane-unavailable": "Panes cannot use this account yet.",
+          "allow-agents": "Let agents open panes with this key",
+          "allow-agents-hint": "When on, a commander or agent opening a new pane can pick this key. Usage is billed to this key.",
+          "offer-use": "Saved “{name}”. Use this key for new {agent} panes?",
+          "offer-later": "Not now",
+          "offer-use-confirm": "Use"
         },
         "error": {
           "subscription-token": "This is a subscription token, not an API key. Create an API key in the vendor's console.",
           "wrong-vendor": "This key belongs to a different vendor.",
+          "classic-token": "Copilot does not accept classic tokens. Create a fine-grained token with the Copilot Requests permission.",
+          "not-gemini-key": "Paste a Gemini API key. It starts with AIza.",
+          "not-coding-plan-key": "Paste a Coding Plan API key. It starts with sk-sp-.",
+          "invalid-scope": "Choose the provider this key is for.",
           "invalid-secret": "This does not look like an API key.",
           "invalid-name": "Enter a name of up to 60 characters.",
           "invalid-reminder": "Enter the monthly budget note as an amount above zero.",
@@ -8023,7 +8098,7 @@
         "agent-switch-pane-queued": "{agent} is moving pane {pane} to {to} once its current turn ends. Reason: {reason}",
         "agent-switch-not-done": "{agent}'s queued switch of {vendor} to {to} did not happen ({status}).",
         "switch-log-title": "Account switch log",
-        "switch-log-hint": "Switches made by an agent (cli_account_switch) or a chat button, without a click here. Kept for 90 days.",
+        "switch-log-hint": "Switches made by an agent or a chat button, without a click here. Kept for 90 days.",
         "switch-log-empty": "No switches yet.",
         "switch-log-refresh": "Refresh",
         "switch-log-col-time": "Time",
@@ -8814,7 +8889,114 @@
     "download-now": "Download Update",
     "later": "Later",
     "restart-confirm-title": "Restart to install update?",
-    "restart-confirm-body": "Navide v{version} is downloaded. The app will close and reopen to finish installing. Restart now?"
+    "restart-confirm-body": "Navide v{version} is downloaded. The app will close and reopen to finish installing. Restart now?",
+    "versions": {
+      "title": "Install another version",
+      "loading": "Loading versions…",
+      "list-failed": "Couldn't load the version list.",
+      "retry": "Retry",
+      "cached": "Offline. Showing the list from last time.",
+      "col": {
+        "version": "Version",
+        "date": "Released",
+        "compat": "Compatibility",
+        "action": "Action"
+      },
+      "current": "In use",
+      "preview": "Preview",
+      "install": "Install",
+      "download": "Download",
+      "not-on-platform": "Not available on this platform",
+      "grade": {
+        "green": "Ready to use",
+        "yellow": "Some features may be affected",
+        "red": "Older; uses separate data",
+        "red-manual": "Older; install it yourself"
+      },
+      "impact": {
+        "relogin-claude": "Sign in to Claude again",
+        "finished-schedules-may-rerun": "Ended schedules may run again"
+      },
+      "show-all": "Show all {count} versions",
+      "show-recent": "Show the latest {count}",
+      "backup-note": "Your data is fully backed up before switching. Backups are kept for 30 days.",
+      "backup-synced": "Your data or backups are in a folder synced to the cloud, so the backups will be synced too.",
+      "open-backups": "Open Backup Folder",
+      "open-backups-failed": "Couldn't open the backup folder.",
+      "cancel": "Cancel",
+      "still-usable": "Nothing was changed. You can keep using this version.",
+      "last-failure": "The switch to {version} didn't finish. Your original version and data were not changed.",
+      "last-failure-aside": "The switch to {version} didn't finish. Part of your original data is still set aside; use Reattach Original Data to bring it back.",
+      "last-failure-reattach": "Reattaching your original data didn't finish. It is still set aside; try again.",
+      "phase": {
+        "backing-up": "Backing up your data…",
+        "downloading": "Downloading {version}… {percent}%",
+        "verifying": "Checking the file…",
+        "separating-data": "Preparing separate data…",
+        "installing": "Installing {version}…",
+        "restarting": "Restarting…",
+        "revealed": "{version} is downloaded and checked.",
+        "cancelled": "Cancelled. Nothing was changed.",
+        "cancelling": "Cancelling…"
+      },
+      "failure": {
+        "busy": "Another version is already being installed.",
+        "update-pending": "An update is downloaded and waiting to install when you quit. Restart Navide to finish it, or turn off {setting}, then switch versions.",
+        "unknown-version": "This version couldn't be found.",
+        "no-installer-for-platform": "This version isn't available on this platform.",
+        "not-acknowledged": "Confirm the warning first.",
+        "insufficient-space": "Not enough disk space. Nothing was installed.",
+        "backup-failed": "Couldn't back up your data. Nothing was installed.",
+        "project-database-busy": "Couldn't back up the data of the project {project}. Open that project in Navide once, then come back and switch versions.",
+        "download-failed": "Download failed. Check your connection and try again.",
+        "checksum-mismatch": "The downloaded file doesn't match the official one. Nothing was installed.",
+        "separate-data-failed": "Couldn't prepare separate data. Nothing was installed.",
+        "install-failed": "Install failed."
+      },
+      "manual": {
+        "title": "Install {version} yourself",
+        "saved": "Saved to:",
+        "quit": "Quit Navide.",
+        "deb-run": "In a terminal, in the download folder, run:",
+        "reopen": "Open Navide again.",
+        "mac-replace": "Unzip the file and drag Navide into Applications, replacing the current one.",
+        "dmg": "Open the .dmg and drag Navide into Applications, replacing the current one.",
+        "mac-open": "Open Navide. If macOS blocks it, go to System Settings › Privacy & Security and click Open Anyway.",
+        "exe": "Run the downloaded installer."
+      },
+      "dialog": {
+        "title": "Install {version}?",
+        "red-title": "{version} is too old for your current data",
+        "download-title": "Download {version}?",
+        "restart": "Navide restarts after the install.",
+        "panes": "Every running pane is interrupted.",
+        "backup": "Your current data is fully backed up first and stays in use.",
+        "red-kept": "Your current data is kept as is. Nothing is deleted or changed.",
+        "red-blank": "{version} starts empty, without your current settings, accounts or chats.",
+        "red-relogin": "After switching, sign in to Claude and your other accounts again.",
+        "red-reattach": "When you update back to a newer version, you can reattach your original data in one click. Data added in {version} is kept separately, not merged.",
+        "impact": {
+          "relogin-claude": "This version needs you to sign in to Claude again.",
+          "finished-schedules-may-rerun": "Ended schedules may run again. Turn off the ones you don't need first."
+        },
+        "manual-backup": "Your current data is fully backed up first.",
+        "manual-current-data": "You install this version yourself, and it then uses your current data directly.",
+        "manual-red": "This version is too old and may misread or damage your current data. To get your current data back, restore it from the backup.",
+        "no-auto-update": "You'll be told when a new version is out, but it won't install by itself.",
+        "ack": "I understand. Install {version}.",
+        "cancel": "Cancel",
+        "ok": "Install {version}",
+        "download-ok": "Download {version}"
+      },
+      "reattach": {
+        "prompt": "You used separate data while on {version}. Reattach your original data?",
+        "later": "Later",
+        "ok": "Reattach Original Data",
+        "failed": "Couldn't reattach your data. Your current data was not changed.",
+        "kept": "Data from that period will be kept at:",
+        "restarting": "Navide restarts to reattach your data, and every running pane is interrupted."
+      }
+    }
   },
   "announce": {
     "title": "Announcements",
@@ -9631,6 +9813,8 @@
     "failover-hint": "What Navide does when a CLI account runs out of quota: nothing, list accounts to switch to (default), or switch automatically, at least 10 minutes apart.",
     "failover-loop-title": "Resume a loop right after switching when quota runs out",
     "failover-loop-hint": "When a looping pane runs out of quota, switches to an account with quota and continues right away; requires \"Switch automatically\".",
+    "quota-reset-resume-title": "Continue when the quota is back",
+    "quota-reset-resume-hint": "A pane stopped by its usage limit continues its task once the limit resets.",
     "follow-switch-title": "Move pinned panes along when switching Claude accounts",
     "follow-switch-hint": "Moves Claude panes that use an account’s own sign-in folder to the new account when you switch, resuming their conversations.",
     "failover-mode-off": "Off",
@@ -9673,7 +9857,11 @@
     "settings-signing-secret": "client_secret",
     "settings-signing-save": "Save",
     "settings-signing-saved": "Saved ✓",
-    "settings-signing-error": "Failed"
+    "settings-signing-error": "Failed",
+    "api-key-chip": "API key",
+    "api-key-chip-tooltip": "This pane runs on an API key. Usage is billed to the key.",
+    "key-reopen": "Reopen ›",
+    "key-reopen-tooltip": "Reopen this pane on {account} and continue the conversation"
   },
   "onboard": {
     "step": {
@@ -11661,6 +11849,8 @@
     "unpin-body": "Making a pane follow reopens it on the current login and picks up its conversation. Wait for these to finish, or skip them this time. Idle panes switch now.",
     "pin-default-refused": "The built-in Default account has no folder of its own, so a pane cannot be fixed to it. Switch to another account first.",
     "pin-needs-dir-login": "To fix this pane to {account}, sign in once inside its own folder. The sign-in has opened.",
+    "pin-released": "{pane} ran out of quota on {account} and now continues on the signed-in account.",
+    "account-substituted": "{pane}: {requested} is not signed in, so it runs on {account}.",
     "fix-children-title": "Fix sub-panes to {account}?",
     "fix-children-body": "The ticked Claude sub-panes reopen in {account}'s own folder and resume their conversations. Account switches no longer move them. Idle ones reopen now; busy ones wait for their turn to finish and are never interrupted.",
     "fix-children-parent-follows": "This pane itself still follows account switches.",
@@ -12718,7 +12908,7 @@
       "confirmTitle": "Before running unattended",
       "skips": "The agent skips permission prompts. Nobody confirms its tool calls.",
       "external": "It works on external content, and that content can try to steer it.",
-      "scripts": "Guard stops only commands it recognises. It cannot stop an agent that writes a script and then runs it.",
+      "scripts": "Guard does not refuse a command it rates Critical at once. The command waits for an approval nobody gives, so it does not run, and the run stops after this trigger's wait (30 minutes by default). Commands Guard does not recognise go through, including a script the agent writes and then runs.",
       "hook": "If Guard's hook cannot answer, the call is refused. If the hook process itself is killed or hangs, the call goes through.",
       "tick": "I understand the agent runs without confirmation on content from outside."
     },
@@ -13489,7 +13679,11 @@
       "cancel": "Cancel",
       "done": "Now running on {agent} in “{name}”.",
       "done-truncated": "The memory was long; the full text was saved for the new pane to read.",
-      "retire-failed": "The old pane could not be put away; close it yourself when you are done."
+      "retire-failed": "The old pane could not be put away; close it yourself when you are done.",
+      "mode-inplace": "Switch in this pane (recommended)",
+      "mode-new": "Open a new pane",
+      "how-text-inplace": "{agent} takes over in the same pane, with the recent work, duty and memory handed over to it. Chats and schedules stay where they are. If {agent} does not start, the previous conversation picks up again.",
+      "done-inplace": "Now on {agent} in the same pane, with the work handed over."
     },
     "create": {
       "title": "Create Navide bot",
@@ -13514,7 +13708,7 @@
       "account-default": "The CLI's default account",
       "machine": "Runs on",
       "machine-local": "This computer",
-      "machine-remote-next": "Other devices on Navide Cloud (next version)",
+      "machine-remote-next": "Other devices on Navide Cloud",
       "bindings": "Bindings",
       "bindings-later": "Telegram chats and schedules can be set on the bot's Bindings tab after it is created.",
       "template": "Template",
@@ -13762,5 +13956,126 @@
     "on": "On",
     "off": "Off",
     "auto": "Auto"
+  },
+  "taskRouting": {
+    "nav": "Task assignment",
+    "scope": {
+      "global": "All projects",
+      "project": "This project"
+    },
+    "name": "Category",
+    "hint": "Description",
+    "hint-placeholder": "e.g. images and video",
+    "rank": "Choice {rank}",
+    "add-category": "Add category",
+    "add-pick": "Add choice",
+    "customize": "Set for this project",
+    "use-global": "Use the all-projects setting",
+    "tag-project": "This project only",
+    "tag-global": "All projects",
+    "move-up": "Move up",
+    "move-down": "Move down",
+    "empty": "No categories yet. Add one, and new panes open on the first choice that works, in order.",
+    "saved": "Saved",
+    "no-category": "None",
+    "error": {
+      "invalid-name": "Give every category a name.",
+      "duplicate-name": "Each category needs a different name.",
+      "invalid-hint": "A description is too long.",
+      "invalid-pick": "A model or account is too long.",
+      "too-many-categories": "Too many categories.",
+      "generic": "Couldn't save. Try again."
+    }
+  },
+  "pane-check": {
+    "title": "{count} pane(s) did not come back",
+    "separator": ": ",
+    "problem-exited": "the CLI ended and could not be reopened",
+    "problem-still-starting": "never finished starting",
+    "problem-account-dialog": "stuck on the account prompt",
+    "problem-limit-menu": "stuck on the usage-limit menu",
+    "problem-login-expired": "signed out; sign in again",
+    "problem-wrong-account": "not on the current account",
+    "problem-queue-stuck": "queued messages are not going in"
+  },
+  "rescue": {
+    "menu": {
+      "open": "Pane health check"
+    },
+    "panel": {
+      "title": "Pane health check",
+      "checking": "Checking…",
+      "check-again": "Check again",
+      "rescue-all": "Bring back all ({count})",
+      "all-fine": "No pane has stopped.",
+      "show-pane": "Show this pane",
+      "missed": "{count} missed messages",
+      "work-done": "Work looks finished",
+      "keep": "Bring back",
+      "close": "Close",
+      "rescue": "Bring back",
+      "rescuing": "Bringing back…",
+      "needs-you": "Needs you",
+      "waiting": "Clears on its own",
+      "held": "Work still running",
+      "failed": "Could not bring back {name}: {reason}"
+    },
+    "problem": {
+      "exited": "CLI has exited",
+      "still-starting": "Still starting",
+      "account-dialog": "Account prompt",
+      "limit-menu": "Usage limit menu",
+      "login-expired": "Login expired",
+      "wrong-account": "Wrong account",
+      "queue-stuck": "Messages not delivered",
+      "update-prompt": "Update prompt",
+      "trust-folder": "Folder trust prompt",
+      "hung-busy": "No output for a long time",
+      "quota": "Out of usage, waiting for reset"
+    },
+    "fail": {
+      "no-conversation": "The original conversation was not found",
+      "live-work": "Work is still running in it",
+      "in-progress": "Already being brought back",
+      "busy": "It is busy right now",
+      "not-started": "The CLI did not start",
+      "pane-gone": "The pane is no longer open",
+      "generic": "Try again"
+    },
+    "handoff": {
+      "resumed": "This pane had stopped and has been brought back. Continue from where you left off.",
+      "intro": "{count} messages did not reach you while you were stopped. Each is listed once. Check whether each one still applies before acting on it, and skip any you have already handled.",
+      "stale": "(may be out of date)",
+      "repeated": "(sent {count} times)"
+    },
+    "list-separator": ", ",
+    "setting": {
+      "auto": "Bring stopped panes back automatically",
+      "auto-hint": "A pane that stops is brought back and told to continue. You are told when one needs you."
+    }
+  },
+  "paneCliSwitch": {
+    "menu": "Switch CLI…",
+    "title": "Switch CLI · {name}",
+    "current": "Now: {agent}",
+    "current-chip": "{label} (current)",
+    "how": "{agent} takes over in the same pane, with the recent work handed over to it. Chats, schedules and waiting messages stay with this pane. If {agent} does not start, the previous conversation picks up again.",
+    "failed": "Could not load the CLIs to switch to.",
+    "restored": "The switch did not go through ({reason}); back on {agent}.",
+    "refused": "Cannot switch: {reason}",
+    "reason": {
+      "busy": "the pane is busy; try again shortly",
+      "spawn-failed": "the new CLI did not start",
+      "not-installed": "this CLI is not installed on this computer",
+      "same-cli": "the pane already uses this CLI",
+      "unknown-account": "account not found",
+      "in-progress": "this pane is already switching",
+      "not-open": "the pane is not open yet",
+      "locked": "the pane is being rebuilt; try again shortly",
+      "unsupported": "this kind of pane cannot switch CLI",
+      "gone": "the pane is closed",
+      "unknown-cli": "no such CLI",
+      "generic": "the switch did not finish"
+    }
   }
 }

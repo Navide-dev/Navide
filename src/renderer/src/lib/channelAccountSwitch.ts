@@ -12,6 +12,8 @@ import { emailLocalPart } from './accountLabel'
  * backend runs the shared no-confirm account switch.
  *
  * Only the hot-swap CLI (claude) is offered: its switch restarts nothing.
+ * An API key is listed only when the user lets agents use it (allowAgents);
+ * picking one moves just the chat's pane onto it.
  */
 
 export const CHANNEL_SWITCH_AGENT = 'claude'
@@ -32,11 +34,13 @@ export interface ChannelAccountRow {
   stale: boolean
   signedOut: boolean
   active: boolean
+  /** An API key the user lets agents use: billed per use, no quota reading. */
+  apiKey: boolean
 }
 
 export interface ChannelAccountDeps {
   accounts: AgentAccountSwitchAccounts & {
-    profilesForAgent: (agentKey: string) => { id: string; authKind?: string }[]
+    profilesForAgent: (agentKey: string) => { id: string; authKind?: string; allowAgents?: boolean }[]
     /** Every account in the user's order (null = Default), as automatic switching ranks them. */
     orderedSlotIds: (agentKey: string) => (string | null)[]
     signedOut: (agentKey: string, profileId: string | null) => boolean
@@ -53,12 +57,13 @@ export function channelAccountMenu(args: Record<string, unknown>, deps: ChannelA
   const agentKey = String(args.agentKey ?? '')
   if (agentKey !== CHANNEL_SWITCH_AGENT) return { status: 'unsupported', agentKey }
   const active = deps.accounts.defaultProfileId(agentKey)
-  const apiKeys = new Set(
-    deps.accounts.profilesForAgent(agentKey).filter((p) => p.authKind === 'api-key').map((p) => p.id),
-  )
-  const ids = deps.accounts.orderedSlotIds(agentKey).filter((id) => id === null || !apiKeys.has(id))
+  const keys = deps.accounts.profilesForAgent(agentKey).filter((p) => p.authKind === 'api-key')
+  const hidden = new Set(keys.filter((p) => p.allowAgents !== true).map((p) => p.id))
+  const allowed = new Set(keys.filter((p) => p.allowAgents === true).map((p) => p.id))
+  const ids = deps.accounts.orderedSlotIds(agentKey).filter((id) => id === null || !hidden.has(id))
   const rows: ChannelAccountRow[] = ids.map((id) => {
-    const usage = deps.usage(agentKey, id)
+    const apiKey = id !== null && allowed.has(id)
+    const usage = apiKey ? { remaining: null, stale: false } : deps.usage(agentKey, id)
     const alias = deps.accounts.aliasFor(agentKey, id)
     const email = deps.accounts.email(agentKey, id)
     const given = id === null ? '' : deps.accounts.findProfile(id)?.name ?? id
@@ -70,8 +75,9 @@ export function channelAccountMenu(args: Record<string, unknown>, deps: ChannelA
       builtin: !named,
       remaining: usage.remaining,
       stale: usage.stale,
-      signedOut: deps.accounts.signedOut(agentKey, id),
+      signedOut: !apiKey && deps.accounts.signedOut(agentKey, id),
       active: id === active,
+      apiKey,
     }
   })
   return { status: 'ok', agentKey, activeId: active ?? DEFAULT_SLOT_ID, fixedCount: deps.fixedCount(), rows }
