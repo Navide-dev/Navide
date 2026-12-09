@@ -885,6 +885,9 @@ function acctTitle(profileId: string | null): string {
           </option>
         </select>
       </div>
+      <!-- The whole account the badge may have cut short or reduced to its
+           initial, next to the figures below. -->
+      <div v-if="showName" class="usage-pop-account">{{ chipTooltip }}</div>
       <div v-if="paneFollow !== undefined" class="usage-pane-follow">
         <div class="usage-pane-follow-top">
           <span class="usage-pane-follow-label">
@@ -1275,6 +1278,12 @@ function acctTitle(profileId: string | null): string {
   align-items: baseline;
   gap: 8px;
   margin-bottom: 6px;
+}
+.usage-pop-account {
+  margin: -2px 0 6px;
+  font-size: var(--font-2xs);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 .usage-pop-provider {
   font-weight: 700;
