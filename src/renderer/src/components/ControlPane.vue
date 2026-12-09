@@ -99,6 +99,7 @@ import { ADD_MENU_SIDE_GAP, addMenuLayout, addMenuNavTarget, agentMark, partitio
 import { useDisabledBuiltins } from '../composables/useDisabledBuiltins'
 import { pluginIdForLayoutView } from '../../../shared/legacyViewDeclarations'
 import { ACP_MENU_ENTRIES, useAcpPrefs } from '../composables/useAcpPrefs'
+import { acpOnlyAgentSpec } from '../lib/acpOnlyAgents'
 import { useArenaPrefs } from '../composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs } from '../composables/useRemoteDevcontainerPrefs'
 
@@ -2991,6 +2992,7 @@ const addMenuAcpRows = computed(() =>
   acpEnabled.value
     ? ACP_MENU_ENTRIES.flatMap((entry) => {
         const spec = props.agentSpecs.find((s) => s.agentKey === entry.agentKey)
+          ?? acpOnlyAgentSpec(entry.agentKey, 'acp', true)
         return spec ? [{ ...entry, label: i18n.global.t('label.add-menu-acp', { label: spec.label }) }] : []
       })
     : []

@@ -132,3 +132,21 @@ def test_a_native_cli_has_an_acp_launch_only_while_the_switch_is_on(agent_key: s
     assert acp_vendors.acp_launch(agent_key) is None
     # The terminal declaration is the same object, unchanged, through it all.
     assert _terminal_spec(agent_key) is terminal_before
+
+
+def test_gemini_an_acp_only_cli_is_listed_for_install_only_while_the_switch_is_on() -> None:
+    from agent_team_backend.cli_vendors.registry import vendor
+
+    assert vendor("gemini") is None  # no terminal declaration: an ACP-only CLI
+    acp_switch.apply(False)
+    assert acp_vendors.acp_launch("gemini") is None
+    assert "gemini" not in onboarding_deps.DEPS_BY_ID
+    acp_switch.apply(True)
+    launch = acp_vendors.acp_launch("gemini")
+    assert launch is not None and launch.argv == ("gemini", "--acp")
+    assert launch.adapter is acp_vendors.GEMINI_CLI and launch.cli_dep is None
+    assert onboarding_deps.DEPS_BY_ID["gemini"] is acp_vendors.GEMINI_CLI
+    assert acp_vendors.GEMINI_CLI.install_cmd == "npm install -g @google/gemini-cli"
+    acp_switch.apply(False)
+    assert acp_vendors.acp_launch("gemini") is None
+    assert "gemini" not in onboarding_deps.DEPS_BY_ID

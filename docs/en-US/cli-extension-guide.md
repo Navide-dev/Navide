@@ -165,10 +165,19 @@ CLI's terminal declaration in `cli_vendors/` is not touched. Sign-in is the
 CLI's own (each answers `initialize` with its `authMethods`); Navide performs
 none. Windows has not run a real one.
 
+Gemini CLI has no terminal declaration in Navide: it is an ACP-only CLI. Its
+install entry (`acp_vendors.GEMINI_CLI`, `npm install -g @google/gemini-cli`)
+is the launch's `adapter`, so the install wizard lists it only while the switch
+is on. In the window, `lib/acpOnlyAgents.ts` holds its spec; App.vue's
+`paneAgentSpec` falls back to it only for an ACP spawn (`display: 'acp'`) with
+the switch on, so no terminal path (spawn, `ui.pane.setCli`, settings, the CLI
+list) ever resolves it.
+
 | CLI | Launch | Verified | Source |
 |---|---|---|---|
 | OpenCode (`opencode`) | `opencode acp` | 1.15.12: protocol 1, `loadSession`, `sessionCapabilities.resume` | opencode.ai/docs/cli/acp, ACP registry `opencode` |
 | GitHub Copilot CLI (`copilot`) | `copilot --acp` (stdio is the default; `--acp` since 0.0.397, session load since 0.0.410) | 1.0.81: protocol 1, `loadSession`, no `session/resume` | docs.github.com copilot-cli-reference/acp-server (public preview), ACP registry `github-copilot-cli` |
+| Gemini CLI (`gemini`, ACP-only) | `gemini --acp` (since 0.34.0; `--experimental-acp` is deprecated) | 0.49.0: protocol 1, `loadSession`, no `session/resume` | google-gemini/gemini-cli docs/cli/acp-mode.md, ACP registry `gemini` |
 
 ### Kiro CLI (`kiro`, AWS) — added 2026-11-12
 

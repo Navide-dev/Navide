@@ -22,6 +22,7 @@ export const ACP_MENU_ENTRIES: readonly { agentKey: string; adapterDep: string }
   { agentKey: 'claude', adapterDep: 'claude-acp' },
   { agentKey: 'opencode', adapterDep: 'opencode' },
   { agentKey: 'copilot', adapterDep: 'copilot' },
+  { agentKey: 'gemini', adapterDep: 'gemini' },
 ]
 
 function load(): boolean {

@@ -94,7 +94,9 @@ describe('ControlPane – the ＋ menu ACP entry', () => {
     const rows = menuRows(wrapper)
     expect(rows.slice(0, 3)).toEqual(['# label.add-menu-cli', 'cli: ✓Claude Code', 'cli: Codex'])
     expect(rows[3]).toBe('# label.add-menu-agents')
-    expect(rows).toHaveLength(5)
+    // Claude Code (ACP), and Gemini CLI, which is ACP-only and needs no spec here.
+    expect(rows).toHaveLength(6)
+    expect(rows[5]).toContain('Gemini CLI')
     const acp = wrapper.find('[data-testid="add-menu-acp"]')
     expect(acp.text()).toContain('Claude Code')
     expect(acp.text()).toContain('ACP')
@@ -122,9 +124,12 @@ describe('ControlPane – the ＋ menu ACP entry', () => {
   it.each([
     { agentKey: 'opencode', label: 'OpenCode' },
     { agentKey: 'copilot', label: 'GitHub Copilot' },
+    // ACP-only (lib/acpOnlyAgents): not in agentSpecs, its label comes from there.
+    { agentKey: 'gemini', label: 'Gemini CLI', acpOnly: true },
   ])('on, $label is offered over ACP and, missing, offers its own install', async (cli) => {
     setAcpEnabled(true)
-    wrapper = mountWith([], [...specs, cli])
+    const withCli = cli.acpOnly ? specs : [...specs, { agentKey: cli.agentKey, label: cli.label }]
+    wrapper = mountWith([], withCli)
     await openMenu(wrapper)
     const row = wrapper.findAll('[data-testid="add-menu-acp"]').find((r) => r.text().includes(cli.label))!
     expect(row.text()).toContain('ACP')
@@ -133,7 +138,7 @@ describe('ControlPane – the ＋ menu ACP entry', () => {
     expect(wrapper.emitted('spawn-acp')?.[0]?.[0]).toMatchObject({ agentKey: cli.agentKey })
     wrapper.unmount()
 
-    wrapper = mountWith([cli.agentKey], [...specs, cli])
+    wrapper = mountWith([cli.agentKey], withCli)
     await openMenu(wrapper)
     const missing = wrapper.findAll('[data-testid="add-menu-acp"]').find((r) => r.text().includes(cli.label))!
     await missing.trigger('click')

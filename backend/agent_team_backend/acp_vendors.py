@@ -68,6 +68,25 @@ OPENCODE_ACP_VERSION = "1.15.12"
 #: version 1 with loadSession on this version; no session resume.
 COPILOT_ACP_VERSION = "1.0.81"
 
+#: Gemini CLI speaks ACP itself: `gemini --acp` (since 0.34.0, which renamed
+#: --experimental-acp; docs/cli/acp-mode.md in google-gemini/gemini-cli, the
+#: ACP registry's "gemini" entry). Its initialize answered protocol version 1
+#: with loadSession on this version; no session resume. Navide has no terminal
+#: declaration for it (an ACP-only CLI, frontend lib/acpOnlyAgents.ts), so the
+#: CLI itself is the launch's install-wizard entry, listed only while the
+#: switch is on, exactly like an adapter.
+GEMINI_ACP_VERSION = "0.49.0"
+GEMINI_CLI_PACKAGE = "@google/gemini-cli"
+GEMINI_CLI = Dep(
+    "gemini", "Gemini CLI (Google)",
+    f"Runs Gemini CLI over the Agent Client Protocol (experimental; verified with {GEMINI_ACP_VERSION})",
+    "agent_cli", ["gemini", "--version"], r"(\d+\.\d+\.\d+)",
+    install_cmd=f"npm install -g {GEMINI_CLI_PACKAGE}",
+    requires_binaries=("npm",), optional=True,
+    docs_url="https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/acp-mode.md",
+    npm_package=GEMINI_CLI_PACKAGE,
+)
+
 #: The CLIs whose ACP mode has been verified, served only while the switch is
 #: on. The terminal declaration of each (cli_vendors) is not touched.
 VERIFIED_LAUNCHES: dict[str, AcpLaunch] = {
@@ -80,6 +99,7 @@ VERIFIED_LAUNCHES: dict[str, AcpLaunch] = {
     "copilot": AcpLaunch(
         argv=("copilot", "--acp"), cli_dep=_COPILOT.install_dep, verified_version=COPILOT_ACP_VERSION,
     ),
+    "gemini": AcpLaunch(argv=("gemini", "--acp"), adapter=GEMINI_CLI, verified_version=GEMINI_ACP_VERSION),
 }
 
 # agent key -> how to run that CLI over ACP. Empty while the switch is off (the
