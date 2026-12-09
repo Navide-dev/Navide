@@ -37,7 +37,7 @@ from datetime import datetime, timezone
 import time
 from typing import TYPE_CHECKING, Any
 
-from . import acp_session_store
+from . import acp_mcp, acp_session_store
 from .acp_sessions import AcpSession, AcpSessionService, AcpStartError
 from .acp_vendors import acp_launch
 from .cli_vendors.registry import vendor as cli_vendor
@@ -288,6 +288,7 @@ async def acp_create(session: "Session", msg_id: str, msg_type: str, payload: di
         created = await get_service().create(
             pane_id=pane_id, agent_key=agent_key, argv=argv, cwd=cwd,
             env=_spawn_env(cli_vendor(agent_key)), load_session_id=await _session_to_reopen(payload),
+            mcp_servers=await asyncio.to_thread(acp_mcp.session_servers, pane_id),
             output_log_file=output_log_file,
         )
     except AcpStartError as err:

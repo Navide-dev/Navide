@@ -25,7 +25,8 @@ that gets "<own pid> <child pid>":
 
 The session id is "s-1"; session/load replays one user and one agent chunk.
 $ACP_FAKE_CAPS picks what initialize declares: unset = loadSession only,
-"resume" = loadSession and session/resume, "none" = neither. With
+"resume" = loadSession and session/resume, "none" = neither; with $ACP_FAKE_MCP_HTTP set it also declares HTTP MCP
+support. With
 $ACP_FAKE_REOPEN_ERROR set, session/load and session/resume answer an error.
 Every session/new, session/load and session/resume appends its params as one
 JSON line to $ACP_FAKE_CALLS, when set.
@@ -150,6 +151,8 @@ def main() -> None:
             caps: dict = {"loadSession": caps_mode != "none", "sessionCapabilities": {"list": {}}}
             if caps_mode == "resume":
                 caps["sessionCapabilities"]["resume"] = {}
+            if os.environ.get("ACP_FAKE_MCP_HTTP"):
+                caps["mcpCapabilities"] = {"http": True, "sse": False}
             answer(request_id, {
                 "protocolVersion": 2 if SCENARIO == "version2" else params.get("protocolVersion"),
                 "agentCapabilities": caps,

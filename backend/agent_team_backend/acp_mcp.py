@@ -57,6 +57,31 @@ TOOL_NOTES: dict[str, str] = {
     ),
 }
 
+def session_servers(pane_id: str) -> list[dict[str, Any]]:
+    """Navide's MCP server as an ACP ``mcpServers`` entry for ``pane_id``'s
+    session, so its agent can call cli_send, the plan tools and the rest back.
+
+    The same endpoint and per-pane credential a terminal pane is wired with
+    (mcp_server.wiring): ``/plan-mcp?pane=<id>``, its token as a bearer header,
+    never in the URL. HTTP is the only transport the endpoint has, so the
+    entry is passed on only to an agent that declares HTTP MCP support
+    (acp_sessions). [] when the backend's port is not known yet (wiring does
+    nothing then either). The token is in log redaction from its minting; the
+    entry is never logged, recorded or sent to the window.
+    """
+    from agent_team_backend.mcp_server import wiring
+
+    port = wiring.backend_port()
+    if not pane_id or port is None:
+        return []
+    return [{
+        "type": "http",
+        "name": wiring.SERVER_NAME,
+        "url": wiring.plan_mcp_url(port, pane_id, with_token=False),
+        "headers": [{"name": "Authorization", "value": f"Bearer {wiring.caller_token(pane_id)}"}],
+    }]
+
+
 # How often cli_wait_idle looks at an ACP pane's state (the same cadence the
 # tool uses for every other pane).
 WAIT_POLL_S = 1.0

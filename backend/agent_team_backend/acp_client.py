@@ -76,6 +76,13 @@ class AcpInitResult:
         return bool(self.agent_capabilities.get("loadSession"))
 
     @property
+    def mcp_http(self) -> bool:
+        """Whether the agent takes an HTTP MCP server in mcpServers (stdio is
+        the only transport every agent must take)."""
+        caps = self.agent_capabilities.get("mcpCapabilities")
+        return isinstance(caps, dict) and caps.get("http") is True
+
+    @property
     def resume_session(self) -> bool:
         """session/resume: reopen a session without replaying its history."""
         caps = self.agent_capabilities.get("sessionCapabilities")

@@ -130,6 +130,8 @@ class AcpSession:
     # opened instead; resume_note says why). "" when no reopen was asked.
     resumed: str = ""
     resume_note: str = ""
+    # Navide's MCP server was passed on in mcpServers (see _servers_it_takes).
+    navide_mcp: bool = False
 
     def stderr_tail(self) -> str:
         if self.stderr_path is None:
@@ -162,6 +164,7 @@ class AcpSession:
             "resume_requested": self.resume_requested,
             "resumed": self.resumed,
             "resume_note": self.resume_note,
+            "navide_mcp": self.navide_mcp,
             "agent_info": dict(self.init.agent_info) if self.init else {},
         }
 
@@ -341,6 +344,7 @@ class AcpSessionService:
         await self._set_state(session, "starting")
         try:
             session.init = await client.initialize(CLIENT_INFO)
+            mcp_servers = _servers_it_takes(session, mcp_servers)
             if load_session_id:
                 await self._reopen(session, load_session_id, cwd, mcp_servers)
             else:
@@ -792,6 +796,19 @@ def _stop_grace(agent_key: str) -> float:
     spec = vendor(agent_key)
     shutdown = spec.shutdown if spec is not None else None
     return float(shutdown.grace_s) if shutdown is not None else _DEFAULT_STOP_GRACE_S
+
+
+def _servers_it_takes(session: AcpSession, servers: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """The MCP servers the agent can take: an HTTP entry only when it declares
+    HTTP MCP support. ``session.navide_mcp`` records whether Navide's own was
+    passed on (snapshot); the entries themselves hold a credential and are
+    kept nowhere."""
+    assert session.init is not None
+    usable = [s for s in servers or [] if s.get("type") != "http" or session.init.mcp_http]
+    session.navide_mcp = bool(usable)
+    if servers and not usable:
+        log.info("ACP %s: the agent takes no HTTP MCP server; Navide's tools are not offered", session.id)
+    return usable
 
 
 def _needs_auth(err: Exception, init: AcpInitResult | None) -> bool:
