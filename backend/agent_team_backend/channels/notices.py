@@ -8,6 +8,8 @@ from typing import Any
 STRINGS: dict[str, dict[str, str]] = {
     "zh-TW": {
         "received_busy": "已收到，等分格空檔…",
+        "queued_at": "已收到，排第 {n} 則，前面還有 {m} 則",
+        "queued_next": "已收到，下一則就送進去",
         "working": "⏳ 分格處理中…",
         "not_bound": "此主題尚未連接分格",
         "interrupted": "⏹ 已送出中斷",
@@ -87,6 +89,8 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "en-US": {
         "received_busy": "Received; waiting for the pane to be free…",
+        "queued_at": "Received; number {n} in the queue, {m} ahead",
+        "queued_next": "Received; it goes in next",
         "working": "⏳ The pane is working…",
         "not_bound": "This topic is not connected to a pane yet",
         "interrupted": "⏹ Interrupt sent",
@@ -166,6 +170,8 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "ja-JP": {
         "received_busy": "受け取りました。pane が空くのを待っています…",
+        "queued_at": "受け取りました。{n} 番目で、前に {m} 件あります",
+        "queued_next": "受け取りました。次に送られます",
         "working": "⏳ pane が処理中…",
         "not_bound": "このトピックはまだ pane に接続されていません",
         "interrupted": "⏹ 中断を送りました",
@@ -245,6 +251,8 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "zh-CN": {
         "received_busy": "已收到，等分格空闲…",
+        "queued_at": "已收到，排第 {n} 条，前面还有 {m} 条",
+        "queued_next": "已收到，下一条就送进去",
         "working": "⏳ 分格处理中…",
         "not_bound": "此话题尚未连接分格",
         "interrupted": "⏹ 已发送中断",
@@ -324,6 +332,8 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "ko-KR": {
         "received_busy": "받았어요. pane이 비기를 기다리는 중…",
+        "queued_at": "받았어요. {n}번째이고 앞에 {m}개가 있어요",
+        "queued_next": "받았어요. 다음 차례예요",
         "working": "⏳ pane이 처리 중…",
         "not_bound": "이 토픽은 아직 pane에 연결되지 않았어요",
         "interrupted": "⏹ 중단을 보냈어요",
@@ -403,6 +413,8 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "es-ES": {
         "received_busy": "Recibido; esperando a que el pane quede libre…",
+        "queued_at": "Recibido; número {n} en la cola, {m} por delante",
+        "queued_next": "Recibido; entra a continuación",
         "working": "⏳ El pane está trabajando…",
         "not_bound": "Este tema aún no está conectado a un pane",
         "interrupted": "⏹ Interrupción enviada",
@@ -482,6 +494,8 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "fr-FR": {
         "received_busy": "Reçu ; en attente que le pane se libère…",
+        "queued_at": "Reçu ; n° {n} dans la file, {m} avant",
+        "queued_next": "Reçu ; il passe ensuite",
         "working": "⏳ Le pane travaille…",
         "not_bound": "Ce sujet n’est pas encore connecté à un pane",
         "interrupted": "⏹ Interruption envoyée",
@@ -561,6 +575,8 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "de-DE": {
         "received_busy": "Erhalten; warte, bis das pane frei ist…",
+        "queued_at": "Erhalten; Nummer {n} in der Warteschlange, {m} davor",
+        "queued_next": "Erhalten; ist als Nächstes dran",
         "working": "⏳ Das pane arbeitet…",
         "not_bound": "Dieses Thema ist noch mit keinem pane verbunden",
         "interrupted": "⏹ Unterbrechung gesendet",
@@ -640,6 +656,8 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "pt-BR": {
         "received_busy": "Recebido; aguardando o pane ficar livre…",
+        "queued_at": "Recebido; número {n} na fila, {m} à frente",
+        "queued_next": "Recebido; entra em seguida",
         "working": "⏳ O pane está trabalhando…",
         "not_bound": "Este tópico ainda não está conectado a um pane",
         "interrupted": "⏹ Interrupção enviada",
@@ -719,6 +737,8 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "ru-RU": {
         "received_busy": "Получено; ждём, пока pane освободится…",
+        "queued_at": "Получено; № {n} в очереди, впереди {m}",
+        "queued_next": "Получено; уйдёт следующим",
         "working": "⏳ Pane работает…",
         "not_bound": "Эта тема пока не подключена к pane",
         "interrupted": "⏹ Прерывание отправлено",
@@ -798,6 +818,8 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "vi-VN": {
         "received_busy": "Đã nhận; đang chờ pane rảnh…",
+        "queued_at": "Đã nhận; thứ {n} trong hàng đợi, còn {m} trước",
+        "queued_next": "Đã nhận; sẽ gửi ngay sau",
         "working": "⏳ Pane đang xử lý…",
         "not_bound": "Chủ đề này chưa được kết nối với pane nào",
         "interrupted": "⏹ Đã gửi lệnh ngắt",

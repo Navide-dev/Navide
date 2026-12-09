@@ -243,6 +243,8 @@ async def _until(pred, timeout: float = 3.0) -> None:
 @pytest.fixture(autouse=True)
 def fast_timers(monkeypatch):
     monkeypatch.setattr(mgr_mod, "VERDICT_POLL_S", 0.01)
+    monkeypatch.setattr(mgr_mod, "QUEUE_POSITION_WAIT_S", 0.05)
+    monkeypatch.setattr(mgr_mod, "QUEUE_POSITION_EVERY_S", 0.01)
     monkeypatch.setattr(mgr_mod, "DEBOUNCE_S", 0.0)
     monkeypatch.setattr(mgr_mod, "TYPING_EVERY_S", 0.05)
     monkeypatch.setattr(mgr_mod, "STATUS_EDIT_EVERY_S", 0.05)

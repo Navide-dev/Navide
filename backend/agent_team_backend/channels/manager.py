@@ -97,10 +97,17 @@ _CALLBACK_COMMANDS = {CANCEL_CALLBACK: "/cancel", STOP_CALLBACK: "stop", RESUME_
                       UNLINK_CALLBACK: "/unlink", UNLINK_CONFIRM_CALLBACK: "/unlink_confirm",
                       QUEUE_SWITCH_CALLBACK: "/switch_send", STATUS_CALLBACK: "/status"}
 DEDUP_MAX = 5000
-# Chat messages waiting in one pane before the chat is told how many: a pane takes them one
+# Messages waiting in one pane before the chat is told how many: a pane takes them one
 # turn at a time, so with ten ahead the last waits through ten turns, long enough that the
-# chat should hear it is waiting, not lost. Said once until that pane's chat queue empties.
+# chat should hear it is waiting, not lost. Counts the whole queue, agents' messages too, as
+# the window reports it. Said once until that pane's chat queue empties.
 BACKLOG_NOTICE_AT = 10
+# A chat message sent to a busy pane: how long its busy reply waits for the window to say
+# where it stands in the queue, how often that is looked at meanwhile, and how often the
+# line is refreshed while it waits its turn.
+QUEUE_POSITION_WAIT_S = 1.0
+QUEUE_POSITION_POLL_S = 0.05
+QUEUE_POSITION_EVERY_S = 1.0
 # A person's own cap on lines into one pane per CHAT_RATE_WINDOW_S: a user setting
 # (store.chat_rate_max), no cap by default. Chat deliveries skip the window's agent-to-agent
 # loop guard, which refused a person's sixth short line in a row.
@@ -550,6 +557,10 @@ class _Pending:
     owner: str = ""  # pane whose messages these are, for reply-to routing
     limit_noticed: bool = False  # the chat was told this run's pane hit a usage limit
     next_limit_probe: float = 0.0
+    # The queued message whose place in the pane's queue the status message shows, and the
+    # line last shown; cleared once a message of this chat goes in.
+    position_key: str = ""
+    position_text: str = ""
 
 
 @dataclass
@@ -3710,9 +3721,20 @@ class ChannelManager:
         if pane_id != binding.pane_id:
             route = self.mirror.route(pane_id)
             pending.child = route.child if route is not None else ""
-        if state.get("busy") and not pending.status_id:
+        hold: dict[str, Any] = {}
+        if msg_key and state.get("busy") and (not pending.status_id or pending.position_key):
             lang = await self._lang()
-            pending.status_id = await self._reply(msg, notices.text(lang, "received_busy"), buttons=busy_buttons(lang))
+            hold = await self._queue_hold(msg_key, QUEUE_POSITION_WAIT_S)
+            line = self._position_line(lang, hold)
+            if pending.status_id:
+                adapter = self._adapters.get((pending.loc.platform, pending.loc.account))
+                if adapter is not None:
+                    await self._edit_status(adapter, pending, line, force=True)
+            else:
+                pending.status_id = await self._reply(msg, line, buttons=busy_buttons(lang))
+            pending.position_key, pending.position_text = msg_key, line
+        elif msg_key:
+            hold = await self._queue_hold(msg_key, 0.0)
         queued.add(msg_key)
         self._queued_loc[msg_key] = msg.location_key()
         # Its channel_inbound row stays until the pane has it: a restart before then sends it again,
@@ -3723,8 +3745,8 @@ class ChannelManager:
                 await run_in_db_thread(self.store.set_inbound_handed, msg.inbound_ids, msg_key)
             except Exception as exc:  # noqa: BLE001 — at worst sent twice after a backend restart
                 log.warning("channels: noting %s on inbound rows %s failed: %s", msg_key, msg.inbound_ids, exc)
-        if len(queued) >= BACKLOG_NOTICE_AT:
-            await self._tell_backlog(msg, pane_id)
+        if self._backlog_size(pane_id, hold) >= BACKLOG_NOTICE_AT:
+            await self._tell_backlog(msg, pane_id, hold)
         self._spawn(self._watch_delivery(pane_id, msg_key, pending, resend=(msg.location_key(), text),
                                          ids=msg.inbound_ids))
         return True
@@ -3773,15 +3795,45 @@ class ChannelManager:
                                                 seconds=int(REPEAT_WINDOW_S)))
         return True
 
-    async def _tell_backlog(self, msg: InboundMessage, pane_id: str) -> None:
-        """Once per backlog: how many chat messages wait for ``pane_id``, all still going in."""
+    async def _tell_backlog(self, msg: InboundMessage, pane_id: str, hold: dict[str, Any]) -> None:
+        """Once per backlog: how many messages wait for ``pane_id``, all still going in."""
         if pane_id in self._backlog_told:
             return
         self._backlog_told.add(pane_id)
         lang = await self._lang()
         await self._reply(msg, notices.text(lang, "backlog", name=self._pane_name(pane_id),
-                                            n=len(self._queued.get(pane_id, ()))),
+                                            n=self._backlog_size(pane_id, hold)),
                           buttons=queue_full_buttons(lang))
+
+    def _backlog_size(self, pane_id: str, hold: dict[str, Any]) -> int:
+        """Messages waiting for ``pane_id``: the whole queue as the window last reported it
+        for one of this chat's messages, never fewer than the chat's own still waiting."""
+        reported = hold.get("queued")
+        whole = reported if isinstance(reported, int) and not isinstance(reported, bool) else 0
+        return max(whole, len(self._queued.get(pane_id, ())))
+
+    async def _queue_hold(self, msg_key: str, wait: float) -> dict[str, Any]:
+        """What the window last said holds ``msg_key`` in its queue ({key, n?, queued?}), or
+        {} when it has said nothing, waiting up to ``wait`` seconds for a first report."""
+        deadline = self._clock() + wait
+        while True:
+            verdict = await self._seams.await_verdict(msg_key, 0.0)
+            if verdict.get("status") != "queued":
+                return {}
+            hold = verdict.get("hold") or {}
+            if hold or self._clock() >= deadline:
+                return hold
+            await asyncio.sleep(QUEUE_POSITION_POLL_S)
+
+    @staticmethod
+    def _position_line(lang: str, hold: dict[str, Any]) -> str:
+        """The busy reply: where the message stands in the pane's queue, when known."""
+        if not hold.get("key"):
+            return notices.text(lang, "received_busy")
+        ahead = hold.get("n") if hold.get("key") == "behind" else 0
+        if not isinstance(ahead, int) or isinstance(ahead, bool) or ahead <= 0:
+            return notices.text(lang, "queued_next")
+        return notices.text(lang, "queued_at", n=ahead + 1, m=ahead)
 
     async def _cli_login_expired(self, pane_id: str) -> bool:
         try:
@@ -5237,7 +5289,9 @@ class ChannelManager:
         cancelled = False
         try:
             while True:
-                verdict = await self._seams.await_verdict(msg_key, VERDICT_POLL_S)
+                shows_position = pending.position_key == msg_key and pending.armed_at is None
+                verdict = await self._seams.await_verdict(
+                    msg_key, min(VERDICT_POLL_S, QUEUE_POSITION_EVERY_S) if shows_position else VERDICT_POLL_S)
                 status = verdict.get("status")
                 # "unconfirmed" was typed and submitted, only not seen taken:
                 # the reply, if any, is the pane's next turn — same as delivered.
@@ -5257,14 +5311,22 @@ class ChannelManager:
                         await self._notice(adapter, pending.loc, text, buttons=buttons or None)
                     return
                 age = self._clock() - started
-                hold = (verdict.get("hold") or {}).get("key") or ""
-                if adapter is not None and hold == "queue-full" and pane_id not in self._backlog_told:
-                    # Kept past the window's queue cap rather than refused: said once per backlog.
+                held = verdict.get("hold") or {}
+                hold = held.get("key") or ""
+                if adapter is not None and status == "queued" and shows_position and pending.position_key == msg_key:
+                    line = self._position_line(await self._lang(), held)
+                    if line != pending.position_text:
+                        pending.position_text = line
+                        await self._edit_status(adapter, pending, line, force=True)
+                if (adapter is not None and pane_id not in self._backlog_told
+                        and (hold == "queue-full" or self._backlog_size(pane_id, held) >= BACKLOG_NOTICE_AT)):
+                    # Kept past the window's queue cap rather than refused, or a long queue of
+                    # anyone's messages ahead: said once per backlog.
                     self._backlog_told.add(pane_id)
                     lang = await self._lang()
                     await self._notice(adapter, pending.loc,
                                        notices.text(lang, "backlog", name=self._pane_name(pane_id),
-                                                    n=len(self._queued.get(pane_id, ()))),
+                                                    n=self._backlog_size(pane_id, held)),
                                        buttons=queue_full_buttons(lang))
                 if adapter is not None and not held_notice:
                     if hold in HOLD_FAILURE_KEYS and age >= HOLD_FAILURE_AFTER_S:
@@ -5326,6 +5388,8 @@ class ChannelManager:
         if current.armed_at is None:
             current.armed_at = self._clock()
             current.started = current.armed_at
+        # A message of this chat is in: the status message now follows its run.
+        current.position_key = ""
         if current.task is None or current.task.done():
             current.task = self._spawn(self._while_running(pane_id, current))
 

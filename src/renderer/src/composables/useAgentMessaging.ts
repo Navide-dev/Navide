@@ -40,6 +40,9 @@ export type MessageStatus = 'queued' | 'delivering' | 'delivered' | 'failed' | '
 export interface MessageHold {
   key: string
   n?: number
+  /** The whole queue's length, sent to the backend for a user-lane message
+   *  only (its chat is told when the queue is long). Never stored on a row. */
+  queued?: number
 }
 
 /**
@@ -591,6 +594,10 @@ const envelopes = new Map<number, string>()
 /** Ids of terminal messages to type without Enter (cli_send submit: false).
  *  Ids are never reused, so an entry left behind cannot misfire. */
 const prefills = new Set<number>()
+/** Ids of a person's own messages (a chat channel), queued in the user lane:
+ *  the front of a pane's queue, behind only the message already going in.
+ *  Cleared when the message settles (ackInbound). */
+const userLane = new Set<number>()
 /** One side's message, as the loop guard remembers it. */
 interface LoopTurn { side: string; words: Set<string>; at: number }
 /** Loop-guard state per unordered pair; see LOOP_ECHO_THRESHOLD. */
@@ -871,8 +878,8 @@ function annotateHold(q: number[], headKey: string | null): void {
   q.forEach((id, i) => {
     const m = findMessage(id)
     if (!m || m.status !== 'queued') return
-    if (i > 0) setHold(m, { key: 'behind', n: i })
-    else if (headKey) setHold(m, { key: headKey })
+    if (i > 0) setHold(m, { key: 'behind', n: i }, q.length)
+    else if (headKey) setHold(m, { key: headKey }, q.length)
     else setHold(m, undefined)
   })
 }
@@ -880,12 +887,14 @@ function annotateHold(q: number[], headKey: string | null): void {
 /** Assign only on a real change. pump() re-annotates every second, and a fresh
  *  object each tick would invalidate the log panel on every one of them even
  *  though nothing it displays moved. */
-function setHold(m: AgentMessage, hold: MessageHold | undefined): void {
+function setHold(m: AgentMessage, hold: MessageHold | undefined, queued?: number): void {
   if (m.hold?.key === hold?.key && m.hold?.n === hold?.n) return
-  const keyChanged = m.hold?.key !== hold?.key
+  // A person's own message reports its position too: the chat is told where
+  // it stands in the queue, and that moves as messages ahead of it go in.
+  const report = m.hold?.key !== hold?.key || userLane.has(m.id)
   if (hold) m.hold = hold
   else delete m.hold
-  if (keyChanged) reportHoldChange(m, hold)
+  if (report) reportHoldChange(m, hold, queued)
 }
 
 /**
@@ -896,13 +905,14 @@ function setHold(m: AgentMessage, hold: MessageHold | undefined): void {
  *
  * Only a changed hold KEY is worth the round trip: `n` moving as the queue
  * drains says nothing about why the head is stuck, and pump() re-annotates
- * every second. Delivery clears the hold on the backend's side, so there is
+ * every second. The exception is a user-lane message, whose position the chat
+ * is shown (see setHold). Delivery clears the hold on the backend's side, so there is
  * nothing to send when a message leaves the queue.
  */
-function reportHoldChange(m: AgentMessage, hold: MessageHold | undefined): void {
+function reportHoldChange(m: AgentMessage, hold: MessageHold | undefined, queued?: number): void {
   const msgKey = remoteInbound.get(m.id)
   if (msgKey === undefined) return
-  deps?.reportHold?.(msgKey, hold ?? null)
+  deps?.reportHold?.(msgKey, hold && queued !== undefined && userLane.has(m.id) ? { ...hold, queued } : hold ?? null)
 }
 
 /** Mark a message as the answer to the one whose envelope handed out `corrId`.
@@ -1180,6 +1190,7 @@ function ackInbound(id: number, ok: boolean, reason: MessageReason | null): void
   const msgKey = remoteInbound.get(id)
   if (msgKey === undefined) return
   remoteInbound.delete(id)
+  userLane.delete(id)
   deps?.reportDelivery?.(msgKey, ok, reason)
 }
 
@@ -1376,7 +1387,8 @@ function inboundScope(args: {
  * Accept a cross-workspace message addressed to a pane in THIS window. Returns
  * false when the target is not ours, which is how each window filters the
  * broadcast. Delivery then runs through the ordinary queue, so the idle gate,
- * FIFO order and injection verification are unchanged.
+ * FIFO order and injection verification are unchanged — except that a
+ * person's own message takes the user lane (enqueueUserLane).
  */
 function acceptRemoteMessage(args: {
   msgKey: string
@@ -1407,6 +1419,9 @@ function acceptRemoteMessage(args: {
   /** The backend's cross_workspace flag. Only an explicit false marks the row
    *  sameWorkspace; absent keeps the cross-workspace badge. */
   crossWorkspace?: boolean
+  /** A person's own message (a chat channel): queued in the user lane, ahead
+   *  of every agent message — see enqueueUserLane. */
+  userInput?: boolean
 }): boolean {
   if (!deps) return false
   const localName = nameByPane.get(args.targetPaneId)
@@ -1496,10 +1511,28 @@ function acceptRemoteMessage(args: {
   if (toTerminal && args.prefill) prefills.add(msg.id)
   correlations.set(args.msgKey, { id: msg.id, sentAt: msg.createdAt })
   remoteInbound.set(msg.id, args.msgKey)
-  q.push(msg.id)
+  if (args.userInput) enqueueUserLane(args.targetPaneId, q, msg.id)
+  else q.push(msg.id)
   queues.set(args.targetPaneId, q)
   pump()
   return true
+}
+
+/**
+ * Queue a person's message in the user lane: behind the head when the head is
+ * already going in (or reserved for a reader), and behind the person's earlier
+ * messages, but ahead of every agent message. The lane is always the front of
+ * the queue, so agent messages keep appending at the tail in their own order.
+ */
+function enqueueUserLane(paneId: string, q: number[], id: number): void {
+  let at = 0
+  const head = q[0]
+  if (head !== undefined && (delivering.has(paneId) || isReadReserved(head) || findMessage(head)?.status !== 'queued')) {
+    at = 1
+  }
+  while (at < q.length && userLane.has(q[at])) at++
+  q.splice(at, 0, id)
+  userLane.add(id)
 }
 
 /**
@@ -2480,6 +2513,7 @@ export function _resetMessagingForTest(): void {
   unconfirmedOutbound.clear()
   correlations.clear()
   readReserved.clear()
+  userLane.clear()
   pushUnclearCount.clear()
   pushLost.clear()
   pushAttempts = 0
