@@ -2859,6 +2859,21 @@ async def test_a_two_line_turn_end_posts_its_msg_block_once(env: Env) -> None:
     assert sum("back online" in t for t in env.tg.texts()) == 1
 
 
+async def test_a_summary_between_the_halves_of_a_turn_end_keeps_its_msg_block(env: Env) -> None:
+    """Review 2026-12-09, seen 3 times in transcripts: thinking-only end_turn (holding the
+    block), stop_hook_summary, then the end_turn with words. The reader dropped the held
+    block at the summary, so the words' half came without it and replaced the hold."""
+    await env.inbound("are you back?")
+    await _delivered(env)
+    env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": "", "source": "log",
+                                      "turn_msgs": _EARLY, "ts_monotonic": env.clock() + 1e-6})
+    env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": "standing by", "source": "log",
+                                      "turn_msgs": "", "ts_monotonic": env.clock() + 1e-6})
+    await _until(lambda: _said(env, "back online"))
+    await asyncio.sleep(0.4)  # past the grace
+    assert sum("back online" in t for t in env.tg.texts()) == 1
+
+
 async def test_a_hooked_turn_that_ended_with_no_words_posts_its_msg_block(env: Env) -> None:
     await env.inbound("are you back?")
     await _delivered(env)

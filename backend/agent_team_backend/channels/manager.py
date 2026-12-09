@@ -1933,9 +1933,11 @@ class ChannelManager:
         if is_turn_end and text.strip() and pane_id in self._textless \
                 and (pending is None or pending.armed_at is None):
             # The text half of a turn end that came in two lines: the reply after all.
-            held, timer, _held_msgs = self._textless.pop(pane_id)
-            timer.cancel()  # this half carries the turn's blocks too
-            self._spawn(self._send_reply(held, text))
+            held, timer, held_blocks = self._textless.pop(pane_id)
+            timer.cancel()
+            # Its own blocks, and the held ones too: the reader drops what it held at a
+            # stop_hook_summary written between the halves. A block in both posts once.
+            self._spawn(self._send_reply(held, _with_turn_msgs(held_blocks, text)))
             return
         # A hook's turn end is mirrored by nothing: the log's own turn end brings the text.
         if pending is None or pending.armed_at is None or not is_turn_end:
