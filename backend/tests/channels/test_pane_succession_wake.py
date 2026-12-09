@@ -63,3 +63,28 @@ async def test_a_wake_press_after_a_close_goes_to_the_successor_and_spawns_nothi
     assert [b.pane_id for b in env.store.bindings()] == ["succ-1"]
     assert any(t.startswith("↪️") and "「api-續」" in t for t in env.tg.texts())
     assert env.fake.delivered[-1][:2] == ("succ-1", "please run the tests")
+
+
+async def test_a_successor_bound_to_another_chat_leaves_this_chat_able_to_unlink(env: Env, seam) -> None:
+    # Review of batch 3: the successor already drove chat B, so the hand-over left chat A's
+    # binding on the closed pane; a wake from chat A then renamed it onto the successor and hit
+    # the binding table's key, on every wake.
+    from agent_team_backend.channels.base import Location
+    from agent_team_backend.channels.manager import unlink_buttons
+
+    _wakeable(env)
+    env.m._seams = dataclasses.replace(env.m._seams, wake=channels_pkg.wake_pane)
+    seam.records[0].pane_id = "pane-1"
+    _taken_over(seam)
+    env.store.bind("succ-1", Location("telegram", "default", "-200", "", "chat B"))
+    assert (await env.m.hand_over("pane-1", "succ-1", to_name="api-續"))["moved"] is False
+    await env.m.park("pane-1", workspace_path="/ws", session_id="sess-1", agent="claude")
+    await env.inbound("please run the tests")
+    await _press_wake(env)
+    assert seam.spawns == []
+    assert sorted(b.pane_id for b in env.store.bindings()) == ["pane-1", "succ-1"]
+    notice = next(t for t in env.tg.texts() if t.startswith("⚠️") and "「api-續」" in t)
+    assert env.tg.buttons[notice] == unlink_buttons("zh-TW")
+    # The window's wake says the same instead of failing on the table's key.
+    answer = await env.m.wake_from_app("pane-1")
+    assert answer["ok"] is False and answer["reason"] == "successor-bound"

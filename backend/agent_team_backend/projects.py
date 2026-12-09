@@ -925,6 +925,29 @@ class ProjectStore:
         live = any(p.pane_id == successor and p.spawn_status != "removed" for p in project.panes)
         return successor if live else ""
 
+    @classmethod
+    def _hand_children_to(cls, project: "Project", dying: "PaneRecord", heir: str) -> None:
+        """Re-parent a closing pane's children onto the pane taking it over.
+
+        A child that would close a loop through the heir (old → A → heir: A under
+        heir under A) moves up a level instead, as on a plain close; the heir
+        itself, when it was one of the children, takes the dying pane's parent.
+        `opened_by` follows the heir like `spawned_by` (see _rekey_spawned_by).
+        """
+        grandparent = dying.spawned_by
+        for child in project.panes:
+            if child.opened_by == dying.pane_id:
+                child.opened_by = "" if child.pane_id == heir else heir
+            if child.spawned_by != dying.pane_id:
+                continue
+            if child.pane_id != heir and not cls._would_cycle(project, child.pane_id, heir, skip=dying.pane_id):
+                child.spawned_by = heir
+            elif grandparent and grandparent != child.pane_id and not cls._would_cycle(
+                    project, child.pane_id, grandparent, skip=dying.pane_id):
+                child.spawned_by = grandparent
+            else:
+                child.spawned_by = ""
+
     def record_late_succession(
         self, workspace_path: str, *, closed_pane_id: str, successor: str
     ) -> bool:
@@ -1241,7 +1264,7 @@ class ProjectStore:
             heir = self._live_heir(project, successor, pane_id)
             for pane in matches:
                 if heir:
-                    self._rekey_spawned_by(project, pane.pane_id, heir)
+                    self._hand_children_to(project, pane, heir)
                     pane.succeeded_by = heir
                 else:
                     self._adopt_orphans(project, pane)

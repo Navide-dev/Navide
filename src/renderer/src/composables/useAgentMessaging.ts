@@ -773,29 +773,47 @@ function handOverQueue(fromPaneId: string, toPaneId: string): void {
   else queues.delete(fromPaneId)
 }
 
-/** Why a message to a pane failed, when that pane's state was the reason: the
- *  pane closed, exited, never took the text in, or the window went away. A
- *  successor is owed these; a loop pause or an unknown target is not its to undo. */
-const SUCCESSION_RESEND_KEYS = new Set([
-  'pane-closed', 'pane-exited', 'inject-failed', 'inject-error', 'inject-timeout',
-  'push-stuck', 'window-reloaded',
-])
-/** How old a failed row may be and still go to the pane that took its target over. */
-const SUCCESSION_RESEND_WINDOW_MS = 6 * 3_600_000
+/** Failures that prove the text never reached the pane: it closed or exited
+ *  first, or the injection itself failed. A successor is owed these; a loop
+ *  pause or an unknown target is not its to undo. */
+const SUCCESSION_RESEND_KEYS = new Set(['pane-closed', 'pane-exited', 'inject-failed', 'inject-error'])
+/** Failures after which the text may well have gone in (the confirmation timed
+ *  out): never sent twice, only listed for the successor to check. */
+const SUCCESSION_UNSURE_KEYS = new Set(['inject-timeout', 'push-stuck'])
+/** How old a failed row may be and still concern the pane that took its target over. */
+const SUCCESSION_RESEND_WINDOW_MS = 3_600_000
+const SUCCESSION_PREVIEW_CHARS = 80
 
 /** A closed pane was taken over (pane succession, after handOverQueue): what
- *  failed to reach it recently because of the pane's own state goes to the
- *  successor, as a possible second copy (requeueRestored's envelope says so).
- *  Notices, acks and report fallbacks stay where they are. Returns how many. */
+ *  surely failed to reach it in the last hour goes to the successor, as a
+ *  possible second copy (requeueRestored's envelope says so); what may have
+ *  reached it is listed in one notice for the successor to check. Notices, acks
+ *  and report fallbacks stay where they are. Returns how many were requeued. */
 function handOverFailed(fromName: string, toPaneId: string): number {
-  if (!deps || !fromName || !nameByPane.has(toPaneId)) return 0
+  const toName = nameByPane.get(toPaneId)
+  if (!deps || !fromName || !toName) return 0
   const since = deps.now() - SUCCESSION_RESEND_WINDOW_MS
   let moved = 0
+  const unsure: AgentMessage[] = []
   for (const m of [...messageById.values()]) {
-    if (m.status !== 'failed' || m.to !== fromName || m.kind || m.createdAt < since) continue
-    if (!m.reason || !SUCCESSION_RESEND_KEYS.has(m.reason.key)) continue
-    requeueRestored(toPaneId, m)
-    moved++
+    if (m.status !== 'failed' || m.to !== fromName || m.kind || m.createdAt < since || !m.reason) continue
+    if (SUCCESSION_RESEND_KEYS.has(m.reason.key)) {
+      requeueRestored(toPaneId, m)
+      moved++
+    } else if (SUCCESSION_UNSURE_KEYS.has(m.reason.key)) {
+      unsure.push(m)
+    }
+  }
+  if (unsure.length) {
+    const lines = unsure.map((m) => {
+      const text = m.content.replace(/\s+/g, ' ').trim()
+      const preview = text.length > SUCCESSION_PREVIEW_CHARS ? `${text.slice(0, SUCCESSION_PREVIEW_CHARS)}…` : text
+      return `- 來自 ${m.from}：${preview}`
+    })
+    sendMessage(NOTICE_SENDER, toName,
+      `交接提醒：你接手了已關閉的分格「${fromName}」。以下 ${unsure.length} 則訊息送出後沒有確認，` +
+        `可能已經送到，也可能沒有，所以沒有重送，請自行確認：\n${lines.join('\n')}`,
+      { kind: 'notice' })
   }
   return moved
 }

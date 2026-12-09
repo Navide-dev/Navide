@@ -1710,6 +1710,10 @@ class ChannelManager:
             # The window's channels call reads `error` as the text to show, `reason` as the code.
             return {"ok": False, "reason": str(result.get("code") or ""), "error": wake.outcome_text(lang, result)}
         new_pane_id = str(result.get("pane_id") or pane_id)
+        if self._successor_bound_elsewhere(result, binding, new_pane_id):
+            return {"ok": False, "reason": "successor-bound",
+                    "error": wake.text(lang, "succeeded_bound", name=self._binding_name(binding),
+                                       to=str(result.get("pane_name") or new_pane_id))}
         if new_pane_id != pane_id:
             await run_in_db_thread(self.store.rename_pane, pane_id, new_pane_id)
         else:
@@ -1756,6 +1760,12 @@ class ChannelManager:
         binding = next((b for b in self.store.bindings() if b.pane_id == to_pane_id), None)
         await self._changed()
         return {"ok": True, **({"binding": binding.public()} if binding else {})}
+
+    def _successor_bound_elsewhere(self, result: dict[str, Any], binding: Binding, pane_id: str) -> bool:
+        """A wake that went to the pane taking ``binding``'s pane over, which another chat
+        already drives: following it would give one pane two bindings."""
+        return bool(result.get("succeeded")) and pane_id != binding.pane_id and any(
+            b.pane_id == pane_id for b in self.store.bindings())
 
     async def hand_over(self, from_pane_id: str, to_pane_id: str, *, from_name: str = "",
                         to_name: str = "") -> dict[str, Any]:
@@ -2806,6 +2816,13 @@ class ChannelManager:
             await self._reply(msg, wake.outcome_text(lang, result), buttons=buttons, typed_hint=hint)
             return
         pane_id = str(result.get("pane_id") or binding.pane_id)
+        if self._successor_bound_elsewhere(result, binding, pane_id):
+            # The pane that took the closed one over drives another chat: this one cannot
+            # follow it (a pane has one binding), so it stays where it is and may unlink.
+            await self._reply(msg, wake.text(lang, "succeeded_bound", name=self._binding_name(binding),
+                                             to=str(result.get("pane_name") or pane_id)),
+                              buttons=unlink_buttons(lang), typed_hint=hint)
+            return
         if pane_id != binding.pane_id:
             await run_in_db_thread(self.store.rename_pane, binding.pane_id, pane_id)
             await self._changed()

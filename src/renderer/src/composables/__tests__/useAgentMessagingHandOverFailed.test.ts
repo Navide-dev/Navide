@@ -38,16 +38,29 @@ describe('useAgentMessaging — handOverFailed', () => {
     expect(m.handOverFailed('漫遊指揮', 'p-heir')).toBe(0)
   })
 
-  it('leaves notices, refusals, other targets and old rows where they are', () => {
+  it('leaves notices, refusals, other targets and rows over an hour old where they are', () => {
     m.hydrateLog([
       row('n', 'inject-failed', { kind: 'notice' }),
       row('l', 'loop-paused'),
       row('u', 'unknown-target'),
+      row('r', 'window-reloaded'),
       row('o', 'inject-failed', { recipient: 'someone-else' }),
-      row('old', 'inject-failed', { created_at: NOW - 7 * 3_600_000 }),
+      row('old', 'inject-failed', { created_at: NOW - 2 * 3_600_000 }),
     ])
     expect(m.handOverFailed('漫遊指揮', 'p-heir')).toBe(0)
     expect(m.queuedCountFor('p-heir')).toBe(0)
+  })
+
+  it('never resends what may have gone in: one notice lists it for the successor', () => {
+    m.hydrateLog([row('t', 'inject-timeout'), row('s', 'push-stuck'), row('a', 'inject-failed')])
+    expect(m.handOverFailed('漫遊指揮', 'p-heir')).toBe(1)
+    const notices = m.messages.value.filter((x) => x.kind === 'notice' && x.to === '漫遊指揮-續')
+    expect(notices).toHaveLength(1)
+    expect(notices[0].content).toContain('2 則訊息送出後沒有確認')
+    expect(notices[0].content).toContain('- 來自 boss：msg t')
+    expect(notices[0].content).toContain('- 來自 boss：msg s')
+    // The notice and the one surely-failed row: nothing sent twice.
+    expect(m.queuedCountFor('p-heir')).toBe(2)
   })
 
   it('does nothing for a successor this window does not hold', () => {

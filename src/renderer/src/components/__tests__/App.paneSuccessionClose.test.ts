@@ -42,8 +42,8 @@ describe('onKill with a successor', () => {
     expect(rename).toBeGreaterThan(release)
   })
 
-  it('does not park a binding the successor took over', () => {
-    expect(fn).toContain('if (markRemoved && !keepInList && !successor) {\n    useChannels(backend).paneClosed(')
+  it('parks the binding unless the successor took it over', () => {
+    expect(fn).toContain('if (markRemoved && !keepInList && !successor?.binding_moved) {\n    useChannels(backend).paneClosed(')
   })
 })
 

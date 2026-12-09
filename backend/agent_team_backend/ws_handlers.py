@@ -13625,9 +13625,10 @@ async def manual_pane_unspawn(session: "Session", msg_id: str, msg_type: str, pa
     )
     succeeded = successor is not None and any(
         p.pane_id in removed_pane_ids and p.succeeded_by == successor.pane_id for p in project.panes)
+    handed: dict[str, Any] = {}
     if succeeded:
         sessions = {p.pane_id: p.session_id for p in project.panes}
-        await pane_succession.hand_over(
+        handed = await pane_succession.hand_over(
             payload["workspace_path"], pane_id, successor.pane_id,
             from_name=closing.name if closing is not None else "", to_name=successor.name,
             from_session_id=sessions.get(pane_id, ""), to_session_id=sessions.get(successor.pane_id, ""),
@@ -13647,7 +13648,10 @@ async def manual_pane_unspawn(session: "Session", msg_id: str, msg_type: str, pa
     answer = app._project_payload(project)
     if succeeded:
         # The window moves the queue and gives the successor the closed pane's name.
-        answer = {**answer, "successor": {"pane_id": successor.pane_id, "name": successor.name}}
+        # binding_moved false (the successor drives another chat): the window parks the
+        # closed pane's binding as for any close.
+        answer = {**answer, "successor": {"pane_id": successor.pane_id, "name": successor.name,
+                                          "binding_moved": bool(handed.get("binding"))}}
     await session.send_json(make_response(msg_id, msg_type, answer))
 
 

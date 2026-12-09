@@ -46,7 +46,7 @@ describe('chat binding follows a switch restart', () => {
     const rebuild = fnBody('rebuildPaneViaResume')
     expect(rebuild).toContain('await onKill(paneId, { markRemoved: false, force: true, keepInList: true })')
     expect(rebuild).toContain('replacePaneId: paneId')
-    expect(fnBody('onKill')).toContain('if (markRemoved && !keepInList && !successor) {\n    useChannels(backend).paneClosed(')
+    expect(fnBody('onKill')).toContain('if (markRemoved && !keepInList && !successor?.binding_moved) {\n    useChannels(backend).paneClosed(')
   })
 })
 

@@ -146,7 +146,7 @@ def handed(monkeypatch) -> list[dict[str, Any]]:
 
     async def hand_over(ws, old, new, **kw):
         calls.append({"ws": ws, "from": old, "to": new, **kw})
-        return {}
+        return {"binding": False}
 
     monkeypatch.setattr(pane_succession, "hand_over", hand_over)
     return calls
@@ -167,7 +167,8 @@ async def test_closing_a_pane_with_its_dash_xu_on_screen_hands_everything_over(t
     agent_messaging.register(OLD, "漫遊指揮", ws, agent_key="claude")
     agent_messaging.register(HEIR, "漫遊指揮-續", ws, agent_key="claude")
     answer = await _close(ws, OLD)
-    assert answer["successor"] == {"pane_id": HEIR, "name": "漫遊指揮-續"}
+    # binding_moved false: the window parks the closed pane's binding as for any close.
+    assert answer["successor"] == {"pane_id": HEIR, "name": "漫遊指揮-續", "binding_moved": False}
     assert handed == [{"ws": ws, "from": OLD, "to": HEIR, "from_name": "漫遊指揮", "to_name": "漫遊指揮-續",
                        "from_session_id": "sess-old", "to_session_id": "sess-new"}]
     panes = _panes(app.project_store, ws)
@@ -267,3 +268,24 @@ async def test_hand_over_moves_jobs_binding_and_commander(monkeypatch) -> None:
         ("binding", OLD, HEIR, {"from_name": "漫遊指揮", "to_name": "漫遊指揮-續"}),
         ("commander", HEIR, [OLD]),
     ]
+
+
+def test_a_child_that_would_loop_through_the_heir_moves_up_a_level(tmp_path) -> None:
+    # old → A → heir: A cannot go under heir (heir is under A).
+    store, ws = ProjectStore(), _ws(tmp_path)
+    store.record_manual_pane_spawn(ws, pane_id=ROOT, agent="claude")
+    store.record_manual_pane_spawn(ws, pane_id=OLD, agent="claude", spawned_by=ROOT)
+    store.record_manual_pane_spawn(ws, pane_id=CHILD, agent="claude", spawned_by=OLD)
+    store.record_manual_pane_spawn(ws, pane_id=HEIR, agent="claude", spawned_by=CHILD)
+    store.record_manual_pane_unspawn(ws, pane_id=OLD, successor=HEIR)
+    panes = _panes(store, ws)
+    assert panes[CHILD].spawned_by == ROOT and panes[HEIR].spawned_by == CHILD
+
+
+def test_the_heir_among_the_children_takes_the_closed_panes_parent(tmp_path) -> None:
+    store, ws = ProjectStore(), _ws(tmp_path)
+    store.record_manual_pane_spawn(ws, pane_id=ROOT, agent="claude")
+    store.record_manual_pane_spawn(ws, pane_id=OLD, agent="claude", spawned_by=ROOT)
+    store.record_manual_pane_spawn(ws, pane_id=HEIR, agent="claude", spawned_by=OLD)
+    store.record_manual_pane_unspawn(ws, pane_id=OLD, successor=HEIR)
+    assert _panes(store, ws)[HEIR].spawned_by == ROOT

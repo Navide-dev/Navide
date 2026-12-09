@@ -10735,9 +10735,9 @@ async function onKill(paneId: string, opts: { markRemoved?: boolean, force?: boo
   // A pipeline pane with no slot to unspawn goes this way too: the store skips
   // pipeline records, but its PTY is swept and its Codex home reclaimed (#983).
   // Set when the backend found a pane taking this one over (pane succession).
-  let successor: { pane_id: string; name: string } | null = null
+  let successor: { pane_id: string; name: string; binding_moved?: boolean } | null = null
   if (opts.markRemoved !== false && pane != null && (pane.origin !== 'pipeline' || !slotUnspawn)) {
-    const unspawned = await sendQuiet<ProjectPayload & { successor?: { pane_id: string; name: string } }>('manual_pane.unspawn', {
+    const unspawned = await sendQuiet<ProjectPayload & { successor?: { pane_id: string; name: string; binding_moved?: boolean } }>('manual_pane.unspawn', {
       workspace_path: pane.workspacePath,
       pane_id: pane.id,
       // session_id is stable across restarts (pane_id is regenerated each launch);
@@ -10780,8 +10780,9 @@ async function onKill(paneId: string, opts: { markRemoved?: boolean, force?: boo
   if (successor && closedName) void takeOverClosedName(successor.pane_id, closedName)
   // Only a real close parks a chat-channel binding (kept dormant for the chat to wake
   // back or unlink); rebuild and idle-reclaim keep the seat, and workspace close /
-  // teardown restore the pane later. A binding the successor took over is not parked.
-  if (markRemoved && !keepInList && !successor) {
+  // teardown restore the pane later. A binding the successor took over is not parked;
+  // one it could not take (it drives another chat) is, as for any close.
+  if (markRemoved && !keepInList && !successor?.binding_moved) {
     useChannels(backend).paneClosed(paneId, {
       paneName: pane?.customName || pane?.autoName || pane?.messagingName || '',
       workspacePath: pane?.workspacePath ?? '',
