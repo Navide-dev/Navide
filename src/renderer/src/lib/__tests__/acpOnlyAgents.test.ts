@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AGENT_SPECS, REMOTE_AGENT_KEY } from '@navide/plugin-shell'
 
-import { ACP_ONLY_AGENT_SPECS, acpOnlyAgentSpec } from '../acpOnlyAgents'
+import { ACP_ONLY_AGENT_SPECS, acpOnlyAgentSpec, acpSpawnInProgress, duringAcpSpawn } from '../acpOnlyAgents'
 
 // App.vue's paneAgentSpec appends acpOnlyAgentSpec after its existing lookups
 // (agentSpecs, then the remote stub). These pin that the fallback can never
@@ -33,14 +33,43 @@ describe('acpOnlyAgentSpec', () => {
   })
 })
 
+describe('duringAcpSpawn', () => {
+  it('is false again after the spawn returns, returns early, or throws', async () => {
+    expect(acpSpawnInProgress()).toBe(false)
+    expect(duringAcpSpawn(() => acpSpawnInProgress())).toBe(true)
+    expect(acpSpawnInProgress()).toBe(false)
+
+    expect(() => duringAcpSpawn(() => { throw new Error('spawn failed') })).toThrow('spawn failed')
+    expect(acpSpawnInProgress()).toBe(false)
+
+    // An async spawn (spawnPane): set through its synchronous start only.
+    let seen: boolean | undefined
+    const spawned = duringAcpSpawn(async () => {
+      seen = acpSpawnInProgress()
+      if (seen) return null // early return
+      return 'pane'
+    })
+    expect(seen).toBe(true)
+    expect(acpSpawnInProgress()).toBe(false)
+    await expect(spawned).resolves.toBeNull()
+
+    const rejected = duringAcpSpawn(async () => {
+      await Promise.resolve()
+      throw new Error('late failure')
+    })
+    expect(acpSpawnInProgress()).toBe(false)
+    await expect(rejected).rejects.toThrow('late failure')
+    expect(acpSpawnInProgress()).toBe(false)
+  })
+})
+
 describe('App.vue reaches an ACP-only spec from onAcpSpawn only', () => {
   const app = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
 
-  it('paneAgentSpec asks for it as an ACP spawn only while onAcpSpawn runs', () => {
-    expect(app).toContain("?? acpOnlyAgentSpec(agentKey, acpSpawnInProgress ? 'acp' : undefined, acpEnabled.value)")
-    expect(app.match(/acpSpawnInProgress = true/g)).toHaveLength(1)
+  it('paneAgentSpec asks for it as an ACP spawn only inside duringAcpSpawn, which only onAcpSpawn uses', () => {
+    expect(app).toContain("?? acpOnlyAgentSpec(agentKey, acpSpawnInProgress() ? 'acp' : undefined, acpEnabled.value)")
+    expect(app.match(/duringAcpSpawn\(/g)).toHaveLength(1)
     const fn = app.slice(app.indexOf('async function onAcpSpawn('), app.indexOf('async function onManualSpawn('))
-    expect(fn).toMatch(/acpSpawnInProgress = true\n\s+const spawned = spawnPane\(\{/)
-    expect(fn).toMatch(/\}\)\n\s+acpSpawnInProgress = false\n\s+return spawned\n/)
+    expect(fn).toContain('return duringAcpSpawn(() => spawnPane(opts))')
   })
 })

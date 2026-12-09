@@ -22,3 +22,21 @@ export function acpOnlyAgentSpec(
   if (display !== 'acp' || !acpEnabled) return undefined
   return ACP_ONLY_AGENT_SPECS.find((s) => s.agentKey === agentKey)
 }
+
+let spawning = false
+
+/** Run `spawn` as an ACP spawn: acpSpawnInProgress() is true only while it
+ *  runs synchronously, and false again however it ends (returns, returns
+ *  early, or throws). For an async spawn that is up to its first await. */
+export function duringAcpSpawn<T>(spawn: () => T): T {
+  spawning = true
+  try {
+    return spawn()
+  } finally {
+    spawning = false
+  }
+}
+
+export function acpSpawnInProgress(): boolean {
+  return spawning
+}
