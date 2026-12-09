@@ -237,7 +237,7 @@ import {
 } from './lib/injectEcho'
 import { failedInjectReleasesHold } from './lib/deliveryHold'
 import { newInjectId, sendChunkWithRetry } from './lib/injectChunkSend'
-import { RESUME_CONSUME_WAIT_MS, resumeBootHold, resumeUnconfirmed } from './lib/resumeBoot'
+import { RESUME_BOOT_MAX_MS, RESUME_CONSUME_WAIT_MS, resumeBootHold, resumeUnconfirmed } from './lib/resumeBoot'
 import {
   awaitEcho, awaitInputUnblocked, createInputBlockTracker, needsInputWait, PROBE_SESSION_GONE
 } from './lib/ptyInputBlock'
@@ -246,7 +246,7 @@ import {
   runKickoffAttempts, submitHeldCopy, terminalKickoffOutcome, type ReportedKickoff,
 } from './lib/spawnKickoff'
 import { answerStartupPrompt, decideStartupPrompt, readContinueNotice, readStartupPrompt, settleStartupPrompts, waitStartupPromptGone } from './lib/startupPrompts'
-import { copyOnAccountMismatch, copySessionToCurrentLogin, readAccountMismatch } from './lib/accountMismatch'
+import { answerAccountMismatch, copyOnAccountMismatch, copySessionToCurrentLogin, readAccountMismatch, resumeTypingHold } from './lib/accountMismatch'
 import { blockingDialogShown, confirmWeakSubmit, shouldWatchTurn } from './lib/submitTurnConfirm'
 import { awaitLateSubmit, awaitTurnAfterFailure, busyLines, newBusyLine, type LateSubmit } from './lib/submitStall'
 import { terminalMultilineRefusal } from './lib/terminalInput'
@@ -3114,6 +3114,7 @@ async function deliverAgentMessage(
     commandRefused?: string
     updatePrompt?: 'skipped' | 'blocked'
     injectTimeout?: boolean
+    accountDialog?: boolean
   } = {}
   // Sampled before typing: our own message's user record is the signal that
   // would confirm the resume, so asking afterwards could answer "confirmed" on
@@ -3130,6 +3131,12 @@ async function deliverAgentMessage(
     (held) => messaging.setDeliveringHold(paneId, held ? { key: 'pty-blocked' } : undefined),
   )
   if (!ok && outcome.commandRefused) return { failed: rawReason(outcome.commandRefused) }
+  if (!ok && outcome.accountDialog) {
+    // Back to the head of the queue: the pane is held while the dialog is up,
+    // and the message goes in once it has been answered.
+    paneRefs[paneId]?.clearDeliveredPending?.()
+    return null
+  }
   if (!ok && outcome.updatePrompt) {
     // The CLI's update menu took nothing: back to the head of the queue. A
     // skipped menu lets the next pump type it; a held one waits as awaiting.
@@ -3327,6 +3334,10 @@ function messagingHoldKey(
     lastSignalAt: paneCliSignalAt(paneId),
     now: Date.now(),
   })) return 'starting'
+  // Claude Code's "This session belongs to another account": a message's
+  // newline there picks "Exit Claude Code" (lib/accountMismatch).
+  if (pane.accountMismatch) return 'not-ready'
+  if (resumeTypingHeld(pane)) return 'starting'
   // The composer may still be holding the text of a push whose submit failed
   // and whose clear was not confirmed. The typed path would paste the next
   // envelope after it and submit both as one. That text only leaves the box
@@ -4229,6 +4240,14 @@ async function kickoffRequestedPane(
       : KICKOFF_PROMPT_READY_TIMEOUT_MS
     let promptReady = await waitForPromptReady(paneId, promptReadyTimeoutMs)
     if (!paneAlive(paneId)) return false
+    // A resumed Claude Code pane can raise "This session belongs to another
+    // account" after its prompt is drawn (resumeTypingHold): the task waits
+    // as a message would, and a dialog that came up is held like any other.
+    if (opts.resume) {
+      await waitResumeTypingClear(paneId)
+      if (!paneAlive(paneId)) return false
+      if (!(await holdKickoffForStartupPrompt(pane.agentKey, paneId, 1_000, emitKickoffVerdict))) return false
+    }
     // A prompt that showed up late never lets the gate open: look once more.
     if (!promptReady) {
       if (!(await holdKickoffForStartupPrompt(pane.agentKey, paneId, 1_000, emitKickoffVerdict))) return false
@@ -4935,13 +4954,14 @@ onMounted(() => {
   })
   void msgLog.hydrate()
   void previewLog.refresh()
-  // pollAwaitingPanes runs BEFORE syncPaneBusy: it can flip a pane to AWAITING,
-  // and the busy report that follows must carry that same tick's status.
+  // pollAwaitingPanes runs BEFORE messaging.pump and syncPaneBusy: it can flip
+  // a pane to AWAITING (an account dialog that just came up included), and the
+  // delivery gate and busy report that follow must see that same tick's status.
   _msgPumpTimer = window.setInterval(() => {
     void refreshTerminalPrompts()
-    messaging.pump()
     pollAwaitingPanes()
     pollStuckPanes()
+    messaging.pump()
     syncPaneBusy()
   }, 1000)
   void refreshRemoteMessagingTargets()
@@ -5171,7 +5191,10 @@ function pollAwaitingPanes(): void {
     try {
       const screen = ref.readScreenTail(AWAITING_SCREEN_LINES) as unknown as string
       syncPaneAccountMismatch(pane, screenKey, screen)
+      // The account dialog reads as awaiting whichever way it is drawn, so
+      // its header, the busy report and cli_get_status show the pane waiting.
       const boxOnScreen = matchAwaitingInput(screenKey, screen)
+        || !!pane.accountMismatch
         || updatePromptHolds(pane.id, screenKey)
       // The safety net under a held permission wait (see holdOutlivedBox): the
       // box is no longer on screen, so nothing is left to hold for.
@@ -5376,6 +5399,9 @@ async function injectText(
     /** A content chunk's request kept timing out (a stalled backend, not a
      *  refusal): the injection was given up and the box cleared. */
     injectTimeout?: boolean
+    /** Claude Code's account dialog was up (lib/accountMismatch): nothing
+     *  more was written, no Enter included. */
+    accountDialog?: boolean
   },
   // Told `true` while the payload is written but the PTY is not reading it
   // (the message is held on `pty-blocked`), `false` once the wait ends either
@@ -5562,6 +5588,11 @@ async function injectText(
     return status === 'exited' || status === 'error'
   }
   const aborted = (): boolean => shouldAbort?.() === true || paneDead()
+  const accountDialogUp = (): boolean => {
+    if (paneId === undefined || shellTarget) return false
+    const target = panes.value.find((p) => p.id === paneId)
+    return !!target && !!readAccountMismatch(paneScreenAgentKey(target) ?? target.agentKey, renderedScreen())
+  }
 
   // Tail of OUR text (whitespace-stripped) — the "input box received it" signal.
   const normalized = normalizeForMatch(text)
@@ -5597,6 +5628,12 @@ async function injectText(
       if (evidence) evidence.updatePrompt = 'blocked'
       return false
     }
+    // Claude Code's account dialog takes a newline as "Exit Claude Code":
+    // nothing is typed while it is up (lib/accountMismatch).
+    if (accountDialogUp()) {
+      if (evidence) evidence.accountDialog = true
+      return false
+    }
     // A prompt an interrupt put back in Claude Code's box would be submitted
     // with ours by the Enter: empty the box first. Never a line the person at
     // the keyboard is writing (lib/claudeComposer.ts). Their restored prompt
@@ -5625,6 +5662,12 @@ async function injectText(
           notifyRestore.toast(toast.message, toast.opts)
         },
       })
+    }
+    // Again right before the write: clearLeftoverPrompt waits and types, and
+    // the dialog can come up meanwhile.
+    if (accountDialogUp()) {
+      if (evidence) evidence.accountDialog = true
+      return false
     }
     const preBytes = cleanBytes()
     bytesBeforeSend = preBytes
@@ -5843,6 +5886,21 @@ async function injectText(
   for (let attempt = 1; attempt <= MAX_SUBMITS; attempt++) {
     if (shouldAbort?.()) return false
     if (stillWanted && !stillWanted()) return stopBeforeEnter()
+    // The account dialog over the box: its default is Exit, so no Enter and no
+    // clearing keys go into it. Before the first Enter nothing was submitted
+    // and the message goes back to its queue; after one, that Enter may have
+    // taken (the dialog comes up once the turn starts), so it is not typed again.
+    if (accountDialogUp()) {
+      if (attempt === 1) {
+        if (evidence) {
+          evidence.accountDialog = true
+          evidence.leftInComposer = false
+        }
+        return false
+      }
+      if (evidence) evidence.submit = 'unconfirmed'
+      return true
+    }
     if (await updatePromptInTheWay()) return false
     // Never press a resent Enter into a dialog. Our earlier Enter most likely
     // started the work that raised it, but nothing confirms that.
@@ -5905,7 +5963,7 @@ async function injectText(
             stoppedAtExtraEnter = true
             return false
           }
-          if (await updatePromptInTheWay()) return false
+          if (accountDialogUp() || await updatePromptInTheWay()) return false
           try {
             await backend.send('terminal.input', { terminal_session_id: sessionId, data: '\r' })
             paneLineSubmitted(paneId)
@@ -7590,19 +7648,89 @@ function clearPaneLoginExpired(pane: ActivePane): void {
 
 // ── A session that belongs to another account (lib/accountMismatch) ────────
 const accountMismatchInFlight = new Set<string>()
+/** Answers tried on a dialog still up, by pane: a copy that did not take is
+ *  tried again, a bounded number of times. */
+const accountMismatchTries = new Map<string, { count: number; at: number; notified?: boolean }>()
+const ACCOUNT_MISMATCH_RETRY_MS = 5_000
+const ACCOUNT_MISMATCH_MAX_TRIES = 5
+/** When a resumed pane's input prompt was first seen in an unbroken run. */
+const resumePromptSince = new Map<string, number>()
+
+/** Whether a resumed Claude Code pane is not to be typed into yet
+ *  (resumeTypingHold): the dialog can come up after the prompt is drawn. */
+function resumeTypingHeld(pane: ActivePane): boolean {
+  const ref = paneRefs[pane.id]
+  const resumeSpawnedAt = Number(ref?.resumeSpawnedAt ?? 0)
+  if (resumeSpawnedAt <= 0 || Date.now() - resumeSpawnedAt >= RESUME_BOOT_MAX_MS) {
+    resumePromptSince.delete(pane.id)
+    return false
+  }
+  const sessionId = ref?.sessionId as string | undefined
+  const verdict = resumeTypingHold({
+    agentKey: paneScreenAgentKey(pane) ?? pane.agentKey,
+    screen: paneVisibleScreen(pane.id),
+    resumeSpawnedAt,
+    windowMs: RESUME_BOOT_MAX_MS,
+    inputBlocked: !!sessionId && inputBlocks.get(sessionId) !== null,
+    promptSince: resumePromptSince.get(pane.id) ?? 0,
+    now: Date.now(),
+  })
+  if (verdict.promptSince) resumePromptSince.set(pane.id, verdict.promptSince)
+  else resumePromptSince.delete(pane.id)
+  return verdict.hold
+}
 
 /** Keep pane.accountMismatch in step with Claude Code's dialog on screen; a
- *  dialog seen for the first time is answered when copying is allowed. */
+ *  dialog seen for the first time is answered when copying is allowed, and
+ *  one still up after an answer that did not take is answered again. */
 function syncPaneAccountMismatch(pane: ActivePane, screenKey: string, screen: string): void {
   const read = readAccountMismatch(screenKey, screen)
   if (!read) {
     if (pane.accountMismatch && !accountMismatchInFlight.has(pane.id)) pane.accountMismatch = undefined
+    if (!pane.accountMismatch) accountMismatchTries.delete(pane.id)
     return
   }
-  if (pane.accountMismatch) return
-  pane.accountMismatch = { startedAs: read.startedAs, loggedInAs: read.loggedInAs, since: Date.now() }
-  pipelineLog(`[pane ${pane.id.slice(0, 8)}] its session belongs to another account`)
-  if (copyOnAccountMismatch()) void resolvePaneAccountMismatch(pane.id)
+  // The prompt seen before the dialog does not count once it is gone: the
+  // gate holds on the dialog first and never reaches resumeTypingHeld.
+  resumePromptSince.delete(pane.id)
+  if (!pane.accountMismatch) {
+    pane.accountMismatch = { startedAs: read.startedAs, loggedInAs: read.loggedInAs, since: Date.now() }
+    pipelineLog(`[pane ${pane.id.slice(0, 8)}] its session belongs to another account`)
+  }
+  if (!copyOnAccountMismatch() || accountMismatchInFlight.has(pane.id)) return
+  const tried = accountMismatchTries.get(pane.id)
+  if (tried && tried.count >= ACCOUNT_MISMATCH_MAX_TRIES) {
+    // Every try has run and the dialog is still up: the user is told once.
+    if (!tried.notified) {
+      tried.notified = true
+      notifyAccountMismatchStuck(pane)
+    }
+    return
+  }
+  if (tried && Date.now() - tried.at < ACCOUNT_MISMATCH_RETRY_MS) return
+  accountMismatchTries.set(pane.id, { count: (tried?.count ?? 0) + 1, at: Date.now() })
+  void resolvePaneAccountMismatch(pane.id)
+}
+
+/** Until a resumed pane may be typed into (resumeTypingHeld, which lets go
+ *  RESUME_BOOT_MAX_MS after the spawn at the latest) and no account dialog is
+ *  up. Bounded by that window plus STARTUP_PROMPT_HOLD_MS for a dialog. */
+async function waitResumeTypingClear(paneId: string): Promise<void> {
+  const deadline = Date.now() + RESUME_BOOT_MAX_MS + STARTUP_PROMPT_HOLD_MS
+  while (Date.now() < deadline && paneAlive(paneId)) {
+    const pane = panes.value.find((p) => p.id === paneId)
+    if (!pane || (!pane.accountMismatch && !resumeTypingHeld(pane))) return
+    await sleep(500)
+  }
+}
+
+function notifyAccountMismatchStuck(pane: ActivePane): void {
+  const title = i18n.global.t('pane.terminal.account-mismatch-notify-title')
+  const body = i18n.global.t('pane.terminal.account-mismatch-notify-body')
+  recordDiagnostic({ level: 'warn', code: 'pane.account-mismatch-unanswered', message: `the account dialog is still up after ${ACCOUNT_MISMATCH_MAX_TRIES} answers`, paneId: pane.id })
+  pipelineLog(`[pane ${pane.id.slice(0, 8)}] the account dialog is still up after ${ACCOUNT_MISMATCH_MAX_TRIES} answers; left to the user`)
+  notifyRestore.toast(`${title} — ${body}`, { type: 'info' })
+  sysNotify.notifyPaneState(pane.id, 'attention', title, body)
 }
 
 /** Whether the pane is on the "belongs to another account" dialog. */
@@ -7623,6 +7751,17 @@ function accountWithLogin(agentKey: string, email: string): string | null | unde
 function paneOriginAccount(pane: ActivePane): string | null {
   const live = cliProfilesApi.defaultProfileId(pane.agentKey) ?? '__default__'
   return pane.profileId && pane.profileId !== live ? pane.profileId : null
+}
+
+/** A pane's conversation went on under the login it runs on now: its new
+ *  session id is adopted on the next turn event, and it is badged. */
+function noteAccountCopied(pane: ActivePane, from: string | undefined | null, loggedInAs: string): void {
+  pane.accountMismatch = undefined
+  accountMismatchTries.delete(pane.id)
+  if (from) pane.accountCopiedFrom = from
+  const slot = accountWithLogin(pane.agentKey, loggedInAs)
+  markAccountCopied(pane.id, slot === undefined ? '' : accountDisplayName(cliProfilesApi, pane.agentKey, slot ?? '__default__', i18n.global.t))
+  pipelineLog(`[pane ${pane.id.slice(0, 8)}] copied its session to the login it runs on now`)
 }
 
 type AccountMismatchResolution = {
@@ -7647,11 +7786,7 @@ async function resolvePaneAccountMismatch(paneId: string): Promise<AccountMismat
       const from = paneResumeSessionId(pane)
       const loggedInAs = pane.accountMismatch.loggedInAs
       if (await copySessionToCurrentLogin(startupPromptDeps(pane.agentKey, paneId))) {
-        pane.accountMismatch = undefined
-        if (from) pane.accountCopiedFrom = from
-        const slot = accountWithLogin(pane.agentKey, loggedInAs)
-        markAccountCopied(paneId, slot === undefined ? '' : accountDisplayName(cliProfilesApi, pane.agentKey, slot ?? '__default__', i18n.global.t))
-        pipelineLog(`[pane ${paneId.slice(0, 8)}] copied its session to the login it runs on now`)
+        noteAccountCopied(pane, from, loggedInAs)
         return { ok: true, mode: 'copied', paneId }
       }
       return { ok: false, reason: 'answer-failed' }
@@ -13934,9 +14069,11 @@ registerCommand('ui.pane.getStatus', (args) => {
   // Messages still waiting to be typed into this pane (cli_get_status `ui`).
   const reply = { ...status, queuedMessages: messaging.queuedCountFor(paneId) }
   // What the pane is waiting on, for the chat-channel permission relay.
-  const screen = !pane.isLogin && ref?.displayStatus === 'awaiting' ? (ref.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? '' : ''
+  const screen = !pane.isLogin && (ref?.displayStatus === 'awaiting' || pane.accountMismatch) ? (ref?.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? '' : ''
   if (!screen.trim()) return reply
-  const options = parseMenuOptions(screen)
+  // Claude Code's account dialog marks its rows with no numbers.
+  const mismatch = readAccountMismatch(paneScreenAgentKey(pane) ?? pane.agentKey, screen)
+  const options = mismatch ? mismatch.options : parseMenuOptions(screen)
   return { ...reply, awaitingPrompt: awaitingPromptText(screen), ...(options.length ? { awaitingOptions: options } : {}) }
 })
 // Chat-channel permission relay: answer an awaiting pane with the vendor's own
@@ -13950,6 +14087,29 @@ registerCommand('ui.pane.sendKeys', async (args) => {
   const ref = paneRefs[a.paneId]
   if (!pane.realized || !ref?.sessionId || !a.answer) return { ok: false, sent: false, error: 'pane is not ready' }
   if (pane.isLogin) return { ok: false, sent: false, error: SIGN_IN_PANE_INPUT_REFUSAL, error_code: 'login-pane-input-refused' }
+  // Claude Code's account dialog is answered by what its rows mean, not by
+  // their position: its default row exits the CLI (lib/accountMismatch).
+  const mismatchScreen = (ref.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? ''
+  const mismatch = readAccountMismatch(paneScreenAgentKey(pane) ?? pane.agentKey, mismatchScreen)
+  if (mismatch) {
+    if (a.answer.kind !== 'question') return { ok: false, sent: false, error: 'the account dialog takes an option number', error_code: 'invalid-answer' }
+    const ws = (t: string): string => t.split(/\s+/).filter(Boolean).join(' ')
+    if (a.expected && (ws(a.expected.prompt) !== ws(awaitingPromptText(mismatchScreen))
+      || ws(a.expected.options.join('\n')) !== ws(mismatch.options.join('\n')))) {
+      return { ok: false, sent: false, error: 'the prompt changed since it was checked', error_code: 'prompt-changed' }
+    }
+    if (accountMismatchInFlight.has(pane.id)) return { ok: false, sent: false, error: 'the dialog is already being answered', error_code: 'in-progress' }
+    accountMismatchInFlight.add(pane.id)
+    try {
+      const from = paneResumeSessionId(pane)
+      const answered = await answerAccountMismatch(a.answer.option, startupPromptDeps(pane.agentKey, pane.id), copyOnAccountMismatch())
+      if (!answered.ok) return { ok: false, sent: false, error: answered.error, error_code: answered.errorCode }
+      if (answered.copied) noteAccountCopied(pane, from, mismatch.loggedInAs)
+      return { ok: true, sent: true }
+    } finally {
+      accountMismatchInFlight.delete(pane.id)
+    }
+  }
   const resolved = resolveAnswerKeys({
     agentKey: pane.agentKey,
     displayStatus: ref.displayStatus as string | undefined,

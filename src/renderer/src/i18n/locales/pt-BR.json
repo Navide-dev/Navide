@@ -720,6 +720,8 @@
       "account-copied-badge": "Copiado para {account}",
       "account-copied-badge-other": "Copiado para outra conta",
       "account-copied-tooltip": "Esta conversa agora continua nesta conta. Clique para fechar.",
+      "account-mismatch-notify-title": "Um painel está aguardando a conta",
+      "account-mismatch-notify-body": "Escolha a opção de copiar neste painel para a conversa continuar.",
       "exit-fault-badge": "⚠ Encerrado (código {code})",
       "exit-fault-tooltip": "A CLI terminou com o código de saída {code}. Ela pode ter travado; o código também é registrado no registro de erros.",
       "stuck-badge": "⏳ Sem atividade há {minutes}+ min",

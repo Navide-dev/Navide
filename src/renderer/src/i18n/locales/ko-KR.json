@@ -720,6 +720,8 @@
       "account-copied-badge": "{account}(으)로 복사해 계속",
       "account-copied-badge-other": "다른 계정으로 복사해 계속",
       "account-copied-tooltip": "이 대화는 이제 이 계정에서 이어져요. 클릭하면 닫혀요.",
+      "account-mismatch-notify-title": "창이 계정 확인에서 멈췄습니다",
+      "account-mismatch-notify-body": "대화를 이어가려면 이 창에서 복사 옵션을 선택하세요.",
       "exit-fault-badge": "⚠ 종료됨(코드 {code})",
       "exit-fault-tooltip": "CLI가 종료 코드 {code}(으)로 끝났어요. 비정상 종료되었을 수 있으며, 코드는 오류 대장에도 기록돼요.",
       "stuck-badge": "⏳ {minutes}분 이상 활동 없음",

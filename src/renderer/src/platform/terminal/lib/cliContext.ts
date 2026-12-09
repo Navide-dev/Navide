@@ -441,8 +441,8 @@ export interface PaneStatusReply {
   usageLimitUntil?: number
   /** Present only while Claude Code shows "This session belongs to another
    *  account" on the pane (lib/accountMismatch.ts): `loggedInAs` is the login
-   *  it runs on now, `since` the wall-clock ms the dialog was first seen. The
-   *  pane then reads awaiting with awaitingKind 'account-mismatch'. */
+   *  it runs on now, `since` the wall-clock ms the dialog was first seen. A
+   *  live pane then reads awaiting with awaitingKind 'account-mismatch'. */
   accountMismatch?: { startedAs: string; loggedInAs: string; since: number }
 }
 
@@ -481,7 +481,12 @@ export function buildPaneStatusReply(
   if (live?.awaitingKind) reply.awaitingKind = live.awaitingKind
   if (pane?.accountMismatch) {
     reply.accountMismatch = { ...pane.accountMismatch }
-    if (status === 'awaiting') reply.awaitingKind = 'account-mismatch'
+    // The CLI is waiting on that dialog whatever the badge read when it came
+    // up: an idle reading would let an agent think the pane can take a task.
+    if (status === 'idle' || status === 'running' || status === 'awaiting') {
+      reply.status = 'awaiting'
+      reply.awaitingKind = 'account-mismatch'
+    }
   }
   // 'none' means this pane was never given a task; saying so would be noise.
   if (pane?.kickoffStatus && pane.kickoffStatus !== 'none') reply.kickoff = pane.kickoffStatus

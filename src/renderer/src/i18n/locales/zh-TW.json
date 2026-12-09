@@ -720,6 +720,8 @@
       "account-copied-badge": "已複製到 {account} 續跑",
       "account-copied-badge-other": "已複製到其他帳號續跑",
       "account-copied-tooltip": "這段對話已改在這個帳號繼續。點一下關閉。",
+      "account-mismatch-notify-title": "分格停在帳號確認",
+      "account-mismatch-notify-body": "請在這個分格選擇複製的選項，對話才會繼續。",
       "exit-fault-badge": "⚠ 已結束（代碼 {code}）",
       "exit-fault-tooltip": "CLI 以結束代碼 {code} 結束，可能是當掉了；這個代碼也記錄在錯誤帳本裡。",
       "stuck-badge": "⏳ 超過 {minutes} 分鐘沒有動靜",
