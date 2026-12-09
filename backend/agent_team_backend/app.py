@@ -130,6 +130,7 @@ from .cli_risk_store import CliRiskStore
 from .sync_engine import SyncStore
 from .history_store import HistoryStore
 from .agent_message_log import AgentMessageLog
+from .rich_records import RichRecords
 from .agent_message_status import AgentMessageStatus
 from .account_switch_log import AccountSwitchLog
 from . import failover_notice
@@ -271,6 +272,8 @@ dev_time_store = DevTimeStore(
 agent_message_log = AgentMessageLog(db=database)
 # What became of each cli_send, past the MCP server's in-memory cache.
 agent_message_status = AgentMessageStatus(db=database)
+# The Formatted view's turns of panes whose CLI keeps no readable log.
+rich_records = RichRecords(db=database)
 # Switches an agent or a chat button made without the user's click (D7).
 account_switch_log = AccountSwitchLog(db=database)
 codex_home_manager = CodexHomeManager()
@@ -1474,6 +1477,7 @@ async def purge_expired_messages(batch: int | None = None) -> int:
     for purge in (
         lambda: agent_message_log.purge_expired(now_ms, batch),
         lambda: agent_message_status.purge_before(cutoff, batch),
+        lambda: rich_records.purge_before(cutoff, batch),
     ):
         while True:
             deleted = await run_in_db_thread(purge)
@@ -2791,9 +2795,58 @@ def _event_line(ev: Any) -> int:
     return int(str(ev.dedup_key).rsplit(":", 1)[1])
 
 
+def rich_record_key(workspace_path: str, pane_id: str) -> str:
+    """The key a pane's own turn record is kept under: its restore record's
+    first spawn, which a reopen keeps while the pane id changes; the pane id
+    when it has none (yet)."""
+    project = project_store.peek(workspace_path) if workspace_path else None
+    for pane in (project.panes if project is not None else []):
+        if pane.pane_id == pane_id and pane.spawned_at:
+            return f"spawn\n{workspace_path}\n{pane.agent}\n{pane.spawned_at}"
+    return f"pane\n{pane_id}"
+
+
+async def record_rich_turn(
+    *, pane_id: str, workspace_path: str, kind: str, text: str,
+) -> dict[str, Any]:
+    """Keep one prompt Navide sent into a pane, or the screen text its turn
+    added (``kind`` "reply"), for a CLI whose turn text no log of its own
+    gives; the window's Formatted views get it as a ``rich.record`` event
+    shaped like a reader's agent.activity."""
+    from . import login_panes
+
+    if not pane_id or kind not in ("prompt", "reply") or not text.strip():
+        return {"ok": False, "error": "bad-request"}
+    if login_panes.is_login_pane(pane_id):
+        return {"ok": False, "error": "login-pane"}
+    from .channels.redact import redact_text
+    from .guard.engine import redact
+
+    # Kept in navide.db: secret-shaped text and registered secrets masked.
+    text = redact_text(redact(text))
+    key = rich_record_key(workspace_path, pane_id)
+    at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    add = rich_records.add_prompt if kind == "prompt" else rich_records.add_reply
+    turn = await run_in_db_thread(add, key, text, at)
+    if turn is None:
+        return {"ok": False, "error": "record-failed"}
+    # Its own event, not agent.activity: what listens there (turn ends for
+    # messaging, notifications, reports) has its own signals for this pane.
+    await broadcast(make_event("rich.record", {
+        "event_type": "agent_active" if kind == "prompt" else "turn_complete",
+        "workspace_path": workspace_path,
+        "pane_id": pane_id,
+        "timestamp": at,
+        "detail": "user" if kind == "prompt" else "screen",
+        "text": _cap_activity_text(text),
+    }))
+    return {"ok": True, "index": turn["index"], "started_at": turn["started_at"]}
+
+
 async def scan_session_history(
     *, pane_id: str, before: int | None = None, limit: int = 50,
     full: bool = False, index: int | None = None, started_at: str = "", prompt: str = "",
+    record: bool = False, workspace_path: str = "",
 ) -> dict[str, Any]:
     """A pane's recent turns read back from its CLI's own conversation log,
     for `rich.history` (the rich output view's backfill after a window opens).
@@ -2816,6 +2869,9 @@ async def scan_session_history(
     reply cut at _HISTORY_REPLY_MAX_CHARS — the turn named by ``index``
     and/or ``started_at`` + ``prompt`` (see _find_history_turn). Read
     uncached and sent once; nothing keeps it here.
+
+    ``record``: the pane's CLI keeps no log Navide reads; its turns come
+    from Navide's own record of them (rich_records, see record_rich_turn).
     """
     from . import login_panes
 
@@ -2824,6 +2880,16 @@ async def scan_session_history(
     if login_panes.is_login_pane(pane_id):
         # A sign-in pane's replies can quote its sign-in.
         return {"ok": False, "error": "login-pane"}
+    if record:
+        key = rich_record_key(workspace_path, pane_id)
+        limit = max(1, min(int(limit or 50), _HISTORY_PAGE_MAX))
+        if full:
+            hit = await run_in_db_thread(rich_records.full, key, index, started_at, prompt)
+            if hit is None:
+                return {"ok": False, "error": "turn-missing"}
+            return {"ok": True, "pane_id": pane_id, **hit}
+        page = await run_in_db_thread(rich_records.page, key, before, limit, _HISTORY_REPLY_MAX_CHARS)
+        return {"ok": True, "pane_id": pane_id, **page}
     found = next(
         ((key, state) for key, state in _live_scans.items() if _holds_pane(state, pane_id)),
         None,

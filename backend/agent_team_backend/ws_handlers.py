@@ -8616,6 +8616,24 @@ async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: 
         index=index if isinstance(index, int) and not isinstance(index, bool) else None,
         started_at=str(payload.get("started_at") or ""),
         prompt=str(payload.get("prompt") or ""),
+        record=payload.get("record") is True,
+        workspace_path=str(payload.get("workspace_path") or ""),
+    )
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
+@handler("rich.record")
+async def rich_record(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import app
+
+    # A turn of a pane whose CLI keeps no log Navide reads, as the window saw
+    # it (contract: pane_id, workspace_path; kind "prompt" = a prompt Navide
+    # sent, "reply" = the screen text the turn added; text).
+    result = await app.record_rich_turn(
+        pane_id=str(payload.get("pane_id") or ""),
+        workspace_path=str(payload.get("workspace_path") or ""),
+        kind=str(payload.get("kind") or ""),
+        text=payload.get("text") if isinstance(payload.get("text"), str) else "",
     )
     await session.send_json(make_response(msg_id, msg_type, result))
 

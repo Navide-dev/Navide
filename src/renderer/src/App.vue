@@ -57,6 +57,8 @@ import { useCommanders } from './composables/useCommanders'
 import { guardKey, useGuard } from './composables/useGuard'
 import { agentConsoleKey, createAgentConsole } from './composables/useAgentConsole'
 import { createRichTurns, richTurnsKey } from './composables/useRichTurns'
+import { createRichScreenRecord } from './composables/useRichScreenRecord'
+import { isRecordedPromptLabel, recordsScreenTurns, RICH_SCREEN_RECORD_LINES } from './lib/richScreenRecord'
 import { acceptsRichTurns } from './lib/richTurns'
 import { revealPath } from './composables/hostShell'
 import { useSchedulerJobs } from './composables/useSchedulerJobs'
@@ -626,10 +628,25 @@ const agentConsole = createAgentConsole(backend, useSchedulerJobs(backend), {
   },
 })
 provide(agentConsoleKey, agentConsole)
+/** A pane's workspace when Navide keeps its turns itself (no CLI log it reads). */
+function richRecordedIn(paneId: string): string | null {
+  const pane = panes.value.find((p) => p.id === paneId)
+  return pane && acceptsRichTurns(pane) && recordsScreenTurns(pane) ? (pane.workspacePath ?? '') : null
+}
 const richTurns = createRichTurns(backend, {
   accepts: (paneId) => acceptsRichTurns(panes.value.find((p) => p.id === paneId)),
+  recordedIn: richRecordedIn,
+  onForget: (paneId) => richScreenRecord.forget(paneId),
 })
 provide(richTurnsKey, richTurns)
+const richScreenRecord = createRichScreenRecord({
+  send: (type, payload) => backend.send(type, payload),
+  recordedIn: richRecordedIn,
+  readScreen: (paneId) => {
+    const read = paneRefs[paneId]?.readRenderedText as ((n: number) => string) | undefined
+    return read ? read(RICH_SCREEN_RECORD_LINES) : ''
+  },
+})
 // Warn and error diagnostics also go to the backend's on-disk error ledger,
 // which outlives a reload and is what ui_diagnostics returns as `persisted`.
 setDiagnosticSink((entry) => {
@@ -2970,6 +2987,7 @@ function reportPaneBusy(paneId: string, busy: boolean, status: string): void {
   // Ahead of the dedupe: the turn clocks it also reads move without the pair
   // moving, and it dedupes its own writes.
   persistPaneTurnState(paneId, status)
+  richScreenRecord.turnState(paneId, turnStateToPersist(status, false))
   const mark = `${busy}\u0000${status}`
   if (paneBusyReported.get(paneId) === mark) return
   paneBusyReported.set(paneId, mark)
@@ -6178,9 +6196,11 @@ async function injectPane(
   // button exists for — including this button's own injection.
   pane.resumeContinueAvailable = false
   paneLastInjectedText.set(paneId, text)
-  return injectText(
+  const ok = await injectText(
     ref.sessionId, text, logLabel, preserveNewlines, shouldAbort, evidence, onInputBlocked, stillWanted, prefill, echoWaitMs,
   )
+  if (ok && !prefill && isRecordedPromptLabel(logLabel)) richScreenRecord.prompt(paneId, text)
+  return ok
 }
 
 // Text of a pane worth SHARING with another pane / the AI Chat: the rendered

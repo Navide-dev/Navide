@@ -6,7 +6,7 @@
 // CLI's own log; what it already holds shows at once while that runs.
 import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { renderMarkdown, isSafeLinkHref, canLoadFullReply, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
+import { renderMarkdown, renderScreenText, isSafeLinkHref, canLoadFullReply, type RenderedMarkdown, type RichTurn } from '../lib/richTurns'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { richCopyText } from '../lib/richCopyText'
@@ -42,7 +42,7 @@ const rendered = computed(() => {
     if (!turn.reply) return { turn, out: null }
     let hit = cache.get(turn.id)
     if (!hit || hit.reply !== turn.reply || hit.copy !== copy) {
-      hit = { reply: turn.reply, copy, out: renderMarkdown(turn.reply, { copy }) }
+      hit = { reply: turn.reply, copy, out: turn.screen ? renderScreenText(turn.reply) : renderMarkdown(turn.reply, { copy }) }
       cache.set(turn.id, hit)
       while (cache.size > RENDER_CACHE_MAX) cache.delete(cache.keys().next().value as number)
     } else {
@@ -387,6 +387,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
           <RichFullReply
             v-if="item.turn.truncated && fullText(item.turn)"
             :text="fullText(item.turn)"
+            :screen="item.turn.screen"
             @piece-click="onClick"
           />
           <div v-else-if="item.out" class="rich-reply" data-testid="rich-reply" @click="onClick($event, item.out)" v-html="item.out.html"></div>
@@ -557,6 +558,14 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-reply { word-break: break-word; }
 .rich-reply :deep(.rich-plain) { white-space: pre-wrap; }
+.rich-reply :deep(.rich-screen) {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.45;
+}
 .rich-reply :deep(h1),
 .rich-reply :deep(h2),
 .rich-reply :deep(h3),

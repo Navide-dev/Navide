@@ -65,6 +65,12 @@ export interface RichTurnsOptions {
   /** Whether a pane's turns may be kept: false for a pane this window does
    *  not hold and for a sign-in pane, whose replies can quote its sign-in. */
   accepts: (paneId: string) => boolean
+  /** The pane's workspace when its turns come from Navide's own record
+   *  (`rich.record`, a CLI without a readable log), null when its CLI's log
+   *  has them. */
+  recordedIn?: (paneId: string) => string | null
+  /** Told when the window lets go of a pane (forget). */
+  onForget?: (paneId: string) => void
 }
 
 export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
@@ -101,7 +107,18 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
     return r
   }
 
-  backend.on('agent.activity', (raw) => {
+  /** Where a pane's turns are read back from: its CLI's log, or Navide's own
+   *  record of them. */
+  function source(paneId: string): Record<string, unknown> {
+    const ws = opts.recordedIn?.(paneId) ?? null
+    return ws === null ? {} : { record: true, workspace_path: ws }
+  }
+
+  backend.on('agent.activity', (raw) => onActivity(raw))
+  // A recorded pane's turns, shaped like a reader's activity.
+  backend.on('rich.record', (raw) => onActivity(raw))
+
+  function onActivity(raw: unknown): void {
     const ev = raw as ActivityLike | null
     const paneId = typeof ev?.pane_id === 'string' ? ev.pane_id : ''
     // Steps (tool calls, their output, mid-turn words) carry entries, not text.
@@ -118,7 +135,7 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
     // is readable now that it reports activity.
     const st = history.get(paneId)
     if (st?.status === 'error' && st.error === 'no-session' && !st.busy) void read(paneId, 'newest')
-  })
+  }
 
   /** Read a page of the pane's turns back from its CLI's log and merge it
    *  in: the newest page, or the page before the oldest turn read so far.
@@ -135,6 +152,7 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
     try {
       const resp = await backend.send<HistoryReply>('rich.history', {
         pane_id: paneId,
+        ...source(paneId),
         limit: RICH_HISTORY_PAGE,
         ...(before !== undefined ? { before } : {}),
       })
@@ -200,6 +218,7 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
     try {
       const resp = await backend.send<FullReply>('rich.history', {
         pane_id: paneId,
+        ...source(paneId),
         full: true,
         ...(turn.seq !== undefined ? { index: turn.seq } : {}),
         ...(turn.startedAt ? { started_at: turn.startedAt } : {}),
@@ -257,6 +276,7 @@ export function createRichTurns(backend: Backend, opts: RichTurnsOptions) {
       maxTurns.delete(paneId)
       olderLeft.delete(paneId)
       generation.set(paneId, (generation.get(paneId) ?? 0) + 1)
+      opts.onForget?.(paneId)
     },
   }
 }

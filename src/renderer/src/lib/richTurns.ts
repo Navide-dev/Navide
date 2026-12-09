@@ -83,6 +83,9 @@ export interface RichTurn {
   /** Set while the log watcher re-sends a turn already read back: how many of
    *  its steps the re-sent ones have matched so far (see applyActivity). */
   replayAt?: number
+  /** The reply is the screen text the turn added (a CLI without a readable
+   *  log), shown as it was rather than as Markdown. */
+  screen?: boolean
 }
 
 /** One turn as `rich.history` returns it. */
@@ -95,6 +98,8 @@ export interface HistoryTurn {
   reply: string
   truncated?: boolean
   started_at?: string
+  /** See RichTurn.screen. */
+  screen?: boolean
 }
 
 export interface ActivityLike {
@@ -236,6 +241,7 @@ export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RI
   } else if (ev.event_type === 'turn_complete' && raw.trim()) {
     const truncated = raw.length > RICH_TURN_MAX_CHARS
     const text = truncated ? raw.slice(0, RICH_TURN_MAX_CHARS) : raw
+    const screen = ev.detail === 'screen' ? { screen: true } : {}
     // The same turn end can be reported twice (e.g. a resumed reader).
     if (last && last.reply === text) {
       if (last.replayAt !== undefined) {
@@ -248,12 +254,12 @@ export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RI
     }
     if (last && (!last.reply || last.replayAt !== undefined)) {
       // An open turn, or a re-sent one the read caught before its end.
-      const filled: RichTurn = { ...last, reply: text, truncated }
+      const filled: RichTurn = { ...last, reply: text, truncated, ...screen }
       delete filled.replayAt
       dropReplyEcho(filled)
       turns[turns.length - 1] = filled
     } else {
-      turns.push({ id: nextTurnId++, prompt: '', reply: text, truncated })
+      turns.push({ id: nextTurnId++, prompt: '', reply: text, truncated, ...screen })
     }
   } else {
     return false
@@ -337,6 +343,7 @@ export function mergeHistory(
         if (steps?.length) merged.steps = steps
         if (h.prompt_full) merged.promptFull = h.prompt_full
         if (h.steps_dropped) merged.stepsDropped = h.steps_dropped
+        if (h.screen) merged.screen = true
         return merged
       }
     }
@@ -397,6 +404,7 @@ function fromHistory(h: HistoryTurn): RichTurn {
   if (h.prompt_full) turn.promptFull = h.prompt_full
   if (h.steps?.length) turn.steps = h.steps
   if (h.steps_dropped) turn.stepsDropped = h.steps_dropped
+  if (h.screen) turn.screen = true
   return turn
 }
 
@@ -539,6 +547,11 @@ export function sanitizerWorks(): boolean {
 /** Tests only: forget the probe result so a stubbed sanitizer is re-probed. */
 export function resetSanitizerProbe(): void {
   sanitizerProbe = null
+}
+
+/** Screen text as it was: escaped, monospace, nothing interpreted. */
+export function renderScreenText(src: string): RenderedMarkdown {
+  return { html: `<pre class="rich-screen">${escapeHtml(src)}</pre>`, codes: [] }
 }
 
 export function renderMarkdown(src: string, labels: RenderLabels): RenderedMarkdown {

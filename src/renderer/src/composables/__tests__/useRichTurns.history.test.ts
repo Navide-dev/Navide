@@ -134,3 +134,29 @@ describe('createRichTurns – history', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('createRichTurns – a pane Navide records itself', () => {
+  function makeRecorded(send: (type: string, payload: Record<string, unknown>) => Promise<unknown>) {
+    const handlers = new Map<string, Handler[]>()
+    const store = createRichTurns(
+      {
+        on: ((event: string, h: Handler) => { handlers.set(event, [...(handlers.get(event) ?? []), h]) }) as never,
+        send: send as never,
+      },
+      { accepts: (id) => id === 'p1', recordedIn: (id) => (id === 'p1' ? '/ws' : null) }
+    )
+    return { store, emit: (event: string, p: unknown) => (handlers.get(event) ?? []).forEach((h) => h(p)) }
+  }
+
+  it('reads its turns from the record, and takes live ones from rich.record', async () => {
+    const send = vi.fn().mockResolvedValue({
+      ok: true, payload: { ok: true, start: 4, has_older: false, turns: [{ index: 4, prompt: 'a', reply: 'b', screen: true }] },
+    })
+    const { store, emit } = makeRecorded(send)
+    await store.load('p1')
+    expect(send).toHaveBeenCalledWith('rich.history', { pane_id: 'p1', record: true, workspace_path: '/ws', limit: 50 })
+    emit('rich.record', { pane_id: 'p1', event_type: 'agent_active', detail: 'user', text: 'c', timestamp: 't' })
+    emit('rich.record', { pane_id: 'p1', event_type: 'turn_complete', detail: 'screen', text: 'd' })
+    expect(store.turnsFor('p1').map((t) => [t.prompt, t.reply, t.screen])).toEqual([['a', 'b', true], ['c', 'd', true]])
+  })
+})
