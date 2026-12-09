@@ -153,6 +153,32 @@ of it: `cli_vendors/<key>.py` is not touched, and a CLI absent from
 | Hooks | Claude Code under the adapter runs the user's own hooks (0.102.0 passes `settingSources: ["user", "project", "local"]`; a PreToolUse hook in `~/.claude/settings.json` fired on the Linux VM, 2026-11-10). Navide's hooks (Guard, turn and permission-hold events) do **not** run: a terminal pane gets them through `--settings <runtime/claude/settings.json>` (`claude_hooks.wire_spawn`), and `acp.create` starts `claude-agent-acp` without it. Planned for 0.2.42 with the MCP connection back (candidate: `_meta.claudeCode.options.extraArgs`). |
 | Unverified | Windows (npm `.cmd` shim, non-ASCII user paths) has never run a real adapter. |
 
+### ACP panes: CLIs that speak ACP natively — added 2026-12-09 (experimental)
+
+Same switch, entry point and pane as the Claude Code ACP pane above; off by
+default. These CLIs need no adapter: `AcpLaunch.cli_dep` names the CLI's own
+install dependency (its terminal declaration's `install_dep`), which
+`acp.create` resolves on PATH like a terminal pane does and reports as
+`ACP_ADAPTER_MISSING` (details `dep_id` = the CLI's id) when missing. The ACP
+switch never adds that dependency to or removes it from the install wizard. A
+CLI's terminal declaration in `cli_vendors/` is not touched. Sign-in is the
+CLI's own (each answers `initialize` with its `authMethods`); Navide performs
+none. Windows has not run a real one.
+
+Gemini CLI has no terminal declaration in Navide: it is an ACP-only CLI. Its
+install entry (`acp_vendors.GEMINI_CLI`, `npm install -g @google/gemini-cli`)
+is the launch's `adapter`, so the install wizard lists it only while the switch
+is on. In the window, `lib/acpOnlyAgents.ts` holds its spec; App.vue's
+`paneAgentSpec` falls back to it only for an ACP spawn (`display: 'acp'`) with
+the switch on, so no terminal path (spawn, `ui.pane.setCli`, settings, the CLI
+list) ever resolves it.
+
+| CLI | Launch | Verified | Source |
+|---|---|---|---|
+| OpenCode (`opencode`) | `opencode acp` | 1.15.12: protocol 1, `loadSession`, `sessionCapabilities.resume` | opencode.ai/docs/cli/acp, ACP registry `opencode` |
+| GitHub Copilot CLI (`copilot`) | `copilot --acp` (stdio is the default; `--acp` since 0.0.397, session load since 0.0.410) | 1.0.81: protocol 1, `loadSession`, no `session/resume` | docs.github.com copilot-cli-reference/acp-server (public preview), ACP registry `github-copilot-cli` |
+| Gemini CLI (`gemini`, ACP-only) | `gemini --acp` (since 0.34.0; `--experimental-acp` is deprecated) | 0.49.0: protocol 1, `loadSession`, no `session/resume` | google-gemini/gemini-cli docs/cli/acp-mode.md, ACP registry `gemini` |
+
 ### Kiro CLI (`kiro`, AWS) — added 2026-11-12
 
 A coding CLI (the ＋ menu's CLI list), the successor of Amazon Q Developer CLI.

@@ -7,6 +7,7 @@ import type { PersonaRoom } from './lib/persona/personaModel'
 import TerminalPane from './components/TerminalPane.vue'
 import AcpPane from './components/AcpPane.vue'
 import { createAcpHost } from './lib/acpHost'
+import { acpOnlyAgentSpec, acpSpawnInProgress, duringAcpSpawn } from './lib/acpOnlyAgents'
 import { useAcpPrefs } from './composables/useAcpPrefs'
 import WindowControls from './components/WindowControls.vue'
 import RestoredPanePlaceholder from './components/RestoredPanePlaceholder.vue'
@@ -1637,11 +1638,19 @@ function roleLabel(key: string): string {
 // disabled agent's existing panes still resolve their label.
 const agentSpecs: AgentSpec[] = AGENT_SPECS
 
+const { acpEnabled } = useAcpPrefs()
+
 /** A live pane's spec by key: agentSpecs, plus the remote container pane's
- *  stub, which is no vendor and so is in no list a menu or setting reads. */
+ *  stub, which is no vendor and so is in no list a menu or setting reads.
+ *  During an ACP spawn with the switch on it may also name an ACP-only CLI
+ *  (lib/acpOnlyAgents): onAcpSpawn runs spawnPane in duringAcpSpawn, which
+ *  covers spawnPane's first line, its one read here (spawnPane itself is
+ *  pinned word for word by App.tuiUnchanged.test.ts, so it cannot say).
+ *  Every other call answers as before. */
 function paneAgentSpec(agentKey: string | undefined): AgentSpec | undefined {
   return agentSpecs.find((s) => s.agentKey === agentKey)
     ?? (agentKey === REMOTE_AGENT_KEY ? REMOTE_AGENT_SPEC : undefined)
+    ?? acpOnlyAgentSpec(agentKey, acpSpawnInProgress() ? 'acp' : undefined, acpEnabled.value)
 }
 
 /** The key whose screen shapes (permission box, update menu) a pane shows: a
@@ -10043,7 +10052,7 @@ async function onAcpSpawn(payload: SpawnPayload): Promise<string | null> {
   const spawnGroupId = onScreen
     ? resolveReadySpawnGroupId(runGroups.value, activeTab.value, runGroupsReady.value, payload.runGroupId ?? '')
     : ''
-  return spawnPane({
+  const opts: SpawnInternal = {
     agentKey: payload.agentKey,
     // A role is typed into a terminal pane's prompt; an ACP pane has none yet.
     roleKey: '',
@@ -10054,7 +10063,8 @@ async function onAcpSpawn(payload: SpawnPayload): Promise<string | null> {
     runGroupId: spawnGroupId || undefined,
     display: 'acp',
     profileId: payload.profileId,
-  })
+  }
+  return duringAcpSpawn(() => spawnPane(opts))
 }
 
 async function onManualSpawn(payload: SpawnPayload, quota?: { transactionId: string; originalPaneId: string }): Promise<string | null> {

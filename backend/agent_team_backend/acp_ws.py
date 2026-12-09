@@ -271,16 +271,18 @@ async def acp_create(session: "Session", msg_id: str, msg_type: str, payload: di
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "output_log_file must be absolute"))
         return
     argv = list(launch.argv)
-    if launch.adapter is not None:
-        # The adapter is a program of its own, installed through the usual
-        # install flow; the window offers that install on ACP_ADAPTER_MISSING.
+    # The adapter, or a CLI's own executable when it speaks ACP natively; each
+    # is installed through the usual install flow, which the window offers on
+    # ACP_ADAPTER_MISSING.
+    dep = launch.adapter or launch.cli_dep
+    if dep is not None:
         from . import onboarding_deps
 
-        found = await asyncio.to_thread(onboarding_deps.resolve_executable, launch.adapter, True)
+        found = await asyncio.to_thread(onboarding_deps.resolve_executable, dep, True)
         if not found:
             await session.send_json(make_error(
-                msg_id, msg_type, "ACP_ADAPTER_MISSING", f"{launch.adapter.label} is not installed",
-                {"dep_id": launch.adapter.id, "label": launch.adapter.label},
+                msg_id, msg_type, "ACP_ADAPTER_MISSING", f"{dep.label} is not installed",
+                {"dep_id": dep.id, "label": dep.label},
             ))
             return
         argv[0] = found
