@@ -3,15 +3,15 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parse } from 'vue/compiler-sfc'
 import ts from 'typescript'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
-import { paneProblems, remediesFor } from '../../lib/paneRecoveryCheck'
+import { deadBeforeSwitch, markSwitchChecked, noteSwitchStart, paneProblems, remediesFor } from '../../lib/paneRecoveryCheck'
 
 // G4 review 12-09: run the actual App check functions with IO replaced at
 // their boundaries (mounting App starts terminal and backend lifecycles).
 const source = parse(readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')).descriptor.scriptSetup!.content
 const ast = ts.createSourceFile('App.ts', source, ts.ScriptTarget.Latest, true)
-const names = ['runPaneRecoveryCheck', 'paneRecoveryTargets', 'paneRecoveryInput', 'remedyPane']
+const names = ['runPaneRecoveryCheck', 'paneRecoveryTargets', 'paneRecoveryInput', 'remedyPane', 'schedulePaneRecoveryCheck', 'noteAccountSwitchStart', 'deadPaneIds', 'paneIsDead']
 
 function appFunctions(scope: Record<string, unknown>) {
   const selected = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ''))
@@ -50,6 +50,12 @@ function harness(panes: Pane[], status: Record<string, string>, busy: Set<string
     reportUnrecoveredPanes: report,
     TERMINAL_AGENT_KEY: 'terminal',
     console,
+    switchSnapshots: new Map(),
+    paneRecoveryTimers: new Map(),
+    noteSwitchStart,
+    deadBeforeSwitch,
+    markSwitchChecked,
+    PANE_CHECK_DELAY_MS: 1_000,
   })
   return { fns, rebuild, report }
 }
@@ -89,3 +95,27 @@ describe('the pane check after a switch', () => {
     expect(h.rebuild).toHaveBeenCalledWith('gone', expect.objectContaining({ offerContinue: true }))
   })
 })
+
+// Review 12-09 (1): two separate switches within half an hour. A pane the
+// user exited between them is not the second switch's doing.
+describe('a second switch', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('does not reopen a pane the user exited after the first one was checked', async () => {
+    vi.useFakeTimers()
+    const status: Record<string, string> = { mine: 'idle' }
+    const h = harness([{ id: 'mine', agentKey: 'claude', realized: true }], status)
+    h.fns.noteAccountSwitchStart('claude')
+    h.fns.schedulePaneRecoveryCheck('switch', { agentKey: 'claude' })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(h.rebuild).not.toHaveBeenCalled()
+    status.mine = 'exited' // the user's own /exit
+    vi.advanceTimersByTime(10 * 60_000)
+    h.fns.noteAccountSwitchStart('claude')
+    h.fns.schedulePaneRecoveryCheck('switch', { agentKey: 'claude' })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(h.rebuild).not.toHaveBeenCalled()
+    expect(h.report).not.toHaveBeenCalled()
+  })
+})
+

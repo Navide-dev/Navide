@@ -33,7 +33,7 @@ describe('after the usage limit resets', () => {
     expect(resume).toContain('settingsGet<boolean>(QUOTA_RESET_RESUME_SETTING_KEY, true) !== false')
     expect(resume).toContain('quotaGated: pane.quotaGateIncidentId != null')
     // One continue per limit (its reset time).
-    expect(resume).toContain('alreadyResumed: limit != null && quotaResetResumedFor.get(paneId) === limit')
+    expect(resume).toContain('alreadyResumed: quotaResetAlreadyResumed(quotaResetResumedFor.get(paneId), limit, Date.now())')
   })
 
   it("leaves Claude's limit menu with its own cancel before typing", () => {

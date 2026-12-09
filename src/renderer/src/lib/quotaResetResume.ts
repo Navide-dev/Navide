@@ -10,6 +10,29 @@
  *  resets. Default on. */
 export const QUOTA_RESET_RESUME_SETTING_KEY = 'agentTeam.quotaResetResume'
 
+/** With no reset time to tell one limit from the next, one continue covers a
+ *  spell this long (a usage window). */
+export const QUOTA_UNKNOWN_RESET_EPISODE_MS = 5 * 60 * 60_000
+
+/** The last automatic continue a pane got: for which reset time (null when
+ *  none was known), and when. */
+export interface QuotaResetResumed {
+  until: number | null
+  at: number
+}
+
+/** Whether the limit that just went already got its continue: the same reset
+ *  time, or, with none known, a continue within the same spell. */
+export function quotaResetAlreadyResumed(
+  last: QuotaResetResumed | undefined,
+  until: number | null | undefined,
+  now: number,
+): boolean {
+  if (!last) return false
+  if (until != null) return last.until === until
+  return last.until === null && now - last.at < QUOTA_UNKNOWN_RESET_EPISODE_MS
+}
+
 export interface QuotaResetResumeInput {
   /** The user's QUOTA_RESET_RESUME_SETTING_KEY. */
   enabled: boolean

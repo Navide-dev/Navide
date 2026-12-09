@@ -107,11 +107,15 @@ export const SWITCH_SNAPSHOT_TTL_MS = 30 * 60_000
 export interface SwitchSnapshot {
   at: number
   dead: ReadonlySet<string>
+  /** A check for this switch has run: the next switch that begins is a new
+   *  one, and takes a snapshot of its own. */
+  checked: boolean
 }
 
 /** A switch of `agentKey` ('' when it names no CLI) began: remember the panes
- *  dead at that moment. A fresh snapshot is kept, so a later event of the same
- *  switch, after it killed and restarted panes, does not replace it. */
+ *  dead at that moment. A fresh snapshot no check has used yet belongs to the
+ *  same switch (a queued one is seen at its request and again when it
+ *  applies) and is kept; a checked or stale one is replaced. */
 export function noteSwitchStart(
   snapshots: Map<string, SwitchSnapshot>,
   agentKey: string | undefined,
@@ -120,24 +124,26 @@ export function noteSwitchStart(
 ): void {
   const key = agentKey || ''
   const kept = snapshots.get(key)
-  if (kept && now - kept.at < SWITCH_SNAPSHOT_TTL_MS) return
-  snapshots.set(key, { at: now, dead: new Set(deadNow) })
+  if (kept && !kept.checked && now - kept.at < SWITCH_SNAPSHOT_TTL_MS) return
+  snapshots.set(key, { at: now, dead: new Set(deadNow), checked: false })
 }
 
-/** The panes dead before the switch a check is for: the earliest fresh
- *  snapshot of that CLI's (or of any CLI's, for a switch naming none), or the
- *  panes dead now when there is none. */
+/** A check for `agentKey`'s switch ran. Its snapshot stays for later events
+ *  of that switch (a settle), until the next switch begins. */
+export function markSwitchChecked(snapshots: Map<string, SwitchSnapshot>, agentKey: string | undefined): void {
+  const kept = snapshots.get(agentKey || '')
+  if (kept) kept.checked = true
+}
+
+/** The panes dead before the switch a check is for: that CLI's fresh
+ *  snapshot ('' for a switch naming none; another CLI's says nothing about
+ *  it), or the panes dead now when there is none. */
 export function deadBeforeSwitch(
   snapshots: ReadonlyMap<string, SwitchSnapshot>,
   agentKey: string | undefined,
   deadNow: Iterable<string>,
   now: number,
 ): ReadonlySet<string> {
-  let best: SwitchSnapshot | undefined
-  for (const [key, snap] of snapshots) {
-    if (now - snap.at >= SWITCH_SNAPSHOT_TTL_MS) continue
-    if (agentKey && key !== agentKey && key !== '') continue
-    if (!best || snap.at < best.at) best = snap
-  }
-  return best ? best.dead : new Set(deadNow)
+  const snap = snapshots.get(agentKey || '')
+  return snap && now - snap.at < SWITCH_SNAPSHOT_TTL_MS ? snap.dead : new Set(deadNow)
 }
