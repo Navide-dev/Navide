@@ -1261,6 +1261,19 @@ function acctTitle(profileId: string | null): string {
     display: inline;
   }
 }
+/* Narrower still (three panes in a small window): the figure alone, so it
+   always fits beside the name. The account and the trailing note are in the
+   tooltip and popover; a cached figure keeps its dashed border. */
+@container cli-pane-header (max-width: 300px) {
+  .usage-badge small {
+    display: none;
+  }
+}
+@container cli-pane-header (max-width: 200px) {
+  .usage-badge-name {
+    display: none;
+  }
+}
 .usage-pop {
   position: fixed;
   z-index: 300;

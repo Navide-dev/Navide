@@ -686,6 +686,12 @@
       "location-tab": "Tab: {name}",
       "location-workspace": "Projekt: {name}",
       "loop-tooltip": "Loop – den konfigurierten Loop-Prompt an diesen Bereich senden",
+      "more-menu": {
+        "label": "Weitere Bereichssteuerungen",
+        "loop": "Loop starten",
+        "readback": "Vorlesen",
+        "mute": "Benachrichtigungen stumm"
+      },
       "skill-cast-failed": "Der Skill „{name}“ konnte nicht an diesen Bereich gesendet werden",
       "skill-cast-busy": "Der Loop sendet gerade seinen nächsten Prompt – lösen Sie „{name}“ gleich erneut aus",
       "loop-start-failed": "Der Loop mit „{name}“ konnte in diesem Bereich nicht gestartet werden",
