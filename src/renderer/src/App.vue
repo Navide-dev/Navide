@@ -364,6 +364,7 @@ import { isRepeatCrash, planBackendRestartResume, type LostPane } from './lib/ba
 import { retryInterruptedResumes, type InterruptedAttempt, type InterruptedFinal } from './lib/interruptedRetry'
 import { requestAgentPush } from './lib/agentPushRequest'
 import { WakeClaims, joinedRealizeOutcome, paneOpenAnswer, realizeSettled, sessionHeldElsewhere, type SessionHolder } from './lib/paneOpenAnswer'
+import { findResumeHolder, type ResumeCandidate } from './lib/resumeInPlace'
 import { flushSettingsOnExit, initSettingsBackend, onSettingsChanged, settingsGet, settingsReady, settingsRemove, settingsSet } from '@navide/plugin-ui/shared'
 import { cliPermissionKey, launchBypassState, parseCliPermissionMode, skipPermissionFlagFor } from '@navide/plugin-shell'
 import { chooseLaunchCommand, cliCommandKey, cliEnvKey, spawnEnvOverride, type LaunchCommandSource } from '@navide/plugin-shell'
@@ -4548,6 +4549,28 @@ function terminalPlacementNote(paneId: string): string | null {
   return `terminal "${pane.messagingName ?? paneId}" opened in ${where} — call ui_invoke ui.pane.focus {"paneId": "${paneId}"} to show it to the user`
 }
 
+/** The pane cli_open_agent(session_id) should bring back in place rather than
+ *  open a new one beside (see lib/resumeInPlace), or null. */
+function spawnResumeHolder(agentKey: string, workspacePath: string, sessionId: string, name: string): ResumeCandidate | null {
+  return findResumeHolder(
+    panes.value.map((p) => {
+      const key = p.deferredRestore?.saved.agent ?? p.agentKey
+      return {
+        id: p.id,
+        agentKey: key,
+        workspacePath: p.workspacePath ?? '',
+        name: p.messagingName ?? '',
+        sessionId: p.realized
+          ? paneResumeSessionId(p)
+          : normalizeResumeSessionId(key, (p.deferredRestore?.saved.session_id ?? '').trim()),
+        realized: p.realized === true,
+        ended: p.realized === true && paneEndedOrFailed(p.id),
+      }
+    }),
+    { agentKey, workspacePath, sessionId: normalizeResumeSessionId(agentKey, sessionId.trim()), name },
+  )
+}
+
 async function handleMcpSpawnRequest(ev: {
   request_id: string
   requester_pane_id: string
@@ -4628,9 +4651,21 @@ async function handleMcpSpawnRequest(ev: {
       .catch(() => { /* the tool call times out and says so */ })
   }
 
+  // A conversation a pane of the target workspace held, whose CLI ended (or a
+  // placeholder of it): that pane comes back in place under its own name. Not
+  // for a pane of another project: it opens a pane beside it, as before.
+  const resumeHolder = cross ? null : spawnResumeHolder(
+    ev.agent_key,
+    (standalone ? ev.target_workspace : parent?.workspacePath) ?? '',
+    ev.session_id ?? '',
+    ev.name,
+  )
+  const gateContext = parent ? spawnGateContextFor(parent.id) : standaloneSpawnGateContext()
   const gate = evaluateSpawnRequest(
-    { agent: ev.agent_key, name: ev.name, task: ev.task, model: ev.model, effort: ev.effort, resumesSession: !!(ev.session_id ?? '').trim() },
-    parent ? spawnGateContextFor(parent.id) : standaloneSpawnGateContext(),
+    { agent: ev.agent_key, name: resumeHolder ? resumeHolder.name : ev.name, task: ev.task, model: ev.model, effort: ev.effort, resumesSession: !!(ev.session_id ?? '').trim() },
+    resumeHolder
+      ? { ...gateContext, isNameTaken: (name: string) => name !== resumeHolder.name && gateContext.isNameTaken(name) }
+      : gateContext,
   )
   if (!gate.ok) {
     report({
@@ -4652,7 +4687,11 @@ async function handleMcpSpawnRequest(ev: {
     // The gate decides identity (name collisions, model/effort); the session to
     // resume is not its business, so it rides alongside rather than through it.
     const spawnReq = { ...gate, sessionId: (ev.session_id ?? '').trim(), resumeSpawnedBy: ev.resume_spawned_by ?? '', resumeRunGroupId: ev.resume_run_group_id ?? '', runGroupId: ev.run_group_id, profileId: (ev.profile_id ?? '').trim() || undefined, prefill: ev.submit === false, ...(ev.routing ? { routing: ev.routing } : {}) }
-    paneId = cross
+    if (resumeHolder) {
+      const resumed = await resumePaneInPlace(resumeHolder.id, { sessionId: spawnReq.sessionId, reason: 'cli_open_agent session_id' })
+      if (!resumed.ok) throw new Error(`分格「${resumeHolder.name}」原地接回失敗（${resumed.reason}）`)
+      paneId = resumed.paneId
+    } else paneId = cross
       ? await createRequestedPane(
           { id: ev.requester_pane_id, workspacePath: ev.target_workspace as string, runGroupId: undefined },
           spawnReq,
@@ -10814,6 +10853,42 @@ async function reconnectPaneMcpInPlace(paneId: string): Promise<{ sent: boolean;
   return { sent: false, reason: 'inject-failed' }
 }
 
+/** Bring a pane back in place, on its own conversation or on `sessionId`: the
+ *  CLI starts again under the same name and in the same slot, and what was
+ *  addressed to the old id — queue, chat binding, jobs and their owner,
+ *  aliases, commander identity, children — moves to the new id through the
+ *  replace path. A placeholder is opened (its own session only); any other pane
+ *  is rebuilt, ending a CLI that still runs. Jobs follow along the session
+ *  lineage only: onto another conversation they stay (a deliberate hand-off
+ *  says so with `succession`, see rebuildPaneViaResume). Resolves with the
+ *  pane's new id. */
+async function resumePaneInPlace(
+  paneId: string,
+  opts: { sessionId?: string; reason: string },
+): Promise<{ ok: boolean; paneId: string; reason?: string }> {
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane) return { ok: false, paneId, reason: 'missing-pane' }
+  recordDiagnostic({ level: 'info', code: 'pane.resume-in-place', message: `${pane.messagingName ?? paneId}: ${opts.reason}`, paneId })
+  if (!pane.realized) {
+    const agentKey = pane.deferredRestore?.saved.agent ?? pane.agentKey
+    const saved = normalizeResumeSessionId(agentKey, (pane.deferredRestore?.saved.session_id ?? '').trim())
+    if (opts.sessionId && normalizeResumeSessionId(agentKey, opts.sessionId) !== saved) {
+      return { ok: false, paneId, reason: 'session-mismatch' }
+    }
+    const newId = await realizeRestoredPaneSettled(paneId)
+    return newId ? { ok: true, paneId: newId } : { ok: false, paneId, reason: 'realize-failed' }
+  }
+  let newId = ''
+  const failure = await rebuildPaneViaResume(paneId, {
+    suppressBusyToast: true,
+    forceWhenRunning: true,
+    sessionId: opts.sessionId,
+    onReplaced: (id) => { newId = id },
+  })
+  if (failure || !newId) return { ok: false, paneId, reason: failure ?? 'spawn-failed' }
+  return { ok: true, paneId: newId }
+}
+
 /** Failure outcomes of `rebuildPaneViaResume` — success resolves undefined.
  *  Existing batch callers only compare `=== 'busy'`; the other tokens let
  *  the account-switch restart aggregate silent failures into one toast. */
@@ -10857,6 +10932,11 @@ async function rebuildPaneViaResume(
      *  ("Session not found on disk"). For single-pane account moves (fixing,
      *  unfixing, "continue on this account"), where nothing can be lost. */
     freshWhenNoTranscript?: boolean
+    /** Resume this conversation instead of the pane's own (resumePaneInPlace). */
+    sessionId?: string
+    /** The pane is put in place of itself on purpose: its jobs follow it even
+     *  onto another conversation (scheduler rebind_after_rebuild). */
+    succession?: boolean
   }
 ): Promise<RebuildFailure | undefined> {
   const pane = panes.value.find((p) => p.id === paneId)
@@ -10908,7 +10988,7 @@ async function rebuildPaneViaResume(
     }
     return 'busy'
   }
-  const sessionId = paneResumeSessionId(pane)
+  const sessionId = opts?.sessionId || paneResumeSessionId(pane)
   if (!sessionId) {
     if (!opts?.suppressBusyToast) {
       notifyRestore.toast(i18n.global.t('pane.terminal.rebuild-no-session'), { type: 'error' })
@@ -11105,6 +11185,7 @@ async function rebuildPaneViaResume(
           // The account the replacement runs on — a "continue on this account"
           // changed it — so a later restore comes back on the same one.
           profile_id: revived?.profileId ?? '',
+          ...(opts?.succession ? { succession: true } : {}),
         })
       } else if (snap.stageIndex >= 0 && snap.slotLabel) {
         // Rebuild replaces the runtime pane id. Keep the stable pipeline slot

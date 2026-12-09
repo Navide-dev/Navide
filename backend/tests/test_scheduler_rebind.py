@@ -218,6 +218,45 @@ async def test_manual_pane_spawn_rebinds_a_resumed_rebuild(env, tmp_path, monkey
     assert (await job_of(service, job2["id"]))["action"]["pane_id"] == "p-4"
 
 
+async def test_succession_moves_target_and_owner_across_sessions(env) -> None:
+    """G3: a pane put in place of another on purpose (resumed in place onto a
+    different conversation, or named as its successor) takes its one-shot
+    pane_id jobs and the jobs it owns, whatever session either one held. The
+    personal-brand commander's jobs answered SCHEDULER_NOT_OWNER to its own
+    successor, and one-shots bound to the old id went target_gone."""
+    service = env["service"]
+    owned = {"kind": "pane", "pane_id": "old-1", "workspace": "/ws"}
+    job = (await service.upsert(pane_job("old-1")))["job"]
+    other = (await service.upsert(pane_job("elsewhere-9"), actor=owned))["job"]
+    rebound = await service.rebind_after_rebuild("old-1", "new-2", "sess-a", "sess-b", succession=True)
+    assert rebound == [job["id"]]
+    assert (await job_of(service, job["id"]))["action"]["pane_id"] == "new-2"
+    assert (await job_of(service, other["id"]))["owner"]["pane_id"] == "new-2"
+
+
+async def test_manual_pane_spawn_with_succession_rebinds_across_sessions(env, tmp_path, monkeypatch) -> None:
+    service = env["service"]
+    monkeypatch.setattr(sched_mod, "_service", service)
+
+    class Ws:
+        async def send_json(self, payload: dict) -> None:
+            pass
+
+    (tmp_path / "proj").mkdir()
+    ws = str(tmp_path / "proj")
+
+    async def spawn(payload: dict) -> None:
+        await app.handle_message(app.Session(Ws()), {  # type: ignore[arg-type]
+            "id": "m", "type": "manual_pane.spawn",
+            "payload": {"workspace_path": ws, "agent": "claude", "command": "claude", **payload},
+        })
+
+    await spawn({"pane_id": "old-1", "session_id": "sess-a"})
+    job = (await service.upsert(pane_job("old-1")))["job"]
+    await spawn({"pane_id": "new-2", "previous_pane_id": "old-1", "session_id": "sess-b", "succession": True})
+    assert (await job_of(service, job["id"]))["action"]["pane_id"] == "new-2"
+
+
 # ── Phase B: disable after N target_gone, notify once ───────────────────────
 
 

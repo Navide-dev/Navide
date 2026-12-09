@@ -273,7 +273,7 @@ describe('cli_open_agent — the MCP path from event to persistence', () => {
     expect(body).toContain('model: string')
     expect(body).toContain('effort: string')
     expect(body).toContain(
-      'evaluateSpawnRequest(\n    { agent: ev.agent_key, name: ev.name, task: ev.task, model: ev.model, effort: ev.effort, resumesSession:',
+      'evaluateSpawnRequest(\n    { agent: ev.agent_key, name: resumeHolder ? resumeHolder.name : ev.name, task: ev.task, model: ev.model, effort: ev.effort, resumesSession:',
     )
   })
 
