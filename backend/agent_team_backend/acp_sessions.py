@@ -49,7 +49,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from . import osplat, pty_registry
+from . import acp_handoff, osplat, pty_registry
 from .acp_client import AcpClient, AcpClosed, AcpError, AcpInitResult, AcpProtocolError
 from .applog import app_data_dir, in_data_dir, log_dir
 
@@ -122,6 +122,8 @@ class AcpSession:
     transcript_path: Path | None = None
     # The running turn's reply: its agent_message_chunk texts.
     turn_text: list[str] = field(default_factory=list)
+    # Each turn as structured messages, for the handoff of a CLI switch (acp_handoff).
+    turns: list[dict[str, Any]] = field(default_factory=list)
     # The agent's descendants as last recorded (pid -> start-time identity).
     descendants: dict[int, str] = field(default_factory=dict)
 
@@ -459,6 +461,7 @@ class AcpSessionService:
     async def _run_turn(self, session: AcpSession, text: str) -> None:
         await self._set_state(session, "running")
         session.turn_text = []
+        acp_handoff.begin_turn(session, text)
         _append_transcript(session, "".join(f"> {line}\n" for line in text.splitlines() or [""]) + "\n")
         await self._activity(session, "agent_active", "", "acp:prompt")
         await self._note_descendants(session)
@@ -472,6 +475,7 @@ class AcpSessionService:
             # turn end and no "idle" in between, which a pane would flash.
             return
         _append_transcript(session, "\n\n")
+        acp_handoff.end_turn(session)
         await self._activity(
             session, "turn_complete", "".join(session.turn_text),
             stop_reason or (f"error: {error}" if error else ""),
@@ -488,6 +492,7 @@ class AcpSessionService:
     async def _on_update(self, session: AcpSession, params: dict[str, Any]) -> None:
         update = params.get("update")
         if isinstance(update, dict):
+            acp_handoff.note_update(session, update)
             kind = update.get("sessionUpdate")
             content = update.get("content")
             if kind == "agent_message_chunk" and isinstance(content, dict) and content.get("type") == "text":
