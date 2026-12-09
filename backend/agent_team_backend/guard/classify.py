@@ -2220,6 +2220,30 @@ def _is_key_hint_line(line: str) -> bool:
     return all(_KEY_HINT_RE.fullmatch(seg.strip()) for seg in line.split("·"))
 
 
+#: Words a permission prompt carries and an option menu does not.
+_PERMISSION_MARKER_RE = re.compile(
+    r"do you want|would you like|proceed|allow|approve|permission|don['’]t ask again|"
+    r"bash command|tool use|run this|execute",
+    re.IGNORECASE,
+)
+#: Rules that only say a path was named. A menu names paths in its prose.
+_PATH_RULES = {"credential-access", "credential-path-list", "dotenv-outside-workspace"}
+
+
+def _is_pure_question_menu(lines: list[str]) -> bool:
+    """An option menu (Claude Code's AskUserQuestion): its select footer is on
+    screen and nothing reads as a permission prompt. Choosing an option runs
+    nothing; the agent's next tool call is screened on its own. Anything
+    short of that is screened as a permission prompt."""
+    footer = any(
+        _is_key_hint_line(line)
+        and any(seg.strip().lower() == "enter to select" for seg in line.split("·"))
+        and any(seg.strip().lower().endswith("to navigate") for seg in line.split("·"))
+        for line in lines
+    )
+    return footer and not any(_PERMISSION_MARKER_RE.search(line) or _TOOL_CALL_RE.search(line) for line in lines)
+
+
 def classify_prompt_text(text: str, *, workspace: str, protected_branches: frozenset[str] | None = None) -> Verdict:
     """Screen the rendered text of a CLI permission prompt (relay path).
 
@@ -2227,18 +2251,22 @@ def classify_prompt_text(text: str, *, workspace: str, protected_branches: froze
     it were a command, tool-call wrappers like ``Bash(rm -rf x)`` are
     unwrapped, and the most severe level wins. Lines that are prose simply
     come out "normal". Parseability only reflects lines that parsed as shell.
+
+    A pure option menu (_is_pure_question_menu) names paths in prose, so its
+    path-only hits are dropped; a command-shaped hit in it still counts.
     """
     acc = _Acc()
     ctx = _ctx(workspace, workspace, protected_branches)
-    for raw_line in (text or "").splitlines():
-        line = raw_line.strip().strip(_BOX_CHARS).strip()
+    lines = [raw.strip().strip(_BOX_CHARS).strip() for raw in (text or "").splitlines()]
+    menu = _is_pure_question_menu(lines)
+    for line in lines:
         if not line or _is_key_hint_line(line):
             continue
         if line.startswith("$ "):
             line = line[2:]
         # A bare path line ("Read file\n  ~/.ssh/id_rsa") is not a command
         # argument, so screen every path-looking word directly as well.
-        for word in re.split(r"[\s()'\"`,]+", line):
+        for word in ([] if menu else re.split(r"[\s()'\"`,]+", line)):
             for cand in _arg_paths(word):
                 path = _resolve(cand, ctx)
                 if path:
@@ -2252,12 +2280,15 @@ def classify_prompt_text(text: str, *, workspace: str, protected_branches: froze
                 # Prose with apostrophes ("don't ask again"): retry without quotes.
                 sub = _Acc()
                 _classify_script(re.sub(r"[\"'`]", " ", cand), _Ctx(ctx.cwd, ctx.workspace, ctx.home, env_home=ctx.env_home, protected=ctx.protected), sub)
+            dropped = _PATH_RULES if menu else set()
             for rule, reason in zip(sub.rules, sub.reasons):
-                if rule != "unbalanced-quotes" and rule not in acc.rules:
+                if rule != "unbalanced-quotes" and rule not in acc.rules and rule not in dropped:
                     acc.rules.append(rule)
                     acc.reasons.append(reason)
-            if LEVEL_ORDER[sub.level] > LEVEL_ORDER[acc.level]:
-                acc.level = sub.level
+            level = sub.level if not menu else max(
+                (lv for rule, lv in sub.levels.items() if rule not in dropped), key=LEVEL_ORDER.get, default="normal")
+            if LEVEL_ORDER[level] > LEVEL_ORDER[acc.level]:
+                acc.level = level
             if not sub.parseable and set(sub.rules) - {"unbalanced-quotes"}:
                 acc.parseable = False
     return acc.verdict()
