@@ -18,6 +18,8 @@ export interface ApiKeyAnswer {
   ok: boolean
   profile?: ApiKeyProfile
   result?: ApiKeyTestResult
+  /** cli_profiles.api_key_store_check: a key can be saved here right now. */
+  available?: boolean
   error_code?: string
 }
 
@@ -66,5 +68,6 @@ export function apiKeyAccountCalls(backend: ReturnType<typeof useBackend>) {
     testPasted: (agentKey: string, secret: string, scope?: string) =>
       call('cli_profiles.api_key_test', { agentKey, secret, ...(scope ? { scope } : {}) }),
     testStored: (id: string) => call('cli_profiles.api_key_test', { id }),
+    storeCheck: () => call('cli_profiles.api_key_store_check', {}),
   }
 }

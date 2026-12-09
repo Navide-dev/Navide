@@ -520,6 +520,23 @@ def _store_secret(profile_id: str, secret: str | None) -> None:
         raise ApiKeyError("store-failed", "Could not save to this computer's keychain.") from None
 
 
+#: Item written and erased by ``store_available``. Holds no key.
+STORE_CHECK_NAME = SECRET_NAME_PREFIX + "store-check"
+
+
+def store_available() -> bool:
+    """Whether a key can be saved on this computer right now, found by writing
+    a throwaway value where keys go and erasing it. Lets the add form warn
+    before the user fills it in instead of failing on Save."""
+    try:
+        cloud_secrets.write(_vault(), STORE_CHECK_NAME, "navide-store-check")
+        cloud_secrets.write(_vault(), STORE_CHECK_NAME, None)
+    except Exception as err:  # noqa: BLE001 - any failure means a save would fail too
+        log.info("api key store check failed (%s)", type(err).__name__)
+        return False
+    return True
+
+
 def _sets_forced_login(path: Path) -> bool:
     """Does this Codex config set ``forced_login_method``? A file that exists
     and cannot be read may set it, so it counts as setting it."""
@@ -1051,7 +1068,17 @@ async def ws_test(session: "Session", msg_id: str, msg_type: str, payload: dict)
     await _answer(session, msg_id, msg_type, work)
 
 
+async def ws_store_check(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """Whether a key can be saved here right now (store_available)."""
+
+    async def work() -> dict[str, Any]:
+        return {"ok": True, "available": await vault_to_thread(store_available)}
+
+    await _answer(session, msg_id, msg_type, work)
+
+
 MESSAGE_HANDLERS: dict[str, Callable[..., Any]] = {
+    "cli_profiles.api_key_store_check": ws_store_check,
     "cli_profiles.api_key_create": ws_create,
     "cli_profiles.api_key_update": ws_update,
     "cli_profiles.api_key_replace": ws_replace_secret,

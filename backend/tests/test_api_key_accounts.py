@@ -1642,3 +1642,29 @@ def test_the_windows_helper_prints_the_key(tmp_path: Path) -> None:
     output = subprocess.run(command, shell=True, capture_output=True, text=True, check=True)
 
     assert output.stdout == ANTHROPIC_KEY
+
+
+def test_store_check_says_a_key_can_be_saved_and_leaves_nothing(
+    store: CliProfilesStore, vault: CredentialVault, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame, events = _call(monkeypatch, "cli_profiles.api_key_store_check", {})
+    assert frame["payload"] == {"ok": True, "available": True}
+    assert vault.read_app_secret(ak.STORE_CHECK_NAME) is None
+    assert events == []
+
+
+def test_store_check_warns_when_a_save_would_fail(
+    store: CliProfilesStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 0.2.55 screenshot report ⑤: the add form only learned on Save.
+    def boom(*args: object) -> None:
+        raise RuntimeError("keychain locked")
+
+    monkeypatch.setattr(ak.cloud_secrets, "write", boom)
+    frame, _ = _call(monkeypatch, "cli_profiles.api_key_store_check", {})
+    assert frame["payload"] == {"ok": True, "available": False}
+
+
+def test_store_check_is_for_the_main_window_only(store: CliProfilesStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    frame, _ = _call(monkeypatch, "cli_profiles.api_key_store_check", {}, main_window=False)
+    assert frame["payload"]["error_code"] == "main-window-only"

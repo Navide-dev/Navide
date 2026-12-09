@@ -7991,6 +7991,7 @@
         "form": {
           "title": "API-Schlüssel einfügen",
           "billing": "Dieses Konto wird nach Nutzung abgerechnet. Es verwendet nicht Ihr Abonnement-Kontingent.",
+          "store-unavailable": "Schlüssel können auf diesem Computer gerade nicht gespeichert werden, das Speichern schlägt fehl.",
           "name": "Bezeichnung",
           "key": "API-Schlüssel",
           "key-new": "Neuer API-Schlüssel",

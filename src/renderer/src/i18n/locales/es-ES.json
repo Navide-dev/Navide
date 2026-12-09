@@ -7991,6 +7991,7 @@
         "form": {
           "title": "Pegar una clave de API",
           "billing": "Esta cuenta se factura por uso. No usa la cuota de tu suscripción.",
+          "store-unavailable": "Ahora mismo no se pueden guardar claves en este equipo, así que guardar fallará.",
           "name": "Nombre",
           "key": "Clave de API",
           "key-new": "Nueva clave de API",

@@ -7991,6 +7991,7 @@
         "form": {
           "title": "Colar uma chave de API",
           "billing": "Esta conta é cobrada por uso. Ela não usa a cota da sua assinatura.",
+          "store-unavailable": "No momento não é possível salvar chaves neste computador, então salvar vai falhar.",
           "name": "Nome",
           "key": "Chave de API",
           "key-new": "Nova chave de API",

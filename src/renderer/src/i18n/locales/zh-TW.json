@@ -7991,6 +7991,7 @@
         "form": {
           "title": "貼上 API key",
           "billing": "這個帳號依用量計費，不會使用訂閱額度。",
+          "store-unavailable": "這台電腦現在無法儲存金鑰，按儲存會失敗。",
           "name": "名稱",
           "key": "API 金鑰",
           "key-new": "新的 API key",

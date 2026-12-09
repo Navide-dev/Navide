@@ -7991,6 +7991,7 @@
         "form": {
           "title": "Paste an API key",
           "billing": "This account is billed by usage. It does not use your subscription quota.",
+          "store-unavailable": "Keys can’t be saved on this computer right now, so saving will fail.",
           "name": "Name",
           "key": "API key",
           "key-new": "New API key",

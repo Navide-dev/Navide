@@ -7991,6 +7991,7 @@
         "form": {
           "title": "粘贴 API 密钥",
           "billing": "这个账号按用量计费，不会使用订阅额度。",
+          "store-unavailable": "这台电脑现在无法保存密钥，点保存会失败。",
           "name": "名称",
           "key": "API 密钥",
           "key-new": "新的 API 密钥",

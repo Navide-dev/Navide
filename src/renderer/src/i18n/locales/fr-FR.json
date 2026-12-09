@@ -7991,6 +7991,7 @@
         "form": {
           "title": "Coller une clé API",
           "billing": "Ce compte est facturé à l’usage. Il n’utilise pas le quota de votre abonnement.",
+          "store-unavailable": "Impossible d’enregistrer des clés sur cet ordinateur pour le moment, l’enregistrement échouera.",
           "name": "Nom",
           "key": "Clé API",
           "key-new": "Nouvelle clé API",

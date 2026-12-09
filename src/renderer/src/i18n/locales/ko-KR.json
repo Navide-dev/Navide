@@ -7991,6 +7991,7 @@
         "form": {
           "title": "API 키 붙여넣기",
           "billing": "이 계정은 사용량에 따라 청구되며 구독 할당량을 사용하지 않아요.",
+          "store-unavailable": "지금 이 컴퓨터에 키를 저장할 수 없어 저장이 실패합니다.",
           "name": "이름",
           "key": "API 키",
           "key-new": "새 API 키",

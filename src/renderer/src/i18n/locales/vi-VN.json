@@ -7991,6 +7991,7 @@
         "form": {
           "title": "Dán khóa API",
           "billing": "Tài khoản này tính phí theo mức dùng và không dùng hạn mức của gói đăng ký.",
+          "store-unavailable": "Hiện không thể lưu khóa trên máy này, nên lưu sẽ thất bại.",
           "name": "Tên",
           "key": "Khóa API",
           "key-new": "Khóa API mới",

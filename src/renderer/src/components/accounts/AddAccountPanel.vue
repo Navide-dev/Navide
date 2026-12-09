@@ -48,6 +48,8 @@ const testResult = ref<ApiKeyTestResult | null>(null)
 const keyScope = ref('')
 const saving = ref(false)
 const errorCode = ref<string | null>(null)
+/** False when a key cannot be saved here right now: said before the form is filled in. */
+const storeAvailable = ref(true)
 // Which test may still report: an answer is about the key it was asked about.
 let testRun = 0
 
@@ -86,6 +88,11 @@ watch([secret, keyScope], () => {
   testResult.value = null
 })
 watch(() => props.agentKey, back)
+watch(step, async (now) => {
+  if (now !== 'api-key') return
+  const answer = await props.calls.storeCheck()
+  storeAvailable.value = answer.available !== false
+})
 onBeforeUnmount(reset)
 
 async function test(): Promise<void> {
@@ -177,6 +184,9 @@ const canSave = computed(
 
     <form v-else @submit.prevent="save">
       <h4 class="ak-title">{{ t('settings.accounts.api-keys.form.title') }}</h4>
+      <p v-if="!storeAvailable" class="ak-hint ak-warn" role="status" data-testid="api-key-store-unavailable">
+        {{ t('settings.accounts.api-keys.form.store-unavailable') }}
+      </p>
       <p class="ak-lead">{{ t('settings.accounts.api-keys.form.billing') }}</p>
       <template v-if="(keyScopes ?? []).length > 1">
         <label class="ak-label" for="api-key-provider">{{ t('settings.accounts.api-keys.form.provider') }}</label>
