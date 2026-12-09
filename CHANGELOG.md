@@ -17,6 +17,7 @@ All notable released changes to Navide will be documented in this file. The form
 - Pick the account when you open a pane: the **+** menu and opening a pane by hand let you choose the account, API keys included. A pane running on a key shows an **API key** label in its header.
 - **Let agents open panes with this key**, off by default: when you turn it on for a key, a commander or agent opening a new pane can pick that key, and in a chat `/account` lists the allowed Claude keys and moves only that chat's pane to the one you pick. Usage is billed to the key. Agents cannot reach a key you have not allowed, including through **Use for new panes**, which now works for panes of every CLI.
 - Agents can rebuild panes: the `cli_rebuild_pane` tool restarts the panes you name, all at once, without taking focus. About 45 seconds after an automatic account switch, a pane still showing an error or still on the wrong account is rebuilt once on its own.
+- Switch a pane to another CLI without opening a new one: a commander or any CLI pane can move from, say, Claude Code to Codex in the same place, keeping its name, role, chat bindings, schedules and waiting messages. The new CLI starts with a handoff of the recent work, written by the old CLI when it still can and by Navide otherwise, with credentials removed. If the new CLI does not start, the old one picks up its conversation again. Start it from the pane's menu, a commander's page, `/cli` in a chat, or the `cli_set_cli` tool.
 
 ### Changed
 

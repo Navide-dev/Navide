@@ -372,6 +372,20 @@ def default_seams() -> Seams:
         result = reply.get("result")
         return result if isinstance(result, dict) else {"status": "no-window"}
 
+    def cli_labels() -> dict[str, str]:
+        from ..commander_swap import _vendor_labels
+
+        return {k: v for k, v in _vendor_labels().items() if k != mcp._TERMINAL_AGENT}
+
+    async def switch_cli(pane_id: str, agent_key: str, who: str) -> dict[str, Any]:
+        from .. import pane_cli_switch
+
+        pane = agent_messaging.current(pane_id)
+        if pane is None:
+            return {"ok": False, "error": "pane is gone", "error_code": "pane-gone"}
+        # No caller: a chat sender is not a pane, so the window sees a host request.
+        return await pane_cli_switch.switch_pane_cli(pane, agent_key, caller=None, who=who, source="channel")
+
     async def failover_candidates(agent_key: str) -> list[dict[str, Any]]:
         # The ranking an automatic failover uses; reads cached snapshots and the vault only.
         from .. import app
@@ -484,7 +498,7 @@ def default_seams() -> Seams:
         hook_turn_msgs=hook_turn_msgs,
         is_login_pane=login_panes.is_login_pane, pane_model=pane_model, set_model=set_model, list_models=list_models,
         account_menu=account_menu, switch_account=switch_account, pane_card=pane_card,
-        failover_candidates=failover_candidates,
+        failover_candidates=failover_candidates, cli_labels=cli_labels, switch_cli=switch_cli,
     )
 
 

@@ -13672,7 +13672,11 @@
       "cancel": "Cancelar",
       "done": "Ahora se ejecuta con {agent} en «{name}».",
       "done-truncated": "La memoria era larga; se guardó el texto completo para que lo lea el nuevo pane.",
-      "retire-failed": "No se pudo guardar el pane anterior; ciérralo tú cuando termines."
+      "retire-failed": "No se pudo guardar el pane anterior; ciérralo tú cuando termines.",
+      "mode-inplace": "Cambiar en este pane (recomendado)",
+      "mode-new": "Abrir un pane nuevo",
+      "how-text-inplace": "{agent} continúa en el mismo pane con el trabajo reciente, las funciones y la memoria traspasados. Los chats y las programaciones no se mueven. Si {agent} no se inicia, se retoma la conversación anterior.",
+      "done-inplace": "Ahora con {agent} en el mismo pane; el trabajo se traspasó."
     },
     "create": {
       "title": "Crear Navide bot",
@@ -14031,6 +14035,29 @@
     "setting": {
       "auto": "Recuperar automáticamente los paneles detenidos",
       "auto-hint": "Un panel que se detiene se recupera y se le pide que continúe. Se te avisa cuando uno te necesita."
+    }
+  },
+  "paneCliSwitch": {
+    "menu": "Cambiar de CLI…",
+    "title": "Cambiar de CLI · {name}",
+    "current": "Ahora: {agent}",
+    "how": "{agent} continúa en el mismo pane con el trabajo reciente traspasado. Los chats, las programaciones y los mensajes en espera se quedan en este pane. Si {agent} no se inicia, se retoma la conversación anterior.",
+    "failed": "No se pudieron cargar las CLI disponibles.",
+    "restored": "No se pudo cambiar ({reason}); se volvió a {agent}.",
+    "refused": "No se puede cambiar: {reason}",
+    "reason": {
+      "busy": "el pane está ocupado; inténtalo de nuevo en un momento",
+      "spawn-failed": "el nuevo CLI no se inició",
+      "not-installed": "este CLI no está instalado en este equipo",
+      "same-cli": "el pane ya usa este CLI",
+      "unknown-account": "no se encontró la cuenta",
+      "in-progress": "este pane ya se está cambiando",
+      "not-open": "el pane aún no está abierto",
+      "locked": "el pane se está reconstruyendo; inténtalo en un momento",
+      "unsupported": "este tipo de pane no puede cambiar de CLI",
+      "gone": "el pane está cerrado",
+      "unknown-cli": "ese CLI no existe",
+      "generic": "el cambio no terminó"
     }
   }
 }

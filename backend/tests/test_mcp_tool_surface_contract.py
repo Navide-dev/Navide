@@ -56,6 +56,7 @@ MCP_TOOLS = [
     "cli_rescue_scan",
     "cli_send",
     "cli_send_and_wait",
+    "cli_set_cli",
     "cli_set_model",
     "cli_token_stats",
     "cli_usage",

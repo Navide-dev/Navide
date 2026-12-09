@@ -15637,6 +15637,12 @@ from . import commander_ws  # noqa: E402
 for _name, _commander_handler in commander_ws.HANDLERS.items():
     handler(_name)(_commander_handler)
 
+# In-place CLI switch from the pane menu and the commander page (0.2.55).
+from . import pane_cli_switch_ws  # noqa: E402
+
+for _name, _switch_handler in pane_cli_switch_ws.HANDLERS.items():
+    handler(_name)(_switch_handler)
+
 
 # ── Task routing (task_routing.*) ──────────────────────────────────────────
 from . import task_routing_ws  # noqa: E402

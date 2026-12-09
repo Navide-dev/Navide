@@ -60,8 +60,8 @@ describe('the restore funnel', () => {
     expect(restored).toContain('formerPaneIds: [saved.pane_id],')
   })
 
-  it('is one of exactly two spawn paths that do so (the other: rebuildPaneViaResume)', () => {
-    expect(appSource.match(/formerPaneIds: \[/g)).toHaveLength(2)
+  it('is one of exactly three spawn paths that do so (the others: rebuildPaneViaResume, switchPaneCli)', () => {
+    expect(appSource.match(/formerPaneIds: \[/g)).toHaveLength(3)
   })
 
   it('is what every restore call site goes through', () => {

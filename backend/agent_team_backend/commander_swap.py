@@ -78,12 +78,28 @@ def _accounts() -> list[dict[str, Any]]:
     return [a for a in out if a["id"]]
 
 
+def _missing_clis() -> set[str]:
+    """The CLIs this machine does not have: the + menu's PATH quick pass. One
+    not known either way yet ("unknown") is not missing."""
+    from . import onboarding_deps
+
+    deps = onboarding_deps.quick_status().get("deps") or []
+    return {str(d.get("id")) for d in deps if d.get("group") == "agent_cli" and d.get("status") == "missing"}
+
+
+def _agent_rows(labels: dict[str, str], missing: set[str]) -> list[dict[str, Any]]:
+    """The CLIs to offer, installed ones first, each with ``installed``."""
+    return [{"agent_key": k, "label": v, "installed": k not in missing}
+            for k, v in sorted(labels.items(), key=lambda kv: (kv[0] in missing, _AGENT_ORDER.get(kv[0], 99), kv[0]))]
+
+
 def preview(
     svc: CommanderService,
     commander_id: str,
     *,
     vendors: Callable[[], dict[str, str]] = _vendor_labels,
     accounts: Callable[[], list[dict[str, Any]]] = _accounts,
+    missing: Callable[[], set[str]] = _missing_clis,
 ) -> dict[str, Any]:
     """What a swap carries over and what it leaves behind."""
     c = svc.store.get(commander_id)
@@ -110,8 +126,7 @@ def preview(
         },
         "left_behind": left_behind,
         "body_live": body is not None and svc._pane(body.pane_id) is not None,
-        "agents": [{"agent_key": k, "label": v}
-                   for k, v in sorted(vendors().items(), key=lambda kv: (_AGENT_ORDER.get(kv[0], 99), kv[0]))],
+        "agents": _agent_rows(vendors(), missing()),
         "accounts": accounts(),
     }
 

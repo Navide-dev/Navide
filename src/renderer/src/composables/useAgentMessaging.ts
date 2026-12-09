@@ -2320,6 +2320,12 @@ function queuedLocation(id: number): { paneId: string; q: number[]; index: numbe
  *  Shared by unqueue() and reserveIncoming(), which need the same answer to
  *  different questions ("may I remove this?" / "may I reserve this?") and must
  *  not be able to disagree about it. */
+/** A message is being typed into the pane right now (pumpPane or a hook drain
+ *  holds it). Stopping the CLI then could lose it. */
+function isDelivering(paneId: string): boolean {
+  return delivering.has(paneId)
+}
+
 function heldInFlight(loc: { paneId: string; index: number }): boolean {
   return loc.index === 0 && delivering.has(loc.paneId)
 }
@@ -2620,6 +2626,7 @@ export function useAgentMessaging() {
     unregisterPane,
     handOverQueue,
     handOverFailed,
+    isDelivering,
     queuedCountFor,
     nameOf,
     paneIdOf,

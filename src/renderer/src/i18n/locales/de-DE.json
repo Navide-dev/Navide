@@ -13672,7 +13672,11 @@
       "cancel": "Abbrechen",
       "done": "Läuft jetzt mit {agent} in „{name}“.",
       "done-truncated": "Das Gedächtnis war lang; der vollständige Text wurde gespeichert, damit der neue Bereich ihn lesen kann.",
-      "retire-failed": "Der alte Bereich konnte nicht weggeräumt werden; schließen Sie ihn selbst, wenn Sie fertig sind."
+      "retire-failed": "Der alte Bereich konnte nicht weggeräumt werden; schließen Sie ihn selbst, wenn Sie fertig sind.",
+      "mode-inplace": "In diesem Bereich wechseln (empfohlen)",
+      "mode-new": "Neuen Bereich öffnen",
+      "how-text-inplace": "{agent} übernimmt im selben Bereich, mit der jüngsten Arbeit, Aufgabe und dem Gedächtnis als Übergabe. Chats und Zeitpläne bleiben, wo sie sind. Startet {agent} nicht, geht das bisherige Gespräch weiter.",
+      "done-inplace": "Jetzt mit {agent} im selben Bereich; die Arbeit wurde übergeben."
     },
     "create": {
       "title": "Navide bot erstellen",
@@ -14031,6 +14035,29 @@
     "setting": {
       "auto": "Angehaltene Bereiche automatisch zurückholen",
       "auto-hint": "Ein angehaltener Bereich wird zurückgeholt und gebeten weiterzumachen. Du wirst benachrichtigt, wenn einer dich braucht."
+    }
+  },
+  "paneCliSwitch": {
+    "menu": "CLI wechseln…",
+    "title": "CLI wechseln · {name}",
+    "current": "Aktuell: {agent}",
+    "how": "{agent} übernimmt im selben Bereich, mit der jüngsten Arbeit als Übergabe. Chats, Zeitpläne und wartende Nachrichten bleiben in diesem Bereich. Startet {agent} nicht, geht das bisherige Gespräch weiter.",
+    "failed": "Die verfügbaren CLIs konnten nicht geladen werden.",
+    "restored": "Der Wechsel hat nicht geklappt ({reason}); zurück bei {agent}.",
+    "refused": "Wechsel nicht möglich: {reason}",
+    "reason": {
+      "busy": "der Bereich ist beschäftigt; gleich noch einmal versuchen",
+      "spawn-failed": "das neue CLI ist nicht gestartet",
+      "not-installed": "dieses CLI ist auf diesem Computer nicht installiert",
+      "same-cli": "der Bereich nutzt dieses CLI bereits",
+      "unknown-account": "Konto nicht gefunden",
+      "in-progress": "dieser Bereich wird bereits gewechselt",
+      "not-open": "der Bereich ist noch nicht geöffnet",
+      "locked": "der Bereich wird neu aufgebaut; gleich noch einmal versuchen",
+      "unsupported": "diese Art Bereich kann das CLI nicht wechseln",
+      "gone": "der Bereich ist geschlossen",
+      "unknown-cli": "dieses CLI gibt es nicht",
+      "generic": "der Wechsel wurde nicht abgeschlossen"
     }
   }
 }
