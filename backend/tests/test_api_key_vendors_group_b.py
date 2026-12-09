@@ -48,11 +48,10 @@ def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vault: CredentialVaul
 
 
 @pytest.fixture
-def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def home(tmp_path: Path, set_home) -> Path:
     path = tmp_path / "user-home"
     path.mkdir()
-    monkeypatch.setenv("HOME", str(path))
-    return path
+    return set_home(path)
 
 
 @pytest.mark.parametrize(

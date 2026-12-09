@@ -6,6 +6,7 @@ take it from the pane's environment."""
 from __future__ import annotations
 
 import json
+import os
 import stat
 from pathlib import Path
 
@@ -48,10 +49,13 @@ def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vault: CredentialVaul
 
 
 @pytest.fixture
-def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, set_home) -> Path:
     path = tmp_path / "user-home"
     path.mkdir()
-    monkeypatch.setenv("HOME", str(path))
+    set_home(path)
+    if os.name == "nt":  # goose and hermes keep their files under %APPDATA% / %LOCALAPPDATA% there
+        monkeypatch.setenv("APPDATA", str(path / "AppData" / "Roaming"))
+        monkeypatch.setenv("LOCALAPPDATA", str(path / "AppData" / "Local"))
     monkeypatch.setenv("AGENT_TEAM_ISOLATED_HOME", "1")
     for name in ("OPENCLAW_STATE_DIR", "HERMES_HOME", "GOOSE_PATH_ROOT", "XDG_CONFIG_HOME"):
         monkeypatch.delenv(name, raising=False)
@@ -101,7 +105,8 @@ def test_an_mcode_key_pane_runs_on_a_config_of_its_own(store: CliProfilesStore, 
         "minimax_api": {"apiKey": PLAIN_KEY},
         "minimaxModelSource": "minimax_api_key",
     }
-    assert stat.S_IMODE((folder / "config.yaml").stat().st_mode) == 0o600
+    if os.name != "nt":  # NTFS has no mode bits; Windows protects the file with an owner-only ACL
+        assert stat.S_IMODE((folder / "config.yaml").stat().st_mode) == 0o600
     assert (folder / "auth").is_symlink() and (folder / "auth").resolve() == (real / "auth").resolve()
     assert PLAIN_KEY not in (real / "config.yaml").read_text(encoding="utf-8")
     assert PLAIN_KEY not in json.dumps(env)
@@ -205,7 +210,7 @@ def test_a_pi_xai_key_is_taken_for_xai(store: CliProfilesStore) -> None:
 
 
 def _goose_config(home: Path, provider: str) -> None:
-    folder = home / ".config" / "goose"
+    folder = home / "AppData" / "Roaming" / "Block" / "goose" / "config" if os.name == "nt" else home / ".config" / "goose"
     folder.mkdir(parents=True)
     (folder / "config.yaml").write_text(f"GOOSE_PROVIDER: {provider}\nGOOSE_MODEL: my-model\n", encoding="utf-8")
 
@@ -252,8 +257,9 @@ def test_openclaw_names_the_providers_a_stored_profile_wins_for(store: CliProfil
 
 
 def test_hermes_names_the_providers_its_env_file_sets(store: CliProfilesStore, home: Path) -> None:
-    (home / ".hermes").mkdir()
-    (home / ".hermes" / ".env").write_text("# keys\nexport OPENROUTER_API_KEY=\"x\"\nOTHER=1\n", encoding="utf-8")
+    hermes_home = home / "AppData" / "Local" / "hermes" if os.name == "nt" else home / ".hermes"
+    hermes_home.mkdir(parents=True)
+    (hermes_home / ".env").write_text("# keys\nexport OPENROUTER_API_KEY=\"x\"\nOTHER=1\n", encoding="utf-8")
     assert ak.delivery_view()["hermes"]["keyIgnoredScopes"] == ["openrouter"]
     key = ak.create("hermes", "a", PLAIN_KEY, scope="openai")
     assert ak.pane_env("hermes", key["id"]) == {"OPENAI_API_KEY": PLAIN_KEY}
