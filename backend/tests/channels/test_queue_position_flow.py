@@ -5,6 +5,7 @@ of anyone's messages (agents included) is said once."""
 from __future__ import annotations
 
 from agent_team_backend.channels import manager as mgr_mod
+from agent_team_backend.channels.base import ChannelSendError
 from agent_team_backend.channels.manager import MSG_BACKLOG, MSG_RECEIVED_BUSY
 from agent_team_backend.channels.notices import text as notice_text
 
@@ -52,3 +53,24 @@ async def test_backlog_counts_the_whole_queue_not_only_chat_messages(env: Env) -
     notice = MSG_BACKLOG.format(name="指揮", n=total)
     await _until(lambda: notice in env.tg.texts())
     assert env.tg.texts().count(notice) == 1
+
+
+async def test_a_rate_limited_status_edit_waits_as_asked_and_goes_through(env: Env) -> None:
+    env.fake.states["pane-1"] = BUSY
+    env.fake.verdicts["k1"] = _queued({"key": "behind", "n": 2, "queued": 3})
+    await env.inbound("while busy")
+    status_id = str(len(env.tg.sent))
+    real_edit = env.tg.edit_text
+    tries: list[str] = []
+
+    async def rate_limited_first(loc, message_id, text):  # noqa: ANN001
+        tries.append(text)
+        if len(tries) % 2:
+            raise ChannelSendError("rate limited", retryable=True, retry_after=0.01)
+        await real_edit(loc, message_id, text)
+
+    env.tg.edit_text = rate_limited_first
+    env.fake.verdicts["k1"] = _queued({"key": "behind", "n": 1, "queued": 2})
+    moved = notice_text("zh-TW", "queued_at", n=2, m=1)
+    await _until(lambda: (status_id, moved) in env.tg.edits)
+    assert env.m._pending["pane-1"].status_failures == 0

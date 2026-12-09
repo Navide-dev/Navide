@@ -738,9 +738,10 @@ describe('useAgentMessaging', () => {
           await flush()
         }
         expect(delivered).toHaveLength(3)
-        expect(delivered[0].text).not.toContain(EXTERNAL_CONTENT_START)
-        expect(delivered[1].text).toContain(LAST_OUTPUT_REPLY_HINT.slice(0, 20))
-        expect(delivered[2].text).toContain(EXTERNAL_CONTENT_START)
+        // The chat message takes the user lane, ahead of the other two.
+        expect(delivered[0].text).toContain(EXTERNAL_CONTENT_START)
+        expect(delivered[1].text).not.toContain(EXTERNAL_CONTENT_START)
+        expect(delivered[2].text).toContain(LAST_OUTPUT_REPLY_HINT.slice(0, 20))
         for (const d of delivered) expect(d.text).toContain(RESTORED_DELIVERY_NOTE)
       })
 

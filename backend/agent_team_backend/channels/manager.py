@@ -42,7 +42,8 @@ from ..db_executor import run_in_db_thread
 from .mirror import (
     CHILD_SUMMARY_CHARS, SRC_LOCAL, Mirror, chat_text, normalize_verbosity, result_text, source_chat, status_word, summarize,
 )
-from .base import ChannelAdapter, InboundMessage, Location, MediaTooLarge, is_shared_sender
+from .base import (RETRY_AFTER_CAP_S, ChannelAdapter, ChannelSendError, InboundMessage, Location, MediaTooLarge,
+                   is_shared_sender)
 from .pairing import LinkInvites, SenderGate, normalize_code, parse_link_code
 from .registry import PLATFORMS, all_platforms, is_plugin_platform, load_module, plugin_platform
 from .store import DEFAULT_ACCOUNT, DEFAULT_VERBOSITY, VERBOSITIES, Binding, ChannelStore
@@ -5509,11 +5510,22 @@ class ChannelManager:
         if not force and now - pending.last_edit < STATUS_EDIT_MIN_INTERVAL_S:
             return
         pending.last_edit = now
-        try:
-            await adapter.edit_text(pending.loc, pending.status_id, text)
-            pending.status_failures = 0
-        except Exception:  # noqa: BLE001
-            pending.status_failures += 1
+        for _attempt in range(2):
+            try:
+                await adapter.edit_text(pending.loc, pending.status_id, text)
+                pending.status_failures = 0
+                return
+            except ChannelSendError as exc:
+                # A rate limit is not a broken status message: wait as asked, then try again.
+                if exc.retry_after is not None and _attempt == 0:
+                    await asyncio.sleep(min(max(exc.retry_after, 0.0), RETRY_AFTER_CAP_S))
+                    continue
+                if exc.retry_after is None:
+                    pending.status_failures += 1
+                return
+            except Exception:  # noqa: BLE001
+                pending.status_failures += 1
+                return
 
     async def _check_awaiting(self, adapter: ChannelAdapter, pane_id: str, pending: _Pending) -> None:
         state = self._seams.pane_state(pane_id)

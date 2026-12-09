@@ -598,6 +598,11 @@ const prefills = new Set<number>()
  *  the front of a pane's queue, behind only the message already going in.
  *  Cleared when the message settles (ackInbound). */
 const userLane = new Set<number>()
+/** User-lane messages a pane has taken in a row while an agent message waited;
+ *  at USER_LANE_BURST the next
+ *  agent message goes first, so a chat forwarding a flood cannot starve it. */
+const userStreak = new Map<string, number>()
+const USER_LANE_BURST = 5
 /** One side's message, as the loop guard remembers it. */
 interface LoopTurn { side: string; words: Set<string>; at: number }
 /** Loop-guard state per unordered pair; see LOOP_ECHO_THRESHOLD. */
@@ -1084,7 +1089,10 @@ function requeueRestored(paneId: string, m: AgentMessage): void {
   }
   deps?.persistUpdate?.([{ uid: m.uid, status: 'queued' }])
   const q = queues.get(paneId) ?? []
-  q.push(m.id)
+  // A person's chat message keeps its place ahead of agent messages across a
+  // restart, as it had before it.
+  if (external && isChannelTarget(m.from)) enqueueUserLane(paneId, q, m.id)
+  else q.push(m.id)
   queues.set(paneId, q)
 }
 
@@ -1527,12 +1535,22 @@ function acceptRemoteMessage(args: {
 function enqueueUserLane(paneId: string, q: number[], id: number): void {
   let at = 0
   const head = q[0]
-  if (head !== undefined && (delivering.has(paneId) || isReadReserved(head) || findMessage(head)?.status !== 'queued')) {
+  if (head !== undefined && (delivering.has(paneId) || isReadReserved(head) || findMessage(head)?.status !== 'queued'
+    // An agent message let through after a burst keeps its turn (yieldToAgent).
+    || ((userStreak.get(paneId) ?? 0) >= USER_LANE_BURST && !userLane.has(head)))) {
     at = 1
   }
   while (at < q.length && userLane.has(q[at])) at++
   q.splice(at, 0, id)
   userLane.add(id)
+}
+
+/** After USER_LANE_BURST user-lane messages in a row, bring the first agent
+ *  message to the head so it goes in next. */
+function yieldToAgent(paneId: string, q: number[]): void {
+  if ((userStreak.get(paneId) ?? 0) < USER_LANE_BURST || !userLane.has(q[0])) return
+  const i = q.findIndex((id) => !userLane.has(id))
+  if (i > 0) q.unshift(...q.splice(i, 1))
 }
 
 /**
@@ -1784,6 +1802,7 @@ async function pumpPane(paneId: string): Promise<void> {
   // it can go out first either, so the whole pane waits — bounded by
   // expireReadReservations().
   if (isReadReserved(q[0])) return
+  yieldToAgent(paneId, q)
   // A push channel answers to its own gates, which the caller has already
   // applied — so a pane it accepts needs no second opinion from the typed
   // path's gate, which is exactly what makes a message reach a pane someone is
@@ -1811,6 +1830,10 @@ async function pumpPane(paneId: string): Promise<void> {
     return
   }
   delivering.add(paneId)
+  // Counts only while an agent message waits: a burst with none behind it
+  // owes nobody a turn.
+  if (userLane.has(id) && q.some((x) => !userLane.has(x))) userStreak.set(paneId, (userStreak.get(paneId) ?? 0) + 1)
+  else userStreak.delete(paneId)
   msg.status = 'delivering'
   deps.persistUpdate?.([{ uid: msg.uid, status: 'delivering' }])
   let ackOk = false
@@ -2514,6 +2537,7 @@ export function _resetMessagingForTest(): void {
   correlations.clear()
   readReserved.clear()
   userLane.clear()
+  userStreak.clear()
   pushUnclearCount.clear()
   pushLost.clear()
   pushAttempts = 0

@@ -4,6 +4,7 @@ import {
   _resetMessagingForTest,
   type MessageHold,
   type MessagingDeps,
+  type PersistedMessageRow,
 } from '../useAgentMessaging'
 
 /**
@@ -58,8 +59,8 @@ describe('useAgentMessaging — user lane', () => {
   }
 
   /** Let the pane take every queued message, one per pump. */
-  async function drain(): Promise<string[]> {
-    idlePanes.add('p2')
+  async function drain(paneId = 'p2'): Promise<string[]> {
+    idlePanes.add(paneId)
     for (let i = 0; i < 20; i++) {
       m.pump()
       await flush()
@@ -110,6 +111,38 @@ describe('useAgentMessaging — user lane', () => {
     await flush()
 
     expect(await drain()).toEqual(['agent-0', 'user-1', 'agent-1', 'agent-2'])
+  })
+
+  it('lets one agent message in after five user messages in a row', async () => {
+    agent(1)
+    agent(2)
+    for (let n = 1; n <= 7; n++) user(n)
+
+    expect(await drain()).toEqual([
+      'user-1', 'user-2', 'user-3', 'user-4', 'user-5', 'agent-1', 'user-6', 'user-7', 'agent-2',
+    ])
+  })
+
+  it('keeps a chat message ahead of agent messages across an App restart', async () => {
+    const row = (uid: string, sender: string, content: string, flags: string): PersistedMessageRow => ({
+      uid,
+      created_at: 1_000_000 - 60_000,
+      status: 'queued',
+      sender,
+      recipient: 'restored',
+      content,
+      recipient_workspace: '/w',
+      correlation_id: `k:${uid}`,
+      envelope_flags: flags,
+    })
+    m.hydrateLog([
+      row('o:1', 'HelperCTO', 'agent-1', 'routed'),
+      row('o:2', 'HelperCTO', 'agent-2', 'routed'),
+      row('o:3', 'telegram:neil', 'user-1', 'routed external'),
+    ])
+    m.registerPane('p3', 'claude', 'restored', '/w')
+
+    expect(await drain('p3')).toEqual(['user-1', 'agent-1', 'agent-2'])
   })
 
   it('reports a user message moving up the queue, so the chat can be told', () => {
