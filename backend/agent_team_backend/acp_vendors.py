@@ -26,6 +26,11 @@ class AcpLaunch:
     # Whether a session started in the terminal can be loaded in ACP and the
     # other way round. None = not established, so no "reopen in the other mode".
     session_shared_with_tui: bool | None = None
+    # The CLI's own install dependency, for a CLI that speaks ACP itself (no
+    # adapter): used only to find its executable on PATH, the way a terminal
+    # pane does. Never added to or removed from the install wizard here: the
+    # CLI's terminal declaration already lists it.
+    cli_dep: Dep | None = None
 
 
 #: The ui_settings key of Settings → CLI Agents → "ACP (experimental)". Off
