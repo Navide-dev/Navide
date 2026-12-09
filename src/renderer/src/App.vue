@@ -102,7 +102,7 @@ import { createMessageLogPersistence } from './composables/useMessageLogPersiste
 import type { ParsedAgentMessage } from './lib/agentMessaging'
 import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
-import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, isChannelTarget, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
 import type { InterruptedNotResumedReason } from './lib/agentMessaging'
 import {
   evaluateTurnSpawns,
@@ -255,7 +255,7 @@ import { notePaneRecordWrite, workspaceCheckGaveUp } from './lib/restoreDiagnost
 import { paneExitFault, type PaneExitFault } from './lib/paneExitFault'
 import { shellMissedCli } from './platform/terminal/lib/terminalLifecycle'
 import { paneStuckSince } from './lib/paneStuck'
-import { diagnosePane, missedMessageList, rescueAllowed, RESCUE_WINDOW_MS, screenSaysWorkDone, screenShowsCliExited, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
+import { diagnosePane, missedMessageList, rescueAllowed, RESCUE_MAX_ATTEMPTS, RESCUE_WINDOW_MS, screenSaysWorkDone, screenShowsCliExited, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
 import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
@@ -11703,7 +11703,11 @@ function paneMissedMessages(pane: ActivePane, now = Date.now()): MissedItem[] {
   return missedMessageList(mine
     .filter((m) => m.status === 'failed' && now - m.createdAt < RESCUE_MISSED_LOOKBACK_MS && !rescueHandedMessages.has(m.uid))
     .filter((m) => !waiting.has(`${m.from}\u0000${m.content.replace(/\s+/g, ' ').trim()}`))
-    .map((m) => ({ key: m.uid, from: m.from, text: m.content, at: m.createdAt, status: 'failed' as const })), now)
+    .map((m) => ({
+      key: m.uid, from: m.from, text: m.content, at: m.createdAt, status: 'failed' as const,
+      // No sending pane (a chat, a remote device, an MCP client) means outside content.
+      external: !m.fromAgent || isChannelTarget(m.from),
+    })), now)
 }
 
 async function paneRescueRow(pane: ActivePane): Promise<PaneRescueRow> {
@@ -11734,7 +11738,7 @@ function missedMessagesHandoff(items: readonly MissedItem[], resumed: boolean): 
   const lines = items.map((m, i) => {
     const when = new Date(m.at).toLocaleString()
     const flags = [m.stale ? t('rescue.handoff.stale') : '', m.count > 1 ? t('rescue.handoff.repeated', { count: m.count }) : ''].filter(Boolean).join(' ')
-    return `${i + 1}. [${when}] ${m.from}${flags ? ` ${flags}` : ''}\n${m.text}`
+    return `${i + 1}. [${when}] ${m.from}${flags ? ` ${flags}` : ''}\n${m.external ? fenceExternalContent(m.text) : m.text}`
   })
   const head = resumed ? [t('rescue.handoff.resumed')] : []
   if (items.length) head.push(t('rescue.handoff.intro', { count: items.length }))
@@ -11878,6 +11882,12 @@ async function sweepPanesForRescue(): Promise<void> {
           rescueAttempts.set(row.paneId, [...tries, now])
           seen.since = now
           const result = await rescuePane(row.paneId, 'auto')
+          if (result.reason === 'not-resumable') {
+            // No conversation to resume: trying again cannot help, and the
+            // failed record above already told the commander.
+            rescueAttempts.set(row.paneId, Array(RESCUE_MAX_ATTEMPTS).fill(now))
+            seen.told = true
+          }
           if (result.newPaneId) {
             rescueAttempts.set(result.newPaneId, rescueAttempts.get(row.paneId) ?? [])
             rescueAttempts.delete(row.paneId)

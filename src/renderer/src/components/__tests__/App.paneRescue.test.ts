@@ -22,6 +22,7 @@ const scan = block('async function scanPanesForRescue(', '\n}\n')
 const rescue = block('async function rescuePane(', '\n}\n')
 const watch = block('async function sweepPanesForRescue(', '\n}\n')
 const record = block('function recordPaneRescue(', '\n}\n')
+const handoff = block('function missedMessagesHandoff(', '\n}\n')
 
 describe('finding a stopped pane', () => {
   // 12-09 09:35, 發版準備-0255-續: the CLI exited after a message and the pane
@@ -97,8 +98,22 @@ describe('the rescue watch', () => {
     expect(watch).toContain("recordPaneRescue(pane, rescueOutcome(row, false, 'backed-off'), 'auto')")
   })
 
+  it('stops trying a pane that has no conversation to resume', () => {
+    expect(watch).toContain("result.reason === 'not-resumable'")
+    expect(watch).toContain('rescueAttempts.set(row.paneId, Array(RESCUE_MAX_ATTEMPTS).fill(now))')
+  })
+
   it('tells the user once per episode about what only they can settle', () => {
     expect(watch).toContain('!seen.told')
     expect(watch).toContain("row.suggestClose ? 'work-done' : 'needs-user'")
+  })
+})
+
+describe('handing over what a pane missed', () => {
+  // A chat's or an MCP client's words stay marked as outside content when they
+  // are repeated to the pane, as they were on first delivery.
+  it('fences a missed message that no pane of the user sent', () => {
+    expect(missed).toContain('external: !m.fromAgent || isChannelTarget(m.from)')
+    expect(handoff).toContain('m.external ? fenceExternalContent(m.text) : m.text')
   })
 })

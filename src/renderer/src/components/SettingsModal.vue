@@ -4644,20 +4644,6 @@ watch(activeTab, (tab) => {
                   />
                 </template>
               </SettingRow>
-              <SettingRow
-                data-settings-section="general-pane-rescue"
-                :title="$t('rescue.setting.auto')"
-                :description="$t('rescue.setting.auto-hint')"
-              >
-                <template #control>
-                  <ToggleSwitch
-                    v-model="paneRescueAutoModel"
-                    data-testid="pane-rescue-auto"
-                    :aria-label="$t('rescue.setting.auto')"
-                    @update:modelValue="onPaneRescueAutoChange"
-                  />
-                </template>
-              </SettingRow>
               <div v-if="quotaFailover.state.value" class="failover-caps" data-settings-section="general-quota-failover-caps">
                 <p v-if="quotaFailover.state.value.auditDegraded" class="failover-warn">
                   {{ $t('usage.failover-audit-degraded') }}
@@ -4685,6 +4671,20 @@ watch(activeTab, (tab) => {
                   </tbody>
                 </table>
               </div>
+              <SettingRow
+                data-settings-section="general-pane-rescue"
+                :title="$t('rescue.setting.auto')"
+                :description="$t('rescue.setting.auto-hint')"
+              >
+                <template #control>
+                  <ToggleSwitch
+                    v-model="paneRescueAutoModel"
+                    data-testid="pane-rescue-auto"
+                    :aria-label="$t('rescue.setting.auto')"
+                    @update:modelValue="onPaneRescueAutoChange"
+                  />
+                </template>
+              </SettingRow>
 
               <SettingRow
                 v-if="isDev"

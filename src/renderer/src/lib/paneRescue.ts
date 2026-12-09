@@ -87,6 +87,9 @@ export interface MissedMessage {
   text: string
   at: number
   status: 'failed' | 'queued'
+  /** From outside the user's own panes (a chat, a remote device, an MCP
+   *  client): handed over inside the external-content boundary. */
+  external?: boolean
 }
 
 export interface MissedItem extends MissedMessage {

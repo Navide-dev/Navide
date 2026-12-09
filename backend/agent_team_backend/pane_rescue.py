@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -145,6 +146,12 @@ async def _send_to_chats(text: str, pane_id: str, workspace_path: str) -> None:
     await manager._notify_pane_chats(text, pane_id, workspace_path, entry.spawned_by if entry is not None else "")
 
 
+# One notice per pane per gap: the watch already backs off, this keeps a
+# window that records in a loop from flooding the commander and the chats.
+NOTICE_GAP_S = 60.0
+_last_notice: dict[str, float] = {}
+
+
 async def record(entry: dict[str, Any]) -> dict[str, Any]:
     """Keep one rescue; tell the commander and chats when the watch ran it."""
     row = _clean(entry)
@@ -154,8 +161,12 @@ async def record(entry: dict[str, Any]) -> dict[str, Any]:
         log.warning("pane rescue: record not written", exc_info=True)
     if row["trigger"] != "auto":
         return row
-    text = notice_text(await _language(), row)
     pane_id = row["new_pane_id"] or row["pane_id"] or ""
+    now = time.monotonic()
+    if now - _last_notice.get(pane_id, -NOTICE_GAP_S) < NOTICE_GAP_S:
+        return row
+    _last_notice[pane_id] = now
+    text = notice_text(await _language(), row)
     for send in (_send_to_commander(pane_id, text), _send_to_chats(text, pane_id, row["workspace_path"] or "")):
         try:
             await send

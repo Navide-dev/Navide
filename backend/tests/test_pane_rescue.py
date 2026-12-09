@@ -26,6 +26,7 @@ def _data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(pane_rescue, "_send_to_commander", to_commander)
     monkeypatch.setattr(pane_rescue, "_send_to_chats", to_chats)
     monkeypatch.setattr(pane_rescue, "_language", lambda: _async("zh-TW"))
+    monkeypatch.setattr(pane_rescue, "_last_notice", {})
     return sent
 
 
@@ -64,6 +65,13 @@ def test_an_automatic_rescue_tells_the_commander_and_the_chats(_data_dir):
     assert len(_data_dir["commander"]) == 1 and len(_data_dir["chats"]) == 1
     text = _data_dir["chats"][0][1]
     assert "發版準備-0255-續" in text and "CLI 已退出" in text and "2" in text
+
+
+def test_one_pane_is_told_about_once_a_minute(_data_dir):
+    asyncio.run(pane_rescue.record(_entry()))
+    asyncio.run(pane_rescue.record(_entry()))
+    assert len(_data_dir["commander"]) == 1 and len(_data_dir["chats"]) == 1
+    assert len(pane_rescue.recent()) == 2
 
 
 def test_a_click_is_only_kept(_data_dir):
