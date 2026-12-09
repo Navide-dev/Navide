@@ -14052,6 +14052,7 @@
     "menu": "Changer de CLI…",
     "title": "Changer de CLI · {name}",
     "current": "Actuelle : {agent}",
+    "current-chip": "{label} (actuel)",
     "how": "{agent} prend le relais dans le même pane, avec le travail récent transmis. Les discussions, les planifications et les messages en attente restent dans ce pane. Si {agent} ne démarre pas, la conversation précédente reprend.",
     "failed": "Impossible de charger les CLI disponibles.",
     "restored": "Le changement n'a pas abouti ({reason}) ; retour à {agent}.",

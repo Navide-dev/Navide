@@ -14052,6 +14052,7 @@
     "menu": "CLI wechseln…",
     "title": "CLI wechseln · {name}",
     "current": "Aktuell: {agent}",
+    "current-chip": "{label} (aktuell)",
     "how": "{agent} übernimmt im selben Bereich, mit der jüngsten Arbeit als Übergabe. Chats, Zeitpläne und wartende Nachrichten bleiben in diesem Bereich. Startet {agent} nicht, geht das bisherige Gespräch weiter.",
     "failed": "Die verfügbaren CLIs konnten nicht geladen werden.",
     "restored": "Der Wechsel hat nicht geklappt ({reason}); zurück bei {agent}.",

@@ -14052,6 +14052,7 @@
     "menu": "切換 CLI…",
     "title": "切換 CLI · {name}",
     "current": "目前：{agent}",
+    "current-chip": "{label}（目前）",
     "how": "{agent} 會在同一個分格接手，最近的工作整理成交接給它；聊天室、排程與排隊中的訊息都留在這個分格。{agent} 沒有啟動時，會接回原本的對話。",
     "failed": "讀不到可切換的 CLI。",
     "restored": "沒有切換成功（{reason}），已接回原本的 {agent}。",

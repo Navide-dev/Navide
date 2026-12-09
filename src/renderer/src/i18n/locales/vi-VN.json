@@ -14052,6 +14052,7 @@
     "menu": "Đổi CLI…",
     "title": "Đổi CLI · {name}",
     "current": "Hiện tại: {agent}",
+    "current-chip": "{label} (hiện tại)",
     "how": "{agent} tiếp quản trong cùng pane, nhận bàn giao công việc gần đây. Trò chuyện, lịch và tin nhắn đang chờ vẫn ở pane này. Nếu {agent} không khởi động, cuộc trò chuyện cũ sẽ tiếp tục.",
     "failed": "Không tải được danh sách CLI.",
     "restored": "Không đổi được ({reason}); đã quay lại {agent}.",

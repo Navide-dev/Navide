@@ -14052,6 +14052,7 @@
     "menu": "Switch CLI…",
     "title": "Switch CLI · {name}",
     "current": "Now: {agent}",
+    "current-chip": "{label} (current)",
     "how": "{agent} takes over in the same pane, with the recent work handed over to it. Chats, schedules and waiting messages stay with this pane. If {agent} does not start, the previous conversation picks up again.",
     "failed": "Could not load the CLIs to switch to.",
     "restored": "The switch did not go through ({reason}); back on {agent}.",

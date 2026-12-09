@@ -14052,6 +14052,7 @@
     "menu": "CLI 전환…",
     "title": "CLI 전환 · {name}",
     "current": "현재: {agent}",
+    "current-chip": "{label} (현재)",
     "how": "{agent}이(가) 같은 pane에서 이어받으며 최근 작업을 인계받아요. 채팅, 일정, 대기 중인 메시지는 이 pane에 남아요. {agent}이(가) 시작되지 않으면 원래 대화를 다시 이어가요.",
     "failed": "전환할 CLI를 불러오지 못했어요.",
     "restored": "전환하지 못했어요({reason}). 원래의 {agent}(으)로 돌아왔어요.",
