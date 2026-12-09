@@ -11850,6 +11850,7 @@
     "pin-default-refused": "A conta Padrão integrada não tem pasta própria; por isso, não é possível fixar um pane nela. Mude primeiro para outra conta.",
     "pin-needs-dir-login": "Para fixar este pane em {account}, entre uma vez na própria pasta dela. O login foi aberto.",
     "pin-released": "{pane} esgotou a cota de {account} e agora continua na conta conectada.",
+    "account-substituted": "{pane}: {requested} não está conectado, então é executado em {account}.",
     "fix-children-title": "Fixar os subpanes em {account}?",
     "fix-children-body": "Os subpanes do Claude marcados reabrem na pasta própria de {account} e retomam a conversa. As trocas de conta não os movem mais. Os livres reabrem agora; os ocupados esperam o turno terminar e nunca são interrompidos.",
     "fix-children-parent-follows": "Este pane continua seguindo as trocas de conta.",

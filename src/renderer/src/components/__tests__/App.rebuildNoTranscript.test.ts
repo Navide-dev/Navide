@@ -58,6 +58,8 @@ function harness(sessionOnDisk: boolean | undefined) {
       return 'new'
     }),
     accountSpawnPin: (profileId: string) => profileId,
+    FOLLOW_SWITCH_AGENT: 'claude',
+    noteAccountPicked: vi.fn(),
     followDirSignedIn: () => true,
     rekeyLineage: vi.fn(),
     setPaneMuted: vi.fn(),

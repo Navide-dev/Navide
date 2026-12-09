@@ -4211,51 +4211,66 @@ async def cli_profiles_set_default(session: "Session", msg_id: str, msg_type: st
                 "warning": warning,
             })
         )
-    # The user switched by hand: any automatic proposal still pending for this
-    # agent is withdrawn and the failover epoch moves, so a stale proposal
-    # cannot commit against the account the user just chose. Publish this
-    # before profiles.changed so windows recognize a manual restart.
-    try:
-        await app.quota_failover.on_manual_switch(agent_key, profile_id)
-    except Exception:  # noqa: BLE001 — the switch itself succeeded and was answered
-        app.log.exception("quota_failover: manual switch hook failed")
-    await _audit_manual_switch(agent_key, current_id, profile_id, needs_login=login_reason is not None)
-    # `forced` is what makes every window restart its panes of this agent. A
-    # hot-swap agent's panes must never be restarted, so the flag stays False
-    # for them even when the caller passed force=true.
-    await _broadcast_profiles_changed(
-        "set_default",
-        agent_key=agent_key,
-        forced=agent_key not in HOT_SWAP_AGENTS and bool(payload.get("force")),
-        hot_switched_panes=hot_switched_panes,
-        unattended=bool(payload.get("unattended")),
-    )
-    # Read-only post-switch check (account_switch_verify): tell the user when
-    # the restored login turns out unable to sign in. Skipped when the reply
-    # already asked for a sign-in or the live login was adopted as-is.
-    if (agent_key == "claude" and agent_key not in quota_failover.CONFIG_DIR_SWITCH_AGENTS
-            and login_reason is None and not adopted):
-        _start_switch_login_check(agent_key, profile_id or DEFAULT_SLOT_ID)
-    # The usage badges read the active account's credentials — force the poller
-    # to re-fetch now so the badge reflects the switch immediately.
-    from .usage_service import service
-
-    if agent_key == "claude":
-        # A Claude read boots a whole CLI, so "immediately" is tens of seconds
-        # away. Announce the new active account and mark it as being read, or
-        # the badge sits on the outgoing account's numbers with no sign why.
-        # An account that has to sign in first gets the pointer but not the
-        # promise: "reading its quota" next to a login pane is a contradiction.
+    # Everything after the answer runs in its own task: a caller that hangs
+    # up right after the response (a one-shot WS client, a window reloading)
+    # gets this handler cancelled at its next await, and the forced broadcast
+    # below is what makes every window restart its panes. Lost, the panes
+    # stay on the outgoing account with nothing on screen (0.2.55 VM #30).
+    async def _after_switch() -> None:
+        # The user switched by hand: any automatic proposal still pending for this
+        # agent is withdrawn and the failover epoch moves, so a stale proposal
+        # cannot commit against the account the user just chose. Publish this
+        # before profiles.changed so windows recognize a manual restart.
         try:
-            await service.announce_claude_switch(profile_id, reading=login_reason is None)
-        except Exception:  # noqa: BLE001
-            # The switch itself already succeeded and was answered. Letting this
-            # escape would send a second, contradictory frame for a message the
-            # caller has resolved; the worst real cost is a badge that waits for
-            # the next poll, which is where it was before this announcement.
-            app.log.exception("usage: failed to announce the claude account switch")
-    else:
-        service.request_refresh()
+            await app.quota_failover.on_manual_switch(agent_key, profile_id)
+        except Exception:  # noqa: BLE001 — the switch itself succeeded and was answered
+            app.log.exception("quota_failover: manual switch hook failed")
+        await _audit_manual_switch(agent_key, current_id, profile_id, needs_login=login_reason is not None)
+        # `forced` is what makes every window restart its panes of this agent. A
+        # hot-swap agent's panes must never be restarted, so the flag stays False
+        # for them even when the caller passed force=true.
+        await _broadcast_profiles_changed(
+            "set_default",
+            agent_key=agent_key,
+            forced=agent_key not in HOT_SWAP_AGENTS and bool(payload.get("force")),
+            hot_switched_panes=hot_switched_panes,
+            unattended=bool(payload.get("unattended")),
+        )
+        # Read-only post-switch check (account_switch_verify): tell the user when
+        # the restored login turns out unable to sign in. Skipped when the reply
+        # already asked for a sign-in or the live login was adopted as-is.
+        if (agent_key == "claude" and agent_key not in quota_failover.CONFIG_DIR_SWITCH_AGENTS
+                and login_reason is None and not adopted):
+            _start_switch_login_check(agent_key, profile_id or DEFAULT_SLOT_ID)
+        # The usage badges read the active account's credentials — force the poller
+        # to re-fetch now so the badge reflects the switch immediately.
+        from .usage_service import service
+
+        if agent_key == "claude":
+            # A Claude read boots a whole CLI, so "immediately" is tens of seconds
+            # away. Announce the new active account and mark it as being read, or
+            # the badge sits on the outgoing account's numbers with no sign why.
+            # An account that has to sign in first gets the pointer but not the
+            # promise: "reading its quota" next to a login pane is a contradiction.
+            try:
+                await service.announce_claude_switch(profile_id, reading=login_reason is None)
+            except Exception:  # noqa: BLE001
+                # The switch itself already succeeded and was answered. Letting this
+                # escape would send a second, contradictory frame for a message the
+                # caller has resolved; the worst real cost is a badge that waits for
+                # the next poll, which is where it was before this announcement.
+                app.log.exception("usage: failed to announce the claude account switch")
+        else:
+            service.request_refresh()
+
+    async def _after_switch_logged() -> None:
+        # Nobody may be left to hear a failure: the answer went out already.
+        try:
+            await _after_switch()
+        except Exception:  # noqa: BLE001 — logged; the switch itself succeeded
+            app.log.exception("cli_profiles.set_default: the steps after the switch failed")
+
+    await _outlive_requester(_after_switch_logged())
 
 
 # ── Quota failover (quota_failover.*) ────────────────────────────────────────
@@ -10115,6 +10130,11 @@ async def _terminal_create_impl(
     account_dir_slot = ""
     account_dir_fixed = False
     resume_fallback_id = ""
+    # The account the window asked for and the one the pane really runs on:
+    # _claude_spawn_slot puts a pane whose pin has no signed-in dir on the
+    # active account, and the window must learn that (pane.account_resolved).
+    requested_account = str(metadata.get("profile_id") or "")
+    resolved_account = ""
     account_dir_unshared: list[str] = []
     if agent_key == "claude" and not login_profile_id and not payload.get("account_dir_login"):
         # Scheme A (plan fb667e): one login per account, in its own dir. The
@@ -10132,6 +10152,7 @@ async def _terminal_create_impl(
         env.update(dir_set)
         env_remove = list(env_remove or []) + dir_remove
         metadata["profile_id"] = claude_slot
+        resolved_account = "" if is_login else claude_slot
         if not claude_home:
             account_dir_slot = claude_slot
             metadata[ACCOUNT_DIR_METADATA_KEY] = claude_slot
@@ -11013,6 +11034,13 @@ async def _terminal_create_impl(
     navide_dirs = _skills_wiring.handed_dirs(agent_key, term.command)
     if navide_dirs:
         response_payload["navide_dirs"] = navide_dirs
+    if resolved_account:
+        await session.send_json(make_event("pane.account_resolved", {
+            "pane_id": term.pane_id,
+            "agent_key": agent_key,
+            "profile_id": resolved_account,
+            "requested_profile_id": requested_account,
+        }))
     await session.send_json(make_response(msg_id, msg_type, response_payload))
     if session.dead or transaction["cancelled"]:
         raise _TerminalCreateCancelled

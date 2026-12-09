@@ -121,6 +121,60 @@ async def test_a_target_dir_that_is_not_signed_in_asks_for_a_sign_in(h: Harness)
     assert _moves(h) == []
 
 
+@pytest.mark.asyncio
+async def test_switching_back_to_default_broadcasts_the_restart_when_the_caller_hangs_up(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """0.2.55 VM #30: switch to an account that is not signed in, then back to
+    the built-in default, from a client that closes right after the answer.
+    The disconnect cancels the handler task; the forced broadcast that makes
+    every window restart its panes must still go out, or the pane stays in
+    the other account's dir with nothing on screen."""
+    import asyncio
+
+    b = _account(h, signed_in=False)
+    s = h.session()
+    h.pane(s, "t1", "claude", "pane-1", pin=DEFAULT_SLOT_ID, credential_source="vault")
+    got = await _call(s, "cli_profiles.set_default",
+                      {"agent_key": "claude", "profile_id": b, "force": True})
+    assert got["ok"] and got["payload"]["needsLogin"] is True
+    assert h.store.list()["defaults"]["claude"] == b
+
+    answered = asyncio.Event()
+    release = asyncio.Event()
+    real_send = s.send_json
+
+    async def send_json(msg: dict) -> None:
+        await real_send(msg)
+        if msg.get("id") == "m1":
+            answered.set()
+
+    async def slow_audit(*args, **kwargs) -> None:
+        await release.wait()
+
+    monkeypatch.setattr(s, "send_json", send_json)
+    monkeypatch.setattr(ws_handlers, "_audit_manual_switch", slow_audit)
+    before = len(h.events_of("cli_profiles.changed"))
+    handler = ws_handlers.lookup("cli_profiles.set_default")
+    task = asyncio.create_task(handler(
+        s, "m1", "cli_profiles.set_default",
+        {"agent_key": "claude", "profile_id": None, "force": True},
+    ))
+    await asyncio.wait_for(answered.wait(), 5)
+    task.cancel()  # the client hung up: Session cancels its handler tasks
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    release.set()
+    for _ in range(50):
+        if len(h.events_of("cli_profiles.changed")) > before:
+            break
+        await asyncio.sleep(0.01)
+    changed = h.events_of("cli_profiles.changed")[before:]
+    assert changed, "the forced switch back was never broadcast"
+    assert changed[-1]["payload"]["forced"] is True
+    assert changed[-1]["payload"]["defaults"].get("claude") in (None, DEFAULT_SLOT_ID)
+
+
 # ── b. failover transaction ─────────────────────────────────────────────────
 
 async def _auto_incident(h: Harness, b: str) -> tuple[qf.Incident, qf.Transaction, Any]:

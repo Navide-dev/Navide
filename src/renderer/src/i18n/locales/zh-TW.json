@@ -11850,6 +11850,7 @@
     "pin-default-refused": "內建的 Default 帳號沒有自己的資料夾，無法固定。請先切換到其他帳號。",
     "pin-needs-dir-login": "要把這個分格固定在 {account}，需要先在它的帳號資料夾登入一次。已開啟登入視窗。",
     "pin-released": "{pane} 在 {account} 的額度用完，已改用目前登入的帳號繼續。",
+    "account-substituted": "{pane}：{requested} 尚未登入，改用 {account} 執行。",
     "fix-children-title": "把旗下子分格固定到 {account}？",
     "fix-children-body": "勾選的 Claude 子分格會在 {account} 自己的帳號資料夾重新開啟並接回對話，之後切換帳號時不會跟著換。閒置的立即重開；忙碌中的等這一輪跑完才重開，不會中斷。",
     "fix-children-parent-follows": "母分格本身仍跟隨帳號切換。",

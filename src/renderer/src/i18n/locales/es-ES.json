@@ -11850,6 +11850,7 @@
     "pin-default-refused": "La cuenta predeterminada integrada no tiene carpeta propia, así que no se puede fijar un pane a ella. Cambia primero a otra cuenta.",
     "pin-needs-dir-login": "Para fijar este pane a {account}, inicia sesión una vez dentro de su propia carpeta. Se ha abierto el inicio de sesión.",
     "pin-released": "{pane} agotó la cuota de {account} y ahora continúa con la cuenta con sesión iniciada.",
+    "account-substituted": "{pane}: {requested} no tiene la sesión iniciada, así que se ejecuta con {account}.",
     "fix-children-title": "¿Fijar los subpanes a {account}?",
     "fix-children-body": "Los subpanes de Claude marcados se vuelven a abrir en la carpeta propia de {account} y retoman su conversación. Los cambios de cuenta ya no los moverán. Los libres se abren ahora; los ocupados esperan a que termine su turno y nunca se interrumpen.",
     "fix-children-parent-follows": "Este pane sigue los cambios de cuenta.",

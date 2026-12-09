@@ -11850,6 +11850,7 @@
     "pin-default-refused": "組み込みの既定アカウントには専用フォルダーがないため、固定できません。先に別のアカウントに切り替えてください。",
     "pin-needs-dir-login": "このペインを {account} に固定するには、そのアカウントの専用フォルダーで一度サインインしてください。サインインを開きました。",
     "pin-released": "{pane} は {account} の使用量上限に達したため、現在ログイン中のアカウントで続行します。",
+    "account-substituted": "{pane}：{requested} はログインしていないため、{account} で実行しています。",
     "fix-children-title": "子ペインを {account} に固定しますか？",
     "fix-children-body": "チェックした Claude の子ペインは {account} の専用フォルダーで開き直し、会話を再開します。以後のアカウント切り替えでは移動しません。空いているものはすぐに、処理中のものはそのターンが終わってから開き直し、中断はしません。",
     "fix-children-parent-follows": "このペイン自体は引き続きアカウント切り替えに追従します。",

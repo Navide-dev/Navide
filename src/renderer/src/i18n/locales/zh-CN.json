@@ -11850,6 +11850,7 @@
     "pin-default-refused": "内置的 Default 账号没有自己的文件夹，无法固定。请先切换到其他账号。",
     "pin-needs-dir-login": "要把这个分格固定在 {account}，需要先在它的账号文件夹登录一次。已打开登录窗口。",
     "pin-released": "{pane} 在 {account} 的额度用完，已改用当前登录的账号继续。",
+    "account-substituted": "{pane}：{requested} 尚未登录，改用 {account} 运行。",
     "fix-children-title": "把旗下子分格固定到 {account}？",
     "fix-children-body": "勾选的 Claude 子分格会在 {account} 自己的账号文件夹重新打开并接回对话，之后切换账号时不会跟着换。空闲的立即重开；忙碌中的等这一轮跑完才重开，不会中断。",
     "fix-children-parent-follows": "母分格本身仍跟随账号切换。",
