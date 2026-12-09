@@ -24,13 +24,16 @@ def _pane(pane_id: str = "p1", agent_key: str = "claude", name: str = "Lead") ->
 
 
 class Window:
-    """ui.pane.setCli as the window answers it."""
+    """ui.pane.setCli and ui.pane.getStatus as the window answers them."""
 
     def __init__(self, result: dict[str, Any] | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
         self.result = result if result is not None else {"ok": True, "paneId": "p2"}
+        self.status: dict[str, Any] | None = {"status": "idle"}
 
     async def __call__(self, workspace: str, kind: str, **kw: Any) -> dict[str, Any]:
+        if kw.get("action") == "ui.pane.getStatus":
+            return {"ok": self.status is not None, "result": self.status}
         self.calls.append({"workspace": workspace, "kind": kind, **kw})
         return {"ok": True, "result": self.result}
 
@@ -55,7 +58,16 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "_ui_request", window)
     monkeypatch.setattr(pane_cli_switch, "_audit", lambda *a, **k: None)
     monkeypatch.setattr(pane_cli_switch, "_account_ok", lambda agent, acct: acct == "acct-codex")
-    yield SimpleNamespace(svc=svc, window=window, gathered=gathered, tmp=tmp_path)
+    monkeypatch.setattr(pane_cli_switch, "NOTE_SETTLE_S", 0)
+    asked: list[dict[str, Any]] = []
+    answer = {"value": {"ok": True, "source": "timeout", "reason": "never_started"}}
+
+    async def send_and_wait(to, text, ctx, timeout_s=60.0, pane_id="", reply_to=""):
+        asked.append({"to": to, "text": text, "timeout_s": timeout_s, "pane_id": pane_id})
+        return answer["value"]
+
+    monkeypatch.setattr(core, "cli_send_and_wait", send_and_wait)
+    yield SimpleNamespace(svc=svc, window=window, gathered=gathered, tmp=tmp_path, asked=asked, answer=answer)
     commander_service.configure(None)
 
 
@@ -77,7 +89,7 @@ def test_refusals_change_nothing(env, pane, agent, account, code):
 
 
 def test_switch_writes_the_handoff_then_asks_the_window(env):
-    out = _switch(_pane(), "codex", account_id="acct-codex", note="next: the PDF")
+    out = _switch(_pane(), "codex", account_id="acct-codex")
     assert out["ok"] is True and out["pane_id"] == "p2" and out["agent_key"] == "codex"
     assert "commander" not in out
     call = env.window.calls[0]
@@ -85,7 +97,6 @@ def test_switch_writes_the_handoff_then_asks_the_window(env):
     args = call["args"]
     assert args["paneId"] == "p1" and args["agentKey"] == "codex" and args["profileId"] == "acct-codex"
     assert "Claude Code to Codex" in args["kickoff"] and "ship it" in args["kickoff"]
-    assert "next: the PDF" in args["kickoff"]
     assert args["kickoff"].endswith(out["handoff_path"])
     assert len(args["kickoff"]) <= cli_handoff.KICKOFF_BUDGET
     assert env.gathered[0]["pane_id"] == "p1" and env.gathered[0]["commander_id"] == ""
@@ -128,3 +139,71 @@ def test_one_switch_per_pane_at_a_time(env):
     finally:
         pane_cli_switch._IN_FLIGHT.discard("p1")
     assert out["error_code"] == "switch-in-progress"
+
+
+NOTE = "Task: release report. Done: sections 1-3. Next: the PDF. Owe AWS指揮 a reply on the deploy."
+
+
+def _done(text: str) -> dict[str, Any]:
+    return {"ok": True, "source": "turn_complete", "idle": True, "last_activity": {"text": text}}
+
+
+def test_the_old_cli_is_asked_first_and_its_note_leads_the_kickoff(env):
+    env.answer["value"] = _done(NOTE)
+    out = _switch(_pane(), "codex")
+    assert out["ok"] is True and out["note"] == "written"
+    ask = env.asked[0]
+    assert ask["pane_id"] == "p1" and ask["timeout_s"] == pane_cli_switch.NOTE_TIMEOUT_S
+    assert "switch this pane to Codex" in ask["text"] and "credential" in ask["text"]
+    assert env.gathered[0]["note"] == NOTE
+    kickoff = env.window.calls[0]["args"]["kickoff"]
+    assert kickoff.index("Next: the PDF") < kickoff.index("ship it")
+
+
+@pytest.mark.parametrize("status,answer,why", [
+    ({"status": "idle", "usageLimitUntil": 9_999_999_999_999}, None, "quota"),
+    ({"status": "idle", "loginExpired": True}, None, "login"),
+    ({"status": "running"}, None, "busy"),
+    (None, None, "unreachable"),
+    ({"status": "idle"}, {"ok": True, "source": "timeout", "reason": "never_started"}, "timeout"),
+    ({"status": "idle"}, {"ok": True, "source": "not_delivered", "delivery_status": "queued"}, "timeout"),
+    ({"status": "idle"}, _done("OK."), "no-text"),
+])
+def test_without_a_note_the_switch_goes_on_with_navides_summary(env, status, answer, why):
+    env.window.status = status
+    if answer is not None:
+        env.answer["value"] = answer
+    out = _switch(_pane(), "codex")
+    assert out["ok"] is True and out["note"] == why
+    assert env.gathered[0]["note"] == ""
+    assert (env.asked != []) == (answer is not None)
+    assert "ship it" in env.window.calls[0]["args"]["kickoff"]
+
+
+def test_a_past_usage_limit_does_not_stop_the_ask(env):
+    env.window.status = {"status": "idle", "usageLimitUntil": 1000}
+    env.answer["value"] = _done(NOTE)
+    assert _switch(_pane(), "codex")["note"] == "written"
+
+
+def test_ask_old_false_skips_the_question(env):
+    out = _switch(_pane(), "codex", ask_old=False)
+    assert out["note"] == "skipped" and env.asked == []
+
+
+def test_the_request_itself_is_not_repeated_in_the_handoff(env, monkeypatch):
+    env.answer["value"] = _done(NOTE)
+    asked = pane_cli_switch.NOTE_PROMPT.format(new_label="Codex")
+
+    async def gather(**kw: Any) -> HandoffSources:
+        return HandoffSources(
+            name=kw["name"], old_label=kw["old_label"], new_label=kw["new_label"], note=kw["note"],
+            turns=[{"prompt": "ship it", "reply": "done"}, {"prompt": f"[from host]\n{asked}", "reply": NOTE}],
+            incoming=[{"sender": "host", "status": "delivered", "content": asked, "created_at": 1}],
+        )
+
+    monkeypatch.setattr(cli_handoff, "gather", gather)
+    kickoff = _switch(_pane(), "codex")["handoff_path"]
+    body = open(kickoff, encoding="utf-8").read()
+    assert body.count("Next: the PDF") == 1
+    assert "about to switch this pane" not in body

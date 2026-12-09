@@ -27,6 +27,25 @@ _TERMINAL = "terminal"
 #: Panes with a switch in flight; a second request is refused, not queued.
 _IN_FLIGHT: set[str] = set()
 
+#: How long the old CLI gets to write its own handoff before the switch goes
+#: on with Navide's summary alone.
+NOTE_TIMEOUT_S = 90.0
+#: A reply shorter than this is not a handoff (an error line, a refusal).
+NOTE_MIN_CHARS = 40
+#: After the old CLI's turn ends, the window's idle gate wants a short quiet
+#: spell before it lets the restart through.
+NOTE_SETTLE_S = 3.0
+#: Wait outcomes that mean the old CLI finished the turn it was asked for.
+_NOTE_DONE = frozenset({"turn_complete", "quiet_period", "ui_status"})
+
+NOTE_PROMPT = (
+    "Navide is about to switch this pane to {new_label}. The new CLI will not see this conversation, "
+    "so write it a handoff in under 300 words: the current task, progress so far, next steps, recent "
+    "decisions, the files that matter, and anything you still owe someone (messages to answer, work "
+    "promised). Do not include API keys, tokens, passwords or any other credential. Reply with the "
+    "handoff only; do not run tools or change files."
+)
+
 
 def _refusal(code: str, error: str, **extra: Any) -> dict[str, Any]:
     return {"ok": False, "error": error, "error_code": code, **extra}
@@ -39,6 +58,48 @@ def _account_ok(agent_key: str, account_id: str) -> bool:
     doc = app.cli_profiles_store.list()
     return any(str(row.get("id") or "") == account_id and str(row.get("agentKey") or "") == agent_key
                for row in doc.get("profiles") or [])
+
+
+async def request_note(pane: Any, new_label: str) -> tuple[str, str]:
+    """Ask the old CLI to write its own handoff. Returns (note, reason): the
+    note, or "" with why there is none — "quota" (its usage limit is hit),
+    "login" (signed out), "busy" (not idle), "timeout", "no-text" or
+    "unreachable". Never raises: the switch goes on with Navide's summary."""
+    from .commander_swap import _host_ctx
+    from .mcp_server import server as core
+
+    try:
+        reply = await core._ui_request(
+            pane.workspace_path, "invoke", caller=core._Caller(kind="host"), route_pane_id=pane.pane_id,
+            action="ui.pane.getStatus", args={"paneId": pane.pane_id},
+        )
+    except Exception:  # noqa: BLE001
+        return "", "unreachable"
+    status = (reply.get("result") or {}) if reply.get("ok") else {}
+    if not status:
+        return "", "unreachable"
+    until = status.get("usageLimitUntil")
+    if isinstance(until, (int, float)) and not isinstance(until, bool) and until > time.time() * 1000:
+        return "", "quota"
+    if status.get("loginExpired"):
+        return "", "login"
+    if status.get("status") != "idle":
+        return "", "busy"
+    try:
+        waited = await core.cli_send_and_wait(
+            "", NOTE_PROMPT.format(new_label=new_label), _host_ctx(), timeout_s=NOTE_TIMEOUT_S,
+            pane_id=pane.pane_id,
+        )
+    except Exception:  # noqa: BLE001
+        log.warning("set_cli: asking %s for a handoff failed", pane.pane_id, exc_info=True)
+        return "", "unreachable"
+    if not waited.get("ok") or waited.get("source") not in _NOTE_DONE:
+        return "", "timeout"
+    text = str((waited.get("last_activity") or {}).get("text") or "").strip()
+    if len(text) < NOTE_MIN_CHARS:
+        return "", "no-text"
+    await asyncio.sleep(NOTE_SETTLE_S)
+    return text, ""
 
 
 def _commander_part(commander_id: str, old_label: str, new_label: str) -> str:
@@ -86,12 +147,16 @@ def _audit(pane: Any, who: str, agent_key: str, *, source: str, refused: str = "
 
 
 async def switch_pane_cli(
-    pane: Any, agent_key: str, *, account_id: str = "", caller: Any, who: str, source: str, note: str = "",
+    pane: Any, agent_key: str, *, account_id: str = "", caller: Any, who: str, source: str,
+    ask_old: bool = True,
 ) -> dict[str, Any]:
     """Switch *pane* (a resolved registry entry) to *agent_key*, optionally
-    on *account_id* (a CLI account id, never a credential). Caller-side checks
-    (addressing, own pane) are the caller's. Returns {ok, target, pane_id,
-    agent_key, handoff_path, commander?} or {ok: false, error, error_code}."""
+    on *account_id* (a CLI account id, never a credential). With *ask_old*
+    the old CLI is first asked for its own handoff (request_note); without
+    one the switch goes on with Navide's summary alone, and `note` in the
+    answer says why. Caller-side checks (addressing, own pane) are the
+    caller's. Returns {ok, target, pane_id, agent_key, handoff_path, note,
+    commander?} or {ok: false, error, error_code}."""
     from .commander_swap import _vendor_labels
     from .mcp_server import server as core
 
@@ -117,12 +182,19 @@ async def switch_pane_cli(
         old_label = labels.get(pane.agent_key, pane.agent_key or "the previous CLI")
         new_label = labels[agent_key]
         commander_id = await asyncio.to_thread(commander_service.current().store.commander_of_body, pane.pane_id)
+        note, why = await request_note(pane, new_label) if ask_old else ("", "skipped")
         # Read now: the conversation log is found through the old pane's live
         # registration, which goes when its CLI stops.
         src = await cli_handoff.gather(
             pane_id=pane.pane_id, name=pane.name, workspace=pane.workspace_path, agent_key=pane.agent_key,
             old_label=old_label, new_label=new_label, commander_id=commander_id, note=note,
         )
+        if note:
+            # The request and its answer are in the log too; the note already
+            # carries the answer, so neither is repeated.
+            asked = NOTE_PROMPT.split("{new_label}")[0]
+            src.turns = [t for t in src.turns if asked not in str(t.get("prompt_full") or t.get("prompt") or "")]
+            src.incoming = [r for r in src.incoming if asked not in str(r.get("content") or "")]
         path = await asyncio.to_thread(cli_handoff.write_full, src, pane.pane_id)
         head = ""
         if commander_id:
@@ -151,7 +223,7 @@ async def switch_pane_cli(
                 log.exception("set_cli: commander %s did not follow pane %s", commander_id, new_pane_id)
         await asyncio.to_thread(_audit, pane, who, agent_key, source=source)
         answer: dict[str, Any] = {"ok": True, "target": target, "pane_id": new_pane_id, "agent_key": agent_key,
-                                  "handoff_path": str(path)}
+                                  "handoff_path": str(path), "note": "written" if note else why}
         if commander_id:
             answer["commander"] = commander_id
         return answer
