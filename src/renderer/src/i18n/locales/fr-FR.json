@@ -428,6 +428,7 @@
     "hold-settling": "En attente de la stabilisation de la cible",
     "hold-composer": "La zone de saisie contient encore le dernier envoi",
     "hold-model-switch": "Le pane cible est en train de changer de modèle",
+    "hold-quota": "Le pane cible n’a plus de quota ; le message part dès que le quota revient",
     "hold-pty-blocked": "Écrit : en attente de la lecture de son entrée par la cible",
     "hold-remote-ack": "Envoyé : en attente du compte rendu de la fenêtre cible",
     "hold-cancelling": "Retrait en cours : en attente de la réponse de la fenêtre cible",
@@ -1377,6 +1378,10 @@
         "general-quota-failover-loop": {
           "title": "Reprendre une boucle juste après le changement de compte quand le quota est épuisé",
           "summary": "Les panes en boucle changent de compte et continuent sans attendre la réinitialisation"
+        },
+        "general-quota-reset-resume": {
+          "title": "Reprendre quand le quota revient",
+          "summary": "Reprendre automatiquement à la réinitialisation du quota"
         },
         "general-account-follow-switch": {
           "title": "Déplacer les panes épinglés lors du changement de compte Claude",
@@ -9808,6 +9813,8 @@
     "failover-hint": "Ce que fait Navide quand un compte CLI épuise son quota : rien, lister les comptes possibles (par défaut) ou changer automatiquement, avec au moins 10 minutes d’intervalle.",
     "failover-loop-title": "Reprendre une boucle juste après le changement à l’épuisement du quota",
     "failover-loop-hint": "Quand un pane en Loop épuise son quota, passe à un compte qui en a encore et continue aussitôt ; nécessite « Changer automatiquement ».",
+    "quota-reset-resume-title": "Reprendre quand le quota revient",
+    "quota-reset-resume-hint": "Un pane arrêté par sa limite d’utilisation reprend sa tâche dès que la limite est réinitialisée.",
     "follow-switch-title": "Déplacer les panes épinglés lors d’un changement de compte Claude",
     "follow-switch-hint": "Lors d’un changement de compte, déplace vers le nouveau compte les panes Claude qui utilisent le dossier de connexion propre à un compte, en reprenant leurs conversations.",
     "failover-mode-off": "Désactivé",
@@ -13974,5 +13981,16 @@
       "too-many-categories": "Trop de catégories.",
       "generic": "Échec de l’enregistrement. Réessayez."
     }
+  },
+  "pane-check": {
+    "title": "{count} pane(s) ne sont pas revenus",
+    "separator": " : ",
+    "problem-exited": "la CLI s’est arrêtée et n’a pas pu être rouverte",
+    "problem-still-starting": "n’a jamais fini de démarrer",
+    "problem-account-dialog": "bloqué sur l’invite de compte",
+    "problem-limit-menu": "bloqué sur le menu de limite d’utilisation",
+    "problem-login-expired": "session expirée ; reconnectez-vous",
+    "problem-wrong-account": "pas sur le compte actuel",
+    "problem-queue-stuck": "les messages en attente ne passent pas"
   }
 }

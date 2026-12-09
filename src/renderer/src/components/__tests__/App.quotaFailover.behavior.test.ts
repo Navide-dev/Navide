@@ -34,6 +34,15 @@ const names = [
   'resumeLoopAfterFailover', 'loopResumesAfterFailover', 'verifiedHotSwitchedPanes',
   'leaveLimitMenuAfterSwitch',
 ]
+// App.vue names these helpers reach that the scopes below do not exercise
+// (G4 pane check, G6 resume after the quota reset).
+const appDefaults: Record<string, unknown> = {
+  schedulePaneRecoveryCheck: () => {},
+  resumeAfterQuotaReset: async () => {},
+  leaveLimitMenuOnly: async () => true,
+  limitMenuShown: () => false,
+}
+
 function appFunctions(names: string[], scope: Record<string, unknown>) {
   const selected = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ''))
   const missing = names.filter((name) => !selected.some((node) => (node as ts.FunctionDeclaration).name?.text === name))
@@ -41,7 +50,7 @@ function appFunctions(names: string[], scope: Record<string, unknown>) {
   const js = ts.transpileModule(selected.map((node) => node.getText(ast)).join('\n'), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
   }).outputText
-  return new Function(...Object.keys(scope), `${js}\nreturn { ${names.filter((name) => !missing.includes(name)).join(',')} }`)(...Object.values(scope)) as Record<string, (...args: any[]) => any>
+  return new Function(...Object.keys({ ...appDefaults, ...scope }), `${js}\nreturn { ${names.filter((name) => !missing.includes(name)).join(',')} }`)(...Object.values({ ...appDefaults, ...scope })) as Record<string, (...args: any[]) => any>
 }
 
 function backendHandler(event: string, scope: Record<string, unknown>) {
@@ -49,7 +58,7 @@ function backendHandler(event: string, scope: Record<string, unknown>) {
     node.expression.expression.getText(ast) === 'backend.on' && node.expression.arguments[0]?.getText(ast) === `'${event}'`) as ts.ExpressionStatement
   const callback = (registration.expression as ts.CallExpression).arguments[1]
   const js = ts.transpileModule(`const handler = ${callback.getText(ast)}`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
-  return new Function(...Object.keys(scope), `${js}\nreturn handler`)(...Object.values(scope)) as (payload: unknown) => void
+  return new Function(...Object.keys({ ...appDefaults, ...scope }), `${js}\nreturn handler`)(...Object.values({ ...appDefaults, ...scope })) as (payload: unknown) => void
 }
 
 function quotaCommitHandler(scope: Record<string, unknown>) {
@@ -58,7 +67,7 @@ function quotaCommitHandler(scope: Record<string, unknown>) {
   const hooks = (registration.expression as ts.CallExpression).arguments[1] as ts.ObjectLiteralExpression
   const callback = (hooks.properties.find((node) => node.name?.getText(ast) === 'onSwitchCommitted') as ts.PropertyAssignment).initializer
   const js = ts.transpileModule(`const handler = ${callback.getText(ast)}`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
-  return new Function(...Object.keys(scope), `${js}\nreturn handler`)(...Object.values(scope)) as (payload: unknown) => void
+  return new Function(...Object.keys({ ...appDefaults, ...scope }), `${js}\nreturn handler`)(...Object.values({ ...appDefaults, ...scope })) as (payload: unknown) => void
 }
 
 /** Scope for loopResumesAfterFailover: the opt-in setting and the policy. */

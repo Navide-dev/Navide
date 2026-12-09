@@ -428,6 +428,7 @@
     "hold-settling": "等待目标静置",
     "hold-composer": "输入框仍握着上一次推送的文字",
     "hold-model-switch": "目标分格正在切换模型",
+    "hold-quota": "目标分格的额度已用完，额度恢复后送出",
     "hold-pty-blocked": "已写入，等待目标读取输入",
     "hold-remote-ack": "已送出，等待对方窗口回报",
     "hold-cancelling": "撤回中，等待对方窗口回应",
@@ -1377,6 +1378,10 @@
         "general-quota-failover-loop": {
           "title": "循环遇到额度耗尽时，切换后立即继续",
           "summary": "跑循环的分格切换账号后直接继续，不等额度重置"
+        },
+        "general-quota-reset-resume": {
+          "title": "额度恢复后自动继续",
+          "summary": "额度重置后，停下的分格自动继续"
         },
         "general-account-follow-switch": {
           "title": "切换 Claude 账号时，固定账号的分格一起换",
@@ -9808,6 +9813,8 @@
     "failover-hint": "CLI 账号额度用完时 Navide 的做法：不处理、列出可切换的账号（默认），或自动切换（两次至少间隔 10 分钟）。",
     "failover-loop-title": "循环遇到额度耗尽时，切换后立即继续",
     "failover-loop-hint": "跑 loop 的分格额度用完时，切到还有额度的账号并立刻继续；需要选“自动切换”。",
+    "quota-reset-resume-title": "额度恢复后自动继续",
+    "quota-reset-resume-hint": "因额度用完而停下的分格，额度重置后会接着做原来的工作。",
     "follow-switch-title": "切换 Claude 账号时，固定账号的分格一起换",
     "follow-switch-hint": "切换账号时，把使用账号专属登录文件夹的 Claude 分格一并移到新账号并接续对话。",
     "failover-mode-off": "关闭",
@@ -13974,5 +13981,16 @@
       "too-many-categories": "类别太多。",
       "generic": "保存失败，请重试。"
     }
+  },
+  "pane-check": {
+    "title": "有 {count} 个分格没有接回",
+    "separator": "：",
+    "problem-exited": "CLI 已结束，重开失败",
+    "problem-still-starting": "一直没有启动完成",
+    "problem-account-dialog": "卡在账号选择画面",
+    "problem-limit-menu": "卡在额度用完的菜单",
+    "problem-login-expired": "登录已过期，请重新登录",
+    "problem-wrong-account": "没有换到当前的账号",
+    "problem-queue-stuck": "排队的消息发不进去"
   }
 }

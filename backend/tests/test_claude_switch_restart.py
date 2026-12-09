@@ -285,3 +285,42 @@ async def test_switch_interrupted_needs_a_pane_id_and_survives_a_failing_notice(
     got = await _call(h.session(), "cli_profiles.switch_interrupted",
                       {"pane_id": "pane-new", "agent_key": "claude"})
     assert got["ok"] and got["payload"] == {"ok": True, "told": 0}
+
+
+# ── e. panes.recovery_failed (G4, plan 0-2-55_72703f) ───────────────────────
+
+@pytest.mark.asyncio
+async def test_pane_recovery_failure_goes_to_the_workspaces_chats(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend import channels
+
+    told: list[tuple[str, str]] = []
+
+    class Manager:
+        async def notify_panes_not_recovered(self, text: str, workspace: str) -> int:
+            told.append((text, workspace))
+            return 1
+
+    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    got = await _call(h.session(), "panes.recovery_failed", {"text": "1 pane did not come back\nweb: exited",
+                                                             "workspace_path": "/ws/a"})
+    assert got["ok"] and got["payload"] == {"ok": True, "told": 1}
+    assert told == [("1 pane did not come back\nweb: exited", "/ws/a")]
+
+
+@pytest.mark.asyncio
+async def test_pane_recovery_failure_needs_text_and_survives_a_failing_notice(
+    h: Harness, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_team_backend import channels
+
+    class Manager:
+        async def notify_panes_not_recovered(self, text: str, workspace: str) -> int:
+            raise RuntimeError("chat down")
+
+    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    got = await _call(h.session(), "panes.recovery_failed", {"text": "  "})
+    assert not got["ok"] and got["error"]["code"] == "BAD_REQUEST"
+    got = await _call(h.session(), "panes.recovery_failed", {"text": "x" * 9000})
+    assert got["ok"] and got["payload"] == {"ok": True, "told": 0}

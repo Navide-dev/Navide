@@ -104,7 +104,7 @@ describe('nothing is typed into the dialog', () => {
     expect(branch).toContain('evidence.accountDialog = true')
     expect(branch).toContain("if (evidence) evidence.submit = 'unconfirmed'\n      return true")
     // The extra Enter of a collapsed paste asks too.
-    expect(inject).toContain('if (accountDialogUp() || await updatePromptInTheWay()) return false')
+    expect(inject).toContain('if (accountDialogUp() || limitMenuUp() || await updatePromptInTheWay()) return false')
   })
 
   it('holds a task typed into a resumed pane the same way', () => {
@@ -130,8 +130,8 @@ describe('nothing is typed into the dialog', () => {
   })
 
   it('puts a message it stopped back at the head of the queue', () => {
-    expect(deliver).toContain('if (!ok && outcome.accountDialog) {')
-    const branch = deliver.slice(deliver.indexOf('if (!ok && outcome.accountDialog) {'))
+    expect(deliver).toContain('if (!ok && (outcome.accountDialog || outcome.limitMenu)) {')
+    const branch = deliver.slice(deliver.indexOf('if (!ok && (outcome.accountDialog || outcome.limitMenu)) {'))
     expect(branch.slice(0, branch.indexOf('\n  }\n'))).toContain('return null')
   })
 })
@@ -147,5 +147,40 @@ describe('agents see the dialog and can answer it', () => {
     expect(sendKeys.indexOf('answerAccountMismatch(a.answer.option')).toBeLessThan(sendKeys.indexOf('resolveAnswerKeys({'))
     expect(sendKeys).toContain('if (answered.copied) noteAccountCopied(pane, from, mismatch.loggedInAs)')
     expect(sendKeys).toContain('startupPromptDeps(pane.agentKey, pane.id), copyOnAccountMismatch())')
+  })
+})
+
+// G5 (plan 0-2-55_72703f): Claude's "You've hit your limit" menu is numbered;
+// a queued message starting with "3" would pick "Switch to usage credits".
+describe('nothing is typed into the usage-limit menu', () => {
+  const deliveryGate = block('function deliveryHoldKey(', '\n}\n')
+
+  it('holds messages while the pane is out of quota or the menu is up', () => {
+    expect(deliveryGate).toContain('quotaHoldsMessages({')
+    expect(deliveryGate).toContain("return 'quota'")
+    // Only the message gate: the switch's own continue types past it.
+    expect(gate).not.toContain('quotaHoldsMessages(')
+  })
+
+  it('writes neither the text nor an Enter while it is on screen', () => {
+    const check = inject.indexOf('if (limitMenuUp()) {')
+    expect(check).toBeGreaterThan(-1)
+    expect(check).toBeLessThan(inject.indexOf('const ackPending = await sendChunks()'))
+    // Again right before the write, after clearLeftoverPrompt.
+    const send = inject.indexOf('const preBytes = cleanBytes()')
+    expect(inject.lastIndexOf('if (limitMenuUp()) {', send)).toBeGreaterThan(inject.lastIndexOf('await clearLeftoverPrompt({', send))
+    // No Enter into it; after one Enter went out, the message is not typed again.
+    const loop = inject.slice(inject.indexOf('for (let attempt = 1; attempt <= MAX_SUBMITS; attempt++) {'))
+    const menu = loop.indexOf('if (limitMenuUp()) {')
+    expect(menu).toBeGreaterThan(-1)
+    expect(menu).toBeLessThan(loop.indexOf("data: '\\r'"))
+    const branch = loop.slice(menu, loop.indexOf('if (await updatePromptInTheWay()) return false'))
+    expect(branch).toContain('if (attempt === 1) {')
+    expect(branch).toContain('evidence.limitMenu = true')
+    expect(branch).toContain("if (evidence) evidence.submit = 'unconfirmed'\n      return true")
+  })
+
+  it('puts a message it stopped back at the head of the queue', () => {
+    expect(deliver).toContain('if (!ok && (outcome.accountDialog || outcome.limitMenu)) {')
   })
 })

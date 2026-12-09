@@ -428,6 +428,7 @@
     "hold-settling": "Warten, bis sich das Ziel beruhigt",
     "hold-composer": "Das Eingabefeld enthält noch die letzte Übergabe",
     "hold-model-switch": "Der Zielbereich wechselt gerade sein Modell",
+    "hold-quota": "Der Zielbereich hat kein Kontingent mehr; die Nachricht geht raus, sobald es zurück ist",
     "hold-pty-blocked": "Geschrieben – warten, bis das Ziel seine Eingabe liest",
     "hold-remote-ack": "Gesendet – warten auf die Rückmeldung des Zielfensters",
     "hold-cancelling": "Wird zurückgezogen – warten auf die Antwort des Zielfensters",
@@ -1377,6 +1378,10 @@
         "general-quota-failover-loop": {
           "title": "Loop direkt nach dem Kontowechsel bei aufgebrauchtem Kontingent fortsetzen",
           "summary": "Bereiche im Loop wechseln das Konto und machen weiter, ohne auf das Zurücksetzen zu warten"
+        },
+        "general-quota-reset-resume": {
+          "title": "Weitermachen, wenn das Kontingent zurück ist",
+          "summary": "Nach dem Zurücksetzen des Kontingents automatisch weitermachen"
         },
         "general-account-follow-switch": {
           "title": "Angeheftete Bereiche beim Wechsel des Claude-Kontos mitnehmen",
@@ -9808,6 +9813,8 @@
     "failover-hint": "Was Navide tut, wenn einem CLI-Konto das Kontingent ausgeht: nichts, wechselbare Konten auflisten (Standard) oder automatisch wechseln, mit mindestens 10 Minuten Abstand.",
     "failover-loop-title": "Loop direkt nach dem Wechsel fortsetzen, wenn das Kontingent aufgebraucht ist",
     "failover-loop-hint": "Wenn einem Bereich mit Loop das Kontingent ausgeht, zu einem Konto mit Kontingent wechseln und sofort fortfahren; erfordert „Automatisch wechseln“.",
+    "quota-reset-resume-title": "Weitermachen, wenn das Kontingent zurück ist",
+    "quota-reset-resume-hint": "Ein Bereich, den sein Nutzungslimit gestoppt hat, setzt seine Aufgabe fort, sobald das Limit zurückgesetzt ist.",
     "follow-switch-title": "Angeheftete Bereiche beim Wechsel des Claude-Kontos mitnehmen",
     "follow-switch-hint": "Nimmt Claude-Bereiche, die den eigenen Anmeldeordner eines Kontos nutzen, beim Wechsel auf das neue Konto mit und setzt ihre Unterhaltungen fort.",
     "failover-mode-off": "Aus",
@@ -13974,5 +13981,16 @@
       "too-many-categories": "Zu viele Kategorien.",
       "generic": "Speichern fehlgeschlagen. Versuche es erneut."
     }
+  },
+  "pane-check": {
+    "title": "{count} Bereich(e) sind nicht zurückgekommen",
+    "separator": ": ",
+    "problem-exited": "die CLI wurde beendet und ließ sich nicht wieder öffnen",
+    "problem-still-starting": "ist nie fertig gestartet",
+    "problem-account-dialog": "hängt an der Kontoabfrage",
+    "problem-limit-menu": "hängt am Menü zum Nutzungslimit",
+    "problem-login-expired": "abgemeldet; bitte neu anmelden",
+    "problem-wrong-account": "nicht auf dem aktuellen Konto",
+    "problem-queue-stuck": "wartende Nachrichten kommen nicht an"
   }
 }

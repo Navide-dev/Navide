@@ -428,6 +428,7 @@
     "hold-settling": "Esperando a que el destino se calme",
     "hold-composer": "El cuadro de entrada aún contiene el último envío",
     "hold-model-switch": "El pane de destino está cambiando de modelo",
+    "hold-quota": "El pane de destino se quedó sin cuota; se envía cuando vuelva la cuota",
     "hold-pty-blocked": "Escrito: esperando a que el destino lea su entrada",
     "hold-remote-ack": "Enviado: esperando el informe de la ventana de destino",
     "hold-cancelling": "Retirando: esperando la respuesta de la ventana de destino",
@@ -1377,6 +1378,10 @@
         "general-quota-failover-loop": {
           "title": "Reanudar un loop justo después de cambiar al agotar la cuota",
           "summary": "Los panes con un loop cambian de cuenta y continúan sin esperar al restablecimiento"
+        },
+        "general-quota-reset-resume": {
+          "title": "Continuar cuando vuelva la cuota",
+          "summary": "Continuar automáticamente al restablecerse la cuota"
         },
         "general-account-follow-switch": {
           "title": "Mover los panes fijados al cambiar de cuenta de Claude",
@@ -9808,6 +9813,8 @@
     "failover-hint": "Qué hace Navide cuando una cuenta de CLI agota su cuota: nada, mostrar las cuentas a las que cambiar (predeterminado) o cambiar automáticamente, con al menos 10 minutos entre cambios.",
     "failover-loop-title": "Reanudar un loop justo después de cambiar cuando se agota la cuota",
     "failover-loop-hint": "Cuando un pane en loop agota la cuota, cambia a una cuenta con cuota y continúa de inmediato; requiere «Cambiar automáticamente».",
+    "quota-reset-resume-title": "Continuar cuando vuelva la cuota",
+    "quota-reset-resume-hint": "Un pane detenido por su límite de uso sigue con su tarea cuando el límite se restablece.",
     "follow-switch-title": "Mover los panes fijados al cambiar de cuenta de Claude",
     "follow-switch-hint": "Al cambiar de cuenta, mueve a la nueva cuenta los panes de Claude que usan la carpeta de inicio de sesión propia de una cuenta y reanuda sus conversaciones.",
     "failover-mode-off": "Desactivado",
@@ -13974,5 +13981,16 @@
       "too-many-categories": "Demasiadas categorías.",
       "generic": "No se pudo guardar. Inténtalo de nuevo."
     }
+  },
+  "pane-check": {
+    "title": "{count} pane(s) no volvieron",
+    "separator": ": ",
+    "problem-exited": "la CLI terminó y no se pudo reabrir",
+    "problem-still-starting": "no terminó de iniciarse",
+    "problem-account-dialog": "detenido en el aviso de cuenta",
+    "problem-limit-menu": "detenido en el menú de límite de uso",
+    "problem-login-expired": "la sesión caducó; vuelve a iniciar sesión",
+    "problem-wrong-account": "no está en la cuenta actual",
+    "problem-queue-stuck": "los mensajes en cola no entran"
   }
 }

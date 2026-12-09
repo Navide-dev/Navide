@@ -29,6 +29,7 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.settings-title', description: 'usage.settings-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.failover-title', description: 'usage.failover-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.failover-loop-title', description: 'usage.failover-loop-hint' },
+  { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.quota-reset-resume-title', description: 'usage.quota-reset-resume-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.follow-switch-title', description: 'usage.follow-switch-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'usage.settings-signing-title', description: 'usage.settings-signing-hint' },
   { tab: 'general', section: 'settings.section.general-behavior', title: 'settings.appearance.environment', description: 'settings.appearance.environment-hint' },

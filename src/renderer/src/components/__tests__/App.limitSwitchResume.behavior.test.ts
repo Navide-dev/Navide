@@ -19,11 +19,20 @@ function transpile(code: string): string {
   return ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
 }
 
+// App.vue names these helpers reach that the scopes below do not exercise
+// (G4 pane check, G6 resume after the quota reset).
+const appDefaults: Record<string, unknown> = {
+  schedulePaneRecoveryCheck: () => {},
+  resumeAfterQuotaReset: async () => {},
+  leaveLimitMenuOnly: async () => true,
+  limitMenuShown: () => false,
+}
+
 function appFunctions(names: string[], scope: Record<string, unknown>) {
   const selected = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ''))
   if (selected.length !== names.length) throw new Error('Missing App declaration')
   const js = transpile(selected.map((node) => node.getText(ast)).join('\n'))
-  return new Function(...Object.keys(scope), `${js}\nreturn { ${names.join(',')} }`)(...Object.values(scope)) as Record<string, (...args: any[]) => any>
+  return new Function(...Object.keys({ ...appDefaults, ...scope }), `${js}\nreturn { ${names.join(',')} }`)(...Object.values({ ...appDefaults, ...scope })) as Record<string, (...args: any[]) => any>
 }
 
 function backendHandler(event: string, scope: Record<string, unknown>) {
@@ -31,7 +40,7 @@ function backendHandler(event: string, scope: Record<string, unknown>) {
     node.expression.expression.getText(ast) === 'backend.on' && node.expression.arguments[0]?.getText(ast) === `'${event}'`) as ts.ExpressionStatement
   const callback = (registration.expression as ts.CallExpression).arguments[1]
   const js = transpile(`const handler = ${callback.getText(ast)}`)
-  return new Function(...Object.keys(scope), `${js}\nreturn handler`)(...Object.values(scope)) as (payload: unknown) => void
+  return new Function(...Object.keys({ ...appDefaults, ...scope }), `${js}\nreturn handler`)(...Object.values({ ...appDefaults, ...scope })) as (payload: unknown) => void
 }
 
 afterEach(() => {

@@ -428,6 +428,7 @@
     "hold-settling": "Aguardando o destino se estabilizar",
     "hold-composer": "A caixa de entrada ainda contém o último envio",
     "hold-model-switch": "O pane de destino está trocando de modelo",
+    "hold-quota": "O pane de destino ficou sem cota; a mensagem vai quando a cota voltar",
     "hold-pty-blocked": "Gravado – aguardando o destino ler a entrada",
     "hold-remote-ack": "Enviado – aguardando o retorno da janela de destino",
     "hold-cancelling": "Retirando – aguardando a resposta da janela de destino",
@@ -1377,6 +1378,10 @@
         "general-quota-failover-loop": {
           "title": "Retomar um loop logo após a troca quando a cota acaba",
           "summary": "Panes em loop trocam de conta e continuam sem esperar a redefinição"
+        },
+        "general-quota-reset-resume": {
+          "title": "Continuar quando a cota voltar",
+          "summary": "Continuar automaticamente quando a cota for redefinida"
         },
         "general-account-follow-switch": {
           "title": "Mover os panes fixados ao trocar de conta do Claude",
@@ -9808,6 +9813,8 @@
     "failover-hint": "O que o Navide faz quando uma conta de CLI esgota a cota: nada, listar contas para trocar (padrão) ou trocar automaticamente, com pelo menos 10 minutos entre trocas.",
     "failover-loop-title": "Retomar um loop logo após a troca quando a cota acaba",
     "failover-loop-hint": "Quando um pane em loop esgota a cota, troca para uma conta com cota e continua na hora; requer \"Trocar automaticamente\".",
+    "quota-reset-resume-title": "Continuar quando a cota voltar",
+    "quota-reset-resume-hint": "Um pane parado pelo limite de uso continua a tarefa quando o limite é redefinido.",
     "follow-switch-title": "Levar os panes fixados junto ao trocar de conta do Claude",
     "follow-switch-hint": "Ao trocar de conta, move para a nova conta os panes do Claude que usam a pasta de login própria de uma conta, retomando suas conversas.",
     "failover-mode-off": "Desativado",
@@ -13974,5 +13981,16 @@
       "too-many-categories": "Categorias demais.",
       "generic": "Não foi possível salvar. Tente de novo."
     }
+  },
+  "pane-check": {
+    "title": "{count} pane(s) não voltaram",
+    "separator": ": ",
+    "problem-exited": "a CLI terminou e não foi possível reabrir",
+    "problem-still-starting": "não terminou de iniciar",
+    "problem-account-dialog": "parado no aviso de conta",
+    "problem-limit-menu": "parado no menu de limite de uso",
+    "problem-login-expired": "a sessão expirou; entre de novo",
+    "problem-wrong-account": "não está na conta atual",
+    "problem-queue-stuck": "as mensagens na fila não entram"
   }
 }

@@ -3520,6 +3520,35 @@ async def cli_profiles_switch_interrupted(
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "told": told}))
 
 
+#: Longest pane-recovery notice passed on to the chats (Telegram caps a message at 4096).
+PANE_RECOVERY_NOTICE_MAX = 3500
+
+
+@handler("panes.recovery_failed")
+async def panes_recovery_failed(
+    session: "Session", msg_id: str, msg_type: str, payload: dict
+) -> None:
+    """A window could not bring some panes back after an account switch, a
+    restore or a backend restart (plan 0-2-55_72703f G4): pass its notice,
+    which names the panes and what is wrong, to the workspace's bound chats.
+    The window shows its own notice."""
+    from . import app
+    from .channels import get_manager
+
+    text = str(payload.get("text") or "").strip()[:PANE_RECOVERY_NOTICE_MAX]
+    if not text:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "text is required"))
+        return
+    told = 0
+    manager = get_manager()
+    if manager is not None:
+        try:
+            told = await manager.notify_panes_not_recovered(text, str(payload.get("workspace_path") or ""))
+        except Exception:  # noqa: BLE001 — a notice never fails the caller
+            app.log.exception("pane recovery: chat notice failed")
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "told": told}))
+
+
 @handler("cli_profiles.switch_resumed")
 async def cli_profiles_switch_resumed(
     session: "Session", msg_id: str, msg_type: str, payload: dict
