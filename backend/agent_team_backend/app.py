@@ -2844,7 +2844,18 @@ async def scan_session_history(
     spans = bool(getattr(reader, "activity_spans", False))
 
     def _events(path: Path, span: tuple[int, int] | None = None) -> list[Any]:
-        if span is None:
+        seed = getattr(reader, "history_seed_keys", None)
+        if span is None and seed:
+            # A watermarking reader reads one capped page per pass from its
+            # seed: pass again until the watermark stops moving.
+            seen = set(seed)
+            events = []
+            while True:
+                before_pass = set(seen)
+                events.extend(reader.parse_activity(path, seen))
+                if seen == before_pass:
+                    break
+        elif span is None:
             events = reader.parse_activity(path, set())
         else:
             events = reader.parse_activity(path, set(), span=span)
@@ -2962,6 +2973,13 @@ async def scan_session_history(
             raise FileNotFoundError(session_id)
         st = path.stat()
         key = (str(path), st.st_mtime_ns, st.st_size, session_id)
+        try:
+            # A SQLite store in WAL mode commits into its -wal file and leaves
+            # the db's own mtime and size untouched.
+            wal = path.with_name(path.name + "-wal").stat()
+            key = (*key, wal.st_mtime_ns, wal.st_size)
+        except OSError:
+            pass
         if spans:
             def page() -> dict[str, Any]:
                 end = st.st_size if before is None else max(0, min(int(before), st.st_size))

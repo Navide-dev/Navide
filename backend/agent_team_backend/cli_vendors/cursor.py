@@ -238,6 +238,9 @@ def cursor_project_hash(cwd: str) -> str:
 
 class CursorLogReader(LogReader):
     vendor: str = "cursor"
+    #: seen_keys that make parse_activity read the store from its first row
+    #: (a fresh set skips what is there as history): rich.history's read.
+    history_seed_keys: frozenset[str] = frozenset({_ACTIVITY_PREFIX + "0"})
 
     #: The log records no token usage, so there are no turns to cut.
     turns_method: str = "unsupported"
