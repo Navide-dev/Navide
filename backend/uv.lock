@@ -14,7 +14,7 @@ resolution-markers = [
 
 [[package]]
 name = "agent-team-backend"
-version = "0.2.54"
+version = "0.2.55"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
