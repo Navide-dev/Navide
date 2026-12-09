@@ -1,0 +1,142 @@
+/**
+ * Pane rescue (plan plan_c798c5): find the panes that stopped, say why, and
+ * pick what Navide does about it. G4's per-pane check (paneRecoveryCheck.ts)
+ * decides the switch-related problems; this adds the ones that happen at any
+ * time — an update menu, a trust prompt, a CLI that hangs mid-turn — and the
+ * calls a rescue has to make on top: what only the user can decide, what is
+ * worth waiting out, and which finished panes are better closed than revived.
+ * 12-09: ~30 panes across five commanders were brought back by hand.
+ *
+ * Kept free of App.vue state so the suite can drive it.
+ */
+
+import { paneProblems, remediesFor, type PaneCheckInput, type PaneProblem, type PaneRemedy } from './paneRecoveryCheck'
+
+export type RescueProblem = PaneProblem | 'update-prompt' | 'trust-folder' | 'hung-busy' | 'quota'
+
+export type RescueRemedy = PaneRemedy | 'skip-update' | 'accept-trust'
+
+export interface RescueInput extends PaneCheckInput {
+  /** False for a restore placeholder: no CLI behind it on purpose. */
+  realized: boolean
+  /** lib/updatePrompt's reading of the visible screen. */
+  updatePrompt: 'none' | 'known' | 'suspect'
+  /** A folder-trust prompt: for the pane's own workspace, or another folder. */
+  trustPrompt: 'none' | 'own-folder' | 'other-folder'
+  /** Out of quota and waiting for the reset (not a stale menu). */
+  quotaOut: boolean
+  /** lib/paneStuck: when a turn in flight went quiet, else null. */
+  hungSince: number | null
+  /** Commands or shells still run under the CLI. */
+  liveWork: boolean
+  /** Its last turn reported the work finished and nothing waits on it. */
+  taskDone: boolean
+}
+
+export interface RescueDiagnosis {
+  problems: RescueProblem[]
+  /** What Navide may do on its own, in order. */
+  remedies: RescueRemedy[]
+  /** Problems only the user can settle. */
+  needsUser: RescueProblem[]
+  /** Problems that clear on their own. */
+  waiting: RescueProblem[]
+  /** Finished work: closing beats reviving. Only ever a suggestion. */
+  suggestClose: boolean
+}
+
+const WAITING: ReadonlySet<RescueProblem> = new Set(['still-starting', 'quota'])
+
+export function diagnosePane(input: RescueInput): RescueDiagnosis {
+  const none: RescueDiagnosis = { problems: [], remedies: [], needsUser: [], waiting: [], suggestClose: false }
+  if (!input.realized) return none
+  const base = paneProblems(input)
+  const problems: RescueProblem[] = [...base]
+  const remedies: RescueRemedy[] = remediesFor(base)
+  const needsUser: RescueProblem[] = base.filter((p) => !WAITING.has(p) && remediesFor([p]).length === 0)
+  const alive = !base.includes('exited') && !base.includes('still-starting')
+  if (alive) {
+    if (input.updatePrompt !== 'none') {
+      problems.push('update-prompt')
+      if (input.updatePrompt === 'known') remedies.push('skip-update')
+      else needsUser.push('update-prompt')
+    }
+    if (input.trustPrompt !== 'none') {
+      problems.push('trust-folder')
+      if (input.trustPrompt === 'own-folder') remedies.push('accept-trust')
+      else needsUser.push('trust-folder')
+    }
+    if (input.quotaOut && !input.staleLimitMenu) problems.push('quota')
+    if (input.hungSince !== null) {
+      problems.push('hung-busy')
+      if (input.liveWork) needsUser.push('hung-busy')
+      else if (!remedies.includes('reopen')) remedies.push('reopen')
+    }
+  }
+  const waiting = problems.filter((p) => WAITING.has(p))
+  if (base.includes('exited') && input.taskDone && input.queued === 0 && !input.liveWork) {
+    return { problems, remedies: [], needsUser: [], waiting, suggestClose: true }
+  }
+  return { problems, remedies, needsUser, waiting, suggestClose: false }
+}
+
+/** A message that was meant for a stopped pane and did not go in. */
+export interface MissedMessage {
+  key: string
+  from: string
+  text: string
+  at: number
+  status: 'failed' | 'queued'
+}
+
+export interface MissedItem extends MissedMessage {
+  /** Copies of the same message from the same sender, this one included. */
+  count: number
+  /** Old enough that what it asked may no longer hold. */
+  stale: boolean
+}
+
+/** Older than this, a missed message is marked as possibly out of date. */
+export const MISSED_STALE_MS = 2 * 60 * 60_000
+
+const normalize = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+/** The missed messages, each once (the latest copy kept), oldest first. Old
+ *  ones are marked, never dropped: the pane decides what still applies. */
+export function missedMessageList(messages: readonly MissedMessage[], now: number): MissedItem[] {
+  const byKey = new Map<string, MissedItem>()
+  for (const msg of [...messages].sort((a, b) => a.at - b.at)) {
+    const id = `${msg.from}\u0000${normalize(msg.text)}`
+    const count = (byKey.get(id)?.count ?? 0) + 1
+    byKey.set(id, { ...msg, count, stale: now - msg.at > MISSED_STALE_MS })
+  }
+  return [...byKey.values()].sort((a, b) => a.at - b.at)
+}
+
+/** Automatic rescues of one pane within RESCUE_WINDOW_MS before Navide stops
+ *  trying and tells the user instead. */
+export const RESCUE_MAX_ATTEMPTS = 2
+export const RESCUE_WINDOW_MS = 30 * 60_000
+
+/** `attempts` are the times this pane was rescued automatically. */
+export function rescueAllowed(attempts: readonly number[], now: number): boolean {
+  return attempts.filter((at) => now - at < RESCUE_WINDOW_MS).length < RESCUE_MAX_ATTEMPTS
+}
+
+/** Claude Code's exit banner is the last thing on screen: the CLI is gone
+ *  though the pane's badge may still read waiting or running. 12-09 09:35:
+ *  發版準備-0255-續 exited after a message and read busy for 50 minutes. */
+export function screenShowsCliExited(tail: string): boolean {
+  const text = tail.replace(/\s+/g, ' ')
+  const at = text.lastIndexOf('Resume this session with')
+  if (at < 0) return false
+  // The banner, its session id, Navide's own exit line, at most a shell prompt.
+  return /^Resume this session with:? claude (?:--resume|-r) \S+(?: \[session\][^[]*?)*(?: [^\[]{0,60}[$%#❯>])? ?$/.test(text.slice(at))
+}
+
+/** The last turn on screen ended in a report back (the bare-line protocol's
+ *  closing line), so the work it was given is handed in. */
+export function screenSaysWorkDone(tail: string): boolean {
+  const end = tail.lastIndexOf('---MSG-END---')
+  return end >= 0 && !/\S/.test(tail.slice(end + '---MSG-END---'.length).replace(/Resume this session with:[^\n]*|\[session\][^\n]*|[─━│╭╮╰╯>❯?\s]/g, ''))
+}

@@ -1406,6 +1406,15 @@ const settingsSearchItems = computed<SettingsSearchItem[]>(() => [
     keywords: 'pinned pane account switch claude quota resume folder 固定 帳號 切換 額度 接回 資料夾',
   },
   {
+    id: 'general-pane-rescue',
+    tab: 'general',
+    section: 'general-pane-rescue',
+    title: t('rescue.setting.auto'),
+    group: t('settings.nav.group.general'),
+    summary: t('rescue.setting.auto-hint'),
+    keywords: 'pane stopped stuck exited rescue bring back health check 分格 停住 卡住 退出 急救 接回 健檢',
+  },
+  {
     id: 'accounts',
     tab: 'accounts',
     section: 'accounts',
@@ -1911,6 +1920,12 @@ function onQuotaResetResumeChange(): void {
 const accountFollowSwitchModel = ref(useAccountFollowSwitchFlag().value)
 function onAccountFollowSwitchChange(): void {
   setAccountFollowSwitch(accountFollowSwitchModel.value)
+}
+// The rescue watch (App.vue sweepPanesForRescue): stopped panes are brought
+// back on their own. Default on.
+const paneRescueAutoModel = ref(settingsGet<boolean>('agentTeam.paneRescue.auto', true) !== false)
+function onPaneRescueAutoChange(): void {
+  settingsSet('agentTeam.paneRescue.auto', paneRescueAutoModel.value)
 }
 interface FailoverCapabilityRow {
   agentKey: string
@@ -4626,6 +4641,20 @@ watch(activeTab, (tab) => {
                     data-testid="account-follow-switch"
                     :aria-label="$t('usage.follow-switch-title')"
                     @update:modelValue="onAccountFollowSwitchChange"
+                  />
+                </template>
+              </SettingRow>
+              <SettingRow
+                data-settings-section="general-pane-rescue"
+                :title="$t('rescue.setting.auto')"
+                :description="$t('rescue.setting.auto-hint')"
+              >
+                <template #control>
+                  <ToggleSwitch
+                    v-model="paneRescueAutoModel"
+                    data-testid="pane-rescue-auto"
+                    :aria-label="$t('rescue.setting.auto')"
+                    @update:modelValue="onPaneRescueAutoChange"
                   />
                 </template>
               </SettingRow>

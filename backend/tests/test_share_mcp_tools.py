@@ -102,6 +102,8 @@ ARENA_TOOLS = ["cli_multi_ask"]
 #: Registered after it: 0.2.54's settings tools (mcp_server/settings_tools.py).
 #: Registered after them: 0.2.55's cli_rebuild_pane (mcp_server/pane_rebuild_tool.py).
 REBUILD_TOOLS = ["cli_rebuild_pane"]
+#: Registered after it: 0.2.55's pane rescue tools (mcp_server/pane_rescue_tool.py).
+RESCUE_TOOLS = ["cli_rescue_scan", "cli_rescue_pane"]
 SETTINGS_TOOLS = ["settings_list", "settings_get", "settings_set", "settings_reset", "settings_request_status"]
 #: Tools the built-in Navide plugins install at startup (navide.plans, navide.skills,
 #: navide.shipped-log).
@@ -123,7 +125,7 @@ def test_the_existing_tools_are_exactly_mains_and_the_share_tools_come_after() -
     # onto the same server; those are left out by their known prefixes, and
     # anything else that is not main's must make this fail.
     tools = [t for t in _tools() if t["name"] in core or not t["name"].startswith(PLUGIN_PREFIXES)]
-    added = SHARE_TOOLS + MARKETPLACE_TOOLS + MARKETPLACE_REQUEST_TOOLS + ACCOUNT_TOOLS + FORM_TOOLS + TESTPLACE_TOOLS + LOCAL_PACKAGE_TOOLS + WINDOW_TOOLS + EVOLVE_RETRO_TOOLS + CHANNEL_TOOLS + RENAME_TOOLS + DEVELOPER_BACKEND_TOOLS + SET_MODEL_TOOLS + COMMANDER_TOOLS + GROUP_CHAT_TOOLS + ARENA_TOOLS + SETTINGS_TOOLS + REBUILD_TOOLS
+    added = SHARE_TOOLS + MARKETPLACE_TOOLS + MARKETPLACE_REQUEST_TOOLS + ACCOUNT_TOOLS + FORM_TOOLS + TESTPLACE_TOOLS + LOCAL_PACKAGE_TOOLS + WINDOW_TOOLS + EVOLVE_RETRO_TOOLS + CHANNEL_TOOLS + RENAME_TOOLS + DEVELOPER_BACKEND_TOOLS + SET_MODEL_TOOLS + COMMANDER_TOOLS + GROUP_CHAT_TOOLS + ARENA_TOOLS + SETTINGS_TOOLS + REBUILD_TOOLS + RESCUE_TOOLS
     existing = [t for t in tools if t["name"] not in added]
     assert json.loads(json.dumps(existing, sort_keys=True)) == baseline
     assert [t["name"] for t in tools[-len(added):]] == added

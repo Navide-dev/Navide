@@ -13986,5 +13986,51 @@
     "problem-login-expired": "登入已過期，請重新登入",
     "problem-wrong-account": "沒有換到目前的帳號",
     "problem-queue-stuck": "排隊的訊息送不進去"
+  },
+  "rescue": {
+    "menu": {
+      "open": "分格健檢"
+    },
+    "panel": {
+      "title": "分格健檢",
+      "checking": "檢查中…",
+      "check-again": "重新檢查",
+      "rescue-all": "全部接回（{count}）",
+      "all-fine": "沒有停住的分格。",
+      "show-pane": "顯示這個分格",
+      "missed": "{count} 則漏掉的訊息",
+      "work-done": "工作看起來已完成",
+      "keep": "接回",
+      "close": "關閉",
+      "rescue": "接回",
+      "rescuing": "接回中…",
+      "needs-you": "需要你處理",
+      "waiting": "會自己恢復",
+      "failed": "「{name}」沒有接回來"
+    },
+    "problem": {
+      "exited": "CLI 已退出",
+      "still-starting": "還在啟動",
+      "account-dialog": "帳號選單",
+      "limit-menu": "額度用完選單",
+      "login-expired": "登入過期",
+      "wrong-account": "帳號不對",
+      "queue-stuck": "訊息送不進去",
+      "update-prompt": "更新提示",
+      "trust-folder": "信任資料夾提示",
+      "hung-busy": "很久沒有輸出",
+      "quota": "額度用完，等重置"
+    },
+    "handoff": {
+      "resumed": "這個分格停住後已接回。請從中斷處繼續。",
+      "intro": "你停住期間有 {count} 則訊息沒送到，每則只列一次。動手前先確認每則是否仍然適用，已經處理過的請跳過。",
+      "stale": "（可能已過期）",
+      "repeated": "（送了 {count} 次）"
+    },
+    "list-separator": "、",
+    "setting": {
+      "auto": "自動接回停住的分格",
+      "auto-hint": "分格停住時自動接回並請它繼續；需要你處理時會通知你。"
+    }
   }
 }

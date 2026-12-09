@@ -52,6 +52,8 @@ MCP_TOOLS = [
     "cli_rebuild_pane",
     "cli_reclaim_agent",
     "cli_rename_pane",
+    "cli_rescue_pane",
+    "cli_rescue_scan",
     "cli_send",
     "cli_send_and_wait",
     "cli_set_model",

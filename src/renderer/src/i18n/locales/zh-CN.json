@@ -13986,5 +13986,51 @@
     "problem-login-expired": "登录已过期，请重新登录",
     "problem-wrong-account": "没有换到当前的账号",
     "problem-queue-stuck": "排队的消息发不进去"
+  },
+  "rescue": {
+    "menu": {
+      "open": "分格健康检查"
+    },
+    "panel": {
+      "title": "分格健康检查",
+      "checking": "检查中…",
+      "check-again": "重新检查",
+      "rescue-all": "全部接回（{count}）",
+      "all-fine": "没有停住的分格。",
+      "show-pane": "显示这个分格",
+      "missed": "{count} 条漏掉的消息",
+      "work-done": "工作看起来已完成",
+      "keep": "接回",
+      "close": "关闭",
+      "rescue": "接回",
+      "rescuing": "接回中…",
+      "needs-you": "需要你处理",
+      "waiting": "会自己恢复",
+      "failed": "“{name}”没有接回来"
+    },
+    "problem": {
+      "exited": "CLI 已退出",
+      "still-starting": "还在启动",
+      "account-dialog": "账号选单",
+      "limit-menu": "额度用完选单",
+      "login-expired": "登录过期",
+      "wrong-account": "账号不对",
+      "queue-stuck": "消息送不进去",
+      "update-prompt": "更新提示",
+      "trust-folder": "信任文件夹提示",
+      "hung-busy": "很久没有输出",
+      "quota": "额度用完，等重置"
+    },
+    "handoff": {
+      "resumed": "这个分格停住后已接回。请从中断处继续。",
+      "intro": "你停住期间有 {count} 条消息没送到，每条只列一次。动手前先确认每条是否仍然适用，已经处理过的请跳过。",
+      "stale": "（可能已过期）",
+      "repeated": "（发了 {count} 次）"
+    },
+    "list-separator": "、",
+    "setting": {
+      "auto": "自动接回停住的分格",
+      "auto-hint": "分格停住时自动接回并请它继续；需要你处理时会通知你。"
+    }
   }
 }

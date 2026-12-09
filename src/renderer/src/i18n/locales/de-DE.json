@@ -13986,5 +13986,51 @@
     "problem-login-expired": "abgemeldet; bitte neu anmelden",
     "problem-wrong-account": "nicht auf dem aktuellen Konto",
     "problem-queue-stuck": "wartende Nachrichten kommen nicht an"
+  },
+  "rescue": {
+    "menu": {
+      "open": "Bereichs-Check"
+    },
+    "panel": {
+      "title": "Bereichs-Check",
+      "checking": "Prüfe…",
+      "check-again": "Erneut prüfen",
+      "rescue-all": "Alle zurückholen ({count})",
+      "all-fine": "Kein Bereich ist angehalten.",
+      "show-pane": "Diesen Bereich zeigen",
+      "missed": "{count} verpasste Nachrichten",
+      "work-done": "Arbeit scheint fertig",
+      "keep": "Zurückholen",
+      "close": "Schließen",
+      "rescue": "Zurückholen",
+      "rescuing": "Wird zurückgeholt…",
+      "needs-you": "Braucht dich",
+      "waiting": "Erledigt sich selbst",
+      "failed": "{name} konnte nicht zurückgeholt werden"
+    },
+    "problem": {
+      "exited": "CLI wurde beendet",
+      "still-starting": "Startet noch",
+      "account-dialog": "Konto-Abfrage",
+      "limit-menu": "Menü zum Nutzungslimit",
+      "login-expired": "Anmeldung abgelaufen",
+      "wrong-account": "Falsches Konto",
+      "queue-stuck": "Nachrichten nicht zugestellt",
+      "update-prompt": "Update-Hinweis",
+      "trust-folder": "Ordner-Vertrauensabfrage",
+      "hung-busy": "Lange keine Ausgabe",
+      "quota": "Kontingent aufgebraucht, warte auf Zurücksetzung"
+    },
+    "handoff": {
+      "resumed": "Dieser Bereich war angehalten und wurde zurückgeholt. Mach dort weiter, wo du aufgehört hast.",
+      "intro": "{count} Nachrichten haben dich während des Stillstands nicht erreicht. Jede steht nur einmal da. Prüfe vor dem Handeln, ob sie noch gilt, und überspringe bereits Erledigtes.",
+      "stale": "(evtl. veraltet)",
+      "repeated": "({count}-mal gesendet)"
+    },
+    "list-separator": ", ",
+    "setting": {
+      "auto": "Angehaltene Bereiche automatisch zurückholen",
+      "auto-hint": "Ein angehaltener Bereich wird zurückgeholt und gebeten weiterzumachen. Du wirst benachrichtigt, wenn einer dich braucht."
+    }
   }
 }

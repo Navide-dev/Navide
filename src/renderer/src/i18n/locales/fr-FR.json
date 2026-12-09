@@ -13986,5 +13986,51 @@
     "problem-login-expired": "session expirée ; reconnectez-vous",
     "problem-wrong-account": "pas sur le compte actuel",
     "problem-queue-stuck": "les messages en attente ne passent pas"
+  },
+  "rescue": {
+    "menu": {
+      "open": "Bilan des panneaux"
+    },
+    "panel": {
+      "title": "Bilan des panneaux",
+      "checking": "Vérification…",
+      "check-again": "Vérifier à nouveau",
+      "rescue-all": "Tout relancer ({count})",
+      "all-fine": "Aucun panneau n’est arrêté.",
+      "show-pane": "Afficher ce panneau",
+      "missed": "{count} messages manqués",
+      "work-done": "Le travail semble terminé",
+      "keep": "Relancer",
+      "close": "Fermer",
+      "rescue": "Relancer",
+      "rescuing": "Relance…",
+      "needs-you": "Vous attend",
+      "waiting": "Se règle tout seul",
+      "failed": "Impossible de relancer {name}"
+    },
+    "problem": {
+      "exited": "La CLI s’est fermée",
+      "still-starting": "Démarrage en cours",
+      "account-dialog": "Invite de compte",
+      "limit-menu": "Menu de limite d’utilisation",
+      "login-expired": "Connexion expirée",
+      "wrong-account": "Mauvais compte",
+      "queue-stuck": "Messages non remis",
+      "update-prompt": "Invite de mise à jour",
+      "trust-folder": "Invite de confiance du dossier",
+      "hung-busy": "Aucune sortie depuis longtemps",
+      "quota": "Quota épuisé, en attente de réinitialisation"
+    },
+    "handoff": {
+      "resumed": "Ce panneau s’était arrêté et a été relancé. Reprenez là où vous vous étiez arrêté.",
+      "intro": "{count} messages ne vous sont pas parvenus pendant l’arrêt. Chacun n’apparaît qu’une fois. Avant d’agir, vérifiez que chacun est toujours d’actualité et ignorez ceux déjà traités.",
+      "stale": "(peut-être dépassé)",
+      "repeated": "(envoyé {count} fois)"
+    },
+    "list-separator": ", ",
+    "setting": {
+      "auto": "Relancer automatiquement les panneaux arrêtés",
+      "auto-hint": "Un panneau arrêté est relancé et invité à reprendre. Vous êtes prévenu quand l’un d’eux a besoin de vous."
+    }
   }
 }

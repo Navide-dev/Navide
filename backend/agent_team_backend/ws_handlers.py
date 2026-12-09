@@ -11492,6 +11492,16 @@ async def pane_reclaim_probe(session: "Session", msg_id: str, msg_type: str, pay
     await session.send_json(make_response(msg_id, msg_type, result))
 
 
+@handler("pane_rescue.record")
+async def pane_rescue_record(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """One rescue the window ran (plan_c798c5): kept, and told to the pane's
+    commander and chats when the window's own watch ran it (pane_rescue)."""
+    from . import pane_rescue
+
+    row = await pane_rescue.record(payload if isinstance(payload, dict) else {})
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "at": row["at"]}))
+
+
 @handler("terminal.kill")
 @outlives_requester
 async def terminal_kill(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:

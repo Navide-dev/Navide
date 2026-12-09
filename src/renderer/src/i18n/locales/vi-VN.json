@@ -13986,5 +13986,51 @@
     "problem-login-expired": "phiên đăng nhập đã hết hạn; hãy đăng nhập lại",
     "problem-wrong-account": "chưa chuyển sang tài khoản hiện tại",
     "problem-queue-stuck": "tin nhắn đang chờ không gửi vào được"
+  },
+  "rescue": {
+    "menu": {
+      "open": "Kiểm tra khung"
+    },
+    "panel": {
+      "title": "Kiểm tra khung",
+      "checking": "Đang kiểm tra…",
+      "check-again": "Kiểm tra lại",
+      "rescue-all": "Khôi phục tất cả ({count})",
+      "all-fine": "Không có khung nào bị dừng.",
+      "show-pane": "Hiện khung này",
+      "missed": "{count} tin nhắn bị lỡ",
+      "work-done": "Công việc có vẻ đã xong",
+      "keep": "Khôi phục",
+      "close": "Đóng",
+      "rescue": "Khôi phục",
+      "rescuing": "Đang khôi phục…",
+      "needs-you": "Cần bạn xử lý",
+      "waiting": "Sẽ tự hết",
+      "failed": "Không khôi phục được {name}"
+    },
+    "problem": {
+      "exited": "CLI đã thoát",
+      "still-starting": "Đang khởi động",
+      "account-dialog": "Hộp chọn tài khoản",
+      "limit-menu": "Menu giới hạn sử dụng",
+      "login-expired": "Đăng nhập hết hạn",
+      "wrong-account": "Sai tài khoản",
+      "queue-stuck": "Tin nhắn chưa gửi được",
+      "update-prompt": "Thông báo cập nhật",
+      "trust-folder": "Hỏi tin cậy thư mục",
+      "hung-busy": "Lâu không có đầu ra",
+      "quota": "Hết hạn mức, chờ đặt lại"
+    },
+    "handoff": {
+      "resumed": "Khung này đã dừng và vừa được khôi phục. Hãy tiếp tục từ chỗ đã dừng.",
+      "intro": "Trong lúc dừng, có {count} tin nhắn chưa đến được bạn. Mỗi tin chỉ liệt kê một lần. Trước khi làm, hãy kiểm tra từng tin còn hiệu lực không và bỏ qua tin đã xử lý.",
+      "stale": "(có thể đã cũ)",
+      "repeated": "(đã gửi {count} lần)"
+    },
+    "list-separator": ", ",
+    "setting": {
+      "auto": "Tự khôi phục khung bị dừng",
+      "auto-hint": "Khung bị dừng sẽ được khôi phục và được nhắc tiếp tục. Bạn sẽ được báo khi có khung cần bạn xử lý."
+    }
   }
 }

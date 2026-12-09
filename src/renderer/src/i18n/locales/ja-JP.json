@@ -13986,5 +13986,51 @@
     "problem-login-expired": "ログインの期限が切れています。もう一度ログインしてください",
     "problem-wrong-account": "現在のアカウントに切り替わっていません",
     "problem-queue-stuck": "待機中のメッセージが送れません"
+  },
+  "rescue": {
+    "menu": {
+      "open": "ペインの健康チェック"
+    },
+    "panel": {
+      "title": "ペインの健康チェック",
+      "checking": "確認中…",
+      "check-again": "もう一度確認",
+      "rescue-all": "すべて復帰（{count}）",
+      "all-fine": "止まっているペインはありません。",
+      "show-pane": "このペインを表示",
+      "missed": "届かなかったメッセージ {count} 件",
+      "work-done": "作業は完了しているようです",
+      "keep": "復帰",
+      "close": "閉じる",
+      "rescue": "復帰",
+      "rescuing": "復帰中…",
+      "needs-you": "対応が必要",
+      "waiting": "自然に解消します",
+      "failed": "「{name}」を復帰できませんでした"
+    },
+    "problem": {
+      "exited": "CLI が終了",
+      "still-starting": "起動中",
+      "account-dialog": "アカウント選択画面",
+      "limit-menu": "使用量上限メニュー",
+      "login-expired": "ログイン期限切れ",
+      "wrong-account": "アカウント違い",
+      "queue-stuck": "メッセージが届かない",
+      "update-prompt": "更新の案内",
+      "trust-folder": "フォルダ信頼の確認",
+      "hung-busy": "長時間出力なし",
+      "quota": "使用量切れ、リセット待ち"
+    },
+    "handoff": {
+      "resumed": "このペインは止まっていたため復帰しました。中断したところから続けてください。",
+      "intro": "停止中に届かなかったメッセージが {count} 件あります。各 1 回だけ載せています。対応する前にまだ有効か確認し、処理済みのものは飛ばしてください。",
+      "stale": "（古い可能性あり）",
+      "repeated": "（{count} 回送信）"
+    },
+    "list-separator": "、",
+    "setting": {
+      "auto": "止まったペインを自動で復帰",
+      "auto-hint": "ペインが止まると自動で復帰し、続きを頼みます。対応が必要なときは通知します。"
+    }
   }
 }
