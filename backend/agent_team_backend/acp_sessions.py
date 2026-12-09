@@ -33,7 +33,9 @@ runs its turns and stops it. The protocol itself is ``acp_client``.
 
 Events go to ``emit`` as dicts: ``acp.state``, ``acp.update`` (each
 session/update as the agent sent it), ``acp.permission`` (a request waiting
-for an answer), ``acp.turn_end`` and ``acp.exit``. Terminal panes and
+for an answer, with ``guard`` when Navide Guard asks about it),
+``acp.permission_guarded`` (a request Guard refused, answered without asking;
+see acp_guard), ``acp.turn_end`` and ``acp.exit``. Terminal panes and
 ``TerminalService`` are not touched.
 """
 
@@ -49,7 +51,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from . import osplat, pty_registry
+from . import acp_guard, osplat, pty_registry
 from .acp_client import AcpClient, AcpClosed, AcpError, AcpInitResult, AcpProtocolError
 from .applog import app_data_dir, in_data_dir, log_dir
 
@@ -83,6 +85,8 @@ class _Permission:
     request_id: str
     params: dict[str, Any]
     answer: asyncio.Future[str | None]
+    # Navide Guard asked for this one: {"action": "ask", "reason"}; None otherwise.
+    guard: dict[str, str] | None = None
 
 
 @dataclass
@@ -156,7 +160,7 @@ class AcpSession:
             "queued": len(self.queue),
             "permissions": [
                 {"request_id": p.request_id, "toolCall": p.params.get("toolCall"),
-                 "options": p.params.get("options")}
+                 "options": p.params.get("options"), **({"guard": p.guard} if p.guard else {})}
                 for p in self.permissions.values()
             ],
             "load_session": bool(self.init and self.init.load_session),
@@ -539,13 +543,25 @@ class AcpSessionService:
         await self._emit_event(session, "acp.update", {"update": update})
 
     async def _on_permission(self, session: AcpSession, params: dict[str, Any]) -> str | None:
+        # Navide Guard first, by the rules a terminal pane's hook applies (acp_guard).
+        verdict = await acp_guard.check(
+            pane_id=session.pane_id, vendor=session.agent_key, cwd=session.cwd, tool_call=params.get("toolCall"),
+        )
+        if verdict.action == "deny":
+            await self._emit_event(session, "acp.permission_guarded", {
+                "action": "deny", "reason": verdict.reason, "toolCall": params.get("toolCall"),
+            })
+            return acp_guard.reject_option(params.get("options"))
         request = _Permission(uuid.uuid4().hex, params, asyncio.get_running_loop().create_future())
+        if verdict.action == "ask":
+            request.guard = {"action": "ask", "reason": verdict.reason}
         session.permissions[request.request_id] = request
         try:
             await self._emit_event(session, "acp.permission", {
                 "request_id": request.request_id,
                 "toolCall": params.get("toolCall"),
                 "options": params.get("options"),
+                **({"guard": request.guard} if request.guard else {}),
             })
             return await request.answer
         finally:

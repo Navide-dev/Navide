@@ -562,7 +562,8 @@
       "resumed": "前回の会話を再開しました。",
       "resume-unsupported": "この agent は前回の会話を再開できないため、新しい会話を始めました。",
       "resume-failed": "前回の会話を再開できなかったため、新しい会話を始めました。",
-      "reconnect": "再接続"
+      "reconnect": "再接続",
+      "guard-refused": "Navide Guard がこの操作を拒否しました：{title}"
     },
     "opened-by": "「{parent}」が開いた",
     "git": {

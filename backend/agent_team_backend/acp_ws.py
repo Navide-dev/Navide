@@ -6,7 +6,8 @@ acp_session_store; the answer's ``resumed`` says whether it was reopened or a
 new session was opened instead), ``acp.prompt``, ``acp.cancel``,
 ``acp.permission_answer``, ``acp.kill``, ``acp.list``. Events (from
 ``AcpSessionService``) go to the window that created the session:
-``acp.state``, ``acp.update``, ``acp.permission``, ``acp.permission_closed``,
+``acp.state``, ``acp.update``, ``acp.permission``, ``acp.permission_guarded``,
+``acp.permission_closed``,
 ``acp.turn_end``, ``acp.exit``. A vendor without ``VendorSpec.acp`` is refused
 with ``ACP_UNAVAILABLE``; nothing falls back to a terminal pane on its own.
 Which CLIs have an ACP mode is ``acp_vendors``, not ``cli_vendors``.

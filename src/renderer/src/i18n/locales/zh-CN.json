@@ -562,7 +562,8 @@
       "resumed": "已接回之前的对话。",
       "resume-unsupported": "这个 agent 无法接回之前的对话，已改开新的对话。",
       "resume-failed": "无法接回之前的对话，已改开新的对话。",
-      "reconnect": "接回"
+      "reconnect": "接回",
+      "guard-refused": "Navide Guard 已拒绝这个操作：{title}"
     },
     "opened-by": "由「{parent}」打开",
     "git": {

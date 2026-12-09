@@ -562,7 +562,8 @@
       "resumed": "이전 대화를 이어서 열었습니다.",
       "resume-unsupported": "이 agent는 이전 대화를 다시 열 수 없어 새 대화를 시작했습니다.",
       "resume-failed": "이전 대화를 다시 열지 못해 새 대화를 시작했습니다.",
-      "reconnect": "다시 연결"
+      "reconnect": "다시 연결",
+      "guard-refused": "Navide Guard가 이 작업을 거부했습니다: {title}"
     },
     "opened-by": "「{parent}」이(가) 열었습니다",
     "git": {

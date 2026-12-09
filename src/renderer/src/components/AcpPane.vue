@@ -158,6 +158,7 @@ const permissions = session.permissions
       <AcpTranscriptEntry v-for="(entry, i) in transcript" :key="i" :entry="entry" />
       <div v-for="request in permissions" :key="request.requestId" class="acp-permission" data-testid="acp-permission">
         <p>{{ $t('pane.acp.permission', { title: request.title || '—' }) }}</p>
+        <p v-if="session.guardReasons[request.requestId]" class="acp-guard" data-testid="acp-guard-reason">{{ session.guardReasons[request.requestId] }}</p>
         <div class="acp-permission-options">
           <button
             v-for="option in request.options"
@@ -271,6 +272,7 @@ const permissions = session.permissions
   margin-bottom: 8px;
 }
 .acp-permission-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.acp-guard { color: var(--warning-fg); font-size: var(--font-xs); }
 .acp-ended { color: var(--text-secondary); }
 .acp-resume { color: var(--text-secondary); font-size: var(--font-xs); }
 .acp-resume[data-resumed='new'] { color: var(--warning-fg); }

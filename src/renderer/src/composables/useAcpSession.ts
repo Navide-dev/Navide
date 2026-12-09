@@ -7,6 +7,7 @@
 // request; the backend queues it behind a running turn.
 
 import { computed, reactive, ref } from 'vue'
+import { i18n } from '@navide/plugin-ui/foundation'
 import type { WsResponse } from '../../../shared/wsClient'
 import {
   acpDisplayStatus,
@@ -32,7 +33,8 @@ export type AcpPromptResult = 'sent' | 'queued' | 'unsent' | 'unconfirmed' | ''
 const NOT_DISPATCHED = new Set(['ws not open', 'request denied before dispatch'])
 
 const ACP_EVENTS = [
-  'acp.state', 'acp.update', 'acp.permission', 'acp.permission_closed', 'acp.turn_end', 'acp.exit',
+  'acp.state', 'acp.update', 'acp.permission', 'acp.permission_guarded', 'acp.permission_closed',
+  'acp.turn_end', 'acp.exit',
 ] as const
 
 // Starting an agent can take a first npx download; the backend bounds nothing
@@ -45,6 +47,8 @@ export function useAcpSession(paneId: string, port: AcpPort) {
   const queued = ref(0)
   const transcript = reactive<TranscriptEntry[]>([])
   const permissions = reactive<PendingPermission[]>([])
+  // Navide Guard's reason beside a request it asks the person about (by request id).
+  const guardReasons = reactive<Record<string, string>>({})
   const error = ref('')
   const exitCode = ref<number | null>(null)
   const stderrTail = ref('')
@@ -100,10 +104,20 @@ export function useAcpSession(paneId: string, port: AcpPort) {
     } else if (type === 'acp.permission') {
       const request = permissionFromEvent(p)
       if (request && !permissions.some((r) => r.requestId === request.requestId)) permissions.push(request)
+      const guard = p.guard as { reason?: unknown } | undefined
+      if (request && typeof guard?.reason === 'string') guardReasons[request.requestId] = guard.reason
+      touch()
+    } else if (type === 'acp.permission_guarded') {
+      // Refused by Navide Guard without asking: say what and why.
+      const toolCall = (p.toolCall ?? {}) as Record<string, unknown>
+      const title = typeof toolCall.title === 'string' && toolCall.title ? toolCall.title : '—'
+      const reason = typeof p.reason === 'string' ? p.reason : ''
+      transcript.push({ role: 'notice', parts: [i18n.global.t('pane.acp.guard-refused', { title }), ...(reason ? [`\n${reason}`] : [])] })
       touch()
     } else if (type === 'acp.permission_closed') {
       const index = permissions.findIndex((r) => r.requestId === p.request_id)
       if (index >= 0) permissions.splice(index, 1)
+      delete guardReasons[String(p.request_id ?? '')]
     } else if (type === 'acp.turn_end') {
       turnEndedAt.value = Date.now()
       const failure = typeof p.error === 'string' ? p.error : ''
@@ -241,7 +255,7 @@ export function useAcpSession(paneId: string, port: AcpPort) {
   }
 
   return {
-    state, sessionId, acpSessionId, resumed, resumeCapable, queued, transcript, permissions, error, exitCode, stderrTail,
+    state, sessionId, acpSessionId, resumed, resumeCapable, queued, transcript, permissions, guardReasons, error, exitCode, stderrTail,
     textSeen, lastActivityAt, startingStartedAt, turnEndedAt, displayStatus, status, text,
     create, prompt, cancel, answer, kill, dispose, onFirstOutput,
   }

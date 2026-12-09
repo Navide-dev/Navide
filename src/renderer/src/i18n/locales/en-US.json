@@ -562,7 +562,8 @@
       "resumed": "Picked up the earlier conversation.",
       "resume-unsupported": "This agent can't reopen earlier conversations, so a new one was started.",
       "resume-failed": "The earlier conversation couldn't be reopened, so a new one was started.",
-      "reconnect": "Reconnect"
+      "reconnect": "Reconnect",
+      "guard-refused": "Navide Guard refused this action: {title}"
     },
     "opened-by": "Opened by {parent}",
     "git": {

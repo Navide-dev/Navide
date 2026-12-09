@@ -426,4 +426,28 @@ describe('AcpPane', () => {
     expect(pane.displayStatus).toBe('idle')
     expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe('Picked up the earlier conversation.')
   })
+
+  it('shows Navide Guard\'s reason beside a request it asks about, and says when it refused one', async () => {
+    const port = new FakePort()
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode' })
+
+    port.emit('acp.permission', {
+      request_id: 'r1', toolCall: { title: 'rm -rf build' },
+      options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }],
+      guard: { action: 'ask', reason: 'Navide Guard: recursive delete' },
+    })
+    port.emit('acp.permission', { request_id: 'r2', toolCall: { title: 'ls' }, options: [{ optionId: 'yes', name: 'Allow' }] })
+    await flushPromises()
+    const reasons = wrapper.findAll('[data-testid="acp-guard-reason"]')
+    expect(reasons).toHaveLength(1)
+    expect(reasons[0].text()).toBe('Navide Guard: recursive delete')
+
+    port.emit('acp.permission_closed', { request_id: 'r1' })
+    port.emit('acp.permission_guarded', { action: 'deny', reason: 'Navide Guard: writes to /etc', toolCall: { title: 'Edit /etc/hosts' } })
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="acp-guard-reason"]')).toHaveLength(0)
+    expect(wrapper.find('.acp-entry[data-role="notice"]').text()).toContain('Navide Guard refused this action: Edit /etc/hosts')
+    expect(wrapper.find('.acp-entry[data-role="notice"]').text()).toContain('Navide Guard: writes to /etc')
+  })
 })

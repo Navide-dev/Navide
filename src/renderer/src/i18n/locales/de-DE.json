@@ -562,7 +562,8 @@
       "resumed": "Die frühere Unterhaltung wurde fortgesetzt.",
       "resume-unsupported": "Dieser Agent kann frühere Unterhaltungen nicht wieder öffnen, daher wurde eine neue begonnen.",
       "resume-failed": "Die frühere Unterhaltung ließ sich nicht wieder öffnen, daher wurde eine neue begonnen.",
-      "reconnect": "Erneut verbinden"
+      "reconnect": "Erneut verbinden",
+      "guard-refused": "Navide Guard hat diese Aktion abgelehnt: {title}"
     },
     "opened-by": "Geöffnet von {parent}",
     "git": {
