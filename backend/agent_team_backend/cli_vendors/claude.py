@@ -134,10 +134,10 @@ def earlier_turn_msgs(path: Path, final_text: str) -> str:
             continue
         if _opens_new_turn(rec):
             break  # the prompt (or interrupt) this turn started from, as parse_activity
-        if rec.get("type") == "system" and rec.get("subtype") in ("stop_hook_summary", "turn_duration"):
-            if skipped_final or found:
-                break  # Claude Code's own record of the previous turn's end
-            continue  # this turn's own, written before the walk got here
+        if _is_turn_end_record(rec):
+            # Claude Code's own record of a turn's end, written after its Stop hooks
+            # ran: never this turn's yet, which a Stop hook is reading back.
+            break
         if rec.get("type") != "assistant":
             continue
         msg = rec.get("message") or {}
@@ -155,13 +155,28 @@ def earlier_turn_msgs(path: Path, final_text: str) -> str:
     return "\n\n".join(reversed(found))
 
 
+#: System records Claude Code writes once a turn has ended and its Stop hooks ran.
+_TURN_END_SUBTYPES = frozenset({"stop_hook_summary", "turn_duration"})
+
+#: How a message handed over by a Stop hook (Navide's blocked Stop or rewake) is
+#: written: a user record, not a typed prompt (2026-12-09 transcripts).
+_HOOK_DELIVERY_PREFIX = "<task-notification>"
+
+
+def _is_turn_end_record(rec: dict) -> bool:
+    return rec.get("type") == "system" and rec.get("subtype") in _TURN_END_SUBTYPES
+
+
 def _opens_new_turn(rec: dict) -> bool:
-    """A user record that starts a new turn, or an interrupt that ended one: where
-    parse_activity drops the MSG messages it held for ``turn_msgs``."""
+    """A user record that starts a new turn — a prompt, or a message a Stop hook
+    handed over — or an interrupt that ended one: where parse_activity drops the
+    MSG messages it held for ``turn_msgs``."""
     if rec.get("type") != "user" or rec.get("isCompactSummary") or rec.get("isMeta"):
         return False
     msg = rec.get("message")
     content = msg.get("content") if isinstance(msg, dict) else None
+    if isinstance(content, str) and content.lstrip().startswith(_HOOK_DELIVERY_PREFIX):
+        return True
     if isinstance(content, str) and user_prompt_text(content):
         return True
     if _has_pasted_images(content) and user_prompt_text(join_text_blocks(content, "text")):
@@ -897,6 +912,11 @@ class ClaudeLogReader(LogReader):
 
                     rtype = rec.get("type")
                     ts = str(rec.get("timestamp") or "")
+                    if _is_turn_end_record(rec) or _opens_new_turn(rec):
+                        # The turn the held MSG messages belonged to is over: its end
+                        # event has carried them. A message a Stop hook hands over
+                        # starts the next turn with no typed prompt (2026-12-09).
+                        turn_msgs.clear()
                     if rtype == "assistant":
                         msg = rec.get("message") or {}
                         stop_reason = str(msg.get("stop_reason") or "")
@@ -988,10 +1008,6 @@ class ClaudeLogReader(LogReader):
                             detail=str(rtype), text=text, entries=entries,
                         ))
                         msg = rec.get("message")
-                        if text or (rtype == "user" and isinstance(msg, dict) and _is_interrupt_record(msg.get("content"))):
-                            # A new prompt, or an interrupt: the turn those MSGs belonged
-                            # to ended without its turn_complete.
-                            turn_msgs.clear()
                         if rtype == "user" and isinstance(msg, dict) and _is_interrupt_record(msg.get("content")):
                             out.append(ActivityEvent(
                                 vendor="claude",

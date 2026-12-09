@@ -1834,16 +1834,19 @@ class ChannelManager:
         A turn the log already ended was answered from there; a turn no chat message asked
         for is left to the log, which mirrors it at the binding's verbosity, as before."""
         earlier = self._seams.hook_turn_msgs(pane_id)
-        if log_ended or not text.strip():
+        # A turn that ended without words replies with its earlier chat blocks, if any.
+        reply = _with_turn_msgs(earlier, text)
+        if log_ended or not reply.strip():
             return
-        self._last_turn_text[pane_id] = redact.redact_text(text)  # whole, before any cut
+        if text.strip():
+            self._last_turn_text[pane_id] = redact.redact_text(text)  # whole, before any cut
         pending = self._pending.get(pane_id)
         if pending is None or pending.armed_at is None:
             return
         self._close_run(pane_id, pending)
         replied = self._hook_replied.setdefault(pane_id, deque(maxlen=HOOK_REPLIED_REMEMBERED))
         replied.append((time.time(), text.strip()))
-        self._spawn(self._send_reply(pending, _with_turn_msgs(earlier, text)))
+        self._spawn(self._send_reply(pending, reply))
 
     def _take_hook_replied(self, pane_id: str, text: str, wall: Any) -> bool:
         """Whether a log turn end with ``text``, stamped ``wall`` (None when unstamped), is

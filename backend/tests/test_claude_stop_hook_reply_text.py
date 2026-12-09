@@ -184,3 +184,50 @@ def test_a_stop_hook_never_brings_back_an_interrupted_turns_blocks(tmp_path: Pat
         assert earlier_turn_msgs(path, "standing by") == ""
         reader_ends = [e for e in ClaudeLogReader().parse_activity(path, set()) if e.event_type == "turn_complete"]
         assert [e.turn_msgs for e in reader_ends] == [""]
+
+
+def _turn_end_records() -> str:
+    return "".join(json.dumps({"type": "system", "subtype": st}) + "\n" for st in ("stop_hook_summary", "turn_duration"))
+
+
+def _hook_delivery(text: str) -> str:
+    """How Claude Code writes a message a Stop hook handed over (2026-12-09 transcripts)."""
+    return json.dumps({
+        "type": "user", "timestamp": "2026-12-09T04:19:05Z", "cwd": "/ws", "sessionId": "s",
+        "message": {"role": "user", "content": f"<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n{text}"},
+    }) + "\n"
+
+
+def test_a_message_a_stop_hook_hands_over_starts_a_new_turn_for_the_held_blocks(tmp_path: Path) -> None:
+    """Review 2026-12-09: no typed prompt follows a Stop hook's delivery, so a wordless
+    turn's held block rode on the next turn's end too and reached the chat twice."""
+    path = tmp_path / "s.jsonl"
+    path.write_text(
+        _prompt("are you back?")
+        + _line("tool_use", {"type": "text", "text": _EARLY_MSG})
+        + _line("end_turn", {"type": "thinking", "thinking": "..."})
+        + _turn_end_records()
+        + _hook_delivery("[Navide MSG] the next message")
+        + _line("end_turn", {"type": "text", "text": "next answer"}),
+        encoding="utf-8",
+    )
+    ends = [e for e in ClaudeLogReader().parse_activity(path, set()) if e.event_type == "turn_complete"]
+    assert [(e.text, e.turn_msgs) for e in ends] == [("", _EARLY_MSG), ("next answer", "")]
+
+
+def test_a_stop_hook_never_reads_back_past_the_previous_turns_end(tmp_path: Path) -> None:
+    """The next turn's Stop hook, its final message not written yet: the walk back stops
+    at the previous turn's end records, not at its MSG block."""
+    from agent_team_backend.cli_vendors.claude import earlier_turn_msgs
+
+    path = tmp_path / "s.jsonl"
+    path.write_text(
+        _prompt("are you back?")
+        + _line("tool_use", {"type": "text", "text": _EARLY_MSG})
+        + _line("end_turn", {"type": "thinking", "thinking": "..."})
+        + _turn_end_records()
+        + _hook_delivery("[Navide MSG] the next message")
+        + _line("tool_use", {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "true"}}),
+        encoding="utf-8",
+    )
+    assert earlier_turn_msgs(path, "next answer") == ""

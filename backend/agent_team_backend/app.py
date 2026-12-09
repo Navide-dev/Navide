@@ -2070,12 +2070,10 @@ def _note_hook_reply(pane_id: str, payload: dict[str, Any], earlier_msgs: str = 
     working on; it is not posted again when the log already ended the turn.
     """
     text = payload.get("last_assistant_message")
-    if not isinstance(text, str):
-        return
-    if not text.strip() and earlier_msgs:
-        # A turn that ended without words after writing MSG blocks: they are its reply.
-        text, earlier_msgs = earlier_msgs, ""
-    if not text.strip():
+    # A turn that ended without words still hands over the MSG messages it wrote
+    # earlier: the listeners get its (empty) text, and the chat channel takes the
+    # blocks addressed to it (take_hook_turn_msgs), as the log path does.
+    if not isinstance(text, str) or not (text.strip() or earlier_msgs):
         return
     text = _cap_activity_text(text)
     log_ended = _log_ended_with(pane_id, text)

@@ -1327,7 +1327,11 @@ def test_a_stop_hook_hands_over_the_msg_blocks_its_turn_wrote_earlier(
         seen: list[str] = []
         monkeypatch.setattr(app_module, "hook_reply_listeners", [lambda p, t, e: seen.append(t)])
         _post(client, "stop", last_assistant_message="", transcript_path=str(wordless))
-        assert seen == [early] and app_module._hook_turn_msgs == {}
+        # The listeners get the turn's own (empty) text, so arena and group chat see a
+        # textless turn, not raw MSG blocks as the pane's answer; the chat channel takes
+        # the blocks addressed to it.
+        assert seen == [""] and app_module._hook_turn_msgs == {"pw": early}
+        app_module._hook_turn_msgs.clear()
         monkeypatch.setattr(app_module, "hook_reply_listeners",
                             [lambda p, t, e: taken.append(app_module.take_hook_turn_msgs(p))])
         # A turn with no earlier block leaves nothing behind for the next one to take.

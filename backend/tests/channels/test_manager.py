@@ -2870,6 +2870,21 @@ async def test_a_hooked_turn_that_ended_with_no_words_posts_its_msg_block(env: E
     assert not _said(env, mgr_mod.MSG_EMPTY_REPLY)
 
 
+async def test_a_wordless_hooked_turn_replies_with_its_chat_blocks_only(env: Env) -> None:
+    """A turn that ended without words: its blocks to the chat are its reply; blocks to
+    other panes (and the prose around them) never go to the chat."""
+    env.fake.hook_msgs = {"pane-1": "---MSG-START--- to: reviewer\nplease review\n---MSG-END---"}
+    await env.inbound("go")
+    await _delivered(env)
+    _hook_reply(env, "")
+    await asyncio.sleep(0.1)
+    assert not _said(env, "please review") and "pane-1" in env.m._pending  # left to the log
+    env.fake.hook_msgs = {"pane-1": _EARLY}
+    _hook_reply(env, "")
+    await _until(lambda: _said(env, "back online"))
+    assert env.m._pending.get("pane-1") is None
+
+
 async def test_a_stop_hook_brings_the_turns_earlier_msg_blocks(env: Env) -> None:
     env.fake.hook_msgs = {"pane-1": _EARLY}
     await env.inbound("are you back?")
