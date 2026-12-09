@@ -103,3 +103,31 @@ def test_the_switch_never_lists_or_unlists_a_native_clis_own_dep() -> None:
                 assert launch.cli_dep in onboarding_deps.DEPS
     assert onboarding_deps.DEPS == deps_before
     assert onboarding_deps.DEPS_BY_ID == by_id_before
+
+
+# ── per CLI ─────────────────────────────────────────────────────────────────
+
+
+def _terminal_spec(agent_key: str) -> Any:
+    from agent_team_backend.cli_vendors.registry import vendor
+
+    return vendor(agent_key)
+
+
+@pytest.mark.parametrize(("agent_key", "argv"), [
+    ("opencode", ("opencode", "acp")),
+])
+def test_a_native_cli_has_an_acp_launch_only_while_the_switch_is_on(agent_key: str, argv: tuple[str, ...]) -> None:
+    terminal_before = _terminal_spec(agent_key)
+    acp_switch.apply(False)
+    assert acp_vendors.acp_launch(agent_key) is None
+    acp_switch.apply(True)
+    launch = acp_vendors.acp_launch(agent_key)
+    assert launch is not None and launch.argv == argv
+    assert launch.adapter is None
+    assert launch.cli_dep is terminal_before.install_dep
+    assert launch.verified_version
+    acp_switch.apply(False)
+    assert acp_vendors.acp_launch(agent_key) is None
+    # The terminal declaration is the same object, unchanged, through it all.
+    assert _terminal_spec(agent_key) is terminal_before

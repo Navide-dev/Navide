@@ -16,9 +16,11 @@ import { onSettingsChanged, settingsGet, settingsSet } from '@navide/plugin-ui/s
 export const ACP_EXPERIMENTAL_KEY = 'acpExperimental'
 
 /** The CLIs the ＋ menu offers over ACP while the switch is on, and the
- *  adapter each needs installed (acp_vendors.VERIFIED_LAUNCHES). */
+ *  install dependency each needs: an adapter, or the CLI itself when it speaks
+ *  ACP natively (acp_vendors.VERIFIED_LAUNCHES). */
 export const ACP_MENU_ENTRIES: readonly { agentKey: string; adapterDep: string }[] = [
   { agentKey: 'claude', adapterDep: 'claude-acp' },
+  { agentKey: 'opencode', adapterDep: 'opencode' },
 ]
 
 function load(): boolean {

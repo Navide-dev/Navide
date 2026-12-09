@@ -153,6 +153,22 @@ of it: `cli_vendors/<key>.py` is not touched, and a CLI absent from
 | Hooks | Claude Code under the adapter runs the user's own hooks (0.102.0 passes `settingSources: ["user", "project", "local"]`; a PreToolUse hook in `~/.claude/settings.json` fired on the Linux VM, 2026-11-10). Navide's hooks (Guard, turn and permission-hold events) do **not** run: a terminal pane gets them through `--settings <runtime/claude/settings.json>` (`claude_hooks.wire_spawn`), and `acp.create` starts `claude-agent-acp` without it. Planned for 0.2.42 with the MCP connection back (candidate: `_meta.claudeCode.options.extraArgs`). |
 | Unverified | Windows (npm `.cmd` shim, non-ASCII user paths) has never run a real adapter. |
 
+### ACP panes: CLIs that speak ACP natively — added 2026-12-09 (experimental)
+
+Same switch, entry point and pane as the Claude Code ACP pane above; off by
+default. These CLIs need no adapter: `AcpLaunch.cli_dep` names the CLI's own
+install dependency (its terminal declaration's `install_dep`), which
+`acp.create` resolves on PATH like a terminal pane does and reports as
+`ACP_ADAPTER_MISSING` (details `dep_id` = the CLI's id) when missing. The ACP
+switch never adds that dependency to or removes it from the install wizard. A
+CLI's terminal declaration in `cli_vendors/` is not touched. Sign-in is the
+CLI's own (each answers `initialize` with its `authMethods`); Navide performs
+none. Windows has not run a real one.
+
+| CLI | Launch | Verified | Source |
+|---|---|---|---|
+| OpenCode (`opencode`) | `opencode acp` | 1.15.12: protocol 1, `loadSession`, `sessionCapabilities.resume` | opencode.ai/docs/cli/acp, ACP registry `opencode` |
+
 ### Kiro CLI (`kiro`, AWS) — added 2026-11-12
 
 A coding CLI (the ＋ menu's CLI list), the successor of Amazon Q Developer CLI.

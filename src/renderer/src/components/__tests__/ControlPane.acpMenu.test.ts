@@ -28,7 +28,7 @@ const workspaceRow = {
   remote: [],
 }
 
-function mountWith(missing: string[] = []): VueWrapper {
+function mountWith(missing: string[] = [], agentSpecs = specs): VueWrapper {
   sessionStorage.setItem('agentTeam.sidebarTab', 'agents')
   return shallowMount(ControlPane as never, {
     attachTo: document.body,
@@ -40,7 +40,7 @@ function mountWith(missing: string[] = []): VueWrapper {
           payload: { deps: missing.map((id) => ({ id, group: 'agent_cli', status: 'missing' })) },
         }),
       },
-      agentSpecs: specs,
+      agentSpecs,
       roles: [],
       stages: [],
       panes: [{ id: 'p1', agentLabel: 'Claude', status: 'running', command: 'claude', origin: 'manual', isMinimized: false, isCommander: false }],
@@ -114,6 +114,30 @@ describe('ControlPane – the ＋ menu ACP entry', () => {
     await wrapper.find('[data-testid="add-menu-acp"]').trigger('click')
     await vi.waitFor(() => expect(wrapper.emitted('install-cli')).toBeTruthy())
     expect(wrapper.emitted('install-cli')?.[0]?.[0]).toMatchObject({ agentKey: 'claude-acp' })
+    expect(wrapper.emitted('spawn-acp')).toBeUndefined()
+    expect(wrapper.emitted('spawn')).toBeUndefined()
+  })
+
+  // A CLI that speaks ACP itself: its row needs the CLI installed, not an adapter.
+  it.each([
+    { agentKey: 'opencode', label: 'OpenCode' },
+  ])('on, $label is offered over ACP and, missing, offers its own install', async (cli) => {
+    setAcpEnabled(true)
+    wrapper = mountWith([], [...specs, cli])
+    await openMenu(wrapper)
+    const row = wrapper.findAll('[data-testid="add-menu-acp"]').find((r) => r.text().includes(cli.label))!
+    expect(row.text()).toContain('ACP')
+    await row.trigger('click')
+    await vi.waitFor(() => expect(wrapper.emitted('spawn-acp')).toBeTruthy())
+    expect(wrapper.emitted('spawn-acp')?.[0]?.[0]).toMatchObject({ agentKey: cli.agentKey })
+    wrapper.unmount()
+
+    wrapper = mountWith([cli.agentKey], [...specs, cli])
+    await openMenu(wrapper)
+    const missing = wrapper.findAll('[data-testid="add-menu-acp"]').find((r) => r.text().includes(cli.label))!
+    await missing.trigger('click')
+    await vi.waitFor(() => expect(wrapper.emitted('install-cli')).toBeTruthy())
+    expect(wrapper.emitted('install-cli')?.[0]?.[0]).toMatchObject({ agentKey: cli.agentKey })
     expect(wrapper.emitted('spawn-acp')).toBeUndefined()
     expect(wrapper.emitted('spawn')).toBeUndefined()
   })

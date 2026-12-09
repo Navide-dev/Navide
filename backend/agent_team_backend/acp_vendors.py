@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .cli_vendors.base import Dep
+from .cli_vendors.opencode import SPEC as _OPENCODE
 
 
 @dataclass(frozen=True)
@@ -55,11 +56,19 @@ CLAUDE_ACP_ADAPTER = Dep(
     npm_package=CLAUDE_ACP_PACKAGE,
 )
 
+#: OpenCode speaks ACP itself: `opencode acp` (https://opencode.ai/docs/cli/acp/,
+#: the ACP registry's "opencode" entry). Its initialize answered protocol
+#: version 1 with loadSession and session resume on this version.
+OPENCODE_ACP_VERSION = "1.15.12"
+
 #: The CLIs whose ACP mode has been verified, served only while the switch is
 #: on. The terminal declaration of each (cli_vendors) is not touched.
 VERIFIED_LAUNCHES: dict[str, AcpLaunch] = {
     "claude": AcpLaunch(
         argv=("claude-agent-acp",), adapter=CLAUDE_ACP_ADAPTER, verified_version=CLAUDE_ACP_VERSION,
+    ),
+    "opencode": AcpLaunch(
+        argv=("opencode", "acp"), cli_dep=_OPENCODE.install_dep, verified_version=OPENCODE_ACP_VERSION,
     ),
 }
 
