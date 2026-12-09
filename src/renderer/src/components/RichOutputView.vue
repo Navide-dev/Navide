@@ -122,6 +122,22 @@ function showFull(turn: RichTurn): void {
   if (props.paneId) void store?.loadFull(props.paneId, turn)
 }
 
+// A cut reply loads whole by itself, in segments. Once per turn: only the
+// last few full replies are kept, and one let go shows its button instead
+// of reloading behind the person's back.
+const autoLoaded = new Set<number>()
+watch(
+  () => props.turns,
+  (turns) => {
+    for (const turn of turns) {
+      if (autoLoaded.has(turn.id) || !canLoadFullReply(turn)) continue
+      autoLoaded.add(turn.id)
+      showFull(turn)
+    }
+  },
+  { immediate: true }
+)
+
 // A turn the last quit cut off, on a pane a restore resumed: the latest turn
 // that started before the resume (the latest one, when turns carry no start).
 const relaunch = computed(() => input?.relaunchInterrupted?.value ?? null)

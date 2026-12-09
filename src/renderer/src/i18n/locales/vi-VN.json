@@ -794,20 +794,20 @@
       "reload": "Tải lại cuộc trò chuyện từ nhật ký của CLI",
       "load-older": "Hiển thị các câu trả lời trước đó",
       "unavailable": {
-        "no-session": "Ô này chưa có phiên nào Navide đọc được, nên chỉ hiện các câu trả lời từ giờ trở đi. Terminal có toàn bộ lịch sử.",
-        "file-missing": "Không tìm thấy tệp nhật ký của phiên này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Terminal có toàn bộ lịch sử.",
-        "failed": "Không đọc được nhật ký của CLI này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Hãy thử ↻ hoặc chuyển về Terminal."
+        "no-session": "Ô này chưa có phiên nào Navide đọc được, nên chỉ hiện các câu trả lời từ giờ trở đi.",
+        "file-missing": "Không tìm thấy tệp nhật ký của phiên này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này.",
+        "failed": "Không đọc được nhật ký của CLI này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Hãy thử ↻."
       },
       "copy": "Sao chép",
       "copied": "Đã sao chép",
       "you": "Bạn",
       "open-path": "Bấm để mở",
-      "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)",
+      "truncated": "… (quá dài — đang hiển thị 100.000 ký tự đầu tiên)",
       "full": {
         "truncated": "… (quá dài — đang hiển thị 100.000 ký tự đầu tiên)",
         "show": "Hiện toàn bộ câu trả lời",
         "loading": "Đang tải toàn bộ câu trả lời…",
-        "failed": "Không tải được toàn bộ câu trả lời. Hãy thử lại hoặc chuyển sang Terminal để xem.",
+        "failed": "Không tải được toàn bộ câu trả lời. Hãy thử lại.",
         "rendering": "Đang hiển thị toàn bộ câu trả lời… ({done}/{total})"
       },
       "interrupt": {
@@ -842,7 +842,7 @@
         "dismiss": "Ẩn cho đến khi màn hình thay đổi"
       },
       "steps": {
-        "dropped": "Các bước trước của lượt này được lược bớt ở đây cho nhẹ. Terminal vẫn có đầy đủ.",
+        "dropped": "Các bước trước của lượt này được lược bớt ở đây cho nhẹ.",
         "show-earlier": "Hiện các bước trước ({count})",
         "tool": "Công cụ",
         "input": "Đầu vào",
@@ -853,7 +853,7 @@
         "no-output": "Không có đầu ra",
         "show-all": "Hiện tất cả",
         "show-less": "Thu gọn",
-        "cut": "…(cắt tại đây — Terminal có toàn văn)",
+        "cut": "…(cắt tại đây)",
         "running": "Đang chạy…",
         "image": "Ảnh đính kèm",
         "summary": {

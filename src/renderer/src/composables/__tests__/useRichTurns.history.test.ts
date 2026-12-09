@@ -160,3 +160,22 @@ describe('createRichTurns – a pane Navide records itself', () => {
     expect(store.turnsFor('p1').map((t) => [t.prompt, t.reply, t.screen])).toEqual([['a', 'b', true], ['c', 'd', true]])
   })
 })
+
+describe('createRichTurns – reading back to the first turn', () => {
+  it('keeps every page read back, past 300 turns and past the live size budget', async () => {
+    const big = 'x'.repeat(20_000)
+    const pageOf = (start: number) => ({
+      ok: true,
+      payload: {
+        ok: true, start, has_older: start > 0,
+        turns: Array.from({ length: 50 }, (_, i) => ({ index: start + i, prompt: `p${start + i}`, reply: big })),
+      },
+    })
+    const send = vi.fn(async (_t: string, p: Record<string, unknown>) => pageOf(typeof p.before === 'number' ? p.before - 50 : 350))
+    const { store } = make(send)
+    await store.load('p1')
+    while (store.hasOlder('p1')) await store.loadOlder('p1')
+    expect(store.turnsFor('p1')).toHaveLength(400)
+    expect(store.turnsFor('p1')[0].prompt).toBe('p0')
+  })
+})

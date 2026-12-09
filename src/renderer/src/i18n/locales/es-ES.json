@@ -794,20 +794,20 @@
       "reload": "Volver a cargar la conversación desde el registro de la CLI",
       "load-older": "Mostrar respuestas anteriores",
       "unavailable": {
-        "no-session": "Este panel aún no tiene una sesión que Navide pueda leer, así que solo se muestran las respuestas a partir de ahora. Terminal tiene todo el historial.",
-        "file-missing": "No se encontró el archivo de registro de esta sesión, así que solo se muestran las respuestas desde que se abrió esta ventana. Terminal tiene todo el historial.",
-        "failed": "No se pudo leer el registro de esta CLI, así que solo se muestran las respuestas desde que se abrió esta ventana. Prueba con ↻ o vuelve a Terminal."
+        "no-session": "Este panel aún no tiene una sesión que Navide pueda leer, así que solo se muestran las respuestas a partir de ahora.",
+        "file-missing": "No se encontró el archivo de registro de esta sesión, así que solo se muestran las respuestas desde que se abrió esta ventana.",
+        "failed": "No se pudo leer el registro de esta CLI, así que solo se muestran las respuestas desde que se abrió esta ventana. Prueba con ↻."
       },
       "copy": "Copiar",
       "copied": "Copiado",
       "you": "Tú",
       "open-path": "Haz clic para abrir",
-      "truncated": "…(recortado: vuelve a Terminal para ver la respuesta completa)",
+      "truncated": "… (demasiado largo: se muestran los primeros 100.000 caracteres)",
       "full": {
         "truncated": "… (demasiado largo: se muestran los primeros 100.000 caracteres)",
         "show": "Mostrar respuesta completa",
         "loading": "Cargando la respuesta completa…",
-        "failed": "No se pudo cargar la respuesta completa. Vuelve a intentarlo o cambia a Terminal para verla.",
+        "failed": "No se pudo cargar la respuesta completa. Vuelve a intentarlo.",
         "rendering": "Mostrando la respuesta completa… ({done}/{total})"
       },
       "interrupt": {
@@ -842,7 +842,7 @@
         "dismiss": "Ocultar hasta que cambie la pantalla"
       },
       "steps": {
-        "dropped": "Los pasos anteriores de este turno se omiten aquí para aligerar la vista. Terminal los tiene todos.",
+        "dropped": "Los pasos anteriores de este turno se omiten aquí para aligerar la vista.",
         "show-earlier": "Mostrar pasos anteriores ({count})",
         "tool": "Herramienta",
         "input": "Entrada",
@@ -853,7 +853,7 @@
         "no-output": "Sin salida",
         "show-all": "Mostrar todo",
         "show-less": "Mostrar menos",
-        "cut": "…(recortado aquí — Terminal tiene el texto completo)",
+        "cut": "…(recortado aquí)",
         "running": "Ejecutando…",
         "image": "Imagen adjunta",
         "summary": {

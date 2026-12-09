@@ -8605,9 +8605,11 @@ async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: 
     # A pane's recent turns read back from its CLI's own log, for the rich
     # output view (contract: pane_id; before = the start of the page already
     # shown, absent for the newest; full: true + index and/or started_at and
-    # prompt = one turn's reply whole; errors are ok:false + error code).
+    # prompt = one turn's reply whole, or with offset its segment from there
+    # and its total length; errors are ok:false + error code).
     before = payload.get("before")
     index = payload.get("index")
+    offset = payload.get("offset")
     result = await app.scan_session_history(
         pane_id=str(payload.get("pane_id") or ""),
         before=before if isinstance(before, int) and not isinstance(before, bool) else None,
@@ -8617,6 +8619,7 @@ async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: 
         started_at=str(payload.get("started_at") or ""),
         prompt=str(payload.get("prompt") or ""),
         record=payload.get("record") is True,
+        offset=offset if isinstance(offset, int) and not isinstance(offset, bool) else None,
         workspace_path=str(payload.get("workspace_path") or ""),
     )
     await session.send_json(make_response(msg_id, msg_type, result))

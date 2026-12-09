@@ -5,7 +5,8 @@ The window keeps each prompt Navide sent and, at each turn end, the screen
 text the turn added. Pinned here: a prompt opens a turn and the next reply
 fills it; a reply with no open turn is a turn of its own; the window hears it
 as ``rich.record`` (never agent.activity, which drives turn ends elsewhere);
-paging from the newest end; a long reply is cut on the page and read whole;
+paging from the newest end; a long reply is cut on the page and read whole,
+in segments when asked;
 the record follows the pane across a reopen (new pane id, same first spawn);
 secret-shaped text is masked before it is kept; a sign-in pane is refused;
 old rows age out.
@@ -141,6 +142,18 @@ def test_old_turns_age_out(tmp_path: Path) -> None:
 
     assert store.purge_before(2_000, 10) == 1
     assert [t["prompt"] for t in store.page("k", None, 10, 100)["turns"]] == ["new"]
+
+
+async def test_a_full_reply_comes_in_segments(events, monkeypatch) -> None:
+    monkeypatch.setattr(app, "_HISTORY_FULL_SEGMENT_MAX", 4)
+    await _record("prompt", "dump it")
+    await _record("reply", "abcdefghij")
+    (turn,) = (await _page())["turns"]
+
+    parts = [await _page(full=True, index=turn["index"], offset=at) for at in (0, 4, 8)]
+
+    assert [(p["reply"], p["offset"], p["total"]) for p in parts] == [("abcd", 0, 10), ("efgh", 4, 10), ("ij", 8, 10)]
+    assert "total" not in await _page(full=True, index=turn["index"])
 
 
 async def test_secret_shaped_text_is_masked_before_it_is_kept(events) -> None:

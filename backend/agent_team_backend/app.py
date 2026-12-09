@@ -2637,6 +2637,19 @@ _HISTORY_REPLY_MAX_CHARS = 100_000
 _HISTORY_STEPS_MAX_CHARS = 120_000
 #: Turns one `rich.history` page may carry.
 _HISTORY_PAGE_MAX = 100
+#: Characters one segment of a full reply may carry (`rich.history` full with
+#: ``offset``): a reply of megabytes comes in several answers.
+_HISTORY_FULL_SEGMENT_MAX = 500_000
+
+
+def _full_segment(found: dict[str, Any], offset: int | None) -> dict[str, Any]:
+    """A full reply whole, or (``offset`` given) the segment from there,
+    with the reply's whole length."""
+    if offset is None:
+        return found
+    reply = found["reply"]
+    start = max(0, offset)
+    return {**found, "reply": reply[start:start + _HISTORY_FULL_SEGMENT_MAX], "offset": start, "total": len(reply)}
 #: Folded session logs (pages, for a log read from its end) kept in memory,
 #: one entry per (file, mtime, size[, before, limit]).
 _HISTORY_CACHE_LIMIT = 8
@@ -2846,7 +2859,7 @@ async def record_rich_turn(
 async def scan_session_history(
     *, pane_id: str, before: int | None = None, limit: int = 50,
     full: bool = False, index: int | None = None, started_at: str = "", prompt: str = "",
-    record: bool = False, workspace_path: str = "",
+    record: bool = False, workspace_path: str = "", offset: int | None = None,
 ) -> dict[str, Any]:
     """A pane's recent turns read back from its CLI's own conversation log,
     for `rich.history` (the rich output view's backfill after a window opens).
@@ -2868,7 +2881,9 @@ async def scan_session_history(
     ``full``: one turn's reply whole, for the view's "show full reply" on a
     reply cut at _HISTORY_REPLY_MAX_CHARS — the turn named by ``index``
     and/or ``started_at`` + ``prompt`` (see _find_history_turn). Read
-    uncached and sent once; nothing keeps it here.
+    uncached and sent once; nothing keeps it here. With ``offset`` it is
+    sent in segments: the one from ``offset`` and the reply's ``total``
+    length (_HISTORY_FULL_SEGMENT_MAX).
 
     ``record``: the pane's CLI keeps no log Navide reads; its turns come
     from Navide's own record of them (rich_records, see record_rich_turn).
@@ -2887,7 +2902,7 @@ async def scan_session_history(
             hit = await run_in_db_thread(rich_records.full, key, index, started_at, prompt)
             if hit is None:
                 return {"ok": False, "error": "turn-missing"}
-            return {"ok": True, "pane_id": pane_id, **hit}
+            return {"ok": True, "pane_id": pane_id, **_full_segment(hit, offset)}
         page = await run_in_db_thread(rich_records.page, key, before, limit, _HISTORY_REPLY_MAX_CHARS)
         return {"ok": True, "pane_id": pane_id, **page}
     found = next(
@@ -3018,7 +3033,7 @@ async def scan_session_history(
             return {"ok": False, "error": "scan-failed", "detail": str(err)}
         if found_turn is None:
             return {"ok": False, "error": "turn-missing"}
-        return {"ok": True, "pane_id": pane_id, "session_id": session_id, **found_turn}
+        return {"ok": True, "pane_id": pane_id, "session_id": session_id, **_full_segment(found_turn, offset)}
 
     def _cached(key: tuple, make: Callable[[], Any]) -> Any:
         with _history_cache_lock:

@@ -794,20 +794,20 @@
       "reload": "Unterhaltung aus dem Protokoll der CLI neu laden",
       "load-older": "Frühere Antworten anzeigen",
       "unavailable": {
-        "no-session": "Für diesen Bereich gibt es noch keine Sitzung, die Navide lesen kann; hier erscheinen nur Antworten ab jetzt. Den vollständigen Verlauf siehst du im Terminal.",
-        "file-missing": "Die Protokolldatei dieser Sitzung wurde nicht gefunden; hier erscheinen nur Antworten, seit dieses Fenster geöffnet wurde. Den vollständigen Verlauf siehst du im Terminal.",
-        "failed": "Das Protokoll dieser CLI ließ sich nicht lesen; hier erscheinen nur Antworten, seit dieses Fenster geöffnet wurde. Versuche es mit ↻ erneut oder wechsle zum Terminal."
+        "no-session": "Für diesen Bereich gibt es noch keine Sitzung, die Navide lesen kann; hier erscheinen nur Antworten ab jetzt.",
+        "file-missing": "Die Protokolldatei dieser Sitzung wurde nicht gefunden; hier erscheinen nur Antworten, seit dieses Fenster geöffnet wurde.",
+        "failed": "Das Protokoll dieser CLI ließ sich nicht lesen; hier erscheinen nur Antworten, seit dieses Fenster geöffnet wurde. Versuche es mit ↻ erneut."
       },
       "copy": "Kopieren",
       "copied": "Kopiert",
       "you": "Du",
       "open-path": "Zum Öffnen klicken",
-      "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)",
+      "truncated": "… (zu lang – die ersten 100.000 Zeichen werden angezeigt)",
       "full": {
         "truncated": "… (zu lang – die ersten 100.000 Zeichen werden angezeigt)",
         "show": "Vollständige Antwort anzeigen",
         "loading": "Vollständige Antwort wird geladen…",
-        "failed": "Die vollständige Antwort konnte nicht geladen werden. Erneut versuchen oder im Terminal ansehen.",
+        "failed": "Die vollständige Antwort konnte nicht geladen werden. Versuche es erneut.",
         "rendering": "Vollständige Antwort wird angezeigt… ({done}/{total})"
       },
       "interrupt": {
@@ -842,7 +842,7 @@
         "dismiss": "Ausblenden, bis sich der Bildschirm ändert"
       },
       "steps": {
-        "dropped": "Frühere Schritte dieses Durchgangs sind hier ausgelassen, damit die Ansicht schlank bleibt. Terminal enthält alle.",
+        "dropped": "Frühere Schritte dieses Durchgangs sind hier ausgelassen, damit die Ansicht schlank bleibt.",
         "show-earlier": "Frühere Schritte anzeigen ({count})",
         "tool": "Werkzeug",
         "input": "Eingabe",
@@ -853,7 +853,7 @@
         "no-output": "Keine Ausgabe",
         "show-all": "Alles anzeigen",
         "show-less": "Weniger anzeigen",
-        "cut": "…(hier gekürzt — Terminal enthält den vollständigen Text)",
+        "cut": "…(hier gekürzt)",
         "running": "Läuft…",
         "image": "Angehängtes Bild",
         "summary": {

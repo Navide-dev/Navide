@@ -36,13 +36,13 @@ export const RICH_OUTPUT_VENDORS: ReadonlySet<string> = new Set([
   'grok', 'hermes', 'kimi', 'muse', 'openclaw', 'opencode', 'pi', 'qwen',
 ])
 
-/** Turns kept per pane; older ones stay in the terminal. */
+/** Turns kept per pane as they come in live; each earlier page read back on
+ *  request raises it by its own turns, back to the conversation's start. */
 export const RICH_TURNS_MAX = 50
-/** Turns a pane may hold once earlier pages were read back on request. */
-export const RICH_HISTORY_MAX_TURNS = 300
 /** A longer reply is cut here and marked truncated. */
 export const RICH_TURN_MAX_CHARS = 100_000
-/** Per pane, all kept turns together; the oldest go first past this. */
+/** Per pane, all live turns together; the oldest go first past this. Earlier
+ *  pages read back on request raise it by their own size. */
 export const RICH_PANE_MAX_CHARS = 1_500_000
 /** Per turn, all its steps together (the backend's _HISTORY_STEPS_MAX_CHARS). */
 export const RICH_STEPS_MAX_CHARS = 120_000
@@ -181,8 +181,9 @@ function replaySteps(turn: RichTurn, steps: RichStep[]): RichStep[] {
   return []
 }
 
-function turnSize(t: RichTurn): number {
-  return t.prompt.length + t.reply.length + (t.promptFull?.length ?? 0) +
+export function turnSize(t: RichTurn | HistoryTurn): number {
+  const full = 'promptFull' in t ? t.promptFull : (t as HistoryTurn).prompt_full
+  return t.prompt.length + t.reply.length + (full?.length ?? 0) +
     (t.steps ?? []).reduce((n, s) => n + stepSize(s), 0)
 }
 
@@ -191,7 +192,9 @@ function turnSize(t: RichTurn): number {
  *  Returns true when the list changed. A prompt opens a turn, steps (tool
  *  calls, their output, mid-turn words) go into the open turn, the turn's
  *  end fills its reply. Events with neither text nor steps are ignored. */
-export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RICH_TURNS_MAX): boolean {
+export function applyActivity(
+  turns: RichTurn[], ev: ActivityLike, maxTurns = RICH_TURNS_MAX, maxChars = RICH_PANE_MAX_CHARS,
+): boolean {
   const raw = typeof ev.text === 'string' ? ev.text : ''
   const entries = Array.isArray(ev.entries) ? ev.entries : []
   const steps = stepsOf(entries)
@@ -264,7 +267,7 @@ export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RI
   } else {
     return false
   }
-  trimTurns(turns, maxTurns)
+  trimTurns(turns, maxTurns, maxChars)
   return true
 }
 
@@ -276,11 +279,11 @@ function dropReplyEcho(turn: RichTurn): void {
   if (lastStep?.kind === 'text' && lastStep.text === turn.reply) turn.steps = steps!.slice(0, -1)
 }
 
-/** Drop the oldest turns past `maxTurns` or past RICH_PANE_MAX_CHARS, in place. */
-function trimTurns(turns: RichTurn[], maxTurns: number): void {
+/** Drop the oldest turns past `maxTurns` or past `maxChars`, in place. */
+function trimTurns(turns: RichTurn[], maxTurns: number, maxChars: number): void {
   if (turns.length > maxTurns) turns.splice(0, turns.length - maxTurns)
   let total = turns.reduce((n, t) => n + turnSize(t), 0)
-  while (total > RICH_PANE_MAX_CHARS && turns.length > 1) {
+  while (total > maxChars && turns.length > 1) {
     total -= turnSize(turns.shift()!)
   }
 }
@@ -307,13 +310,14 @@ export function mergeHistory(
   current: readonly RichTurn[],
   page: readonly HistoryTurn[],
   mode: 'newest' | 'older',
-  maxTurns = RICH_TURNS_MAX
+  maxTurns = RICH_TURNS_MAX,
+  maxChars = RICH_PANE_MAX_CHARS,
 ): RichTurn[] {
   if (mode === 'older') {
     const first = current.find((t) => t.seq !== undefined)?.seq ?? Infinity
     const older = page.filter((h) => h.index < first).map((h) => fromHistory(h))
     const next = [...older, ...current]
-    trimTurns(next, maxTurns)
+    trimTurns(next, maxTurns, maxChars)
     return next
   }
   const pageStart = page.length ? page[0].index : Infinity
@@ -357,7 +361,7 @@ export function mergeHistory(
     (t) => !used.has(t) && t.seq === undefined && !pageKeys.has(turnKey(t.prompt, t.startedAt))
   )
   const next = [...before, ...merged, ...live]
-  trimTurns(next, maxTurns)
+  trimTurns(next, maxTurns, maxChars)
   return next
 }
 

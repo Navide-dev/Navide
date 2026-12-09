@@ -794,20 +794,20 @@
       "reload": "Reload the conversation from the CLI's log",
       "load-older": "Show earlier replies",
       "unavailable": {
-        "no-session": "This pane has no session Navide can read yet, so only replies from now on show here. Terminal has the full history.",
-        "file-missing": "This session's log file wasn't found, so only replies since this window opened show here. Terminal has the full history.",
-        "failed": "Couldn't read this CLI's log, so only replies since this window opened show here. Try ↻, or switch to Terminal for the full history."
+        "no-session": "This pane has no session Navide can read yet, so only replies from now on show here.",
+        "file-missing": "This session's log file wasn't found, so only replies since this window opened show here.",
+        "failed": "Couldn't read this CLI's log, so only replies since this window opened show here. Try ↻."
       },
       "copy": "Copy",
       "copied": "Copied",
       "you": "You",
       "open-path": "Click to open",
-      "truncated": "…(cut here — switch back to Terminal for the full reply)",
+      "truncated": "… (too long — showing the first 100,000 characters)",
       "full": {
         "truncated": "… (too long — showing the first 100,000 characters)",
         "show": "Show full reply",
         "loading": "Loading full reply…",
-        "failed": "Couldn't load the full reply. Try again, or switch to Terminal to see it.",
+        "failed": "Couldn't load the full reply. Try again.",
         "rendering": "Showing full reply… ({done}/{total})"
       },
       "interrupt": {
@@ -842,7 +842,7 @@
         "dismiss": "Hide until the screen changes"
       },
       "steps": {
-        "dropped": "Earlier steps of this turn were left out here to keep it light. Terminal has them all.",
+        "dropped": "Earlier steps of this turn were left out here to keep it light.",
         "show-earlier": "Show earlier steps ({count})",
         "tool": "Tool",
         "input": "Input",
@@ -853,7 +853,7 @@
         "no-output": "No output",
         "show-all": "Show all of it",
         "show-less": "Show less",
-        "cut": "…(cut here — Terminal has the full text)",
+        "cut": "…(cut here)",
         "running": "Running…",
         "image": "Attached image",
         "summary": {
