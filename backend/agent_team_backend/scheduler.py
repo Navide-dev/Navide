@@ -936,7 +936,11 @@ class LiveBridge:
                 "status": "skipped", "reason": SKIP_TARGET_GONE, "wake_code": code or "?",
                 "detail": f'target pane {pane_id} is not open and could not be woken ({code or "?"})',
             }
-        if woken != pane_id:
+        if woken != pane_id and result.get("succeeded"):
+            # The target was closed and taken over by another pane: the job follows that pane.
+            log.info("scheduler: target %s was taken over by %s", pane_id, woken)
+            await get_service().rebind_after_rebuild(pane_id, woken, session_id, "", succession=True)
+        elif woken != pane_id:
             log.info("scheduler: target %s woke as %s (session %s)", pane_id, woken, session_id)
             await get_service().rebind_after_rebuild(pane_id, woken, session_id, session_id)
         return {**action, "pane_id": woken}, None

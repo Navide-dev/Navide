@@ -773,6 +773,33 @@ function handOverQueue(fromPaneId: string, toPaneId: string): void {
   else queues.delete(fromPaneId)
 }
 
+/** Why a message to a pane failed, when that pane's state was the reason: the
+ *  pane closed, exited, never took the text in, or the window went away. A
+ *  successor is owed these; a loop pause or an unknown target is not its to undo. */
+const SUCCESSION_RESEND_KEYS = new Set([
+  'pane-closed', 'pane-exited', 'inject-failed', 'inject-error', 'inject-timeout',
+  'push-stuck', 'window-reloaded',
+])
+/** How old a failed row may be and still go to the pane that took its target over. */
+const SUCCESSION_RESEND_WINDOW_MS = 6 * 3_600_000
+
+/** A closed pane was taken over (pane succession, after handOverQueue): what
+ *  failed to reach it recently because of the pane's own state goes to the
+ *  successor, as a possible second copy (requeueRestored's envelope says so).
+ *  Notices, acks and report fallbacks stay where they are. Returns how many. */
+function handOverFailed(fromName: string, toPaneId: string): number {
+  if (!deps || !fromName || !nameByPane.has(toPaneId)) return 0
+  const since = deps.now() - SUCCESSION_RESEND_WINDOW_MS
+  let moved = 0
+  for (const m of [...messageById.values()]) {
+    if (m.status !== 'failed' || m.to !== fromName || m.kind || m.createdAt < since) continue
+    if (!m.reason || !SUCCESSION_RESEND_KEYS.has(m.reason.key)) continue
+    requeueRestored(toPaneId, m)
+    moved++
+  }
+  return moved
+}
+
 function nameOf(paneId: string): string | null {
   return nameByPane.get(paneId) ?? null
 }
@@ -2556,6 +2583,7 @@ export function useAgentMessaging() {
     setDerivedName,
     unregisterPane,
     handOverQueue,
+    handOverFailed,
     queuedCountFor,
     nameOf,
     paneIdOf,

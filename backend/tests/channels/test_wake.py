@@ -580,7 +580,9 @@ async def test_seam_refuses_up_front_without_opening_anything(seam) -> None:
     assert await channels_pkg.wake_pane("old-1", "/ws", "sess-1") == {
         "ok": False, "code": "no-window", "started": False}
     seam.windows = {"w1"}
-    assert (await channels_pkg.wake_pane("old-1", "/ws", "sess-other"))["code"] == "no-record"
+    # A pane with no record of its own and a conversation nobody holds (a pane's own record
+    # would give its latest conversation instead: test_pane_succession_wake).
+    assert (await channels_pkg.wake_pane("old-9", "/ws", "sess-other"))["code"] == "no-record"
     seam.refusal = {"ok": False, "error_code": "unknown-session-id"}
     assert (await channels_pkg.wake_pane("old-1", "/ws", "sess-1"))["code"] == "unknown-session-id"
     seam.refusal = None

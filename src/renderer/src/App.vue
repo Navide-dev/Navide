@@ -10653,6 +10653,16 @@ async function closeFocusedPane(paneId: string): Promise<void> {
   await onKill(paneId)
 }
 
+/** The pane that took a closed one over (pane succession) answers to its name
+ *  from now on, so messages and people addressing it by name reach it. */
+async function takeOverClosedName(successorId: string, name: string): Promise<void> {
+  const heir = panes.value.find((p) => p.id === successorId)
+  if (!heir || messaging.nameOf(successorId) === null) return
+  const owner = messaging.paneIdOf(name)
+  if (owner !== null && owner !== successorId) return
+  await setPaneCustomName(successorId, name)
+}
+
 async function onKill(paneId: string, opts: { markRemoved?: boolean, force?: boolean, keepInList?: boolean } = {}): Promise<void> {
   const markRemoved = opts.markRemoved ?? true
   const force = opts.force ?? true
@@ -10713,8 +10723,10 @@ async function onKill(paneId: string, opts: { markRemoved?: boolean, force?: boo
   }
   // A pipeline pane with no slot to unspawn goes this way too: the store skips
   // pipeline records, but its PTY is swept and its Codex home reclaimed (#983).
+  // Set when the backend found a pane taking this one over (pane succession).
+  let successor: { pane_id: string; name: string } | null = null
   if (opts.markRemoved !== false && pane != null && (pane.origin !== 'pipeline' || !slotUnspawn)) {
-    await sendQuiet<ProjectPayload>('manual_pane.unspawn', {
+    const unspawned = await sendQuiet<ProjectPayload & { successor?: { pane_id: string; name: string } }>('manual_pane.unspawn', {
       workspace_path: pane.workspacePath,
       pane_id: pane.id,
       // session_id is stable across restarts (pane_id is regenerated each launch);
@@ -10722,6 +10734,7 @@ async function onKill(paneId: string, opts: { markRemoved?: boolean, force?: boo
       // so a removed CLI can't resurrect on the next restart.
       session_id: pane.pinnedSessionId ?? '',
     })
+    successor = unspawned?.successor ?? null
   }
   const histEntry = spawnHistory.value.find((e) => e.paneId === paneId)
   if (histEntry && !histEntry.removedAt) {
@@ -10745,11 +10758,19 @@ async function onKill(paneId: string, opts: { markRemoved?: boolean, force?: boo
   })
   delete paneRefs[paneId]
   richTurns.forget(paneId)
+  // A pane taking this one over gets what was still owed to it, before the
+  // release below fails it as 'pane-closed', and then the closed pane's name.
+  const closedName = messaging.nameOf(paneId)
+  if (successor) {
+    messaging.handOverQueue(paneId, successor.pane_id)
+    if (closedName) messaging.handOverFailed(closedName, successor.pane_id)
+  }
   unregisterPaneMessaging(paneId)
+  if (successor && closedName) void takeOverClosedName(successor.pane_id, closedName)
   // Only a real close parks a chat-channel binding (kept dormant for the chat to wake
   // back or unlink); rebuild and idle-reclaim keep the seat, and workspace close /
-  // teardown restore the pane later.
-  if (markRemoved && !keepInList) {
+  // teardown restore the pane later. A binding the successor took over is not parked.
+  if (markRemoved && !keepInList && !successor) {
     useChannels(backend).paneClosed(paneId, {
       paneName: pane?.customName || pane?.autoName || pane?.messagingName || '',
       workspacePath: pane?.workspacePath ?? '',
