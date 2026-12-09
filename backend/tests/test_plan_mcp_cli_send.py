@@ -798,6 +798,8 @@ async def test_tools_are_registered_without_a_ctx_argument() -> None:
         "account",
         # 0.2.39: a terminal pane's task typed without Enter (submit: false).
         "submit",
+        # 0.2.55: open a pane by task category (task routing).
+        "category",
     }
     assert set((tools["cli_check_message"].inputSchema.get("properties") or {})) == {"msg_key"}
     assert set((tools["cli_send_and_wait"].inputSchema.get("properties") or {})) == {

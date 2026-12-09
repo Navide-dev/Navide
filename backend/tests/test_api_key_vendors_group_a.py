@@ -6,6 +6,7 @@ settings its CLI needs in its own shim, nobody else's."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -187,7 +188,8 @@ def test_a_key_pane_gets_its_own_settings_with_the_gemini_provider(home: Path) -
     settings = folder / "settings.json"
     assert not settings.is_symlink()
     assert _read(settings) == {"theme": "dark", "modelProvider": "gemini"}
-    assert oct(settings.stat().st_mode & 0o777) == oct(0o600)
+    if os.name != "nt":  # NTFS has no mode bits
+        assert oct(settings.stat().st_mode & 0o777) == oct(0o600)
     # Everything else stays the user's, and their own file is not written.
     assert (folder / "sessions").is_symlink()
     assert _read(real / "settings.json") == {"theme": "dark"}

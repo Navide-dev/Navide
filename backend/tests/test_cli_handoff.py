@@ -153,7 +153,8 @@ def test_write_full_is_private_and_masked(tmp_path):
     key = _fake_openai_key()
     path = cli_handoff.write_full(_sources(note=f"key {key}"), "pane/../id", root=tmp_path)
     assert path.parent == tmp_path / cli_handoff.HANDOFF_DIR
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    if os.name != "nt":  # NTFS has no mode bits
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     body = path.read_text(encoding="utf-8")
     assert key not in body and "[redacted]" in body
 

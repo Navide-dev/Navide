@@ -50,7 +50,8 @@ def test_every_rescue_is_kept_and_read_back_newest_first(tmp_path):
     rows = pane_rescue.recent()
     assert [r["pane_id"] for r in rows] == ["p2", "p1"]
     path = tmp_path / pane_rescue.LOG_NAME
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    if os.name != "nt":  # NTFS has no mode bits
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     assert json.loads(path.read_text().splitlines()[0])["name"] == "發版準備-0255-續"
 
 
