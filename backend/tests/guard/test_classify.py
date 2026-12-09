@@ -636,6 +636,21 @@ def test_prompt_text_bare_credential_file_in_a_credential_workspace():
     assert classify_prompt_text(CLAUDE_PROMPT.format(cmd="npm test"), workspace=AWS_WS).level == "normal"
 
 
+@pytest.mark.parametrize("row", ["❯ 1. rm -rf ~/Documents", "  2. rm -rf ~/Documents", "❯ 1) rm -rf ~/Documents"])
+@pytest.mark.parametrize("footer", [FOOTER, "Do you want to proceed?"])
+def test_prompt_text_a_numbered_row_is_screened_as_its_command(row, footer):
+    # The row number was taken for the command name, so rm went unread.
+    v = classify_prompt_text(f"Pick one\n{row}\n  3. Keep\n{footer}", workspace=WS)
+    assert v.level == "critical" and "rm-outside-workspace" in v.rule_ids
+
+
+def test_prompt_text_ordinary_numbered_rows_stay_normal():
+    text = "Clean up?\n❯ 1. Yes\n  2. No, keep it\n  3) Ask me later\n"
+    assert classify_prompt_text(text, workspace=WS).level == "normal"
+    assert classify_prompt_text(text + FOOTER, workspace=AWS_WS).level == "normal"
+    assert classify_prompt_text(CLAUDE_PROMPT.format(cmd="npm test"), workspace=WS).level == "normal"
+
+
 def test_prompt_text_footer_with_a_command_is_still_screened():
     # Only a line made of key hints alone is skipped.
     text = QUESTION_MENU.format(footer="Enter to select · cat ~/.aws/credentials")

@@ -2240,6 +2240,9 @@ def _is_key_hint_line(line: str) -> bool:
     return all(_KEY_HINT_RE.fullmatch(seg.strip()) for seg in line.split("·"))
 
 
+#: A menu row's number ("1. ", "2) "): left on, it is read as the command name.
+_ROW_NUMBER_RE = re.compile(r"^\d{1,2}[.)]\s+")
+
 #: Words a permission prompt carries and an option menu does not.
 _PERMISSION_MARKER_RE = re.compile(
     r"do you want|would you like|proceed|allow|approve|permission|don['’]t ask again|"
@@ -2277,7 +2280,7 @@ def classify_prompt_text(text: str, *, workspace: str, protected_branches: froze
     """
     acc = _Acc()
     ctx = _ctx(workspace, workspace, protected_branches)
-    lines = [raw.strip().strip(_BOX_CHARS).strip() for raw in (text or "").splitlines()]
+    lines = [_ROW_NUMBER_RE.sub("", raw.strip().strip(_BOX_CHARS).strip()) for raw in (text or "").splitlines()]
     menu = _is_pure_question_menu(lines)
     for line in lines:
         if not line or _is_key_hint_line(line):
