@@ -261,8 +261,10 @@ async def test_long_memory_goes_to_a_private_handoff_file(tmp_path, bindings):
 def test_preview_lists_what_carries_and_what_stays(tmp_path, bindings):
     world, svc, c = commander_on_p1(tmp_path)
     svc.note_open("p1", "child", "build it")
+    # missing pinned: the default reads this machine's PATH, which reorders the list.
     answer = commander_swap.preview(svc, c.id, vendors=lambda: {"aider": "Aider", **LABELS},
-                                    accounts=lambda: [{"id": "a1", "agent_key": "claude", "name": "Work"}])
+                                    accounts=lambda: [{"id": "a1", "agent_key": "claude", "name": "Work"}],
+                                    missing=set)
     assert answer["carry"] == {"name": "Navide指揮", "duty": True, "memory_lines": 1, "skills": ["minimax-vision"],
                                "mcp": [], "bindings": 0, "dispatches": 1}
     assert answer["left_behind"] == [{"kind": "session", "agent_key": "claude", "pane_id": "p1",
