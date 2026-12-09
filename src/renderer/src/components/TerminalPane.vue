@@ -731,6 +731,92 @@ const roleLabel = computed(() => {
   return role ? roleDisplayLabel(role, (k) => i18n.global.t(k)) : props.roleKey
 })
 
+/** A narrow CLI header folds its controls (role, loop, ask several, view
+ *  toggle, readback, mute) behind "…"; this counts the ones it would fold.
+ *  The "…" opens them as a floating menu over the terminal, so the header
+ *  stays one row at every width. */
+const moreBtnRef = ref<HTMLElement | null>(null)
+const moreMenuRef = ref<HTMLElement | null>(null)
+const moreMenuPos = ref<{ right: number; top: number } | null>(null)
+const moreMenuId = `pane-more-menu-${props.paneId}`
+function moreMenuItems(): HTMLElement[] {
+  return [...(moreMenuRef.value?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? [])]
+}
+function onMoreMenuOutside(e: MouseEvent): void {
+  const t = e.target as Node | null
+  if (t && (moreMenuRef.value?.contains(t) || moreBtnRef.value?.contains(t))) return
+  closeMoreMenu()
+}
+function closeMoreMenu(refocus = false): void {
+  if (!moreMenuPos.value) return
+  moreMenuPos.value = null
+  document.removeEventListener('mousedown', onMoreMenuOutside, true)
+  if (refocus) moreBtnRef.value?.focus()
+}
+function toggleMoreMenu(): void {
+  if (moreMenuPos.value) { closeMoreMenu(); return }
+  const r = moreBtnRef.value?.getBoundingClientRect()
+  moreMenuPos.value = { right: Math.max(4, window.innerWidth - (r?.right ?? 0)), top: (r?.bottom ?? 0) + 4 }
+  document.addEventListener('mousedown', onMoreMenuOutside, true)
+  void nextTick(() => moreMenuItems()[0]?.focus())
+}
+function onMoreMenuKey(e: KeyboardEvent): void {
+  if (e.key === 'Escape') { e.preventDefault(); closeMoreMenu(true); return }
+  if (e.key === 'Tab') { closeMoreMenu(); return }
+  const items = moreMenuItems()
+  if (!items.length) return
+  const at = items.indexOf(document.activeElement as HTMLElement)
+  const next = e.key === 'ArrowDown' ? (at + 1) % items.length
+    : e.key === 'ArrowUp' ? (at - 1 + items.length) % items.length
+      : e.key === 'Home' ? 0
+        : e.key === 'End' ? items.length - 1
+          : -1
+  if (next < 0) return
+  e.preventDefault()
+  items[next].focus()
+}
+/** Runs one menu action and closes the menu, focus back on "…". */
+function fromMoreMenu(action: () => void): void {
+  closeMoreMenu(true)
+  action()
+}
+onBeforeUnmount(() => closeMoreMenu())
+// What a narrow header could not show: badges dropped or cut short there are
+// named in the "…" tip. Read from the row itself on hover, since only layout
+// knows which ones fit. The name and the controls the menu offers are left out.
+const NOT_LISTED = '.pipe-tag, .title, .title-edit, .auto-name-mark, .role-chip, .ps-anchor, .multi-answer-btn, .rich-toggle, .readback-toggle, .muted-inline'
+const hiddenBadgeText = ref('')
+function collectHiddenBadges(): void {
+  const btn = moreBtnRef.value
+  const row = btn?.parentElement
+  if (!btn || !row) return
+  const box = row.getBoundingClientRect()
+  hiddenBadgeText.value = [...row.children]
+    .filter((el): el is HTMLElement => el instanceof HTMLElement && el !== btn && !el.matches(NOT_LISTED))
+    .filter((el) => {
+      const r = el.getBoundingClientRect()
+      const gone = el.getClientRects().length === 0 || r.top >= box.bottom || r.left >= box.right
+      // A badge that folds part of itself away (the routing chip keeps only
+      // its category) counts as cut short.
+      const folded = [...el.querySelectorAll('[data-fold-part]')].some((p) => p.getClientRects().length === 0)
+      return gone || folded || el.scrollWidth > el.clientWidth + 1
+    })
+    .map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' · ')
+}
+const cliFoldedBadges = computed(() => {
+  if (agentView.value) return 0
+  const live = displayStatus.value !== 'exited' && displayStatus.value !== 'error'
+  return [
+    rolePickerShown.value,
+    live && (!props.loopActive || castableSkills.value.length > 0),
+    !!props.askSeveral && live,
+    !!props.agentKey && props.agentKey !== 'terminal',
+    !!props.readbackAvailable,
+    !!props.muted
+  ].filter(Boolean).length
+})
 const roleChipRef = ref<HTMLElement | null>(null)
 const roleMenuPos = ref<{ left: number; top: number } | null>(null)
 function onRoleMenuOutside(): void { closeRoleMenu() }
@@ -1565,6 +1651,127 @@ onMounted(() => {
           >{{ $t('pane.rich.rich') }}</button>
         </div>
         <PaneChannelButton :pane-id="paneId" :pane-name="title" :agent-key="agentKey" />
+        <button
+          v-if="cliFoldedBadges > 0"
+          ref="moreBtnRef"
+          type="button"
+          class="header-more"
+          data-testid="header-more-badges"
+          aria-haspopup="menu"
+          :aria-controls="moreMenuId"
+          :aria-expanded="moreMenuPos ? 'true' : 'false'"
+          :data-queued="queuedMessages || undefined"
+          v-icon-tip="{ label: $t('agentPane.header.more-badges', { n: cliFoldedBadges }), desc: hiddenBadgeText || undefined }"
+          :aria-label="$t('pane.terminal.more-menu.label')"
+          @mouseenter="collectHiddenBadges"
+          @focus="collectHiddenBadges"
+          @click.stop="toggleMoreMenu"
+          @dblclick.stop
+        >…</button>
+        <Teleport to="body">
+          <div
+            v-if="moreMenuPos"
+            :id="moreMenuId"
+            ref="moreMenuRef"
+            class="more-menu"
+            role="menu"
+            data-testid="header-more-menu"
+            :aria-label="$t('pane.terminal.more-menu.label')"
+            :style="{ right: `${moreMenuPos.right}px`, top: `${moreMenuPos.top}px` }"
+            @keydown="onMoreMenuKey"
+            @click.stop
+          >
+            <template v-if="rolePickerShown">
+              <div class="more-menu-head" role="presentation">{{ $t('pipelineEditor.inspector.role') }}</div>
+              <button
+                v-for="opt in [{ key: '', label: $t('label.no-role') }, ...(roles ?? []).map((r) => ({ key: r.key, label: roleDisplayLabel(r, $t) }))]"
+                :key="opt.key || '__none'"
+                type="button"
+                class="more-menu-item"
+                role="menuitemradio"
+                tabindex="-1"
+                :aria-checked="opt.key === (roleKey ?? '') ? 'true' : 'false'"
+                :data-role-key="opt.key"
+                @click="fromMoreMenu(() => pickRole(opt.key))"
+              ><span class="more-menu-mark" aria-hidden="true">{{ opt.key === (roleKey ?? '') ? '●' : '' }}</span><span v-truncate class="more-menu-text">{{ opt.label }}</span></button>
+              <div class="more-menu-sep" role="separator" />
+            </template>
+            <template v-if="displayStatus !== 'exited' && displayStatus !== 'error' && (!loopActive || castableSkills.length > 0)">
+              <button
+                v-if="!loopActive"
+                type="button"
+                class="more-menu-item"
+                role="menuitem"
+                tabindex="-1"
+                data-testid="more-menu-loop"
+                :title="$t('pane.terminal.loop-tooltip')"
+                @click="fromMoreMenu(() => emit('toggle-loop'))"
+              ><span class="more-menu-mark" aria-hidden="true">∞</span><span v-truncate class="more-menu-text">{{ $t('pane.terminal.more-menu.loop') }}</span></button>
+              <button
+                v-for="skill in castableSkills"
+                :key="skill.id"
+                type="button"
+                class="more-menu-item"
+                role="menuitem"
+                tabindex="-1"
+                :title="skill.description"
+                @click="fromMoreMenu(() => emit('toggle-loop', skill.id))"
+              ><span class="more-menu-mark" aria-hidden="true">∞</span><span v-truncate class="more-menu-text">{{ skill.name }}</span></button>
+            </template>
+            <button
+              v-if="askSeveral && displayStatus !== 'exited' && displayStatus !== 'error'"
+              type="button"
+              class="more-menu-item"
+              role="menuitem"
+              tabindex="-1"
+              data-testid="more-menu-ask-several"
+              :title="$t('arena.answer.header-tooltip')"
+              @click="fromMoreMenu(() => askSeveral?.())"
+            ><span class="more-menu-mark" aria-hidden="true" /><span v-truncate class="more-menu-text">{{ $t('arena.answer.header-button') }}</span></button>
+            <template v-if="agentKey && agentKey !== 'terminal'">
+              <div class="more-menu-sep" role="separator" />
+              <div class="more-menu-head" role="presentation">{{ $t('pane.rich.group') }}</div>
+              <button
+                v-for="opt in [{ rich: false, label: $t('pane.rich.terminal') }, { rich: true, label: $t('pane.rich.rich') }]"
+                :key="String(opt.rich)"
+                type="button"
+                class="more-menu-item"
+                role="menuitemradio"
+                tabindex="-1"
+                :data-testid="opt.rich ? 'more-menu-rich' : 'more-menu-terminal'"
+                :disabled="!richSupported"
+                :title="richSupported ? undefined : $t('pane.rich.unsupported')"
+                :aria-checked="(richMode && richSupported) === opt.rich ? 'true' : 'false'"
+                @click="fromMoreMenu(() => (richMode = opt.rich))"
+              ><span class="more-menu-mark" aria-hidden="true">{{ (richMode && richSupported) === opt.rich ? '●' : '' }}</span><span v-truncate class="more-menu-text">{{ opt.label }}</span></button>
+            </template>
+            <template v-if="readbackAvailable || muted">
+              <div class="more-menu-sep" role="separator" />
+              <button
+                v-if="readbackAvailable"
+                type="button"
+                class="more-menu-item"
+                role="menuitemcheckbox"
+                tabindex="-1"
+                data-testid="more-menu-readback"
+                :aria-checked="readback ? 'true' : 'false'"
+                :title="$t(readback ? 'pane.terminal.readback-on-tooltip' : 'pane.terminal.readback-off-tooltip')"
+                @click="fromMoreMenu(() => emit('toggle-readback'))"
+              ><span class="more-menu-mark" aria-hidden="true">{{ readback ? '✓' : '' }}</span><span v-truncate class="more-menu-text">{{ $t('pane.terminal.more-menu.readback') }}</span></button>
+              <button
+                v-if="muted"
+                type="button"
+                class="more-menu-item"
+                role="menuitemcheckbox"
+                tabindex="-1"
+                data-testid="more-menu-mute"
+                aria-checked="true"
+                :title="$t('pane.terminal.muted-tooltip')"
+                @click="fromMoreMenu(() => emit('toggle-mute'))"
+              ><span class="more-menu-mark" aria-hidden="true">✓</span><span v-truncate class="more-menu-text">{{ $t('pane.terminal.more-menu.mute') }}</span></button>
+            </template>
+          </div>
+        </Teleport>
         <template v-if="agentView">
         <span
           v-if="agentNextRun"
@@ -2465,6 +2672,191 @@ onMounted(() => {
 .pane.pane-agent-narrow:not(.agent-badges-open) .header-main :deep(.pane-guard) { display: none; }
 .pane.pane-agent-narrow .header-main > .agent-more-badges { order: 5; }
 .pane.pane-agent-narrow.agent-badges-open .header-main { flex-wrap: wrap; }
+/* CLI pane header, ranked: name > account quota > status > chat > warnings >
+   the rest. The row never runs under the corner buttons, the name keeps a
+   readable width, the quota is never dropped, and below 820px the extras give
+   way in steps: warnings drop to their icon and the controls fold behind "…",
+   then the chat chip keeps only its icon. Every folded label stays in its
+   tooltip. Wider headers keep every control in place. */
+.pane:not(.pane-agent) .header-main { min-width: 0; overflow: hidden; }
+/* The floor never exceeds the name itself: min-width outranks max-width, so a
+   plain min(7em, 40%) held a short name at 7em and pushed the next badge away. */
+.pane:not(.pane-agent) .header-main > .title {
+  flex: 1 1 min(7em, 40%);
+  min-width: min(7em, 40%);
+  min-width: calc-size(max-content, min(size, 7em, 40%));
+  max-width: max-content;
+}
+/* Text notices give way before the name and the primary badges: they shrink
+   to their leading mark plus an ellipsis, the full text in the tooltip. */
+.pane:not(.pane-agent) .header-main > .loop-inline,
+.pane:not(.pane-agent) .header-main > .login-expired-inline,
+.pane:not(.pane-agent) .header-main > .switch-interrupted-inline,
+.pane:not(.pane-agent) .header-main > .account-copied-inline,
+.pane:not(.pane-agent) .header-main > .mcp-never-connected-inline,
+.pane:not(.pane-agent) .header-main > .exit-fault-inline,
+.pane:not(.pane-agent) .header-main > .stuck-inline,
+.pane:not(.pane-agent) .header-main > .stale-config-inline,
+.pane:not(.pane-agent) .header-main > .update-available-inline,
+.pane:not(.pane-agent) .header-main > .usage-limit-inline,
+.pane:not(.pane-agent) .header-main > .usage-limit-switch {
+  /* Sized from a small basis up to its full text, so a wrapping (opened)
+     header lays them out from the basis instead of breaking the line. */
+  flex: 1 1 2.6em;
+  min-width: 2.6em;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.header-more {
+  display: none;
+  flex: none;
+  font: inherit;
+  font-size: var(--font-3xs);
+  line-height: 1;
+  padding: 2px 6px;
+  border: 1px solid var(--border-muted);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.header-more:hover,
+.header-more[aria-expanded='true'] { color: var(--text-primary); background: var(--bg-muted); }
+/* Floats over the terminal under "…": opening it never moves the header. */
+.more-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  min-width: 168px;
+  max-width: 260px;
+  max-height: min(420px, calc(100vh - 16px));
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+  font-family: var(--font-ui);
+}
+.more-menu-head {
+  padding: 4px 8px 2px;
+  font-size: var(--font-3xs);
+  color: var(--text-secondary);
+}
+.more-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: var(--radius-xs);
+  padding: 3px 8px;
+  font: inherit;
+  font-size: var(--font-2xs);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.more-menu-item:hover:not(:disabled),
+.more-menu-item:focus-visible { background: var(--bg-muted); outline: none; }
+.more-menu-item:disabled { opacity: 0.5; cursor: default; }
+.more-menu-mark { flex: none; width: 12px; text-align: center; color: var(--accent-fg); }
+.more-menu-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more-menu-sep { height: 1px; margin: 4px 2px; background: var(--border-muted); }
+@container cli-pane-header (max-width: 820px) {
+  .pane:not(.pane-agent) .header-main :deep(.pgd-label),
+  .pane:not(.pane-agent) .header-main :deep(.cli-risk-label),
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip-level) { display: none; }
+  .pane:not(.pane-agent) .header-main :deep(.pgd-badge),
+  .pane:not(.pane-agent) .header-main :deep(.cli-risk-inline) { padding: 1px 2px; }
+  .pane:not(.pane-agent) .header-main { gap: 6px; }
+  .pane:not(.pane-agent) .header-more { display: inline-flex; }
+  .pane:not(.pane-agent) .header-main > .role-chip,
+  .pane:not(.pane-agent) .header-main :deep(.ps-anchor),
+  .pane:not(.pane-agent) .header-main > .multi-answer-btn,
+  .pane:not(.pane-agent) .header-main > .rich-toggle,
+  .pane:not(.pane-agent) .header-main > .readback-toggle,
+  .pane:not(.pane-agent) .header-main > .muted-inline { display: none; }
+}
+@container cli-pane-header (max-width: 520px) {
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip-label),
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip-x) { display: none; }
+  .pane:not(.pane-agent) .header-main { gap: 4px; }
+  .pane:not(.pane-agent) .header-main :deep(.pane-channel),
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip) { flex-shrink: 0; }
+  .pane:not(.pane-agent) .header-main :deep(.pch-chip) { padding: 1px 6px; }
+  /* Nothing is cut in half against the corner buttons: a badge that does not
+     fit wraps to a second line the row never shows, and "…" names it. The
+     height is one line: the tallest badge ("…", 3xs text plus 6px) or the name. */
+  .pane:not(.pane-agent) .header-main { flex-wrap: wrap; align-content: flex-start; height: max(calc(var(--font-3xs) + 6px), 1lh); }
+  /* Ranked by position: the row drops badges from its end, so the name, the
+     account quota and "…" go first and every badge after them. Neither the
+     quota nor "…" can be pushed out of a narrow pane by the badges it sits
+     behind; the status, the chat button and the waiting messages come next. */
+  .pane:not(.pane-agent) .header-main > * { order: 4; }
+  .pane:not(.pane-agent) .header-main > .pipe-tag,
+  .pane:not(.pane-agent) .header-main > .title,
+  .pane:not(.pane-agent) .header-main > .title-edit,
+  .pane:not(.pane-agent) .header-main > .auto-name-mark { order: 0; }
+  .pane:not(.pane-agent) .header-main > :deep(.usage-badge) { order: 1; }
+  .pane:not(.pane-agent) .header-main > .header-more { order: 1; }
+  .pane:not(.pane-agent) .header-main > .status,
+  .pane:not(.pane-agent) .header-main > :deep(.pane-channel) { order: 2; }
+  .pane:not(.pane-agent) .header-main > .queued-inline { order: 3; }
+}
+/* No room for words: the status shrinks to its coloured dot and the queue to
+   its count. Both keep their meaning in the "…" tip, never a clipped word. */
+@container cli-pane-header (max-width: 300px) {
+  /* A shorter floor so the name, the quota, "…", the status dot and the chat
+     button share the line; the name still grows into whatever is left. */
+  .pane:not(.pane-agent) .header-main { gap: 3px; }
+  .pane:not(.pane-agent) .header-main > .title {
+    flex-basis: min(4em, 40%);
+    min-width: min(4em, 40%);
+    min-width: calc-size(max-content, min(size, 4em, 40%));
+  }
+  .pane:not(.pane-agent) .header-main > .status {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: currentColor;
+    text-indent: 12px;
+    overflow: hidden;
+  }
+  .pane:not(.pane-agent) .header-main > .queued-inline { font-size: 0; padding: 1px 5px; }
+  .pane:not(.pane-agent) .header-main > .queued-inline::before { content: attr(data-n); font-size: var(--font-3xs); }
+}
+/* Too narrow for the name and "…" side by side (four panes next to an open
+   side panel): the name takes the first line, "…" the second, and the other
+   badges step out into the "…" tip; the sidebar row still shows the status.
+   Waiting messages stay in sight as a count on "…" itself. */
+@container cli-pane-header (max-width: 140px) {
+  .pane:not(.pane-agent) .header-main { flex-wrap: wrap; row-gap: 2px; height: auto; }
+  .pane:not(.pane-agent) .header-main > :not(.pipe-tag, .title, .title-edit, .header-more, .usage-badge) { display: none; }
+  .pane:not(.pane-agent) .header-main:not(:has(> .header-more)) > .queued-inline { display: inline-block; }
+  .pane:not(.pane-agent) .header-more[data-queued] { position: relative; margin-right: 8px; }
+  .pane:not(.pane-agent) .header-more[data-queued]::after {
+    content: attr(data-queued);
+    position: absolute;
+    top: -5px;
+    right: -8px;
+    min-width: 12px;
+    padding: 0 3px;
+    box-sizing: border-box;
+    border-radius: 99px;
+    font-size: 9px;
+    line-height: 12px;
+    text-align: center;
+    background: var(--accent-emphasis);
+    color: var(--text-on-emphasis);
+  }
+}
 .xterm-host.agent-with-panel { margin-right: 200px; }
 .xterm-host.agent-panel-folded { margin-right: 18px; }
 .xterm-host.drag-over,
