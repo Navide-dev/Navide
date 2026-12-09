@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -19,7 +19,7 @@ import { warnMain } from '../main-log'
 import type { FetchText } from './catalog-source'
 import type { FetchStream } from './download'
 import { macBundle, ownedByDpkg } from './install-probe'
-import { writeAndLaunchScript } from './launch'
+import { startScript, writeAndLaunchScript } from './launch'
 import {
   catalogPlatformForShape,
   createVersionSwitchService,
@@ -118,10 +118,7 @@ export function registerVersionSwitchIpc(options: {
       writeAndLaunchScript(job, {
         platform: platformId(),
         tmpRoot: tmpdir(),
-        spawnScript: (command, args, spawnOptions) => {
-          const child = spawn(command, args, spawnOptions)
-          child.unref()
-        },
+        spawnScript: (launch) => startScript(launch, { spawn, spawnSync }),
       })
     },
     quitApp: options.quitForSwitch,
