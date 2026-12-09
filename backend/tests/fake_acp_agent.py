@@ -24,6 +24,12 @@ that gets "<own pid> <child pid>":
                   agent's stdout open; exit on the first prompt
 
 The session id is "s-1"; session/load replays one user and one agent chunk.
+$ACP_FAKE_CAPS picks what initialize declares: unset = loadSession only,
+"resume" = loadSession and session/resume, "none" = neither; with $ACP_FAKE_MCP_HTTP set it also declares HTTP MCP
+support. With
+$ACP_FAKE_REOPEN_ERROR set, session/load and session/resume answer an error.
+Every session/new, session/load and session/resume appends its params as one
+JSON line to $ACP_FAKE_CALLS, when set.
 Standard library only; it reads stdin line by line in one thread.
 """
 
@@ -134,10 +140,22 @@ def main() -> None:
         params = message.get("params") or {}
         if method == "initialize" and SCENARIO == "slow_start":
             continue
+        if method in ("session/new", "session/load", "session/resume") and os.environ.get("ACP_FAKE_CALLS"):
+            with open(os.environ["ACP_FAKE_CALLS"], "a") as f:
+                f.write(json.dumps({"method": method, "params": params}) + "\n")
+        if method in ("session/load", "session/resume") and os.environ.get("ACP_FAKE_REOPEN_ERROR"):
+            send({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32002, "message": "session not found"}})
+            continue
         if method == "initialize":
+            caps_mode = os.environ.get("ACP_FAKE_CAPS", "")
+            caps: dict = {"loadSession": caps_mode != "none", "sessionCapabilities": {"list": {}}}
+            if caps_mode == "resume":
+                caps["sessionCapabilities"]["resume"] = {}
+            if os.environ.get("ACP_FAKE_MCP_HTTP"):
+                caps["mcpCapabilities"] = {"http": True, "sse": False}
             answer(request_id, {
                 "protocolVersion": 2 if SCENARIO == "version2" else params.get("protocolVersion"),
-                "agentCapabilities": {"loadSession": True, "sessionCapabilities": {"list": {}}},
+                "agentCapabilities": caps,
                 "agentInfo": {"name": "fake-acp", "version": "0.0.1"},
                 "authMethods": [],
                 "echoClientCapabilities": params.get("clientCapabilities"),
@@ -148,6 +166,8 @@ def main() -> None:
             chunk("earlier question", kind="user_message_chunk")
             chunk("earlier answer")
             answer(request_id, None)
+        elif method == "session/resume":
+            answer(request_id, {})
         elif method == "session/list":
             answer(request_id, {"sessions": [{"sessionId": SESSION, "cwd": params.get("cwd") or "/"}]})
         elif method == "session/prompt":

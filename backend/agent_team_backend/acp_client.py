@@ -76,6 +76,19 @@ class AcpInitResult:
         return bool(self.agent_capabilities.get("loadSession"))
 
     @property
+    def mcp_http(self) -> bool:
+        """Whether the agent takes an HTTP MCP server in mcpServers (stdio is
+        the only transport every agent must take)."""
+        caps = self.agent_capabilities.get("mcpCapabilities")
+        return isinstance(caps, dict) and caps.get("http") is True
+
+    @property
+    def resume_session(self) -> bool:
+        """session/resume: reopen a session without replaying its history."""
+        caps = self.agent_capabilities.get("sessionCapabilities")
+        return isinstance(caps, dict) and caps.get("resume") is not None
+
+    @property
     def list_sessions(self) -> bool:
         caps = self.agent_capabilities.get("sessionCapabilities")
         return isinstance(caps, dict) and caps.get("list") is not None
@@ -184,6 +197,14 @@ class AcpClient:
         """Resume a session; the agent replays its history as session/update first."""
         await self.request(
             "session/load", {"sessionId": session_id, "cwd": cwd, "mcpServers": mcp_servers or []}
+        )
+
+    async def resume_session(
+        self, session_id: str, cwd: str, mcp_servers: list[dict[str, Any]] | None = None
+    ) -> None:
+        """Reopen a session the agent keeps; unlike load, no history is replayed."""
+        await self.request(
+            "session/resume", {"sessionId": session_id, "cwd": cwd, "mcpServers": mcp_servers or []}
         )
 
     async def list_sessions(self, cwd: str | None = None, cursor: str | None = None) -> dict[str, Any]:

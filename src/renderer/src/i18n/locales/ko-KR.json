@@ -558,7 +558,12 @@
       "exited": "agent가 중지되었습니다(종료 코드 {code}).",
       "placeholder": "agent에게 메시지를 보냅니다. Enter로 보내고 Shift+Enter로 줄을 바꿉니다.",
       "send": "보내기",
-      "cancel": "이번 턴 취소"
+      "cancel": "이번 턴 취소",
+      "resumed": "이전 대화를 이어서 열었습니다.",
+      "resume-unsupported": "이 agent는 이전 대화를 다시 열 수 없어 새 대화를 시작했습니다.",
+      "resume-failed": "이전 대화를 다시 열지 못해 새 대화를 시작했습니다.",
+      "reconnect": "다시 연결",
+      "guard-refused": "Navide Guard가 이 작업을 거부했습니다: {title}"
     },
     "opened-by": "「{parent}」이(가) 열었습니다",
     "git": {

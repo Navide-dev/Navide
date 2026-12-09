@@ -558,7 +558,12 @@
       "exited": "Agent đã dừng (mã thoát {code}).",
       "placeholder": "Nhắn cho agent. Enter để gửi, Shift+Enter để xuống dòng.",
       "send": "Gửi",
-      "cancel": "Hủy lượt"
+      "cancel": "Hủy lượt",
+      "resumed": "Đã tiếp tục cuộc trò chuyện trước.",
+      "resume-unsupported": "Agent này không mở lại được cuộc trò chuyện trước, nên đã bắt đầu cuộc mới.",
+      "resume-failed": "Không mở lại được cuộc trò chuyện trước, nên đã bắt đầu cuộc mới.",
+      "reconnect": "Kết nối lại",
+      "guard-refused": "Navide Guard đã từ chối thao tác này: {title}"
     },
     "opened-by": "Được mở bởi {parent}",
     "git": {

@@ -375,4 +375,79 @@ describe('AcpPane', () => {
     expect(await pane.prompt('[Navide MSG] from: a\nhello')).toBe('sent')
     expect(port.sent.find((m) => m.type === 'acp.prompt')?.payload).toEqual({ session_id: 's1', text: '[Navide MSG] from: a\nhello' })
   })
+
+  it('asks to reopen the session of the pane it replaces, and says it was picked up', async () => {
+    const port = new FakePort()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-1', resumed: 'load', load_session: true } }))
+    const { wrapper, pane } = mountPane(port)
+
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode', resumeFromPane: 'old-pane' } as never)
+    await flushPromises()
+
+    expect(port.sent[0].payload).toEqual({ pane_id: 'p1', agent_key: 'opencode', cwd: '/work', resume_from_pane: 'old-pane' })
+    expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe('Picked up the earlier conversation.')
+  })
+
+  it('says plainly when a new conversation was started instead of the earlier one', async () => {
+    const port = new FakePort()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-2', resumed: 'new' } }))
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode', resumeFromPane: 'old-pane' } as never)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe("This agent can't reopen earlier conversations, so a new one was started.")
+
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-2', resumed: 'new', resume_session: true } }))
+    port.emit('acp.exit', { code: 1 })
+    await flushPromises()
+    await wrapper.find('[data-testid="acp-reconnect"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe("The earlier conversation couldn't be reopened, so a new one was started.")
+  })
+
+  it('reconnects a stopped agent to the same session with the same start options', async () => {
+    const port = new FakePort()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-1' } }))
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode', outputLogFile: '/work/.agent-team/x.log' })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="acp-resume"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="acp-reconnect"]').exists()).toBe(false)
+
+    port.emit('acp.exit', { code: 0 })
+    await flushPromises()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's2', state: 'idle', acp_session_id: 'a-1', resumed: 'resume' } }))
+    await wrapper.find('[data-testid="acp-reconnect"]').trigger('click')
+    await flushPromises()
+
+    expect(port.count('acp.create')).toBe(2)
+    expect(port.sent.filter((m) => m.type === 'acp.create')[1].payload).toEqual({
+      pane_id: 'p1', agent_key: 'opencode', cwd: '/work', output_log_file: '/work/.agent-team/x.log', load_session_id: 'a-1',
+    })
+    expect(pane.displayStatus).toBe('idle')
+    expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe('Picked up the earlier conversation.')
+  })
+
+  it('shows Navide Guard\'s reason beside a request it asks about, and says when it refused one', async () => {
+    const port = new FakePort()
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode' })
+
+    port.emit('acp.permission', {
+      request_id: 'r1', toolCall: { title: 'rm -rf build' },
+      options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }],
+      guard: { action: 'ask', reason: 'Navide Guard: recursive delete' },
+    })
+    port.emit('acp.permission', { request_id: 'r2', toolCall: { title: 'ls' }, options: [{ optionId: 'yes', name: 'Allow' }] })
+    await flushPromises()
+    const reasons = wrapper.findAll('[data-testid="acp-guard-reason"]')
+    expect(reasons).toHaveLength(1)
+    expect(reasons[0].text()).toBe('Navide Guard: recursive delete')
+
+    port.emit('acp.permission_closed', { request_id: 'r1' })
+    port.emit('acp.permission_guarded', { action: 'deny', reason: 'Navide Guard: writes to /etc', toolCall: { title: 'Edit /etc/hosts' } })
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="acp-guard-reason"]')).toHaveLength(0)
+    expect(wrapper.find('.acp-entry[data-role="notice"]').text()).toContain('Navide Guard refused this action: Edit /etc/hosts')
+    expect(wrapper.find('.acp-entry[data-role="notice"]').text()).toContain('Navide Guard: writes to /etc')
+  })
 })

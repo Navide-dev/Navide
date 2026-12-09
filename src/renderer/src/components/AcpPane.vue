@@ -75,13 +75,31 @@ function onKeydown(ev: KeyboardEvent): void {
   }
 }
 
+// The last start's options, so "Reconnect" starts the agent the same way.
+let lastSpawn: { agentKey: string; cwd: string; outputLogFile?: string } | null = null
+
+// After a start that asked to reopen: what the pane says about it.
+const resumeNotice = computed(() => {
+  const how = session.resumed.value
+  if (how === 'resume' || how === 'load') return 'pane.acp.resumed'
+  if (how === 'new') return session.resumeCapable.value ? 'pane.acp.resume-failed' : 'pane.acp.resume-unsupported'
+  return ''
+})
+const canReconnect = computed(() => ended.value && !!lastSpawn && !!session.acpSessionId.value)
+
+async function reconnect(): Promise<void> {
+  if (!lastSpawn || !session.acpSessionId.value) return
+  await session.create({ ...lastSpawn, loadSessionId: session.acpSessionId.value })
+}
+
 const handle = {
-  spawn: async (opts: { cwd: string; agentKey: string; outputLogFile?: string }): Promise<void> => {
-    await session.create({
+  spawn: async (opts: { cwd: string; agentKey: string; outputLogFile?: string; resumeFromPane?: string }): Promise<void> => {
+    lastSpawn = {
       agentKey: opts.agentKey || props.agentKey,
       cwd: opts.cwd || props.workspacePath || '',
       outputLogFile: opts.outputLogFile,
-    })
+    }
+    await session.create({ ...lastSpawn, resumeFromPane: opts.resumeFromPane })
   },
   // A message the messaging layer rendered, as a prompt (lib/acpHost.ts deliver).
   prompt: (text: string): Promise<AcpPromptResult> => session.prompt(text),
@@ -136,9 +154,11 @@ const permissions = session.permissions
       <span class="status" :data-status="displayStatus" :style="statusBadgeVars">{{ statusBadgeText }}</span>
     </header>
     <div ref="scroller" class="acp-transcript">
+      <p v-if="resumeNotice" class="acp-resume" :data-resumed="session.resumed.value" data-testid="acp-resume">{{ $t(resumeNotice) }}</p>
       <AcpTranscriptEntry v-for="(entry, i) in transcript" :key="i" :entry="entry" />
       <div v-for="request in permissions" :key="request.requestId" class="acp-permission" data-testid="acp-permission">
         <p>{{ $t('pane.acp.permission', { title: request.title || '—' }) }}</p>
+        <p v-if="session.guardReasons[request.requestId]" class="acp-guard" data-testid="acp-guard-reason">{{ session.guardReasons[request.requestId] }}</p>
         <div class="acp-permission-options">
           <button
             v-for="option in request.options"
@@ -154,6 +174,7 @@ const permissions = session.permissions
           ? $t('pane.acp.failed', { reason: session.error.value })
           : $t('pane.acp.exited', { code: session.exitCode.value ?? '—' }) }}</p>
         <pre v-if="session.stderrTail.value">{{ session.stderrTail.value }}</pre>
+        <button v-if="canReconnect" type="button" data-testid="acp-reconnect" @click="reconnect">{{ $t('pane.acp.reconnect') }}</button>
       </div>
     </div>
     <footer class="acp-composer">
@@ -251,7 +272,10 @@ const permissions = session.permissions
   margin-bottom: 8px;
 }
 .acp-permission-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.acp-guard { color: var(--warning-fg); font-size: var(--font-xs); }
 .acp-ended { color: var(--text-secondary); }
+.acp-resume { color: var(--text-secondary); font-size: var(--font-xs); }
+.acp-resume[data-resumed='new'] { color: var(--warning-fg); }
 .acp-ended pre { white-space: pre-wrap; font-size: var(--font-2xs); }
 .acp-composer {
   display: flex;
