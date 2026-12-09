@@ -138,6 +138,7 @@ REASONS: dict[str, dict[str, str]] = {
         "unsupported": "這種分格不能切換 CLI",
         "gone": "分格已經關閉",
         "unknown-cli": "沒有這個 CLI",
+        "kickoff-failed": "已換成新的 CLI，但交接沒有送進去",
         "generic": "切換沒有完成",
     },
     "zh-CN": {
@@ -152,6 +153,7 @@ REASONS: dict[str, dict[str, str]] = {
         "unsupported": "这种分格不能切换 CLI",
         "gone": "分格已经关闭",
         "unknown-cli": "没有这个 CLI",
+        "kickoff-failed": "已换成新的 CLI，但交接没有送进去",
         "generic": "切换没有完成",
     },
     "en-US": {
@@ -166,6 +168,7 @@ REASONS: dict[str, dict[str, str]] = {
         "unsupported": "this kind of pane cannot switch CLI",
         "gone": "the pane is closed",
         "unknown-cli": "no such CLI",
+        "kickoff-failed": "switched to the new CLI, but the handoff did not go in",
         "generic": "the switch did not finish",
     },
     "ja-JP": {
@@ -180,6 +183,7 @@ REASONS: dict[str, dict[str, str]] = {
         "unsupported": "この種類のペインは CLI を切り替えられません",
         "gone": "ペインは閉じられています",
         "unknown-cli": "その CLI はありません",
+        "kickoff-failed": "新しい CLI に切り替えましたが、引き継ぎが届いていません",
         "generic": "切り替えが完了しませんでした",
     },
     "ko-KR": {
@@ -194,6 +198,7 @@ REASONS: dict[str, dict[str, str]] = {
         "unsupported": "이 종류의 pane은 CLI를 전환할 수 없습니다",
         "gone": "pane이 닫혔습니다",
         "unknown-cli": "그런 CLI는 없습니다",
+        "kickoff-failed": "새 CLI로 전환했지만 인계 내용이 전달되지 않았습니다",
         "generic": "전환이 끝나지 않았습니다",
     },
     "es-ES": {
@@ -208,6 +213,7 @@ REASONS: dict[str, dict[str, str]] = {
         "unsupported": "este tipo de pane no puede cambiar de CLI",
         "gone": "el pane está cerrado",
         "unknown-cli": "ese CLI no existe",
+        "kickoff-failed": "se cambió al nuevo CLI, pero el traspaso no llegó",
         "generic": "el cambio no terminó",
     },
     "fr-FR": {
@@ -222,6 +228,7 @@ REASONS: dict[str, dict[str, str]] = {
         "unsupported": "ce type de pane ne peut pas changer de CLI",
         "gone": "le pane est fermé",
         "unknown-cli": "ce CLI n'existe pas",
+        "kickoff-failed": "passage au nouveau CLI effectué, mais le relais n'est pas arrivé",
         "generic": "le changement n'a pas abouti",
     },
     "pt-BR": {
@@ -236,6 +243,7 @@ REASONS: dict[str, dict[str, str]] = {
         "unsupported": "este tipo de pane não pode trocar de CLI",
         "gone": "o pane está fechado",
         "unknown-cli": "esse CLI não existe",
+        "kickoff-failed": "trocou para o novo CLI, mas a passagem não chegou",
         "generic": "a troca não terminou",
     },
     "de-DE": {
@@ -250,6 +258,7 @@ REASONS: dict[str, dict[str, str]] = {
         "unsupported": "diese Art Bereich kann das CLI nicht wechseln",
         "gone": "der Bereich ist geschlossen",
         "unknown-cli": "dieses CLI gibt es nicht",
+        "kickoff-failed": "zum neuen CLI gewechselt, aber die Übergabe ist nicht angekommen",
         "generic": "der Wechsel wurde nicht abgeschlossen",
     },
     "ru-RU": {
@@ -264,6 +273,7 @@ REASONS: dict[str, dict[str, str]] = {
         "unsupported": "панель такого типа не может сменить CLI",
         "gone": "панель закрыта",
         "unknown-cli": "такого CLI нет",
+        "kickoff-failed": "переключено на новый CLI, но передача не дошла",
         "generic": "переключение не завершилось",
     },
     "vi-VN": {
@@ -278,6 +288,7 @@ REASONS: dict[str, dict[str, str]] = {
         "unsupported": "loại pane này không đổi CLI được",
         "gone": "pane đã đóng",
         "unknown-cli": "không có CLI này",
+        "kickoff-failed": "đã đổi sang CLI mới nhưng phần bàn giao chưa được gửi vào",
         "generic": "việc đổi chưa hoàn tất",
     },
 }
@@ -298,6 +309,7 @@ _REASON_OF_CODE = {
     "switch-missing-pane": "gone",
     "pane-gone": "gone",
     "unknown-cli": "unknown-cli",
+    "kickoff-failed": "kickoff-failed",
 }
 
 

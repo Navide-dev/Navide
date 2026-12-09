@@ -61,6 +61,29 @@ async def _switch_after_turn(pane: Any, agent_key: str, account: str, handoff: s
     if not out.get("ok"):
         core._log.warning("cli_set_cli: self-switch of %s refused: %s", pane.pane_id, out.get("error_code"))
         await _tell_self_switch_failed(pane, agent_key, out)
+    elif out.get("kickoff_status") == "failed":
+        core._log.warning("cli_set_cli: the handoff did not go into %s after its self-switch", pane.pane_id)
+        await _tell_kickoff_failed(pane, str(out.get("pane_id") or pane.pane_id), str(out.get("handoff_path") or ""))
+
+
+async def _tell_kickoff_failed(pane: Any, new_pane_id: str, handoff_path: str) -> None:
+    """The switch happened but the handoff never went into the new CLI: it
+    is pointed at the handoff file, and the pane's chats are told."""
+    from agent_team_backend import channels
+    from agent_team_backend.commander_swap import _host_ctx
+
+    text = ("You were switched to this CLI, but the handoff from the previous one did not reach you. "
+            f"Read it now: {handoff_path}")
+    try:
+        await core.cli_send("", text, _host_ctx(), pane_id=new_pane_id)
+    except Exception:  # noqa: BLE001 - the chats below are told either way
+        core._log.warning("cli_set_cli: pointing %s at its handoff did not work", new_pane_id, exc_info=True)
+    manager = channels.get_manager()
+    if manager is not None:
+        try:
+            await manager.notify_cli_switch_failed(new_pane_id, "kickoff-failed", restored=False, current="")
+        except Exception:  # noqa: BLE001
+            core._log.warning("cli_set_cli: the chat notice for %s failed", new_pane_id, exc_info=True)
 
 
 async def _tell_self_switch_failed(pane: Any, agent_key: str, out: dict[str, Any]) -> None:
@@ -128,8 +151,12 @@ async def cli_set_cli(
     on another device are refused, and so is a CLI this machine does not
     have installed (error_code "cli-not-installed").
 
-    Returns {ok, target, pane_id, agent_key, handoff_path, note, commander?}
-    or {ok: false, error, error_code, restored?}.
+    `kickoff_status` says whether the handoff went into the new CLI: sent,
+    failed (read it from `handoff_path`), or with-role (a pane with a role
+    gets it after its role prompt).
+
+    Returns {ok, target, pane_id, agent_key, handoff_path, note,
+    kickoff_status?, commander?} or {ok: false, error, error_code, restored?}.
     """
     from agent_team_backend import message_routing, pane_cli_switch
 
