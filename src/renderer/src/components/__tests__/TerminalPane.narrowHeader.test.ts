@@ -105,10 +105,16 @@ describe.each([218, 428])('TerminalPane – CLI header in a %ipx pane', (paneWid
 })
 
 describe('TerminalPane – CLI header in a wide pane', () => {
-  it('keeps every control in place above 820px', () => {
-    const rules = rulesAt(styleOf(pane), containerWidth(1200))
+  it.each([1200, 601])('keeps every control in place in a %ipx header', (width) => {
+    const rules = rulesAt(styleOf(pane), width)
     expect(decl(rules, `${ROW} > .rich-toggle`, 'display')).toBeUndefined()
     expect(decl(rules, '.header-more', 'display')).toBe('none')
+  })
+
+  it('folds the controls behind "…" from a 600px header down', () => {
+    const rules = rulesAt(styleOf(pane), 600)
+    expect(decl(rules, `${ROW} > .rich-toggle`, 'display')).toBe('none')
+    expect(decl(rules, `.pane:not(.pane-agent) .header-more`, 'display')).toBe('inline-flex')
   })
 })
 

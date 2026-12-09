@@ -2674,7 +2674,7 @@ onMounted(() => {
 .pane.pane-agent-narrow.agent-badges-open .header-main { flex-wrap: wrap; }
 /* CLI pane header, ranked: name > account quota > status > chat > warnings >
    the rest. The row never runs under the corner buttons, the name keeps a
-   readable width, the quota is never dropped, and below 820px the extras give
+   readable width, the quota is never dropped, and below 600px the extras give
    way in steps: warnings drop to their icon and the controls fold behind "…",
    then the chat chip keeps only its icon. Every folded label stays in its
    tooltip. Wider headers keep every control in place. */
@@ -2766,7 +2766,7 @@ onMounted(() => {
 .more-menu-mark { flex: none; width: 12px; text-align: center; color: var(--accent-fg); }
 .more-menu-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more-menu-sep { height: 1px; margin: 4px 2px; background: var(--border-muted); }
-@container cli-pane-header (max-width: 820px) {
+@container cli-pane-header (max-width: 600px) {
   .pane:not(.pane-agent) .header-main :deep(.pgd-label),
   .pane:not(.pane-agent) .header-main :deep(.cli-risk-label),
   .pane:not(.pane-agent) .header-main :deep(.pch-chip-level) { display: none; }

@@ -58,6 +58,9 @@ const currentAccount = computed(() => {
 const unchanged = computed(() =>
   !!preview.value && agentKey.value === preview.value.current.agent_key && accountId.value === preview.value.current.account_id,
 )
+/** The account option the commander runs on now, for the CLI picked here. */
+const isCurrentAccount = (id: string): boolean =>
+  !!preview.value && agentKey.value === preview.value.current.agent_key && id === preview.value.current.account_id
 const canSubmit = computed(() => !!preview.value && !!agentKey.value && !unchanged.value && !store.busy.value)
 
 function pick(key: string): void {
@@ -104,18 +107,23 @@ function onKeydown(e: KeyboardEvent): void {
               :class="{ active: agentKey === a.agent_key }"
               :aria-checked="agentKey === a.agent_key"
               :data-agent="a.agent_key"
+              :data-current="a.agent_key === preview.current.agent_key || undefined"
               :disabled="a.installed === false"
               @click="pick(a.agent_key)"
-            >{{ a.installed === false ? t('label.agent-not-installed', { label: a.label }) : a.label }}</button>
+            >{{ a.installed === false ? t('label.agent-not-installed', { label: a.label }) : a.label }}<span
+              v-if="a.agent_key === preview.current.agent_key"
+              class="cs-current"
+            >{{ t('commander.swap.current-tag') }}</span></button>
           </div>
           <div class="cs-row">
             <label class="cs-label" for="cs-account">{{ t('commander.swap.account') }}</label>
             <select id="cs-account" v-model="accountId" class="cs-select" :disabled="!accounts.length" data-testid="commander-swap-account">
-              <option value="">{{ t('commander.swap.account-live') }}</option>
-              <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name || a.id }}</option>
+              <option value="">{{ isCurrentAccount('') ? t('commander.swap.account-current', { name: t('commander.swap.account-live') }) : t('commander.swap.account-live') }}</option>
+              <option v-for="a in accounts" :key="a.id" :value="a.id">{{ isCurrentAccount(a.id) ? t('commander.swap.account-current', { name: a.name || a.id }) : a.name || a.id }}</option>
             </select>
           </div>
           <p v-if="agentKey !== ACCOUNT_AGENT" class="cs-muted">{{ t('commander.swap.account-note') }}</p>
+          <p v-if="unchanged" class="cs-muted" data-testid="commander-swap-unchanged">{{ t('commander.swap.unchanged-note') }}</p>
         </section>
 
         <section class="cs-section">
@@ -179,6 +187,7 @@ function onKeydown(e: KeyboardEvent): void {
 .cs-chip { background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: 999px; padding: 3px 12px; font-size: var(--font-xs); cursor: pointer; white-space: nowrap; }
 .cs-chip:disabled { opacity: 0.45; cursor: default; }
 .cs-chip.active { border-color: var(--accent-fg); background: var(--accent-subtle); color: var(--accent-fg); }
+.cs-current { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--bg-muted); color: var(--text-secondary); font-size: var(--font-3xs); }
 .cs-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .cs-label { font-size: var(--font-xs); color: var(--text-secondary); white-space: nowrap; }
 .cs-select { min-width: 0; flex: 1; background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 4px 8px; font: inherit; font-size: var(--font-xs); }
