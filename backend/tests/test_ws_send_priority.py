@@ -67,8 +67,9 @@ async def test_json_reply_skips_queued_output_frames() -> None:
     latency = time.monotonic() - asked
     await flood
     # Before: behind all ten queued frames (~0.2 s). After: behind at most the
-    # frame on the wire.
-    assert latency < FRAME_S * 2, f"ping waited {latency * 1000:.0f} ms"
+    # frame on the wire. FRAME_S * 4 leaves room for Windows' ~15.6 ms timer tick
+    # while staying well under the ~0.2 s a queued reply used to wait.
+    assert latency < FRAME_S * 4, f"ping waited {latency * 1000:.0f} ms"
 
 
 async def test_output_order_is_unchanged_per_pane_and_overall() -> None:

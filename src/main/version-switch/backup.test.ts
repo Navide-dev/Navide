@@ -124,7 +124,8 @@ describe('backupRootFor', () => {
   })
 })
 
-describe('createVersionSwitchBackup', () => {
+// Each case copies real SQLite files; a busy Windows runner has taken over 5 s.
+describe('createVersionSwitchBackup', { timeout: 30_000 }, () => {
   it('copies the main database, project databases, settings, plugin data and login files', async () => {
     const sources = seed()
     const result = await createVersionSwitchBackup({
