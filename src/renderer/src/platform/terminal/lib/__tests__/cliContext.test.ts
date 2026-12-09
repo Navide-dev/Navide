@@ -138,6 +138,15 @@ describe('buildPaneStatusReply', () => {
     expect(plain.accountMismatch).toBeUndefined()
   })
 
+  it('reports a pane on the account dialog as awaiting even when its badge read idle', () => {
+    const accountMismatch = { startedAs: 'another account', loggedInAs: 'someone@example.com', since: 5 }
+    const idle = buildPaneStatusReply({ accountMismatch }, { displayStatus: 'idle', buffer: '' })
+    expect(idle.status).toBe('awaiting')
+    expect(idle.awaitingKind).toBe('account-mismatch')
+    const exited = buildPaneStatusReply({ accountMismatch }, { displayStatus: 'exited', buffer: '' })
+    expect(exited.status).toBe('exited')
+  })
+
   it('reports starting with no buffer for a pane with no realized ref', () => {
     expect(buildPaneStatusReply({ outputLogFile: '/ws/.agent-team/manual/x.log' }, null)).toEqual({
       status: 'starting',

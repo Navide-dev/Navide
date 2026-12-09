@@ -2,7 +2,16 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { matchAwaitingInput } from '../cliAwaitingInput'
-import { COPY_ON_ACCOUNT_MISMATCH_KEY, copyOnAccountMismatch, copySessionToCurrentLogin, readAccountMismatch } from '../accountMismatch'
+import {
+  answerAccountMismatch,
+  COPY_ON_ACCOUNT_MISMATCH_KEY,
+  copyOnAccountMismatch,
+  copySessionToCurrentLogin,
+  readAccountMismatch,
+  RESUME_PROMPT_SETTLE_MS,
+  resumeTypingHold,
+} from '../accountMismatch'
+import { RESUME_BOOT_MAX_MS, resumeBootHold } from '../resumeBoot'
 import { decideStartupPrompt, readStartupPrompt } from '../startupPrompts'
 
 // Claude Code 2.1.339's dialogs as they rendered in a 100-column pane (live
@@ -149,5 +158,114 @@ describe('copyOnAccountMismatch', () => {
     expect(copyOnAccountMismatch()).toBe(true)
     localStorage.setItem(COPY_ON_ACCOUNT_MISMATCH_KEY, 'false')
     expect(copyOnAccountMismatch()).toBe(false)
+  })
+})
+
+describe('answerAccountMismatch (cli_answer_prompt)', () => {
+  it('refuses Exit Claude Code, the row the cursor starts on, and writes nothing', async () => {
+    const cli = fakeCli()
+    expect(await answerAccountMismatch(1, cli.deps)).toMatchObject({ ok: false, errorCode: 'exit-refused' })
+    expect(cli.sent).toEqual([])
+    expect(cli.stage()).toBe('menu')
+  })
+
+  it('leaves Change login to the user', async () => {
+    const cli = fakeCli()
+    expect(await answerAccountMismatch(2, cli.deps)).toMatchObject({ ok: false, errorCode: 'computer-only' })
+    expect(cli.sent).toEqual([])
+  })
+
+  it('copies on option 3 and on Continue', async () => {
+    const menu = fakeCli()
+    expect(await answerAccountMismatch(3, menu.deps)).toEqual({ ok: true, copied: true })
+    expect(menu.stage()).toBe('prompt')
+    const confirm = fakeCli({ start: 'confirm' })
+    expect(await answerAccountMismatch(1, confirm.deps)).toEqual({ ok: true, copied: true })
+    expect(confirm.stage()).toBe('prompt')
+  })
+
+  it('presses Go Back as asked', async () => {
+    const cli = fakeCli({ start: 'confirm' })
+    expect(await answerAccountMismatch(2, cli.deps)).toEqual({ ok: true, copied: false })
+    expect(cli.sent).toEqual(['\r'])
+    expect(cli.stage()).toBe('menu')
+  })
+
+  it('refuses a row that is not there, or a dialog that is gone', async () => {
+    const cli = fakeCli()
+    expect(await answerAccountMismatch(4, cli.deps)).toMatchObject({ ok: false, errorCode: 'invalid-answer' })
+    const gone = { ...cli.deps, readScreen: () => PROMPT }
+    expect(await answerAccountMismatch(3, gone)).toMatchObject({ ok: false, errorCode: 'prompt-changed' })
+    expect(cli.sent).toEqual([])
+  })
+})
+
+// IDA指揮, 12-09 09:31 (App 0.2.54, Claude Code 2.1.339): woken with 15
+// messages queued, it was spawned with --resume at 09:31:35.5; one message was
+// written 3 s later while the CLI was not yet reading (pty input blocked
+// 6.5 s), the dialog read it, and the CLI exited with code 0 at 09:31:48.6 —
+// four wakes in a row, one message lost each time.
+describe('waking a pane with messages queued', () => {
+  const BOOTING = '/Users/me/.zshrc:source:28: no such file or directory'
+  const SPAWN = 1_000_000
+
+  it('lets the message through the old boot hold, and the dialog takes its Enter as Exit', async () => {
+    // A push channel announced before the dialog is drawn opens resumeBootHold.
+    expect(resumeBootHold({ hasPty: true, resumeSpawnedAt: SPAWN, pushReady: true, lastSignalAt: 0, now: SPAWN + 3_000 })).toBe(false)
+    const cli = fakeCli()
+    await cli.deps.send('[Navide MSG] from: IDA統籌')
+    await cli.deps.send('\r')
+    expect(cli.stage()).toBe('exited')
+  })
+
+  it('holds every message until the dialog is answered and the prompt stays up', () => {
+    // [second after spawn, screen, PTY not reading]
+    const timeline: Array<[number, string, boolean]> = [
+      [1, BOOTING, false],
+      [3, BOOTING, true],
+      [5, PROMPT, false], // the conversation and its input box repaint first
+      [6, menuScreen(0), false], // then the dialog, its cursor on Exit
+      [7, menuScreen(0), false],
+      [8, confirmScreen(1), false],
+      [9, PROMPT, false], // copied: the prompt is back
+      [10, PROMPT, false],
+      [11, PROMPT, false],
+      [12, PROMPT, false],
+    ]
+    let promptSince = 0
+    const opened: number[] = []
+    for (const [second, screen, inputBlocked] of timeline) {
+      const verdict = resumeTypingHold({
+        agentKey: 'claude', screen, resumeSpawnedAt: SPAWN, windowMs: RESUME_BOOT_MAX_MS,
+        inputBlocked, promptSince, now: SPAWN + second * 1_000,
+      })
+      promptSince = verdict.promptSince
+      if (!verdict.hold) opened.push(second)
+    }
+    expect(RESUME_PROMPT_SETTLE_MS).toBe(3_000)
+    expect(opened).toEqual([12])
+  })
+
+  it('holds while the dialog is up, whatever the menu cursor is on', () => {
+    for (const cursor of [0, 1, 2] as const) {
+      expect(resumeTypingHold({
+        agentKey: 'claude', screen: menuScreen(cursor), resumeSpawnedAt: SPAWN, windowMs: RESUME_BOOT_MAX_MS,
+        inputBlocked: false, promptSince: SPAWN + 1, now: SPAWN + 10_000,
+      })).toEqual({ hold: true, promptSince: 0 })
+    }
+  })
+
+  it('does not count a prompt seen before this spawn', () => {
+    expect(resumeTypingHold({
+      agentKey: 'claude', screen: PROMPT, resumeSpawnedAt: SPAWN, windowMs: RESUME_BOOT_MAX_MS,
+      inputBlocked: false, promptSince: SPAWN - 60_000, now: SPAWN + 5_000,
+    })).toEqual({ hold: true, promptSince: SPAWN + 5_000 })
+  })
+
+  it('applies only to a resumed Claude Code pane inside the boot window', () => {
+    const base = { screen: BOOTING, windowMs: RESUME_BOOT_MAX_MS, inputBlocked: false, promptSince: 0 }
+    expect(resumeTypingHold({ ...base, agentKey: 'codex', resumeSpawnedAt: SPAWN, now: SPAWN + 1_000 }).hold).toBe(false)
+    expect(resumeTypingHold({ ...base, agentKey: 'claude', resumeSpawnedAt: 0, now: SPAWN }).hold).toBe(false)
+    expect(resumeTypingHold({ ...base, agentKey: 'claude', resumeSpawnedAt: SPAWN, now: SPAWN + RESUME_BOOT_MAX_MS }).hold).toBe(false)
   })
 })

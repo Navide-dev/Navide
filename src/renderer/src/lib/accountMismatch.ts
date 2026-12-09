@@ -131,6 +131,90 @@ async function pick(
   return true
 }
 
+/** Answer the dialog for cli_answer_prompt: `option` is 1-based on the
+ *  options readAccountMismatch lists. "Exit Claude Code" ends the CLI and the
+ *  conversation with it, and "Change login" starts a sign-in only a person can
+ *  finish, so neither is answered from here. Copy and Continue go through
+ *  copySessionToCurrentLogin; Go Back is pressed as asked. */
+export async function answerAccountMismatch(
+  option: number,
+  deps: CopySessionDeps,
+): Promise<{ ok: true; copied: boolean } | { ok: false; error: string; errorCode: string }> {
+  const now = readAccountMismatch('claude', deps.readScreen())
+  if (!now) return { ok: false, error: 'the account dialog is no longer on screen', errorCode: 'prompt-changed' }
+  const chosen = now.options[option - 1]
+  if (!Number.isInteger(option) || !chosen) {
+    return { ok: false, error: `option ${option} is not on the menu (1-${now.options.length})`, errorCode: 'invalid-answer' }
+  }
+  if (chosen === MISMATCH_OPTIONS[0]) {
+    return { ok: false, error: 'Exit Claude Code ends this CLI; pick the copy option or leave it for the user', errorCode: 'exit-refused' }
+  }
+  if (chosen === MISMATCH_OPTIONS[1]) {
+    return { ok: false, error: 'Change login needs the user at the computer', errorCode: 'computer-only' }
+  }
+  if (chosen === CONFIRM_OPTIONS[1]) {
+    return (await pick('confirm', chosen, deps))
+      ? { ok: true, copied: false }
+      : { ok: false, error: 'the dialog changed while the answer was going in', errorCode: 'prompt-changed' }
+  }
+  return (await copySessionToCurrentLogin(deps))
+    ? { ok: true, copied: true }
+    : { ok: false, error: 'the dialog did not take the answer', errorCode: 'not-sent' }
+}
+
+/** How long Claude Code's input prompt has to stay on a resumed pane's screen,
+ *  with no account dialog over it, before anything is typed into it. A resume
+ *  repaints the conversation and its input box first and raises "This session
+ *  belongs to another account" after, where the newline of a message picks
+ *  "Exit Claude Code". */
+export const RESUME_PROMPT_SETTLE_MS = 3_000
+
+export interface ResumeTypingInput {
+  /** The CLI drawing the screen (paneScreenAgentKey). */
+  agentKey: string
+  screen: string
+  /** When the pane's CLI was spawned with --resume, 0 when it was not. */
+  resumeSpawnedAt: number
+  /** How long after that spawn this hold applies (RESUME_BOOT_MAX_MS). */
+  windowMs: number
+  /** The PTY holds written bytes its CLI has not read. */
+  inputBlocked: boolean
+  /** When the input prompt was first seen in an unbroken run, 0 for none. */
+  promptSince: number
+  now: number
+}
+
+// Claude Code's input box: a "❯" row between two full-width rules (as
+// paneAnswerKeys.atClaudeInputPrompt reads it; not imported, since that module
+// reaches this one through startupPrompts).
+const PROMPT_RULE = /^\s*[╭╰]?─{8,}/
+const PROMPT_ROW = /^\s*(?:│\s*)?[❯>](?:\s|$)/
+function atInputPrompt(screen: string): boolean {
+  const lines = screen.split('\n')
+  return lines.some((line, at) =>
+    PROMPT_ROW.test(line) && PROMPT_RULE.test(lines[at - 1] ?? '') && PROMPT_RULE.test(lines[at + 1] ?? ''))
+}
+
+/** Whether nothing may be typed into a resumed Claude Code pane yet, within
+ *  `windowMs` of its spawn: its PTY is not reading, the account dialog is up,
+ *  or its input prompt has not stayed on screen for RESUME_PROMPT_SETTLE_MS.
+ *  Past the window the dialog is held by pane.accountMismatch instead. `promptSince` is the value to carry to the next
+ *  call. A push signal or a hook firing says nothing here: both come before
+ *  the dialog (IDA 12-09: a message typed 3 s into the boot was read by the
+ *  dialog 10 s later, and its newline exited the CLI). */
+export function resumeTypingHold(input: ResumeTypingInput): { hold: boolean; promptSince: number } {
+  if (input.agentKey !== 'claude') return { hold: false, promptSince: 0 }
+  if (input.resumeSpawnedAt <= 0 || input.now - input.resumeSpawnedAt >= input.windowMs) {
+    return { hold: false, promptSince: 0 }
+  }
+  if (input.inputBlocked || readAccountMismatch('claude', input.screen) || !atInputPrompt(input.screen)) {
+    return { hold: true, promptSince: 0 }
+  }
+  // A run seen before this spawn belongs to the CLI it replaced.
+  const since = input.promptSince > input.resumeSpawnedAt ? input.promptSince : input.now
+  return { hold: input.now - since < RESUME_PROMPT_SETTLE_MS, promptSince: since }
+}
+
 /** Answer the dialog with "Copy to <login> and continue", then Continue.
  *  True once neither dialog is left on screen: the conversation goes on in
  *  the same CLI, on the login it runs on now. */
