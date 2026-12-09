@@ -141,6 +141,10 @@ EMPTY_TURN_GRACE_S = 120.0
 # follow, and it does, until RUN_WATCH_MAX_S.
 LATE_TEXT_STATUS_AFTER_S = 10.0
 RUN_WATCH_MAX_S = 1800.0  # stop typing/editing after this; a late turn_complete still replies
+#: A pane that has reported nothing at all (no hook, no log line) this long after a chat
+#: message went in is one whose reply may never come back: the chat is told once.
+#: 2026-12-09: a session id changed under a live pane and its replies were dropped unseen.
+SILENT_PANE_NOTICE_S = 900.0
 HOOK_REPLIED_REMEMBERED = 16  # per pane: turn texts a Stop hook answered, for the log's late copy
 VERDICT_POLL_S = 5.0
 # Right after a restart a platform hands over what queued while Navide was down, before the
@@ -394,6 +398,9 @@ class Seams:
     # The text the pane's own log holds for its last turn since a wall-clock time ("" when
     # it holds none): a direct read, for a run whose log events never came.
     turn_text: Callable[[str, float], Awaitable[str]] = lambda *_a: _no_turn_text()
+    # pane_id -> the earlier MSG-holding messages of the turn its last Stop hook ended
+    # (app.take_hook_turn_msgs), used up by the call; "" when none
+    hook_turn_msgs: Callable[[str], str] = lambda _pane_id: ""
     # pane_id -> {agent_key, model, effort, supports_model, efforts, known}: the recorded
     # model and effort, what the CLI accepts, and the models this workspace's panes of the
     # same CLI were recorded on; {} when unknown. Blocking (reads the pane records)
@@ -557,6 +564,7 @@ class _Pending:
     summary: bool = False  # child result in the parent chat below full: a short excerpt
     owner: str = ""  # pane whose messages these are, for reply-to routing
     limit_noticed: bool = False  # the chat was told this run's pane hit a usage limit
+    silence_noticed: bool = False  # the chat was told this run's pane has reported nothing
     next_limit_probe: float = 0.0
     # The queued message whose place in the pane's queue the status message shows, and the
     # line last shown; cleared once a message of this chat goes in.
@@ -704,6 +712,7 @@ class ChannelManager:
         self._live_inbound: set[int] = set()
         self._parked: set[int] = set()
         self._last_turn_text: dict[str, str] = {}  # pane_id -> its last turn's text, for /status
+        self._last_event: dict[str, float] = {}  # pane_id -> self._clock() at its latest activity
         self.mirror = Mirror(self)
 
     # --- lifecycle --------------------------------------------------------------
@@ -1818,6 +1827,7 @@ class ChannelManager:
         end of the turn, when it comes, is recognised by its text and not posted again.
         A turn the log already ended was answered from there; a turn no chat message asked
         for is left to the log, which mirrors it at the binding's verbosity, as before."""
+        earlier = self._seams.hook_turn_msgs(pane_id)
         if log_ended or not text.strip():
             return
         self._last_turn_text[pane_id] = redact.redact_text(text)  # whole, before any cut
@@ -1827,7 +1837,7 @@ class ChannelManager:
         self._close_run(pane_id, pending)
         replied = self._hook_replied.setdefault(pane_id, deque(maxlen=HOOK_REPLIED_REMEMBERED))
         replied.append((time.time(), text.strip()))
-        self._spawn(self._send_reply(pending, text))
+        self._spawn(self._send_reply(pending, _with_turn_msgs(earlier, text)))
 
     def _take_hook_replied(self, pane_id: str, text: str, wall: Any) -> bool:
         """Whether a log turn end with ``text``, stamped ``wall`` (None when unstamped), is
@@ -1857,7 +1867,9 @@ class ChannelManager:
             self._turn_source.pop(pane_id, None)
             self._hook_replied.pop(pane_id, None)
             self._last_turn_text.pop(pane_id, None)
+            self._last_event.pop(pane_id, None)
             return
+        self._last_event[pane_id] = self._clock()
         if pane_id not in self._known_panes:
             # First activity from this id (e.g. after a restart): rebind by alias.
             self._known_panes.add(pane_id)
@@ -1869,10 +1881,12 @@ class ChannelManager:
             bound = next((b for b in self.store.bindings() if b.pane_id == pane_id), None)
             if bound is not None:
                 self._spawn(self._remember_wake_target(bound, pane_id))
-        text = str(entry.get("text") or "")
+        final = str(entry.get("text") or "")
         source = str(entry.get("source") or "")
-        if is_turn_end and text.strip():
-            self._last_turn_text[pane_id] = redact.redact_text(text)  # whole, before any cut
+        if is_turn_end and final.strip():
+            self._last_turn_text[pane_id] = redact.redact_text(final)  # whole, before any cut
+        # MSG blocks the turn wrote before its final message ride along with it.
+        text = _with_turn_msgs(str(entry.get("turn_msgs") or ""), final) if is_turn_end else final
         if source == "hook" and is_turn_end and (text.strip() or entry.get("log_ended")):
             # The log ended this turn before its hook came, and that log turn end has
             # already answered the run. The run armed now is the NEXT message's: a late
@@ -1898,7 +1912,7 @@ class ChannelManager:
                 # turn before it (an interrupted turn): its text is not coming.
                 self._lose_held(pane_id, head, "the log has no end for the turn")
         if is_turn_end and source == "log" \
-                and self._take_hook_replied(pane_id, text, entry.get("event_wall")):
+                and self._take_hook_replied(pane_id, final, entry.get("event_wall")):
             # The log's end of a turn whose Stop hook already answered the chat with this
             # same text (_handle_hook_reply): posted once. Arriving late, it is neither the
             # reply to a run armed since nor a turn to mirror.
@@ -1913,13 +1927,13 @@ class ChannelManager:
         # A hook's turn end is mirrored by nothing: the log's own turn end brings the text.
         if pending is None or pending.armed_at is None or not is_turn_end:
             if is_turn_end and source != "hook":
-                self._mirror_unclaimed_turn(pane_id, str(entry.get("text") or ""))
+                self._mirror_unclaimed_turn(pane_id, text)
             return
         if float(entry.get("ts_monotonic") or 0) <= pending.armed_at:
             # The turn that was running when the message went in: not this reply's,
             # but still something the chat should hear about.
             if source != "hook":
-                self._mirror_unclaimed_turn(pane_id, str(entry.get("text") or ""))
+                self._mirror_unclaimed_turn(pane_id, text)
             return
         self._close_run(pane_id, pending)
         if source == "hook":
@@ -2159,16 +2173,27 @@ class ChannelManager:
         if pending.status_id or pending.status_send is not None:
             elapsed = int(self._clock() - pending.started)
             await self._edit_status(adapter, pending, notices.text(await self._lang(), "done", elapsed=elapsed), force=True)
-        bodies = _chat_msg_bodies(text)
-        if bodies:
-            reply, paths = media.split_attachments("\n\n".join(bodies))
+        # One chat message per MSG block, in the order written; the same block twice in a
+        # turn (an earlier message repeated in the final one) is posted once.
+        bodies = list(dict.fromkeys(_chat_msg_bodies(text)))
+        paths: list[str] = []
+        for index, block in enumerate(bodies):
+            reply, paths = media.split_attachments(block)
             # A reply that only sends files posts no "(no text output)" placeholder.
             if (paths and not reply.strip()) or await self._post_reply(pending, reply):
                 if paths:
                     await self._send_attachments(pending, paths)
-                return
+                continue
             log.warning("channels: MSG reply to %s failed; posting the turn text instead", pending.loc.key())
-        elif pending.silent:
+            if index:
+                # Earlier blocks already went: only what has not goes, as plain text.
+                text = "\n\n".join(bodies[index:])
+            paths = [p for b in bodies[index:] for p in media.split_attachments(b)[1]]
+            break
+        else:
+            if bodies:
+                return
+        if not bodies and pending.silent:
             return
         # Only an MSG block to the chat sends files; elsewhere the lines are dropped, not posted.
         body = media.split_attachments(strip_msg_markers(text))[0]
@@ -5465,7 +5490,21 @@ class ChannelManager:
             if not pending.limit_noticed and now >= pending.next_limit_probe:
                 pending.next_limit_probe = now + LIMIT_PROBE_EVERY_S
                 await self._check_usage_limit(adapter, pane_id, pending)
+            if (not pending.silence_noticed and pending.armed_at is not None
+                    and now - pending.armed_at >= SILENT_PANE_NOTICE_S
+                    and self._last_event.get(pane_id, float("-inf")) < pending.armed_at):
+                pending.silence_noticed = True
+                await self._tell_silent(adapter, pane_id, pending)
             await asyncio.sleep(RUN_TICK_S)
+
+    async def _tell_silent(self, adapter: ChannelAdapter, pane_id: str, pending: _Pending) -> None:
+        """The pane has reported nothing since the chat's message went in: tell the chat,
+        at any verbosity, that the reply may not come. The run stays open, so a reply
+        that does come is still posted."""
+        log.warning("channels: %s reported no activity %.0fs after a message from %s went in; "
+                    "its reply may not reach the chat", pane_id, SILENT_PANE_NOTICE_S, pending.loc.key())
+        minutes = int(SILENT_PANE_NOTICE_S // 60)
+        await self._notice(adapter, pending.loc, notices.text(await self._lang(), "pane_silent", minutes=minutes))
 
     async def _check_usage_limit(self, adapter: ChannelAdapter, pane_id: str, pending: _Pending) -> None:
         """Tell the chat, once per run, that its pane hit a usage limit. A limited turn writes
@@ -5872,6 +5911,17 @@ def _default_pdf_root() -> Path:
     from ..applog import app_data_dir
 
     return pdf.pdf_root(app_data_dir())
+
+
+def _with_turn_msgs(earlier: str, final: str) -> str:
+    """``final`` (a turn's last message) with the chat-addressed MSG blocks its turn
+    wrote in ``earlier`` messages put back in front, in the order written."""
+    blocks = [(target, content) for target, content in msg_blocks(earlier)
+              if target.split(":", 1)[0] in all_platforms() and ":" in target]
+    if not blocks:
+        return final
+    rebuilt = [f"---MSG-START--- to: {target}\n{content}\n---MSG-END---" for target, content in blocks]
+    return "\n\n".join([*rebuilt, final])
 
 
 def _chat_msg_bodies(text: str) -> list[str]:

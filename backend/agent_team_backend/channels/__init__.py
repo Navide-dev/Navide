@@ -440,6 +440,11 @@ def default_seams() -> Seams:
 
         return await asyncio.to_thread(read)
 
+    def hook_turn_msgs(pane_id: str) -> str:
+        from .. import app
+
+        return app.take_hook_turn_msgs(pane_id)
+
     async def pane_card(pane_id: str) -> dict[str, Any]:
         pane = agent_messaging.current(pane_id)
         if pane is None:
@@ -476,6 +481,7 @@ def default_seams() -> Seams:
         agent_mcp=agent_mcp, navide_mcp=navide_mcp, navide_mcp_tools=navide_mcp_tools,
         wake_target=wake_target, windows_open=windows_open, pane_live=pane_live, wake=wake, wake_fresh=wake_fresh,
         turn_text=turn_text,
+        hook_turn_msgs=hook_turn_msgs,
         is_login_pane=login_panes.is_login_pane, pane_model=pane_model, set_model=set_model, list_models=list_models,
         account_menu=account_menu, switch_account=switch_account, pane_card=pane_card,
         failover_candidates=failover_candidates,

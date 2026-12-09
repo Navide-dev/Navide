@@ -62,14 +62,16 @@ describe('settleSpawnReport', () => {
     expect(clear).toBeLessThan(body.indexOf('renderFallbackReport'))
   })
 
-  it('stands down when the pane reported itself', () => {
+  it('stands down when the turn sent any MSG block, the parent, a broadcast or anyone else', () => {
+    // 2026-12-09: a rescued commander answered its rebound Telegram chat in the
+    // turn that settled its report, and the parent was sent that same turn as a
+    // fallback "no MSG block" report.
     const body = fn('settleSpawnReport')
-    expect(body).toContain('m.target === parentName')
-  })
-
-  it('counts a broadcast as a report, since it reaches the parent too', () => {
-    const body = fn('settleSpawnReport')
-    expect(body).toContain('isBroadcastTarget(m.target)')
+    expect(body).toContain('if (parsed.length > 0) return')
+    // Settled all the same: the debt is cleared before that return.
+    expect(body.indexOf('pane.spawnReportPending = false')).toBeLessThan(
+      body.indexOf('if (parsed.length > 0) return'),
+    )
   })
 
   it('sends nothing when the parent is gone', () => {

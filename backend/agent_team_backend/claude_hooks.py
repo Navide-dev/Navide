@@ -159,8 +159,12 @@ def _build_curl_command(port_file: str, event_kind: str, endpoint: str = "claude
     so hook commands written by earlier builds keep the exact same text (the
     installer compares by marker, but an unchanged command also means an
     unchanged settings.json diff).
+
+    Claude's hooks also send the pane's spawn token: Claude Code can change the
+    session id under a live pane (/login, /clear), and until something claims the
+    new id for the pane, the token is the only thing that still names it.
     """
-    from . import hook_auth
+    from . import guard_hooks, hook_auth
 
     # Claude's Stop hook only: qwen borrows this builder, and nothing has
     # established that its CLI reads a hook's stdout the same way.
@@ -175,6 +179,7 @@ def _build_curl_command(port_file: str, event_kind: str, endpoint: str = "claude
         event=event_kind,
         timeout_s=_STOP_TIMEOUT_S if keeps_body else 2,
         keep_body=keeps_body,
+        env_header=(guard_hooks.PANE_TOKEN_HEADER, guard_hooks.PANE_TOKEN_ENV) if endpoint == "claude" else None,
         bash_builtin=True,
     )
 
@@ -412,14 +417,18 @@ def _build_rewake_command(port_file: str) -> str:
     it never proved even the weaker thing it claimed (that the caller had been
     through this machine's installer). Reading the file at fire time also
     keeps a pane that was started before a backend restart working.
+
+    It sends the pane's spawn token too, so a SessionStart with a new session id
+    (/clear, /login) is claimed for the pane it fired in.
     """
-    from . import hook_auth
+    from . import guard_hooks, hook_auth
 
     return f"{_AGENT_TEAM_MARKER} kind=rewake\n" + osplat.scripts.hook_rewake(
         port_file=port_file,
         header_file=str(hook_auth.header_file()),
         url_path="/hooks/claude/rewake",
         timeout_s=_REWAKE_CURL_TIMEOUT_S,
+        env_header=(guard_hooks.PANE_TOKEN_HEADER, guard_hooks.PANE_TOKEN_ENV),
         bash_builtin=True,
     )
 

@@ -109,6 +109,11 @@ class ActivityEvent:
                                # as user-prompt events when auto-naming panes.
     text: str = ""             # assistant message text for this turn, when the
                                # vendor log carries it; "" when unavailable
+    #: turn_complete only: the earlier assistant messages of the same turn that
+    #: hold MSG blocks (raw, blank-line separated). ``text`` is the turn's final
+    #: message alone, so an MSG block written before the turn's last words is
+    #: carried here or not at all. "" when none, or the vendor does not say.
+    turn_msgs: str = ""
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
     #: What this record shows the user, for the Formatted view: the steps of
     #: a turn between its prompt and its final reply (see the *_entry helpers

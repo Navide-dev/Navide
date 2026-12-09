@@ -534,3 +534,49 @@ def test_a_users_own_session_start_hook_survives_installation(tmp_path) -> None:
     assert "mine" in commands
 
 
+
+
+# ── a session id that changed under a live pane ─────────────────────────────
+
+
+def test_the_waiter_claims_a_session_id_that_changed_under_its_pane(
+    client: TestClient, events, monkeypatch, tmp_path
+) -> None:
+    """SessionStart fires with the new id after /clear, /login or a resume inside a
+    pane: the spawn token the waiter sends names the pane, and the new id is claimed
+    for it — the Stop hook, the log reader and the waiter all find it from then on."""
+    from types import SimpleNamespace
+
+    from agent_team_backend import guard_hooks
+    from agent_team_backend.log_readers.attribution import Attribution
+
+    fresh = Attribution(list(app_module.attribution._readers.values()),
+                        workspaces_path=tmp_path / "workspace-associations.json")
+    fresh.register_pane("pw", vendor="claude", cwd="/ws/alpha", workspace_path="/ws/alpha",
+                        explicit_session_id="old-sid", defer_baseline=True)
+    monkeypatch.setattr(app_module, "attribution", fresh)
+    term = SimpleNamespace(pane_id="pw", closed=False, metadata={"guard_pane_token": "tok"})
+    monkeypatch.setitem(app_module._PTY_OWNERS, "t-pw", SimpleNamespace(terminals={"t-pw": term}))
+    monkeypatch.setattr(app_module.project_store, "record_detected_session",
+                        lambda *a, **k: SimpleNamespace(ui_spawn_history=None))
+    monkeypatch.setattr(app_module.spawn_history_store, "patch_entry", lambda *a, **k: None)
+    monkeypatch.setattr(app_module, "track_live_session", lambda **_k: None)
+    monkeypatch.setattr(app_module, "_REWAKE_ATTRIBUTION_WAIT_S", 0.0)
+    monkeypatch.setattr(push_delivery, "HOOK_WAIT_S", 0.05)
+
+    resp = client.post(_url(), headers={**_auth(), guard_hooks.PANE_TOKEN_HEADER: "tok"},
+                       json={"session_id": "new-sid"})
+
+    assert resp.status_code == 200
+    assert fresh.pane_for_session("new-sid")[0] == "pw"
+    states = [e["payload"] for e in events if e["type"] == "agent_msg.push_state"]
+    assert states and states[0]["pane_id"] == "pw" and states[0]["ready"] is True
+
+
+def test_the_waiter_sends_the_panes_spawn_token(tmp_path) -> None:
+    from agent_team_backend import guard_hooks
+
+    for event in ("SessionStart", "Stop"):
+        hook = _rewake_hooks(_installed(tmp_path), event)[0]
+        assert guard_hooks.PANE_TOKEN_HEADER in hook["command"]
+        assert guard_hooks.PANE_TOKEN_ENV in hook["command"]

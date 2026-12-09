@@ -33,3 +33,98 @@ def test_the_logs_turn_text_is_the_final_message_as_the_stop_hook_carries_it(tmp
     )
     ends = [e for e in ClaudeLogReader().parse_activity(path, set()) if e.event_type == "turn_complete"]
     assert [e.text for e in ends] == ["BETA-LAST"]
+
+
+# --- an MSG block written before the turn's last words (2026-12-09) ------------------
+#
+# A pane wrote "---MSG-START--- to: telegram:… 已接回 ---MSG-END---", then went on and
+# ended the turn with "目前待命中…". Both the Stop hook and the log's turn end carry
+# only that last message, so the reply to the chat was dropped. ``text`` stays the
+# final message (everything else judges it); the earlier MSG blocks ride beside it.
+
+_EARLY_MSG = "---MSG-START--- to: telegram:alice re: k1\nback online\n---MSG-END---"
+
+
+def _prompt(text: str) -> str:
+    return json.dumps({
+        "type": "user", "timestamp": "2026-12-09T02:38:00Z", "cwd": "/ws", "sessionId": "s",
+        "message": {"role": "user", "content": text},
+    }) + "\n"
+
+
+def _mid_turn_msg_transcript(path: Path) -> None:
+    path.write_text(
+        _prompt("an earlier question")
+        + _line("tool_use", {"type": "text", "text": "---MSG-START--- to: telegram:alice\nOLD-TURN\n---MSG-END---"})
+        + _line("end_turn", {"type": "text", "text": "old turn done"})
+        + _prompt("are you back?")
+        + _line("tool_use", {"type": "text", "text": _EARLY_MSG})
+        + _line("tool_use", {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "true"}})
+        + _line("end_turn", {"type": "text", "text": "standing by"}),
+        encoding="utf-8",
+    )
+
+
+def test_the_logs_turn_end_carries_the_turns_earlier_msg_blocks(tmp_path: Path) -> None:
+    path = tmp_path / "s.jsonl"
+    _mid_turn_msg_transcript(path)
+    ends = [e for e in ClaudeLogReader().parse_activity(path, set()) if e.event_type == "turn_complete"]
+    assert [e.text for e in ends] == ["old turn done", "standing by"]
+    # Each turn carries its own earlier blocks, never the turn before's.
+    assert "OLD-TURN" in ends[0].turn_msgs and "back online" not in ends[0].turn_msgs
+    assert ends[1].turn_msgs == _EARLY_MSG
+
+
+def test_the_turns_earlier_msg_blocks_survive_a_read_between_polls(tmp_path: Path) -> None:
+    path = tmp_path / "s.jsonl"
+    _mid_turn_msg_transcript(path)
+    whole = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    path.write_text("".join(whole[:-1]), encoding="utf-8")  # the final line not written yet
+    reader, seen = ClaudeLogReader(), set()
+    reader.parse_activity(path, seen)
+    path.write_text("".join(whole), encoding="utf-8")
+    ends = [e for e in reader.parse_activity(path, seen) if e.event_type == "turn_complete"]
+    assert [e.turn_msgs for e in ends] == [_EARLY_MSG]
+
+
+def test_a_stop_hook_reads_the_turns_earlier_msg_blocks_from_the_transcript(tmp_path: Path) -> None:
+    from agent_team_backend.cli_vendors.claude import earlier_turn_msgs
+
+    path = tmp_path / "s.jsonl"
+    _mid_turn_msg_transcript(path)
+    assert earlier_turn_msgs(path, "standing by") == _EARLY_MSG
+    # The final message not written yet when the hook fires: the same answer.
+    whole = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    path.write_text("".join(whole[:-1]), encoding="utf-8")
+    assert earlier_turn_msgs(path, "standing by") == _EARLY_MSG
+    assert earlier_turn_msgs(tmp_path / "missing.jsonl", "x") == ""
+
+
+def test_the_walk_back_crosses_a_turn_end_written_in_two_lines(tmp_path: Path) -> None:
+    """2026-12-09 11:01: a turn ended with a textless end_turn line, then the end_turn
+    line with the words. The textless one is not the previous turn's end."""
+    from agent_team_backend.cli_vendors.claude import earlier_turn_msgs
+
+    path = tmp_path / "s.jsonl"
+    summary = json.dumps({"type": "system", "subtype": "stop_hook_summary"}) + "\n"
+    path.write_text(
+        _line("tool_use", {"type": "text", "text": "---MSG-START--- to: telegram:alice\nOLD-TURN\n---MSG-END---"})
+        + _line("end_turn", {"type": "text", "text": "old turn done"})
+        + summary
+        + _prompt("are you back?")
+        + _line("tool_use", {"type": "text", "text": _EARLY_MSG})
+        + _line("end_turn", {"type": "thinking", "thinking": "..."})
+        + _line("end_turn", {"type": "text", "text": "standing by"}),
+        encoding="utf-8",
+    )
+    assert earlier_turn_msgs(path, "standing by") == _EARLY_MSG
+    # A previous turn that ended with no words stops the walk at its summary record.
+    path.write_text(
+        _line("tool_use", {"type": "text", "text": "---MSG-START--- to: telegram:alice\nOLD-TURN\n---MSG-END---"})
+        + _line("end_turn", {"type": "thinking", "thinking": "..."})
+        + summary
+        + _prompt("next")
+        + _line("end_turn", {"type": "text", "text": "standing by"}),
+        encoding="utf-8",
+    )
+    assert earlier_turn_msgs(path, "standing by") == ""

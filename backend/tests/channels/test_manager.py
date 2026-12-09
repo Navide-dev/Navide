@@ -118,6 +118,7 @@ class FakeSeams:
         self.kind = "permission"
         self.prompt = "Allow Bash(npm run build)?"
         self.options: list[str] = []
+        self.hook_msgs: dict[str, str] = {}
         self.agent = ""  # "" keeps the window-reports-no-vendor behaviour
         self.gone: set[str] = set()
         self.turn_texts: list[str] = []  # what the log gives on a direct read, in turn
@@ -216,7 +217,8 @@ class FakeSeams:
                      agent_mcp=lambda a: [dict(r) for r in self.mcp_native.get(a, [])],
                      navide_mcp=self.navide_mcp, navide_mcp_tools=self.navide_mcp_tools,
                      cancel=self.cancel, resume=self.resume, turn_text=self.turn_text,
-                     handed_status=lambda key: self.handed.get(key, ""))
+                     handed_status=lambda key: self.handed.get(key, ""),
+                     hook_turn_msgs=lambda pane_id: self.hook_msgs.pop(pane_id, ""))
 
 
 def _said(env: "Env", needle: str) -> bool:
@@ -2720,3 +2722,95 @@ async def test_a_log_end_stamped_after_the_hook_is_not_its_copy(env: Env) -> Non
                                       "event_wall": time.time() + 5.0, "ts_monotonic": env.clock() + 1e-6})
     await _until(lambda: sum("好。" in t for t in env.tg.texts()) == 2)
     assert env.m._pending.get("pane-1") is None
+
+
+# --- a pane that reports nothing after the chat's message went in -------------------
+#
+# 2026-12-09: a pane's session id changed under it and the backend heard nothing from
+# it again — no hook, no log line. Its replies never reached the chat, and the chat
+# was never told: the run just sat there.
+
+
+def _silent_notice(env: Env) -> int:
+    return sum("沒有回報進度" in t for t in env.tg.texts())
+
+
+async def test_a_pane_silent_since_the_message_went_in_tells_the_chat_once(clocked) -> None:
+    env, clock = clocked
+    await env.inbound("are you there")
+    env.fake.verdicts["k1"] = {"status": "delivered"}
+    await _until(lambda: MSG_WORKING in env.tg.texts())
+    clock.t += mgr_mod.SILENT_PANE_NOTICE_S + 1
+    await _until(lambda: _silent_notice(env) == 1)
+    clock.t += mgr_mod.SILENT_PANE_NOTICE_S + 1
+    await asyncio.sleep(0.1)
+    assert _silent_notice(env) == 1  # once per run
+    assert "pane-1" in env.m._pending  # the run stays open: a late reply still lands
+    env.turn_complete("pane-1", "here after all")
+    await _until(lambda: _said(env, "here after all"))
+
+
+async def test_a_pane_that_reports_activity_gets_no_silent_notice(clocked) -> None:
+    env, clock = clocked
+    await env.inbound("long job")
+    env.fake.verdicts["k1"] = {"status": "delivered"}
+    await _until(lambda: MSG_WORKING in env.tg.texts())
+    clock.t += 1
+    env.m.on_pane_activity("pane-1", {"event_type": "agent_active", "text": "", "source": "hook",
+                                      "ts_monotonic": clock.t})
+    clock.t += mgr_mod.SILENT_PANE_NOTICE_S + 1
+    await asyncio.sleep(0.1)
+    assert _silent_notice(env) == 0
+
+
+async def test_the_silent_notice_reaches_a_chat_bound_at_replies_only(clocked) -> None:
+    """Replies-only hides progress, not a reply that is not coming."""
+    env, clock = clocked
+    env.store.bind("pane-1", Location("telegram", "default", "-100", "50", "api"), verbosity="replies")
+    await env.inbound("are you there")
+    env.fake.verdicts["k1"] = {"status": "delivered"}
+    await _until(lambda: "pane-1" in env.m._pending and env.m._pending["pane-1"].armed_at is not None)
+    clock.t += mgr_mod.SILENT_PANE_NOTICE_S + 1
+    await _until(lambda: _silent_notice(env) == 1)
+
+
+# --- MSG blocks written before the turn's final message (2026-12-09) -----------------
+
+
+_EARLY = "---MSG-START--- to: telegram:alice re: k1\nback online\n---MSG-END---"
+_SECOND = "---MSG-START--- to: telegram:alice re: k1\nand one more thing\n---MSG-END---"
+
+
+async def test_an_msg_block_before_the_turns_last_words_reaches_the_chat(env: Env) -> None:
+    await env.inbound("are you back?")
+    await _delivered(env)
+    env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": "standing by", "source": "log",
+                                      "turn_msgs": _EARLY, "ts_monotonic": env.clock() + 1e-6})
+    await _until(lambda: _said(env, "back online"))
+    assert not _said(env, "standing by")  # an MSG reply posts its blocks, not the prose
+
+
+async def test_each_msg_block_of_a_turn_goes_as_its_own_message_and_once(env: Env) -> None:
+    await env.inbound("status?")
+    await _delivered(env)
+    final = f"{_EARLY}\n\n{_SECOND}"  # the earlier block repeated in the final message
+    env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": final, "source": "log",
+                                      "turn_msgs": _EARLY, "ts_monotonic": env.clock() + 1e-6})
+    await _until(lambda: _said(env, "and one more thing"))
+    await asyncio.sleep(0.1)
+    sent = [t for t in env.tg.texts() if "back online" in t or "and one more thing" in t]
+    assert len(sent) == 2
+    assert sum("back online" in t for t in sent) == 1
+    assert not any("back online" in t and "and one more thing" in t for t in sent)
+
+
+async def test_a_stop_hook_brings_the_turns_earlier_msg_blocks(env: Env) -> None:
+    env.fake.hook_msgs = {"pane-1": _EARLY}
+    await env.inbound("are you back?")
+    await _delivered(env)
+    _hook_reply(env, "standing by")
+    await _until(lambda: _said(env, "back online"))
+    assert env.fake.hook_msgs == {}  # used up
+    _log_end(env, "standing by")  # the log's copy of the same turn comes later
+    await asyncio.sleep(0.3)
+    assert sum("back online" in t for t in env.tg.texts()) == 1
