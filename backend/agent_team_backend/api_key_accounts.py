@@ -853,6 +853,10 @@ def _helper_script(vault: Any, profile_id: str) -> str:
     return f"#!/bin/sh\nexec {read}\n"
 
 
+#: Credential variables a copied settings.json's env may not carry into a key pane.
+_SETTINGS_ENV_CREDENTIALS = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"})
+
+
 def write_account_dir_settings(vault: Any, directory: Path, profile_id: str) -> None:
     """Point this account dir at a helper that prints the key on demand, so the
     key never sits in a pane's environment or in a file Claude Code reads.
@@ -868,6 +872,14 @@ def write_account_dir_settings(vault: Any, directory: Path, profile_id: str) -> 
     except (OSError, ValueError):
         user = {}
     settings = {**(user if isinstance(user, dict) else {}), "apiKeyHelper": _helper_command(vault, helper)}
+    # Claude Code loads settings' env into its own process, where a credential
+    # outranks apiKeyHelper: the pane would bill the user's own token while
+    # showing the account's key. The spawn strips these from the environment
+    # (CLAUDE_ENV_OVERRIDES); the copied settings must not bring them back.
+    # Other entries (ANTHROPIC_BASE_URL and the like) stay.
+    env = settings.get("env")
+    if isinstance(env, dict):
+        settings["env"] = {k: v for k, v in env.items() if k not in _SETTINGS_ENV_CREDENTIALS}
     target = directory / "settings.json"
     if target.is_symlink():
         target.unlink()

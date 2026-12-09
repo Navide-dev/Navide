@@ -99,7 +99,7 @@ def profiles():
 
 def open_pane(pid, ws, pane, task=""):
     a = {"agent": st["accounts"][pid]["agentKey"], "name": pane, "workspace_path": ws, "account": pid}
-    if task: a["task"] = task
+    a["task"] = task or "Wait for instructions."  # cli_open_agent requires a task (0.2.55)
     return ext("cli_open_agent", a)
 
 
