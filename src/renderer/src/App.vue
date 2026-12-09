@@ -20474,6 +20474,8 @@ backend.on('agent_msg.deliver', (raw) => {
     kind: ev.kind === 'ack' ? 'ack' : undefined,
     // Chat channel / remote device: fenced as external content, not the user's.
     external: isExternalDelivery(ev),
+    // A person writing from a chat channel: ahead of every agent message.
+    userInput: !ev.from_pane_id && ev.origin === 'channel',
     // An MCP caller with no pane: a MSG reply to it would bounce (hasReplyRoute).
     noReplyRoute: !hasReplyRoute(ev),
     ...(ev.submit === false ? { prefill: true } : {}),
