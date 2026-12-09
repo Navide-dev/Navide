@@ -48,6 +48,7 @@ function harness() {
     standaloneTaskDeps: () => ({}), standaloneKickoffVerdict, createKickoffReporter,
     evaluateSpawnRequest: (req: Record<string, unknown>) => ({ ok: true, ...req, agentKey: req.agent }),
     spawnGateContextFor: () => ({}), standaloneSpawnGateContext: () => ({}),
+    spawnResumeHolder: () => null, resumePaneInPlace: vi.fn(),
     recordDiagnostic: vi.fn(), terminalPlacementNote: () => null, notePaneRecordWrite, notifyRestore: { toast: vi.fn() },
     i18n: { global: { t: (key: string) => key } }, sendSpawnFeedback: vi.fn(),
     seenSpawnRequestIds: new Set(), SEEN_SPAWN_REQUEST_IDS_CAP: 200,

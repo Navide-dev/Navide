@@ -2156,7 +2156,8 @@ class SchedulerService:
         return {"ok": True, "job": view(job)}
 
     async def rebind_after_rebuild(
-        self, previous_pane_id: str, pane_id: str, previous_session_id: str, session_id: str
+        self, previous_pane_id: str, pane_id: str, previous_session_id: str, session_id: str,
+        *, succession: bool = False,
     ) -> list[str]:
         """Move jobs aimed at a rebuilt pane's old id onto its new id.
 
@@ -2168,10 +2169,17 @@ class SchedulerService:
         as agent-written); ``state.rebound_from`` records the hop. A job the
         old pane owned is re-owned by the new one along the same lineage (see
         :meth:`_move_owners`). Returns the ids of the jobs whose target moved.
+
+        ``succession`` drops the lineage rule: the new pane was put in place of
+        the old one on purpose (cli_open_agent resuming a conversation onto the
+        pane that held it, or a pane named as another's successor), so it takes
+        the old pane's jobs whatever session either held.
         """
-        if not (previous_pane_id and pane_id and session_id) or previous_pane_id == pane_id:
+        if not (previous_pane_id and pane_id) or previous_pane_id == pane_id:
             return []
-        if previous_session_id != session_id:
+        if succession:
+            session_id = session_id or previous_session_id or "succession"
+        elif not session_id or previous_session_id != session_id:
             return []
         moved: list[str] = []
         async with self._lock:

@@ -13510,13 +13510,16 @@ async def manual_pane_spawn(session: "Session", msg_id: str, msg_type: str, payl
                                    str(payload.get("task") or ""))
         except Exception:  # noqa: BLE001 — the spawn is recorded either way
             log.exception("manual_pane.spawn: commander dispatch not recorded")
-    if previous_session_id:
+    # A pane put in place of another on purpose (see rebind_after_rebuild).
+    succession = payload.get("succession") is True
+    if previous_pane_id and (previous_session_id or succession):
         from . import scheduler
 
         try:
             await scheduler.get_service().rebind_after_rebuild(
                 previous_pane_id, str(payload["pane_id"]),
                 previous_session_id, str(payload.get("session_id") or ""),
+                succession=succession,
             )
         except Exception:  # noqa: BLE001 — the spawn is recorded either way
             log.exception("manual_pane.spawn: scheduler rebind failed")
