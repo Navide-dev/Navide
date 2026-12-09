@@ -773,6 +773,69 @@ function handOverQueue(fromPaneId: string, toPaneId: string): void {
   else queues.delete(fromPaneId)
 }
 
+/** Failures that prove the text never reached the pane: it closed or exited
+ *  first, or the injection itself failed. A successor is owed these; a loop
+ *  pause or an unknown target is not its to undo. */
+const SUCCESSION_RESEND_KEYS = new Set(['pane-closed', 'pane-exited', 'inject-failed', 'inject-error'])
+/** Failures after which the text may well have gone in (the confirmation timed
+ *  out): never sent twice, only listed for the successor to check. */
+const SUCCESSION_UNSURE_KEYS = new Set(['inject-timeout', 'push-stuck'])
+/** How old a failed row may be and still concern the pane that took its target over. */
+const SUCCESSION_RESEND_WINDOW_MS = 3_600_000
+const SUCCESSION_PREVIEW_CHARS = 80
+
+/** Whether a row's text came from outside this window's panes, by the same
+ *  reading requeueRestored fences it with: flagged external, routed in with no
+ *  record of how (fenced as external then too), or sent from a chat. */
+function isExternalRow(m: AgentMessage): boolean {
+  const flags = (m.envelopeFlags ?? '').split(' ')
+  if (flags.includes('external')) return true
+  if (m.correlationId && !flags.includes('routed')) return true
+  return isChannelTarget(m.from)
+}
+
+function clockOf(ms: number): string {
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/** A closed pane was taken over (pane succession, after handOverQueue): what
+ *  surely failed to reach it in the last hour goes to the successor, as a
+ *  possible second copy (requeueRestored's envelope says so); what may have
+ *  reached it is listed in one notice for the successor to check. Notices, acks
+ *  and report fallbacks stay where they are. Returns how many were requeued. */
+function handOverFailed(fromName: string, toPaneId: string): number {
+  const toName = nameByPane.get(toPaneId)
+  if (!deps || !fromName || !toName) return 0
+  const since = deps.now() - SUCCESSION_RESEND_WINDOW_MS
+  let moved = 0
+  const unsure: AgentMessage[] = []
+  for (const m of [...messageById.values()]) {
+    if (m.status !== 'failed' || m.to !== fromName || m.kind || m.createdAt < since || !m.reason) continue
+    if (SUCCESSION_RESEND_KEYS.has(m.reason.key)) {
+      requeueRestored(toPaneId, m)
+      moved++
+    } else if (SUCCESSION_UNSURE_KEYS.has(m.reason.key)) {
+      unsure.push(m)
+    }
+  }
+  if (unsure.length) {
+    // A notice goes in as written, with no fence: content from outside (a chat,
+    // another device, a row whose origin was not stored) is named, never quoted.
+    const lines = unsure.map((m) => {
+      if (isExternalRow(m)) return `- 來自 ${m.from}（${clockOf(m.createdAt)}）：外部內容，不在這裡列出原文`
+      const text = m.content.replace(/\s+/g, ' ').trim()
+      const preview = text.length > SUCCESSION_PREVIEW_CHARS ? `${text.slice(0, SUCCESSION_PREVIEW_CHARS)}…` : text
+      return `- 來自 ${m.from}：${preview}`
+    })
+    sendMessage(NOTICE_SENDER, toName,
+      `交接提醒：你接手了已關閉的分格「${fromName}」。以下 ${unsure.length} 則訊息送出後沒有確認，` +
+        `可能已經送到，也可能沒有，所以沒有重送，請自行確認：\n${lines.join('\n')}`,
+      { kind: 'notice' })
+  }
+  return moved
+}
+
 function nameOf(paneId: string): string | null {
   return nameByPane.get(paneId) ?? null
 }
@@ -2556,6 +2619,7 @@ export function useAgentMessaging() {
     setDerivedName,
     unregisterPane,
     handOverQueue,
+    handOverFailed,
     queuedCountFor,
     nameOf,
     paneIdOf,

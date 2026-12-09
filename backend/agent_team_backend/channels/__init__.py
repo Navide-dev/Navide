@@ -655,12 +655,70 @@ def _registered_pane(pane_id: str, workspace_path: str, session_id: str) -> Any 
     return None
 
 
+def _own_record(workspace_path: str, pane_id: str) -> Any | None:
+    """The newest record filed under ``pane_id`` itself, else None."""
+    from .. import app
+
+    project = app.project_store.peek(workspace_path)
+    return next((r for r in reversed(project.panes if project else []) if r.pane_id == pane_id), None)
+
+
+def _successor_chain_end(workspace_path: str, pane_id: str) -> Any | None:
+    """The record at the end of ``pane_id``'s succession chain (pane_succession), or None when
+    no pane took it over. A loop or a successor with no record ends the walk where it is."""
+    from .. import app
+
+    project = app.project_store.peek(workspace_path)
+    by_id = {r.pane_id: r for r in (project.panes if project else [])}
+    record = by_id.get(pane_id)
+    if record is None or not getattr(record, "succeeded_by", ""):
+        return None
+    seen = {pane_id}
+    while getattr(record, "succeeded_by", "") and record.succeeded_by not in seen \
+            and record.succeeded_by in by_id:
+        seen.add(record.succeeded_by)
+        record = by_id[record.succeeded_by]
+    return record if record.pane_id != pane_id else None
+
+
 async def wake_pane(pane_id: str, workspace_path: str, session_id: str) -> dict[str, Any]:
     """The chat's wake (see _wake_pane), with one log line per outcome."""
+    successor = await asyncio.to_thread(_successor_chain_end, workspace_path, pane_id)
+    if successor is not None:
+        # Taken over: the old conversation is never reopened. The successor is woken (or
+        # just found online) on its own latest conversation instead.
+        result = await _wake_successor(successor, workspace_path)
+        log.info("channels: wake of %s in %s went to the pane that took it over, %s: %s",
+                 pane_id, workspace_path, successor.pane_id,
+                 "ok" if result.get("ok") else result.get("code") or "?")
+        return result
+    own = await asyncio.to_thread(_own_record, workspace_path, pane_id)
+    latest = (getattr(own, "session_id", "") or "").strip() if own is not None else ""
+    if latest and latest != session_id:
+        # The pane moved on to another conversation (a /login, a rotation) after its chat
+        # last learnt one: the wake resumes where the pane actually was.
+        log.info("channels: wake of %s resumes its latest conversation %s, not %s",
+                 pane_id, latest, session_id)
+        session_id = latest
     result = await _wake_pane(pane_id, workspace_path, session_id)
     log.info("channels: wake of %s in %s: %s", pane_id, workspace_path,
              "ok" if result.get("ok") else result.get("code") or "?")
     return result
+
+
+async def _wake_successor(record: Any, workspace_path: str) -> dict[str, Any]:
+    """Bring the pane that took a closed one over to the chat: online already, or woken onto
+    its own conversation. The answer says so (``succeeded``) and names it."""
+    name = (getattr(record, "custom_name", "") or getattr(record, "auto_name", "") or "").strip()
+    entry = _held_entry(record.pane_id)
+    if entry is not None and getattr(entry, "realized", True):
+        return {"ok": True, "pane_id": entry.pane_id, "succeeded": True,
+                "pane_name": getattr(entry, "name", "") or name}
+    session_id = (getattr(record, "session_id", "") or "").strip()
+    if getattr(record, "spawn_status", "") == "removed" and not session_id:
+        return {"ok": False, "code": "no-record", "started": False}
+    result = await _wake_pane(record.pane_id, workspace_path, session_id)
+    return {**result, "succeeded": True, "pane_name": name} if result.get("ok") else result
 
 
 def _has_live_record(workspace_path: str, pane_id: str) -> bool:

@@ -234,7 +234,12 @@ async def test_succession_moves_target_and_owner_across_sessions(env) -> None:
     assert (await job_of(service, other["id"]))["owner"]["pane_id"] == "new-2"
 
 
-async def test_manual_pane_spawn_with_succession_rebinds_across_sessions(env, tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("main_window", [True, False])
+async def test_manual_pane_spawn_with_succession_rebinds_across_sessions(
+    env, tmp_path, monkeypatch, main_window: bool,
+) -> None:
+    """Only a Navide main window may claim a succession: a plugin or editor session's
+    spawn is recorded as an ordinary one, and the job stays where it was."""
     service = env["service"]
     monkeypatch.setattr(sched_mod, "_service", service)
 
@@ -246,7 +251,10 @@ async def test_manual_pane_spawn_with_succession_rebinds_across_sessions(env, tm
     ws = str(tmp_path / "proj")
 
     async def spawn(payload: dict) -> None:
-        await app.handle_message(app.Session(Ws()), {  # type: ignore[arg-type]
+        session = app.Session(Ws())  # type: ignore[arg-type]
+        session.navide_window = main_window
+        session.ui_bus_ready = main_window
+        await app.handle_message(session, {
             "id": "m", "type": "manual_pane.spawn",
             "payload": {"workspace_path": ws, "agent": "claude", "command": "claude", **payload},
         })
@@ -254,7 +262,8 @@ async def test_manual_pane_spawn_with_succession_rebinds_across_sessions(env, tm
     await spawn({"pane_id": "old-1", "session_id": "sess-a"})
     job = (await service.upsert(pane_job("old-1")))["job"]
     await spawn({"pane_id": "new-2", "previous_pane_id": "old-1", "session_id": "sess-b", "succession": True})
-    assert (await job_of(service, job["id"]))["action"]["pane_id"] == "new-2"
+    expected = "new-2" if main_window else "old-1"
+    assert (await job_of(service, job["id"]))["action"]["pane_id"] == expected
 
 
 # ── Phase B: disable after N target_gone, notify once ───────────────────────

@@ -42,6 +42,7 @@ from . import (
     osplat,
     pane_config_fingerprint,
     pane_policy,
+    pane_succession,
     pipeline_liveness,
     quota_failover,
     remote_roster,
@@ -12414,6 +12415,12 @@ async def project_rename_pane(session: "Session", msg_id: str, msg_type: str, pa
         project = await run_in_db_thread(app.project_store.rename_pane,
             ws_raw, pane_id=pane_id, custom_name=custom_name
         )
+        # Renamed back to the name of a pane closed moments ago: this pane takes it over.
+        if project is not None and custom_name and not payload.get("initial"):
+            try:
+                await pane_succession.take_over_by_rename(ws_raw, pane_id, custom_name)
+            except Exception:  # noqa: BLE001 — the rename stands either way
+                log.exception("project.rename_pane: succession check failed")
         # Patch the full store (spawn-history.json) at the source too: the
         # renderer's debounced snapshot merge also carries the rename, but it
         # can be lost on quit and never runs in detached windows.
@@ -13517,9 +13524,11 @@ async def manual_pane_spawn(session: "Session", msg_id: str, msg_type: str, payl
     closed_lineage: set[str] = set()
     if session_id:
         known = await run_in_db_thread(app.project_store.load_or_create, payload["workspace_path"])
+        # A closed pane another pane took over passes its jobs to that pane, not
+        # to whoever reopens its old session.
         closed_lineage = {p.pane_id for p in known.panes
                           if p.origin != "pipeline" and p.spawn_status == "removed"
-                          and p.session_id == session_id}
+                          and p.session_id == session_id and not p.succeeded_by}
     project = await run_in_db_thread(app.project_store.record_manual_pane_spawn,
         payload["workspace_path"],
         pane_id=payload["pane_id"],
@@ -13556,8 +13565,10 @@ async def manual_pane_spawn(session: "Session", msg_id: str, msg_type: str, payl
                                    str(payload.get("task") or ""))
         except Exception:  # noqa: BLE001 — the spawn is recorded either way
             log.exception("manual_pane.spawn: commander dispatch not recorded")
-    # A pane put in place of another on purpose (see rebind_after_rebuild).
-    succession = payload.get("succession") is True
+    # A pane put in place of another on purpose (see rebind_after_rebuild). It moves jobs
+    # across conversations, so only a Navide main window may claim it; anyone else's spawn
+    # is still recorded, as an ordinary one.
+    succession = payload.get("succession") is True and app.is_main_window(session)
     if previous_pane_id and (previous_session_id or succession):
         from . import scheduler
 
@@ -13601,12 +13612,27 @@ async def manual_pane_unspawn(session: "Session", msg_id: str, msg_type: str, pa
     live_pane_ids = {
         entry.pane_id for entry in agent_messaging.list_panes() if entry.pane_id not in own_ids
     }
+    # A live "<name>-續" pane in this workspace takes the closing pane over
+    # (pane_succession): asked while the closing pane is still registered.
+    closing = agent_messaging._PANES.get(pane_id)
+    successor = pane_succession.find_successor(pane_id, payload["workspace_path"])
     project, removed_pane_ids = await run_in_db_thread(app.project_store.record_manual_pane_unspawn,
         payload["workspace_path"],
         pane_id=pane_id,
         session_id=payload.get("session_id", "") or "",
         live_pane_ids=live_pane_ids,
+        successor=successor.pane_id if successor is not None else "",
     )
+    succeeded = successor is not None and any(
+        p.pane_id in removed_pane_ids and p.succeeded_by == successor.pane_id for p in project.panes)
+    handed: dict[str, Any] = {}
+    if succeeded:
+        sessions = {p.pane_id: p.session_id for p in project.panes}
+        handed = await pane_succession.hand_over(
+            payload["workspace_path"], pane_id, successor.pane_id,
+            from_name=closing.name if closing is not None else "", to_name=successor.name,
+            from_session_id=sessions.get(pane_id, ""), to_session_id=sessions.get(successor.pane_id, ""),
+        )
     for swept_id in dict.fromkeys([pane_id, *removed_pane_ids]):
         if swept_id == pane_id or swept_id not in live_pane_ids:
             await _sweep_pane_ptys(session, swept_id)
@@ -13619,9 +13645,14 @@ async def manual_pane_unspawn(session: "Session", msg_id: str, msg_type: str, pa
           if p.pane_id in removed_pane_ids and p.session_home_id),
     ]):
         await _reclaim_codex_home(str(home_id))
-    await session.send_json(
-        make_response(msg_id, msg_type, app._project_payload(project))
-    )
+    answer = app._project_payload(project)
+    if succeeded:
+        # The window moves the queue and gives the successor the closed pane's name.
+        # binding_moved false (the successor drives another chat): the window parks the
+        # closed pane's binding as for any close.
+        answer = {**answer, "successor": {"pane_id": successor.pane_id, "name": successor.name,
+                                          "binding_moved": bool(handed.get("binding"))}}
+    await session.send_json(make_response(msg_id, msg_type, answer))
 
 
 @handler("pipeline.slot_unspawn_by_pane")

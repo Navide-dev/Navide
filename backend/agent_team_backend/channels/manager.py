@@ -1721,6 +1721,10 @@ class ChannelManager:
             # The window's channels call reads `error` as the text to show, `reason` as the code.
             return {"ok": False, "reason": str(result.get("code") or ""), "error": wake.outcome_text(lang, result)}
         new_pane_id = str(result.get("pane_id") or pane_id)
+        if self._successor_bound_elsewhere(result, binding, new_pane_id):
+            return {"ok": False, "reason": "successor-bound",
+                    "error": wake.text(lang, "succeeded_bound", name=self._binding_name(binding),
+                                       to=str(result.get("pane_name") or new_pane_id))}
         if new_pane_id != pane_id:
             await run_in_db_thread(self.store.rename_pane, pane_id, new_pane_id)
         else:
@@ -1771,6 +1775,36 @@ class ChannelManager:
         binding = next((b for b in self.store.bindings() if b.pane_id == to_pane_id), None)
         await self._changed()
         return {"ok": True, **({"binding": binding.public()} if binding else {})}
+
+    def _successor_bound_elsewhere(self, result: dict[str, Any], binding: Binding, pane_id: str) -> bool:
+        """A wake that went to the pane taking ``binding``'s pane over, which another chat
+        already drives: following it would give one pane two bindings."""
+        return bool(result.get("succeeded")) and pane_id != binding.pane_id and any(
+            b.pane_id == pane_id for b in self.store.bindings())
+
+    async def hand_over(self, from_pane_id: str, to_pane_id: str, *, from_name: str = "",
+                        to_name: str = "") -> dict[str, Any]:
+        """A closed pane was taken over by another (pane_succession): its binding, parked or
+        not, follows the successor, and its chat is told which pane it now drives. A successor
+        already bound to a chat keeps its own; the closed pane's binding is then left as it was."""
+        bound = next((b for b in self.store.bindings() if b.pane_id == from_pane_id), None)
+        if bound is None or not to_pane_id or from_pane_id == to_pane_id:
+            return {"ok": True, "moved": False}
+        if any(b.pane_id == to_pane_id for b in self.store.bindings()):
+            log.info("channels: %s took over %s but is bound to a chat already; %s kept its binding",
+                     to_pane_id, from_pane_id, from_pane_id)
+            return {"ok": True, "moved": False, "reason": "successor-bound"}
+        await self.rebind(from_pane_id, to_pane_id)
+        log.info("channels: the binding of %s follows the pane that took it over: %s",
+                 from_pane_id, to_pane_id)
+        adapter = self._adapters.get((bound.platform, bound.account))
+        if adapter is not None:
+            lang = prompt_skills.language(await self._ui_settings())
+            text = wake.text(lang, "succeeded", name=from_name or self._binding_name(bound),
+                             to=to_name or to_pane_id)
+            loc = bound.location()
+            self._enqueue(loc.key(), lambda: self._notice(adapter, loc, text))
+        return {"ok": True, "moved": True}
 
     async def set_binding_options(self, pane_id: str, verbosity: str) -> dict[str, Any]:
         """How much of the pane's activity its chat receives; auto child topics follow."""
@@ -2822,6 +2856,13 @@ class ChannelManager:
             await self._reply(msg, wake.outcome_text(lang, result), buttons=buttons, typed_hint=hint)
             return
         pane_id = str(result.get("pane_id") or binding.pane_id)
+        if self._successor_bound_elsewhere(result, binding, pane_id):
+            # The pane that took the closed one over drives another chat: this one cannot
+            # follow it (a pane has one binding), so it stays where it is and may unlink.
+            await self._reply(msg, wake.text(lang, "succeeded_bound", name=self._binding_name(binding),
+                                             to=str(result.get("pane_name") or pane_id)),
+                              buttons=unlink_buttons(lang), typed_hint=hint)
+            return
         if pane_id != binding.pane_id:
             await run_in_db_thread(self.store.rename_pane, binding.pane_id, pane_id)
             await self._changed()
@@ -2831,8 +2872,13 @@ class ChannelManager:
         current = self._binding_for(msg) or binding
         kept = await self._live_kept(msg, key, lang)
         woke = "woke_fresh" if fresh else "woke"
-        await self._reply(msg, wake.text(lang, "woke_sent", count=len(kept)) if kept and not fresh
-                          else wake.text(lang, woke))
+        if result.get("succeeded"):
+            # The closed pane was taken over: the chat now drives the successor.
+            await self._reply(msg, wake.text(lang, "succeeded", name=self._binding_name(binding),
+                                             to=str(result.get("pane_name") or pane_id)))
+        else:
+            await self._reply(msg, wake.text(lang, "woke_sent", count=len(kept)) if kept and not fresh
+                              else wake.text(lang, woke))
         if result.get("paid"):
             await self._reply(msg, wake.text(lang, "woke_paid"))
         await self._deliver_kept(msg, current, pane_id, lang)
