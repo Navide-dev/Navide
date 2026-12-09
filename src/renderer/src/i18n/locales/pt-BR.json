@@ -14044,6 +14044,19 @@
     "how": "{agent} assume no mesmo pane, com o trabalho recente passado a ele. Conversas, agendamentos e mensagens em espera ficam neste pane. Se {agent} não iniciar, a conversa anterior é retomada.",
     "failed": "Não foi possível carregar as CLIs disponíveis.",
     "restored": "A troca não deu certo ({reason}); de volta ao {agent}.",
-    "refused": "Não é possível trocar: {reason}"
+    "refused": "Não é possível trocar: {reason}",
+    "reason": {
+      "busy": "o pane está ocupado; tente de novo daqui a pouco",
+      "spawn-failed": "o novo CLI não iniciou",
+      "not-installed": "este CLI não está instalado neste computador",
+      "same-cli": "o pane já usa este CLI",
+      "unknown-account": "conta não encontrada",
+      "in-progress": "este pane já está sendo trocado",
+      "not-open": "o pane ainda não está aberto",
+      "locked": "o pane está sendo reconstruído; tente daqui a pouco",
+      "unsupported": "este tipo de pane não pode trocar de CLI",
+      "gone": "o pane está fechado",
+      "generic": "a troca não terminou"
+    }
   }
 }

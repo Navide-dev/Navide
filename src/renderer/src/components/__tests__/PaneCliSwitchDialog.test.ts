@@ -61,7 +61,7 @@ describe('PaneCliSwitchDialog', () => {
     await wrapper.find('[data-testid="pane-cli-switch-submit"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="pane-cli-switch-error"]').text())
-      .toBe(t('paneCliSwitch.restored', { agent: 'Claude Code', reason: 'did not start' }))
+      .toBe(t('paneCliSwitch.restored', { agent: 'Claude Code', reason: t('paneCliSwitch.reason.spawn-failed') }))
     expect(wrapper.emitted('done')).toBeUndefined()
   })
 
@@ -71,7 +71,9 @@ describe('PaneCliSwitchDialog', () => {
     await wrapper.find('[data-testid="pane-cli-switch-submit"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="pane-cli-switch-error"]').text())
-      .toBe(t('paneCliSwitch.refused', { reason: 'the pane is working' }))
+      .toBe(t('paneCliSwitch.refused', { reason: t('paneCliSwitch.reason.busy') }))
+    // The raw error is for MCP callers, never shown.
+    expect(wrapper.text()).not.toContain('the pane is working')
   })
 
   it('takes focus when it opens, so Escape closes it', async () => {

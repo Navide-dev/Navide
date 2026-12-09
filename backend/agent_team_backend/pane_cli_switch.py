@@ -124,9 +124,13 @@ async def request_note(pane: Any, new_label: str) -> tuple[str, str]:
         # (typed in but unconfirmed, failed) may have reached the old CLI.
         if waited.get("delivery_status") == "queued" and waited.get("msg_key"):
             try:
-                await core.cli_cancel_message(str(waited["msg_key"]), _host_ctx())
+                cancelled = await core.cli_cancel_message(str(waited["msg_key"]), _host_ctx())
             except Exception:  # noqa: BLE001
                 log.warning("set_cli: withdrawing the handoff request to %s failed", pane.pane_id, exc_info=True)
+            else:
+                if not cancelled.get("ok"):
+                    log.warning("set_cli: the handoff request to %s was not withdrawn: %s", pane.pane_id,
+                                cancelled.get("error_code") or cancelled.get("error"))
         return "", "timeout"
     if not waited.get("ok") or waited.get("source") not in _NOTE_DONE:
         return "", "timeout"
@@ -183,7 +187,7 @@ def _audit(pane: Any, who: str, agent_key: str, *, source: str, refused: str = "
 
 async def precheck(pane: Any, agent_key: str, account_id: str = "") -> dict[str, Any] | None:
     """The refusal for a switch that cannot happen, or None."""
-    from .commander_swap import _vendor_labels
+    from .commander_swap import _missing_clis, _vendor_labels
 
     agent_key = str(agent_key or "").strip()
     account_id = str(account_id or "").strip()
@@ -196,6 +200,9 @@ async def precheck(pane: Any, agent_key: str, account_id: str = "") -> dict[str,
                         target=target)
     if agent_key == pane.agent_key and not account_id:
         return _refusal("same-cli", f"the pane already runs {labels[agent_key]}", target=target)
+    if agent_key in await asyncio.to_thread(_missing_clis):
+        # The new CLI could only fail to start; say so before anything stops.
+        return _refusal("cli-not-installed", f"{labels[agent_key]} is not installed on this machine", target=target)
     if account_id and not await asyncio.to_thread(_account_ok, agent_key, account_id):
         return _refusal("unknown-account", f"{account_id!r} is not a {labels[agent_key]} account", target=target)
     return None
@@ -221,6 +228,7 @@ async def switch_pane_cli(
     target = pane.qualified_name
     refused = await precheck(pane, agent_key, account_id)
     if refused is not None:
+        await asyncio.to_thread(_audit, pane, who, agent_key, source=source, refused=refused["error_code"])
         return refused
     labels = await asyncio.to_thread(_vendor_labels)
     if pane.pane_id in _IN_FLIGHT:
@@ -258,10 +266,14 @@ async def switch_pane_cli(
             pane.workspace_path, "invoke", caller=caller, route_pane_id=pane.pane_id, action="ui.pane.setCli",
             args={"paneId": pane.pane_id, "agentKey": agent_key, "profileId": account_id, "kickoff": kickoff},
         )
+        payload = (reply.get("result") or {}) if reply.get("ok") else {}
+        if not payload.get("ok"):
+            # No CLI will read this handoff.
+            await asyncio.to_thread(cli_handoff.discard, path)
         if not reply.get("ok"):
-            return _refusal(str(reply.get("error_code") or "ui_action_failed"),
-                            str(reply.get("error") or "the window owning this pane did not answer"), target=target)
-        payload = reply.get("result") or {}
+            code = str(reply.get("error_code") or "ui_action_failed")
+            await asyncio.to_thread(_audit, pane, who, agent_key, source=source, refused=code)
+            return _refusal(code, str(reply.get("error") or "the window owning this pane did not answer"), target=target)
         if not payload.get("ok"):
             extra = {k: payload[k] for k in ("hold", "restored") if k in payload}
             code = str(payload.get("error_code") or "set-cli-failed")

@@ -14044,6 +14044,19 @@
     "how": "{agent} continúa en el mismo pane con el trabajo reciente traspasado. Los chats, las programaciones y los mensajes en espera se quedan en este pane. Si {agent} no se inicia, se retoma la conversación anterior.",
     "failed": "No se pudieron cargar las CLI disponibles.",
     "restored": "No se pudo cambiar ({reason}); se volvió a {agent}.",
-    "refused": "No se puede cambiar: {reason}"
+    "refused": "No se puede cambiar: {reason}",
+    "reason": {
+      "busy": "el pane está ocupado; inténtalo de nuevo en un momento",
+      "spawn-failed": "el nuevo CLI no se inició",
+      "not-installed": "este CLI no está instalado en este equipo",
+      "same-cli": "el pane ya usa este CLI",
+      "unknown-account": "no se encontró la cuenta",
+      "in-progress": "este pane ya se está cambiando",
+      "not-open": "el pane aún no está abierto",
+      "locked": "el pane se está reconstruyendo; inténtalo en un momento",
+      "unsupported": "este tipo de pane no puede cambiar de CLI",
+      "gone": "el pane está cerrado",
+      "generic": "el cambio no terminó"
+    }
   }
 }

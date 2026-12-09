@@ -14044,6 +14044,19 @@
     "how": "{agent} 會在同一個分格接手，最近的工作整理成交接給它；聊天室、排程與排隊中的訊息都留在這個分格。{agent} 沒有啟動時，會接回原本的對話。",
     "failed": "讀不到可切換的 CLI。",
     "restored": "沒有切換成功（{reason}），已接回原本的 {agent}。",
-    "refused": "沒辦法切換：{reason}"
+    "refused": "沒辦法切換：{reason}",
+    "reason": {
+      "busy": "分格還在忙，稍後再試",
+      "spawn-failed": "新的 CLI 沒有啟動",
+      "not-installed": "這台電腦沒有安裝這個 CLI",
+      "same-cli": "分格已經在用這個 CLI",
+      "unknown-account": "找不到這個帳號",
+      "in-progress": "這個分格正在切換",
+      "not-open": "分格還沒開啟",
+      "locked": "分格正在重建，稍後再試",
+      "unsupported": "這種分格不能切換 CLI",
+      "gone": "分格已經關閉",
+      "generic": "切換沒有完成"
+    }
   }
 }

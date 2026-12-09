@@ -41,7 +41,7 @@ onMounted(async () => {
   preview.value = answer
   loading.value = false
   if (!answer) return
-  const others = answer.agents.filter((a) => a.agent_key !== answer.current.agent_key)
+  const others = answer.agents.filter((a) => a.agent_key !== answer.current.agent_key && a.installed !== false)
   agentKey.value = others[0]?.agent_key ?? answer.current.agent_key
 })
 
@@ -68,7 +68,7 @@ function pick(key: string): void {
 async function submit(): Promise<void> {
   if (!canSubmit.value) return
   if (willSwitchInPlace.value) {
-    if (await store.switchCliInPlace(bodyPaneId.value, agentKey.value, accountId.value)) emit('switched', label(agentKey.value))
+    if (await store.switchCliInPlace(bodyPaneId.value, agentKey.value, accountId.value, label(props.commander.agent_key))) emit('switched', label(agentKey.value))
     return
   }
   const result = await store.swapCli(props.commander.id, agentKey.value, accountId.value, retireOld.value)
@@ -104,8 +104,9 @@ function onKeydown(e: KeyboardEvent): void {
               :class="{ active: agentKey === a.agent_key }"
               :aria-checked="agentKey === a.agent_key"
               :data-agent="a.agent_key"
+              :disabled="a.installed === false"
               @click="pick(a.agent_key)"
-            >{{ a.label }}</button>
+            >{{ a.installed === false ? t('label.agent-not-installed', { label: a.label }) : a.label }}</button>
           </div>
           <div class="cs-row">
             <label class="cs-label" for="cs-account">{{ t('commander.swap.account') }}</label>
@@ -176,6 +177,7 @@ function onKeydown(e: KeyboardEvent): void {
 .cs-section h3 { margin: 0 0 8px; font-size: var(--font-2xs); font-weight: 600; color: var(--text-secondary); }
 .cs-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 112px; overflow: auto; }
 .cs-chip { background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: 999px; padding: 3px 12px; font-size: var(--font-xs); cursor: pointer; white-space: nowrap; }
+.cs-chip:disabled { opacity: 0.45; cursor: default; }
 .cs-chip.active { border-color: var(--accent-fg); background: var(--accent-subtle); color: var(--accent-fg); }
 .cs-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .cs-label { font-size: var(--font-xs); color: var(--text-secondary); white-space: nowrap; }

@@ -14044,6 +14044,19 @@
     "how": "{agent} übernimmt im selben Bereich, mit der jüngsten Arbeit als Übergabe. Chats, Zeitpläne und wartende Nachrichten bleiben in diesem Bereich. Startet {agent} nicht, geht das bisherige Gespräch weiter.",
     "failed": "Die verfügbaren CLIs konnten nicht geladen werden.",
     "restored": "Der Wechsel hat nicht geklappt ({reason}); zurück bei {agent}.",
-    "refused": "Wechsel nicht möglich: {reason}"
+    "refused": "Wechsel nicht möglich: {reason}",
+    "reason": {
+      "busy": "der Bereich ist beschäftigt; gleich noch einmal versuchen",
+      "spawn-failed": "das neue CLI ist nicht gestartet",
+      "not-installed": "dieses CLI ist auf diesem Computer nicht installiert",
+      "same-cli": "der Bereich nutzt dieses CLI bereits",
+      "unknown-account": "Konto nicht gefunden",
+      "in-progress": "dieser Bereich wird bereits gewechselt",
+      "not-open": "der Bereich ist noch nicht geöffnet",
+      "locked": "der Bereich wird neu aufgebaut; gleich noch einmal versuchen",
+      "unsupported": "diese Art Bereich kann das CLI nicht wechseln",
+      "gone": "der Bereich ist geschlossen",
+      "generic": "der Wechsel wurde nicht abgeschlossen"
+    }
   }
 }

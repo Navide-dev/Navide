@@ -14044,6 +14044,19 @@
     "how": "{agent} prend le relais dans le même pane, avec le travail récent transmis. Les discussions, les planifications et les messages en attente restent dans ce pane. Si {agent} ne démarre pas, la conversation précédente reprend.",
     "failed": "Impossible de charger les CLI disponibles.",
     "restored": "Le changement n'a pas abouti ({reason}) ; retour à {agent}.",
-    "refused": "Impossible de changer : {reason}"
+    "refused": "Impossible de changer : {reason}",
+    "reason": {
+      "busy": "le pane est occupé ; réessayez dans un instant",
+      "spawn-failed": "le nouveau CLI n'a pas démarré",
+      "not-installed": "ce CLI n'est pas installé sur cet ordinateur",
+      "same-cli": "le pane utilise déjà ce CLI",
+      "unknown-account": "compte introuvable",
+      "in-progress": "ce pane est déjà en cours de changement",
+      "not-open": "le pane n'est pas encore ouvert",
+      "locked": "le pane est en cours de reconstruction ; réessayez dans un instant",
+      "unsupported": "ce type de pane ne peut pas changer de CLI",
+      "gone": "le pane est fermé",
+      "generic": "le changement n'a pas abouti"
+    }
   }
 }

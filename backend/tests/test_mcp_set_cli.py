@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, pane_cli_switch
+from agent_team_backend import agent_messaging, channels, commander_swap, pane_cli_switch
 from agent_team_backend.mcp_server import pane_cli_tool, wiring
 from agent_team_backend.mcp_server import server as core
 
@@ -30,6 +30,40 @@ def _registry() -> Any:
     agent_messaging.register("po", "other", "/ws/alpha", agent_key="claude")
     yield
     agent_messaging._reset_for_test()
+
+
+@pytest.fixture(autouse=True)
+def audits(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    monkeypatch.setattr(pane_cli_switch, "_audit",
+                        lambda pane, who, agent_key, **kw: rows.append({"pane_id": pane.pane_id, **kw}))
+    return rows
+
+
+class Told:
+    """Where a failed self-switch is reported: the pane, and its chats."""
+
+    def __init__(self) -> None:
+        self.panes: list[dict[str, Any]] = []
+        self.chats: list[dict[str, Any]] = []
+
+    async def notify_cli_switch_failed(self, pane_id: str, code: str, **kw: Any) -> int:
+        self.chats.append({"pane_id": pane_id, "code": code, **kw})
+        return 1
+
+
+@pytest.fixture(autouse=True)
+def told(monkeypatch: pytest.MonkeyPatch) -> Told:
+    t = Told()
+
+    async def send(to: str, text: str, ctx: Any, **kw: Any) -> dict[str, Any]:
+        t.panes.append({"text": text, **kw})
+        return {"ok": True}
+
+    monkeypatch.setattr(core, "cli_send", send)
+    monkeypatch.setattr(channels, "get_manager", lambda: t)
+    monkeypatch.setattr(commander_swap, "_vendor_labels", lambda: {"claude": "Claude Code", "codex": "Codex"})
+    return t
 
 
 @pytest.fixture
@@ -82,6 +116,13 @@ async def test_a_pane_you_did_not_open_is_refused(switched: list[dict[str, Any]]
 
 
 @pytest.mark.asyncio
+async def test_refusals_are_audited(switched: list[dict[str, Any]], audits: list[dict[str, Any]]) -> None:
+    await pane_cli_tool.cli_set_cli("other", "codex", _ctx())
+    await pane_cli_tool.cli_set_cli("child", "nope", _ctx())
+    assert [(a["pane_id"], a["refused"]) for a in audits] == [("po", "set-cli-not-permitted"), ("pc", "unknown-cli")]
+
+
+@pytest.mark.asyncio
 async def test_a_refusal_comes_back_at_once_also_for_yourself(switched: list[dict[str, Any]]) -> None:
     for target in ("child", "lead"):
         out = await pane_cli_tool.cli_set_cli(target, "nope", _ctx())
@@ -125,3 +166,28 @@ async def test_a_self_switch_is_dropped_if_the_turn_never_ends(
     await pane_cli_tool.cli_set_cli("lead", "codex", _ctx())
     await asyncio.gather(*pane_cli_tool._PENDING)
     assert switched == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_self_switch_is_told_to_the_pane_and_its_chats(
+    monkeypatch: pytest.MonkeyPatch, told: Told,
+) -> None:
+    # The pane got {queued: true}; a log line alone would leave it waiting.
+    monkeypatch.setattr(pane_cli_tool, "SELF_SWITCH_POLL_S", 0)
+
+    async def precheck(pane: Any, agent_key: str, account_id: str = "") -> None:
+        return None
+
+    async def switch(pane: Any, agent_key: str, **kw: Any) -> dict[str, Any]:
+        return {"ok": False, "error": "spawn failed", "error_code": "switch-spawn-failed", "restored": True}
+
+    async def window(workspace: str, kind: str, **kw: Any) -> dict[str, Any]:
+        return {"ok": True, "result": {"status": "idle"}}
+
+    monkeypatch.setattr(pane_cli_switch, "precheck", precheck)
+    monkeypatch.setattr(pane_cli_switch, "switch_pane_cli", switch)
+    monkeypatch.setattr(core, "_ui_request", window)
+    await pane_cli_tool.cli_set_cli("lead", "codex", _ctx())
+    await asyncio.gather(*pane_cli_tool._PENDING)
+    assert told.panes[0]["pane_id"] == "pa" and "switch-spawn-failed" in told.panes[0]["text"]
+    assert told.chats == [{"pane_id": "pa", "code": "switch-spawn-failed", "restored": True, "current": "Claude Code"}]

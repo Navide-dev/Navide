@@ -51,6 +51,8 @@ async def _switch_after_turn(pane: Any, agent_key: str, account: str, handoff: s
         await asyncio.sleep(SELF_SWITCH_POLL_S)
     else:
         core._log.warning("cli_set_cli: %s never went idle; self-switch dropped", pane.pane_id)
+        await _tell_self_switch_failed(pane, agent_key, _refusal(
+            "pane-busy", f"the pane never went idle within {int(SELF_SWITCH_WAIT_S)} s; the switch was dropped"))
         return
     out = await pane_cli_switch.switch_pane_cli(
         pane, agent_key, account_id=account, caller=caller, who=who, source="agent", note=handoff,
@@ -58,6 +60,31 @@ async def _switch_after_turn(pane: Any, agent_key: str, account: str, handoff: s
     )
     if not out.get("ok"):
         core._log.warning("cli_set_cli: self-switch of %s refused: %s", pane.pane_id, out.get("error_code"))
+        await _tell_self_switch_failed(pane, agent_key, out)
+
+
+async def _tell_self_switch_failed(pane: Any, agent_key: str, out: dict[str, Any]) -> None:
+    """A queued self-switch that did not happen: the pane that asked is told
+    (it got {queued: true} and is waiting for the switch), and so are the
+    chats bound to it."""
+    from agent_team_backend import channels
+    from agent_team_backend.commander_swap import _host_ctx, _vendor_labels
+
+    still = "the previous conversation was resumed" if out.get("restored") else "you are still on the same CLI"
+    text = (f"Your queued switch to {agent_key} did not happen ({out.get('error_code') or 'failed'}: "
+            f"{out.get('error') or 'no reason given'}); {still}.")
+    try:
+        await core.cli_send("", text, _host_ctx(), pane_id=pane.pane_id)
+    except Exception:  # noqa: BLE001 - the chats below are told either way
+        core._log.warning("cli_set_cli: telling %s its self-switch failed did not work", pane.pane_id, exc_info=True)
+    manager = channels.get_manager()
+    if manager is not None:
+        try:
+            current = (await asyncio.to_thread(_vendor_labels)).get(pane.agent_key, pane.agent_key)
+            await manager.notify_cli_switch_failed(pane.pane_id, str(out.get("error_code") or ""),
+                                                   restored=bool(out.get("restored")), current=current)
+        except Exception:  # noqa: BLE001
+            core._log.warning("cli_set_cli: the chat notice for %s failed", pane.pane_id, exc_info=True)
 
 
 @core.server.tool()
@@ -98,7 +125,8 @@ async def cli_set_cli(
     `handoff` when you switch yourself; the summary is added to it. Other
     panes must be idle, or the answer is error_code "pane-busy" with `hold`.
     Terminal, ACP, remote and sign-in panes, restore placeholders and panes
-    on another device are refused.
+    on another device are refused, and so is a CLI this machine does not
+    have installed (error_code "cli-not-installed").
 
     Returns {ok, target, pane_id, agent_key, handoff_path, note, commander?}
     or {ok: false, error, error_code, restored?}.
@@ -118,13 +146,17 @@ async def cli_set_cli(
         return failure
     pane = result.pane
     is_self = caller.kind == "pane" and pane.pane_id == caller.pane_id
+    who = core._caller_label(caller)
     if caller.kind == "pane" and not is_self and not _opened_by_chain_has(pane.pane_id, caller.pane_id):
+        await asyncio.to_thread(pane_cli_switch._audit, pane, who, agent_key, source="agent",
+                                refused="set-cli-not-permitted")
         return _refusal("set-cli-not-permitted",
                         "you may switch yourself and panes you opened; ask the user or that pane's opener",
                         target=pane.qualified_name)
-    who = core._caller_label(caller)
     refused = await pane_cli_switch.precheck(pane, agent_key, account)
     if refused is not None:
+        await asyncio.to_thread(pane_cli_switch._audit, pane, who, agent_key, source="agent",
+                                refused=refused["error_code"])
         return refused
     if is_self:
         task = asyncio.create_task(_switch_after_turn(pane, agent_key, account, handoff, caller, who))

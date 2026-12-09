@@ -67,13 +67,21 @@ async def test_a_failed_switch_says_the_old_cli_is_back(env: Env) -> None:
     _setup(env, {"ok": False, "error": "the new CLI did not start", "error_code": "switch-spawn-failed",
                  "restored": True})
     await env.inbound("/cli 1", direct=True)
-    assert _said(env, "已接回原本的 Claude Code") and _said(env, "the new CLI did not start")
+    assert _said(env, "已接回原本的 Claude Code") and _said(env, "新的 CLI 沒有啟動")
+    assert not _said(env, "the new CLI did not start")
 
 
 async def test_a_refusal_says_why(env: Env) -> None:
     _setup(env, {"ok": False, "error": "the pane is working", "error_code": "pane-busy"})
     await env.inbound("/cli 1", direct=True)
-    assert _said(env, "沒辦法切換：the pane is working")
+    # The chat gets a short phrase for the error_code, never the raw error.
+    assert _said(env, "沒辦法切換：分格還在忙，稍後再試") and not _said(env, "the pane is working")
+
+
+async def test_an_unknown_code_gets_the_general_phrase(env: Env) -> None:
+    _setup(env, {"ok": False, "error": "ui_action_failed: window gone", "error_code": "ui_action_failed"})
+    await env.inbound("/cli 1", direct=True)
+    assert _said(env, "沒辦法切換：切換沒有完成")
 
 
 def test_every_language_has_every_string() -> None:
@@ -83,3 +91,7 @@ def test_every_language_has_every_string() -> None:
         assert set(table) == keys, lang
         if lang != "en-US":
             assert table != cli_menu.STRINGS["en-US"], lang
+    assert set(cli_menu.REASONS) == set(cli_menu.STRINGS)
+    reasons = set(cli_menu.REASONS["en-US"])
+    for lang, table in cli_menu.REASONS.items():
+        assert set(table) == reasons, lang

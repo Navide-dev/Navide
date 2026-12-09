@@ -14044,6 +14044,19 @@
     "how": "{agent} takes over in the same pane, with the recent work handed over to it. Chats, schedules and waiting messages stay with this pane. If {agent} does not start, the previous conversation picks up again.",
     "failed": "Could not load the CLIs to switch to.",
     "restored": "The switch did not go through ({reason}); back on {agent}.",
-    "refused": "Cannot switch: {reason}"
+    "refused": "Cannot switch: {reason}",
+    "reason": {
+      "busy": "the pane is busy; try again shortly",
+      "spawn-failed": "the new CLI did not start",
+      "not-installed": "this CLI is not installed on this computer",
+      "same-cli": "the pane already uses this CLI",
+      "unknown-account": "account not found",
+      "in-progress": "this pane is already switching",
+      "not-open": "the pane is not open yet",
+      "locked": "the pane is being rebuilt; try again shortly",
+      "unsupported": "this kind of pane cannot switch CLI",
+      "gone": "the pane is closed",
+      "generic": "the switch did not finish"
+    }
   }
 }

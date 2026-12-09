@@ -26,6 +26,10 @@ describe('ui.pane.setCli: the gate', () => {
     expect(action.indexOf("refuse('pane-busy'")).toBeLessThan(action.indexOf('switchPaneCli('))
   })
 
+  it('refuses while a message is going into the pane, so it is not lost with the old CLI', () => {
+    expect(action).toContain("messaging.isDelivering(pane.id) ? 'delivering'")
+  })
+
   it('holds queued messages for the whole switch', () => {
     expect(action).toContain('modelSwitchingPanes.add(pane.id)')
     expect(action).toContain('modelSwitchingPanes.delete(pane.id)')

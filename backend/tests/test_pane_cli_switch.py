@@ -56,7 +56,10 @@ def env(tmp_path, monkeypatch):
     real_write = cli_handoff.write_full
     monkeypatch.setattr(cli_handoff, "write_full", lambda src, pid: real_write(src, pid, root=tmp_path))
     monkeypatch.setattr(core, "_ui_request", window)
-    monkeypatch.setattr(pane_cli_switch, "_audit", lambda *a, **k: None)
+    audits: list[dict[str, Any]] = []
+    monkeypatch.setattr(pane_cli_switch, "_audit", lambda pane, who, agent_key, **k: audits.append(k))
+    missing: set[str] = set()
+    monkeypatch.setattr(commander_swap, "_missing_clis", lambda: missing)
     monkeypatch.setattr(pane_cli_switch, "_account_ok", lambda agent, acct: acct == "acct-codex")
     monkeypatch.setattr(pane_cli_switch, "NOTE_SETTLE_S", 0)
     asked: list[dict[str, Any]] = []
@@ -75,7 +78,7 @@ def env(tmp_path, monkeypatch):
 
     monkeypatch.setattr(core, "cli_cancel_message", cancel)
     yield SimpleNamespace(svc=svc, window=window, gathered=gathered, tmp=tmp_path, asked=asked, answer=answer,
-                          withdrawn=withdrawn)
+                          withdrawn=withdrawn, audits=audits, missing=missing)
     commander_service.configure(None)
 
 
@@ -93,6 +96,14 @@ def _switch(pane, agent_key, **kw):
 def test_refusals_change_nothing(env, pane, agent, account, code):
     out = _switch(pane, agent, account_id=account)
     assert out["ok"] is False and out["error_code"] == code
+    assert env.window.calls == [] and env.gathered == []
+    assert env.audits == [{"source": "agent", "refused": code}]
+
+
+def test_a_cli_that_is_not_installed_is_refused_before_anything_stops(env):
+    env.missing.add("codex")
+    out = _switch(_pane(), "codex")
+    assert out["ok"] is False and out["error_code"] == "cli-not-installed"
     assert env.window.calls == [] and env.gathered == []
 
 
@@ -138,6 +149,17 @@ def test_a_refused_restart_is_reported_and_the_commander_stays(env):
                    "restored": True}
     assert svc.store.get(c.id).agent_key == "claude"
     assert svc.store.current_body(c.id).pane_id == "p1"
+
+
+@pytest.mark.parametrize("reply", [
+    {"ok": False, "error_code": "pane-busy", "error": "busy"},
+    {"ok": False, "error_code": "switch-spawn-failed", "error": "x", "restored": True},
+])
+def test_a_handoff_no_cli_will_read_is_removed(env, reply):
+    env.window.result = reply
+    _switch(_pane(), "codex")
+    assert list((env.tmp / cli_handoff.HANDOFF_DIR).glob("*.md")) == []
+    assert env.audits[-1]["refused"] == reply["error_code"]
 
 
 def test_one_switch_per_pane_at_a_time(env):

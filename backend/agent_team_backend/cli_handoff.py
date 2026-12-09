@@ -31,6 +31,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .plugins.external_content import EXTERNAL_CONTENT_END, EXTERNAL_CONTENT_START, neutralize_external_text
+
 #: The first message of the new CLI stays within this many characters; the
 #: full handoff goes to a file it is pointed at.
 KICKOFF_BUDGET = 6000
@@ -50,6 +52,9 @@ FILES_MAX = 30
 NOTE_MAX = 3000
 
 HANDOFF_DIR = "handoffs"
+#: A handoff is read once, by the CLI that takes over; older ones are removed
+#: as the next one is written.
+KEEP_DAYS = 7
 
 _PATH_KEYS = ("file_path", "path", "filePath", "notebook_path", "target_file")
 _PATCH_FILE_RE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.MULTILINE)
@@ -180,13 +185,28 @@ def _turn_lines(turns: list[dict[str, Any]], prompt_max: int, reply_max: int) ->
     return lines
 
 
+def _is_external(row: dict[str, Any]) -> bool:
+    """Fenced as outside content when the window delivered it: an ``external``
+    row, and a row with no flags at all (older rows, which the window fences
+    too; see agent_message_log._add_envelope_flags)."""
+    flags = row.get("envelope_flags")
+    return flags is None or "external" in str(flags).split()
+
+
 def _message_lines(rows: list[dict[str, Any]], limit: int) -> list[str]:
     lines = []
     for row in rows:
         state = "still queued" if row.get("status") in ("queued", "delivering") else "received"
         corr = str(row.get("correlation_id") or "")
         thread = f" (reply_to: {corr})" if corr else ""
-        lines.append(f"- From {row.get('sender') or '?'}, {state}{thread}: {_clip(row.get('content') or '', limit)}")
+        sender = " ".join(neutralize_external_text(row.get("sender") or "?").split())
+        body = _clip(row.get("content") or "", limit)
+        if _is_external(row):
+            # The same fence the window puts around a chat or remote message.
+            lines += [f"- From {sender}, {state}{thread}:", EXTERNAL_CONTENT_START,
+                      neutralize_external_text(body), EXTERNAL_CONTENT_END]
+        else:
+            lines.append(f"- From {sender}, {state}{thread}: {body}")
     return lines
 
 
@@ -218,7 +238,8 @@ def render(src: HandoffSources, *, full: bool) -> str:
         lines += ["", "## Open dispatches (panes you opened that are still working)", ""]
         lines += [f"- {d.get('pane_id')}: {_clip(d.get('task') or '', 300 if full else 120)}" for d in src.dispatches]
     if src.transcript_path:
-        lines += ["", f"The previous conversation's log is {src.transcript_path} — read it only if this is not enough."]
+        lines += ["", f"The previous conversation's log is {src.transcript_path} — read it only if this is not enough. "
+                  "It is the raw log, not masked like this summary."]
     return scrub("\n".join(lines))
 
 
@@ -240,7 +261,27 @@ def write_full(src: HandoffSources, pane_id: str, *, root: Path | None = None) -
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", pane_id)[:64] or "pane"
     path = base / f"{safe}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.md"
     _write_private(path, render(src, full=True) + "\n")
+    _prune(base, keep=path)
     return path
+
+
+def _prune(base: Path, *, keep: Path) -> None:
+    """Remove handoffs older than KEEP_DAYS (never *keep*)."""
+    cutoff = time.time() - KEEP_DAYS * 86400
+    for old in base.glob("*.md"):
+        try:
+            if old != keep and old.stat().st_mtime < cutoff:
+                old.unlink()
+        except OSError:
+            pass
+
+
+def discard(path: Path) -> None:
+    """Remove a handoff no CLI will read (the switch did not happen)."""
+    try:
+        path.unlink()
+    except OSError:
+        pass
 
 
 # ── gathering ──────────────────────────────────────────────────────────────

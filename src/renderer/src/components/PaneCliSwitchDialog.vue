@@ -4,6 +4,7 @@
 // handing the work over (pane_cli_switch.py). Only an account id is sent.
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { cliSwitchReason } from '../lib/cliSwitchReason'
 
 type Send = (type: string, payload: Record<string, unknown>, timeoutMs?: number) => Promise<{ ok: boolean; payload: unknown; error: { message: string } | null }>
 interface Options { agents: { agent_key: string; label: string; installed?: boolean }[]; accounts: { id: string; agent_key: string; name: string }[] }
@@ -31,7 +32,7 @@ onMounted(async () => {
   const resp = await props.send('pane.switch_cli_options', {})
   const loaded = resp.payload as Options | null
   if (!resp.ok || !loaded) {
-    error.value = resp.error?.message || t('paneCliSwitch.failed')
+    error.value = t('paneCliSwitch.failed')
     return
   }
   options.value = loaded
@@ -62,10 +63,10 @@ async function submit(): Promise<void> {
       emit('done', label(agentKey.value))
       return
     }
-    const reason = answer?.error || resp.error?.message || ''
+    const reason = cliSwitchReason(answer?.error_code)
     error.value = answer?.restored ? t('paneCliSwitch.restored', { agent: label(props.agentKey), reason }) : t('paneCliSwitch.refused', { reason })
-  } catch (err) {
-    error.value = t('paneCliSwitch.refused', { reason: err instanceof Error ? err.message : String(err) })
+  } catch {
+    error.value = t('paneCliSwitch.refused', { reason: cliSwitchReason(undefined) })
   } finally {
     busy.value = false
   }

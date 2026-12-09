@@ -20,13 +20,13 @@ const PREVIEW: CommanderSwapPreview = {
   accounts: [{ id: 'acct-work', agent_key: 'claude', name: 'Work' }],
 }
 
-async function openSwap(swap: unknown, switched: unknown = { ok: true, pane_id: 'body-2', agent_key: 'codex' }) {
+async function openSwap(swap: unknown, switched: unknown = { ok: true, pane_id: 'body-2', agent_key: 'codex' }, preview: CommanderSwapPreview = PREVIEW) {
   const summary = commanderSummary()
   const backend = fakeBackend({
     'commander.list': { commanders: [summary] },
     'commander.tree': tree('c1', []),
     'commander.get': { commander: summary, memory: '', tree: tree('c1', []) },
-    'commander.swap_preview': PREVIEW,
+    'commander.swap_preview': preview,
     'commander.swap_cli': swap,
     'pane.switch_cli': switched,
   })
@@ -124,6 +124,21 @@ describe('CommanderSwapDialog', () => {
     const { wrapper } = await openSwap(undefined, { ok: false, error: 'the pane is working', error_code: 'pane-busy' })
     await wrapper.find('[data-testid="commander-swap-submit"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-testid="commander-swap-error"]').text()).toContain('the pane is working')
+    const shown = wrapper.find('[data-testid="commander-swap-error"]').text()
+    expect(shown).toBe(t('paneCliSwitch.refused', { reason: t('paneCliSwitch.reason.busy') }))
+    expect(shown).not.toContain('the pane is working')
+  })
+
+  it('greys out a CLI that is not installed and never picks it', async () => {
+    const preview = { ...PREVIEW, agents: [
+      { agent_key: 'claude', label: 'Claude Code', installed: true },
+      { agent_key: 'aider', label: 'Aider', installed: true },
+      { agent_key: 'codex', label: 'Codex', installed: false },
+    ] }
+    const { wrapper } = await openSwap(undefined, undefined, preview)
+    const codex = wrapper.find('[data-testid="commander-swap"] [data-agent="codex"]')
+    expect(codex.attributes('disabled')).toBeDefined()
+    expect(codex.text()).toBe(t('label.agent-not-installed', { label: 'Codex' }))
+    expect(wrapper.find('[data-testid="commander-swap"] [data-agent="aider"]').attributes('aria-checked')).toBe('true')
   })
 })

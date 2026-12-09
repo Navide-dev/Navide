@@ -14044,6 +14044,19 @@
     "how": "{agent} tiếp quản trong cùng pane, nhận bàn giao công việc gần đây. Trò chuyện, lịch và tin nhắn đang chờ vẫn ở pane này. Nếu {agent} không khởi động, cuộc trò chuyện cũ sẽ tiếp tục.",
     "failed": "Không tải được danh sách CLI.",
     "restored": "Không đổi được ({reason}); đã quay lại {agent}.",
-    "refused": "Không thể đổi: {reason}"
+    "refused": "Không thể đổi: {reason}",
+    "reason": {
+      "busy": "pane đang bận, hãy thử lại sau ít phút",
+      "spawn-failed": "CLI mới không khởi động",
+      "not-installed": "máy này chưa cài CLI này",
+      "same-cli": "pane đã dùng CLI này rồi",
+      "unknown-account": "không tìm thấy tài khoản",
+      "in-progress": "pane này đang được đổi",
+      "not-open": "pane chưa được mở",
+      "locked": "pane đang được dựng lại, hãy thử lại sau ít phút",
+      "unsupported": "loại pane này không đổi CLI được",
+      "gone": "pane đã đóng",
+      "generic": "việc đổi chưa hoàn tất"
+    }
   }
 }

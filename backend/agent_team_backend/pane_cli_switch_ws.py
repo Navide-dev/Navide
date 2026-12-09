@@ -14,17 +14,13 @@ async def pane_switch_cli_options(session: Any, msg_id: str, msg_type: str, payl
     this machine does not have is listed last, with installed: false (a
     switch to it can only fail); one not yet known either way counts as
     installed, like the + menu's badge."""
-    from . import commander_swap, onboarding_deps
+    from . import commander_swap
     from .commander_ws import _refuse_unless_main
 
     if await _refuse_unless_main(session, msg_id, msg_type):
         return
     labels = await asyncio.to_thread(commander_swap._vendor_labels)
-    deps = (await asyncio.to_thread(onboarding_deps.quick_status)).get("deps") or []
-    missing = {d.get("id") for d in deps if d.get("group") == "agent_cli" and d.get("status") == "missing"}
-    order = commander_swap._AGENT_ORDER
-    agents = [{"agent_key": k, "label": v, "installed": k not in missing}
-              for k, v in sorted(labels.items(), key=lambda kv: (kv[0] in missing, order.get(kv[0], 99), kv[0]))]
+    agents = commander_swap._agent_rows(labels, await asyncio.to_thread(commander_swap._missing_clis))
     accounts = await asyncio.to_thread(commander_swap._accounts)
     await session.send_json(make_response(msg_id, msg_type, {"agents": agents, "accounts": accounts}))
 

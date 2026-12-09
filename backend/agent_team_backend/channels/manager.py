@@ -4464,7 +4464,7 @@ class ChannelManager:
         if result.get("ok"):
             await self._reply(msg, cli_menu.text(lang, "done", label=label))
             return
-        reason = redact.redact_text(str(result.get("error") or result.get("error_code") or "?"))
+        reason = cli_menu.reason(lang, str(result.get("error_code") or ""))
         key_ = "restored" if result.get("restored") else "refused"
         await self._reply(msg, cli_menu.text(lang, key_, reason=reason, current=current))
 
@@ -5069,6 +5069,24 @@ class ChannelManager:
                 log.warning("channels: a schedule not-sent notice to %s failed: %s", b.platform, exc)
         log.info("channels: schedule %r not sent to %s (%s); told %d chat(s) of %s",
                  name, target_pane_id, wake_code or "gone", sent, workspace)
+        return sent
+
+    async def notify_cli_switch_failed(self, pane_id: str, code: str, *, restored: bool, current: str) -> int:
+        """A pane's own queued CLI switch (cli_set_cli on itself) did not happen: the chats
+        bound to it, in the user's language, with the short reason for ``code``. Returns
+        how many chats it reached."""
+        lang = prompt_skills.language(await self._ui_settings())
+        text = cli_menu.text(lang, "restored" if restored else "refused",
+                             reason=cli_menu.reason(lang, code), current=current)
+        sent = 0
+        for b in self.store.bindings():
+            if b.pane_id != pane_id and (self._seams.resolve_pane(b.pane_id) or "") != pane_id:
+                continue
+            try:
+                await self.mirror.send(b.location(), text)
+                sent += 1
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: a CLI switch notice to %s failed: %s", b.platform, exc)
         return sent
 
     async def notify_account_needs_login(self, account: str) -> None:

@@ -8,6 +8,8 @@
 // sit under App.vue, which this feature does not touch, and ControlPane — the
 // one component mounted once per main window — binds the backend to it.
 import { computed, ref, watch, type Ref } from 'vue'
+import { i18n } from '@navide/plugin-ui/foundation'
+import { cliSwitchReason } from '../lib/cliSwitchReason'
 import type { WsResponse } from '../../../shared/wsClient'
 import type {
   CommanderEvents,
@@ -314,22 +316,26 @@ export function createCommanderStore() {
   /** Switch the commander's own pane to another CLI in place (0.2.55): the
    *  pane stays, the work is handed over, the commander follows. False on a
    *  refusal, with opError saying why. */
-  async function switchCliInPlace(paneId: string, agentKey: string, accountId: string): Promise<boolean> {
+  async function switchCliInPlace(paneId: string, agentKey: string, accountId: string, currentLabel = ''): Promise<boolean> {
     if (!backend) return false
     opError.value = ''
     busy.value = true
     try {
-      const resp = await backend.send<{ ok: boolean; error?: string; restored?: boolean }>(
+      const resp = await backend.send<{ ok: boolean; error?: string; error_code?: string; restored?: boolean }>(
         'pane.switch_cli', { pane_id: paneId, agent_key: agentKey, account_id: accountId }, SWITCH_TIMEOUT_MS,
       )
       if (!resp.ok || !resp.payload?.ok) {
-        opError.value = resp.payload?.error || resp.error?.message || 'pane.switch_cli failed'
+        // A short phrase for the error_code; the raw error is for MCP callers.
+        const reason = cliSwitchReason(resp.payload?.error_code)
+        opError.value = resp.payload?.restored
+          ? i18n.global.t('paneCliSwitch.restored', { agent: currentLabel, reason })
+          : i18n.global.t('paneCliSwitch.refused', { reason })
         return false
       }
       await refresh()
       return true
-    } catch (err) {
-      opError.value = err instanceof Error ? err.message : String(err)
+    } catch {
+      opError.value = i18n.global.t('paneCliSwitch.refused', { reason: cliSwitchReason(undefined) })
       return false
     } finally {
       busy.value = false

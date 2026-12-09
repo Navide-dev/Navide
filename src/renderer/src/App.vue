@@ -14902,7 +14902,9 @@ registerCommand('ui.pane.setCli', async (args) => {
   if (pane.agentKey === TERMINAL_AGENT_KEY) return refuse('not-agent-pane', 'a terminal pane has no CLI to switch')
   if (acp.owns(pane.id)) return refuse('acp-unsupported', 'an ACP pane cannot switch its CLI in place')
   if (pane.remote || pane.sshRemote) return refuse('remote-unsupported', 'a remote pane cannot switch its CLI in place')
-  const hold = paneRefs[pane.id]?.displayStatus === 'awaiting' ? 'awaiting' : messagingHoldKey(pane.id)
+  const hold = paneRefs[pane.id]?.displayStatus === 'awaiting' ? 'awaiting'
+    // A message going in now would be lost with the old CLI.
+    : messaging.isDelivering(pane.id) ? 'delivering' : messagingHoldKey(pane.id)
   if (hold !== null) return refuse('pane-busy', `the pane is not idle (${hold}); wait and retry`, { hold })
   modelSwitchingPanes.add(pane.id)
   try {

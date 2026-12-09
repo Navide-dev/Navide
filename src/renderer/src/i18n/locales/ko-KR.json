@@ -14044,6 +14044,19 @@
     "how": "{agent}이(가) 같은 pane에서 이어받으며 최근 작업을 인계받아요. 채팅, 일정, 대기 중인 메시지는 이 pane에 남아요. {agent}이(가) 시작되지 않으면 원래 대화를 다시 이어가요.",
     "failed": "전환할 CLI를 불러오지 못했어요.",
     "restored": "전환하지 못했어요({reason}). 원래의 {agent}(으)로 돌아왔어요.",
-    "refused": "전환할 수 없어요: {reason}"
+    "refused": "전환할 수 없어요: {reason}",
+    "reason": {
+      "busy": "pane이 작업 중이에요. 잠시 후 다시 시도하세요",
+      "spawn-failed": "새 CLI가 시작되지 않았어요",
+      "not-installed": "이 컴퓨터에 이 CLI가 설치되어 있지 않아요",
+      "same-cli": "pane이 이미 이 CLI를 쓰고 있어요",
+      "unknown-account": "계정을 찾을 수 없어요",
+      "in-progress": "이 pane은 전환 중이에요",
+      "not-open": "pane이 아직 열리지 않았어요",
+      "locked": "pane을 다시 만드는 중이에요. 잠시 후 다시 시도하세요",
+      "unsupported": "이 종류의 pane은 CLI를 전환할 수 없어요",
+      "gone": "pane이 닫혔어요",
+      "generic": "전환이 끝나지 않았어요"
+    }
   }
 }
