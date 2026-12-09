@@ -45,6 +45,7 @@ import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { locateTurnRows, rowForTurnIndex, turnIndexAtRow } from '../lib/richScrollAnchor'
 import { RICH_OUTPUT_VENDORS } from '../lib/richTurns'
+import { recordsScreenTurns } from '../lib/richScreenRecord'
 import { agentConsoleKey } from '../composables/useAgentConsole'
 import type { AgentPaneInfo } from '../lib/agentIdentity'
 import type { Role } from '../data/roles'
@@ -633,8 +634,10 @@ const sshCliLabel = computed(() => agentProfileFor(sshCli.value)?.label ?? sshCl
 // Laid over the terminal, never in place of it: .xterm-host keeps its size and
 // its scrollback, so switching back shows the terminal exactly as it was.
 const richTurns = inject(richTurnsKey, null)
+// A CLI without a log Navide reads (or out of its reach: remote, SSH) shows
+// Navide's own record of its turns (lib/richScreenRecord.ts).
 const richSupported = computed(
-  () => !!richTurns && !props.remote && !props.sshRemote && RICH_OUTPUT_VENDORS.has(props.agentKey ?? '')
+  () => !!richTurns && (recordsScreenTurns(props) || RICH_OUTPUT_VENDORS.has(props.agentKey ?? ''))
 )
 const richMode = ref(false)
 const richTurnList = computed(() => richTurns?.turnsFor(props.paneId) ?? [])

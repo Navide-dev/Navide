@@ -134,3 +134,48 @@ describe('createRichTurns – history', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('createRichTurns – a pane Navide records itself', () => {
+  function makeRecorded(send: (type: string, payload: Record<string, unknown>) => Promise<unknown>) {
+    const handlers = new Map<string, Handler[]>()
+    const store = createRichTurns(
+      {
+        on: ((event: string, h: Handler) => { handlers.set(event, [...(handlers.get(event) ?? []), h]) }) as never,
+        send: send as never,
+      },
+      { accepts: (id) => id === 'p1', recordedIn: (id) => (id === 'p1' ? '/ws' : null) }
+    )
+    return { store, emit: (event: string, p: unknown) => (handlers.get(event) ?? []).forEach((h) => h(p)) }
+  }
+
+  it('reads its turns from the record, and takes live ones from rich.record', async () => {
+    const send = vi.fn().mockResolvedValue({
+      ok: true, payload: { ok: true, start: 4, has_older: false, turns: [{ index: 4, prompt: 'a', reply: 'b', screen: true }] },
+    })
+    const { store, emit } = makeRecorded(send)
+    await store.load('p1')
+    expect(send).toHaveBeenCalledWith('rich.history', { pane_id: 'p1', record: true, workspace_path: '/ws', limit: 50 })
+    emit('rich.record', { pane_id: 'p1', event_type: 'agent_active', detail: 'user', text: 'c', timestamp: 't' })
+    emit('rich.record', { pane_id: 'p1', event_type: 'turn_complete', detail: 'screen', text: 'd' })
+    expect(store.turnsFor('p1').map((t) => [t.prompt, t.reply, t.screen])).toEqual([['a', 'b', true], ['c', 'd', true]])
+  })
+})
+
+describe('createRichTurns – reading back to the first turn', () => {
+  it('keeps every page read back, past 300 turns and past the live size budget', async () => {
+    const big = 'x'.repeat(20_000)
+    const pageOf = (start: number) => ({
+      ok: true,
+      payload: {
+        ok: true, start, has_older: start > 0,
+        turns: Array.from({ length: 50 }, (_, i) => ({ index: start + i, prompt: `p${start + i}`, reply: big })),
+      },
+    })
+    const send = vi.fn(async (_t: string, p: Record<string, unknown>) => pageOf(typeof p.before === 'number' ? p.before - 50 : 350))
+    const { store } = make(send)
+    await store.load('p1')
+    while (store.hasOlder('p1')) await store.loadOlder('p1')
+    expect(store.turnsFor('p1')).toHaveLength(400)
+    expect(store.turnsFor('p1')[0].prompt).toBe('p0')
+  })
+})

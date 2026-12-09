@@ -243,6 +243,9 @@ def _goose_key_env(scope: str | None, home: Path) -> dict[str, str]:
 
 class GooseLogReader(LogReader):
     vendor: str = "goose"
+    #: seen_keys that make parse_activity read the store from its first row
+    #: (a fresh set skips what is there as history): rich.history's read.
+    history_seed_keys: frozenset[str] = frozenset({_ACTIVITY_PREFIX + "0"})
 
     def _sessions_dir(self) -> Path:
         return _data_dir() / "sessions"

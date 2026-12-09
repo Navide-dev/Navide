@@ -227,12 +227,12 @@ describe('TerminalPane – rich output toggle', () => {
     expect(wrapper.find('[data-testid="rich-reply"]').text()).toContain('after')
   })
 
-  it('disables the toggle, with the reason, where no conversation log is read', () => {
+  it('offers the toggle where no conversation log is read: Navide records those turns itself', () => {
     for (const props of [{ agentKey: 'kiro' }, { agentKey: 'claude', sshRemote: { host: 'h', cli: 'claude' } }]) {
       const pane = mountPane(props)
       const group = pane.wrapper.find('[data-testid="rich-toggle"]')
-      expect(group.attributes('title')).toBe('pane.rich.unsupported')
-      expect(pane.wrapper.find('[data-testid="rich-toggle-rich"]').attributes('disabled')).toBeDefined()
+      expect(group.attributes('title')).toBeUndefined()
+      expect(pane.wrapper.find('[data-testid="rich-toggle-rich"]').attributes('disabled')).toBeUndefined()
       pane.wrapper.unmount()
     }
     wrapper = mountPane({ agentKey: 'terminal' }).wrapper

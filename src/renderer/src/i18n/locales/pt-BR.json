@@ -794,20 +794,20 @@
       "reload": "Recarregar a conversa a partir do registro da CLI",
       "load-older": "Mostrar respostas anteriores",
       "unavailable": {
-        "no-session": "Este painel ainda não tem uma sessão que o Navide consiga ler, então só aparecem as respostas daqui em diante. O Terminal tem o histórico completo.",
-        "file-missing": "O arquivo de registro desta sessão não foi encontrado, então só aparecem as respostas desde que esta janela foi aberta. O Terminal tem o histórico completo.",
-        "failed": "Não foi possível ler o registro desta CLI, então só aparecem as respostas desde que esta janela foi aberta. Tente ↻ ou volte ao Terminal."
+        "no-session": "Este painel ainda não tem uma sessão que o Navide consiga ler, então só aparecem as respostas daqui em diante.",
+        "file-missing": "O arquivo de registro desta sessão não foi encontrado, então só aparecem as respostas desde que esta janela foi aberta.",
+        "failed": "Não foi possível ler o registro desta CLI, então só aparecem as respostas desde que esta janela foi aberta. Tente ↻."
       },
       "copy": "Copiar",
       "copied": "Copiado",
       "you": "Você",
       "open-path": "Clique para abrir",
-      "truncated": "…(cortado aqui: volte ao Terminal para ver a resposta completa)",
+      "truncated": "… (longo demais — mostrando os primeiros 100.000 caracteres)",
       "full": {
         "truncated": "… (longo demais — mostrando os primeiros 100.000 caracteres)",
         "show": "Mostrar resposta completa",
         "loading": "Carregando a resposta completa…",
-        "failed": "Não foi possível carregar a resposta completa. Tente de novo ou mude para o Terminal para vê-la.",
+        "failed": "Não foi possível carregar a resposta completa. Tente de novo.",
         "rendering": "Mostrando a resposta completa… ({done}/{total})"
       },
       "interrupt": {
@@ -842,7 +842,7 @@
         "dismiss": "Ocultar até a tela mudar"
       },
       "steps": {
-        "dropped": "As etapas anteriores deste turno foram omitidas aqui para deixar a visualização leve. O Terminal tem todas.",
+        "dropped": "As etapas anteriores deste turno foram omitidas aqui para deixar a visualização leve.",
         "show-earlier": "Mostrar etapas anteriores ({count})",
         "tool": "Ferramenta",
         "input": "Entrada",
@@ -853,7 +853,7 @@
         "no-output": "Sem saída",
         "show-all": "Mostrar tudo",
         "show-less": "Mostrar menos",
-        "cut": "…(cortado aqui — o Terminal tem o texto completo)",
+        "cut": "…(cortado aqui)",
         "running": "Executando…",
         "image": "Imagem anexada",
         "summary": {

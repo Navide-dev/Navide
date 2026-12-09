@@ -794,20 +794,20 @@
       "reload": "Recharger la conversation depuis le journal de la CLI",
       "load-older": "Afficher les réponses précédentes",
       "unavailable": {
-        "no-session": "Ce panneau n’a pas encore de session que Navide peut lire : seules les réponses à venir s’affichent ici. Le Terminal a tout l’historique.",
-        "file-missing": "Le fichier journal de cette session est introuvable : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Le Terminal a tout l’historique.",
-        "failed": "Impossible de lire le journal de cette CLI : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Réessayez avec ↻ ou revenez au Terminal."
+        "no-session": "Ce panneau n’a pas encore de session que Navide peut lire : seules les réponses à venir s’affichent ici.",
+        "file-missing": "Le fichier journal de cette session est introuvable : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici.",
+        "failed": "Impossible de lire le journal de cette CLI : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Réessayez avec ↻."
       },
       "copy": "Copier",
       "copied": "Copié",
       "you": "Vous",
       "open-path": "Cliquer pour ouvrir",
-      "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)",
+      "truncated": "… (trop long : les 100 000 premiers caractères sont affichés)",
       "full": {
         "truncated": "… (trop long : les 100 000 premiers caractères sont affichés)",
         "show": "Afficher la réponse complète",
         "loading": "Chargement de la réponse complète…",
-        "failed": "Impossible de charger la réponse complète. Réessayez ou passez au Terminal pour la voir.",
+        "failed": "Impossible de charger la réponse complète. Réessayez.",
         "rendering": "Affichage de la réponse complète… ({done}/{total})"
       },
       "interrupt": {
@@ -842,7 +842,7 @@
         "dismiss": "Masquer jusqu’au prochain changement d’écran"
       },
       "steps": {
-        "dropped": "Les étapes précédentes de ce tour sont omises ici pour alléger la vue. Terminal les contient toutes.",
+        "dropped": "Les étapes précédentes de ce tour sont omises ici pour alléger la vue.",
         "show-earlier": "Afficher les étapes précédentes ({count})",
         "tool": "Outil",
         "input": "Entrée",
@@ -853,7 +853,7 @@
         "no-output": "Aucune sortie",
         "show-all": "Tout afficher",
         "show-less": "Afficher moins",
-        "cut": "…(coupé ici — Terminal contient le texte complet)",
+        "cut": "…(coupé ici)",
         "running": "En cours…",
         "image": "Image jointe",
         "summary": {
