@@ -524,6 +524,7 @@ import {
   accountFollowKey,
   accountPinKey,
   accountSpawnPin,
+  accountSubstitutionNotice,
   createAccountFollowStore,
   followingPaneRows,
   isAccountFixed,
@@ -10093,6 +10094,7 @@ async function onManualSpawn(payload: SpawnPayload, quota?: { transactionId: str
     quotaTransactionId: quota?.transactionId,
     quotaOriginalPaneId: quota?.originalPaneId,
   })
+  if (paneId && payload.profileId && payload.agentKey === FOLLOW_SWITCH_AGENT) noteAccountPicked(paneId)
   if (paneId) {
     const resp = await sendQuiet<ProjectPayload>('manual_pane.spawn', {
       workspace_path: payload.workspacePath,
@@ -10124,7 +10126,9 @@ async function onManualSpawn(payload: SpawnPayload, quota?: { transactionId: str
     // on the same account even if the active default is switched meanwhile.
     const recordedPin = resp?.project?.panes?.find((p) => p.pane_id === paneId)?.profile_id
     const spawnedPane = panes.value.find((p) => p.id === paneId)
-    if (spawnedPane && recordedPin) spawnedPane.profileId = recordedPin
+    // The terminal's own report (pane.account_resolved) names the account it
+    // really runs on; the record's bookkeeping pin must not overwrite it.
+    if (spawnedPane && recordedPin && !accountResolvedPanes.has(paneId)) spawnedPane.profileId = recordedPin
     if (payload.customName) {
       await sendQuiet('project.rename_pane', {
         workspace_path: payload.workspacePath,
@@ -11478,6 +11482,7 @@ async function rebuildPaneViaResume(
       quotaOriginalPaneId: opts?.quotaOriginalPaneId,
     }))
     if (newId) messaging.handOverQueue(queueHold, newId)
+    if (newId && explicitPin && snap.agentKey === FOLLOW_SWITCH_AGENT) noteAccountPicked(newId)
     if (newId) {
       // A rebuild retires the old pane id exactly like a restore does, so the
       // in-memory lineage has to follow. The backend does its own re-key off
@@ -12537,6 +12542,65 @@ async function onQuotaSwitchAccount(paneId: string): Promise<void> {
 // The flag is renderer-local (see accountFollowPanes.ts) and re-keyed with
 // the lineage when a rebuild or restore retires a pane id.
 const accountFollow = createAccountFollowStore()
+/** Panes opened or rebuilt on an account someone chose (opening a pane on an
+ *  account, a quota move), as opposed to the one a following pane carries
+ *  along. Kept until the terminal reports the account it really runs on. */
+const accountPickedSpawns = new Set<string>()
+/** Panes whose terminal reported the account it really runs on. */
+const accountResolvedPanes = new Set<string>()
+/** A report that came before its pane was known to be on a chosen account. */
+const accountResolvedLate = new Map<string, { requested: string; resolved: string }>()
+const ACCOUNT_PICK_LATE_MS = 30_000
+
+function accountSubstitutedToast(pane: ActivePane, requested: string, resolved: string): void {
+  notifyRestore.toast(
+    i18n.global.t('account-follow.account-substituted', {
+      pane: followPaneInput(pane).name,
+      requested: followAccountLabel(requested),
+      account: followAccountLabel(resolved),
+    }),
+    { type: 'info' },
+  )
+}
+
+/** The spawn of `paneId` asked for an account somebody chose. */
+function noteAccountPicked(paneId: string): void {
+  const late = accountResolvedLate.get(paneId)
+  accountResolvedLate.delete(paneId)
+  if (!late) {
+    accountPickedSpawns.add(paneId)
+    return
+  }
+  const pane = panes.value.find((p) => p.id === paneId)
+  const live = cliProfilesApi.defaultProfileId(FOLLOW_SWITCH_AGENT) ?? DEFAULT_SLOT_ID
+  if (pane && accountSubstitutionNotice({ picked: true, ...late, live })) {
+    accountSubstitutedToast(pane, late.requested, late.resolved)
+  }
+}
+
+// A claude pane whose pin has no signed-in account dir runs on the active
+// account instead (ws_handlers._claude_spawn_slot). The pane takes the account
+// it really runs on, so the switch restart and the pane check (#30) judge it
+// by that; the user hears about it when the account was one somebody chose,
+// or when a following pane did not land on the active account.
+backend.on('pane.account_resolved', (raw) => {
+  const ev = raw as { pane_id?: string; profile_id?: string; requested_profile_id?: string }
+  if (!ev?.pane_id || !ev.profile_id) return
+  const picked = accountPickedSpawns.delete(ev.pane_id)
+  const pane = panes.value.find((p) => p.id === ev.pane_id)
+  if (!pane) return
+  accountResolvedPanes.add(pane.id)
+  pane.profileId = ev.profile_id
+  const requested = ev.requested_profile_id ?? ''
+  const live = cliProfilesApi.defaultProfileId(pane.agentKey) ?? DEFAULT_SLOT_ID
+  if (accountSubstitutionNotice({ picked, requested, resolved: ev.profile_id, live })) {
+    accountSubstitutedToast(pane, requested, ev.profile_id)
+  } else if (!picked && requested && requested !== ev.profile_id) {
+    // The spawn's caller names a chosen account right after it returns.
+    accountResolvedLate.set(pane.id, { requested, resolved: ev.profile_id })
+    setTimeout(() => accountResolvedLate.delete(ev.pane_id!), ACCOUNT_PICK_LATE_MS)
+  }
+})
 
 /** The toggle shows on claude panes once some claude account runs on its own
  *  config dir — the only time the list works this way. */

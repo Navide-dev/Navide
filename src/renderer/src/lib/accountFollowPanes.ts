@@ -223,3 +223,19 @@ export interface AccountPinActions {
 
 export const accountPinKey: InjectionKey<AccountPinActions> = Symbol('account-pin')
 
+
+/**
+ * Whether the user is told that a claude pane runs on another account than
+ * its spawn asked for (the backend's pane.account_resolved). A following pane
+ * carries its last account along and is expected to land on the active one;
+ * an account somebody chose for the pane is not.
+ */
+export function accountSubstitutionNotice(p: {
+  picked: boolean
+  requested: string
+  resolved: string
+  live: string
+}): boolean {
+  if (!p.requested || p.requested === p.resolved) return false
+  return p.picked || p.resolved !== p.live
+}

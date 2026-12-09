@@ -7,6 +7,7 @@ import {
   createAccountFollowStore,
   followingPaneRows,
   releasesPinOnLimit,
+  accountSubstitutionNotice,
 } from '../accountFollowPanes'
 import { DEFAULT_SLOT_ID, type FollowPaneInput } from '../accountFollowSwitch'
 
@@ -175,5 +176,28 @@ describe('a fixed pane whose own account runs out', () => {
     expect(releasesPinOnLimit({ ...base, remote: true })).toBe(false)
     expect(releasesPinOnLimit({ ...base, isLogin: true })).toBe(false)
     expect(releasesPinOnLimit({ ...base, canRebuild: false })).toBe(false)
+  })
+})
+
+describe('accountSubstitutionNotice', () => {
+  const B = 'dca8b148'
+  it('stays quiet for a following pane that lands on the active account', () => {
+    // 0.2.55 VM #30: B22 carried "__default__" into the switch to B.
+    expect(accountSubstitutionNotice({ picked: false, requested: DEFAULT_SLOT_ID, resolved: B, live: B })).toBe(false)
+    // ... and B back to the default.
+    expect(accountSubstitutionNotice({ picked: false, requested: B, resolved: DEFAULT_SLOT_ID, live: DEFAULT_SLOT_ID })).toBe(false)
+  })
+
+  it('tells about an account somebody chose that the pane does not run on', () => {
+    expect(accountSubstitutionNotice({ picked: true, requested: B, resolved: DEFAULT_SLOT_ID, live: DEFAULT_SLOT_ID })).toBe(true)
+  })
+
+  it('tells about a following pane that did not land on the active account', () => {
+    expect(accountSubstitutionNotice({ picked: false, requested: B, resolved: 'other', live: DEFAULT_SLOT_ID })).toBe(true)
+  })
+
+  it('says nothing when the pane runs where it asked, or asked for nothing', () => {
+    expect(accountSubstitutionNotice({ picked: true, requested: B, resolved: B, live: DEFAULT_SLOT_ID })).toBe(false)
+    expect(accountSubstitutionNotice({ picked: false, requested: '', resolved: B, live: DEFAULT_SLOT_ID })).toBe(false)
   })
 })
