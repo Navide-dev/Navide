@@ -7985,12 +7985,12 @@
           "cloud": "Connect a cloud service",
           "cloud-desc": "Amazon Bedrock, Google Vertex or Microsoft Foundry.",
           "endpoint": "Connect a custom endpoint",
-          "endpoint-desc": "A company gateway or another compatible service.",
-          "coming-soon": "Coming soon"
+          "endpoint-desc": "A company gateway or another compatible service."
         },
         "form": {
           "title": "Paste an API key",
           "billing": "This account is billed by usage. It does not use your subscription quota.",
+          "store-unavailable": "Keys can’t be saved on this computer right now, so saving will fail.",
           "name": "Name",
           "key": "API key",
           "key-new": "New API key",
@@ -8092,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} is moving pane {pane} to {to} once its current turn ends. Reason: {reason}",
         "agent-switch-not-done": "{agent}'s queued switch of {vendor} to {to} did not happen ({status}).",
         "switch-log-title": "Account switch log",
-        "switch-log-hint": "Switches made by an agent (cli_account_switch) or a chat button, without a click here. Kept for 90 days.",
+        "switch-log-hint": "Switches made by an agent or a chat button, without a click here. Kept for 90 days.",
         "switch-log-empty": "No switches yet.",
         "switch-log-refresh": "Refresh",
         "switch-log-col-time": "Time",
@@ -13701,7 +13701,7 @@
       "account-default": "The CLI's default account",
       "machine": "Runs on",
       "machine-local": "This computer",
-      "machine-remote-next": "Other devices on Navide Cloud (next version)",
+      "machine-remote-next": "Other devices on Navide Cloud",
       "bindings": "Bindings",
       "bindings-later": "Telegram chats and schedules can be set on the bot's Bindings tab after it is created.",
       "template": "Template",
@@ -14010,7 +14010,8 @@
       "rescuing": "Bringing back…",
       "needs-you": "Needs you",
       "waiting": "Clears on its own",
-      "failed": "Could not bring back {name}"
+      "held": "Work still running",
+      "failed": "Could not bring back {name}: {reason}"
     },
     "problem": {
       "exited": "CLI has exited",
@@ -14024,6 +14025,15 @@
       "trust-folder": "Folder trust prompt",
       "hung-busy": "No output for a long time",
       "quota": "Out of usage, waiting for reset"
+    },
+    "fail": {
+      "no-conversation": "The original conversation was not found",
+      "live-work": "Work is still running in it",
+      "in-progress": "Already being brought back",
+      "busy": "It is busy right now",
+      "not-started": "The CLI did not start",
+      "pane-gone": "The pane is no longer open",
+      "generic": "Try again"
     },
     "handoff": {
       "resumed": "This pane had stopped and has been brought back. Continue from where you left off.",
@@ -14041,6 +14051,7 @@
     "menu": "Switch CLI…",
     "title": "Switch CLI · {name}",
     "current": "Now: {agent}",
+    "current-chip": "{label} (current)",
     "how": "{agent} takes over in the same pane, with the recent work handed over to it. Chats, schedules and waiting messages stay with this pane. If {agent} does not start, the previous conversation picks up again.",
     "failed": "Could not load the CLIs to switch to.",
     "restored": "The switch did not go through ({reason}); back on {agent}.",

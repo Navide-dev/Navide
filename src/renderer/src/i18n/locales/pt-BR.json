@@ -7985,12 +7985,12 @@
           "cloud": "Conectar um serviço de nuvem",
           "cloud-desc": "Amazon Bedrock, Google Vertex ou Microsoft Foundry.",
           "endpoint": "Conectar um endpoint personalizado",
-          "endpoint-desc": "Um gateway da empresa ou outro serviço compatível.",
-          "coming-soon": "Em breve"
+          "endpoint-desc": "Um gateway da empresa ou outro serviço compatível."
         },
         "form": {
           "title": "Colar uma chave de API",
           "billing": "Esta conta é cobrada por uso. Ela não usa a cota da sua assinatura.",
+          "store-unavailable": "No momento não é possível salvar chaves neste computador, então salvar vai falhar.",
           "name": "Nome",
           "key": "Chave de API",
           "key-new": "Nova chave de API",
@@ -8092,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} vai mover o painel {pane} para {to} quando a vez atual terminar. Motivo: {reason}",
         "agent-switch-not-done": "A troca em espera de {agent} ({vendor} → {to}) não aconteceu ({status}).",
         "switch-log-title": "Registro de trocas de conta",
-        "switch-log-hint": "Trocas feitas por um agente (cli_account_switch) ou um botão de chat, sem um clique aqui. Mantidas por 90 dias.",
+        "switch-log-hint": "Trocas feitas por um agente ou um botão de chat, sem um clique aqui. Mantidas por 90 dias.",
         "switch-log-empty": "Nenhuma troca ainda.",
         "switch-log-refresh": "Atualizar",
         "switch-log-col-time": "Hora",
@@ -13701,7 +13701,7 @@
       "account-default": "A conta padrão da CLI",
       "machine": "Roda em",
       "machine-local": "Este computador",
-      "machine-remote-next": "Outros dispositivos no Navide Cloud (próxima versão)",
+      "machine-remote-next": "Outros dispositivos no Navide Cloud",
       "bindings": "Vínculos",
       "bindings-later": "Chats do Telegram e agendamentos podem ser definidos na aba Vínculos do bot depois que ele for criado.",
       "template": "Modelo",
@@ -14010,7 +14010,8 @@
       "rescuing": "Recuperando…",
       "needs-you": "Precisa de você",
       "waiting": "Resolve sozinho",
-      "failed": "Não foi possível recuperar {name}"
+      "held": "Trabalho ainda em andamento",
+      "failed": "Não foi possível recuperar {name}: {reason}"
     },
     "problem": {
       "exited": "A CLI foi encerrada",
@@ -14024,6 +14025,15 @@
       "trust-folder": "Aviso de confiança na pasta",
       "hung-busy": "Sem saída há muito tempo",
       "quota": "Sem uso disponível, aguardando o reinício"
+    },
+    "fail": {
+      "no-conversation": "A conversa original não foi encontrada",
+      "live-work": "Ainda há trabalho em andamento nele",
+      "in-progress": "Já está sendo recuperado",
+      "busy": "Está ocupado agora",
+      "not-started": "A CLI não iniciou",
+      "pane-gone": "O painel não está mais aberto",
+      "generic": "Tente novamente"
     },
     "handoff": {
       "resumed": "Este painel tinha parado e foi recuperado. Continue de onde parou.",
@@ -14041,6 +14051,7 @@
     "menu": "Trocar de CLI…",
     "title": "Trocar de CLI · {name}",
     "current": "Atual: {agent}",
+    "current-chip": "{label} (atual)",
     "how": "{agent} assume no mesmo pane, com o trabalho recente passado a ele. Conversas, agendamentos e mensagens em espera ficam neste pane. Se {agent} não iniciar, a conversa anterior é retomada.",
     "failed": "Não foi possível carregar as CLIs disponíveis.",
     "restored": "A troca não deu certo ({reason}); de volta ao {agent}.",

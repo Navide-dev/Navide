@@ -7985,12 +7985,12 @@
           "cloud": "Cloud-Dienst verbinden",
           "cloud-desc": "Amazon Bedrock, Google Vertex oder Microsoft Foundry.",
           "endpoint": "Benutzerdefinierten Endpunkt verbinden",
-          "endpoint-desc": "Ein Unternehmens-Gateway oder ein anderer kompatibler Dienst.",
-          "coming-soon": "Demnächst verfügbar"
+          "endpoint-desc": "Ein Unternehmens-Gateway oder ein anderer kompatibler Dienst."
         },
         "form": {
           "title": "API-Schlüssel einfügen",
           "billing": "Dieses Konto wird nach Nutzung abgerechnet. Es verwendet nicht Ihr Abonnement-Kontingent.",
+          "store-unavailable": "Schlüssel können auf diesem Computer gerade nicht gespeichert werden, das Speichern schlägt fehl.",
           "name": "Bezeichnung",
           "key": "API-Schlüssel",
           "key-new": "Neuer API-Schlüssel",
@@ -8092,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} verschiebt den Bereich {pane} zu {to}, sobald sein aktueller Durchgang endet. Grund: {reason}",
         "agent-switch-not-done": "Der wartende Wechsel von {agent} ({vendor} → {to}) wurde nicht ausgeführt ({status}).",
         "switch-log-title": "Kontowechsel-Protokoll",
-        "switch-log-hint": "Wechsel, die ein Agent (cli_account_switch) oder eine Chat-Schaltfläche ohne Klick hier ausgelöst hat. 90 Tage aufbewahrt.",
+        "switch-log-hint": "Wechsel, die ein Agent oder eine Chat-Schaltfläche ohne Klick hier ausgelöst hat. 90 Tage aufbewahrt.",
         "switch-log-empty": "Noch keine Wechsel.",
         "switch-log-refresh": "Aktualisieren",
         "switch-log-col-time": "Zeit",
@@ -13701,7 +13701,7 @@
       "account-default": "Standardkonto der CLI",
       "machine": "Läuft auf",
       "machine-local": "Dieser Computer",
-      "machine-remote-next": "Andere Geräte in Navide Cloud (nächste Version)",
+      "machine-remote-next": "Andere Geräte in Navide Cloud",
       "bindings": "Verknüpfungen",
       "bindings-later": "Telegram-Chats und Zeitpläne lassen sich nach dem Erstellen im Tab Verknüpfungen des Bots festlegen.",
       "template": "Vorlage",
@@ -14010,7 +14010,8 @@
       "rescuing": "Wird zurückgeholt…",
       "needs-you": "Braucht dich",
       "waiting": "Erledigt sich selbst",
-      "failed": "{name} konnte nicht zurückgeholt werden"
+      "held": "Arbeit läuft noch",
+      "failed": "{name} konnte nicht zurückgeholt werden: {reason}"
     },
     "problem": {
       "exited": "CLI wurde beendet",
@@ -14024,6 +14025,15 @@
       "trust-folder": "Ordner-Vertrauensabfrage",
       "hung-busy": "Lange keine Ausgabe",
       "quota": "Kontingent aufgebraucht, warte auf Zurücksetzung"
+    },
+    "fail": {
+      "no-conversation": "Die ursprüngliche Unterhaltung wurde nicht gefunden",
+      "live-work": "Darin läuft noch Arbeit",
+      "in-progress": "Wird bereits zurückgeholt",
+      "busy": "Gerade beschäftigt",
+      "not-started": "Die CLI ist nicht gestartet",
+      "pane-gone": "Der Bereich ist nicht mehr offen",
+      "generic": "Bitte erneut versuchen"
     },
     "handoff": {
       "resumed": "Dieser Bereich war angehalten und wurde zurückgeholt. Mach dort weiter, wo du aufgehört hast.",
@@ -14041,6 +14051,7 @@
     "menu": "CLI wechseln…",
     "title": "CLI wechseln · {name}",
     "current": "Aktuell: {agent}",
+    "current-chip": "{label} (aktuell)",
     "how": "{agent} übernimmt im selben Bereich, mit der jüngsten Arbeit als Übergabe. Chats, Zeitpläne und wartende Nachrichten bleiben in diesem Bereich. Startet {agent} nicht, geht das bisherige Gespräch weiter.",
     "failed": "Die verfügbaren CLIs konnten nicht geladen werden.",
     "restored": "Der Wechsel hat nicht geklappt ({reason}); zurück bei {agent}.",

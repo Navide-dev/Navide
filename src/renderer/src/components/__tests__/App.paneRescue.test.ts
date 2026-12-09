@@ -160,3 +160,16 @@ describe('handing over what a pane missed', () => {
     // What the fence does to the text is pinned in lib/__tests__/paneRescue.test.ts.
   })
 })
+
+describe('screenshot report #22 (0.2.55)', () => {
+  it('does not reuse a process-tree reading from before the CLI ended', () => {
+    expect(gone).toContain("const ended = banner || raw === 'exited' || raw === 'error'")
+    expect(gone).toContain('reuseRescueProbe(cached, ended, Date.now())')
+    expect(gone).toContain('rescueProbeCache.set(pane.id, { at: Date.now(), ended, probe })')
+  })
+
+  it('says why a pane did not come back', () => {
+    expect(panelHandler).toContain("if (!result.ok && result.reason !== 'needs-user')")
+    expect(panelHandler).toContain('reason: i18n.global.t(rescueFailureKey(result.reason))')
+  })
+})

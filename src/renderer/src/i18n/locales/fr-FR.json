@@ -7985,12 +7985,12 @@
           "cloud": "Connecter un service cloud",
           "cloud-desc": "Amazon Bedrock, Google Vertex ou Microsoft Foundry.",
           "endpoint": "Connecter un point de terminaison personnalisé",
-          "endpoint-desc": "Une passerelle d’entreprise ou un autre service compatible.",
-          "coming-soon": "Bientôt disponible"
+          "endpoint-desc": "Une passerelle d’entreprise ou un autre service compatible."
         },
         "form": {
           "title": "Coller une clé API",
           "billing": "Ce compte est facturé à l’usage. Il n’utilise pas le quota de votre abonnement.",
+          "store-unavailable": "Impossible d’enregistrer des clés sur cet ordinateur pour le moment, l’enregistrement échouera.",
           "name": "Nom",
           "key": "Clé API",
           "key-new": "Nouvelle clé API",
@@ -8092,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} déplacera le volet {pane} vers {to} à la fin de son tour. Raison : {reason}",
         "agent-switch-not-done": "La bascule en attente de {agent} ({vendor} → {to}) n’a pas eu lieu ({status}).",
         "switch-log-title": "Journal des changements de compte",
-        "switch-log-hint": "Changements faits par un agent (cli_account_switch) ou un bouton de discussion, sans clic ici. Conservés 90 jours.",
+        "switch-log-hint": "Changements faits par un agent ou un bouton de discussion, sans clic ici. Conservés 90 jours.",
         "switch-log-empty": "Aucun changement pour l’instant.",
         "switch-log-refresh": "Actualiser",
         "switch-log-col-time": "Heure",
@@ -13701,7 +13701,7 @@
       "account-default": "Le compte par défaut de la CLI",
       "machine": "S’exécute sur",
       "machine-local": "Cet ordinateur",
-      "machine-remote-next": "Autres appareils sur Navide Cloud (prochaine version)",
+      "machine-remote-next": "Autres appareils sur Navide Cloud",
       "bindings": "Liaisons",
       "bindings-later": "Les discussions Telegram et les planifications se règlent dans l’onglet Liaisons du bot une fois celui-ci créé.",
       "template": "Modèle",
@@ -14010,7 +14010,8 @@
       "rescuing": "Relance…",
       "needs-you": "Vous attend",
       "waiting": "Se règle tout seul",
-      "failed": "Impossible de relancer {name}"
+      "held": "Travail encore en cours",
+      "failed": "Impossible de relancer {name} : {reason}"
     },
     "problem": {
       "exited": "La CLI s’est fermée",
@@ -14024,6 +14025,15 @@
       "trust-folder": "Invite de confiance du dossier",
       "hung-busy": "Aucune sortie depuis longtemps",
       "quota": "Quota épuisé, en attente de réinitialisation"
+    },
+    "fail": {
+      "no-conversation": "La conversation d’origine est introuvable",
+      "live-work": "Du travail y tourne encore",
+      "in-progress": "Déjà en cours de relance",
+      "busy": "Occupé pour le moment",
+      "not-started": "La CLI n’a pas démarré",
+      "pane-gone": "Le volet n’est plus ouvert",
+      "generic": "Réessayez"
     },
     "handoff": {
       "resumed": "Ce panneau s’était arrêté et a été relancé. Reprenez là où vous vous étiez arrêté.",
@@ -14041,6 +14051,7 @@
     "menu": "Changer de CLI…",
     "title": "Changer de CLI · {name}",
     "current": "Actuelle : {agent}",
+    "current-chip": "{label} (actuel)",
     "how": "{agent} prend le relais dans le même pane, avec le travail récent transmis. Les discussions, les planifications et les messages en attente restent dans ce pane. Si {agent} ne démarre pas, la conversation précédente reprend.",
     "failed": "Impossible de charger les CLI disponibles.",
     "restored": "Le changement n'a pas abouti ({reason}) ; retour à {agent}.",

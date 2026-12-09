@@ -11,6 +11,9 @@ import {
   MISSED_STALE_MS,
   RESCUE_MAX_ATTEMPTS,
   RESCUE_WINDOW_MS,
+  RESCUE_PROBE_EVERY_MS,
+  reuseRescueProbe,
+  rescueFailureKey,
   type RescueInput,
 } from '../paneRescue'
 
@@ -272,5 +275,50 @@ describe('missedMessagesHandoff', () => {
     expect(outside.trim().endsWith('[外部訊息結束]')).toBe(true)
     expect(outside.match(/\[外部訊息結束\]/g)).toHaveLength(1)
     expect(inside).toBe('2. [T] Navide指揮\nfrom a pane')
+  })
+})
+
+describe('reuseRescueProbe', () => {
+  // 0.2.55 screenshot report #22: two exited panes, one offered Bring back and
+  // the other read "recovers on its own". The second still had the process
+  // tree read while its CLI ran (work under it), reused after the CLI ended.
+  it('does not reuse a reading taken while the CLI ran once it has ended', () => {
+    const cached = { at: 1_000, ended: false }
+    expect(reuseRescueProbe(cached, true, 1_000 + 1)).toBe(false)
+  })
+
+  it('reuses a recent reading of a pane in the same state', () => {
+    expect(reuseRescueProbe({ at: 1_000, ended: true }, true, 1_000 + RESCUE_PROBE_EVERY_MS - 1)).toBe(true)
+    expect(reuseRescueProbe({ at: 1_000, ended: false }, false, 1_001)).toBe(true)
+  })
+
+  it('reads again once the reading is old, or when there is none', () => {
+    expect(reuseRescueProbe({ at: 1_000, ended: true }, true, 1_000 + RESCUE_PROBE_EVERY_MS)).toBe(false)
+    expect(reuseRescueProbe(undefined, true, 1_000)).toBe(false)
+  })
+})
+
+describe('rescueFailureKey', () => {
+  it('says the conversation could not be found when there is none to resume', () => {
+    expect(rescueFailureKey('not-resumable')).toBe('rescue.fail.no-conversation')
+    expect(rescueFailureKey('no-session')).toBe('rescue.fail.no-conversation')
+    expect(rescueFailureKey('session-mismatch')).toBe('rescue.fail.no-conversation')
+  })
+
+  it('names work still running, a pane already being brought back, and a CLI that did not start', () => {
+    expect(rescueFailureKey('live-work')).toBe('rescue.fail.live-work')
+    expect(rescueFailureKey('locked')).toBe('rescue.fail.in-progress')
+    expect(rescueFailureKey('in-progress')).toBe('rescue.fail.in-progress')
+    expect(rescueFailureKey('busy')).toBe('rescue.fail.busy')
+    expect(rescueFailureKey('spawn-failed')).toBe('rescue.fail.not-started')
+    expect(rescueFailureKey('realize-failed')).toBe('rescue.fail.not-started')
+    expect(rescueFailureKey('probe-failed')).toBe('rescue.fail.not-started')
+    expect(rescueFailureKey('missing-pane')).toBe('rescue.fail.pane-gone')
+    expect(rescueFailureKey('unknown-pane-id')).toBe('rescue.fail.pane-gone')
+  })
+
+  it('falls back to try again for anything else', () => {
+    expect(rescueFailureKey(undefined)).toBe('rescue.fail.generic')
+    expect(rescueFailureKey('something-new')).toBe('rescue.fail.generic')
   })
 })

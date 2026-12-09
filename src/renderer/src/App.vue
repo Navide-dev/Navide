@@ -255,7 +255,7 @@ import { notePaneRecordWrite, workspaceCheckGaveUp } from './lib/restoreDiagnost
 import { paneExitFault, type PaneExitFault } from './lib/paneExitFault'
 import { shellMissedCli } from './platform/terminal/lib/terminalLifecycle'
 import { paneStuckSince } from './lib/paneStuck'
-import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, RESCUE_WINDOW_MS, screenSaysWorkDone, screenShowsCliExited, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
+import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, rescueFailureKey, reuseRescueProbe, RESCUE_WINDOW_MS, screenSaysWorkDone, screenShowsCliExited, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
 import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
@@ -11682,8 +11682,7 @@ function paneTrustPrompt(pane: ActivePane): RescueInput['trustPrompt'] {
 /** A pane whose screen has been still this long has its process tree asked
  *  whether a CLI is still there at all. */
 const RESCUE_PROBE_QUIET_MS = 2 * 60_000
-const RESCUE_PROBE_EVERY_MS = 3 * 60_000
-const rescueProbeCache = new Map<string, { at: number; probe: ReclaimProbe | null }>()
+const rescueProbeCache = new Map<string, { at: number; ended: boolean; probe: ReclaimProbe | null }>()
 /** Panes whose CLI the user ended (screenShowsUserExit), kept once seen: the
  *  screen scrolls on, the user's choice does not. */
 const rescueUserEnded = new Set<string>()
@@ -11714,11 +11713,13 @@ async function paneLife(pane: ActivePane, fresh = false): Promise<PaneLife> {
   const quiet = Date.now() - Number(ref.lastActivityAt ?? 0) >= RESCUE_PROBE_QUIET_MS
   if (!banner && !quiet && raw !== 'exited' && raw !== 'error' && pane.stuckSince == null) return onScreen
   // The watch looks every 30 s; the process tree of one pane at most every
-  // RESCUE_PROBE_EVERY_MS, so fifty quiet panes do not keep the backend busy.
+  // RESCUE_PROBE_EVERY_MS, so fifty quiet panes do not keep the backend busy;
+  // a reading from before its CLI ended is not reused (reuseRescueProbe).
+  const ended = banner || raw === 'exited' || raw === 'error'
   const cached = rescueProbeCache.get(pane.id)
   let probe: ReclaimProbe | null
-  if (!fresh && cached && Date.now() - cached.at < RESCUE_PROBE_EVERY_MS) {
-    probe = cached.probe
+  if (!fresh && reuseRescueProbe(cached, ended, Date.now())) {
+    probe = cached!.probe
   } else {
     try {
       probe = (await backend.send<ReclaimProbe>('pane.reclaim_probe', {
@@ -11727,7 +11728,7 @@ async function paneLife(pane: ActivePane, fresh = false): Promise<PaneLife> {
     } catch {
       probe = null
     }
-    rescueProbeCache.set(pane.id, { at: Date.now(), probe })
+    rescueProbeCache.set(pane.id, { at: Date.now(), ended, probe })
   }
   const gone = banner || (probe?.probe_ok === true && probe.no_session === true)
   if (gone && screenShowsUserExit((ref.readScreenTail?.(RESCUE_EXIT_SCREEN_LINES) as string | undefined) ?? '')) {
@@ -12038,8 +12039,11 @@ async function rescueFromPanel(paneId: string, opts: { keep?: boolean } = {}): P
   try {
     forgetRescueHistory(paneId)
     const result = await rescuePane(paneId, 'manual', opts)
-    if (!result.ok && result.reason && result.reason !== 'needs-user') {
-      notifyRestore.toast(i18n.global.t('rescue.panel.failed', { name: paneRescueRows.value.find((r) => r.paneId === paneId)?.name ?? '' }), { type: 'error' })
+    if (!result.ok && result.reason !== 'needs-user') {
+      notifyRestore.toast(i18n.global.t('rescue.panel.failed', {
+        name: paneRescueRows.value.find((r) => r.paneId === paneId)?.name ?? '',
+        reason: i18n.global.t(rescueFailureKey(result.reason)),
+      }), { type: 'error' })
     }
   } finally {
     paneRescueBusy.value = paneRescueBusy.value.filter((id) => id !== paneId)

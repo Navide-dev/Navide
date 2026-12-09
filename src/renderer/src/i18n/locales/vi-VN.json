@@ -7985,12 +7985,12 @@
           "cloud": "Kết nối dịch vụ đám mây",
           "cloud-desc": "Amazon Bedrock, Google Vertex hoặc Microsoft Foundry.",
           "endpoint": "Kết nối endpoint tùy chỉnh",
-          "endpoint-desc": "Cổng nối của công ty hoặc dịch vụ tương thích khác.",
-          "coming-soon": "Sắp ra mắt"
+          "endpoint-desc": "Cổng nối của công ty hoặc dịch vụ tương thích khác."
         },
         "form": {
           "title": "Dán khóa API",
           "billing": "Tài khoản này tính phí theo mức dùng và không dùng hạn mức của gói đăng ký.",
+          "store-unavailable": "Hiện không thể lưu khóa trên máy này, nên lưu sẽ thất bại.",
           "name": "Tên",
           "key": "Khóa API",
           "key-new": "Khóa API mới",
@@ -8092,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} sẽ chuyển ô {pane} sang {to} khi lượt hiện tại kết thúc. Lý do: {reason}",
         "agent-switch-not-done": "Yêu cầu chuyển đang chờ của {agent} ({vendor} → {to}) đã không thực hiện ({status}).",
         "switch-log-title": "Nhật ký chuyển tài khoản",
-        "switch-log-hint": "Các lần chuyển do agent (cli_account_switch) hoặc nút trò chuyện thực hiện, không cần bấm ở đây. Lưu 90 ngày.",
+        "switch-log-hint": "Các lần chuyển do agent hoặc nút trò chuyện thực hiện, không cần bấm ở đây. Lưu 90 ngày.",
         "switch-log-empty": "Chưa có lần chuyển nào.",
         "switch-log-refresh": "Làm mới",
         "switch-log-col-time": "Thời gian",
@@ -13701,7 +13701,7 @@
       "account-default": "Tài khoản mặc định của CLI",
       "machine": "Chạy trên",
       "machine-local": "Máy tính này",
-      "machine-remote-next": "Thiết bị khác trên Navide Cloud (phiên bản sau)",
+      "machine-remote-next": "Thiết bị khác trên Navide Cloud",
       "bindings": "Liên kết",
       "bindings-later": "Có thể đặt chat Telegram và lịch chạy ở tab Liên kết của bot sau khi tạo.",
       "template": "Mẫu",
@@ -14010,7 +14010,8 @@
       "rescuing": "Đang khôi phục…",
       "needs-you": "Cần bạn xử lý",
       "waiting": "Sẽ tự hết",
-      "failed": "Không khôi phục được {name}"
+      "held": "Vẫn còn tác vụ đang chạy",
+      "failed": "Không khôi phục được {name}: {reason}"
     },
     "problem": {
       "exited": "CLI đã thoát",
@@ -14024,6 +14025,15 @@
       "trust-folder": "Hỏi tin cậy thư mục",
       "hung-busy": "Lâu không có đầu ra",
       "quota": "Hết hạn mức, chờ đặt lại"
+    },
+    "fail": {
+      "no-conversation": "Không tìm thấy cuộc trò chuyện ban đầu",
+      "live-work": "Vẫn còn tác vụ đang chạy trong đó",
+      "in-progress": "Đang được khôi phục",
+      "busy": "Đang bận",
+      "not-started": "CLI không khởi động",
+      "pane-gone": "Ô không còn mở",
+      "generic": "Hãy thử lại"
     },
     "handoff": {
       "resumed": "Khung này đã dừng và vừa được khôi phục. Hãy tiếp tục từ chỗ đã dừng.",
@@ -14041,6 +14051,7 @@
     "menu": "Đổi CLI…",
     "title": "Đổi CLI · {name}",
     "current": "Hiện tại: {agent}",
+    "current-chip": "{label} (hiện tại)",
     "how": "{agent} tiếp quản trong cùng pane, nhận bàn giao công việc gần đây. Trò chuyện, lịch và tin nhắn đang chờ vẫn ở pane này. Nếu {agent} không khởi động, cuộc trò chuyện cũ sẽ tiếp tục.",
     "failed": "Không tải được danh sách CLI.",
     "restored": "Không đổi được ({reason}); đã quay lại {agent}.",

@@ -7985,12 +7985,12 @@
           "cloud": "連接雲端服務",
           "cloud-desc": "Amazon Bedrock、Google Vertex 或 Microsoft Foundry。",
           "endpoint": "連接自訂端點",
-          "endpoint-desc": "公司閘道或其他相容服務。",
-          "coming-soon": "即將推出"
+          "endpoint-desc": "公司閘道或其他相容服務。"
         },
         "form": {
           "title": "貼上 API key",
           "billing": "這個帳號依用量計費，不會使用訂閱額度。",
+          "store-unavailable": "這台電腦現在無法儲存金鑰，按儲存會失敗。",
           "name": "名稱",
           "key": "API 金鑰",
           "key-new": "新的 API key",
@@ -8092,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} 會在分格 {pane} 這一輪結束後，把它移到 {to}。理由：{reason}",
         "agent-switch-not-done": "{agent} 排隊中的切換（{vendor} → {to}）沒有執行（{status}）。",
         "switch-log-title": "帳號切換紀錄",
-        "switch-log-hint": "由 agent（cli_account_switch）或聊天室按鈕發起、不經這裡點選的切換。保存 90 天。",
+        "switch-log-hint": "由 agent 或聊天室按鈕發起、不經這裡點選的切換。保存 90 天。",
         "switch-log-empty": "目前沒有切換紀錄。",
         "switch-log-refresh": "重新整理",
         "switch-log-col-time": "時間",
@@ -13701,7 +13701,7 @@
       "account-default": "CLI 預設帳號",
       "machine": "在哪台機器跑",
       "machine-local": "本機（這台電腦）",
-      "machine-remote-next": "Navide Cloud 的其他裝置（下一版）",
+      "machine-remote-next": "Navide Cloud 的其他裝置",
       "bindings": "綁定",
       "bindings-later": "Telegram 對話與排程可以建立後再到 bot 的「綁定」分頁設定。",
       "template": "範本",
@@ -14010,7 +14010,8 @@
       "rescuing": "接回中…",
       "needs-you": "需要你處理",
       "waiting": "會自己恢復",
-      "failed": "「{name}」沒有接回來"
+      "held": "還有程式在跑",
+      "failed": "「{name}」沒有接回來：{reason}"
     },
     "problem": {
       "exited": "CLI 已退出",
@@ -14024,6 +14025,15 @@
       "trust-folder": "信任資料夾提示",
       "hung-busy": "很久沒有輸出",
       "quota": "額度用完，等重置"
+    },
+    "fail": {
+      "no-conversation": "找不到原本的對話",
+      "live-work": "分格裡還有程式在跑",
+      "in-progress": "已經在接回中",
+      "busy": "分格正在忙",
+      "not-started": "CLI 沒有啟動",
+      "pane-gone": "分格已經關閉",
+      "generic": "請再試一次"
     },
     "handoff": {
       "resumed": "這個分格停住後已接回。請從中斷處繼續。",
@@ -14041,6 +14051,7 @@
     "menu": "切換 CLI…",
     "title": "切換 CLI · {name}",
     "current": "目前：{agent}",
+    "current-chip": "{label}（目前）",
     "how": "{agent} 會在同一個分格接手，最近的工作整理成交接給它；聊天室、排程與排隊中的訊息都留在這個分格。{agent} 沒有啟動時，會接回原本的對話。",
     "failed": "讀不到可切換的 CLI。",
     "restored": "沒有切換成功（{reason}），已接回原本的 {agent}。",

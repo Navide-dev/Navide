@@ -43,6 +43,7 @@ function fakeCalls(overrides: Partial<Record<keyof Calls, unknown>> = {}): Calls
     update: vi.fn(async () => ({ ok: true, profile: ROW })),
     replaceSecret: vi.fn(async () => ({ ok: true, profile: ROW })),
     remove: vi.fn(async () => ({ ok: true })),
+    storeCheck: vi.fn(async () => ({ ok: true, available: true })),
     ...overrides,
   } as unknown as Calls
 }
@@ -123,6 +124,27 @@ describe('AddAccountPanel', () => {
     expect(env.get('[data-testid="api-key-env-disclosure"]').text()).toBe(
       i18n.global.t('settings.accounts.api-keys.form.env-disclosure'),
     )
+  })
+
+  // 0.2.55 screenshot report ⑤: the form only said so on Save.
+  it('warns on opening the form when a key cannot be saved here', async () => {
+    const w = mountAdd(fakeCalls({ storeCheck: vi.fn(async () => ({ ok: true, available: false })) }))
+    await openForm(w)
+    await flushPromises()
+    expect(w.get('[data-testid="api-key-store-unavailable"]').text()).toBe(
+      i18n.global.t('settings.accounts.api-keys.form.store-unavailable'),
+    )
+  })
+
+  it('says nothing when a key can be saved, or the check did not answer', async () => {
+    for (const answer of [{ ok: true, available: true }, { ok: false, error_code: 'internal-error' }]) {
+      const calls = fakeCalls({ storeCheck: vi.fn(async () => answer) })
+      const w = mountAdd(calls)
+      await openForm(w)
+      await flushPromises()
+      expect(calls.storeCheck).toHaveBeenCalledTimes(1)
+      expect(w.find('[data-testid="api-key-store-unavailable"]').exists()).toBe(false)
+    }
   })
 
   it('hands the sign-in path back to the page', async () => {
@@ -620,10 +642,26 @@ describe('API key account wording, in every language', () => {
   // Only Claude on macOS uses the Keychain: a Codex key is a file in the
   // account's folder, and Linux has no Keychain at all.
   it.each(locales)('%s does not call every key location a keychain', (_name, doc) => {
-    const { error } = doc.settings.accounts['api-keys']
-    for (const text of [error['store-failed'], error['secret-missing']]) {
+    const { error, form } = doc.settings.accounts['api-keys']
+    for (const text of [error['store-failed'], error['secret-missing'], form['store-unavailable']]) {
       expect(text).not.toMatch(/keychain|Schlüsselbund|llavero|trousseau|キーチェーン|키체인|chaveiro|связк|钥匙圈|鑰匙圈/i)
     }
+  })
+
+  // Global rule 14 (0.2.55 screenshot report ⑦): on-screen text names no tool,
+  // no release and nothing still to come.
+  it.each(locales)('%s keeps tool names and release plans off the screen', (_name, doc) => {
+    expect(doc.settings.accounts.cli['switch-log-hint']).not.toMatch(/cli_|_switch/)
+    expect(doc.settings.accounts['api-keys'].add['coming-soon']).toBeUndefined()
+    expect(doc.commander.create['machine-remote-next']).not.toMatch(/[（(]/)
+  })
+
+  it('shows no coming-soon tag on the add-account choices', () => {
+    const w = mount(AddAccountPanel, {
+      props: { calls: fakeCalls(), agents: AGENTS, agentKey: 'claude', scopes: [], scope: '' },
+      global: { plugins: [i18n] },
+    })
+    expect(w.findAll('.add-way em')).toHaveLength(0)
   })
 
   // The bar shows on any pane that hit a limit, a pane on an API key included.

@@ -7985,12 +7985,12 @@
           "cloud": "클라우드 서비스 연결",
           "cloud-desc": "Amazon Bedrock, Google Vertex 또는 Microsoft Foundry.",
           "endpoint": "사용자 지정 엔드포인트 연결",
-          "endpoint-desc": "회사 게이트웨이 또는 기타 호환 서비스.",
-          "coming-soon": "곧 제공"
+          "endpoint-desc": "회사 게이트웨이 또는 기타 호환 서비스."
         },
         "form": {
           "title": "API 키 붙여넣기",
           "billing": "이 계정은 사용량에 따라 청구되며 구독 할당량을 사용하지 않아요.",
+          "store-unavailable": "지금 이 컴퓨터에 키를 저장할 수 없어 저장이 실패합니다.",
           "name": "이름",
           "key": "API 키",
           "key-new": "새 API 키",
@@ -8092,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent}이(가) 패널 {pane}의 이번 턴이 끝나면 {to}(으)로 옮깁니다. 이유: {reason}",
         "agent-switch-not-done": "{agent}의 대기 중인 전환({vendor} → {to})이 실행되지 않았습니다({status}).",
         "switch-log-title": "계정 전환 기록",
-        "switch-log-hint": "에이전트(cli_account_switch)나 채팅 버튼이 여기서 클릭 없이 한 전환입니다. 90일간 보관됩니다.",
+        "switch-log-hint": "에이전트나 채팅 버튼이 여기서 클릭 없이 한 전환입니다. 90일간 보관됩니다.",
         "switch-log-empty": "아직 전환 기록이 없습니다.",
         "switch-log-refresh": "새로 고침",
         "switch-log-col-time": "시간",
@@ -13701,7 +13701,7 @@
       "account-default": "CLI 기본 계정",
       "machine": "실행할 기기",
       "machine-local": "이 컴퓨터",
-      "machine-remote-next": "Navide Cloud의 다른 기기(다음 버전)",
+      "machine-remote-next": "Navide Cloud의 다른 기기",
       "bindings": "바인딩",
       "bindings-later": "Telegram 채팅과 일정은 만든 뒤 bot의 ‘바인딩’ 탭에서 설정할 수 있어요.",
       "template": "템플릿",
@@ -14010,7 +14010,8 @@
       "rescuing": "다시 연결 중…",
       "needs-you": "확인 필요",
       "waiting": "저절로 해결됨",
-      "failed": "\"{name}\"을(를) 다시 연결하지 못했습니다"
+      "held": "작업 실행 중",
+      "failed": "\"{name}\"을(를) 다시 연결하지 못했습니다: {reason}"
     },
     "problem": {
       "exited": "CLI 종료됨",
@@ -14024,6 +14025,15 @@
       "trust-folder": "폴더 신뢰 확인",
       "hung-busy": "오랫동안 출력 없음",
       "quota": "사용량 소진, 초기화 대기"
+    },
+    "fail": {
+      "no-conversation": "원래 대화를 찾을 수 없습니다",
+      "live-work": "아직 작업이 실행 중입니다",
+      "in-progress": "이미 다시 연결하는 중입니다",
+      "busy": "지금 작업 중입니다",
+      "not-started": "CLI가 시작되지 않았습니다",
+      "pane-gone": "창이 더 이상 열려 있지 않습니다",
+      "generic": "다시 시도하세요"
     },
     "handoff": {
       "resumed": "이 창은 멈춰 있다가 다시 연결되었습니다. 중단한 곳부터 계속하세요.",
@@ -14041,6 +14051,7 @@
     "menu": "CLI 전환…",
     "title": "CLI 전환 · {name}",
     "current": "현재: {agent}",
+    "current-chip": "{label} (현재)",
     "how": "{agent}이(가) 같은 pane에서 이어받으며 최근 작업을 인계받아요. 채팅, 일정, 대기 중인 메시지는 이 pane에 남아요. {agent}이(가) 시작되지 않으면 원래 대화를 다시 이어가요.",
     "failed": "전환할 CLI를 불러오지 못했어요.",
     "restored": "전환하지 못했어요({reason}). 원래의 {agent}(으)로 돌아왔어요.",

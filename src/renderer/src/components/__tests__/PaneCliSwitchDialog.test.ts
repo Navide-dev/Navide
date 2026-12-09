@@ -45,6 +45,25 @@ describe('PaneCliSwitchDialog', () => {
     expect(wrapper.emitted('done')?.[0]).toEqual(['Codex'])
   })
 
+  // 0.2.55 screenshot report ⑥: the pane's own CLI was listed like any other.
+  it('marks the current CLI and greys it out when there is no other account to move to', async () => {
+    const { wrapper } = open({ ok: true }, 'codex')
+    await flushPromises()
+    const chip = wrapper.find('[data-agent="codex"]')
+    expect(chip.text()).toBe(t('paneCliSwitch.current-chip', { label: 'Codex' }))
+    expect(chip.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-agent="claude"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-agent="claude"]').attributes('aria-checked')).toBe('true')
+  })
+
+  it('keeps the current Claude Code pickable, marked, for a move to another account', async () => {
+    const { wrapper } = open({ ok: true })
+    await flushPromises()
+    const chip = wrapper.find('[data-agent="claude"]')
+    expect(chip.text()).toBe(t('paneCliSwitch.current-chip', { label: 'Claude Code' }))
+    expect(chip.attributes('disabled')).toBeUndefined()
+  })
+
   it('may move to another account of the same CLI, but not to nothing new', async () => {
     const { wrapper, sent } = open({ ok: true })
     await flushPromises()

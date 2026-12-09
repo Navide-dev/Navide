@@ -43,6 +43,14 @@ const label = (key: string): string => options.value?.agents.find((a) => a.agent
 const accounts = computed(() =>
   agentKey.value === ACCOUNT_AGENT ? (options.value?.accounts ?? []).filter((a) => a.agent_key === ACCOUNT_AGENT) : [],
 )
+/** The pane's own CLI is a choice only for a move to another of its accounts. */
+const currentPickable = computed(() =>
+  props.agentKey === ACCOUNT_AGENT && (options.value?.accounts ?? []).some((a) => a.agent_key === ACCOUNT_AGENT),
+)
+function chipLabel(a: { agent_key: string; label: string; installed?: boolean }): string {
+  if (a.installed === false) return t('label.agent-not-installed', { label: a.label })
+  return a.agent_key === props.agentKey ? t('paneCliSwitch.current-chip', { label: a.label }) : a.label
+}
 const canSubmit = computed(() => !!agentKey.value && !busy.value && (agentKey.value !== props.agentKey || !!accountId.value))
 
 function pick(key: string): void {
@@ -97,9 +105,9 @@ function onKeydown(e: KeyboardEvent): void {
             :class="{ active: agentKey === a.agent_key }"
             :aria-checked="agentKey === a.agent_key"
             :data-agent="a.agent_key"
-            :disabled="a.installed === false"
+            :disabled="a.installed === false || (a.agent_key === props.agentKey && !currentPickable)"
             @click="pick(a.agent_key)"
-          >{{ a.installed === false ? t('label.agent-not-installed', { label: a.label }) : a.label }}</button>
+          >{{ chipLabel(a) }}</button>
         </div>
         <div class="pcs-row">
           <label class="pcs-label" for="pcs-account">{{ t('commander.swap.account') }}</label>

@@ -13,6 +13,8 @@ export interface PaneRescuePanelRow {
   needsUser: string[]
   waiting: string[]
   suggestClose: boolean
+  /** Work still runs under it, so it is not restarted. */
+  held: boolean
   missed: number
 }
 
@@ -80,6 +82,7 @@ const isBusy = (id: string): boolean => props.busy.includes(id)
                 {{ isBusy(row.paneId) ? $t('rescue.panel.rescuing') : $t('rescue.panel.rescue') }}
               </button>
               <span v-else-if="row.needsUser.length" class="note user">{{ $t('rescue.panel.needs-you') }}</span>
+              <span v-else-if="row.held" class="note">{{ $t('rescue.panel.held') }}</span>
               <span v-else class="note">{{ $t('rescue.panel.waiting') }}</span>
             </div>
           </li>

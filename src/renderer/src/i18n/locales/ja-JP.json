@@ -7985,12 +7985,12 @@
           "cloud": "クラウドサービスに接続",
           "cloud-desc": "Amazon Bedrock、Google Vertex、Microsoft Foundry。",
           "endpoint": "カスタムエンドポイントに接続",
-          "endpoint-desc": "社内ゲートウェイやその他の互換サービス。",
-          "coming-soon": "近日公開"
+          "endpoint-desc": "社内ゲートウェイやその他の互換サービス。"
         },
         "form": {
           "title": "API キーを貼り付け",
           "billing": "このアカウントは使用量に応じて課金され、サブスクリプションの利用枠は使いません。",
+          "store-unavailable": "このコンピュータには現在キーを保存できないため、保存は失敗します。",
           "name": "名前",
           "key": "API キー",
           "key-new": "新しい API キー",
@@ -8092,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} はペイン {pane} の今のターンが終わったら {to} に移します。理由：{reason}",
         "agent-switch-not-done": "{agent} の待機中の切り替え（{vendor} → {to}）は実行されませんでした（{status}）。",
         "switch-log-title": "アカウント切り替え履歴",
-        "switch-log-hint": "エージェント（cli_account_switch）やチャットのボタンによる、ここでのクリックなしの切り替えです。90 日間保存されます。",
+        "switch-log-hint": "エージェントやチャットのボタンによる、ここでのクリックなしの切り替えです。90 日間保存されます。",
         "switch-log-empty": "切り替えはまだありません。",
         "switch-log-refresh": "更新",
         "switch-log-col-time": "時刻",
@@ -13701,7 +13701,7 @@
       "account-default": "CLI の既定のアカウント",
       "machine": "実行するマシン",
       "machine-local": "このコンピューター",
-      "machine-remote-next": "Navide Cloud 上のほかのデバイス（次のバージョン）",
+      "machine-remote-next": "Navide Cloud 上のほかのデバイス",
       "bindings": "紐付け",
       "bindings-later": "Telegram のチャットとスケジュールは、作成後に bot の「紐付け」タブで設定できます。",
       "template": "テンプレート",
@@ -14010,7 +14010,8 @@
       "rescuing": "復帰中…",
       "needs-you": "対応が必要",
       "waiting": "自然に解消します",
-      "failed": "「{name}」を復帰できませんでした"
+      "held": "処理が実行中",
+      "failed": "「{name}」を復帰できませんでした：{reason}"
     },
     "problem": {
       "exited": "CLI が終了",
@@ -14024,6 +14025,15 @@
       "trust-folder": "フォルダ信頼の確認",
       "hung-busy": "長時間出力なし",
       "quota": "使用量切れ、リセット待ち"
+    },
+    "fail": {
+      "no-conversation": "元の会話が見つかりません",
+      "live-work": "まだ処理が実行中です",
+      "in-progress": "すでに復帰中です",
+      "busy": "現在処理中です",
+      "not-started": "CLI が起動しませんでした",
+      "pane-gone": "ペインはもう開いていません",
+      "generic": "もう一度お試しください"
     },
     "handoff": {
       "resumed": "このペインは止まっていたため復帰しました。中断したところから続けてください。",
@@ -14041,6 +14051,7 @@
     "menu": "CLI を切り替え…",
     "title": "CLI の切り替え · {name}",
     "current": "現在：{agent}",
+    "current-chip": "{label}（現在）",
     "how": "{agent} が同じペインで引き継ぎ、最近の作業をまとめて渡します。チャット・スケジュール・待機中のメッセージはこのペインに残ります。{agent} が起動しないときは、元の会話を再開します。",
     "failed": "切り替え先の CLI を読み込めませんでした。",
     "restored": "切り替えできませんでした（{reason}）。元の {agent} に戻しました。",
