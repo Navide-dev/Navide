@@ -25,6 +25,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   rescue: [paneId: string]
+  keep: [paneId: string]
   rescueAll: []
   close: [paneId: string]
   focus: [paneId: string]
@@ -72,7 +73,7 @@ const isBusy = (id: string): boolean => props.busy.includes(id)
             <div class="act">
               <template v-if="row.suggestClose">
                 <span class="note">{{ $t('rescue.panel.work-done') }}</span>
-                <button class="ghost" @click="emit('rescue', row.paneId)">{{ $t('rescue.panel.keep') }}</button>
+                <button class="ghost" :disabled="isBusy(row.paneId)" @click="emit('keep', row.paneId)">{{ $t('rescue.panel.keep') }}</button>
                 <button @click="emit('close', row.paneId)">{{ $t('rescue.panel.close') }}</button>
               </template>
               <button v-else-if="row.remedies.length" class="primary" :disabled="isBusy(row.paneId)" @click="emit('rescue', row.paneId)">

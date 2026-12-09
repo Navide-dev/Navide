@@ -24,7 +24,7 @@ LOG_NAME = "pane-rescue.jsonl"
 #: Past this the oldest half is dropped.
 MAX_BYTES = 1_000_000
 
-_TEXT_FIELDS = ("trigger", "pane_id", "new_pane_id", "name", "workspace_path", "agent_key", "problems_text", "reason")
+_TEXT_FIELDS = ("trigger", "by", "pane_id", "new_pane_id", "name", "workspace_path", "agent_key", "problems_text", "reason")
 _LIST_FIELDS = ("problems", "done", "needs_user")
 
 
@@ -162,10 +162,15 @@ async def record(entry: dict[str, Any]) -> dict[str, Any]:
     if row["trigger"] != "auto":
         return row
     pane_id = row["new_pane_id"] or row["pane_id"] or ""
+    # Keyed by what survives a rebuild (a rescued pane comes back under a new
+    # id), so one pane cannot dodge the gap by changing ids.
+    key = f"{row['workspace_path'] or ''}\u0000{row['name'] or pane_id}"
     now = time.monotonic()
-    if now - _last_notice.get(pane_id, -NOTICE_GAP_S) < NOTICE_GAP_S:
+    for old in [k for k, at in _last_notice.items() if now - at >= NOTICE_GAP_S]:
+        del _last_notice[old]
+    if key in _last_notice:
         return row
-    _last_notice[pane_id] = now
+    _last_notice[key] = now
     text = notice_text(await _language(), row)
     for send in (_send_to_commander(pane_id, text), _send_to_chats(text, pane_id, row["workspace_path"] or "")):
         try:

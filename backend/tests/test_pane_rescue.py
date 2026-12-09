@@ -96,3 +96,38 @@ def test_the_log_is_trimmed_when_it_grows(monkeypatch, tmp_path):
         asyncio.run(pane_rescue.record(_entry(at=i, trigger="manual")))
     assert (tmp_path / pane_rescue.LOG_NAME).stat().st_size <= 2_000
     assert pane_rescue.recent(limit=1)[0]["at"] == 39
+
+
+def test_a_rebuilt_pane_cannot_dodge_the_gap_by_its_new_id(_data_dir):
+    asyncio.run(pane_rescue.record(_entry(pane_id="p1", new_pane_id="p2")))
+    asyncio.run(pane_rescue.record(_entry(pane_id="p2", new_pane_id="p3")))
+    assert len(_data_dir["commander"]) == 1
+
+
+def test_old_gaps_are_dropped(_data_dir, monkeypatch):
+    asyncio.run(pane_rescue.record(_entry(name="a")))
+    clock = pane_rescue.time.monotonic() + pane_rescue.NOTICE_GAP_S + 1
+    monkeypatch.setattr(pane_rescue.time, "monotonic", lambda: clock)
+    asyncio.run(pane_rescue.record(_entry(name="b")))
+    assert list(pane_rescue._last_notice) == ["/w\u0000b"]
+
+
+def test_who_asked_for_it_is_kept(_data_dir):
+    asyncio.run(pane_rescue.record(_entry(trigger="agent", by="Navide指揮")))
+    assert pane_rescue.recent()[0]["by"] == "Navide指揮"
+
+
+async def test_only_a_main_window_may_record_a_rescue(_data_dir):
+    from tests.test_settings_ws_integration import _request, _session
+
+    refused = await _request(_session(), "pane_rescue.record", _entry())
+    assert refused["error"]["code"] == "FORBIDDEN"
+    assert pane_rescue.recent() == [] and _data_dir["commander"] == []
+
+    window = _session()
+    window.navide_window = True
+    window.ui_bus_ready = True
+    window.window_id = "win-a-00000001"
+    kept = await _request(window, "pane_rescue.record", _entry())
+    assert kept["payload"]["ok"] is True
+    assert len(pane_rescue.recent()) == 1

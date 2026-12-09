@@ -15,14 +15,14 @@ function block(start: string, end: string): string {
   return appSource.slice(at, appSource.indexOf(end, at))
 }
 
-const gone = block('async function paneCliGone(', '\n}\n')
+const gone = block('async function paneLife(', '\n}\n')
 const input = block('function paneRescueInput(', '\n}\n')
 const missed = block('function paneMissedMessages(', '\n}\n')
 const scan = block('async function scanPanesForRescue(', '\n}\n')
 const rescue = block('async function rescuePane(', '\n}\n')
 const watch = block('async function sweepPanesForRescue(', '\n}\n')
 const record = block('function recordPaneRescue(', '\n}\n')
-const handoff = block('function missedMessagesHandoff(', '\n}\n')
+const panelHandler = block('async function rescueFromPanel(', '\n}\n')
 
 describe('finding a stopped pane', () => {
   // 12-09 09:35, 發版準備-0255-續: the CLI exited after a message and the pane
@@ -31,7 +31,21 @@ describe('finding a stopped pane', () => {
     expect(gone).toContain('screenShowsCliExited(')
     expect(gone).toContain("'pane.reclaim_probe'")
     expect(gone).toContain('probe.no_session === true')
-    expect(input).toContain('hasPty: !!ref?.sessionId && !cliGone')
+    expect(input).toContain('hasPty: !!ref?.sessionId && !life.gone')
+  })
+
+  // Review 12-09: a long command that prints nothing, or a dev server the user
+  // ran after the CLI ended, is work a restart would cut off.
+  it('asks the same process tree whether work still runs under the pane', () => {
+    expect(gone).toContain('liveWork: workUnderPane(probe, tail)')
+    expect(input).toContain('liveWork: life.liveWork')
+    expect(rescue).toContain('await paneLife(pane, true)')
+    expect(rescue).toContain("d.held ? 'live-work'")
+  })
+
+  it('remembers a CLI the user ended', () => {
+    expect(gone).toContain('if (gone && screenShowsUserExit(')
+    expect(gone).toContain('rescueUserEnded.add(pane.id)')
   })
 
   it('never lists a placeholder, a sign-in pane or a terminal', () => {
@@ -44,7 +58,7 @@ describe('finding a stopped pane', () => {
     expect(input).toContain('trustPrompt: pane.realized ? paneTrustPrompt(pane) : \'none\'')
     expect(input).toContain('quotaOut: pane.usageLimitAt != null')
     expect(input).toContain('hungSince: pane.stuckSince ?? null')
-    expect(input).toContain('taskDone: !pane.loopActive && screenSaysWorkDone(tail)')
+    expect(input).toContain('taskDone: !opts.keep && !pane.loopActive && screenSaysWorkDone(tail)')
   })
 })
 
@@ -61,14 +75,20 @@ describe('bringing a pane back', () => {
     expect(rescue).toContain("forceWhenRunning: d.problems.includes('hung-busy')")
   })
 
+  it('brings a finished pane back when the user keeps it', () => {
+    expect(appSource).toContain('@keep="(id: string) => rescueFromPanel(id, { keep: true })"')
+    expect(panelHandler).toContain("await rescuePane(paneId, 'manual', opts)")
+  })
+
   it('leaves a finished pane and what only the user can fix alone', () => {
     expect(rescue).toContain("if (d.suggestClose) return { ...result, ok: true, reason: 'work-done' }")
-    expect(rescue).toContain("reason: d.needsUser.length ? 'needs-user'")
+    expect(rescue).toContain("const reason = d.needsUser.length ? 'needs-user'")
   })
 
   it('tells a resumed pane to carry on, with its missed messages, through the queue', () => {
     expect(rescue).toContain("result.done.includes('reopen') || result.done.includes('answer-dialog')")
-    expect(rescue).toContain('messaging.sendMessage(NOTICE_SENDER, target.messagingName as string, missedMessagesHandoff(missed, resumed)')
+    expect(rescue).toContain('missedMessagesHandoff(missed, resumed,')
+    expect(rescue).toContain("messaging.sendMessage(NOTICE_SENDER, target.messagingName as string, text, { kind: 'notice'")
     expect(rescue).not.toContain('injectPane(')
     expect(rescue).toContain('rescueHandedMessages.add(m.key)')
   })
@@ -80,7 +100,12 @@ describe('bringing a pane back', () => {
   })
 
   it('keeps a record of every rescue that found something', () => {
-    expect(rescue).toContain('if (result.problems.length || result.suggestClose) recordPaneRescue(pane, result, trigger)')
+    expect(rescue).toContain('if (!skipped && (result.problems.length || result.suggestClose)) recordPaneRescue(pane, result, trigger, opts.by)')
+  })
+
+  it('keeps no record of a watch round that found the pane locked or busy', () => {
+    expect(rescue).toContain("const skipped = trigger === 'auto' && (result.reason === 'locked' || result.reason === 'busy')")
+    expect(watch).toContain("if (result.reason === 'locked' || result.reason === 'busy') {\n          rescueAttempts.set(row.paneId, tries)")
     expect(record).toContain("backend.send('pane_rescue.record'")
   })
 })
@@ -98,9 +123,26 @@ describe('the rescue watch', () => {
     expect(watch).toContain("recordPaneRescue(pane, rescueOutcome(row, false, 'backed-off'), 'auto')")
   })
 
+  // Review 12-09: the window rule alone let the watch try again every 30
+  // minutes, and tell the chat each time.
+  it('gives up on a pane for the rest of the episode once it backs off', () => {
+    expect(watch).toContain('if (seen.backedOff) continue')
+    expect(watch).toContain('seen.backedOff = true')
+    expect(watch).toContain('rescueSeen.set(row.paneId, { key, since: now, told: false, backedOff: false })')
+    expect(panelHandler).toContain('forgetRescueHistory(paneId)')
+  })
+
   it('stops trying a pane that has no conversation to resume', () => {
-    expect(watch).toContain("result.reason === 'not-resumable'")
-    expect(watch).toContain('rescueAttempts.set(row.paneId, Array(RESCUE_MAX_ATTEMPTS).fill(now))')
+    expect(watch).toContain("if (result.reason === 'not-resumable') Object.assign(seen, { backedOff: true, told: true })")
+  })
+
+  it('leaves alone a CLI the user ended, or one ended before the window opened', () => {
+    expect(watch).toContain("if (row.problems.includes('exited') && (row.userEnded || rescueDeadAtLoad.has(row.paneId))) continue")
+    expect(watch).toContain('for (const id of ended) if (!rescueSeenRunning.has(id)) rescueDeadAtLoad.add(id)')
+  })
+
+  it('forgets what it saw when it is turned off', () => {
+    expect(watch).toContain('rescueSeen.clear()')
   })
 
   it('tells the user once per episode about what only they can settle', () => {
@@ -114,6 +156,6 @@ describe('handing over what a pane missed', () => {
   // are repeated to the pane, as they were on first delivery.
   it('fences a missed message that no pane of the user sent', () => {
     expect(missed).toContain('external: !m.fromAgent || isChannelTarget(m.from)')
-    expect(handoff).toContain('m.external ? fenceExternalContent(m.text) : m.text')
+    // What the fence does to the text is pinned in lib/__tests__/paneRescue.test.ts.
   })
 })

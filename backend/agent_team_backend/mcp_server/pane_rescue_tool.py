@@ -6,6 +6,7 @@ stays unchanged."""
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 from mcp.server.fastmcp import Context
@@ -83,6 +84,23 @@ def _result_row(raw: dict[str, Any]) -> dict[str, Any]:
         "missed_sent": int(raw.get("missedSent") or 0),
         "reason": str(raw.get("reason") or "") or None,
     }
+
+
+def _audit(pane_id: str, vendor: str, who: str, row: dict[str, Any]) -> None:
+    """Record an agent's rescue in the pane's Navide Guard audit trail: it may
+    have answered a prompt or restarted the CLI."""
+    from agent_team_backend.guard import runtime as guard_runtime
+
+    done = ", ".join(row.get("done") or []) or f"nothing done ({row.get('reason') or 'unknown'})"
+    try:
+        guard_runtime.store().audit_add({
+            "ts": time.time(), "pane_id": pane_id, "vendor": vendor,
+            "source": "agent", "tool": "rescue_pane",
+            "excerpt": f"pane rescued by agent {who} via MCP: {done}"[:500],
+            "level": "normal", "action": "allow", "rule_ids": [], "tainted": False,
+        })
+    except Exception:  # noqa: BLE001 — the rescue itself already happened
+        core._log.warning("cli_rescue_pane: audit write failed", exc_info=True)
 
 
 @core.server.tool()
@@ -173,6 +191,7 @@ async def cli_rescue_pane(
     except core.CallerUnknown as err:
         return {"ok": False, "error": str(err)}
     me = caller.pane_id if caller.kind == "pane" else ""
+    who = core._caller_label(caller)
     result, failure = core._resolve_pane_target(caller, me, target, pane_id)
     if failure is not None:
         if not (pane_id or "").strip() and message_routing.route(me, target).remote is not None:
@@ -190,7 +209,7 @@ async def cli_rescue_pane(
         )
     reply = await core._ui_request(
         pane.workspace_path, "invoke", caller=caller, route_pane_id=pane.pane_id,
-        action="ui.pane.rescue", args={"paneIds": [pane.pane_id], "trigger": "agent"},
+        action="ui.pane.rescue", args={"paneIds": [pane.pane_id], "trigger": "agent", "by": who},
     )
     if not reply.get("ok"):
         return _refusal(
@@ -201,4 +220,5 @@ async def cli_rescue_pane(
     rows = [r for r in (reply.get("result") or {}).get("results") or [] if isinstance(r, dict)]
     row = next((_result_row(r) for r in rows if r.get("paneId") == pane.pane_id), None) or _result_row(
         {"paneId": pane.pane_id, "reason": "no-answer"})
+    await core.run_in_db_thread(_audit, pane.pane_id, pane.agent_key or "", who, row)
     return {"target": pane.qualified_name, **row}

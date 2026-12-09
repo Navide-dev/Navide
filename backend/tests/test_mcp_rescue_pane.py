@@ -95,12 +95,18 @@ async def test_a_rescue_is_asked_of_the_panes_window_and_answers_flat(monkeypatc
             "problems": ["exited"], "needsUser": [], "suggestClose": False, "missedSent": 2,
         }]}}
 
+    audited: list[tuple[Any, ...]] = []
     monkeypatch.setattr(core, "_ui_request", fake)
+    monkeypatch.setattr(pane_rescue_tool, "_audit", lambda *a: audited.append(a))
     result = await pane_rescue_tool.cli_rescue_pane(_ctx(), target="child")
 
     assert calls[0]["action"] == "ui.pane.rescue"
     assert calls[0]["route_pane_id"] == "pc"
+    who = calls[0]["args"].pop("by")
     assert calls[0]["args"] == {"paneIds": ["pc"], "trigger": "agent"}
+    # Navide Guard's audit trail says who rescued the pane and what was done.
+    assert audited and audited[0][0] == "pc" and audited[0][2] == who and "caller" in who
+    assert audited[0][3]["done"] == ["reopen"]
     assert result == {
         "target": "alpha/child", "pane_id": "pc", "ok": True, "rescued": True, "new_pane_id": "pc2",
         "done": ["reopen"], "problems": ["exited"], "needs_user": [], "suggest_close": False,

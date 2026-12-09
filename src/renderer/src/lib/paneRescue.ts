@@ -10,6 +10,8 @@
  * Kept free of App.vue state so the suite can drive it.
  */
 
+import { fenceExternalContent } from './agentMessaging'
+import { liveWorkHold, type ReclaimProbe } from './idleReclaim'
 import { paneProblems, remediesFor, type PaneCheckInput, type PaneProblem, type PaneRemedy } from './paneRecoveryCheck'
 
 export type RescueProblem = PaneProblem | 'update-prompt' | 'trust-folder' | 'hung-busy' | 'quota'
@@ -27,7 +29,9 @@ export interface RescueInput extends PaneCheckInput {
   quotaOut: boolean
   /** lib/paneStuck: when a turn in flight went quiet, else null. */
   hungSince: number | null
-  /** Commands or shells still run under the CLI. */
+  /** Work still runs under the pane — a command, a build, a dev server the
+   *  user started after the CLI ended — or its process tree could not be read
+   *  (lib/idleReclaim liveWorkHold). Navide does not restart over it. */
   liveWork: boolean
   /** Its last turn reported the work finished and nothing waits on it. */
   taskDone: boolean
@@ -43,16 +47,18 @@ export interface RescueDiagnosis {
   waiting: RescueProblem[]
   /** Finished work: closing beats reviving. Only ever a suggestion. */
   suggestClose: boolean
+  /** A restart was held back because work still runs under the pane. */
+  held: boolean
 }
 
 const WAITING: ReadonlySet<RescueProblem> = new Set(['still-starting', 'quota'])
 
 export function diagnosePane(input: RescueInput): RescueDiagnosis {
-  const none: RescueDiagnosis = { problems: [], remedies: [], needsUser: [], waiting: [], suggestClose: false }
+  const none: RescueDiagnosis = { problems: [], remedies: [], needsUser: [], waiting: [], suggestClose: false, held: false }
   if (!input.realized) return none
   const base = paneProblems(input)
   const problems: RescueProblem[] = [...base]
-  const remedies: RescueRemedy[] = remediesFor(base)
+  let remedies: RescueRemedy[] = remediesFor(base)
   const needsUser: RescueProblem[] = base.filter((p) => !WAITING.has(p) && remediesFor([p]).length === 0)
   const alive = !base.includes('exited') && !base.includes('still-starting')
   if (alive) {
@@ -67,17 +73,24 @@ export function diagnosePane(input: RescueInput): RescueDiagnosis {
       else needsUser.push('trust-folder')
     }
     if (input.quotaOut && !input.staleLimitMenu) problems.push('quota')
+    // A turn quiet this long may be a long command that prints nothing (a
+    // queued test run, a build, a release script): only an empty process
+    // tree makes it a hang.
     if (input.hungSince !== null) {
       problems.push('hung-busy')
-      if (input.liveWork) needsUser.push('hung-busy')
-      else if (!remedies.includes('reopen')) remedies.push('reopen')
+      if (!input.liveWork && !remedies.includes('reopen')) remedies.push('reopen')
     }
   }
   const waiting = problems.filter((p) => WAITING.has(p))
-  if (base.includes('exited') && input.taskDone && input.queued === 0 && !input.liveWork) {
-    return { problems, remedies: [], needsUser: [], waiting, suggestClose: true }
+  const held = input.liveWork && (problems.includes('exited') || problems.includes('hung-busy'))
+  if (held) {
+    remedies = remedies.filter((r) => r !== 'reopen')
+    if (problems.includes('hung-busy')) waiting.push('hung-busy')
   }
-  return { problems, remedies, needsUser, waiting, suggestClose: false }
+  if (base.includes('exited') && input.taskDone && input.queued === 0 && !input.liveWork) {
+    return { problems, remedies: [], needsUser: [], waiting, suggestClose: true, held: false }
+  }
+  return { problems, remedies, needsUser, waiting, suggestClose: false, held }
 }
 
 /** A message that was meant for a stopped pane and did not go in. */
@@ -142,4 +155,39 @@ export function screenShowsCliExited(tail: string): boolean {
 export function screenSaysWorkDone(tail: string): boolean {
   const end = tail.lastIndexOf('---MSG-END---')
   return end >= 0 && !/\S/.test(tail.slice(end + '---MSG-END---'.length).replace(/Resume this session with:[^\n]*|\[session\][^\n]*|[─━│╭╮╰╯>❯?\s]/g, ''))
+}
+
+/** The user ended the CLI themselves: `/exit` or `/quit` at its prompt, or the
+ *  second Ctrl-C / Ctrl-D it asks for. Such a pane is listed, never revived on
+ *  its own. */
+const USER_EXIT_RE = /(?:^|\n)\s*[>❯]\s*\/(?:exit|quit)\b|Press Ctrl-[CD] again to exit/i
+
+export function screenShowsUserExit(tail: string): boolean {
+  return USER_EXIT_RE.test(tail)
+}
+
+type Translate = (key: string, params?: Record<string, unknown>) => string
+
+/** The one message a rescued pane gets: carry on (when it was resumed), then
+ *  what it missed, oldest first. Old ones are marked and nothing in it is to
+ *  be acted on blindly; a message no pane of the user sent stays inside the
+ *  external-content boundary, as it was on first delivery. */
+export function missedMessagesHandoff(
+  items: readonly MissedItem[], resumed: boolean, t: Translate, when: (at: number) => string,
+): string {
+  const lines = items.map((m, i) => {
+    const flags = [m.stale ? t('rescue.handoff.stale') : '', m.count > 1 ? t('rescue.handoff.repeated', { count: m.count }) : ''].filter(Boolean).join(' ')
+    return `${i + 1}. [${when(m.at)}] ${m.from}${flags ? ` ${flags}` : ''}\n${m.external ? fenceExternalContent(m.text) : m.text}`
+  })
+  const head = resumed ? [t('rescue.handoff.resumed')] : []
+  if (items.length) head.push(t('rescue.handoff.intro', { count: items.length }))
+  return [head.join('\n'), ...lines].join('\n\n')
+}
+
+/** Whether a restart would cut work off: anything running under the pane by
+ *  its process tree (a queued test run, a build, a release script, a Monitor,
+ *  a dev server started after the CLI ended), and a tree that could not be read
+ *  at all — the same rule as the idle reclaim (liveWorkHold). */
+export function workUnderPane(probe: ReclaimProbe | null, screenTail: string): boolean {
+  return liveWorkHold(probe, screenTail) !== null
 }
