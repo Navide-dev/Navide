@@ -784,6 +784,21 @@ const SUCCESSION_UNSURE_KEYS = new Set(['inject-timeout', 'push-stuck'])
 const SUCCESSION_RESEND_WINDOW_MS = 3_600_000
 const SUCCESSION_PREVIEW_CHARS = 80
 
+/** Whether a row's text came from outside this window's panes, by the same
+ *  reading requeueRestored fences it with: flagged external, routed in with no
+ *  record of how (fenced as external then too), or sent from a chat. */
+function isExternalRow(m: AgentMessage): boolean {
+  const flags = (m.envelopeFlags ?? '').split(' ')
+  if (flags.includes('external')) return true
+  if (m.correlationId && !flags.includes('routed')) return true
+  return isChannelTarget(m.from)
+}
+
+function clockOf(ms: number): string {
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 /** A closed pane was taken over (pane succession, after handOverQueue): what
  *  surely failed to reach it in the last hour goes to the successor, as a
  *  possible second copy (requeueRestored's envelope says so); what may have
@@ -805,7 +820,10 @@ function handOverFailed(fromName: string, toPaneId: string): number {
     }
   }
   if (unsure.length) {
+    // A notice goes in as written, with no fence: content from outside (a chat,
+    // another device, a row whose origin was not stored) is named, never quoted.
     const lines = unsure.map((m) => {
+      if (isExternalRow(m)) return `- 來自 ${m.from}（${clockOf(m.createdAt)}）：外部內容，不在這裡列出原文`
       const text = m.content.replace(/\s+/g, ' ').trim()
       const preview = text.length > SUCCESSION_PREVIEW_CHARS ? `${text.slice(0, SUCCESSION_PREVIEW_CHARS)}…` : text
       return `- 來自 ${m.from}：${preview}`
