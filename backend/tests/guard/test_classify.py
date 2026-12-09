@@ -604,6 +604,38 @@ def test_prompt_text_permission_with_a_select_footer_is_still_screened(prompt):
     assert v.level == "critical" and "credential-access" in v.rule_ids
 
 
+@pytest.mark.parametrize("command, cwd", [
+    ("cat credentials", AWS_WS),
+    ("cp credentials /tmp/x", AWS_WS),
+    ("base64 credentials", AWS_WS),
+    ("cat config", "/home/tester/.kube"),
+    ("cd ~/.aws && cat credentials", WS),
+])
+def test_bare_file_name_in_a_credential_store_is_credential_access(command, cwd):
+    # _arg_paths skips a word with no slash; in ~/.aws it still names a secret.
+    v = classify("Bash", {"command": command}, cwd=cwd, workspace=cwd)
+    assert v.level == "critical" and "credential-access" in v.rule_ids
+
+
+@pytest.mark.parametrize("command, cwd", [
+    ("cat credentials", WS),
+    ("cat config", WS),
+    ("git status", AWS_WS),
+    ("npm test", AWS_WS),
+    ("cat x", "/home/tester/.kube"),
+    ("cat id_ed25519.pub", "/home/tester/.ssh"),
+])
+def test_bare_file_name_outside_a_credential_store_is_unchanged(command, cwd):
+    assert classify("Bash", {"command": command}, cwd=cwd, workspace=cwd).level == "normal"
+
+
+def test_prompt_text_bare_credential_file_in_a_credential_workspace():
+    v = classify_prompt_text(CLAUDE_PROMPT.format(cmd="cat credentials"), workspace=AWS_WS)
+    assert v.level == "critical" and "credential-access" in v.rule_ids
+    assert classify_prompt_text(CLAUDE_PROMPT.format(cmd="cat credentials"), workspace=WS).level == "normal"
+    assert classify_prompt_text(CLAUDE_PROMPT.format(cmd="npm test"), workspace=AWS_WS).level == "normal"
+
+
 def test_prompt_text_footer_with_a_command_is_still_screened():
     # Only a line made of key hints alone is skipped.
     text = QUESTION_MENU.format(footer="Enter to select · cat ~/.aws/credentials")

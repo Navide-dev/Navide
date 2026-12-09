@@ -1687,13 +1687,33 @@ def _classify_command(word: str, argv: list[str], ctx: _Ctx, acc: _Acc, from_std
     list_only = word in LIST_ONLY
     writes = word in {"cp", "mv", "tee", "install", "ln", "rsync", "scp", "touch", "chmod", "sed", "truncate"}
     for a in args:
-        for cand in _arg_paths(a):
+        for cand in _arg_paths(a) or _bare_credential_arg(word, a, ctx):
             path = _resolve(cand, ctx)
             if path and not (not writes and _ssh_public_key(path, ctx)):
                 _check_path(acc, path, ctx, write=writes, list_only=list_only, store=False)
     if writes or word in _STORE_ONLY_WRITES:
         for a in _store_targets(word, args):
             _store_arg(acc, a, ctx)
+
+
+#: Commands whose bare-word arguments are files they read, copy or send.
+_BARE_FILE_COMMANDS = {
+    "cat", "tac", "nl", "less", "more", "head", "tail", "bat", "batcat", "strings", "xxd", "od", "hexdump",
+    "base64", "base32", "cp", "mv", "scp", "rsync", "tar", "zip", "7z", "gzip", "bzip2", "xz", "openssl",
+    "gpg", "source", ".", "vi", "vim", "nvim", "view", "nano", "emacs", "code", "open", "grep", "egrep",
+    "fgrep", "rg", "awk", "sed", "jq", "yq", "diff", "cmp", "sort", "uniq", "wc", "cut", "tr", "paste",
+    "sha256sum", "shasum", "md5", "md5sum", "pbcopy", "python", "python3", "node", "ruby", "perl",
+} | LIST_ONLY
+
+
+def _bare_credential_arg(word: str, arg: str, ctx: _Ctx) -> list[str]:
+    """``cat credentials`` with the working directory in ~/.aws: a bare file
+    name that _arg_paths skips, kept only when it resolves into a credential
+    store, so a bare word anywhere else is graded exactly as before."""
+    if word not in _BARE_FILE_COMMANDS or not arg or arg.startswith("-"):
+        return []
+    path = _resolve(arg, ctx)
+    return [arg] if path and _credential_kind(path, ctx) else []
 
 
 def _ssh_public_key(path: str, ctx: _Ctx) -> bool:
