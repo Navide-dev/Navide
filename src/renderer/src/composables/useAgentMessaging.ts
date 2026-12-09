@@ -162,6 +162,10 @@ export interface AgentMessage {
    *  did not cross a workspace boundary, so the log shows no cross-workspace
    *  badge for it. */
   sameWorkspace?: boolean
+  /** How a routed message's envelope was fenced: `routed` plus `external` and
+   *  `no-reply-route` as they applied. Persisted (`envelope_flags`) so a row
+   *  revived after an App restart gets the same envelope; see requeueRestored. */
+  envelopeFlags?: string
 }
 
 /** A log row as the backend store holds it (snake_case DB columns; `from`/`to`
@@ -187,6 +191,12 @@ export interface PersistedMessageRow {
   reply_to?: string
   /** See AgentMessage.correlationId. */
   correlation_id?: string
+  /** The workspace of the pane the row was addressed to, stamped by the backend
+   *  when the row was first written (agent_msg.log_append). Read only to tell
+   *  which restored rows belong to this window's panes; see hydrateLog(). */
+  recipient_workspace?: string
+  /** See AgentMessage.envelopeFlags. */
+  envelope_flags?: string
 }
 
 /** A status patch for an already-persisted row. */
@@ -443,6 +453,14 @@ export function isBroadcastTarget(to: string): boolean {
 const PANE_EXITED_REASON: MessageReason = { key: 'pane-exited' }
 /** Reason written onto rows that were still in flight when the window died. */
 const HYDRATE_LOST_REASON: MessageReason = { key: 'window-reloaded' }
+/** How old a row the previous window left queued may be and still be revived.
+ *  A restart takes minutes; a row older than this was abandoned long ago, and
+ *  typing it in now would only surprise its recipient. */
+const REVIVE_MAX_AGE_MS = 6 * 3_600_000
+/** How long after the snapshot arrives a restored pane may still claim its
+ *  rows. Restore registers its panes right away; a pane registering later is a
+ *  project moved over from another window, which may have revived them itself. */
+const REVIVE_WINDOW_MS = 10 * 60_000
 /** Verdict reported back for a message the sender withdrew. Travels the same
  *  reportDelivery path as a failure, and the sending window reads the key to
  *  land its own row on `cancelled` rather than `failed`. */
@@ -512,6 +530,7 @@ function toPersistedRow(m: AgentMessage): PersistedMessageRow {
     kind: m.kind,
     reply_to: m.inReplyTo,
     correlation_id: m.correlationId,
+    envelope_flags: m.envelopeFlags,
   }
 }
 
@@ -536,6 +555,7 @@ function fromPersistedRow(row: PersistedMessageRow): AgentMessage {
   if (row.kind === 'notice' || row.kind === 'fallback' || row.kind === 'ack') m.kind = row.kind
   if (row.reply_to) m.inReplyTo = row.reply_to
   if (row.correlation_id) m.correlationId = row.correlation_id
+  if (row.envelope_flags) m.envelopeFlags = row.envelope_flags
   return m
 }
 
@@ -554,6 +574,14 @@ const nameByPane = new Map<string, string>()
 const paneByName = new Map<string, string>()
 /** Each registered pane's CLI vendor (agentKey), for stamping messages. */
 const agentByPane = new Map<string, string>()
+/** Each registered pane's workspace, when its caller named one. */
+const workspaceByPane = new Map<string, string>()
+/** Restored rows the previous window left queued, by message id, with the
+ *  workspace their recipient belonged to. A pane of that workspace registering
+ *  under the row's recipient name takes them back; see reviveRestored(). */
+const revivable = new Map<number, string>()
+/** When the snapshot that filled {@link revivable} arrived. */
+let revivableSince = 0
 /** FIFO of message ids per target paneId. */
 const queues = new Map<string, number[]>()
 /** Target paneIds with an injection currently in flight. */
@@ -634,7 +662,9 @@ function uniqueHandle(base: string): string {
   return uniqueMessagingName(isReservedName(base) ? `${base}-2` : base, paneByName.keys())
 }
 
-function registerPane(paneId: string, agentKey: string, preferredName?: string): string {
+function registerPane(paneId: string, agentKey: string, preferredName?: string, workspacePath?: string): string {
+  // Trailing slash dropped, as the backend stamps it (agent_messaging._normalize_workspace).
+  if (workspacePath) workspaceByPane.set(paneId, workspacePath.replace(/\/+$/, '') || workspacePath)
   const existing = nameByPane.get(paneId)
   if (existing) return existing
   // A requested handle (persisted name / pane title) keeps its base and only
@@ -644,6 +674,7 @@ function registerPane(paneId: string, agentKey: string, preferredName?: string):
   nameByPane.set(paneId, name)
   paneByName.set(name, paneId)
   agentByPane.set(paneId, agentKey)
+  reviveRestored(paneId)
   return name
 }
 
@@ -703,6 +734,7 @@ function unregisterPane(paneId: string): void {
   if (name) paneByName.delete(name)
   nameByPane.delete(paneId)
   agentByPane.delete(paneId)
+  workspaceByPane.delete(paneId)
 }
 
 /** Move a pane's undelivered messages onto the id that replaces it. Opening a
@@ -943,7 +975,13 @@ function pushLog(m: AgentMessage): void {
  * They are shown as `failed`, but the coercion is NEVER written back: the store
  * is global, so the same row may be live and about to deliver in another window,
  * and persisting `failed` over it would corrupt that window's log. A later
- * hydrate simply re-coerces. Nothing is re-enqueued.
+ * hydrate simply re-coerces.
+ *
+ * A row left `queued` whose recipient belonged to one of THIS
+ * window's workspaces is the exception: one project lives in one window, so no
+ * other window can be delivering it, and an App restart must not lose what was
+ * waiting for a pane (the IDA commander's 18 queued messages). It is revived
+ * once its pane registers again; see reviveRestored().
  */
 function hydrateLog(rows: PersistedMessageRow[]): void {
   // The snapshot arrives asynchronously; anything this window already logged
@@ -956,13 +994,88 @@ function hydrateLog(rows: PersistedMessageRow[]): void {
   const restored = (rows ?? [])
     .filter((row) => !liveUids.has(String(row.uid)))
     .map(fromPersistedRow)
+  const now = deps?.now() ?? Date.now()
+  const workspaceByUid = new Map((rows ?? []).map((row) => [String(row.uid), row.recipient_workspace]))
   for (const m of restored) {
     if (m.status !== 'queued' && m.status !== 'delivering') continue
+    // `delivering` may already have been typed in: reviving it could run it twice.
+    const workspace = workspaceByUid.get(m.uid)
+    if (m.status === 'queued' && workspace && m.remote !== 'outbound' && m.kind !== 'ack'
+        && now - m.createdAt <= REVIVE_MAX_AGE_MS) {
+      revivable.set(m.id, workspace)
+    }
     m.status = 'failed'
     m.reason = HYDRATE_LOST_REASON
   }
   messages.value = capLog([...restored, ...live]).kept
   reindexMessages()
+  if (revivable.size === 0) return
+  revivableSince = now
+  for (const paneId of [...nameByPane.keys()]) reviveRestored(paneId)
+}
+
+/** Put the restored rows addressed to this pane back on its queue, each once.
+ *  A row matches when the pane answers to its recipient name and belongs to the
+ *  workspace the backend stamped on it. */
+function reviveRestored(paneId: string): void {
+  if (!deps || revivable.size === 0) return
+  if (deps.now() - revivableSince > REVIVE_WINDOW_MS) {
+    revivable.clear()
+    return
+  }
+  const name = nameByPane.get(paneId)
+  const workspace = workspaceByPane.get(paneId)
+  if (!name || !workspace) return
+  for (const [id, rowWorkspace] of [...revivable]) {
+    const m = findMessage(id)
+    if (!m || m.status !== 'failed') {
+      revivable.delete(id)
+      continue
+    }
+    if (rowWorkspace !== workspace || m.to !== name) continue
+    revivable.delete(id)
+    requeueRestored(paneId, m)
+  }
+}
+
+/** Rebuild the envelope of a restored row and queue it.
+ *
+ *  `queued` does not prove the message never went in: status writes are
+ *  batched (200 ms), held in memory while the backend is away, and not awaited
+ *  on exit. So the envelope says it may be a second copy. A routed row (it
+ *  carries the sender's msg_key) is reported back under that key and fenced
+ *  as it was the first time; a row from before that was stored is fenced as
+ *  external content, never trusted. A plain terminal is never typed into
+ *  again: whether a command was a prefill, and whether Guard refused it, was
+ *  not stored, and a shell runs whatever reaches it.
+ *
+ *  Messages that reach the pane between the restart and the snapshot's arrival
+ *  are already queued, so the revived ones go in after them. */
+function requeueRestored(paneId: string, m: AgentMessage): void {
+  if (agentByPane.get(paneId) === TERMINAL_AGENT_KEY) return
+  const msgKey = m.correlationId
+  const flags = (m.envelopeFlags ?? '').split(' ')
+  const known = flags.includes('routed')
+  const external = msgKey ? (known ? flags.includes('external') : true) : false
+  const noReplyRoute = !!msgKey && known && flags.includes('no-reply-route')
+  m.status = 'queued'
+  delete m.reason
+  const correlationId = msgKey ?? m.uid
+  envelopes.set(
+    m.id,
+    m.kind === 'notice'
+      ? m.content
+      : renderEnvelope(m.from, m.content, { correlationId, external, noReplyRoute, restored: true }),
+  )
+  correlations.set(correlationId, { id: m.id, sentAt: m.createdAt })
+  if (msgKey) {
+    remoteInbound.set(m.id, msgKey)
+    acceptedMsgKeys.add(msgKey)
+  }
+  deps?.persistUpdate?.([{ uid: m.uid, status: 'queued' }])
+  const q = queues.get(paneId) ?? []
+  q.push(m.id)
+  queues.set(paneId, q)
 }
 
 /** A pane's name as the loop guard knows it. A pane of this window keys on
@@ -1345,6 +1458,8 @@ function acceptRemoteMessage(args: {
     correlationId: args.msgKey,
   }
   if (args.kind === 'ack') msg.kind = 'ack'
+  msg.envelopeFlags = ['routed', args.external && 'external', args.noReplyRoute && 'no-reply-route']
+    .filter(Boolean).join(' ')
   stampAgents(msg, args.fromAgent, agentByPane.get(args.targetPaneId))
   if (args.replyTo) linkReply(msg, args.replyTo)
   pushLog(msg)
@@ -2349,6 +2464,9 @@ export function _resetMessagingForTest(): void {
   nameByPane.clear()
   paneByName.clear()
   agentByPane.clear()
+  workspaceByPane.clear()
+  revivable.clear()
+  revivableSince = 0
   queues.clear()
   delivering.clear()
   envelopes.clear()

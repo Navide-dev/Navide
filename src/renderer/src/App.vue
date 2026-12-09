@@ -2913,7 +2913,7 @@ function registerPaneMessaging(pane: ActivePane, preferredName?: string): void {
   // only ever ONE name per pane, no separate address to track.
   const preferred =
     preferredName || pane.customName || pane.autoName || pane.slotLabel || pane.agentLabel
-  pane.messagingName = messaging.registerPane(pane.id, pane.agentKey, preferred)
+  pane.messagingName = messaging.registerPane(pane.id, pane.agentKey, preferred, pane.workspacePath)
   persistMessagingName(pane.id, pane.messagingName)
   mirrorMessagingHandle(pane)
 }
