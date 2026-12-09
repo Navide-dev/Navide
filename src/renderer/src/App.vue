@@ -14049,7 +14049,7 @@ registerCommand('ui.pane.sendKeys', async (args) => {
     accountMismatchInFlight.add(pane.id)
     try {
       const from = paneResumeSessionId(pane)
-      const answered = await answerAccountMismatch(a.answer.option, startupPromptDeps(pane.agentKey, pane.id))
+      const answered = await answerAccountMismatch(a.answer.option, startupPromptDeps(pane.agentKey, pane.id), copyOnAccountMismatch())
       if (!answered.ok) return { ok: false, sent: false, error: answered.error, error_code: answered.errorCode }
       if (answered.copied) noteAccountCopied(pane, from, mismatch.loggedInAs)
       return { ok: true, sent: true }

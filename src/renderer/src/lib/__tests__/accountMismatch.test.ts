@@ -164,38 +164,49 @@ describe('copyOnAccountMismatch', () => {
 describe('answerAccountMismatch (cli_answer_prompt)', () => {
   it('refuses Exit Claude Code, the row the cursor starts on, and writes nothing', async () => {
     const cli = fakeCli()
-    expect(await answerAccountMismatch(1, cli.deps)).toMatchObject({ ok: false, errorCode: 'exit-refused' })
+    expect(await answerAccountMismatch(1, cli.deps, true)).toMatchObject({ ok: false, errorCode: 'exit-refused' })
     expect(cli.sent).toEqual([])
     expect(cli.stage()).toBe('menu')
   })
 
   it('leaves Change login to the user', async () => {
     const cli = fakeCli()
-    expect(await answerAccountMismatch(2, cli.deps)).toMatchObject({ ok: false, errorCode: 'computer-only' })
+    expect(await answerAccountMismatch(2, cli.deps, true)).toMatchObject({ ok: false, errorCode: 'computer-only' })
     expect(cli.sent).toEqual([])
   })
 
   it('copies on option 3 and on Continue', async () => {
     const menu = fakeCli()
-    expect(await answerAccountMismatch(3, menu.deps)).toEqual({ ok: true, copied: true })
+    expect(await answerAccountMismatch(3, menu.deps, true)).toEqual({ ok: true, copied: true })
     expect(menu.stage()).toBe('prompt')
     const confirm = fakeCli({ start: 'confirm' })
-    expect(await answerAccountMismatch(1, confirm.deps)).toEqual({ ok: true, copied: true })
+    expect(await answerAccountMismatch(1, confirm.deps, true)).toEqual({ ok: true, copied: true })
     expect(confirm.stage()).toBe('prompt')
+  })
+
+  it('leaves the copy to the user when copying is turned off', async () => {
+    const menu = fakeCli()
+    expect(await answerAccountMismatch(3, menu.deps, false)).toMatchObject({ ok: false, errorCode: 'copy-disabled' })
+    const confirm = fakeCli({ start: 'confirm' })
+    expect(await answerAccountMismatch(1, confirm.deps, false)).toMatchObject({ ok: false, errorCode: 'copy-disabled' })
+    expect(menu.sent).toEqual([])
+    expect(confirm.sent).toEqual([])
+    // Go Back shares nothing.
+    expect(await answerAccountMismatch(2, confirm.deps, false)).toEqual({ ok: true, copied: false })
   })
 
   it('presses Go Back as asked', async () => {
     const cli = fakeCli({ start: 'confirm' })
-    expect(await answerAccountMismatch(2, cli.deps)).toEqual({ ok: true, copied: false })
+    expect(await answerAccountMismatch(2, cli.deps, true)).toEqual({ ok: true, copied: false })
     expect(cli.sent).toEqual(['\r'])
     expect(cli.stage()).toBe('menu')
   })
 
   it('refuses a row that is not there, or a dialog that is gone', async () => {
     const cli = fakeCli()
-    expect(await answerAccountMismatch(4, cli.deps)).toMatchObject({ ok: false, errorCode: 'invalid-answer' })
+    expect(await answerAccountMismatch(4, cli.deps, true)).toMatchObject({ ok: false, errorCode: 'invalid-answer' })
     const gone = { ...cli.deps, readScreen: () => PROMPT }
-    expect(await answerAccountMismatch(3, gone)).toMatchObject({ ok: false, errorCode: 'prompt-changed' })
+    expect(await answerAccountMismatch(3, gone, true)).toMatchObject({ ok: false, errorCode: 'prompt-changed' })
     expect(cli.sent).toEqual([])
   })
 })

@@ -135,10 +135,13 @@ async function pick(
  *  options readAccountMismatch lists. "Exit Claude Code" ends the CLI and the
  *  conversation with it, and "Change login" starts a sign-in only a person can
  *  finish, so neither is answered from here. Copy and Continue go through
- *  copySessionToCurrentLogin; Go Back is pressed as asked. */
+ *  copySessionToCurrentLogin, only while `copyAllowed` (copyOnAccountMismatch:
+ *  a copy shares the history with that login, and a user who turned it off
+ *  keeps that choice); Go Back is pressed as asked. */
 export async function answerAccountMismatch(
   option: number,
   deps: CopySessionDeps,
+  copyAllowed: boolean,
 ): Promise<{ ok: true; copied: boolean } | { ok: false; error: string; errorCode: string }> {
   const now = readAccountMismatch('claude', deps.readScreen())
   if (!now) return { ok: false, error: 'the account dialog is no longer on screen', errorCode: 'prompt-changed' }
@@ -151,6 +154,9 @@ export async function answerAccountMismatch(
   }
   if (chosen === MISMATCH_OPTIONS[1]) {
     return { ok: false, error: 'Change login needs the user at the computer', errorCode: 'computer-only' }
+  }
+  if (chosen !== CONFIRM_OPTIONS[1] && !copyAllowed) {
+    return { ok: false, error: 'copying a session to another login is turned off; the user decides', errorCode: 'copy-disabled' }
   }
   if (chosen === CONFIRM_OPTIONS[1]) {
     return (await pick('confirm', chosen, deps))

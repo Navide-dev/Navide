@@ -109,5 +109,6 @@ describe('agents see the dialog and can answer it', () => {
     expect(sendKeys.indexOf('answerAccountMismatch(a.answer.option')).toBeGreaterThan(-1)
     expect(sendKeys.indexOf('answerAccountMismatch(a.answer.option')).toBeLessThan(sendKeys.indexOf('resolveAnswerKeys({'))
     expect(sendKeys).toContain('if (answered.copied) noteAccountCopied(pane, from, mismatch.loggedInAs)')
+    expect(sendKeys).toContain('startupPromptDeps(pane.agentKey, pane.id), copyOnAccountMismatch())')
   })
 })
