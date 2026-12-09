@@ -14056,6 +14056,7 @@
       "locked": "pane đang được dựng lại, hãy thử lại sau ít phút",
       "unsupported": "loại pane này không đổi CLI được",
       "gone": "pane đã đóng",
+      "unknown-cli": "không có CLI này",
       "generic": "việc đổi chưa hoàn tất"
     }
   }

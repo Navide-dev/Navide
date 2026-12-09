@@ -95,3 +95,10 @@ def test_every_language_has_every_string() -> None:
     reasons = set(cli_menu.REASONS["en-US"])
     for lang, table in cli_menu.REASONS.items():
         assert set(table) == reasons, lang
+
+
+def test_a_closed_pane_and_an_unknown_cli_get_their_own_phrase() -> None:
+    assert cli_menu.reason("zh-TW", "pane-gone") == "分格已經關閉"
+    assert cli_menu.reason("zh-TW", "switch-missing-pane") == "分格已經關閉"
+    assert cli_menu.reason("zh-TW", "unknown-cli") == "沒有這個 CLI"
+

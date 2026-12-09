@@ -14056,6 +14056,7 @@
       "locked": "分格正在重建，稍後再試",
       "unsupported": "這種分格不能切換 CLI",
       "gone": "分格已經關閉",
+      "unknown-cli": "沒有這個 CLI",
       "generic": "切換沒有完成"
     }
   }

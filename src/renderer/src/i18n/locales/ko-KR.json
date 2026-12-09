@@ -14056,6 +14056,7 @@
       "locked": "pane을 다시 만드는 중이에요. 잠시 후 다시 시도하세요",
       "unsupported": "이 종류의 pane은 CLI를 전환할 수 없어요",
       "gone": "pane이 닫혔어요",
+      "unknown-cli": "그런 CLI는 없어요",
       "generic": "전환이 끝나지 않았어요"
     }
   }

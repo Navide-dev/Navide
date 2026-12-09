@@ -14056,6 +14056,7 @@
       "locked": "the pane is being rebuilt; try again shortly",
       "unsupported": "this kind of pane cannot switch CLI",
       "gone": "the pane is closed",
+      "unknown-cli": "no such CLI",
       "generic": "the switch did not finish"
     }
   }

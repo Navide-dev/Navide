@@ -14056,6 +14056,7 @@
       "locked": "o pane está sendo reconstruído; tente daqui a pouco",
       "unsupported": "este tipo de pane não pode trocar de CLI",
       "gone": "o pane está fechado",
+      "unknown-cli": "esse CLI não existe",
       "generic": "a troca não terminou"
     }
   }

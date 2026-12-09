@@ -137,6 +137,7 @@ REASONS: dict[str, dict[str, str]] = {
         "locked": "分格正在重建，稍後再試",
         "unsupported": "這種分格不能切換 CLI",
         "gone": "分格已經關閉",
+        "unknown-cli": "沒有這個 CLI",
         "generic": "切換沒有完成",
     },
     "zh-CN": {
@@ -150,6 +151,7 @@ REASONS: dict[str, dict[str, str]] = {
         "locked": "分格正在重建，稍后再试",
         "unsupported": "这种分格不能切换 CLI",
         "gone": "分格已经关闭",
+        "unknown-cli": "没有这个 CLI",
         "generic": "切换没有完成",
     },
     "en-US": {
@@ -163,6 +165,7 @@ REASONS: dict[str, dict[str, str]] = {
         "locked": "the pane is being rebuilt; try again shortly",
         "unsupported": "this kind of pane cannot switch CLI",
         "gone": "the pane is closed",
+        "unknown-cli": "no such CLI",
         "generic": "the switch did not finish",
     },
     "ja-JP": {
@@ -176,6 +179,7 @@ REASONS: dict[str, dict[str, str]] = {
         "locked": "ペインを再構築中です。しばらくしてからお試しください",
         "unsupported": "この種類のペインは CLI を切り替えられません",
         "gone": "ペインは閉じられています",
+        "unknown-cli": "その CLI はありません",
         "generic": "切り替えが完了しませんでした",
     },
     "ko-KR": {
@@ -189,6 +193,7 @@ REASONS: dict[str, dict[str, str]] = {
         "locked": "pane을 다시 만드는 중입니다. 잠시 후 다시 시도하세요",
         "unsupported": "이 종류의 pane은 CLI를 전환할 수 없습니다",
         "gone": "pane이 닫혔습니다",
+        "unknown-cli": "그런 CLI는 없습니다",
         "generic": "전환이 끝나지 않았습니다",
     },
     "es-ES": {
@@ -202,6 +207,7 @@ REASONS: dict[str, dict[str, str]] = {
         "locked": "el pane se está reconstruyendo; inténtalo en un momento",
         "unsupported": "este tipo de pane no puede cambiar de CLI",
         "gone": "el pane está cerrado",
+        "unknown-cli": "ese CLI no existe",
         "generic": "el cambio no terminó",
     },
     "fr-FR": {
@@ -215,6 +221,7 @@ REASONS: dict[str, dict[str, str]] = {
         "locked": "le pane est en cours de reconstruction ; réessayez dans un instant",
         "unsupported": "ce type de pane ne peut pas changer de CLI",
         "gone": "le pane est fermé",
+        "unknown-cli": "ce CLI n'existe pas",
         "generic": "le changement n'a pas abouti",
     },
     "pt-BR": {
@@ -228,6 +235,7 @@ REASONS: dict[str, dict[str, str]] = {
         "locked": "o pane está sendo reconstruído; tente daqui a pouco",
         "unsupported": "este tipo de pane não pode trocar de CLI",
         "gone": "o pane está fechado",
+        "unknown-cli": "esse CLI não existe",
         "generic": "a troca não terminou",
     },
     "de-DE": {
@@ -241,6 +249,7 @@ REASONS: dict[str, dict[str, str]] = {
         "locked": "der Bereich wird neu aufgebaut; gleich noch einmal versuchen",
         "unsupported": "diese Art Bereich kann das CLI nicht wechseln",
         "gone": "der Bereich ist geschlossen",
+        "unknown-cli": "dieses CLI gibt es nicht",
         "generic": "der Wechsel wurde nicht abgeschlossen",
     },
     "ru-RU": {
@@ -254,6 +263,7 @@ REASONS: dict[str, dict[str, str]] = {
         "locked": "панель пересоздаётся, попробуйте чуть позже",
         "unsupported": "панель такого типа не может сменить CLI",
         "gone": "панель закрыта",
+        "unknown-cli": "такого CLI нет",
         "generic": "переключение не завершилось",
     },
     "vi-VN": {
@@ -267,6 +277,7 @@ REASONS: dict[str, dict[str, str]] = {
         "locked": "pane đang được dựng lại, hãy thử lại sau ít phút",
         "unsupported": "loại pane này không đổi CLI được",
         "gone": "pane đã đóng",
+        "unknown-cli": "không có CLI này",
         "generic": "việc đổi chưa hoàn tất",
     },
 }
@@ -285,6 +296,8 @@ _REASON_OF_CODE = {
     "acp-unsupported": "unsupported",
     "login-pane-input-refused": "unsupported",
     "switch-missing-pane": "gone",
+    "pane-gone": "gone",
+    "unknown-cli": "unknown-cli",
 }
 
 

@@ -14056,6 +14056,7 @@
       "locked": "der Bereich wird neu aufgebaut; gleich noch einmal versuchen",
       "unsupported": "diese Art Bereich kann das CLI nicht wechseln",
       "gone": "der Bereich ist geschlossen",
+      "unknown-cli": "dieses CLI gibt es nicht",
       "generic": "der Wechsel wurde nicht abgeschlossen"
     }
   }

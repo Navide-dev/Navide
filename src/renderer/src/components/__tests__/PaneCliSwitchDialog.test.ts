@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
 import PaneCliSwitchDialog from '../PaneCliSwitchDialog.vue'
+import { cliSwitchReason } from '../../lib/cliSwitchReason'
 
 const t = i18n.global.t
 let mounted: ReturnType<typeof mount> | null = null
@@ -107,5 +108,10 @@ describe('PaneCliSwitchDialog', () => {
     expect(codex.text()).toBe(i18n.global.t('label.agent-not-installed', { label: 'Codex' }))
     expect(mounted.find('[data-agent="aider"]').attributes('aria-checked')).toBe('true')
   })
-})
 
+  it('gives a closed pane and an unknown CLI their own short reason', () => {
+    expect(cliSwitchReason('pane-gone')).toBe(t('paneCliSwitch.reason.gone'))
+    expect(cliSwitchReason('unknown-cli')).toBe(t('paneCliSwitch.reason.unknown-cli'))
+    expect(cliSwitchReason('something-new')).toBe(t('paneCliSwitch.reason.generic'))
+  })
+})

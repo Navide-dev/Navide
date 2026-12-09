@@ -16,6 +16,8 @@ const REASON_OF_CODE: Record<string, string> = {
   'acp-unsupported': 'unsupported',
   'login-pane-input-refused': 'unsupported',
   'switch-missing-pane': 'gone',
+  'pane-gone': 'gone',
+  'unknown-cli': 'unknown-cli',
 }
 
 export function cliSwitchReason(code: string | undefined): string {
