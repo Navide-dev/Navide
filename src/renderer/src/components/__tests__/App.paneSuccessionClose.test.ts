@@ -66,7 +66,7 @@ describe('cli_open_agent resumed in place', () => {
       expect(fn).toContain(field)
     }
     expect(fn).toContain('原地接回沿用原分格的帳號與設定')
-    expect(fn).toContain('const notes = [placement, inPlaceNote].filter(Boolean) as string[]')
+    expect(fn).toContain("gate.advisories = [...(gate.advisories ?? []), `原地接回沿用原分格的帳號與設定")
     expect(fn).toContain('report({ ok: true, paneId, name: childName, advisories })')
   })
 })
