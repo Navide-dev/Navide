@@ -12987,6 +12987,152 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
   }
 }
 
+/** Why an in-place CLI switch did not happen. 'spawn-failed' comes with
+ *  `restored`: whether the old CLI was brought back in the pane. */
+type CliSwitchFailure = 'missing-pane' | 'locked' | 'spawn-failed'
+
+/** ui.pane.setCli: the same pane — slot, name, role, bindings, queued
+ *  messages — on another CLI. A fresh conversation (the old session belongs
+ *  to the old CLI), started with `kickoff`, the handoff the backend wrote.
+ *  The old id keeps reaching the pane (formerPaneIds). When the new CLI does
+ *  not start, the old one is resumed in its place. The caller has checked the
+ *  pane is idle. */
+async function switchPaneCli(
+  paneId: string,
+  opts: { agentKey: string; profileId?: string; kickoff: string; onReplaced?: (newPaneId: string) => void },
+): Promise<{ failure: CliSwitchFailure; restored?: boolean } | undefined> {
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane?.realized) return { failure: 'missing-pane' }
+  const sessionId = paneResumeSessionId(pane)
+  const lockKeys = sessionId ? [paneId, sessionId] : [paneId]
+  const releaseRebuildLock = acquirePaneRebuildLock(rebuildingPanes, lockKeys)
+  if (!releaseRebuildLock) return { failure: 'locked' }
+  const snap = {
+    agentKey: pane.agentKey,
+    customName: pane.customName,
+    nameLocked: pane.nameLocked,
+    autoName: pane.autoName,
+    roleKey: pane.roleKey,
+    stageId: pane.stageId,
+    slotLabel: pane.slotLabel,
+    workspacePath: pane.workspacePath,
+    origin: pane.origin,
+    spawnedBy: pane.spawnedBy,
+    openedById: pane.openedById,
+    routing: pane.routing,
+    runGroupId: pane.runGroupId,
+    sessionHomeId: pane.sessionHomeId,
+    profileId: pane.profileId,
+    model: pane.model,
+    effort: pane.effort,
+    muted: isPaneMuted(paneId),
+  }
+  const common = {
+    customName: snap.customName,
+    nameLocked: snap.nameLocked,
+    autoName: snap.autoName,
+    roleKey: snap.roleKey,
+    stageId: snap.stageId,
+    slotLabel: snap.slotLabel,
+    workspacePath: snap.workspacePath,
+    origin: snap.origin,
+    spawnedBy: snap.spawnedBy,
+    openedById: snap.openedById,
+    routing: snap.routing,
+    runGroupId: snap.runGroupId || undefined,
+    formerPaneIds: [paneId],
+  }
+  try {
+    // The account the pane followed or was pinned to belongs to the old CLI.
+    accountFollow.remove(paneId)
+    try { if (sessionId) localStorage.removeItem(`terminal-scroll:${sessionId}`) } catch {}
+    const queueHold = `cli-switch-hold:${paneId}`
+    messaging.handOverQueue(paneId, queueHold)
+    paneOrderSwaps.begin(paneId, snap.workspacePath)
+    await onKill(paneId, { markRemoved: false, force: true, keepInList: true })
+    let newId: string | null = null
+    try {
+      newId = await spawnOrHandBack((from, to) => messaging.handOverQueue(from, to), queueHold, paneId, () => spawnPane({
+        ...common,
+        agentKey: opts.agentKey,
+        commandOverride: '',
+        isResume: false,
+        kickoffPrompt: opts.kickoff,
+        // The old model belongs to the old CLI: the new one runs on its default.
+        model: '',
+        effort: '',
+        profileId: opts.profileId || undefined,
+        replacePaneId: paneId,
+      }))
+    } catch (err) {
+      console.error('[switchPaneCli] new CLI spawn failed:', err)
+    }
+    let restored = false
+    if (!newId) {
+      // The new CLI did not start: resume the old conversation on the old CLI.
+      // A failed spawn handed the queue back to the old id; park it again.
+      messaging.handOverQueue(paneId, queueHold)
+      const spec = agentSpecs.find((s) => s.agentKey === snap.agentKey)
+      const resumeCmd = sessionId
+        ? buildResumeCommand(snap.agentKey, sessionId, skipFlagFor(snap.agentKey, spec), '', {
+            model: snap.model ?? '',
+            effort: snap.effort ?? '',
+          })
+        : ''
+      newId = await spawnOrHandBack((from, to) => messaging.handOverQueue(from, to), queueHold, paneId, () => spawnPane({
+        ...common,
+        agentKey: snap.agentKey,
+        commandOverride: resumeCmd,
+        isResume: !!resumeCmd,
+        skipRoleInjection: !!resumeCmd,
+        restoreMode: resumeCmd ? 'fresh' : undefined,
+        resumeSessionId: resumeCmd ? sessionId : undefined,
+        sessionHomeId: snap.sessionHomeId,
+        profileId: snap.profileId,
+        model: snap.model,
+        effort: snap.effort,
+        replacePaneId: paneId,
+      }))
+      restored = !!newId
+    }
+    if (!newId) {
+      panes.value = panes.value.filter((p) => p.id !== paneId)
+      setPaneMuted(paneId, false)
+      return { failure: 'spawn-failed', restored: false }
+    }
+    messaging.handOverQueue(queueHold, newId)
+    rekeyLineage(paneId, newId)
+    setPaneMuted(paneId, false)
+    if (snap.muted) setPaneMuted(newId, true)
+    if (!restored) opts.onReplaced?.(newId)
+    const replacement = panes.value.find((p) => p.id === newId)
+    if (snap.origin !== 'pipeline') {
+      await sendQuiet<ProjectPayload>('manual_pane.spawn', {
+        workspace_path: snap.workspacePath,
+        pane_id: newId,
+        previous_pane_id: paneId,
+        agent: restored ? snap.agentKey : opts.agentKey,
+        role: snap.roleKey || '',
+        session_id: restored ? sessionId : (replacement?.pinnedSessionId ?? ''),
+        session_home_id: restored ? (snap.sessionHomeId || '') : '',
+        run_group_id: snap.runGroupId || '',
+        output_log_file: replacement?.outputLogFile ?? '',
+        profile_id: replacement?.profileId ?? '',
+        // Put in place of the old pane on purpose: its jobs follow the switch
+        // rather than a session lineage (see rebind_after_rebuild).
+        succession: !restored,
+      })
+    }
+    if (snap.muted) persistPaneMuted(newId, true)
+    const reorderedDuringSwap = paneOrderSwaps.end(paneId)
+    if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
+    return restored ? { failure: 'spawn-failed', restored: true } : undefined
+  } finally {
+    paneOrderSwaps.cancel(paneId)
+    releaseRebuildLock()
+  }
+}
+
 /** Press this pane's interrupt key. Returns whether the interrupt was issued
  *  at all — false for a cold-restore placeholder, a pane whose session is
  *  gone, a window whose socket is down (useTerminal drops it rather than
@@ -14728,6 +14874,45 @@ registerCommand('ui.pane.setModel', async (args) => {
       return refuse(`restart-${failure}`, `the restart onto the new model did not happen (${failure})`, fallback ? { fallback } : {})
     }
     return fallback ? { ok: true, method: 'restart', paneId, fallback } : { ok: true, method: 'restart', paneId }
+  } finally {
+    modelSwitchingPanes.delete(pane.id)
+  }
+})
+// cli_set_cli / chat /cli / the pane menu: the same pane on another CLI
+// (switchPaneCli). The backend wrote the handoff `kickoff` from the old CLI's
+// log before asking. Idle panes only, the same gate as ui.pane.setModel.
+registerCommand('ui.pane.setCli', async (args) => {
+  const a = (args ?? {}) as { paneId?: string; agentKey?: string; profileId?: string; kickoff?: string }
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.setCli', args))
+  const pane = panes.value.find((p) => p.id === a.paneId)
+  if (!pane) throw unknownPaneIdError('ui.pane.setCli', a.paneId)
+  const agentKey = (a.agentKey ?? '').trim()
+  const refuse = (error_code: string, error: string, extra: Record<string, unknown> = {}) =>
+    ({ ok: false, error, error_code, ...extra })
+  if (!agentKey || !paneAgentSpec(agentKey) || agentKey === TERMINAL_AGENT_KEY) {
+    return refuse('unknown-cli', `unknown CLI "${agentKey}"`)
+  }
+  if (!pane.realized) return refuse('pane-not-open', 'the pane is a restore placeholder; open it first')
+  if (pane.isLogin) return refuse('login-pane-input-refused', SIGN_IN_PANE_INPUT_REFUSAL)
+  if (pane.agentKey === TERMINAL_AGENT_KEY) return refuse('not-agent-pane', 'a terminal pane has no CLI to switch')
+  if (acp.owns(pane.id)) return refuse('acp-unsupported', 'an ACP pane cannot switch its CLI in place')
+  if (pane.remote || pane.sshRemote) return refuse('remote-unsupported', 'a remote pane cannot switch its CLI in place')
+  const hold = paneRefs[pane.id]?.displayStatus === 'awaiting' ? 'awaiting' : messagingHoldKey(pane.id)
+  if (hold !== null) return refuse('pane-busy', `the pane is not idle (${hold}); wait and retry`, { hold })
+  modelSwitchingPanes.add(pane.id)
+  try {
+    let paneId = pane.id
+    const result = await switchPaneCli(pane.id, {
+      agentKey,
+      profileId: (a.profileId ?? '').trim() || undefined,
+      kickoff: a.kickoff ?? '',
+      onReplaced: (id) => { paneId = id },
+    })
+    if (result) {
+      return refuse(`switch-${result.failure}`, `the switch did not happen (${result.failure})`,
+        result.restored === undefined ? {} : { restored: result.restored })
+    }
+    return { ok: true, paneId }
   } finally {
     modelSwitchingPanes.delete(pane.id)
   }

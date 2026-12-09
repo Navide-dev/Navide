@@ -222,12 +222,12 @@ def render(src: HandoffSources, *, full: bool) -> str:
     return scrub("\n".join(lines))
 
 
-def kickoff_section(src: HandoffSources, full_path: str = "") -> str:
-    """The handoff for the new CLI's first message, within KICKOFF_BUDGET."""
+def kickoff_section(src: HandoffSources, full_path: str = "", budget: int = KICKOFF_BUDGET) -> str:
+    """The handoff for the new CLI's first message, within *budget* characters."""
     text = render(src, full=False)
     pointer = f"\n\nThe full handoff is in {full_path}" if full_path else ""
-    if len(text) + len(pointer) > KICKOFF_BUDGET:
-        text = text[: KICKOFF_BUDGET - len(pointer) - 1] + "…"
+    if len(text) + len(pointer) > budget:
+        text = text[: max(0, budget - len(pointer) - 1)] + "…"
     return text + pointer
 
 

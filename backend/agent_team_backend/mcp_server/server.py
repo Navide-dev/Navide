@@ -6890,6 +6890,9 @@ _DEDICATED_CLOSE_ACTIONS = {
     # Typing /model or rebuilding a pane; cli_set_model checks the pane is
     # idle and records the switch, which a raw invoke would skip.
     "ui.pane.setModel": "cli_set_model",
+    # Restarts a pane on another CLI; cli_set_cli writes the handoff from the
+    # old CLI's log first and records the switch, which a raw invoke would skip.
+    "ui.pane.setCli": "cli_set_cli",
     # Rebuilds panes past their busy guard with force; cli_rebuild_pane records
     # the rebuild (and the force) in the Guard audit trail.
     "ui.pane.rebuild": "cli_rebuild_pane",
@@ -6946,6 +6949,8 @@ _UI_INVOKE_SLOW_ACTIONS = frozenset({
     "ui.pane.open",
     # cli_set_model's restart fallback resumes the pane around a new CLI.
     "ui.pane.setModel",
+    # cli_set_cli stops the pane's CLI and starts another in its place.
+    "ui.pane.setCli",
     "ui.pipeline.start",
     "ui.pipeline.next",
     "ui.pipeline.resume",

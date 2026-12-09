@@ -1,0 +1,73 @@
+// @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+// Reads the source like the other App.*.test.ts files: mounting App starts
+// its backend and terminal lifecycles. The handoff itself is tested in
+// backend/tests/test_cli_handoff.py and test_pane_cli_switch.py.
+const appSource = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
+
+function block(start: string, end: string): string {
+  const at = appSource.indexOf(start)
+  expect(at, start).toBeGreaterThan(-1)
+  return appSource.slice(at, appSource.indexOf(end, at))
+}
+
+const action = block("registerCommand('ui.pane.setCli'", '\n})\n')
+const switcher = block('async function switchPaneCli(', '\n}\n')
+
+describe('ui.pane.setCli: the gate', () => {
+  it('refuses what cannot switch before anything is stopped', () => {
+    for (const code of ['unknown-cli', 'pane-not-open', 'login-pane-input-refused', 'not-agent-pane',
+      'acp-unsupported', 'remote-unsupported', 'pane-busy']) {
+      expect(action).toContain(`refuse('${code}'`)
+    }
+    expect(action.indexOf("refuse('pane-busy'")).toBeLessThan(action.indexOf('switchPaneCli('))
+  })
+
+  it('holds queued messages for the whole switch', () => {
+    expect(action).toContain('modelSwitchingPanes.add(pane.id)')
+    expect(action).toContain('modelSwitchingPanes.delete(pane.id)')
+  })
+
+  it('answers with the replacement pane id, or the failure and whether the old CLI came back', () => {
+    expect(action).toContain('onReplaced: (id) => { paneId = id }')
+    expect(action).toContain('return { ok: true, paneId }')
+    expect(action).toContain('{ restored: result.restored }')
+  })
+})
+
+describe('switchPaneCli: the same pane on another CLI', () => {
+  it('keeps the slot, the name and the old id, and parks the queue across the kill', () => {
+    expect(switcher).toContain('replacePaneId: paneId')
+    expect(switcher).toContain('formerPaneIds: [paneId]')
+    expect(switcher).toContain('customName: snap.customName')
+    expect(switcher).toContain('messaging.handOverQueue(paneId, queueHold)')
+    expect(switcher).toContain('messaging.handOverQueue(queueHold, newId)')
+    expect(switcher.indexOf('messaging.handOverQueue(paneId, queueHold)')).toBeLessThan(switcher.indexOf('await onKill('))
+  })
+
+  it('starts the new CLI fresh with the handoff, on its own default model', () => {
+    const fresh = switcher.slice(switcher.indexOf('agentKey: opts.agentKey'), switcher.indexOf('let restored'))
+    expect(fresh).toContain('isResume: false')
+    expect(fresh).toContain('kickoffPrompt: opts.kickoff')
+    expect(fresh).toContain("model: ''")
+    expect(fresh).toContain("effort: ''")
+    expect(fresh).not.toContain('resumeSessionId')
+  })
+
+  it('resumes the old CLI when the new one does not start', () => {
+    const back = switcher.slice(switcher.indexOf('if (!newId) {'), switcher.indexOf('restored = !!newId'))
+    expect(back).toContain('messaging.handOverQueue(paneId, queueHold)')
+    expect(back).toContain('agentKey: snap.agentKey')
+    expect(back).toContain('buildResumeCommand(snap.agentKey, sessionId')
+    expect(back).toContain('resumeSessionId: resumeCmd ? sessionId : undefined')
+  })
+
+  it('records the switch so schedules follow it', () => {
+    expect(switcher).toContain("sendQuiet<ProjectPayload>('manual_pane.spawn'")
+    expect(switcher).toContain('succession: !restored')
+    expect(switcher).toContain('agent: restored ? snap.agentKey : opts.agentKey')
+  })
+})

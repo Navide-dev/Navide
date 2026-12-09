@@ -58,6 +58,7 @@ export const UI_ACTION_SPECS: Readonly<Record<string, UiActionSpec>> = {
   'ui.pane.rescueScan': { args: '{workspacePath?}', summary: 'List the panes of this window that have stopped, and why' },
   'ui.pane.rename': { args: '{paneId, name}', summary: "Rename a CLI pane's title and messaging handle", dedicatedTool: 'cli_rename_pane' },
   'ui.pane.setModel': { args: '{paneId, model, effort?}', summary: "Switch a running pane's model", dedicatedTool: 'cli_set_model' },
+  'ui.pane.setCli': { args: '{paneId, agentKey, profileId?, kickoff}', summary: 'Switch a running pane to another CLI in place', dedicatedTool: 'cli_set_cli' },
   'ui.pane.sendKeys': { args: '{paneId, answer, expected?}', summary: "Answer a pane's prompt", humanOnly: true },
   'ui.pipeline.abort': { summary: 'Abort the run in progress' },
   'ui.pipeline.gate_pass': { args: '{nodeId?}', summary: 'Pass the gate the run is waiting on' },
