@@ -1644,6 +1644,32 @@ def test_the_windows_helper_prints_the_key(tmp_path: Path) -> None:
     assert output.stdout == ANTHROPIC_KEY
 
 
+def test_the_account_dir_settings_drop_the_users_credential_env(tmp_path: Path) -> None:
+    vault = CredentialVault(root=tmp_path / "root", real_home=tmp_path / "home", platform="linux")
+    (tmp_path / "home" / ".claude").mkdir(parents=True)
+    fake = "fake-" + "token-" + "0" * 8
+    user_env = {
+        "ANTHROPIC_AUTH_TOKEN": fake,
+        "ANTHROPIC_API_KEY": fake,
+        "CLAUDE_CODE_OAUTH_TOKEN": fake,
+        "ANTHROPIC_BASE_URL": "https://gateway.example",
+        "OTHER": "1",
+    }
+    (tmp_path / "home" / ".claude" / "settings.json").write_text(
+        json.dumps({"env": user_env, "theme": "dark"}), encoding="utf-8"
+    )
+    directory = tmp_path / "acct"
+    directory.mkdir()
+
+    ak.write_account_dir_settings(vault, directory, "abc")
+
+    settings = json.loads((directory / "settings.json").read_text(encoding="utf-8"))
+    assert settings["env"] == {"ANTHROPIC_BASE_URL": "https://gateway.example", "OTHER": "1"}
+    assert settings["theme"] == "dark"
+    assert settings["apiKeyHelper"]
+    assert fake not in (directory / "settings.json").read_text(encoding="utf-8")
+
+
 def test_store_check_says_a_key_can_be_saved_and_leaves_nothing(
     store: CliProfilesStore, vault: CredentialVault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
