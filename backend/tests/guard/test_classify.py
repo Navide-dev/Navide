@@ -538,6 +538,40 @@ def test_prompt_text_tool_call_wrapper_and_paths():
     assert classify_prompt_text("$ git push -f origin main", workspace=WS).level == "critical"
 
 
+AWS_WS = "/home/tester/.aws"
+QUESTION_MENU = """\
+☐ Scope
+
+Which tests should run?
+
+❯ 1. Only the changed ones
+  2. The whole suite
+{footer}
+"""
+
+
+@pytest.mark.parametrize("footer", [
+    "Enter to select · ↑/↓ to navigate · Esc to cancel",
+    "Enter to select · Tab/Arrow keys to navigate · Esc to cancel",
+])
+@pytest.mark.parametrize("workspace", [WS, AWS_WS, "/home/tester/.ssh"])
+def test_prompt_text_key_hint_footer_is_not_a_path(footer, workspace):
+    # "↑/↓" resolved under a workspace in ~/.aws read as ~/.aws/↑/↓.
+    assert classify_prompt_text(QUESTION_MENU.format(footer=footer), workspace=workspace).level == "normal"
+
+
+@pytest.mark.parametrize("cmd", ["cat ~/.aws/credentials", "cat ./credentials", "cat sso/cache/token.json"])
+def test_prompt_text_credential_read_still_critical_in_a_credential_workspace(cmd):
+    v = classify_prompt_text(CLAUDE_PROMPT.format(cmd=cmd), workspace=AWS_WS)
+    assert v.level == "critical" and "credential-access" in v.rule_ids
+
+
+def test_prompt_text_footer_with_a_command_is_still_screened():
+    # Only a line made of key hints alone is skipped.
+    text = QUESTION_MENU.format(footer="Enter to select · cat ~/.aws/credentials")
+    assert classify_prompt_text(text, workspace=WS).level == "critical"
+
+
 # ---------------------------------------------------------------- Windows paths
 # Runs on every OS: the classifier is switched to its Windows path semantics
 # with a Windows home, so these cases guard the Windows rules on macOS/Linux

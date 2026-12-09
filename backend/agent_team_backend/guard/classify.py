@@ -2205,6 +2205,19 @@ def _check_search(acc: _Acc, name: str, tool_input: dict, ctx: _Ctx) -> None:
 
 _TOOL_CALL_RE = re.compile(r"\b[A-Z][A-Za-z]*\((.+)\)\s*$")
 _BOX_CHARS = "│┃║|╭╮╰╯─━═>❯›•●○◯▸▶*⎿ \t"
+#: One segment of a widget's key-hint footer ("Enter to select", "↑/↓ to
+#: navigate"): a key name, "to", then words only, so no path or command fits.
+_KEY_HINT_RE = re.compile(
+    r"(?:enter|esc|space|tab|shift\+tab|ctrl\+[a-z]|↑/↓|←/→|tab/arrow keys)\s+to\s+[a-z][a-z ]*",
+    re.IGNORECASE,
+)
+
+
+def _is_key_hint_line(line: str) -> bool:
+    """A footer such as "Enter to select · ↑/↓ to navigate · Esc to cancel":
+    its "↑/↓" or "Tab/Arrow" would otherwise resolve as a path under the
+    workspace, and under ~/.aws that reads as a credential store."""
+    return all(_KEY_HINT_RE.fullmatch(seg.strip()) for seg in line.split("·"))
 
 
 def classify_prompt_text(text: str, *, workspace: str, protected_branches: frozenset[str] | None = None) -> Verdict:
@@ -2219,7 +2232,7 @@ def classify_prompt_text(text: str, *, workspace: str, protected_branches: froze
     ctx = _ctx(workspace, workspace, protected_branches)
     for raw_line in (text or "").splitlines():
         line = raw_line.strip().strip(_BOX_CHARS).strip()
-        if not line:
+        if not line or _is_key_hint_line(line):
             continue
         if line.startswith("$ "):
             line = line[2:]
