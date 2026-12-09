@@ -114,3 +114,29 @@ async def test_a_real_turn_is_recorded(monkeypatch: pytest.MonkeyPatch, tmp_path
         assert session.turns == [{"prompt": "hi", "prompt_full": "hi", "reply": "Hello, world", "steps": []}]
     finally:
         await svc.kill_all()
+
+
+async def test_a_load_replay_records_no_turn(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # session/load replays the earlier history as session/update: none of it
+    # is a turn of this pane, so the handoff record holds only the new turn.
+    monkeypatch.setattr(pty_registry, "register", lambda pid, argv: None)
+    monkeypatch.setattr(pty_registry, "unregister", lambda pid: None)
+
+    async def emit(_event: dict) -> None:
+        return None
+
+    svc = AcpSessionService(emit=emit)
+    try:
+        session = await svc.create(pane_id="p1", agent_key="fake",
+                                   argv=[sys.executable, str(FAKE_AGENT), "reply"], cwd=str(tmp_path),
+                                   load_session_id="s-1")
+        assert session.resumed == "load"
+        assert session.turns == []
+        await svc.prompt(session.id, "hi")
+        deadline = time.monotonic() + 10
+        while not (session.turns and session.turns[-1]["reply"]) or session.state != "idle":
+            assert time.monotonic() < deadline, "turn not recorded in time"
+            await asyncio.sleep(0.01)
+        assert session.turns == [{"prompt": "hi", "prompt_full": "hi", "reply": "Hello, world", "steps": []}]
+    finally:
+        await svc.kill_all()
