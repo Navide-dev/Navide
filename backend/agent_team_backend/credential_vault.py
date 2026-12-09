@@ -189,6 +189,10 @@ CLAUDE_SHARED_ENTRIES: tuple[tuple[str, bool], ...] = (
     ("keybindings.json", False),
 )
 _CLAUDE_ALWAYS_SHARED = frozenset({"projects", "settings.json"})
+# Present in a signed-in account dir whose settings.json is Navide's copy of
+# the user's with env credentials left out (see prepare_account_dir), so the
+# copy is replaced by the link again once the user's file no longer needs it.
+_ENV_STRIPPED_SETTINGS_MARKER = ".navide-settings-copy"
 # Shared files the CLI only appends to: two copies that drifted apart are
 # merged line by line instead of one replacing the other.
 _CLAUDE_APPEND_ONLY = frozenset({"history.jsonl"})
@@ -1958,16 +1962,38 @@ class CredentialVault:
         secret_files.make_private_dir(directory)
         real = self._real_home / ".claude"
         api_key = self.is_api_key_slot("claude", slot_id)
+        from . import api_key_accounts
+
+        # A credential in the user's settings env (ANTHROPIC_AUTH_TOKEN, ...)
+        # would outrank this account's own sign-in once Claude Code loads it,
+        # so a signed-in account dir then gets a copy without it instead of
+        # the link. With no such entry the link stays, as it always was.
+        stripped: dict | None = None
+        if not api_key:
+            user_settings, carried = api_key_accounts.user_settings_without_env_credentials(self)
+            stripped = user_settings if carried else None
+        marker = directory / _ENV_STRIPPED_SETTINGS_MARKER
+        if not api_key and stripped is None and marker.exists():
+            # Navide's copy, no longer needed: drop it so the link below
+            # replaces it rather than migrating it into the real home.
+            settings_copy = directory / "settings.json"
+            if not _is_link(settings_copy):
+                settings_copy.unlink(missing_ok=True)
+            marker.unlink(missing_ok=True)
         for name, is_dir in CLAUDE_SHARED_ENTRIES:
-            if api_key and name == "settings.json":
-                continue  # Its own copy names the key's helper.
+            if (api_key or stripped is not None) and name == "settings.json":
+                continue  # Its own copy names the key's helper, or leaves the env credentials out.
             target = real / name
             if name in _CLAUDE_ALWAYS_SHARED or target.exists() or target.is_symlink():
                 self._link_shared(directory / name, target, is_dir=is_dir)
         if api_key:
-            from . import api_key_accounts
-
             api_key_accounts.write_account_dir_settings(self, directory, slot_id)
+        elif stripped is not None:
+            settings_copy = directory / "settings.json"
+            if _is_link(settings_copy):
+                settings_copy.unlink()
+            secret_files.write_private_plain(settings_copy, json.dumps(stripped, indent=2).encode("utf-8"))
+            secret_files.write_private_plain(marker, b"")
         self._seed_account_dir_config(directory)
         return directory
 
@@ -2434,9 +2460,10 @@ class CredentialVault:
         directory = self.account_dir_path(slot_id)
         api_key = self.is_api_key_slot("claude", slot_id)
         real = self._real_home / ".claude"
+        own_settings = api_key or (directory / _ENV_STRIPPED_SETTINGS_MARKER).exists()
         return [
             name for name in sorted(_CLAUDE_ALWAYS_SHARED)
-            if not (api_key and name == "settings.json") and not _shares(directory / name, real / name)
+            if not (own_settings and name == "settings.json") and not _shares(directory / name, real / name)
         ]
 
     # ---- one-time promotion of legacy profile-home credentials ----
