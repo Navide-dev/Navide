@@ -387,6 +387,12 @@ export function hasReplyRoute(ev: { origin?: string; from_pane_id?: string; from
   return !!ev.from_pane_id || isExternalDelivery(ev)
 }
 
+/** Added to a message revived after an App restart (useAgentMessaging
+ *  requeueRestored): its `queued` status may have been written before the
+ *  delivery that already happened was, so it may be a second copy. */
+export const RESTORED_DELIVERY_NOTE =
+  '（Navide：這則訊息在 App 重開前排隊中，可能已經送達過一次；請先確認是否已處理，避免重複執行）'
+
 /** The reply hint for a sender hasReplyRoute() says no MSG block can reach. */
 export const LAST_OUTPUT_REPLY_HINT =
   '（呼叫方沒有回信管道，不要用 MSG 區塊回覆：直接把回覆輸出在這個回合的最後；呼叫方會讀取你的最後輸出）'
@@ -475,12 +481,14 @@ export function neutralizeExternalBoundary(content: string): string {
 export function renderEnvelope(
   sender: string,
   content: string,
-  opts: { includeReplyHint?: boolean; correlationId?: string; external?: boolean; noReplyRoute?: boolean } = {},
+  opts: { includeReplyHint?: boolean; correlationId?: string; external?: boolean; noReplyRoute?: boolean; restored?: boolean } = {},
 ): string {
   const body = sanitizeMessageContent(content)
   const lines = opts.external
     ? [`${MSG_ENVELOPE_PREFIX} ${sender}`, EXTERNAL_CONTENT_START, neutralizeExternalBoundary(body), EXTERNAL_CONTENT_END]
     : [`${MSG_ENVELOPE_PREFIX} ${sender}`, body]
+  // Outside the fence: Navide's own word, not the sender's.
+  if (opts.restored) lines.push(RESTORED_DELIVERY_NOTE)
   if (opts.includeReplyHint !== false && opts.noReplyRoute) {
     lines.push(lastOutputReplyHint(opts.correlationId))
   } else if (opts.includeReplyHint !== false) {

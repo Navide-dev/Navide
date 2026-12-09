@@ -7,7 +7,6 @@ import {
   holdToEnglish,
   defaultMessagingName,
   isChannelTarget,
-  isExternalDelivery,
   isQualifiedTarget,
   normalizeMessagingName,
   uniqueMessagingName,
@@ -163,6 +162,10 @@ export interface AgentMessage {
    *  did not cross a workspace boundary, so the log shows no cross-workspace
    *  badge for it. */
   sameWorkspace?: boolean
+  /** How a routed message's envelope was fenced: `routed` plus `external` and
+   *  `no-reply-route` as they applied. Persisted (`envelope_flags`) so a row
+   *  revived after an App restart gets the same envelope; see requeueRestored. */
+  envelopeFlags?: string
 }
 
 /** A log row as the backend store holds it (snake_case DB columns; `from`/`to`
@@ -192,6 +195,8 @@ export interface PersistedMessageRow {
    *  when the row was first written (agent_msg.log_append). Read only to tell
    *  which restored rows belong to this window's panes; see hydrateLog(). */
   recipient_workspace?: string
+  /** See AgentMessage.envelopeFlags. */
+  envelope_flags?: string
 }
 
 /** A status patch for an already-persisted row. */
@@ -525,6 +530,7 @@ function toPersistedRow(m: AgentMessage): PersistedMessageRow {
     kind: m.kind,
     reply_to: m.inReplyTo,
     correlation_id: m.correlationId,
+    envelope_flags: m.envelopeFlags,
   }
 }
 
@@ -549,6 +555,7 @@ function fromPersistedRow(row: PersistedMessageRow): AgentMessage {
   if (row.kind === 'notice' || row.kind === 'fallback' || row.kind === 'ack') m.kind = row.kind
   if (row.reply_to) m.inReplyTo = row.reply_to
   if (row.correlation_id) m.correlationId = row.correlation_id
+  if (row.envelope_flags) m.envelopeFlags = row.envelope_flags
   return m
 }
 
@@ -970,7 +977,7 @@ function pushLog(m: AgentMessage): void {
  * and persisting `failed` over it would corrupt that window's log. A later
  * hydrate simply re-coerces.
  *
- * A row left `queued` (never started) whose recipient belonged to one of THIS
+ * A row left `queued` whose recipient belonged to one of THIS
  * window's workspaces is the exception: one project lives in one window, so no
  * other window can be delivering it, and an App restart must not lose what was
  * waiting for a pane (the IDA commander's 18 queued messages). It is revived
@@ -1031,26 +1038,34 @@ function reviveRestored(paneId: string): void {
   }
 }
 
-/** Rebuild the envelope of a restored row and queue it. A row the backend
- *  routed (it carries the sender's msg_key) is reported back under that key.
- *  How it was fenced was not stored, so a sender that is not a pane of this
- *  window is treated as external content: a chat message must never come back
- *  unfenced, and fencing a pane in another workspace costs nothing. */
+/** Rebuild the envelope of a restored row and queue it.
+ *
+ *  `queued` does not prove the message never went in: status writes are
+ *  batched (200 ms), held in memory while the backend is away, and not awaited
+ *  on exit. So the envelope says it may be a second copy. A routed row (it
+ *  carries the sender's msg_key) is reported back under that key and fenced
+ *  as it was the first time; a row from before that was stored is fenced as
+ *  external content, never trusted. A plain terminal is never typed into
+ *  again: whether a command was a prefill, and whether Guard refused it, was
+ *  not stored, and a shell runs whatever reaches it.
+ *
+ *  Messages that reach the pane between the restart and the snapshot's arrival
+ *  are already queued, so the revived ones go in after them. */
 function requeueRestored(paneId: string, m: AgentMessage): void {
-  const toTerminal = agentByPane.get(paneId) === TERMINAL_AGENT_KEY
+  if (agentByPane.get(paneId) === TERMINAL_AGENT_KEY) return
   const msgKey = m.correlationId
-  const external = isExternalDelivery({ from_display: m.from }) || !paneByName.has(m.from)
-  // A shell runs what it is typed: only a command one of this window's own
-  // panes queued may be typed again.
-  if (toTerminal && (m.kind || (msgKey && external))) return
+  const flags = (m.envelopeFlags ?? '').split(' ')
+  const known = flags.includes('routed')
+  const external = msgKey ? (known ? flags.includes('external') : true) : false
+  const noReplyRoute = !!msgKey && known && flags.includes('no-reply-route')
   m.status = 'queued'
   delete m.reason
   const correlationId = msgKey ?? m.uid
   envelopes.set(
     m.id,
-    toTerminal || m.kind === 'notice'
+    m.kind === 'notice'
       ? m.content
-      : renderEnvelope(m.from, m.content, { correlationId, external: msgKey ? external : false }),
+      : renderEnvelope(m.from, m.content, { correlationId, external, noReplyRoute, restored: true }),
   )
   correlations.set(correlationId, { id: m.id, sentAt: m.createdAt })
   if (msgKey) {
@@ -1443,6 +1458,8 @@ function acceptRemoteMessage(args: {
     correlationId: args.msgKey,
   }
   if (args.kind === 'ack') msg.kind = 'ack'
+  msg.envelopeFlags = ['routed', args.external && 'external', args.noReplyRoute && 'no-reply-route']
+    .filter(Boolean).join(' ')
   stampAgents(msg, args.fromAgent, agentByPane.get(args.targetPaneId))
   if (args.replyTo) linkReply(msg, args.replyTo)
   pushLog(msg)
