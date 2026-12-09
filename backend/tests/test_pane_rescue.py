@@ -52,7 +52,7 @@ def test_every_rescue_is_kept_and_read_back_newest_first(tmp_path):
     path = tmp_path / pane_rescue.LOG_NAME
     if os.name != "nt":  # NTFS has no mode bits
         assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
-    assert json.loads(path.read_text().splitlines()[0])["name"] == "發版準備-0255-續"
+    assert json.loads(path.read_text(encoding="utf-8").splitlines()[0])["name"] == "發版準備-0255-續"
 
 
 def test_recent_filters_by_workspace():
