@@ -118,8 +118,8 @@ export function registerVersionSwitchIpc(options: {
       writeAndLaunchScript(job, {
         platform: platformId(),
         tmpRoot: tmpdir(),
-        spawnDetached: (command, args) => {
-          const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true })
+        spawnScript: (command, args, spawnOptions) => {
+          const child = spawn(command, args, spawnOptions)
           child.unref()
         },
       })
