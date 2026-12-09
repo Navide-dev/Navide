@@ -74,6 +74,9 @@ _HOOK_EVENTS: dict[str, str] = {
     # auth failure). Without it a pane at the limit menu never ends its turn
     # for the backend, and an account switch waits on it as if it were busy.
     "StopFailure": "stop_failure",
+    # Reported so a pane whose CLI changed its session id (/clear, compaction,
+    # a resume) claims the new id by its spawn token — see app.cli_hook.
+    "SessionStart": "session_start",
 }
 
 #: The three events written only for a Claude Code that knows all of them. A
@@ -636,8 +639,8 @@ def install_hooks(
         if ours:
             cleaned.append({"hooks": ours})
             added += 1
-        # An event we contribute nothing to (SessionStart with the rewake
-        # channel off) must not leave an empty wrapper behind, and must not
+        # An event we contribute nothing to (one skipped or gated off) must
+        # not leave an empty wrapper behind, and must not
         # keep a key we are the only reason for.
         if cleaned:
             hooks_section[event_name] = cleaned

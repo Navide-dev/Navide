@@ -118,17 +118,22 @@ def test_the_pane_file_leaves_out_the_hooks_the_user_removed(homes, tmp_path) ->
     assert "Notification" not in hooks["hooks"]
 
 
+def _has_rewake(hooks: dict) -> bool:
+    """Whether SessionStart carries the rewake waiter (its signal hook is always there)."""
+    return any(h.get("asyncRewake") for e in hooks.get("SessionStart", []) for h in e.get("hooks", []))
+
+
 def test_the_pane_file_follows_the_push_channel_switch(homes, tmp_path, monkeypatch) -> None:
     port = str(homes["port"])
     claude_hooks.prepare_pane_settings(port, frozenset())
-    assert "SessionStart" in json.loads(claude_hooks.pane_settings_path().read_text(encoding="utf-8"))["hooks"]
+    assert _has_rewake(json.loads(claude_hooks.pane_settings_path().read_text(encoding="utf-8"))["hooks"])
 
     monkeypatch.setattr(claude_hooks, "_rewake_wanted", lambda: False)
     claude_hooks.prepare_pane_settings(port, frozenset())
 
     hooks = json.loads(claude_hooks.pane_settings_path().read_text(encoding="utf-8"))
     assert hooks == _phase2_hooks(tmp_path, port)
-    assert "SessionStart" not in hooks["hooks"]
+    assert not _has_rewake(hooks["hooks"])
 
 
 def test_rewriting_the_pane_file_leaves_nothing_else_behind(homes) -> None:
@@ -174,7 +179,7 @@ def test_the_push_channel_switch_refreshes_the_pane_file_not_the_shared_one(
 
     assert _tree(homes["home"]) == before
     hooks = json.loads(claude_hooks.pane_settings_path().read_text(encoding="utf-8"))["hooks"]
-    assert "SessionStart" not in hooks
+    assert not _has_rewake(hooks)
     assert convenience_wiring.pane_carries_hooks("claude")
 
 
@@ -197,7 +202,7 @@ def test_the_windows_version_probe_refreshes_the_pane_file_not_the_shared_one(
     claude_hooks._refresh_claude_version(port)
 
     assert _tree(homes["home"]) == before
-    assert "SessionStart" not in json.loads(claude_hooks.pane_settings_path().read_text(encoding="utf-8"))["hooks"]
+    assert not _has_rewake(json.loads(claude_hooks.pane_settings_path().read_text(encoding="utf-8"))["hooks"])
 
 
 def test_the_backend_registers_claude_as_a_carrier_before_installing_hooks() -> None:

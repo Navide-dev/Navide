@@ -1764,6 +1764,12 @@ async def _publish_bound_session(bound: Any, vendor: str, session_id: str, cwd: 
     }))
 
 
+#: SessionStart sources that mean the CLI already running in the pane moved to a
+#: new session id. Seen in the transcripts of both 2026-12-09 rotations
+#: (resume after /login, compact); clear is /clear.
+_ROTATED_SESSION_SOURCES = frozenset({"resume", "compact", "clear"})
+
+
 async def _claim_session_by_token(
     vendor: str, request: Request, session_id: str, payload: dict[str, Any],
 ) -> tuple[str, str]:
@@ -1777,6 +1783,12 @@ async def _claim_session_by_token(
     belongs to another one."""
     pane_id = _pane_for_guard_token(request.headers.get(guard_hooks.PANE_TOKEN_HEADER, ""))
     if not pane_id or not session_id:
+        return "", ""
+    if payload.get("hook_event_name") != "SessionStart" or payload.get("source") not in _ROTATED_SESSION_SOURCES:
+        # Every process in the pane inherits its token, a `claude -p` the agent
+        # runs included: its session starts fresh ("startup") and never fires
+        # another hook first. Only the pane's own CLI moving on to a new id
+        # starts one this way (2026-12-09 review).
         return "", ""
     transcript = payload.get("transcript_path")
     bound = attribution.claim_session_for_pane(
@@ -4419,6 +4431,13 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     if not isinstance(payload, dict):
         payload = {}
 
+    if event_kind == "session_start":
+        # Not a turn event: only a claude pane's changed session id is taken here.
+        session_id = str(payload.get("session_id") or "")
+        if vendor == "claude" and session_id and attribution.pane_for_session(session_id)[0] is None:
+            await _claim_session_by_token(vendor, request, session_id, payload)
+        return {"ok": True}
+
     # Map the CLI's lifecycle to our two event_type buckets. subagent_stop
     # joins agent_active rather than earning a third bucket: a subagent
     # finishing means the main agent is about to pick its work back up, which
@@ -4460,10 +4479,6 @@ async def cli_hook(vendor: str, request: Request) -> Any:
         pane_id = _pane_for_guard_token(request.headers.get(guard_hooks.PANE_TOKEN_HEADER, ""))
         pane = agent_messaging.current(pane_id) if pane_id else None
         ws_path = pane.workspace_path if pane is not None else ws_path
-    elif not pane_id and vendor == "claude":
-        # A session id that changed under a live pane: its hooks carry the
-        # pane's spawn token, which claims the new id for it.
-        pane_id, ws_path = await _claim_session_by_token(vendor, request, session_id, payload)
     # Background-subagent bookkeeping: Task in on PreToolUse, out on
     # SubagentStop. The frontend loop reads the resulting count to tell a turn
     # that ended DONE from one that ended to WAIT — see subagent_tracker.
@@ -4680,8 +4695,8 @@ async def claude_rewake_hook(request: Request) -> Response:
     session_id = str((payload or {}).get("session_id") or "") if isinstance(payload, dict) else ""
     pane_id = ""
     if session_id and attribution.pane_for_session(session_id)[0] is None:
-        # SessionStart after /clear or /login names a session no pane has claimed:
-        # the spawn token claims it for the pane the hook fired in.
+        # SessionStart after /clear, /login or a compaction names a session no pane
+        # has claimed: the spawn token claims it for the pane the hook fired in.
         pane_id, _ = await _claim_session_by_token("claude", request, session_id, payload)
     if session_id and not pane_id:
         pane_id = await _rewake_pane_id(session_id)

@@ -1754,6 +1754,10 @@ class ChannelManager:
             return {"ok": True}
         self.mirror.rename_pane(from_pane_id, to_pane_id)
         self._drop_held(from_pane_id)
+        # The pane's last event goes with it: under the new id the run would read none
+        # and tell the chat the pane fell silent.
+        if (last := self._last_event.pop(from_pane_id, None)) is not None:
+            self._last_event[to_pane_id] = last
         pending = self._pending.pop(from_pane_id, None)
         if pending is not None:
             if pending.task:
@@ -5490,7 +5494,8 @@ class ChannelManager:
             if not pending.limit_noticed and now >= pending.next_limit_probe:
                 pending.next_limit_probe = now + LIMIT_PROBE_EVERY_S
                 await self._check_usage_limit(adapter, pane_id, pending)
-            if (not pending.silence_noticed and pending.armed_at is not None
+            # A pane at the usage-limit menu is silent by nature, and the chat was told why.
+            if (not pending.silence_noticed and not pending.limit_noticed and pending.armed_at is not None
                     and now - pending.armed_at >= SILENT_PANE_NOTICE_S
                     and self._last_event.get(pane_id, float("-inf")) < pending.armed_at):
                 pending.silence_noticed = True

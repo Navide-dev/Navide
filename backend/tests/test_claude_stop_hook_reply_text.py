@@ -128,3 +128,41 @@ def test_the_walk_back_crosses_a_turn_end_written_in_two_lines(tmp_path: Path) -
         encoding="utf-8",
     )
     assert earlier_turn_msgs(path, "standing by") == ""
+
+
+def test_the_logs_two_line_turn_end_gives_the_held_blocks_to_the_half_with_words(tmp_path: Path) -> None:
+    """Review 2026-12-09: the textless end_turn took the held MSG and the end_turn
+    with the words came without it: [('', True), ('standing by', False)]."""
+    path = tmp_path / "s.jsonl"
+    path.write_text(
+        _prompt("are you back?")
+        + _line("tool_use", {"type": "text", "text": _EARLY_MSG})
+        + _line("end_turn", {"type": "thinking", "thinking": "..."})
+        + _line("end_turn", {"type": "text", "text": "standing by"}),
+        encoding="utf-8",
+    )
+    ends = [e for e in ClaudeLogReader().parse_activity(path, set()) if e.event_type == "turn_complete"]
+    assert [(e.text, e.turn_msgs) for e in ends] == [("", ""), ("standing by", _EARLY_MSG)]
+
+
+def test_a_stop_hook_never_brings_back_an_interrupted_turns_blocks(tmp_path: Path) -> None:
+    """Review 2026-12-09: the walk back went past the prompt the turn started from,
+    to an interrupted turn's MSG block; parse_activity drops it at that prompt."""
+    from agent_team_backend.cli_vendors.claude import earlier_turn_msgs
+
+    interrupt = json.dumps({
+        "type": "user", "timestamp": "2026-12-09T02:37:00Z", "cwd": "/ws", "sessionId": "s",
+        "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]},
+    }) + "\n"
+    for between in (interrupt + _prompt("never mind, are you back?"), _prompt("never mind, are you back?")):
+        path = tmp_path / "s.jsonl"
+        path.write_text(
+            _prompt("an earlier question")
+            + _line("tool_use", {"type": "text", "text": "---MSG-START--- to: telegram:alice\nSTALE\n---MSG-END---"})
+            + between
+            + _line("end_turn", {"type": "text", "text": "standing by"}),
+            encoding="utf-8",
+        )
+        assert earlier_turn_msgs(path, "standing by") == ""
+        reader_ends = [e for e in ClaudeLogReader().parse_activity(path, set()) if e.event_type == "turn_complete"]
+        assert [e.turn_msgs for e in reader_ends] == [""]

@@ -460,8 +460,9 @@ def test_switching_the_channel_off_installs_no_waiter(tmp_path, monkeypatch) -> 
         push_delivery.set_disabled_reader(None)
 
     assert _rewake_hooks(hooks, "Stop") == []
-    # Nothing of ours is left on an event we contribute nothing else to.
-    assert "SessionStart" not in hooks
+    # SessionStart keeps only its signal hook (a rotated session id is claimed there).
+    assert _rewake_hooks(hooks, "SessionStart") == []
+    assert _signal_hooks(hooks, "SessionStart")
     # The signal hooks are untouched: they feed activity detection, which has
     # nothing to do with push delivery.
     assert _signal_hooks(hooks, "Stop")
@@ -479,7 +480,7 @@ def test_switching_the_channel_off_removes_a_waiter_already_installed(tmp_path) 
         push_delivery.set_disabled_reader(None)
     hooks = json.loads(settings.read_text(encoding="utf-8"))["hooks"]
     assert _rewake_hooks(hooks, "Stop") == []
-    assert "SessionStart" not in hooks
+    assert _rewake_hooks(hooks, "SessionStart") == []
 
     # ...and the next run puts it back, which is how switching the channel on
     # again restores it (see the ws-handler test that re-runs this installer).
@@ -505,7 +506,8 @@ def test_a_users_own_session_start_hook_survives_the_channel_being_off(
         push_delivery.set_disabled_reader(None)
     hooks = json.loads(settings.read_text(encoding="utf-8"))["hooks"]
     commands = [h["command"] for entry in hooks["SessionStart"] for h in entry.get("hooks", [])]
-    assert commands == ["mine"]
+    assert commands[0] == "mine"
+    assert all("kind=session_start" in c for c in commands[1:])  # our signal hook only
 
 
 def test_an_unreadable_switch_leaves_the_waiter_installed(tmp_path) -> None:
@@ -564,8 +566,14 @@ def test_the_waiter_claims_a_session_id_that_changed_under_its_pane(
     monkeypatch.setattr(app_module, "_REWAKE_ATTRIBUTION_WAIT_S", 0.0)
     monkeypatch.setattr(push_delivery, "HOOK_WAIT_S", 0.05)
 
+    # A `claude -p` in the pane (fresh start) and a plain Stop claim nothing.
+    for body in ({"hook_event_name": "SessionStart", "source": "startup"}, {"hook_event_name": "Stop"}):
+        client.post(_url(), headers={**_auth(), guard_hooks.PANE_TOKEN_HEADER: "tok"},
+                    json={"session_id": "new-sid", **body})
+        assert fresh.pane_for_session("new-sid") == (None, None, None)
+
     resp = client.post(_url(), headers={**_auth(), guard_hooks.PANE_TOKEN_HEADER: "tok"},
-                       json={"session_id": "new-sid"})
+                       json={"session_id": "new-sid", "hook_event_name": "SessionStart", "source": "clear"})
 
     assert resp.status_code == 200
     assert fresh.pane_for_session("new-sid")[0] == "pw"

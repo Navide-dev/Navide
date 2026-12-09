@@ -104,7 +104,8 @@ def earlier_turn_msgs(path: Path, final_text: str) -> str:
     For a Stop hook, which carries only the turn's final message: an MSG block
     written earlier in the same turn (the agent said more afterwards) would
     otherwise never reach its chat. Walks back from the end to the previous
-    turn's end (an end_turn or API-error record); the final message is left out
+    turn's end (an end_turn or API-error record) or to the prompt or interrupt the
+    turn started from (parse_activity's own boundary); the final message is left out
     by its text, whether or not it has been written yet. Reads at most
     EARLIER_TURN_MSGS_MAX_BYTES; "" on any read error."""
     try:
@@ -131,6 +132,8 @@ def earlier_turn_msgs(path: Path, final_text: str) -> str:
             continue
         if not isinstance(rec, dict):
             continue
+        if _opens_new_turn(rec):
+            break  # the prompt (or interrupt) this turn started from, as parse_activity
         if rec.get("type") == "system" and rec.get("subtype") in ("stop_hook_summary", "turn_duration"):
             if skipped_final or found:
                 break  # Claude Code's own record of the previous turn's end
@@ -150,6 +153,20 @@ def earlier_turn_msgs(path: Path, final_text: str) -> str:
         if MSG_START_MARK in text:
             found.append(text)
     return "\n\n".join(reversed(found))
+
+
+def _opens_new_turn(rec: dict) -> bool:
+    """A user record that starts a new turn, or an interrupt that ended one: where
+    parse_activity drops the MSG messages it held for ``turn_msgs``."""
+    if rec.get("type") != "user" or rec.get("isCompactSummary") or rec.get("isMeta"):
+        return False
+    msg = rec.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if isinstance(content, str) and user_prompt_text(content):
+        return True
+    if _has_pasted_images(content) and user_prompt_text(join_text_blocks(content, "text")):
+        return True
+    return _is_interrupt_record(content)
 
 
 def _assistant_entries(msg: dict) -> list[dict]:
@@ -930,10 +947,14 @@ class ClaudeLogReader(LogReader):
                                 cwd=cwd, session_id=session_id, file_path=str(path),
                                 dedup_key=f"turn:{line_no}", timestamp=ts,
                                 detail="api_error" if api_error else stop_reason,
-                                text=_assistant_text(msg),
-                                turn_msgs="\n\n".join(turn_msgs),
+                                text=(final := _assistant_text(msg)),
+                                # A textless end_turn is the first half of a turn end
+                                # written in two lines (thinking, then the words): the
+                                # held messages go with the half that has the words.
+                                turn_msgs="\n\n".join(turn_msgs) if final.strip() or api_error else "",
                             ))
-                            turn_msgs.clear()
+                            if final.strip() or api_error:
+                                turn_msgs.clear()
                         elif MSG_START_MARK in (said := _assistant_text(msg)):
                             turn_msgs.append(said)
                     elif rtype in ("tool_use", "user"):

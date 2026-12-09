@@ -1231,6 +1231,11 @@ def test_a_claude_stop_hook_after_the_session_id_changed_still_reaches_the_chat(
     client: TestClient, events: list[dict], monkeypatch, rotated
 ) -> None:
     seen = _reply_listener(monkeypatch)
+    # Compaction moved the pane's CLI to a new id: its SessionStart claims it.
+    resp = _rotated_post(client, "session_start", hook_event_name="SessionStart", source="compact",
+                         transcript_path="/home/.claude/projects/-ws-alpha/new-sid.jsonl")
+    assert resp.status_code == 200 and resp.json() == {"ok": True}
+    assert seen == [] and "pw" not in app_module._pane_activity  # not a turn event
     resp = _rotated_post(client, "stop", last_assistant_message=_MSG_REPLY,
                          transcript_path="/home/.claude/projects/-ws-alpha/new-sid.jsonl")
     assert resp.status_code == 200
@@ -1250,6 +1255,7 @@ def test_a_wrong_or_missing_token_claims_nothing(
 ) -> None:
     seen = _reply_listener(monkeypatch)
     for token in ("wrong", ""):
+        _rotated_post(client, "session_start", token=token, hook_event_name="SessionStart", source="clear")
         _rotated_post(client, "stop", token=token, last_assistant_message=_MSG_REPLY)
     assert seen == []
     assert rotated.attribution.pane_for_session("new-sid") == (None, None, None)
@@ -1263,11 +1269,28 @@ def test_the_token_never_takes_a_session_another_pane_owns(
                                       workspace_path="/ws/alpha",
                                       explicit_session_id="new-sid", defer_baseline=True)
     seen = _reply_listener(monkeypatch)
+    _rotated_post(client, "session_start", hook_event_name="SessionStart", source="resume")
     _rotated_post(client, "stop", last_assistant_message="the other pane's turn")
     # The session's owner answers, as before; the token does not move it.
     assert seen == [("other", "the other pane's turn", False)]
     assert rotated.attribution.pane_for_session("new-sid")[0] == "other"
     assert rotated.persisted == []
+
+
+def test_a_claude_p_the_agent_runs_in_its_pane_is_never_taken_for_the_pane(
+    client: TestClient, events: list[dict], monkeypatch, rotated
+) -> None:
+    """A `claude -p` run from the pane's shell inherits the pane's spawn token. Its
+    session starts fresh and its Stop hook is its own: neither may claim its id
+    for the pane, move the pane's resume id, or reach the pane's chat."""
+    seen = _reply_listener(monkeypatch)
+    _rotated_post(client, "session_start", hook_event_name="SessionStart", source="startup")
+    _rotated_post(client, "stop", last_assistant_message=_MSG_REPLY)
+    assert seen == []
+    assert rotated.attribution.pane_for_session("new-sid") == (None, None, None)
+    assert rotated.attribution.pane_for_session("old-sid")[0] == "pw"
+    assert rotated.persisted == []
+    assert not [e for e in events if e["type"] == "session.detected"]
 
 
 def test_a_stop_hook_hands_over_the_msg_blocks_its_turn_wrote_earlier(
