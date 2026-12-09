@@ -421,6 +421,17 @@ def _max_vendor_grace_s() -> float:
     )
 
 
+def _resume_id_of(agent_key: str | None, command: Any) -> str:
+    """The session id a launch command resumes, by the vendor's own parser
+    ('' for a fresh spawn, a plain terminal or a vendor without one)."""
+    from .cli_vendors.registry import vendor
+
+    spec = vendor(agent_key or "")
+    if spec is None or spec.resume_id_from_command is None:
+        return ""
+    return spec.resume_id_from_command(command)
+
+
 def _reap_wait_timeout_s() -> float:
     """Ceiling on wait_until_reaped().
 
@@ -644,6 +655,13 @@ class TerminalService:
         # and a caller that must not spawn over a live child awaits the event
         # through wait_until_reaped().
         self._graceful_kills: dict[str, asyncio.Event] = {}
+        # Every killed session whose child is not confirmed down yet, on either
+        # kill path, with the event set once it is. kill() never waits on it
+        # (closing a pane stays instant); only a spawn that resumes a
+        # conversation does, through wait_for_resume_reaps(), so a CLI that
+        # writes its last turn from a SIGTERM handler is done before the new
+        # CLI reads the transcript.
+        self._reaping: dict[str, tuple[TerminalSession, asyncio.Event]] = {}
         # Live _kill_gracefully tasks. Strong references, because the loop
         # keeps only weak ones; discarded by the done-callback that logs
         # whatever the task raised.
@@ -752,6 +770,15 @@ class TerminalService:
         this is exactly create(). A caller cancelled mid-spawn does not leak
         the child: the spawn is left to finish and its handle is torn down.
         """
+        resume_id = _resume_id_of(agent_key, command)
+        if resume_id and not await self.wait_for_resume_reaps(
+            agent_key or "", cwd, resume_id
+        ):
+            log.warning(
+                "terminal create: a killed %s CLI outlived its reap — "
+                "resuming %s anyway",
+                agent_key, resume_id,
+            )
         plan = self._plan_spawn(
             pane_id=pane_id, agent_key=agent_key, command=command, cwd=cwd,
             cols=cols, rows=rows, env=env, env_remove=env_remove,
@@ -1544,6 +1571,7 @@ class TerminalService:
                 )
                 return
             self._graceful_kills[session.id] = asyncio.Event()
+            self._reaping[session.id] = (session, self._graceful_kills[session.id])
             log.info(
                 "terminal kill: path=graceful session=%s pane=%s vendor=%s "
                 "signal=SIGTERM grace=%.1fs defer_master_close=%s "
@@ -1600,17 +1628,20 @@ class TerminalService:
             except (ProcessLookupError, PermissionError):
                 pass
 
+        reaped = asyncio.Event()
+        self._reaping[session.id] = (session, reaped)
         self._close(session, reason="killed")
 
         # A CLI that traps SIGTERM would survive the close and, being gone
         # from _sessions, escape the shutdown sweep — escalate to SIGKILL
         # after a grace period and only then drop its crash-recovery record.
-        self._loop.create_task(
+        task = self._loop.create_task(
             self._escalate_kill(
                 session, pgid, _KILL_ESCALATION_GRACE_S, descendants=descendants,
-                fg_pgid=fg_pgid, wait_fg_group=True,
+                reaped=reaped, fg_pgid=fg_pgid, wait_fg_group=True,
             )
         )
+        task.add_done_callback(lambda _t, sid=session.id: self._release_reap(sid))
 
     async def _descendants_for_kill(
         self, session: TerminalSession
@@ -1663,6 +1694,46 @@ class TerminalService:
             )
             return False
         return True
+
+    async def wait_for_resume_reaps(
+        self, agent_key: str, cwd: str, resume_id: str
+    ) -> bool:
+        """Before a --resume spawn (create_async), wait out every kill still putting down a
+        CLI of ``agent_key`` that this spawn may resume after: one in the same
+        cwd (a rebuild — matched by cwd because a CLI rewrites its session id
+        on resume, so the old command's id need not match) or one whose launch
+        command resumes ``resume_id``.
+
+        Returns at once when nothing matches. True when every match is down,
+        False when the wait ran out (a child that outlived its SIGKILL)."""
+        pending = [
+            done
+            for s, done in self._reaping.values()
+            if (s.agent_key or "") == agent_key
+            and (s.cwd == cwd or _resume_id_of(s.agent_key, s.command) == resume_id)
+        ]
+        if not pending:
+            return True
+        timeout = _reap_wait_timeout_s()
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(*(done.wait() for done in pending)), timeout
+            )
+        except TimeoutError:
+            log.warning(
+                "terminal kill: resume reap wait timed out vendor=%s "
+                "timeout=%.1fs — a killed CLI may still be alive",
+                agent_key, timeout,
+            )
+            return False
+        return True
+
+    def _release_reap(self, session_id: str) -> None:
+        """Drop a finished kill from _reaping, releasing any waiter left (a
+        task that failed before its own release)."""
+        entry = self._reaping.pop(session_id, None)
+        if entry is not None:
+            entry[1].set()
 
     def _on_graceful_kill_done(self, task: "asyncio.Task[None]") -> None:
         """Log what a graceful-kill task raised, and let go of it."""
@@ -1763,6 +1834,7 @@ class TerminalService:
             stale = self._graceful_kills.pop(session.id, None)
             if stale is not None:
                 stale.set()
+            self._release_reap(session.id)
 
     async def _put_down_error_survivor(self, session: TerminalSession) -> None:
         """Kill a child whose PTY master died on a read error while the child
