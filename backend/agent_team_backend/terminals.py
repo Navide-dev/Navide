@@ -1601,7 +1601,7 @@ class TerminalService:
         self._loop.create_task(
             self._escalate_kill(
                 session, pgid, _KILL_ESCALATION_GRACE_S, descendants=descendants,
-                fg_pgid=fg_pgid,
+                fg_pgid=fg_pgid, wait_fg_group=True,
             )
         )
 
@@ -1781,12 +1781,23 @@ class TerminalService:
         descendants: dict[int, str] | None = None,
         reaped: asyncio.Event | None = None,
         fg_pgid: int = 0,
+        wait_fg_group: bool = False,
     ) -> None:
         deadline = self._loop.time() + grace
+
+        def _still_running() -> bool:
+            if session.proc.poll() is None:
+                return True
+            # The shell dies at once (SIGTERM, or the SIGHUP from the closed
+            # master) while the CLI in its own foreground group may still be
+            # in its SIGTERM handler flushing the transcript. Ending the grace
+            # with the shell SIGKILLed that CLI ~50ms after the SIGTERM.
+            return wait_fg_group and _fg_group_in_session(fg_pgid, session.proc.pid)
+
         # ASYNC110 suppressed: bounded poll (<= grace) with awaited sleeps —
         # the loop is never blocked, and there is no event source for
         # child-exit here.
-        while session.proc.poll() is None and self._loop.time() < deadline:  # noqa: ASYNC110
+        while _still_running() and self._loop.time() < deadline:  # noqa: ASYNC110
             await asyncio.sleep(0.05)
         escalated = session.proc.poll() is None and pgid > 0
         log.info(

@@ -180,6 +180,7 @@ async def test_ctrl_c_raises_sigint_in_a_line_mode_child(parent_sigint):
 _SHELL_WITH_JOB_CONTROL = """
 import os, signal, sys, time
 marker = sys.argv[1]
+handler_delay = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0
 pid = os.fork()
 if pid == 0:
     # tcsetpgrp from a background group would stop us with SIGTTOU; ignoring it
@@ -193,6 +194,8 @@ if pid == 0:
     fd = os.open('/dev/tty', os.O_RDWR)
     os.tcsetpgrp(fd, os.getpgid(0))
     def _bye(*_a):
+        # A real CLI's SIGTERM handler takes time to flush its transcript.
+        time.sleep(handler_delay)
         with open(marker, 'w') as fh:
             fh.write('term')
         os._exit(0)
@@ -253,4 +256,56 @@ async def test_kill_reaches_the_cli_in_its_own_foreground_group(tmp_path, monkey
         "the CLI never received SIGTERM — killpg only covered the shell's "
         "process group, so the CLI would be killed by SIGHUP/SIGKILL with no "
         "chance to flush its transcript"
+    )
+
+
+async def test_kill_gives_the_cli_the_grace_after_its_shell_is_gone(tmp_path, monkeypatch, caplog):
+    """The SIGKILL escalation must wait for the CLI's foreground group, not
+    only for the shell.
+
+    The shell dies at once (here on SIGTERM; in production on the SIGHUP from
+    the closing master), and the grace used to end with it: the CLI's group
+    and its breakaway snapshot were SIGKILLed about 50ms after the SIGTERM,
+    however long the grace. A handler that needs 0.2s to flush its transcript
+    never finished. Once the CLI exits, the escalation must also stop waiting
+    rather than sit out the rest of the grace.
+    """
+    monkeypatch.setattr(terminals, "_KILL_ESCALATION_GRACE_S", 10.0)
+    caplog.set_level("INFO", logger=terminals.log.name)
+    marker = tmp_path / "sigterm-landed"
+    received: list[str] = []
+    svc = TerminalService(_collect(received))
+    session = svc.create(
+        pane_id="p1",
+        agent_key=None,
+        command=[sys.executable, "-u", "-c", _SHELL_WITH_JOB_CONTROL, str(marker), "0.2"],
+        cwd=".",
+    )
+    for _ in range(500):
+        await asyncio.sleep(0.01)
+        if any("PROBE:FG" in chunk for chunk in received):
+            break
+    assert any("PROBE:FG" in c for c in received), (
+        f"inner process never took the foreground; saw: {''.join(received)!r}"
+    )
+
+    await svc.kill(session.id)
+
+    escalation = ""
+    for _ in range(int(terminals._KILL_ESCALATION_GRACE_S * 100) + 500):
+        await asyncio.sleep(0.01)
+        escalation = next(
+            (r.getMessage() for r in caplog.records if "terminal kill: escalation" in r.getMessage()),
+            "",
+        )
+        if escalation:
+            break
+    assert marker.exists(), (
+        "the CLI was SIGKILLed before its SIGTERM handler finished — the "
+        "escalation grace ended with the shell instead of the CLI"
+    )
+    assert escalation, "the escalation never ran"
+    waited_ms = int(escalation.split("waited=")[1].split("ms")[0])
+    assert waited_ms < 5000, (
+        f"the escalation sat out the grace after the CLI had exited: {escalation}"
     )
