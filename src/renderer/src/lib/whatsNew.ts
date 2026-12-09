@@ -137,6 +137,10 @@ export const WHATS_NEW_CHROME = {
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
     version: '0.2.55',
+    videos: [
+      { url: 'https://youtu.be/__TCHeNGWFM', kind: 'landscape' },
+      { url: 'https://youtube.com/shorts/t1i1zi21AEM', kind: 'shorts' },
+    ],
     title: {
       'zh-TW': '安裝任何版本、依工作類型自動挑 CLI、更多 CLI 可用 API 金鑰、切換帳號不再卡住',
       'en-US': 'Install Any Version, the Right CLI for Each Kind of Work, API Keys for More CLIs and Smoother Account Switching',
