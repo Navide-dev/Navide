@@ -1201,6 +1201,7 @@ const emit = defineEmits<{
   /** From a workspace heading: that workspace. From the toolbar: undefined,
    *  meaning the workspace on screen. */
   (e: 'rebuild-all', workspacePath?: string): void
+  (e: 'open-rescue'): void
   /** Reclaim every reclaimable CLI in this workspace at once. */
   (e: 'reclaim-workspace-panes', workspacePath: string): void
   (e: 'restore', paneId: string): void
@@ -4772,6 +4773,10 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
         <button class="ws-more-opt" data-test="shipped-log-menu" @click="openShippedLogFor(wsMoreMenuPath)">
           <span class="ws-more-ico">🚀</span>
           <span>{{ $t('shippedLog.menu.open') }}</span>
+        </button>
+        <button class="ws-more-opt" data-test="rescue-menu" @click="emit('open-rescue'); closeWsMoreMenu()">
+          <span class="ws-more-ico">🛟</span>
+          <span>{{ $t('rescue.menu.open') }}</span>
         </button>
 
         <!-- Everything below already existed, reachable only by right-clicking

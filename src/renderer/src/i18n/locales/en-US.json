@@ -13986,5 +13986,51 @@
     "problem-login-expired": "signed out; sign in again",
     "problem-wrong-account": "not on the current account",
     "problem-queue-stuck": "queued messages are not going in"
+  },
+  "rescue": {
+    "menu": {
+      "open": "Pane health check"
+    },
+    "panel": {
+      "title": "Pane health check",
+      "checking": "Checking…",
+      "check-again": "Check again",
+      "rescue-all": "Bring back all ({count})",
+      "all-fine": "No pane has stopped.",
+      "show-pane": "Show this pane",
+      "missed": "{count} missed messages",
+      "work-done": "Work looks finished",
+      "keep": "Bring back",
+      "close": "Close",
+      "rescue": "Bring back",
+      "rescuing": "Bringing back…",
+      "needs-you": "Needs you",
+      "waiting": "Clears on its own",
+      "failed": "Could not bring back {name}"
+    },
+    "problem": {
+      "exited": "CLI has exited",
+      "still-starting": "Still starting",
+      "account-dialog": "Account prompt",
+      "limit-menu": "Usage limit menu",
+      "login-expired": "Login expired",
+      "wrong-account": "Wrong account",
+      "queue-stuck": "Messages not delivered",
+      "update-prompt": "Update prompt",
+      "trust-folder": "Folder trust prompt",
+      "hung-busy": "No output for a long time",
+      "quota": "Out of usage, waiting for reset"
+    },
+    "handoff": {
+      "resumed": "This pane had stopped and has been brought back. Continue from where you left off.",
+      "intro": "{count} messages did not reach you while you were stopped. Each is listed once. Check whether each one still applies before acting on it, and skip any you have already handled.",
+      "stale": "(may be out of date)",
+      "repeated": "(sent {count} times)"
+    },
+    "list-separator": ", ",
+    "setting": {
+      "auto": "Bring stopped panes back automatically",
+      "auto-hint": "A pane that stops is brought back and told to continue. You are told when one needs you."
+    }
   }
 }

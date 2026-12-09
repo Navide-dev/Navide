@@ -6893,6 +6893,9 @@ _DEDICATED_CLOSE_ACTIONS = {
     # Rebuilds panes past their busy guard with force; cli_rebuild_pane records
     # the rebuild (and the force) in the Guard audit trail.
     "ui.pane.rebuild": "cli_rebuild_pane",
+    # Rebuilds and answers prompts on a stopped pane; cli_rescue_pane refuses
+    # the caller's own pane and other devices first.
+    "ui.pane.rescue": "cli_rescue_pane",
     # Types a question into panes for a run cli_multi_ask started; cli_multi_ask is
     # what checks the caller asks as itself, in its own workspace.
     "ui.arena.dispatchAnswerRun": "cli_multi_ask",
@@ -6965,6 +6968,8 @@ _UI_INVOKE_SLOW_ACTIONS = frozenset({
     "workbench.action.rebuildFocusedPane",
     # The same rebuild on named panes (cli_rebuild_pane), several at a time.
     "ui.pane.rebuild",
+    # A rescue may rebuild the pane and then answer its startup prompts.
+    "ui.pane.rescue",
 })
 _ui_invoke_pending: PendingRegistry[dict[str, Any]] = PendingRegistry()
 
@@ -13697,3 +13702,5 @@ from . import arena_tools as _arena_tools  # noqa: E402,F401
 from . import settings_tools as _settings_tools  # noqa: E402,F401
 # Registered after them (0.2.55): rebuilding named panes.
 from . import pane_rebuild_tool as _pane_rebuild_tool  # noqa: E402,F401
+# Pane rescue (plan_c798c5): after cli_rebuild_pane, for the same reason.
+from . import pane_rescue_tool as _pane_rescue_tool  # noqa: E402,F401

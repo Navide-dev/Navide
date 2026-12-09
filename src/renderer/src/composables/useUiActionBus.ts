@@ -177,6 +177,7 @@ const SELF_GUARDED_ACTIONS = new Set([
   'ui.pane.close',
   'ui.pane.reclaim',
   'ui.pane.rebuild',
+  'ui.pane.rescue',
   'ui.workspace.close',
   'ui.window.close',
   // Keybinding commands are reachable through ui_invoke too (review #534).
@@ -198,7 +199,7 @@ function selfCloseRefusal(req: Partial<UiInvokeRequest>, opts: UseUiActionBusOpt
   if (req.action === 'ui.pane.close' && namedPaneId(req.args) === caller) {
     return 'self-close: that is your own pane — an agent cannot close the pane it runs in'
   }
-  if (req.action === 'ui.pane.rebuild' && rebuildIds(req.args).includes(caller)) {
+  if ((req.action === 'ui.pane.rebuild' || req.action === 'ui.pane.rescue') && rebuildIds(req.args).includes(caller)) {
     return 'self-rebuild: that is your own pane — rebuilding it would end the CLI making this call'
   }
   if (req.action === 'ui.workspace.close') {

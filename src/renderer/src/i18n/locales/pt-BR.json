@@ -13986,5 +13986,51 @@
     "problem-login-expired": "a sessão expirou; entre de novo",
     "problem-wrong-account": "não está na conta atual",
     "problem-queue-stuck": "as mensagens na fila não entram"
+  },
+  "rescue": {
+    "menu": {
+      "open": "Verificação de painéis"
+    },
+    "panel": {
+      "title": "Verificação de painéis",
+      "checking": "Verificando…",
+      "check-again": "Verificar de novo",
+      "rescue-all": "Recuperar todos ({count})",
+      "all-fine": "Nenhum painel parou.",
+      "show-pane": "Mostrar este painel",
+      "missed": "{count} mensagens perdidas",
+      "work-done": "O trabalho parece concluído",
+      "keep": "Recuperar",
+      "close": "Fechar",
+      "rescue": "Recuperar",
+      "rescuing": "Recuperando…",
+      "needs-you": "Precisa de você",
+      "waiting": "Resolve sozinho",
+      "failed": "Não foi possível recuperar {name}"
+    },
+    "problem": {
+      "exited": "A CLI foi encerrada",
+      "still-starting": "Ainda iniciando",
+      "account-dialog": "Aviso de conta",
+      "limit-menu": "Menu de limite de uso",
+      "login-expired": "Login expirado",
+      "wrong-account": "Conta errada",
+      "queue-stuck": "Mensagens não entregues",
+      "update-prompt": "Aviso de atualização",
+      "trust-folder": "Aviso de confiança na pasta",
+      "hung-busy": "Sem saída há muito tempo",
+      "quota": "Sem uso disponível, aguardando o reinício"
+    },
+    "handoff": {
+      "resumed": "Este painel tinha parado e foi recuperado. Continue de onde parou.",
+      "intro": "{count} mensagens não chegaram a você enquanto estava parado. Cada uma aparece uma vez. Antes de agir, confira se cada uma ainda vale e pule as que já tratou.",
+      "stale": "(pode estar desatualizada)",
+      "repeated": "(enviada {count} vezes)"
+    },
+    "list-separator": ", ",
+    "setting": {
+      "auto": "Recuperar automaticamente painéis parados",
+      "auto-hint": "Um painel que para é recuperado e orientado a continuar. Você é avisado quando um precisa de você."
+    }
   }
 }

@@ -102,7 +102,7 @@ import { createMessageLogPersistence } from './composables/useMessageLogPersiste
 import type { ParsedAgentMessage } from './lib/agentMessaging'
 import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
-import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, isChannelTarget, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnEndConsumesDeliveries } from './lib/agentMessaging'
 import type { InterruptedNotResumedReason } from './lib/agentMessaging'
 import {
   evaluateTurnSpawns,
@@ -183,7 +183,7 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { deriveAutoName, stripCliSessionContext } from './lib/autoName'
 import { bootWorkspaceToRecord } from './lib/bootWorkspace'
 import { diagLog } from '@navide/terminal'
-import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, idleSweepHeldAfterLoad, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
+import { autoReclaimBlockedBy, autoReclaimThresholdMs, reclaimBlockedBy, reclaimDraftHeld, focusedReclaimBlockedBy, createReclaimSkipLog, describeReclaimSkip, idleReclaimSwitchOn, reclaimSkipLevel, namedReclaimBlockedBy, forcedReclaimBlockedBy, focusedForReclaim, idleReclaimDisabled, idleReclaimThresholdMs, RECLAIM_NOW_THRESHOLD_MS, RECLAIM_SCREEN_LINES, liveWorkHold, screenShowsLiveShells, idleSweepHeldAfterLoad, describeProcesses, type ReclaimBlock, type ReclaimCandidate, type ReclaimProbe } from './lib/idleReclaim'
 import { isSpawnReportSend } from './lib/spawnReportSend'
 import { autoReclaimAllOn, useResourceLimits } from './composables/useResourceLimits'
 import { reclaimRefusalReason, reclaimRequestPaneIds, type ReclaimRefusal } from './lib/paneReclaimRequest'
@@ -255,6 +255,7 @@ import { notePaneRecordWrite, workspaceCheckGaveUp } from './lib/restoreDiagnost
 import { paneExitFault, type PaneExitFault } from './lib/paneExitFault'
 import { shellMissedCli } from './platform/terminal/lib/terminalLifecycle'
 import { paneStuckSince } from './lib/paneStuck'
+import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, RESCUE_WINDOW_MS, screenSaysWorkDone, screenShowsCliExited, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
 import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
@@ -587,6 +588,7 @@ const AgentSignInConfirmDialog = defineAsyncComponent(() => import('./components
 const MiniIdeRecoveryPanel = defineAsyncComponent(() => import('./components/MiniIdeRecoveryPanel.vue'))
 const DebugModal = defineAsyncComponent(() => import('./components/DebugModal.vue'))
 const RestoreScopeModal = defineAsyncComponent(() => import('./components/RestoreScopeModal.vue'))
+const PaneRescuePanel = defineAsyncComponent(() => import('./components/PaneRescuePanel.vue'))
 const ArenaStartDialog = defineAsyncComponent(() => import('./components/ArenaStartDialog.vue'))
 const RemoteDevcontainerDialog = defineAsyncComponent(() => import('./components/RemoteDevcontainerDialog.vue'))
 const SshRemoteDialog = defineAsyncComponent(() => import('./components/SshRemoteDialog.vue'))
@@ -4930,6 +4932,7 @@ watch(
 let _msgPumpTimer = 0
 let _remoteTargetsTimer = 0
 let _staleConfigTimer = 0
+let _paneRescueTimer = 0
 const onStaleConfigFocus = (): void => { void refreshStaleConfigPanes() }
 onMounted(() => {
   messaging.configureMessaging({
@@ -5021,6 +5024,7 @@ onMounted(() => {
   // shell), so poll slowly as well as on the change events below.
   void refreshStaleConfigPanes()
   _staleConfigTimer = window.setInterval(() => void refreshStaleConfigPanes(), 30_000)
+  _paneRescueTimer = window.setInterval(() => void sweepPanesForRescue(), RESCUE_SWEEP_MS)
   window.addEventListener('focus', onStaleConfigFocus)
   window.addEventListener('beforeunload', msgLog.flushOnExit)
   // A hard teardown (⌘R's `role: 'reload'`, app quit) never runs a pane's
@@ -5038,6 +5042,7 @@ onUnmounted(() => {
   window.clearInterval(_msgPumpTimer)
   window.clearInterval(_remoteTargetsTimer)
   window.clearInterval(_staleConfigTimer)
+  window.clearInterval(_paneRescueTimer)
   window.removeEventListener('focus', onStaleConfigFocus)
   window.removeEventListener('beforeunload', msgLog.flushOnExit)
   window.removeEventListener('beforeunload', saveAllScrollSnapshots)
@@ -11582,6 +11587,440 @@ async function rebuildPaneForAgent(
   }
 }
 
+// ── Pane rescue (plan_c798c5): health check, bring back, missed messages ─────
+interface PaneRescueRow {
+  paneId: string
+  name: string
+  workspacePath: string
+  agentKey: string
+  problems: RescueProblem[]
+  remedies: RescueRemedy[]
+  needsUser: RescueProblem[]
+  waiting: RescueProblem[]
+  suggestClose: boolean
+  /** Work still runs under it, so it is not restarted. */
+  held: boolean
+  /** The user ended its CLI: listed, never revived on its own. */
+  userEnded: boolean
+  /** Missed messages a rescue would hand the pane. */
+  missed: number
+}
+interface PaneRescueResult {
+  paneId: string
+  ok: boolean
+  /** Something was done to the pane. */
+  rescued: boolean
+  newPaneId?: string
+  done: RescueRemedy[]
+  problems: RescueProblem[]
+  needsUser: RescueProblem[]
+  suggestClose: boolean
+  /** Missed messages handed to the pane after it came back. */
+  missedSent: number
+  reason?: string
+}
+/** Failed messages older than this are history, not something a rescue hands on. */
+const RESCUE_MISSED_LOOKBACK_MS = 12 * 60 * 60_000
+/** Message uids already handed to a rescued pane, so a second rescue does not
+ *  hand them again. */
+const rescueHandedMessages = new Set<string>()
+const rescueInFlight = new Set<string>()
+/** Bottom lines read for the exit banner, a report, or a running shell. */
+const RESCUE_DONE_SCREEN_LINES = 40
+
+function paneRescueName(pane: ActivePane): string {
+  return pane.customName || pane.autoName || (pane.messagingName as string | undefined) || pane.agentLabel
+}
+
+function paneTrustPrompt(pane: ActivePane): RescueInput['trustPrompt'] {
+  const deps = startupPromptDeps(pane.agentKey, pane.id)
+  const prompt = readStartupPrompt(pane.agentKey, deps.readScreen(), deps.cols())
+  if (prompt?.kind !== 'workspace-trust') return 'none'
+  return decideStartupPrompt(prompt, { navideDirs: [], workspace: pane.workspacePath }).action === 'block' ? 'other-folder' : 'own-folder'
+}
+
+/** A pane whose screen has been still this long has its process tree asked
+ *  whether a CLI is still there at all. */
+const RESCUE_PROBE_QUIET_MS = 2 * 60_000
+const RESCUE_PROBE_EVERY_MS = 3 * 60_000
+const rescueProbeCache = new Map<string, { at: number; probe: ReclaimProbe | null }>()
+/** Panes whose CLI the user ended (screenShowsUserExit), kept once seen: the
+ *  screen scrolls on, the user's choice does not. */
+const rescueUserEnded = new Set<string>()
+/** Bottom lines read for how the CLI ended: `/exit`, its goodbye and the banner. */
+const RESCUE_EXIT_SCREEN_LINES = 15
+
+interface PaneLife {
+  /** No CLI behind the pane any more, whatever its badge says. */
+  gone: boolean
+  /** Work runs under the pane, or its process tree could not be read. */
+  liveWork: boolean
+  userEnded: boolean
+}
+
+/** What is left behind a pane: Claude Code's exit banner is the last thing
+ *  on screen, or (for a pane quiet a while, ended or hung) the backend finds no
+ *  live session under it — 12-09 09:35 a pane read busy for 50 minutes with its
+ *  CLI long gone. The same process tree says whether anything still runs there
+ *  (a long build, a queued test run, a dev server started after the CLI ended),
+ *  which a restart would cut off. `fresh` skips the cache, before acting. */
+async function paneLife(pane: ActivePane, fresh = false): Promise<PaneLife> {
+  const ref = paneRefs[pane.id]
+  const tail = (ref?.readScreenTail?.(RESCUE_DONE_SCREEN_LINES) as string | undefined) ?? ''
+  const onScreen = { gone: false, liveWork: screenShowsLiveShells(tail), userEnded: rescueUserEnded.has(pane.id) }
+  if (!ref?.sessionId) return onScreen
+  const banner = screenShowsCliExited(tail)
+  const raw = ref.status as string | undefined
+  const quiet = Date.now() - Number(ref.lastActivityAt ?? 0) >= RESCUE_PROBE_QUIET_MS
+  if (!banner && !quiet && raw !== 'exited' && raw !== 'error' && pane.stuckSince == null) return onScreen
+  // The watch looks every 30 s; the process tree of one pane at most every
+  // RESCUE_PROBE_EVERY_MS, so fifty quiet panes do not keep the backend busy.
+  const cached = rescueProbeCache.get(pane.id)
+  let probe: ReclaimProbe | null
+  if (!fresh && cached && Date.now() - cached.at < RESCUE_PROBE_EVERY_MS) {
+    probe = cached.probe
+  } else {
+    try {
+      probe = (await backend.send<ReclaimProbe>('pane.reclaim_probe', {
+        pane_id: pane.id, former_pane_ids: pane.formerPaneIds ?? [],
+      }))?.payload ?? null
+    } catch {
+      probe = null
+    }
+    rescueProbeCache.set(pane.id, { at: Date.now(), probe })
+  }
+  const gone = banner || (probe?.probe_ok === true && probe.no_session === true)
+  if (gone && screenShowsUserExit((ref.readScreenTail?.(RESCUE_EXIT_SCREEN_LINES) as string | undefined) ?? '')) {
+    rescueUserEnded.add(pane.id)
+  }
+  return { gone, liveWork: workUnderPane(probe, tail), userEnded: rescueUserEnded.has(pane.id) }
+}
+
+function paneRescueInput(pane: ActivePane, life: PaneLife, opts: { keep?: boolean } = {}): RescueInput {
+  const ref = paneRefs[pane.id]
+  const screenKey = paneScreenAgentKey(pane) ?? pane.agentKey
+  const screen = paneVisibleScreen(pane.id)
+  const tail = (ref?.readScreenTail?.(RESCUE_DONE_SCREEN_LINES) as string | undefined) ?? ''
+  const raw = ref?.status as string | undefined
+  return {
+    status: raw === 'error' || raw === 'exited' ? raw : (ref?.displayStatus as string | undefined),
+    hasPty: !!ref?.sessionId && !life.gone,
+    deadBefore: false,
+    accountDialog: !!pane.accountMismatch,
+    staleLimitMenu: screenKey === 'claude' && pane.usageLimitAt == null && screenShowsLimitMenu(screen),
+    loginExpired: !!pane.loginExpired,
+    // Settled by the switch's own check (G4); a rescue reopens what is dead.
+    wrongAccount: false,
+    queued: messaging.queuedCountFor(pane.id),
+    deliveryOpen: deliveryHoldKey(pane.id) === null,
+    realized: !!pane.realized,
+    updatePrompt: updatePromptState(screenKey, screen),
+    trustPrompt: pane.realized ? paneTrustPrompt(pane) : 'none',
+    quotaOut: pane.usageLimitAt != null,
+    hungSince: pane.stuckSince ?? null,
+    liveWork: life.liveWork,
+    // "Keep" on a finished pane: bring it back like any other.
+    taskDone: !opts.keep && !pane.loopActive && screenSaysWorkDone(tail),
+  }
+}
+
+/** The missed messages of a pane: failed ones meant for it in the last
+ *  hours, not handed on before, minus any still waiting in its queue. */
+function paneMissedMessages(pane: ActivePane, now = Date.now()): MissedItem[] {
+  const me = pane.messagingName as string | undefined
+  if (!me) return []
+  const mine = messaging.messages.value.filter((m) => m.to === me && m.kind !== 'ack' && m.kind !== 'notice')
+  const waiting = new Set(mine.filter((m) => m.status === 'queued' || m.status === 'delivering')
+    .map((m) => `${m.from}\u0000${m.content.replace(/\s+/g, ' ').trim()}`))
+  return missedMessageList(mine
+    .filter((m) => m.status === 'failed' && now - m.createdAt < RESCUE_MISSED_LOOKBACK_MS && !rescueHandedMessages.has(m.uid))
+    .filter((m) => !waiting.has(`${m.from}\u0000${m.content.replace(/\s+/g, ' ').trim()}`))
+    .map((m) => ({
+      key: m.uid, from: m.from, text: m.content, at: m.createdAt, status: 'failed' as const,
+      // No sending pane (a chat, a remote device, an MCP client) means outside content.
+      external: !m.fromAgent || isChannelTarget(m.from),
+    })), now)
+}
+
+async function paneRescueRow(pane: ActivePane): Promise<PaneRescueRow> {
+  const life = await paneLife(pane)
+  const d = diagnosePane(paneRescueInput(pane, life))
+  return {
+    paneId: pane.id,
+    name: paneRescueName(pane),
+    workspacePath: pane.workspacePath,
+    agentKey: pane.agentKey,
+    ...d,
+    userEnded: life.userEnded,
+    missed: d.problems.length ? paneMissedMessages(pane).length : 0,
+  }
+}
+
+/** Every pane of this window (one workspace when named) that has stopped. */
+async function scanPanesForRescue(workspacePath?: string): Promise<PaneRescueRow[]> {
+  const ws = workspacePath ? normWs(workspacePath) : ''
+  const rows = await Promise.all(panes.value
+    .filter((p) => p.realized && !p.isLogin && p.agentKey !== TERMINAL_AGENT_KEY && (!ws || normWs(p.workspacePath) === ws))
+    .map(paneRescueRow))
+  return rows.filter((r) => r.problems.length > 0 || r.suggestClose)
+}
+
+/** Bring one stopped pane back: each remedy once, through the paths that
+ *  already own them (the account dialog's answer, the toolbar's rebuild, the
+ *  update and trust prompts' own keys), then hand it what it missed. What only
+ *  the user can settle is reported, never forced. */
+async function rescuePane(paneId: string, trigger: 'manual' | 'auto' | 'agent', opts: { keep?: boolean; by?: string } = {}): Promise<PaneRescueResult> {
+  const pane = panes.value.find((p) => p.id === paneId)
+  const result: PaneRescueResult = { paneId, ok: false, rescued: false, done: [], problems: [], needsUser: [], suggestClose: false, missedSent: 0 }
+  if (!pane) return { ...result, reason: 'unknown-pane-id' }
+  if (!pane.realized) return { ...result, reason: 'pane-not-open' }
+  if (pane.isLogin || pane.agentKey === TERMINAL_AGENT_KEY) return { ...result, reason: 'not-an-agent-pane' }
+  if (rescueInFlight.has(paneId)) return { ...result, reason: 'in-progress' }
+  rescueInFlight.add(paneId)
+  try {
+    const d = diagnosePane(paneRescueInput(pane, await paneLife(pane, true), { keep: opts.keep }))
+    Object.assign(result, { problems: d.problems, needsUser: d.needsUser, suggestClose: d.suggestClose })
+    if (d.suggestClose) return { ...result, ok: true, reason: 'work-done' }
+    if (!d.remedies.length) {
+      const reason = d.needsUser.length ? 'needs-user' : d.held ? 'live-work' : d.waiting.length ? 'waiting' : 'healthy'
+      return { ...result, ok: d.needsUser.length === 0, reason }
+    }
+    const missed = paneMissedMessages(pane)
+    let current = paneId
+    for (const remedy of d.remedies) {
+      let ok = true
+      if (remedy === 'answer-dialog') {
+        const settled = await resolvePaneAccountMismatch(current)
+        ok = settled.ok
+        if (settled.paneId) current = settled.paneId
+      } else if (remedy === 'reopen') {
+        // On the pane's own session, same seat and name (G3). It ends a CLI
+        // still running: reached only for one that ended or hung with nothing
+        // left under it (diagnosePane holds a pane with work running).
+        const resumed = await resumePaneInPlace(current, { reason: `rescue (${trigger}): ${d.problems.join(', ')}` })
+        ok = resumed.ok
+        if (resumed.ok) current = resumed.paneId
+        else result.reason = resumed.reason
+      } else if (remedy === 'leave-menu') {
+        await leaveLimitMenuAfterSwitch(current, true)
+      } else if (remedy === 'skip-update') {
+        ok = (await paneClearUpdatePrompt(current)) !== 'blocked'
+      } else if (remedy === 'accept-trust') {
+        ok = (await answerWorkspaceTrust(current)).outcome === 'answered'
+      } else if (remedy === 'pump') {
+        messaging.pump()
+      }
+      if (!ok) break
+      result.done.push(remedy)
+    }
+    result.rescued = result.done.length > 0
+    result.ok = result.done.length === d.remedies.length
+    if (current !== paneId) result.newPaneId = current
+    const target = panes.value.find((p) => p.id === current)
+    // A CLI that was resumed or let through its account dialog sits at its
+    // prompt: it is told to carry on, with what it missed in the same message.
+    // Queued like any message, so it waits until the pane can take it.
+    const resumed = result.done.includes('reopen') || result.done.includes('answer-dialog')
+    if (result.ok && (resumed || missed.length) && target?.messagingName) {
+      const text = missedMessagesHandoff(missed, resumed, (key, params) => i18n.global.t(key, params ?? {}), (at) => new Date(at).toLocaleString())
+      messaging.sendMessage(NOTICE_SENDER, target.messagingName as string, text, { kind: 'notice', includeReplyHint: false })
+      for (const m of missed) rescueHandedMessages.add(m.key)
+      result.missedSent = missed.length
+    }
+    pipelineLog(`[pane ${paneId.slice(0, 8)}] rescue (${trigger}): ${d.problems.join(', ')} -> ${result.done.join(', ') || 'nothing done'}${result.ok ? '' : ` (${result.reason ?? 'failed'})`}`)
+    return result
+  } finally {
+    rescueInFlight.delete(paneId)
+    // Another rebuild of it was under way, or it turned busy: the watch looks
+    // again next round, and nothing happened worth keeping or telling.
+    const skipped = trigger === 'auto' && (result.reason === 'locked' || result.reason === 'busy')
+    if (!skipped && (result.problems.length || result.suggestClose)) recordPaneRescue(pane, result, trigger, opts.by)
+  }
+}
+
+/** Every rescue is kept on the backend (pane_rescue.record), which also tells
+ *  the pane's commander and chats when it was not the user's own click. */
+function recordPaneRescue(pane: ActivePane, result: PaneRescueResult, trigger: 'manual' | 'auto' | 'agent', by?: string): void {
+  void backend.send('pane_rescue.record', {
+    at: Date.now(),
+    trigger,
+    by: by ?? null,
+    pane_id: result.paneId,
+    new_pane_id: result.newPaneId ?? null,
+    name: paneRescueName(pane),
+    workspace_path: pane.workspacePath,
+    agent_key: pane.agentKey,
+    problems: result.problems,
+    problems_text: result.problems.map((p) => i18n.global.t(`rescue.problem.${p}`)).join(i18n.global.t('rescue.list-separator')),
+    done: result.done,
+    needs_user: result.needsUser,
+    suggest_close: result.suggestClose,
+    missed_sent: result.missedSent,
+    ok: result.ok,
+    reason: result.reason ?? null,
+  })
+}
+
+// ── The rescue watch (plan_c798c5 C): always on, not only after a switch ────
+/** How often every pane of this window is looked at. */
+const RESCUE_SWEEP_MS = 30_000
+/** How long one finding must stand before the watch acts on it: the account
+ *  dialog's own answer, a switch's own check and startup prompts get to settle
+ *  first. */
+const RESCUE_SETTLE_MS = 60_000
+const PANE_RESCUE_AUTO_SETTING_KEY = 'agentTeam.paneRescue.auto'
+/** Per pane: the finding seen now, since when, whether the user was told,
+ *  and whether the watch gave up on it (until the finding changes or the user
+ *  rescues it). */
+const rescueSeen = new Map<string, { key: string; since: number; told: boolean; backedOff: boolean }>()
+/** Panes seen with a CLI running since this window loaded. One already ended
+ *  when first seen ended before the window opened: it is listed, not revived. */
+const rescueSeenRunning = new Set<string>()
+const rescueDeadAtLoad = new Set<string>()
+/** Per pane: when the watch rescued it, for the back-off (rescueAllowed). */
+const rescueAttempts = new Map<string, number[]>()
+let rescueSweeping = false
+
+function rescueOutcome(row: PaneRescueRow, ok: boolean, reason: string): PaneRescueResult {
+  return { paneId: row.paneId, ok, rescued: false, done: [], problems: row.problems, needsUser: row.needsUser, suggestClose: row.suggestClose, missedSent: 0, reason }
+}
+
+/** One pass of the watch: a stopped pane that Navide can fix is rescued once
+ *  its finding has stood RESCUE_SETTLE_MS; one only the user can fix, or a
+ *  finished one, is told once per episode; a pane rescued RESCUE_MAX_ATTEMPTS
+ *  times in RESCUE_WINDOW_MS is left and told instead of tried again. */
+async function sweepPanesForRescue(): Promise<void> {
+  if (rescueSweeping) return
+  if (settingsGet<boolean>(PANE_RESCUE_AUTO_SETTING_KEY, true) === false) {
+    // Turned off: what was seen is stale by the time it is turned back on.
+    rescueSeen.clear()
+    return
+  }
+  rescueSweeping = true
+  try {
+    const rows = await scanPanesForRescue()
+    const now = Date.now()
+    const ended = new Set(rows.filter((r) => r.problems.includes('exited')).map((r) => r.paneId))
+    for (const p of panes.value) {
+      if (!p.realized || ended.has(p.id)) continue
+      rescueSeenRunning.add(p.id)
+      rescueDeadAtLoad.delete(p.id)
+    }
+    for (const id of ended) if (!rescueSeenRunning.has(id)) rescueDeadAtLoad.add(id)
+    const current = new Set(rows.map((r) => r.paneId))
+    for (const id of [...rescueSeen.keys()]) if (!current.has(id)) rescueSeen.delete(id)
+    for (const row of rows) {
+      const key = [...row.problems].sort().join(',') + (row.suggestClose ? '|done' : '')
+      const seen = rescueSeen.get(row.paneId)
+      if (!seen || seen.key !== key) {
+        rescueSeen.set(row.paneId, { key, since: now, told: false, backedOff: false })
+        continue
+      }
+      if (now - seen.since < RESCUE_SETTLE_MS || rescueInFlight.has(row.paneId)) continue
+      const pane = panes.value.find((p) => p.id === row.paneId)
+      if (!pane) continue
+      // Ended by the user, or before this window opened: the health panel
+      // lists it, and bringing it back is the user's call.
+      if (row.problems.includes('exited') && (row.userEnded || rescueDeadAtLoad.has(row.paneId))) continue
+      if (row.remedies.length && !row.suggestClose) {
+        if (seen.backedOff) continue
+        const tries = (rescueAttempts.get(row.paneId) ?? []).filter((at) => now - at < RESCUE_WINDOW_MS)
+        if (!rescueAllowed(tries, now)) {
+          seen.backedOff = true
+          if (!seen.told) {
+            seen.told = true
+            recordPaneRescue(pane, rescueOutcome(row, false, 'backed-off'), 'auto')
+          }
+          continue
+        }
+        rescueAttempts.set(row.paneId, [...tries, now])
+        seen.since = now
+        const result = await rescuePane(row.paneId, 'auto')
+        if (result.reason === 'locked' || result.reason === 'busy') {
+          rescueAttempts.set(row.paneId, tries)
+          continue
+        }
+        // No conversation to resume: trying again cannot help, and the failed
+        // record already told the commander.
+        if (result.reason === 'not-resumable') Object.assign(seen, { backedOff: true, told: true })
+        if (result.newPaneId) {
+          rescueAttempts.set(result.newPaneId, rescueAttempts.get(row.paneId) ?? [])
+          rescueAttempts.delete(row.paneId)
+          rescueSeenRunning.add(result.newPaneId)
+        }
+      } else if ((row.needsUser.length || row.suggestClose) && !seen.told) {
+        seen.told = true
+        recordPaneRescue(pane, rescueOutcome(row, false, row.suggestClose ? 'work-done' : 'needs-user'), 'auto')
+      }
+    }
+  } catch (e) {
+    pipelineLog(`rescue watch: ${e instanceof Error ? e.message : String(e)}`)
+  } finally {
+    rescueSweeping = false
+  }
+}
+
+/** The user (or an agent) rescued a pane by hand: the watch starts over on it. */
+function forgetRescueHistory(paneId: string): void {
+  rescueAttempts.delete(paneId)
+  rescueSeen.delete(paneId)
+  rescueDeadAtLoad.delete(paneId)
+}
+
+// The health panel (PaneRescuePanel): opened from a workspace's ⋯ menu,
+// it lists every stopped pane of this window.
+const paneRescueOpen = ref(false)
+const paneRescueRows = ref<PaneRescueRow[]>([])
+const paneRescueBusy = ref<string[]>([])
+const paneRescueScanning = ref(false)
+const paneRescuePanelRows = computed(() => paneRescueRows.value.map((r) => ({
+  ...r,
+  workspaceLabel: r.workspacePath.split(/[\\/]/).filter(Boolean).pop() ?? r.workspacePath,
+})))
+
+async function refreshPaneRescue(): Promise<void> {
+  paneRescueScanning.value = true
+  try {
+    paneRescueRows.value = await scanPanesForRescue()
+  } finally {
+    paneRescueScanning.value = false
+  }
+}
+
+function openPaneRescue(): void {
+  paneRescueOpen.value = true
+  void refreshPaneRescue()
+}
+
+async function rescueFromPanel(paneId: string, opts: { keep?: boolean } = {}): Promise<void> {
+  if (paneRescueBusy.value.includes(paneId)) return
+  paneRescueBusy.value = [...paneRescueBusy.value, paneId]
+  try {
+    forgetRescueHistory(paneId)
+    const result = await rescuePane(paneId, 'manual', opts)
+    if (!result.ok && result.reason && result.reason !== 'needs-user') {
+      notifyRestore.toast(i18n.global.t('rescue.panel.failed', { name: paneRescueRows.value.find((r) => r.paneId === paneId)?.name ?? '' }), { type: 'error' })
+    }
+  } finally {
+    paneRescueBusy.value = paneRescueBusy.value.filter((id) => id !== paneId)
+  }
+  await refreshPaneRescue()
+}
+
+async function rescueAllFromPanel(): Promise<void> {
+  const ids = paneRescueRows.value.filter((r) => r.remedies.length && !r.suggestClose).map((r) => r.paneId)
+  const queue = [...ids]
+  const worker = async (): Promise<void> => {
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) await rescueFromPanel(id)
+  }
+  await Promise.all(Array.from({ length: Math.min(PANE_REBUILD_CONCURRENCY, queue.length) }, worker))
+}
+
+async function closeFromRescuePanel(paneId: string): Promise<void> {
+  await closeFocusedPane(paneId)
+  await refreshPaneRescue()
+}
+
 /** Batch pre-scan: ask once before rebuilding over running CLIs. Returns
  *  whether running panes should be force-rebuilt (false = keep skipping them). */
 /** Panes in a batch that are mid-turn, so a rebuild would interrupt them. */
@@ -14290,6 +14729,30 @@ registerCommand('ui.pane.rebuild', async (args) => {
   await Promise.all(Array.from({ length: Math.min(PANE_REBUILD_CONCURRENCY, queue.length) }, worker))
   // A filtered batch answers only for the panes it matched.
   return { results: statuses.length ? rows.filter((r) => r.reason !== 'status-not-matched') : rows }
+})
+// Pane rescue health check (cli_rescue_scan): every stopped pane of this
+// window, one workspace when named, with why and what a rescue would do.
+registerCommand('ui.pane.rescueScan', async (args) => {
+  const a = (args ?? {}) as { workspacePath?: string }
+  return { rows: await scanPanesForRescue(a.workspacePath) }
+})
+// cli_rescue_pane and the health panel's button: bring named panes back, each
+// answering on its own row. Never the caller's own pane (useUiActionBus).
+registerCommand('ui.pane.rescue', async (args) => {
+  const a = (args ?? {}) as { paneId?: string; paneIds?: unknown; trigger?: string; by?: unknown }
+  const ids = [a.paneId, ...(Array.isArray(a.paneIds) ? a.paneIds : [])].filter((x): x is string => typeof x === 'string' && !!x)
+  if (!ids.length) throw new Error(missingPaneIdMessage('ui.pane.rescue', args, true))
+  const trigger = a.trigger === 'manual' ? 'manual' : 'agent'
+  const results: PaneRescueResult[] = []
+  const queue = [...ids]
+  const worker = async (): Promise<void> => {
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      forgetRescueHistory(id)
+      results.push(await rescuePane(id, trigger, { by: typeof a.by === 'string' ? a.by.slice(0, 120) : undefined }))
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(PANE_REBUILD_CONCURRENCY, queue.length) }, worker))
+  return { results }
 })
 // The chat /model menu's model list: what an idle claude pane's own /model
 // picker shows, as ids ui.pane.setModel takes, the one it runs on marked.
@@ -29456,6 +29919,20 @@ function paneIsCommander(p: ActivePane): boolean {
     @stop="(rid, cid) => void stopArenaCandidate(rid, cid)"
     @stop-all="(rid) => void stopArenaRun(rid)"
   />
+  <PaneRescuePanel
+    v-if="paneRescueOpen"
+    :open="paneRescueOpen"
+    :rows="paneRescuePanelRows"
+    :busy="paneRescueBusy"
+    :scanning="paneRescueScanning"
+    @rescue="(id: string) => rescueFromPanel(id)"
+    @keep="(id: string) => rescueFromPanel(id, { keep: true })"
+    @rescue-all="rescueAllFromPanel"
+    @close="closeFromRescuePanel"
+    @focus="(id: string) => { paneRescueOpen = false; onFocusPane(id) }"
+    @refresh="refreshPaneRescue"
+    @dismiss="paneRescueOpen = false"
+  />
   <RestoreScopeModal
     v-if="showRestoreScopeModal"
     :open="showRestoreScopeModal"
@@ -29731,6 +30208,7 @@ function paneIsCommander(p: ActivePane): boolean {
       @kill-all="onKillAll"
       @rebuild="rebuildPaneViaResume"
       @rebuild-all="rebuildPanesViaResume('all', $event)"
+      @open-rescue="openPaneRescue"
       @restore="restorePane"
       @context-menu="(id, ev) => openPaneCtxMenu(ev, id)"
       @pipeline-start="onPipelineStartFromPanel"

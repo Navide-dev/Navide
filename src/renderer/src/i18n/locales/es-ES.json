@@ -13986,5 +13986,51 @@
     "problem-login-expired": "la sesión caducó; vuelve a iniciar sesión",
     "problem-wrong-account": "no está en la cuenta actual",
     "problem-queue-stuck": "los mensajes en cola no entran"
+  },
+  "rescue": {
+    "menu": {
+      "open": "Revisión de paneles"
+    },
+    "panel": {
+      "title": "Revisión de paneles",
+      "checking": "Revisando…",
+      "check-again": "Revisar de nuevo",
+      "rescue-all": "Recuperar todos ({count})",
+      "all-fine": "Ningún panel se ha detenido.",
+      "show-pane": "Mostrar este panel",
+      "missed": "{count} mensajes perdidos",
+      "work-done": "El trabajo parece terminado",
+      "keep": "Recuperar",
+      "close": "Cerrar",
+      "rescue": "Recuperar",
+      "rescuing": "Recuperando…",
+      "needs-you": "Te necesita",
+      "waiting": "Se resolverá solo",
+      "failed": "No se pudo recuperar {name}"
+    },
+    "problem": {
+      "exited": "La CLI se cerró",
+      "still-starting": "Todavía iniciando",
+      "account-dialog": "Aviso de cuenta",
+      "limit-menu": "Menú de límite de uso",
+      "login-expired": "Sesión caducada",
+      "wrong-account": "Cuenta equivocada",
+      "queue-stuck": "Mensajes sin entregar",
+      "update-prompt": "Aviso de actualización",
+      "trust-folder": "Aviso de confianza en la carpeta",
+      "hung-busy": "Sin salida desde hace mucho",
+      "quota": "Sin uso disponible, esperando el reinicio"
+    },
+    "handoff": {
+      "resumed": "Este panel se había detenido y se ha recuperado. Continúa desde donde lo dejaste.",
+      "intro": "Mientras estabas detenido no te llegaron {count} mensajes. Cada uno aparece una vez. Antes de actuar, comprueba si cada uno sigue vigente y omite los que ya hayas atendido.",
+      "stale": "(puede estar desactualizado)",
+      "repeated": "(enviado {count} veces)"
+    },
+    "list-separator": ", ",
+    "setting": {
+      "auto": "Recuperar automáticamente los paneles detenidos",
+      "auto-hint": "Un panel que se detiene se recupera y se le pide que continúe. Se te avisa cuando uno te necesita."
+    }
   }
 }
