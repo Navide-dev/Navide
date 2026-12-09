@@ -55,3 +55,18 @@ describe('takeOverClosedName', () => {
     expect(fn).toContain('await setPaneCustomName(successorId, name)')
   })
 })
+
+// Review of G3 batch 2: a pane resumed in place keeps its own account and
+// settings, so what cli_open_agent asked for there is reported, not silently dropped.
+describe('cli_open_agent resumed in place', () => {
+  const fn = body('async function handleMcpSpawnRequest(')
+
+  it('tells the caller which requested settings were not applied', () => {
+    for (const field of ["(ev.profile_id ?? '').trim() ? '帳號'", "ev.model ? '模型'", "ev.effort ? '推理強度'", "ev.run_group_id ? '分頁'"]) {
+      expect(fn).toContain(field)
+    }
+    expect(fn).toContain('原地接回沿用原分格的帳號與設定')
+    expect(fn).toContain('const notes = [placement, inPlaceNote].filter(Boolean) as string[]')
+    expect(fn).toContain('report({ ok: true, paneId, name: childName, advisories })')
+  })
+})

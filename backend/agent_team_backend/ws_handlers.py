@@ -13565,8 +13565,10 @@ async def manual_pane_spawn(session: "Session", msg_id: str, msg_type: str, payl
                                    str(payload.get("task") or ""))
         except Exception:  # noqa: BLE001 — the spawn is recorded either way
             log.exception("manual_pane.spawn: commander dispatch not recorded")
-    # A pane put in place of another on purpose (see rebind_after_rebuild).
-    succession = payload.get("succession") is True
+    # A pane put in place of another on purpose (see rebind_after_rebuild). It moves jobs
+    # across conversations, so only a Navide main window may claim it; anyone else's spawn
+    # is still recorded, as an ordinary one.
+    succession = payload.get("succession") is True and app.is_main_window(session)
     if previous_pane_id and (previous_session_id or succession):
         from . import scheduler
 

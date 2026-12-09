@@ -4697,6 +4697,9 @@ async function handleMcpSpawnRequest(ev: {
     })
   }
   let paneId: string | null = null
+  // A pane resumed in place keeps its own account, model, effort and tab: what the
+  // caller asked for there is not applied, and the answer says so.
+  let inPlaceNote = ''
   try {
     // The gate decides identity (name collisions, model/effort); the session to
     // resume is not its business, so it rides alongside rather than through it.
@@ -4705,6 +4708,13 @@ async function handleMcpSpawnRequest(ev: {
       const resumed = await resumePaneInPlace(resumeHolder.id, { sessionId: spawnReq.sessionId, reason: 'cli_open_agent session_id' })
       if (!resumed.ok) throw new Error(`分格「${resumeHolder.name}」原地接回失敗（${resumed.reason}）`)
       paneId = resumed.paneId
+      const ignored = [
+        (ev.profile_id ?? '').trim() ? '帳號' : '',
+        ev.model ? '模型' : '',
+        ev.effort ? '推理強度' : '',
+        ev.run_group_id ? '分頁' : '',
+      ].filter(Boolean)
+      if (ignored.length) inPlaceNote = `原地接回沿用原分格的帳號與設定；這次指定的${ignored.join('、')}沒有套用`
     } else paneId = cross
       ? await createRequestedPane(
           { id: ev.requester_pane_id, workspacePath: ev.target_workspace as string, runGroupId: undefined },
@@ -4737,7 +4747,8 @@ async function handleMcpSpawnRequest(ev: {
     if (backupNote) notifyRestore.toast(backupNote, { type: 'info' })
   }
   const placement = terminalPlacementNote(paneId)
-  const advisories = placement ? [...(gate.advisories ?? []), placement] : gate.advisories
+  const notes = [placement, inPlaceNote].filter(Boolean) as string[]
+  const advisories = notes.length ? [...(gate.advisories ?? []), ...notes] : gate.advisories
   if (cross) {
     // Disclosed in this window as well as in the backend's action record: an
     // agent of another project opened a pane here (DESIGN-C §5). The toast
