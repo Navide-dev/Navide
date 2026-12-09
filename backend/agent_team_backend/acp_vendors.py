@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .cli_vendors.base import Dep
+from .cli_vendors.copilot import SPEC as _COPILOT
 from .cli_vendors.opencode import SPEC as _OPENCODE
 
 
@@ -61,6 +62,12 @@ CLAUDE_ACP_ADAPTER = Dep(
 #: version 1 with loadSession and session resume on this version.
 OPENCODE_ACP_VERSION = "1.15.12"
 
+#: GitHub Copilot CLI speaks ACP itself: `copilot --acp`, stdio by default
+#: (docs.github.com .../copilot-cli-reference/acp-server, public preview; the
+#: ACP registry's "github-copilot-cli" entry). Its initialize answered protocol
+#: version 1 with loadSession on this version; no session resume.
+COPILOT_ACP_VERSION = "1.0.81"
+
 #: The CLIs whose ACP mode has been verified, served only while the switch is
 #: on. The terminal declaration of each (cli_vendors) is not touched.
 VERIFIED_LAUNCHES: dict[str, AcpLaunch] = {
@@ -69,6 +76,9 @@ VERIFIED_LAUNCHES: dict[str, AcpLaunch] = {
     ),
     "opencode": AcpLaunch(
         argv=("opencode", "acp"), cli_dep=_OPENCODE.install_dep, verified_version=OPENCODE_ACP_VERSION,
+    ),
+    "copilot": AcpLaunch(
+        argv=("copilot", "--acp"), cli_dep=_COPILOT.install_dep, verified_version=COPILOT_ACP_VERSION,
     ),
 }
 

@@ -116,6 +116,7 @@ def _terminal_spec(agent_key: str) -> Any:
 
 @pytest.mark.parametrize(("agent_key", "argv"), [
     ("opencode", ("opencode", "acp")),
+    ("copilot", ("copilot", "--acp")),
 ])
 def test_a_native_cli_has_an_acp_launch_only_while_the_switch_is_on(agent_key: str, argv: tuple[str, ...]) -> None:
     terminal_before = _terminal_spec(agent_key)

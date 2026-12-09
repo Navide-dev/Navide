@@ -121,6 +121,7 @@ describe('ControlPane – the ＋ menu ACP entry', () => {
   // A CLI that speaks ACP itself: its row needs the CLI installed, not an adapter.
   it.each([
     { agentKey: 'opencode', label: 'OpenCode' },
+    { agentKey: 'copilot', label: 'GitHub Copilot' },
   ])('on, $label is offered over ACP and, missing, offers its own install', async (cli) => {
     setAcpEnabled(true)
     wrapper = mountWith([], [...specs, cli])

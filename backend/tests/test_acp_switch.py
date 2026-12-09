@@ -72,7 +72,7 @@ def test_on_adds_claude_acp_its_adapter_and_the_tool_notes() -> None:
     launch = acp_vendors.acp_launch("claude")
     assert launch is not None and launch.argv == ("claude-agent-acp",)
     assert launch.verified_version == "0.102.0" == acp_vendors.CLAUDE_ACP_VERSION
-    assert set(acp_vendors.ACP_LAUNCHES) == {"claude", "opencode"}
+    assert set(acp_vendors.ACP_LAUNCHES) == {"claude", "opencode", "copilot"}
     adapter = onboarding_deps.DEPS_BY_ID["claude-acp"]
     assert adapter is launch.adapter
     assert adapter.install_cmd == "npm install -g @agentclientprotocol/claude-agent-acp@0.102.0"

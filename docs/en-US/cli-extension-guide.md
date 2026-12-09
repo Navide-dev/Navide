@@ -168,6 +168,7 @@ none. Windows has not run a real one.
 | CLI | Launch | Verified | Source |
 |---|---|---|---|
 | OpenCode (`opencode`) | `opencode acp` | 1.15.12: protocol 1, `loadSession`, `sessionCapabilities.resume` | opencode.ai/docs/cli/acp, ACP registry `opencode` |
+| GitHub Copilot CLI (`copilot`) | `copilot --acp` (stdio is the default; `--acp` since 0.0.397, session load since 0.0.410) | 1.0.81: protocol 1, `loadSession`, no `session/resume` | docs.github.com copilot-cli-reference/acp-server (public preview), ACP registry `github-copilot-cli` |
 
 ### Kiro CLI (`kiro`, AWS) — added 2026-11-12
 
