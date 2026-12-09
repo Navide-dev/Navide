@@ -1569,17 +1569,17 @@ class TerminalService:
             return
 
         # force asks for the pane to be gone, not for the CLI to lose its last
-        # turn: on POSIX the first signal is SIGTERM either way and
-        # _escalate_kill SIGKILLs whatever is left after the grace, as the
-        # graceful path does. A pane rebuilt with force resumes the very
-        # transcript this SIGTERM lets the CLI finish. Windows has no SIGTERM
-        # to give, so it keeps the signal it was asked for.
-        first_force = force and os.name == "nt"
+        # turn: the first signal is the soft one either way and _escalate_kill
+        # SIGKILLs whatever is left after the grace, as the graceful path
+        # does. A pane rebuilt with force resumes the very transcript this
+        # SIGTERM lets the CLI finish. (On Windows both map to termination;
+        # see osplat.spec.ProcessTree.)
+        first_force = False
         log.info(
             "terminal kill: path=legacy session=%s pane=%s vendor=%s "
-            "signal=%s grace=%.1fs force=%s",
+            "signal=SIGTERM grace=%.1fs force=%s",
             session.id, session.pane_id, session.agent_key,
-            "SIGKILL" if first_force else "SIGTERM", _KILL_ESCALATION_GRACE_S, force,
+            _KILL_ESCALATION_GRACE_S, force,
         )
         try:
             pgid = osplat.process_tree.group_of(session.proc.pid)
