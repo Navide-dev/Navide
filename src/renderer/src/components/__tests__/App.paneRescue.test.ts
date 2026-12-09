@@ -65,14 +65,15 @@ describe('finding a stopped pane', () => {
 describe('bringing a pane back', () => {
   it('uses the paths that own each fix: the account answer, the toolbar rebuild, the prompts\' own keys', () => {
     expect(rescue).toContain('await resolvePaneAccountMismatch(current)')
-    expect(rescue).toContain('await rebuildPaneViaResume(current, {')
+    expect(rescue).toContain('await resumePaneInPlace(current, { reason: ')
+    expect(rescue).not.toContain('rebuildPaneViaResume(')
     expect(rescue).toContain('await paneClearUpdatePrompt(current)')
     expect(rescue).toContain('await answerWorkspaceTrust(current)')
     expect(rescue).toContain('await leaveLimitMenuAfterSwitch(current, true)')
   })
 
-  it('cuts off a turn only for a pane that hung mid-turn', () => {
-    expect(rescue).toContain("forceWhenRunning: d.problems.includes('hung-busy')")
+  it('resumes on the pane\'s own session, never another conversation', () => {
+    expect(rescue).not.toMatch(/resumePaneInPlace\([^)]*sessionId/)
   })
 
   it('brings a finished pane back when the user keeps it', () => {

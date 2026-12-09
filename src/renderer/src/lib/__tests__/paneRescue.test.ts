@@ -223,10 +223,17 @@ describe('workUnderPane', () => {
 })
 
 describe('screenShowsUserExit', () => {
-  it('reads /exit, /quit and the second Ctrl-C or Ctrl-D as the user ending it', () => {
-    expect(screenShowsUserExit('> /exit\n  ⎿  Goodbye!\n\nResume this session with: claude --resume abc')).toBe(true)
-    expect(screenShowsUserExit('❯ /quit\nResume this session with: claude --resume abc')).toBe(true)
-    expect(screenShowsUserExit('Press Ctrl-C again to exit\nResume this session with: claude --resume abc')).toBe(true)
+  it.each([
+    ['Claude Code\'s > prompt', '> /exit\n  ⎿  Goodbye!\n\nResume this session with: claude --resume abc'],
+    ['the ❯ prompt (Claude Code, Copilot)', '❯ /quit\nResume this session with: claude --resume abc'],
+    ['Codex\'s › prompt', '› /quit\n\nTo continue this session, run codex resume 0199'],
+    ['Gemini\'s framed prompt', '╭──────────╮\n│ > /quit  │\n╰──────────╯\nAgent powering down. Goodbye!'],
+    ['Claude Code\'s second Ctrl-C', 'Press Ctrl-C again to exit\nResume this session with: claude --resume abc'],
+    ['Claude Code\'s second Ctrl-D', 'Press Ctrl-D again to exit'],
+    ['Codex\'s second Ctrl+C', 'Press Ctrl+C again to quit'],
+    ['Gemini\'s second Ctrl+C', 'Press Ctrl+C again to exit.'],
+  ])('reads %s as the user ending it', (_label, tail) => {
+    expect(screenShowsUserExit(tail)).toBe(true)
   })
   it('does not read a crash or a mention of /exit in an answer as one', () => {
     expect(screenShowsUserExit('Error: socket hang up\nResume this session with: claude --resume abc')).toBe(false)

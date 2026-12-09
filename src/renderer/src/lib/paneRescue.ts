@@ -159,8 +159,11 @@ export function screenSaysWorkDone(tail: string): boolean {
 
 /** The user ended the CLI themselves: `/exit` or `/quit` at its prompt, or the
  *  second Ctrl-C / Ctrl-D it asks for. Such a pane is listed, never revived on
- *  its own. */
-const USER_EXIT_RE = /(?:^|\n)\s*[>❯]\s*\/(?:exit|quit)\b|Press Ctrl-[CD] again to exit/i
+ *  its own. The prompt glyphs are the ones submitTurnConfirm reads a composer
+ *  by: `>` and `❯` (Claude Code, Copilot, Droid), `›` (Codex), and a framed
+ *  box's `│ >` (Gemini). Claude writes "Ctrl-C ... to exit", Codex "Ctrl+C
+ *  ... to quit", Gemini "Ctrl+C ... to exit". */
+const USER_EXIT_RE = /(?:^|\n)[\s│]*[>❯›]\s*\/(?:exit|quit)\b|Press Ctrl[-+][CD] again to (?:exit|quit)/i
 
 export function screenShowsUserExit(tail: string): boolean {
   return USER_EXIT_RE.test(tail)

@@ -11792,14 +11792,13 @@ async function rescuePane(paneId: string, trigger: 'manual' | 'auto' | 'agent', 
         ok = settled.ok
         if (settled.paneId) current = settled.paneId
       } else if (remedy === 'reopen') {
-        const failure = await rebuildPaneViaResume(current, {
-          suppressBusyToast: true,
-          // A pane that hung mid-turn shows running: nothing of it is left to cut off.
-          forceWhenRunning: d.problems.includes('hung-busy'),
-          onReplaced: (id) => { current = id },
-        })
-        ok = !failure
-        if (failure) result.reason = failure
+        // On the pane's own session, same seat and name (G3). It ends a CLI
+        // still running: reached only for one that ended or hung with nothing
+        // left under it (diagnosePane holds a pane with work running).
+        const resumed = await resumePaneInPlace(current, { reason: `rescue (${trigger}): ${d.problems.join(', ')}` })
+        ok = resumed.ok
+        if (resumed.ok) current = resumed.paneId
+        else result.reason = resumed.reason
       } else if (remedy === 'leave-menu') {
         await leaveLimitMenuAfterSwitch(current, true)
       } else if (remedy === 'skip-update') {
