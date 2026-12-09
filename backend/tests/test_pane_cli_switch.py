@@ -67,7 +67,15 @@ def env(tmp_path, monkeypatch):
         return answer["value"]
 
     monkeypatch.setattr(core, "cli_send_and_wait", send_and_wait)
-    yield SimpleNamespace(svc=svc, window=window, gathered=gathered, tmp=tmp_path, asked=asked, answer=answer)
+    withdrawn: list[str] = []
+
+    async def cancel(msg_key, ctx):
+        withdrawn.append(msg_key)
+        return {"ok": True, "msg_key": msg_key, "status": "cancelled"}
+
+    monkeypatch.setattr(core, "cli_cancel_message", cancel)
+    yield SimpleNamespace(svc=svc, window=window, gathered=gathered, tmp=tmp_path, asked=asked, answer=answer,
+                          withdrawn=withdrawn)
     commander_service.configure(None)
 
 
@@ -207,3 +215,66 @@ def test_the_request_itself_is_not_repeated_in_the_handoff(env, monkeypatch):
     body = open(kickoff, encoding="utf-8").read()
     assert body.count("Next: the PDF") == 1
     assert "about to switch this pane" not in body
+
+
+def test_an_unanswered_request_is_left_out_too(env, monkeypatch):
+    # 2026-12-09 dev web run: the old CLI never answered, and the request
+    # showed up in the handoff as terminal output and as an unanswered message.
+    env.answer["value"] = _done("OK.")
+    asked = pane_cli_switch.NOTE_PROMPT.format(new_label="Codex")
+    tail = ("fake claude ready\nworked on the PDF\n" + "─" * 28 + "\n[→ AGENT-MSG @ 02:42:50]\n" + "─" * 28
+            + "\n[Navide MSG] from: a host client\n" + asked + "\n[claude] got: " + asked)
+
+    async def gather(**kw: Any) -> HandoffSources:
+        return HandoffSources(
+            name=kw["name"], old_label=kw["old_label"], new_label=kw["new_label"], note=kw["note"], pty_tail=tail,
+            incoming=[{"sender": "host", "status": "queued", "content": asked, "created_at": 1},
+                      {"sender": "AWS指揮", "status": "delivered", "content": "deploy done?", "created_at": 2}],
+        )
+
+    monkeypatch.setattr(cli_handoff, "gather", gather)
+    out = _switch(_pane(), "codex")
+    assert out["note"] == "no-text"
+    body = open(out["handoff_path"], encoding="utf-8").read()
+    assert "about to switch this pane" not in body and "AGENT-MSG" not in body
+    assert "worked on the PDF" in body and "deploy done?" in body
+
+
+def test_nothing_is_cut_when_nothing_was_asked(env, monkeypatch):
+    env.window.status = {"status": "running"}
+    tail = "line one\n" + pane_cli_switch._NOTE_MARK + "is only quoted here"
+
+    async def gather(**kw: Any) -> HandoffSources:
+        return HandoffSources(name=kw["name"], old_label=kw["old_label"], new_label=kw["new_label"],
+                              note=kw["note"], pty_tail=tail)
+
+    monkeypatch.setattr(cli_handoff, "gather", gather)
+    out = _switch(_pane(), "codex")
+    assert out["note"] == "busy"
+    assert "is only quoted here" in open(out["handoff_path"], encoding="utf-8").read()
+
+
+def test_a_request_that_never_went_in_is_withdrawn(env):
+    # 2026-12-09 dev web run: the request sat queued behind a pane that had not
+    # settled; left there, it would follow the queue to the new CLI.
+    env.answer["value"] = {"ok": True, "source": "not_delivered", "delivery_status": "queued", "msg_key": "k-1"}
+    out = _switch(_pane(), "codex")
+    assert out["ok"] is True and out["note"] == "timeout"
+    assert env.withdrawn == ["k-1"]
+
+
+def test_a_request_typed_in_but_unconfirmed_is_kept_out_of_the_handoff(env, monkeypatch):
+    # 2026-12-09 dev web run: typed into the old CLI, never confirmed; it was
+    # not withdrawn (too late) and must not show up in the handoff either.
+    env.answer["value"] = {"ok": True, "source": "not_delivered", "delivery_status": "unconfirmed", "msg_key": "k-2"}
+    asked = pane_cli_switch.NOTE_PROMPT.format(new_label="Codex")
+
+    async def gather(**kw: Any) -> HandoffSources:
+        return HandoffSources(name=kw["name"], old_label=kw["old_label"], new_label=kw["new_label"],
+                              note=kw["note"], pty_tail="earlier work\n[→ AGENT-MSG @ 03:15:20]\n" + asked)
+
+    monkeypatch.setattr(cli_handoff, "gather", gather)
+    out = _switch(_pane(), "codex")
+    assert out["note"] == "timeout" and env.withdrawn == []
+    body = open(out["handoff_path"], encoding="utf-8").read()
+    assert "earlier work" in body and "about to switch this pane" not in body

@@ -73,4 +73,17 @@ describe('PaneCliSwitchDialog', () => {
     expect(wrapper.find('[data-testid="pane-cli-switch-error"]').text())
       .toBe(t('paneCliSwitch.refused', { reason: 'the pane is working' }))
   })
+
+  it('takes focus when it opens, so Escape closes it', async () => {
+    mounted = mount(PaneCliSwitchDialog, {
+      props: { paneId: 'p1', paneName: 'Lead', agentKey: 'claude', send: async () => ({ ok: true, payload: OPTIONS, error: null }) },
+      global: { plugins: [i18n] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(document.activeElement?.classList.contains('pcs-dialog')).toBe(true)
+    await mounted.find('[data-testid="pane-cli-switch"]').trigger('keydown', { key: 'Escape' })
+    expect(mounted.emitted('close')).toHaveLength(1)
+  })
 })
+

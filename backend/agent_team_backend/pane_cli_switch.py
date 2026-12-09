@@ -37,6 +37,8 @@ NOTE_MIN_CHARS = 40
 NOTE_SETTLE_S = 3.0
 #: Wait outcomes that mean the old CLI finished the turn it was asked for.
 _NOTE_DONE = frozenset({"turn_complete", "quiet_period", "ui_status"})
+#: request_note reasons after which the request may be in what was gathered.
+_NOTE_ASKED = frozenset({"", "timeout", "no-text"})
 
 NOTE_PROMPT = (
     "Navide is about to switch this pane to {new_label}. The new CLI will not see this conversation, "
@@ -58,6 +60,27 @@ def _account_ok(agent_key: str, account_id: str) -> bool:
     doc = app.cli_profiles_store.list()
     return any(str(row.get("id") or "") == account_id and str(row.get("agentKey") or "") == agent_key
                for row in doc.get("profiles") or [])
+
+
+#: The fixed start of NOTE_PROMPT, to find the request in what was gathered.
+_NOTE_MARK = "Navide is about to switch this pane to "
+#: The banner Navide's message delivery puts above a message typed into a pane.
+_DELIVERY_BANNER = "[→ AGENT-MSG"
+
+
+def _before_request(tail: str) -> str:
+    """The terminal tail up to where the handoff request was typed in."""
+    at = tail.find(_NOTE_MARK)
+    if at < 0:
+        return tail
+    banner = tail.rfind(_DELIVERY_BANNER, 0, at)
+    cut = tail.rfind("\n", 0, banner if banner >= 0 else at)
+    # The rule line drawn above the banner goes too.
+    if banner >= 0 and cut > 0:
+        rule = tail.rfind("\n", 0, cut)
+        if set(tail[rule + 1:cut].strip()) <= {"─"}:
+            cut = rule
+    return tail[:max(cut, 0)].rstrip()
 
 
 async def request_note(pane: Any, new_label: str) -> tuple[str, str]:
@@ -93,6 +116,18 @@ async def request_note(pane: Any, new_label: str) -> tuple[str, str]:
     except Exception:  # noqa: BLE001
         log.warning("set_cli: asking %s for a handoff failed", pane.pane_id, exc_info=True)
         return "", "unreachable"
+    log.info("set_cli: handoff request to %s: source=%s delivery=%s", pane.pane_id, waited.get("source"),
+             waited.get("delivery_status", "delivered"))
+    if waited.get("source") == "not_delivered":
+        # Still queued: withdraw it, or it would go to the new CLI with the
+        # rest of the queue and ask that one for a handoff. Any other status
+        # (typed in but unconfirmed, failed) may have reached the old CLI.
+        if waited.get("delivery_status") == "queued" and waited.get("msg_key"):
+            try:
+                await core.cli_cancel_message(str(waited["msg_key"]), _host_ctx())
+            except Exception:  # noqa: BLE001
+                log.warning("set_cli: withdrawing the handoff request to %s failed", pane.pane_id, exc_info=True)
+        return "", "timeout"
     if not waited.get("ok") or waited.get("source") not in _NOTE_DONE:
         return "", "timeout"
     text = str((waited.get("last_activity") or {}).get("text") or "").strip()
@@ -207,12 +242,12 @@ async def switch_pane_cli(
             pane_id=pane.pane_id, name=pane.name, workspace=pane.workspace_path, agent_key=pane.agent_key,
             old_label=old_label, new_label=new_label, commander_id=commander_id, note=note,
         )
-        if note:
-            # The request and its answer are in the log too; the note already
-            # carries the answer, so neither is repeated.
-            asked = NOTE_PROMPT.split("{new_label}")[0]
-            src.turns = [t for t in src.turns if asked not in str(t.get("prompt_full") or t.get("prompt") or "")]
-            src.incoming = [r for r in src.incoming if asked not in str(r.get("content") or "")]
+        if why in _NOTE_ASKED:
+            # The request (and any answer) is in the log too: the note carries
+            # the answer, and the request is Navide's own, not the pane's work.
+            src.turns = [t for t in src.turns if _NOTE_MARK not in str(t.get("prompt_full") or t.get("prompt") or "")]
+            src.incoming = [r for r in src.incoming if _NOTE_MARK not in str(r.get("content") or "")]
+            src.pty_tail = _before_request(src.pty_tail)
         path = await asyncio.to_thread(cli_handoff.write_full, src, pane.pane_id)
         head = ""
         if commander_id:

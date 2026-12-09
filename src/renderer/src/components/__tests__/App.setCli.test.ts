@@ -81,5 +81,16 @@ describe('switchPaneCli: the same pane on another CLI', () => {
     expect(gate).toContain('pane.realized !== false')
     expect(appSource).toMatch(/<PaneCliSwitchDialog\s+v-if="cliSwitchPane"/)
   })
+
+  it('keeps the pane name: its own names are carried and the handoff never titles the pane', () => {
+    const start = appSource.indexOf('async function switchPaneCli(')
+    const fn = appSource.slice(start, appSource.indexOf('\n}\n', start))
+    expect(fn).toContain('customName: snap.customName')
+    expect(fn).toContain('autoName: snap.autoName')
+    // A pane only called by its CLI's name takes the new CLI's name (not the old one's).
+    expect(fn).not.toContain('preferredMessagingName')
+    expect(fn).toMatch(/kickoffPrompt: opts\.kickoff,\s+skipKickoffAutoName: true/)
+    expect(appSource).toContain('if (opts.kickoffPrompt && !opts.skipKickoffAutoName) {')
+  })
 })
 

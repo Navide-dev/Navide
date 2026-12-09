@@ -18,6 +18,7 @@ const SWITCH_TIMEOUT_MS = 240_000
 /** The one CLI that can run a single pane on an account other than its live sign-in. */
 const ACCOUNT_AGENT = 'claude'
 
+const dialogEl = ref<HTMLElement | null>(null)
 const options = ref<Options | null>(null)
 const agentKey = ref('')
 const accountId = ref('')
@@ -25,6 +26,8 @@ const busy = ref(false)
 const error = ref('')
 
 onMounted(async () => {
+  // Focus inside, so Escape reaches this dialog's handler.
+  dialogEl.value?.focus()
   const resp = await props.send('pane.switch_cli_options', {})
   const loaded = resp.payload as Options | null
   if (!resp.ok || !loaded) {
@@ -78,7 +81,7 @@ function onKeydown(e: KeyboardEvent): void {
 
 <template>
   <div class="pcs-backdrop" data-testid="pane-cli-switch" @keydown="onKeydown" @click.self="!busy && emit('close')">
-    <div class="pcs-dialog" role="dialog" aria-modal="true" :aria-label="t('paneCliSwitch.title', { name: paneName })" tabindex="-1">
+    <div ref="dialogEl" class="pcs-dialog" role="dialog" aria-modal="true" :aria-label="t('paneCliSwitch.title', { name: paneName })" tabindex="-1">
       <h2 class="pcs-title">{{ t('paneCliSwitch.title', { name: paneName }) }}</h2>
       <p class="pcs-sub">{{ t('paneCliSwitch.current', { agent: label(props.agentKey) }) }}</p>
       <template v-if="options">
@@ -118,7 +121,8 @@ function onKeydown(e: KeyboardEvent): void {
 </template>
 
 <style scoped>
-.pcs-backdrop { position: fixed; inset: 0; z-index: 1000; background: color-mix(in srgb, var(--bg-base) 60%, transparent); display: flex; align-items: center; justify-content: center; padding: 16px; }
+/* Mounted beside `.app`, which holds the shell's font: name it here too. */
+.pcs-backdrop { font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; position: fixed; inset: 0; z-index: 1000; background: color-mix(in srgb, var(--bg-base) 60%, transparent); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .pcs-dialog { width: min(480px, 100%); max-height: 100%; overflow: auto; background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 18px 20px; box-shadow: var(--shadow-lg, 0 12px 32px rgba(0, 0, 0, 0.35)); outline: none; }
 .pcs-title { margin: 0; font-size: var(--font-md); font-weight: 700; color: var(--text-bright); }
 .pcs-sub { margin: 4px 0 0; font-size: var(--font-xs); color: var(--text-secondary); }

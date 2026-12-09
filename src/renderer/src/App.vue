@@ -9499,6 +9499,9 @@ interface SpawnInternal {
   /** Persisted messaging name carried through a restore so inter-CLI messaging
    *  addresses survive restart. */
   preferredMessagingName?: string
+  /** The kickoff is a handoff, not a task: do not title the pane from it
+   *  (an in-place CLI switch keeps the pane's name). */
+  skipKickoffAutoName?: boolean
   /** Pane ids the CLI this pane may reattach to was reachable under before.
    *  Only ever the immediate predecessor is needed — the backend flattens the
    *  chain, so A→B→C leaves both A and B pointing at C. */
@@ -9828,7 +9831,7 @@ async function spawnPane(opts: SpawnInternal): Promise<string | null> {
   // Auto-name from the kickoff task material. The heuristic titles the pane
   // now; the model upgrades that title if it can. Write ordering lives in
   // setPaneAutoName: no-op when a customName or autoName was carried in.
-  if (opts.kickoffPrompt) {
+  if (opts.kickoffPrompt && !opts.skipKickoffAutoName) {
     setPaneAutoName(id, deriveAutoName(opts.kickoffPrompt))
     requestLlmPaneName(id, opts.kickoffPrompt)
   }
@@ -13059,6 +13062,7 @@ async function switchPaneCli(
         commandOverride: '',
         isResume: false,
         kickoffPrompt: opts.kickoff,
+        skipKickoffAutoName: true,
         // The old model belongs to the old CLI: the new one runs on its default.
         model: '',
         effort: '',
