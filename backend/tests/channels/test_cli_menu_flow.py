@@ -102,3 +102,7 @@ def test_a_closed_pane_and_an_unknown_cli_get_their_own_phrase() -> None:
     assert cli_menu.reason("zh-TW", "switch-missing-pane") == "分格已經關閉"
     assert cli_menu.reason("zh-TW", "unknown-cli") == "沒有這個 CLI"
 
+
+def test_a_handoff_that_did_not_go_in_has_its_phrase() -> None:
+    assert cli_menu.reason("zh-TW", "kickoff-failed") == "已換成新的 CLI，但交接沒有送進去"
+

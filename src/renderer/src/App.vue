@@ -12998,6 +12998,10 @@ async function rebuildPaneClean(paneId: string): Promise<void> {
 /** Why an in-place CLI switch did not happen. 'spawn-failed' comes with
  *  `restored`: whether the old CLI was brought back in the pane. */
 type CliSwitchFailure = 'missing-pane' | 'locked' | 'spawn-failed'
+/** How the handoff reached the new CLI: typed in here (sent / failed), or
+ *  left to role injection, which sends a role pane or a pipeline slot its
+ *  kickoff after the role prompt. */
+type CliSwitchKickoff = 'sent' | 'failed' | 'with-role'
 
 /** ui.pane.setCli: the same pane — slot, name, role, bindings, queued
  *  messages — on another CLI. A fresh conversation (the old session belongs
@@ -13007,7 +13011,13 @@ type CliSwitchFailure = 'missing-pane' | 'locked' | 'spawn-failed'
  *  pane is idle. */
 async function switchPaneCli(
   paneId: string,
-  opts: { agentKey: string; profileId?: string; kickoff: string; onReplaced?: (newPaneId: string) => void },
+  opts: {
+    agentKey: string
+    profileId?: string
+    kickoff: string
+    onReplaced?: (newPaneId: string) => void
+    onKickoff?: (status: CliSwitchKickoff) => void
+  },
 ): Promise<{ failure: CliSwitchFailure; restored?: boolean } | undefined> {
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane?.realized) return { failure: 'missing-pane' }
@@ -13135,6 +13145,20 @@ async function switchPaneCli(
     if (snap.muted) persistPaneMuted(newId, true)
     const reorderedDuringSwap = paneOrderSwaps.end(paneId)
     if (reorderedDuringSwap) void persistPaneOrder(reorderedDuringSwap)
+    if (!restored && opts.kickoff) {
+      // Role injection types a role pane's or a pipeline slot's kickoff after
+      // its role prompt; a roleless manual pane's is its spawner's to send
+      // (rolelessPaneAwaitsKickoff), as dispatchPlanToPane does.
+      if (!snap.roleKey && snap.origin !== 'pipeline') {
+        await dismissStartupDialog(newId, DISMISS_TIMEOUT_MS)
+        await waitForStartupActivity(newId)
+        await waitForQuiet(newId, 1000, 8000)
+        const sent = paneAlive(newId) && await injectPane(newId, opts.kickoff, '[cli-switch kickoff]', true)
+        opts.onKickoff?.(sent ? 'sent' : 'failed')
+      } else {
+        opts.onKickoff?.('with-role')
+      }
+    }
     return restored ? { failure: 'spawn-failed', restored: true } : undefined
   } finally {
     paneOrderSwaps.cancel(paneId)
@@ -14913,17 +14937,19 @@ registerCommand('ui.pane.setCli', async (args) => {
   modelSwitchingPanes.add(pane.id)
   try {
     let paneId = pane.id
+    let kickoffStatus: CliSwitchKickoff | undefined
     const result = await switchPaneCli(pane.id, {
       agentKey,
       profileId: (a.profileId ?? '').trim() || undefined,
       kickoff: a.kickoff ?? '',
       onReplaced: (id) => { paneId = id },
+      onKickoff: (status) => { kickoffStatus = status },
     })
     if (result) {
       return refuse(`switch-${result.failure}`, `the switch did not happen (${result.failure})`,
         result.restored === undefined ? {} : { restored: result.restored })
     }
-    return { ok: true, paneId }
+    return { ok: true, paneId, ...(kickoffStatus ? { kickoffStatus } : {}) }
   } finally {
     modelSwitchingPanes.delete(pane.id)
   }

@@ -289,6 +289,10 @@ async def switch_pane_cli(
         await asyncio.to_thread(_audit, pane, who, agent_key, source=source)
         answer: dict[str, Any] = {"ok": True, "target": target, "pane_id": new_pane_id, "agent_key": agent_key,
                                   "handoff_path": str(path), "note": "written" if note else why}
+        if payload.get("kickoffStatus"):
+            # sent / failed: typed into a roleless pane here; with-role: role
+            # injection sends it after the role prompt.
+            answer["kickoff_status"] = str(payload["kickoffStatus"])
         if commander_id:
             answer["commander"] = commander_id
         return answer

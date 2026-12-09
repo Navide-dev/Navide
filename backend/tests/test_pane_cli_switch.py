@@ -300,3 +300,10 @@ def test_a_request_typed_in_but_unconfirmed_is_kept_out_of_the_handoff(env, monk
     assert out["note"] == "timeout" and env.withdrawn == []
     body = open(out["handoff_path"], encoding="utf-8").read()
     assert "earlier work" in body and "about to switch this pane" not in body
+
+
+@pytest.mark.parametrize("status", ["sent", "failed", "with-role"])
+def test_the_answer_says_whether_the_handoff_went_in(env, status):
+    env.window.result = {"ok": True, "paneId": "p2", "kickoffStatus": status}
+    assert _switch(_pane(), "codex")["kickoff_status"] == status
+

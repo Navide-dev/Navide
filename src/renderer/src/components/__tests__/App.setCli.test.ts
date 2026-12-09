@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { rolelessPaneAwaitsKickoff } from '../../lib/spawnKickoff'
 
 // Reads the source like the other App.*.test.ts files: mounting App starts
 // its backend and terminal lifecycles. The handoff itself is tested in
@@ -37,12 +38,32 @@ describe('ui.pane.setCli: the gate', () => {
 
   it('answers with the replacement pane id, or the failure and whether the old CLI came back', () => {
     expect(action).toContain('onReplaced: (id) => { paneId = id }')
-    expect(action).toContain('return { ok: true, paneId }')
+    expect(action).toContain('return { ok: true, paneId, ...(kickoffStatus ? { kickoffStatus } : {}) }')
     expect(action).toContain('{ restored: result.restored }')
   })
 })
 
 describe('switchPaneCli: the same pane on another CLI', () => {
+  it('types the handoff into a roleless manual pane itself, once (2026-12-09 VM #17)', () => {
+    // Nothing else sends a roleless manual pane its kickoff: role injection
+    // stops before the kickoff step unless the pane is a pipeline slot.
+    expect(rolelessPaneAwaitsKickoff({ origin: 'manual', kickoffStatus: 'pending' })).toBe(false)
+    expect(rolelessPaneAwaitsKickoff({ origin: 'pipeline', kickoffStatus: 'pending' })).toBe(true)
+    const gate = switcher.indexOf("!snap.roleKey && snap.origin !== 'pipeline'")
+    const send = switcher.indexOf('injectPane(newId, opts.kickoff')
+    expect(gate, 'roleless manual gate').toBeGreaterThan(-1)
+    expect(send, 'kickoff typed in').toBeGreaterThan(gate)
+    // Only once: a pane with a role (or a pipeline slot) gets it from role
+    // injection, so the gate leaves those out; the old CLI coming back gets none.
+    expect(switcher.match(/injectPane\(newId, opts\.kickoff/g)).toHaveLength(1)
+    expect(switcher.slice(switcher.lastIndexOf('if (!restored && opts.kickoff)', gate), gate)).toContain('if (!restored')
+  })
+
+  it('reports whether the handoff went in', () => {
+    expect(switcher).toContain('opts.onKickoff?.(')
+    expect(action).toContain('kickoffStatus')
+  })
+
   it('keeps the slot, the name and the old id, and parks the queue across the kill', () => {
     expect(switcher).toContain('replacePaneId: paneId')
     expect(switcher).toContain('formerPaneIds: [paneId]')

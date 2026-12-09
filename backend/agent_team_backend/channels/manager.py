@@ -5076,8 +5076,12 @@ class ChannelManager:
         bound to it, in the user's language, with the short reason for ``code``. Returns
         how many chats it reached."""
         lang = prompt_skills.language(await self._ui_settings())
-        text = cli_menu.text(lang, "restored" if restored else "refused",
-                             reason=cli_menu.reason(lang, code), current=current)
+        reason = cli_menu.reason(lang, code)
+        if code == "kickoff-failed":
+            # The switch happened; only the handoff did not go in.
+            text = reason[:1].upper() + reason[1:]
+        else:
+            text = cli_menu.text(lang, "restored" if restored else "refused", reason=reason, current=current)
         sent = 0
         for b in self.store.bindings():
             if b.pane_id != pane_id and (self._seams.resolve_pane(b.pane_id) or "") != pane_id:
