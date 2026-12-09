@@ -1638,6 +1638,7 @@ function roleLabel(key: string): string {
 // disabled agent's existing panes still resolve their label.
 const agentSpecs: AgentSpec[] = AGENT_SPECS
 
+// Settings → CLI Agents → ACP (experimental): off, no ACP pane is brought back.
 const { acpEnabled } = useAcpPrefs()
 
 /** A live pane's spec by key: agentSpecs, plus the remote container pane's
@@ -2299,8 +2300,6 @@ const acp = createAcpHost({
   runDir: () => pipeline.runDir,
   history: (id) => spawnHistory.value.find((e) => e.paneId === id),
 })
-// Settings → CLI Agents → ACP (experimental): off, no ACP pane is brought back.
-const { acpEnabled } = useAcpPrefs()
 const persistSessionOnce = createPaneSessionPersistence()
 
 // Tracks which issues have been dispatched/handled and to which pane.
