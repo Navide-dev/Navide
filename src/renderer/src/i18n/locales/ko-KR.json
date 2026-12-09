@@ -7985,8 +7985,7 @@
           "cloud": "클라우드 서비스 연결",
           "cloud-desc": "Amazon Bedrock, Google Vertex 또는 Microsoft Foundry.",
           "endpoint": "사용자 지정 엔드포인트 연결",
-          "endpoint-desc": "회사 게이트웨이 또는 기타 호환 서비스.",
-          "coming-soon": "곧 제공"
+          "endpoint-desc": "회사 게이트웨이 또는 기타 호환 서비스."
         },
         "form": {
           "title": "API 키 붙여넣기",
@@ -8093,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent}이(가) 패널 {pane}의 이번 턴이 끝나면 {to}(으)로 옮깁니다. 이유: {reason}",
         "agent-switch-not-done": "{agent}의 대기 중인 전환({vendor} → {to})이 실행되지 않았습니다({status}).",
         "switch-log-title": "계정 전환 기록",
-        "switch-log-hint": "에이전트(cli_account_switch)나 채팅 버튼이 여기서 클릭 없이 한 전환입니다. 90일간 보관됩니다.",
+        "switch-log-hint": "에이전트나 채팅 버튼이 여기서 클릭 없이 한 전환입니다. 90일간 보관됩니다.",
         "switch-log-empty": "아직 전환 기록이 없습니다.",
         "switch-log-refresh": "새로 고침",
         "switch-log-col-time": "시간",
@@ -13702,7 +13701,7 @@
       "account-default": "CLI 기본 계정",
       "machine": "실행할 기기",
       "machine-local": "이 컴퓨터",
-      "machine-remote-next": "Navide Cloud의 다른 기기(다음 버전)",
+      "machine-remote-next": "Navide Cloud의 다른 기기",
       "bindings": "바인딩",
       "bindings-later": "Telegram 채팅과 일정은 만든 뒤 bot의 ‘바인딩’ 탭에서 설정할 수 있어요.",
       "template": "템플릿",

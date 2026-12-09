@@ -648,6 +648,22 @@ describe('API key account wording, in every language', () => {
     }
   })
 
+  // Global rule 14 (0.2.55 screenshot report ⑦): on-screen text names no tool,
+  // no release and nothing still to come.
+  it.each(locales)('%s keeps tool names and release plans off the screen', (_name, doc) => {
+    expect(doc.settings.accounts.cli['switch-log-hint']).not.toMatch(/cli_|_switch/)
+    expect(doc.settings.accounts['api-keys'].add['coming-soon']).toBeUndefined()
+    expect(doc.commander.create['machine-remote-next']).not.toMatch(/[（(]/)
+  })
+
+  it('shows no coming-soon tag on the add-account choices', () => {
+    const w = mount(AddAccountPanel, {
+      props: { calls: fakeCalls(), agents: AGENTS, agentKey: 'claude', scopes: [], scope: '' },
+      global: { plugins: [i18n] },
+    })
+    expect(w.findAll('.add-way em')).toHaveLength(0)
+  })
+
   // The bar shows on any pane that hit a limit, a pane on an API key included.
   it.each(locales)('%s names no kind of account on the out-of-quota bar', (_name, doc) => {
     expect(doc.settings.accounts['api-keys'].pane.title).not.toMatch(/subscription|abonnement|suscripción|サブスクリプション|구독|assinatura|подписк|đăng ký|订阅|訂閱/i)

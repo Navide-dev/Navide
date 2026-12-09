@@ -7985,8 +7985,7 @@
           "cloud": "Conectar um serviço de nuvem",
           "cloud-desc": "Amazon Bedrock, Google Vertex ou Microsoft Foundry.",
           "endpoint": "Conectar um endpoint personalizado",
-          "endpoint-desc": "Um gateway da empresa ou outro serviço compatível.",
-          "coming-soon": "Em breve"
+          "endpoint-desc": "Um gateway da empresa ou outro serviço compatível."
         },
         "form": {
           "title": "Colar uma chave de API",
@@ -8093,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} vai mover o painel {pane} para {to} quando a vez atual terminar. Motivo: {reason}",
         "agent-switch-not-done": "A troca em espera de {agent} ({vendor} → {to}) não aconteceu ({status}).",
         "switch-log-title": "Registro de trocas de conta",
-        "switch-log-hint": "Trocas feitas por um agente (cli_account_switch) ou um botão de chat, sem um clique aqui. Mantidas por 90 dias.",
+        "switch-log-hint": "Trocas feitas por um agente ou um botão de chat, sem um clique aqui. Mantidas por 90 dias.",
         "switch-log-empty": "Nenhuma troca ainda.",
         "switch-log-refresh": "Atualizar",
         "switch-log-col-time": "Hora",
@@ -13702,7 +13701,7 @@
       "account-default": "A conta padrão da CLI",
       "machine": "Roda em",
       "machine-local": "Este computador",
-      "machine-remote-next": "Outros dispositivos no Navide Cloud (próxima versão)",
+      "machine-remote-next": "Outros dispositivos no Navide Cloud",
       "bindings": "Vínculos",
       "bindings-later": "Chats do Telegram e agendamentos podem ser definidos na aba Vínculos do bot depois que ele for criado.",
       "template": "Modelo",

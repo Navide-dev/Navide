@@ -7985,8 +7985,7 @@
           "cloud": "クラウドサービスに接続",
           "cloud-desc": "Amazon Bedrock、Google Vertex、Microsoft Foundry。",
           "endpoint": "カスタムエンドポイントに接続",
-          "endpoint-desc": "社内ゲートウェイやその他の互換サービス。",
-          "coming-soon": "近日公開"
+          "endpoint-desc": "社内ゲートウェイやその他の互換サービス。"
         },
         "form": {
           "title": "API キーを貼り付け",
@@ -8093,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} はペイン {pane} の今のターンが終わったら {to} に移します。理由：{reason}",
         "agent-switch-not-done": "{agent} の待機中の切り替え（{vendor} → {to}）は実行されませんでした（{status}）。",
         "switch-log-title": "アカウント切り替え履歴",
-        "switch-log-hint": "エージェント（cli_account_switch）やチャットのボタンによる、ここでのクリックなしの切り替えです。90 日間保存されます。",
+        "switch-log-hint": "エージェントやチャットのボタンによる、ここでのクリックなしの切り替えです。90 日間保存されます。",
         "switch-log-empty": "切り替えはまだありません。",
         "switch-log-refresh": "更新",
         "switch-log-col-time": "時刻",
@@ -13702,7 +13701,7 @@
       "account-default": "CLI の既定のアカウント",
       "machine": "実行するマシン",
       "machine-local": "このコンピューター",
-      "machine-remote-next": "Navide Cloud 上のほかのデバイス（次のバージョン）",
+      "machine-remote-next": "Navide Cloud 上のほかのデバイス",
       "bindings": "紐付け",
       "bindings-later": "Telegram のチャットとスケジュールは、作成後に bot の「紐付け」タブで設定できます。",
       "template": "テンプレート",

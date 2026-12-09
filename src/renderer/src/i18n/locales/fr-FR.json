@@ -7985,8 +7985,7 @@
           "cloud": "Connecter un service cloud",
           "cloud-desc": "Amazon Bedrock, Google Vertex ou Microsoft Foundry.",
           "endpoint": "Connecter un point de terminaison personnalisé",
-          "endpoint-desc": "Une passerelle d’entreprise ou un autre service compatible.",
-          "coming-soon": "Bientôt disponible"
+          "endpoint-desc": "Une passerelle d’entreprise ou un autre service compatible."
         },
         "form": {
           "title": "Coller une clé API",
@@ -8093,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} déplacera le volet {pane} vers {to} à la fin de son tour. Raison : {reason}",
         "agent-switch-not-done": "La bascule en attente de {agent} ({vendor} → {to}) n’a pas eu lieu ({status}).",
         "switch-log-title": "Journal des changements de compte",
-        "switch-log-hint": "Changements faits par un agent (cli_account_switch) ou un bouton de discussion, sans clic ici. Conservés 90 jours.",
+        "switch-log-hint": "Changements faits par un agent ou un bouton de discussion, sans clic ici. Conservés 90 jours.",
         "switch-log-empty": "Aucun changement pour l’instant.",
         "switch-log-refresh": "Actualiser",
         "switch-log-col-time": "Heure",
@@ -13702,7 +13701,7 @@
       "account-default": "Le compte par défaut de la CLI",
       "machine": "S’exécute sur",
       "machine-local": "Cet ordinateur",
-      "machine-remote-next": "Autres appareils sur Navide Cloud (prochaine version)",
+      "machine-remote-next": "Autres appareils sur Navide Cloud",
       "bindings": "Liaisons",
       "bindings-later": "Les discussions Telegram et les planifications se règlent dans l’onglet Liaisons du bot une fois celui-ci créé.",
       "template": "Modèle",

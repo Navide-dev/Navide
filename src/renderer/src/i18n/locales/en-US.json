@@ -7985,8 +7985,7 @@
           "cloud": "Connect a cloud service",
           "cloud-desc": "Amazon Bedrock, Google Vertex or Microsoft Foundry.",
           "endpoint": "Connect a custom endpoint",
-          "endpoint-desc": "A company gateway or another compatible service.",
-          "coming-soon": "Coming soon"
+          "endpoint-desc": "A company gateway or another compatible service."
         },
         "form": {
           "title": "Paste an API key",
@@ -8093,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} is moving pane {pane} to {to} once its current turn ends. Reason: {reason}",
         "agent-switch-not-done": "{agent}'s queued switch of {vendor} to {to} did not happen ({status}).",
         "switch-log-title": "Account switch log",
-        "switch-log-hint": "Switches made by an agent (cli_account_switch) or a chat button, without a click here. Kept for 90 days.",
+        "switch-log-hint": "Switches made by an agent or a chat button, without a click here. Kept for 90 days.",
         "switch-log-empty": "No switches yet.",
         "switch-log-refresh": "Refresh",
         "switch-log-col-time": "Time",
@@ -13702,7 +13701,7 @@
       "account-default": "The CLI's default account",
       "machine": "Runs on",
       "machine-local": "This computer",
-      "machine-remote-next": "Other devices on Navide Cloud (next version)",
+      "machine-remote-next": "Other devices on Navide Cloud",
       "bindings": "Bindings",
       "bindings-later": "Telegram chats and schedules can be set on the bot's Bindings tab after it is created.",
       "template": "Template",

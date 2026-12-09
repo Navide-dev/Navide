@@ -169,12 +169,10 @@ const canSave = computed(
         <button type="button" class="add-way" disabled>
           <b>{{ t('settings.accounts.api-keys.add.cloud') }}</b>
           <span>{{ t('settings.accounts.api-keys.add.cloud-desc') }}</span>
-          <em>{{ t('settings.accounts.api-keys.add.coming-soon') }}</em>
         </button>
         <button type="button" class="add-way" disabled>
           <b>{{ t('settings.accounts.api-keys.add.endpoint') }}</b>
           <span>{{ t('settings.accounts.api-keys.add.endpoint-desc') }}</span>
-          <em>{{ t('settings.accounts.api-keys.add.coming-soon') }}</em>
         </button>
       </div>
       <div class="ak-actions end">
@@ -242,6 +240,4 @@ const canSave = computed(
 .add-way:disabled b, .add-way:disabled span { color: var(--text-muted); }
 .add-way b { display: block; font-size: var(--font-xs); font-weight: 600; }
 .add-way span { display: block; margin-top: 2px; font-size: var(--font-2xs); line-height: 1.4; color: var(--text-secondary); }
-/* The tag takes its own line under a long label instead of covering it. */
-.add-way em { display: block; margin-top: 4px; font-style: normal; font-size: var(--font-2xs); font-weight: 600; color: var(--text-secondary); }
 </style>

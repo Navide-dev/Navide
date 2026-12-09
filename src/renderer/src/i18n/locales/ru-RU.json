@@ -7985,8 +7985,7 @@
           "cloud": "Подключить облачный сервис",
           "cloud-desc": "Amazon Bedrock, Google Vertex или Microsoft Foundry.",
           "endpoint": "Подключить свою конечную точку",
-          "endpoint-desc": "Корпоративный шлюз или другой совместимый сервис.",
-          "coming-soon": "Скоро"
+          "endpoint-desc": "Корпоративный шлюз или другой совместимый сервис."
         },
         "form": {
           "title": "Вставить API-ключ",
@@ -8093,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} перенесёт панель {pane} на {to}, когда закончится её текущий ход. Причина: {reason}",
         "agent-switch-not-done": "Ожидавшее переключение от {agent} ({vendor} → {to}) не выполнено ({status}).",
         "switch-log-title": "Журнал переключения аккаунтов",
-        "switch-log-hint": "Переключения, сделанные агентом (cli_account_switch) или кнопкой в чате без нажатия здесь. Хранятся 90 дней.",
+        "switch-log-hint": "Переключения, сделанные агентом или кнопкой в чате без нажатия здесь. Хранятся 90 дней.",
         "switch-log-empty": "Переключений пока нет.",
         "switch-log-refresh": "Обновить",
         "switch-log-col-time": "Время",
@@ -13702,7 +13701,7 @@
       "account-default": "Аккаунт CLI по умолчанию",
       "machine": "Где работает",
       "machine-local": "Этот компьютер",
-      "machine-remote-next": "Другие устройства в Navide Cloud (в следующей версии)",
+      "machine-remote-next": "Другие устройства в Navide Cloud",
       "bindings": "Привязки",
       "bindings-later": "Чаты Telegram и расписания можно задать на вкладке «Привязки» бота после его создания.",
       "template": "Шаблон",

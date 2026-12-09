@@ -7985,8 +7985,7 @@
           "cloud": "Kết nối dịch vụ đám mây",
           "cloud-desc": "Amazon Bedrock, Google Vertex hoặc Microsoft Foundry.",
           "endpoint": "Kết nối endpoint tùy chỉnh",
-          "endpoint-desc": "Cổng nối của công ty hoặc dịch vụ tương thích khác.",
-          "coming-soon": "Sắp ra mắt"
+          "endpoint-desc": "Cổng nối của công ty hoặc dịch vụ tương thích khác."
         },
         "form": {
           "title": "Dán khóa API",
@@ -8093,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} sẽ chuyển ô {pane} sang {to} khi lượt hiện tại kết thúc. Lý do: {reason}",
         "agent-switch-not-done": "Yêu cầu chuyển đang chờ của {agent} ({vendor} → {to}) đã không thực hiện ({status}).",
         "switch-log-title": "Nhật ký chuyển tài khoản",
-        "switch-log-hint": "Các lần chuyển do agent (cli_account_switch) hoặc nút trò chuyện thực hiện, không cần bấm ở đây. Lưu 90 ngày.",
+        "switch-log-hint": "Các lần chuyển do agent hoặc nút trò chuyện thực hiện, không cần bấm ở đây. Lưu 90 ngày.",
         "switch-log-empty": "Chưa có lần chuyển nào.",
         "switch-log-refresh": "Làm mới",
         "switch-log-col-time": "Thời gian",
@@ -13702,7 +13701,7 @@
       "account-default": "Tài khoản mặc định của CLI",
       "machine": "Chạy trên",
       "machine-local": "Máy tính này",
-      "machine-remote-next": "Thiết bị khác trên Navide Cloud (phiên bản sau)",
+      "machine-remote-next": "Thiết bị khác trên Navide Cloud",
       "bindings": "Liên kết",
       "bindings-later": "Có thể đặt chat Telegram và lịch chạy ở tab Liên kết của bot sau khi tạo.",
       "template": "Mẫu",

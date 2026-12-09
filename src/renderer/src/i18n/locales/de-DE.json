@@ -7985,8 +7985,7 @@
           "cloud": "Cloud-Dienst verbinden",
           "cloud-desc": "Amazon Bedrock, Google Vertex oder Microsoft Foundry.",
           "endpoint": "Benutzerdefinierten Endpunkt verbinden",
-          "endpoint-desc": "Ein Unternehmens-Gateway oder ein anderer kompatibler Dienst.",
-          "coming-soon": "Demnächst verfügbar"
+          "endpoint-desc": "Ein Unternehmens-Gateway oder ein anderer kompatibler Dienst."
         },
         "form": {
           "title": "API-Schlüssel einfügen",
@@ -8093,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} verschiebt den Bereich {pane} zu {to}, sobald sein aktueller Durchgang endet. Grund: {reason}",
         "agent-switch-not-done": "Der wartende Wechsel von {agent} ({vendor} → {to}) wurde nicht ausgeführt ({status}).",
         "switch-log-title": "Kontowechsel-Protokoll",
-        "switch-log-hint": "Wechsel, die ein Agent (cli_account_switch) oder eine Chat-Schaltfläche ohne Klick hier ausgelöst hat. 90 Tage aufbewahrt.",
+        "switch-log-hint": "Wechsel, die ein Agent oder eine Chat-Schaltfläche ohne Klick hier ausgelöst hat. 90 Tage aufbewahrt.",
         "switch-log-empty": "Noch keine Wechsel.",
         "switch-log-refresh": "Aktualisieren",
         "switch-log-col-time": "Zeit",
@@ -13702,7 +13701,7 @@
       "account-default": "Standardkonto der CLI",
       "machine": "Läuft auf",
       "machine-local": "Dieser Computer",
-      "machine-remote-next": "Andere Geräte in Navide Cloud (nächste Version)",
+      "machine-remote-next": "Andere Geräte in Navide Cloud",
       "bindings": "Verknüpfungen",
       "bindings-later": "Telegram-Chats und Zeitpläne lassen sich nach dem Erstellen im Tab Verknüpfungen des Bots festlegen.",
       "template": "Vorlage",

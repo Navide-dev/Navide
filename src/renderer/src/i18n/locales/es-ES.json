@@ -7985,8 +7985,7 @@
           "cloud": "Conectar un servicio en la nube",
           "cloud-desc": "Amazon Bedrock, Google Vertex o Microsoft Foundry.",
           "endpoint": "Conectar un endpoint personalizado",
-          "endpoint-desc": "Una pasarela de empresa u otro servicio compatible.",
-          "coming-soon": "Próximamente"
+          "endpoint-desc": "Una pasarela de empresa u otro servicio compatible."
         },
         "form": {
           "title": "Pegar una clave de API",
@@ -8093,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} moverá el panel {pane} a {to} cuando termine su turno actual. Motivo: {reason}",
         "agent-switch-not-done": "El cambio en espera de {agent} ({vendor} → {to}) no se realizó ({status}).",
         "switch-log-title": "Registro de cambios de cuenta",
-        "switch-log-hint": "Cambios hechos por un agente (cli_account_switch) o un botón de chat, sin un clic aquí. Se conservan 90 días.",
+        "switch-log-hint": "Cambios hechos por un agente o un botón de chat, sin un clic aquí. Se conservan 90 días.",
         "switch-log-empty": "Todavía no hay cambios.",
         "switch-log-refresh": "Actualizar",
         "switch-log-col-time": "Hora",
@@ -13702,7 +13701,7 @@
       "account-default": "La cuenta predeterminada de la CLI",
       "machine": "Se ejecuta en",
       "machine-local": "Este ordenador",
-      "machine-remote-next": "Otros dispositivos en Navide Cloud (próxima versión)",
+      "machine-remote-next": "Otros dispositivos en Navide Cloud",
       "bindings": "Vinculaciones",
       "bindings-later": "Los chats de Telegram y las programaciones se pueden configurar en la pestaña Vinculaciones del bot después de crearlo.",
       "template": "Plantilla",

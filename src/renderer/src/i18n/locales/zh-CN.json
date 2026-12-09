@@ -7985,8 +7985,7 @@
           "cloud": "连接云服务",
           "cloud-desc": "Amazon Bedrock、Google Vertex 或 Microsoft Foundry。",
           "endpoint": "连接自定义端点",
-          "endpoint-desc": "公司网关或其他兼容服务。",
-          "coming-soon": "即将推出"
+          "endpoint-desc": "公司网关或其他兼容服务。"
         },
         "form": {
           "title": "粘贴 API 密钥",
@@ -8093,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} 会在分格 {pane} 这一轮结束后，把它移到 {to}。理由：{reason}",
         "agent-switch-not-done": "{agent} 排队中的切换（{vendor} → {to}）没有执行（{status}）。",
         "switch-log-title": "账号切换记录",
-        "switch-log-hint": "由 agent（cli_account_switch）或聊天按钮发起、未经此处点击的切换。保存 90 天。",
+        "switch-log-hint": "由 agent 或聊天按钮发起、未经此处点击的切换。保存 90 天。",
         "switch-log-empty": "目前没有切换记录。",
         "switch-log-refresh": "刷新",
         "switch-log-col-time": "时间",
@@ -13702,7 +13701,7 @@
       "account-default": "CLI 默认账号",
       "machine": "运行在",
       "machine-local": "本机（这台电脑）",
-      "machine-remote-next": "Navide Cloud 上的其他设备（下一版）",
+      "machine-remote-next": "Navide Cloud 上的其他设备",
       "bindings": "绑定",
       "bindings-later": "Telegram 聊天和调度可以在创建后到 bot 的“绑定”标签页设置。",
       "template": "模板",

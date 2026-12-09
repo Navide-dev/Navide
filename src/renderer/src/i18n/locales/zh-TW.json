@@ -7985,8 +7985,7 @@
           "cloud": "連接雲端服務",
           "cloud-desc": "Amazon Bedrock、Google Vertex 或 Microsoft Foundry。",
           "endpoint": "連接自訂端點",
-          "endpoint-desc": "公司閘道或其他相容服務。",
-          "coming-soon": "即將推出"
+          "endpoint-desc": "公司閘道或其他相容服務。"
         },
         "form": {
           "title": "貼上 API key",
@@ -8093,7 +8092,7 @@
         "agent-switch-pane-queued": "{agent} 會在分格 {pane} 這一輪結束後，把它移到 {to}。理由：{reason}",
         "agent-switch-not-done": "{agent} 排隊中的切換（{vendor} → {to}）沒有執行（{status}）。",
         "switch-log-title": "帳號切換紀錄",
-        "switch-log-hint": "由 agent（cli_account_switch）或聊天室按鈕發起、不經這裡點選的切換。保存 90 天。",
+        "switch-log-hint": "由 agent 或聊天室按鈕發起、不經這裡點選的切換。保存 90 天。",
         "switch-log-empty": "目前沒有切換紀錄。",
         "switch-log-refresh": "重新整理",
         "switch-log-col-time": "時間",
@@ -13702,7 +13701,7 @@
       "account-default": "CLI 預設帳號",
       "machine": "在哪台機器跑",
       "machine-local": "本機（這台電腦）",
-      "machine-remote-next": "Navide Cloud 的其他裝置（下一版）",
+      "machine-remote-next": "Navide Cloud 的其他裝置",
       "bindings": "綁定",
       "bindings-later": "Telegram 對話與排程可以建立後再到 bot 的「綁定」分頁設定。",
       "template": "範本",
