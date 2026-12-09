@@ -1601,7 +1601,7 @@ class TerminalService:
         self._loop.create_task(
             self._escalate_kill(
                 session, pgid, _KILL_ESCALATION_GRACE_S, descendants=descendants,
-                fg_pgid=fg_pgid,
+                fg_pgid=fg_pgid, wait_fg_group=True,
             )
         )
 
@@ -1781,12 +1781,23 @@ class TerminalService:
         descendants: dict[int, str] | None = None,
         reaped: asyncio.Event | None = None,
         fg_pgid: int = 0,
+        wait_fg_group: bool = False,
     ) -> None:
         deadline = self._loop.time() + grace
+
+        def _still_running() -> bool:
+            if session.proc.poll() is None:
+                return True
+            # The shell dies at once (SIGTERM, or the SIGHUP from the closed
+            # master) while the CLI in its own foreground group may still be
+            # in its SIGTERM handler flushing the transcript. Ending the grace
+            # with the shell SIGKILLed that CLI ~50ms after the SIGTERM.
+            return wait_fg_group and _fg_group_in_session(fg_pgid, session.proc.pid)
+
         # ASYNC110 suppressed: bounded poll (<= grace) with awaited sleeps —
         # the loop is never blocked, and there is no event source for
         # child-exit here.
-        while session.proc.poll() is None and self._loop.time() < deadline:  # noqa: ASYNC110
+        while _still_running() and self._loop.time() < deadline:  # noqa: ASYNC110
             await asyncio.sleep(0.05)
         escalated = session.proc.poll() is None and pgid > 0
         log.info(
@@ -1984,6 +1995,14 @@ class TerminalService:
             # master is open: the SIGKILL round below needs it too.
             fg_pgid = session.handle.foreground_group()
             targets.append((session, pgid, fg_pgid if fg_pgid != pgid else 0))
+
+        def _running(session: TerminalSession, fg_pgid: int) -> bool:
+            # The CLI's own group counts: a shell that exits on the SIGTERM
+            # would otherwise end the wait while the CLI is still flushing.
+            return session.proc.poll() is None or _fg_group_in_session(
+                fg_pgid, session.proc.pid
+            )
+
         # SIGTERM in waves (see _SHUTDOWN_WAVE_SIZE): each wave's CLIs run
         # their exit hooks before the next wave starts, unless the wave is
         # slower than the gap. Sessions already signalled keep their grace
@@ -1995,7 +2014,7 @@ class TerminalService:
                 previous = targets[start - _SHUTDOWN_WAVE_SIZE:start]
                 # ASYNC110 suppressed: bounded poll with awaited sleeps.
                 while (  # noqa: ASYNC110
-                    any(s.proc.poll() is None for s, _, _ in previous)
+                    any(_running(s, fg) for s, _, fg in previous)
                     and self._loop.time() < gap_end
                 ):
                     await asyncio.sleep(0.05)
@@ -2029,7 +2048,7 @@ class TerminalService:
         deadline = self._loop.time() + effective
         # ASYNC110 suppressed: bounded poll with awaited sleeps, as above.
         while (  # noqa: ASYNC110
-            any(s.proc.poll() is None for s, _, _ in targets)
+            any(_running(s, fg) for s, _, fg in targets)
             and self._loop.time() < deadline
         ):
             await asyncio.sleep(0.05)
