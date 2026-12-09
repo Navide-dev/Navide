@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import acp_handoff
 from .plugins.external_content import EXTERNAL_CONTENT_END, EXTERNAL_CONTENT_START, neutralize_external_text
 
 #: The first message of the new CLI stays within this many characters; the
@@ -322,6 +323,7 @@ async def gather(
         except Exception:  # noqa: BLE001
             text = ""
         src.pty_tail = text[-PTY_TAIL_MAX:]
+    src.turns, src.transcript_path = acp_handoff.sources(pane_id) or (src.turns, src.transcript_path)  # ACP pane: its own record
     if name:
         try:
             rows, _next = await asyncio.to_thread(app.agent_message_log.history, [name], 200)

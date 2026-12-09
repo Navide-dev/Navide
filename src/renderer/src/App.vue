@@ -15005,7 +15005,7 @@ registerCommand('ui.pane.setCli', async (args) => {
   if (!pane.realized) return refuse('pane-not-open', 'the pane is a restore placeholder; open it first')
   if (pane.isLogin) return refuse('login-pane-input-refused', SIGN_IN_PANE_INPUT_REFUSAL)
   if (pane.agentKey === TERMINAL_AGENT_KEY) return refuse('not-agent-pane', 'a terminal pane has no CLI to switch')
-  if (acp.owns(pane.id)) return refuse('acp-unsupported', 'an ACP pane cannot switch its CLI in place')
+  // An ACP pane switches the same way; its handoff comes from its ACP record (backend acp_handoff).
   if (pane.remote || pane.sshRemote) return refuse('remote-unsupported', 'a remote pane cannot switch its CLI in place')
   const hold = paneRefs[pane.id]?.displayStatus === 'awaiting' ? 'awaiting'
     // A message going in now would be lost with the old CLI.

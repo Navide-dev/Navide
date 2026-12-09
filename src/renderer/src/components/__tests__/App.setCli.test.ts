@@ -21,7 +21,7 @@ const switcher = block('async function switchPaneCli(', '\n}\n')
 describe('ui.pane.setCli: the gate', () => {
   it('refuses what cannot switch before anything is stopped', () => {
     for (const code of ['unknown-cli', 'pane-not-open', 'login-pane-input-refused', 'not-agent-pane',
-      'acp-unsupported', 'remote-unsupported', 'pane-busy']) {
+      'remote-unsupported', 'pane-busy']) {
       expect(action).toContain(`refuse('${code}'`)
     }
     expect(action.indexOf("refuse('pane-busy'")).toBeLessThan(action.indexOf('switchPaneCli('))
@@ -119,3 +119,33 @@ describe('switchPaneCli: the same pane on another CLI', () => {
   })
 })
 
+
+describe('ui.pane.setCli: an ACP pane switches too (0.2.56 F), nothing else changes', () => {
+  // The window's code as it was before ACP panes could switch (27772a586).
+  const before = JSON.parse(readFileSync(resolve(process.cwd(),
+    'src/renderer/src/components/__tests__/fixtures/setCli-before-acp.json'), 'utf8')) as {
+    setCli: string
+    switchPaneCli: string
+  }
+  const acpRefusal = "  if (acp.owns(pane.id)) return refuse('acp-unsupported', 'an ACP pane cannot switch its CLI in place')\n"
+  const acpNote = '  // An ACP pane switches the same way; its handoff comes from its ACP record (backend acp_handoff).\n'
+
+  it('runs every other pane through the same gates and calls in the same order', () => {
+    // The one line that refused an ACP pane became a comment; every other line,
+    // and so every call a terminal-backed pane goes through, is as it was.
+    expect(before.setCli).toContain(acpRefusal)
+    expect(action).toContain(acpNote)
+    expect(action.replace(acpNote, '')).toBe(before.setCli.replace(acpRefusal, ''))
+  })
+
+  it('leaves switchPaneCli exactly as it was', () => {
+    expect(switcher).toBe(before.switchPaneCli)
+  })
+
+  it('no longer refuses an ACP pane, but still waits for it to be idle', () => {
+    expect(action).not.toContain("refuse('acp-unsupported'")
+    // messagingHoldKey answers for an ACP pane from its own state.
+    expect(action).toContain('messagingHoldKey(pane.id)')
+    expect(appSource).toContain('if (acp.owns(paneId)) return acp.holdKey(paneId)')
+  })
+})
