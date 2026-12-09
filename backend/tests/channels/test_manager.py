@@ -2837,6 +2837,39 @@ async def test_each_msg_block_of_a_turn_goes_as_its_own_message_and_once(env: En
     assert not any("back online" in t and "and one more thing" in t for t in sent)
 
 
+async def test_a_turn_that_ended_with_no_words_posts_its_msg_block(env: Env) -> None:
+    """Review 2026-12-09: MSG, tool call, a thinking-only turn end, the next prompt: the
+    chat got the empty-reply notice and never the block."""
+    await env.inbound("are you back?")
+    await _delivered(env)
+    env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": "", "source": "log",
+                                      "turn_msgs": _EARLY, "ts_monotonic": env.clock() + 1e-6})
+    await _until(lambda: _said(env, "back online"))  # at the grace
+    assert not _said(env, mgr_mod.MSG_EMPTY_REPLY)
+
+
+async def test_a_two_line_turn_end_posts_its_msg_block_once(env: Env) -> None:
+    await env.inbound("are you back?")
+    await _delivered(env)
+    for final in ("", "standing by"):
+        env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": final, "source": "log",
+                                          "turn_msgs": _EARLY, "ts_monotonic": env.clock() + 1e-6})
+    await _until(lambda: _said(env, "back online"))
+    await asyncio.sleep(0.4)  # past the grace
+    assert sum("back online" in t for t in env.tg.texts()) == 1
+
+
+async def test_a_hooked_turn_that_ended_with_no_words_posts_its_msg_block(env: Env) -> None:
+    await env.inbound("are you back?")
+    await _delivered(env)
+    _hook_end(env)  # the hook carried no words
+    env.m.on_pane_activity("pane-1", {"event_type": "turn_complete", "text": "", "source": "log",
+                                      "turn_msgs": _EARLY, "ts_monotonic": env.clock() + 1e-6})
+    _log_prompt(env)  # the log moved on: no words are coming
+    await _until(lambda: _said(env, "back online"))
+    assert not _said(env, mgr_mod.MSG_EMPTY_REPLY)
+
+
 async def test_a_stop_hook_brings_the_turns_earlier_msg_blocks(env: Env) -> None:
     env.fake.hook_msgs = {"pane-1": _EARLY}
     await env.inbound("are you back?")

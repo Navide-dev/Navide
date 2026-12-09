@@ -948,11 +948,12 @@ class ClaudeLogReader(LogReader):
                                 dedup_key=f"turn:{line_no}", timestamp=ts,
                                 detail="api_error" if api_error else stop_reason,
                                 text=(final := _assistant_text(msg)),
-                                # A textless end_turn is the first half of a turn end
-                                # written in two lines (thinking, then the words): the
-                                # held messages go with the half that has the words.
-                                turn_msgs="\n\n".join(turn_msgs) if final.strip() or api_error else "",
+                                turn_msgs="\n\n".join(turn_msgs),
                             ))
+                            # A textless end_turn may be the first half of a turn end written
+                            # in two lines (thinking, then the words): the held messages ride
+                            # on it and stay for the half with the words. A turn that ended
+                            # textless has them from this event (the channel's grace).
                             if final.strip() or api_error:
                                 turn_msgs.clear()
                         elif MSG_START_MARK in (said := _assistant_text(msg)):

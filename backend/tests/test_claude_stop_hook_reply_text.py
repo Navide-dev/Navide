@@ -142,7 +142,25 @@ def test_the_logs_two_line_turn_end_gives_the_held_blocks_to_the_half_with_words
         encoding="utf-8",
     )
     ends = [e for e in ClaudeLogReader().parse_activity(path, set()) if e.event_type == "turn_complete"]
-    assert [(e.text, e.turn_msgs) for e in ends] == [("", ""), ("standing by", _EARLY_MSG)]
+    # Carried by both halves, kept for the one with the words; the channel posts them once.
+    assert [(e.text, e.turn_msgs) for e in ends] == [("", _EARLY_MSG), ("standing by", _EARLY_MSG)]
+
+
+def test_a_turn_that_ends_with_no_words_still_carries_its_msg_blocks(tmp_path: Path) -> None:
+    """Review 2026-12-09: MSG, tool call, a thinking-only end_turn, then the next prompt.
+    The held block was dropped at that prompt: [('', ''), ('ok', '')]."""
+    path = tmp_path / "s.jsonl"
+    path.write_text(
+        _prompt("are you back?")
+        + _line("tool_use", {"type": "text", "text": _EARLY_MSG})
+        + _line("tool_use", {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "true"}})
+        + _line("end_turn", {"type": "thinking", "thinking": "..."})
+        + _prompt("next question")
+        + _line("end_turn", {"type": "text", "text": "ok"}),
+        encoding="utf-8",
+    )
+    ends = [e for e in ClaudeLogReader().parse_activity(path, set()) if e.event_type == "turn_complete"]
+    assert [(e.text, e.turn_msgs) for e in ends] == [("", _EARLY_MSG), ("ok", "")]
 
 
 def test_a_stop_hook_never_brings_back_an_interrupted_turns_blocks(tmp_path: Path) -> None:

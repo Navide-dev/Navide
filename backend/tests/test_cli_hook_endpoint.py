@@ -1317,6 +1317,19 @@ def test_a_stop_hook_hands_over_the_msg_blocks_its_turn_wrote_earlier(
         _post(client, "stop", last_assistant_message="standing by", transcript_path=str(transcript))
         assert taken == [early]
         assert app_module._hook_turn_msgs == {}
+        # A turn that ended without words: its earlier blocks are the reply itself.
+        wordless = tmp_path / "s-2.jsonl"
+        wordless.write_text("".join(_json.dumps(r) + "\n" for r in [
+            {"type": "user", "message": {"role": "user", "content": "are you back?"}},
+            {"type": "assistant", "message": {"stop_reason": "tool_use", "content": [{"type": "text", "text": early}]}},
+            {"type": "assistant", "message": {"stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": "."}]}},
+        ]), encoding="utf-8")
+        seen: list[str] = []
+        monkeypatch.setattr(app_module, "hook_reply_listeners", [lambda p, t, e: seen.append(t)])
+        _post(client, "stop", last_assistant_message="", transcript_path=str(wordless))
+        assert seen == [early] and app_module._hook_turn_msgs == {}
+        monkeypatch.setattr(app_module, "hook_reply_listeners",
+                            [lambda p, t, e: taken.append(app_module.take_hook_turn_msgs(p))])
         # A turn with no earlier block leaves nothing behind for the next one to take.
         taken.clear()
         _post(client, "stop", last_assistant_message="old turn done", transcript_path=str(tmp_path / "none.jsonl"))

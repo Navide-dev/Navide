@@ -581,6 +581,7 @@ class _AwaitText:
     log_ended: bool = False  # the log reported this turn's end, with no text (yet)
     hook_wall: float | None = None  # when the hook's turn end arrived (wall clock)
     since: float = 0.0  # self._clock() then
+    held_msgs: str = ""  # MSG messages the log's textless turn end carried (its turn_msgs)
 
 
 @dataclass
@@ -647,7 +648,8 @@ class ChannelManager:
         self._dedup: OrderedDict[tuple[str, str], None] = OrderedDict()
         self._pending: dict[str, _Pending] = {}
         # pane_id -> a run whose turn ended with no text, and the timer that answers it empty
-        self._textless: dict[str, tuple[_Pending, asyncio.Task[Any]]] = {}
+        # pane -> (run, grace timer, the textless turn end's earlier MSG messages)
+        self._textless: dict[str, tuple[_Pending, asyncio.Task[Any], str]] = {}
         # pane_id -> runs a hook's turn end closed, oldest first, waiting for the log's text
         self._await_text: dict[str, list[_AwaitText]] = {}
         # pane_id -> (when, text) of the last turns a Stop hook's own text answered, so
@@ -1889,8 +1891,11 @@ class ChannelManager:
         source = str(entry.get("source") or "")
         if is_turn_end and final.strip():
             self._last_turn_text[pane_id] = redact.redact_text(final)  # whole, before any cut
-        # MSG blocks the turn wrote before its final message ride along with it.
-        text = _with_turn_msgs(str(entry.get("turn_msgs") or ""), final) if is_turn_end else final
+        # MSG blocks the turn wrote before its final message ride along with it. A textless
+        # turn end stays textless (its words may follow in a second line); its blocks are
+        # held and posted if no words come.
+        held_msgs = str(entry.get("turn_msgs") or "") if is_turn_end else ""
+        text = _with_turn_msgs(held_msgs, final) if final.strip() else final
         if source == "hook" and is_turn_end and (text.strip() or entry.get("log_ended")):
             # The log ended this turn before its hook came, and that log turn end has
             # already answered the run. The run armed now is the NEXT message's: a late
@@ -1906,10 +1911,11 @@ class ChannelManager:
                     self._settle_await(pane_id, text)
                 else:
                     head.log_ended = True  # thinking only so far; the text may follow
+                    head.held_msgs = held_msgs
                 return
             if entry.get("turn_start") and head.log_ended:
                 # The log moved on to the next prompt: that turn wrote no text.
-                self._settle_await(pane_id, "")
+                self._settle_await(pane_id, _with_turn_msgs(head.held_msgs, ""))
             elif entry.get("turn_start") and head.hook_wall is not None \
                     and float(entry.get("event_wall") or 0) > head.hook_wall:
                 # A prompt written after the hook fired, and no end line for the hooked
@@ -1924,8 +1930,8 @@ class ChannelManager:
         if is_turn_end and text.strip() and pane_id in self._textless \
                 and (pending is None or pending.armed_at is None):
             # The text half of a turn end that came in two lines: the reply after all.
-            held, timer = self._textless.pop(pane_id)
-            timer.cancel()
+            held, timer, _held_msgs = self._textless.pop(pane_id)
+            timer.cancel()  # this half carries the turn's blocks too
             self._spawn(self._send_reply(held, text))
             return
         # A hook's turn end is mirrored by nothing: the log's own turn end brings the text.
@@ -1953,8 +1959,8 @@ class ChannelManager:
             earlier = self._textless.pop(pane_id, None)
             if earlier is not None:
                 earlier[1].cancel()
-                self._spawn(self._send_reply(earlier[0], ""))
-            self._textless[pane_id] = (pending, self._spawn(self._reply_textless(pane_id, pending)))
+                self._spawn(self._send_reply(earlier[0], _with_turn_msgs(earlier[2], "")))
+            self._textless[pane_id] = (pending, self._spawn(self._reply_textless(pane_id, pending)), held_msgs)
             return
         self._spawn(self._send_reply(pending, text))
 
@@ -1974,7 +1980,7 @@ class ChannelManager:
         held = self._textless.get(pane_id)
         if held is not None and held[0] is pending:
             del self._textless[pane_id]
-            await self._send_reply(pending, "")
+            await self._send_reply(pending, _with_turn_msgs(held[2], ""))
 
     def _settle_await(self, pane_id: str, text: str) -> None:
         """Answer the oldest run waiting on the log with ``text`` ("" when it wrote none)."""
