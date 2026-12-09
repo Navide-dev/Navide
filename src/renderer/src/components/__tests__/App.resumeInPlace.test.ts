@@ -25,7 +25,7 @@ function block(startMarker: string, endMarker: string): string {
 describe('resume in place', () => {
   it('cli_open_agent resumes the holder in place, under its own name', () => {
     const fn = block('async function handleMcpSpawnRequest(', '\n}\n')
-    expect(fn).toContain('const resumeHolder = spawnResumeHolder(')
+    expect(fn).toContain('const resumeHolder = cross ? null : spawnResumeHolder(')
     expect(block('function spawnResumeHolder(', '\n}\n')).toContain('return findResumeHolder(')
     expect(fn).toContain('name: resumeHolder ? resumeHolder.name : ev.name')
     expect(fn).toContain("resumePaneInPlace(resumeHolder.id, { sessionId: spawnReq.sessionId, reason: 'cli_open_agent session_id' })")
@@ -37,7 +37,8 @@ describe('resume in place', () => {
     const fn = block('async function resumePaneInPlace(', '\n}\n')
     expect(fn).toContain('realizeRestoredPaneSettled(paneId)')
     expect(fn).toContain('rebuildPaneViaResume(paneId, {')
-    expect(fn).toContain('succession: true')
+    // Never on its own say-so: a hand-off across conversations is the caller's to declare.
+    expect(fn).not.toContain('succession: true')
   })
 
   it('a rebuild onto another conversation says so to the backend, so jobs follow', () => {

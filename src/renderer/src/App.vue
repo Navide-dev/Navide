@@ -4652,10 +4652,11 @@ async function handleMcpSpawnRequest(ev: {
   }
 
   // A conversation a pane of the target workspace held, whose CLI ended (or a
-  // placeholder of it): that pane comes back in place under its own name.
-  const resumeHolder = spawnResumeHolder(
+  // placeholder of it): that pane comes back in place under its own name. Not
+  // for a pane of another project: it opens a pane beside it, as before.
+  const resumeHolder = cross ? null : spawnResumeHolder(
     ev.agent_key,
-    (cross || standalone ? ev.target_workspace : parent?.workspacePath) ?? '',
+    (standalone ? ev.target_workspace : parent?.workspacePath) ?? '',
     ev.session_id ?? '',
     ev.name,
   )
@@ -10857,7 +10858,10 @@ async function reconnectPaneMcpInPlace(paneId: string): Promise<{ sent: boolean;
  *  addressed to the old id — queue, chat binding, jobs and their owner,
  *  aliases, commander identity, children — moves to the new id through the
  *  replace path. A placeholder is opened (its own session only); any other pane
- *  is rebuilt, ending a CLI that still runs. Resolves with the pane's new id. */
+ *  is rebuilt, ending a CLI that still runs. Jobs follow along the session
+ *  lineage only: onto another conversation they stay (a deliberate hand-off
+ *  says so with `succession`, see rebuildPaneViaResume). Resolves with the
+ *  pane's new id. */
 async function resumePaneInPlace(
   paneId: string,
   opts: { sessionId?: string; reason: string },
@@ -10879,7 +10883,6 @@ async function resumePaneInPlace(
     suppressBusyToast: true,
     forceWhenRunning: true,
     sessionId: opts.sessionId,
-    succession: true,
     onReplaced: (id) => { newId = id },
   })
   if (failure || !newId) return { ok: false, paneId, reason: failure ?? 'spawn-failed' }

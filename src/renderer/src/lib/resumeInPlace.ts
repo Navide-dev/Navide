@@ -22,10 +22,12 @@ export interface ResumeCandidate {
  * The pane to resume in place for a spawn asking for `sessionId` under `name`,
  * or null to open a new pane as before.
  *
- * A pane whose CLI still runs is never taken: that would end work in flight. A
- * placeholder is taken only for its own session, which is all it can reopen.
- * An exited pane is also taken by name, onto the asked-for session (the same
- * role resumed from another conversation, e.g. one from before a sign-in).
+ * Only the pane that held exactly this conversation is taken: it is the same
+ * conversation coming back, so its queue, chat binding and jobs following it is
+ * the lineage rule they already obey. A name is never evidence — a caller could
+ * otherwise move another pane's chat and jobs onto a conversation of its own
+ * choosing. A pane whose CLI still runs is never taken: that would end work in
+ * flight.
  */
 export function findResumeHolder(
   panes: readonly ResumeCandidate[],
@@ -33,7 +35,5 @@ export function findResumeHolder(
 ): ResumeCandidate | null {
   if (!ask.sessionId) return null
   const mine = panes.filter((p) => p.workspacePath === ask.workspacePath && p.agentKey === ask.agentKey)
-  const bySession = mine.find((p) => p.sessionId === ask.sessionId && (p.realized ? p.ended : true))
-  if (bySession) return bySession
-  return mine.find((p) => p.realized && p.ended && !!ask.name && p.name === ask.name) ?? null
+  return mine.find((p) => p.sessionId === ask.sessionId && (p.realized ? p.ended : true)) ?? null
 }
