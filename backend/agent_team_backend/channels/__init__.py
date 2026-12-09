@@ -144,6 +144,9 @@ def default_seams() -> Seams:
         )
         result = reply.get("result") or {}
         kind = str(result.get("awaitingKind") or "")
+        # Claude Code's account dialog is a menu of rows (its copy row answers it).
+        if kind == "account-mismatch":
+            kind = "question"
         if kind not in ("permission", "question"):
             kind = "permission" if result.get("status") == "awaiting" else ""
         options = result.get("awaitingOptions")

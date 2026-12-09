@@ -720,6 +720,8 @@
       "account-copied-badge": "Скопировано в {account}",
       "account-copied-badge-other": "Скопировано в другой аккаунт",
       "account-copied-tooltip": "Этот разговор теперь продолжается в этом аккаунте. Нажмите, чтобы закрыть.",
+      "account-mismatch-notify-title": "Панель ждёт подтверждения аккаунта",
+      "account-mismatch-notify-body": "Выберите в этой панели вариант копирования, чтобы разговор продолжился.",
       "exit-fault-badge": "⚠ Завершено (код {code})",
       "exit-fault-tooltip": "CLI завершилась с кодом выхода {code}. Возможно, произошёл сбой; код также записан в журнал ошибок.",
       "stuck-badge": "⏳ Нет активности {minutes}+ мин",

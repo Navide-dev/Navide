@@ -720,6 +720,8 @@
       "account-copied-badge": "{account} にコピーして続行",
       "account-copied-badge-other": "別のアカウントにコピーして続行",
       "account-copied-tooltip": "この会話はこのアカウントで続いています。クリックで閉じます。",
+      "account-mismatch-notify-title": "ペインがアカウントの確認で止まっています",
+      "account-mismatch-notify-body": "会話を続けるには、このペインでコピーの選択肢を選んでください。",
       "exit-fault-badge": "⚠ 終了（コード {code}）",
       "exit-fault-tooltip": "CLI が終了コード {code} で終了しました。クラッシュした可能性があります。コードはエラー台帳にも記録されています。",
       "stuck-badge": "⏳ {minutes} 分以上動きなし",

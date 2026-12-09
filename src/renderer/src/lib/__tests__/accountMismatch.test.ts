@@ -84,9 +84,9 @@ describe('readAccountMismatch', () => {
 })
 
 /** A fake CLI: the menu, then the confirmation, then the prompt. */
-function fakeCli(opts: { start?: 'menu' | 'confirm'; deadAfter?: number } = {}) {
+function fakeCli(opts: { start?: 'menu' | 'confirm'; deadAfter?: number; cursor?: number } = {}) {
   let stage: 'menu' | 'confirm' | 'prompt' | 'exited' = opts.start ?? 'menu'
-  let cursor = stage === 'menu' ? 0 : 1
+  let cursor = opts.cursor ?? (stage === 'menu' ? 0 : 1)
   const sent: string[] = []
   const deps = {
     readScreen: () => (stage === 'menu' ? menuScreen(cursor as 0 | 1 | 2) : stage === 'confirm' ? confirmScreen(cursor as 0 | 1) : PROMPT),
@@ -195,6 +195,17 @@ describe('answerAccountMismatch (cli_answer_prompt)', () => {
     expect(await answerAccountMismatch(2, confirm.deps, false)).toEqual({ ok: true, copied: false })
   })
 
+  it('moves to the copy row from wherever the cursor is, and never presses Enter on Exit', async () => {
+    const fromLogin = fakeCli({ cursor: 1 })
+    expect(await answerAccountMismatch(3, fromLogin.deps, true)).toEqual({ ok: true, copied: true })
+    expect(fromLogin.sent).toEqual(['\x1b[B', '\r', '\x1b[A', '\r'])
+    expect(fromLogin.stage()).toBe('prompt')
+    const onCopy = fakeCli({ cursor: 2 })
+    expect(await answerAccountMismatch(3, onCopy.deps, true)).toEqual({ ok: true, copied: true })
+    expect(onCopy.sent).toEqual(['\r', '\x1b[A', '\r'])
+    expect(onCopy.stage()).toBe('prompt')
+  })
+
   it('presses Go Back as asked', async () => {
     const cli = fakeCli({ start: 'confirm' })
     expect(await answerAccountMismatch(2, cli.deps, true)).toEqual({ ok: true, copied: false })
@@ -280,3 +291,36 @@ describe('waking a pane with messages queued', () => {
     expect(resumeTypingHold({ ...base, agentKey: 'claude', resumeSpawnedAt: SPAWN, now: SPAWN + RESUME_BOOT_MAX_MS }).hold).toBe(false)
   })
 })
+
+describe('a resumed pane whose box holds a multi-row draft', () => {
+  const SPAWN = 1_000_000
+  const draftBox = (rows: number) => [
+    ...HISTORY, '─'.repeat(100), '❯ first line of a draft',
+    ...Array.from({ length: rows - 1 }, (_, i) => `  draft line ${i + 2}`), '─'.repeat(100), '  ⏵⏵ auto mode on',
+  ].join('\n')
+
+  it('counts as the prompt, so the hold lets go after the settle time, not the whole boot window', () => {
+    let promptSince = 0
+    const opened: number[] = []
+    for (const second of [4, 5, 6, 7, 8]) {
+      const verdict = resumeTypingHold({
+        agentKey: 'claude', screen: draftBox(5), resumeSpawnedAt: SPAWN, windowMs: RESUME_BOOT_MAX_MS,
+        inputBlocked: false, promptSince, now: SPAWN + second * 1_000,
+      })
+      promptSince = verdict.promptSince
+      if (!verdict.hold) opened.push(second)
+    }
+    // Whose draft it is stays the messaging gate's `typing` hold.
+    expect(opened).toEqual([7, 8])
+  })
+
+  it('waits at most the boot window when no box can be read at all', () => {
+    const open = (at: number) => !resumeTypingHold({
+      agentKey: 'claude', screen: BOOTING_NO_BOX, resumeSpawnedAt: SPAWN, windowMs: RESUME_BOOT_MAX_MS,
+      inputBlocked: false, promptSince: 0, now: SPAWN + at,
+    }).hold
+    expect(open(RESUME_BOOT_MAX_MS - 1)).toBe(false)
+    expect(open(RESUME_BOOT_MAX_MS)).toBe(true)
+  })
+})
+const BOOTING_NO_BOX = [...HISTORY, '⏺ still repainting'].join('\n')

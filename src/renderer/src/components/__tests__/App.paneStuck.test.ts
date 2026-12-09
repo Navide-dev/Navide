@@ -12,7 +12,9 @@ describe('App.vue — stuck panes are flagged and recorded', () => {
 
   it('runs on the one-second pump, contained per pane', () => {
     expect(start).toBeGreaterThan(-1)
-    expect(app).toMatch(/pollAwaitingPanes\(\)\n\s*pollStuckPanes\(\)\n\s*syncPaneBusy\(\)/)
+    // The screen is read before messaging.pump (an account dialog holds delivery
+    // that same tick), and the busy report follows the pump.
+    expect(app).toMatch(/pollAwaitingPanes\(\)\n\s*pollStuckPanes\(\)\n\s*messaging\.pump\(\)\n\s*syncPaneBusy\(\)/)
     expect(body).toContain('try {')
   })
 

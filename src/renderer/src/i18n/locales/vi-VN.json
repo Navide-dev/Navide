@@ -720,6 +720,8 @@
       "account-copied-badge": "Đã sao chép sang {account}",
       "account-copied-badge-other": "Đã sao chép sang tài khoản khác",
       "account-copied-tooltip": "Cuộc trò chuyện này giờ tiếp tục trên tài khoản này. Nhấn để đóng.",
+      "account-mismatch-notify-title": "Một ô đang chờ xác nhận tài khoản",
+      "account-mismatch-notify-body": "Hãy chọn tùy chọn sao chép trong ô này để cuộc trò chuyện tiếp tục.",
       "exit-fault-badge": "⚠ Đã thoát (mã {code})",
       "exit-fault-tooltip": "CLI đã kết thúc với mã thoát {code}. Có thể nó đã gặp sự cố; mã này cũng được ghi vào sổ lỗi.",
       "stuck-badge": "⏳ Không hoạt động {minutes}+ phút",

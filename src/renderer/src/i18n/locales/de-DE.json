@@ -720,6 +720,8 @@
       "account-copied-badge": "Nach {account} kopiert",
       "account-copied-badge-other": "In anderes Konto kopiert",
       "account-copied-tooltip": "Dieses Gespräch geht jetzt mit diesem Konto weiter. Klicken zum Schließen.",
+      "account-mismatch-notify-title": "Ein Bereich wartet auf sein Konto",
+      "account-mismatch-notify-body": "Wähle in diesem Bereich die Kopieroption, damit das Gespräch weiterläuft.",
       "exit-fault-badge": "⚠ Beendet (Code {code})",
       "exit-fault-tooltip": "Die CLI wurde mit dem Exit-Code {code} beendet. Sie ist möglicherweise abgestürzt; der Code ist auch im Fehlerprotokoll vermerkt.",
       "stuck-badge": "⏳ Keine Aktivität seit {minutes}+ Min.",

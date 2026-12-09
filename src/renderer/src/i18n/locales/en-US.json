@@ -720,6 +720,8 @@
       "account-copied-badge": "Copied to {account}",
       "account-copied-badge-other": "Copied to another account",
       "account-copied-tooltip": "This conversation now continues on this account. Click to dismiss.",
+      "account-mismatch-notify-title": "A pane is waiting on its account",
+      "account-mismatch-notify-body": "Pick the copy option in this pane to keep the conversation going.",
       "exit-fault-badge": "⚠ Exited (code {code})",
       "exit-fault-tooltip": "The CLI ended with exit code {code}. It may have crashed; the code is also recorded in the error ledger.",
       "stuck-badge": "⏳ No activity {minutes}+ min",

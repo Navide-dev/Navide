@@ -190,15 +190,18 @@ export interface ResumeTypingInput {
   now: number
 }
 
-// Claude Code's input box: a "❯" row between two full-width rules (as
-// paneAnswerKeys.atClaudeInputPrompt reads it; not imported, since that module
-// reaches this one through startupPrompts).
+// Claude Code's input box: a "❯" row under a full-width rule, closed by
+// another within a few rows, so a box holding a multi-row draft counts too
+// (claudeComposer.claudeComposerText's frame; not imported, since that module
+// reaches this one through startupPrompts). Whose draft it is, is the
+// messaging gate's `typing` hold, not this one's.
 const PROMPT_RULE = /^\s*[╭╰]?─{8,}/
 const PROMPT_ROW = /^\s*(?:│\s*)?[❯>](?:\s|$)/
+const MAX_BOX_ROWS = 60
 function atInputPrompt(screen: string): boolean {
   const lines = screen.split('\n')
-  return lines.some((line, at) =>
-    PROMPT_ROW.test(line) && PROMPT_RULE.test(lines[at - 1] ?? '') && PROMPT_RULE.test(lines[at + 1] ?? ''))
+  return lines.some((line, at) => PROMPT_ROW.test(line) && PROMPT_RULE.test(lines[at - 1] ?? '')
+    && lines.slice(at + 1, at + 1 + MAX_BOX_ROWS).some((row) => PROMPT_RULE.test(row)))
 }
 
 /** Whether nothing may be typed into a resumed Claude Code pane yet, within

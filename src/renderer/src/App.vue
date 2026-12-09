@@ -4240,6 +4240,14 @@ async function kickoffRequestedPane(
       : KICKOFF_PROMPT_READY_TIMEOUT_MS
     let promptReady = await waitForPromptReady(paneId, promptReadyTimeoutMs)
     if (!paneAlive(paneId)) return false
+    // A resumed Claude Code pane can raise "This session belongs to another
+    // account" after its prompt is drawn (resumeTypingHold): the task waits
+    // as a message would, and a dialog that came up is held like any other.
+    if (opts.resume) {
+      await waitResumeTypingClear(paneId)
+      if (!paneAlive(paneId)) return false
+      if (!(await holdKickoffForStartupPrompt(pane.agentKey, paneId, 1_000, emitKickoffVerdict))) return false
+    }
     // A prompt that showed up late never lets the gate open: look once more.
     if (!promptReady) {
       if (!(await holdKickoffForStartupPrompt(pane.agentKey, paneId, 1_000, emitKickoffVerdict))) return false
@@ -4946,13 +4954,14 @@ onMounted(() => {
   })
   void msgLog.hydrate()
   void previewLog.refresh()
-  // pollAwaitingPanes runs BEFORE syncPaneBusy: it can flip a pane to AWAITING,
-  // and the busy report that follows must carry that same tick's status.
+  // pollAwaitingPanes runs BEFORE messaging.pump and syncPaneBusy: it can flip
+  // a pane to AWAITING (an account dialog that just came up included), and the
+  // delivery gate and busy report that follow must see that same tick's status.
   _msgPumpTimer = window.setInterval(() => {
     void refreshTerminalPrompts()
-    messaging.pump()
     pollAwaitingPanes()
     pollStuckPanes()
+    messaging.pump()
     syncPaneBusy()
   }, 1000)
   void refreshRemoteMessagingTargets()
@@ -5654,6 +5663,12 @@ async function injectText(
         },
       })
     }
+    // Again right before the write: clearLeftoverPrompt waits and types, and
+    // the dialog can come up meanwhile.
+    if (accountDialogUp()) {
+      if (evidence) evidence.accountDialog = true
+      return false
+    }
     const preBytes = cleanBytes()
     bytesBeforeSend = preBytes
     sentAt = Date.now()
@@ -5860,15 +5875,6 @@ async function injectText(
   // Enter would pick "update now". Skip it and report nothing delivered, so
   // the caller types the text again.
   const updatePromptInTheWay = async (): Promise<boolean> => {
-    // The account dialog came up over the box since the text went in: its
-    // default is Exit, so no Enter and no clearing keys go into it.
-    if (accountDialogUp()) {
-      if (evidence) {
-        evidence.accountDialog = true
-        evidence.leftInComposer = false
-      }
-      return true
-    }
     if (paneId === undefined || !updatePromptOnScreen(paneId)) return false
     const outcome = await paneClearUpdatePrompt(paneId)
     if (evidence) {
@@ -5880,6 +5886,21 @@ async function injectText(
   for (let attempt = 1; attempt <= MAX_SUBMITS; attempt++) {
     if (shouldAbort?.()) return false
     if (stillWanted && !stillWanted()) return stopBeforeEnter()
+    // The account dialog over the box: its default is Exit, so no Enter and no
+    // clearing keys go into it. Before the first Enter nothing was submitted
+    // and the message goes back to its queue; after one, that Enter may have
+    // taken (the dialog comes up once the turn starts), so it is not typed again.
+    if (accountDialogUp()) {
+      if (attempt === 1) {
+        if (evidence) {
+          evidence.accountDialog = true
+          evidence.leftInComposer = false
+        }
+        return false
+      }
+      if (evidence) evidence.submit = 'unconfirmed'
+      return true
+    }
     if (await updatePromptInTheWay()) return false
     // Never press a resent Enter into a dialog. Our earlier Enter most likely
     // started the work that raised it, but nothing confirms that.
@@ -5942,7 +5963,7 @@ async function injectText(
             stoppedAtExtraEnter = true
             return false
           }
-          if (await updatePromptInTheWay()) return false
+          if (accountDialogUp() || await updatePromptInTheWay()) return false
           try {
             await backend.send('terminal.input', { terminal_session_id: sessionId, data: '\r' })
             paneLineSubmitted(paneId)
@@ -7629,7 +7650,7 @@ function clearPaneLoginExpired(pane: ActivePane): void {
 const accountMismatchInFlight = new Set<string>()
 /** Answers tried on a dialog still up, by pane: a copy that did not take is
  *  tried again, a bounded number of times. */
-const accountMismatchTries = new Map<string, { count: number; at: number }>()
+const accountMismatchTries = new Map<string, { count: number; at: number; notified?: boolean }>()
 const ACCOUNT_MISMATCH_RETRY_MS = 5_000
 const ACCOUNT_MISMATCH_MAX_TRIES = 5
 /** When a resumed pane's input prompt was first seen in an unbroken run. */
@@ -7669,15 +7690,47 @@ function syncPaneAccountMismatch(pane: ActivePane, screenKey: string, screen: st
     if (!pane.accountMismatch) accountMismatchTries.delete(pane.id)
     return
   }
+  // The prompt seen before the dialog does not count once it is gone: the
+  // gate holds on the dialog first and never reaches resumeTypingHeld.
+  resumePromptSince.delete(pane.id)
   if (!pane.accountMismatch) {
     pane.accountMismatch = { startedAs: read.startedAs, loggedInAs: read.loggedInAs, since: Date.now() }
     pipelineLog(`[pane ${pane.id.slice(0, 8)}] its session belongs to another account`)
   }
   if (!copyOnAccountMismatch() || accountMismatchInFlight.has(pane.id)) return
   const tried = accountMismatchTries.get(pane.id)
-  if (tried && (tried.count >= ACCOUNT_MISMATCH_MAX_TRIES || Date.now() - tried.at < ACCOUNT_MISMATCH_RETRY_MS)) return
+  if (tried && tried.count >= ACCOUNT_MISMATCH_MAX_TRIES) {
+    // Every try has run and the dialog is still up: the user is told once.
+    if (!tried.notified) {
+      tried.notified = true
+      notifyAccountMismatchStuck(pane)
+    }
+    return
+  }
+  if (tried && Date.now() - tried.at < ACCOUNT_MISMATCH_RETRY_MS) return
   accountMismatchTries.set(pane.id, { count: (tried?.count ?? 0) + 1, at: Date.now() })
   void resolvePaneAccountMismatch(pane.id)
+}
+
+/** Until a resumed pane may be typed into (resumeTypingHeld, which lets go
+ *  RESUME_BOOT_MAX_MS after the spawn at the latest) and no account dialog is
+ *  up. Bounded by that window plus STARTUP_PROMPT_HOLD_MS for a dialog. */
+async function waitResumeTypingClear(paneId: string): Promise<void> {
+  const deadline = Date.now() + RESUME_BOOT_MAX_MS + STARTUP_PROMPT_HOLD_MS
+  while (Date.now() < deadline && paneAlive(paneId)) {
+    const pane = panes.value.find((p) => p.id === paneId)
+    if (!pane || (!pane.accountMismatch && !resumeTypingHeld(pane))) return
+    await sleep(500)
+  }
+}
+
+function notifyAccountMismatchStuck(pane: ActivePane): void {
+  const title = i18n.global.t('pane.terminal.account-mismatch-notify-title')
+  const body = i18n.global.t('pane.terminal.account-mismatch-notify-body')
+  recordDiagnostic({ level: 'warn', code: 'pane.account-mismatch-unanswered', message: `the account dialog is still up after ${ACCOUNT_MISMATCH_MAX_TRIES} answers`, paneId: pane.id })
+  pipelineLog(`[pane ${pane.id.slice(0, 8)}] the account dialog is still up after ${ACCOUNT_MISMATCH_MAX_TRIES} answers; left to the user`)
+  notifyRestore.toast(`${title} — ${body}`, { type: 'info' })
+  sysNotify.notifyPaneState(pane.id, 'attention', title, body)
 }
 
 /** Whether the pane is on the "belongs to another account" dialog. */
