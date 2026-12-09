@@ -72,6 +72,15 @@ describe('settleSpawnReport', () => {
     expect(body).toContain('isBroadcastTarget(m.target)')
   })
 
+  it('counts an answer to its chat as a report, but not a block to a mistyped name', () => {
+    // 2026-12-09: a rescued commander answered its rebound Telegram chat in the
+    // turn that settled its report, and the parent was sent that same turn as a
+    // fallback "no MSG block" report.
+    const body = fn('settleSpawnReport')
+    expect(body).toContain('isChannelTarget(m.target)')
+    expect(body).not.toContain('parsed.length > 0')
+  })
+
   it('sends nothing when the parent is gone', () => {
     const body = fn('settleSpawnReport')
     expect(body).toContain('!panes.value.some((p) => p.messagingName === parentName)')

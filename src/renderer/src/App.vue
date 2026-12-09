@@ -3558,8 +3558,11 @@ function settleSpawnReport(
   pane.spawnReportPending = false
   persistPaneReportDebt(pane)
   // It reported itself — nothing to stand in for. Broadcasts count: the parent
-  // is one of the panes a broadcast reaches.
-  if (parsed.some((m) => isBroadcastTarget(m.target) || m.target === parentName)) return
+  // is one of the panes a broadcast reaches. So does an answer to its chat: a
+  // rescued commander's turn that answered the chat it was rebound to was sent
+  // to the parent again as "no MSG block" (2026-12-09). A block to any other
+  // name (a mistyped parent) still leaves the report owed.
+  if (parsed.some((m) => isBroadcastTarget(m.target) || m.target === parentName || isChannelTarget(m.target))) return
   // The parent may have closed while the child worked; there is nowhere to send
   // and no failure worth reporting to a pane that did not ask for this. A parent
   // in another workspace (cli_open_agent with workspace_path) is not in this

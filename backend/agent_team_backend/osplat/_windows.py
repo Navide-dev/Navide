@@ -2010,6 +2010,7 @@ class WindowsScripts:
 
     def hook_rewake(
         self, *, port_file: str, header_file: str, url_path: str, timeout_s: int,
+        env_header: tuple[str, str] | None = None,
         bash_builtin: bool = False,  # POSIX only, as in hook_post_json
     ) -> str:
         # The body never passes through PowerShell's native-output capture:
@@ -2020,6 +2021,7 @@ class WindowsScripts:
         # [Console]::OutputEncoding is left alone: set and restored, it still
         # left the parent console on 65001 when two hooks interleaved or one
         # was killed mid-wait.
+        extra = f"-H ('{env_header[0]}: ' + $env:{env_header[1]}) " if env_header else ""
         return (
             f"{_ps_read_port(port_file)}"
             f"if (-not $PORT) {{ exit 0 }}; "
@@ -2027,7 +2029,7 @@ class WindowsScripts:
             f"& ($env:SystemRoot + '\\System32\\curl.exe') -fsS -m {timeout_s} -o $TMP -X POST "
             f"-H 'Content-Type: application/json' "
             f"-H 'X-Agent-Team-Event: rewake' "
-            f"-H {_ps_quote('@' + header_file)} "
+            f"-H {_ps_quote('@' + header_file)} {extra}"
             f"--data-binary '@-' "
             f'"http://127.0.0.1:$PORT{url_path}" 2>$null; '
             f"$BODY = $null; try {{ $BODY = [IO.File]::ReadAllLines($TMP, [Text.Encoding]::UTF8) }} catch {{}}; "

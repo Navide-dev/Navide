@@ -90,6 +90,100 @@ def _assistant_text(msg: dict) -> str:
     return join_text_blocks(msg.get("content"), "text")
 
 
+#: What marks an assistant message as holding an MSG block (agentMessaging's
+#: bare-line protocol); such a message is kept for its turn's ``turn_msgs``.
+MSG_START_MARK = "---MSG-START---"
+#: How far back from a transcript's end ``earlier_turn_msgs`` reads at most.
+EARLIER_TURN_MSGS_MAX_BYTES = 4 * 1024 * 1024
+
+
+def earlier_turn_msgs(path: Path, final_text: str) -> str:
+    """The assistant messages of a transcript's last turn, before its final one, that
+    hold MSG blocks (raw, oldest first, blank-line separated); "" when none.
+
+    For a Stop hook, which carries only the turn's final message: an MSG block
+    written earlier in the same turn (the agent said more afterwards) would
+    otherwise never reach its chat. Walks back from the end to the previous
+    turn's end (an end_turn or API-error record) or to the prompt or interrupt the
+    turn started from (parse_activity's own boundary); the final message is left out
+    by its text, whether or not it has been written yet. Reads at most
+    EARLIER_TURN_MSGS_MAX_BYTES; "" on any read error."""
+    try:
+        with path.open("rb") as fh:
+            size = fh.seek(0, os.SEEK_END)
+            start = max(0, size - EARLIER_TURN_MSGS_MAX_BYTES)
+            fh.seek(start)
+            data = fh.read()
+    except OSError:
+        return ""
+    lines = data.split(b"\n")
+    if start > 0:
+        lines = lines[1:]  # cut mid-line
+    final = final_text.strip()
+    found: list[str] = []
+    skipped_final = False
+    for raw in reversed(lines):
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            rec = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if not isinstance(rec, dict):
+            continue
+        if _opens_new_turn(rec):
+            break  # the prompt (or interrupt) this turn started from, as parse_activity
+        if _is_turn_end_record(rec):
+            # Claude Code's own record of a turn's end, written after its Stop hooks
+            # ran: never this turn's yet, which a Stop hook is reading back.
+            break
+        if rec.get("type") != "assistant":
+            continue
+        msg = rec.get("message") or {}
+        text = _assistant_text(msg)
+        ended = str(msg.get("stop_reason") or "") == "end_turn" or rec.get("isApiErrorMessage") is True
+        if not skipped_final and final and text.strip() == final:
+            skipped_final = True
+            continue
+        if ended and text.strip():
+            # A textless end_turn is the first half of a turn end written in two
+            # lines (thinking, then the words): the same turn, not a boundary.
+            break
+        if MSG_START_MARK in text:
+            found.append(text)
+    return "\n\n".join(reversed(found))
+
+
+#: System records Claude Code writes once a turn has ended and its Stop hooks ran.
+_TURN_END_SUBTYPES = frozenset({"stop_hook_summary", "turn_duration"})
+
+#: How a message handed over by a Stop hook (Navide's blocked Stop or rewake) is
+#: written: a user record, not a typed prompt (2026-12-09 transcripts).
+_HOOK_DELIVERY_PREFIX = "<task-notification>"
+
+
+def _is_turn_end_record(rec: dict) -> bool:
+    return rec.get("type") == "system" and rec.get("subtype") in _TURN_END_SUBTYPES
+
+
+def _opens_new_turn(rec: dict) -> bool:
+    """A user record that starts a new turn — a prompt, or a message a Stop hook
+    handed over — or an interrupt that ended one: where parse_activity drops the
+    MSG messages it held for ``turn_msgs``."""
+    if rec.get("type") != "user" or rec.get("isCompactSummary") or rec.get("isMeta"):
+        return False
+    msg = rec.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if isinstance(content, str) and content.lstrip().startswith(_HOOK_DELIVERY_PREFIX):
+        return True
+    if isinstance(content, str) and user_prompt_text(content):
+        return True
+    if _has_pasted_images(content) and user_prompt_text(join_text_blocks(content, "text")):
+        return True
+    return _is_interrupt_record(content)
+
+
 def _assistant_entries(msg: dict) -> list[dict]:
     """A mid-turn assistant record's steps for the Formatted view: its words
     and the tools it calls. The final reply (end_turn) is the turn's text,
@@ -370,6 +464,9 @@ class ClaudeLogReader(LogReader):
         # remember_resume_point). Memory only; a miss reads from the head,
         # exactly as before.
         self._activity_resume: dict[str, dict[int, tuple[int, int]]] = {}
+        # path -> the current turn's earlier assistant messages holding MSG blocks,
+        # handed to its turn_complete as ``turn_msgs``. Memory only.
+        self._turn_msgs: dict[str, list[str]] = {}
 
     def _default_root(self) -> Path | None:
         return claude_projects_root()
@@ -772,6 +869,8 @@ class ClaudeLogReader(LogReader):
                 fh.seek(0)
         # Byte offset just past line `last_line`, when that line ended in "\n".
         resume_at: int | None = offset if first_line > 1 else None
+        # A span read is a one-shot look back; it must not feed the live turn's MSGs.
+        turn_msgs = self._turn_msgs.setdefault(resume_key, []) if span is None else []
 
         try:
             with fh:
@@ -813,6 +912,11 @@ class ClaudeLogReader(LogReader):
 
                     rtype = rec.get("type")
                     ts = str(rec.get("timestamp") or "")
+                    if _is_turn_end_record(rec) or _opens_new_turn(rec):
+                        # The turn the held MSG messages belonged to is over: its end
+                        # event has carried them. A message a Stop hook hands over
+                        # starts the next turn with no typed prompt (2026-12-09).
+                        turn_msgs.clear()
                     if rtype == "assistant":
                         msg = rec.get("message") or {}
                         stop_reason = str(msg.get("stop_reason") or "")
@@ -863,8 +967,17 @@ class ClaudeLogReader(LogReader):
                                 cwd=cwd, session_id=session_id, file_path=str(path),
                                 dedup_key=f"turn:{line_no}", timestamp=ts,
                                 detail="api_error" if api_error else stop_reason,
-                                text=_assistant_text(msg),
+                                text=(final := _assistant_text(msg)),
+                                turn_msgs="\n\n".join(turn_msgs),
                             ))
+                            # A textless end_turn may be the first half of a turn end written
+                            # in two lines (thinking, then the words): the held messages ride
+                            # on it and stay for the half with the words. A turn that ended
+                            # textless has them from this event (the channel's grace).
+                            if final.strip() or api_error:
+                                turn_msgs.clear()
+                        elif MSG_START_MARK in (said := _assistant_text(msg)):
+                            turn_msgs.append(said)
                     elif rtype in ("tool_use", "user"):
                         # Real human prompts (same test as first_user_prompts:
                         # plain-string content, non-empty, not a "<...>" wrapper)
