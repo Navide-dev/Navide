@@ -7,6 +7,7 @@ import type { PersonaRoom } from './lib/persona/personaModel'
 import TerminalPane from './components/TerminalPane.vue'
 import AcpPane from './components/AcpPane.vue'
 import { createAcpHost } from './lib/acpHost'
+import { useAcpPrefs } from './composables/useAcpPrefs'
 import WindowControls from './components/WindowControls.vue'
 import RestoredPanePlaceholder from './components/RestoredPanePlaceholder.vue'
 import VoiceCapsule from './components/VoiceCapsule.vue'
@@ -2289,6 +2290,8 @@ const acp = createAcpHost({
   runDir: () => pipeline.runDir,
   history: (id) => spawnHistory.value.find((e) => e.paneId === id),
 })
+// Settings → CLI Agents → ACP (experimental): off, no ACP pane is brought back.
+const { acpEnabled } = useAcpPrefs()
 const persistSessionOnce = createPaneSessionPersistence()
 
 // Tracks which issues have been dispatched/handled and to which pane.
@@ -17808,6 +17811,7 @@ async function restoreWorkspacePanes(payload: ProjectPayload, workspacePath: str
     })()
   }
 
+  if (acpEnabled.value && acp.hasSaved(workspacePath)) void acp.restore(workspacePath, (p) => onAcpSpawn({ ...p, roleKey: '', stageId: '' }))
   return coldBatch
 }
 

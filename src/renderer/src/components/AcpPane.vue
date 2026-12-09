@@ -93,13 +93,13 @@ async function reconnect(): Promise<void> {
 }
 
 const handle = {
-  spawn: async (opts: { cwd: string; agentKey: string; outputLogFile?: string; resume?: boolean }): Promise<void> => {
+  spawn: async (opts: { cwd: string; agentKey: string; outputLogFile?: string; resumeFromPane?: string }): Promise<void> => {
     lastSpawn = {
       agentKey: opts.agentKey || props.agentKey,
       cwd: opts.cwd || props.workspacePath || '',
       outputLogFile: opts.outputLogFile,
     }
-    await session.create({ ...lastSpawn, resume: opts.resume })
+    await session.create({ ...lastSpawn, resumeFromPane: opts.resumeFromPane })
   },
   // A message the messaging layer rendered, as a prompt (lib/acpHost.ts deliver).
   prompt: (text: string): Promise<AcpPromptResult> => session.prompt(text),

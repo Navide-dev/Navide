@@ -167,13 +167,17 @@ async def test_create_records_the_session_resume_reopens_it_and_closing_forgets_
         await acp_ws.shutdown()  # Navide quits: the record stays
 
         await acp_ws.acp_create(
-            window, "c2", "acp.create", {"agent_key": "x", "pane_id": "p1", "cwd": str(tmp_path), "resume": True},
+            window, "c2", "acp.create",
+            {"agent_key": "x", "pane_id": "p2", "cwd": str(tmp_path), "resume_from_pane": "p1"},
         )
         again = window.result("c2")["payload"]["session"]
         assert again["resumed"] == "resume" and again["resume_requested"] == "s-1"
+        # The restored pane carries the record on; the pane it replaced is gone.
+        assert acp_session_store.last_session("p2") == "s-1"
+        assert acp_session_store.last_session("p1") == ""
 
         await acp_ws.acp_kill(window, "k", "acp.kill", {"session_id": again["session_id"]})
-        assert acp_session_store.last_session("p1") == ""
+        assert acp_session_store.last_session("p2") == ""
     finally:
         await acp_ws.shutdown()
 
@@ -182,7 +186,8 @@ async def test_resume_with_nothing_recorded_is_a_plain_start(launchable, tmp_pat
     window = Window()
     try:
         await acp_ws.acp_create(
-            window, "c", "acp.create", {"agent_key": "x", "pane_id": "p9", "cwd": str(tmp_path), "resume": True},
+            window, "c", "acp.create",
+            {"agent_key": "x", "pane_id": "p9", "cwd": str(tmp_path), "resume_from_pane": "p8"},
         )
         assert window.result("c")["payload"]["session"]["resumed"] == ""
     finally:

@@ -1,7 +1,7 @@
 """WebSocket requests for ACP panes (acp.*), and their events to the window.
 
 Requests: ``acp.create`` (``load_session_id`` names an earlier ACP session
-to reopen; ``resume`` reopens the one the pane had last, see
+to reopen; ``resume_from_pane`` reopens the one that pane had last, see
 acp_session_store; the answer's ``resumed`` says whether it was reopened or a
 new session was opened instead), ``acp.prompt``, ``acp.cancel``,
 ``acp.permission_answer``, ``acp.kill``, ``acp.list``. Events (from
@@ -287,7 +287,7 @@ async def acp_create(session: "Session", msg_id: str, msg_type: str, payload: di
     try:
         created = await get_service().create(
             pane_id=pane_id, agent_key=agent_key, argv=argv, cwd=cwd,
-            env=_spawn_env(cli_vendor(agent_key)), load_session_id=await _session_to_reopen(pane_id, payload),
+            env=_spawn_env(cli_vendor(agent_key)), load_session_id=await _session_to_reopen(payload),
             output_log_file=output_log_file,
         )
     except AcpStartError as err:
@@ -303,6 +303,9 @@ async def acp_create(session: "Session", msg_id: str, msg_type: str, payload: di
             if not starting:
                 del _STARTING[pane_id]
     await asyncio.to_thread(acp_session_store.remember, pane_id, created.acp_session_id)
+    earlier_pane = str(payload.get("resume_from_pane") or "")
+    if earlier_pane and earlier_pane != pane_id:  # the pane it replaces is gone for good
+        await asyncio.to_thread(acp_session_store.forget, earlier_pane)
     _CREATORS[created.id] = getattr(session, "window_id", "")
     if getattr(session, "dead", False):
         # The window went away while the agent started: ownerless from now.
@@ -312,14 +315,16 @@ async def acp_create(session: "Session", msg_id: str, msg_type: str, payload: di
     await session.send_json(make_response(msg_id, msg_type, {"session": created.snapshot()}))
 
 
-async def _session_to_reopen(pane_id: str, payload: dict) -> str:
+async def _session_to_reopen(payload: dict) -> str:
     """The earlier ACP session a start asks its agent to reopen: the one the
-    window names (``load_session_id``), else with ``resume`` the one this pane
-    had last (acp_session_store); "" for a new session."""
+    window names (``load_session_id``), else the one the pane named by
+    ``resume_from_pane`` had last (acp_session_store; a pane brought back after
+    a restart has a new id); "" for a new session."""
     named = str(payload.get("load_session_id") or "")
-    if named or not payload.get("resume"):
+    earlier_pane = str(payload.get("resume_from_pane") or "")
+    if named or not earlier_pane:
         return named
-    return await asyncio.to_thread(acp_session_store.last_session, pane_id)
+    return await asyncio.to_thread(acp_session_store.last_session, earlier_pane)
 
 
 async def _with_session(session: "Session", msg_id: str, msg_type: str, payload: dict, act) -> None:

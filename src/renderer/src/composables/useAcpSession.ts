@@ -117,10 +117,11 @@ export function useAcpSession(paneId: string, port: AcpPort) {
   }))
 
   /** Start the agent (acp.create). Resolves once it is idle or has failed.
-   *  `loadSessionId` asks the agent to reopen that session; `resume`, the one
-   *  this pane had last. Called again after the agent stopped, it starts anew. */
+   *  `loadSessionId` asks the agent to reopen that session; `resumeFromPane`,
+   *  the one that pane had last (a pane brought back after a restart). Called
+   *  again after the agent stopped, it starts anew. */
   async function create(opts: {
-    agentKey: string; cwd: string; outputLogFile?: string; loadSessionId?: string; resume?: boolean
+    agentKey: string; cwd: string; outputLogFile?: string; loadSessionId?: string; resumeFromPane?: string
   }): Promise<void> {
     if (creating && state.value !== 'exited' && state.value !== 'failed') return creating
     if (creating) {
@@ -147,7 +148,7 @@ export function useAcpSession(paneId: string, port: AcpPort) {
             // The pane's output log (Agent History, cli_read_log): the backend appends the transcript.
             ...(opts.outputLogFile ? { output_log_file: opts.outputLogFile } : {}),
             ...(opts.loadSessionId ? { load_session_id: opts.loadSessionId } : {}),
-            ...(opts.resume ? { resume: true } : {}),
+            ...(opts.resumeFromPane ? { resume_from_pane: opts.resumeFromPane } : {}),
           },
           CREATE_TIMEOUT_MS,
         )

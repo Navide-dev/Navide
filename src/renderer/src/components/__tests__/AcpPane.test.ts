@@ -376,15 +376,15 @@ describe('AcpPane', () => {
     expect(port.sent.find((m) => m.type === 'acp.prompt')?.payload).toEqual({ session_id: 's1', text: '[Navide MSG] from: a\nhello' })
   })
 
-  it('asks to reopen the pane\'s last session when started with resume, and says it was picked up', async () => {
+  it('asks to reopen the session of the pane it replaces, and says it was picked up', async () => {
     const port = new FakePort()
     port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-1', resumed: 'load', load_session: true } }))
     const { wrapper, pane } = mountPane(port)
 
-    await pane.spawn({ cwd: '/work', agentKey: 'opencode', resume: true } as never)
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode', resumeFromPane: 'old-pane' } as never)
     await flushPromises()
 
-    expect(port.sent[0].payload).toEqual({ pane_id: 'p1', agent_key: 'opencode', cwd: '/work', resume: true })
+    expect(port.sent[0].payload).toEqual({ pane_id: 'p1', agent_key: 'opencode', cwd: '/work', resume_from_pane: 'old-pane' })
     expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe('Picked up the earlier conversation.')
   })
 
@@ -392,7 +392,7 @@ describe('AcpPane', () => {
     const port = new FakePort()
     port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-2', resumed: 'new' } }))
     const { wrapper, pane } = mountPane(port)
-    await pane.spawn({ cwd: '/work', agentKey: 'opencode', resume: true } as never)
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode', resumeFromPane: 'old-pane' } as never)
     await flushPromises()
     expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe("This agent can't reopen earlier conversations, so a new one was started.")
 
