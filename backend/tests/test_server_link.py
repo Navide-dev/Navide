@@ -197,7 +197,20 @@ PEER = Peer()
 #: only ever proves the code agrees with itself: backend/scripts/verify_server_link.py
 #: caught this module reporting the registry's own busy/idle/offline vocabulary,
 #: which every sessions.sync and sessions.upsert was rejected for.
-SESSION_STATUSES = ("running", "waiting", "exited", "disconnected")
+# Navide-Server's enum (server/src/handlers/sessions.ts STATUSES): the
+# sidebar's badge words, the legacy "waiting", and the directory's own
+# "disconnected".
+SESSION_STATUSES = (
+    "disconnected",
+    "waiting",
+    "idle",
+    "starting",
+    "running",
+    "awaiting",
+    "exited",
+    "error",
+    "stopped",
+)
 
 
 def _reject_bad_status(message: dict, session: dict) -> dict | None:
@@ -735,9 +748,10 @@ async def test_a_rejected_upsert_does_not_break_the_link():
 
 
 async def test_a_roster_larger_than_the_server_sync_cap_still_publishes_every_pane():
-    # The real server refuses a sessions.sync carrying more than 500 rows
-    # ("sessions 最多 500 筆"). A full roster past that used to be re-sent on
-    # every nudge and refused every time, so no pane was ever published.
+    # A server from before details.max refuses a sessions.sync carrying more
+    # than 500 rows ("sessions 最多 500 筆") without naming the cap. A full
+    # roster past that used to be re-sent on every nudge and refused every
+    # time, so no pane was ever published.
     cap = 500
     total = cap + 23
     for index in range(total):
@@ -758,18 +772,20 @@ async def test_a_roster_larger_than_the_server_sync_cap_still_publishes_every_pa
         await _until(lambda: bool(server.opened and server.opened[0].syncs), timeout=CONNECT_TIMEOUT_S)
         conn = server.opened[0]
         await _until(lambda: len(conn.upserts) >= total - cap)
-        # One sync within the cap, the rest added one by one, and the link
-        # counts as synced: nothing is re-sent on the next sweep.
-        assert len(conn.syncs) == 1
-        assert len(conn.syncs[0]["sessions"]) == cap
-        published = {s["paneId"] for s in conn.syncs[0]["sessions"]}
+        # The whole roster is refused once, then one sync within the legacy
+        # cap, the rest added one by one, and the link counts as synced:
+        # nothing is re-sent on the next sweep.
+        assert len(conn.syncs) == 2
+        assert len(conn.syncs[0]["sessions"]) == total
+        assert len(conn.syncs[1]["sessions"]) == cap
+        published = {s["paneId"] for s in conn.syncs[1]["sessions"]}
         published |= {u["paneId"] for u in conn.upserts}
         assert published == {f"p{index}" for index in range(total)}
         # A burst of nudges with nothing changed resends nothing.
         for _ in range(20):
             link.notify_roster_changed()
         await asyncio.sleep(0.2)
-        assert len(conn.syncs) == 1
+        assert len(conn.syncs) == 2
         assert len(conn.upserts) == total - cap
         # One pane past the cap changes during a burst: only that pane goes
         # out, once — the other 522 are not re-sent.
@@ -778,8 +794,114 @@ async def test_a_roster_larger_than_the_server_sync_cap_still_publishes_every_pa
             link.notify_roster_changed()
         await _until(lambda: len(conn.upserts) > total - cap)
         await asyncio.sleep(0.2)
-        assert len(conn.syncs) == 1
+        assert len(conn.syncs) == 2
         assert [u["paneId"] for u in conn.upserts[total - cap:]] == [f"p{total - 1}"]
+    finally:
+        await link.stop()
+
+
+def test_a_refused_sync_backs_off_2_4_8_up_to_five_minutes():
+    delays = []
+    delay = 0.0
+    for _ in range(10):
+        delay = server_link._next_sync_backoff(delay)
+        delays.append(delay)
+    assert delays == [2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 300.0, 300.0]
+
+
+def _refuse_every_sync(times: list[float]):
+    def responder(conn: FakeConnection, message: dict) -> dict | None:
+        if message.get("type") == "sessions.sync":
+            conn.syncs.append(message.get("payload") or {})
+            times.append(asyncio.get_running_loop().time())
+            return _bad_request(message, "status 不合法")
+        return default_responder(conn, message)
+
+    return responder
+
+
+async def test_the_same_refused_sync_is_resent_on_a_growing_delay_not_every_nudge(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    # Seconds scaled down to tenths: 0.2 -> 0.4 -> 0.8, the shape of 2 -> 4 -> 8.
+    monkeypatch.setattr(server_link, "SYNC_BACKOFF_INITIAL_S", 0.2)
+    monkeypatch.setattr(server_link, "SYNC_BACKOFF_MAX_S", 0.8)
+    monkeypatch.setattr(server_link, "ROSTER_DEBOUNCE_S", 0.01)
+    agent_messaging.register("p1", "reviewer", "/tmp/proj-a")
+    times: list[float] = []
+    server = FakeServer(responder=_refuse_every_sync(times))
+    link = make_link(server)
+    caplog.set_level(logging.WARNING, logger="agent_team_backend.server_link")
+    await link.start()
+    try:
+        await _until(lambda: bool(server.opened and server.opened[0].syncs), timeout=CONNECT_TIMEOUT_S)
+        # Nudges, and a status change with the same panes, do not resend
+        # while backing off.
+        agent_messaging.set_busy("p1", True)
+        for _ in range(20):
+            link.notify_roster_changed()
+            await asyncio.sleep(0.005)
+        await _until(lambda: len(times) >= 5, timeout=5.0)
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        for gap, expected in zip(gaps, [0.2, 0.4, 0.8, 0.8]):
+            assert expected * 0.9 <= gap <= expected + 0.25, gaps
+        # One warning on entering the backoff, not one per resend.
+        refused = [r for r in caplog.records if "rejected sessions.sync" in r.getMessage()]
+        assert len(refused) == 1
+    finally:
+        await link.stop()
+
+
+async def test_a_changed_roster_is_synced_at_once_despite_the_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(server_link, "SYNC_BACKOFF_INITIAL_S", 30.0)
+    monkeypatch.setattr(server_link, "ROSTER_DEBOUNCE_S", 0.01)
+    agent_messaging.register("p1", "reviewer", "/tmp/proj-a")
+    times: list[float] = []
+    server = FakeServer(responder=_refuse_every_sync(times))
+    link = make_link(server)
+    await link.start()
+    try:
+        await _until(lambda: bool(server.opened and server.opened[0].syncs), timeout=CONNECT_TIMEOUT_S)
+        conn = server.opened[0]
+        agent_messaging.register("p2", "builder", "/tmp/proj-a")
+        link.notify_roster_changed()
+        await _until(lambda: len(conn.syncs) >= 2)
+        assert {s["paneId"] for s in conn.syncs[1]["sessions"]} == {"p1", "p2"}
+    finally:
+        await link.stop()
+
+
+async def test_a_refusal_naming_details_max_is_split_at_that_size():
+    cap = 7
+    total = cap + 3
+    for index in range(total):
+        agent_messaging.register(f"p{index}", f"pane-{index}", "/tmp/proj-a")
+
+    def capped(conn: FakeConnection, message: dict) -> dict | None:
+        if message.get("type") == "sessions.sync":
+            sessions = (message.get("payload") or {}).get("sessions") or []
+            if len(sessions) > cap:
+                conn.syncs.append(message.get("payload") or {})
+                reply = _bad_request(message, f"sessions 最多 {cap} 筆")
+                reply["error"]["details"] = {"max": cap}
+                return reply
+        return default_responder(conn, message)
+
+    server = FakeServer(responder=capped)
+    link = make_link(server)
+    await link.start()
+    try:
+        await _until(lambda: bool(server.opened and len(server.opened[0].syncs) >= 2), timeout=CONNECT_TIMEOUT_S)
+        conn = server.opened[0]
+        await _until(lambda: len(conn.upserts) >= total - cap)
+        assert len(conn.syncs[1]["sessions"]) == cap
+        published = {s["paneId"] for s in conn.syncs[1]["sessions"]}
+        published |= {u["paneId"] for u in conn.upserts}
+        assert published == {f"p{index}" for index in range(total)}
+        await asyncio.sleep(0.2)
+        assert len(conn.syncs) == 2
     finally:
         await link.stop()
 

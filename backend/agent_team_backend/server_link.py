@@ -148,9 +148,41 @@ ROSTER_SWEEP_S = 30.0
 #: pane it mirrors, which would otherwise be one upsert per pane per nudge.
 ROSTER_DEBOUNCE_S = 0.5
 
-#: The most rows Navide-Server accepts in one sessions.sync ("sessions 最多 500
-#: 筆"). A larger roster is synced in this many rows and the rest is upserted.
-SESSIONS_SYNC_MAX = 500
+#: The most rows Navide-Server accepts in one sessions.sync. The server writes
+#: a large sync in chunks inside the one request, so a roster within this cap
+#: goes in one full-roster sync. A refusal that names a smaller cap in
+#: ``details.max`` lowers it; past the cap the sync carries that many rows and
+#: the rest is upserted.
+SESSIONS_SYNC_MAX = 5000
+
+#: The cap of servers that predate ``details.max``: they refuse past 500 rows
+#: ("sessions 最多 500 筆") without naming it. A refusal with no details for a
+#: sync larger than this falls back to it.
+SESSIONS_SYNC_LEGACY_MAX = 500
+
+#: Backoff for a sessions.sync the server refused. The report loop runs on
+#: every roster nudge, so a refused roster used to be resent every 1-2 s, and a
+#: definite refusal answers the same however often it is asked. The same roster
+#: is retried after 2 s, twice as long each time, up to 5 minutes; a changed
+#: roster or a fresh connection is sent at once.
+SYNC_BACKOFF_INITIAL_S = 2.0
+SYNC_BACKOFF_MAX_S = 300.0
+
+#: While backing off, a refusal is logged on entry and then at most this often
+#: for the same reason.
+SYNC_REFUSAL_LOG_EVERY_S = 300.0
+
+
+def _next_sync_backoff(previous_s: float) -> float:
+    """The delay after *previous_s* for a refused sync: 2, 4, 8, ... 300."""
+    if previous_s <= 0:
+        return SYNC_BACKOFF_INITIAL_S
+    return min(previous_s * 2, SYNC_BACKOFF_MAX_S)
+
+
+def _loop_time() -> float:
+    return asyncio.get_running_loop().time()
+
 
 #: How often to ask the server whether the account's email has been confirmed,
 #: while it has not been. Nothing tells this machine on its own: the link learns
@@ -845,6 +877,17 @@ class ServerLink:
         self._session_ids: dict[str, str] = {}
         # Whether this connection has already sent its full-roster sessions.sync.
         self._synced = False
+        # The panes of the roster the server last refused, the loop time it
+        # may be resent at, the current delay, and the last refusal reason
+        # logged with when. A status change alone does not end the backoff:
+        # only a different set of panes does.
+        self._sync_refused: frozenset[str] | None = None
+        self._sync_retry_at = 0.0
+        self._sync_backoff_s = 0.0
+        self._sync_logged: tuple[str, float] | None = None
+        # Rows per sessions.sync: the server's cap, lowered when a refusal
+        # names a smaller one in details.max.
+        self._sync_cap = SESSIONS_SYNC_MAX
         # msgKey -> {created_at, pane_id, acked} for every message relayed in
         # from another device. Presence *is* the dedupe set: the server pushes
         # messages.pending to every connection it holds for this device, and a
@@ -1153,6 +1196,9 @@ class ServerLink:
                 # the previous one, so the whole roster is flattened again.
                 self._reported.clear()
                 self._synced = False
+                self._sync_refused = None
+                self._sync_backoff_s = 0.0
+                self._sync_cap = SESSIONS_SYNC_MAX
                 self._roster_dirty.set()
                 # Any policy.changed pushed while this device was away was
                 # missed, so the cached revision cannot be trusted after a
@@ -2071,8 +2117,12 @@ class ServerLink:
 
     async def _report_loop(self) -> None:
         while True:
+            wait_s = ROSTER_SWEEP_S
+            if self._sync_refused is not None:
+                # Wake for the backoff's retry rather than the next sweep.
+                wait_s = max(0.0, min(wait_s, self._sync_retry_at - _loop_time()))
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._roster_dirty.wait(), ROSTER_SWEEP_S)
+                await asyncio.wait_for(self._roster_dirty.wait(), wait_s)
             self._roster_dirty.clear()
             await self._report_roster()
             await asyncio.sleep(ROSTER_DEBOUNCE_S)
@@ -2092,6 +2142,8 @@ class ServerLink:
             if entry.realized
         }
         if not self._synced:
+            if self._sync_refused == frozenset(current) and _loop_time() < self._sync_retry_at:
+                return
             await self._sync(current)
             return
         for pane_id, payload in current.items():
@@ -2116,19 +2168,39 @@ class ServerLink:
         exactly the kind of code whose mistakes turn into ghost panes that show
         up in the roster and cannot be reached.
 
-        The server caps one sync at SESSIONS_SYNC_MAX rows and refuses the whole
-        request past it, which left a large roster unpublished and re-sent on
-        every nudge. Past the cap the sync carries the first SESSIONS_SYNC_MAX
-        panes and the rest are added with sessions.upsert right after; one that
-        is refused stays out of ``_reported`` and is retried on the next sweep.
+        The server caps one sync and refuses the whole request past it, which
+        left a large roster unpublished and re-sent on every nudge. Past the
+        cap (``_sync_cap``: SESSIONS_SYNC_MAX, or what a refusal named) the
+        sync carries the first that many panes and the rest are added with
+        sessions.upsert right after; one that is refused stays out of
+        ``_reported`` and is retried on the next sweep. Any other refusal holds
+        the same roster back on a growing delay (``_back_off_sync``).
         """
         items = list(current.items())
-        head, tail = items[:SESSIONS_SYNC_MAX], items[SESSIONS_SYNC_MAX:]
-        sessions = [self._with_session_id(pane_id, p) for pane_id, p in head]
-        reply = await self._request("sessions.sync", {"sessions": sessions})
-        if not reply.get("ok"):
-            log.warning("navide-server rejected sessions.sync: %s", reply.get("error"))
+        while True:
+            head, tail = items[: self._sync_cap], items[self._sync_cap :]
+            sessions = [self._with_session_id(pane_id, p) for pane_id, p in head]
+            reply = await self._request("sessions.sync", {"sessions": sessions})
+            if reply.get("ok"):
+                break
+            error = reply.get("error")
+            details = error.get("details") if isinstance(error, dict) else None
+            limit = details.get("max") if isinstance(details, dict) else None
+            if isinstance(limit, int) and not isinstance(limit, bool) and 0 < limit < len(head):
+                # The server named its cap: split there, now, and keep it.
+                self._sync_cap = limit
+                continue
+            if details is None and len(head) > SESSIONS_SYNC_LEGACY_MAX:
+                # A server from before details.max: its cap was 500.
+                self._sync_cap = SESSIONS_SYNC_LEGACY_MAX
+                continue
+            self._back_off_sync(current, error)
             return
+        if self._sync_refused is not None:
+            log.info("navide-server accepted sessions.sync again")
+        self._sync_refused = None
+        self._sync_backoff_s = 0.0
+        self._sync_logged = None
         result = reply.get("payload")
         rows = result.get("sessions") if isinstance(result, dict) else None
         for row in rows if isinstance(rows, list) else []:
@@ -2143,6 +2215,26 @@ class ServerLink:
         for pane_id, payload in tail:
             if await self._upsert(pane_id, payload):
                 self._reported[pane_id] = payload
+
+    def _back_off_sync(self, current: dict[str, dict[str, Any]], error: Any) -> None:
+        """Hold a refused roster back until its retry time, and log sparingly."""
+        panes = frozenset(current)
+        if panes != self._sync_refused:
+            self._sync_backoff_s = 0.0
+        self._sync_backoff_s = _next_sync_backoff(self._sync_backoff_s)
+        self._sync_refused = panes
+        now = _loop_time()
+        self._sync_retry_at = now + self._sync_backoff_s
+        reason = repr(error)
+        last = self._sync_logged
+        if last is None or last[0] != reason or now - last[1] >= SYNC_REFUSAL_LOG_EVERY_S:
+            self._sync_logged = (reason, now)
+            log.warning(
+                "navide-server rejected sessions.sync: %s (retrying the same roster "
+                "with backoff, next in %.0fs)",
+                error,
+                self._sync_backoff_s,
+            )
 
     async def _remove(self, pane_id: str) -> None:
         """Drop one closed pane without waiting for the next full sync."""
