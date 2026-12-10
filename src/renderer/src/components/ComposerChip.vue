@@ -26,8 +26,8 @@ defineEmits<{ click: [e: MouseEvent] }>()
     aria-haspopup="menu"
     :aria-expanded="expanded ? 'true' : 'false'"
     @click="$emit('click', $event)"
-  ><slot name="leading" /><span class="composer-chip-label">{{ label }}</span><span class="composer-chip-caret" aria-hidden="true">▾</span></button>
-  <span v-else class="composer-chip" :title="title ?? label"><slot name="leading" /><span class="composer-chip-label">{{ label }}</span></span>
+  ><slot name="leading" /><span v-truncate class="composer-chip-label">{{ label }}</span><span class="composer-chip-caret" aria-hidden="true">▾</span></button>
+  <span v-else class="composer-chip" :title="title ?? label"><slot name="leading" /><span v-truncate class="composer-chip-label">{{ label }}</span></span>
 </template>
 
 <style scoped>
