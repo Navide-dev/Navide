@@ -1097,6 +1097,8 @@ describe('UsageBadge – account name section', () => {
     const name = wrapper.get('.usage-badge-name')
     expect(name.get('.usage-badge-name-text').text()).toBe('neil')
     expect(name.attributes('title')).toContain('neil@nerdtechnic.com')
+    // The narrow-pane form is rendered too — CSS cannot shorten text.
+    expect(name.get('.usage-badge-name-initial').text()).toBe('N')
   })
 
   it('names the built-in Default by the alias the user gave it', () => {
