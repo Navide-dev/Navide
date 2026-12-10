@@ -12,6 +12,7 @@
 
 import { fenceExternalContent } from './agentMessaging'
 import { liveWorkHold, type ReclaimProbe } from './idleReclaim'
+import { PANE_STUCK_AFTER_MS } from './paneStuck'
 import { paneProblems, remediesFor, type PaneCheckInput, type PaneProblem, type PaneRemedy } from './paneRecoveryCheck'
 
 export type RescueProblem = PaneProblem | 'update-prompt' | 'trust-folder' | 'hung-busy' | 'quota'
@@ -35,7 +36,18 @@ export interface RescueInput extends PaneCheckInput {
   liveWork: boolean
   /** Its last turn reported the work finished and nothing waits on it. */
   taskDone: boolean
+  /** How long the head of its message queue has waited, counted from no
+   *  earlier than the window's last stall; null when nothing is queued. */
+  queuedWaitMs: number | null
+  /** How long its PTY has printed nothing, by the backend's clock (the
+   *  window's stops while it is not taking output); null when unknown. */
+  ptyQuietMs: number | null
 }
+
+/** A queue whose head has waited this long, with the pane not mid-turn, is
+ *  stuck. Shorter, it is still moving or the window was the one stalled
+ *  (12-10 16:52: Navide指揮 was reported stopped while it was working). */
+export const QUEUE_STUCK_AFTER_MS = 3 * 60_000
 
 export interface RescueDiagnosis {
   problems: RescueProblem[]
@@ -59,6 +71,14 @@ export function diagnosePane(input: RescueInput): RescueDiagnosis {
   const base = paneProblems(input)
   const problems: RescueProblem[] = [...base]
   let remedies: RescueRemedy[] = remediesFor(base)
+  const settling: RescueProblem[] = []
+  if (base.includes('queue-stuck')) {
+    const stuck = input.queuedWaitMs !== null && input.queuedWaitMs >= QUEUE_STUCK_AFTER_MS && input.status !== 'running'
+    if (!stuck) {
+      remedies = remedies.filter((r) => r !== 'pump')
+      settling.push('queue-stuck')
+    }
+  }
   const needsUser: RescueProblem[] = base.filter((p) => !WAITING.has(p) && remediesFor([p]).length === 0)
   const alive = !base.includes('exited') && !base.includes('still-starting')
   if (alive) {
@@ -78,14 +98,18 @@ export function diagnosePane(input: RescueInput): RescueDiagnosis {
     // tree makes it a hang.
     if (input.hungSince !== null) {
       problems.push('hung-busy')
-      if (!input.liveWork && !remedies.includes('reopen')) remedies.push('reopen')
+      // Only the backend can say the CLI really went quiet: a window that is
+      // not taking output sees every pane go quiet. Unknown is not quiet.
+      const ptyQuiet = input.ptyQuietMs !== null && input.ptyQuietMs >= PANE_STUCK_AFTER_MS
+      if (!ptyQuiet) settling.push('hung-busy')
+      else if (!input.liveWork && !remedies.includes('reopen')) remedies.push('reopen')
     }
   }
-  const waiting = problems.filter((p) => WAITING.has(p))
+  const waiting = [...problems.filter((p) => WAITING.has(p)), ...settling]
   const held = input.liveWork && (problems.includes('exited') || problems.includes('hung-busy'))
   if (held) {
     remedies = remedies.filter((r) => r !== 'reopen')
-    if (problems.includes('hung-busy')) waiting.push('hung-busy')
+    if (problems.includes('hung-busy') && !waiting.includes('hung-busy')) waiting.push('hung-busy')
   }
   if (base.includes('exited') && input.taskDone && input.queued === 0 && !input.liveWork) {
     return { problems, remedies: [], needsUser: [], waiting, suggestClose: true, held: false }
@@ -133,6 +157,20 @@ export function missedMessageList(messages: readonly MissedMessage[], now: numbe
  *  trying and tells the user instead. */
 export const RESCUE_MAX_ATTEMPTS = 2
 export const RESCUE_WINDOW_MS = 30 * 60_000
+
+/** A watch round this late after the last one, or a backend round trip this
+ *  slow, means the window itself was stalled: what it saw of its panes then
+ *  (queues not moving, no output) is the window's doing, not theirs. */
+export const RESCUE_STALL_GAP_MS = 60_000
+export const RESCUE_SLOW_PING_MS = 5_000
+
+/** `pingMs` null: the round trip failed or timed out. */
+export function windowStalled(sinceLastRoundMs: number, pingMs: number | null): boolean {
+  return sinceLastRoundMs >= RESCUE_STALL_GAP_MS || pingMs === null || pingMs >= RESCUE_SLOW_PING_MS
+}
+
+/** A pump that did not move a stuck queue in this long is told to the user. */
+export const RESCUE_PUMP_GIVE_UP_MS = 5 * 60_000
 
 /** `attempts` are the times this pane was rescued automatically. */
 export function rescueAllowed(attempts: readonly number[], now: number): boolean {

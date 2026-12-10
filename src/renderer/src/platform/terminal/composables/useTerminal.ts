@@ -20,6 +20,7 @@ import {
 import { extractClipboardImage } from '../lib/clipboardImage'
 import { readStyledScreen, type ScreenRow, type ScreenSource } from '../lib/liveScreenRows'
 import { stopWebglCursorBlink } from '../lib/webglCursorBlink'
+import { deferSelectionRedrawWhilePaused } from '../lib/pausedSelectionRedraw'
 import { createThrottledDiag, diagLog } from '../lib/diagLog'
 import { TERMINAL_CREATE_MAX_MS, TERMINAL_CREATE_TIMEOUT_MS, withProgressDeadline, cliExitedAtStartup, formatTerminalExit, isTerminalCrashLoopOpen, recordTerminalExit, shellMissedCli, terminalCrashKey } from '../lib/terminalLifecycle'
 import { settingsGet, settingsSet, setContext } from '@navide/plugin-ui/shared'
@@ -1948,6 +1949,8 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   function mount(el: HTMLElement): void {
     containerRef.value = el
     term.open(el)
+    // Off screen, a scroll must not redraw every row (lib/pausedSelectionRedraw).
+    deferSelectionRedrawWhilePaused(term)
     attachWebgl()
 
     // Publish terminal focus to the keybinding context (see _onTermFocus doc).

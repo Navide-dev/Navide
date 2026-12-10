@@ -396,6 +396,8 @@ export interface ReclaimProbe {
   alive_count: number
   /** No live session under the pane's ids: its CLI has ended. */
   no_session?: boolean
+  /** Seconds since its PTY last printed, by the backend's clock. */
+  output_idle_s?: number | null
 }
 
 /** Lines of the screen's bottom read for the shell hint below. */

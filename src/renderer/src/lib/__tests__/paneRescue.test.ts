@@ -12,6 +12,10 @@ import {
   RESCUE_MAX_ATTEMPTS,
   RESCUE_WINDOW_MS,
   RESCUE_PROBE_EVERY_MS,
+  QUEUE_STUCK_AFTER_MS,
+  RESCUE_STALL_GAP_MS,
+  RESCUE_SLOW_PING_MS,
+  windowStalled,
   reuseRescueProbe,
   rescueFailureKey,
   type RescueInput,
@@ -34,7 +38,12 @@ const healthy: RescueInput = {
   hungSince: null,
   liveWork: false,
   taskDone: false,
+  queuedWaitMs: null,
+  ptyQuietMs: null,
 }
+
+/** The backend saw the PTY print nothing for the whole hang. */
+const QUIET = 20 * 60_000
 
 describe('diagnosePane', () => {
   it('finds nothing on a healthy pane', () => {
@@ -97,8 +106,8 @@ describe('diagnosePane', () => {
   })
 
   it('reopens a pane busy with no sign of life, and leaves one whose commands still run', () => {
-    expect(diagnosePane({ ...healthy, status: 'running', hungSince: 1 }).remedies).toEqual(['reopen'])
-    const live = diagnosePane({ ...healthy, status: 'running', hungSince: 1, liveWork: true })
+    expect(diagnosePane({ ...healthy, status: 'running', hungSince: 1, ptyQuietMs: QUIET }).remedies).toEqual(['reopen'])
+    const live = diagnosePane({ ...healthy, status: 'running', hungSince: 1, ptyQuietMs: QUIET, liveWork: true })
     expect(live.remedies).toEqual([])
     expect(live.needsUser).toEqual([])
     expect(live.waiting).toEqual(['hung-busy'])
@@ -114,7 +123,7 @@ describe('diagnosePane', () => {
 
   it('keeps G4\'s own findings and remedies', () => {
     expect(diagnosePane({ ...healthy, staleLimitMenu: true }).remedies).toEqual(['leave-menu'])
-    expect(diagnosePane({ ...healthy, queued: 1 }).remedies).toEqual(['pump'])
+    expect(diagnosePane({ ...healthy, queued: 1, queuedWaitMs: QUEUE_STUCK_AFTER_MS }).remedies).toEqual(['pump'])
   })
 
   it('lists a still-starting CLI as waiting', () => {
@@ -209,7 +218,7 @@ describe('workUnderPane', () => {
     ['a dev server started after the CLI ended', ['node node_modules/.bin/vite --port 5173']],
   ])('holds the pane while %s runs', (_label, work) => {
     expect(workUnderPane(probe(work), '')).toBe(true)
-    const hung = diagnosePane({ ...healthy, status: 'running', hungSince: 1, liveWork: workUnderPane(probe(work), '') })
+    const hung = diagnosePane({ ...healthy, status: 'running', hungSince: 1, ptyQuietMs: QUIET, liveWork: workUnderPane(probe(work), '') })
     expect(hung.remedies).not.toContain('reopen')
     const ended = diagnosePane({ ...healthy, status: 'exited', hasPty: false, liveWork: workUnderPane(probe(work), '') })
     expect(ended.remedies).not.toContain('reopen')
@@ -320,5 +329,46 @@ describe('rescueFailureKey', () => {
   it('falls back to try again for anything else', () => {
     expect(rescueFailureKey(undefined)).toBe('rescue.fail.generic')
     expect(rescueFailureKey('something-new')).toBe('rescue.fail.generic')
+  })
+})
+
+// 12-10 16:52: the window stopped taking the backend's output; Navide指揮 and
+// IDA指揮 were reported stopped (Messages not delivered) while they worked.
+describe('telling a stalled window from a stopped pane', () => {
+  it('does not call a queue stuck until its head has waited a while', () => {
+    const young = diagnosePane({ ...healthy, queued: 2, queuedWaitMs: QUEUE_STUCK_AFTER_MS - 1 })
+    expect(young.problems).toEqual(['queue-stuck'])
+    expect(young.remedies).toEqual([])
+    expect(young.needsUser).toEqual([])
+    expect(young.waiting).toEqual(['queue-stuck'])
+    expect(diagnosePane({ ...healthy, queued: 2, queuedWaitMs: QUEUE_STUCK_AFTER_MS }).remedies).toEqual(['pump'])
+  })
+
+  it('waits out the queue of a pane in the middle of a turn', () => {
+    const busy = diagnosePane({ ...healthy, status: 'running', queued: 1, queuedWaitMs: QUEUE_STUCK_AFTER_MS * 4 })
+    expect(busy.remedies).toEqual([])
+    expect(busy.waiting).toEqual(['queue-stuck'])
+  })
+
+  it('never reopens a "hung" pane whose PTY the backend saw printing', () => {
+    const printing = diagnosePane({ ...healthy, status: 'running', hungSince: 1, ptyQuietMs: 30_000 })
+    expect(printing.problems).toEqual(['hung-busy'])
+    expect(printing.remedies).toEqual([])
+    expect(printing.waiting).toEqual(['hung-busy'])
+  })
+
+  it('never reopens one whose quiet time the backend could not say', () => {
+    expect(diagnosePane({ ...healthy, status: 'running', hungSince: 1, ptyQuietMs: null }).remedies).toEqual([])
+  })
+
+  it('still reopens an exited CLI whatever its PTY clock says', () => {
+    expect(diagnosePane({ ...healthy, status: 'exited', hasPty: false, ptyQuietMs: 1 }).remedies).toEqual(['reopen'])
+  })
+
+  it('reads a late round or a slow backend round trip as the window stalling', () => {
+    expect(windowStalled(30_000, 40)).toBe(false)
+    expect(windowStalled(RESCUE_STALL_GAP_MS, 40)).toBe(true)
+    expect(windowStalled(30_000, RESCUE_SLOW_PING_MS)).toBe(true)
+    expect(windowStalled(30_000, null)).toBe(true)
   })
 })

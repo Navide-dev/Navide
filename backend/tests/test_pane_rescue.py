@@ -132,3 +132,30 @@ async def test_only_a_main_window_may_record_a_rescue(_data_dir):
     kept = await _request(window, "pane_rescue.record", _entry())
     assert kept["payload"]["ok"] is True
     assert len(pane_rescue.recent()) == 1
+
+
+def test_the_reasons_are_in_the_notices_language_not_the_windows(_data_dir, monkeypatch):
+    # 12-10 16:52: the window's own UI language wrote the reason, so a notice
+    # could carry one language around another's words.
+    monkeypatch.setattr(pane_rescue, "_language", lambda: _async("zh-TW"))
+    asyncio.run(pane_rescue.record(_entry(
+        problems=["queue-stuck", "hung-busy"], problems_text="Messages not delivered, No output for a long time",
+    )))
+    text = _data_dir["chats"][0][1]
+    assert "訊息送不進去、很久沒有輸出" in text
+    assert "Messages not delivered" not in text
+
+
+def test_every_language_names_every_rescue_problem():
+    from agent_team_backend.channels import quick_menu
+
+    names = set(quick_menu.RESCUE_PROBLEMS[quick_menu.DEFAULT_LANGUAGE])
+    assert set(quick_menu.RESCUE_PROBLEMS) == set(quick_menu.STRINGS)
+    assert set(quick_menu.RESCUE_PROBLEM_SEPARATOR) == set(quick_menu.STRINGS)
+    for lang, labels in quick_menu.RESCUE_PROBLEMS.items():
+        assert set(labels) == names, lang
+
+
+def test_an_unknown_problem_falls_back_to_the_windows_text(_data_dir):
+    asyncio.run(pane_rescue.record(_entry(problems=["something-new"], problems_text="新的原因")))
+    assert "新的原因" in _data_dir["chats"][0][1]

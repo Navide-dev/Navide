@@ -949,3 +949,14 @@ def test_the_same_programs_running_other_work_are_not_written_again(monkeypatch)
     tree.rows = {**MAC, 107: (106, "node other.js")}
     asyncio.run(ar.panes_with_live_work(["busy"]))
     assert len(recorded) == 1
+
+
+def test_probe_pane_says_how_long_the_pty_has_been_quiet() -> None:
+    # The window's own clock stops when it is not taking output; the backend's
+    # does not, and a rescue asks it before restarting a "hung" pane.
+    class Timed(FakeTerminals):
+        def output_idle_s(self, session_ids: list[str]) -> float | None:
+            return 12.5 if session_ids == ["p-mac"] else None
+
+    assert rg.probe_pane("p-mac", Timed({"p-mac": 100}), process_tree=FakeTree(MAC))["output_idle_s"] == 12.5
+    assert rg.probe_pane("p-mac", FakeTerminals({"p-mac": 100}), process_tree=FakeTree(MAC))["output_idle_s"] is None
