@@ -3,6 +3,8 @@
 // Formatted view's model chip, an ACP pane's current mode. Display-only by
 // default; `interactive` makes it a button that opens whatever its parent
 // shows (a menu), and draws a caret. Shared so every pane's row looks alike.
+import { vTruncate } from '@navide/plugin-ui/foundation'
+
 defineProps<{
   label: string
   /** Tooltip; the label itself when omitted. */
