@@ -7,12 +7,14 @@
 // request; the backend queues it behind a running turn.
 
 import { computed, reactive, ref } from 'vue'
-import { i18n } from '@navide/plugin-ui/foundation'
+import { i18n, useNotify } from '@navide/plugin-ui/foundation'
+import { guardNoticesFromPane } from './useGuard'
 import type { WsResponse } from '../../../shared/wsClient'
 import {
   acpDisplayStatus,
   acpTerminalStatus,
   applyAcpUpdate,
+  guardNotice,
   permissionFromEvent,
   transcriptText,
   type AcpState,
@@ -40,6 +42,19 @@ const ACP_EVENTS = [
 // Starting an agent can take a first npx download; the backend bounds nothing
 // here either, so the request waits as long as a cold start may take.
 const CREATE_TIMEOUT_MS = 330_000
+
+/** A guarded call in a short sentence in the person's language (no paths). */
+function guardText(action: 'deny' | 'ask', rules: unknown, toolCall: unknown): string {
+  const t = i18n.global.t
+  const { topic, file } = guardNotice(rules, toolCall)
+  const why = t(`pane.acp.guard-why.${topic}`)
+  return t(action === 'deny' ? 'pane.acp.guard-denied' : 'pane.acp.guard-ask', { why: file ? t('pane.acp.guard-file', { why, file }) : why })
+}
+
+/** Said once as a toast: the pane's own words replace Guard's notice for it (useGuard). */
+function toastGuard(action: 'deny' | 'ask', text: string): void {
+  useNotify().toast(text, { type: action === 'ask' ? 'info' : 'error', duration: 8000, variant: 'security' })
+}
 
 export function useAcpSession(paneId: string, port: AcpPort) {
   const state = ref<AcpState>('none')
@@ -89,6 +104,7 @@ export function useAcpSession(paneId: string, port: AcpPort) {
     }
   }
 
+  guardNoticesFromPane.add(paneId)
   const disposers = ACP_EVENTS.map((type) => port.on(type, (raw) => {
     const p = mine(raw)
     if (!p) return
@@ -104,15 +120,17 @@ export function useAcpSession(paneId: string, port: AcpPort) {
     } else if (type === 'acp.permission') {
       const request = permissionFromEvent(p)
       if (request && !permissions.some((r) => r.requestId === request.requestId)) permissions.push(request)
-      const guard = p.guard as { reason?: unknown } | undefined
-      if (request && typeof guard?.reason === 'string') guardReasons[request.requestId] = guard.reason
+      const guard = p.guard as { rules?: unknown } | undefined
+      if (request && guard && !(request.requestId in guardReasons)) {
+        guardReasons[request.requestId] = guardText('ask', guard.rules, p.toolCall)
+        toastGuard('ask', guardReasons[request.requestId])
+      }
       touch()
     } else if (type === 'acp.permission_guarded') {
-      // Refused by Navide Guard without asking: say what and why.
-      const toolCall = (p.toolCall ?? {}) as Record<string, unknown>
-      const title = typeof toolCall.title === 'string' && toolCall.title ? toolCall.title : '—'
-      const reason = typeof p.reason === 'string' ? p.reason : ''
-      transcript.push({ role: 'notice', parts: [i18n.global.t('pane.acp.guard-refused', { title }), ...(reason ? [`\n${reason}`] : [])] })
+      // Refused by Navide Guard without asking: say what it would have done.
+      const text = guardText('deny', p.rules, p.toolCall)
+      transcript.push({ role: 'notice', parts: [text] })
+      toastGuard('deny', text)
       touch()
     } else if (type === 'acp.permission_closed') {
       const index = permissions.findIndex((r) => r.requestId === p.request_id)
@@ -248,6 +266,7 @@ export function useAcpSession(paneId: string, port: AcpPort) {
 
   function dispose(): void {
     for (const off of disposers) off()
+    guardNoticesFromPane.delete(paneId)
   }
 
   function onFirstOutput(listener: () => void): void {

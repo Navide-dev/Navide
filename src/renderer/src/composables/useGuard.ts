@@ -107,6 +107,10 @@ export interface GuardDecision {
   tainted: boolean
 }
 
+/** Panes that word their own notice for a call Guard refused or asks about
+ *  (ACP panes, useAcpSession): their guard.decision raises no second toast. */
+export const guardNoticesFromPane = new Set<string>()
+
 export interface GuardDecisionEvent {
   pane_id: string
   action: GuardEventAction
@@ -267,7 +271,7 @@ function createGuardStore(backend: Backend) {
   backend.on('guard.decision', (raw) => {
     const ev = raw as GuardDecisionEvent | null
     if (!ev || ev.action === 'allow') return
-    notifyDecision(ev)
+    if (ev.action === 'error' || !guardNoticesFromPane.has(ev.pane_id)) notifyDecision(ev)
     void refreshAudit()
     void refreshStatus()
   })

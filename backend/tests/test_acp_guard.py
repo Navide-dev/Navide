@@ -69,7 +69,7 @@ async def test_check_takes_the_strictest_verdict_with_the_panes_identity(monkeyp
         pane_id="p1", vendor="claude", cwd="/work", tool_call={"kind": "execute", "rawInput": {"command": "rm -rf /"}},
     )
 
-    assert verdict == acp_guard.Verdict("deny", "Navide Guard: rm -rf on /")
+    assert verdict == acp_guard.Verdict("deny", "Navide Guard: rm -rf on /", ("r",))
     assert seen == [{
         "pane_id": "p1", "vendor": "claude", "tool": "shell", "tool_input": {"command": "rm -rf /"},
         "cwd": "/work", "workspace": "/work", "source": "local",
@@ -146,6 +146,7 @@ async def test_a_call_guard_denies_is_refused_without_asking(service, monkeypatc
     assert service.events.texts() == ['outcome={"outcome": "selected", "optionId": "no"}']
     guarded = service.events.of("acp.permission_guarded")
     assert guarded and guarded[0]["action"] == "deny" and guarded[0]["reason"] == "Navide Guard: rm -rf on /"
+    assert guarded[0]["rules"] == ["r"]
     assert guarded[0]["toolCall"]["title"] == "Write notes.md"
 
 
@@ -156,7 +157,7 @@ async def test_a_call_guard_asks_about_is_shown_with_the_reason(service, monkeyp
     await service.prompt(session.id, "go")
     await _until(lambda: service.events.of("acp.permission"))
     asked = service.events.of("acp.permission")[0]
-    assert asked["guard"] == {"action": "ask", "reason": "Navide Guard: rm -rf on /"}
+    assert asked["guard"] == {"action": "ask", "reason": "Navide Guard: rm -rf on /", "rules": ["r"]}
     assert session.snapshot()["permissions"][0]["guard"] == asked["guard"]
 
     service.answer_permission(session.id, asked["request_id"], "yes")

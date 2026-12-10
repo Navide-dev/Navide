@@ -563,7 +563,23 @@
       "resume-unsupported": "이 agent는 이전 대화를 다시 열 수 없어 새 대화를 시작했습니다.",
       "resume-failed": "이전 대화를 다시 열지 못해 새 대화를 시작했습니다.",
       "reconnect": "다시 연결",
-      "guard-refused": "Navide Guard가 이 작업을 거부했습니다: {title}"
+      "guard-denied": "{why}. 차단했습니다",
+      "guard-ask": "{why}. 확인한 뒤 결정하세요",
+      "guard-file": "{why}({file})",
+      "guard-why": {
+        "secret": "이 작업은 키나 비밀번호를 읽습니다",
+        "cloud": "이 작업은 클라우드 리소스를 삭제합니다",
+        "system": "이 작업은 시스템이나 디스크를 바꿉니다",
+        "delete": "이 작업은 파일을 삭제합니다",
+        "discard": "이 작업은 저장하지 않은 변경을 버립니다",
+        "push": "이 작업은 코드를 푸시합니다",
+        "publish": "이 작업은 패키지를 게시합니다",
+        "run-download": "이 작업은 인터넷에서 받은 프로그램을 실행합니다",
+        "upload": "이 작업은 파일을 외부로 보냅니다",
+        "settings": "이 작업은 도구나 자동화 설정을 바꿉니다",
+        "unclear": "이 작업이 무엇을 하는지 알 수 없습니다",
+        "risky": "위험한 작업입니다"
+      }
     },
     "opened-by": "「{parent}」이(가) 열었습니다",
     "git": {

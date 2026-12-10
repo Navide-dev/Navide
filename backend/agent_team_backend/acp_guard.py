@@ -46,6 +46,9 @@ _ACTION_RANK = {"allow": 0, "ask": 1, "deny": 2}
 class Verdict:
     action: str  # allow | ask | deny
     reason: str  # "" for allow
+    # The deciding rules' ids: the pane words its own short notice from them
+    # (the reason above names full paths and stays for the log).
+    rules: tuple[str, ...] = ()
 
 
 ALLOW = Verdict("allow", "")
@@ -80,7 +83,7 @@ def _decide(pane_id: str, vendor: str, payload: dict[str, Any], cwd: str) -> Ver
             cwd=cwd, workspace=cwd, source="local",
         )
         if _ACTION_RANK.get(decision.action, 0) > _ACTION_RANK.get(strictest.action, 0):
-            strictest = Verdict(decision.action, f"Navide Guard: {decision.reason}")
+            strictest = Verdict(decision.action, f"Navide Guard: {decision.reason}", tuple(decision.rule_ids))
     return strictest
 
 

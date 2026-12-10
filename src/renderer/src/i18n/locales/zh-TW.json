@@ -563,7 +563,23 @@
       "resume-unsupported": "這個 agent 無法接回先前的對話，已改開新的對話。",
       "resume-failed": "無法接回先前的對話，已改開新的對話。",
       "reconnect": "接回",
-      "guard-refused": "Navide Guard 已拒絕這個動作：{title}"
+      "guard-denied": "{why}，已擋下",
+      "guard-ask": "{why}，請確認後再決定",
+      "guard-file": "{why}（{file}）",
+      "guard-why": {
+        "secret": "這個動作會讀取金鑰或密碼",
+        "cloud": "這個動作會刪除雲端資源",
+        "system": "這個動作會改動系統或磁碟",
+        "delete": "這個動作會刪除檔案",
+        "discard": "這個動作會丟掉還沒存的改動",
+        "push": "這個動作會推送程式碼",
+        "publish": "這個動作會發佈套件",
+        "run-download": "這個動作會執行從網路下載的程式",
+        "upload": "這個動作會把檔案傳到外部",
+        "settings": "這個動作會改動工具或自動化設定",
+        "unclear": "看不出這個動作會做什麼",
+        "risky": "這個動作有風險"
+      }
     },
     "opened-by": "由「{parent}」開啟",
     "git": {
