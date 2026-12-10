@@ -173,3 +173,29 @@ describe('screenshot report #22 (0.2.55)', () => {
     expect(panelHandler).toContain('reason: i18n.global.t(rescueFailureKey(result.reason))')
   })
 })
+
+// 12-10 16:52: a stalled window got working panes reported as stopped, and a
+// pump that restarts nothing was told as "brought back".
+describe('a stalled window is not a stopped pane', () => {
+  it('skips a round, and forgets what it saw, when the window itself stalled', () => {
+    expect(watch).toContain('if (windowStalled(sinceLast, await rescuePingMs())) {')
+    expect(watch).toContain('rescueWindowStallAt = Date.now()')
+    expect(appSource).toContain("await backend.send('ping', {}, RESCUE_SLOW_PING_MS)")
+  })
+
+  it('counts a queue\'s wait from no earlier than the last stall', () => {
+    expect(input).toContain('queuedWaitMs: oldest === null ? null : Date.now() - Math.max(oldest, rescueWindowStallAt)')
+    expect(input).toContain('messaging.oldestQueuedAt(pane.id)')
+  })
+
+  it('asks the backend how long the PTY was quiet before restarting a hung pane', () => {
+    expect(gone).toContain('probe?.output_idle_s')
+    expect(input).toContain('ptyQuietMs: life.ptyQuietMs')
+  })
+
+  it('pumps a stuck queue without a notice, and tells only one the pump did not move', () => {
+    expect(watch).toContain("row.remedies.length === 1 && row.remedies[0] === 'pump'")
+    expect(watch).toContain('now - pumpedAt >= RESCUE_PUMP_GIVE_UP_MS')
+    expect(watch).toContain("recordPaneRescue(pane, rescueOutcome(row, false, 'queue-not-moving'), 'auto')")
+  })
+})

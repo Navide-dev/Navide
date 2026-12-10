@@ -259,7 +259,7 @@ import { notePaneRecordWrite, workspaceCheckGaveUp } from './lib/restoreDiagnost
 import { paneExitFault, type PaneExitFault } from './lib/paneExitFault'
 import { shellMissedCli } from './platform/terminal/lib/terminalLifecycle'
 import { paneStuckSince } from './lib/paneStuck'
-import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, rescueFailureKey, reuseRescueProbe, RESCUE_WINDOW_MS, screenSaysWorkDone, screenShowsCliExited, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
+import { diagnosePane, missedMessageList, missedMessagesHandoff, rescueAllowed, rescueFailureKey, reuseRescueProbe, RESCUE_PUMP_GIVE_UP_MS, RESCUE_SLOW_PING_MS, RESCUE_WINDOW_MS, windowStalled, screenSaysWorkDone, screenShowsCliExited, screenShowsUserExit, workUnderPane, type MissedItem, type RescueInput, type RescueProblem, type RescueRemedy } from './lib/paneRescue'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
 import { useArenaPrefs } from './composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs, type RemoteTarget } from './composables/useRemoteDevcontainerPrefs'
@@ -11733,6 +11733,8 @@ interface PaneLife {
   /** Work runs under the pane, or its process tree could not be read. */
   liveWork: boolean
   userEnded: boolean
+  /** How long its PTY has printed nothing, by the backend; null when not read. */
+  ptyQuietMs: number | null
 }
 
 /** What is left behind a pane: Claude Code's exit banner is the last thing
@@ -11744,7 +11746,7 @@ interface PaneLife {
 async function paneLife(pane: ActivePane, fresh = false): Promise<PaneLife> {
   const ref = paneRefs[pane.id]
   const tail = (ref?.readScreenTail?.(RESCUE_DONE_SCREEN_LINES) as string | undefined) ?? ''
-  const onScreen = { gone: false, liveWork: screenShowsLiveShells(tail), userEnded: rescueUserEnded.has(pane.id) }
+  const onScreen = { gone: false, liveWork: screenShowsLiveShells(tail), userEnded: rescueUserEnded.has(pane.id), ptyQuietMs: null }
   if (!ref?.sessionId) return onScreen
   const banner = screenShowsCliExited(tail)
   const raw = ref.status as string | undefined
@@ -11772,7 +11774,8 @@ async function paneLife(pane: ActivePane, fresh = false): Promise<PaneLife> {
   if (gone && screenShowsUserExit((ref.readScreenTail?.(RESCUE_EXIT_SCREEN_LINES) as string | undefined) ?? '')) {
     rescueUserEnded.add(pane.id)
   }
-  return { gone, liveWork: workUnderPane(probe, tail), userEnded: rescueUserEnded.has(pane.id) }
+  const idle = probe?.output_idle_s
+  return { gone, liveWork: workUnderPane(probe, tail), userEnded: rescueUserEnded.has(pane.id), ptyQuietMs: typeof idle === 'number' ? idle * 1000 : null }
 }
 
 function paneRescueInput(pane: ActivePane, life: PaneLife, opts: { keep?: boolean } = {}): RescueInput {
@@ -11781,6 +11784,7 @@ function paneRescueInput(pane: ActivePane, life: PaneLife, opts: { keep?: boolea
   const screen = paneVisibleScreen(pane.id)
   const tail = (ref?.readScreenTail?.(RESCUE_DONE_SCREEN_LINES) as string | undefined) ?? ''
   const raw = ref?.status as string | undefined
+  const oldest = messaging.oldestQueuedAt(pane.id)
   return {
     status: raw === 'error' || raw === 'exited' ? raw : (ref?.displayStatus as string | undefined),
     hasPty: !!ref?.sessionId && !life.gone,
@@ -11800,6 +11804,8 @@ function paneRescueInput(pane: ActivePane, life: PaneLife, opts: { keep?: boolea
     liveWork: life.liveWork,
     // "Keep" on a finished pane: bring it back like any other.
     taskDone: !opts.keep && !pane.loopActive && screenSaysWorkDone(tail),
+    queuedWaitMs: oldest === null ? null : Date.now() - Math.max(oldest, rescueWindowStallAt),
+    ptyQuietMs: life.ptyQuietMs,
   }
 }
 
@@ -11959,6 +11965,24 @@ const rescueDeadAtLoad = new Set<string>()
 /** Per pane: when the watch rescued it, for the back-off (rescueAllowed). */
 const rescueAttempts = new Map<string, number[]>()
 let rescueSweeping = false
+/** When the last watch round started, and when the window was last found
+ *  stalled (windowStalled): a queue is not counted as stuck for the time the
+ *  window itself was not moving it. */
+let rescueLastRoundAt = 0
+let rescueWindowStallAt = 0
+/** Per pane: when the watch pumped its stuck queue, for RESCUE_PUMP_GIVE_UP_MS. */
+const rescuePumpedAt = new Map<string, number>()
+
+/** A backend round trip, in ms; null when it failed or took too long. */
+async function rescuePingMs(): Promise<number | null> {
+  const start = Date.now()
+  try {
+    await backend.send('ping', {}, RESCUE_SLOW_PING_MS)
+    return Date.now() - start
+  } catch {
+    return null
+  }
+}
 
 function rescueOutcome(row: PaneRescueRow, ok: boolean, reason: string): PaneRescueResult {
   return { paneId: row.paneId, ok, rescued: false, done: [], problems: row.problems, needsUser: row.needsUser, suggestClose: row.suggestClose, missedSent: 0, reason }
@@ -11977,6 +12001,18 @@ async function sweepPanesForRescue(): Promise<void> {
   }
   rescueSweeping = true
   try {
+    const started = Date.now()
+    const sinceLast = rescueLastRoundAt ? started - rescueLastRoundAt : 0
+    rescueLastRoundAt = started
+    // 12-10 16:44-16:56: the window stopped taking the backend's output, its
+    // queues stopped moving, and working panes were reported stopped.
+    if (windowStalled(sinceLast, await rescuePingMs())) {
+      rescueWindowStallAt = Date.now()
+      rescueSeen.clear()
+      rescuePumpedAt.clear()
+      pipelineLog(`rescue watch: window stalled (${Math.round(sinceLast / 1000)}s since the last round), findings reset`)
+      return
+    }
     const rows = await scanPanesForRescue()
     const now = Date.now()
     const ended = new Set(rows.filter((r) => r.problems.includes('exited')).map((r) => r.paneId))
@@ -11988,11 +12024,13 @@ async function sweepPanesForRescue(): Promise<void> {
     for (const id of ended) if (!rescueSeenRunning.has(id)) rescueDeadAtLoad.add(id)
     const current = new Set(rows.map((r) => r.paneId))
     for (const id of [...rescueSeen.keys()]) if (!current.has(id)) rescueSeen.delete(id)
+    for (const id of [...rescuePumpedAt.keys()]) if (!current.has(id)) rescuePumpedAt.delete(id)
     for (const row of rows) {
       const key = [...row.problems].sort().join(',') + (row.suggestClose ? '|done' : '')
       const seen = rescueSeen.get(row.paneId)
       if (!seen || seen.key !== key) {
         rescueSeen.set(row.paneId, { key, since: now, told: false, backedOff: false })
+        rescuePumpedAt.delete(row.paneId)
         continue
       }
       if (now - seen.since < RESCUE_SETTLE_MS || rescueInFlight.has(row.paneId)) continue
@@ -12001,6 +12039,20 @@ async function sweepPanesForRescue(): Promise<void> {
       // Ended by the user, or before this window opened: the health panel
       // lists it, and bringing it back is the user's call.
       if (row.problems.includes('exited') && (row.userEnded || rescueDeadAtLoad.has(row.paneId))) continue
+      // A stuck queue is pumped without a word: nothing was restarted. Only a
+      // queue the pump did not move is told, once.
+      if (row.remedies.length === 1 && row.remedies[0] === 'pump' && !row.suggestClose) {
+        const pumpedAt = rescuePumpedAt.get(row.paneId)
+        if (pumpedAt === undefined) {
+          rescuePumpedAt.set(row.paneId, now)
+          messaging.pump()
+          pipelineLog(`[pane ${row.paneId.slice(0, 8)}] rescue (auto): queue-stuck -> pump`)
+        } else if (!seen.told && now - pumpedAt >= RESCUE_PUMP_GIVE_UP_MS) {
+          seen.told = true
+          recordPaneRescue(pane, rescueOutcome(row, false, 'queue-not-moving'), 'auto')
+        }
+        continue
+      }
       if (row.remedies.length && !row.suggestClose) {
         if (seen.backedOff) continue
         const tries = (rescueAttempts.get(row.paneId) ?? []).filter((at) => now - at < RESCUE_WINDOW_MS)

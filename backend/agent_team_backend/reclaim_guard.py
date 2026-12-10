@@ -590,10 +590,14 @@ def probe_pane(
             "probe_ok": True, "no_session": True,
             "work": [], "alive": [], "work_count": 0, "alive_count": 0,
         }
-    return probe(
+    result = probe(
         roots, process_tree=process_tree, snap=snap, cpu_of=cpu_of, history=history,
         pane_key=pane_id, work_history=work_history or WORK, io_of=io_of,
     )
+    # A rescue checks this before it restarts a pane its window saw go quiet.
+    idle = getattr(terminals, "output_idle_s", None)
+    result["output_idle_s"] = idle(session_ids) if callable(idle) else None
+    return result
 
 
 def describe(processes: list[dict[str, Any]], total: int) -> str:

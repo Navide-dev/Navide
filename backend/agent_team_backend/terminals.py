@@ -2294,6 +2294,12 @@ class TerminalService:
                 session.id, session.agent_key, now - last,
             )
 
+    def output_idle_s(self, session_ids: list[str]) -> float | None:
+        """Seconds since any of these sessions' PTYs last printed, as the
+        backend saw it: a window that is not taking output cannot tell."""
+        lasts = [at for sid in session_ids if (at := self._last_output_at.get(sid)) is not None]
+        return round(time.monotonic() - max(lasts), 1) if lasts else None
+
     def _arm_stall_probe(self) -> None:
         if self._stall_probe is None:
             self._stall_probe = self._loop.call_later(
