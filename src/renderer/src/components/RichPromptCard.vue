@@ -334,7 +334,7 @@ function onKeydown(e: KeyboardEvent): void {
       <pre class="rpc-text raw" data-testid="rich-prompt-raw">{{ prompt.text }}</pre>
       <p class="rpc-note">{{ $t('pane.rich.prompt.raw') }}</p>
     </template>
-    <p v-if="prompt.kind !== 'raw'" class="rpc-hint">{{ $t('pane.rich.prompt.hint') }}</p>
+    <p class="rpc-hint">{{ $t('pane.rich.prompt.hint') }}</p>
   </div>
 </template>
 

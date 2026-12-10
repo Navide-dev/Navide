@@ -817,7 +817,7 @@
       },
       "prompt": {
         "title": "等你回答",
-        "hint": "點選項回答，或用 ↑ ↓ 和 Enter 選。Esc 等於選「否」。",
+        "hint": "點選項，或像在 Terminal 一樣用 ↑ ↓ 和 Enter 選。Esc 等於選「否」。",
         "submit": "送出",
         "text-placeholder": "輸入你的回答",
         "send-text": "送出",
