@@ -30,6 +30,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from . import prompt_skills
+
 #: Read when a stored value is missing or unreadable: the setting's default.
 MISSING = object()
 
@@ -47,6 +49,7 @@ _SECURITY = "Settings → Security"
 _AGENTS = "Settings → CLI Agents"
 _DEVICES = "Settings → Account → Devices"
 _CREDENTIALS = "Settings → Credentials & Keys"
+_LANGUAGE = "Settings → Language"
 
 
 @dataclass(frozen=True)
@@ -371,6 +374,10 @@ def _build() -> list[Spec]:
              "Guard checks the commands agents run. Turning it on is applied at once; turning it off "
              "needs the user's confirmation.",
              _SECURITY, _guard(), safer=True),
+        Spec(prompt_skills.LANGUAGE_KEY, "Display language", "appearance", "a", "enum", None,
+             "The language of Navide's screens and its Telegram and channel messages. null follows "
+             "the system language (the Settings button of that name).",
+             _LANGUAGE, _ui(prompt_skills.LANGUAGE_KEY), nullable=True, enum=prompt_skills.LANGUAGES),
         # ── tier c: never through a tool; no value is ever returned ───────
         Spec("agentTeam.yolo", "Skip permission prompts (all CLIs)", "permissions", "c", "hidden", None,
              "Only the user turns the permission bypass on, in Settings. To turn it off, use "
@@ -436,6 +443,7 @@ _LABELS = {
     "agent_message_log.retention_days": "settings.message-log.retention",
     "guard.enabled": "guard.enabled.title",
     "agentTeam.yolo": "settings.cliPermission.global-label",
+    "agent-team:language": "settings.appearance.language-display",
 }
 
 

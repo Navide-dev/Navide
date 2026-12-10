@@ -287,12 +287,30 @@ def test_every_setting_has_a_tier_a_store_and_a_label() -> None:
     ("pipeline.limits.max_tries", "b"),
     ("agent_message_log.retention_days", "b"),
     ("guard.enabled", "b"),
+    ("agent-team:language", "a"),
     ("agentTeam.yolo", "c"),
     ("credentials", "c"),
     ("devices.trust", "c"),
 ])
 def test_the_0_2_54_limits_are_tiered(key: str, tier: str) -> None:
     assert reg.lookup(key).tier == tier
+
+
+async def test_the_ui_language_is_read_set_and_cleared_to_follow_the_system(env: Env) -> None:
+    key = "agent-team:language"
+    env.ui.set({key: "en-US"})
+    got = await tools.settings_get(key, None)
+    assert got["setting"]["value"] == "en-US" and got["setting"]["default"] is None
+    out = await tools.settings_set(key, "zh-TW", "the user asked for Traditional Chinese", None)
+    assert (out["status"], out["previous"], out["value"]) == ("applied", "en-US", "zh-TW")
+    assert env.ui.get()[key] == "zh-TW"
+    assert env.broadcasts[-1]["payload"]["settings"] == {key: "zh-TW"}
+    assert (await tools.settings_set(key, "it-IT", "x", None))["error_code"] == "invalid-value"
+    # None follows the system: the key is gone, as when the user picks it in Settings.
+    cleared = await tools.settings_set(key, None, "the user wants the system language", None)
+    assert (cleared["status"], cleared["value"]) == ("applied", None)
+    assert key not in env.ui.get()
+    assert env.broadcasts[-1]["payload"]["settings"] == {key: None}
 
 
 async def test_list_filters_and_get_shows_recent_changes(env: Env) -> None:
