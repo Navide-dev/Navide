@@ -248,12 +248,61 @@ describe('useSettings — language bootstrap and persistence', () => {
     expect(settingsGet('agent-team:language', null)).toBeNull()
   })
 
-  it('adopts backendFallback when settings cache is empty', () => {
-    const { language, loadLanguage } = useSettings()
-    loadLanguage({ language: 'en-US' })
-    expect(language.value).toBe('en-US')
-    expect(i18n.global.locale.value).toBe('en-US')
-    expect(settingsGet('agent-team:language', null)).toBe('en-US')
+  it('follows the system once the store says no language is chosen, whatever a workspace backup holds', () => {
+    // Clearing the key is how "follow system" is chosen; a workspace's old
+    // backup must not bring a fixed language back.
+    const language = vi.spyOn(navigator, 'language', 'get').mockReturnValue('ja')
+    try {
+      const settings = useSettings()
+      settings.loadLanguage({ language: 'en-US' })
+      expect(settings.language.value).toBe('ja-JP')
+      expect(settings.followsSystem.value).toBe(true)
+      expect(settingsGet(LANGUAGE_KEY, null)).toBeNull()
+    } finally {
+      language.mockRestore()
+    }
+  })
+
+  it('followSystemLanguage clears the choice, applies the system language and tells other windows', () => {
+    const language = vi.spyOn(navigator, 'language', 'get').mockReturnValue('ja')
+    const broadcast = vi.fn()
+    window.agentTeam = { broadcastLanguageChange: broadcast } as unknown as typeof window.agentTeam
+    try {
+      const settings = useSettings()
+      settings.setLanguage('en-US', { broadcast: false })
+      expect(settings.followsSystem.value).toBe(false)
+      settings.followSystemLanguage()
+      expect(settingsGet(LANGUAGE_KEY, null)).toBeNull()
+      expect(settings.followsSystem.value).toBe(true)
+      expect(settings.language.value).toBe('ja-JP')
+      expect(i18n.global.locale.value).toBe('ja-JP')
+      expect(broadcast).toHaveBeenCalledWith('ja-JP')
+      settings.setLanguage('en-US')
+      expect(settings.followsSystem.value).toBe(false)
+    } finally {
+      language.mockRestore()
+    }
+  })
+
+  it('follows the system when another window or an agent clears the language', () => {
+    const language = vi.spyOn(navigator, 'language', 'get').mockReturnValue('ja')
+    const broadcast = vi.fn()
+    window.agentTeam = { broadcastLanguageChange: broadcast } as unknown as typeof window.agentTeam
+    try {
+      const { backend, emit } = createMockBackend('connected')
+      initSettingsBackend(backend)
+      seedSettings({ [LANGUAGE_KEY]: 'en-US' })
+      const settings = useSettings()
+      settings.loadLanguage()
+      emit('ui.settings_changed', { settings: { [LANGUAGE_KEY]: null } })
+      expect(settings.followsSystem.value).toBe(true)
+      expect(settings.language.value).toBe('ja-JP')
+      expect(i18n.global.locale.value).toBe('ja-JP')
+      // Main (menu, plugins) and the other windows follow too.
+      expect(broadcast).toHaveBeenCalledWith('ja-JP')
+    } finally {
+      language.mockRestore()
+    }
   })
 
   it('updates language and i18n locale when settings change externally', () => {
@@ -290,13 +339,6 @@ describe('useSettings — language bootstrap and persistence', () => {
 describe('useSettings — language fallback promotion', () => {
   beforeEach(() => {
     __resetSettingsForTest()
-  })
-
-  it('promotes the workspace fallback once the store is authoritative', () => {
-    const { loadLanguage, language } = useSettings()
-    loadLanguage({ language: 'en-US' })
-    expect(language.value).toBe('en-US')
-    expect(settingsGet(LANGUAGE_KEY, null)).toBe('en-US')
   })
 
   it('does not promote the workspace fallback before the snapshot lands', () => {

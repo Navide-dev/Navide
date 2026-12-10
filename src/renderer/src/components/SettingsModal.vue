@@ -1811,7 +1811,7 @@ function themeLabel(theme: { id: string; label: string }): string {
 }
 
 // ── Language ──────────────────────────────────────────────────────────────────
-const { language: currentLanguage, setLanguage, healthCheckTimeoutSec, setHealthCheckTimeoutSec } = useSettings()
+const { language: currentLanguage, followsSystem, setLanguage, followSystemLanguage, healthCheckTimeoutSec, setHealthCheckTimeoutSec } = useSettings()
 
 // Auto-restore workspace windows on next launch (main-process setting, stored in
 // the window registry). Loaded lazily when the appearance tab is opened.
@@ -5358,9 +5358,17 @@ watch(activeTab, (tab) => {
               <template #control>
                 <div class="ap-lang-row">
                   <button
+                    :class="['ap-lang-btn', { active: followsSystem }]"
+                    data-testid="language-follow-system"
+                    @click="followSystemLanguage()"
+                  >
+                    {{ $t('settings.appearance.language-system') }}
+                    <span v-if="followsSystem" class="ap-check">✓</span>
+                  </button>
+                  <button
                     v-for="lang in SUPPORTED_LANGUAGES"
                     :key="lang.value"
-                    :class="['ap-lang-btn', { active: currentLanguage === lang.value }]"
+                    :class="['ap-lang-btn', { active: !followsSystem && currentLanguage === lang.value }]"
                     @click="setLanguage(lang.value)"
                   >
                     {{ $t(lang.labelKey) }}
@@ -5370,7 +5378,7 @@ watch(activeTab, (tab) => {
                       class="scope-badge"
                       :title="$t('settings.appearance.language-beta-hint')"
                     >{{ $t('settings.appearance.language-beta') }}</span>
-                    <span v-if="currentLanguage === lang.value" class="ap-check">✓</span>
+                    <span v-if="!followsSystem && currentLanguage === lang.value" class="ap-check">✓</span>
                   </button>
                 </div>
               </template>

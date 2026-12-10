@@ -2390,6 +2390,7 @@
       "language-beta-hint": "Traduction automatique. Relecture par un locuteur natif en attente.",
       "language-hint": "La langue est une préférence de l’utilisateur appliquée à tous les espaces de travail.",
       "language-display": "Langue de l’interface",
+      "language-system": "Selon le système",
       "ui-scale": "Échelle de l’interface",
       "ui-scale-hint": "Mettre à l’échelle toute l’interface – texte, icônes et espacements – dans chaque fenêtre. Indépendant de la taille de police du terminal et de l’éditeur, qui gardent leurs propres raccourcis ⌘= / ⌘-.",
       "restore-windows": "Restaurer les fenêtres",
