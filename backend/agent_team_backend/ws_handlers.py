@@ -12261,6 +12261,11 @@ async def project_set_ui_state(session: "Session", msg_id: str, msg_type: str, p
             ws_raw, full_history, context="set_ui_state"
         )
     spawn_history = full_history[-100:] if full_history is not None else None
+    if payload.get("spawn_history_merge_only") is True:
+        # A partial snapshot (one entry from a window that does not view this
+        # workspace): upsert it into the full store but leave the project.json
+        # mirror alone, which a partial list would otherwise replace.
+        spawn_history = None
 
     # Offload the blocking read-modify-write (json.dumps + write_text +
     # os.replace) to a worker thread: during cold-start restore storms the

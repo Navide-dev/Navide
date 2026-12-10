@@ -102,9 +102,9 @@ describe('lineage is persisted in the workspace', () => {
     // The pane record is authoritative while it lasts, but records are pruned
     // and history is not — and resuming from Agent History is precisely the
     // case where the record may be long gone.
-    const at = appSource.indexOf('spawnHistory.value.push({')
+    const at = appSource.indexOf('const historyEntry: SpawnHistoryEntry = {')
     expect(at).toBeGreaterThan(-1)
-    const block = appSource.slice(at, appSource.indexOf('})', at))
+    const block = appSource.slice(at, appSource.indexOf('\n  }\n', at))
     expect(block).toContain('spawnedBy: pane.spawnedBy')
   })
 
