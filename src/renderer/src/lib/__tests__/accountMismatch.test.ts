@@ -87,7 +87,9 @@ describe('readAccountMismatch', () => {
 
 // Windows (Twin Spark Lab admin, Navide 0.2.55, 12-10 22:50): every resumed
 // Claude pane stopped here, read as idle, was never copied, and took the
-// messages typed into it. Its footers are lower-case, and the PTY log of the
+// messages typed into it. Its footers are lower-case (Claude Code 2.1.341
+// draws only this dialog's footer lower-case; the permission prompts there
+// still read "Enter to confirm · Esc to cancel"), and the PTY log of the
 // first paint has the spaces between words left out (the CLI moves the cursor
 // over them). Emails stand in for the real login.
 const WINDOWS_MENU = [
