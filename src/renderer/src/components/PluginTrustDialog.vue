@@ -12,7 +12,8 @@ import PluginDisclosureDiff from './PluginDisclosureDiff.vue'
 import PluginAgentToolsList from './PluginAgentToolsList.vue'
 import PluginSourceBadge from './PluginSourceBadge.vue'
 
-const props = defineProps<{ pending: PendingInstall; step: InstallStep | null }>()
+// `busy`: an approval is being carried out; approving again is not offered.
+const props = defineProps<{ pending: PendingInstall; step: InstallStep | null; busy?: boolean }>()
 const emit = defineEmits<{ confirmReplace: [reattach: boolean]; confirmPublisher: []; confirmRisk: []; cancel: [] }>()
 
 // Card K3: a package picked from a file has no Registry review or signature.
@@ -278,7 +279,7 @@ function capabilityHint(cap: string): string {
         <button
           v-if="step === 'replace'"
           class="ext-confirm-replace nv-btn nv-btn--primary"
-          :disabled="pending.needsFileAgain"
+          :disabled="busy || pending.needsFileAgain"
           @click="$emit('confirmReplace', reattach)"
         >
           {{ $t('settings.extensions.localInstall.confirmReplace') }}
@@ -286,7 +287,7 @@ function capabilityHint(cap: string): string {
         <button
           v-else-if="step === 'publisher'"
           class="ext-confirm-publisher nv-btn nv-btn--primary"
-          :disabled="pending.needsFileAgain"
+          :disabled="busy || pending.needsFileAgain"
           @click="$emit('confirmPublisher')"
         >
           {{ $t('settings.extensions.trust.confirmPublisher') }}
@@ -294,7 +295,7 @@ function capabilityHint(cap: string): string {
         <button
           v-else
           class="ext-confirm-risk nv-btn nv-btn--primary"
-          :disabled="(local && !acknowledged) || pending.needsFileAgain"
+          :disabled="busy || (local && !acknowledged) || pending.needsFileAgain"
           @click="$emit('confirmRisk')"
         >
           {{ $t('settings.extensions.trust.confirmInstall') }}
