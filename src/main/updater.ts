@@ -10,7 +10,7 @@ import {
 import { withMirrorFeed } from './updater-mirror-feed'
 import { readUpdaterSettings, writeUpdaterSettings } from './updater-settings'
 import { readUpdaterState, writeUpdaterState } from './updater-state-store'
-import type { UpdateSettingsResult, UpdaterSettings, UpdateState, UpdateStatus } from '../shared/updater'
+import type { UpdateActionResult, UpdateSettingsResult, UpdaterSettings, UpdateState, UpdateStatus } from '../shared/updater'
 import { isLinux, isMac, isWindows } from '../shared/osplat'
 import { warnMain } from './main-log'
 
@@ -87,6 +87,40 @@ function readLastCheckedAt(): string | undefined {
   }
 }
 
+// Who else hears about every state change (the backend, for the owner's chat).
+const stateListeners = new Set<(state: UpdateState) => void>()
+
+/** Hear every updater state change. Returns the unsubscribe. */
+export function onUpdaterStateChanged(listener: (state: UpdateState) => void): () => void {
+  stateListeners.add(listener)
+  return () => { stateListeners.delete(listener) }
+}
+
+/** The updater's current state, or null before initUpdater. */
+export function getUpdaterState(): UpdateState | null {
+  return service?.getState() ?? null
+}
+
+let installStarting: (() => void) | undefined
+
+/**
+ * Restart to update, exactly as the in-app button does: waive the quit
+ * confirmation, then hand over to the installer. Shared by the IPC handler and
+ * the owner's chat (app-update-host.ts).
+ */
+export function installUpdate(): UpdateActionResult {
+  if (!service) return { ok: false, state: { status: 'unsupported', currentVersion: app.getVersion() }, error: 'Updates are not ready.' }
+  // Before, not after: quitAndInstall can take the app down synchronously.
+  installStarting?.()
+  installWaived = true
+  const result = service.install()
+  // A rejected precondition never enters 'installing', so the state-change
+  // rollback in publishState cannot fire — undo the waiver here. The throw
+  // and timeout paths do transition, and publishState handles those.
+  if (!result.ok) abandonInstall()
+  return result
+}
+
 function publishState(state: UpdateState): void {
   // An install that leaves 'installing' without the app going down (install
   // timeout, quitAndInstall error) must hand back whatever the host waived
@@ -96,6 +130,7 @@ function publishState(state: UpdateState): void {
   lastPublishedStatus = state.status
   if (wasInstalling && state.status !== 'installing') abandonInstall()
   broadcast('updater:state-changed', state)
+  for (const listener of stateListeners) listener(state)
   persistState(state)
   if (state.status === 'error') console.error('[updater]', state.message)
   // Background auto-download: once an update is detected, kick off the download
@@ -251,17 +286,8 @@ export function initUpdater(options: {
   ipcMain.handle('updater:get-state', () => service!.getState())
   ipcMain.handle('updater:check', () => service!.check())
   ipcMain.handle('updater:download', () => service!.download())
-  ipcMain.handle('updater:install', () => {
-    // Before, not after: quitAndInstall can take the app down synchronously.
-    options.onInstallStarting?.()
-    installWaived = true
-    const result = service!.install()
-    // A rejected precondition never enters 'installing', so the state-change
-    // rollback in publishState cannot fire — undo the waiver here. The throw
-    // and timeout paths do transition, and publishState handles those.
-    if (!result.ok) abandonInstall()
-    return result
-  })
+  installStarting = options.onInstallStarting
+  ipcMain.handle('updater:install', () => installUpdate())
   ipcMain.handle('updater:get-settings', (): UpdaterSettings => settings!)
   ipcMain.handle('updater:set-settings', (_event, patch: Partial<UpdaterSettings>): UpdateSettingsResult => {
     try {
