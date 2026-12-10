@@ -608,10 +608,13 @@ describe('several workspaces in one window', () => {
     // A window that claimed nothing still has to tell main what it holds.
     expect(around).toContain('if (!restored.length) window.agentTeam?.reportAdoptedWorkspaces?.(')
     // And their agents come back, the same way a picked workspace's do.
-    expect(around).toContain("'project.peek'")
-    expect(around).toContain('restoreWorkspacePanes')
+    expect(around).toContain('restoreHeldWorkspace(path)')
+    const fn = appSource.indexOf('async function restoreHeldWorkspace')
+    const body = appSource.slice(fn, appSource.indexOf('\n}', fn))
+    expect(body).toContain("'project.peek'")
+    expect(body).toContain('restoreWorkspacePanes')
     // A peek that comes back empty says so instead of reading as "no panes".
-    expect(around).toContain('[restore] project.peek returned nothing')
+    expect(body).toContain('[restore] project.peek returned nothing')
   })
 
   it('brings the held workspaces panes back after a reload too', () => {
@@ -623,6 +626,33 @@ describe('several workspaces in one window', () => {
     const around = appSource.slice(at, at + 1600)
     expect(around).not.toContain('if (restored.length) {')
     expect(around).toContain('for (const path of extraWorkspaces.value) {')
+  })
+
+  it('waits for the backend and retries before a held workspace is given up', () => {
+    // 12-10: the restore peek went out before the backend was ready, timed out
+    // once at 10s and `continue`d — the workspace came back with no panes and
+    // no placeholders although its records were intact.
+    const start = appSource.indexOf('async function restoreHeldWorkspace')
+    expect(start).toBeGreaterThan(-1)
+    const body = appSource.slice(start, appSource.indexOf('\n}', start))
+    expect(body).toContain('peekHeldWorkspace({')
+    expect(body).toContain('waitReady: whenBackendConnected')
+    expect(body).toContain('restoreWorkspacePanes(resp, path)')
+    // Still failing after the retries: tried again on the next connect.
+    const at = appSource.indexOf('takeRestoredAdoptedWorkspaces')
+    const loop = appSource.slice(at, at + 1600)
+    expect(loop).toContain('if (!(await restoreHeldWorkspace(path))) heldRestorePending.add(path)')
+    expect(appSource).toContain('if (s !== \'connected\' || !heldRestorePending.size) return')
+  })
+
+  it('writes a held workspace pane history to that workspace, not nowhere', () => {
+    const start = appSource.indexOf('const historyEntry: SpawnHistoryEntry = {')
+    expect(start).toBeGreaterThan(-1)
+    const body = appSource.slice(start, start + 2600)
+    expect(body).toContain('} else if (isLocalWorkspace(pane.workspacePath) && !isDetachedWindow) {')
+    expect(body).toContain('workspace_path: pane.workspacePath,')
+    expect(body).toContain('spawn_history: [historyEntry],')
+    expect(body).toContain('spawn_history_merge_only: true,')
   })
 
   it('still ties the history pane to the primary workspace', () => {

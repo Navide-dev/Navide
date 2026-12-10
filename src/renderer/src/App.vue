@@ -455,6 +455,7 @@ import {
   screenShowsHookTrustPrompt
 } from './lib/sessionMarkerTurn'
 import { entryBelongsToWorkspace, filterWorkspaceEntries, historyEntriesFor, historyEntryLabel, isHistoryEntryRemoved, legacyHistoryLogPath, manualLogFileName, updateHistoryCustomName, type HistoryCleanupMode, type HistoryDeletePreview, type HistoryDeleteTarget, type SpawnHistoryEntry, type WorkspaceIdentity } from './lib/spawnHistory'
+import { peekHeldWorkspace } from './lib/heldWorkspaceRestore'
 import { executeCommand, initKeybindingsPort, invokeCommand, listCommands, useKeybindings, registerCommand, setContext } from '@navide/plugin-ui/shared'
 import { commandKey, vIconTip } from './lib/iconTip'
 import { mentionWhyKey, reclaimWhyKey } from './lib/paneMenuWhy'
@@ -9892,31 +9893,42 @@ async function spawnPane(opts: SpawnInternal): Promise<string | null> {
       }
     }, SESSION_OVERLAY_GRACE_MS)
   }
+  const historyEntry: SpawnHistoryEntry = {
+    paneId: id,
+    agentKey: pane.agentKey,
+    agentLabel: pane.agentLabel,
+    customName: pane.customName,
+    autoName: pane.autoName,
+    roleKey: pane.roleKey,
+    roleLabel: roleLabel(pane.roleKey),
+    command: pane.command,
+    model: pane.model ?? '',
+    effort: pane.effort ?? '',
+    sessionId: pane.pinnedSessionId,
+    origin: pane.origin,
+    stageId: pane.stageId,
+    workspacePath: pane.workspacePath,
+    spawnedAt: new Date().toISOString(),
+    restoreMode: opts.restoreMode,
+    sessionHomeId: pane.sessionHomeId,
+    runGroupId: pane.runGroupId,
+    // Durable copy of the lineage. The pane record holds the authoritative
+    // one, but it does not outlive a pruned record — and resuming from
+    // Agent History is exactly the case where the record may be long gone.
+    spawnedBy: pane.spawnedBy,
+    openedById: pane.openedById,
+  }
   if (entryBelongsToWorkspace({ workspacePath: pane.workspacePath }, spawnHistoryWorkspaceIdentity(currentWorkspace.value))) {
-    spawnHistory.value.push({
-      paneId: id,
-      agentKey: pane.agentKey,
-      agentLabel: pane.agentLabel,
-      customName: pane.customName,
-      autoName: pane.autoName,
-      roleKey: pane.roleKey,
-      roleLabel: roleLabel(pane.roleKey),
-      command: pane.command,
-      model: pane.model ?? '',
-      effort: pane.effort ?? '',
-      sessionId: pane.pinnedSessionId,
-      origin: pane.origin,
-      stageId: pane.stageId,
-      workspacePath: pane.workspacePath,
-      spawnedAt: new Date().toISOString(),
-      restoreMode: opts.restoreMode,
-      sessionHomeId: pane.sessionHomeId,
-      runGroupId: pane.runGroupId,
-      // Durable copy of the lineage. The pane record holds the authoritative
-      // one, but it does not outlive a pruned record — and resuming from
-      // Agent History is exactly the case where the record may be long gone.
-      spawnedBy: pane.spawnedBy,
-      openedById: pane.openedById,
+    spawnHistory.value.push(historyEntry)
+  } else if (isLocalWorkspace(pane.workspacePath) && !isDetachedWindow) {
+    // Another workspace this window holds: its record goes to that workspace's
+    // own history. Dropped here before, so a restart found nothing to bring
+    // back for panes started in a held-but-not-viewed workspace. Merge-only —
+    // this one entry must not replace that workspace's project.json mirror.
+    void sendQuiet('project.set_ui_state', {
+      workspace_path: pane.workspacePath,
+      spawn_history: [historyEntry],
+      spawn_history_merge_only: true,
     })
   } else {
     console.warn(
@@ -27055,27 +27067,67 @@ onMounted(() => {
     // Their agents come back the same way a picked workspace's do — after a
     // reload too, which claims nothing but has lost its panes all the same.
     for (const path of extraWorkspaces.value) {
-      const aliasGen = workspaceAliases.generationOf(path)
-      const resp = await sendQuiet<ProjectPayload>('project.peek', { workspace_path: path })
-      if (!resp) {
-        // Its panes are still on disk — nothing was lost, nobody read them.
-        // Silent until now, which made a stalled peek look like a wiped
-        // workspace.
-        console.warn('[restore] project.peek returned nothing; panes not restored for', path)
-        continue
-      }
-      // The reply already carries the records, so grouping a restored
-      // workspace's panes costs no extra round trip.
-      const stored = resp.project?.ui_run_groups
-      if (Array.isArray(stored)) _cacheRunGroups(path, stored)
-      // Same reason as prefetchHeldRunGroups: a serialized read loop, so a
-      // rename made while it runs must survive the replies behind it.
-      if (resp.project) workspaceAliases.adopt(path, resp.project.display_name ?? '', 'peek', aliasGen)
-      await restoreWorkspacePanes(resp, path)
+      if (!(await restoreHeldWorkspace(path))) heldRestorePending.add(path)
     }
     // Anything the loop could not reach (a peek that timed out) gets one
     // more try; everything it did reach is already cached and skipped.
     await prefetchHeldRunGroups()
+  })()
+})
+
+/** Held workspaces whose restore peek failed every attempt. Their records are
+ *  intact on disk, so the restore is tried again on the next connect rather
+ *  than leaving the workspace with no panes at all. */
+const heldRestorePending = new Set<string>()
+
+function whenBackendConnected(): Promise<void> {
+  if (backend.status.value === 'connected') return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    const stop = watch(() => backend.status.value, (s) => {
+      if (s !== 'connected') return
+      stop()
+      resolve()
+    })
+  })
+}
+
+/** Restore one held workspace's panes (as placeholders) from its project.
+ *  False when the project could not be read. */
+async function restoreHeldWorkspace(path: string): Promise<boolean> {
+  const aliasGen = workspaceAliases.generationOf(path)
+  const resp = await peekHeldWorkspace({
+    // Longer than the default: this runs in the cold-start storm, the same
+    // window in which a 10s peek timed out and lost the workspace.
+    peek: () => sendQuiet<ProjectPayload>('project.peek', { workspace_path: path }, 30_000),
+    waitReady: whenBackendConnected,
+  })
+  if (!resp) {
+    // Its panes are still on disk — nothing was lost, nobody read them.
+    // Silent until now, which made a stalled peek look like a wiped
+    // workspace.
+    console.warn('[restore] project.peek returned nothing; panes not restored for', path)
+    return false
+  }
+  if (!isLocalWorkspace(path)) return true // closed while the peek was out
+  // The reply already carries the records, so grouping a restored
+  // workspace's panes costs no extra round trip.
+  const stored = resp.project?.ui_run_groups
+  if (Array.isArray(stored)) _cacheRunGroups(path, stored)
+  // Same reason as prefetchHeldRunGroups: a serialized read loop, so a
+  // rename made while it runs must survive the replies behind it.
+  if (resp.project) workspaceAliases.adopt(path, resp.project.display_name ?? '', 'peek', aliasGen)
+  await restoreWorkspacePanes(resp, path)
+  return true
+}
+
+watch(() => backend.status.value, (s) => {
+  if (s !== 'connected' || !heldRestorePending.size) return
+  const paths = [...heldRestorePending]
+  heldRestorePending.clear()
+  void (async () => {
+    for (const path of paths) {
+      if (isLocalWorkspace(path) && !(await restoreHeldWorkspace(path))) heldRestorePending.add(path)
+    }
   })()
 })
 
