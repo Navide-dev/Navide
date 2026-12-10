@@ -887,9 +887,21 @@ const commanderIdentityLine = computed(() => {
   return parts.join(' · ')
 })
 
+/** The failed-start card's Restart, through App's own rebuild so the pane's
+ *  startup steps run again: onto its conversation when it has one to resume,
+ *  otherwise a clean start (the same path a remote pane's Reconnect takes). */
+function restartFailedSpawn(): void {
+  if (props.rebuildVisible && props.canRebuild) emit('rebuild')
+  else emit('rebuild-clean')
+}
+
 defineExpose({
   toggleAgentPanel,
   spawn: terminal.spawn,
+  spawnRetry: terminal.spawnRetry,
+  spawnGaveUp: terminal.spawnGaveUp,
+  retrySpawn: terminal.retrySpawn,
+  createParkedNow: terminal.createParkedNow,
   interrupt: terminal.interrupt,
   kill: terminal.kill,
   focus: terminal.focus,
@@ -1688,6 +1700,21 @@ onMounted(() => {
       <div class="remote-actions">
         <button v-if="!loginStepsOpen" type="button" data-testid="remote-login-help" @click.stop="loginStepsOpen = true">{{ $t('remoteDevcontainer.login-help') }}</button>
         <button type="button" class="primary" data-testid="remote-login-done" @click.stop="dismissLoginCard">{{ $t('remoteDevcontainer.login-done') }}</button>
+      </div>
+    </div>
+    <!-- A local CLI that did not start, retried automatically: say so in the
+         user's words while it retries, and offer Restart once it gave up. -->
+    <div v-if="!remote && !sshRemote && terminal.spawnRetry?.value" class="disconnected-banner" role="status" aria-live="polite" data-testid="spawn-retrying">
+      <span class="disconnected-dot" />
+      <span class="disconnected-text" v-truncate>{{ $t('pane.terminal.spawn-retrying', { attempt: terminal.spawnRetry.value.attempt, max: terminal.spawnRetry.value.max }) }}</span>
+    </div>
+    <div v-else-if="!remote && !sshRemote && terminal.spawnGaveUp?.value && displayStatus === 'error'" class="remote-disconnected" role="status" data-testid="spawn-failed">
+      <div class="remote-disc-head">
+        <strong>{{ $t('pane.terminal.spawn-failed-title') }}</strong>
+      </div>
+      <p class="remote-disc-body">{{ $t('pane.terminal.spawn-failed-body') }}</p>
+      <div class="remote-actions">
+        <button type="button" class="primary" data-testid="spawn-restart" @click.stop="restartFailedSpawn">{{ $t('pane.terminal.spawn-restart') }}</button>
       </div>
     </div>
     <!-- Optional-chained: the pane's tests stub useTerminal with partial objects. -->

@@ -3101,7 +3101,17 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   function requestCreateCancel(generation: string): Promise<boolean> {
     const existing = createCancelRequests.get(generation)
     if (existing) return existing
-    const request = terminalPort.cancelCreate(paneId, generation).then((response) => response.ok, () => false)
+    const request = terminalPort.cancelCreate(paneId, generation).then((response) => {
+      // The create committed before the cancel arrived: its PTY is live and
+      // nothing here will ever bind it. Put it down rather than leave a CLI
+      // running that no pane shows.
+      const committed = (response.payload as { terminal_session_id?: string } | undefined)?.terminal_session_id
+      if (committed && committed !== sessionId.value) {
+        diagLog(terminalPort, 'spawn-retry', `pane=${paneId} killing PTY ${committed} committed after its create was given up`, 'warning')
+        void terminalPort.kill(committed, true).catch(() => {})
+      }
+      return response.ok
+    }, () => false)
     createCancelRequests.set(generation, request)
     return request
   }
@@ -3110,8 +3120,91 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     if (!await request) throw new Error('terminal create cancellation failed')
   }
 
+  // Automatic retry of a create that failed for a reason a retry can fix: the
+  // request timed out (a loaded host, the window suspended under memory
+  // pressure), the socket was down, the resume queue was full, or the previous
+  // CLI had not exited yet. Retries live here and nowhere else, so the callers
+  // that restore panes (reload, update, reclaim) never run their own loop and
+  // never put a second PTY behind one pane.
+  //
+  // A retry re-sends the SAME create generation. The backend serialises creates
+  // per pane and answers a generation it already committed with that commit, so
+  // a create that was only slow is adopted, not started twice; one that never
+  // arrived or failed is simply run again.
+  const SPAWN_RETRY_DELAYS_MS = [5_000, 15_000, 45_000]
+  // No retry starts once this long has passed since the first attempt, so the
+  // whole sequence ends within it plus one create (TERMINAL_CREATE_MAX_MS).
+  const SPAWN_RETRY_BUDGET_MS = 5 * 60_000
+  let spawnFirstAttemptAt = 0
+  /** Set while an automatic retry is pending or running; null otherwise. */
+  const spawnRetry = shallowRef<{ attempt: number; max: number; nextAt: number | null } | null>(null)
+  /** Every automatic retry failed: the pane needs the user's Restart. */
+  const spawnGaveUp = ref(false)
+  let spawnAttempt = 0
+  let spawnRetryTimer: ReturnType<typeof setTimeout> | null = null
+  let spawnRetryWake: (() => void) | null = null
+  /** The wait before the next attempt and what it will create, consumed by
+   *  createWhenMeasurable — so spawn() resolves only once the retries are
+   *  over, and its caller sees the pane running or failed, never "starting". */
+  let spawnRetryNext: { wait: Promise<void>; opts: SpawnOptions; generation: string } | null = null
+  let lastSpawnOpts: SpawnOptions | null = null
+  function clearSpawnRetry(): void {
+    if (spawnRetryTimer !== null) clearTimeout(spawnRetryTimer)
+    spawnRetryTimer = null
+    spawnRetryWake?.()
+    spawnRetryWake = null
+    spawnRetryNext = null
+    spawnAttempt = 0
+    spawnRetry.value = null
+  }
+  /** Schedule the next attempt of `generation`; false when none is left. A
+   *  timed-out request goes again at once: the backend is still working on it
+   *  or never got it, and the gap would drop the CLI's first output. */
+  function scheduleSpawnRetry(opts: SpawnOptions, generation: string, reason: string, immediate: boolean): boolean {
+    if (isDisposed || activeCreateGeneration !== generation) return false
+    if (spawnAttempt >= SPAWN_RETRY_DELAYS_MS.length) return false
+    if (spawnAttempt === 0) spawnFirstAttemptAt = Date.now()
+    else if (Date.now() - spawnFirstAttemptAt > SPAWN_RETRY_BUDGET_MS) return false
+    const delay = immediate ? 0 : SPAWN_RETRY_DELAYS_MS[spawnAttempt]
+    spawnAttempt += 1
+    spawnRetry.value = { attempt: spawnAttempt, max: SPAWN_RETRY_DELAYS_MS.length, nextAt: Date.now() + delay }
+    startingStartedAt.value = Date.now()
+    diagLog(terminalPort, 'spawn-retry', `pane=${paneId} attempt=${spawnAttempt}/${SPAWN_RETRY_DELAYS_MS.length} reason=${reason} delay=${delay}ms`, 'warning')
+    const wait = new Promise<void>((resolve) => {
+      spawnRetryWake = resolve
+      spawnRetryTimer = setTimeout(() => {
+        spawnRetryTimer = null
+        spawnRetryWake = null
+        resolve()
+      }, delay)
+    })
+    spawnRetryNext = { wait, opts, generation }
+    return true
+  }
+  /** Set while createParkedNow runs: a hidden resume is created now rather
+   *  than waiting until its tab is shown. */
+  let createHiddenNow = false
+  /** Create a parked spawn now, hidden or not (a restore that must bring every
+   *  pane back, e.g. after an update): the PTY starts at the cached size, else
+   *  xterm's default, and the reconciler corrects it once the tab is shown.
+   *  Resolves once that create has settled, retries included, like spawn().
+   *  Does nothing when no spawn is parked. */
+  async function createParkedNow(): Promise<void> {
+    if (!pendingSpawn.value) return
+    createHiddenNow = true
+    try { await createWhenMeasurable() } finally { createHiddenNow = false }
+  }
+  /** Start the pane again with the options of its last spawn. Does nothing
+   *  while a create is starting or retrying, so it is safe to call from any
+   *  restore path. */
+  async function retrySpawn(): Promise<void> {
+    if (!lastSpawnOpts || status.value === 'starting' || status.value === 'running') return
+    await spawn(lastSpawnOpts)
+  }
+
   /** Invalidate the current create locally, then wait for backend rollback. */
   async function cancelPendingCreate(): Promise<void> {
+    clearSpawnRetry()
     const generation = activeCreateGeneration
     if (!generation) {
       if (pendingCreateCancel) await requireCreateCancel(pendingCreateCancel)
@@ -3142,7 +3235,21 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   async function createWhenMeasurable(): Promise<void> {
     if (_creating || !pendingSpawn.value) return
     _creating = true
-    try { await _doCreate() } finally { _creating = false }
+    try {
+      await _doCreate()
+      // Automatic retries (scheduleSpawnRetry) run inside this same guarded
+      // call: no second create can start for the pane while one waits.
+      while (spawnRetryNext) {
+        const next = spawnRetryNext
+        spawnRetryNext = null
+        await next.wait
+        if (isDisposed || activeCreateGeneration !== next.generation || status.value !== 'starting') break
+        if (spawnRetry.value) spawnRetry.value = { ...spawnRetry.value, nextAt: null }
+        startingStartedAt.value = Date.now()
+        pendingSpawn.value = next.opts
+        await _doCreate()
+      }
+    } finally { _creating = false }
   }
   async function _doCreate(): Promise<void> {
     const opts = pendingSpawn.value
@@ -3159,7 +3266,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     // it once the tab is shown.
     if (!visible && _lastKnownCols > 0 && _lastKnownRows > 0) {
       try { term.resize(_lastKnownCols, _lastKnownRows) } catch { /* ignore */ }
-    } else if (!visible && opts.isResume) {
+    } else if (!visible && opts.isResume && !createHiddenNow) {
       // With no cached size to borrow, a resume must still wait until measurable:
       // it reprints the prior conversation and MUST paint at the real width. A
       // fresh spawn is empty, so it proceeds — deferring it would stall e.g. a
@@ -3181,7 +3288,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
           const t = setTimeout(() => { cancelAnimationFrame(raf); resolve() }, 100)
         })
         el = containerRef.value
-        if (opts.isResume && (!el || el.clientWidth === 0)) {  // hidden mid-wait
+        if (opts.isResume && !createHiddenNow && (!el || el.clientWidth === 0)) {  // hidden mid-wait
           stallReason.value = 'hidden-during-measure'
           return
         }
@@ -3194,7 +3301,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       // The tab may have been switched away during the settle. A resume must not
       // create at a hidden/stale width (it would paint narrow) — re-park it.
       el = containerRef.value
-      if (opts.isResume && (!el || el.clientWidth === 0 || cellWidth() === 0)) {
+      if (opts.isResume && !createHiddenNow && (!el || el.clientWidth === 0 || cellWidth() === 0)) {
         pendingSpawn.value = opts
         stallReason.value = 'reparked-tab-switched'
         return
@@ -3251,9 +3358,12 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       stallReason.value = null  // past every silent exit — the create is going out
       createInFlight = true
       // This pane's output handler is bound only once the response below names
-      // its PTY; hold whatever arrives meanwhile (see replayEarlyOutput).
-      earlyOutput = new Map()
-      earlyOutputBytes = 0
+      // its PTY; hold whatever arrives meanwhile (see replayEarlyOutput). A
+      // retry of the same generation keeps what the first try already held.
+      if (spawnAttempt === 0) {
+        earlyOutput = new Map()
+        earlyOutputBytes = 0
+      }
       const earlyUnsub = terminalPort.onOutput((p) => holdEarlyOutput(p.terminal_session_id, p.data))
       // A backend that reports its steps gets a deadline that counts from the
       // last one (see withProgressDeadline); the starting age App reads for
@@ -3304,6 +3414,9 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
         return
       }
       if (!resp.ok || !resp.payload) {
+        if (resp.error?.code === 'CREATE_REAP_TIMEOUT'
+          && scheduleSpawnRetry(opts, createGeneration, 'reap-timeout', false)) return
+        clearSpawnRetry()
         activeCreateGeneration = null
         void requestCreateCancel(createGeneration)
         status.value = 'error'
@@ -3328,6 +3441,8 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       }
       activeCreateGeneration = null
       startingStartedAt.value = null
+      if (spawnAttempt > 0) diagLog(terminalPort, 'spawn-retry', `pane=${paneId} started on attempt ${spawnAttempt + 1}`)
+      clearSpawnRetry()
       sessionId.value = resp.payload.terminal_session_id
       replayEarlyOutput(sessionId.value)
       rememberSessionId(sessionId.value)  // enable reattach after a reload
@@ -3372,12 +3487,25 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       if (activeCreateGeneration !== createGeneration) return
       // Throttled yet holding no slot can only mean acquireResumeSpawnSlot
       // rejected: this pane never reached terminal.create at all.
-      if (throttled && !slotHeld) stallReason.value = 'resume-queue-timeout'
+      const queueTimeout = throttled && !slotHeld
+      if (queueTimeout) stallReason.value = 'resume-queue-timeout'
+      const message = String((err as Error).message ?? err)
+      const timedOut = message === 'request terminal.create timeout'
+      const retryable = queueTimeout || timedOut || message === 'ws not open'
+      if (retryable && scheduleSpawnRetry(opts, createGeneration, queueTimeout ? 'resume-queue-timeout' : message, timedOut)) return
+      clearSpawnRetry()
       activeCreateGeneration = null
       void requestCreateCancel(createGeneration)
       status.value = 'error'
-      error.value = String((err as Error).message ?? err)
-      term.writeln(`\r\n\x1b[31m[error] ${error.value}\x1b[0m`)
+      error.value = message
+      if (retryable) {
+        // The pane shows the user's words and a Restart button; the raw
+        // transport message is for diagnostics, not the terminal.
+        spawnGaveUp.value = true
+        diagLog(terminalPort, 'spawn-retry', `pane=${paneId} gave up after ${SPAWN_RETRY_DELAYS_MS.length} retries: ${message}`, 'warning')
+      } else {
+        term.writeln(`\r\n\x1b[31m[error] ${error.value}\x1b[0m`)
+      }
     } finally {
       createInFlight = false
       if (slotHeld) releaseResumeSpawnSlot()
@@ -3443,7 +3571,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     if (status.value !== 'starting') { stopStartingWatchdog(); return }
     // Re-evaluated every tick rather than once at arm time: a pane can be
     // re-parked, or start its create, long after it entered 'starting'.
-    if (pendingSpawn.value || createInFlight || _creating) return
+    if (pendingSpawn.value || createInFlight || _creating || spawnRetryTimer !== null) return
     const startedAt = startingStartedAt.value
     if (startedAt === null || Date.now() - startedAt < STARTING_WATCHDOG_MS) return
     stopStartingWatchdog()
@@ -3512,6 +3640,9 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     endedBackgroundTaskIds.clear()
     error.value = ''
     stallReason.value = null  // a retry must not inherit the last attempt's exit
+    clearSpawnRetry()
+    spawnGaveUp.value = false
+    lastSpawnOpts = opts
     status.value = 'starting'
     startingStartedAt.value = Date.now()
     const createGeneration = newCreateGeneration()
@@ -4011,6 +4142,10 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
     startingAgeMs,
     stallReason,
     cancelPendingCreate,
+    spawnRetry,
+    spawnGaveUp,
+    retrySpawn,
+    createParkedNow,
     isStopped,
     sessionId,
     error,
