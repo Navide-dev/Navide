@@ -38,6 +38,21 @@ describe('parseMenuOptions', () => {
     expect(parseMenuOptions(CODEX_PERMISSION)[0]).toBe('Yes, just this once')
   })
 
+  it("reads a subagent's two-option box under its background-agents footer", () => {
+    const screen = [
+      ' Bash command · from the general-purpose agent             ctrl+x r to report unwanted prompt · 5 of 5',
+      " │ Dangerous rm operation on 'out/*': Claude Code can't follow the directory changes in this command, so",
+      " │ it can't tell what that would remove",
+      ' Do you want to proceed?',
+      ' ❯ 1. Yes',
+      '   2. No',
+      ' ↑ 7 more lines',
+      ' Tab to amend · ctrl+x ctrl+k twice to stop background agents · Esc to cancel',
+    ].join('\n')
+    expect(parseMenuOptions(screen)).toEqual(['Yes', 'No'])
+    expect(awaitingPromptText(screen)).toContain("Dangerous rm operation on 'out/*'")
+  })
+
   it('keeps the last menu when an older numbered list is still on screen', () => {
     expect(parseMenuOptions(`1. old\n2. list\nprose\n${CODEX_PERMISSION}`)[0]).toBe('Yes, just this once')
   })
