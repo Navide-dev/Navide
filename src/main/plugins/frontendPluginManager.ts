@@ -22,6 +22,8 @@ import type { PluginCommandEntry, PluginCommandRunResult, PluginCommandTarget, P
 import { recordMainFault } from '../error-ledger'
 import { PDF_RENDER_REQUEST, handlePdfRenderRequest } from '../channel-pdf'
 import { PROXY_RESOLVE_REQUEST, handleProxyResolveRequest } from '../channel-proxy'
+import { APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateInstallRequest } from '../app-update-host'
+import type { UpdateActionResult, UpdateState } from '../../shared/updater'
 import { validateSupportedLocale, type SupportedLocale } from '../hostLocale'
 import { webPolicyDeniedMessage } from '../browserAgentStrings'
 import { composePluginFrameQuery } from './pluginContributionQuery'
@@ -3601,6 +3603,21 @@ export class FrontendPluginManager {
     }) => void) | null,
   ): void {
     this.plansBackendFailureHandler = handler
+  }
+
+  private appUpdateHost: { getState: () => UpdateState | null; install: () => UpdateActionResult } | null = null
+
+  /** The updater, for restart to update from the owner's chat (app-update-host.ts). */
+  setAppUpdateHost(host: { getState: () => UpdateState | null; install: () => UpdateActionResult } | null): void {
+    this.appUpdateHost = host
+  }
+
+  /** One updater event for the backend, best effort: dropped while no Host
+   *  session is registered (the next registration pushes the state again). */
+  sendAppUpdateEvent(type: string, payload: Record<string, unknown>): void {
+    const client = this.wsClient
+    if (!client || !this.hostSessionRegistered) return
+    void client.send(type, payload, 5_000).catch(() => undefined)
   }
 
   /** Observe a headless Plans child that stopped for good (its restart budget
@@ -10980,6 +10997,12 @@ export class FrontendPluginManager {
         // Same rule: only the live client answers.
         if (this.wsClient === client) void handleProxyResolveRequest(client, payload)
       })
+      client.on(APP_UPDATE_INSTALL_REQUEST, (payload) => {
+        // Only the backend this Host authenticated to may restart the app.
+        const host = this.appUpdateHost
+        if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
+        void handleAppUpdateInstallRequest(client, payload, host.getState, host.install)
+      })
       client.connect(this.backendWsUrl)
     }
     return this.wsClient
@@ -11124,6 +11147,8 @@ export class FrontendPluginManager {
             // A (re)connected backend starts with no third-party tools.
             void this.agentToolsHost?.onBackendConnected().catch(() => undefined)
             void this.channelBridge.announce().catch(() => undefined)
+            const updateState = this.appUpdateHost?.getState()
+            if (updateState) this.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(updateState))
           }
         }
       } catch (error) {

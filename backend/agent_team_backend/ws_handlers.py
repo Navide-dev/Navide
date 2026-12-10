@@ -15787,6 +15787,14 @@ from .channels import proxy as channels_proxy  # noqa: E402
 
 handler(channels_proxy.RESULT_TYPE)(channels_proxy.handle_result)
 
+# Restart to update from the owner's chat (channels/app_update.py): the Host's updater
+# state, its answer to an install request, and an install that did not go through.
+from .channels import app_update as channels_app_update  # noqa: E402
+
+handler(channels_app_update.STATE_TYPE)(channels_app_update.handle_state)
+handler(channels_app_update.RESULT_TYPE)(channels_app_update.handle_result)
+handler(channels_app_update.ABANDONED_TYPE)(channels_app_update.handle_abandoned)
+
 # Chat platforms a Navide plugin provides (channels/plugin_bridge.py): the Host's
 # announcements, inbound messages, status and answers. Host session only.
 from .channels import plugin_bridge as channels_plugin_bridge  # noqa: E402

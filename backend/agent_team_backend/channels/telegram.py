@@ -107,6 +107,7 @@ BOT_COMMANDS = [
     {"command": "account", "description": "切換 CLI 帳號"},
     {"command": "cli", "description": "把分格換成另一種 CLI"},
     {"command": "shipped", "description": "最近上線了什麼"},
+    {"command": "update", "description": "換到已下載的新版"},
 ]
 # BOT_COMMANDS's descriptions in each Navide language (zh-TW is BOT_COMMANDS itself).
 BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
@@ -124,6 +125,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "account": "Switch the CLI account",
         "cli": "Switch the pane to another CLI",
         "shipped": "What shipped recently",
+        "update": "Install the downloaded update",
     },
     "ja-JP": {
         "pending": "確認待ちの pane を一覧表示",
@@ -138,6 +140,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "account": "CLI のアカウントを切り替え",
         "cli": "pane を別の CLI に切り替え",
         "shipped": "最近リリースされた変更",
+        "update": "ダウンロード済みの新バージョンに更新",
     },
     "zh-CN": {
         "pending": "列出等待确认的分格",
@@ -152,6 +155,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "account": "切换 CLI 账号",
         "cli": "把分格换成另一种 CLI",
         "shipped": "最近上线了什么",
+        "update": "更新到已下载的新版本",
     },
     "ko-KR": {
         "pending": "확인 대기 중인 pane 목록",
@@ -166,6 +170,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "account": "CLI 계정 전환",
         "cli": "pane을 다른 CLI로 전환",
         "shipped": "최근 배포된 변경",
+        "update": "다운로드한 새 버전으로 업데이트",
     },
     "es-ES": {
         "pending": "Panes en espera de confirmación",
@@ -180,6 +185,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "account": "Cambiar la cuenta de la CLI",
         "cli": "Cambiar el pane a otra CLI",
         "shipped": "Qué se ha publicado últimamente",
+        "update": "Instalar la actualización descargada",
     },
     "fr-FR": {
         "pending": "Lister les panes en attente de confirmation",
@@ -194,6 +200,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "account": "Changer le compte de la CLI",
         "cli": "Passer le pane à une autre CLI",
         "shipped": "Ce qui a été mis en production récemment",
+        "update": "Installer la mise à jour téléchargée",
     },
     "de-DE": {
         "pending": "Panes auflisten, die auf Bestätigung warten",
@@ -208,6 +215,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "account": "Das CLI-Konto wechseln",
         "cli": "Den pane auf eine andere CLI umstellen",
         "shipped": "Was zuletzt ausgeliefert wurde",
+        "update": "Das heruntergeladene Update installieren",
     },
     "pt-BR": {
         "pending": "Panes aguardando confirmação",
@@ -222,6 +230,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "account": "Trocar a conta da CLI",
         "cli": "Trocar o pane para outra CLI",
         "shipped": "O que foi entregue recentemente",
+        "update": "Instalar a atualização baixada",
     },
     "ru-RU": {
         "pending": "Pane, ожидающие подтверждения",
@@ -236,6 +245,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "account": "Сменить аккаунт CLI",
         "cli": "Переключить pane на другую CLI",
         "shipped": "Что недавно выпущено",
+        "update": "Установить загруженное обновление",
     },
     "vi-VN": {
         "pending": "Liệt kê các pane đang chờ xác nhận",
@@ -250,6 +260,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "account": "Đổi tài khoản CLI",
         "cli": "Chuyển pane sang CLI khác",
         "shipped": "Những gì vừa được phát hành",
+        "update": "Cài bản cập nhật đã tải",
     },
 }
 # Errors shown in Navide's channel settings, in the Navide language; the English
