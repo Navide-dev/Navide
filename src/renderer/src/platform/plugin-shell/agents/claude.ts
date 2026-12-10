@@ -134,10 +134,11 @@ export const SPEC = {
   // session to …?" confirmation (2.1.339, seen live after an account switch):
   // their footers end in "Esc to exit" and a Go Back row, so none of the
   // anchors above holds them, and Enter there picks Exit Claude Code
-  // (lib/accountMismatch.ts).
+  // (lib/accountMismatch.ts). Windows draws those two footers lower-case
+  // ("enter to confirm · esc to exit", Twin Spark Lab 12-10).
   awaitingInput: {
     pattern:
-      /(?:No, and tell Claude what to do differently(?: \(esc\))?|Enter to select ·.{0,80}?Esc to cancel|Esc to cancel ·.{0,20}?Tab to amend|Resume this conversation\?.{0,600}?Start a new conversation|Resume full session as-is.{0,40}?Don't ask me again|Ready to submit your answers\?.{0,80}?Submit answers.{0,40}?Cancel|Yes, add it Enter to confirm · Esc to cancel|and continue Enter to confirm · Esc to exit|Go Back Enter to confirm · Esc to cancel)(?<![─-╿] ?(?:[❯>](?! ?\d+[.)])|!(?= ))(?:[^─-╿]|[─-╿](?![─-╿]{15}))*)(?!.*[─-╿] ?(?:[❯>]|!(?= )))(?:[─-╿]*[^─-╿]){0,300}[─-╿]*$/,
+      /(?:No, and tell Claude what to do differently(?: \(esc\))?|Enter to select ·.{0,80}?Esc to cancel|Esc to cancel ·.{0,20}?Tab to amend|Resume this conversation\?.{0,600}?Start a new conversation|Resume full session as-is.{0,40}?Don't ask me again|Ready to submit your answers\?.{0,80}?Submit answers.{0,40}?Cancel|Yes, add it Enter to confirm · Esc to cancel|and continue [Ee]nter to confirm · [Ee]sc to exit|Go Back [Ee]nter to confirm · [Ee]sc to cancel)(?<![─-╿] ?(?:[❯>](?! ?\d+[.)])|!(?= ))(?:[^─-╿]|[─-╿](?![─-╿]{15}))*)(?!.*[─-╿] ?(?:[❯>]|!(?= )))(?:[─-╿]*[^─-╿]){0,300}[─-╿]*$/,
     // Additive to the hook, never authoritative over it: an MCP elicitation
     // draws no option box, so a non-match here says nothing about a wait the
     // hook raised. See the field's own doc comment.

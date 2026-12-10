@@ -804,7 +804,7 @@ describe('CliAccountsPane', () => {
     expect(usage.refreshUsage).toHaveBeenCalledTimes(2) // mount + successful switch
   })
 
-  it('blocked switch: confirm accepted → forced setDefault → usage refreshed', async () => {
+  it('blocked switch: forced setDefault without asking (12-11: working panes wait their turn) → usage refreshed', async () => {
     const api = makeApi({ profiles: [profile('p1', 'claude', 'Account 2')] })
     const setDefault = api.setDefault as ReturnType<typeof vi.fn>
     setDefault
@@ -821,31 +821,11 @@ describe('CliAccountsPane', () => {
     await buttonByText(section(w, 0), 'Switch to This Account')!.trigger('click')
     await flushPromises()
 
-    expect(notify.confirm).toHaveBeenCalledTimes(1)
+    expect(notify.confirm).not.toHaveBeenCalled()
     expect(setDefault).toHaveBeenNthCalledWith(1, 'claude', 'p1')
     expect(setDefault).toHaveBeenNthCalledWith(2, 'claude', 'p1', { force: true })
     expect(usage.refreshUsage).toHaveBeenCalledTimes(2) // mount + successful switch
     expect(notify.toast).not.toHaveBeenCalled()
-  })
-
-  it('blocked switch: declined confirm switches nothing and stays silent', async () => {
-    const api = makeApi({ profiles: [profile('p1', 'claude', 'Account 2')] })
-    const setDefault = api.setDefault as ReturnType<typeof vi.fn>
-    setDefault.mockResolvedValue({ ok: false, code: 'PANES_RUNNING', count: 2, message: 'in use' })
-    notify.confirm.mockResolvedValueOnce(false)
-    const handler = createCliAccountSwitchHandler(api, {
-      confirm: (message, opts) => notify.confirm(message, opts) as Promise<boolean>,
-      agentLabel: () => 'Claude Code',
-      startLogin: () => {},
-    })
-    const w = mountPane(api, { switchHandler: handler })
-
-    await buttonByText(section(w, 0), 'Switch to This Account')!.trigger('click')
-    await flushPromises()
-
-    expect(setDefault).toHaveBeenCalledTimes(1)
-    expect(notify.toast).not.toHaveBeenCalled()
-    expect(usage.refreshUsage).toHaveBeenCalledTimes(1) // mount only
   })
 
   it('without a handler, a PANES_RUNNING failure toasts its message (no force)', async () => {

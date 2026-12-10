@@ -740,7 +740,7 @@ describe('UsageBadge – quiescence switch handler', () => {
     expect(usage.refreshUsage).toHaveBeenCalledTimes(1)
   })
 
-  it('blocked switch: confirm accepted → forced setDefault → usage refreshed', async () => {
+  it('blocked switch: forced setDefault without asking (12-11: working panes wait their turn) → usage refreshed', async () => {
     usage.usageFor.mockReturnValue(snapshot())
     const setDefault = vi
       .fn()
@@ -764,39 +764,11 @@ describe('UsageBadge – quiescence switch handler', () => {
     await openPopover(wrapper)
     await wrapper.findAll('.usage-acct')[1].trigger('click')
     await settle()
-    expect(notify.confirm).toHaveBeenCalledTimes(1)
+    expect(notify.confirm).not.toHaveBeenCalled()
     expect(setDefault).toHaveBeenNthCalledWith(1, 'claude', 'p1')
     expect(setDefault).toHaveBeenNthCalledWith(2, 'claude', 'p1', { force: true })
     expect(notify.alert).not.toHaveBeenCalled()
     expect(usage.refreshUsage).toHaveBeenCalledTimes(1)
-  })
-
-  it('blocked switch: declined confirm switches nothing and stays silent', async () => {
-    usage.usageFor.mockReturnValue(snapshot())
-    const setDefault = vi
-      .fn()
-      .mockResolvedValue({ ok: false, code: 'PANES_RUNNING', count: 2, message: 'in use' })
-    const { fake } = makeCliProfiles({
-      profiles: [profile('p1', 'Work')],
-      defaultId: null,
-      setDefault,
-    })
-    notify.confirm.mockResolvedValue(false)
-    const handler = createCliAccountSwitchHandler(
-      { setDefault: fake.setDefault as unknown as ReturnType<typeof useCliProfiles>['setDefault'] },
-      {
-        confirm: (message, opts) => notify.confirm(message, opts) as Promise<boolean>,
-        agentLabel: () => 'Claude Code',
-        startLogin: () => {},
-      },
-    )
-    wrapper = mountBadge(fake, { switchHandler: handler })
-    await openPopover(wrapper)
-    await wrapper.findAll('.usage-acct')[1].trigger('click')
-    await settle()
-    expect(setDefault).toHaveBeenCalledTimes(1)
-    expect(notify.alert).not.toHaveBeenCalled()
-    expect(usage.refreshUsage).not.toHaveBeenCalled()
   })
 
   it('without a handler, a PANES_RUNNING failure alerts its message (no force)', async () => {
