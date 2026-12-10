@@ -160,6 +160,27 @@ describe('WindowRegistry', () => {
     ])
   })
 
+  it('an update restart brings the windows back even with auto-restore off', () => {
+    const run1 = new WindowRegistry(file)
+    run1.readPendingAndReset()
+    run1.setRestoreOnLaunch(false)
+    run1.setWorkspace(1, '/ws/alpha')
+    run1.markCleanExit()
+    run1.remove(1)
+
+    const run2 = new WindowRegistry(file)
+    run2.readPendingAndReset({ forceCleanRestore: true })
+    expect(run2.cleanExitRestore()).toEqual([{ workspace_path: '/ws/alpha' }])
+
+    // The setting itself is untouched: an ordinary quit after it restores nothing.
+    run2.setWorkspace(2, '/ws/beta')
+    run2.markCleanExit()
+    run2.remove(2)
+    const run3 = new WindowRegistry(file)
+    run3.readPendingAndReset()
+    expect(run3.cleanExitRestore()).toEqual([])
+  })
+
   it('markCleanExit with no windows open still records an empty snapshot', () => {
     // The plain "user closed everything, then quit" path: nothing to restore,
     // and the guard above must not resurrect a stale list.

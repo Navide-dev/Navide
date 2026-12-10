@@ -14099,5 +14099,15 @@
       "unknown-cli": "ce CLI n'existe pas",
       "generic": "le changement n'a pas abouti"
     }
+  },
+  "update-restart": {
+    "continue": "Navide a été mis à jour et redémarré. Reprenez là où vous en étiez.",
+    "title": "Navide a été mis à jour",
+    "panes-back": "{back}/{total} volets rouverts",
+    "problem": "{name} : {reason}",
+    "reason-manual": "à ouvrir manuellement",
+    "reason-fresh": "sa conversation n’a pas pu être rouverte",
+    "reason-failed-detail": "démarrage impossible : {detail}",
+    "reason-failed": "démarrage impossible"
   }
 }

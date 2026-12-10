@@ -14099,5 +14099,15 @@
       "unknown-cli": "no such CLI",
       "generic": "the switch did not finish"
     }
+  },
+  "update-restart": {
+    "continue": "Navide was updated and restarted. Please continue where you left off.",
+    "title": "Navide was updated",
+    "panes-back": "{back}/{total} panes back",
+    "problem": "{name}: {reason}",
+    "reason-manual": "needs to be opened by hand",
+    "reason-fresh": "its conversation could not be reopened",
+    "reason-failed-detail": "could not start: {detail}",
+    "reason-failed": "could not start"
   }
 }

@@ -4,6 +4,7 @@ relaunch or a blocked install. Fake adapters, seams and Host; no real bot or upd
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
@@ -32,8 +33,9 @@ def host(env: Env, tmp_path, monkeypatch) -> list[str]:
     monkeypatch.setattr(app_update, "_notified_at", None)
     monkeypatch.setattr(channels_pkg, "get_manager", lambda: env.m)
     monkeypatch.setattr(agent_messaging, "list_panes", lambda: [
-        SimpleNamespace(name="build", qualified_name="", busy=True),
-        SimpleNamespace(name="idle-one", qualified_name="", busy=False),
+        SimpleNamespace(name="build", qualified_name="", busy=True, workspace_path="/ws/a"),
+        SimpleNamespace(name="idle-one", qualified_name="", busy=False, workspace_path="/ws/a"),
+        SimpleNamespace(name="docs", qualified_name="", busy=False, workspace_path="/ws/b"),
     ])
     requests: list[str] = []
 
@@ -74,7 +76,9 @@ async def test_approving_after_the_notice_restarts_and_names_the_busy_panes(env:
     reply = _texts(env)[-1]
     assert notices.text("zh-TW", "update_restarting", version="0.2.56") in reply
     assert "build" in reply and "idle-one" not in reply
-    assert app_update._read()["report"]["from_version"] == "0.2.55"
+    report = app_update._read()["report"]
+    assert report["from_version"] == "0.2.55"
+    assert [p["name"] for p in report["panes"]] == ["build", "idle-one", "docs"]
 
 
 async def test_approving_without_a_recent_notice_goes_to_the_pane(env: Env, host: list[str]) -> None:
@@ -138,13 +142,67 @@ async def test_a_refused_install_is_reported_and_forgotten(env: Env, host: list[
     assert "report" not in app_update._read()
 
 
+async def _settle() -> None:
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+async def _outcome(workspace: str, resumed: list[str], failed: list[dict[str, str]] | None = None) -> None:
+    await app_update.handle_outcome(_Session(False), "o", app_update.OUTCOME_TYPE,
+                                    {"workspace_path": workspace, "resumed": resumed, "failed": failed or []})
+    await _settle()
+
+
 async def test_the_relaunched_app_reports_the_new_version_once(env: Env, host: list[str]) -> None:
     app_update.remember_request("0.2.55")
     await _push({"status": "not-available", "currentVersion": "0.2.56"})
+    await _settle()
     await _push({"status": "not-available", "currentVersion": "0.2.56"})
+    await _settle()
     done = notices.text("zh-TW", "update_done", version="0.2.56")
-    assert _texts(env).count(done) == 1
+    assert sum(t.startswith(done) for t in _texts(env)) == 1
     assert "report" not in app_update._read()
+
+
+async def test_the_report_counts_the_panes_back_and_names_the_rest(env: Env, host: list[str]) -> None:
+    await _push(DOWNLOADED)
+    await env.inbound("核准", chat=ME, thread="", direct=True)
+    await _push({"status": "not-available", "currentVersion": "0.2.56"})
+    await _outcome("/ws/a", ["build"], [{"name": "idle-one", "reason": "fresh"}])
+    assert all("0.2.56" not in t for t in _texts(env)[-1:]) or "report" in app_update._read()
+    await _outcome("/ws/b/", ["docs"])
+    report = _texts(env)[-1]
+    assert report.startswith(notices.text("zh-TW", "update_done", version="0.2.56"))
+    assert notices.text("zh-TW", "update_panes_back", back=2, total=3) in report
+    assert notices.text("zh-TW", "update_pane_problem", name="idle-one",
+                        reason=notices.text("zh-TW", "update_reason_fresh")) in report
+    assert "report" not in app_update._read()
+
+
+async def test_a_workspace_that_never_reports_is_listed_after_the_wait(env: Env, host: list[str], monkeypatch) -> None:
+    monkeypatch.setattr(app_update, "REPORT_WAIT_S", 0.01)
+    monkeypatch.setattr(app_update, "_finalize_task", None)
+    await _push(DOWNLOADED)
+    await env.inbound("/update", chat=ME, thread="", direct=True)
+    await _outcome("/ws/a", ["build", "idle-one"])
+    await _push({"status": "not-available", "currentVersion": "0.2.56"})
+    await asyncio.sleep(0.05)
+    report = _texts(env)[-1]
+    assert notices.text("zh-TW", "update_panes_back", back=2, total=3) in report
+    assert notices.text("zh-TW", "update_pane_problem", name="docs",
+                        reason=notices.text("zh-TW", "update_reason_missing")) in report
+
+
+async def test_an_outcome_without_a_chat_request_is_dropped(env: Env, host: list[str]) -> None:
+    await _outcome("/ws/a", ["build"])
+    assert app_update._read() == {}
+
+
+def test_summarize_reports_manual_and_failed_reasons() -> None:
+    report = {"panes": [{"name": "ssh", "workspace": "/w"}, {"name": "x", "workspace": "/w"}],
+              "outcomes": {app_update._ws("/w"): {"resumed": [], "failed": [
+                  {"name": "ssh", "reason": "manual"}, {"name": "x", "reason": "failed", "detail": "spawn"}]}}}
+    assert app_update.summarize(report) == (0, 2, [("ssh", "manual", ""), ("x", "failed", "spawn")])
 
 
 async def test_a_reconnect_before_the_relaunch_reports_nothing(env: Env, host: list[str]) -> None:
@@ -186,7 +244,7 @@ async def test_only_the_host_session_may_push(env: Env, host: list[str]) -> None
 
 def test_every_language_has_the_update_texts() -> None:
     keys = [k for k in notices.STRINGS["zh-TW"] if k.startswith("update_")]
-    assert len(keys) == 14
+    assert len(keys) == 20
     for lang, strings in notices.STRINGS.items():
         assert all(strings.get(k) for k in keys), lang
     assert set(app_update.APPROVE_WORDS) == set(notices.STRINGS)

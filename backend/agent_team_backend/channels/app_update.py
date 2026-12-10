@@ -7,16 +7,21 @@ replying with the approval word shortly after that notice asks main to run the s
 install the in-app "Restart to update" button runs (``app.update_install.request``).
 Only the owner's direct chats can ask (manager._from_owner_chat); there is no MCP tool.
 
-Before the install the request is remembered on disk, so the relaunched app's first state
-push can report the new version. An install that did not take the app down (a window
-kept it from closing) comes back as ``app.update_install.abandoned`` with the windows'
-titles, and the chat is told which one.
+Before the install the request is remembered on disk with every pane registered then.
+After the relaunch each window reports, per workspace, which panes it brought back onto
+their conversations (``app.update_restart.outcome``); once every workspace has reported,
+or REPORT_WAIT_S after the relaunch, the chat gets the new version, "N/N panes back" and
+each pane that did not come back with why. An install that did not take the app down (a
+window kept it from closing) comes back as ``app.update_install.abandoned`` with the
+windows' titles, and the chat is told which one.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import os
 import secrets
 import time
 from pathlib import Path
@@ -34,6 +39,7 @@ STATE_TYPE = "app.update.state"
 REQUEST_TYPE = "app.update_install.request"
 RESULT_TYPE = "app.update_install.result"
 ABANDONED_TYPE = "app.update_install.abandoned"
+OUTCOME_TYPE = "app.update_restart.outcome"
 
 #: How long the Host gets to accept an install request.
 ANSWER_TIMEOUT_S = 10.0
@@ -41,6 +47,8 @@ ANSWER_TIMEOUT_S = 10.0
 APPROVAL_WINDOW_S = 30 * 60
 #: A remembered request older than this is dropped instead of reported.
 REPORT_MAX_AGE_S = 24 * 3600
+#: How long after the relaunch the report waits for every workspace's outcome.
+REPORT_WAIT_S = 15 * 60
 
 #: The bare approval word in each Navide language; the zh-TW word is accepted in all.
 APPROVE_WORDS = {
@@ -53,6 +61,7 @@ _pending: PendingRegistry[dict[str, Any]] = PendingRegistry()
 _state: dict[str, Any] | None = None
 #: When the ready notice for the current download went out (monotonic), or None.
 _notified_at: float | None = None
+_finalize_task: asyncio.Task[None] | None = None
 
 
 def _file() -> Path:
@@ -96,12 +105,77 @@ def is_approval(text: str, lang: str) -> bool:
     return bool(_state and _state.get("status") == "downloaded")
 
 
-def remember_request(from_version: str) -> None:
-    """Note that the chat asked for an install from ``from_version``, for the report
-    after the relaunch."""
+def _ws(path: str) -> str:
+    return os.path.normcase(os.path.normpath(path)) if path else ""
+
+
+def remember_request(from_version: str, panes: list[dict[str, str]] | None = None) -> None:
+    """Note that the chat asked for an install from ``from_version``, with the panes
+    registered then ({name, workspace}), for the report after the relaunch."""
     data = _read()
-    data["report"] = {"from_version": from_version, "at": time.time()}
+    data["report"] = {"from_version": from_version, "at": time.time(), "panes": panes or [], "outcomes": {}}
     _write(data)
+
+
+def summarize(report: dict[str, Any]) -> tuple[int, int, list[tuple[str, str, str]]]:
+    """(back, total, [(name, reason, detail)]) for the panes remembered before the
+    restart. ``reason``: manual, fresh, failed or missing (no window reported it back)."""
+    outcomes = report.get("outcomes") if isinstance(report.get("outcomes"), dict) else {}
+    expected = [p for p in report.get("panes") or [] if isinstance(p, dict) and p.get("name")]
+    back = 0
+    problems: list[tuple[str, str, str]] = []
+    for pane in expected:
+        name = str(pane["name"])
+        outcome = outcomes.get(_ws(str(pane.get("workspace") or ""))) or {}
+        if name in (outcome.get("resumed") or []):
+            back += 1
+            continue
+        failed = next((f for f in outcome.get("failed") or []
+                       if isinstance(f, dict) and f.get("name") == name), None)
+        if failed is None:
+            problems.append((name, "missing", ""))
+        else:
+            reason = failed.get("reason") if failed.get("reason") in ("manual", "fresh") else "failed"
+            problems.append((name, str(reason), str(failed.get("detail") or "")[:120]))
+    return back, len(expected), problems
+
+
+def _all_reported(report: dict[str, Any]) -> bool:
+    outcomes = report.get("outcomes") if isinstance(report.get("outcomes"), dict) else {}
+    wanted = {_ws(str(p.get("workspace") or "")) for p in report.get("panes") or [] if isinstance(p, dict)}
+    return wanted <= set(outcomes)
+
+
+async def _finalize() -> None:
+    """Send the relaunch report once and forget the request."""
+    from . import get_manager
+
+    data = _read()
+    report = data.get("report")
+    if not isinstance(report, dict) or not report.get("relaunched_version"):
+        return
+    data.pop("report", None)
+    _write(data)
+    back, total, problems = summarize(report)
+    manager = get_manager()
+    if manager is not None:
+        await manager.notify_update_done(str(report["relaunched_version"]), back, total, problems)
+
+
+async def _finalize_later() -> None:
+    await asyncio.sleep(REPORT_WAIT_S)
+    await _finalize()
+
+
+def _arm_finalize(report: dict[str, Any]) -> None:
+    global _finalize_task
+    if _all_reported(report):
+        if _finalize_task is not None:
+            _finalize_task.cancel()
+            _finalize_task = None
+        asyncio.get_running_loop().create_task(_finalize())
+    elif _finalize_task is None or _finalize_task.done():
+        _finalize_task = asyncio.get_running_loop().create_task(_finalize_later())
 
 
 def forget_request() -> None:
@@ -143,14 +217,14 @@ async def _on_state(state: dict[str, Any]) -> None:
     report = data.get("report")
     if isinstance(report, dict):
         too_old = time.time() - float(report.get("at") or 0) > REPORT_MAX_AGE_S
-        if current and current != report.get("from_version") and not too_old:
-            if manager is not None:
-                await manager.notify_owner("update_done", version=current)
+        if too_old:
             data.pop("report", None)
             _write(data)
-        elif too_old:
-            data.pop("report", None)
+        elif current and current != report.get("from_version") and not report.get("relaunched_version"):
+            # The relaunched app: wait for the windows to say what came back.
+            report["relaunched_version"] = current
             _write(data)
+            _arm_finalize(report)
     if status != "downloaded":
         _notified_at = None
         return
@@ -212,3 +286,29 @@ async def handle_abandoned(session: "Session", msg_id: str, msg_type: str, paylo
     manager = get_manager()
     if manager is not None:
         await manager.notify_update_blocked(windows)
+
+
+async def handle_outcome(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """``app.update_restart.outcome`` from a window: what one workspace brought back
+    after an update restart. Kept only while a chat's request is waiting for it."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("workspace_path"), str):
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", f"{msg_type} is malformed"))
+        return
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
+    data = _read()
+    report = data.get("report")
+    if not isinstance(report, dict):
+        return
+    resumed = [str(n) for n in payload.get("resumed") or [] if isinstance(n, str)]
+    failed = [{"name": str(f.get("name")), "reason": str(f.get("reason") or "failed"),
+               "detail": str(f.get("detail") or "")[:200]}
+              for f in payload.get("failed") or [] if isinstance(f, dict) and f.get("name")]
+    outcomes = report.setdefault("outcomes", {})
+    key = _ws(payload["workspace_path"])
+    known = outcomes.get(key) or {"resumed": [], "failed": []}
+    known["resumed"] = sorted(set(known["resumed"]) | set(resumed))
+    known["failed"] = [f for f in known["failed"] if f["name"] not in resumed] + failed
+    outcomes[key] = known
+    _write(data)
+    if report.get("relaunched_version"):
+        _arm_finalize(report)

@@ -142,6 +142,7 @@ import { createUiZoomStore, initialUiScaleFrom, type UiZoomStore } from './ui-zo
 import { installContextMenu, registerTerminalContextMenu } from './context-menu'
 import { getUpdaterState, holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, installUpdate, onUpdaterStateChanged, releaseQuitInstallForSwitch, updateStagedForQuit } from './updater'
 import { APP_UPDATE_INSTALL_ABANDONED, APP_UPDATE_STATE, appUpdateStatePayload } from './app-update-host'
+import { clearUpdateRestart, markUpdateRestart, takeUpdateRestart } from './update-restart'
 import { registerVersionSwitchIpc } from './version-switch/ipc'
 import { withDeadline } from './deadline'
 import { MAX_RESTORE_ATTEMPTS, onScreenBounds, WindowRegistry, type AuxWindowEntry, type AuxWindowKind, type WindowBounds, type WindowEntry } from './window-registry'
@@ -7006,7 +7007,7 @@ app.whenReady().then(async () => {
     // window, so by then each window's 'closed' has already remove()d its
     // entry and the snapshot would be frozen empty. This is the only hook the
     // update path offers that still runs while the windows are open.
-    onInstallStarting: () => { quitConfirmed = true; dockQuitInProgress = true; markCleanExitAndSettleRestores() },
+    onInstallStarting: () => { quitConfirmed = true; dockQuitInProgress = true; markCleanExitAndSettleRestores(); markUpdateRestart(app.getPath('userData')) },
     // The install did not take the app down (bad precondition, error, or
     // timeout) — restore the confirmation gate the waiver above disabled.
     // ...and the snapshot freeze above goes back with it: the app is still
@@ -7015,6 +7016,7 @@ app.whenReady().then(async () => {
     // still running, so un-mark that too or windows stop ending their panels.
     onInstallAbandoned: () => {
       warnMain('[main] update install abandoned; the app keeps running'); quitConfirmed = false; dockQuitInProgress = false; quittingWindowsPrepared = false; windowRegistry.clearCleanExit()
+      clearUpdateRestart(app.getPath('userData'))
       // Tell the owner's chat which windows kept the app open, if it asked for the install.
       const windows = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).map((w) => w.getTitle())
       frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_INSTALL_ABANDONED, { windows })
@@ -7029,14 +7031,17 @@ app.whenReady().then(async () => {
     updateStagedForQuit,
     holdQuitInstall: holdQuitInstallForSwitch,
     releaseQuitInstall: releaseQuitInstallForSwitch,
-    quitForSwitch: () => { quitConfirmed = true; dockQuitInProgress = true; markCleanExitAndSettleRestores(); app.quit() },
+    quitForSwitch: () => { quitConfirmed = true; dockQuitInProgress = true; markCleanExitAndSettleRestores(); markUpdateRestart(app.getPath('userData')); app.quit() },
   })
   // Detect an unclean previous exit and stash its windows for the restore
   // banner. Always reset the file (start tracking this run) — but only OFFER
   // restore in packaged builds: dev restarts (electron-vite) always look like
   // crashes. AGENT_TEAM_FORCE_RESTORE=1 enables the offer in dev for testing.
+  // This launch follows an update restart: every window and pane comes back.
+  const updateRestart = takeUpdateRestart(app.getPath('userData'))
+  ipcMain.handle('app:update-restart', () => updateRestart)
   {
-    const pending = windowRegistry.readPendingAndReset()
+    const pending = windowRegistry.readPendingAndReset({ forceCleanRestore: updateRestart })
     const restoreEnabled = app.isPackaged || process.env['AGENT_TEAM_FORCE_RESTORE'] === '1'
     pendingRestore = restoreEnabled ? pending : null
     if (pendingRestore) infoMain(`[main] unclean exit detected; ${pendingRestore.length} workspace(s) restorable`)

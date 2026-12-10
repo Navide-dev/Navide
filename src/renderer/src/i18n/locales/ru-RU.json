@@ -14099,5 +14099,15 @@
       "unknown-cli": "такого CLI нет",
       "generic": "переключение не завершилось"
     }
+  },
+  "update-restart": {
+    "continue": "Navide обновлён и перезапущен. Продолжите работу с того места, где остановились.",
+    "title": "Navide обновлён",
+    "panes-back": "Возвращено панелей: {back}/{total}",
+    "problem": "{name}: {reason}",
+    "reason-manual": "нужно открыть вручную",
+    "reason-fresh": "не удалось вернуться к прежнему диалогу",
+    "reason-failed-detail": "не удалось запустить: {detail}",
+    "reason-failed": "не удалось запустить"
   }
 }

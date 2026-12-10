@@ -255,6 +255,10 @@ export interface RouteResult {
 
 export interface MessagingDeps {
   now: () => number
+  /** How long after the restore the queued messages of a pane that registers
+   *  again are put back on its queue. Absent → REVIVE_WINDOW_MS. An update
+   *  restart brings every pane back one batch at a time, which can take longer. */
+  reviveWindowMs?: () => number | undefined
   /** Inject text into a pane; resolves true when the injection verified OK.
    *  `shouldAbort` turns true when the user withdraws the message while the
    *  pane's PTY is holding it unread (see cancelMessage); an injection that
@@ -1097,7 +1101,7 @@ function hydrateLog(rows: PersistedMessageRow[]): void {
  *  workspace the backend stamped on it. */
 function reviveRestored(paneId: string): void {
   if (!deps || revivable.size === 0) return
-  if (deps.now() - revivableSince > REVIVE_WINDOW_MS) {
+  if (deps.now() - revivableSince > (deps.reviveWindowMs?.() ?? REVIVE_WINDOW_MS)) {
     revivable.clear()
     return
   }

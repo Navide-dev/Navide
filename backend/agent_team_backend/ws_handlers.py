@@ -15863,6 +15863,7 @@ from .channels import app_update as channels_app_update  # noqa: E402
 handler(channels_app_update.STATE_TYPE)(channels_app_update.handle_state)
 handler(channels_app_update.RESULT_TYPE)(channels_app_update.handle_result)
 handler(channels_app_update.ABANDONED_TYPE)(channels_app_update.handle_abandoned)
+handler(channels_app_update.OUTCOME_TYPE)(channels_app_update.handle_outcome)
 
 # Chat platforms a Navide plugin provides (channels/plugin_bridge.py): the Host's
 # announcements, inbound messages, status and answers. Host session only.

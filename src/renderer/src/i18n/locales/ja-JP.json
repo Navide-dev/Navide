@@ -14099,5 +14099,15 @@
       "unknown-cli": "その CLI はありません",
       "generic": "切り替えが完了しませんでした"
     }
+  },
+  "update-restart": {
+    "continue": "Navide を更新して再起動しました。中断した作業を続けてください。",
+    "title": "Navide を更新しました",
+    "panes-back": "{back}/{total} 個のペインを再開しました",
+    "problem": "{name}：{reason}",
+    "reason-manual": "手動で開く必要があります",
+    "reason-fresh": "元の会話を再開できませんでした",
+    "reason-failed-detail": "起動できませんでした：{detail}",
+    "reason-failed": "起動できませんでした"
   }
 }

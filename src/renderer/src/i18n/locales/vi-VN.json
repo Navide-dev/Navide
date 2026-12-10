@@ -14099,5 +14099,15 @@
       "unknown-cli": "không có CLI này",
       "generic": "việc đổi chưa hoàn tất"
     }
+  },
+  "update-restart": {
+    "continue": "Navide đã được cập nhật và khởi động lại. Hãy tiếp tục công việc đang làm dở.",
+    "title": "Navide đã được cập nhật",
+    "panes-back": "Đã mở lại {back}/{total} khung",
+    "problem": "{name}: {reason}",
+    "reason-manual": "cần mở thủ công",
+    "reason-fresh": "không mở lại được cuộc trò chuyện cũ",
+    "reason-failed-detail": "không khởi động được: {detail}",
+    "reason-failed": "không khởi động được"
   }
 }

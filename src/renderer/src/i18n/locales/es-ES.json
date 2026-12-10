@@ -14099,5 +14099,15 @@
       "unknown-cli": "ese CLI no existe",
       "generic": "el cambio no terminó"
     }
+  },
+  "update-restart": {
+    "continue": "Navide se ha actualizado y reiniciado. Continúa donde lo dejaste.",
+    "title": "Navide se actualizó",
+    "panes-back": "{back}/{total} paneles recuperados",
+    "problem": "{name}: {reason}",
+    "reason-manual": "hay que abrirlo a mano",
+    "reason-fresh": "no se pudo reabrir su conversación",
+    "reason-failed-detail": "no se pudo iniciar: {detail}",
+    "reason-failed": "no se pudo iniciar"
   }
 }
