@@ -218,6 +218,10 @@ function isolatedBackend(env: NodeJS.ProcessEnv, repoRoot: string): DevWebBacken
   const bin = join(runDir, 'bin')
   ensurePrivateDir(runDir)
   for (const d of [dataDir, home, tmp, bin]) mkdirSync(d, { recursive: true })
+  // The server's own PID, whatever shell started it: `cd x && node … &` in
+  // bash backgrounds a subshell, so `$!` there is not this process and killing
+  // it leaves the server and the backend running. Killing this PID stops both.
+  writeFileSync(join(runDir, 'server.pid'), String(process.pid))
   const isWin = process.platform === 'win32'
   const venvBin = join(repoRoot, 'backend', '.venv', isWin ? 'Scripts' : 'bin')
   const python = join(venvBin, isWin ? 'python.exe' : 'python')
