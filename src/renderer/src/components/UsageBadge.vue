@@ -173,7 +173,6 @@ const chipTooltip = computed(() => {
   const parts = [chipAlias.value, chipEmail.value].filter(Boolean)
   return t('usage.account-tooltip', { account: parts.length ? parts.join(' · ') : chipLabel.value })
 })
-const chipInitial = computed(() => avatarInitial(chipLabel.value))
 
 // The figure itself, as text: one place for it so the name section can wrap it
 // without the markup being written twice (and so a badge with no name section
@@ -847,7 +846,6 @@ function acctTitle(profileId: string | null): string {
         <span class="usage-badge-name-text">{{ chipLabel }}</span>
         <!-- Narrow panes swap the name for its first character (CSS below);
              both are rendered because CSS cannot shorten text. -->
-        <span class="usage-badge-name-initial" aria-hidden="true">{{ chipInitial }}</span>
       </span>
       <span class="usage-badge-num" :class="[tier, { exhausted }]"
         >{{ badgeText }}<small v-if="badgeSmall">{{ badgeSmall }}</small></span
@@ -1223,9 +1221,6 @@ function acctTitle(profileId: string | null): string {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.usage-badge-name-initial {
-  display: none;
-}
 .usage-badge-num {
   display: inline-flex;
   align-items: center;
@@ -1244,35 +1239,6 @@ function acctTitle(profileId: string | null): string {
 .usage-badge-num.exhausted {
   color: var(--text-on-emphasis);
   background: var(--danger-emphasis);
-}
-/* Narrow panes: the name collapses to its first character. The header
-   declares `container: cli-pane-header` (TerminalPane.vue). */
-@container cli-pane-header (max-width: 360px) {
-  .usage-badge-name {
-    max-width: none;
-    width: 14px;
-    padding: 0;
-    justify-content: center;
-  }
-  .usage-badge-name-text {
-    display: none;
-  }
-  .usage-badge-name-initial {
-    display: inline;
-  }
-}
-/* Narrower still (three panes in a small window): the figure alone, so it
-   always fits beside the name. The account and the trailing note are in the
-   tooltip and popover; a cached figure keeps its dashed border. */
-@container cli-pane-header (max-width: 300px) {
-  .usage-badge small {
-    display: none;
-  }
-}
-@container cli-pane-header (max-width: 200px) {
-  .usage-badge-name {
-    display: none;
-  }
 }
 .usage-pop {
   position: fixed;

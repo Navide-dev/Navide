@@ -691,12 +691,6 @@
       "location-tab": "Guia: {name}",
       "location-workspace": "Projeto: {name}",
       "loop-tooltip": "Loop: envia o prompt de loop configurado para este pane",
-      "more-menu": {
-        "label": "Mais controles do pane",
-        "loop": "Iniciar loop",
-        "readback": "Ler em voz alta",
-        "mute": "Notificações silenciadas"
-      },
       "skill-cast-failed": "Não foi possível enviar a skill “{name}” a este pane",
       "skill-cast-busy": "O loop está enviando o próximo prompt: lance “{name}” de novo daqui a pouco",
       "loop-start-failed": "Não foi possível iniciar o loop com “{name}” neste pane",
