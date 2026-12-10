@@ -23,7 +23,7 @@ describe('claude switch restart in App.vue', () => {
     expect(body).toContain('announceSwitchInterrupted(agentKey, newPaneId, previousPaneId)')
     // A deferred (unattended) restart goes through the same helper, which
     // keeps a claude pane's scrollback (lib/accountSwitchRestart).
-    expect(body).toContain('await restartPaneForAccountSwitch(p.id, agentKey, {')
+    expect(body).toContain('await restartPaneForAccountSwitch(paneId, agentKey, {')
   })
 
   it('a clicked switch queues a working pane until its turn ends, as an unattended one does; a pane at the limit restarts at once', () => {

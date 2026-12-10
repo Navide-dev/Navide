@@ -115,7 +115,7 @@ describe('a manual switch of a pane stopped at its usage limit', () => {
 // 12-11: a switch restarted every pane at once and cut running turns off; the
 // user's rule is "queue it": a pane at work waits for its turn to end, a pane
 // the limit stopped has nothing left to finish and goes at once.
-function switchScope(over: { busy: () => boolean; rebuild: (...args: any[]) => Promise<string | undefined> }) {
+function switchScope(over: { busy: () => boolean; rebuild: (...args: any[]) => Promise<string | undefined>; waitForSlot?: () => Promise<void> }) {
   const queued: Array<{ run: () => Promise<{ status: string }> }> = []
   const spies = { armPaneContinue: vi.fn(), announceResumedFromLimit: vi.fn(), carryLimitDismissal: vi.fn(), announceSwitchInterrupted: vi.fn() }
   const fns = appFunctions(['restartAgentPanes'], {
@@ -130,7 +130,7 @@ function switchScope(over: { busy: () => boolean; rebuild: (...args: any[]) => P
     paneResumeSessionId: () => 'sess',
     runAccountRestartBatch: async (ids: string[], run: (id: string) => Promise<unknown>) => { for (const id of ids) await run(id) },
     restartPaneForAccountSwitch,
-    waitForSwitchRestartSlot: async () => {},
+    waitForSwitchRestartSlot: over.waitForSlot ?? (async () => {}),
     switchRestartSlotDeps: {},
     trackSwitchRestart: (rebuild: unknown) => rebuild,
     countPanesBusyForRebuild: () => (over.busy() ? 1 : 0),
@@ -158,6 +158,23 @@ describe('a switch that finds a pane at work', () => {
     busy = false
     expect(await s.queued[0].run()).toEqual({ status: 'restarted' })
     expect((rebuild.mock.calls[0] as unknown[])[1]).not.toHaveProperty('forceWhenRunning')
+    expect(s.announceSwitchInterrupted).not.toHaveBeenCalled()
+  })
+})
+
+describe('a switch whose idle pane starts a turn while it waits for a slot', () => {
+  // VM run4 (12-11): ready-6 was idle when picked, began a 40 s turn while the
+  // second batch waited for a slot, and was then forced and cut off.
+  it('queues it for the end of that turn instead of forcing it', async () => {
+    let busy = false
+    const rebuild = vi.fn(async (_id: string, opts: { onReplaced: (id: string) => void }) => { opts.onReplaced('p-new'); return undefined })
+    const s = switchScope({ busy: () => busy, rebuild, waitForSlot: async () => { busy = true } })
+    await s.fns.restartAgentPanes('claude', { limitedAtSwitch: new Map() })
+    expect(rebuild).not.toHaveBeenCalled()
+    expect(s.announceSwitchInterrupted).not.toHaveBeenCalled()
+    expect(s.queued).toHaveLength(1)
+    busy = false
+    expect(await s.queued[0].run()).toEqual({ status: 'restarted' })
     expect(s.announceSwitchInterrupted).not.toHaveBeenCalled()
   })
 })

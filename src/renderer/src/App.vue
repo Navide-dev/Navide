@@ -12430,13 +12430,13 @@ async function restartAgentPanes(
   // No switch stops a turn, clicked or not (12-11; plan agent-0-2-42_3f728e
   // for the unattended one): a pane at work is restarted once it is idle. A
   // pane the usage limit stopped has no turn left to finish and goes at once.
-  for (const p of batch.filter((pane) => accountSwitchBusy(pane.id) && !limitDeps.atLimit(pane.id))) {
+  const deferRestart = (paneId: string): void => {
     accountSwitchQueue.enqueue({
-      key: `restart:${p.id}`,
-      waiting: () => (accountSwitchBusy(p.id) ? 1 : 0),
+      key: `restart:${paneId}`,
+      waiting: () => (accountSwitchBusy(paneId) ? 1 : 0),
       run: async () => {
         await waitForSwitchRestartSlot(switchRestartSlotDeps)
-        const failure = await restartPaneForAccountSwitch(p.id, agentKey, {
+        const failure = await restartPaneForAccountSwitch(paneId, agentKey, {
           // Idle by now: nothing is cut off, and a pane busy again is
           // queued again rather than forced.
           running: () => false,
@@ -12446,9 +12446,10 @@ async function restartAgentPanes(
         })
         return failure === 'busy' ? { status: 'queued' } : { status: failure ? 'refused' : 'restarted' }
       },
-      settle: (outcome) => pipelineLog(`⟳ account-switch deferred restart ${p.id.slice(0, 8)}: ${outcome.status}`),
+      settle: (outcome) => pipelineLog(`⟳ account-switch deferred restart ${paneId.slice(0, 8)}: ${outcome.status}`),
     })
   }
+  for (const p of batch.filter((pane) => accountSwitchBusy(pane.id) && !limitDeps.atLimit(pane.id))) deferRestart(p.id)
   batch = batch.filter((pane) => !accountSwitchBusy(pane.id) || limitDeps.atLimit(pane.id))
   const ids = batch.map((p) => p.id)
   // Diagnostics: one line per selected pane, so a partial-restart toast can be
@@ -12469,6 +12470,12 @@ async function restartAgentPanes(
     ids,
     async (id) => {
       await waitForSwitchRestartSlot(switchRestartSlotDeps)
+      // A turn begun while it waited for a slot is not cut off either: it
+      // joins the queue for that turn's end (VM run4, 12-11).
+      if (accountSwitchBusy(id) && !limitDeps.atLimit(id)) {
+        deferRestart(id)
+        return undefined
+      }
       return restartPaneForAccountSwitch(id, agentKey, {
         // A pane the limit stopped has no turn left to cut off.
         running: (paneId) => !limitDeps.atLimit(paneId) && countPanesBusyForRebuild([paneId]) > 0,
