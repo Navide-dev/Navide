@@ -190,6 +190,35 @@ async def test_guard_vetoes_a_critical_permission_prompt_answered_by_number(monk
     assert window.sent == []
 
 
+# A subagent's box while background agents run (claude 2.1.339, seen live): the
+# command scrolled off the prompt's 12 lines, leaving only Claude's own warning.
+SUBAGENT_RM = (
+    "│ Dangerous rm operation on 'out/*': Claude Code can't follow the directory changes in this command, so\n"
+    "│ it can't tell what that would remove\n"
+    "Do you want to proceed?\n❯ 1. Yes\n  2. No\n↑ 43 more lines\n"
+    "Tab to amend · ctrl+x ctrl+k twice to stop background agents · Esc to cancel"
+)
+
+
+@pytest.mark.parametrize("answer", ["allow", "1"])
+async def test_guard_vetoes_approving_a_subagents_dangerous_rm_box(monkeypatch, answer) -> None:
+    # Yes on Claude's own dangerous-rm warning is the user's, at the computer.
+    _seed()
+    window = _window(monkeypatch, prompt=SUBAGENT_RM, options=["Yes", "No"])
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx())
+    assert result["ok"] is False and result["error_code"] == "guard-veto", result
+    assert window.sent == []
+
+
+@pytest.mark.parametrize("answer", ["deny", "2"])
+async def test_a_subagents_dangerous_rm_box_can_be_refused_remotely(monkeypatch, answer) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt=SUBAGENT_RM, options=["Yes", "No"])
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx())
+    assert result["ok"] is True, result
+    assert len(window.sent) == 1
+
+
 QUESTION = ("☐ Scope\n\nWhich tests should run?\n\n❯ 1. Only the changed ones\n  2. The whole suite\n"
             "Enter to select · ↑/↓ to navigate · Esc to cancel")
 

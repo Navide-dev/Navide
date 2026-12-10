@@ -2267,6 +2267,13 @@ def _is_pure_question_menu(lines: list[str]) -> bool:
     return footer and not any(_PERMISSION_MARKER_RE.search(line) or _TOOL_CALL_RE.search(line) for line in lines)
 
 
+# Claude Code's warnings on an rm whose target it cannot resolve (2.1.339
+# strings): the box asks for explicit approval and permission rules cannot
+# auto-allow it.
+_CLI_DANGEROUS_RM_RE = re.compile(
+    r"(?:Dangerous rm(?:dir)? operation\b|This shell -c script runs rm and could not be checked)")
+
+
 def classify_prompt_text(text: str, *, workspace: str, protected_branches: frozenset[str] | None = None) -> Verdict:
     """Screen the rendered text of a CLI permission prompt (relay path).
 
@@ -2285,6 +2292,10 @@ def classify_prompt_text(text: str, *, workspace: str, protected_branches: froze
     for line in lines:
         if not line or _is_key_hint_line(line):
             continue
+        if _CLI_DANGEROUS_RM_RE.match(line):
+            # Claude Code's own warning that it cannot tell what this rm removes.
+            # The command it is about may have scrolled out of the prompt text.
+            acc.hit("high", "rm-unresolved-target", "the CLI warns it cannot tell what this rm would remove")
         if line.startswith("$ "):
             line = line[2:]
         # A bare path line ("Read file\n  ~/.ssh/id_rsa") is not a command
