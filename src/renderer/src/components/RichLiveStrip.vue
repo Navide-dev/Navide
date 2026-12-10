@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// The Formatted view's live screen strip: the pane's terminal screen as it is
-// drawn right now — spinner and status line, slash-command output, TUI menus
-// such as /model, error screens — the part a CLI's log never carries. Read
-// from xterm's own buffer on each parsed write (one read per frame), shown
-// only while there is something to show, and keys typed into it go to the CLI
-// exactly as typed in the terminal. On a resting idle screen it folds to its
-// title bar, which opens it by hand.
+// The Formatted view's live screen: the pane's terminal screen as it is drawn
+// right now, shown only while the CLI needs the person — a question, a TUI
+// menu such as /model, an error or exit screen — the part a CLI's log never
+// carries. Read from xterm's own buffer on each parsed write (one read per
+// frame), and keys typed into it go to the CLI exactly as typed in the
+// terminal. While the CLI works, the transcript's progress card shows its
+// latest lines instead (RichProgressCard).
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { readXtermTheme } from '@navide/plugin-ui'
 import { vTruncate } from '@navide/plugin-ui/foundation'
@@ -19,12 +19,8 @@ import RichLinkText from './RichLinkText.vue'
 
 const bridge = inject(paneInputKey, null)
 
-/** Statuses whose screen is always live: work, a question, or a dead CLI. */
-const LIVE_STATUSES = new Set(['starting', 'running', 'awaiting', 'error', 'exited', 'stopped'])
-/** After the CLI goes quiet, how long its screen must stay still to count as resting. */
-const SETTLE_QUIET_MS = 600
-/** …and the longest it may keep repainting before whatever is there counts as resting. */
-const SETTLE_MAX_MS = 3000
+/** Statuses whose screen needs the person: a question, or a dead CLI. */
+const ACTION_STATUSES = new Set(['awaiting', 'error', 'exited', 'stopped'])
 const COMPACT_ROWS = 10
 /** The prompt card's window for reading a menu (RichPromptCard SCREEN_LINES). */
 const MENU_LINES = 25
@@ -41,45 +37,17 @@ const menuOnScreen = ref(false)
 const dismissedOn = ref<string | null>(null)
 const rows = shallowRef<ScreenRow[]>([])
 const theme = shallowRef(readXtermTheme())
-/** The idle screen with nothing new on it; anything else on an idle screen is shown. */
-const resting = ref<string | null>(null)
 const expanded = ref(false)
-/** Opened by hand from the folded bar, until dismissed. */
-const opened = ref(false)
 
-const live = computed(() => LIVE_STATUSES.has(status.value))
+const live = computed(() => ACTION_STATUSES.has(status.value))
 const visible = computed(() => {
   if (!screenText.value) return false
-  if (opened.value) return true
   // The prompt card is showing this screen raw already: do not show it twice.
   if (bridge && liveScreenShownElsewhere(bridge.paneId)) return false
   if (live.value) return true
-  if (menuOnScreen.value && screenText.value !== dismissedOn.value) return true
-  return resting.value !== null && screenText.value !== resting.value
+  return menuOnScreen.value && screenText.value !== dismissedOn.value
 })
 const view = computed(() => presentLiveScreen(screenText.value, agentKey.value))
-
-let settleUntil = 0
-let settleTimer: ReturnType<typeof setTimeout> | null = null
-
-function endSettle(): void {
-  settleUntil = 0
-  if (settleTimer) clearTimeout(settleTimer)
-  settleTimer = null
-}
-
-/** The screen is still settling after the CLI went quiet: take it as resting. */
-function settle(): void {
-  resting.value = screenText.value
-  if (Date.now() >= settleUntil) return endSettle()
-  if (settleTimer) clearTimeout(settleTimer)
-  settleTimer = setTimeout(endSettle, SETTLE_QUIET_MS)
-}
-
-function startSettle(): void {
-  settleUntil = Date.now() + SETTLE_MAX_MS
-  settle()
-}
 
 const scroller = ref<HTMLElement | null>(null)
 let pinnedToBottom = true
@@ -92,8 +60,8 @@ function onScroll(): void {
 function read(): void {
   if (!bridge) return
   screenText.value = trimScreen(bridge.readVisibleScreen())
-  menuOnScreen.value = !live.value && readMenu(bridge.readScreenTail(MENU_LINES)).options.length > 0
-  if (settleUntil) settle()
+  menuOnScreen.value = !live.value && status.value !== 'running' && status.value !== 'starting'
+    && readMenu(bridge.readScreenTail(MENU_LINES)).options.length > 0
   // Styled rows only while shown: a hidden strip pays for one text read.
   if (!visible.value) return
   theme.value = readXtermTheme()
@@ -109,34 +77,22 @@ function schedule(): void {
   if (!frame) frame = requestAnimationFrame(() => { frame = 0; read() })
 }
 
-watch(status, (now, before) => {
-  if (!LIVE_STATUSES.has(now) && LIVE_STATUSES.has(before)) {
-    read()
-    startSettle()
-  } else if (LIVE_STATUSES.has(now)) {
-    endSettle()
-  }
-  schedule()
-})
+watch(status, schedule)
 watch(visible, (shown) => { if (shown) { pinnedToBottom = true; read() } })
 
 let unsubscribe: (() => void) | null = null
 onMounted(() => {
   unsubscribe = bridge?.onScreenChange(schedule) ?? null
   read()
-  if (!live.value) startSettle()
 })
 onBeforeUnmount(() => {
   unsubscribe?.()
   if (frame) cancelAnimationFrame(frame)
-  endSettle()
 })
 
-/** Fold what is on the idle screen now; the next change opens the strip again. */
+/** Hide the menu on the idle screen now; the next change shows it again. */
 function dismiss(): void {
-  resting.value = screenText.value
   dismissedOn.value = screenText.value
-  opened.value = false
   expanded.value = false
   bridge?.focusTerminal()
 }
@@ -193,9 +149,9 @@ const screenStyle = computed(() => {
 
 <template>
   <div
-    v-if="bridge && screenText"
+    v-if="bridge && visible"
     class="rich-live"
-    :class="{ expanded, folded: !visible }"
+    :class="{ expanded }"
     data-testid="rich-live"
     :data-kind="view.kind"
     :data-open="visible"
@@ -205,16 +161,6 @@ const screenStyle = computed(() => {
       <span v-truncate class="rich-live-title" :title="$t('pane.rich.live.title')">{{ $t('pane.rich.live.title') }}</span>
       <span v-truncate class="rich-live-hint" :title="$t('pane.rich.live.keys-hint')">{{ $t('pane.rich.live.keys-hint') }}</span>
       <button
-        v-if="!visible"
-        type="button"
-        class="rich-live-btn"
-        data-testid="rich-live-open"
-        :title="$t('pane.rich.live.open')"
-        :aria-label="$t('pane.rich.live.open')"
-        @click="opened = true"
-      >▴</button>
-      <button
-        v-if="visible"
         type="button"
         class="rich-live-btn"
         data-testid="rich-live-expand"

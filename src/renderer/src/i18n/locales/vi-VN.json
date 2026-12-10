@@ -811,8 +811,6 @@
         "rendering": "Đang hiển thị toàn bộ câu trả lời… ({done}/{total})"
       },
       "interrupt": {
-        "running": "Đang chạy…",
-        "hint": "Esc để ngắt",
         "stop": "Dừng",
         "stop-title": "Ngắt agent — giống STOP ở thanh bên"
       },
@@ -836,7 +834,6 @@
       "live": {
         "title": "Màn hình trực tiếp",
         "keys-hint": "Nhấp vào để dùng phím mũi tên và Enter như trong terminal",
-        "open": "Hiện màn hình trực tiếp",
         "expand": "Hiện toàn bộ màn hình",
         "collapse": "Thu gọn",
         "dismiss": "Ẩn cho đến khi màn hình thay đổi"
@@ -873,6 +870,24 @@
         "resumed-at": "Nối lại lúc {time}",
         "continue": "Tiếp tục",
         "continued": "Đã tiếp tục"
+      },
+      "progress": {
+        "title": "Đang làm việc"
+      },
+      "model": {
+        "default": "Mô hình mặc định",
+        "switching": "Đang chuyển…",
+        "title": "Đổi mô hình",
+        "wait": "Chờ lượt này xong rồi đổi",
+        "used": "Các mô hình đã dùng trong không gian làm việc này",
+        "none": "Chưa dùng mô hình nào",
+        "other": "Nhập tên mô hình khác rồi nhấn Enter",
+        "effort": "Mức suy luận",
+        "effort-default": "Giữ nguyên",
+        "effort-restart": "Đổi mức suy luận sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
+        "error": "Chưa đổi sang {model}",
+        "error-busy": "Pane đang bận; đổi sau lượt này",
+        "error-unsupported": "CLI này không dùng được {model}"
       }
     },
     "routing": {

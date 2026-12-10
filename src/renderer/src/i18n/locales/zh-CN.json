@@ -811,8 +811,6 @@
         "rendering": "正在显示全文…（{done}/{total}）"
       },
       "interrupt": {
-        "running": "运行中…",
-        "hint": "Esc 中断",
         "stop": "中断",
         "stop-title": "中断 agent，与侧栏的 STOP 相同"
       },
@@ -836,7 +834,6 @@
       "live": {
         "title": "实时画面",
         "keys-hint": "点一下即可像在终端一样用方向键和 Enter 操作",
-        "open": "显示实时画面",
         "expand": "显示整个画面",
         "collapse": "缩小",
         "dismiss": "收起，画面有变化时再显示"
@@ -873,6 +870,24 @@
         "resumed-at": "{time} 恢复",
         "continue": "继续",
         "continued": "已继续"
+      },
+      "progress": {
+        "title": "进行中"
+      },
+      "model": {
+        "default": "默认模型",
+        "switching": "切换中…",
+        "title": "切换模型",
+        "wait": "等这一轮结束再切换",
+        "used": "这个工作区用过的模型",
+        "none": "还没有用过的模型",
+        "other": "输入其他模型名称后按 Enter",
+        "effort": "推理强度",
+        "effort-default": "不变",
+        "effort-restart": "更改强度会重新启动分格，对话会接着进行。",
+        "error": "没有切换到 {model}",
+        "error-busy": "分格正在忙，等这一轮结束再切换",
+        "error-unsupported": "这个 CLI 不能用 {model}"
       }
     },
     "routing": {

@@ -15720,6 +15720,12 @@ from . import pane_cli_switch_ws  # noqa: E402
 for _name, _switch_handler in pane_cli_switch_ws.HANDLERS.items():
     handler(_name)(_switch_handler)
 
+# The model chip under a Formatted pane's input box (0.2.56).
+from . import pane_model_ws  # noqa: E402
+
+for _name, _model_handler in pane_model_ws.HANDLERS.items():
+    handler(_name)(_model_handler)
+
 
 # ── Task routing (task_routing.*) ──────────────────────────────────────────
 from . import task_routing_ws  # noqa: E402

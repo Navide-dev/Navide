@@ -57,6 +57,8 @@ import { useCommanders } from './composables/useCommanders'
 import { guardKey, useGuard } from './composables/useGuard'
 import { agentConsoleKey, createAgentConsole } from './composables/useAgentConsole'
 import { createRichTurns, richTurnsKey } from './composables/useRichTurns'
+import { paneSendKey } from './composables/usePaneSend'
+import { richViewPanes } from './lib/richViewPanes'
 import { createRichScreenRecord } from './composables/useRichScreenRecord'
 import { isRecordedPromptLabel, recordsScreenTurns, RICH_SCREEN_RECORD_LINES } from './lib/richScreenRecord'
 import { acceptsRichTurns } from './lib/richTurns'
@@ -639,6 +641,7 @@ const richTurns = createRichTurns(backend, {
   onForget: (paneId) => richScreenRecord.forget(paneId),
 })
 provide(richTurnsKey, richTurns)
+provide(paneSendKey, backend.send)
 const richScreenRecord = createRichScreenRecord({
   send: (type, payload) => backend.send(type, payload),
   recordedIn: richRecordedIn,
@@ -30086,13 +30089,15 @@ const latestPipelineLog = computed<string>(() => {
 })
 
 function paneSubtitle(p: ActivePane): string {
-  const preparationLabel = panePreparationLabel(p)
+  // Formatted shows the status badge alone: "ready" says nothing about the CLI there.
+  const richReady = richViewPanes.has(p.id) && p.realized && !paneWaitingForSessionId(p) && p.preparationStatus === 'ready'
+  const preparationLabel = richReady ? '' : panePreparationLabel(p)
   const agentType = agentSpecs.find((s) => s.agentKey === p.agentKey)?.label ?? p.agentKey
-  if (p.origin !== 'pipeline' && !p.stageId) return `${agentType} · ${roleLabel(p.roleKey)} · ${i18n.global.t('label.manual')} · ${preparationLabel}`
+  if (p.origin !== 'pipeline' && !p.stageId) return `${agentType} · ${roleLabel(p.roleKey)} · ${i18n.global.t('label.manual')}${preparationLabel ? ` · ${preparationLabel}` : ''}`
   const stage = stagesApi.stageById.value[p.stageId] ?? { shortTitle: p.stageId }
   const prefix = p.origin === 'pipeline' ? `P${p.stageId} · ` : ''
   const stageLabel = builtinTextForUi(stage.shortTitle) || i18n.global.t('label.manual')
-  return `${prefix}${agentType} · ${roleLabel(p.roleKey)} · ${stageLabel} · ${preparationLabel}`
+  return `${prefix}${agentType} · ${roleLabel(p.roleKey)} · ${stageLabel}${preparationLabel ? ` · ${preparationLabel}` : ''}`
 }
 
 function panePreparationLabel(p: ActivePane): string {

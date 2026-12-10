@@ -8,8 +8,8 @@ import RichLiveStrip from '../RichLiveStrip.vue'
 import { paneInputKey, type PaneInputBridge } from '../../composables/usePaneInputBridge'
 import { claimLiveScreen } from '../../lib/richLiveScreen'
 
-// The live screen strip: the terminal screen as drawn, shown only while there
-// is something on it the transcript does not have.
+// The live screen: the terminal screen as drawn, shown only while the CLI
+// needs the person (a question, a menu, an error or exit screen).
 
 const IDLE = ['⏺ Done.', '', '> ', '  ? for shortcuts'].join('\n')
 const MENU = ['Select model', '❯ 1. Default', '  2. Opus', '', 'Enter to confirm · Esc to exit'].join('\n')
@@ -60,26 +60,26 @@ afterEach(() => {
 const strip = (w: VueWrapper) => w.find('[data-testid="rich-live"][data-open="true"]')
 
 describe('RichLiveStrip', () => {
-  it('folds to its bar on a resting idle screen, and opens by hand', async () => {
-    const { bridge } = makeBridge('idle')
+  it('stays away on a resting idle screen and while the CLI works', async () => {
+    const { bridge, displayStatus, paint } = makeBridge('idle')
     const w = mountStrip(bridge)
     await nextTick()
-    expect(w.find('[data-testid="rich-live"]').exists()).toBe(true)
-    expect(strip(w).exists()).toBe(false)
-    expect(w.find('[data-testid="rich-live-screen"]').exists()).toBe(false)
-    await w.find('[data-testid="rich-live-open"]').trigger('click')
-    expect(w.find('[data-testid="rich-live-screen"]').text()).toContain('? for shortcuts')
-    await w.find('[data-testid="rich-live-dismiss"]').trigger('click')
-    expect(strip(w).exists()).toBe(false)
+    expect(w.find('[data-testid="rich-live"]').exists()).toBe(false)
+    displayStatus.value = 'running'
+    await paint('✻ Thinking… (3s · esc to interrupt)')
+    expect(w.find('[data-testid="rich-live"]').exists()).toBe(false)
+    displayStatus.value = 'starting'
+    await paint(MENU)
+    expect(w.find('[data-testid="rich-live"]').exists()).toBe(false)
   })
 
-  it('shows the screen while the CLI is running, and updates with each paint', async () => {
-    const { bridge, paint } = makeBridge('running')
+  it('shows the screen while the CLI asks something, and updates with each paint', async () => {
+    const { bridge, paint } = makeBridge('awaiting')
     const w = mountStrip(bridge)
     await nextTick()
     expect(strip(w).text()).toContain('? for shortcuts')
-    await paint('✻ Thinking… (3s · esc to interrupt)')
-    expect(w.find('[data-testid="rich-live-screen"]').text()).toBe('✻ Thinking… (3s · esc to interrupt)')
+    await paint('Do you want to proceed?\n❯ 1. Yes\n  2. No')
+    expect(w.find('[data-testid="rich-live-screen"]').text()).toContain('❯ 1. Yes')
   })
 
   it('shows what appears on an idle screen (a /model menu) and hides on dismiss', async () => {
@@ -95,7 +95,7 @@ describe('RichLiveStrip', () => {
     expect(strip(w).exists()).toBe(true)
   })
 
-  it('treats the repaint right after a turn ends as the resting screen', async () => {
+  it('stays away when the screen changes after a turn ends: the reply is in the transcript', async () => {
     const { bridge, displayStatus, paint } = makeBridge('running')
     const w = mountStrip(bridge)
     displayStatus.value = 'idle'
@@ -131,7 +131,7 @@ describe('RichLiveStrip', () => {
   })
 
   it('sends ⌃C as the terminal does, and keeps it from the view-level interrupt key', async () => {
-    const { bridge } = makeBridge('running')
+    const { bridge } = makeBridge('awaiting')
     const w = mountStrip(bridge)
     await nextTick()
     const outer = vi.fn()
@@ -147,7 +147,7 @@ describe('RichLiveStrip', () => {
   })
 
   it('pastes through the terminal paste path', async () => {
-    const { bridge } = makeBridge('running')
+    const { bridge } = makeBridge('awaiting')
     const w = mountStrip(bridge)
     await nextTick()
     const e = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
@@ -164,8 +164,8 @@ describe('RichLiveStrip', () => {
     expect(strip(w).exists()).toBe(true)
   })
 
-  it('keeps the bottom of the screen (the CLI\'s queued messages) in view while running', async () => {
-    const { bridge, paint } = makeBridge('running')
+  it('keeps the bottom of the screen (the CLI\'s queued messages) in view while it asks', async () => {
+    const { bridge, paint } = makeBridge('awaiting')
     const w = mountStrip(bridge)
     await nextTick()
     const rows = Array.from({ length: 40 }, (_, i) => `line ${i}`)
@@ -183,8 +183,7 @@ describe('RichLiveStrip', () => {
     expect(strip(w).exists()).toBe(true)
     const release = claimLiveScreen('pane-1')
     await nextTick()
-    expect(strip(w).exists()).toBe(false)
-    expect(w.find('[data-testid="rich-live"]').exists()).toBe(true)
+    expect(w.find('[data-testid="rich-live"]').exists()).toBe(false)
     const other = claimLiveScreen('pane-2')
     release()
     release()
@@ -194,7 +193,7 @@ describe('RichLiveStrip', () => {
   })
 
   it('sizes the window to whole rows, so the top visible row is never cut', async () => {
-    const { bridge } = makeBridge('running')
+    const { bridge } = makeBridge('awaiting')
     const w = mountStrip(bridge)
     await nextTick()
     const el = w.find('[data-testid="rich-live-screen"]').element as HTMLElement
@@ -205,7 +204,7 @@ describe('RichLiveStrip', () => {
   })
 
   it('pastes a screenshot as the terminal does: saved, then its path', async () => {
-    const { bridge } = makeBridge('running')
+    const { bridge } = makeBridge('awaiting')
     ;(bridge as unknown as { saveClipboardImage: unknown }).saveClipboardImage = vi.fn(async () => '/data/clip-1.png')
     const w = mountStrip(bridge)
     await nextTick()

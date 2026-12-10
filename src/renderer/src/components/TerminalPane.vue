@@ -41,6 +41,7 @@ import type { CliRiskAnalysisSpawn } from '../lib/cliRiskAnalysisPrompt'
 import RestoredPanePlaceholder from './RestoredPanePlaceholder.vue'
 import AgentControlPanel from './agent/AgentControlPanel.vue'
 import RichOutputView from './RichOutputView.vue'
+import { richViewPanes } from '../lib/richViewPanes'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { locateTurnRows, rowForTurnIndex, turnIndexAtRow } from '../lib/richScrollAnchor'
@@ -661,6 +662,13 @@ watch(
   }
 )
 onBeforeUnmount(() => richHeaderObserver?.disconnect())
+// The header's subtitle leaves out "ready" while Formatted shows (App paneSubtitle).
+watch(
+  () => richMode.value && richSupported.value,
+  (on) => (on ? richViewPanes.add(props.paneId) : richViewPanes.delete(props.paneId)),
+  { immediate: true }
+)
+onBeforeUnmount(() => richViewPanes.delete(props.paneId))
 // Switching views keeps the reader on the same turn: Formatted opens at the
 // turn the terminal shows, and the terminal scrolls to the turn Formatted
 // showed. Pre-flush, so the view is still mounted when it is switched off.

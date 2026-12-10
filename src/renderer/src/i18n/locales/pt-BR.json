@@ -811,8 +811,6 @@
         "rendering": "Mostrando a resposta completa… ({done}/{total})"
       },
       "interrupt": {
-        "running": "Trabalhando…",
-        "hint": "Esc para interromper",
         "stop": "Parar",
         "stop-title": "Interrompe o agente — igual ao STOP da barra lateral"
       },
@@ -836,7 +834,6 @@
       "live": {
         "title": "Tela ao vivo",
         "keys-hint": "Clique para usar as setas e Enter como no terminal",
-        "open": "Mostrar a tela ao vivo",
         "expand": "Mostrar a tela inteira",
         "collapse": "Mostrar menos",
         "dismiss": "Ocultar até a tela mudar"
@@ -873,6 +870,24 @@
         "resumed-at": "Retomada às {time}",
         "continue": "Continuar",
         "continued": "Continuado"
+      },
+      "progress": {
+        "title": "Trabalhando"
+      },
+      "model": {
+        "default": "Modelo padrão",
+        "switching": "Trocando…",
+        "title": "Trocar modelo",
+        "wait": "Espere este turno terminar para trocar",
+        "used": "Modelos usados neste espaço de trabalho",
+        "none": "Nenhum modelo usado ainda",
+        "other": "Outro nome de modelo e Enter",
+        "effort": "Esforço",
+        "effort-default": "Sem mudança",
+        "effort-restart": "Mudar o esforço reinicia o painel; a conversa continua.",
+        "error": "Não trocou para {model}",
+        "error-busy": "O painel está ocupado; troque depois deste turno",
+        "error-unsupported": "Esta CLI não pode usar {model}"
       }
     },
     "routing": {

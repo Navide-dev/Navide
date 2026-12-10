@@ -811,8 +811,6 @@
         "rendering": "全文を表示中…（{done}/{total}）"
       },
       "interrupt": {
-        "running": "実行中…",
-        "hint": "Esc で中断",
         "stop": "中断",
         "stop-title": "エージェントを中断します（サイドバーの STOP と同じ）"
       },
@@ -836,7 +834,6 @@
       "live": {
         "title": "ライブ画面",
         "keys-hint": "クリックすると、ターミナルと同じく矢印キーと Enter で操作できます",
-        "open": "ライブ画面を表示",
         "expand": "画面全体を表示",
         "collapse": "縮小",
         "dismiss": "閉じる（画面が変わると再表示）"
@@ -873,6 +870,24 @@
         "resumed-at": "{time} に再開",
         "continue": "続ける",
         "continued": "続行済み"
+      },
+      "progress": {
+        "title": "作業中"
+      },
+      "model": {
+        "default": "デフォルトのモデル",
+        "switching": "切り替え中…",
+        "title": "モデルを切り替え",
+        "wait": "このターンが終わってから切り替えてください",
+        "used": "このワークスペースで使ったモデル",
+        "none": "まだ使ったモデルはありません",
+        "other": "他のモデル名を入力して Enter",
+        "effort": "推論の強さ",
+        "effort-default": "変更しない",
+        "effort-restart": "強さを変えるとペインが再起動します。会話はそのまま続きます。",
+        "error": "{model} に切り替えられませんでした",
+        "error-busy": "ペインが作業中です。このターンの後に切り替えてください",
+        "error-unsupported": "この CLI では {model} を使えません"
       }
     },
     "routing": {

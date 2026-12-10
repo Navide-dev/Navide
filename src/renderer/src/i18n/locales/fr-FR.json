@@ -811,8 +811,6 @@
         "rendering": "Affichage de la réponse complète… ({done}/{total})"
       },
       "interrupt": {
-        "running": "En cours…",
-        "hint": "Échap pour interrompre",
         "stop": "Arrêter",
         "stop-title": "Interrompt l’agent — comme STOP dans la barre latérale"
       },
@@ -836,7 +834,6 @@
       "live": {
         "title": "Écran en direct",
         "keys-hint": "Cliquez pour utiliser les flèches et Entrée comme dans le terminal",
-        "open": "Afficher l’écran en direct",
         "expand": "Afficher tout l’écran",
         "collapse": "Réduire",
         "dismiss": "Masquer jusqu’au prochain changement d’écran"
@@ -873,6 +870,24 @@
         "resumed-at": "Reprise à {time}",
         "continue": "Continuer",
         "continued": "Poursuivi"
+      },
+      "progress": {
+        "title": "En cours"
+      },
+      "model": {
+        "default": "Modèle par défaut",
+        "switching": "Changement…",
+        "title": "Changer de modèle",
+        "wait": "Attendez la fin de ce tour pour changer",
+        "used": "Modèles utilisés dans cet espace de travail",
+        "none": "Aucun modèle utilisé pour l’instant",
+        "other": "Autre nom de modèle, puis Entrée",
+        "effort": "Niveau d’effort",
+        "effort-default": "Inchangé",
+        "effort-restart": "Changer l’effort redémarre le panneau ; la conversation continue.",
+        "error": "Pas de passage à {model}",
+        "error-busy": "Le panneau est occupé ; changez après ce tour",
+        "error-unsupported": "Cette CLI ne peut pas utiliser {model}"
       }
     },
     "routing": {

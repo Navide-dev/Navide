@@ -1,7 +1,7 @@
 // The live screen strip's presentation hook: raw text by default, a
 // registered presenter for a screen it recognizes, never a hidden screen.
 import { afterEach, describe, expect, it } from 'vitest'
-import { presentLiveScreen, registerLiveScreenPresenter, trimScreen } from '../richLiveScreen'
+import { presentLiveScreen, progressLines, registerLiveScreenPresenter, trimScreen } from '../richLiveScreen'
 
 const cleanups: Array<() => void> = []
 afterEach(() => cleanups.splice(0).forEach((off) => off()))
@@ -29,5 +29,13 @@ describe('presentLiveScreen', () => {
 
   it('trimScreen keeps inner blank rows', () => {
     expect(trimScreen('a  \n\n b\t\n')).toBe('a\n\n b')
+  })
+})
+
+describe('progressLines', () => {
+  it('keeps the latest lines, without frame-only or blank rows and a row\'s frame edges', () => {
+    const screen = ['one', '', '╭────╮', '│ two │', '╰────╯', 'three', '────', 'four'].join('\n')
+    expect(progressLines(screen, 3)).toEqual(['two', 'three', 'four'])
+    expect(progressLines('', 3)).toEqual([])
   })
 })

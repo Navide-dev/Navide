@@ -85,3 +85,19 @@ export function claimLiveScreen(paneId: string): () => void {
 export function liveScreenShownElsewhere(paneId: string): boolean {
   return (shownElsewhere.get(paneId) ?? 0) > 0
 }
+
+/** Box-drawing frame characters, as CLIs draw their input box and panels. */
+const FRAME = /[─-╿]/g
+
+/** The latest `max` lines of a working CLI's screen for the progress card:
+ *  frame-only rows (an input box's border) and blank rows left out, a row's
+ *  own frame edges stripped. */
+export function progressLines(screen: string, max: number): string[] {
+  const lines: string[] = []
+  for (const row of screen.split('\n')) {
+    const text = row.replace(/^\s*[│┃║]\s?/, '').replace(/\s?[│┃║]\s*$/, '').replace(/\s+$/, '')
+    if (!text.replace(FRAME, '').trim()) continue
+    lines.push(text)
+  }
+  return lines.slice(-max)
+}
