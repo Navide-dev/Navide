@@ -563,7 +563,19 @@
       "resume-unsupported": "Dieser Agent kann frühere Unterhaltungen nicht wieder öffnen, daher wurde eine neue begonnen.",
       "resume-failed": "Die frühere Unterhaltung ließ sich nicht wieder öffnen, daher wurde eine neue begonnen.",
       "reconnect": "Erneut verbinden",
-      "guard-refused": "Navide Guard hat diese Aktion abgelehnt: {title}"
+      "guard-refused": "Navide Guard hat diese Aktion abgelehnt: {title}",
+      "plan": "Plan",
+      "mode": "Modus: {mode}",
+      "mode-changed": "Gewechselt zu {mode}",
+      "file-changed": "Geändert",
+      "file-changing": "Wird geändert",
+      "file-failed": "Nicht geändert",
+      "file-new": "neue Datei",
+      "diff-more": "{count} weitere Zeilen anzeigen",
+      "status-pending": "Nicht begonnen",
+      "status-in-progress": "Läuft",
+      "status-completed": "Erledigt",
+      "status-failed": "Fehlgeschlagen"
     },
     "opened-by": "Geöffnet von {parent}",
     "git": {

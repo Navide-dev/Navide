@@ -450,4 +450,100 @@ describe('AcpPane', () => {
     expect(wrapper.find('.acp-entry[data-role="notice"]').text()).toContain('Navide Guard refused this action: Edit /etc/hosts')
     expect(wrapper.find('.acp-entry[data-role="notice"]').text()).toContain('Navide Guard: writes to /etc')
   })
+
+  describe('plan, mode and file changes in the conversation', () => {
+    const MODES = { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Ask' }, { id: 'plan', name: 'Plan only' }] }
+    const update = (port: FakePort, u: Record<string, unknown>) => port.emit('acp.update', { update: u })
+
+    async function started(modes: unknown = MODES): Promise<{ port: FakePort; wrapper: VueWrapper }> {
+      const port = new FakePort()
+      port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', modes } }))
+      const { wrapper, pane } = mountPane(port)
+      await pane.spawn({ command: [], cwd: '/work' })
+      await flushPromises()
+      return { port, wrapper }
+    }
+
+    it('shows the current mode under the input box and marks a change in the conversation', async () => {
+      const { port, wrapper } = await started()
+      expect(wrapper.find('[data-testid="acp-mode"]').text()).toBe('Mode: Ask')
+
+      update(port, { sessionUpdate: 'current_mode_update', currentModeId: 'default' })
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="acp-mode-divider"]')).toHaveLength(0)
+
+      update(port, { sessionUpdate: 'current_mode_update', currentModeId: 'plan' })
+      await flushPromises()
+      expect(wrapper.find('[data-testid="acp-mode"]').text()).toBe('Mode: Plan only')
+      expect(wrapper.find('[data-testid="acp-mode-divider"]').text()).toBe('Switched to Plan only')
+    })
+
+    it('shows no mode label for an agent that offers none', async () => {
+      const { wrapper } = await started(null)
+      expect(wrapper.find('[data-testid="acp-mode"]').exists()).toBe(false)
+    })
+
+    it('draws the plan as one card with how far it is, updated in place', async () => {
+      const { port, wrapper } = await started()
+      const plan = (...statuses: string[]) => update(port, {
+        sessionUpdate: 'plan', entries: statuses.map((status, i) => ({ content: `step ${i + 1}`, status })),
+      })
+      plan('completed', 'in_progress', 'pending', 'pending')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="acp-plan-count"]').text()).toBe('1/4')
+
+      plan('completed', 'completed', 'in_progress', 'pending')
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="acp-plan"]')).toHaveLength(1)
+      expect(wrapper.find('[data-testid="acp-plan-count"]').text()).toBe('2/4')
+      expect(wrapper.find('li[data-status="in_progress"]').text()).toBe('step 3')
+    })
+
+    it('shows a changed file as a row that opens onto its diff, with words instead of raw statuses', async () => {
+      const { port, wrapper } = await started()
+      update(port, {
+        sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Edit', status: 'in_progress',
+        content: [{ type: 'diff', path: '/work/src/a.ts', oldText: 'a\nb\n', newText: 'a\nc\nd\n' }],
+      })
+      await flushPromises()
+      const row = () => wrapper.find('[data-testid="acp-file"] button')
+      expect(row().text()).toContain('Changing')
+      expect(row().text()).toContain('src/a.ts')
+      expect(row().text()).toContain('+2')
+      expect(row().text()).toContain('−1')
+      expect(row().text()).not.toContain('in_progress')
+      expect(wrapper.find('[data-testid="acp-diff"]').exists()).toBe(false)
+
+      await row().trigger('click')
+      expect(row().attributes('aria-expanded')).toBe('true')
+      expect(wrapper.findAll('.acp-diff-line').map((l) => l.attributes('data-op'))).toEqual([' ', '-', '+', '+'])
+
+      update(port, { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' })
+      await flushPromises()
+      expect(row().text()).toContain('Changed')
+      expect(row().find('[data-status="completed"]').attributes('aria-label')).toBe('Done')
+    })
+
+    it('loads a long diff in parts', async () => {
+      const { port, wrapper } = await started()
+      const newText = Array.from({ length: 450 }, (_, i) => `line ${i}`).join('\n')
+      update(port, { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Write', status: 'completed', content: [{ type: 'diff', path: '/work/big.txt', newText }] })
+      await flushPromises()
+      await wrapper.find('[data-testid="acp-file"] button').trigger('click')
+      expect(wrapper.findAll('.acp-diff-line')).toHaveLength(400)
+
+      await wrapper.find('[data-testid="acp-diff-more"]').trigger('click')
+      expect(wrapper.findAll('.acp-diff-line')).toHaveLength(450)
+      expect(wrapper.find('[data-testid="acp-diff-more"]').exists()).toBe(false)
+    })
+
+    it('shows a tool call without file changes as its title and a status icon', async () => {
+      const { port, wrapper } = await started()
+      update(port, { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Read notes.md', status: 'completed' })
+      await flushPromises()
+      const entry = wrapper.find('.acp-entry[data-role="tool"]')
+      expect(entry.text()).toBe('Read notes.md')
+      expect(entry.find('[role="img"]').attributes('aria-label')).toBe('Done')
+    })
+  })
 })

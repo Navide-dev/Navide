@@ -563,7 +563,19 @@
       "resume-unsupported": "Este agent no puede reabrir conversaciones anteriores, así que se inició una nueva.",
       "resume-failed": "No se pudo reabrir la conversación anterior, así que se inició una nueva.",
       "reconnect": "Reconectar",
-      "guard-refused": "Navide Guard rechazó esta acción: {title}"
+      "guard-refused": "Navide Guard rechazó esta acción: {title}",
+      "plan": "Plan",
+      "mode": "Modo: {mode}",
+      "mode-changed": "Cambiado a {mode}",
+      "file-changed": "Modificado",
+      "file-changing": "Modificando",
+      "file-failed": "Sin modificar",
+      "file-new": "archivo nuevo",
+      "diff-more": "Mostrar {count} líneas más",
+      "status-pending": "Sin empezar",
+      "status-in-progress": "En curso",
+      "status-completed": "Hecho",
+      "status-failed": "Error"
     },
     "opened-by": "Abierto por {parent}",
     "git": {

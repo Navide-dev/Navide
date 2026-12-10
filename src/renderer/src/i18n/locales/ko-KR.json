@@ -563,7 +563,19 @@
       "resume-unsupported": "이 agent는 이전 대화를 다시 열 수 없어 새 대화를 시작했습니다.",
       "resume-failed": "이전 대화를 다시 열지 못해 새 대화를 시작했습니다.",
       "reconnect": "다시 연결",
-      "guard-refused": "Navide Guard가 이 작업을 거부했습니다: {title}"
+      "guard-refused": "Navide Guard가 이 작업을 거부했습니다: {title}",
+      "plan": "계획",
+      "mode": "모드: {mode}",
+      "mode-changed": "{mode}(으)로 전환됨",
+      "file-changed": "변경됨",
+      "file-changing": "변경 중",
+      "file-failed": "변경 실패",
+      "file-new": "새 파일",
+      "diff-more": "{count}줄 더 보기",
+      "status-pending": "시작 전",
+      "status-in-progress": "진행 중",
+      "status-completed": "완료",
+      "status-failed": "실패"
     },
     "opened-by": "「{parent}」이(가) 열었습니다",
     "git": {

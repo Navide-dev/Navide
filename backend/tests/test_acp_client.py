@@ -195,6 +195,17 @@ async def test_loading_a_session_replays_its_history_before_returning() -> None:
     assert listed["sessions"] == [{"sessionId": "s-1", "cwd": "/w"}]
 
 
+def test_session_modes_keep_what_a_pane_shows_and_drop_the_unusable() -> None:
+    from agent_team_backend.acp_client import _session_modes
+
+    assert _session_modes({"sessionId": "s"}) is None
+    assert _session_modes({"modes": {"availableModes": [{"name": "no id"}, 3]}}) is None
+    assert _session_modes({"modes": {
+        "currentModeId": "ask",
+        "availableModes": [{"id": "ask", "name": "Ask", "description": "x"}, {"id": "code"}, {"id": ""}],
+    }}) == {"currentModeId": "ask", "availableModes": [{"id": "ask", "name": "Ask"}, {"id": "code", "name": "code"}]}
+
+
 def test_the_fake_agent_speaks_one_json_message_per_line() -> None:
     # Guard for the fixture itself: every line it writes for a turn parses.
     import subprocess

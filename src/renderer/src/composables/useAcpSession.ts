@@ -13,8 +13,10 @@ import {
   acpDisplayStatus,
   acpTerminalStatus,
   applyAcpUpdate,
+  modesFromSession,
   permissionFromEvent,
   transcriptText,
+  type AcpMode,
   type AcpState,
   type PendingPermission,
   type TranscriptEntry,
@@ -64,6 +66,9 @@ export function useAcpSession(paneId: string, port: AcpPort) {
   // When resumed is 'new': whether the agent could have reopened (it refused
   // that session) or cannot reopen at all.
   const resumeCapable = ref(false)
+  // The modes the agent offers and the one it is in ('' when it has none).
+  const modes = ref<AcpMode[]>([])
+  const currentModeId = ref('')
 
   const displayStatus = computed(() => acpDisplayStatus(state.value, permissions.length))
   const status = computed(() => acpTerminalStatus(state.value))
@@ -98,6 +103,13 @@ export function useAcpSession(paneId: string, port: AcpPort) {
       queued.value = Number(p.queued ?? 0) || 0
       if (next === 'idle') touch()
     } else if (type === 'acp.update') {
+      const update = p.update as Record<string, unknown> | undefined
+      if (update?.sessionUpdate === 'current_mode_update') {
+        // Marked in the transcript only when the mode really changes.
+        const next = typeof update.currentModeId === 'string' ? update.currentModeId : ''
+        if (!next || next === currentModeId.value) return
+        currentModeId.value = next
+      }
       const added = applyAcpUpdate(transcript, p.update)
       if (added > 0) textSeen.value += added
       touch()
@@ -154,7 +166,7 @@ export function useAcpSession(paneId: string, port: AcpPort) {
       try {
         const reply = await port.send<{ session?: {
           session_id?: string; state?: string; acp_session_id?: string; resumed?: string
-          load_session?: boolean; resume_session?: boolean
+          load_session?: boolean; resume_session?: boolean; modes?: unknown
         } }>(
           'acp.create',
           {
@@ -183,6 +195,9 @@ export function useAcpSession(paneId: string, port: AcpPort) {
         resumed.value = opened.resumed === 'resume' || opened.resumed === 'load' || opened.resumed === 'new'
           ? opened.resumed : ''
         resumeCapable.value = !!(opened.load_session || opened.resume_session)
+        const offered = modesFromSession(opened.modes)
+        modes.value = offered.available
+        currentModeId.value = offered.current
         state.value = (opened.state as AcpState) || 'idle'
         if (killRequested) await kill()
       } catch (err) {
@@ -255,7 +270,7 @@ export function useAcpSession(paneId: string, port: AcpPort) {
   }
 
   return {
-    state, sessionId, acpSessionId, resumed, resumeCapable, queued, transcript, permissions, guardReasons, error, exitCode, stderrTail,
+    state, sessionId, acpSessionId, resumed, resumeCapable, modes, currentModeId, queued, transcript, permissions, guardReasons, error, exitCode, stderrTail,
     textSeen, lastActivityAt, startingStartedAt, turnEndedAt, displayStatus, status, text,
     create, prompt, cancel, answer, kill, dispose, onFirstOutput,
   }

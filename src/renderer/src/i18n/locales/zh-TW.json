@@ -563,7 +563,19 @@
       "resume-unsupported": "這個 agent 無法接回先前的對話，已改開新的對話。",
       "resume-failed": "無法接回先前的對話，已改開新的對話。",
       "reconnect": "接回",
-      "guard-refused": "Navide Guard 已拒絕這個動作：{title}"
+      "guard-refused": "Navide Guard 已拒絕這個動作：{title}",
+      "plan": "計畫",
+      "mode": "模式：{mode}",
+      "mode-changed": "切換為{mode}",
+      "file-changed": "已改",
+      "file-changing": "正在改",
+      "file-failed": "沒改成",
+      "file-new": "新檔案",
+      "diff-more": "再顯示 {count} 行",
+      "status-pending": "尚未開始",
+      "status-in-progress": "進行中",
+      "status-completed": "完成",
+      "status-failed": "失敗"
     },
     "opened-by": "由「{parent}」開啟",
     "git": {

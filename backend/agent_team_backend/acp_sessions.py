@@ -138,6 +138,9 @@ class AcpSession:
     resume_note: str = ""
     # Navide's MCP server was passed on in mcpServers (see _servers_it_takes).
     navide_mcp: bool = False
+    # The agent's modes: {"currentModeId", "availableModes": [{"id", "name"}]},
+    # from its session answer, kept current by current_mode_update. {} = none offered.
+    modes: dict[str, Any] = field(default_factory=dict)
 
     def stderr_tail(self) -> str:
         if self.stderr_path is None:
@@ -171,6 +174,7 @@ class AcpSession:
             "resumed": self.resumed,
             "resume_note": self.resume_note,
             "navide_mcp": self.navide_mcp,
+            "modes": self.modes,
             "agent_info": dict(self.init.agent_info) if self.init else {},
         }
 
@@ -355,6 +359,7 @@ class AcpSessionService:
                 await self._reopen(session, load_session_id, cwd, mcp_servers)
             else:
                 session.acp_session_id = await client.new_session(cwd, mcp_servers)
+            session.modes = dict(client.session_modes.get(session.acp_session_id, {}))
         except AcpStartError as err:
             await self.kill(session_id)
             err.stderr_tail = err.stderr_tail or session.stderr_tail()
@@ -545,6 +550,8 @@ class AcpSessionService:
                 _append_transcript(session, chunk)
             elif kind == "tool_call" and update.get("title"):
                 _append_transcript(session, f"\n[tool] {update.get('title')}\n")
+            elif kind == "current_mode_update" and isinstance(update.get("currentModeId"), str):
+                session.modes = {**session.modes, "currentModeId": update["currentModeId"]}
         await self._emit_event(session, "acp.update", {"update": update})
 
     async def _on_permission(self, session: AcpSession, params: dict[str, Any]) -> str | None:

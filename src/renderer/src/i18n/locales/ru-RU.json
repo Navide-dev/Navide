@@ -563,7 +563,19 @@
       "resume-unsupported": "Этот агент не умеет открывать прежние разговоры, поэтому начат новый.",
       "resume-failed": "Не удалось открыть прежний разговор, поэтому начат новый.",
       "reconnect": "Переподключить",
-      "guard-refused": "Navide Guard отклонил это действие: {title}"
+      "guard-refused": "Navide Guard отклонил это действие: {title}",
+      "plan": "План",
+      "mode": "Режим: {mode}",
+      "mode-changed": "Режим изменён: {mode}",
+      "file-changed": "Изменён",
+      "file-changing": "Изменяется",
+      "file-failed": "Не изменён",
+      "file-new": "новый файл",
+      "diff-more": "Показать ещё {count} строк",
+      "status-pending": "Не начат",
+      "status-in-progress": "Выполняется",
+      "status-completed": "Готово",
+      "status-failed": "Ошибка"
     },
     "opened-by": "Открыт из {parent}",
     "git": {

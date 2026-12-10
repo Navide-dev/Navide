@@ -192,3 +192,13 @@ async def test_resume_with_nothing_recorded_is_a_plain_start(launchable, tmp_pat
         assert window.result("c")["payload"]["session"]["resumed"] == ""
     finally:
         await acp_ws.shutdown()
+
+
+async def test_a_reopened_session_keeps_the_modes_its_load_answer_offered(service, tmp_path) -> None:
+    session = await service.create(
+        pane_id="p1", agent_key="fake", argv=_argv(), cwd=str(tmp_path),
+        env=_env(tmp_path, ACP_FAKE_MODES="1"), load_session_id="s-1",
+    )
+
+    assert session.resumed == "load"
+    assert session.snapshot()["modes"]["currentModeId"] == "default"
