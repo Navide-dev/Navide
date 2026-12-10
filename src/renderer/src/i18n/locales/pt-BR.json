@@ -563,7 +563,23 @@
       "resume-unsupported": "Este agent não consegue reabrir conversas anteriores, então uma nova foi iniciada.",
       "resume-failed": "Não foi possível reabrir a conversa anterior, então uma nova foi iniciada.",
       "reconnect": "Reconectar",
-      "guard-refused": "O Navide Guard recusou esta ação: {title}"
+      "guard-denied": "{why}. Bloqueado.",
+      "guard-ask": "{why}. Confira antes de decidir.",
+      "guard-file": "{why} ({file})",
+      "guard-why": {
+        "secret": "Isto leria uma chave ou senha",
+        "cloud": "Isto excluiria recursos na nuvem",
+        "system": "Isto alteraria o sistema ou um disco",
+        "delete": "Isto excluiria arquivos",
+        "discard": "Isto descartaria alterações não salvas",
+        "push": "Isto enviaria código (push)",
+        "publish": "Isto publicaria um pacote",
+        "run-download": "Isto executaria um programa baixado da internet",
+        "upload": "Isto enviaria arquivos para fora",
+        "settings": "Isto alteraria configurações de ferramentas ou automações",
+        "unclear": "Não está claro o que isto faria",
+        "risky": "Esta ação é arriscada"
+      }
     },
     "opened-by": "Aberto por {parent}",
     "git": {

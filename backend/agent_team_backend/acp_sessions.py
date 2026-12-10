@@ -86,7 +86,7 @@ class _Permission:
     params: dict[str, Any]
     answer: asyncio.Future[str | None]
     # Navide Guard asked for this one: {"action": "ask", "reason"}; None otherwise.
-    guard: dict[str, str] | None = None
+    guard: dict[str, Any] | None = None
 
 
 @dataclass
@@ -554,12 +554,13 @@ class AcpSessionService:
         )
         if verdict.action == "deny":
             await self._emit_event(session, "acp.permission_guarded", {
-                "action": "deny", "reason": verdict.reason, "toolCall": params.get("toolCall"),
+                "action": "deny", "reason": verdict.reason, "rules": list(verdict.rules),
+                "toolCall": params.get("toolCall"),
             })
             return acp_guard.reject_option(params.get("options"))
         request = _Permission(uuid.uuid4().hex, params, asyncio.get_running_loop().create_future())
         if verdict.action == "ask":
-            request.guard = {"action": "ask", "reason": verdict.reason}
+            request.guard = {"action": "ask", "reason": verdict.reason, "rules": list(verdict.rules)}
         session.permissions[request.request_id] = request
         try:
             await self._emit_event(session, "acp.permission", {

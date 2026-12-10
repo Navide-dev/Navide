@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { i18n, useNotify } from '@navide/plugin-ui/foundation'
 import { createMockBackend, flush } from './mockBackend'
-import { useGuard } from '../useGuard'
+import { guardNoticesFromPane, useGuard } from '../useGuard'
 
 function seed(mock: ReturnType<typeof createMockBackend>): void {
   mock.setResponse('guard.status', {
@@ -75,6 +75,27 @@ describe('useGuard', () => {
     expect(messages).toEqual(['Navide Guard blocked an action: rm outside workspace'])
     expect(useNotify().toasts.value[0].type).toBe('error')
     expect(useNotify().toasts.value[0].variant).toBe('security')
+  })
+
+  it('leaves a refusal or question in a pane that words its own notice to that pane', async () => {
+    const mock = createMockBackend('connected')
+    seed(mock)
+    useGuard(mock.backend)
+    await flush()
+    guardNoticesFromPane.add('acp1')
+    try {
+      mock.emit('guard.decision', { pane_id: 'acp1', action: 'deny', level: 'critical', reason: 'touches a credential store: /x/id_rsa', excerpt: '' })
+      mock.emit('guard.decision', { pane_id: 'acp1', action: 'ask', level: 'high', reason: 'git push', excerpt: '' })
+      mock.emit('guard.decision', { pane_id: 'acp1', action: 'error', level: 'normal', reason: 'no decision within 5s', excerpt: '' })
+      mock.emit('guard.decision', { pane_id: 't1', action: 'deny', level: 'critical', reason: 'rm outside workspace', excerpt: '' })
+      await flush()
+    } finally {
+      guardNoticesFromPane.delete('acp1')
+    }
+    expect(useNotify().toasts.value.map((t) => t.message)).toEqual([
+      'Navide Guard could not check an action and let it run: no decision within 5s',
+      'Navide Guard blocked an action: rm outside workspace',
+    ])
   })
 
   it('announces a fail-open (action error) as an error notice', async () => {

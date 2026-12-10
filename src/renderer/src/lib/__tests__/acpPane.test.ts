@@ -5,6 +5,7 @@ import {
   acpMessagingHoldKey,
   acpTerminalStatus,
   applyAcpUpdate,
+  guardNotice,
   permissionFromEvent,
   transcriptText,
   type TranscriptEntry,
@@ -130,5 +131,20 @@ describe('permissionFromEvent', () => {
       options: [{ optionId: 'yes', name: 'Allow once', kind: 'allow_once' }],
     })
     expect(permissionFromEvent({ options: [] })).toBeNull()
+  })
+})
+
+describe('guardNotice', () => {
+  it('names a guarded call by its most serious topic and only the file name it touches', () => {
+    expect(guardNotice(['credential-access'], { locations: [{ path: '/private/tmp/w/id_ed25519' }] }))
+      .toEqual({ topic: 'secret', file: 'id_ed25519' })
+    expect(guardNotice(['git-push', 'credential-exfil'], {})).toEqual({ topic: 'secret', file: '' })
+    expect(guardNotice(['rm-outside-workspace'], { rawInput: { file_path: 'C:\\w\\old.log' } }))
+      .toEqual({ topic: 'delete', file: 'old.log' })
+  })
+
+  it('falls back to a plain warning and drops the file name when it is not one file', () => {
+    expect(guardNotice(['my-own-rule'], { locations: [{ path: '/a/x' }, { path: '/a/y' }] })).toEqual({ topic: 'risky', file: '' })
+    expect(guardNotice(undefined, null)).toEqual({ topic: 'risky', file: '' })
   })
 })

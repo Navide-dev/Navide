@@ -151,3 +151,50 @@ function contentText(content: unknown): string {
   const c = content as Record<string, unknown>
   return c.type === 'text' && typeof c.text === 'string' ? c.text : ''
 }
+
+/** What a guarded call would do, in the words the pane uses for it. */
+export type GuardTopic =
+  | 'secret' | 'cloud' | 'system' | 'delete' | 'discard' | 'push' | 'publish'
+  | 'run-download' | 'upload' | 'settings' | 'unclear' | 'risky'
+
+// Most serious first: a call several rules caught is named by the first topic here.
+const GUARD_TOPICS: readonly GuardTopic[] = [
+  'secret', 'cloud', 'system', 'delete', 'discard', 'push', 'publish', 'run-download', 'upload', 'settings', 'unclear',
+]
+
+const GUARD_RULE_TOPIC: Record<string, GuardTopic> = {
+  'credential-access': 'secret', 'credential-exfil': 'secret', 'credential-path-list': 'secret',
+  'credential-pipe-upload': 'secret', 'dotenv-outside-workspace': 'secret', 'keychain-access': 'secret',
+  'cloud-destroy': 'cloud',
+  sudo: 'system', 'disk-write': 'system', 'disk-format': 'system', dd: 'system',
+  'rm-root-or-home': 'delete', 'rm-workspace-root': 'delete', 'rm-outside-workspace': 'delete',
+  'rm-recursive-in-workspace': 'delete', 'rm-file-outside-workspace': 'delete', 'rm-unresolved-target': 'delete',
+  'git-reset-hard': 'discard', 'git-clean-force': 'discard',
+  'git-push': 'push', 'git-push-force': 'push', 'git-force-push-protected': 'push',
+  'package-publish': 'publish',
+  'pipe-download-to-shell': 'run-download', 'download-then-exec': 'run-download', 'decode-and-exec': 'run-download',
+  'http-upload-file': 'upload',
+  'git-hooks-write': 'settings', 'ci-workflow-write': 'settings', 'agent-config-write': 'settings',
+  'plugin-store-write': 'settings', 'mcp-registry-write': 'settings', 'mcp-process-kill': 'settings',
+  'dynamic-command': 'unclear', eval: 'unclear', 'unbalanced-quotes': 'unclear', 'nesting-too-deep': 'unclear',
+  'interpreter-inline-code': 'unclear', 'stdin-script': 'unclear', 'unknown-script': 'unclear',
+  'dynamic-path': 'unclear', 'dynamic-path-read': 'unclear', 'dynamic-stdin-script': 'unclear',
+  'heredoc-unparsed': 'unclear', 'untokenizable-shape': 'unclear', 'mcp-unknown-mode': 'unclear', 'too-long': 'unclear',
+}
+
+/** The topic of a guarded call (from the rules that decided it) and the one
+ *  file it names, as a bare file name: the notice never shows a full path. */
+export function guardNotice(rules: unknown, toolCall: unknown): { topic: GuardTopic; file: string } {
+  const ids = Array.isArray(rules) ? rules.map(String) : []
+  const found = new Set(ids.map((id) => GUARD_RULE_TOPIC[id]).filter(Boolean))
+  const topic = GUARD_TOPICS.find((t) => found.has(t)) ?? 'risky'
+  const call = toolCall && typeof toolCall === 'object' ? (toolCall as Record<string, unknown>) : {}
+  const raw = call.rawInput && typeof call.rawInput === 'object' ? (call.rawInput as Record<string, unknown>) : {}
+  const paths = [
+    ...(Array.isArray(call.locations) ? call.locations : []).map((l) => (l as Record<string, unknown> | null)?.path),
+    raw.file_path, raw.path,
+  ].filter((p): p is string => typeof p === 'string' && p !== '')
+  const unique = [...new Set(paths)]
+  const file = unique.length === 1 ? (unique[0].split(/[\\/]/).pop() ?? '') : ''
+  return { topic, file }
+}

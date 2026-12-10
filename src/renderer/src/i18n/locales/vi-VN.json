@@ -563,7 +563,23 @@
       "resume-unsupported": "Agent này không mở lại được cuộc trò chuyện trước, nên đã bắt đầu cuộc mới.",
       "resume-failed": "Không mở lại được cuộc trò chuyện trước, nên đã bắt đầu cuộc mới.",
       "reconnect": "Kết nối lại",
-      "guard-refused": "Navide Guard đã từ chối thao tác này: {title}"
+      "guard-denied": "{why}. Đã chặn.",
+      "guard-ask": "{why}. Hãy kiểm tra trước khi quyết định.",
+      "guard-file": "{why} ({file})",
+      "guard-why": {
+        "secret": "Thao tác này sẽ đọc khóa hoặc mật khẩu",
+        "cloud": "Thao tác này sẽ xóa tài nguyên đám mây",
+        "system": "Thao tác này sẽ thay đổi hệ thống hoặc ổ đĩa",
+        "delete": "Thao tác này sẽ xóa tệp",
+        "discard": "Thao tác này sẽ bỏ các thay đổi chưa lưu",
+        "push": "Thao tác này sẽ đẩy mã (push)",
+        "publish": "Thao tác này sẽ phát hành một gói",
+        "run-download": "Thao tác này sẽ chạy chương trình tải từ internet",
+        "upload": "Thao tác này sẽ gửi tệp ra ngoài",
+        "settings": "Thao tác này sẽ thay đổi cài đặt công cụ hoặc tự động hóa",
+        "unclear": "Không rõ thao tác này sẽ làm gì",
+        "risky": "Thao tác này có rủi ro"
+      }
     },
     "opened-by": "Được mở bởi {parent}",
     "git": {

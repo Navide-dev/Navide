@@ -427,27 +427,38 @@ describe('AcpPane', () => {
     expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe('Picked up the earlier conversation.')
   })
 
-  it('shows Navide Guard\'s reason beside a request it asks about, and says when it refused one', async () => {
+  it('says in a short sentence, without the full path, why a call was asked about or refused', async () => {
+    const { useNotify } = await import('@navide/plugin-ui/foundation')
+    for (const t of [...useNotify().toasts.value]) useNotify().dismissToast(t.id)
     const port = new FakePort()
     const { wrapper, pane } = mountPane(port)
     await pane.spawn({ cwd: '/work', agentKey: 'opencode' })
 
     port.emit('acp.permission', {
-      request_id: 'r1', toolCall: { title: 'rm -rf build' },
+      request_id: 'r1', toolCall: { title: 'rm -rf build', kind: 'execute', rawInput: { command: 'rm -rf build' } },
       options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }],
-      guard: { action: 'ask', reason: 'Navide Guard: recursive delete' },
+      guard: { action: 'ask', reason: 'Navide Guard: recursive delete', rules: ['rm-recursive-in-workspace'] },
     })
     port.emit('acp.permission', { request_id: 'r2', toolCall: { title: 'ls' }, options: [{ optionId: 'yes', name: 'Allow' }] })
     await flushPromises()
     const reasons = wrapper.findAll('[data-testid="acp-guard-reason"]')
     expect(reasons).toHaveLength(1)
-    expect(reasons[0].text()).toBe('Navide Guard: recursive delete')
+    expect(reasons[0].text()).toBe('This would delete files. Check it before you decide.')
 
     port.emit('acp.permission_closed', { request_id: 'r1' })
-    port.emit('acp.permission_guarded', { action: 'deny', reason: 'Navide Guard: writes to /etc', toolCall: { title: 'Edit /etc/hosts' } })
+    port.emit('acp.permission_guarded', {
+      action: 'deny', reason: 'Navide Guard: touches a credential store: /private/tmp/w/id_ed25519 — confirm locally',
+      rules: ['credential-access'],
+      toolCall: { title: 'Read /private/tmp/w/id_ed25519', kind: 'read', locations: [{ path: '/private/tmp/w/id_ed25519' }] },
+    })
     await flushPromises()
     expect(wrapper.findAll('[data-testid="acp-guard-reason"]')).toHaveLength(0)
-    expect(wrapper.find('.acp-entry[data-role="notice"]').text()).toContain('Navide Guard refused this action: Edit /etc/hosts')
-    expect(wrapper.find('.acp-entry[data-role="notice"]').text()).toContain('Navide Guard: writes to /etc')
+    const notice = wrapper.find('.acp-entry[data-role="notice"]').text()
+    expect(notice).toBe('This would read a key or password (id_ed25519). Blocked.')
+    expect(notice).not.toContain('/private/tmp')
+    expect(useNotify().toasts.value.map((t) => t.message)).toEqual([
+      'This would delete files. Check it before you decide.',
+      'This would read a key or password (id_ed25519). Blocked.',
+    ])
   })
 })
