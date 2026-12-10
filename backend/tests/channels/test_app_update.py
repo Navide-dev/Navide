@@ -1,0 +1,192 @@
+"""Restart to update from the owner's chat (channels/app_update.py): the update-ready
+notice, who may ask for the install, what other states answer, and the reports after a
+relaunch or a blocked install. Fake adapters, seams and Host; no real bot or updater."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+import agent_team_backend.channels as channels_pkg
+from agent_team_backend import agent_messaging
+from agent_team_backend.channels import app_update, notices
+from agent_team_backend.channels.base import Location
+from agent_team_backend.channels.manager import UPDATE_INSTALL_CALLBACK, _bot_key
+
+from .test_manager import Env, env, fast_timers  # noqa: F401 — pytest fixtures
+
+ME = "7"
+
+
+@pytest.fixture
+def host(env: Env, tmp_path, monkeypatch) -> list[str]:
+    """The owner's direct chat with the main bot, a fake Host and an isolated state file.
+    Returns the install requests the Host received."""
+    env.store.remember_chat("telegram", _bot_key(env.tg), ME, "me", "direct", False, 1)
+    env.store.bind("pane-dm", Location("telegram", "default", ME, "", "me"), verbosity="full")
+    env.fake.agents["pane-dm"] = "claude"
+    monkeypatch.setattr(app_update, "_file", lambda: tmp_path / "app-update.json")
+    monkeypatch.setattr(app_update, "_state", None)
+    monkeypatch.setattr(app_update, "_notified_at", None)
+    monkeypatch.setattr(channels_pkg, "get_manager", lambda: env.m)
+    monkeypatch.setattr(agent_messaging, "list_panes", lambda: [
+        SimpleNamespace(name="build", qualified_name="", busy=True),
+        SimpleNamespace(name="idle-one", qualified_name="", busy=False),
+    ])
+    requests: list[str] = []
+
+    async def request_install() -> dict[str, Any]:
+        requests.append("install")
+        return {"ok": True, "state": {"status": "downloaded"}}
+
+    monkeypatch.setattr(app_update, "request_install", request_install)
+    return requests
+
+
+async def _push(state: dict[str, Any]) -> None:
+    app_update._state = dict(state)
+    await app_update._on_state(app_update._state)
+
+
+def _texts(env: Env) -> list[str]:
+    return [t for _loc, t in env.tg.sent]
+
+
+DOWNLOADED = {"status": "downloaded", "currentVersion": "0.2.55", "availableVersion": "0.2.56"}
+
+
+async def test_a_downloaded_update_is_announced_once_with_a_button(env: Env, host: list[str]) -> None:
+    await _push(DOWNLOADED)
+    await _push(DOWNLOADED)
+    ready = notices.text("zh-TW", "update_ready", version="0.2.56")
+    assert _texts(env).count(ready) == 1
+    assert [(loc.chat_id, t) for loc, t in env.tg.sent if t == ready] == [(ME, ready)]
+    assert env.tg.buttons[ready] == [(notices.text("zh-TW", "update_install_button"), UPDATE_INSTALL_CALLBACK)]
+
+
+async def test_approving_after_the_notice_restarts_and_names_the_busy_panes(env: Env, host: list[str]) -> None:
+    await _push(DOWNLOADED)
+    await env.inbound("核准", chat=ME, thread="", direct=True)
+    assert host == ["install"]
+    assert env.fake.delivered == []
+    reply = _texts(env)[-1]
+    assert notices.text("zh-TW", "update_restarting", version="0.2.56") in reply
+    assert "build" in reply and "idle-one" not in reply
+    assert app_update._read()["report"]["from_version"] == "0.2.55"
+
+
+async def test_approving_without_a_recent_notice_goes_to_the_pane(env: Env, host: list[str]) -> None:
+    app_update._state = dict(DOWNLOADED)  # downloaded, but never announced in this run
+    await env.inbound("核准", chat=ME, thread="", direct=True)
+    assert host == []
+    assert env.fake.delivered[-1][:2] == ("pane-dm", "核准")
+
+
+async def test_approving_after_the_window_closed_goes_to_the_pane(env: Env, host: list[str], monkeypatch) -> None:
+    await _push(DOWNLOADED)
+    monkeypatch.setattr(app_update, "APPROVAL_WINDOW_S", -1)
+    await env.inbound("核准", chat=ME, thread="", direct=True)
+    assert host == []
+    assert env.fake.delivered[-1][:2] == ("pane-dm", "核准")
+
+
+async def test_only_the_owners_direct_chat_can_ask(env: Env, host: list[str]) -> None:
+    await _push(DOWNLOADED)
+    # The fixture's group topic, bound to pane-1: not the owner's direct chat.
+    await env.inbound("/update")
+    await env.inbound("", callback=UPDATE_INSTALL_CALLBACK)
+    await env.inbound("核准")
+    assert host == []
+    assert [d[1] for d in env.fake.delivered] == ["/update", "核准"]
+
+
+async def test_the_button_restarts_from_the_owners_chat(env: Env, host: list[str]) -> None:
+    await _push(DOWNLOADED)
+    await env.inbound("", chat=ME, thread="", direct=True, callback=UPDATE_INSTALL_CALLBACK)
+    assert host == ["install"]
+
+
+@pytest.mark.parametrize(("state", "key", "version"), [
+    ({"status": "downloading", "currentVersion": "0.2.55", "availableVersion": "0.2.56"}, "update_downloading", "0.2.56"),
+    ({"status": "not-available", "currentVersion": "0.2.55"}, "update_none", "0.2.55"),
+    ({"status": "available", "currentVersion": "0.2.55", "availableVersion": "0.3.0"}, "update_available", "0.3.0"),
+    ({"status": "unsupported", "currentVersion": "0.2.55"}, "update_unsupported", "0.2.55"),
+])
+async def test_update_says_where_things_stand_when_nothing_is_ready(
+        env: Env, host: list[str], state: dict[str, Any], key: str, version: str) -> None:
+    await _push(state)
+    await env.inbound("/update", chat=ME, thread="", direct=True)
+    assert host == []
+    assert _texts(env)[-1] == notices.text("zh-TW", key, version=version)
+
+
+async def test_update_without_a_connected_window_says_so(env: Env, host: list[str]) -> None:
+    await env.inbound("/update", chat=ME, thread="", direct=True)
+    assert host == [] and _texts(env)[-1] == notices.text("zh-TW", "update_no_app")
+
+
+async def test_a_refused_install_is_reported_and_forgotten(env: Env, host: list[str], monkeypatch) -> None:
+    async def refused() -> dict[str, Any]:
+        return {"ok": False, "error": "no-host"}
+
+    monkeypatch.setattr(app_update, "request_install", refused)
+    await _push(DOWNLOADED)
+    await env.inbound("/update", chat=ME, thread="", direct=True)
+    assert _texts(env)[-1] == notices.text("zh-TW", "update_no_app")
+    assert "report" not in app_update._read()
+
+
+async def test_the_relaunched_app_reports_the_new_version_once(env: Env, host: list[str]) -> None:
+    app_update.remember_request("0.2.55")
+    await _push({"status": "not-available", "currentVersion": "0.2.56"})
+    await _push({"status": "not-available", "currentVersion": "0.2.56"})
+    done = notices.text("zh-TW", "update_done", version="0.2.56")
+    assert _texts(env).count(done) == 1
+    assert "report" not in app_update._read()
+
+
+async def test_a_reconnect_before_the_relaunch_reports_nothing(env: Env, host: list[str]) -> None:
+    app_update.remember_request("0.2.55")
+    await _push({"status": "installing", "currentVersion": "0.2.55", "availableVersion": "0.2.56"})
+    assert all("0.2.56" not in t for t in _texts(env))
+    assert app_update._read()["report"]["from_version"] == "0.2.55"
+
+
+class _Session:
+    def __init__(self, authenticated: bool) -> None:
+        self.host_authenticated = authenticated
+        self.sent: list[dict[str, Any]] = []
+
+    async def send_json(self, data: dict[str, Any]) -> None:
+        self.sent.append(data)
+
+
+async def test_a_blocked_install_names_the_windows(env: Env, host: list[str]) -> None:
+    app_update.remember_request("0.2.55")
+    await app_update.handle_abandoned(_Session(True), "1", app_update.ABANDONED_TYPE, {"windows": ["Plans"]})
+    assert _texts(env)[-1] == notices.text("zh-TW", "update_blocked", windows="Plans")
+    assert "report" not in app_update._read()
+
+
+async def test_a_blocked_install_not_asked_for_from_a_chat_stays_quiet(env: Env, host: list[str]) -> None:
+    before = len(env.tg.sent)
+    await app_update.handle_abandoned(_Session(True), "1", app_update.ABANDONED_TYPE, {"windows": ["Plans"]})
+    assert len(env.tg.sent) == before
+
+
+async def test_only_the_host_session_may_push(env: Env, host: list[str]) -> None:
+    session = _Session(False)
+    await app_update.handle_state(session, "1", app_update.STATE_TYPE, DOWNLOADED)
+    await app_update.handle_abandoned(session, "2", app_update.ABANDONED_TYPE, {"windows": []})
+    assert app_update.current_state() is None
+    assert all(m.get("error") for m in session.sent)
+
+
+def test_every_language_has_the_update_texts() -> None:
+    keys = [k for k in notices.STRINGS["zh-TW"] if k.startswith("update_")]
+    assert len(keys) == 14
+    for lang, strings in notices.STRINGS.items():
+        assert all(strings.get(k) for k in keys), lang
+    assert set(app_update.APPROVE_WORDS) == set(notices.STRINGS)

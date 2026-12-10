@@ -703,12 +703,6 @@
       "location-tab": "タブ：{name}",
       "location-workspace": "プロジェクト：{name}",
       "loop-tooltip": "ループ — 設定済みのループ用プロンプトをこのペインに送信します",
-      "more-menu": {
-        "label": "ペインのその他の操作",
-        "loop": "ループを開始",
-        "readback": "読み上げ",
-        "mute": "通知をミュート中"
-      },
       "skill-cast-failed": "スキル「{name}」をこのペインに送信できませんでした",
       "skill-cast-busy": "ループが次のプロンプトを送信中です。少し待ってから「{name}」をもう一度使用してください",
       "loop-start-failed": "「{name}」でこのペインのループを開始できませんでした",

@@ -703,12 +703,6 @@
       "location-tab": "Tab: {name}",
       "location-workspace": "Project: {name}",
       "loop-tooltip": "Loop — send the configured loop prompt to this pane",
-      "more-menu": {
-        "label": "More pane controls",
-        "loop": "Start loop",
-        "readback": "Read aloud",
-        "mute": "Notifications muted"
-      },
       "skill-cast-failed": "Could not send the skill \"{name}\" to this pane",
       "skill-cast-busy": "The loop is sending its next prompt — cast \"{name}\" again in a moment",
       "loop-start-failed": "Could not start the loop with \"{name}\" in this pane",

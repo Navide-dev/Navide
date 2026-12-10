@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from . import account_menu, cli_menu, held, inbound, media, model_menu, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
+from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from .mirror import (
@@ -84,6 +84,10 @@ RESOURCE_RECLAIM_CALLBACK = "nv4:res-reclaim"
 # A CLI account's sign-in notice's button (identity_notice): ask the Navide window to open that
 # account's sign-in. Pressed only; "<prefix><agent>:<profile id>".
 RELOGIN_CALLBACK_PREFIX = "nv4:relogin:"
+# The update-downloaded notice's button (app_update): restart to update. Owner chats only,
+# like the reclaim button; /update is its typed form.
+UPDATE_INSTALL_CALLBACK = "nv4:update"
+UPDATE_WORDS = {"/update"}
 # The queue-full notice's two buttons: switch the pane to an account with quota left
 # (the quota failover's own ranking) so what is queued goes out, or show the pane.
 QUEUE_SWITCH_CALLBACK = "nv4:qswitch"
@@ -2638,6 +2642,12 @@ class ChannelManager:
             if self._from_owner_chat(msg):
                 await self._relogin_press(msg, msg.callback_data[len(RELOGIN_CALLBACK_PREFIX):])
             return
+        if msg.callback_data == UPDATE_INSTALL_CALLBACK:
+            self._not_to_pane(msg, "an update-now button")
+            # Sent to the main bot's direct chats only, like the reclaim button.
+            if self._from_owner_chat(msg):
+                await self._update_install(msg)
+            return
         if msg.callback_data == UNLINK_KEEP_CALLBACK:
             self._not_to_pane(msg, "an unlink kept")
             await self._reply(msg, wake.text(prompt_skills.language(await self._ui_settings()), "unlink_kept"))
@@ -2681,6 +2691,12 @@ class ChannelManager:
         plugin_cmd = plugin_cmds.parse_command(msg.text, self._identity(msg))
         if plugin_cmd is not None and await self._plugin_command(msg, *plugin_cmd):
             self._not_to_pane(msg, "a plugin command")
+            return
+        if not msg.callback_data and self._from_owner_chat(msg) and (
+                _command_word(msg.text) in UPDATE_WORDS
+                or app_update.is_approval(msg.text, await self._lang())):
+            self._not_to_pane(msg, "a restart-to-update request")
+            await self._update_install(msg)
             return
         shipped_arg = shipped_cmds.parse_command(msg.text, self._identity(msg))
         if shipped_arg is not None and await self._shipped_command(msg, shipped_arg):
@@ -5233,6 +5249,57 @@ class ChannelManager:
         opened = await identity_notice.request_sign_in(agent, profile_id) if agent and profile_id else False
         await self._reply(msg, quick_menu.text(
             lang, "identity_relogin_started" if opened else "identity_relogin_no_window"))
+
+    async def notify_update_ready(self, version: str) -> None:
+        """The main bot's direct chats: an update is downloaded, with a button that
+        restarts to install it (app_update). A notice about no one pane: _owner_chats."""
+        lang = await self._lang()
+        buttons = [(notices.text(lang, "update_install_button"), UPDATE_INSTALL_CALLBACK)]
+        for b in self._owner_chats():
+            try:
+                await self.mirror.send(b.location(), notices.text(lang, "update_ready", version=version),
+                                       buttons=buttons)
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: an update notice to %s failed: %s", b.platform, exc)
+
+    async def notify_update_blocked(self, windows: list[str]) -> None:
+        """The install asked for from a chat did not take the app down."""
+        await self.notify_owner("update_blocked", windows=", ".join(windows) or "Navide")
+
+    async def _update_install(self, msg: InboundMessage) -> None:
+        """Restart to update when an update is downloaded; otherwise say where it stands."""
+        from .. import agent_messaging
+
+        lang = await self._lang()
+        state = app_update.current_state()
+        if state is None:
+            await self._reply(msg, notices.text(lang, "update_no_app"))
+            return
+        status = state.get("status")
+        current = str(state.get("currentVersion") or "")
+        available = str(state.get("availableVersion") or "")
+        if status != "downloaded":
+            key = {"checking": "update_checking", "available": "update_available",
+                   "downloading": "update_downloading", "installing": "update_installing",
+                   "error": "update_error", "unsupported": "update_unsupported"}.get(str(status), "update_none")
+            await self._reply(msg, notices.text(lang, key, version=available or current))
+            return
+        busy = [p.qualified_name or p.name for p in agent_messaging.list_panes() if p.busy]
+        text = notices.text(lang, "update_restarting", version=available)
+        if busy:
+            text += "\n" + notices.text(lang, "update_restarting_busy", panes=", ".join(busy))
+        await self._reply(msg, redact.redact_text(text))
+        app_update.remember_request(current)
+        result = await app_update.request_install()
+        if result.get("ok"):
+            return
+        app_update.forget_request()
+        if result.get("error") == "no-host":
+            await self._reply(msg, notices.text(lang, "update_no_app"))
+            return
+        after = result.get("state") if isinstance(result.get("state"), dict) else {}
+        key = "update_installing" if after.get("status") == "installing" else "update_error"
+        await self._reply(msg, notices.text(lang, key))
 
     async def _resource_reclaim_press(self, msg: InboundMessage) -> None:
         from .. import resource_monitor

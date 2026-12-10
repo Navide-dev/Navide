@@ -140,7 +140,8 @@ import { registerStorageIpc } from './storage-ipc'
 import { interfaceScalePolicy, lockPageZoom } from './web-contents-zoom'
 import { createUiZoomStore, initialUiScaleFrom, type UiZoomStore } from './ui-zoom-store'
 import { installContextMenu, registerTerminalContextMenu } from './context-menu'
-import { holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, releaseQuitInstallForSwitch, updateStagedForQuit } from './updater'
+import { getUpdaterState, holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, installUpdate, onUpdaterStateChanged, releaseQuitInstallForSwitch, updateStagedForQuit } from './updater'
+import { APP_UPDATE_INSTALL_ABANDONED, APP_UPDATE_STATE, appUpdateStatePayload } from './app-update-host'
 import { registerVersionSwitchIpc } from './version-switch/ipc'
 import { withDeadline } from './deadline'
 import { MAX_RESTORE_ATTEMPTS, onScreenBounds, WindowRegistry, type AuxWindowEntry, type AuxWindowKind, type WindowBounds, type WindowEntry } from './window-registry'
@@ -7012,8 +7013,16 @@ app.whenReady().then(async () => {
     // running, so this run is not a clean exit after all.
     // quitAndInstall's before-quit marked the windows prepared; the app is
     // still running, so un-mark that too or windows stop ending their panels.
-    onInstallAbandoned: () => { warnMain('[main] update install abandoned; the app keeps running'); quitConfirmed = false; dockQuitInProgress = false; quittingWindowsPrepared = false; windowRegistry.clearCleanExit() },
+    onInstallAbandoned: () => {
+      warnMain('[main] update install abandoned; the app keeps running'); quitConfirmed = false; dockQuitInProgress = false; quittingWindowsPrepared = false; windowRegistry.clearCleanExit()
+      // Tell the owner's chat which windows kept the app open, if it asked for the install.
+      const windows = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).map((w) => w.getTitle())
+      frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_INSTALL_ABANDONED, { windows })
+    },
   })
+  // Restart to update from the owner's chat: the backend hears every state change.
+  frontendPluginManager.setAppUpdateHost({ getState: getUpdaterState, install: installUpdate })
+  onUpdaterStateChanged((state) => frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(state)))
   // Install another version / reattach data: both quit so a post-quit script
   // can replace the app or move data, and the user already agreed to that.
   registerVersionSwitchIpc({
