@@ -306,6 +306,29 @@ export function bindBackendDisabledBuiltins(
   return env
 }
 
+/** The env var that tells a starting backend the OS language, so bot and
+ *  channel text follow it while the user has not picked one. */
+export const SYSTEM_LOCALE_ENV = 'NAVIDE_SYSTEM_LOCALE'
+
+/** Set (or, with no system language, remove) the system language in a spawn env. */
+export function bindBackendSystemLocale(
+  base: NodeJS.ProcessEnv,
+  locale: string | null,
+): NodeJS.ProcessEnv {
+  const env = { ...base }
+  if (locale) env[SYSTEM_LOCALE_ENV] = locale
+  else delete env[SYSTEM_LOCALE_ENV]
+  return env
+}
+
+function systemLocaleAtSpawn(): string | null {
+  try {
+    return app.getLocale() || null
+  } catch {
+    return process.env.LANG ?? null
+  }
+}
+
 export function bindBackendPluginActivationCatalog(
   base: NodeJS.ProcessEnv,
   catalog: BackendPluginActivationCatalogFile
@@ -382,9 +405,12 @@ export async function startBackend(
       join(app.getPath('userData'), 'plugins', '.navide-backend-activation.json'),
       { schemaVersion: 1, packages: [] }
     )
-  const env = bindBackendDisabledBuiltins(
-    bindBackendPluginActivationCatalog(process.env, catalog),
-    disabledBuiltinPluginsAtSpawn(),
+  const env = bindBackendSystemLocale(
+    bindBackendDisabledBuiltins(
+      bindBackendPluginActivationCatalog(process.env, catalog),
+      disabledBuiltinPluginsAtSpawn(),
+    ),
+    systemLocaleAtSpawn(),
   )
   // The host token goes over stdin (handConfirmKey), never here: `ps -E` reads
   // a spawn env. Dropped too in case a launcher left one in ours.
