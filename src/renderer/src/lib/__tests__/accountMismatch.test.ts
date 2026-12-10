@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { matchAwaitingInput } from '../cliAwaitingInput'
 import {
+  ACCOUNT_MISMATCH_SELF_ANSWER_MS,
   answerAccountMismatch,
+  answeringAccountMismatchItself,
   COPY_ON_ACCOUNT_MISMATCH_KEY,
   copyOnAccountMismatch,
   copySessionToCurrentLogin,
@@ -158,6 +160,28 @@ describe('copyOnAccountMismatch', () => {
     expect(copyOnAccountMismatch()).toBe(true)
     localStorage.setItem(COPY_ON_ACCOUNT_MISMATCH_KEY, 'false')
     expect(copyOnAccountMismatch()).toBe(false)
+  })
+})
+
+// 12-11: every pane a switch restarted pinged the chat "needs a confirmation"
+// while Navide was still copying its session, seconds before it went on.
+describe('answeringAccountMismatchItself', () => {
+  const base = { copyAllowed: true, tries: 0, maxTries: 5, since: 1_000, now: 1_000 }
+
+  it('holds while copying is allowed and answers are left', () => {
+    expect(answeringAccountMismatchItself(base)).toBe(true)
+    expect(answeringAccountMismatchItself({ ...base, tries: 4 })).toBe(true)
+  })
+
+  it('lets go once every answer has been tried, or copying is off', () => {
+    expect(answeringAccountMismatchItself({ ...base, tries: 5 })).toBe(false)
+    expect(answeringAccountMismatchItself({ ...base, copyAllowed: false })).toBe(false)
+  })
+
+  it('lets go after the ceiling even when no answer counted (the keys kept timing out)', () => {
+    const late = base.since + ACCOUNT_MISMATCH_SELF_ANSWER_MS
+    expect(answeringAccountMismatchItself({ ...base, now: late - 1 })).toBe(true)
+    expect(answeringAccountMismatchItself({ ...base, now: late })).toBe(false)
   })
 })
 

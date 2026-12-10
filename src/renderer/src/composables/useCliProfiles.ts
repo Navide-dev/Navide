@@ -893,18 +893,9 @@ export function createCliAccountSwitchHandler(
       )
     }
     if (first.ok || first.code !== 'PANES_RUNNING') return afterSwitch(agentKey, first)
-    const t = i18n.global.t
-    const confirmed = unattended ? await unattended.restartRunning(first.count ?? 0) : await caps.confirm(
-      t('cli-account.switch-restart-confirm-body', {
-        count: first.count ?? 0,
-        agent: caps.agentLabel(agentKey),
-      }),
-      {
-        title: t('cli-account.switch-restart-confirm-title'),
-        confirmText: t('cli-account.switch-restart-confirm-confirm'),
-        cancelText: t('cli-account.switch-restart-confirm-cancel'),
-      },
-    )
+    // A click asks nothing (12-11): no working pane is cut off any more —
+    // restartAgentPanes queues it until its turn ends.
+    const confirmed = unattended ? await unattended.restartRunning(first.count ?? 0) : true
     if (!confirmed) return { ok: false, code: 'PANES_RUNNING' }
     return afterSwitch(agentKey, await api.setDefault(agentKey, profileId, {
       force: true,

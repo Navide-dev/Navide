@@ -248,6 +248,26 @@ export async function copySessionToCurrentLogin(deps: CopySessionDeps): Promise<
   return false
 }
 
+/** How long Navide keeps answering one dialog itself, however many of its
+ *  answers never reached the CLI (keys that timed out are not counted). */
+export const ACCOUNT_MISMATCH_SELF_ANSWER_MS = 3 * 60_000
+
+/** Whether the dialog on a pane is still Navide's to answer: copying is on,
+ *  answers are left, and it has not been up past the ceiling. Until then it
+ *  is not a wait for the user, and nobody is told it is one. */
+export function answeringAccountMismatchItself(input: {
+  copyAllowed: boolean
+  /** Answers that reached the CLI and did not take. */
+  tries: number
+  maxTries: number
+  /** When the dialog was first seen. */
+  since: number
+  now: number
+}): boolean {
+  return input.copyAllowed && input.tries < input.maxTries
+    && input.now - input.since < ACCOUNT_MISMATCH_SELF_ANSWER_MS
+}
+
 /** Whether Navide answers the dialog itself with "Copy to … and continue".
  *  The copy shares the conversation, files Claude read included, with the
  *  login the pane runs on now; the user chose that it does (12-08 18:06), and

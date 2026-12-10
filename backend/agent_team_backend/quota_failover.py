@@ -2627,8 +2627,15 @@ class QuotaFailoverService:
                     if (p["paneId"] or p["termId"]) not in tx.overridden_panes
                 ]
                 known = {p["termId"] for p in tx.panes.values()}
-                if any(p["termId"] not in known for p in live):
-                    self._fail(tx, incident, "cancelled", "new-pane-during-prepare", now)
+                spawned = [p for p in live if p["termId"] not in known]
+                if spawned:
+                    # A pane opened (or rebuilt) after the prepare joins the
+                    # queue rather than cancelling the switch (12-11): it is
+                    # parked like a busy pane and asked once it is free, so
+                    # nothing crosses the commit boundary unasked.
+                    for p in spawned:
+                        tx.panes[p["paneId"] or p["termId"]] = dict(p)
+                    self._park_busy(tx, incident, spawned, now)
                     return
                 if self._scope_unknown_panes(live):
                     self._fail(tx, incident, "cancelled", "pane-scope-unknown", now)
