@@ -130,6 +130,8 @@ export function usePluginInstallFlow() {
   ): Promise<void> {
     const plugins = api()
     if (!plugins) return
+    // An error from an earlier attempt must not outlive one that succeeds.
+    error.value = ''
     const pendingSource = pendingConfirm.value?.prepared.id === id ? pendingConfirm.value.prepared.source : undefined
     const local = pendingSource === 'local-unsigned'
     const replace = replaceConfirmed.value
@@ -331,7 +333,8 @@ export function usePluginInstallFlow() {
   /** D7: the user agreed to replace the installed package of this id. */
   async function confirmReplace(reattach = false): Promise<void> {
     const pending = pendingConfirm.value
-    if (!pending) return
+    // An approval already committing is not sent again (a second click).
+    if (!pending || busy.value) return
     replaceConfirmed.value = true
     reattachBackendData.value = reattach === true && pending.prepared.reattachableBackendData !== undefined
     const prepared = pending.prepared
@@ -354,7 +357,7 @@ export function usePluginInstallFlow() {
   }
 
   async function confirmPublisher(): Promise<void> {
-    if (!pendingConfirm.value) return
+    if (!pendingConfirm.value || busy.value) return
     publisherConfirmed.value = true
     if (
       pendingConfirm.value.prepared.requiresRiskConfirmation ??
@@ -395,7 +398,7 @@ export function usePluginInstallFlow() {
   }
 
   async function confirmRisk(): Promise<void> {
-    if (!pendingConfirm.value) return
+    if (!pendingConfirm.value || busy.value) return
     if (pendingConfirm.value.rollbackFrom !== undefined) {
       const id = pendingConfirm.value.prepared.id
       busy.value = true

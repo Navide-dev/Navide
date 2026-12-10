@@ -208,6 +208,46 @@ describe('PluginAgentRequestDialog (B2)', () => {
     expect(wrapper.find('[data-testid="plugin-request-dismiss"]').exists()).toBe(true)
   })
 
+  it('a file request approved twice in a row installs once and is recorded as completed', async () => {
+    const target = {
+      id: 'acme.indexer', namespace: 'acme', name: 'indexer', version: '1.2.0', fromVersion: null,
+      path: '/x.vsix', digest: 'ab'.repeat(32), stagingId: 'cd'.repeat(16), packageKind: 'file' as const,
+    }
+    const file = request({ kind: 'plugin-install-file' as PluginAgentRequest['kind'], target })
+    plugins.prepareAgentFileInstall = vi.fn(async () => ({
+      id: 'acme.indexer', version: '1.2.0', trustTier: 'unsigned', sensitive: [], containsBackendExecutable: false,
+      requiresConfirmation: true, publisherId: 'acme', requiresPublisherTrust: false, requiresRiskConfirmation: true,
+      disclosure: null, scan: null, registry: null, source: 'local-unsigned', digest: 'ab'.repeat(32),
+    }))
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    plugins.commitLocalInstall = vi.fn(async () => {
+      await gate
+      return {}
+    })
+    plugins.listInstalled = vi.fn(async () => (plugins.commitLocalInstall.mock.calls.length > 0
+      ? [{ id: 'acme.indexer', packageVersion: '1.2.0', source: 'local-unsigned' }]
+      : []))
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [file] })
+    mock.setResponse('plugins.agent_request.decide', { approval: { ...file, status: 'applying' } })
+    mock.setResponse('plugins.agent_request.finish', { approval: { ...file, status: 'completed' } })
+    wrapper = await open(mock)
+    await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('.ext-local-ack-input').setValue(true)
+    const approve = wrapper.find('.ext-confirm-risk')
+    await approve.trigger('click')
+    await flushPromises()
+    expect(approve.attributes('disabled')).toBeDefined()
+    await approve.trigger('click')
+    release()
+    await flushPromises()
+    expect(plugins.commitLocalInstall).toHaveBeenCalledTimes(1)
+    const finish = mock.sent.find((s) => s.type === 'plugins.agent_request.finish')
+    expect(finish?.payload).toMatchObject({ status: 'completed' })
+  })
+
   it('MED-5: rejecting a file request deletes its staged copy at once', async () => {
     plugins.discardAgentStaged = vi.fn(async () => undefined)
     const file = request({

@@ -43,6 +43,27 @@ describe('MarketplaceDeveloperPanel', () => {
     return w
   }
 
+  it('shows a spinner and a short processing label on Submit while the application is sent', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const submitApplication = vi.fn(async () => { await gate; return { ok: true, status: 200, body: {} } })
+    ;(window as unknown as { agentTeam: unknown }).agentTeam = { developer: { state: vi.fn(async () => state), submitApplication } }
+    showMarketplaceForm({ form: 'developer-application', origin: 'user', prefill: {}, requester: null, request: null } as never)
+    wrapper = mount(MarketplaceDeveloperPanel, { props: { backend: createMockBackend('connected').backend }, global: { plugins: [i18n] } })
+    await flushPromises()
+    const submit = () => wrapper!.findAll('button').find((b) =>
+      b.text() === i18n.global.t('marketplace-developer.form.submit') || b.find('.dev-busy-spinner').exists())!
+    expect(submit().find('.dev-busy-spinner').exists()).toBe(false)
+    await submit().trigger('click')
+    await flushPromises()
+    expect(submit().find('.dev-busy-spinner').exists()).toBe(true)
+    expect(submit().text()).toBe(i18n.global.t('label.processing'))
+    expect(submit().attributes('disabled')).toBeDefined()
+    release()
+    await flushPromises()
+    expect(wrapper.find('.dev-busy-spinner').exists()).toBe(false)
+  })
+
   it("says so on an agent's form when the pane has external influence (S8-M1)", async () => {
     wrapper = await open({ paneId: 'p', paneName: 'helper', workspace: null, callerKind: 'pane', tainted: true })
     const line = wrapper.find('[data-testid="developer-form-tainted"]')

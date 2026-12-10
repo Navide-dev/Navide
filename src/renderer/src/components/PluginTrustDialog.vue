@@ -12,7 +12,8 @@ import PluginDisclosureDiff from './PluginDisclosureDiff.vue'
 import PluginAgentToolsList from './PluginAgentToolsList.vue'
 import PluginSourceBadge from './PluginSourceBadge.vue'
 
-const props = defineProps<{ pending: PendingInstall; step: InstallStep | null }>()
+// `busy`: an approval is being carried out; approving again is not offered.
+const props = defineProps<{ pending: PendingInstall; step: InstallStep | null; busy?: boolean }>()
 const emit = defineEmits<{ confirmReplace: [reattach: boolean]; confirmPublisher: []; confirmRisk: []; cancel: [] }>()
 
 // Card K3: a package picked from a file has no Registry review or signature.
@@ -278,26 +279,29 @@ function capabilityHint(cap: string): string {
         <button
           v-if="step === 'replace'"
           class="ext-confirm-replace nv-btn nv-btn--primary"
-          :disabled="pending.needsFileAgain"
+          :disabled="busy || pending.needsFileAgain"
           @click="$emit('confirmReplace', reattach)"
         >
-          {{ $t('settings.extensions.localInstall.confirmReplace') }}
+          <template v-if="busy"><span class="ext-busy-spinner" aria-hidden="true"></span>{{ $t('label.processing') }}</template>
+          <template v-else>{{ $t('settings.extensions.localInstall.confirmReplace') }}</template>
         </button>
         <button
           v-else-if="step === 'publisher'"
           class="ext-confirm-publisher nv-btn nv-btn--primary"
-          :disabled="pending.needsFileAgain"
+          :disabled="busy || pending.needsFileAgain"
           @click="$emit('confirmPublisher')"
         >
-          {{ $t('settings.extensions.trust.confirmPublisher') }}
+          <template v-if="busy"><span class="ext-busy-spinner" aria-hidden="true"></span>{{ $t('label.processing') }}</template>
+          <template v-else>{{ $t('settings.extensions.trust.confirmPublisher') }}</template>
         </button>
         <button
           v-else
           class="ext-confirm-risk nv-btn nv-btn--primary"
-          :disabled="(local && !acknowledged) || pending.needsFileAgain"
+          :disabled="busy || (local && !acknowledged) || pending.needsFileAgain"
           @click="$emit('confirmRisk')"
         >
-          {{ $t('settings.extensions.trust.confirmInstall') }}
+          <template v-if="busy"><span class="ext-busy-spinner" aria-hidden="true"></span>{{ $t('label.processing') }}</template>
+          <template v-else>{{ $t('settings.extensions.trust.confirmInstall') }}</template>
         </button>
       </div>
     </div>
@@ -305,6 +309,24 @@ function capabilityHint(cap: string): string {
 </template>
 
 <style scoped>
+.ext-busy-spinner {
+  width: 11px;
+  height: 11px;
+  border: 1.6px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ext-busy-spin 0.8s linear infinite;
+}
+@keyframes ext-busy-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ext-busy-spinner {
+    animation: none;
+    border-right-color: currentColor;
+    opacity: 0.6;
+  }
+}
 .ext-trust-error {
   margin: 0 0 8px;
   color: var(--danger-fg);

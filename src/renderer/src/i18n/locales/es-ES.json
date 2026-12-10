@@ -8673,6 +8673,7 @@
     "backend-pill-title-no-url": "Estado del backend: {state}",
     "backend-popover-title": "Backend",
     "backend-working": "trabajando…",
+    "processing": "Procesando…",
     "backend-restart": "Reiniciar",
     "backend-start": "Iniciar",
     "backend-stop": "Detener",

@@ -604,7 +604,10 @@ onMounted(() => {
           <input v-else :id="`dev-app-${field}`" v-model="appFields[field] as string" class="nv-input" type="text" />
         </div>
         <div class="dev-actions">
-          <button class="nv-btn nv-btn--primary" :disabled="busy !== null" @click="submitApplication">{{ $t('marketplace-developer.form.submit') }}</button>
+          <button class="nv-btn nv-btn--primary" :disabled="busy !== null" @click="submitApplication">
+            <template v-if="busy === 'submit'"><span class="dev-busy-spinner" aria-hidden="true"></span>{{ $t('label.processing') }}</template>
+            <template v-else>{{ $t('marketplace-developer.form.submit') }}</template>
+          </button>
           <button class="nv-btn nv-btn--ghost" :disabled="busy !== null" @click="discardForm">{{ $t('marketplace-developer.form.cancel') }}</button>
         </div>
       </template>
@@ -702,6 +705,24 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.dev-busy-spinner {
+  width: 11px;
+  height: 11px;
+  border: 1.6px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: dev-busy-spin 0.8s linear infinite;
+}
+@keyframes dev-busy-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dev-busy-spinner {
+    animation: none;
+    border-right-color: currentColor;
+    opacity: 0.6;
+  }
+}
 .dev-panel { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4) var(--space-5); }
 .dev-section { display: flex; flex-direction: column; gap: var(--space-2); }
 .dev-form { border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: var(--space-4); background: var(--bg-subtle); }

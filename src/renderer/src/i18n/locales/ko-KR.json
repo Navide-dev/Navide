@@ -8673,6 +8673,7 @@
     "backend-pill-title-no-url": "백엔드: {state}",
     "backend-popover-title": "백엔드",
     "backend-working": "작업하는 중…",
+    "processing": "처리 중…",
     "backend-restart": "다시 시작",
     "backend-start": "시작",
     "backend-stop": "중지",

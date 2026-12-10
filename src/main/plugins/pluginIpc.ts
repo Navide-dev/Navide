@@ -1941,6 +1941,15 @@ export function registerPluginIpc(
     // A folder is checked as Developer Mode loads it (K4), in place.
     const report = folder ? developerFolderReport(path) : await validateLocalBytes(path, bytes!, signature, deps)
     if (!report.valid) return report
+    // A request for a version already installed could only fail once approved.
+    if (!folder && report.id && report.version && report.target &&
+      localVersionAlreadyInstalled({ id: report.id, version: report.version, localTarget: report.target }, pluginsRoot)) {
+      return {
+        ...report,
+        valid: false,
+        errors: [`${report.id}@${report.version} is already installed; raise the version to install a changed package`],
+      }
+    }
     const { id: stagingId } = agentStaging().stage(
       folder ? null : bytes,
       folder ? { kind: 'folder', path } : { kind: 'file', signature },

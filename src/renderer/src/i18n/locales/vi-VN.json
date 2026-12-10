@@ -8673,6 +8673,7 @@
     "backend-pill-title-no-url": "Trạng thái backend: {state}",
     "backend-popover-title": "Backend",
     "backend-working": "đang xử lý…",
+    "processing": "Đang xử lý…",
     "backend-restart": "Khởi động lại",
     "backend-start": "Khởi động",
     "backend-stop": "Dừng",
