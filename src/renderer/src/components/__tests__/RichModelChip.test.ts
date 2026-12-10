@@ -33,7 +33,7 @@ function mountChip(options: Record<string, unknown>, status = 'idle', answer: Re
   }))
   const bridge = { paneId: 'p1', agentKey: ref(String(options.agent_key)), displayStatus } as unknown as PaneInputBridge
   wrapper = mount(RichModelChip, {
-    global: { plugins: [i18n], provide: { [paneInputKey as symbol]: bridge, [paneSendKey as symbol]: send } },
+    global: { plugins: [i18n], stubs: { teleport: true }, provide: { [paneInputKey as symbol]: bridge, [paneSendKey as symbol]: send } },
     attachTo: document.body,
   })
   return { w: wrapper, send, displayStatus }
@@ -42,6 +42,14 @@ function mountChip(options: Record<string, unknown>, status = 'idle', answer: Re
 const chip = (w: VueWrapper) => w.find('[data-testid="rich-model-chip"]')
 
 describe('RichModelChip', () => {
+  it('checks the Default row of a claude pane opened on no model', async () => {
+    const { w } = mountChip({ ...CLAUDE, model: '' })
+    await flushPromises()
+    expect(chip(w).text()).toContain('Default model')
+    await chip(w).trigger('click')
+    expect(w.findAll('[data-testid="rich-model-item"]')[0].attributes('aria-checked')).toBe('true')
+  })
+
   it('names the current model and switches to a picked one with the chosen effort', async () => {
     const { w, send } = mountChip(CLAUDE)
     await flushPromises()
@@ -50,9 +58,9 @@ describe('RichModelChip', () => {
     await chip(w).trigger('click')
     expect(chip(w).attributes('aria-expanded')).toBe('true')
     const items = w.findAll('[data-testid="rich-model-item"]')
-    expect(items.map((i) => i.text())).toEqual(['Opus', '✓Sonnet'])
+    expect(items.map((i) => i.text())).toEqual(['Default model', 'Opus', '✓Sonnet'])
     await w.findAll('[data-testid="rich-model-effort"]')[2].trigger('click')
-    await items[0].trigger('click')
+    await items[1].trigger('click')
     await flushPromises()
     expect(send).toHaveBeenCalledWith('pane.set_model', { pane_id: 'p1', model: 'opus', effort: 'high' }, 60_000)
     expect(w.find('[data-testid="rich-model-menu"]').exists()).toBe(false)
@@ -84,7 +92,7 @@ describe('RichModelChip', () => {
     const { w } = mountChip(CLAUDE, 'idle', { ok: false, error_code: 'pane-busy' })
     await flushPromises()
     await chip(w).trigger('click')
-    await w.findAll('[data-testid="rich-model-item"]')[0].trigger('click')
+    await w.findAll('[data-testid="rich-model-item"]')[1].trigger('click')
     await flushPromises()
     expect(w.find('[data-testid="rich-model-error"]').text()).not.toBe('')
   })

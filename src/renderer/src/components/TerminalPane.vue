@@ -709,6 +709,7 @@ provide(paneInputKey, {
   draftText: () => terminal.draftText(),
   readScreenTail: (maxLines) => terminal.readScreenTail(maxLines),
   readVisibleScreen: () => terminal.readVisibleScreen(),
+  readVisibleLines: () => terminal.readVisibleLines(),
   readStyledScreen: () => terminal.readStyledScreenRows(),
   onScreenChange: (listener) => terminal.onScreenChange(listener),
   cursorKeysApplication: () => terminal.cursorKeysApplication(),

@@ -809,9 +809,9 @@
         "stop-title": "Ngắt agent — giống STOP ở thanh bên"
       },
       "input": {
-        "placeholder": "Nhập cho CLI: Enter để gửi, ⇧↩ để xuống dòng",
-        "placeholder-files-commands": "Nhập cho CLI: {'@'} để chọn tệp, / để gọi lệnh, Enter để gửi, ⇧↩ để xuống dòng",
-        "placeholder-commands": "Nhập cho CLI: / để gọi lệnh, Enter để gửi, ⇧↩ để xuống dòng",
+        "placeholder": "Nhập cho CLI: Enter để gửi, Shift+Enter để xuống dòng",
+        "placeholder-files-commands": "Nhập cho CLI: {'@'} để chọn tệp, / để gọi lệnh, Enter để gửi, Shift+Enter để xuống dòng",
+        "placeholder-commands": "Nhập cho CLI: / để gọi lệnh, Enter để gửi, Shift+Enter để xuống dòng",
         "label": "Nhập cho CLI",
         "closed": "CLI của ô này đã thoát; không thể nhập."
       },
@@ -823,7 +823,7 @@
         "send-text": "Gửi",
         "yes": "Có",
         "no": "Không",
-        "raw": "Navide không đọc được lời nhắc này thành các lựa chọn, nên hiển thị nguyên văn như trên terminal. Phím bạn bấm vẫn được gửi tới CLI."
+        "raw": "Trả lời bằng bàn phím, ví dụ ↑ ↓ và Enter."
       },
       "live": {
         "title": "Màn hình trực tiếp",

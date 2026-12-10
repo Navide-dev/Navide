@@ -809,9 +809,9 @@
         "stop-title": "Interrupt the agent — the same as STOP in the sidebar"
       },
       "input": {
-        "placeholder": "Message the CLI — Enter sends, ⇧↩ adds a line",
-        "placeholder-files-commands": "Message the CLI — {'@'} for files, / for commands, Enter sends, ⇧↩ adds a line",
-        "placeholder-commands": "Message the CLI — / for commands, Enter sends, ⇧↩ adds a line",
+        "placeholder": "Message the CLI — Enter sends, Shift+Enter adds a line",
+        "placeholder-files-commands": "Message the CLI — {'@'} for files, / for commands, Enter sends, Shift+Enter adds a line",
+        "placeholder-commands": "Message the CLI — / for commands, Enter sends, Shift+Enter adds a line",
         "label": "Input to the CLI",
         "closed": "This pane's CLI has exited; there is nothing to type into."
       },
@@ -823,7 +823,7 @@
         "send-text": "Send",
         "yes": "Yes",
         "no": "No",
-        "raw": "Navide couldn't read this prompt as options, so here it is as the terminal shows it. Your keys still go to the CLI."
+        "raw": "Answer with the keyboard, such as ↑ ↓ and Enter."
       },
       "live": {
         "title": "Live screen",

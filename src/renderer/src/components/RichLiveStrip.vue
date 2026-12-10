@@ -19,8 +19,9 @@ import RichLinkText from './RichLinkText.vue'
 
 const bridge = inject(paneInputKey, null)
 
-/** Statuses whose screen needs the person: a question, or a dead CLI. */
-const ACTION_STATUSES = new Set(['awaiting', 'error', 'exited', 'stopped'])
+/** Statuses whose screen needs the person: a dead CLI. A question is the
+ *  prompt card's, as options or as the screen's own text. */
+const ACTION_STATUSES = new Set(['error', 'exited', 'stopped'])
 const COMPACT_ROWS = 10
 /** The prompt card's window for reading a menu (RichPromptCard SCREEN_LINES). */
 const MENU_LINES = 25
@@ -60,7 +61,7 @@ function onScroll(): void {
 function read(): void {
   if (!bridge) return
   screenText.value = trimScreen(bridge.readVisibleScreen())
-  menuOnScreen.value = !live.value && status.value !== 'running' && status.value !== 'starting'
+  menuOnScreen.value = status.value === 'idle'
     && readMenu(bridge.readScreenTail(MENU_LINES)).options.length > 0
   // Styled rows only while shown: a hidden strip pays for one text read.
   if (!visible.value) return

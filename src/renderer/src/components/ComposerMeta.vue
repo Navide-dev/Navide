@@ -10,6 +10,9 @@
 
 <style scoped>
 .composer-meta {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 6px;

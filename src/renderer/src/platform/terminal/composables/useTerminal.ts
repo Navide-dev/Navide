@@ -4079,6 +4079,20 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       }
       return lines
     },
+    /** The visible screen's lines with wrapped rows joined, for the Formatted
+     *  view's progress card: a status line the terminal wrapped stays one line. */
+    readVisibleLines: (): string[] => {
+      const buf = term.buffer.active
+      const lines: string[] = []
+      for (let r = 0; r < term.rows; r++) {
+        const line = buf.getLine(buf.baseY + r)
+        if (!line) continue
+        const text = line.translateToString(false)
+        if (line.isWrapped && lines.length) lines[lines.length - 1] += text
+        else lines.push(text)
+      }
+      return lines.map((l) => l.trimEnd())
+    },
     viewport: () => ({ top: term.buffer.active.viewportY, atBottom: term.buffer.active.viewportY >= term.buffer.active.baseY }),
     scrollToRow: (row: number) => term.scrollToLine(row),
     scrollToBottom: () => term.scrollToBottom(),

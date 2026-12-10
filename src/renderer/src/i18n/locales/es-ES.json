@@ -809,9 +809,9 @@
         "stop-title": "Interrumpe al agente: igual que STOP en la barra lateral"
       },
       "input": {
-        "placeholder": "Mensaje para la CLI: Intro envía, ⇧↩ añade una línea",
-        "placeholder-files-commands": "Mensaje para la CLI: {'@'} para archivos, / para comandos, Intro envía, ⇧↩ añade una línea",
-        "placeholder-commands": "Mensaje para la CLI: / para comandos, Intro envía, ⇧↩ añade una línea",
+        "placeholder": "Mensaje para la CLI: Intro envía, Shift+Enter añade una línea",
+        "placeholder-files-commands": "Mensaje para la CLI: {'@'} para archivos, / para comandos, Intro envía, Shift+Enter añade una línea",
+        "placeholder-commands": "Mensaje para la CLI: / para comandos, Intro envía, Shift+Enter añade una línea",
         "label": "Entrada para la CLI",
         "closed": "La CLI de este panel ha terminado; no se puede escribir."
       },
@@ -823,7 +823,7 @@
         "send-text": "Enviar",
         "yes": "Sí",
         "no": "No",
-        "raw": "Navide no pudo leer este aviso como opciones, así que se muestra tal como aparece en la terminal. Tus teclas siguen llegando a la CLI."
+        "raw": "Responde con el teclado, por ejemplo con ↑ ↓ y Enter."
       },
       "live": {
         "title": "Pantalla en vivo",

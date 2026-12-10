@@ -460,24 +460,25 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
     <!-- The pane's interactive part, under the transcript and never scrolled
          away with it. Top to bottom: the prompt the CLI is waiting on, its
          screen while it needs the person (what the log does not carry), the
-         input box, and under it the model chip and STOP. Each reaches the CLI
+         input box; under it the model chip and STOP. Each reaches the CLI
          only through paneInputKey. -->
     <div class="rich-dock" data-testid="rich-dock">
       <RichPromptCard />
       <RichLiveStrip />
       <RichComposer ref="composer" />
-      <ComposerMeta>
-        <RichModelChip />
-        <button
-          v-if="input && working"
-          type="button"
-          class="rich-stop"
-          data-testid="rich-interrupt-stop"
-          :title="$t('pane.rich.interrupt.stop-title')"
-          @click="input.stop()"
-        >{{ $t('pane.rich.interrupt.stop') }}</button>
-      </ComposerMeta>
     </div>
+    <!-- Outside the dock's scroller: a tall prompt never pushes these out of view. -->
+    <ComposerMeta>
+      <RichModelChip />
+      <button
+        v-if="input && working"
+        type="button"
+        class="rich-stop"
+        data-testid="rich-interrupt-stop"
+        :title="$t('pane.rich.interrupt.stop-title')"
+        @click="input.stop()"
+      >{{ $t('pane.rich.interrupt.stop') }}</button>
+    </ComposerMeta>
   </div>
 </template>
 

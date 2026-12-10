@@ -7,6 +7,7 @@
 // workspace used and a field for any other name.
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { vTruncate } from '@navide/plugin-ui/foundation'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { paneSendKey } from '../composables/usePaneSend'
 import ComposerChip from './ComposerChip.vue'
@@ -38,13 +39,24 @@ const error = ref('')
 const effort = ref('')
 const typed = ref('')
 const root = ref<HTMLElement | null>(null)
+const menu = ref<HTMLElement | null>(null)
+/** Where the menu opens: above the chip, on the page (the dock scrolls and would cut it). */
+const menuPos = ref<{ left: number; bottom: number }>({ left: 0, bottom: 0 })
 const typedBox = ref<HTMLInputElement | null>(null)
 
 const idle = computed(() => bridge?.displayStatus.value === 'idle')
 const switchable = computed(() => !!options.value?.supports_model)
 
+/** Claude's picker has a Default row too: it is the model of a pane opened on none. */
+const rows = computed(() => {
+  const o = options.value
+  if (!o) return []
+  return o.listed ? [{ id: 'default', label: t('pane.rich.model.default') }, ...o.models] : o.models
+})
+const currentId = computed(() => options.value?.model || (options.value?.listed ? 'default' : ''))
+
 function labelFor(id: string): string {
-  return options.value?.models.find((m) => m.id === id)?.label ?? id
+  return rows.value.find((m) => m.id === id)?.label ?? id
 }
 
 const label = computed(() => {
@@ -76,6 +88,8 @@ function toggle(): void {
   error.value = ''
   effort.value = options.value?.effort ?? ''
   typed.value = ''
+  const rect = root.value?.getBoundingClientRect()
+  if (rect) menuPos.value = { left: rect.left, bottom: window.innerHeight - rect.top + 4 }
   open.value = true
   document.addEventListener('mousedown', onOutside, true)
 }
@@ -86,7 +100,8 @@ function close(): void {
 }
 
 function onOutside(e: MouseEvent): void {
-  if (root.value && !root.value.contains(e.target as Node)) close()
+  const t = e.target as Node
+  if (!root.value?.contains(t) && !menu.value?.contains(t)) close()
 }
 
 async function choose(model: string): Promise<void> {
@@ -137,19 +152,28 @@ onBeforeUnmount(close)
       data-testid="rich-model-chip"
       @click="toggle"
     />
-    <span v-if="error" class="rich-model-error" role="alert" data-testid="rich-model-error">{{ error }}</span>
-    <div v-if="open && options" class="rich-model-menu" role="menu" data-testid="rich-model-menu">
+    <span v-if="error" v-truncate class="rich-model-error" role="alert" data-testid="rich-model-error">{{ error }}</span>
+    <Teleport to="body">
+    <div
+      v-if="open && options"
+      ref="menu"
+      class="rich-model-menu"
+      role="menu"
+      data-testid="rich-model-menu"
+      :style="{ left: `${menuPos.left}px`, bottom: `${menuPos.bottom}px` }"
+      @keydown="onMenuKeydown"
+    >
       <p v-if="!options.listed" class="rich-model-head">{{ $t('pane.rich.model.used') }}</p>
       <button
-        v-for="m in options.models"
+        v-for="m in rows"
         :key="m.id"
         type="button"
         role="menuitemradio"
         class="rich-model-item"
-        :aria-checked="m.id === options.model ? 'true' : 'false'"
+        :aria-checked="m.id === currentId ? 'true' : 'false'"
         data-testid="rich-model-item"
         @click="choose(m.id)"
-      ><span class="rich-model-mark" aria-hidden="true">{{ m.id === options.model ? '✓' : '' }}</span><span class="rich-model-name">{{ m.label }}</span></button>
+      ><span class="rich-model-mark" aria-hidden="true">{{ m.id === currentId ? '✓' : '' }}</span><span v-truncate class="rich-model-name">{{ m.label }}</span></button>
       <p v-if="!options.listed && !options.models.length" class="rich-model-none">{{ $t('pane.rich.model.none') }}</p>
       <form v-if="!options.listed" class="rich-model-typed" @submit.prevent="choose(typed)">
         <input
@@ -180,6 +204,7 @@ onBeforeUnmount(close)
         <p v-if="effort !== (options.effort ?? '')" class="rich-model-note">{{ $t('pane.rich.model.effort-restart') }}</p>
       </template>
     </div>
+    </Teleport>
   </div>
 </template>
 
@@ -200,10 +225,8 @@ onBeforeUnmount(close)
   font-size: var(--font-2xs);
 }
 .rich-model-menu {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 4px);
-  z-index: 5;
+  position: fixed;
+  z-index: 1000;
   display: flex;
   flex-direction: column;
   min-width: 200px;

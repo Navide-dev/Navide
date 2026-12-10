@@ -809,9 +809,9 @@
         "stop-title": "Agent unterbrechen – wie STOP in der Seitenleiste"
       },
       "input": {
-        "placeholder": "Nachricht an die CLI – Enter sendet, ⇧↩ fügt eine Zeile ein",
-        "placeholder-files-commands": "Nachricht an die CLI – {'@'} für Dateien, / für Befehle, Enter sendet, ⇧↩ fügt eine Zeile ein",
-        "placeholder-commands": "Nachricht an die CLI – / für Befehle, Enter sendet, ⇧↩ fügt eine Zeile ein",
+        "placeholder": "Nachricht an die CLI – Enter sendet, Shift+Enter fügt eine Zeile ein",
+        "placeholder-files-commands": "Nachricht an die CLI – {'@'} für Dateien, / für Befehle, Enter sendet, Shift+Enter fügt eine Zeile ein",
+        "placeholder-commands": "Nachricht an die CLI – / für Befehle, Enter sendet, Shift+Enter fügt eine Zeile ein",
         "label": "Eingabe für die CLI",
         "closed": "Die CLI dieses Bereichs wurde beendet; Eingaben sind nicht möglich."
       },
@@ -823,7 +823,7 @@
         "send-text": "Senden",
         "yes": "Ja",
         "no": "Nein",
-        "raw": "Navide konnte diese Abfrage nicht als Optionen lesen, deshalb steht sie hier so wie im Terminal. Deine Tasten gehen weiterhin an die CLI."
+        "raw": "Mit der Tastatur antworten, etwa mit ↑ ↓ und Enter."
       },
       "live": {
         "title": "Live-Bildschirm",

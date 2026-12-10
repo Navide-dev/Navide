@@ -809,9 +809,9 @@
         "stop-title": "中断 agent，与侧栏的 STOP 相同"
       },
       "input": {
-        "placeholder": "输入要给 CLI 的内容：Enter 发送，⇧↩ 换行",
-        "placeholder-files-commands": "输入要给 CLI 的内容：{'@'} 引用文件，/ 指令，Enter 发送，⇧↩ 换行",
-        "placeholder-commands": "输入要给 CLI 的内容：/ 指令，Enter 发送，⇧↩ 换行",
+        "placeholder": "输入要给 CLI 的内容：Enter 发送，Shift+Enter 换行",
+        "placeholder-files-commands": "输入要给 CLI 的内容：{'@'} 引用文件，/ 指令，Enter 发送，Shift+Enter 换行",
+        "placeholder-commands": "输入要给 CLI 的内容：/ 指令，Enter 发送，Shift+Enter 换行",
         "label": "给 CLI 的输入",
         "closed": "这个窗格的 CLI 已结束，无法输入。"
       },
@@ -823,7 +823,7 @@
         "send-text": "发送",
         "yes": "是",
         "no": "否",
-        "raw": "Navide 读不出这个提示的选项，下面是 Terminal 画面上的原文。你按的键照样会发给 CLI。"
+        "raw": "用键盘回答，例如 ↑ ↓ 和 Enter。"
       },
       "live": {
         "title": "实时画面",

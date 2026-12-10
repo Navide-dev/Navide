@@ -809,9 +809,9 @@
         "stop-title": "Interrompt l’agent — comme STOP dans la barre latérale"
       },
       "input": {
-        "placeholder": "Message pour la CLI : Entrée envoie, ⇧↩ ajoute une ligne",
-        "placeholder-files-commands": "Message pour la CLI : {'@'} pour les fichiers, / pour les commandes, Entrée envoie, ⇧↩ ajoute une ligne",
-        "placeholder-commands": "Message pour la CLI : / pour les commandes, Entrée envoie, ⇧↩ ajoute une ligne",
+        "placeholder": "Message pour la CLI : Entrée envoie, Shift+Enter ajoute une ligne",
+        "placeholder-files-commands": "Message pour la CLI : {'@'} pour les fichiers, / pour les commandes, Entrée envoie, Shift+Enter ajoute une ligne",
+        "placeholder-commands": "Message pour la CLI : / pour les commandes, Entrée envoie, Shift+Enter ajoute une ligne",
         "label": "Saisie pour la CLI",
         "closed": "La CLI de ce panneau est terminée ; impossible de saisir."
       },
@@ -823,7 +823,7 @@
         "send-text": "Envoyer",
         "yes": "Oui",
         "no": "Non",
-        "raw": "Navide n'a pas pu lire cette invite comme des options : la voici telle que le terminal l'affiche. Vos touches sont toujours transmises à la CLI."
+        "raw": "Répondez au clavier, par exemple avec ↑ ↓ et Entrée."
       },
       "live": {
         "title": "Écran en direct",

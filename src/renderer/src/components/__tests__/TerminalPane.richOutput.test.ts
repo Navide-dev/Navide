@@ -16,7 +16,7 @@ import { i18n } from '@navide/plugin-ui/foundation'
 const terminalMocks = vi.hoisted(() => ({
   clear: vi.fn(), fit: vi.fn(), typeKeys: vi.fn(), typeNewline: vi.fn(), insertText: vi.fn(() => true),
   interrupt: vi.fn(async () => true), draftText: vi.fn(() => 'half typed'), readScreenTail: vi.fn(() => 'tail'),
-  readVisibleScreen: vi.fn(() => 'screen'), focus: vi.fn(),
+  readVisibleScreen: vi.fn(() => 'screen'), readVisibleLines: vi.fn(() => ['screen']), focus: vi.fn(),
   readBufferLines: vi.fn((): { row: number; text: string }[] => []),
   viewport: vi.fn(() => ({ top: 0, atBottom: true })),
   scrollToRow: vi.fn(), scrollToBottom: vi.fn(),
@@ -39,6 +39,7 @@ vi.mock('@navide/terminal', async (importOriginal) => {
       draftText: terminalMocks.draftText,
       readScreenTail: terminalMocks.readScreenTail,
       readVisibleScreen: terminalMocks.readVisibleScreen,
+      readVisibleLines: terminalMocks.readVisibleLines,
       readStyledScreenRows: terminalMocks.readStyledScreenRows,
       onScreenChange: terminalMocks.onScreenChange,
       cursorKeysApplication: terminalMocks.cursorKeysApplication,

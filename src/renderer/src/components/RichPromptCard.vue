@@ -10,7 +10,7 @@ import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { awaitingPromptText, moves, readMenu, stillOnMenu, typedText, withoutInvisible, writeAnswerSteps } from '../lib/paneAnswerKeys'
 import { readStartupPrompt } from '../lib/startupPrompts'
-import { claimLiveScreen } from '../lib/richLiveScreen'
+import { claimLiveScreen, EMPTY_INPUT_ROW, unframeScreen } from '../lib/richLiveScreen'
 
 // The awaiting-prompt watcher's window and step gap (App.vue).
 const SCREEN_LINES = 25
@@ -46,12 +46,16 @@ function setTextInput(el: unknown): void {
 
 const awaiting = computed(() => bridge?.displayStatus.value === 'awaiting')
 
+// The screen's tail without the frame the CLI draws around its prompt, so a
+// boxed menu reads as the options it is.
+const readTail = (): string => (bridge ? unframeScreen(bridge.readScreenTail(SCREEN_LINES)) : '')
+
 function read(): void {
   if (!bridge || !awaiting.value) {
     screen.value = ''
     return
   }
-  const now = bridge.readScreenTail(SCREEN_LINES)
+  const now = readTail()
   if (now !== screen.value) screen.value = now
 }
 
@@ -78,7 +82,11 @@ type Prompt =
 const prompt = computed<Prompt | null>(() => {
   if (!bridge || !screen.value.trim()) return null
   const agent = bridge.agentKey.value
+  // The CLI's own empty input line is not part of the prompt.
   const tail = withoutInvisible(awaitingPromptText(screen.value))
+    .split('\n')
+    .filter((l) => !EMPTY_INPUT_ROW.test(l))
+    .join('\n')
   const menu = readMenu(screen.value)
   if (menu.options.length) {
     return {
@@ -176,7 +184,7 @@ function type(data: string): void {
  *  redraws. Keys typed on the card pass through as in Terminal, unchecked. */
 function sameAsShown(): boolean {
   if (!bridge) return false
-  const now = bridge.readScreenTail(SCREEN_LINES)
+  const now = readTail()
   const shown = screen.value
   const same =
     prompt.value?.kind === 'menu'
@@ -196,7 +204,7 @@ async function typeSteps(steps: string[]): Promise<void> {
   await writeAnswerSteps({
     steps,
     menu: screen.value,
-    read: () => ({ displayStatus: bridge.displayStatus.value, screen: bridge.readScreenTail(SCREEN_LINES) }),
+    read: () => ({ displayStatus: bridge.displayStatus.value, screen: readTail() }),
     write: async (data) => {
       bridge.typeKeys(data)
       return { ok: true }
@@ -326,7 +334,7 @@ function onKeydown(e: KeyboardEvent): void {
       <pre class="rpc-text raw" data-testid="rich-prompt-raw">{{ prompt.text }}</pre>
       <p class="rpc-note">{{ $t('pane.rich.prompt.raw') }}</p>
     </template>
-    <p class="rpc-hint">{{ $t('pane.rich.prompt.hint') }}</p>
+    <p v-if="prompt.kind !== 'raw'" class="rpc-hint">{{ $t('pane.rich.prompt.hint') }}</p>
   </div>
 </template>
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The last item of the Formatted transcript while the CLI works and no live
-// step shows it: the latest lines of its screen, with how long it has been
-// at it. Read from the terminal's buffer once per frame while mounted; it is
+// step shows it: the latest lines of what it wrote (its own input area,
+// spinner, tips and key hints left out), with how long it has been at it. Read from the terminal's buffer once per frame while mounted; it is
 // mounted only while it shows.
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import { paneInputKey } from '../composables/usePaneInputBridge'
@@ -21,7 +21,9 @@ const elapsed = computed(() => {
 })
 
 function read(): void {
-  if (bridge) lines.value = progressLines(bridge.readVisibleScreen(), LINES)
+  if (!bridge) return
+  const screen = bridge.readVisibleLines?.().join('\n') ?? bridge.readVisibleScreen()
+  lines.value = progressLines(screen, LINES)
 }
 
 let frame = 0
