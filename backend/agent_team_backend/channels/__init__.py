@@ -301,29 +301,9 @@ def default_seams() -> Seams:
                 "agent": pane.agent_key or ""}
 
     def pane_model(pane_id: str) -> dict[str, Any]:
-        from .. import app
-        from ..cli_vendors import registry
+        from ..mcp_server import pane_model_tool
 
-        pane = agent_messaging.current(pane_id)
-        if pane is None:
-            return {}
-        spec = registry.VENDORS.get(pane.agent_key or "")
-        project = app.project_store.peek(pane.workspace_path)
-        records = list(project.panes) if project else []
-        me = next((r for r in records if r.pane_id == pane.pane_id), None)
-        known: list[str] = []
-        for r in reversed(records):  # newest records last: most recent first
-            model = (r.model or "").strip()
-            if r.agent == pane.agent_key and model and model not in known:
-                known.append(model)
-        return {
-            "agent_key": pane.agent_key or "",
-            "model": (me.model if me else "") or "",
-            "effort": (me.effort if me else "") or "",
-            "supports_model": bool(spec and spec.supports_model),
-            "efforts": list(spec.known_efforts) if spec and spec.supports_effort else [],
-            "known": known,
-        }
+        return pane_model_tool.pane_model_info(pane_id)
 
     async def set_model(pane_id: str, model: str, effort: str, who: str, *, restart: bool = True) -> dict[str, Any]:
         from ..mcp_server import pane_model_tool

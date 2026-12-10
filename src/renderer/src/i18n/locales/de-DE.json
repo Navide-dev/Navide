@@ -825,15 +825,13 @@
         "rendering": "Vollständige Antwort wird angezeigt… ({done}/{total})"
       },
       "interrupt": {
-        "running": "Läuft…",
-        "hint": "Esc zum Unterbrechen",
         "stop": "Stopp",
         "stop-title": "Agent unterbrechen – wie STOP in der Seitenleiste"
       },
       "input": {
-        "placeholder": "Nachricht an die CLI – Enter sendet, ⇧↩ fügt eine Zeile ein",
-        "placeholder-files-commands": "Nachricht an die CLI – {'@'} für Dateien, / für Befehle, Enter sendet, ⇧↩ fügt eine Zeile ein",
-        "placeholder-commands": "Nachricht an die CLI – / für Befehle, Enter sendet, ⇧↩ fügt eine Zeile ein",
+        "placeholder": "Nachricht an die CLI – Enter sendet, Shift+Enter fügt eine Zeile ein",
+        "placeholder-files-commands": "Nachricht an die CLI – {'@'} für Dateien, / für Befehle, Enter sendet, Shift+Enter fügt eine Zeile ein",
+        "placeholder-commands": "Nachricht an die CLI – / für Befehle, Enter sendet, Shift+Enter fügt eine Zeile ein",
         "label": "Eingabe für die CLI",
         "closed": "Die CLI dieses Bereichs wurde beendet; Eingaben sind nicht möglich."
       },
@@ -845,12 +843,11 @@
         "send-text": "Senden",
         "yes": "Ja",
         "no": "Nein",
-        "raw": "Navide konnte diese Abfrage nicht als Optionen lesen, deshalb steht sie hier so wie im Terminal. Deine Tasten gehen weiterhin an die CLI."
+        "raw": "Mit der Tastatur antworten, etwa mit ↑ ↓ und Enter."
       },
       "live": {
         "title": "Live-Bildschirm",
         "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden",
-        "open": "Live-Bildschirm zeigen",
         "expand": "Ganzen Bildschirm zeigen",
         "collapse": "Weniger zeigen",
         "dismiss": "Ausblenden, bis sich der Bildschirm ändert"
@@ -887,6 +884,24 @@
         "resumed-at": "Fortgesetzt um {time}",
         "continue": "Weiter",
         "continued": "Weitergeführt"
+      },
+      "progress": {
+        "title": "In Arbeit"
+      },
+      "model": {
+        "default": "Standardmodell",
+        "switching": "Wird gewechselt…",
+        "title": "Modell wechseln",
+        "wait": "Zum Wechseln das Ende dieser Runde abwarten",
+        "used": "In diesem Arbeitsbereich verwendete Modelle",
+        "none": "Noch keine Modelle verwendet",
+        "other": "Anderen Modellnamen eingeben, dann Enter",
+        "effort": "Denkaufwand",
+        "effort-default": "Unverändert",
+        "effort-restart": "Ein anderer Denkaufwand startet den Bereich neu; das Gespräch geht weiter.",
+        "error": "Nicht zu {model} gewechselt",
+        "error-busy": "Der Bereich arbeitet noch; nach dieser Runde wechseln",
+        "error-unsupported": "Diese CLI kann {model} nicht verwenden"
       }
     },
     "routing": {

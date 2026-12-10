@@ -825,15 +825,13 @@
         "rendering": "Showing full reply… ({done}/{total})"
       },
       "interrupt": {
-        "running": "Working…",
-        "hint": "Esc to interrupt",
         "stop": "Stop",
         "stop-title": "Interrupt the agent — the same as STOP in the sidebar"
       },
       "input": {
-        "placeholder": "Message the CLI — Enter sends, ⇧↩ adds a line",
-        "placeholder-files-commands": "Message the CLI — {'@'} for files, / for commands, Enter sends, ⇧↩ adds a line",
-        "placeholder-commands": "Message the CLI — / for commands, Enter sends, ⇧↩ adds a line",
+        "placeholder": "Message the CLI — Enter sends, Shift+Enter adds a line",
+        "placeholder-files-commands": "Message the CLI — {'@'} for files, / for commands, Enter sends, Shift+Enter adds a line",
+        "placeholder-commands": "Message the CLI — / for commands, Enter sends, Shift+Enter adds a line",
         "label": "Input to the CLI",
         "closed": "This pane's CLI has exited; there is nothing to type into."
       },
@@ -845,12 +843,11 @@
         "send-text": "Send",
         "yes": "Yes",
         "no": "No",
-        "raw": "Navide couldn't read this prompt as options, so here it is as the terminal shows it. Your keys still go to the CLI."
+        "raw": "Answer with the keyboard, such as ↑ ↓ and Enter."
       },
       "live": {
         "title": "Live screen",
         "keys-hint": "Click it to use arrow keys and Enter, as in the terminal",
-        "open": "Show the live screen",
         "expand": "Show the whole screen",
         "collapse": "Show less",
         "dismiss": "Hide until the screen changes"
@@ -887,6 +884,24 @@
         "resumed-at": "Resumed at {time}",
         "continue": "Continue",
         "continued": "Continued"
+      },
+      "progress": {
+        "title": "Working"
+      },
+      "model": {
+        "default": "Default model",
+        "switching": "Switching…",
+        "title": "Switch model",
+        "wait": "Wait for this turn to finish to switch",
+        "used": "Models used in this workspace",
+        "none": "No models used yet",
+        "other": "Other model name, then Enter",
+        "effort": "Effort",
+        "effort-default": "Unchanged",
+        "effort-restart": "Changing the effort restarts the pane; the conversation continues.",
+        "error": "Didn't switch to {model}",
+        "error-busy": "The pane is busy; switch after this turn",
+        "error-unsupported": "This CLI can't use {model}"
       }
     },
     "routing": {

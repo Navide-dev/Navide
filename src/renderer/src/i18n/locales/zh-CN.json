@@ -825,15 +825,13 @@
         "rendering": "正在显示全文…（{done}/{total}）"
       },
       "interrupt": {
-        "running": "运行中…",
-        "hint": "Esc 中断",
         "stop": "中断",
         "stop-title": "中断 agent，与侧栏的 STOP 相同"
       },
       "input": {
-        "placeholder": "输入要给 CLI 的内容：Enter 发送，⇧↩ 换行",
-        "placeholder-files-commands": "输入要给 CLI 的内容：{'@'} 引用文件，/ 指令，Enter 发送，⇧↩ 换行",
-        "placeholder-commands": "输入要给 CLI 的内容：/ 指令，Enter 发送，⇧↩ 换行",
+        "placeholder": "输入要给 CLI 的内容：Enter 发送，Shift+Enter 换行",
+        "placeholder-files-commands": "输入要给 CLI 的内容：{'@'} 引用文件，/ 指令，Enter 发送，Shift+Enter 换行",
+        "placeholder-commands": "输入要给 CLI 的内容：/ 指令，Enter 发送，Shift+Enter 换行",
         "label": "给 CLI 的输入",
         "closed": "这个窗格的 CLI 已结束，无法输入。"
       },
@@ -845,12 +843,11 @@
         "send-text": "发送",
         "yes": "是",
         "no": "否",
-        "raw": "Navide 读不出这个提示的选项，下面是 Terminal 画面上的原文。你按的键照样会发给 CLI。"
+        "raw": "用键盘回答，例如 ↑ ↓ 和 Enter。"
       },
       "live": {
         "title": "实时画面",
         "keys-hint": "点一下即可像在终端一样用方向键和 Enter 操作",
-        "open": "显示实时画面",
         "expand": "显示整个画面",
         "collapse": "缩小",
         "dismiss": "收起，画面有变化时再显示"
@@ -887,6 +884,24 @@
         "resumed-at": "{time} 恢复",
         "continue": "继续",
         "continued": "已继续"
+      },
+      "progress": {
+        "title": "进行中"
+      },
+      "model": {
+        "default": "默认模型",
+        "switching": "切换中…",
+        "title": "切换模型",
+        "wait": "等这一轮结束再切换",
+        "used": "这个工作区用过的模型",
+        "none": "还没有用过的模型",
+        "other": "输入其他模型名称后按 Enter",
+        "effort": "推理强度",
+        "effort-default": "不变",
+        "effort-restart": "更改强度会重新启动分格，对话会接着进行。",
+        "error": "没有切换到 {model}",
+        "error-busy": "分格正在忙，等这一轮结束再切换",
+        "error-unsupported": "这个 CLI 不能用 {model}"
       }
     },
     "routing": {

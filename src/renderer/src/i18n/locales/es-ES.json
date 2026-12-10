@@ -825,15 +825,13 @@
         "rendering": "Mostrando la respuesta completa… ({done}/{total})"
       },
       "interrupt": {
-        "running": "Trabajando…",
-        "hint": "Esc para interrumpir",
         "stop": "Detener",
         "stop-title": "Interrumpe al agente: igual que STOP en la barra lateral"
       },
       "input": {
-        "placeholder": "Mensaje para la CLI: Intro envía, ⇧↩ añade una línea",
-        "placeholder-files-commands": "Mensaje para la CLI: {'@'} para archivos, / para comandos, Intro envía, ⇧↩ añade una línea",
-        "placeholder-commands": "Mensaje para la CLI: / para comandos, Intro envía, ⇧↩ añade una línea",
+        "placeholder": "Mensaje para la CLI: Intro envía, Shift+Enter añade una línea",
+        "placeholder-files-commands": "Mensaje para la CLI: {'@'} para archivos, / para comandos, Intro envía, Shift+Enter añade una línea",
+        "placeholder-commands": "Mensaje para la CLI: / para comandos, Intro envía, Shift+Enter añade una línea",
         "label": "Entrada para la CLI",
         "closed": "La CLI de este panel ha terminado; no se puede escribir."
       },
@@ -845,12 +843,11 @@
         "send-text": "Enviar",
         "yes": "Sí",
         "no": "No",
-        "raw": "Navide no pudo leer este aviso como opciones, así que se muestra tal como aparece en la terminal. Tus teclas siguen llegando a la CLI."
+        "raw": "Responde con el teclado, por ejemplo con ↑ ↓ y Enter."
       },
       "live": {
         "title": "Pantalla en vivo",
         "keys-hint": "Haz clic para usar las flechas y Enter como en la terminal",
-        "open": "Mostrar la pantalla en vivo",
         "expand": "Mostrar toda la pantalla",
         "collapse": "Mostrar menos",
         "dismiss": "Ocultar hasta que cambie la pantalla"
@@ -887,6 +884,24 @@
         "resumed-at": "Reanudada a las {time}",
         "continue": "Continuar",
         "continued": "Continuado"
+      },
+      "progress": {
+        "title": "Trabajando"
+      },
+      "model": {
+        "default": "Modelo predeterminado",
+        "switching": "Cambiando…",
+        "title": "Cambiar de modelo",
+        "wait": "Espera a que termine este turno para cambiar",
+        "used": "Modelos usados en este espacio de trabajo",
+        "none": "Aún no se ha usado ningún modelo",
+        "other": "Otro nombre de modelo y pulsa Enter",
+        "effort": "Esfuerzo",
+        "effort-default": "Sin cambios",
+        "effort-restart": "Cambiar el esfuerzo reinicia el panel; la conversación continúa.",
+        "error": "No se cambió a {model}",
+        "error-busy": "El panel está ocupado; cambia cuando termine este turno",
+        "error-unsupported": "Esta CLI no puede usar {model}"
       }
     },
     "routing": {

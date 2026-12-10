@@ -13,13 +13,15 @@ import { richCopyText } from '../lib/richCopyText'
 import { linkTarget } from '../lib/richLinks'
 import { inputText, toolCopyText } from '../lib/richSteps'
 import { interruptKeyBytes } from '../lib/richInterruptKeys'
-import RichInterruptBar from './RichInterruptBar.vue'
 import RichLiveStrip from './RichLiveStrip.vue'
 import RichComposer from './RichComposer.vue'
 import RichPromptCard from './RichPromptCard.vue'
 import RichTurnSteps from './RichTurnSteps.vue'
 import RichFullReply from './RichFullReply.vue'
 import RichPromptText from './RichPromptText.vue'
+import RichProgressCard from './RichProgressCard.vue'
+import RichModelChip from './RichModelChip.vue'
+import ComposerMeta from './ComposerMeta.vue'
 
 const props = defineProps<{
   turns: readonly RichTurn[]
@@ -246,6 +248,20 @@ function onContextMenu(): void {
 
 // Esc and Ctrl+C do here what they do in Terminal: the same bytes, typed.
 const input = inject(paneInputKey, null)
+
+const working = computed(() => ['running', 'starting'].includes(input?.displayStatus.value ?? ''))
+/** The CLI works and no live step on the latest turn shows it: the progress
+ *  card closes the transcript (a turn with no steps yet, a reply that has not
+ *  begun, or a CLI whose turn text Navide cannot read). */
+const progressShown = computed(() => {
+  if (!working.value) return false
+  const last = props.turns[props.turns.length - 1]
+  if (!last || last.reply || last.id === relaunchTurnId.value) return true
+  return !last.steps?.length && !last.stepsDropped
+})
+watch(progressShown, (on) => {
+  if (on && pinnedToBottom) void nextTick(() => { if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight })
+})
 function onKeydown(e: KeyboardEvent): void {
   const bytes = interruptKeyBytes(e)
   if (!bytes || !input) return
@@ -374,7 +390,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       @contextmenu.prevent="onContextMenu"
       @copy="onCopy"
     >
-      <template v-if="rendered.length === 0">
+      <template v-if="rendered.length === 0 && !progressShown">
         <p v-if="history?.status === 'loading'" class="rich-empty" data-testid="rich-loading">{{ $t('pane.rich.loading') }}</p>
         <p v-else-if="unavailable" class="rich-empty" data-testid="rich-unavailable">{{ unavailable }}</p>
         <p v-else class="rich-empty" data-testid="rich-empty">{{ $t('pane.rich.empty') }}</p>
@@ -439,18 +455,30 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
           </div>
         </section>
       </template>
+      <RichProgressCard v-if="progressShown" />
     </div>
-    <!-- The pane's live, interactive part, under the transcript and never
-         scrolled away with it. Top to bottom: the prompt the CLI is waiting
-         on, the live screen strip (what the log does not carry), the input
-         box. Each is its own component, mounted here with one line, and every
-         one of them reaches the CLI only through paneInputKey. -->
+    <!-- The pane's interactive part, under the transcript and never scrolled
+         away with it. Top to bottom: the prompt the CLI is waiting on, its
+         screen while it needs the person (what the log does not carry), the
+         input box; under it the model chip and STOP. Each reaches the CLI
+         only through paneInputKey. -->
     <div class="rich-dock" data-testid="rich-dock">
       <RichPromptCard />
-      <RichInterruptBar />
       <RichLiveStrip />
       <RichComposer ref="composer" />
     </div>
+    <!-- Outside the dock's scroller: a tall prompt never pushes these out of view. -->
+    <ComposerMeta>
+      <RichModelChip />
+      <button
+        v-if="input && working"
+        type="button"
+        class="rich-stop"
+        data-testid="rich-interrupt-stop"
+        :title="$t('pane.rich.interrupt.stop-title')"
+        @click="input.stop()"
+      >{{ $t('pane.rich.interrupt.stop') }}</button>
+    </ComposerMeta>
   </div>
 </template>
 
@@ -483,6 +511,18 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   overflow-y: auto;
 }
 .rich-dock:empty { display: none; }
+.rich-stop {
+  flex: none;
+  height: 20px;
+  padding: 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: var(--font-2xs);
+  cursor: pointer;
+}
+.rich-stop:hover { border-color: var(--accent-focus); }
 .rich-view:focus { outline: none; }
 .rich-empty,
 .rich-note {

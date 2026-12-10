@@ -16,7 +16,7 @@ import { i18n } from '@navide/plugin-ui/foundation'
 const terminalMocks = vi.hoisted(() => ({
   clear: vi.fn(), fit: vi.fn(), typeKeys: vi.fn(), typeNewline: vi.fn(), insertText: vi.fn(() => true),
   interrupt: vi.fn(async () => true), draftText: vi.fn(() => 'half typed'), readScreenTail: vi.fn(() => 'tail'),
-  readVisibleScreen: vi.fn(() => 'screen'), focus: vi.fn(),
+  readVisibleScreen: vi.fn(() => 'screen'), readVisibleLines: vi.fn(() => ['screen']), focus: vi.fn(),
   readBufferLines: vi.fn((): { row: number; text: string }[] => []),
   viewport: vi.fn(() => ({ top: 0, atBottom: true })),
   scrollToRow: vi.fn(), scrollToBottom: vi.fn(),
@@ -39,6 +39,7 @@ vi.mock('@navide/terminal', async (importOriginal) => {
       draftText: terminalMocks.draftText,
       readScreenTail: terminalMocks.readScreenTail,
       readVisibleScreen: terminalMocks.readVisibleScreen,
+      readVisibleLines: terminalMocks.readVisibleLines,
       readStyledScreenRows: terminalMocks.readStyledScreenRows,
       onScreenChange: terminalMocks.onScreenChange,
       cursorKeysApplication: terminalMocks.cursorKeysApplication,
@@ -201,7 +202,8 @@ describe('TerminalPane – rich output toggle', () => {
     wrapper = pane.wrapper
     pane.emit({ pane_id: 'pane-2', event_type: 'turn_complete', text: 'elsewhere' })
     await wrapper.find('[data-testid="rich-toggle-rich"]').trigger('click')
-    expect(wrapper.find('[data-testid="rich-empty"]').exists()).toBe(true)
+    // The mocked terminal is running: the progress card stands in for the empty note.
+    expect(wrapper.find('[data-testid="rich-reply"]').exists()).toBe(false)
   })
 
   it('keeps nothing for a pane the window refuses (sign-in or not held)', async () => {
@@ -210,7 +212,8 @@ describe('TerminalPane – rich output toggle', () => {
     wrapper = pane.wrapper
     pane.emit({ pane_id: 'pane-1', event_type: 'turn_complete', text: 'https://login.example/device?code=x' })
     await wrapper.find('[data-testid="rich-toggle-rich"]').trigger('click')
-    expect(wrapper.find('[data-testid="rich-empty"]').exists()).toBe(true)
+    // The mocked terminal is running: the progress card stands in for the empty note.
+    expect(wrapper.find('[data-testid="rich-reply"]').exists()).toBe(false)
   })
 
   it('forgets a pane\'s turns and still shows the ones after', async () => {
@@ -221,7 +224,7 @@ describe('TerminalPane – rich output toggle', () => {
     expect(wrapper.find('[data-testid="rich-reply"]').text()).toContain('before')
     pane.store.forget('pane-1')
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[data-testid="rich-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="rich-reply"]').exists()).toBe(false)
     pane.emit({ pane_id: 'pane-1', event_type: 'turn_complete', text: 'after' })
     await wrapper.vm.$nextTick()
     expect(wrapper.find('[data-testid="rich-reply"]').text()).toContain('after')

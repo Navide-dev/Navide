@@ -101,18 +101,17 @@ describe('RichOutputView interrupt', () => {
     expect(sent).toEqual(['\x1b', '\x03'])
   })
 
-  it('shows the Stop bar only while running, and Stop is the sidebar STOP', async () => {
+  it('shows Stop under the input box only while the CLI works, and Stop is the sidebar STOP', async () => {
     const { w, b, displayStatus } = view('idle')
-    expect(w.find('[data-testid="rich-interrupt"]').exists()).toBe(false)
+    expect(w.find('[data-testid="rich-interrupt-stop"]').exists()).toBe(false)
     displayStatus.value = 'running'
     await nextTick()
-    expect(w.find('[data-testid="rich-interrupt"]').text()).toContain('Esc to interrupt')
     await w.find('[data-testid="rich-interrupt-stop"]').trigger('click')
     expect(b.stop).toHaveBeenCalledTimes(1)
     expect(b.interrupt).not.toHaveBeenCalled()
     displayStatus.value = 'awaiting'
     await nextTick()
-    expect(w.find('[data-testid="rich-interrupt"]').exists()).toBe(false)
+    expect(w.find('[data-testid="rich-interrupt-stop"]').exists()).toBe(false)
   })
 
   it('still takes drops alongside its keys: a plan goes to the terminal drop handler', async () => {
@@ -136,7 +135,7 @@ describe('RichOutputView interrupt', () => {
 
   it('does nothing without a pane bridge', () => {
     wrapper = mount(RichOutputView, { props: { turns: [] }, global: { plugins: [i18n] }, attachTo: document.body })
-    expect(wrapper.find('[data-testid="rich-interrupt"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="rich-interrupt-stop"]').exists()).toBe(false)
     wrapper.find('[data-testid="rich-view"]').element.dispatchEvent(key({ key: 'Escape' }))
   })
 })

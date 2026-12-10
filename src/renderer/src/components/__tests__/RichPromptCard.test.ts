@@ -95,6 +95,31 @@ describe('RichPromptCard', () => {
     expect(w.find('[data-testid="rich-prompt-heading"]').text()).toContain('Do you want to proceed?')
   })
 
+  it('reads a menu the CLI draws inside a box, without the box or the CLI\'s own input line', async () => {
+    const boxed = [
+      '> ',
+      '╭──────────────────────────╮',
+      '│ Bash command             │',
+      '│   pnpm test:run          │',
+      '│                          │',
+      '│ Do you want to proceed?  │',
+      '│ ❯ 1. Yes                 │',
+      '│   2. No                  │',
+      '╰──────────────────────────╯',
+    ].join('\n')
+    const { w, typed } = card('claude', boxed)
+    await nextTick()
+    const options = w.findAll('[data-testid="rich-prompt-option"]')
+    expect(options.map((o) => o.text())).toEqual(['1Yes', '2No'])
+    const heading = w.find('[data-testid="rich-prompt-heading"]').text()
+    expect(heading).toContain('Do you want to proceed?')
+    expect(heading).not.toMatch(/[│╭>]/)
+    expect(w.find('[data-testid="rich-prompt-raw"]').exists()).toBe(false)
+    await options[1].trigger('click')
+    await settle()
+    expect(typed).toEqual(['2'])
+  })
+
   it('presses the option\'s digit, as typing it in Terminal does — a permanent allow included', async () => {
     const { w, typed } = card('claude', PERMISSION)
     await nextTick()
