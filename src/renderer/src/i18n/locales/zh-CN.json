@@ -8672,6 +8672,7 @@
     "backend-pill-title-no-url": "后端：{state}",
     "backend-popover-title": "后端",
     "backend-working": "处理中…",
+    "processing": "处理中…",
     "backend-restart": "重新启动",
     "backend-start": "启动",
     "backend-stop": "停止",

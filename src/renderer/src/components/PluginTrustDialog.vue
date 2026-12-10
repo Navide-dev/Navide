@@ -282,7 +282,8 @@ function capabilityHint(cap: string): string {
           :disabled="busy || pending.needsFileAgain"
           @click="$emit('confirmReplace', reattach)"
         >
-          {{ $t('settings.extensions.localInstall.confirmReplace') }}
+          <template v-if="busy"><span class="ext-busy-spinner" aria-hidden="true"></span>{{ $t('label.processing') }}</template>
+          <template v-else>{{ $t('settings.extensions.localInstall.confirmReplace') }}</template>
         </button>
         <button
           v-else-if="step === 'publisher'"
@@ -290,7 +291,8 @@ function capabilityHint(cap: string): string {
           :disabled="busy || pending.needsFileAgain"
           @click="$emit('confirmPublisher')"
         >
-          {{ $t('settings.extensions.trust.confirmPublisher') }}
+          <template v-if="busy"><span class="ext-busy-spinner" aria-hidden="true"></span>{{ $t('label.processing') }}</template>
+          <template v-else>{{ $t('settings.extensions.trust.confirmPublisher') }}</template>
         </button>
         <button
           v-else
@@ -298,7 +300,8 @@ function capabilityHint(cap: string): string {
           :disabled="busy || (local && !acknowledged) || pending.needsFileAgain"
           @click="$emit('confirmRisk')"
         >
-          {{ $t('settings.extensions.trust.confirmInstall') }}
+          <template v-if="busy"><span class="ext-busy-spinner" aria-hidden="true"></span>{{ $t('label.processing') }}</template>
+          <template v-else>{{ $t('settings.extensions.trust.confirmInstall') }}</template>
         </button>
       </div>
     </div>
@@ -306,6 +309,24 @@ function capabilityHint(cap: string): string {
 </template>
 
 <style scoped>
+.ext-busy-spinner {
+  width: 11px;
+  height: 11px;
+  border: 1.6px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ext-busy-spin 0.8s linear infinite;
+}
+@keyframes ext-busy-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ext-busy-spinner {
+    animation: none;
+    border-right-color: currentColor;
+    opacity: 0.6;
+  }
+}
 .ext-trust-error {
   margin: 0 0 8px;
   color: var(--danger-fg);

@@ -8672,6 +8672,7 @@
     "backend-pill-title-no-url": "Бэкенд: {state}",
     "backend-popover-title": "Бэкенд",
     "backend-working": "работает…",
+    "processing": "Обработка…",
     "backend-restart": "Перезапустить",
     "backend-start": "Запустить",
     "backend-stop": "Остановить",

@@ -8672,6 +8672,7 @@
     "backend-pill-title-no-url": "バックエンド：{state}",
     "backend-popover-title": "バックエンド",
     "backend-working": "処理中…",
+    "processing": "処理中…",
     "backend-restart": "再起動",
     "backend-start": "起動",
     "backend-stop": "停止",
