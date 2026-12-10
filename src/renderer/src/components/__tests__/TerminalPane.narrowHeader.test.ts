@@ -6,7 +6,8 @@ import { join } from 'node:path'
 // its place and what does not fit wraps onto the next line, so nothing is
 // folded behind a menu or cut off. happy-dom does no layout, so this applies
 // the header's container queries for each width by hand and checks that they
-// change nothing about the CLI row or the account quota.
+// change nothing about the CLI row, and that the account badge folds by its
+// own steps only.
 
 const pane = readFileSync(join(__dirname, '../TerminalPane.vue'), 'utf8')
 const badge = readFileSync(join(__dirname, '../UsageBadge.vue'), 'utf8')
@@ -80,12 +81,16 @@ describe.each([218, 428, 860, 1280])('TerminalPane – CLI header in a %ipx pane
     expect(pane).not.toContain('header-more')
   })
 
-  it('keeps the whole account quota', () => {
+  // The account badge keeps its own width steps: the name shrinks to its
+  // first character, then the trailing note goes, then the name; the figure
+  // always shows.
+  it('keeps the account figure, folding the badge by its own width steps', () => {
     const hides = rules.filter((r) => /usage-badge/.test(r.selector) && /display:\s*none/.test(r.body))
     expect(hides).toEqual([])
-    expect(decl(badgeRules, '.usage-badge small', 'display')).toBeUndefined()
-    expect(decl(badgeRules, '.usage-badge-name', 'display')).not.toBe('none')
-    expect(decl(badgeRules, '.usage-badge-name-text', 'display')).not.toBe('none')
+    expect(decl(badgeRules, '.usage-badge-num', 'display')).not.toBe('none')
+    expect(decl(badgeRules, '.usage-badge-name-text', 'display')).toBe(width <= 360 ? 'none' : undefined)
+    expect(decl(badgeRules, '.usage-badge small', 'display')).toBe(width <= 300 ? 'none' : undefined)
+    expect(decl(badgeRules, '.usage-badge-name', 'display') === 'none').toBe(width <= 200)
   })
 })
 
@@ -96,7 +101,6 @@ describe('TerminalPane – CLI header layout', () => {
       const body = styleOf(pane).slice(at, styleOf(pane).indexOf('\n}', at))
       expect(body).not.toContain('.pane:not(.pane-agent) .header-main')
     }
-    expect(styleOf(badge)).not.toContain('@container cli-pane-header')
   })
 
   it('ends a line-long notice in an ellipsis rather than overflowing', () => {
