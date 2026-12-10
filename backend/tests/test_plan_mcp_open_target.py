@@ -239,25 +239,29 @@ async def test_open_target_reports_a_fresh_session(
 
 
 @pytest.mark.asyncio
-async def test_a_failed_open_refuses_the_send_without_dispatching(
+async def test_a_failed_open_parks_the_message_on_the_placeholder(
     delivered: list[dict[str, Any]],
 ) -> None:
+    """A sender that does not check the answer must not lose the message: it
+    parks on the placeholder, as a send without open_target does."""
     _seed()
     task = asyncio.create_task(_answer_open({"realized": False, "reason": "cancelled"}))
     result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx(), open_target=True)
     await task
 
-    assert result["ok"] is False
-    assert result["error_code"] == "open-failed"
+    assert result["ok"] is True
+    assert result["parked"] == "placeholder"
+    assert result["target_state"] == "not-opened"
     assert result["open"] == {"realized": False, "reason": "cancelled"}
-    assert "cancelled" in result["error"]
-    assert delivered == []
+    assert [e["payload"]["target_pane_id"] for e in delivered] == ["pc"]
 
 
 @pytest.mark.asyncio
-async def test_a_window_that_does_not_answer_the_open_refuses_the_send(
+async def test_a_window_that_does_not_answer_the_open_parks_the_message(
     monkeypatch: pytest.MonkeyPatch, delivered: list[dict[str, Any]]
 ) -> None:
+    """ui_action_timeout on a loaded host: the open is still running in the
+    window, so the message waits there for the pane instead of being dropped."""
     _seed()
 
     async def fake_ui_request(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
@@ -266,10 +270,11 @@ async def test_a_window_that_does_not_answer_the_open_refuses_the_send(
     monkeypatch.setattr(plan_mcp, "_ui_request", fake_ui_request)
     result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx(), open_target=True)
 
-    assert result["ok"] is False
-    assert result["error_code"] == "open-failed"
+    assert result["ok"] is True
+    assert result["parked"] == "placeholder"
+    assert result["delivered"] is False
     assert result["open"] == {"realized": False, "reason": "ui_action_timeout"}
-    assert delivered == []
+    assert [e["payload"]["target_pane_id"] for e in delivered] == ["pc"]
 
 
 @pytest.mark.asyncio

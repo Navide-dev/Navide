@@ -257,7 +257,10 @@ pytestmark = pytest.mark.asyncio
 #: takes `category` and its description says how the pick is made, and that a
 #: pane with no account and no pane default is gated on the live login. No
 #: other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "86492d44e5c03d773d664ede0908f160ae28816d7323a327ddd725b392ca6053"
+#: Re-pinned for 0.2.56 (previous pin 86492d44…): cli_send's description says
+#: an open_target that does not finish parks the message instead of refusing
+#: the send. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "e1f7509d383926f9a30907ba1ee79721f959d2dd05019a1ee2f233fc5e355956"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -574,7 +577,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.55 task routing (previous pin c297ed8c…).
 #: Re-pinned with MAIN for 0.2.55 agent default key gate (previous pin f6413a80…).
 #: Re-pinned with MAIN for 0.2.55 task routing on cli_open_agent (previous pin 20e7816d…).
-ACP_ON_TOOLS_LIST_SHA256 = "0fd4aa26ccd94bad04305ecbb36735d53c1b473f3b7fcb724d4942c70271efb5"
+#: Re-pinned with MAIN for 0.2.56 cli_send open_target parking (previous pin 0fd4aa26…).
+ACP_ON_TOOLS_LIST_SHA256 = "518029ae7b1395d4f6bf748c884242e128ed0bc81288c89df30a2dd949f4c116"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

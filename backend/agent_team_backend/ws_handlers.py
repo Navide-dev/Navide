@@ -9568,8 +9568,12 @@ async def terminal_create(session: "Session", msg_id: str, msg_type: str, payloa
             "attribution_started": False,
             "cleanup_task": None,
             "codex_home_id": "",
+            "started_at": time.monotonic(),
+            "steps": [],
         }
         session._terminal_create_transactions[key] = transaction
+        heartbeat = asyncio.create_task(_create_heartbeat(session, pane_id, generation))
+        failure = ""
         try:
             # agent_key "remote" without a target is refused there too: it is
             # no local CLI and must never fall through to a plain spawn.
@@ -9584,9 +9588,11 @@ async def terminal_create(session: "Session", msg_id: str, msg_type: str, payloa
                     session, msg_id, msg_type, payload, transaction, generation
                 )
         except asyncio.CancelledError:
+            failure = "task-cancelled"
             await _rollback_terminal_create(session, transaction)
             raise
         except _TerminalCreateCancelled:
+            failure = "CREATE_CANCELLED"
             await _rollback_terminal_create(session, transaction)
             if not session.dead:
                 await session.send_json(
@@ -9599,6 +9605,7 @@ async def terminal_create(session: "Session", msg_id: str, msg_type: str, payloa
                     )
                 )
         except _TerminalCreateReapTimeout as err:
+            failure = "CREATE_REAP_TIMEOUT"
             # Its own code, not CREATE_CANCELLED: nobody cancelled this, and a
             # retry is the right response — the previous CLI has to be gone
             # first, and saying "cancelled" would hide that from the user.
@@ -9619,19 +9626,69 @@ async def terminal_create(session: "Session", msg_id: str, msg_type: str, payloa
                     )
                 )
         except quota_failover.FailoverRefused as err:
+            failure = f"{err.code}: {err}"
             await _rollback_terminal_create(session, transaction)
             session._terminal_create_transactions.pop(key, None)
             if not session.dead:
                 await session.send_json(make_error(msg_id, msg_type, err.code, str(err), err.details))
         except webhook_service.LaunchRefused as err:
+            failure = f"WEBHOOK_LAUNCH_REFUSED: {err}"
             await _rollback_terminal_create(session, transaction)
             session._terminal_create_transactions.pop(key, None)
             if not session.dead:
                 await session.send_json(make_error(msg_id, msg_type, "WEBHOOK_LAUNCH_REFUSED", str(err)))
-        except BaseException:
+        except BaseException as err:
+            failure = f"{type(err).__name__}: {err}"[:300]
             await _rollback_terminal_create(session, transaction)
             session._terminal_create_transactions.pop(key, None)
             raise
+        finally:
+            heartbeat.cancel()
+            _log_terminal_create(transaction, failure)
+
+
+#: How often a terminal.create still running tells the window so. The window
+#: fails a create after TERMINAL_CREATE_TIMEOUT_MS (30s) without progress; the
+#: named steps alone left gaps longer than that on a loaded host (the login
+#: lock, a dozen thread hops, the reap of the previous CLI), so a create that
+#: was moving was failed as "request terminal.create timeout". This beat is
+#: sent from the event loop, so a loop that is truly stuck still stops it, and
+#: the window's TERMINAL_CREATE_MAX_MS ceiling still bounds a create that
+#: never finishes.
+_CREATE_HEARTBEAT_S = 10.0
+
+
+async def _create_heartbeat(session: "Session", pane_id: str, generation: str) -> None:
+    while True:
+        await asyncio.sleep(_CREATE_HEARTBEAT_S)
+        await _create_progress(session, pane_id, generation, "working")
+
+
+def _log_terminal_create(transaction: dict[str, Any], failure: str) -> None:
+    """One diagnostics line per terminal.create: how long each step took and
+    how it ended, so a failed spawn can be traced from backend.log alone."""
+    started = float(transaction.get("started_at") or time.monotonic())
+    total = time.monotonic() - started
+    steps = " ".join(f"{name}+{at:.1f}s" for name, at in transaction.get("steps") or [])
+    if transaction.get("committed"):
+        outcome = "ok"
+    elif transaction.get("cancelled"):
+        outcome = "cancelled"
+    elif failure:
+        outcome = "failed"
+    else:
+        outcome = "refused"
+    level = logging.INFO if outcome == "ok" else logging.WARNING
+    log.log(
+        level,
+        "terminal.create: pane=%s gen=%s outcome=%s total=%.1fs steps=[%s]%s",
+        str(transaction.get("pane_id") or "")[:8],
+        str(transaction.get("generation") or "")[:8],
+        outcome,
+        total,
+        steps,
+        f" reason={failure}" if failure else "",
+    )
 
 
 class _TerminalCreateCancelled(Exception):
@@ -9918,6 +9975,11 @@ async def _create_progress(session: "Session", pane_id: str, generation: str, st
     host (a login-shell PATH refresh, an 8s CLI probe, a reap, a ConPTY spawn,
     each slow under a pinned CPU) is not failed while it is making progress.
     Best effort: a window that is gone has nothing to extend."""
+    transactions = getattr(session, "_terminal_create_transactions", None) or {}
+    transaction = transactions.get((pane_id, generation))
+    if transaction is not None and step != "working":
+        started = float(transaction.get("started_at") or time.monotonic())
+        transaction.setdefault("steps", []).append((step, time.monotonic() - started))
     try:
         await session.send_json(make_event("terminal.create.progress", {
             "pane_id": pane_id, "create_generation": generation, "step": step,
@@ -10647,6 +10709,7 @@ async def _terminal_create_impl(
         # Claim immediately. A CLI can die while attribution registration is
         # still running; its terminal.exit must still reach this renderer.
         app._PTY_OWNERS[term.id] = session
+        await _create_progress(session, str(payload["pane_id"]), generation, "spawned")
         return term
 
     # The account this launch is pinned to, resolved ONCE (under the switch
@@ -10690,6 +10753,7 @@ async def _terminal_create_impl(
                 "respawn, the previous session was already closed — start the "
                 "pane again"
             ) from None
+        await _create_progress(session, str(payload["pane_id"]), generation, "lock")
         launch = None
         try:
             if managed_path and is_login and _running_regular_terminals(agent_key):
@@ -11095,6 +11159,11 @@ async def terminal_create_cancel(
                 "pane_id": pane_id,
                 "create_generation": generation,
                 "cancelled": cancelled,
+                # Committed before the cancel arrived: the PTY is live and this
+                # window is its owner. Named so a window that gave up on the
+                # create can put it down instead of leaving it running unseen.
+                **({"terminal_session_id": transaction["term_id"]}
+                   if transaction and transaction.get("committed") and transaction.get("term_id") else {}),
             },
         )
     )
