@@ -14087,6 +14087,13 @@
     }
   },
   "update-restart": {
-    "continue": "Navide 已更新并重新启动，请接着刚才的工作继续。"
+    "continue": "Navide 已更新并重新启动，请接着刚才的工作继续。",
+    "title": "Navide 已更新",
+    "panes-back": "已接回 {back}/{total} 个分格",
+    "problem": "{name}：{reason}",
+    "reason-manual": "需要手动打开",
+    "reason-fresh": "原本的对话接不回来",
+    "reason-failed-detail": "接回失败：{detail}",
+    "reason-failed": "接回失败"
   }
 }

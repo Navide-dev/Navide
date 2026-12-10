@@ -372,6 +372,7 @@ import {
   updateRestartOutcome,
   type UpdateRestartPane,
 } from './lib/updateRestart'
+import { getResumeConcurrency } from './platform/terminal/lib/resumeConcurrency'
 import { isRepeatCrash, planBackendRestartResume, type LostPane } from './lib/backendRestartResume'
 import { retryInterruptedResumes, type InterruptedAttempt, type InterruptedFinal } from './lib/interruptedRetry'
 import { requestAgentPush } from './lib/agentPushRequest'
@@ -18165,7 +18166,8 @@ async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
   const results = new Map<string, { outcome: RealizeOutcome; newId: string | null }>()
   for (const id of ids) scheduledRestoreIds.add(id)
   try {
-    await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, async (id) => {
+    // The same limit as useTerminal's resume gate, so no pane waits in it.
+    await runWithConcurrency(ids, getResumeConcurrency(), async (id) => {
       // requireResume: a pane that cannot reopen its conversation stays a
       // placeholder and is reported, never started as a new one.
       const outcome = await realizeRestoredPane(id, true, { requireResume: true })
@@ -18173,6 +18175,10 @@ async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
       realizedPaneIds.delete(id)
       if (newId) {
         await waitForPanePrepSettled(newId)
+        // A resume behind a hidden tab is parked until the tab is shown; this
+        // launch starts it now, inside the same concurrency slot.
+        const ref = paneRefs[newId] as { status?: string; createParkedNow?: () => Promise<void> } | undefined
+        if (ref?.status === 'starting') await ref.createParkedNow?.()
         // A spawn still being retried (useTerminal) has not settled yet.
         await waitUntil(() => !(paneRefs[newId] as { spawnRetry?: unknown } | undefined)?.spawnRetry,
           UPDATE_RESTART_RETRY_WAIT_MS, 1000)
@@ -18186,7 +18192,9 @@ async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
   for (const [id, row] of rows) {
     const result = results.get(id)
     const current = result?.newId ?? id
-    const running = !!panes.value.find((p) => p.id === current)?.realized && !paneEndedOrFailed(current)
+    // Back only when the CLI really runs (a parked spawn reads 'starting').
+    const running = !!panes.value.find((p) => p.id === current)?.realized
+      && (paneRefs[current]?.status as string | undefined) === 'running'
     report.push({
       name: row.name,
       manual: row.manual,
@@ -18196,7 +18204,26 @@ async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
     })
     if (row.interrupted && running && result?.newId) void continueAfterUpdate(result.newId)
   }
-  void sendQuiet('app.update_restart.outcome', { workspace_path: workspacePath, ...updateRestartOutcome(report) })
+  const outcome = updateRestartOutcome(report)
+  void sendQuiet('app.update_restart.outcome', { workspace_path: workspacePath, ...outcome })
+  if (!report.length) return
+  const t = i18n.global.t
+  const reason = (f: (typeof outcome.failed)[number]): string =>
+    f.reason === 'manual' ? t('update-restart.reason-manual')
+      : f.reason === 'fresh' ? t('update-restart.reason-fresh')
+        : f.detail ? t('update-restart.reason-failed-detail', { detail: f.detail })
+          : t('update-restart.reason-failed')
+  notifyRestore.toast(
+    [t('update-restart.panes-back', { back: outcome.resumed.length, total: report.length }),
+      ...outcome.failed.map((f) => `• ${t('update-restart.problem', { name: f.name, reason: reason(f) })}`)].join('\n'),
+    {
+      type: outcome.failed.length ? 'error' : 'success',
+      title: t('update-restart.title'),
+      // Stays until dismissed when a pane did not come back.
+      duration: outcome.failed.length ? 0 : undefined,
+      key: `update-restart:${workspacePath}`,
+    },
+  )
 }
 
 /** Tell a resumed pane that was working when the app went down to carry on,

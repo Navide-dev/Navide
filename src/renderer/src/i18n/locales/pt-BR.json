@@ -14087,6 +14087,13 @@
     }
   },
   "update-restart": {
-    "continue": "O Navide foi atualizado e reiniciado. Continue de onde parou."
+    "continue": "O Navide foi atualizado e reiniciado. Continue de onde parou.",
+    "title": "O Navide foi atualizado",
+    "panes-back": "{back}/{total} painéis de volta",
+    "problem": "{name}: {reason}",
+    "reason-manual": "precisa ser aberto manualmente",
+    "reason-fresh": "não foi possível reabrir a conversa",
+    "reason-failed-detail": "não foi possível iniciar: {detail}",
+    "reason-failed": "não foi possível iniciar"
   }
 }

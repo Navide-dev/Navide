@@ -14087,6 +14087,13 @@
     }
   },
   "update-restart": {
-    "continue": "Navide가 업데이트되어 다시 시작되었습니다. 하던 작업을 이어서 진행해 주세요."
+    "continue": "Navide가 업데이트되어 다시 시작되었습니다. 하던 작업을 이어서 진행해 주세요.",
+    "title": "Navide가 업데이트되었습니다",
+    "panes-back": "창 {back}/{total}개를 다시 열었습니다",
+    "problem": "{name}: {reason}",
+    "reason-manual": "직접 열어야 합니다",
+    "reason-fresh": "이전 대화를 다시 열 수 없습니다",
+    "reason-failed-detail": "시작하지 못했습니다: {detail}",
+    "reason-failed": "시작하지 못했습니다"
   }
 }

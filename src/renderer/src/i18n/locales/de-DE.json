@@ -14087,6 +14087,13 @@
     }
   },
   "update-restart": {
-    "continue": "Navide wurde aktualisiert und neu gestartet. Mach bitte dort weiter, wo du aufgehört hast."
+    "continue": "Navide wurde aktualisiert und neu gestartet. Mach bitte dort weiter, wo du aufgehört hast.",
+    "title": "Navide wurde aktualisiert",
+    "panes-back": "{back}/{total} Bereiche wieder da",
+    "problem": "{name}: {reason}",
+    "reason-manual": "muss von Hand geöffnet werden",
+    "reason-fresh": "das Gespräch ließ sich nicht wieder öffnen",
+    "reason-failed-detail": "konnte nicht starten: {detail}",
+    "reason-failed": "konnte nicht starten"
   }
 }
