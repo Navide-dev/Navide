@@ -21,6 +21,7 @@ import { platformId, setPlatformId } from '../shared/osplat'
 import { readWindowsRegistryPath, readWindowsRegistryPathAsync } from './windows-registry-path'
 import {
   bindBackendDisabledBuiltins,
+  bindBackendSystemLocale,
   bindBackendPluginActivationCatalog,
   getResolvedUserPath,
   warmRegistryPath,
@@ -64,6 +65,13 @@ describe('bindBackendDisabledBuiltins', () => {
     // A value inherited from a launcher never survives an all-enabled start.
     expect(bindBackendDisabledBuiltins({ KEEP: 'yes', NAVIDE_DISABLED_BUILTIN_PLUGINS: 'navide.git' }, []))
       .toEqual({ KEEP: 'yes' })
+  })
+})
+
+describe('bindBackendSystemLocale', () => {
+  it('hands a starting backend the system language, and drops an inherited one when there is none', () => {
+    expect(bindBackendSystemLocale({ KEEP: 'yes' }, 'zh-TW')).toEqual({ KEEP: 'yes', NAVIDE_SYSTEM_LOCALE: 'zh-TW' })
+    expect(bindBackendSystemLocale({ KEEP: 'yes', NAVIDE_SYSTEM_LOCALE: 'ja' }, null)).toEqual({ KEEP: 'yes' })
   })
 })
 

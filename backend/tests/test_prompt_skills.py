@@ -44,6 +44,28 @@ def test_language_resolution() -> None:
     assert ps.language({"agent-team:language": 3}) == "zh-TW"
 
 
+def test_unset_language_follows_the_system_language(monkeypatch) -> None:
+    # Main hands the OS language to the backend; with no choice saved, the
+    # bot and channel text follow it, as the renderer does.
+    monkeypatch.setenv(ps.SYSTEM_LOCALE_ENV, "zh-Hant-TW")
+    assert ps.language({}) == "zh-TW"
+    monkeypatch.setenv(ps.SYSTEM_LOCALE_ENV, "zh_HK")
+    assert ps.language({}) == "zh-TW"
+    monkeypatch.setenv(ps.SYSTEM_LOCALE_ENV, "zh-CN")
+    assert ps.language({"agent-team:language": "fr"}) == "zh-CN"
+    monkeypatch.setenv(ps.SYSTEM_LOCALE_ENV, "ja")
+    assert ps.language({}) == "ja-JP"
+    # Anything unrecognized becomes English, like normalizeSystemLocale.
+    monkeypatch.setenv(ps.SYSTEM_LOCALE_ENV, "it-IT")
+    assert ps.language({}) == "en-US"
+    # A language the user picked always wins over the system's.
+    monkeypatch.setenv(ps.SYSTEM_LOCALE_ENV, "zh-TW")
+    assert ps.language({"agent-team:language": "en-US"}) == "en-US"
+    # Without a system language the historical default stays.
+    monkeypatch.delenv(ps.SYSTEM_LOCALE_ENV)
+    assert ps.language({}) == "zh-TW"
+
+
 def test_languages_mirror_the_renderer_list() -> None:
     source = (REPO / "packages" / "plugin-ui" / "src" / "foundation" / "i18n" / "uiLocales.ts").read_text("utf-8")
     block = source.split("export const UI_LOCALES = [", 1)[1].split("]", 1)[0]
