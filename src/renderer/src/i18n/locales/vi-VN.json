@@ -14085,5 +14085,8 @@
       "unknown-cli": "không có CLI này",
       "generic": "việc đổi chưa hoàn tất"
     }
+  },
+  "update-restart": {
+    "continue": "Navide đã được cập nhật và khởi động lại. Hãy tiếp tục công việc đang làm dở."
   }
 }

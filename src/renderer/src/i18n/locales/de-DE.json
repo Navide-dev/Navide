@@ -14085,5 +14085,8 @@
       "unknown-cli": "dieses CLI gibt es nicht",
       "generic": "der Wechsel wurde nicht abgeschlossen"
     }
+  },
+  "update-restart": {
+    "continue": "Navide wurde aktualisiert und neu gestartet. Mach bitte dort weiter, wo du aufgehört hast."
   }
 }

@@ -1428,6 +1428,8 @@ contextBridge.exposeInMainWorld('agentTeam', {
       ipcRenderer.on('updater:state-changed', listener)
       return () => ipcRenderer.removeListener('updater:state-changed', listener)
     },
+    /** Whether this launch follows an update restart (update-restart.ts). */
+    isUpdateRestart: (): Promise<boolean> => ipcRenderer.invoke('app:update-restart'),
   },
   versions: {
     list: (options?: { refresh?: boolean }): Promise<CatalogListResult> =>

@@ -14085,5 +14085,8 @@
       "unknown-cli": "その CLI はありません",
       "generic": "切り替えが完了しませんでした"
     }
+  },
+  "update-restart": {
+    "continue": "Navide を更新して再起動しました。中断した作業を続けてください。"
   }
 }

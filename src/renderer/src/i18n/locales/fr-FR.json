@@ -14085,5 +14085,8 @@
       "unknown-cli": "ce CLI n'existe pas",
       "generic": "le changement n'a pas abouti"
     }
+  },
+  "update-restart": {
+    "continue": "Navide a été mis à jour et redémarré. Reprenez là où vous en étiez."
   }
 }

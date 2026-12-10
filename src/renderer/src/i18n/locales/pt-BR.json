@@ -14085,5 +14085,8 @@
       "unknown-cli": "esse CLI não existe",
       "generic": "a troca não terminou"
     }
+  },
+  "update-restart": {
+    "continue": "O Navide foi atualizado e reiniciado. Continue de onde parou."
   }
 }

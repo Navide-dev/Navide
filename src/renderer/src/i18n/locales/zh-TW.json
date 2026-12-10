@@ -14085,5 +14085,8 @@
       "unknown-cli": "沒有這個 CLI",
       "generic": "切換沒有完成"
     }
+  },
+  "update-restart": {
+    "continue": "Navide 已更新並重新啟動，請接續剛才的工作。"
   }
 }

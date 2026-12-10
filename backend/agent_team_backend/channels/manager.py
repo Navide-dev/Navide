@@ -5262,6 +5262,26 @@ class ChannelManager:
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an update notice to %s failed: %s", b.platform, exc)
 
+    async def notify_update_done(self, version: str, back: int, total: int,
+                                 problems: list[tuple[str, str, str]]) -> None:
+        """After an update restart asked for from a chat: the new version, how many of
+        the panes open before it came back, and why each of the others did not."""
+        lang = await self._lang()
+        lines = [notices.text(lang, "update_done", version=version)]
+        if total:
+            lines.append(notices.text(lang, "update_panes_back", back=back, total=total))
+        for name, reason, detail in problems:
+            why = notices.text(lang, f"update_reason_{reason}")
+            if detail:
+                why = f"{why} ({detail})"
+            lines.append(notices.text(lang, "update_pane_problem", name=name, reason=why))
+        text = redact.redact_text("\n".join(lines))
+        for b in self._owner_chats():
+            try:
+                await self.mirror.send(b.location(), text)
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: an update report to %s failed: %s", b.platform, exc)
+
     async def notify_update_blocked(self, windows: list[str]) -> None:
         """The install asked for from a chat did not take the app down."""
         await self.notify_owner("update_blocked", windows=", ".join(windows) or "Navide")
@@ -5284,12 +5304,13 @@ class ChannelManager:
                    "error": "update_error", "unsupported": "update_unsupported"}.get(str(status), "update_none")
             await self._reply(msg, notices.text(lang, key, version=available or current))
             return
-        busy = [p.qualified_name or p.name for p in agent_messaging.list_panes() if p.busy]
+        registered = agent_messaging.list_panes()
+        busy = [p.qualified_name or p.name for p in registered if p.busy]
         text = notices.text(lang, "update_restarting", version=available)
         if busy:
             text += "\n" + notices.text(lang, "update_restarting_busy", panes=", ".join(busy))
         await self._reply(msg, redact.redact_text(text))
-        app_update.remember_request(current)
+        app_update.remember_request(current, [{"name": p.name, "workspace": p.workspace_path} for p in registered])
         result = await app_update.request_install()
         if result.get("ok"):
             return

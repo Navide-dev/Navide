@@ -365,6 +365,13 @@ import {
   type RestoreSessionTrigger,
   type WorkspaceRestoreSession,
 } from './lib/resumeBehavior'
+import {
+  UPDATE_RESTART_CONTINUE_WAIT_MS,
+  UPDATE_RESTART_RETRY_WAIT_MS,
+  UPDATE_RESTART_REVIVE_WINDOW_MS,
+  updateRestartOutcome,
+  type UpdateRestartPane,
+} from './lib/updateRestart'
 import { isRepeatCrash, planBackendRestartResume, type LostPane } from './lib/backendRestartResume'
 import { retryInterruptedResumes, type InterruptedAttempt, type InterruptedFinal } from './lib/interruptedRetry'
 import { requestAgentPush } from './lib/agentPushRequest'
@@ -4983,6 +4990,7 @@ const onStaleConfigFocus = (): void => { void refreshStaleConfigPanes() }
 onMounted(() => {
   messaging.configureMessaging({
     now: () => Date.now(),
+    reviveWindowMs: () => (updateRestartLaunch ? UPDATE_RESTART_REVIVE_WINDOW_MS : undefined),
     deliver: (paneId, text, shouldAbort, prefill) => prefill
       ? deliverTerminalPrefill(paneId, text, shouldAbort)
       : deliverAgentMessage(paneId, text, shouldAbort),
@@ -18004,6 +18012,12 @@ async function advanceRestoreSession(trigger: RestoreSessionTrigger, coldBatch?:
       await reattachLivePanes(session.workspacePath)
       return
     }
+    // The launch after an update restart: every pane comes back, whatever the
+    // restore settings say, and the working ones continue (lib/updateRestart).
+    if (firstThisPage && await updateRestartLaunchPromise) {
+      await restoreAfterUpdate(session)
+      return
+    }
   }
   const decision = await restoreSessionDecision(session, batch)
   if (
@@ -18120,6 +18134,89 @@ function notifyInterruptedOutcome(
     else if (final && !final.resumed) reasons.set(kid.placeholderId, final.reason)
   }
   notifyInterruptedParents(kids, cause, resumedIds, reasons)
+}
+
+/** Whether this launch follows an update restart (main/update-restart.ts),
+ *  asked once per window. */
+let updateRestartLaunch = false
+const updateRestartLaunchPromise: Promise<boolean> = (async () => {
+  try {
+    updateRestartLaunch = (await window.agentTeam?.updater?.isUpdateRestart?.()) === true
+  } catch { /* not known: restore as after any launch */ }
+  return updateRestartLaunch
+})()
+
+/** Bring back every placeholder of a workspace after an update restart, onto
+ *  its saved conversation only, and tell the backend what came back. The panes
+ *  that were working are told to continue once they can take input. */
+async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
+  const workspacePath = session.workspacePath
+  // For this launch only; the user's restore settings stay as they are.
+  if (!session.decision || session.decision === 'cancelled') session.decision = 'resume'
+  const rows = new Map(pendingRestorePaneIds(panes.value, workspacePath).map((id) => {
+    const pane = panes.value.find((p) => p.id === id)
+    return [id, {
+      name: pane ? revealInvisibleText(pane.messagingName || pane.customName || pane.autoName || pane.agentLabel) : id,
+      manual: restoreOpensOnlyOnRequest(id),
+      interrupted: !!pane?.interruptedAtLaunch,
+    }]
+  }))
+  const ids = [...rows].filter(([, row]) => !row.manual).map(([id]) => id)
+  const results = new Map<string, { outcome: RealizeOutcome; newId: string | null }>()
+  for (const id of ids) scheduledRestoreIds.add(id)
+  try {
+    await runWithConcurrency(ids, COLD_RESTORE_STARTING_LIMIT, async (id) => {
+      // requireResume: a pane that cannot reopen its conversation stays a
+      // placeholder and is reported, never started as a new one.
+      const outcome = await realizeRestoredPane(id, true, { requireResume: true })
+      const newId = realizedPaneIds.get(id) ?? null
+      realizedPaneIds.delete(id)
+      if (newId) {
+        await waitForPanePrepSettled(newId)
+        // A spawn still being retried (useTerminal) has not settled yet.
+        await waitUntil(() => !(paneRefs[newId] as { spawnRetry?: unknown } | undefined)?.spawnRetry,
+          UPDATE_RESTART_RETRY_WAIT_MS, 1000)
+      }
+      results.set(id, { outcome, newId })
+    })
+  } finally {
+    for (const id of ids) scheduledRestoreIds.delete(id)
+  }
+  const report: UpdateRestartPane[] = []
+  for (const [id, row] of rows) {
+    const result = results.get(id)
+    const current = result?.newId ?? id
+    const running = !!panes.value.find((p) => p.id === current)?.realized && !paneEndedOrFailed(current)
+    report.push({
+      name: row.name,
+      manual: row.manual,
+      outcome: result?.outcome ?? null,
+      running,
+      error: (paneRefs[current]?.error as string | null | undefined) ?? null,
+    })
+    if (row.interrupted && running && result?.newId) void continueAfterUpdate(result.newId)
+  }
+  void sendQuiet('app.update_restart.outcome', { workspace_path: workspacePath, ...updateRestartOutcome(report) })
+}
+
+/** Tell a resumed pane that was working when the app went down to carry on,
+ *  once it can take input (the resume boot hold, a draft, a running turn all
+ *  hold it). Given up after UPDATE_RESTART_CONTINUE_WAIT_MS. */
+async function continueAfterUpdate(paneId: string): Promise<void> {
+  const open = await waitUntil(() => messagingHoldKey(paneId) === null, UPDATE_RESTART_CONTINUE_WAIT_MS, 1000)
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!open || !pane) return
+  await acquireInjectionSlot()
+  try {
+    if (messagingHoldKey(paneId) !== null) return
+    const ok = await injectPane(paneId, i18n.global.t('update-restart.continue'), 'update-restart-continue', true)
+    if (ok) {
+      pane.resumeContinueAvailable = false
+      if (pane.relaunchInterrupted) pane.relaunchInterrupted.continued = true
+    }
+  } finally {
+    releaseInjectionSlot()
+  }
 }
 
 /** A placeholder no restore batch opens by itself (opensOnlyOnRequest). */

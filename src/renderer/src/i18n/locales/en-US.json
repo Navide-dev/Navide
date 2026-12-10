@@ -14085,5 +14085,8 @@
       "unknown-cli": "no such CLI",
       "generic": "the switch did not finish"
     }
+  },
+  "update-restart": {
+    "continue": "Navide was updated and restarted. Please continue where you left off."
   }
 }
