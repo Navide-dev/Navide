@@ -5,6 +5,7 @@ import { matchAwaitingInput } from '../cliAwaitingInput'
 import {
   ACCOUNT_MISMATCH_SELF_ANSWER_MS,
   answerAccountMismatch,
+  accountDialogAwaiting,
   answeringAccountMismatchItself,
   COPY_ON_ACCOUNT_MISMATCH_KEY,
   copyOnAccountMismatch,
@@ -238,6 +239,23 @@ describe('copyOnAccountMismatch', () => {
 
 // 12-11: every pane a switch restarted pinged the chat "needs a confirmation"
 // while Navide was still copying its session, seconds before it went on.
+describe('accountDialogAwaiting', () => {
+  // 12-11 screenshot run: Claude's own awaiting anchors match this dialog, so
+  // the header still read "awaiting" while Navide was copying it.
+  it('hides the dialog Navide is answering, though the anchors match it', () => {
+    const boxMatched = matchAwaitingInput('claude', menuScreen())
+    expect(boxMatched).toBe(true)
+    expect(accountDialogAwaiting({ boxMatched, dialogUp: true, selfAnswering: true })).toBe(false)
+  })
+
+  it('shows it once Navide gives up, and leaves every other box as matched', () => {
+    expect(accountDialogAwaiting({ boxMatched: true, dialogUp: true, selfAnswering: false })).toBe(true)
+    expect(accountDialogAwaiting({ boxMatched: false, dialogUp: true, selfAnswering: false })).toBe(true)
+    expect(accountDialogAwaiting({ boxMatched: true, dialogUp: false, selfAnswering: false })).toBe(true)
+    expect(accountDialogAwaiting({ boxMatched: false, dialogUp: false, selfAnswering: false })).toBe(false)
+  })
+})
+
 describe('answeringAccountMismatchItself', () => {
   const base = { copyAllowed: true, tries: 0, maxTries: 5, since: 1_000, now: 1_000 }
 

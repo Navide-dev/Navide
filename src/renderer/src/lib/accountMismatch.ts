@@ -257,6 +257,13 @@ export async function copySessionToCurrentLogin(deps: CopySessionDeps): Promise<
  *  answers never reached the CLI (keys that timed out are not counted). */
 export const ACCOUNT_MISMATCH_SELF_ANSWER_MS = 3 * 60_000
 
+/** Whether a pane reads as awaiting, given Claude's own awaiting anchors
+ *  (which match this dialog too) and the dialog Navide may be answering:
+ *  while Navide answers it, the pane is not waiting for anyone (12-11). */
+export function accountDialogAwaiting(input: { boxMatched: boolean; dialogUp: boolean; selfAnswering: boolean }): boolean {
+  return input.dialogUp ? !input.selfAnswering : input.boxMatched
+}
+
 /** Whether the dialog on a pane is still Navide's to answer: copying is on,
  *  answers are left, and it has not been up past the ceiling. Until then it
  *  is not a wait for the user, and nobody is told it is one. */

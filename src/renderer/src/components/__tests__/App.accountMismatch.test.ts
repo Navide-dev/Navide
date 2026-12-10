@@ -73,8 +73,9 @@ describe('a session that belongs to another account', () => {
   it('reads as awaiting on the pane only once Navide stopped answering it itself', () => {
     // 12-11: awaiting the moment it showed sent every switched pane to the
     // chat as "needs a confirmation" while the copy was seconds from done.
-    expect(poll).toContain('|| (!!pane.accountMismatch && !accountMismatchSelfAnswering(pane))')
-    expect(poll.indexOf('syncPaneAccountMismatch(')).toBeLessThan(poll.indexOf('|| (!!pane.accountMismatch'))
+    // matchAwaitingInput alone matches the dialog, so it goes through the gate too.
+    expect(poll).toContain('accountDialogAwaiting({ boxMatched: matchAwaitingInput(screenKey, screen), dialogUp: !!pane.accountMismatch, selfAnswering: !!pane.accountMismatch && accountMismatchSelfAnswering(pane) })')
+    expect(poll.indexOf('syncPaneAccountMismatch(')).toBeLessThan(poll.indexOf('accountDialogAwaiting({'))
     const self = block('function accountMismatchSelfAnswering(', '\n}\n')
     expect(self).toContain('answeringAccountMismatchItself({')
     // The same test ends the automatic answers and tells the user.
