@@ -1265,6 +1265,10 @@ def create_publisher_router() -> APIRouter:
                 rows = review.rescan(
                     session, state.trust_signer, state.storage, extension=extension, version=version
                 )
+            except review.ArtifactMissing as exc:
+                raise HTTPException(
+                    status_code=404, detail={"code": "ARTIFACT_MISSING", "message": str(exc)}
+                ) from exc
             except review.ReviewError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
             except ValueError as exc:

@@ -782,20 +782,14 @@ def _register_routes(app: FastAPI) -> None:
             description = manifest.description
             categories = manifest.categories
 
-        # An admin-created publisher skips review, not the secret scan: its
-        # report is stored for the disclosure, and a finding holds the upload
-        # as pending, like a review-required one, until an admin decides.
+        # An admin-created publisher skips review, not the secret scan: only
+        # that report is stored (no similarity review), and a finding holds
+        # the upload as pending until an admin acknowledges it.
         admin_report = None
         if not publisher.review_required and not testplace_publish:
-            admin_report = review.submission_report(
-                repo.session,
-                namespace=namespace,
-                name=name,
-                data=package,
-                manifest=manifest.model_dump(exclude_none=True),
-                signature_present=signature is not None,
-                size_limit=MAX_ARCHIVE_SIZE,
-            )
+            admin_report = {
+                "secret_scan": review.secret_scan_report(package, manifest.model_dump(exclude_none=True))
+            }
         held_for_review = admin_report is not None and bool(review.secret_findings(admin_report))
 
         extension = repo.get_or_create_extension(
@@ -928,9 +922,7 @@ def _register_routes(app: FastAPI) -> None:
             # integrity is established by the registry signature created above.
             trust_tier = compute_trust_tier(signed=True)
             review_status = review.APPROVED
-            # Only the secret scan: the other checks are for reviewers, and a
-            # stored similarity list would flag the listing (registry_facts).
-            review_report = {"secret_scan": admin_report["secret_scan"]}
+            review_report = admin_report
 
         key = _package_key(namespace, name, manifest.version, target)
         state.storage.put_stream(key, package)

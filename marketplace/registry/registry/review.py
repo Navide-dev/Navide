@@ -29,7 +29,7 @@ from .package import PackageSource, source_digest, source_size
 from .secret_scan import scan_package
 from .similarity import check_extension_name
 from .static_scan import run_scan
-from .storage import StorageBackend
+from .storage import StorageBackend, StorageError
 from .trust import compute_trust_tier, sensitive_capabilities
 from .versions import TESTPLACE_CHANNEL, latest_stable_version
 
@@ -45,6 +45,10 @@ MAX_REASON_LENGTH = 500
 
 class ReviewError(ValueError):
     pass
+
+
+class ArtifactMissing(ReviewError):
+    """A version's stored package is gone from storage."""
 
 
 def can_transition(current: str, target: str) -> bool:
@@ -86,6 +90,12 @@ def manifest_listing(manifest: dict) -> tuple[str | None, str | None, list[str]]
     )
 
 
+def secret_scan_report(data: PackageSource, manifest: dict) -> dict:
+    """The secret scan of a package; a native backend is scanned whole."""
+    has_backend = manifest.get("backend") is not None
+    return scan_package(data, backend_prefix="backend/" if has_backend else None).as_dict()
+
+
 def submission_report(
     session: Session,
     *,
@@ -109,9 +119,7 @@ def submission_report(
     return {
         "signature": "publisher-signed" if signature_present else "unsigned",
         "similarity": similarity,
-        "secret_scan": scan_package(
-            data, backend_prefix="backend/" if has_backend else None
-        ).as_dict(),
+        "secret_scan": secret_scan_report(data, manifest),
         "native_backend": has_backend,
         "capabilities": capabilities,
         "sensitive_capabilities": sensitive_capabilities(capabilities),
@@ -362,13 +370,15 @@ def rescan(
     results = []
     for row in rows:
         manifest = row.manifest or {}
-        with storage.open_stream(row.package_key) as stream:
+        try:
+            stream = storage.open_stream(row.package_key)
+        except StorageError as exc:
+            raise ArtifactMissing(f"stored package for target {row.target} is missing") from exc
+        with stream:
             digest = source_digest(stream)
             if digest != row.package_digest:
                 raise ReviewError("stored package does not match its digest; it cannot be rescanned")
-            secrets = scan_package(
-                stream, backend_prefix="backend/" if manifest.get("backend") is not None else None
-            ).as_dict()
+            secrets = secret_scan_report(stream, manifest)
             scan = run_scan(stream, artifact_digest=digest, target=row.target, manifest=manifest)
         signed = sign_disclosure(signer, manifest, row.registry_envelope or {}, scan)
         results.append((row, secrets, scan, signed))

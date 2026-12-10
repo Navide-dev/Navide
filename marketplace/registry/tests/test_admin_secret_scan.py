@@ -12,7 +12,8 @@ from sqlmodel import Session, select
 
 from registry.models import ExtensionVersion, RegistryAudit
 from registry.plugin_contract import disclosure_contract
-from registry.signing import canonical_json
+from registry.signing import canonical_json, generate_keypair, sign_digest
+from registry.similarity import check_extension_name
 from tests.conftest import SignedEnv
 from tests.fixtures import build_v2_package, contract_manifest
 
@@ -148,3 +149,64 @@ def test_rescan_of_a_version_with_nothing_published_is_refused(signed_env: Signe
     assert _publish(signed_env, _leaky_package()).status_code == 201  # pending
     url = f"/api/admin/review/acme/scoped/{_manifest()['version']}/rescan"
     assert signed_env.client.post(url, headers=ADMIN).status_code == 409
+
+
+def test_admin_publisher_with_findings_is_not_held_by_name_similarity(signed_env: SignedEnv) -> None:
+    # Another publisher's navide.scoped makes acme.navide-scoped a blocking
+    # name for a reviewed submission; an admin-created publisher only gets
+    # the secret scan, so acknowledging the finding publishes it.
+    navide_private, navide_public = generate_keypair()
+    navide_token = "tok-navide-" + "fixture"
+    assert signed_env.client.post(
+        "/api/publishers",
+        json={"name": "navide", "public_key": navide_public, "token": navide_token},
+        headers=ADMIN,
+    ).status_code == 201
+    other = _manifest()
+    other.update(id="navide.scoped", publisher="navide")
+    package = build_v2_package(other)
+    assert signed_env.client.post(
+        "/api/publish",
+        params={"signature": sign_digest(navide_private, hashlib.sha256(package).hexdigest()), "target": "universal"},
+        files={"package": ("plugin.vsix", package, "application/zip")},
+        headers={"Authorization": f"Bearer {navide_token}"},
+    ).status_code == 201
+    assert [f.tier for f in check_extension_name("acme", "navide-scoped", [("navide", "scoped")])] == ["block"]
+
+    manifest = _manifest()
+    manifest.update(id="acme.navide-scoped")
+    leaky = build_v2_package(manifest, extra_files={"dist/leak.js": b"const k = '" + FAKE_AWS_KEY + b"';\n"})
+    resp = _publish(signed_env, leaky)
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["review_status"] == "pending"
+    [item] = signed_env.client.get("/api/admin/review", headers=ADMIN).json()["items"]
+    assert item["similarity"] == [] and item["similarity_blocked"] is False
+    resp = signed_env.client.post(
+        f"/api/admin/review/acme/navide-scoped/{manifest['version']}/approve",
+        json={"artifacts": item["artifacts"], "acknowledge_secret_findings": True},
+        headers=ADMIN,
+    )
+    assert resp.status_code == 200, resp.text
+    version = signed_env.client.get("/api/extensions/acme/navide-scoped").json()["versions"][0]
+    assert version["registry"]["scan"]["secretScan"] == "findings"
+    assert version["registry"]["scan"]["similarityWarning"] is False
+
+
+def test_rescan_of_a_missing_stored_package_writes_nothing(signed_env: SignedEnv) -> None:
+    assert _publish(signed_env, build_v2_package(_manifest())).status_code == 201
+    _forget_secret_scan(signed_env)
+    before = _version(signed_env)
+    state = signed_env.client.app.state.registry
+    with _session(signed_env) as session:
+        [row] = session.exec(select(ExtensionVersion)).all()
+        state.storage.delete(row.package_key)
+
+    resp = signed_env.client.post(f"/api/admin/review/acme/scoped/{_manifest()['version']}/rescan", headers=ADMIN)
+    assert resp.status_code == 404, resp.text
+    assert resp.json()["detail"]["code"] == "ARTIFACT_MISSING"
+    after = _version(signed_env)
+    assert after["registry"]["scan"]["secretScan"] == "not-run"
+    assert after["disclosure_envelope"] == before["disclosure_envelope"]
+    assert after["scan"] == before["scan"]
+    with _session(signed_env) as session:
+        assert session.exec(select(RegistryAudit).where(RegistryAudit.action == "version.rescan")).all() == []
