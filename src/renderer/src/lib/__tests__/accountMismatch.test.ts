@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { matchAwaitingInput } from '../cliAwaitingInput'
 import {
+  ACCOUNT_MISMATCH_SELF_ANSWER_MS,
   answerAccountMismatch,
+  accountDialogAwaiting,
+  answeringAccountMismatchItself,
   COPY_ON_ACCOUNT_MISMATCH_KEY,
   copyOnAccountMismatch,
   copySessionToCurrentLogin,
@@ -83,6 +86,79 @@ describe('readAccountMismatch', () => {
   })
 })
 
+// Windows (Twin Spark Lab admin, Navide 0.2.55, 12-10 22:50): every resumed
+// Claude pane stopped here, read as idle, was never copied, and took the
+// messages typed into it. Its footers are lower-case (Claude Code 2.1.341
+// draws only this dialog's footer lower-case; the permission prompts there
+// still read "Enter to confirm · Esc to cancel"), and the PTY log of the
+// first paint has the spaces between words left out (the CLI moves the cursor
+// over them). Emails stand in for the real login.
+const WINDOWS_MENU = [
+  '  This session belongs to another account',
+  '',
+  '  Started as    another account',
+  '  Logged in as  x@y',
+  '',
+  '  ❯ Exit Claude Code',
+  '    Change login',
+  '    Copy to x@y and continue',
+  '',
+  '  enter to confirm · esc to exit',
+].join('\n')
+const WINDOWS_MENU_SQUEEZED = [
+  'This session belongs to another account',
+  'Started as    anotheraccount',
+  'Logged in as  x@y',
+  '❯Exit Claude Code',
+  'Changelogin',
+  'Copytox@yandcontinue',
+  'enter to confirm · esc to exit',
+].join('\n')
+const WINDOWS_CONFIRM = [
+  '  Copy this session to x@y?',
+  '',
+  '  Continuing this conversation in a new account shares its history, including the files that',
+  '  Claude read, with that account.',
+  '',
+  '    Continue',
+  '  ❯ Go Back',
+  '',
+  '  enter to confirm · esc to cancel',
+].join('\n')
+
+describe('the dialog as Windows drew it', () => {
+  it('reads the menu with lower-case footers', () => {
+    expect(readAccountMismatch('claude', WINDOWS_MENU)).toEqual({
+      stage: 'menu',
+      startedAs: 'another account',
+      loggedInAs: 'x@y',
+      options: ['Exit Claude Code', 'Change login', 'Copy to x@y and continue'],
+      cursorOn: 'Exit Claude Code',
+    })
+  })
+
+  it('reads it with the spaces between words left out', () => {
+    expect(readAccountMismatch('claude', WINDOWS_MENU_SQUEEZED)).toMatchObject({
+      stage: 'menu', loggedInAs: 'x@y', cursorOn: 'Exit Claude Code',
+    })
+  })
+
+  it('reads the confirmation with a lower-case footer', () => {
+    expect(readAccountMismatch('claude', WINDOWS_CONFIRM)).toMatchObject({
+      stage: 'confirm', loggedInAs: 'x@y', cursorOn: 'Go Back',
+    })
+  })
+
+  it('makes both read as awaiting', () => {
+    expect(matchAwaitingInput('claude', WINDOWS_MENU)).toBe(true)
+    expect(matchAwaitingInput('claude', WINDOWS_CONFIRM)).toBe(true)
+  })
+
+  it('still does not take a quoted one for it', () => {
+    expect(readAccountMismatch('claude', `${WINDOWS_MENU}\n${PROMPT}`)).toBeNull()
+  })
+})
+
 /** A fake CLI: the menu, then the confirmation, then the prompt. */
 function fakeCli(opts: { start?: 'menu' | 'confirm'; deadAfter?: number; cursor?: number } = {}) {
   let stage: 'menu' | 'confirm' | 'prompt' | 'exited' = opts.start ?? 'menu'
@@ -158,6 +234,45 @@ describe('copyOnAccountMismatch', () => {
     expect(copyOnAccountMismatch()).toBe(true)
     localStorage.setItem(COPY_ON_ACCOUNT_MISMATCH_KEY, 'false')
     expect(copyOnAccountMismatch()).toBe(false)
+  })
+})
+
+// 12-11: every pane a switch restarted pinged the chat "needs a confirmation"
+// while Navide was still copying its session, seconds before it went on.
+describe('accountDialogAwaiting', () => {
+  // 12-11 screenshot run: Claude's own awaiting anchors match this dialog, so
+  // the header still read "awaiting" while Navide was copying it.
+  it('hides the dialog Navide is answering, though the anchors match it', () => {
+    const boxMatched = matchAwaitingInput('claude', menuScreen())
+    expect(boxMatched).toBe(true)
+    expect(accountDialogAwaiting({ boxMatched, dialogUp: true, selfAnswering: true })).toBe(false)
+  })
+
+  it('shows it once Navide gives up, and leaves every other box as matched', () => {
+    expect(accountDialogAwaiting({ boxMatched: true, dialogUp: true, selfAnswering: false })).toBe(true)
+    expect(accountDialogAwaiting({ boxMatched: false, dialogUp: true, selfAnswering: false })).toBe(true)
+    expect(accountDialogAwaiting({ boxMatched: true, dialogUp: false, selfAnswering: false })).toBe(true)
+    expect(accountDialogAwaiting({ boxMatched: false, dialogUp: false, selfAnswering: false })).toBe(false)
+  })
+})
+
+describe('answeringAccountMismatchItself', () => {
+  const base = { copyAllowed: true, tries: 0, maxTries: 5, since: 1_000, now: 1_000 }
+
+  it('holds while copying is allowed and answers are left', () => {
+    expect(answeringAccountMismatchItself(base)).toBe(true)
+    expect(answeringAccountMismatchItself({ ...base, tries: 4 })).toBe(true)
+  })
+
+  it('lets go once every answer has been tried, or copying is off', () => {
+    expect(answeringAccountMismatchItself({ ...base, tries: 5 })).toBe(false)
+    expect(answeringAccountMismatchItself({ ...base, copyAllowed: false })).toBe(false)
+  })
+
+  it('lets go after the ceiling even when no answer counted (the keys kept timing out)', () => {
+    const late = base.since + ACCOUNT_MISMATCH_SELF_ANSWER_MS
+    expect(answeringAccountMismatchItself({ ...base, now: late - 1 })).toBe(true)
+    expect(answeringAccountMismatchItself({ ...base, now: late })).toBe(false)
   })
 })
 

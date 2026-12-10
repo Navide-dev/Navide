@@ -70,3 +70,26 @@ export async function restartPaneForAccountSwitch(
 export function switchMovesPane(paneId: string, agentKey: string, follows: (paneId: string) => boolean): boolean {
   return agentKey !== FOLLOW_SWITCH_AGENT || follows(paneId)
 }
+
+/** At most this many switched panes come back at once: each resume repaints
+ *  its history and may raise Claude's account dialog, and 33 at a time left
+ *  the window and backend too far behind to answer those (12-11). */
+export const SWITCH_RESTART_PARALLEL = 3
+/** The longest one restart waits for a slot: a pane that never settles holds
+ *  the rest back no longer than this. */
+export const SWITCH_RESTART_SLOT_WAIT_MS = 60_000
+const SWITCH_RESTART_SLOT_POLL_MS = 500
+
+/** Wait until fewer than SWITCH_RESTART_PARALLEL switched panes are still
+ *  coming back (`settling`: booting, or on the account dialog), bounded by
+ *  SWITCH_RESTART_SLOT_WAIT_MS. */
+export async function waitForSwitchRestartSlot(deps: {
+  settling: () => number
+  now: () => number
+  sleep: (ms: number) => Promise<void>
+}): Promise<void> {
+  const start = deps.now()
+  while (deps.settling() >= SWITCH_RESTART_PARALLEL && deps.now() - start < SWITCH_RESTART_SLOT_WAIT_MS) {
+    await deps.sleep(SWITCH_RESTART_SLOT_POLL_MS)
+  }
+}

@@ -252,7 +252,7 @@ import {
   runKickoffAttempts, submitHeldCopy, terminalKickoffOutcome, type ReportedKickoff,
 } from './lib/spawnKickoff'
 import { answerStartupPrompt, decideStartupPrompt, readContinueNotice, readStartupPrompt, settleStartupPrompts, waitStartupPromptGone } from './lib/startupPrompts'
-import { answerAccountMismatch, copyOnAccountMismatch, copySessionToCurrentLogin, readAccountMismatch, resumeTypingHold } from './lib/accountMismatch'
+import { accountDialogAwaiting, answerAccountMismatch, answeringAccountMismatchItself, copyOnAccountMismatch, copySessionToCurrentLogin, readAccountMismatch, resumeTypingHold } from './lib/accountMismatch'
 import { blockingDialogShown, confirmWeakSubmit, shouldWatchTurn } from './lib/submitTurnConfirm'
 import { awaitLateSubmit, awaitTurnAfterFailure, busyLines, newBusyLine, type LateSubmit } from './lib/submitStall'
 import { terminalMultilineRefusal } from './lib/terminalInput'
@@ -532,7 +532,7 @@ import {
   type QuotaTarget,
   type QuotaTargetInput,
 } from './lib/accountFollowSwitch'
-import { restartPaneForAccountSwitch, switchMovesPane } from './lib/accountSwitchRestart'
+import { restartPaneForAccountSwitch, switchMovesPane, waitForSwitchRestartSlot } from './lib/accountSwitchRestart'
 import { markSwitchInterrupted } from './composables/useSwitchInterrupted'
 import { markAccountCopied } from './composables/useAccountCopied'
 import {
@@ -5307,9 +5307,9 @@ function pollAwaitingPanes(): void {
       const screen = ref.readScreenTail(AWAITING_SCREEN_LINES) as unknown as string
       syncPaneAccountMismatch(pane, screenKey, screen)
       // The account dialog reads as awaiting whichever way it is drawn, so
-      // its header, the busy report and cli_get_status show the pane waiting.
-      const boxOnScreen = matchAwaitingInput(screenKey, screen)
-        || !!pane.accountMismatch
+      // its header, the busy report and cli_get_status show the pane waiting
+      // - except while Navide is answering it itself.
+      const boxOnScreen = accountDialogAwaiting({ boxMatched: matchAwaitingInput(screenKey, screen), dialogUp: !!pane.accountMismatch, selfAnswering: !!pane.accountMismatch && accountMismatchSelfAnswering(pane) })
         || updatePromptHolds(pane.id, screenKey)
       // The safety net under a held permission wait (see holdOutlivedBox): the
       // box is no longer on screen, so nothing is left to hold for.
@@ -7271,6 +7271,17 @@ function checkUsageLimitNow(paneId: string): void {
 }
 const USAGE_LIMIT_RECHECK_MS = 500
 
+/** A turn that ended normally ran on quota: whatever limit the pane was
+ *  flagged with no longer holds (12-11: panes answering on a new week stayed
+ *  "out of quota" until the old reset). A reading, not a judgement, so the
+ *  reset is not remembered (see clearPaneUsageLimit); a real hit is flagged
+ *  again by the API-error turn end it causes. */
+function clearUsageLimitAfterTurn(paneId: string): void {
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane || pane.usageLimitAt == null) return
+  clearPaneUsageLimit(pane, 'turn-completed', false)
+}
+
 function stopPaneHealthWatcher(paneId: string): void {
   carriedLimitDismissals.delete(paneId)
   const watcher = paneHealthWatchers.get(paneId)
@@ -7852,10 +7863,13 @@ function syncPaneAccountMismatch(pane: ActivePane, screenKey: string, screen: st
   }
   if (!copyOnAccountMismatch() || accountMismatchInFlight.has(pane.id)) return
   const tried = accountMismatchTries.get(pane.id)
-  if (tried && tried.count >= ACCOUNT_MISMATCH_MAX_TRIES) {
-    // Every try has run and the dialog is still up: the user is told once.
-    if (!tried.notified) {
-      tried.notified = true
+  if (!accountMismatchSelfAnswering(pane)) {
+    // Every try has run (or the ceiling passed) and the dialog is still up:
+    // the user is told once.
+    const ended = tried ?? { count: ACCOUNT_MISMATCH_MAX_TRIES, at: Date.now() }
+    if (!ended.notified) {
+      ended.notified = true
+      accountMismatchTries.set(pane.id, ended)
       notifyAccountMismatchStuck(pane)
     }
     return
@@ -7863,6 +7877,20 @@ function syncPaneAccountMismatch(pane: ActivePane, screenKey: string, screen: st
   if (tried && Date.now() - tried.at < ACCOUNT_MISMATCH_RETRY_MS) return
   accountMismatchTries.set(pane.id, { count: (tried?.count ?? 0) + 1, at: Date.now() })
   void resolvePaneAccountMismatch(pane.id)
+}
+
+/** Whether Navide is still answering the pane's account dialog itself
+ *  (lib/accountMismatch answeringAccountMismatchItself): until it stops, the
+ *  dialog is not shown as a wait for the user. */
+function accountMismatchSelfAnswering(pane: ActivePane): boolean {
+  if (!pane.accountMismatch) return false
+  return answeringAccountMismatchItself({
+    copyAllowed: copyOnAccountMismatch(),
+    tries: accountMismatchTries.get(pane.id)?.count ?? 0,
+    maxTries: ACCOUNT_MISMATCH_MAX_TRIES,
+    since: pane.accountMismatch.since,
+    now: Date.now(),
+  })
 }
 
 /** Until a resumed pane may be typed into (resumeTypingHeld, which lets go
@@ -7938,9 +7966,16 @@ async function resolvePaneAccountMismatch(paneId: string): Promise<AccountMismat
     if (copyOnAccountMismatch()) {
       const from = paneResumeSessionId(pane)
       const loggedInAs = pane.accountMismatch.loggedInAs
-      if (await copySessionToCurrentLogin(startupPromptDeps(pane.agentKey, paneId))) {
-        noteAccountCopied(pane, from, loggedInAs)
-        return { ok: true, mode: 'copied', paneId }
+      try {
+        if (await copySessionToCurrentLogin(startupPromptDeps(pane.agentKey, paneId))) {
+          noteAccountCopied(pane, from, loggedInAs)
+          return { ok: true, mode: 'copied', paneId }
+        }
+      } catch {
+        // A key that never reached the CLI (the request timed out under load)
+        // is no answer: it is not counted, and the dialog is tried again.
+        const tried = accountMismatchTries.get(paneId)
+        if (tried) tried.count = Math.max(0, tried.count - 1)
       }
       return { ok: false, reason: 'answer-failed' }
     }
@@ -12338,6 +12373,43 @@ provide(
   })
 )
 
+/** Panes a switch restarted, by replacement id, until they are back. */
+const switchRestartedAt = new Map<string, number>()
+
+/** How many panes a switch restarted are still coming back: not yet running
+ *  a CLI, on the account dialog, or not yet at a prompt that may be typed
+ *  into. */
+function switchRestartsSettling(): number {
+  let settling = 0
+  for (const [id, at] of switchRestartedAt) {
+    const pane = panes.value.find((p) => p.id === id)
+    const ref = paneRefs[id]
+    if (!pane || Date.now() - at >= RESUME_BOOT_MAX_MS) {
+      switchRestartedAt.delete(id)
+      continue
+    }
+    if (!ref?.sessionId || !!pane.accountMismatch || resumeTypingHeld(pane)) settling++
+    else switchRestartedAt.delete(id)
+  }
+  return settling
+}
+
+const switchRestartSlotDeps = { settling: switchRestartsSettling, now: Date.now, sleep }
+
+/** A switch restart's rebuild that remembers the replacement it made, so the
+ *  next restart waits for a slot (waitForSwitchRestartSlot). */
+function trackSwitchRestart<O extends { onReplaced: (newPaneId: string) => void }>(
+  rebuild: (paneId: string, opts: O) => Promise<string | undefined>,
+): (paneId: string, opts: O) => Promise<string | undefined> {
+  return (paneId, opts) => rebuild(paneId, {
+    ...opts,
+    onReplaced: (newPaneId: string) => {
+      switchRestartedAt.set(newPaneId, Date.now())
+      opts.onReplaced(newPaneId)
+    },
+  })
+}
+
 /** Restart this window's live panes of one agent after a forced account
  *  switch, so they pick up the new credentials. Login panes and dead
  *  terminals are excluded; panes whose terminal ref has not mounted yet stay
@@ -12345,7 +12417,7 @@ provide(
  *  one summary toast. */
 async function restartAgentPanes(
   agentKey: string,
-  opts?: { unattended?: boolean; limitedAtSwitch?: ReadonlyMap<string, number | null> },
+  opts?: { limitedAtSwitch?: ReadonlyMap<string, number | null> },
 ): Promise<void> {
   // Rebuild replaces pane ids — capture the batch up front.
   let batch = panes.value.filter((p) => {
@@ -12370,29 +12442,30 @@ async function restartAgentPanes(
       announceResumedFromLimit(agentKey, newPaneId, previousPaneId, profileId ?? '__default__')
     },
   }
-  // A switch nobody clicked (cli_account_switch, a chat button) never stops a
-  // turn: a pane at work is restarted once it is idle (plan agent-0-2-42_3f728e).
-  if (opts?.unattended) {
-    for (const p of batch.filter((pane) => accountSwitchBusy(pane.id))) {
-      accountSwitchQueue.enqueue({
-        key: `restart:${p.id}`,
-        waiting: () => (accountSwitchBusy(p.id) ? 1 : 0),
-        run: async () => {
-          const failure = await restartPaneForAccountSwitch(p.id, agentKey, {
-            // Idle by now: nothing is cut off, and a pane busy again is
-            // queued again rather than forced.
-            running: () => false,
-            rebuild: (id, { forceWhenRunning: _force, ...rest }) => rebuildPaneViaResume(id, rest),
-            interrupted: () => {},
-            ...limitDeps,
-          })
-          return failure === 'busy' ? { status: 'queued' } : { status: failure ? 'refused' : 'restarted' }
-        },
-        settle: (outcome) => pipelineLog(`⟳ account-switch deferred restart ${p.id.slice(0, 8)}: ${outcome.status}`),
-      })
-    }
-    batch = batch.filter((pane) => !accountSwitchBusy(pane.id))
+  // No switch stops a turn, clicked or not (12-11; plan agent-0-2-42_3f728e
+  // for the unattended one): a pane at work is restarted once it is idle. A
+  // pane the usage limit stopped has no turn left to finish and goes at once.
+  const deferRestart = (paneId: string): void => {
+    accountSwitchQueue.enqueue({
+      key: `restart:${paneId}`,
+      waiting: () => (accountSwitchBusy(paneId) ? 1 : 0),
+      run: async () => {
+        await waitForSwitchRestartSlot(switchRestartSlotDeps)
+        const failure = await restartPaneForAccountSwitch(paneId, agentKey, {
+          // Idle by now: nothing is cut off, and a pane busy again is
+          // queued again rather than forced.
+          running: () => false,
+          rebuild: trackSwitchRestart((id, { forceWhenRunning: _force, ...rest }) => rebuildPaneViaResume(id, rest)),
+          interrupted: () => {},
+          ...limitDeps,
+        })
+        return failure === 'busy' ? { status: 'queued' } : { status: failure ? 'refused' : 'restarted' }
+      },
+      settle: (outcome) => pipelineLog(`⟳ account-switch deferred restart ${paneId.slice(0, 8)}: ${outcome.status}`),
+    })
   }
+  for (const p of batch.filter((pane) => accountSwitchBusy(pane.id) && !limitDeps.atLimit(pane.id))) deferRestart(p.id)
+  batch = batch.filter((pane) => !accountSwitchBusy(pane.id) || limitDeps.atLimit(pane.id))
   const ids = batch.map((p) => p.id)
   // Diagnostics: one line per selected pane, so a partial-restart toast can be
   // traced back to which panes were eligible and what state they were in.
@@ -12410,12 +12483,22 @@ async function restartAgentPanes(
   }
   await runAccountRestartBatch(
     ids,
-    (id) => restartPaneForAccountSwitch(id, agentKey, {
-      running: (paneId) => countPanesBusyForRebuild([paneId]) > 0,
-      rebuild: rebuildPaneViaResume,
-      interrupted: (newPaneId, previousPaneId) => announceSwitchInterrupted(agentKey, newPaneId, previousPaneId),
-      ...limitDeps,
-    }),
+    async (id) => {
+      await waitForSwitchRestartSlot(switchRestartSlotDeps)
+      // A turn begun while it waited for a slot is not cut off either: it
+      // joins the queue for that turn's end (VM run4, 12-11).
+      if (accountSwitchBusy(id) && !limitDeps.atLimit(id)) {
+        deferRestart(id)
+        return undefined
+      }
+      return restartPaneForAccountSwitch(id, agentKey, {
+        // A pane the limit stopped has no turn left to cut off.
+        running: (paneId) => !limitDeps.atLimit(paneId) && countPanesBusyForRebuild([paneId]) > 0,
+        rebuild: trackSwitchRestart(rebuildPaneViaResume),
+        interrupted: (newPaneId, previousPaneId) => announceSwitchInterrupted(agentKey, newPaneId, previousPaneId),
+        ...limitDeps,
+      })
+    },
     pipelineLog,
     (failed, total) =>
       notifyRestore.toast(
@@ -21308,6 +21391,7 @@ backend.on('agent.activity', (raw) => {
   const ev = raw as { event_type?: string; pane_id?: string; vendor?: string; session_id?: string; detail?: string; text?: string; timestamp?: string; notification_type?: string; tool_key?: string; superseded?: boolean; pending_subagents?: number; output_backlog_bytes?: number }
   if (!ev?.pane_id) return
   if (ev.event_type === 'turn_complete' && API_ERROR_TURN_ENDS.has(ev.detail ?? '')) checkUsageLimitNow(ev.pane_id)
+  if (ev.event_type === 'turn_complete' && !API_ERROR_TURN_ENDS.has(ev.detail ?? '')) clearUsageLimitAfterTurn(ev.pane_id)
   // QUESTION badge: "the agent asked you something and is waiting". Decided in
   // one place for both event types because both carry a half of it — the turn
   // text on turn_complete, and the AskUserQuestion box (which pauses the turn
@@ -22706,7 +22790,7 @@ backend.on('cli_profiles.changed', (raw) => {
   }
   const restartKey = forcedRestartAgentKey(ev)
   if (restartKey) {
-    void restartAgentPanes(restartKey, { unattended: ev?.unattended === true, limitedAtSwitch })
+    void restartAgentPanes(restartKey, { limitedAtSwitch })
     schedulePaneRecoveryCheck('switch', { agentKey: restartKey })
     return
   }

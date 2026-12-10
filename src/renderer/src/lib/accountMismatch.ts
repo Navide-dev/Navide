@@ -63,18 +63,23 @@ const CURSOR = '(❯ ?)?'
  *  input prompt a dialog that is gone leaves below it. */
 const TAIL = '([^❯]{0,200})$'
 
+// Case-insensitive, with every gap between words optional: Windows draws the
+// footers lower-case ("enter to confirm · esc to exit") and its first paint
+// can leave the spaces out ("Copytox@yandcontinue"; Twin Spark Lab, 12-10).
 const MENU = new RegExp(
-  `${loose('This session belongs to another account')} ${loose('Started as')} (.{1,120}?) `
-    + `${loose('Logged in as')} (.{1,200}?) ?`
+  `${loose('This session belongs to another account')} ?${loose('Started as')} ?(.{1,120}?) ?`
+    + `${loose('Logged in as')} ?(.{1,200}?) ?`
     + `${CURSOR}${loose(MISMATCH_OPTIONS[0])} ?${CURSOR}${loose(MISMATCH_OPTIONS[1])} ?`
-    + `${CURSOR}${loose('Copy to')} (.{1,200}?) ${loose('and continue')} ?`
+    + `${CURSOR}${loose('Copy to')} ?(.{1,200}?) ?${loose('and continue')} ?`
     + `${loose('Enter to confirm · Esc to exit')} ?${TAIL}`,
+  'i',
 )
 
 const CONFIRM = new RegExp(
-  `${loose('Copy this session to')} (.{1,200}?) ?\\? ${loose('Continuing this conversation in a new account')}.{0,400}? `
+  `${loose('Copy this session to')} ?(.{1,200}?) ?\\? ?${loose('Continuing this conversation in a new account')}.{0,400}? ?`
     + `${CURSOR}${loose(CONFIRM_OPTIONS[0])} ?${CURSOR}${loose(CONFIRM_OPTIONS[1])} ?`
     + `${loose('Enter to confirm · Esc to cancel')} ?${TAIL}`,
+  'i',
 )
 
 const copyOption = (account: string): string => `Copy to ${account} and continue`
@@ -246,6 +251,33 @@ export async function copySessionToCurrentLogin(deps: CopySessionDeps): Promise<
     if (readAccountMismatch('claude', deps.readScreen()) === null) return true
   }
   return false
+}
+
+/** How long Navide keeps answering one dialog itself, however many of its
+ *  answers never reached the CLI (keys that timed out are not counted). */
+export const ACCOUNT_MISMATCH_SELF_ANSWER_MS = 3 * 60_000
+
+/** Whether a pane reads as awaiting, given Claude's own awaiting anchors
+ *  (which match this dialog too) and the dialog Navide may be answering:
+ *  while Navide answers it, the pane is not waiting for anyone (12-11). */
+export function accountDialogAwaiting(input: { boxMatched: boolean; dialogUp: boolean; selfAnswering: boolean }): boolean {
+  return input.dialogUp ? !input.selfAnswering : input.boxMatched
+}
+
+/** Whether the dialog on a pane is still Navide's to answer: copying is on,
+ *  answers are left, and it has not been up past the ceiling. Until then it
+ *  is not a wait for the user, and nobody is told it is one. */
+export function answeringAccountMismatchItself(input: {
+  copyAllowed: boolean
+  /** Answers that reached the CLI and did not take. */
+  tries: number
+  maxTries: number
+  /** When the dialog was first seen. */
+  since: number
+  now: number
+}): boolean {
+  return input.copyAllowed && input.tries < input.maxTries
+    && input.now - input.since < ACCOUNT_MISMATCH_SELF_ANSWER_MS
 }
 
 /** Whether Navide answers the dialog itself with "Copy to … and continue".

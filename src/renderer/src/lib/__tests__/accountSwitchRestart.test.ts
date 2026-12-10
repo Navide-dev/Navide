@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { restartPaneForAccountSwitch, switchMovesPane } from '../accountSwitchRestart'
+import {
+  restartPaneForAccountSwitch,
+  SWITCH_RESTART_PARALLEL,
+  SWITCH_RESTART_SLOT_WAIT_MS,
+  switchMovesPane,
+  waitForSwitchRestartSlot,
+} from '../accountSwitchRestart'
 import {
   clearSwitchInterrupted,
   markSwitchInterrupted,
@@ -99,5 +105,39 @@ describe('switch-interrupted marks', () => {
     expect(switchInterruptedMark(undefined)).toBeUndefined()
     clearSwitchInterrupted('p1')
     expect(switchInterruptedMark('p1')).toBeUndefined()
+  })
+})
+
+// 12-11 01:06: one click restarted 33 panes at once; the window and backend
+// fell behind (terminal.input timed out) and the account dialogs those resumes
+// raised could not be answered.
+describe('waitForSwitchRestartSlot', () => {
+  function clock() {
+    let t = 0
+    return { now: () => t, sleep: vi.fn(async (ms: number) => { t += ms }) }
+  }
+
+  it('goes at once while fewer than the limit are still coming back', async () => {
+    const c = clock()
+    await waitForSwitchRestartSlot({ settling: () => SWITCH_RESTART_PARALLEL - 1, ...c })
+    expect(c.now()).toBe(0)
+  })
+
+  it('waits while the limit is coming back, and goes as soon as one settles', async () => {
+    const c = clock()
+    let calls = 0
+    const settling = () => (++calls <= 4 ? SWITCH_RESTART_PARALLEL : 1)
+    await waitForSwitchRestartSlot({ settling, ...c })
+    expect(calls).toBe(5)
+    expect(c.now()).toBeGreaterThan(0)
+    expect(c.now()).toBeLessThan(SWITCH_RESTART_SLOT_WAIT_MS)
+  })
+
+  it('never waits past the ceiling for a pane that does not settle', async () => {
+    let t = 0
+    const sleep = vi.fn(async (ms: number) => { t += ms })
+    await waitForSwitchRestartSlot({ settling: () => 99, now: () => t, sleep })
+    expect(t).toBeGreaterThanOrEqual(SWITCH_RESTART_SLOT_WAIT_MS)
+    expect(t).toBeLessThan(SWITCH_RESTART_SLOT_WAIT_MS + 2_000)
   })
 })
