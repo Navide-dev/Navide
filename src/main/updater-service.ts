@@ -285,9 +285,18 @@ export function createUpdaterService(
 
   if (supported) {
     client.on('checking-for-update', () => {
+      // A downloaded update stays ready to install while a re-check runs.
+      if (state.status === 'downloaded') return
       setState({ status: 'checking', currentVersion, availableVersion: state.availableVersion })
     })
     client.on('update-available', (info) => {
+      // The feed re-announces the version already downloaded on every check.
+      // Publishing 'available' for it would hide the restart button and start
+      // the same download again, which re-stages the install with Squirrel.
+      if (state.status === 'downloaded' && info.version === state.availableVersion) {
+        setState({ ...state, checkedAt: markCheckSuccess() })
+        return
+      }
       setState({
         status: 'available',
         currentVersion,
@@ -298,6 +307,10 @@ export function createUpdaterService(
       })
     })
     client.on('update-not-available', () => {
+      if (state.status === 'downloaded') {
+        setState({ ...state, checkedAt: markCheckSuccess() })
+        return
+      }
       setState({ status: 'not-available', currentVersion, checkedAt: markCheckSuccess() })
     })
     client.on('download-progress', (progress) => {
@@ -368,13 +381,15 @@ export function createUpdaterService(
         counted = true
         recordCheckFailure(message)
       }
-      setState({ status: 'checking', currentVersion, availableVersion: state.availableVersion })
+      if (!downloadedBefore) {
+        setState({ status: 'checking', currentVersion, availableVersion: state.availableVersion })
+      }
       try {
         const result = await client.checkForUpdates()
+        const version = result?.updateInfo?.version
         // electron-updater normally emits an event before resolving. Keep a
         // deterministic fallback for providers/mocks that only return a result.
         if (state.status === 'checking') {
-          const version = result?.updateInfo?.version
           if (silentErrorMessage) {
             // The provider reported an error yet still resolved. Settle out of
             // 'checking' without claiming the app is up to date.
@@ -392,6 +407,20 @@ export function createUpdaterService(
           } else {
             setState({ status: 'not-available', currentVersion, checkedAt: markCheckSuccess() })
           }
+        } else if (
+          downloadedBefore && state.status === 'downloaded' && !silentErrorMessage
+          && result?.isUpdateAvailable && version && version !== downloadedBefore.availableVersion
+        ) {
+          // Same deterministic fallback, for a strictly newer version found
+          // while one is already downloaded.
+          setState({
+            status: 'available',
+            currentVersion,
+            availableVersion: version,
+            releaseNotes: normalizeReleaseNotes(result?.updateInfo?.releaseNotes),
+            severity: computeUpdateSeverity(currentVersion, version),
+            checkedAt: markCheckSuccess(),
+          })
         }
         restoreDownloaded()
         if (state.status === 'error') return failure(state.message ?? 'Update check failed.')
