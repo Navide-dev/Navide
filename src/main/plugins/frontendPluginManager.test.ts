@@ -6003,6 +6003,24 @@ describe('immutable package restart frontend seam', () => {
       }
     })
 
+    it('fails a candidate whose entry neither loads nor fails within 60 seconds', async () => {
+      vi.useFakeTimers()
+      const mgr = new FrontendPluginManager()
+      const host = new FakeBrowserWindow()
+      try {
+        const preflight = mgr.preflightPackageFrontend(candidate(), asHost(host))
+        const outcome = preflight.then(() => 'ready', (error: Error) => error.message)
+        await vi.advanceTimersByTimeAsync(59_999)
+        expect(host.children).toHaveLength(1)
+        await vi.advanceTimersByTimeAsync(1)
+        // Settles, so the commit that awaits it leaves its transaction.
+        await expect(outcome).resolves.toBe('plugin readiness handshake timed out')
+        expect(host.children).toHaveLength(0)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('still fails a candidate that loaded but never completes the handshake within 10 seconds', async () => {
       vi.useFakeTimers()
       const mgr = new FrontendPluginManager()

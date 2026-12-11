@@ -3696,6 +3696,7 @@ export class FrontendPluginManager {
       }
       const startBudget = (): void => {
         if (this.pluginReadyWaiters.get(instanceId) !== waiter) return
+        clearTimeout(waiter.timer)
         const timer = setTimeout(() => {
           if (this.pluginReadyWaiters.get(instanceId) !== waiter) return
           this.pluginReadyWaiters.delete(instanceId)
@@ -3710,7 +3711,15 @@ export class FrontendPluginManager {
         return
       }
       // A handshake that arrives before the load event still settles the
-      // waiter; a failed load or a destroyed guest fails it.
+      // waiter; a failed load or a destroyed guest fails it, and so does an
+      // entry that neither loads nor fails within 60 seconds.
+      const loadTimer = setTimeout(() => {
+        if (this.pluginReadyWaiters.get(instanceId) !== waiter || waiter.timer !== loadTimer) return
+        this.pluginReadyWaiters.delete(instanceId)
+        rejectReady(new BackendPluginError('INVALID_RUNTIME', 'plugin readiness handshake timed out'))
+      }, 60_000)
+      loadTimer.unref?.()
+      waiter.timer = loadTimer
       this.waitForEntryReady(instanceId).then(startBudget, (error: Error) => {
         if (this.pluginReadyWaiters.get(instanceId) !== waiter) return
         this.pluginReadyWaiters.delete(instanceId)

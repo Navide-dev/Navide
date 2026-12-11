@@ -354,6 +354,31 @@ describe('the user installing the same update by hand', () => {
       .resolves.toMatchObject({ id: PLUGIN_ID })
   })
 
+  it('releases the transaction when the frontend preflight gives up on an entry that never loads', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      // The real preflight on a guest that never fires did-finish-load or did-fail-load.
+      let stalls = 1
+      launch('1.0.0', async () => {
+        if (stalls-- <= 0) return
+        await new Promise<void>((_resolve, reject) => {
+          setTimeout(() => reject(new Error('plugin readiness handshake timed out')), 60_000)
+        })
+      })
+      serveRegistry('1.1.0', ['ui', 'fs'])
+      await prepareInstall({ namespace: 'navide', name: 'browser', version: '1.1.0' })
+      const args = { id: PLUGIN_ID, riskConfirmed: true, publisherConfirmed: true }
+      const first = Promise.resolve(commitInstall(args)).catch((error: Error) => error.message)
+      await vi.waitFor(() => expect(commitInstall(args)).rejects.toThrow('transaction already in progress'))
+      await vi.advanceTimersByTimeAsync(60_000)
+      await expect(first).resolves.toBe('plugin readiness handshake timed out')
+      // The lock is released: the retry is admitted and installs.
+      await expect(commitInstall(args)).resolves.toMatchObject({ id: PLUGIN_ID })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps a prepared update whose commit failed, so the user can retry it once', async () => {
     let failures = 1
     launch('1.0.0', async () => {
