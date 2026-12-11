@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -94,6 +95,8 @@ def client(tmp_path) -> TestClient:
 def test_listed_version_redirects_with_digest_and_no_store(client: TestClient, tmp_path: Path) -> None:
     _publish(client, build_package())
     row = _row(client)
+    # The manifest copies package_digest as publish stores it: bare lowercase hex.
+    assert re.fullmatch(r"[0-9a-f]{64}", row.package_digest)
     _list(tmp_path, row)
 
     resp = client.get(URL)
@@ -166,7 +169,11 @@ def test_digest_mismatch_streams_and_warns(client: TestClient, tmp_path: Path, c
 
 @pytest.mark.parametrize(
     "bad_line",
-    ["not a manifest line at all", "acme/hello/1.0.0/universal/package.vsix not-a-digest"],
+    [
+        "not a manifest line at all",
+        "acme/hello/1.0.0/universal/package.vsix not-a-digest",
+        f"acme/hello/1.0.0/universal/package.vsix sha256:{DIGEST}",
+    ],
 )
 def test_malformed_manifest_streams_and_warns(client: TestClient, tmp_path: Path, caplog, bad_line: str) -> None:
     _publish(client, build_package())
