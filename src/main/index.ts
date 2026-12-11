@@ -2983,7 +2983,8 @@ async function revalidateLocalInstalls(): Promise<void> {
 // exception is a bundled first-party plugin's newer official version that
 // discloses exactly what the bundled copy does, staged for the next launch.
 const refreshInstalledPluginTrustAndUpdates = (): void => {
-  void refreshTrustThenUpdates({
+  // One pass reads each extension's Registry detail once.
+  void pluginTrustRefresh.shareExtensionDetails(() => refreshTrustThenUpdates({
     refreshTrust: async () => {
       await refreshInstalledPluginTrust()
       await revalidateLocalInstalls()
@@ -3011,7 +3012,7 @@ const refreshInstalledPluginTrustAndUpdates = (): void => {
       })
     },
     warn: (message) => console.warn(message),
-  })
+  }))
 }
 app.whenReady().then(() => {
   refreshInstalledPluginTrustAndUpdates()

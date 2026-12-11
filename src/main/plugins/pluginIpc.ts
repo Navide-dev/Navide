@@ -576,6 +576,10 @@ export interface PluginTrustRefreshController {
   /** D-f: rescans of installed versions that found new items since the last
    *  call, each reported once. Notice only. */
   takeRescanNotices(): PluginRescanNotice[]
+  /** Run one periodic pass (trust refresh, bundled refresh, update check) so
+   *  that each extension's Registry detail is read once and shared; a read
+   *  that failed is not shared. Results are the same as reading per step. */
+  shareExtensionDetails<T>(run: () => Promise<T>): Promise<T>
   /** Card K4: at startup, load the developer folders the user consented to,
    *  when Developer Mode is on. A folder whose permissions or backend changed
    *  since is left unloaded until the user consents again. */
@@ -890,8 +894,27 @@ export function registerPluginIpc(
   const marketplaceFetchTimeoutMs = options.marketplaceFetchTimeoutMs ?? MARKETPLACE_FETCH_TIMEOUT_MS
   const registryFetch = (url: string | URL, init: RequestInit = {}): Promise<Response> =>
     fetch(url, { ...init, signal: AbortSignal.timeout(marketplaceFetchTimeoutMs) })
+  // Extension details read during one periodic pass (shareExtensionDetails),
+  // keyed by URL; null outside a pass. Only successful reads are kept.
+  let passDetails: Map<string, { status: number; detail: unknown }> | null = null
+  const extensionDetailFetch = async (
+    url: string,
+    load: () => Promise<Response>,
+  ): Promise<Pick<Response, 'ok' | 'status' | 'json'>> => {
+    const details = passDetails
+    const shared = details?.get(url)
+    if (shared) return { ok: true, status: shared.status, json: async () => shared.detail }
+    const res = await load()
+    if (!details || !res.ok) return res
+    const detail: unknown = await res.json()
+    details.set(url, { status: res.status, detail })
+    return { ok: true, status: res.status, json: async () => detail }
+  }
   // Packages verified by prepareInstall, awaiting a commit, keyed by plugin id.
   const prepared = new Map<string, { pkg: PreparedInstall }>()
+  // The entry a prepare replaced, so the bundled refresh can hand back a
+  // package the user prepared while it was downloading the same id.
+  const preparedReplaced = new WeakMap<{ pkg: PreparedInstall }, { pkg: PreparedInstall }>()
   // Local packages awaiting consent (card K3). Kept apart from Registry
   // prepares so commitInstall can never commit one, nor the reverse.
   const preparedLocal = new Map<string, PreparedInstall>()
@@ -2034,9 +2057,8 @@ export function registerPluginIpc(
         const namespace = pkg.id.slice(0, dot)
         const name = pkg.id.slice(dot + 1)
         try {
-          const res = await registryFetch(
-            `${base}/api/extensions/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`
-          )
+          const url = `${base}/api/extensions/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`
+          const res = await extensionDetailFetch(url, () => registryFetch(url))
           // A Testplace build is not listed publicly until it is promoted.
           if (res.status === 404 && activeRegistryChannel(pkg) === 'testplace') return null
           if (!res.ok) return { failed: pkg.id, reason: `HTTP ${res.status}` }
@@ -2128,10 +2150,15 @@ export function registerPluginIpc(
   // verified and staged for the next launch; one that discloses more is
   // offered as an update. Offline or unverifiable: the bundled copy serves.
   const bundledRefreshTimeoutMs = options.bundledRefreshTimeoutMs ?? 15_000
+  // A version that needed approval or failed is downloaded once per launch,
+  // not on every pass; the user's own update flow does not read this.
+  const bundledRefreshSettled = new Map<string, BundledRefreshOutcome>()
   const refreshBundledOfficial = async (): Promise<BundledRefreshOutcome[]> => {
     const marketplace = resolveConfiguredMarketplace(trust)
     const base = marketplace.registryUrl.replace(/\/+$/, '')
     const hostTarget = marketplace.trust.expectedTarget ?? currentPluginHostTarget()
+    // The prepared entries this refresh made: discard drops only these.
+    const own = new Map<string, { pkg: PreparedInstall }>()
     const outcomes = await refreshBundledOfficialPlugins({
       candidates: () => manager.listInstalledPackages()
         .filter((pkg) => pkg.provenance === 'factory-bundled' && pkg.packageVersion && isOfficialPluginId(pkg.id))
@@ -2157,10 +2184,8 @@ export function registerPluginIpc(
       marketplaceIsOfficial: () => marketplace.trust.registryAuthority === 'official',
       newestVersion: async (id) => {
         const dot = id.indexOf('.')
-        const res = await fetch(
-          `${base}/api/extensions/${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`,
-          { signal: AbortSignal.timeout(bundledRefreshTimeoutMs) }
-        )
+        const url = `${base}/api/extensions/${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`
+        const res = await extensionDetailFetch(url, () => fetch(url, { signal: AbortSignal.timeout(bundledRefreshTimeoutMs) }))
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const detail = (await res.json()) as { versions?: Parameters<typeof newestInstallableVersion>[0] }
         // Stable versions only: the pre-release opt-in is per installed package.
@@ -2170,7 +2195,9 @@ export function registerPluginIpc(
       prepare: async (id, version) => {
         const dot = id.indexOf('.')
         const summary = await prepareRegistryInstall({ namespace: id.slice(0, dot), name: id.slice(dot + 1), version })
-        const held = prepared.get(id)?.pkg
+        const entry = prepared.get(id)
+        if (entry) own.set(id, entry)
+        const held = entry?.pkg
         return {
           official: held?.official === true,
           disclosure: held && isManifestV2(held.manifest)
@@ -2185,10 +2212,18 @@ export function registerPluginIpc(
       commit: async (id) => {
         await commitRegistryInstall({ id, riskConfirmed: true })
       },
+      // As remove does: a package the user prepared meanwhile is never
+      // dropped, and one this refresh replaced is put back.
       discard: (id) => {
-        prepared.delete(id)
+        const entry = own.get(id)
+        own.delete(id)
+        if (!entry || prepared.get(id) !== entry) return
+        const replaced = preparedReplaced.get(entry)
+        if (replaced) prepared.set(id, replaced)
+        else prepared.delete(id)
       },
       warn: (message) => console.warn(message),
+      settled: bundledRefreshSettled,
     })
     bundledPendingUpdates = outcomes.flatMap((outcome) => {
       if (outcome.result !== 'needs-approval') return []
@@ -2686,7 +2721,10 @@ export function registerPluginIpc(
       if (isManifestV2(result.manifest) && result.manifest.extensionPack) {
         throw new Error(`${result.id} is an extension pack; install it from its Marketplace page`)
       }
-      prepared.set(result.id, { pkg: result })
+      const replaced = prepared.get(result.id)
+      const entry = { pkg: result }
+      prepared.set(result.id, entry)
+      if (replaced) preparedReplaced.set(entry, replaced)
       const disclosureDiff = updateDisclosureDiff(result)
       // Declared agent tools, for the trust dialog; absent when there are none.
       const agentTools = isManifestV2(result.manifest) ? computeDisclosure(result.manifest).agentTools : []
@@ -2934,7 +2972,11 @@ export function registerPluginIpc(
       // Commit deliberately stages only. It never drains the selected package,
       // registers a candidate descriptor, or changes a production grant.
       activeTransactions.add(pkg.id)
-      prepared.delete(args.id)
+      // A v2 commit that fails before its candidate is selected (a preflight
+      // that timed out, say) keeps the prepared package, so the user can
+      // retry from the same dialog; every retry re-resolves trust and
+      // verifies again. A v1 install is used up at once, as before.
+      if (!isManifestV2(pkg.manifest)) prepared.delete(args.id)
       try {
         // Manifest v1 packages have no activation to stage, so they keep the
         // mutable install path; v2 installs are staged immutably below.
@@ -2992,6 +3034,9 @@ export function registerPluginIpc(
         } else {
           candidateGrant = { packageVersion: candidate.packageVersion, system: [], storage: true }
         }
+        // Used up from here on: a selected candidate is never committed twice.
+        // A package prepared anew meanwhile stays.
+        if (prepared.get(args.id) === pending) prepared.delete(args.id)
         lifecycleSelector.stageCandidate(pkg.id, candidate, {
           candidateGrant: { selection: candidate, grant: candidateGrant },
         })
@@ -4109,7 +4154,8 @@ export function registerPluginIpc(
     const marketplace = resolveConfiguredMarketplace(trust)
     const base = marketplace.registryUrl.replace(/\/+$/, '')
     const dot = id.indexOf('.')
-    const res = await registryFetch(`${base}/api/extensions/${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`)
+    const url = `${base}/api/extensions/${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`
+    const res = await extensionDetailFetch(url, () => registryFetch(url))
     if (!res.ok) return false
     const detail = (await res.json()) as {
       trust_metadata: RegistryTrustMetadata
@@ -6055,6 +6101,16 @@ export function registerPluginIpc(
       })
       return revalidatingLocalInstalls
     },
+    async shareExtensionDetails(run) {
+      const details = new Map<string, { status: number; detail: unknown }>()
+      passDetails = details
+      try {
+        return await run()
+      } finally {
+        // A pass that overlapped this one keeps its own map.
+        if (passDetails === details) passDetails = null
+      }
+    },
     takeRescanNotices() {
       const taken = rescanNotices
       rescanNotices = []
@@ -6152,9 +6208,8 @@ export function registerPluginIpc(
         const [namespace, ...nameParts] = packageId.split('.')
         if (!namespace || nameParts.length === 0) continue
         try {
-          const response = await registryFetch(
-            `${base}/api/extensions/${namespace}/${nameParts.join('.')}`
-          )
+          const url = `${base}/api/extensions/${namespace}/${nameParts.join('.')}`
+          const response = await extensionDetailFetch(url, () => registryFetch(url))
           if (!response.ok) {
             lastRefreshError = new Error(
               `trust metadata refresh failed: HTTP ${response.status}`

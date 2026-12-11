@@ -192,7 +192,8 @@ describe('the standalone packaged-Plans gate stages every official package from 
     expect(stage).toContain("{ id: 'navide.browser', target: hostTarget }")
     expect(stage).toContain("{ id: 'navide.plans', target: hostTarget }")
     // A platform package is downloaded by target, as the App's installer asks.
-    expect(stage).toContain('/download?target=${encodeURIComponent(target)}')
+    expect(stage).toContain("from './official-registry-artifact.mjs'")
+    expect(readFileSync('scripts/official-registry-artifact.mjs', 'utf8')).toContain('/download?target=${encodeURIComponent(target)}')
     for (const build of ['build:git:v2', 'build:mini-ide:v2', 'build:browser:v2', 'build:browser:backend', 'build:plans:v2', 'build:plans:backend']) {
       expect(standalone).not.toContain(`'${build}'`)
     }
