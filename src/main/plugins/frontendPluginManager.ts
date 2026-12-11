@@ -2084,7 +2084,7 @@ export class FrontendPluginManager {
    * production activation-failure observer. */
   private readonly pluginReadyWaiters = new Map<
     string,
-    { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
+    { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> | undefined }
   >()
   /** Instances whose readiness budget already bought them one reload. A missed
    *  budget is usually a loaded machine rather than a broken package, so the
@@ -3680,22 +3680,41 @@ export class FrontendPluginManager {
   }
 
   /** Wait for the sender-authenticated readiness handshake without involving
-   * production activation recovery. Used only by candidate frontend preflight. */
-  private waitForPluginReady(instanceId: string): Promise<void> {
+   * production activation recovery. With `afterEntryLoad` (candidate frontend
+   * preflight) the 10 second budget starts once the entry has loaded, as the
+   * production activation's does: loading and parsing a large entry on a
+   * busy machine is not the plugin failing to answer. */
+  private waitForPluginReady(instanceId: string, options: { afterEntryLoad?: boolean } = {}): Promise<void> {
     const plugin = this.running.get(instanceId)
     if (!plugin) return Promise.reject(new BackendPluginError('INVALID_RUNTIME'))
     if (plugin.pluginReady) return Promise.resolve()
     return new Promise<void>((resolveReady, rejectReady) => {
-      const timer = setTimeout(() => {
-        if (this.pluginReadyWaiters.get(instanceId)?.timer !== timer) return
-        this.pluginReadyWaiters.delete(instanceId)
-        rejectReady(new BackendPluginError('INVALID_RUNTIME', 'plugin readiness handshake timed out'))
-      }, 10_000)
-      timer.unref?.()
-      this.pluginReadyWaiters.set(instanceId, {
+      const waiter: { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> | undefined } = {
         resolve: resolveReady,
         reject: rejectReady,
-        timer,
+        timer: undefined,
+      }
+      const startBudget = (): void => {
+        if (this.pluginReadyWaiters.get(instanceId) !== waiter) return
+        const timer = setTimeout(() => {
+          if (this.pluginReadyWaiters.get(instanceId) !== waiter) return
+          this.pluginReadyWaiters.delete(instanceId)
+          rejectReady(new BackendPluginError('INVALID_RUNTIME', 'plugin readiness handshake timed out'))
+        }, 10_000)
+        timer.unref?.()
+        waiter.timer = timer
+      }
+      this.pluginReadyWaiters.set(instanceId, waiter)
+      if (!options.afterEntryLoad || plugin.ready) {
+        startBudget()
+        return
+      }
+      // A handshake that arrives before the load event still settles the
+      // waiter; a failed load or a destroyed guest fails it.
+      this.waitForEntryReady(instanceId).then(startBudget, (error: Error) => {
+        if (this.pluginReadyWaiters.get(instanceId) !== waiter) return
+        this.pluginReadyWaiters.delete(instanceId)
+        rejectReady(error)
       })
     })
   }
@@ -12963,7 +12982,7 @@ export class FrontendPluginManager {
           false,
         )
         mounted.push(handle)
-        await this.waitForPluginReady(handle.instanceId)
+        await this.waitForPluginReady(handle.instanceId, { afterEntryLoad: true })
       }
     } finally {
       for (const handle of mounted.reverse()) this.destroyInstance(handle.instanceId)

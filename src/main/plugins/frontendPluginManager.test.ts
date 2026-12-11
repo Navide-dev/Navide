@@ -5973,6 +5973,54 @@ describe('immutable package restart frontend seam', () => {
     expect(onFailure).not.toHaveBeenCalled()
   })
 
+  describe('candidate preflight readiness budget', () => {
+    const candidate = (): PluginLaunchDescriptor => ({
+      id: 'acme.slow-candidate', packageVersion: '2.0.0', packageDir: process.cwd(), requires: [], devUrl: '',
+      entryFile: '/plugins/acme.slow-candidate/index.html',
+      views: [{
+        id: 'main', contributionKey: 'acme.slow-candidate.main', kind: 'custom', location: 'main', title: 'Candidate',
+        entryFile: '/plugins/acme.slow-candidate/index.html',
+      }],
+    })
+
+    it('starts the 10 second budget when the entry has loaded, not when the view mounts', async () => {
+      vi.useFakeTimers()
+      const mgr = new FrontendPluginManager()
+      const host = new FakeBrowserWindow()
+      try {
+        const preflight = mgr.preflightPackageFrontend(candidate(), asHost(host))
+        const outcome = preflight.then(() => 'ready', (error: Error) => error.message)
+        const surface = host.children[0] as FakeViewLike
+        // A loaded machine: the entry takes longer than the whole budget to load.
+        await vi.advanceTimersByTimeAsync(15_000)
+        surface.webContents.emit('did-finish-load')
+        await vi.advanceTimersByTimeAsync(9_000)
+        ipcListeners.get('plugin:ready')?.({ sender: { id: surface.webContents.id } })
+        await expect(outcome).resolves.toBe('ready')
+        expect(host.children).toHaveLength(0)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('still fails a candidate that loaded but never completes the handshake within 10 seconds', async () => {
+      vi.useFakeTimers()
+      const mgr = new FrontendPluginManager()
+      const host = new FakeBrowserWindow()
+      try {
+        const preflight = mgr.preflightPackageFrontend(candidate(), asHost(host))
+        const outcome = preflight.then(() => 'ready', (error: Error) => error.message)
+        const surface = host.children[0] as FakeViewLike
+        surface.webContents.emit('did-finish-load')
+        await vi.advanceTimersByTimeAsync(10_000)
+        await expect(outcome).resolves.toBe('plugin readiness handshake timed out')
+        expect(host.children).toHaveLength(0)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
   it('reports a destroyed Host window explicitly instead of treating the placement as restored', async () => {
     const mgr = new FrontendPluginManager()
     const pluginId = 'acme.destroyed-host'
