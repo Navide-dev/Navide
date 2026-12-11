@@ -8,8 +8,10 @@
  * The user's own restore settings are not changed. A note older than MAX_AGE_MS
  * is a quit that never relaunched into this run, and is ignored.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { compareCatalogVersions, isCatalogVersion } from '../shared/releaseCatalog'
+import { parseRegistryDoc } from './window-registry'
 
 const FILE_NAME = 'update-restart.json'
 export const UPDATE_RESTART_MAX_AGE_MS = 60 * 60_000
@@ -41,4 +43,47 @@ export function takeUpdateRestart(userData: string, now: number = Date.now()): b
   }
   clearUpdateRestart(userData)
   return Number.isFinite(at) && now - at >= 0 && now - at <= UPDATE_RESTART_MAX_AGE_MS
+}
+
+/** The backend's record of the version it last started at, in its data dir
+ *  (store_migrations.py MARKER_FILE). The backend rewrites it as it starts, so
+ *  it still names the previous version until then. */
+export const LAST_VERSION_FILE = '.navide-last-version'
+
+export interface PreviousRun {
+  /** The version the previous run's backend started at; null when unknown. */
+  version: string | null
+  /** The window registry says that run quit cleanly (not a crash or a kill). */
+  cleanExit: boolean
+  /** When the registry was last written: the quit, for a clean one. */
+  exitAt: number
+}
+
+/** The previous run as its files left it, or null when there was none (no
+ *  window registry: a first install). Read before the registry is reset. */
+export function readPreviousRun(backendDataDir: string, registryFile: string): PreviousRun | null {
+  let text: string
+  let exitAt: number
+  try {
+    text = readFileSync(registryFile, 'utf-8')
+    exitAt = statSync(registryFile).mtimeMs
+  } catch {
+    return null
+  }
+  let version: string | null = null
+  try { version = readFileSync(join(backendDataDir, LAST_VERSION_FILE), 'utf-8').trim() || null } catch { /* unknown */ }
+  return { version, cleanExit: parseRegistryDoc(text).cleanExit, exitAt }
+}
+
+/** A launch with no note that still follows an update: versions before the
+ *  note (0.2.55 and older) install an update without writing one. Taken as one
+ *  only when the previous run was an older version that quit cleanly within
+ *  the note's own lifetime; not on a first install, a downgrade, after a crash
+ *  or a forced quit, or on a restart of the same version. */
+export function updatedWithoutNote(previous: PreviousRun | null, currentVersion: string, now: number = Date.now()): boolean {
+  if (!previous?.version || !previous.cleanExit) return false
+  const age = now - previous.exitAt
+  if (age < 0 || age > UPDATE_RESTART_MAX_AGE_MS) return false
+  if (!isCatalogVersion(previous.version) || !isCatalogVersion(currentVersion)) return false
+  return compareCatalogVersions(previous.version, currentVersion) < 0
 }
