@@ -782,6 +782,16 @@ def _register_routes(app: FastAPI) -> None:
             description = manifest.description
             categories = manifest.categories
 
+        # An admin-created publisher skips review, not the secret scan: only
+        # that report is stored (no similarity review), and a finding holds
+        # the upload as pending until an admin acknowledges it.
+        admin_report = None
+        if not publisher.review_required and not testplace_publish:
+            admin_report = {
+                "secret_scan": review.secret_scan_report(package, manifest.model_dump(exclude_none=True))
+            }
+        held_for_review = admin_report is not None and bool(review.secret_findings(admin_report))
+
         extension = repo.get_or_create_extension(
             publisher=publisher,
             namespace=namespace,
@@ -790,7 +800,7 @@ def _register_routes(app: FastAPI) -> None:
             description=description,
             categories=categories,
             # A testplace build never changes the public listing.
-            update_existing=not publisher.review_required and not testplace_publish,
+            update_existing=not publisher.review_required and not testplace_publish and not held_for_review,
         )
 
         conflict = _publish_conflict(
@@ -869,7 +879,7 @@ def _register_routes(app: FastAPI) -> None:
                 raise HTTPException(status_code=400, detail=f"manifest cannot be disclosed: {exc}") from exc
             trust_tier = compute_trust_tier(signed=True)
             review_status = review.APPROVED
-        elif publisher.review_required:
+        elif publisher.review_required or held_for_review:
             # Review before publish (D3): a self-claimed namespace's upload
             # waits unsigned and invisible until an admin approves it, which
             # is when the registry signs it (review.approve).
@@ -877,7 +887,7 @@ def _register_routes(app: FastAPI) -> None:
             disclosure = disclosure_envelope = disclosure_signature = None
             trust_tier = compute_trust_tier(signed=False)
             review_status = review.PENDING
-            review_report = review.submission_report(
+            review_report = admin_report or review.submission_report(
                 repo.session,
                 namespace=namespace,
                 name=name,
@@ -912,7 +922,7 @@ def _register_routes(app: FastAPI) -> None:
             # integrity is established by the registry signature created above.
             trust_tier = compute_trust_tier(signed=True)
             review_status = review.APPROVED
-            review_report = {}
+            review_report = admin_report
 
         key = _package_key(namespace, name, manifest.version, target)
         state.storage.put_stream(key, package)

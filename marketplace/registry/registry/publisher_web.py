@@ -1244,6 +1244,54 @@ def create_publisher_router() -> APIRouter:
         _decide(request, namespace, name, version, "admin-token", "reject", body.artifacts, reason=body.reason)
         return JSONResponse({"identity": f"{namespace}.{name}", "version": version, "review_status": review.REJECTED})
 
+    @router.post("/api/admin/review/{namespace}/{name}/{version}/rescan")
+    def api_rescan(
+        request: Request,
+        namespace: str,
+        name: str,
+        version: str,
+        x_admin_token: str | None = Header(default=None),
+    ) -> JSONResponse:
+        """Run the secret and static scans again on a published version and
+        sign its disclosure again. Findings are reported, never acted on:
+        the review status stays as it is."""
+        _require_admin_token(request, x_admin_token)
+        state = request.app.state.registry
+        with _session(request) as session:
+            extension = RegistryRepository(session).get_extension(namespace, name, public_only=False)
+            if extension is None:
+                raise HTTPException(status_code=404, detail="extension not found")
+            try:
+                rows = review.rescan(
+                    session, state.trust_signer, state.storage, extension=extension, version=version
+                )
+            except review.ArtifactMissing as exc:
+                raise HTTPException(
+                    status_code=404, detail={"code": "ARTIFACT_MISSING", "message": str(exc)}
+                ) from exc
+            except review.ReviewError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            artifacts = [
+                {
+                    "target": row.target,
+                    "review_status": row.review_status,
+                    "secret_findings": review.secret_findings(row.review_report),
+                }
+                for row in rows
+            ]
+            identity = extension.identity
+            audit.record(
+                session,
+                actor=audit.ADMIN_TOKEN_ACTOR,
+                action="version.rescan",
+                target=f"package:{identity}@{version}",
+                detail={"secret_findings": {a["target"]: len(a["secret_findings"]) for a in artifacts}},
+            )
+            session.commit()
+        return JSONResponse({"identity": identity, "version": version, "artifacts": artifacts})
+
     @router.post("/api/admin/blocklist", status_code=201)
     def api_block(request: Request, body: BlockRequest, x_admin_token: str | None = Header(default=None)) -> JSONResponse:
         _require_admin_token(request, x_admin_token)
