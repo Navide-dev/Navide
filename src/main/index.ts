@@ -142,7 +142,7 @@ import { createUiZoomStore, initialUiScaleFrom, type UiZoomStore } from './ui-zo
 import { installContextMenu, registerTerminalContextMenu } from './context-menu'
 import { getUpdaterState, holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, installUpdate, onUpdaterStateChanged, releaseQuitInstallForSwitch, updateStagedForQuit } from './updater'
 import { APP_UPDATE_INSTALL_ABANDONED, APP_UPDATE_STATE, appUpdateStatePayload } from './app-update-host'
-import { clearUpdateRestart, markUpdateRestart, takeUpdateRestart } from './update-restart'
+import { clearUpdateRestart, markUpdateRestart, readPreviousRun, takeUpdateRestart, updatedWithoutNote } from './update-restart'
 import { registerVersionSwitchIpc } from './version-switch/ipc'
 import { withDeadline } from './deadline'
 import { MAX_RESTORE_ATTEMPTS, onScreenBounds, WindowRegistry, type AuxWindowEntry, type AuxWindowKind, type WindowBounds, type WindowEntry } from './window-registry'
@@ -7038,7 +7038,10 @@ app.whenReady().then(async () => {
   // restore in packaged builds: dev restarts (electron-vite) always look like
   // crashes. AGENT_TEAM_FORCE_RESTORE=1 enables the offer in dev for testing.
   // This launch follows an update restart: every window and pane comes back.
+  // An update from a version that wrote no note (0.2.55 and older) is read off
+  // the previous run's version and clean quit, before either is overwritten.
   const updateRestart = takeUpdateRestart(app.getPath('userData'))
+    || updatedWithoutNote(readPreviousRun(backendDataDir(process.env), join(app.getPath('userData'), 'open-windows.json')), app.getVersion())
   ipcMain.handle('app:update-restart', () => updateRestart)
   {
     const pending = windowRegistry.readPendingAndReset({ forceCleanRestore: updateRestart })
