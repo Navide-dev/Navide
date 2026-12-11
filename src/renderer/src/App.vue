@@ -17339,6 +17339,11 @@ async function onWorkspaceCheck(path: string, opts?: { force?: boolean }): Promi
   if (resp?.project) workspaceAliases.adopt(path, resp.project.display_name ?? '', 'peek', aliasGen)
   currentMode.value = detectMode(resp)
   applyProjectPaths(resp ?? undefined)
+  // A folder with no project yet has no stored groups to load, so the list on
+  // screen is already its true one. Without this claim _loadRunGroups never
+  // runs for it and every group save stays refused as runGroups.ownerMismatch.
+  // Not on resp === null: a failed read says nothing about what is on disk.
+  if (resp && !resp.project) runGroupsOwner.value = path
   if (resp?.project) {
     // Agent History is owned by this workspace. The full store is paged from
     // the backend; old projects have no field and migrate only the matching
