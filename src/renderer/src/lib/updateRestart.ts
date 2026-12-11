@@ -4,6 +4,8 @@
 // the owner's chat (channels/app_update.py). The settings themselves are not
 // changed.
 
+import { RESUME_BOOT_MAX_MS } from './resumeBoot'
+
 /** How long queued messages wait for their pane to come back after an update
  *  restart. Every pane comes back, a few at a time, which can take a while. */
 export const UPDATE_RESTART_REVIVE_WINDOW_MS = 60 * 60_000
@@ -16,6 +18,34 @@ export const UPDATE_RESTART_CONTINUE_WAIT_MS = 10 * 60_000
 /** How long a pane whose spawn is still being retried is waited for before its
  *  outcome is taken (the retries give up within about eight minutes). */
 export const UPDATE_RESTART_RETRY_WAIT_MS = 9 * 60_000
+
+/** How long a resumed pane gets to show its CLI came up on its conversation
+ *  before it is counted; past the boot hold, so a silent CLI that keeps
+ *  running is settled by then (updateRestartSettle). */
+export const UPDATE_RESTART_SETTLE_WAIT_MS = RESUME_BOOT_MAX_MS + 30_000
+
+/** Where one resumed pane stands: its CLI came up ('up'), ended before it did
+ *  ('ended'), or neither yet. A process that started is not yet a conversation
+ *  that came back: a CLI that cannot reopen it exits a moment later. */
+export type UpdateRestartSettle = 'up' | 'ended' | 'pending'
+
+export function updateRestartSettle(input: {
+  /** useTerminal's status. */
+  status: string | undefined
+  /** When the resume spawn ran; 0 when the pane was not resumed (a live reattach). */
+  resumeSpawnedAt: number
+  /** The newest thing the CLI itself reported (activity, a turn end). */
+  lastSignalAt: number
+  /** The CLI announced its push channel. */
+  pushReady: boolean
+  now: number
+}): UpdateRestartSettle {
+  if (input.status === 'exited' || input.status === 'error' || input.status === 'stopped') return 'ended'
+  if (input.status !== 'running') return 'pending'
+  if (input.resumeSpawnedAt <= 0 || input.pushReady || input.lastSignalAt > input.resumeSpawnedAt) return 'up'
+  // The same limit after which a message is typed into a silent resume.
+  return input.now - input.resumeSpawnedAt >= RESUME_BOOT_MAX_MS ? 'up' : 'pending'
+}
 
 export type UpdateRestartFailure = 'fresh' | 'failed' | 'manual'
 

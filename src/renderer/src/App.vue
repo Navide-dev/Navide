@@ -371,8 +371,11 @@ import {
   UPDATE_RESTART_CONTINUE_WAIT_MS,
   UPDATE_RESTART_RETRY_WAIT_MS,
   UPDATE_RESTART_REVIVE_WINDOW_MS,
+  UPDATE_RESTART_SETTLE_WAIT_MS,
   updateRestartOutcome,
+  updateRestartSettle,
   type UpdateRestartPane,
+  type UpdateRestartSettle,
 } from './lib/updateRestart'
 import { getResumeConcurrency } from './platform/terminal/lib/resumeConcurrency'
 import { isRepeatCrash, planBackendRestartResume, type LostPane } from './lib/backendRestartResume'
@@ -18306,6 +18309,18 @@ const updateRestartLaunchPromise: Promise<boolean> = (async () => {
   return updateRestartLaunch
 })()
 
+/** updateRestartSettle for one pane as it stands now. */
+function updateRestartSettleOf(paneId: string): UpdateRestartSettle {
+  const ref = paneRefs[paneId]
+  return updateRestartSettle({
+    status: ref?.status as string | undefined,
+    resumeSpawnedAt: Number(ref?.resumeSpawnedAt ?? 0),
+    lastSignalAt: paneCliSignalAt(paneId),
+    pushReady: pushReadyPanes.has(paneId),
+    now: Date.now(),
+  })
+}
+
 /** Bring back every placeholder of a workspace after an update restart, onto
  *  its saved conversation only, and tell the backend what came back. The panes
  *  that were working are told to continue once they can take input. */
@@ -18347,19 +18362,28 @@ async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
   } finally {
     for (const id of ids) scheduledRestoreIds.delete(id)
   }
+  // A started process is not yet a conversation that came back: wait, all
+  // panes at once and outside the slots, for each CLI to come up or end.
+  const started = [...results.values()].map((r) => r.newId).filter((n): n is string => !!n)
+  await Promise.all(started.map((n) => waitUntil(() => updateRestartSettleOf(n) !== 'pending',
+    UPDATE_RESTART_SETTLE_WAIT_MS, 500)))
   const report: UpdateRestartPane[] = []
   for (const [id, row] of rows) {
     const result = results.get(id)
     const current = result?.newId ?? id
-    // Back only when the CLI really runs (a parked spawn reads 'starting').
-    const running = !!panes.value.find((p) => p.id === current)?.realized
-      && (paneRefs[current]?.status as string | undefined) === 'running'
+    const pane = panes.value.find((p) => p.id === current)
+    // Back only when the CLI came up on its conversation (a parked spawn reads
+    // 'starting'; a CLI that could not reopen it exits right after starting).
+    const running = !!pane?.realized && updateRestartSettleOf(current) === 'up'
+    const exitCode = pane?.exitFault?.code
+    const cli = agentSpecs.find((s) => s.agentKey === pane?.agentKey)?.label ?? pane?.agentLabel ?? ''
     report.push({
       name: row.name,
       manual: row.manual,
       outcome: result?.outcome ?? null,
       running,
-      error: (paneRefs[current]?.error as string | null | undefined) ?? null,
+      error: (paneRefs[current]?.error as string | null | undefined)
+        || (!running && typeof exitCode === 'number' ? i18n.global.t('pane.terminal.startup-exited', { cli, code: exitCode }) : null),
     })
     if (row.interrupted && running && result?.newId) void continueAfterUpdate(result.newId)
   }
