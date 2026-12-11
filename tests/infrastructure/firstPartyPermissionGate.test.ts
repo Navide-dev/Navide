@@ -1,20 +1,42 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { checkPermissionGate, permissionChanges } from '../../scripts/first-party-permission-gate.mjs'
+import { appRules, checkPermissionGate, permissionChanges } from '../../scripts/first-party-permission-gate.mjs'
+import { computeDisclosure, diffDisclosure } from '../../src/shared/pluginDisclosure'
+import { bundledUpdateNeedsApproval } from '../../src/main/plugins/bundledOfficialRefresh'
+import { isManifestV2, manifestHasViews, parseInstalledManifest } from '../../src/main/plugins/pluginManifest'
 
 // A new version of an App-bundled first-party plugin that asks for more than
 // the bundled copy is held as needs-approval by every App that bundles it, so
-// publishing one needs --allow-permission-change.
+// publishing one needs --allow-permission-change. The gate asks the App's
+// own needs-approval rule, so these tests hand it the real functions.
 const ID = 'navide.mini-ide'
 const lock = { plugins: { [ID]: { version: '1.0.11' } } }
+const app = appRules({
+  parseInstalledManifest,
+  isManifestV2: isManifestV2 as never,
+  computeDisclosure: computeDisclosure as never,
+  manifestHasViews: manifestHasViews as never,
+  diffDisclosure: diffDisclosure as never,
+  bundledUpdateNeedsApproval: bundledUpdateNeedsApproval as never,
+})
+const fixture = JSON.parse(readFileSync(join(__dirname, '../fixtures/navide-mini-ide/manifest.json'), 'utf8'))
 
 const manifest = (version: string, system: string[], engines = { navide: '>=0.2.40' }) => ({
-  id: ID,
+  ...fixture,
   version,
   engines,
-  permissions: { system, network: { hosts: ['example.com'] } },
+  permissions: { ...fixture.permissions, system },
 })
+
+// navide.plans has a backend, so it is still a package without its views
+// (a package without a view has no `contributes` at all).
+const plansFixture = JSON.parse(readFileSync(join(__dirname, '../fixtures/navide-plans/manifest.json'), 'utf8'))
+const plans = (version: string, views: boolean) => {
+  const { contributes, ...rest } = plansFixture
+  return { ...rest, version, ...(views ? { contributes } : {}) }
+}
+const plansLock = { plugins: { 'navide.plans': { version: '1.2.0' } } }
 
 function fakeRegistry(published: Record<string, ReturnType<typeof manifest>>, yanked: string[] = []) {
   const asked: string[] = []
@@ -37,12 +59,50 @@ describe('first-party permission gate', () => {
       manifests: [manifest('1.1.0', ['fs', 'ui', 'agents'])],
       lock,
       registry,
+      app,
       allowChange: false,
     })
     expect(result.ok).toBe(false)
     expect(result.report).toContain('permissions.system: added "agents"')
-    expect(result.report).toContain('needs-approval')
+    expect(result.report).toContain('the App holds it as needs-approval: the new version discloses something different')
+    expect(result.report).toContain('disclosure: added system agents')
     expect(result.report).toContain('--allow-permission-change')
+  })
+
+  it('refuses a version that drops its views, as the App holds that as needs-approval too', async () => {
+    const { registry } = fakeRegistry({ '1.2.0': plans('1.2.0', true) } as never)
+    const result = await checkPermissionGate({
+      manifests: [plans('1.2.1', false)],
+      lock: plansLock,
+      registry,
+      app,
+      allowChange: false,
+    })
+    expect(result.ok).toBe(false)
+    expect(result.report).toContain('the App holds it as needs-approval: the views change, or could not be compared')
+    expect(result.report).toContain('views: has views -> no views')
+  })
+
+  it('refuses a version that adds views', async () => {
+    const { registry } = fakeRegistry({ '1.2.0': plans('1.2.0', false) } as never)
+    const result = await checkPermissionGate({
+      manifests: [plans('1.2.1', true)],
+      lock: plansLock,
+      registry,
+      app,
+      allowChange: false,
+    })
+    expect(result.ok).toBe(false)
+    expect(result.report).toContain('the App holds it as needs-approval: the views change, or could not be compared')
+    expect(result.report).toContain('views: no views -> has views')
+  })
+
+  it('agrees with the App on a change the App alone gates: a wider shell mode', async () => {
+    const before = { ...manifest('1.0.11', ['fs', 'ui']), permissions: { system: ['fs', 'ui'] } }
+    const after = manifest('1.0.12', ['fs', 'ui'])
+    const verdict = app.compare(before, after)
+    expect(verdict.reason).toBe('the new version discloses something different')
+    expect(verdict.lines).toContain('disclosure: added shell allowlist')
   })
 
   it('passes a version whose permissions and engines are unchanged', async () => {
@@ -51,11 +111,12 @@ describe('first-party permission gate', () => {
       manifests: [manifest('1.0.12', ['ui', 'fs'])],
       lock,
       registry,
+      app,
       allowChange: false,
     })
     expect(result.ok).toBe(true)
     expect(result.report).not.toContain('WARNING')
-    expect(result.report).toContain('match 1.0.11')
+    expect(result.report).toContain('permissions, engines and views match 1.0.11')
   })
 
   it('lets a change through with --allow-permission-change and prints a warning with the impact', async () => {
@@ -64,6 +125,7 @@ describe('first-party permission gate', () => {
       manifests: [manifest('1.1.0', ['fs', 'ui', 'agents'])],
       lock,
       registry,
+      app,
       allowChange: true,
     })
     expect(result.ok).toBe(true)
@@ -82,12 +144,13 @@ describe('first-party permission gate', () => {
       manifests: [manifest('1.1.2', ['fs', 'agents'])],
       lock,
       registry,
+      app,
       allowChange: false,
     })
     // 1.1.1 is yanked, so the previous Registry version is 1.1.0.
     expect(asked.sort()).toEqual(['1.0.11', '1.1.0'])
     expect(result.ok).toBe(false)
-    expect(result.report).toContain('differ from 1.0.11 (bundled with the App)')
+    expect(result.report).toContain('differs from 1.0.11 (bundled with the App)')
     expect(result.report).toContain('match 1.1.0 (previous version on the Registry)')
   })
 
@@ -97,6 +160,7 @@ describe('first-party permission gate', () => {
       manifests: [manifest('1.0.12', ['fs'], { navide: '>=0.2.53' })],
       lock,
       registry,
+      app,
       allowChange: false,
     })
     expect(result.ok).toBe(false)
@@ -109,6 +173,7 @@ describe('first-party permission gate', () => {
       manifests: [{ ...manifest('2.0.0', ['agents']), id: 'navide.devmap' }],
       lock,
       registry,
+      app,
       allowChange: false,
     })
     expect(result.ok).toBe(true)

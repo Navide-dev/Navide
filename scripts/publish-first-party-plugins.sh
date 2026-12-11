@@ -33,9 +33,10 @@
 # through NAVIDE_PLUGIN_TOKEN rather than argv.
 #
 # Before signing, scripts/first-party-permission-gate.mjs refuses a plugin the
-# App bundles (official-plugins.lock.json) whose manifest permissions or engines
-# differ from the bundled version or the previous Registry version, and prints
-# the difference: older Apps would hold that update as needs-approval. Pass
+# App bundles (official-plugins.lock.json) whose disclosure, views, permissions
+# or engines differ from the bundled version or the previous Registry version,
+# and prints the difference: older Apps would hold that update as
+# needs-approval. Pass
 # --allow-permission-change, with the user's go-ahead, to publish it anyway.
 #
 # The `navide` publisher must be registered on the Registry first (one-off
@@ -102,8 +103,9 @@ publish_vsix() {
     --signature "$sig" --target "$target"
 }
 
-# permission_gate <vsix> ...: refuse a bundled plugin whose permissions or
-# engines changed, unless --allow-permission-change.
+# permission_gate <vsix> ...: refuse a bundled plugin the App would hold as
+# needs-approval, or whose permissions or engines changed, unless
+# --allow-permission-change.
 permission_gate() {
   node "$ROOT/scripts/first-party-permission-gate.mjs" ${ALLOW_PERMISSION_CHANGE[@]+"${ALLOW_PERMISSION_CHANGE[@]}"} "$@"
 }

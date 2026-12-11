@@ -1,8 +1,10 @@
 // Refuses to publish a new version of an App-bundled first-party plugin (one
-// official-plugins.lock.json lists) whose manifest `permissions` (the system
-// capabilities included) or `engines` differ from the version the App bundles
-// or from the latest earlier version on the Registry, unless
-// --allow-permission-change is passed.
+// official-plugins.lock.json lists) that the App would hold as needs-approval
+// against the version it bundles or the latest earlier version on the
+// Registry, unless --allow-permission-change is passed. It asks the App's own
+// rule (bundledUpdateNeedsApproval in src/main/plugins/bundledOfficialRefresh.ts:
+// a different disclosure, risk or views), and also refuses a change to the
+// manifest `permissions` (the system capabilities included) or `engines`.
 //
 //   node scripts/first-party-permission-gate.mjs [--allow-permission-change] <vsix> [<vsix> ...]
 //
@@ -12,7 +14,8 @@
 // user has to approve it by hand. scripts/publish-first-party-plugins.sh runs
 // this before signing anything.
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -22,7 +25,7 @@ const GATED_FIELDS = ['permissions', 'engines']
 
 export const IMPACT = [
   'Apps that bundle an earlier version will not update this plugin on their own:',
-  'the bundled-plugin refresh sees different permissions or engines, holds the',
+  'the bundled-plugin refresh sees different permissions, engines or views, holds the',
   'update as needs-approval, and the user must approve it by hand in the',
   'Marketplace. Navide 0.2.53 to 0.2.55 also download the package again on',
   'every refresh until it is approved.',
@@ -83,6 +86,37 @@ export function permissionChanges(from, to) {
   return changes.sort((a, b) => a.path.localeCompare(b.path))
 }
 
+/** The App's bundled-refresh decision between two raw manifests, from its
+ *  own functions (`host`, see loadAppRules): { reason, lines }, where reason is
+ *  null when the App would stage the update on its own. */
+export function appRules(host) {
+  return {
+    compare(fromRaw, toRaw) {
+      const read = (raw) => {
+        const manifest = host.parseInstalledManifest(raw)
+        return {
+          id: manifest.id,
+          version: manifest.version,
+          disclosure: host.isManifestV2(manifest) ? host.computeDisclosure(manifest) : null,
+          hasViews: host.manifestHasViews(manifest),
+        }
+      }
+      const from = read(fromRaw)
+      const to = read(toRaw)
+      const reason = host.bundledUpdateNeedsApproval(from, { official: true, disclosure: to.disclosure, hasViews: to.hasViews }, host.diffDisclosure)
+      const lines = []
+      if (from.disclosure && to.disclosure) {
+        const diff = host.diffDisclosure(from.disclosure, to.disclosure)
+        for (const item of diff.added) lines.push(`disclosure: added ${item.kind} ${item.key}`)
+        for (const item of diff.removed) lines.push(`disclosure: removed ${item.kind} ${item.key}`)
+        if (diff.from.risk !== diff.to.risk) lines.push(`disclosure: risk ${diff.from.risk} -> ${diff.to.risk}`)
+      }
+      if (from.hasViews !== to.hasViews) lines.push(`views: ${from.hasViews ? 'has views' : 'no views'} -> ${to.hasViews ? 'has views' : 'no views'}`)
+      return { reason, lines }
+    },
+  }
+}
+
 function compareVersions(a, b) {
   const parse = (version) => {
     const [core, prerelease] = version.split('+')[0].split(/-(.*)/s)
@@ -100,9 +134,9 @@ function compareVersions(a, b) {
 }
 
 /** Checks the candidate manifests. Baselines come from `registry`:
- *  { versions(id) -> [{ version, yanked }] or null, manifest(id, version) }.
- *  Returns { ok, report } where report is the text to print. */
-export async function checkPermissionGate({ manifests, lock, registry, allowChange }) {
+ *  { versions(id) -> [{ version, yanked }] or null, manifest(id, version) };
+ *  `app` is appRules(host). Returns { ok, report }, the text to print. */
+export async function checkPermissionGate({ manifests, lock, registry, app, allowChange }) {
   const lines = []
   const baselineCache = new Map()
   const baseline = async (id, version) => {
@@ -130,13 +164,17 @@ export async function checkPermissionGate({ manifests, lock, registry, allowChan
     }
     for (const [baseVersion, label] of baselines) {
       if (baseVersion === version) continue
-      const changes = permissionChanges(await baseline(id, baseVersion), manifest)
-      if (changes.length === 0) {
-        lines.push(`${id} ${version}: permissions and engines match ${baseVersion} (${label})`)
+      const before = await baseline(id, baseVersion)
+      const changes = permissionChanges(before, manifest)
+      const verdict = app.compare(before, manifest)
+      if (changes.length === 0 && verdict.reason === null) {
+        lines.push(`${id} ${version}: permissions, engines and views match ${baseVersion} (${label})`)
         continue
       }
       changed = true
-      lines.push(`${id} ${version}: permissions or engines differ from ${baseVersion} (${label}):`)
+      lines.push(`${id} ${version}: differs from ${baseVersion} (${label}):`)
+      if (verdict.reason !== null) lines.push(`    the App holds it as needs-approval: ${verdict.reason}`)
+      for (const line of verdict.lines) lines.push(`    ${line}`)
       for (const { path, change } of changes) lines.push(`    ${path}: ${change}`)
     }
   }
@@ -190,6 +228,38 @@ sys.stdout.write(zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())).read("mani
   }
 }
 
+// The App's rule is TypeScript: bundle the modules it needs, as
+// scripts/stage-official-plugin-artifacts.mjs does. None touches electron.
+export async function loadAppRules(root) {
+  const { build } = await import('vite')
+  const directory = mkdtempSync(join(tmpdir(), 'navide-permission-gate-'))
+  try {
+    const entry = join(directory, 'entry.ts')
+    writeFileSync(entry, [
+      `export { bundledUpdateNeedsApproval } from ${JSON.stringify(join(root, 'src/main/plugins/bundledOfficialRefresh.ts'))}`,
+      `export { computeDisclosure, diffDisclosure } from ${JSON.stringify(join(root, 'src/shared/pluginDisclosure.ts'))}`,
+      `export { isManifestV2, manifestHasViews, parseInstalledManifest } from ${JSON.stringify(join(root, 'src/main/plugins/pluginManifest.ts'))}`,
+    ].join('\n'))
+    const output = await build({
+      configFile: false,
+      logLevel: 'error',
+      root,
+      plugins: [{
+        name: 'electron-unavailable',
+        enforce: 'pre',
+        resolveId: (id) => (id === 'electron' ? '\0electron-unavailable' : undefined),
+        load: (id) => (id === '\0electron-unavailable' ? { code: 'export default {}', syntheticNamedExports: true } : undefined),
+      }],
+      build: { ssr: entry, write: false, rollupOptions: { external: [/^node:/] } },
+    })
+    const file = join(directory, 'host.mjs')
+    writeFileSync(file, (Array.isArray(output) ? output[0] : output).output[0].code)
+    return appRules(await import(pathToFileURL(file).href))
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
 async function main(argv) {
   const allowChange = argv.includes(ALLOW_FLAG)
   const packages = argv.filter((argument) => argument !== ALLOW_FLAG)
@@ -200,6 +270,7 @@ async function main(argv) {
     manifests: packages.map(readPackageManifest),
     lock,
     registry: registryClient(lock.registry),
+    app: await loadAppRules(root),
     allowChange,
   })
   ;(ok ? console.log : console.error)(report)
