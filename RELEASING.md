@@ -321,6 +321,24 @@ whose sha256 the lock records, so the same lock always stages the same files.
    navide-git's CI packed:
    `NAVIDE_REGISTRY_URL=… NAVIDE_PUBLISHER_KEY=… NAVIDE_PLUGIN_TOKEN=…
    scripts/publish-first-party-plugins.sh --package navide-git.vsix --id navide.git --target universal --version <version>`.
+
+   **Permission gate.** Before signing, the script runs
+   `scripts/first-party-permission-gate.mjs`: for a plugin
+   `official-plugins.lock.json` lists, it compares the new manifest with the
+   version the App bundles and with the latest earlier, non-yanked version on
+   the Registry, and refuses the publish, printing each difference, when the
+   App's own bundled-refresh rule (`bundledUpdateNeedsApproval` in
+   `src/main/plugins/bundledOfficialRefresh.ts`: a different disclosure or
+   risk, or views added or removed) would hold it, or when `permissions` (the
+   `system` capabilities included) or `engines` differ. An installed App
+   refreshes its bundled copy from the Marketplace only while the new version
+   discloses exactly what the bundled copy does and keeps its views; any
+   other version is held as needs-approval, so it never
+   updates on its own and every user has to approve it by hand (Navide 0.2.53
+   to 0.2.55 also download it again on every refresh until then). When the
+   change is intended and the user agreed to it, re-run with
+   `--allow-permission-change`: the script prints the difference and the
+   impact as a warning, then publishes.
 5. **Check.** `curl -s https://server.navide.dev/registry/api/extensions/navide/git`
    shows the new `latest_version`; an installed App offers the update.
 6. **Bundle it in the next App release.** Run
