@@ -132,6 +132,33 @@ export function wasLiveAtLastLaunch(saved: { last_live_launch?: string }, previo
     saved.last_live_launch === previousLaunchId
 }
 
+/** Whether a workspace the window holds but is not showing runs its cold
+ *  restore at launch ('restore') or, as before, on the first switch to it
+ *  ('on-switch'). An update restart brings every workspace back; otherwise only
+ *  'auto' with 'always' does, because it needs no on-screen tab or focus to
+ *  pick from and no question to ask. */
+export function heldWorkspaceRestoreMode(opts: {
+  updateRestart: boolean
+  scope: RestoreScope
+  behavior: ResumeBehavior
+}): 'restore' | 'on-switch' {
+  if (opts.updateRestart) return 'restore'
+  return opts.scope === 'auto' && opts.behavior === 'always' ? 'restore' : 'on-switch'
+}
+
+/** The placeholders an update restart brings back. The workspace on screen
+ *  takes all of them; a held one (`liveOnly`) only those live at the last
+ *  close — a reclaimed placeholder stays one and is not counted as missing.
+ *  Every held workspace at once otherwise started ~150 CLIs on 2026-12-11. */
+export function updateRestartPendingIds(
+  pendingPaneIds: readonly string[],
+  opts: { liveOnly: boolean; liveAtLastLaunchIds: ReadonlySet<string> },
+): string[] {
+  return opts.liveOnly
+    ? pendingPaneIds.filter((id) => opts.liveAtLastLaunchIds.has(id))
+    : [...pendingPaneIds]
+}
+
 /** sessionStorage key: per workspace, the launch in which this window last ran
  *  a cold restore. sessionStorage outlives a window reload and nothing else. */
 export const COLD_RESTORE_LAUNCH_STORAGE_KEY = 'agentTeam.coldRestoreLaunch'
