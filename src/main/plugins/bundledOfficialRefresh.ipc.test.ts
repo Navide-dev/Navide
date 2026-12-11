@@ -231,6 +231,25 @@ describe('a bundled first-party plugin following the Official Registry', () => {
     expect(manager.listInstalledPackages()).toMatchObject([{ id: PLUGIN_ID, provenance: 'factory-bundled', packageVersion: '1.0.0' }])
   })
 
+  it('downloads a version that needs approval once per launch, not on every pass', async () => {
+    launch()
+    serveRegistry('1.1.0', ['ui', 'fs'])
+    const downloads = () => vi.mocked(global.fetch).mock.calls.filter(([url]) => String(url).endsWith('/download')).length
+    for (let pass = 0; pass < 3; pass += 1) {
+      await expect(controller.refreshBundledOfficial()).resolves.toMatchObject([
+        { id: PLUGIN_ID, to: '1.1.0', result: 'needs-approval' },
+      ])
+    }
+    expect(downloads()).toBe(1)
+    // Still offered to the user on every pass.
+    expect(await controller.checkUpdates()).toMatchObject([{ id: PLUGIN_ID, latestVersion: '1.1.0', permissionChange: 'more' }])
+    // The next launch tries it once more.
+    launch()
+    await controller.refreshBundledOfficial()
+    await controller.refreshBundledOfficial()
+    expect(downloads()).toBe(2)
+  })
+
   it('keeps the bundled copy when the Marketplace is unreachable', async () => {
     launch()
     global.fetch = vi.fn(async () => { throw new Error('getaddrinfo ENOTFOUND') }) as unknown as typeof fetch

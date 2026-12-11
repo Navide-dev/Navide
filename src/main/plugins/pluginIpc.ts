@@ -2128,6 +2128,9 @@ export function registerPluginIpc(
   // verified and staged for the next launch; one that discloses more is
   // offered as an update. Offline or unverifiable: the bundled copy serves.
   const bundledRefreshTimeoutMs = options.bundledRefreshTimeoutMs ?? 15_000
+  // A version that needed approval or failed is downloaded once per launch,
+  // not on every pass; the user's own update flow does not read this.
+  const bundledRefreshSettled = new Map<string, BundledRefreshOutcome>()
   const refreshBundledOfficial = async (): Promise<BundledRefreshOutcome[]> => {
     const marketplace = resolveConfiguredMarketplace(trust)
     const base = marketplace.registryUrl.replace(/\/+$/, '')
@@ -2189,6 +2192,7 @@ export function registerPluginIpc(
         prepared.delete(id)
       },
       warn: (message) => console.warn(message),
+      settled: bundledRefreshSettled,
     })
     bundledPendingUpdates = outcomes.flatMap((outcome) => {
       if (outcome.result !== 'needs-approval') return []
