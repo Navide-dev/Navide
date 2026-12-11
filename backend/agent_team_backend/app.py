@@ -1884,6 +1884,50 @@ _TURN_END_PAIR_MAX_S = 1800.0
 _TURN_END_GAP_INFO_S = 2.0
 
 
+# Background tasks (a backgrounded shell, an async subagent) each pane's CLI
+# reported starting and not yet finished, from its readers' background:start /
+# background:end records: task id -> monotonic time of its latest sign of life
+# (its start, or a later turn end). The window holds the same set to keep its
+# badge RUNNING, but only in memory; this copy is what a reload gets back.
+# Ended ids are remembered because a fast task's end is logged before its start.
+_BACKGROUND_START = "background:start"
+_BACKGROUND_END = "background:end"
+_pane_background_tasks: dict[str, dict[str, float]] = {}
+# The window's BACKGROUND_TASK_FUSE_MS: past it a task no longer holds the badge.
+_BACKGROUND_TASK_FUSE_S = 30 * 60.0
+_pane_background_ended: dict[str, set[str]] = {}
+
+
+def _note_background_tasks(key: str, detail: str, text: str, turn_end: bool, now: float) -> None:
+    if detail in (_BACKGROUND_START, _BACKGROUND_END):
+        ended = _pane_background_ended.setdefault(key, set())
+        live = _pane_background_tasks.setdefault(key, {})
+        for task_id in filter(None, (text or "").split("\n")):
+            if detail == _BACKGROUND_END:
+                ended.add(task_id)
+                live.pop(task_id, None)
+            elif task_id not in ended:
+                live[task_id] = now
+    elif turn_end and _pane_background_tasks.get(key):
+        live = _pane_background_tasks[key]
+        for task_id in live:
+            live[task_id] = now
+
+
+def pane_background_tasks(pane_id: str) -> list[dict[str, Any]]:
+    """The pane's background tasks still running, as [{id, age_ms}], the age
+    counted from each one's latest sign of life. One past the window's fuse is
+    left out: the window had stopped counting it, and a rebuilt terminal's
+    replayed screen would restart the fuse it ran out."""
+    now = time.monotonic()
+    live = _pane_background_tasks.get(_current_pane_id(pane_id), {})
+    return [
+        {"id": task_id, "age_ms": round((now - at) * 1000)}
+        for task_id, at in live.items()
+        if now - at <= _BACKGROUND_TASK_FUSE_S
+    ]
+
+
 def _current_pane_id(pane_id: str) -> str:
     """Where this pane's activity is filed.
 
@@ -1940,6 +1984,7 @@ def _record_pane_activity(
     if source in ("hook", "log") and key not in _pane_tracked_since:
         _pane_tracked_since[key] = time.time()
     prior = _pane_activity.get(key)
+    _note_background_tasks(key, detail, text, event_type == "turn_complete", now)
     if event_type == "turn_complete" and source in ("hook", "log"):
         _note_turn_end_gap(key, source, now)
         if source == "hook":
@@ -2126,7 +2171,8 @@ def adopt_pane_activity(pane_id: str, former_pane_ids: list[str]) -> str:
         if former not in _pane_activity or not agent_messaging.is_vacated(former):
             continue
         for table in (_pane_activity, _hook_turn_msgs, _last_hook_turn_end,
-                      _last_log_turn_start, _turn_end_first, _pane_tracked_since):
+                      _last_log_turn_start, _turn_end_first, _pane_tracked_since,
+                      _pane_background_tasks, _pane_background_ended):
             if former in table:
                 table[pane_id] = table.pop(former)  # type: ignore[index]
         return former
@@ -2157,6 +2203,8 @@ def forget_pane_activity(pane_id: str) -> None:
     _last_log_turn_start.pop(pane_id, None)
     _turn_end_first.pop(pane_id, None)
     _pane_tracked_since.pop(pane_id, None)
+    _pane_background_tasks.pop(pane_id, None)
+    _pane_background_ended.pop(pane_id, None)
     for listener in pane_activity_listeners:
         listener(pane_id, None)
     hook_drain.forget_pane(pane_id)

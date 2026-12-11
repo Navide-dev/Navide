@@ -52,7 +52,7 @@ function mirrorBody(): string {
 
 describe('mirrorMessagingHandle refills the turn clocks', () => {
   it('reads the activity the register answer carries', () => {
-    expect(mirrorBody()).toMatch(/seedTurnClocks\(pane\.id, \(resp\.payload as [^)]*\)\?\.activity\)/)
+    expect(mirrorBody()).toContain('seedTurnClocks(pane.id, answer?.activity)')
   })
 
   it('only fills clocks this window has not stamped itself', () => {
@@ -61,5 +61,32 @@ describe('mirrorMessagingHandle refills the turn clocks', () => {
     const body = appSource.slice(start, appSource.indexOf('\n}\n', start))
     expect(body).toContain('turnClocksFromActivity(activity, Date.now())')
     expect(body).toContain('paneLastActiveAt.has(paneId) || paneTurnCompleteAt.has(paneId)')
+  })
+})
+
+// The background tasks that held the badge RUNNING come back the same way; the
+// terminal they go into may mount before or after the register answer.
+describe('mirrorMessagingHandle hands back background tasks', () => {
+  function offerBody(): string {
+    const at = appSource.indexOf('function offerBackgroundTasks(')
+    expect(at).toBeGreaterThan(-1)
+    return appSource.slice(at, appSource.indexOf('\n}\n', at))
+  }
+
+  it('offers them from the register answer', () => {
+    expect(mirrorBody()).toContain('offerBackgroundTasks(pane.id, backgroundTaskSeeds(answer?.background_tasks, Date.now()))')
+  })
+
+  it('gives them to a terminal already there, or watches for one that mounts after the answer', () => {
+    const body = offerBody()
+    expect(body).toContain('backgroundTaskSeeder.offer(paneId, seeds, paneRefs[paneId])')
+    expect(body).toContain('watch(() => paneRefs[paneId]')
+    expect(body).toContain('backgroundTaskSeeder.attach(paneId, terminal)')
+  })
+
+  it('drops what a closed pane was still holding, watch included', () => {
+    const start = appSource.indexOf('function unregisterPaneMessaging(')
+    const body = appSource.slice(start, appSource.indexOf('\n}\n', start))
+    expect(body).toContain('forgetBackgroundTasks(paneId)')
   })
 })

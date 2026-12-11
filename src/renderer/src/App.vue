@@ -110,6 +110,7 @@ import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
 import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, isChannelTarget, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnClocksFromActivity, turnEndConsumesDeliveries } from './lib/agentMessaging'
 import type { InterruptedNotResumedReason, RegisteredPaneActivity } from './lib/agentMessaging'
+import { backgroundTaskSeeds, createBackgroundTaskSeeder, type BackgroundTaskSeed, type RegisteredBackgroundTask } from './lib/backgroundTaskSeeds'
 import {
   evaluateTurnSpawns,
   evaluateSpawnRequest,
@@ -3094,8 +3095,34 @@ function mirrorMessagingHandle(pane: ActivePane): void {
       spawned_by: pane.spawnedBy ?? '',
       opened_by: pane.openedById ?? '',
     })
-    .then((resp) => seedTurnClocks(pane.id, (resp.payload as { activity?: RegisteredPaneActivity } | undefined)?.activity))
+    .then((resp) => {
+      const answer = resp.payload as { activity?: RegisteredPaneActivity; background_tasks?: RegisteredBackgroundTask[] } | undefined
+      seedTurnClocks(pane.id, answer?.activity)
+      // The tasks that held its badge RUNNING lived in the old terminal.
+      offerBackgroundTasks(pane.id, backgroundTaskSeeds(answer?.background_tasks, Date.now()))
+    })
     .catch(() => { /* local messaging is unaffected */ })
+}
+
+/** Background tasks handed back after a reload. The register answer can come
+ *  before the pane's terminal mounts: then they are held, and given once the
+ *  terminal shows up (one watch per such pane, stopped when it does or when
+ *  the pane is unregistered). */
+const backgroundTaskSeeder = createBackgroundTaskSeeder()
+const backgroundSeedWatches = new Map<string, () => void>()
+function offerBackgroundTasks(paneId: string, seeds: BackgroundTaskSeed[]): void {
+  backgroundTaskSeeder.offer(paneId, seeds, paneRefs[paneId])
+  if (!seeds.length || paneRefs[paneId] || backgroundSeedWatches.has(paneId)) return
+  backgroundSeedWatches.set(paneId, watch(() => paneRefs[paneId], (terminal) => {
+    if (!terminal) return
+    backgroundTaskSeeder.attach(paneId, terminal)
+    forgetBackgroundTasks(paneId)
+  }))
+}
+function forgetBackgroundTasks(paneId: string): void {
+  backgroundSeedWatches.get(paneId)?.()
+  backgroundSeedWatches.delete(paneId)
+  backgroundTaskSeeder.forget(paneId)
 }
 
 /** Refill a rebuilt pane's turn clocks from the activity the backend kept for
@@ -3116,6 +3143,7 @@ function seedTurnClocks(paneId: string, activity: RegisteredPaneActivity | undef
  *  there under the same persisted name. */
 function unregisterPaneMessaging(paneId: string, opts: { keepPersisted?: boolean } = {}): void {
   messaging.unregisterPane(paneId)
+  forgetBackgroundTasks(paneId)
   paneBusyReported.delete(paneId)
   paneTurnStatePersisted.delete(paneId)
   pushReadyPanes.delete(paneId)

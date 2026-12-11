@@ -1425,15 +1425,16 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
 
   /** The CLI's transcript shows background tasks starting or finishing.
    *  Called from App.vue on the reader's `background:start` / `background:end`
-   *  details. */
-  function noteBackgroundTasks(kind: 'start' | 'end', ids: string[]): void {
+   *  details, and with `at` for the tasks a reload hands back (their latest
+   *  sign of life, which the fuse runs from). */
+  function noteBackgroundTasks(kind: 'start' | 'end', ids: string[], at?: number): void {
     const next = new Map(backgroundTaskIds.value)
     for (const id of ids) {
       if (kind === 'end') {
         endedBackgroundTaskIds.add(id)
         next.delete(id)
       } else if (!endedBackgroundTaskIds.has(id)) {
-        next.set(id, Date.now())
+        next.set(id, at ?? Date.now())
       }
     }
     backgroundTaskIds.value = next
