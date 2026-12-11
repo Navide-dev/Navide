@@ -579,13 +579,23 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 .rich-bar {
   flex: none;
   display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  /* ↻ floats over the top right corner; its old 22px + 6px gap stay reserved,
-     so "load earlier" keeps its place. */
-  padding: 4px 44px 0 16px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  /* "Load earlier" sits centered at the top of the conversation, between two
+     thin rules; ↻ floats over the top right corner. */
+  padding: 16px 24px 0;
+}
+.rich-bar::before,
+.rich-bar::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border-muted);
 }
 .rich-bar:has(> .rich-reload:only-child) { padding: 0; }
+.rich-bar:has(> .rich-reload:only-child)::before,
+.rich-bar:has(> .rich-reload:only-child)::after { display: none; }
 .rich-bar-btn {
   height: 22px;
   border: 1px solid var(--border-default);
@@ -598,6 +608,25 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-bar-btn:hover:not(:disabled) { border-color: var(--accent-focus); color: var(--text-primary); }
 .rich-bar-btn:disabled { cursor: default; opacity: 0.7; }
+.rich-bar-btn[data-testid='rich-load-older'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-base);
+  font-size: var(--font-xs);
+}
+.rich-bar-btn[data-testid='rich-load-older']::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: var(--older-icon) center / contain no-repeat;
+  mask: var(--older-icon) center / contain no-repeat;
+  --older-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5'/%3E%3Cpath d='m5 12 7-7 7 7'/%3E%3C/svg%3E");
+}
 .rich-reload {
   position: absolute;
   top: 12px;
