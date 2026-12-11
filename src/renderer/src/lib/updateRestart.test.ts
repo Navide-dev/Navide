@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RESUME_BOOT_MAX_MS } from './resumeBoot'
-import { updateRestartOutcome, updateRestartSettle } from './updateRestart'
+import { UPDATE_RESTART_PUSH_SETTLE_MS, updateRestartOutcome, updateRestartSettle } from './updateRestart'
 
 describe('updateRestartOutcome', () => {
   it('counts a pane back only when it reopened its conversation and runs', () => {
@@ -39,7 +39,24 @@ describe('updateRestartSettle', () => {
 
   it('counts it back once the CLI itself has said something since the resume', () => {
     expect(at({ lastSignalAt: spawned + 800 })).toBe('up')
-    expect(at({ pushReady: true })).toBe('up')
+    expect(at({ lastSignalAt: spawned + 800, pushReady: true, now: spawned + 900 })).toBe('up')
+  })
+
+  it('does not take a push channel as proof: it is announced as soon as the PTY exists', () => {
+    // VM 12-11 real update 0.2.55 -> 0.2.56: push_state ready came with the
+    // spawn, the toast said 4/4, and h1 exited 1.2 s later ("No conversation
+    // found"). Each poll of the wait sees the pane as it stands at that moment.
+    const poll = (now: number, status = 'running') => at({ pushReady: true, now, status })
+    expect(poll(spawned + 200)).toBe('pending')
+    expect(poll(spawned + 1000)).toBe('pending')
+    expect(poll(spawned + 1200, 'exited')).toBe('ended')
+  })
+
+  it('takes a CLI with a push channel as back once it has kept running past the settle time', () => {
+    expect(at({ pushReady: true, now: spawned + UPDATE_RESTART_PUSH_SETTLE_MS - 1 })).toBe('pending')
+    expect(at({ pushReady: true, now: spawned + UPDATE_RESTART_PUSH_SETTLE_MS })).toBe('up')
+    // Without a push channel a silent CLI still waits for the boot hold.
+    expect(at({ now: spawned + UPDATE_RESTART_PUSH_SETTLE_MS })).toBe('pending')
   })
 
   it('takes a CLI that exits before saying anything as ended', () => {

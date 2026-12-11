@@ -77,3 +77,36 @@ def test_session_exists_rejects_path_walking_ids(
     (tmp_path / ".claude" / "escape.jsonl").write_text("{}\n", encoding="utf-8")
 
     assert app_module._session_exists("claude", "/ws", "../escape") is False
+
+
+def test_session_exists_rejects_a_transcript_with_no_conversation(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """VM 12-11: a CLI still running when its transcript was moved rewrote the
+    file on quit with only its bookkeeping records. `claude --resume` answers
+    "No conversation found" and exits 1, so a resume of it is certain to fail:
+    the restore pane check reopened it 90 s later and it failed again."""
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    ws = "/Users/me/proj"
+    own = tmp_path / ".claude" / "projects" / encode_claude_cwd(ws)
+    other = tmp_path / ".claude" / "projects" / "-Users-me-other-proj"
+    own.mkdir(parents=True)
+    other.mkdir(parents=True)
+    bookkeeping = (
+        '{"type":"cost-state","sessionId":"s","totalCostUSD":0.0001}\n'
+        '{"type":"last-prompt","leafUuid":"u","sessionId":"s"}\n'
+    )
+    (own / "sid-empty.jsonl").write_text(bookkeeping, encoding="utf-8")
+    (other / "sid-empty-elsewhere.jsonl").write_text(bookkeeping, encoding="utf-8")
+    (own / "sid-talk.jsonl").write_text(
+        bookkeeping + '{"type":"user","message":{"role":"user","content":"hi"}}\n',
+        encoding="utf-8",
+    )
+
+    assert app_module._session_exists("claude", ws, "sid-empty") is False
+    assert app_module._session_exists("claude", ws, "sid-empty-elsewhere") is False
+    assert app_module._session_exists("claude", ws, "sid-talk") is True
+    # An empty file is left as it was judged before: present.
+    (own / "sid-blank.jsonl").write_text("", encoding="utf-8")
+    assert app_module._session_exists("claude", ws, "sid-blank") is True
