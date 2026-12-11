@@ -47,6 +47,9 @@ All notable released changes to Navide will be documented in this file. The form
 - Permission prompts raised by a subagent inside a pane are recognized, so you can answer them from Telegram or another pane.
 - An automatic account switch no longer exits the pane by stepping past "copy" to "exit Claude Code".
 - The approve button for a plugin could be pressed several times, an error message stayed on screen, and reinstalling an installed version was refused; all three are fixed.
+- A plugin update that needs your approval is no longer downloaded again every 15 minutes.
+- If a plugin update fails, you can retry it by approving it again.
+- On a busy machine, the plugin startup check no longer reports a timeout by mistake.
 - A tab added with **+** the first time a new folder is opened is now saved.
 - Panes starting at the same time no longer occasionally show "navide skills not wired".
 
