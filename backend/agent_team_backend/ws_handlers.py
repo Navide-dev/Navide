@@ -14352,7 +14352,17 @@ async def agent_msg_register(session: "Session", msg_id: str, msg_type: str, pay
     # answered as the pane it is actually attached to.
     former_pane_ids = [str(x) for x in (payload.get("former_pane_ids") or [])]
     aliased = agent_messaging.add_aliases(pane_id, former_pane_ids, workspace_path)
+    activity: dict[str, Any] | None = None
+    background_tasks: list[dict[str, Any]] = []
     if aliased:
+        from . import app
+
+        # A pane rebuilt around a CLI mid-turn: keep what the old id knew, so
+        # it does not read idle until that CLI's next event.
+        agent_messaging.adopt_status(pane_id, aliased)
+        if app.adopt_pane_activity(pane_id, aliased):
+            activity = app.pane_activity_clock(pane_id)
+            background_tasks = app.pane_background_tasks(pane_id)
         await _commander_follow_rebuild(pane_id, aliased)
         from .mcp_server import wiring as mcp_server_wiring
 
@@ -14380,7 +14390,12 @@ async def agent_msg_register(session: "Session", msg_id: str, msg_type: str, pay
                 {"pane_id": pane_id, "kind": state.kind, "ready": True},
             )
         )
-    await session.send_json(make_response(msg_id, msg_type, entry.to_dict()))
+    body = entry.to_dict()
+    if activity is not None:
+        body["activity"] = activity
+    if background_tasks:
+        body["background_tasks"] = background_tasks
+    await session.send_json(make_response(msg_id, msg_type, body))
 
 
 @handler("agent_msg.unregister")

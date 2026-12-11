@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createMockBackend, withScope } from './mockBackend'
+import { paneBusyForRebuild } from '../../../plugin-shell/lib/resume-command'
 
 // The RUNNING/idle badge is driven by useTerminal's clean-content quiescence
 // heuristic: a sustained burst of CLEANED PTY output (>MIN_BURST_MS ~2s) shows
@@ -586,6 +587,18 @@ describe('useTerminal — RUNNING badge vs self-triggered repaints', () => {
     expect(result.displayStatus.value).toBe('running')
     result.noteBackgroundTasks('end', ['bry177hz1'])
     expect(result.displayStatus.value).toBe('idle')
+    scope.stop()
+  })
+
+  // A reload rebuilds the terminal; the tasks come back from the backend with
+  // the time of their latest sign of life, and the fuse runs from there.
+  it('shows RUNNING for a background task handed back after a reload', async () => {
+    const { result, mock, scope } = await spawnedFake()
+    await chunkThenWait(mock, 0, 100)
+    result.noteBackgroundTasks('start', ['bsleep1'], Date.now() - 110_000)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(result.displayStatus.value).toBe('running')
+    expect(paneBusyForRebuild(result.displayStatus.value, result.status.value, null)).toBe('running')
     scope.stop()
   })
 

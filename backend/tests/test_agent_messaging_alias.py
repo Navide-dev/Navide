@@ -28,11 +28,15 @@ def _clean_registry() -> Any:
     push_delivery._reset_for_test()
     hook_drain._reset_for_test()
     app._pane_activity.clear()
+    app._pane_background_tasks.clear()
+    app._pane_background_ended.clear()
     yield
     agent_messaging._reset_for_test()
     push_delivery._reset_for_test()
     hook_drain._reset_for_test()
     app._pane_activity.clear()
+    app._pane_background_tasks.clear()
+    app._pane_background_ended.clear()
 
 
 class FakeWebSocket:
@@ -319,3 +323,143 @@ def test_activity_is_filed_under_the_id_the_status_tools_look_up() -> None:
     assert list(app._pane_activity) == ["new"]
     assert app.pane_activity("new") == app.pane_activity("old")
     assert app.pane_activity("new")["text"] == "done"  # type: ignore[index]
+
+
+# ── Busy state and activity across a window reload ─────────────────────────
+def _vacated_working_pane(old: str = "old") -> None:
+    """A pane mid-turn whose window just reloaded: it reported busy, its CLI's
+    last event opened a turn, and the window that mirrored it went away."""
+    owner = object()
+    agent_messaging.register(old, "reviewer", "/ws/alpha", agent_key="claude", owner=owner)
+    agent_messaging.set_busy(old, True, "running")
+    app._record_pane_activity(old, "agent_active", "", source="hook")
+    agent_messaging.drop_owner(owner)
+
+
+async def _register_with_former(session: Any, former: list[str]) -> dict[str, Any]:
+    await app.handle_message(session, {
+        "id": "r1",
+        "type": "agent_msg.register",
+        "payload": {
+            "pane_id": "new",
+            "name": "reviewer",
+            "workspace_path": "/ws/alpha",
+            "agent_key": "claude",
+            "former_pane_ids": former,
+        },
+    })
+    return session.websocket.sent[-1]["payload"]  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_a_reloaded_pane_keeps_its_busy_state_and_last_activity() -> None:
+    _vacated_working_pane()
+
+    payload = await _register_with_former(_session(), ["old"])
+
+    entry = agent_messaging.get("new")
+    assert entry is not None
+    assert entry.busy is True
+    assert entry.display_status == "running"
+    activity = app.pane_activity("new")
+    assert activity is not None and activity["event_type"] == "agent_active"
+    assert "old" not in app._pane_activity
+    # The window rebuilds its turn clocks from this.
+    assert payload["activity"]["event_type"] == "agent_active"
+    assert payload["activity"]["age_ms"] >= 0
+    assert payload["activity"]["turn_started_age_ms"] >= payload["activity"]["age_ms"]
+
+
+@pytest.mark.asyncio
+async def test_a_live_former_id_keeps_its_state() -> None:
+    """A detach registers the pane in the child before the parent lets go: the
+    id is still held, so nothing is taken from it (as push_delivery.adopt)."""
+    agent_messaging.register("old", "reviewer", "/ws/alpha", agent_key="claude", owner=object())
+    agent_messaging.set_busy("old", True, "running")
+    app._record_pane_activity("old", "agent_active", "", source="hook")
+
+    payload = await _register_with_former(_session(), ["old"])
+
+    assert agent_messaging.get("new").busy is False  # type: ignore[union-attr]
+    assert "old" in app._pane_activity
+    assert "activity" not in payload
+
+
+@pytest.mark.asyncio
+async def test_a_pane_with_activity_of_its_own_keeps_it() -> None:
+    _vacated_working_pane()
+    app._pane_activity["new"] = {**app._pane_activity["old"], "event_type": "turn_complete", "text": "done"}
+
+    await _register_with_former(_session(), ["old"])
+
+    assert app.pane_activity("new")["event_type"] == "turn_complete"  # type: ignore[index]
+
+
+# ── Background tasks across a window reload ────────────────────────────────
+def _vacated_pane_with_background_task(task_ids: str = "bsleep1") -> None:
+    """The turn ended with a shell moved to the background, still running; then
+    the window reloaded."""
+    owner = object()
+    agent_messaging.register("old", "reviewer", "/ws/alpha", agent_key="claude", owner=owner)
+    app._record_pane_activity("old", "agent_active", task_ids, detail="background:start", source="log")
+    app._record_pane_activity("old", "turn_complete", "finished", source="log")
+    agent_messaging.drop_owner(owner)
+
+
+@pytest.mark.asyncio
+async def test_a_reloaded_pane_gets_back_its_running_background_tasks() -> None:
+    _vacated_pane_with_background_task()
+
+    payload = await _register_with_former(_session(), ["old"])
+
+    assert set(app._pane_background_tasks.get("new", {})) == {"bsleep1"}
+    assert "old" not in app._pane_background_tasks
+    tasks = payload["background_tasks"]
+    assert [t["id"] for t in tasks] == ["bsleep1"]
+    assert tasks[0]["age_ms"] >= 0
+
+
+@pytest.mark.asyncio
+async def test_a_finished_background_task_is_not_handed_back() -> None:
+    _vacated_pane_with_background_task("b1\na2")
+    app._record_pane_activity("old", "agent_active", "b1", detail="background:end", source="log")
+
+    payload = await _register_with_former(_session(), ["old"])
+
+    assert [t["id"] for t in payload["background_tasks"]] == ["a2"]
+
+
+def test_an_end_logged_before_its_start_keeps_the_task_ended() -> None:
+    """A fast command's completion is logged before the record that launched
+    it — the window's own tracker ignores such a late start, and so does this."""
+    agent_messaging.register("p", "reviewer", "/ws/alpha")
+    app._record_pane_activity("p", "agent_active", "b1", detail="background:end", source="log")
+    app._record_pane_activity("p", "agent_active", "b1", detail="background:start", source="log")
+    assert app.pane_background_tasks("p") == []
+
+
+def test_a_turn_end_counts_as_a_sign_of_life_for_the_fuse() -> None:
+    """The window's fuse runs from the latest of the task's start and the last
+    turn end, so the age handed back does too."""
+    agent_messaging.register("p", "reviewer", "/ws/alpha")
+    app._record_pane_activity("p", "agent_active", "b1", detail="background:start", source="log")
+    app._pane_background_tasks["p"]["b1"] -= 3600
+    app._record_pane_activity("p", "turn_complete", "done", source="log")
+    assert app.pane_background_tasks("p")[0]["age_ms"] < 60_000
+
+
+def test_forgetting_a_pane_drops_its_background_tasks() -> None:
+    agent_messaging.register("p", "reviewer", "/ws/alpha")
+    app._record_pane_activity("p", "agent_active", "b1", detail="background:start", source="log")
+    app.forget_pane_activity("p")
+    assert "p" not in app._pane_background_tasks
+
+
+def test_a_task_past_the_windows_fuse_is_not_handed_back() -> None:
+    """Past 30 minutes without a sign of life the window had stopped counting
+    it (a task killed outside TaskStop logs no end); a reload must not revive
+    it — the rebuilt terminal's replayed screen would restart its fuse."""
+    agent_messaging.register("p", "reviewer", "/ws/alpha")
+    app._record_pane_activity("p", "agent_active", "b1\na2", detail="background:start", source="log")
+    app._pane_background_tasks["p"]["b1"] -= 31 * 60
+    assert [t["id"] for t in app.pane_background_tasks("p")] == ["a2"]
