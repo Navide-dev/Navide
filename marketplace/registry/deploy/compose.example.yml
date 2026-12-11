@@ -39,6 +39,10 @@ services:
       # REGISTRY_AUTH_UPSTREAM: http://host.docker.internal:18790
       # Comma-separated Navide member ids allowed into /admin/review.
       REGISTRY_ADMIN_MEMBER_IDS: ""
+      # Public mirror of the package blobs (README "Policy config"): set both
+      # to redirect listed downloads; unset either to stream every download.
+      # REGISTRY_MIRROR_BASE_URL: https://dl.example.com/extensions
+      # REGISTRY_MIRROR_MANIFEST: /data/mirror-verified.txt
     # Only with REGISTRY_AUTH_UPSTREAM: lets the container reach navide-auth's
     # host port.
     # extra_hosts:

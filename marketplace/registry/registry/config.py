@@ -42,6 +42,8 @@ ENV_REVIEW_NOTIFY_TO = "REGISTRY_REVIEW_NOTIFY_TO"
 ENV_REVIEW_NOTIFY_FROM = "REGISTRY_REVIEW_NOTIFY_FROM"
 ENV_SES_REGION = "REGISTRY_SES_REGION"
 ENV_DECISION_NOTIFY = "REGISTRY_DECISION_NOTIFY"
+ENV_MIRROR_BASE_URL = "REGISTRY_MIRROR_BASE_URL"
+ENV_MIRROR_MANIFEST = "REGISTRY_MIRROR_MANIFEST"
 CLOUD_ASSERTION_KID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 DEFAULT_LEGACY_REDIRECT_TO = "https://navide.dev/"
 _ORIGIN_PATTERN = re.compile(r"^https?://[a-z0-9.-]+(?::[0-9]{1,5})?$")
@@ -146,6 +148,13 @@ class Settings:
     """Also email the developer each review outcome (approved or returned,
     with the reason) from review_notify_from. Needs the three settings
     above; off by default, so a deploy does not start emailing developers."""
+    mirror_base_url: str | None = None
+    """Public https base the package blobs are mirrored under, e.g.
+    https://dl.example.com/extensions. Set with mirror_manifest, a public
+    download of an artifact that file lists answers 302 to
+    `<base>/<package_key>`; otherwise every download streams from storage."""
+    mirror_manifest: Path | None = None
+    """File of `<package_key> <sha256>` lines verified on the mirror (mirror.py)."""
 
     @property
     def review_notify_enabled(self) -> bool:
@@ -203,6 +212,7 @@ class Settings:
         self._validate_auth_upstream()
         self._validate_cloud_assertion_keys()
         self._validate_review_notify()
+        self._validate_mirror_base_url()
         if self.trust_profile != TRUST_PROFILE_OFFICIAL:
             return
         if self.verifier_kind != VERIFIER_ED25519:
@@ -217,6 +227,19 @@ class Settings:
             raise ValueError("official registry cannot allow open admin endpoints")
         if not self.cookie_secure:
             raise ValueError("official registry requires Secure cookies")
+
+    def _validate_mirror_base_url(self) -> None:
+        if self.mirror_base_url is None:
+            return
+        parsed = urllib.parse.urlsplit(self.mirror_base_url)
+        if (
+            parsed.scheme != "https"
+            or not parsed.netloc
+            or parsed.query
+            or parsed.fragment
+            or self.mirror_base_url.endswith("/")
+        ):
+            raise ValueError("mirror_base_url must be an https URL with no trailing '/'")
 
     def _validate_review_notify(self) -> None:
         values = (self.review_notify_to, self.review_notify_from, self.ses_region)
@@ -568,5 +591,7 @@ def load_settings() -> Settings:
         review_notify_from=(os.environ.get(ENV_REVIEW_NOTIFY_FROM) or "").strip() or None,
         ses_region=(os.environ.get(ENV_SES_REGION) or "").strip() or None,
         decision_notify=_env_bool(ENV_DECISION_NOTIFY, False),
+        mirror_base_url=(os.environ.get(ENV_MIRROR_BASE_URL) or "").strip().rstrip("/") or None,
+        mirror_manifest=Path(raw) if (raw := (os.environ.get(ENV_MIRROR_MANIFEST) or "").strip()) else None,
         **trust_config,
     )

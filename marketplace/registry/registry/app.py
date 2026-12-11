@@ -13,7 +13,7 @@ from typing import BinaryIO, Iterator
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -31,6 +31,7 @@ from .blocklist import db_blocklists, digest_blocked
 from .db import create_db_engine
 from .error_docs import CAPABILITY_DENIED, DocumentedHTTPException, register_error_docs
 from .migrations import MIGRATIONS, applied_migrations
+from .mirror import MirrorManifest
 from .signing import public_key_fingerprint
 from .self_service import verified_domain
 from .static_scan.report import SCANNER_ID, SCANNER_VERSION
@@ -123,6 +124,8 @@ class RegistryState:
     """Failed `/api/cli/cloud-exchange` verifications per client address."""
     grandfather_swept_at: float | None = None
     """Monotonic time of the last grandfather sweep (sweep_grandfather)."""
+    mirror: MirrorManifest | None = None
+    """Blobs verified on the public mirror; None unless both mirror settings are set."""
 
 
 GRANDFATHER_SWEEP_SECONDS = 600
@@ -208,6 +211,11 @@ def create_app(
         ),
         txt_resolver=txt_resolver or doh_txt_resolver,
         review_notifier=review_notify.from_settings(settings, review_send),
+        mirror=(
+            MirrorManifest(settings.mirror_manifest)
+            if settings.mirror_base_url and settings.mirror_manifest
+            else None
+        ),
     )
 
     # root_path lets the registry sit under a reverse-proxy path prefix. Routing
@@ -1115,10 +1123,11 @@ def _register_routes(app: FastAPI) -> None:
         version: str,
         target: str | None = None,
         repo: RegistryRepository = Depends(_repo),
-    ) -> StreamingResponse:
+    ) -> Response:
         """Stream one artifact. `target` names it exactly (no fallback to
         `universal`: the client picks the row and asks for its target); it may
-        be omitted only when the version has a single artifact."""
+        be omitted only when the version has a single artifact. A non-yanked
+        artifact the mirror manifest lists with this digest redirects there."""
         state: RegistryState = request.app.state.registry
         extension = repo.get_extension(namespace, name)
         if extension is None:
@@ -1151,6 +1160,16 @@ def _register_routes(app: FastAPI) -> None:
             raise HTTPException(
                 status_code=403,
                 detail={"code": "DIGEST_BLOCKED", "message": "this package's sha256 is on the registry blocklist"},
+            )
+        mirrored = state.mirror.digest_for(row.package_key) if state.mirror and not row.yanked else None
+        if mirrored is not None and mirrored != row.package_digest:
+            _log.warning("mirror manifest digest differs for %s; streaming instead", row.package_key)
+        elif mirrored is not None:
+            repo.increment_download(extension, row)
+            return RedirectResponse(
+                f"{state.settings.mirror_base_url}/{urllib.parse.quote(row.package_key, safe='/')}",
+                status_code=302,
+                headers={"Cache-Control": "no-store", "X-Package-Digest": row.package_digest},
             )
         try:
             stream = state.storage.open_stream(row.package_key)
