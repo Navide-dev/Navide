@@ -137,6 +137,10 @@ export const WHATS_NEW_CHROME = {
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
     version: '0.2.56',
+    videos: [
+      { url: 'https://youtu.be/HIBZVdtVoyE', kind: 'landscape' },
+      { url: 'https://youtube.com/shorts/gQU7Ex3y_Ag', kind: 'shorts' },
+    ],
     title: {
       'zh-TW': '美化檢視整理成一條對話、在 Telegram 核准更新、實驗性 ACP 分格',
       'en-US': 'The Formatted View as One Conversation, Approving Updates from Telegram and Experimental ACP Panes',
