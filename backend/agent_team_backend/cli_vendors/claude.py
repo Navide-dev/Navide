@@ -1789,12 +1789,48 @@ def _session_exists(workspace_path: str, session_id: str) -> bool:
     """
     if not session_id or "/" in session_id or session_id.startswith("."):
         return False  # ids are filename stems; never let one walk the tree
-    if _session_path(workspace_path, session_id).is_file():
-        return True  # this workspace's own project — the common case
+    own = _session_path(workspace_path, session_id)
+    if own.is_file():
+        return _has_conversation(own)  # this workspace's own project — the common case
     root = claude_projects_root()
-    if root is None:
+    if root is None or not session_exists_in(root, session_id):
         return False
-    return session_exists_in(root, session_id)
+    name = f"{session_id}.jsonl"
+    try:
+        return any(_has_conversation(d / name) for d in root.iterdir() if (d / name).is_file())
+    except OSError as err:
+        log.debug("read %s under %s failed: %s", name, root, err)
+        return False
+
+
+# Records Claude Code resumes a conversation from; the others in a transcript
+# (cost-state, last-prompt, summary, ...) are its own bookkeeping.
+_CONVERSATION_TYPES = frozenset({"user", "assistant"})
+
+
+def _has_conversation(path: Path) -> bool:
+    """False only when every line is a typed record and none is a message: a
+    CLI that quits after its transcript was taken away writes its bookkeeping
+    back, and `claude --resume` answers "No conversation found" for that file.
+    Anything this cannot read counts as a conversation, as before."""
+    seen = False
+    try:
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    return True
+                kind = rec.get("type") if isinstance(rec, dict) else None
+                if not isinstance(kind, str) or kind in _CONVERSATION_TYPES:
+                    return True
+                seen = True
+    except OSError:
+        return True
+    return not seen
 
 
 def session_exists_in(projects_root: Path, session_id: str) -> bool:

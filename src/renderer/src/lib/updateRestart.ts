@@ -24,6 +24,11 @@ export const UPDATE_RESTART_RETRY_WAIT_MS = 9 * 60_000
  *  running is settled by then (updateRestartSettle). */
 export const UPDATE_RESTART_SETTLE_WAIT_MS = RESUME_BOOT_MAX_MS + 30_000
 
+/** How long a resumed CLI with a push channel must keep running to count as
+ *  back. A CLI that cannot reopen its conversation exits within a second or
+ *  two of starting (0.2 s and 1.2 s on the VM). */
+export const UPDATE_RESTART_PUSH_SETTLE_MS = 5_000
+
 /** Where one resumed pane stands: its CLI came up ('up'), ended before it did
  *  ('ended'), or neither yet. A process that started is not yet a conversation
  *  that came back: a CLI that cannot reopen it exits a moment later. */
@@ -42,9 +47,13 @@ export function updateRestartSettle(input: {
 }): UpdateRestartSettle {
   if (input.status === 'exited' || input.status === 'error' || input.status === 'stopped') return 'ended'
   if (input.status !== 'running') return 'pending'
-  if (input.resumeSpawnedAt <= 0 || input.pushReady || input.lastSignalAt > input.resumeSpawnedAt) return 'up'
+  if (input.resumeSpawnedAt <= 0 || input.lastSignalAt > input.resumeSpawnedAt) return 'up'
+  const age = input.now - input.resumeSpawnedAt
+  // A push channel is announced as soon as the PTY exists, before the CLI has
+  // opened anything: it counts only once the CLI has outlived a failed resume.
+  if (input.pushReady && age >= UPDATE_RESTART_PUSH_SETTLE_MS) return 'up'
   // The same limit after which a message is typed into a silent resume.
-  return input.now - input.resumeSpawnedAt >= RESUME_BOOT_MAX_MS ? 'up' : 'pending'
+  return age >= RESUME_BOOT_MAX_MS ? 'up' : 'pending'
 }
 
 export type UpdateRestartFailure = 'fresh' | 'failed' | 'manual'

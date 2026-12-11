@@ -368,6 +368,7 @@ import {
   type RestoreSessionTrigger,
   type WorkspaceRestoreSession,
 } from './lib/resumeBehavior'
+import { registryBusy } from './lib/paneBusyReport'
 import {
   UPDATE_RESTART_CONTINUE_WAIT_MS,
   UPDATE_RESTART_RETRY_WAIT_MS,
@@ -3018,7 +3019,8 @@ function reportPaneBusy(paneId: string, busy: boolean, status: string): void {
 function syncPaneBusy(): void {
   for (const pane of panes.value) {
     if (!pane.messagingName) continue
-    reportPaneBusy(pane.id, !isPaneIdleForMessaging(pane.id), paneDisplayStatus(pane))
+    const status = paneDisplayStatus(pane)
+    reportPaneBusy(pane.id, registryBusy(isPaneIdleForMessaging(pane.id), status), status)
   }
 }
 
