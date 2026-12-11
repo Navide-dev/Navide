@@ -31,6 +31,7 @@ from pydantic import ValidationError
 
 from . import (
     agent_messaging,
+    claude_session_owner,
     claude_switch_dirs,
     confirm_token,
     device_trust,
@@ -2715,12 +2716,14 @@ _ACCOUNT_DIR_UNSHARED_NOTIFIED: set[str] = set()
 
 
 def _claude_account_dir_check(
-    vault: Any, slot: str, command: Any, workspace_path: str
+    vault: Any, slot: str, command: Any, workspace_path: str, *, adopt_owner: bool = True
 ) -> tuple[Any, str, list[str]]:
     """For a claude pane about to run on account dir ``slot``:
     ``(command, resume_fallback_id, unshared entries)``. The command changes
     only when it resumes a session that config dir cannot see (see
-    ``claude.resume_fallback_command``). Blocking (directory scans)."""
+    ``claude.resume_fallback_command``). A resume it can see is carried over
+    to the account first, while ``adopt_owner`` (see
+    ``claude_session_owner``). Blocking (directory scans)."""
     from .cli_vendors.claude import resume_fallback_command
 
     directory = vault.account_dir_path(slot)
@@ -2730,7 +2733,21 @@ def _claude_account_dir_check(
         config_projects=directory / "projects",
         real_projects=vault._real_home / ".claude" / "projects",
     )
+    if adopt_owner and not fallback_id:
+        claude_session_owner.adopt_for_resume(
+            command, projects_root=directory / "projects", identity=vault.account_dir_identity(slot)
+        )
     return command, fallback_id, vault.account_dir_unshared(slot)
+
+
+def _claude_home_adopt(vault: Any, command: Any) -> str:
+    """``_claude_account_dir_check``'s carry-over for a pane on the home login
+    (``~/.claude``). Blocking."""
+    return claude_session_owner.adopt_for_resume(
+        command,
+        projects_root=vault._real_home / ".claude" / "projects",
+        identity=vault.live_account("claude"),
+    )
 
 
 def _account_dir_for_spawn(
@@ -10243,6 +10260,7 @@ async def _terminal_create_impl(
                 functools.partial(
                     _claude_account_dir_check, vault, claude_slot, payload.get("command"),
                     str(metadata.get("workspace_path") or payload.get("cwd") or ""),
+                    adopt_owner=not payload.get("keep_session_owner"),
                 )
             )
             if resume_fallback_id:
@@ -10251,6 +10269,8 @@ async def _terminal_create_impl(
                     "starting a new conversation with a handoff prompt",
                     resume_fallback_id, claude_slot,
                 )
+        elif not is_login and not payload.get("keep_session_owner"):
+            await vault_to_thread(_claude_home_adopt, vault, payload.get("command"))
     elif agent_key == "claude" and not login_profile_id:
         account_dir_login = True
         try:
@@ -10291,6 +10311,7 @@ async def _terminal_create_impl(
                         account_dir_slot,
                         payload.get("command"),
                         str(metadata.get("workspace_path") or payload.get("cwd") or ""),
+                        adopt_owner=not payload.get("keep_session_owner"),
                     )
                 )
                 if resume_fallback_id:
