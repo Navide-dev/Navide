@@ -31,8 +31,18 @@ describe('held workspace restore', () => {
     expect(body).toContain('await updateRestartLaunchPromise')
     expect(body).toContain('settingsReady()')
     // Claimed so a later switch to the workspace does not start a second one.
-    expect(body).toMatch(/session\.coldRestoreStarted = true[\s\S]*await advanceRestoreSession\('cold', batch\)/)
+    expect(body).toMatch(/session\.coldRestoreStarted = true[\s\S]*await advanceRestoreSession\('cold', batch, /)
     expect(body).toMatch(/if \(session\.coldRestoreStarted\) return/)
+  })
+
+  it('brings back only the live panes of a held workspace after an update restart', () => {
+    expect(fn('runHeldColdRestore')).toContain("await advanceRestoreSession('cold', batch, { liveOnly: true })")
+    expect(fn('advanceRestoreSession')).toContain('await restoreAfterUpdate(session, { liveOnly: opts.liveOnly === true })')
+    const body = fn('restoreAfterUpdate')
+    // The report is built from these rows, so a filtered-out placeholder is
+    // neither resumed nor counted as one that did not come back.
+    expect(body).toMatch(/const rows = new Map\(updateRestartPendingIds\(pendingRestorePaneIds\(panes\.value, workspacePath\), \{\s*liveOnly: opts\.liveOnly === true,/)
+    expect(body).toContain('wasLiveAtLastLaunch(')
   })
 
   it('restores held workspaces one after another, so the ceilings stay per batch', () => {
