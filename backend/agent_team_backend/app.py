@@ -2110,6 +2110,45 @@ def _log_ended_with(pane_id: str, text: str) -> bool:
     return match is not None and not match["text"].strip()
 
 
+def adopt_pane_activity(pane_id: str, former_pane_ids: list[str]) -> str:
+    """Move a vacated former id's activity onto the pane that replaced it.
+    Returns the former id it came from, or "".
+
+    Records written after the alias exists are filed under the new id
+    (_current_pane_id), but those written before it stay under the old one,
+    where no reader looks: a pane rebuilt mid-turn read as having no activity
+    until its CLI's next event. A pane with activity of its own keeps it, and
+    only an id nothing live holds gives its record up (as push_delivery.adopt).
+    """
+    if pane_id in _pane_activity:
+        return ""
+    for former in former_pane_ids:
+        if former not in _pane_activity or not agent_messaging.is_vacated(former):
+            continue
+        for table in (_pane_activity, _hook_turn_msgs, _last_hook_turn_end,
+                      _last_log_turn_start, _turn_end_first, _pane_tracked_since):
+            if former in table:
+                table[pane_id] = table.pop(former)  # type: ignore[index]
+        return former
+    return ""
+
+
+def pane_activity_clock(pane_id: str) -> dict[str, Any] | None:
+    """The pane's last activity as ages, for a window rebuilding its turn
+    clocks after a reload: {event_type, age_ms, turn_started_age_ms}. The
+    turn start is None when unknown or when the last event closed the turn."""
+    entry = pane_activity(pane_id)
+    if entry is None:
+        return None
+    now = time.monotonic()
+    started = entry.get("turn_started_monotonic")
+    return {
+        "event_type": entry["event_type"],
+        "age_ms": round((now - entry["ts_monotonic"]) * 1000),
+        "turn_started_age_ms": None if started is None else round((now - started) * 1000),
+    }
+
+
 def forget_pane_activity(pane_id: str) -> None:
     """Drop a closed pane's entry so the cache tracks live panes only."""
     _pane_activity.pop(pane_id, None)

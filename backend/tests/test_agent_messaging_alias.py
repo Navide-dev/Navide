@@ -319,3 +319,73 @@ def test_activity_is_filed_under_the_id_the_status_tools_look_up() -> None:
     assert list(app._pane_activity) == ["new"]
     assert app.pane_activity("new") == app.pane_activity("old")
     assert app.pane_activity("new")["text"] == "done"  # type: ignore[index]
+
+
+# ── Busy state and activity across a window reload ─────────────────────────
+def _vacated_working_pane(old: str = "old") -> None:
+    """A pane mid-turn whose window just reloaded: it reported busy, its CLI's
+    last event opened a turn, and the window that mirrored it went away."""
+    owner = object()
+    agent_messaging.register(old, "reviewer", "/ws/alpha", agent_key="claude", owner=owner)
+    agent_messaging.set_busy(old, True, "running")
+    app._record_pane_activity(old, "agent_active", "", source="hook")
+    agent_messaging.drop_owner(owner)
+
+
+async def _register_with_former(session: Any, former: list[str]) -> dict[str, Any]:
+    await app.handle_message(session, {
+        "id": "r1",
+        "type": "agent_msg.register",
+        "payload": {
+            "pane_id": "new",
+            "name": "reviewer",
+            "workspace_path": "/ws/alpha",
+            "agent_key": "claude",
+            "former_pane_ids": former,
+        },
+    })
+    return session.websocket.sent[-1]["payload"]  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_a_reloaded_pane_keeps_its_busy_state_and_last_activity() -> None:
+    _vacated_working_pane()
+
+    payload = await _register_with_former(_session(), ["old"])
+
+    entry = agent_messaging.get("new")
+    assert entry is not None
+    assert entry.busy is True
+    assert entry.display_status == "running"
+    activity = app.pane_activity("new")
+    assert activity is not None and activity["event_type"] == "agent_active"
+    assert "old" not in app._pane_activity
+    # The window rebuilds its turn clocks from this.
+    assert payload["activity"]["event_type"] == "agent_active"
+    assert payload["activity"]["age_ms"] >= 0
+    assert payload["activity"]["turn_started_age_ms"] >= payload["activity"]["age_ms"]
+
+
+@pytest.mark.asyncio
+async def test_a_live_former_id_keeps_its_state() -> None:
+    """A detach registers the pane in the child before the parent lets go: the
+    id is still held, so nothing is taken from it (as push_delivery.adopt)."""
+    agent_messaging.register("old", "reviewer", "/ws/alpha", agent_key="claude", owner=object())
+    agent_messaging.set_busy("old", True, "running")
+    app._record_pane_activity("old", "agent_active", "", source="hook")
+
+    payload = await _register_with_former(_session(), ["old"])
+
+    assert agent_messaging.get("new").busy is False  # type: ignore[union-attr]
+    assert "old" in app._pane_activity
+    assert "activity" not in payload
+
+
+@pytest.mark.asyncio
+async def test_a_pane_with_activity_of_its_own_keeps_it() -> None:
+    _vacated_working_pane()
+    app._pane_activity["new"] = {**app._pane_activity["old"], "event_type": "turn_complete", "text": "done"}
+
+    await _register_with_former(_session(), ["old"])
+
+    assert app.pane_activity("new")["event_type"] == "turn_complete"  # type: ignore[index]
