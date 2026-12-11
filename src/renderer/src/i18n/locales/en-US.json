@@ -558,7 +558,40 @@
       "exited": "The agent has stopped (exit code {code}).",
       "placeholder": "Message the agent. Enter sends, Shift+Enter adds a line.",
       "send": "Send",
-      "cancel": "Cancel Turn"
+      "cancel": "Cancel Turn",
+      "resumed": "Picked up the earlier conversation.",
+      "resume-unsupported": "This agent can't reopen earlier conversations, so a new one was started.",
+      "resume-failed": "The earlier conversation couldn't be reopened, so a new one was started.",
+      "reconnect": "Reconnect",
+      "guard-denied": "{why}. Blocked.",
+      "guard-ask": "{why}. Check it before you decide.",
+      "guard-file": "{why} ({file})",
+      "guard-why": {
+        "secret": "This would read a key or password",
+        "cloud": "This would delete cloud resources",
+        "system": "This would change the system or a disk",
+        "delete": "This would delete files",
+        "discard": "This would throw away unsaved changes",
+        "push": "This would push code",
+        "publish": "This would publish a package",
+        "run-download": "This would run a program downloaded from the internet",
+        "upload": "This would send files out",
+        "settings": "This would change tool or automation settings",
+        "unclear": "It is not clear what this would do",
+        "risky": "This action is risky"
+      },
+      "plan": "Plan",
+      "mode": "Mode: {mode}",
+      "mode-changed": "Switched to {mode}",
+      "file-changed": "Changed",
+      "file-changing": "Changing",
+      "file-failed": "Not changed",
+      "file-new": "new file",
+      "diff-more": "Show {count} more lines",
+      "status-pending": "Not started",
+      "status-in-progress": "In progress",
+      "status-completed": "Done",
+      "status-failed": "Failed"
     },
     "opened-by": "Opened by {parent}",
     "git": {
@@ -620,6 +653,10 @@
       "backend-unavailable": "Backend unavailable — typing is paused until it is restarted.",
       "session-resumed": "Resumed {count} session after the backend restarted | Resumed {count} sessions after the backend restarted",
       "session-resume-failed": "Could not resume {count} session after the backend restarted — use Rebuild to retry | Could not resume {count} sessions after the backend restarted — use Rebuild to retry",
+      "spawn-retrying": "Starting again (try {attempt} of {max})…",
+      "spawn-failed-title": "The CLI did not start",
+      "spawn-failed-body": "The computer is busy right now, and the CLI still did not start after 3 tries.",
+      "spawn-restart": "Restart",
       "option-select-hint": "This CLI captures the mouse — hold {key} while dragging to select text",
       "continue": "↻ Continue",
       "continue-tooltip": "This session was restored and is waiting at the prompt — send \"continue\" to pick the work back up",
@@ -686,12 +723,6 @@
       "location-tab": "Tab: {name}",
       "location-workspace": "Project: {name}",
       "loop-tooltip": "Loop — send the configured loop prompt to this pane",
-      "more-menu": {
-        "label": "More pane controls",
-        "loop": "Start loop",
-        "readback": "Read aloud",
-        "mute": "Notifications muted"
-      },
       "skill-cast-failed": "Could not send the skill \"{name}\" to this pane",
       "skill-cast-busy": "The loop is sending its next prompt — cast \"{name}\" again in a moment",
       "loop-start-failed": "Could not start the loop with \"{name}\" in this pane",
@@ -789,32 +820,30 @@
       "reload": "Reload the conversation from the CLI's log",
       "load-older": "Show earlier replies",
       "unavailable": {
-        "no-session": "This pane has no session Navide can read yet, so only replies from now on show here. Terminal has the full history.",
-        "file-missing": "This session's log file wasn't found, so only replies since this window opened show here. Terminal has the full history.",
-        "failed": "Couldn't read this CLI's log, so only replies since this window opened show here. Try ↻, or switch to Terminal for the full history."
+        "no-session": "This pane has no session Navide can read yet, so only replies from now on show here.",
+        "file-missing": "This session's log file wasn't found, so only replies since this window opened show here.",
+        "failed": "Couldn't read this CLI's log, so only replies since this window opened show here. Try ↻."
       },
       "copy": "Copy",
       "copied": "Copied",
       "you": "You",
       "open-path": "Click to open",
-      "truncated": "…(cut here — switch back to Terminal for the full reply)",
+      "truncated": "… (too long — showing the first 100,000 characters)",
       "full": {
         "truncated": "… (too long — showing the first 100,000 characters)",
         "show": "Show full reply",
         "loading": "Loading full reply…",
-        "failed": "Couldn't load the full reply. Try again, or switch to Terminal to see it.",
+        "failed": "Couldn't load the full reply. Try again.",
         "rendering": "Showing full reply… ({done}/{total})"
       },
       "interrupt": {
-        "running": "Working…",
-        "hint": "Esc to interrupt",
         "stop": "Stop",
         "stop-title": "Interrupt the agent — the same as STOP in the sidebar"
       },
       "input": {
-        "placeholder": "Message the CLI — Enter sends, ⇧↩ adds a line",
-        "placeholder-files-commands": "Message the CLI — {'@'} for files, / for commands, Enter sends, ⇧↩ adds a line",
-        "placeholder-commands": "Message the CLI — / for commands, Enter sends, ⇧↩ adds a line",
+        "placeholder": "Message the CLI — Enter sends, Shift+Enter adds a line",
+        "placeholder-files-commands": "Message the CLI — {'@'} for files, / for commands, Enter sends, Shift+Enter adds a line",
+        "placeholder-commands": "Message the CLI — / for commands, Enter sends, Shift+Enter adds a line",
         "label": "Input to the CLI",
         "closed": "This pane's CLI has exited; there is nothing to type into."
       },
@@ -826,18 +855,17 @@
         "send-text": "Send",
         "yes": "Yes",
         "no": "No",
-        "raw": "Navide couldn't read this prompt as options, so here it is as the terminal shows it. Your keys still go to the CLI."
+        "raw": "Answer with the keyboard, such as ↑ ↓ and Enter."
       },
       "live": {
         "title": "Live screen",
         "keys-hint": "Click it to use arrow keys and Enter, as in the terminal",
-        "open": "Show the live screen",
         "expand": "Show the whole screen",
         "collapse": "Show less",
         "dismiss": "Hide until the screen changes"
       },
       "steps": {
-        "dropped": "Earlier steps of this turn were left out here to keep it light. Terminal has them all.",
+        "dropped": "Earlier steps of this turn were left out here to keep it light.",
         "show-earlier": "Show earlier steps ({count})",
         "tool": "Tool",
         "input": "Input",
@@ -848,7 +876,7 @@
         "no-output": "No output",
         "show-all": "Show all of it",
         "show-less": "Show less",
-        "cut": "…(cut here — Terminal has the full text)",
+        "cut": "…(cut here)",
         "running": "Running…",
         "image": "Attached image",
         "summary": {
@@ -868,6 +896,24 @@
         "resumed-at": "Resumed at {time}",
         "continue": "Continue",
         "continued": "Continued"
+      },
+      "progress": {
+        "title": "Working"
+      },
+      "model": {
+        "default": "Default model",
+        "switching": "Switching…",
+        "title": "Switch model",
+        "wait": "Wait for this turn to finish to switch",
+        "used": "Models used in this workspace",
+        "none": "No models used yet",
+        "other": "Other model name, then Enter",
+        "effort": "Effort",
+        "effort-default": "Unchanged",
+        "effort-restart": "Changing the effort restarts the pane; the conversation continues.",
+        "error": "Didn't switch to {model}",
+        "error-busy": "The pane is busy; switch after this turn",
+        "error-unsupported": "This CLI can't use {model}"
       }
     },
     "routing": {
@@ -2356,6 +2402,7 @@
       "language-beta-hint": "Machine-translated. Native-speaker review pending.",
       "language-hint": "Language is a user-level preference applied across all workspaces.",
       "language-display": "Display language",
+      "language-system": "Follow system",
       "ui-scale": "Interface scale",
       "ui-scale-hint": "Scale the whole interface — text, icons, and spacing — in every window. Separate from the terminal and editor font sizes, which keep their own ⌘= / ⌘- shortcuts.",
       "restore-windows": "Restore windows",
@@ -8076,7 +8123,7 @@
       "delete-confirm": "Delete this account?",
       "cli": {
         "title": "CLI accounts",
-        "hint": "Click \"Sign In\" or \"+ New Account\" to open a temporary login pane; it closes once you authorize in the browser. \"Switch to This Account\" moves this CLI's live login to that account, and new panes use it. If panes on the current login are running, Navide asks first, then restarts them on the new account with their conversations resumed.",
+        "hint": "Click \"Sign In\" or \"+ New Account\" to open a temporary login pane; it closes once you authorize in the browser. \"Switch to This Account\" moves this CLI's live login to that account, and new panes use it. Running panes finish their current turn, then restart on the new account with their conversations resumed.",
         "hint-detail": "All accounts share your home directory, so sessions and history carry over; switching swaps the stored credentials in place, and signing in never touches the active account.",
         "hint-more": "Details",
         "login-no-workspace": "Open a workspace first — signing in launches a temporary login pane.",
@@ -8638,6 +8685,7 @@
     "backend-pill-title-no-url": "Backend: {state}",
     "backend-popover-title": "Backend",
     "backend-working": "working…",
+    "processing": "Processing…",
     "backend-restart": "Restart",
     "backend-start": "Start",
     "backend-stop": "Stop",
@@ -9393,10 +9441,6 @@
     "panes-running": "{count} running CLI pane is using this account — close it before switching. | {count} running CLI panes are using this account — close them before switching.",
     "live-changed": "The signed-in {agent} account changed after this notice, so nothing was switched. Check Settings → Accounts.",
     "switch-rate-limited": "Too many account switches — try again in {seconds}s.",
-    "switch-restart-confirm-title": "Restart running panes",
-    "switch-restart-confirm-body": "Switching accounts will restart {count} running {agent} pane. Continue? | Switching accounts will restart {count} running {agent} panes. Continue?",
-    "switch-restart-confirm-confirm": "Switch & Restart",
-    "switch-restart-confirm-cancel": "Cancel",
     "switch-restart-partial": "Panes not restarted after the account switch: {failed} of {total} — see the log for details.",
     "switch-interrupted": "Switching accounts interrupted the turn pane \"{pane}\" was running; it now runs on {account} and resumed its conversation.",
     "needs-login": "This account is signed out — starting a sign-in.",
@@ -13660,6 +13704,9 @@
       "account": "Account",
       "account-live": "Current sign-in",
       "account-note": "Only Claude Code can run one pane on another account; other CLIs use their current sign-in.",
+      "current-tag": "Current",
+      "account-current": "{name} (current)",
+      "unchanged-note": "This is the CLI and account in use now. Pick another CLI or account to switch.",
       "carry": "Comes along",
       "carry-name": "Name and duty",
       "carry-memory": "Memory, {count} lines",
@@ -14077,5 +14124,15 @@
       "unknown-cli": "no such CLI",
       "generic": "the switch did not finish"
     }
+  },
+  "update-restart": {
+    "continue": "Navide was updated and restarted. Please continue where you left off.",
+    "title": "Navide was updated",
+    "panes-back": "{back}/{total} panes back",
+    "problem": "{name}: {reason}",
+    "reason-manual": "needs to be opened by hand",
+    "reason-fresh": "its conversation could not be reopened",
+    "reason-failed-detail": "could not start: {detail}",
+    "reason-failed": "could not start"
   }
 }

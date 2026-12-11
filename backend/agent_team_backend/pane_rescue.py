@@ -96,7 +96,9 @@ def notice_text(lang: str, row: dict[str, Any]) -> str:
     from .channels import quick_menu
 
     pane = row.get("name") or (row.get("pane_id") or "")[:8]
-    why = row.get("problems_text") or ""
+    # Translated here, in the notice's own language: the window's
+    # problems_text is in its UI language and is only the fallback.
+    why = quick_menu.rescue_problems_text(lang, row["problems"]) or row.get("problems_text") or ""
     if row["suggest_close"]:
         return quick_menu.text(lang, "pane_rescue_suggest_close", pane=pane)
     if row["needs_user"]:

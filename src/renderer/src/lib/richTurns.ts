@@ -36,13 +36,13 @@ export const RICH_OUTPUT_VENDORS: ReadonlySet<string> = new Set([
   'grok', 'hermes', 'kimi', 'muse', 'openclaw', 'opencode', 'pi', 'qwen',
 ])
 
-/** Turns kept per pane; older ones stay in the terminal. */
+/** Turns kept per pane as they come in live; each earlier page read back on
+ *  request raises it by its own turns, back to the conversation's start. */
 export const RICH_TURNS_MAX = 50
-/** Turns a pane may hold once earlier pages were read back on request. */
-export const RICH_HISTORY_MAX_TURNS = 300
 /** A longer reply is cut here and marked truncated. */
 export const RICH_TURN_MAX_CHARS = 100_000
-/** Per pane, all kept turns together; the oldest go first past this. */
+/** Per pane, all live turns together; the oldest go first past this. Earlier
+ *  pages read back on request raise it by their own size. */
 export const RICH_PANE_MAX_CHARS = 1_500_000
 /** Per turn, all its steps together (the backend's _HISTORY_STEPS_MAX_CHARS). */
 export const RICH_STEPS_MAX_CHARS = 120_000
@@ -83,6 +83,9 @@ export interface RichTurn {
   /** Set while the log watcher re-sends a turn already read back: how many of
    *  its steps the re-sent ones have matched so far (see applyActivity). */
   replayAt?: number
+  /** The reply is the screen text the turn added (a CLI without a readable
+   *  log), shown as it was rather than as Markdown. */
+  screen?: boolean
 }
 
 /** One turn as `rich.history` returns it. */
@@ -95,6 +98,8 @@ export interface HistoryTurn {
   reply: string
   truncated?: boolean
   started_at?: string
+  /** See RichTurn.screen. */
+  screen?: boolean
 }
 
 export interface ActivityLike {
@@ -176,8 +181,9 @@ function replaySteps(turn: RichTurn, steps: RichStep[]): RichStep[] {
   return []
 }
 
-function turnSize(t: RichTurn): number {
-  return t.prompt.length + t.reply.length + (t.promptFull?.length ?? 0) +
+export function turnSize(t: RichTurn | HistoryTurn): number {
+  const full = 'promptFull' in t ? t.promptFull : (t as HistoryTurn).prompt_full
+  return t.prompt.length + t.reply.length + (full?.length ?? 0) +
     (t.steps ?? []).reduce((n, s) => n + stepSize(s), 0)
 }
 
@@ -186,7 +192,9 @@ function turnSize(t: RichTurn): number {
  *  Returns true when the list changed. A prompt opens a turn, steps (tool
  *  calls, their output, mid-turn words) go into the open turn, the turn's
  *  end fills its reply. Events with neither text nor steps are ignored. */
-export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RICH_TURNS_MAX): boolean {
+export function applyActivity(
+  turns: RichTurn[], ev: ActivityLike, maxTurns = RICH_TURNS_MAX, maxChars = RICH_PANE_MAX_CHARS,
+): boolean {
   const raw = typeof ev.text === 'string' ? ev.text : ''
   const entries = Array.isArray(ev.entries) ? ev.entries : []
   const steps = stepsOf(entries)
@@ -236,6 +244,7 @@ export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RI
   } else if (ev.event_type === 'turn_complete' && raw.trim()) {
     const truncated = raw.length > RICH_TURN_MAX_CHARS
     const text = truncated ? raw.slice(0, RICH_TURN_MAX_CHARS) : raw
+    const screen = ev.detail === 'screen' ? { screen: true } : {}
     // The same turn end can be reported twice (e.g. a resumed reader).
     if (last && last.reply === text) {
       if (last.replayAt !== undefined) {
@@ -248,17 +257,17 @@ export function applyActivity(turns: RichTurn[], ev: ActivityLike, maxTurns = RI
     }
     if (last && (!last.reply || last.replayAt !== undefined)) {
       // An open turn, or a re-sent one the read caught before its end.
-      const filled: RichTurn = { ...last, reply: text, truncated }
+      const filled: RichTurn = { ...last, reply: text, truncated, ...screen }
       delete filled.replayAt
       dropReplyEcho(filled)
       turns[turns.length - 1] = filled
     } else {
-      turns.push({ id: nextTurnId++, prompt: '', reply: text, truncated })
+      turns.push({ id: nextTurnId++, prompt: '', reply: text, truncated, ...screen })
     }
   } else {
     return false
   }
-  trimTurns(turns, maxTurns)
+  trimTurns(turns, maxTurns, maxChars)
   return true
 }
 
@@ -270,11 +279,11 @@ function dropReplyEcho(turn: RichTurn): void {
   if (lastStep?.kind === 'text' && lastStep.text === turn.reply) turn.steps = steps!.slice(0, -1)
 }
 
-/** Drop the oldest turns past `maxTurns` or past RICH_PANE_MAX_CHARS, in place. */
-function trimTurns(turns: RichTurn[], maxTurns: number): void {
+/** Drop the oldest turns past `maxTurns` or past `maxChars`, in place. */
+function trimTurns(turns: RichTurn[], maxTurns: number, maxChars: number): void {
   if (turns.length > maxTurns) turns.splice(0, turns.length - maxTurns)
   let total = turns.reduce((n, t) => n + turnSize(t), 0)
-  while (total > RICH_PANE_MAX_CHARS && turns.length > 1) {
+  while (total > maxChars && turns.length > 1) {
     total -= turnSize(turns.shift()!)
   }
 }
@@ -301,13 +310,14 @@ export function mergeHistory(
   current: readonly RichTurn[],
   page: readonly HistoryTurn[],
   mode: 'newest' | 'older',
-  maxTurns = RICH_TURNS_MAX
+  maxTurns = RICH_TURNS_MAX,
+  maxChars = RICH_PANE_MAX_CHARS,
 ): RichTurn[] {
   if (mode === 'older') {
     const first = current.find((t) => t.seq !== undefined)?.seq ?? Infinity
     const older = page.filter((h) => h.index < first).map((h) => fromHistory(h))
     const next = [...older, ...current]
-    trimTurns(next, maxTurns)
+    trimTurns(next, maxTurns, maxChars)
     return next
   }
   const pageStart = page.length ? page[0].index : Infinity
@@ -337,6 +347,7 @@ export function mergeHistory(
         if (steps?.length) merged.steps = steps
         if (h.prompt_full) merged.promptFull = h.prompt_full
         if (h.steps_dropped) merged.stepsDropped = h.steps_dropped
+        if (h.screen) merged.screen = true
         return merged
       }
     }
@@ -350,7 +361,7 @@ export function mergeHistory(
     (t) => !used.has(t) && t.seq === undefined && !pageKeys.has(turnKey(t.prompt, t.startedAt))
   )
   const next = [...before, ...merged, ...live]
-  trimTurns(next, maxTurns)
+  trimTurns(next, maxTurns, maxChars)
   return next
 }
 
@@ -397,6 +408,7 @@ function fromHistory(h: HistoryTurn): RichTurn {
   if (h.prompt_full) turn.promptFull = h.prompt_full
   if (h.steps?.length) turn.steps = h.steps
   if (h.steps_dropped) turn.stepsDropped = h.steps_dropped
+  if (h.screen) turn.screen = true
   return turn
 }
 
@@ -539,6 +551,11 @@ export function sanitizerWorks(): boolean {
 /** Tests only: forget the probe result so a stubbed sanitizer is re-probed. */
 export function resetSanitizerProbe(): void {
   sanitizerProbe = null
+}
+
+/** Screen text as it was: escaped, monospace, nothing interpreted. */
+export function renderScreenText(src: string): RenderedMarkdown {
+  return { html: `<pre class="rich-screen">${escapeHtml(src)}</pre>`, codes: [] }
 }
 
 export function renderMarkdown(src: string, labels: RenderLabels): RenderedMarkdown {

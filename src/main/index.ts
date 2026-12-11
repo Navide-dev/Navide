@@ -140,7 +140,9 @@ import { registerStorageIpc } from './storage-ipc'
 import { interfaceScalePolicy, lockPageZoom } from './web-contents-zoom'
 import { createUiZoomStore, initialUiScaleFrom, type UiZoomStore } from './ui-zoom-store'
 import { installContextMenu, registerTerminalContextMenu } from './context-menu'
-import { holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, releaseQuitInstallForSwitch, updateStagedForQuit } from './updater'
+import { getUpdaterState, holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, installUpdate, onUpdaterStateChanged, releaseQuitInstallForSwitch, updateStagedForQuit } from './updater'
+import { APP_UPDATE_INSTALL_ABANDONED, APP_UPDATE_STATE, appUpdateStatePayload } from './app-update-host'
+import { clearUpdateRestart, markUpdateRestart, readPreviousRun, takeUpdateRestart, updatedWithoutNote } from './update-restart'
 import { registerVersionSwitchIpc } from './version-switch/ipc'
 import { withDeadline } from './deadline'
 import { MAX_RESTORE_ATTEMPTS, onScreenBounds, WindowRegistry, type AuxWindowEntry, type AuxWindowKind, type WindowBounds, type WindowEntry } from './window-registry'
@@ -2981,7 +2983,8 @@ async function revalidateLocalInstalls(): Promise<void> {
 // exception is a bundled first-party plugin's newer official version that
 // discloses exactly what the bundled copy does, staged for the next launch.
 const refreshInstalledPluginTrustAndUpdates = (): void => {
-  void refreshTrustThenUpdates({
+  // One pass reads each extension's Registry detail once.
+  void pluginTrustRefresh.shareExtensionDetails(() => refreshTrustThenUpdates({
     refreshTrust: async () => {
       await refreshInstalledPluginTrust()
       await revalidateLocalInstalls()
@@ -3009,7 +3012,7 @@ const refreshInstalledPluginTrustAndUpdates = (): void => {
       })
     },
     warn: (message) => console.warn(message),
-  })
+  }))
 }
 app.whenReady().then(() => {
   refreshInstalledPluginTrustAndUpdates()
@@ -7005,29 +7008,44 @@ app.whenReady().then(async () => {
     // window, so by then each window's 'closed' has already remove()d its
     // entry and the snapshot would be frozen empty. This is the only hook the
     // update path offers that still runs while the windows are open.
-    onInstallStarting: () => { quitConfirmed = true; dockQuitInProgress = true; markCleanExitAndSettleRestores() },
+    onInstallStarting: () => { quitConfirmed = true; dockQuitInProgress = true; markCleanExitAndSettleRestores(); markUpdateRestart(app.getPath('userData')) },
     // The install did not take the app down (bad precondition, error, or
     // timeout) — restore the confirmation gate the waiver above disabled.
     // ...and the snapshot freeze above goes back with it: the app is still
     // running, so this run is not a clean exit after all.
     // quitAndInstall's before-quit marked the windows prepared; the app is
     // still running, so un-mark that too or windows stop ending their panels.
-    onInstallAbandoned: () => { warnMain('[main] update install abandoned; the app keeps running'); quitConfirmed = false; dockQuitInProgress = false; quittingWindowsPrepared = false; windowRegistry.clearCleanExit() },
+    onInstallAbandoned: () => {
+      warnMain('[main] update install abandoned; the app keeps running'); quitConfirmed = false; dockQuitInProgress = false; quittingWindowsPrepared = false; windowRegistry.clearCleanExit()
+      clearUpdateRestart(app.getPath('userData'))
+      // Tell the owner's chat which windows kept the app open, if it asked for the install.
+      const windows = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).map((w) => w.getTitle())
+      frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_INSTALL_ABANDONED, { windows })
+    },
   })
+  // Restart to update from the owner's chat: the backend hears every state change.
+  frontendPluginManager.setAppUpdateHost({ getState: getUpdaterState, install: installUpdate })
+  onUpdaterStateChanged((state) => frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(state)))
   // Install another version / reattach data: both quit so a post-quit script
   // can replace the app or move data, and the user already agreed to that.
   registerVersionSwitchIpc({
     updateStagedForQuit,
     holdQuitInstall: holdQuitInstallForSwitch,
     releaseQuitInstall: releaseQuitInstallForSwitch,
-    quitForSwitch: () => { quitConfirmed = true; dockQuitInProgress = true; markCleanExitAndSettleRestores(); app.quit() },
+    quitForSwitch: () => { quitConfirmed = true; dockQuitInProgress = true; markCleanExitAndSettleRestores(); markUpdateRestart(app.getPath('userData')); app.quit() },
   })
   // Detect an unclean previous exit and stash its windows for the restore
   // banner. Always reset the file (start tracking this run) — but only OFFER
   // restore in packaged builds: dev restarts (electron-vite) always look like
   // crashes. AGENT_TEAM_FORCE_RESTORE=1 enables the offer in dev for testing.
+  // This launch follows an update restart: every window and pane comes back.
+  // An update from a version that wrote no note (0.2.55 and older) is read off
+  // the previous run's version and clean quit, before either is overwritten.
+  const updateRestart = takeUpdateRestart(app.getPath('userData'))
+    || updatedWithoutNote(readPreviousRun(backendDataDir(process.env), join(app.getPath('userData'), 'open-windows.json')), app.getVersion())
+  ipcMain.handle('app:update-restart', () => updateRestart)
   {
-    const pending = windowRegistry.readPendingAndReset()
+    const pending = windowRegistry.readPendingAndReset({ forceCleanRestore: updateRestart })
     const restoreEnabled = app.isPackaged || process.env['AGENT_TEAM_FORCE_RESTORE'] === '1'
     pendingRestore = restoreEnabled ? pending : null
     if (pendingRestore) infoMain(`[main] unclean exit detected; ${pendingRestore.length} workspace(s) restorable`)

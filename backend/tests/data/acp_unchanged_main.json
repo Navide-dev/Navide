@@ -74,5 +74,13 @@
    "        await acp_ws.sweep_ownerless()  # its own errors handled inside"
   ],
   "main": "async def _ownerless_pty_janitor() -> None:\n    while True:\n        await asyncio.sleep(_OWNERLESS_SWEEP_INTERVAL_SEC)\n        try:\n            await _sweep_ownerless_ptys_once()\n        except Exception as err:  # noqa: BLE001 — the janitor must survive\n            log.warning(\"ownerless-pty sweep failed: %s\", err)"
+ },
+ {
+  "file": "backend/agent_team_backend/cli_handoff.py",
+  "function": "gather",
+  "hooks": [
+   "    src.turns, src.transcript_path = acp_handoff.sources(pane_id) or (src.turns, src.transcript_path)  # ACP pane: its own record"
+  ],
+  "main": "async def gather(\n    *,\n    pane_id: str,\n    name: str,\n    workspace: str,\n    agent_key: str,\n    old_label: str,\n    new_label: str,\n    commander_id: str = \"\",\n    note: str = \"\",\n) -> HandoffSources:\n    \"\"\"Read every source for *pane_id*. Call it before the old CLI is stopped:\n    the conversation log is found through the pane's live registration. A\n    source that cannot be read is left empty; this never raises for one.\"\"\"\n    import asyncio\n\n    from . import app\n\n    src = HandoffSources(name=name, old_label=old_label, new_label=new_label, note=note)\n    try:\n        page = await app.scan_session_history(pane_id=pane_id, limit=TURNS)\n    except Exception:  # noqa: BLE001 - fall back to the transcript\n        page = {\"ok\": False}\n    if page.get(\"ok\"):\n        src.turns = list(page.get(\"turns\") or [])\n        src.transcript_path = _session_path(pane_id)\n    if not src.turns and workspace:\n        from .spawn_history import read_pane_transcript\n\n        try:\n            text, _cut = await asyncio.to_thread(read_pane_transcript, workspace, agent_key, pane_id,\n                                                 PTY_TAIL_MAX * 4)\n        except Exception:  # noqa: BLE001\n            text = \"\"\n        src.pty_tail = text[-PTY_TAIL_MAX:]\n    if name:\n        try:\n            rows, _next = await asyncio.to_thread(app.agent_message_log.history, [name], 200)\n        except Exception:  # noqa: BLE001\n            rows = []\n        src.incoming = [r for r in rows if r.get(\"recipient\") == name]\n        src.sent = [r for r in rows if r.get(\"sender\") == name]\n    if commander_id:\n        try:\n            from . import commander_service\n\n            svc = commander_service.current()\n            src.dispatches = [d.to_dict() for d in await asyncio.to_thread(\n                svc.store.dispatches, commander_id, open_only=True)]\n        except Exception:  # noqa: BLE001\n            src.dispatches = []\n    return src"
  }
 ]

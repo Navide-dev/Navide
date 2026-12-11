@@ -33,6 +33,8 @@ export interface PaneInputBridge {
   readScreenTail(maxLines: number): string
   /** The whole visible screen, frame rows included. */
   readVisibleScreen(): string
+  /** The visible screen's lines, rows the terminal wrapped joined back. */
+  readVisibleLines?(): string[]
   /** The visible screen as styled rows, as the terminal draws it. */
   readStyledScreen(): ScreenRow[]
   /** Calls `listener` whenever the screen may have changed; returns its removal. */

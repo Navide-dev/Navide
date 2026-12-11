@@ -375,4 +375,186 @@ describe('AcpPane', () => {
     expect(await pane.prompt('[Navide MSG] from: a\nhello')).toBe('sent')
     expect(port.sent.find((m) => m.type === 'acp.prompt')?.payload).toEqual({ session_id: 's1', text: '[Navide MSG] from: a\nhello' })
   })
+
+  it('asks to reopen the session of the pane it replaces, and says it was picked up', async () => {
+    const port = new FakePort()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-1', resumed: 'load', load_session: true } }))
+    const { wrapper, pane } = mountPane(port)
+
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode', resumeFromPane: 'old-pane' } as never)
+    await flushPromises()
+
+    expect(port.sent[0].payload).toEqual({ pane_id: 'p1', agent_key: 'opencode', cwd: '/work', resume_from_pane: 'old-pane' })
+    expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe('Picked up the earlier conversation.')
+  })
+
+  it('says plainly when a new conversation was started instead of the earlier one', async () => {
+    const port = new FakePort()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-2', resumed: 'new' } }))
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode', resumeFromPane: 'old-pane' } as never)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe("This agent can't reopen earlier conversations, so a new one was started.")
+
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-2', resumed: 'new', resume_session: true } }))
+    port.emit('acp.exit', { code: 1 })
+    await flushPromises()
+    await wrapper.find('[data-testid="acp-reconnect"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe("The earlier conversation couldn't be reopened, so a new one was started.")
+  })
+
+  it('reconnects a stopped agent to the same session with the same start options', async () => {
+    const port = new FakePort()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', acp_session_id: 'a-1' } }))
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode', outputLogFile: '/work/.agent-team/x.log' })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="acp-resume"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="acp-reconnect"]').exists()).toBe(false)
+
+    port.emit('acp.exit', { code: 0 })
+    await flushPromises()
+    port.createReply = Promise.resolve(ok({ session: { session_id: 's2', state: 'idle', acp_session_id: 'a-1', resumed: 'resume' } }))
+    await wrapper.find('[data-testid="acp-reconnect"]').trigger('click')
+    await flushPromises()
+
+    expect(port.count('acp.create')).toBe(2)
+    expect(port.sent.filter((m) => m.type === 'acp.create')[1].payload).toEqual({
+      pane_id: 'p1', agent_key: 'opencode', cwd: '/work', output_log_file: '/work/.agent-team/x.log', load_session_id: 'a-1',
+    })
+    expect(pane.displayStatus).toBe('idle')
+    expect(wrapper.find('[data-testid="acp-resume"]').text()).toBe('Picked up the earlier conversation.')
+  })
+
+  it('says in a short sentence, without the full path, why a call was asked about or refused', async () => {
+    const { useNotify } = await import('@navide/plugin-ui/foundation')
+    for (const t of [...useNotify().toasts.value]) useNotify().dismissToast(t.id)
+    const port = new FakePort()
+    const { wrapper, pane } = mountPane(port)
+    await pane.spawn({ cwd: '/work', agentKey: 'opencode' })
+
+    port.emit('acp.permission', {
+      request_id: 'r1', toolCall: { title: 'rm -rf build', kind: 'execute', rawInput: { command: 'rm -rf build' } },
+      options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }],
+      guard: { action: 'ask', reason: 'Navide Guard: recursive delete', rules: ['rm-recursive-in-workspace'] },
+    })
+    port.emit('acp.permission', { request_id: 'r2', toolCall: { title: 'ls' }, options: [{ optionId: 'yes', name: 'Allow' }] })
+    await flushPromises()
+    const reasons = wrapper.findAll('[data-testid="acp-guard-reason"]')
+    expect(reasons).toHaveLength(1)
+    expect(reasons[0].text()).toBe('This would delete files. Check it before you decide.')
+
+    port.emit('acp.permission_closed', { request_id: 'r1' })
+    port.emit('acp.permission_guarded', {
+      action: 'deny', reason: 'Navide Guard: touches a credential store: /private/tmp/w/id_ed25519 — confirm locally',
+      rules: ['credential-access'],
+      toolCall: { title: 'Read /private/tmp/w/id_ed25519', kind: 'read', locations: [{ path: '/private/tmp/w/id_ed25519' }] },
+    })
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="acp-guard-reason"]')).toHaveLength(0)
+    const notice = wrapper.find('.acp-entry[data-role="notice"]').text()
+    expect(notice).toBe('This would read a key or password (id_ed25519). Blocked.')
+    expect(notice).not.toContain('/private/tmp')
+    expect(useNotify().toasts.value.map((t) => t.message)).toEqual([
+      'This would delete files. Check it before you decide.',
+      'This would read a key or password (id_ed25519). Blocked.',
+    ])
+  })
+
+  describe('plan, mode and file changes in the conversation', () => {
+    const MODES = { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Ask' }, { id: 'plan', name: 'Plan only' }] }
+    const update = (port: FakePort, u: Record<string, unknown>) => port.emit('acp.update', { update: u })
+
+    async function started(modes: unknown = MODES): Promise<{ port: FakePort; wrapper: VueWrapper }> {
+      const port = new FakePort()
+      port.createReply = Promise.resolve(ok({ session: { session_id: 's1', state: 'idle', modes } }))
+      const { wrapper, pane } = mountPane(port)
+      await pane.spawn({ command: [], cwd: '/work' })
+      await flushPromises()
+      return { port, wrapper }
+    }
+
+    it('shows the current mode under the input box and marks a change in the conversation', async () => {
+      const { port, wrapper } = await started()
+      expect(wrapper.find('[data-testid="acp-mode"]').text()).toBe('Mode: Ask')
+
+      update(port, { sessionUpdate: 'current_mode_update', currentModeId: 'default' })
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="acp-mode-divider"]')).toHaveLength(0)
+
+      update(port, { sessionUpdate: 'current_mode_update', currentModeId: 'plan' })
+      await flushPromises()
+      expect(wrapper.find('[data-testid="acp-mode"]').text()).toBe('Mode: Plan only')
+      expect(wrapper.find('[data-testid="acp-mode-divider"]').text()).toBe('Switched to Plan only')
+    })
+
+    it('shows no mode label for an agent that offers none', async () => {
+      const { wrapper } = await started(null)
+      expect(wrapper.find('[data-testid="acp-mode"]').exists()).toBe(false)
+    })
+
+    it('draws the plan as one card with how far it is, updated in place', async () => {
+      const { port, wrapper } = await started()
+      const plan = (...statuses: string[]) => update(port, {
+        sessionUpdate: 'plan', entries: statuses.map((status, i) => ({ content: `step ${i + 1}`, status })),
+      })
+      plan('completed', 'in_progress', 'pending', 'pending')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="acp-plan-count"]').text()).toBe('1/4')
+
+      plan('completed', 'completed', 'in_progress', 'pending')
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="acp-plan"]')).toHaveLength(1)
+      expect(wrapper.find('[data-testid="acp-plan-count"]').text()).toBe('2/4')
+      expect(wrapper.find('li[data-status="in_progress"]').text()).toBe('step 3')
+    })
+
+    it('shows a changed file as a row that opens onto its diff, with words instead of raw statuses', async () => {
+      const { port, wrapper } = await started()
+      update(port, {
+        sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Edit', status: 'in_progress',
+        content: [{ type: 'diff', path: '/work/src/a.ts', oldText: 'a\nb\n', newText: 'a\nc\nd\n' }],
+      })
+      await flushPromises()
+      const row = () => wrapper.find('[data-testid="acp-file"] button')
+      expect(row().text()).toContain('Changing')
+      expect(row().text()).toContain('src/a.ts')
+      expect(row().text()).toContain('+2')
+      expect(row().text()).toContain('−1')
+      expect(row().text()).not.toContain('in_progress')
+      expect(wrapper.find('[data-testid="acp-diff"]').exists()).toBe(false)
+
+      await row().trigger('click')
+      expect(row().attributes('aria-expanded')).toBe('true')
+      expect(wrapper.findAll('.acp-diff-line').map((l) => l.attributes('data-op'))).toEqual([' ', '-', '+', '+'])
+
+      update(port, { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' })
+      await flushPromises()
+      expect(row().text()).toContain('Changed')
+      expect(row().find('[data-status="completed"]').attributes('aria-label')).toBe('Done')
+    })
+
+    it('loads a long diff in parts', async () => {
+      const { port, wrapper } = await started()
+      const newText = Array.from({ length: 450 }, (_, i) => `line ${i}`).join('\n')
+      update(port, { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Write', status: 'completed', content: [{ type: 'diff', path: '/work/big.txt', newText }] })
+      await flushPromises()
+      await wrapper.find('[data-testid="acp-file"] button').trigger('click')
+      expect(wrapper.findAll('.acp-diff-line')).toHaveLength(400)
+
+      await wrapper.find('[data-testid="acp-diff-more"]').trigger('click')
+      expect(wrapper.findAll('.acp-diff-line')).toHaveLength(450)
+      expect(wrapper.find('[data-testid="acp-diff-more"]').exists()).toBe(false)
+    })
+
+    it('shows a tool call without file changes as its title and a status icon', async () => {
+      const { port, wrapper } = await started()
+      update(port, { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Read notes.md', status: 'completed' })
+      await flushPromises()
+      const entry = wrapper.find('.acp-entry[data-role="tool"]')
+      expect(entry.text()).toBe('Read notes.md')
+      expect(entry.find('[role="img"]').attributes('aria-label')).toBe('Done')
+    })
+  })
 })

@@ -34,7 +34,7 @@ describe('a session that belongs to another account', () => {
 
   it('is answered on its own only when copying is allowed, again while it stays up', () => {
     expect(sync).toContain('if (!copyOnAccountMismatch() || accountMismatchInFlight.has(pane.id)) return')
-    expect(sync).toContain('if (tried && tried.count >= ACCOUNT_MISMATCH_MAX_TRIES) {')
+    expect(sync).toContain('if (!accountMismatchSelfAnswering(pane)) {')
     expect(sync).toContain('if (tried && Date.now() - tried.at < ACCOUNT_MISMATCH_RETRY_MS) return')
     expect(sync).toContain('void resolvePaneAccountMismatch(pane.id)')
     // A prompt seen before the dialog starts no settle time after it.
@@ -42,6 +42,11 @@ describe('a session that belongs to another account', () => {
     const copy = settle.indexOf('if (copyOnAccountMismatch()) {')
     expect(copy).toBeGreaterThan(-1)
     expect(copy).toBeLessThan(settle.indexOf('copySessionToCurrentLogin('))
+  })
+
+  it('shares the keys sent into the dialog across answers until it is gone (12-11 01:09)', () => {
+    expect(settle).toContain('copySessionToCurrentLogin(accountMismatchDeps(pane))')
+    expect(sync).toContain('if (!pane.accountMismatch) accountMismatchKeys.delete(pane.id)')
   })
 
   it('remembers the session it copied from, so the copy\'s id is adopted', () => {
@@ -70,9 +75,24 @@ describe('a session that belongs to another account', () => {
     expect(appSource).toContain('} = { is: paneAccountMismatch, resolve: resolvePaneAccountMismatch }')
   })
 
-  it('reads as awaiting on the pane whichever way it is drawn', () => {
-    expect(poll).toContain('|| !!pane.accountMismatch')
-    expect(poll.indexOf('syncPaneAccountMismatch(')).toBeLessThan(poll.indexOf('|| !!pane.accountMismatch'))
+  it('reads as awaiting on the pane only once Navide stopped answering it itself', () => {
+    // 12-11: awaiting the moment it showed sent every switched pane to the
+    // chat as "needs a confirmation" while the copy was seconds from done.
+    // matchAwaitingInput alone matches the dialog, so it goes through the gate too.
+    expect(poll).toContain('accountDialogAwaiting({ boxMatched: matchAwaitingInput(screenKey, screen), dialogUp: !!pane.accountMismatch, selfAnswering: !!pane.accountMismatch && accountMismatchSelfAnswering(pane) })')
+    expect(poll.indexOf('syncPaneAccountMismatch(')).toBeLessThan(poll.indexOf('accountDialogAwaiting({'))
+    const self = block('function accountMismatchSelfAnswering(', '\n}\n')
+    expect(self).toContain('answeringAccountMismatchItself({')
+    // The same test ends the automatic answers and tells the user.
+    expect(sync).toContain('if (!accountMismatchSelfAnswering(pane)) {')
+  })
+
+  it('does not count an answer whose keys never reached the CLI, and never lets it throw', () => {
+    // 12-11 01:07-01:13: terminal.input timed out under 33 restarts; each
+    // throw escaped as an unhandled rejection and used up a try.
+    const copy = settle.slice(settle.indexOf('if (copyOnAccountMismatch()) {'))
+    expect(copy).toContain('} catch {')
+    expect(copy).toContain('if (tried) tried.count = Math.max(0, tried.count - 1)')
   })
 })
 
@@ -117,7 +137,7 @@ describe('nothing is typed into the dialog', () => {
   })
 
   it('tells the user once every automatic answer has failed', () => {
-    expect(sync).toContain('if (!tried.notified) {')
+    expect(sync).toContain('if (!ended.notified) {')
     const notify = block('function notifyAccountMismatchStuck(', '\n}\n')
     expect(notify).toContain('pipelineLog(')
     expect(notify).toContain('notifyRestore.toast(')
@@ -146,7 +166,7 @@ describe('agents see the dialog and can answer it', () => {
     expect(sendKeys.indexOf('answerAccountMismatch(a.answer.option')).toBeGreaterThan(-1)
     expect(sendKeys.indexOf('answerAccountMismatch(a.answer.option')).toBeLessThan(sendKeys.indexOf('resolveAnswerKeys({'))
     expect(sendKeys).toContain('if (answered.copied) noteAccountCopied(pane, from, mismatch.loggedInAs)')
-    expect(sendKeys).toContain('startupPromptDeps(pane.agentKey, pane.id), copyOnAccountMismatch())')
+    expect(sendKeys).toContain('accountMismatchDeps(pane), copyOnAccountMismatch())')
   })
 })
 

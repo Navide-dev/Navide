@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { detectUiLocale, i18n, isAvailableUiLocale, type AvailableUiLocale } from '@navide/plugin-ui/foundation'
-import { onSettingsChanged, settingsGet, settingsReadiness, settingsSet } from '@navide/plugin-ui/shared'
+import { onSettingsChanged, settingsGet, settingsReadiness, settingsRemove, settingsSet } from '@navide/plugin-ui/shared'
 import { isLinux, isWindows } from '../../../shared/osplat'
 
 const LANGUAGE_KEY = 'agent-team:language'
@@ -30,6 +30,8 @@ function writeLocal(value: string): void {
 // Module-level singleton — shared across every component that calls useSettings().
 const initialLocale = readLocal() ?? (i18n.global.locale.value as string)
 const language = ref<string>(initialLocale)
+// No saved language means the UI follows the system language.
+const followsSystem = ref<boolean>(readLocal() === null)
 if (isAvailableUiLocale(initialLocale) && i18n.global.locale.value !== initialLocale) {
   i18n.global.locale.value = initialLocale
 }
@@ -40,10 +42,15 @@ export function ensureLanguageSettingsSubscription(): void {
   unwatchSettings?.()
   unwatchSettings = onSettingsChanged((keys) => {
     if (keys.includes(LANGUAGE_KEY)) {
-      const next = readLocal()
-      if (next && next !== language.value) {
+      const saved = readLocal()
+      followsSystem.value = saved === null
+      const next = saved ?? detectUiLocale(navigator.language)
+      if (next !== language.value) {
         language.value = next
         i18n.global.locale.value = next
+        // Cleared elsewhere (another window, an agent): main and the other
+        // windows learn the system language from here.
+        if (saved === null) window.agentTeam?.broadcastLanguageChange?.(next)
       }
     }
   })
@@ -52,20 +59,22 @@ ensureLanguageSettingsSubscription()
 
 function loadLanguage(backendFallback?: { language?: string }): void {
   const local = readLocal()
+  followsSystem.value = local === null
   if (local) {
     language.value = local
     i18n.global.locale.value = local
     return
   }
-  const backend = backendFallback?.language ? parseSupportedLocale(backendFallback.language) : null
+  // Once the settings store is authoritative, no saved language is the
+  // user's choice to follow the system, so the workspace's backup is left
+  // alone. Before the snapshot lands, readLocal() returns null for a
+  // preference the user may have: the backup is shown, never written back.
+  const backend = settingsReadiness.status !== 'ready' && backendFallback?.language
+    ? parseSupportedLocale(backendFallback.language)
+    : null
   const next = backend ?? detectUiLocale(navigator.language)
   language.value = next
   i18n.global.locale.value = next
-  // Promote the workspace's dormant backup only once the settings store is
-  // authoritative. Before the snapshot lands, readLocal() returns null for a
-  // preference the user does have, and this write would bury it — permanently,
-  // since a pending key also wins the reconcile that would otherwise fix it.
-  if (backend && settingsReadiness.status === 'ready') writeLocal(next)
 }
 
 function setLanguage(locale: string, options: { broadcast?: boolean } = {}): void {
@@ -74,10 +83,22 @@ function setLanguage(locale: string, options: { broadcast?: boolean } = {}): voi
   const changed = language.value !== validated || i18n.global.locale.value !== validated
   language.value = validated
   i18n.global.locale.value = validated
+  followsSystem.value = false
   writeLocal(validated)
   if (options.broadcast !== false && changed) {
     window.agentTeam?.broadcastLanguageChange?.(validated)
   }
+}
+
+/** Forget the chosen language: the UI, main and the backend follow the system's. */
+function followSystemLanguage(): void {
+  const next = detectUiLocale(navigator.language)
+  const changed = language.value !== next || i18n.global.locale.value !== next
+  followsSystem.value = true
+  language.value = next
+  i18n.global.locale.value = next
+  settingsRemove(LANGUAGE_KEY)
+  if (changed) window.agentTeam?.broadcastLanguageChange?.(next)
 }
 
 // Health-check timeout (seconds): how long the main process waits for the
@@ -136,14 +157,17 @@ async function syncToBackend(
 
 export function useSettings() {
   const local = readLocal()
+  followsSystem.value = local === null
   if (local && language.value !== local) {
     language.value = local
     i18n.global.locale.value = local
   }
   return {
     language,
+    followsSystem,
     loadLanguage,
     setLanguage,
+    followSystemLanguage,
     syncToBackend,
     healthCheckTimeoutSec,
     loadHealthCheckTimeoutSec,

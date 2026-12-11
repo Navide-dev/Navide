@@ -37,10 +37,16 @@ The run dir must be a **0700** directory you own; otherwise startup fails with
 
 ```bash
 mkdir -p <scratch>/devweb && chmod 700 <scratch>/devweb
-cd <wt> && NAVIDE_DEV_WEB=1 NAVIDE_DEV_WEB_DIR=<scratch>/devweb \
+cd <wt>
+NAVIDE_DEV_WEB=1 NAVIDE_DEV_WEB_DIR=<scratch>/devweb \
   nohup node scripts/dev-web/serve.mjs > <scratch>/devweb.log 2>&1 &
-echo $! > <scratch>/devweb.pid
 ```
+
+- The server writes its own PID to `<scratch>/devweb/server.pid` (and the
+  backend's to `backend.pid`) as it starts. That file is the PID to stop. Do
+  not record `$!`: in bash, `cd <wt> && node … &` backgrounds a subshell, so
+  `$!` is that subshell, and killing it leaves the server and the backend
+  running on their ports.
 
 - The renderer is served at `http://127.0.0.1:5274` (`NAVIDE_DEV_WEB_PORT`).
 - An isolated backend runs on `127.0.0.1:8931` (`NAVIDE_DEV_WEB_BACKEND_PORT`).
@@ -106,8 +112,9 @@ EOF
 ## 4. Stop and clean up
 
 ```bash
-kill $(cat <scratch>/devweb.pid)
+kill $(cat <scratch>/devweb/server.pid)
 lsof -nP -iTCP:5274 -iTCP:8931 -sTCP:LISTEN   # must print nothing
+ps -p $(cat <scratch>/devweb/server.pid),$(cat <scratch>/devweb/backend.pid)   # must list nothing
 ```
 
 Kill only the PID you recorded, never with `pkill` or a pattern. Close the

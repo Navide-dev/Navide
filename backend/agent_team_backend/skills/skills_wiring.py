@@ -1074,7 +1074,18 @@ def _unexclude_from_git(target: Path, names: set[str], *, directory: bool) -> No
             log.warning("could not update %s: %s", exclude, err)
 
 
+# Panes spawning together rebuild the same view on different threads, and every
+# rebuild stages through the one shared ".<name>.old" backup: unserialised, one
+# thread removes or moves that backup out from under another mid-swap.
+_replace_view_lock = threading.Lock()
+
+
 def _replace_view(view_root: Path, sources: list[Path], layout: tuple[str, ...]) -> None:
+    with _replace_view_lock:
+        _replace_view_locked(view_root, sources, layout)
+
+
+def _replace_view_locked(view_root: Path, sources: list[Path], layout: tuple[str, ...]) -> None:
     parent = view_root.parent
     parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=f".{view_root.name}-", dir=parent))

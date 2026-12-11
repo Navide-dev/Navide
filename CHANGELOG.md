@@ -2,6 +2,66 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- The Formatted view is now one conversation: status shows only in the pane header, and the live screen appears only when the CLI needs you to act. While the CLI works, the last card shows what it is writing and for how long, and a **Stop** button appears under the input box.
+- Switch models from the Formatted view: pick one from the model label under the input box. For CLIs whose model list cannot be read, the models you have used are listed and you can type another.
+- Devin, Kilo, Kiro, MCode and remote panes keep no readable conversation log, so Navide now records the prompts you send and each reply, and shows them in the Formatted view as plain monospaced text.
+- Approve an update from Telegram: reply "approve" and Navide installs the new version, then reconnects every pane so it carries on. After any update restart, a notice at the top right says how many panes reconnected and lists the ones that did not, with the reason.
+- Language has a **Follow system** option, and an agent in a pane can change the language for you. Notifications use Chinese when your system language includes Chinese.
+- ACP panes (experimental, off by default; terminal panes are unchanged):
+  - Plans, file diffs and the current mode are drawn in the conversation, in the same design as the Formatted view. Changes are collapsed until you open them, and very long diffs load in parts.
+  - A reopened ACP pane resumes its conversation, and tells you when it cannot; restoring a workspace brings ACP panes back too.
+  - ACP panes can use Navide's tools, and permission requests go through the safety check first. The request shows the reason in a short sentence, without full file paths, and says when an action was declined.
+  - Gemini, Copilot and OpenCode can run as ACP panes, besides Claude Code.
+  - An ACP pane can switch to another CLI, carrying a summary of the conversation.
+
+### Changed
+
+- The Formatted view has no turn limit: scroll up all the way to the start of the conversation. Very long replies load in parts instead of being cut off, and the view no longer asks you to switch to the terminal to read them.
+- Pane and commander headers share one layout, in a fixed order: name, labels, status, then the terminal/formatted switch. Headers collapse into "…" only below 600px wide, and in a narrow pane they wrap instead of hiding buttons.
+- The CLI switch list on a commander's page marks the current CLI and account, and does not offer switching to the one already in use.
+- Question cards in the Formatted view can answer boxed menus directly, and a question no longer opens a second input box.
+- The input box hint reads "Shift+Enter for a new line", which every font displays correctly.
+- Switching accounts no longer asks for confirmation. A pane that is working finishes its current turn before it switches, and work that starts while the switch waits for a free slot queues instead of being cut off. The Accounts description in Settings explains this.
+- Switching to another of your own accounts no longer shows the "this conversation belongs to another account" menu: the conversation continues directly. API key accounts still answer that menu automatically.
+- Notifications are back at the top right, stacking downward.
+- Installing a plugin: the approve button shows a spinner and "Processing…" and cannot be pressed twice.
+
+### Fixed
+
+- The Formatted view now reads back the conversation from before the pane opened for Antigravity, Cursor, OpenCode, Goose and Hermes.
+- A forced pane rebuild no longer loses the last turn of CLIs that write their log only when they exit.
+- Updates no longer download the same version again every 30 minutes, so the **Restart to update** button no longer disappears briefly.
+- Updating from 0.2.55 reconnects your panes: when the previous run was an older version that quit normally, Navide treats the start as an update restart.
+- The update restart notice counts a pane only once its CLI has really reconnected, so it no longer reports every pane as reconnected when some were not.
+- Ordinary menus relayed to Telegram are no longer blocked when an option contains a file path or a key hint.
+- Reading a cloud credential file directly, or a dangerous command after a menu number, now asks you first.
+- A signed-in Claude pane always uses its own sign-in, even when `~/.claude/settings.json` holds a token.
+- A pane that opens slowly is retried instead of shown as failed, and you can retry it in one click. Messages sent to it wait until it is ready instead of being lost, and no stray processes are left behind.
+- Panes no longer vanish after restarting Navide: restore waits until the backend is ready, retries on failure, and keeps at least a placeholder.
+- The main window no longer stops responding for seconds when many panes are open: panes you cannot see are no longer redrawn.
+- A window that only paused for a few seconds no longer triggers a "pane stalled" warning, and stall notices in Telegram follow your language.
+- Permission prompts raised by a subagent inside a pane are recognized, so you can answer them from Telegram or another pane.
+- An automatic account switch no longer exits the pane by stepping past "copy" to "exit Claude Code".
+- The approve button for a plugin could be pressed several times, an error message stayed on screen, and reinstalling an installed version was refused; all three are fixed.
+- A plugin update that needs your approval is no longer downloaded again every 15 minutes.
+- If a plugin update fails, you can retry it by approving it again.
+- On a busy machine, the plugin startup check no longer reports a timeout by mistake.
+- A tab added with **+** the first time a new folder is opened is now saved.
+- Panes starting at the same time no longer occasionally show "navide skills not wired".
+
+### Known limitations
+
+- In an ACP pane, only CLIs that support it can use Navide's tools.
+- Restoring a workspace while opening the same kind of ACP pane by hand can, rarely, attach the wrong conversation.
+- When an ACP pane fails to switch CLI, it reopens as a terminal pane, not an ACP pane; Claude in ACP cannot switch directly to Claude in a terminal pane.
+- Formatted view records and ACP conversations made in this version are not shown after going back to 0.2.55.
+- If a Mac loses power at the moment of an update, the Applications folder may be missing Navide; your data is not affected.
+- Windows installers are still unsigned.
+
 ## [0.2.55] — 2026-12-09
 
 ### Added

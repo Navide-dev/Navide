@@ -1323,11 +1323,180 @@ STRINGS: dict[str, dict[str, str]] = {
         "plugins_rule_R5": "nó thông báo cho khung agent quá thường xuyên",
     },
 }
+# A rescue notice's reasons, keyed by the window's problem names (the
+# renderer's rescue.problem.*), so the whole notice is in one language.
+RESCUE_PROBLEMS: dict[str, dict[str, str]] = {
+    "zh-TW": {
+        "exited": "CLI 已退出",
+        "still-starting": "還在啟動",
+        "account-dialog": "帳號選單",
+        "limit-menu": "額度用完選單",
+        "login-expired": "登入過期",
+        "wrong-account": "帳號不對",
+        "queue-stuck": "訊息送不進去",
+        "update-prompt": "更新提示",
+        "trust-folder": "信任資料夾提示",
+        "hung-busy": "很久沒有輸出",
+        "quota": "額度用完，等重置",
+    },
+    "en-US": {
+        "exited": "CLI has exited",
+        "still-starting": "Still starting",
+        "account-dialog": "Account prompt",
+        "limit-menu": "Usage limit menu",
+        "login-expired": "Login expired",
+        "wrong-account": "Wrong account",
+        "queue-stuck": "Messages not delivered",
+        "update-prompt": "Update prompt",
+        "trust-folder": "Folder trust prompt",
+        "hung-busy": "No output for a long time",
+        "quota": "Out of usage, waiting for reset",
+    },
+    "ja-JP": {
+        "exited": "CLI が終了",
+        "still-starting": "起動中",
+        "account-dialog": "アカウント選択画面",
+        "limit-menu": "使用量上限メニュー",
+        "login-expired": "ログイン期限切れ",
+        "wrong-account": "アカウント違い",
+        "queue-stuck": "メッセージが届かない",
+        "update-prompt": "更新の案内",
+        "trust-folder": "フォルダ信頼の確認",
+        "hung-busy": "長時間出力なし",
+        "quota": "使用量切れ、リセット待ち",
+    },
+    "zh-CN": {
+        "exited": "CLI 已退出",
+        "still-starting": "还在启动",
+        "account-dialog": "账号选单",
+        "limit-menu": "额度用完选单",
+        "login-expired": "登录过期",
+        "wrong-account": "账号不对",
+        "queue-stuck": "消息送不进去",
+        "update-prompt": "更新提示",
+        "trust-folder": "信任文件夹提示",
+        "hung-busy": "很久没有输出",
+        "quota": "额度用完，等重置",
+    },
+    "ko-KR": {
+        "exited": "CLI 종료됨",
+        "still-starting": "시작 중",
+        "account-dialog": "계정 선택 화면",
+        "limit-menu": "사용 한도 메뉴",
+        "login-expired": "로그인 만료",
+        "wrong-account": "다른 계정",
+        "queue-stuck": "메시지 전달 안 됨",
+        "update-prompt": "업데이트 안내",
+        "trust-folder": "폴더 신뢰 확인",
+        "hung-busy": "오랫동안 출력 없음",
+        "quota": "사용량 소진, 초기화 대기",
+    },
+    "es-ES": {
+        "exited": "La CLI se cerró",
+        "still-starting": "Todavía iniciando",
+        "account-dialog": "Aviso de cuenta",
+        "limit-menu": "Menú de límite de uso",
+        "login-expired": "Sesión caducada",
+        "wrong-account": "Cuenta equivocada",
+        "queue-stuck": "Mensajes sin entregar",
+        "update-prompt": "Aviso de actualización",
+        "trust-folder": "Aviso de confianza en la carpeta",
+        "hung-busy": "Sin salida desde hace mucho",
+        "quota": "Sin uso disponible, esperando el reinicio",
+    },
+    "fr-FR": {
+        "exited": "La CLI s’est fermée",
+        "still-starting": "Démarrage en cours",
+        "account-dialog": "Invite de compte",
+        "limit-menu": "Menu de limite d’utilisation",
+        "login-expired": "Connexion expirée",
+        "wrong-account": "Mauvais compte",
+        "queue-stuck": "Messages non remis",
+        "update-prompt": "Invite de mise à jour",
+        "trust-folder": "Invite de confiance du dossier",
+        "hung-busy": "Aucune sortie depuis longtemps",
+        "quota": "Quota épuisé, en attente de réinitialisation",
+    },
+    "de-DE": {
+        "exited": "CLI wurde beendet",
+        "still-starting": "Startet noch",
+        "account-dialog": "Konto-Abfrage",
+        "limit-menu": "Menü zum Nutzungslimit",
+        "login-expired": "Anmeldung abgelaufen",
+        "wrong-account": "Falsches Konto",
+        "queue-stuck": "Nachrichten nicht zugestellt",
+        "update-prompt": "Update-Hinweis",
+        "trust-folder": "Ordner-Vertrauensabfrage",
+        "hung-busy": "Lange keine Ausgabe",
+        "quota": "Kontingent aufgebraucht, warte auf Zurücksetzung",
+    },
+    "pt-BR": {
+        "exited": "A CLI foi encerrada",
+        "still-starting": "Ainda iniciando",
+        "account-dialog": "Aviso de conta",
+        "limit-menu": "Menu de limite de uso",
+        "login-expired": "Login expirado",
+        "wrong-account": "Conta errada",
+        "queue-stuck": "Mensagens não entregues",
+        "update-prompt": "Aviso de atualização",
+        "trust-folder": "Aviso de confiança na pasta",
+        "hung-busy": "Sem saída há muito tempo",
+        "quota": "Sem uso disponível, aguardando o reinício",
+    },
+    "ru-RU": {
+        "exited": "CLI завершился",
+        "still-starting": "Ещё запускается",
+        "account-dialog": "Запрос аккаунта",
+        "limit-menu": "Меню лимита использования",
+        "login-expired": "Вход истёк",
+        "wrong-account": "Не тот аккаунт",
+        "queue-stuck": "Сообщения не доставлены",
+        "update-prompt": "Предложение обновления",
+        "trust-folder": "Запрос доверия к папке",
+        "hung-busy": "Давно нет вывода",
+        "quota": "Лимит исчерпан, ждём сброса",
+    },
+    "vi-VN": {
+        "exited": "CLI đã thoát",
+        "still-starting": "Đang khởi động",
+        "account-dialog": "Hộp chọn tài khoản",
+        "limit-menu": "Menu giới hạn sử dụng",
+        "login-expired": "Đăng nhập hết hạn",
+        "wrong-account": "Sai tài khoản",
+        "queue-stuck": "Tin nhắn chưa gửi được",
+        "update-prompt": "Thông báo cập nhật",
+        "trust-folder": "Hỏi tin cậy thư mục",
+        "hung-busy": "Lâu không có đầu ra",
+        "quota": "Hết hạn mức, chờ đặt lại",
+    },
+}
+RESCUE_PROBLEM_SEPARATOR: dict[str, str] = {
+    "zh-TW": "、",
+    "en-US": ", ",
+    "ja-JP": "、",
+    "zh-CN": "、",
+    "ko-KR": ", ",
+    "es-ES": ", ",
+    "fr-FR": ", ",
+    "de-DE": ", ",
+    "pt-BR": ", ",
+    "ru-RU": ", ",
+    "vi-VN": ", ",
+}
 DEFAULT_LANGUAGE = "zh-TW"
 
 
 def text(lang: str, key: str, **kw: Any) -> str:
     return STRINGS.get(lang, STRINGS[DEFAULT_LANGUAGE])[key].format(**kw)
+
+
+def rescue_problems_text(lang: str, problems: list[str]) -> str:
+    """A rescue's problems in ``lang``; empty when one has no label there."""
+    labels = RESCUE_PROBLEMS.get(lang, RESCUE_PROBLEMS[DEFAULT_LANGUAGE])
+    if not problems or any(p not in labels for p in problems):
+        return ""
+    sep = RESCUE_PROBLEM_SEPARATOR.get(lang, RESCUE_PROBLEM_SEPARATOR[DEFAULT_LANGUAGE])
+    return sep.join(labels[p] for p in problems)
 
 
 def strip_mention(body: str, identity: str = "") -> str:

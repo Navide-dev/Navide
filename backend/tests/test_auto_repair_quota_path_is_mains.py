@@ -149,12 +149,19 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: staleness, and limit text that would chain inside CLI_TEXT_REPAINT_GRACE_S
 #: of a switch is believed only when the account's reading says spent.
 #: Ranking, the budget and the swap are unchanged.
+#: quota_failover was updated deliberately in 0.2.56 (12-11 an automatic switch
+#: cancelled for good because a pane opened while it waited; user chose "queue
+#: it", scheme A, Navide指揮 dispatch fix/account-switch-queue-0256): a pane the
+#: commit finds that was not in the prepare joins the transaction and is parked
+#: like a busy one (_park_busy, asked again by _recommit) instead of cancelling
+#: it ("new-pane-during-prepare"). Detection, ranking, the budget and the swap
+#: are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "eac58614f3b59e254a1b079c0a6e1b4d9a4f6ffc46f21ab2bb0419bea8ec129b", frozenset(),
+        "5cb7ae772839b71c0de23581ef94ad0fb2672029fb474a19befaafe02f10f786", frozenset(),
     ),
 }
 

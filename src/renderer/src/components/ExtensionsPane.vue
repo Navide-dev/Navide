@@ -1536,6 +1536,7 @@ watch(installed, () => {
       v-if="updateFlow.pendingConfirm.value"
       :pending="updateFlow.pendingConfirm.value"
       :step="updateFlow.pendingStep.value"
+      :busy="updateFlow.busy.value"
       @confirm-replace="updateFlow.confirmReplace"
       @confirm-publisher="updateFlow.confirmPublisher"
       @confirm-risk="updateFlow.confirmRisk"

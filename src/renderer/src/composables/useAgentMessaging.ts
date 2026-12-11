@@ -255,6 +255,10 @@ export interface RouteResult {
 
 export interface MessagingDeps {
   now: () => number
+  /** How long after the restore the queued messages of a pane that registers
+   *  again are put back on its queue. Absent → REVIVE_WINDOW_MS. An update
+   *  restart brings every pane back one batch at a time, which can take longer. */
+  reviveWindowMs?: () => number | undefined
   /** Inject text into a pane; resolves true when the injection verified OK.
    *  `shouldAbort` turns true when the user withdraws the message while the
    *  pane's PTY is holding it unread (see cancelMessage); an injection that
@@ -1097,7 +1101,7 @@ function hydrateLog(rows: PersistedMessageRow[]): void {
  *  workspace the backend stamped on it. */
 function reviveRestored(paneId: string): void {
   if (!deps || revivable.size === 0) return
-  if (deps.now() - revivableSince > REVIVE_WINDOW_MS) {
+  if (deps.now() - revivableSince > (deps.reviveWindowMs?.() ?? REVIVE_WINDOW_MS)) {
     revivable.clear()
     return
   }
@@ -1840,6 +1844,16 @@ function failExitedPaneQueues(): void {
  *  back. Counting is the only read — the queue itself stays private. */
 function queuedCountFor(paneId: string): number {
   return queues.get(paneId)?.length ?? 0
+}
+
+/** When the oldest message still queued for a pane was sent; null for none. */
+function oldestQueuedAt(paneId: string): number | null {
+  let oldest: number | null = null
+  for (const id of queues.get(paneId) ?? []) {
+    const at = findMessage(id)?.createdAt
+    if (at !== undefined && (oldest === null || at < oldest)) oldest = at
+  }
+  return oldest
 }
 
 /** Refresh `queuedCounts`, replacing it only when a count moved so the pane
@@ -2628,6 +2642,7 @@ export function useAgentMessaging() {
     handOverFailed,
     isDelivering,
     queuedCountFor,
+    oldestQueuedAt,
     nameOf,
     paneIdOf,
     suggestName,

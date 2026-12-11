@@ -742,7 +742,7 @@ describe('createCliAccountSwitchHandler', () => {
     expect(caps.startLogin).not.toHaveBeenCalled()
   })
 
-  it('PANES_RUNNING: confirm, then force the switch — no direct restart (broadcast-driven)', async () => {
+  it('PANES_RUNNING: forces the switch without asking — working panes wait for their turn to end (broadcast-driven)', async () => {
     const setDefault = vi
       .fn<SetDefaultFn>()
       .mockResolvedValueOnce({ ok: false, code: 'PANES_RUNNING', count: 2, message: 'in use' })
@@ -755,19 +755,9 @@ describe('createCliAccountSwitchHandler', () => {
     expect(setDefault).toHaveBeenCalledTimes(2)
     expect(setDefault).toHaveBeenNthCalledWith(1, 'claude', 'p1')
     expect(setDefault).toHaveBeenNthCalledWith(2, 'claude', 'p1', { force: true })
-    expect(caps.confirm).toHaveBeenCalledTimes(1)
-  })
-
-  it('a declined confirm cancels the switch with a message-less failure', async () => {
-    const setDefault = vi
-      .fn<SetDefaultFn>()
-      .mockResolvedValue({ ok: false, code: 'PANES_RUNNING', count: 1, message: 'in use' })
-    const caps = makeCaps(false)
-    const handler = createCliAccountSwitchHandler({ setDefault }, caps)
-
-    const res = await handler('claude', 'p1')
-    expect(res).toEqual({ ok: false, code: 'PANES_RUNNING' })
-    expect(setDefault).toHaveBeenCalledTimes(1)
+    // 12-11: nothing is cut off any more (restartAgentPanes queues a working
+    // pane until its turn ends), so there is nothing to ask the user about.
+    expect(caps.confirm).not.toHaveBeenCalled()
   })
 
   it('a failing forced switch surfaces the forced failure', async () => {

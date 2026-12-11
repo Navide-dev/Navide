@@ -410,6 +410,9 @@ def _completed_ms(data: dict) -> int:
 
 class OpencodeLogReader(LogReader):
     vendor: str = "opencode"
+    #: seen_keys that make parse_activity read the store from its first row
+    #: (a fresh set skips what is there as history): rich.history's read.
+    history_seed_keys: frozenset[str] = frozenset({_ACTIVITY_PREFIX + "0", _V2_ACTIVITY_PREFIX + "0"})
     # Kilo Code is an OpenCode fork with the same schema — KiloLogReader
     # subclasses this reader and overrides only these location attributes.
     _dir_name: str = "opencode"

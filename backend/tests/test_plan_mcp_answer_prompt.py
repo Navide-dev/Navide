@@ -180,6 +180,75 @@ async def test_guard_vetoes_approving_a_critical_prompt(monkeypatch, _clean) -> 
     assert any(r["source"] == "agent" and r["tool"] == "answer_prompt" and r["action"] == "deny" for r in rows)
 
 
+async def test_guard_vetoes_a_critical_permission_prompt_answered_by_number(monkeypatch) -> None:
+    # A digit makes the request a "question"; the screen is still a tool permission.
+    _seed()
+    window = _window(monkeypatch, prompt=CRITICAL)
+    result = await plan_mcp.cli_answer_prompt("worker", "1", await _fingerprint(), _ctx())
+    assert result["ok"] is False and result["error_code"] == "guard-veto"
+    assert result["guard"]["level"] == "critical"
+    assert window.sent == []
+
+
+# A subagent's box while background agents run (claude 2.1.339, seen live): the
+# command scrolled off the prompt's 12 lines, leaving only Claude's own warning.
+SUBAGENT_RM = (
+    "│ Dangerous rm operation on 'out/*': Claude Code can't follow the directory changes in this command, so\n"
+    "│ it can't tell what that would remove\n"
+    "Do you want to proceed?\n❯ 1. Yes\n  2. No\n↑ 43 more lines\n"
+    "Tab to amend · ctrl+x ctrl+k twice to stop background agents · Esc to cancel"
+)
+
+
+@pytest.mark.parametrize("answer", ["allow", "1"])
+async def test_guard_vetoes_approving_a_subagents_dangerous_rm_box(monkeypatch, answer) -> None:
+    # Yes on Claude's own dangerous-rm warning is the user's, at the computer.
+    _seed()
+    window = _window(monkeypatch, prompt=SUBAGENT_RM, options=["Yes", "No"])
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx())
+    assert result["ok"] is False and result["error_code"] == "guard-veto", result
+    assert window.sent == []
+
+
+@pytest.mark.parametrize("answer", ["deny", "2"])
+async def test_a_subagents_dangerous_rm_box_can_be_refused_remotely(monkeypatch, answer) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt=SUBAGENT_RM, options=["Yes", "No"])
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx())
+    assert result["ok"] is True, result
+    assert len(window.sent) == 1
+
+
+QUESTION = ("☐ Scope\n\nWhich tests should run?\n\n❯ 1. Only the changed ones\n  2. The whole suite\n"
+            "Enter to select · ↑/↓ to navigate · Esc to cancel")
+
+
+def _seed_in_credential_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    agent_messaging.register("pa", "caller", str(tmp_path / ".aws"))
+    agent_messaging.register("pw", "worker", str(tmp_path / ".aws"), agent_key="claude")
+
+
+async def test_a_question_menu_in_a_credential_workspace_can_be_answered(monkeypatch, tmp_path) -> None:
+    # The footer's "↑/↓" once resolved as <home>/.aws/↑/↓ and vetoed every menu there.
+    _seed_in_credential_dir(monkeypatch, tmp_path)
+    window = _window(monkeypatch, prompt=QUESTION, options=["Only the changed ones", "The whole suite"])
+    result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
+    assert result["ok"] is True, result
+    assert len(window.sent) == 1
+
+
+async def test_a_credential_read_in_a_credential_workspace_is_still_vetoed(monkeypatch, tmp_path) -> None:
+    _seed_in_credential_dir(monkeypatch, tmp_path)
+    prompt = "Bash command\n\n  cat ./credentials\n\nDo you want to proceed?"
+    window = _window(monkeypatch, prompt=prompt)
+    result = await plan_mcp.cli_answer_prompt("worker", "1", await _fingerprint(), _ctx())
+    assert result["ok"] is False and result["error_code"] == "guard-veto"
+    assert "credential-access" in result["guard"]["rule_ids"]
+    assert window.sent == []
+
+
 async def test_guard_never_blocks_refusing_a_critical_prompt(monkeypatch) -> None:
     _seed()
     window = _window(monkeypatch, prompt=CRITICAL)

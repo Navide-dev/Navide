@@ -1687,13 +1687,33 @@ def _classify_command(word: str, argv: list[str], ctx: _Ctx, acc: _Acc, from_std
     list_only = word in LIST_ONLY
     writes = word in {"cp", "mv", "tee", "install", "ln", "rsync", "scp", "touch", "chmod", "sed", "truncate"}
     for a in args:
-        for cand in _arg_paths(a):
+        for cand in _arg_paths(a) or _bare_credential_arg(word, a, ctx):
             path = _resolve(cand, ctx)
             if path and not (not writes and _ssh_public_key(path, ctx)):
                 _check_path(acc, path, ctx, write=writes, list_only=list_only, store=False)
     if writes or word in _STORE_ONLY_WRITES:
         for a in _store_targets(word, args):
             _store_arg(acc, a, ctx)
+
+
+#: Commands whose bare-word arguments are files they read, copy or send.
+_BARE_FILE_COMMANDS = {
+    "cat", "tac", "nl", "less", "more", "head", "tail", "bat", "batcat", "strings", "xxd", "od", "hexdump",
+    "base64", "base32", "cp", "mv", "scp", "rsync", "tar", "zip", "7z", "gzip", "bzip2", "xz", "openssl",
+    "gpg", "source", ".", "vi", "vim", "nvim", "view", "nano", "emacs", "code", "open", "grep", "egrep",
+    "fgrep", "rg", "awk", "sed", "jq", "yq", "diff", "cmp", "sort", "uniq", "wc", "cut", "tr", "paste",
+    "sha256sum", "shasum", "md5", "md5sum", "pbcopy", "python", "python3", "node", "ruby", "perl",
+} | LIST_ONLY
+
+
+def _bare_credential_arg(word: str, arg: str, ctx: _Ctx) -> list[str]:
+    """``cat credentials`` with the working directory in ~/.aws: a bare file
+    name that _arg_paths skips, kept only when it resolves into a credential
+    store, so a bare word anywhere else is graded exactly as before."""
+    if word not in _BARE_FILE_COMMANDS or not arg or arg.startswith("-"):
+        return []
+    path = _resolve(arg, ctx)
+    return [arg] if path and _credential_kind(path, ctx) else []
 
 
 def _ssh_public_key(path: str, ctx: _Ctx) -> bool:
@@ -2205,6 +2225,53 @@ def _check_search(acc: _Acc, name: str, tool_input: dict, ctx: _Ctx) -> None:
 
 _TOOL_CALL_RE = re.compile(r"\b[A-Z][A-Za-z]*\((.+)\)\s*$")
 _BOX_CHARS = "│┃║|╭╮╰╯─━═>❯›•●○◯▸▶*⎿ \t"
+#: One segment of a widget's key-hint footer ("Enter to select", "↑/↓ to
+#: navigate"): a key name, "to", then words only, so no path or command fits.
+_KEY_HINT_RE = re.compile(
+    r"(?:enter|esc|space|tab|shift\+tab|ctrl\+[a-z]|↑/↓|←/→|tab/arrow keys)\s+to\s+[a-z][a-z ]*",
+    re.IGNORECASE,
+)
+
+
+def _is_key_hint_line(line: str) -> bool:
+    """A footer such as "Enter to select · ↑/↓ to navigate · Esc to cancel":
+    its "↑/↓" or "Tab/Arrow" would otherwise resolve as a path under the
+    workspace, and under ~/.aws that reads as a credential store."""
+    return all(_KEY_HINT_RE.fullmatch(seg.strip()) for seg in line.split("·"))
+
+
+#: A menu row's number ("1. ", "2) "): left on, it is read as the command name.
+_ROW_NUMBER_RE = re.compile(r"^\d{1,2}[.)]\s+")
+
+#: Words a permission prompt carries and an option menu does not.
+_PERMISSION_MARKER_RE = re.compile(
+    r"do you want|would you like|proceed|allow|approve|permission|don['’]t ask again|"
+    r"bash command|tool use|run this|execute",
+    re.IGNORECASE,
+)
+#: Rules that only say a path was named. A menu names paths in its prose.
+_PATH_RULES = {"credential-access", "credential-path-list", "dotenv-outside-workspace"}
+
+
+def _is_pure_question_menu(lines: list[str]) -> bool:
+    """An option menu (Claude Code's AskUserQuestion): its select footer is on
+    screen and nothing reads as a permission prompt. Choosing an option runs
+    nothing; the agent's next tool call is screened on its own. Anything
+    short of that is screened as a permission prompt."""
+    footer = any(
+        _is_key_hint_line(line)
+        and any(seg.strip().lower() == "enter to select" for seg in line.split("·"))
+        and any(seg.strip().lower().endswith("to navigate") for seg in line.split("·"))
+        for line in lines
+    )
+    return footer and not any(_PERMISSION_MARKER_RE.search(line) or _TOOL_CALL_RE.search(line) for line in lines)
+
+
+# Claude Code's warnings on an rm whose target it cannot resolve (2.1.339
+# strings): the box asks for explicit approval and permission rules cannot
+# auto-allow it.
+_CLI_DANGEROUS_RM_RE = re.compile(
+    r"(?:Dangerous rm(?:dir)? operation\b|This shell -c script runs rm and could not be checked)")
 
 
 def classify_prompt_text(text: str, *, workspace: str, protected_branches: frozenset[str] | None = None) -> Verdict:
@@ -2214,18 +2281,26 @@ def classify_prompt_text(text: str, *, workspace: str, protected_branches: froze
     it were a command, tool-call wrappers like ``Bash(rm -rf x)`` are
     unwrapped, and the most severe level wins. Lines that are prose simply
     come out "normal". Parseability only reflects lines that parsed as shell.
+
+    A pure option menu (_is_pure_question_menu) names paths in prose, so its
+    path-only hits are dropped; a command-shaped hit in it still counts.
     """
     acc = _Acc()
     ctx = _ctx(workspace, workspace, protected_branches)
-    for raw_line in (text or "").splitlines():
-        line = raw_line.strip().strip(_BOX_CHARS).strip()
-        if not line:
+    lines = [_ROW_NUMBER_RE.sub("", raw.strip().strip(_BOX_CHARS).strip()) for raw in (text or "").splitlines()]
+    menu = _is_pure_question_menu(lines)
+    for line in lines:
+        if not line or _is_key_hint_line(line):
             continue
+        if _CLI_DANGEROUS_RM_RE.match(line):
+            # Claude Code's own warning that it cannot tell what this rm removes.
+            # The command it is about may have scrolled out of the prompt text.
+            acc.hit("high", "rm-unresolved-target", "the CLI warns it cannot tell what this rm would remove")
         if line.startswith("$ "):
             line = line[2:]
         # A bare path line ("Read file\n  ~/.ssh/id_rsa") is not a command
         # argument, so screen every path-looking word directly as well.
-        for word in re.split(r"[\s()'\"`,]+", line):
+        for word in ([] if menu else re.split(r"[\s()'\"`,]+", line)):
             for cand in _arg_paths(word):
                 path = _resolve(cand, ctx)
                 if path:
@@ -2239,12 +2314,15 @@ def classify_prompt_text(text: str, *, workspace: str, protected_branches: froze
                 # Prose with apostrophes ("don't ask again"): retry without quotes.
                 sub = _Acc()
                 _classify_script(re.sub(r"[\"'`]", " ", cand), _Ctx(ctx.cwd, ctx.workspace, ctx.home, env_home=ctx.env_home, protected=ctx.protected), sub)
+            dropped = _PATH_RULES if menu else set()
             for rule, reason in zip(sub.rules, sub.reasons):
-                if rule != "unbalanced-quotes" and rule not in acc.rules:
+                if rule != "unbalanced-quotes" and rule not in acc.rules and rule not in dropped:
                     acc.rules.append(rule)
                     acc.reasons.append(reason)
-            if LEVEL_ORDER[sub.level] > LEVEL_ORDER[acc.level]:
-                acc.level = sub.level
+            level = sub.level if not menu else max(
+                (lv for rule, lv in sub.levels.items() if rule not in dropped), key=LEVEL_ORDER.get, default="normal")
+            if LEVEL_ORDER[level] > LEVEL_ORDER[acc.level]:
+                acc.level = level
             if not sub.parseable and set(sub.rules) - {"unbalanced-quotes"}:
                 acc.parseable = False
     return acc.verdict()

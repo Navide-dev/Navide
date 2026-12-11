@@ -150,6 +150,59 @@ def test_view_is_rebuilt_so_a_removed_skill_does_not_linger(tmp_path: Path) -> N
     assert list((tmp_path / "view").iterdir()) == []
 
 
+def test_concurrent_view_rebuilds_do_not_trip_over_each_others_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Panes starting together rebuild the same view on different threads. Both
+    # stage it through one shared ".<name>.old" backup, so without a lock one
+    # thread deletes or moves the backup out from under the other, and a pane
+    # prints "[mcp] navide skills not wired: ... .claude.old".
+    import threading
+
+    _skill(tmp_path / "managed", "alpha")
+    wiring = SkillsWiring(flag="--skills-dir")
+    view_root = tmp_path / "view"
+    assert _view(tmp_path, wiring, agent_key="kimi") is not None
+
+    first_paused = threading.Event()
+    second_done = threading.Event()
+    real_replace = os.replace
+
+    def replace(src: Any, dst: Any) -> None:
+        real_replace(src, dst)
+        # Hold the first rebuild right after it parked the live view in the
+        # backup — the step the second rebuild then removes from under it.
+        if threading.current_thread().name == "first" and Path(src) == view_root:
+            first_paused.set()
+            second_done.wait(timeout=1.0)
+
+    monkeypatch.setattr(skills_wiring.os, "replace", replace)
+    errors: dict[str, list[str]] = {"first": [], "second": []}
+
+    def rebuild(name: str) -> None:
+        skills_wiring.prepare_view(
+            "kimi", wiring,
+            store=_Store(tmp_path / "managed"),
+            native_root=tmp_path / "native",
+            view_root=view_root,
+            errors=errors[name],
+        )
+        if name == "second":
+            second_done.set()
+
+    first = threading.Thread(target=rebuild, args=("first",), name="first")
+    second = threading.Thread(target=rebuild, args=("second",), name="second")
+    first.start()
+    assert first_paused.wait(timeout=5.0)
+    second.start()
+    first.join(timeout=10.0)
+    second.join(timeout=10.0)
+
+    assert errors == {"first": [], "second": []}
+    assert sorted(entry.name for entry in view_root.iterdir()) == ["alpha"]
+    assert not (tmp_path / ".view.old").exists()
+
+
 def test_wire_command_is_idempotent_and_preserves_shell_wrapper(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

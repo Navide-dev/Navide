@@ -4132,9 +4132,8 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
       expect(manager.getBackendActivation('acme.demo', '1.0.0')).toEqual(backend)
       expect(new PluginCapabilityGrantStore(root).get('acme.demo', '1.0.0')).toEqual(grant)
       expect(active.get('acme.demo')?.artifactDigest).toBe(original.digest)
-      await expect(commit(null, args)).rejects.toThrow(/no prepared install/)
+      // The prepared package survives the failed commit: the retry needs no new prepare.
       failVerification = false
-      await prepare(null, { namespace: 'acme', name: 'demo', version: '1.0.1' })
       await expect(commit(null, args)).resolves.toMatchObject({ id: 'acme.demo' })
     } finally {
       release?.()

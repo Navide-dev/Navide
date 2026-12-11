@@ -101,6 +101,25 @@ describe('CommanderSwapDialog', () => {
     const { wrapper } = await openSwap(undefined)
     await wrapper.find('[data-agent="claude"]').trigger('click')
     expect(wrapper.find('[data-testid="commander-swap-submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="commander-swap-unchanged"]').text()).toBe(t('commander.swap.unchanged-note'))
+  })
+
+  it('marks the CLI and the account in use now', async () => {
+    const { wrapper } = await openSwap(undefined, undefined, { ...PREVIEW, current: { agent_key: 'claude', account_id: 'acct-work', model: '' } })
+    const current = wrapper.find('[data-agent="claude"]')
+    expect(current.attributes('data-current')).toBeDefined()
+    expect(current.find('.cs-current').text()).toBe(t('commander.swap.current-tag'))
+    expect(wrapper.find('[data-agent="codex"]').attributes('data-current')).toBeUndefined()
+    // Another CLI is picked by default: no reason shown yet.
+    expect(wrapper.find('[data-testid="commander-swap-unchanged"]').exists()).toBe(false)
+    await current.trigger('click')
+    const options = wrapper.findAll('[data-testid="commander-swap-account"] option').map((o) => o.text())
+    expect(options).toEqual([t('commander.swap.account-live'), t('commander.swap.account-current', { name: 'Work' })])
+    await wrapper.find('[data-testid="commander-swap-account"]').setValue('acct-work')
+    expect(wrapper.find('[data-testid="commander-swap-unchanged"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="commander-swap-account"]').setValue('')
+    expect(wrapper.find('[data-testid="commander-swap-unchanged"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="commander-swap-submit"]').attributes('disabled')).toBeUndefined()
   })
 
   it('switches the commander\'s own pane in place by default', async () => {

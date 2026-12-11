@@ -558,7 +558,40 @@
       "exited": "agent 已停止（退出码 {code}）。",
       "placeholder": "给 agent 发消息。Enter 发送，Shift+Enter 换行。",
       "send": "发送",
-      "cancel": "取消本轮"
+      "cancel": "取消本轮",
+      "resumed": "已接回之前的对话。",
+      "resume-unsupported": "这个 agent 无法接回之前的对话，已改开新的对话。",
+      "resume-failed": "无法接回之前的对话，已改开新的对话。",
+      "reconnect": "接回",
+      "guard-denied": "{why}，已拦下",
+      "guard-ask": "{why}，请确认后再决定",
+      "guard-file": "{why}（{file}）",
+      "guard-why": {
+        "secret": "这个操作会读取密钥或密码",
+        "cloud": "这个操作会删除云端资源",
+        "system": "这个操作会改动系统或磁盘",
+        "delete": "这个操作会删除文件",
+        "discard": "这个操作会丢掉还没保存的改动",
+        "push": "这个操作会推送代码",
+        "publish": "这个操作会发布软件包",
+        "run-download": "这个操作会运行从网上下载的程序",
+        "upload": "这个操作会把文件传到外部",
+        "settings": "这个操作会改动工具或自动化设置",
+        "unclear": "看不出这个操作会做什么",
+        "risky": "这个操作有风险"
+      },
+      "plan": "计划",
+      "mode": "模式：{mode}",
+      "mode-changed": "切换为{mode}",
+      "file-changed": "已改",
+      "file-changing": "正在改",
+      "file-failed": "没改成",
+      "file-new": "新文件",
+      "diff-more": "再显示 {count} 行",
+      "status-pending": "尚未开始",
+      "status-in-progress": "进行中",
+      "status-completed": "完成",
+      "status-failed": "失败"
     },
     "opened-by": "由「{parent}」打开",
     "git": {
@@ -620,6 +653,10 @@
       "backend-unavailable": "后端无法使用 — 重新启动前暂停输入。",
       "session-resumed": "后端重启后已接回 {count} 个工作阶段",
       "session-resume-failed": "后端重启后有 {count} 个工作阶段无法接回 — 可用“重建”重试",
+      "spawn-retrying": "正在重新启动（第 {attempt}/{max} 次）…",
+      "spawn-failed-title": "CLI 没有启动",
+      "spawn-failed-body": "电脑当前负载较高，自动重试 3 次后仍未启动。",
+      "spawn-restart": "重新启动",
       "option-select-hint": "此 CLI 接管了鼠标 — 按住 {key} 再拖曳即可划选文字",
       "continue": "↻ 继续",
       "continue-tooltip": "这个工作阶段是恢复回来的，正停在提示字符等待 — 送出“继续”让它接续未完成的工作",
@@ -686,12 +723,6 @@
       "location-tab": "标签页：{name}",
       "location-workspace": "工作区：{name}",
       "loop-tooltip": "Loop — 将设置的 Loop 提示词送入此分格",
-      "more-menu": {
-        "label": "更多分格控件",
-        "loop": "开始 Loop",
-        "readback": "朗读",
-        "mute": "通知已静音"
-      },
       "skill-cast-failed": "无法将技能“{name}”送入此分格",
       "skill-cast-busy": "Loop 正在送出下一则提示词 — 请稍后再施放“{name}”",
       "loop-start-failed": "无法在此分格以“{name}”启动 Loop",
@@ -789,32 +820,30 @@
       "reload": "从 CLI 的记录重新加载对话",
       "load-older": "显示更早的回复",
       "unavailable": {
-        "no-session": "这个分格还没有 Navide 读得到的对话，只会显示接下来的回复；完整历史请切回终端。",
-        "file-missing": "找不到这段对话的记录文件，只会显示此窗口打开后的回复；完整历史请切回终端。",
-        "failed": "读不到这个 CLI 的记录，只会显示此窗口打开后的回复；可点 ↻ 重试，或切回终端查看完整历史。"
+        "no-session": "这个分格还没有 Navide 读得到的对话，只会显示接下来的回复。",
+        "file-missing": "找不到这段对话的记录文件，只会显示此窗口打开后的回复。",
+        "failed": "读不到这个 CLI 的记录，只会显示此窗口打开后的回复；可点 ↻ 重试。"
       },
       "copy": "复制",
       "copied": "已复制",
       "you": "你",
       "open-path": "点击打开",
-      "truncated": "…（内容过长已截断，完整内容请切回终端）",
+      "truncated": "…（内容过长，这里只显示前 10 万字）",
       "full": {
         "truncated": "…（内容过长，先显示前 10 万字）",
         "show": "显示全文",
         "loading": "正在读取全文…",
-        "failed": "读不到全文；可再点一次重试，或切回终端查看。",
+        "failed": "读不到全文；可再点一次重试。",
         "rendering": "正在显示全文…（{done}/{total}）"
       },
       "interrupt": {
-        "running": "运行中…",
-        "hint": "Esc 中断",
         "stop": "中断",
         "stop-title": "中断 agent，与侧栏的 STOP 相同"
       },
       "input": {
-        "placeholder": "输入要给 CLI 的内容：Enter 发送，⇧↩ 换行",
-        "placeholder-files-commands": "输入要给 CLI 的内容：{'@'} 引用文件，/ 指令，Enter 发送，⇧↩ 换行",
-        "placeholder-commands": "输入要给 CLI 的内容：/ 指令，Enter 发送，⇧↩ 换行",
+        "placeholder": "输入要给 CLI 的内容：Enter 发送，Shift+Enter 换行",
+        "placeholder-files-commands": "输入要给 CLI 的内容：{'@'} 引用文件，/ 指令，Enter 发送，Shift+Enter 换行",
+        "placeholder-commands": "输入要给 CLI 的内容：/ 指令，Enter 发送，Shift+Enter 换行",
         "label": "给 CLI 的输入",
         "closed": "这个窗格的 CLI 已结束，无法输入。"
       },
@@ -826,18 +855,17 @@
         "send-text": "发送",
         "yes": "是",
         "no": "否",
-        "raw": "Navide 读不出这个提示的选项，下面是 Terminal 画面上的原文。你按的键照样会发给 CLI。"
+        "raw": "用键盘回答，例如 ↑ ↓ 和 Enter。"
       },
       "live": {
         "title": "实时画面",
         "keys-hint": "点一下即可像在终端一样用方向键和 Enter 操作",
-        "open": "显示实时画面",
         "expand": "显示整个画面",
         "collapse": "缩小",
         "dismiss": "收起，画面有变化时再显示"
       },
       "steps": {
-        "dropped": "这个回合较早的步骤已省略，以免画面过重。Terminal 有完整内容。",
+        "dropped": "这个回合较早的步骤已省略，以免画面过重。",
         "show-earlier": "显示较早的步骤（{count}）",
         "tool": "工具",
         "input": "参数",
@@ -848,7 +876,7 @@
         "no-output": "没有输出",
         "show-all": "显示全部",
         "show-less": "收起",
-        "cut": "…（到此截断，完整内容请看 Terminal）",
+        "cut": "…（到此截断）",
         "running": "执行中…",
         "image": "附图",
         "summary": {
@@ -868,6 +896,24 @@
         "resumed-at": "{time} 恢复",
         "continue": "继续",
         "continued": "已继续"
+      },
+      "progress": {
+        "title": "进行中"
+      },
+      "model": {
+        "default": "默认模型",
+        "switching": "切换中…",
+        "title": "切换模型",
+        "wait": "等这一轮结束再切换",
+        "used": "这个工作区用过的模型",
+        "none": "还没有用过的模型",
+        "other": "输入其他模型名称后按 Enter",
+        "effort": "推理强度",
+        "effort-default": "不变",
+        "effort-restart": "更改强度会重新启动分格，对话会接着进行。",
+        "error": "没有切换到 {model}",
+        "error-busy": "分格正在忙，等这一轮结束再切换",
+        "error-unsupported": "这个 CLI 不能用 {model}"
       }
     },
     "routing": {
@@ -2356,6 +2402,7 @@
       "language-beta-hint": "机器翻译，尚待母语者审阅。",
       "language-hint": "语言是用户层级的偏好设置，对所有工作区生效。",
       "language-display": "界面语言",
+      "language-system": "跟随系统",
       "ui-scale": "界面缩放",
       "ui-scale-hint": "整体放大或缩小界面——文字、图标与间距——并应用到所有窗口。与终端、编辑器的字级无关，那两者仍各自使用 ⌘= / ⌘- 快捷键。",
       "restore-windows": "还原窗口",
@@ -8076,7 +8123,7 @@
       "delete-confirm": "确定删除此账号？",
       "cli": {
         "title": "CLI 账号",
-        "hint": "按“登录”或“＋ 添加账号”会开一个暂时的登录分格，在浏览器授权后自动关闭。“切换到此账号”会把这个 CLI 的当前登录换成该账号，新开的分格就用它。若有分格正在用当前的登录运行，Navide 会先询问，同意后把它们重启到新账号并接回原来的对话。",
+        "hint": "按“登录”或“＋ 添加账号”会开一个暂时的登录分格，在浏览器授权后自动关闭。“切换到此账号”会把这个 CLI 的当前登录换成该账号，新开的分格就用它。正在运行的分格会等这一轮做完，再重启到新账号并接回原来的对话。",
         "hint-detail": "所有账号共用你的家目录，session 与历史互通；切换时就地替换保存的凭据，登录也不会动到使用中的账号。",
         "hint-more": "详细说明",
         "login-no-workspace": "请先打开工作区 — 登录需要启动暂时的登录分格。",
@@ -8638,6 +8685,7 @@
     "backend-pill-title-no-url": "后端：{state}",
     "backend-popover-title": "后端",
     "backend-working": "处理中…",
+    "processing": "处理中…",
     "backend-restart": "重新启动",
     "backend-start": "启动",
     "backend-stop": "停止",
@@ -9393,10 +9441,6 @@
     "panes-running": "有 {count} 个运行中的 CLI 分格正在使用此账号，请先关闭再切换。",
     "live-changed": "这则通知之后，登录中的 {agent} 账号已经变了，所以没有切换任何账号。请到“设置 → 账号”确认。",
     "switch-rate-limited": "账号切换过于频繁，请于 {seconds} 秒后再试。",
-    "switch-restart-confirm-title": "重启运行中的分格",
-    "switch-restart-confirm-body": "切换账号将重启 {count} 个运行中的 {agent} 分格，继续？",
-    "switch-restart-confirm-confirm": "切换并重启",
-    "switch-restart-confirm-cancel": "取消",
     "switch-restart-partial": "账号切换后有 {failed}/{total} 个分格未能重启，详情请见记录。",
     "switch-interrupted": "切换账号时，窗格「{pane}」正在进行的那一轮被中断了；已换到 {account} 并接回原来的对话。",
     "needs-login": "这个账号未登录，正在打开登录流程。",
@@ -13660,6 +13704,9 @@
       "account": "账号",
       "account-live": "当前登录的账号",
       "account-note": "只有 Claude Code 能让单个分格改用其他账号；其他 CLI 使用当前登录的账号。",
+      "current-tag": "当前",
+      "account-current": "{name}（当前）",
+      "unchanged-note": "这是当前使用中的 CLI 和账号。请改选其他 CLI 或账号再切换。",
       "carry": "会带过去",
       "carry-name": "名称和职责",
       "carry-memory": "长期记忆 {count} 行",
@@ -14077,5 +14124,15 @@
       "unknown-cli": "没有这个 CLI",
       "generic": "切换没有完成"
     }
+  },
+  "update-restart": {
+    "continue": "Navide 已更新并重新启动，请接着刚才的工作继续。",
+    "title": "Navide 已更新",
+    "panes-back": "已接回 {back}/{total} 个分格",
+    "problem": "{name}：{reason}",
+    "reason-manual": "需要手动打开",
+    "reason-fresh": "原本的对话接不回来",
+    "reason-failed-detail": "接回失败：{detail}",
+    "reason-failed": "接回失败"
   }
 }

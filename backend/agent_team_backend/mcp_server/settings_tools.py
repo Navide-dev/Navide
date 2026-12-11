@@ -64,8 +64,8 @@ async def _view(spec: reg.Spec) -> dict[str, Any]:
 async def settings_list(ctx: Context, category: str = "", tier: str = "", query: str = "") -> dict[str, Any]:
     """List the Navide settings an agent can see, with value, default and tier.
 
-    Filters: `category` (resources, plugin-limits, scheduler, channels,
-    pipelines, messages, security, permissions, trust, credentials), `tier`
+    Filters: `category` (appearance, resources, plugin-limits, scheduler,
+    channels, pipelines, messages, security, permissions, trust, credentials), `tier`
     (a, b or c) and `query` (words in the key, title or description).
 
     Tier a settings only affect the user's own experience: settings_set

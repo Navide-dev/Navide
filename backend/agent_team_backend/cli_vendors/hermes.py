@@ -262,6 +262,9 @@ def hermes_home() -> Path:
 
 class HermesLogReader(LogReader):
     vendor: str = "hermes"
+    #: seen_keys that make parse_activity read the store from its first row
+    #: (a fresh set skips what is there as history): rich.history's read.
+    history_seed_keys: frozenset[str] = frozenset({_ACTIVITY_PREFIX + "0"})
     #: Token events are counter growth, not per-call usage: no turns to cut.
     turns_method: str = "unsupported"
 

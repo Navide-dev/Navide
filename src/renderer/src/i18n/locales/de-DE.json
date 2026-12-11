@@ -558,7 +558,40 @@
       "exited": "Der Agent wurde beendet (Exit-Code {code}).",
       "placeholder": "Nachricht an den Agent. Enter zum Senden, Shift+Enter für eine neue Zeile.",
       "send": "Senden",
-      "cancel": "Runde abbrechen"
+      "cancel": "Runde abbrechen",
+      "resumed": "Die frühere Unterhaltung wurde fortgesetzt.",
+      "resume-unsupported": "Dieser Agent kann frühere Unterhaltungen nicht wieder öffnen, daher wurde eine neue begonnen.",
+      "resume-failed": "Die frühere Unterhaltung ließ sich nicht wieder öffnen, daher wurde eine neue begonnen.",
+      "reconnect": "Erneut verbinden",
+      "guard-denied": "{why}. Blockiert.",
+      "guard-ask": "{why}. Prüfen Sie das, bevor Sie entscheiden.",
+      "guard-file": "{why} ({file})",
+      "guard-why": {
+        "secret": "Das würde einen Schlüssel oder ein Passwort lesen",
+        "cloud": "Das würde Cloud-Ressourcen löschen",
+        "system": "Das würde das System oder einen Datenträger ändern",
+        "delete": "Das würde Dateien löschen",
+        "discard": "Das würde ungespeicherte Änderungen verwerfen",
+        "push": "Das würde Code pushen",
+        "publish": "Das würde ein Paket veröffentlichen",
+        "run-download": "Das würde ein aus dem Internet geladenes Programm ausführen",
+        "upload": "Das würde Dateien nach außen senden",
+        "settings": "Das würde Tool- oder Automatisierungseinstellungen ändern",
+        "unclear": "Es ist unklar, was das tun würde",
+        "risky": "Diese Aktion ist riskant"
+      },
+      "plan": "Plan",
+      "mode": "Modus: {mode}",
+      "mode-changed": "Gewechselt zu {mode}",
+      "file-changed": "Geändert",
+      "file-changing": "Wird geändert",
+      "file-failed": "Nicht geändert",
+      "file-new": "neue Datei",
+      "diff-more": "{count} weitere Zeilen anzeigen",
+      "status-pending": "Nicht begonnen",
+      "status-in-progress": "Läuft",
+      "status-completed": "Erledigt",
+      "status-failed": "Fehlgeschlagen"
     },
     "opened-by": "Geöffnet von {parent}",
     "git": {
@@ -620,6 +653,10 @@
       "backend-unavailable": "Backend nicht verfügbar – die Eingabe ist pausiert, bis es neu gestartet wird.",
       "session-resumed": "{count} Session nach dem Backend-Neustart fortgesetzt | {count} Sessions nach dem Backend-Neustart fortgesetzt",
       "session-resume-failed": "{count} Session konnte nach dem Backend-Neustart nicht fortgesetzt werden – verwenden Sie „Neu aufbauen“ für einen erneuten Versuch | {count} Sessions konnten nach dem Backend-Neustart nicht fortgesetzt werden – verwenden Sie „Neu aufbauen“ für einen erneuten Versuch",
+      "spawn-retrying": "Wird neu gestartet (Versuch {attempt} von {max}) …",
+      "spawn-failed-title": "Die CLI wurde nicht gestartet",
+      "spawn-failed-body": "Der Computer ist gerade stark ausgelastet; die CLI ist auch nach 3 Versuchen nicht gestartet.",
+      "spawn-restart": "Neu starten",
       "option-select-hint": "Diese CLI fängt die Maus ab – halten Sie beim Ziehen {key} gedrückt, um Text auszuwählen",
       "continue": "↻ Fortfahren",
       "continue-tooltip": "Diese Session wurde wiederhergestellt und wartet an der Eingabeaufforderung – senden Sie „continue“, um die Arbeit wieder aufzunehmen",
@@ -686,12 +723,6 @@
       "location-tab": "Tab: {name}",
       "location-workspace": "Projekt: {name}",
       "loop-tooltip": "Loop – den konfigurierten Loop-Prompt an diesen Bereich senden",
-      "more-menu": {
-        "label": "Weitere Bereichssteuerungen",
-        "loop": "Loop starten",
-        "readback": "Vorlesen",
-        "mute": "Benachrichtigungen stumm"
-      },
       "skill-cast-failed": "Der Skill „{name}“ konnte nicht an diesen Bereich gesendet werden",
       "skill-cast-busy": "Der Loop sendet gerade seinen nächsten Prompt – lösen Sie „{name}“ gleich erneut aus",
       "loop-start-failed": "Der Loop mit „{name}“ konnte in diesem Bereich nicht gestartet werden",
@@ -789,32 +820,30 @@
       "reload": "Unterhaltung aus dem Protokoll der CLI neu laden",
       "load-older": "Frühere Antworten anzeigen",
       "unavailable": {
-        "no-session": "Für diesen Bereich gibt es noch keine Sitzung, die Navide lesen kann; hier erscheinen nur Antworten ab jetzt. Den vollständigen Verlauf siehst du im Terminal.",
-        "file-missing": "Die Protokolldatei dieser Sitzung wurde nicht gefunden; hier erscheinen nur Antworten, seit dieses Fenster geöffnet wurde. Den vollständigen Verlauf siehst du im Terminal.",
-        "failed": "Das Protokoll dieser CLI ließ sich nicht lesen; hier erscheinen nur Antworten, seit dieses Fenster geöffnet wurde. Versuche es mit ↻ erneut oder wechsle zum Terminal."
+        "no-session": "Für diesen Bereich gibt es noch keine Sitzung, die Navide lesen kann; hier erscheinen nur Antworten ab jetzt.",
+        "file-missing": "Die Protokolldatei dieser Sitzung wurde nicht gefunden; hier erscheinen nur Antworten, seit dieses Fenster geöffnet wurde.",
+        "failed": "Das Protokoll dieser CLI ließ sich nicht lesen; hier erscheinen nur Antworten, seit dieses Fenster geöffnet wurde. Versuche es mit ↻ erneut."
       },
       "copy": "Kopieren",
       "copied": "Kopiert",
       "you": "Du",
       "open-path": "Zum Öffnen klicken",
-      "truncated": "…(hier gekürzt – die vollständige Antwort siehst du im Terminal)",
+      "truncated": "… (zu lang – die ersten 100.000 Zeichen werden angezeigt)",
       "full": {
         "truncated": "… (zu lang – die ersten 100.000 Zeichen werden angezeigt)",
         "show": "Vollständige Antwort anzeigen",
         "loading": "Vollständige Antwort wird geladen…",
-        "failed": "Die vollständige Antwort konnte nicht geladen werden. Erneut versuchen oder im Terminal ansehen.",
+        "failed": "Die vollständige Antwort konnte nicht geladen werden. Versuche es erneut.",
         "rendering": "Vollständige Antwort wird angezeigt… ({done}/{total})"
       },
       "interrupt": {
-        "running": "Läuft…",
-        "hint": "Esc zum Unterbrechen",
         "stop": "Stopp",
         "stop-title": "Agent unterbrechen – wie STOP in der Seitenleiste"
       },
       "input": {
-        "placeholder": "Nachricht an die CLI – Enter sendet, ⇧↩ fügt eine Zeile ein",
-        "placeholder-files-commands": "Nachricht an die CLI – {'@'} für Dateien, / für Befehle, Enter sendet, ⇧↩ fügt eine Zeile ein",
-        "placeholder-commands": "Nachricht an die CLI – / für Befehle, Enter sendet, ⇧↩ fügt eine Zeile ein",
+        "placeholder": "Nachricht an die CLI – Enter sendet, Shift+Enter fügt eine Zeile ein",
+        "placeholder-files-commands": "Nachricht an die CLI – {'@'} für Dateien, / für Befehle, Enter sendet, Shift+Enter fügt eine Zeile ein",
+        "placeholder-commands": "Nachricht an die CLI – / für Befehle, Enter sendet, Shift+Enter fügt eine Zeile ein",
         "label": "Eingabe für die CLI",
         "closed": "Die CLI dieses Bereichs wurde beendet; Eingaben sind nicht möglich."
       },
@@ -826,18 +855,17 @@
         "send-text": "Senden",
         "yes": "Ja",
         "no": "Nein",
-        "raw": "Navide konnte diese Abfrage nicht als Optionen lesen, deshalb steht sie hier so wie im Terminal. Deine Tasten gehen weiterhin an die CLI."
+        "raw": "Mit der Tastatur antworten, etwa mit ↑ ↓ und Enter."
       },
       "live": {
         "title": "Live-Bildschirm",
         "keys-hint": "Anklicken, um wie im Terminal Pfeiltasten und Enter zu verwenden",
-        "open": "Live-Bildschirm zeigen",
         "expand": "Ganzen Bildschirm zeigen",
         "collapse": "Weniger zeigen",
         "dismiss": "Ausblenden, bis sich der Bildschirm ändert"
       },
       "steps": {
-        "dropped": "Frühere Schritte dieses Durchgangs sind hier ausgelassen, damit die Ansicht schlank bleibt. Terminal enthält alle.",
+        "dropped": "Frühere Schritte dieses Durchgangs sind hier ausgelassen, damit die Ansicht schlank bleibt.",
         "show-earlier": "Frühere Schritte anzeigen ({count})",
         "tool": "Werkzeug",
         "input": "Eingabe",
@@ -848,7 +876,7 @@
         "no-output": "Keine Ausgabe",
         "show-all": "Alles anzeigen",
         "show-less": "Weniger anzeigen",
-        "cut": "…(hier gekürzt — Terminal enthält den vollständigen Text)",
+        "cut": "…(hier gekürzt)",
         "running": "Läuft…",
         "image": "Angehängtes Bild",
         "summary": {
@@ -868,6 +896,24 @@
         "resumed-at": "Fortgesetzt um {time}",
         "continue": "Weiter",
         "continued": "Weitergeführt"
+      },
+      "progress": {
+        "title": "In Arbeit"
+      },
+      "model": {
+        "default": "Standardmodell",
+        "switching": "Wird gewechselt…",
+        "title": "Modell wechseln",
+        "wait": "Zum Wechseln das Ende dieser Runde abwarten",
+        "used": "In diesem Arbeitsbereich verwendete Modelle",
+        "none": "Noch keine Modelle verwendet",
+        "other": "Anderen Modellnamen eingeben, dann Enter",
+        "effort": "Denkaufwand",
+        "effort-default": "Unverändert",
+        "effort-restart": "Ein anderer Denkaufwand startet den Bereich neu; das Gespräch geht weiter.",
+        "error": "Nicht zu {model} gewechselt",
+        "error-busy": "Der Bereich arbeitet noch; nach dieser Runde wechseln",
+        "error-unsupported": "Diese CLI kann {model} nicht verwenden"
       }
     },
     "routing": {
@@ -2356,6 +2402,7 @@
       "language-beta-hint": "Maschinell übersetzt. Prüfung durch Muttersprachler steht noch aus.",
       "language-hint": "Die Sprache ist eine Benutzereinstellung, die für alle Arbeitsbereiche gilt.",
       "language-display": "Anzeigesprache",
+      "language-system": "Wie System",
       "ui-scale": "Oberflächenskalierung",
       "ui-scale-hint": "Die gesamte Oberfläche – Text, Symbole und Abstände – in jedem Fenster skalieren. Unabhängig von den Schriftgrößen in Terminal und Editor, die ihre eigenen Tastenkombinationen ⌘= / ⌘- behalten.",
       "restore-windows": "Fenster wiederherstellen",
@@ -8076,7 +8123,7 @@
       "delete-confirm": "Dieses Konto löschen?",
       "cli": {
         "title": "CLI-Konten",
-        "hint": "Klicken Sie auf „Anmelden“ oder „+ Neues Konto“, um einen temporären Anmeldebereich zu öffnen; er schließt sich, sobald Sie im Browser autorisiert haben. „Zu diesem Konto wechseln“ stellt die aktuelle Anmeldung dieser CLI auf das Konto um, und neue Bereiche verwenden es. Laufen Bereiche mit der aktuellen Anmeldung, fragt Navide zuerst und startet sie dann mit dem neuen Konto neu, wobei ihre Gespräche fortgesetzt werden.",
+        "hint": "Klicken Sie auf „Anmelden“ oder „+ Neues Konto“, um einen temporären Anmeldebereich zu öffnen; er schließt sich, sobald Sie im Browser autorisiert haben. „Zu diesem Konto wechseln“ stellt die aktuelle Anmeldung dieser CLI auf das Konto um, und neue Bereiche verwenden es. Laufende Bereiche werden nach ihrem aktuellen Durchlauf mit dem neuen Konto neu gestartet, wobei ihre Gespräche fortgesetzt werden.",
         "hint-detail": "Alle Konten teilen sich Ihr Home-Verzeichnis, daher bleiben Sessions und Verlauf erhalten; beim Wechseln werden die gespeicherten Anmeldeinformationen direkt ausgetauscht, und eine Anmeldung berührt das aktive Konto nie.",
         "hint-more": "Einzelheiten",
         "login-no-workspace": "Öffnen Sie zuerst einen Arbeitsbereich – die Anmeldung startet einen temporären Anmeldebereich.",
@@ -8638,6 +8685,7 @@
     "backend-pill-title-no-url": "Backend-Status: {state}",
     "backend-popover-title": "Backend",
     "backend-working": "arbeitet …",
+    "processing": "Wird verarbeitet…",
     "backend-restart": "Neu starten",
     "backend-start": "Starten",
     "backend-stop": "Beenden",
@@ -9393,10 +9441,6 @@
     "panes-running": "{count} laufender CLI-Bereich verwendet dieses Konto – schließen Sie ihn vor dem Wechsel. | {count} laufende CLI-Bereiche verwenden dieses Konto – schließen Sie sie vor dem Wechsel.",
     "live-changed": "Das angemeldete {agent}-Konto hat sich nach diesem Hinweis geändert, daher wurde nicht gewechselt. Prüfen Sie „Einstellungen → Konten“.",
     "switch-rate-limited": "Zu viele Kontowechsel – versuchen Sie es in {seconds} s erneut.",
-    "switch-restart-confirm-title": "Laufende Bereiche neu starten",
-    "switch-restart-confirm-body": "Der Kontowechsel startet {count} laufenden {agent}-Bereich neu. Fortfahren? | Der Kontowechsel startet {count} laufende {agent}-Bereiche neu. Fortfahren?",
-    "switch-restart-confirm-confirm": "Wechseln und neu starten",
-    "switch-restart-confirm-cancel": "Abbrechen",
     "switch-restart-partial": "Nach dem Kontowechsel nicht neu gestartete Bereiche: {failed} von {total} – Details im Protokoll.",
     "switch-interrupted": "Der Kontowechsel hat den laufenden Durchgang im Bereich „{pane}“ unterbrochen; er läuft jetzt mit {account} und hat sein Gespräch fortgesetzt.",
     "needs-login": "Dieses Konto ist abgemeldet – eine Anmeldung wird gestartet.",
@@ -13660,6 +13704,9 @@
       "account": "Konto",
       "account-live": "Aktuelle Anmeldung",
       "account-note": "Nur Claude Code kann einen Bereich mit einem anderen Konto ausführen; andere CLIs verwenden ihre aktuelle Anmeldung.",
+      "current-tag": "Aktuell",
+      "account-current": "{name} (aktuell)",
+      "unchanged-note": "Das ist die CLI und das Konto, die gerade verwendet werden. Wähle eine andere CLI oder ein anderes Konto zum Wechseln.",
       "carry": "Kommt mit",
       "carry-name": "Name und Zuständigkeit",
       "carry-memory": "Gedächtnis, {count} Zeilen",
@@ -14077,5 +14124,15 @@
       "unknown-cli": "dieses CLI gibt es nicht",
       "generic": "der Wechsel wurde nicht abgeschlossen"
     }
+  },
+  "update-restart": {
+    "continue": "Navide wurde aktualisiert und neu gestartet. Mach bitte dort weiter, wo du aufgehört hast.",
+    "title": "Navide wurde aktualisiert",
+    "panes-back": "{back}/{total} Bereiche wieder da",
+    "problem": "{name}: {reason}",
+    "reason-manual": "muss von Hand geöffnet werden",
+    "reason-fresh": "das Gespräch ließ sich nicht wieder öffnen",
+    "reason-failed-detail": "konnte nicht starten: {detail}",
+    "reason-failed": "konnte nicht starten"
   }
 }

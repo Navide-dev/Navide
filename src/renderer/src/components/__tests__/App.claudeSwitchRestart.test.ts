@@ -23,7 +23,23 @@ describe('claude switch restart in App.vue', () => {
     expect(body).toContain('announceSwitchInterrupted(agentKey, newPaneId, previousPaneId)')
     // A deferred (unattended) restart goes through the same helper, which
     // keeps a claude pane's scrollback (lib/accountSwitchRestart).
-    expect(body).toContain('await restartPaneForAccountSwitch(p.id, agentKey, {')
+    expect(body).toContain('await restartPaneForAccountSwitch(paneId, agentKey, {')
+  })
+
+  it('a clicked switch queues a working pane until its turn ends, as an unattended one does; a pane at the limit restarts at once', () => {
+    // 12-11: the click path restarted 33 panes at once and cut running turns off.
+    const body = fn('restartAgentPanes')
+    expect(body).not.toContain('if (opts?.unattended)')
+    expect(body).toContain('batch.filter((pane) => accountSwitchBusy(pane.id) && !limitDeps.atLimit(pane.id))')
+  })
+
+  it('brings switched panes back a few at a time, the deferred ones too', () => {
+    // 12-11: 33 at once left the account dialogs they raised unanswered.
+    const body = fn('restartAgentPanes')
+    expect(body.split('await waitForSwitchRestartSlot(switchRestartSlotDeps)').length - 1).toBe(2)
+    expect(body.split('rebuild: trackSwitchRestart(').length - 1).toBe(2)
+    const settling = fn('switchRestartsSettling')
+    expect(settling).toContain('!ref?.sessionId || !!pane.accountMismatch || resumeTypingHeld(pane)')
   })
 
   it('a pane the usage limit stopped is told to carry on, its opener is told, and its old banner is not a new hit', () => {

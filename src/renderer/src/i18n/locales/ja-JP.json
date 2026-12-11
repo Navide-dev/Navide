@@ -558,7 +558,40 @@
       "exited": "agent は停止しました（終了コード {code}）。",
       "placeholder": "agent にメッセージを送ります。Enter で送信、Shift+Enter で改行。",
       "send": "送信",
-      "cancel": "このターンを取り消す"
+      "cancel": "このターンを取り消す",
+      "resumed": "前回の会話を再開しました。",
+      "resume-unsupported": "この agent は前回の会話を再開できないため、新しい会話を始めました。",
+      "resume-failed": "前回の会話を再開できなかったため、新しい会話を始めました。",
+      "reconnect": "再接続",
+      "guard-denied": "{why}。ブロックしました",
+      "guard-ask": "{why}。確認してから決めてください",
+      "guard-file": "{why}（{file}）",
+      "guard-why": {
+        "secret": "この操作は鍵やパスワードを読み取ります",
+        "cloud": "この操作はクラウドのリソースを削除します",
+        "system": "この操作はシステムやディスクを変更します",
+        "delete": "この操作はファイルを削除します",
+        "discard": "この操作は保存していない変更を破棄します",
+        "push": "この操作はコードをプッシュします",
+        "publish": "この操作はパッケージを公開します",
+        "run-download": "この操作はダウンロードしたプログラムを実行します",
+        "upload": "この操作はファイルを外部に送信します",
+        "settings": "この操作はツールや自動化の設定を変更します",
+        "unclear": "この操作が何をするのか判断できません",
+        "risky": "この操作は危険です"
+      },
+      "plan": "計画",
+      "mode": "モード：{mode}",
+      "mode-changed": "{mode}に切り替えました",
+      "file-changed": "変更済み",
+      "file-changing": "変更中",
+      "file-failed": "変更できませんでした",
+      "file-new": "新規ファイル",
+      "diff-more": "さらに {count} 行を表示",
+      "status-pending": "未着手",
+      "status-in-progress": "進行中",
+      "status-completed": "完了",
+      "status-failed": "失敗"
     },
     "opened-by": "「{parent}」が開いた",
     "git": {
@@ -620,6 +653,10 @@
       "backend-unavailable": "バックエンドを利用できません。再起動するまで入力は一時停止されます。",
       "session-resumed": "バックエンドの再起動後、{count} 件のセッションを再開しました",
       "session-resume-failed": "バックエンドの再起動後、{count} 件のセッションを再開できませんでした。「再構築」で再試行してください",
+      "spawn-retrying": "再起動しています（{attempt}/{max} 回目）…",
+      "spawn-failed-title": "CLI が起動しませんでした",
+      "spawn-failed-body": "コンピューターの負荷が高く、3 回再試行しても起動しませんでした。",
+      "spawn-restart": "再起動",
       "option-select-hint": "この CLI はマウス入力を処理します。{key} を押しながらドラッグするとテキストを選択できます",
       "continue": "↻ 続行",
       "continue-tooltip": "このセッションは復元され、プロンプトで待機しています。\"continue\" を送信して作業を再開します",
@@ -686,12 +723,6 @@
       "location-tab": "タブ：{name}",
       "location-workspace": "プロジェクト：{name}",
       "loop-tooltip": "ループ — 設定済みのループ用プロンプトをこのペインに送信します",
-      "more-menu": {
-        "label": "ペインのその他の操作",
-        "loop": "ループを開始",
-        "readback": "読み上げ",
-        "mute": "通知をミュート中"
-      },
       "skill-cast-failed": "スキル「{name}」をこのペインに送信できませんでした",
       "skill-cast-busy": "ループが次のプロンプトを送信中です。少し待ってから「{name}」をもう一度使用してください",
       "loop-start-failed": "「{name}」でこのペインのループを開始できませんでした",
@@ -789,32 +820,30 @@
       "reload": "CLI のログから会話を読み込み直す",
       "load-older": "以前の返答を表示",
       "unavailable": {
-        "no-session": "このペインには Navide が読める会話がまだないため、これからの返答だけを表示します。全履歴はターミナルで見られます。",
-        "file-missing": "この会話のログファイルが見つからないため、このウィンドウを開いてからの返答だけを表示します。全履歴はターミナルで見られます。",
-        "failed": "この CLI のログを読めなかったため、このウィンドウを開いてからの返答だけを表示します。↻ で再試行するか、ターミナルで全履歴を見てください。"
+        "no-session": "このペインには Navide が読める会話がまだないため、これからの返答だけを表示します。",
+        "file-missing": "この会話のログファイルが見つからないため、このウィンドウを開いてからの返答だけを表示します。",
+        "failed": "この CLI のログを読めなかったため、このウィンドウを開いてからの返答だけを表示します。↻ で再試行できます。"
       },
       "copy": "コピー",
       "copied": "コピーしました",
       "you": "あなた",
       "open-path": "クリックで開く",
-      "truncated": "…（長すぎるため省略しました。全文はターミナルに戻すと見られます）",
+      "truncated": "…（長すぎるため、最初の 10 万文字を表示しています）",
       "full": {
         "truncated": "…（長すぎるため、最初の 10 万文字を表示しています）",
         "show": "全文を表示",
         "loading": "全文を読み込み中…",
-        "failed": "全文を読み込めませんでした。もう一度お試しいただくか、ターミナルに切り替えてご確認ください。",
+        "failed": "全文を読み込めませんでした。もう一度お試しください。",
         "rendering": "全文を表示中…（{done}/{total}）"
       },
       "interrupt": {
-        "running": "実行中…",
-        "hint": "Esc で中断",
         "stop": "中断",
         "stop-title": "エージェントを中断します（サイドバーの STOP と同じ）"
       },
       "input": {
-        "placeholder": "CLI へのメッセージ：Enter で送信、⇧↩ で改行",
-        "placeholder-files-commands": "CLI へのメッセージ：{'@'} でファイル参照、/ でコマンド、Enter で送信、⇧↩ で改行",
-        "placeholder-commands": "CLI へのメッセージ：/ でコマンド、Enter で送信、⇧↩ で改行",
+        "placeholder": "CLI へのメッセージ：Enter で送信、Shift+Enter で改行",
+        "placeholder-files-commands": "CLI へのメッセージ：{'@'} でファイル参照、/ でコマンド、Enter で送信、Shift+Enter で改行",
+        "placeholder-commands": "CLI へのメッセージ：/ でコマンド、Enter で送信、Shift+Enter で改行",
         "label": "CLI への入力",
         "closed": "このペインの CLI は終了しているため、入力できません。"
       },
@@ -826,18 +855,17 @@
         "send-text": "送信",
         "yes": "はい",
         "no": "いいえ",
-        "raw": "Navide はこのプロンプトを選択肢として読み取れませんでした。Terminal の表示どおりに示します。キー入力はそのまま CLI に届きます。"
+        "raw": "キーボードで答えてください（↑ ↓ と Enter など）。"
       },
       "live": {
         "title": "ライブ画面",
         "keys-hint": "クリックすると、ターミナルと同じく矢印キーと Enter で操作できます",
-        "open": "ライブ画面を表示",
         "expand": "画面全体を表示",
         "collapse": "縮小",
         "dismiss": "閉じる（画面が変わると再表示）"
       },
       "steps": {
-        "dropped": "このターンの前半のステップは表示を軽くするため省略しました。Terminal にはすべて残っています。",
+        "dropped": "このターンの前半のステップは表示を軽くするため省略しました。",
         "show-earlier": "前のステップを表示（{count}）",
         "tool": "ツール",
         "input": "入力",
@@ -848,7 +876,7 @@
         "no-output": "出力なし",
         "show-all": "すべて表示",
         "show-less": "折りたたむ",
-        "cut": "…（ここで省略 — 全文は Terminal にあります）",
+        "cut": "…（ここで省略）",
         "running": "実行中…",
         "image": "添付画像",
         "summary": {
@@ -868,6 +896,24 @@
         "resumed-at": "{time} に再開",
         "continue": "続ける",
         "continued": "続行済み"
+      },
+      "progress": {
+        "title": "作業中"
+      },
+      "model": {
+        "default": "デフォルトのモデル",
+        "switching": "切り替え中…",
+        "title": "モデルを切り替え",
+        "wait": "このターンが終わってから切り替えてください",
+        "used": "このワークスペースで使ったモデル",
+        "none": "まだ使ったモデルはありません",
+        "other": "他のモデル名を入力して Enter",
+        "effort": "推論の強さ",
+        "effort-default": "変更しない",
+        "effort-restart": "強さを変えるとペインが再起動します。会話はそのまま続きます。",
+        "error": "{model} に切り替えられませんでした",
+        "error-busy": "ペインが作業中です。このターンの後に切り替えてください",
+        "error-unsupported": "この CLI では {model} を使えません"
       }
     },
     "routing": {
@@ -2356,6 +2402,7 @@
       "language-beta-hint": "機械翻訳です。ネイティブによるレビューはまだ行われていません。",
       "language-hint": "言語はユーザー単位の設定で、すべてのワークスペースに適用されます。",
       "language-display": "表示言語",
+      "language-system": "システムに従う",
       "ui-scale": "表示倍率",
       "ui-scale-hint": "すべてのウィンドウで、文字、アイコン、余白を含むインターフェース全体の倍率を変更します。ターミナルとエディターのフォントサイズは個別の設定で、従来どおり ⌘= / ⌘- のショートカットで調整できます。",
       "restore-windows": "ウィンドウの復元",
@@ -8076,7 +8123,7 @@
       "delete-confirm": "このアカウントを削除しますか？",
       "cli": {
         "title": "CLI アカウント",
-        "hint": "「ログイン」または「+ 新しいアカウント」で一時的なログイン用ペインが開き、ブラウザーで認証すると自動で閉じます。「このアカウントに切り替え」はこの CLI の現在のログインをそのアカウントに切り替え、新しいペインはそれを使います。現在のログインで実行中のペインがあると Navide が先に確認し、同意すると会話を引き継いだまま新しいアカウントで再起動します。",
+        "hint": "「ログイン」または「+ 新しいアカウント」で一時的なログイン用ペインが開き、ブラウザーで認証すると自動で閉じます。「このアカウントに切り替え」はこの CLI の現在のログインをそのアカウントに切り替え、新しいペインはそれを使います。実行中のペインは今のターンが終わってから、会話を引き継いだまま新しいアカウントで再起動します。",
         "hint-detail": "すべてのアカウントはホームディレクトリを共有し、セッションと履歴も共通です。切り替え時は保存済みの認証情報をその場で入れ替え、ログインしても使用中のアカウントには影響しません。",
         "hint-more": "詳細",
         "login-no-workspace": "先にワークスペースを開いてください。ログインには一時的なログイン用ペインを起動します。",
@@ -8638,6 +8685,7 @@
     "backend-pill-title-no-url": "バックエンド：{state}",
     "backend-popover-title": "バックエンド",
     "backend-working": "処理中…",
+    "processing": "処理中…",
     "backend-restart": "再起動",
     "backend-start": "起動",
     "backend-stop": "停止",
@@ -9393,10 +9441,6 @@
     "panes-running": "実行中の CLI ペイン {count} 個がこのアカウントを使用しています。切り替える前に閉じてください。",
     "live-changed": "この通知のあとでサインイン中の {agent} アカウントが変わったため、何も切り替えていません。設定 → アカウントで確認してください。",
     "switch-rate-limited": "アカウントの切り替え回数が多すぎます。{seconds} 秒後に再試行してください。",
-    "switch-restart-confirm-title": "実行中のペインを再起動",
-    "switch-restart-confirm-body": "アカウントを切り替えると、実行中の {agent} ペイン {count} 個が再起動されます。続行しますか？",
-    "switch-restart-confirm-confirm": "切り替えて再起動",
-    "switch-restart-confirm-cancel": "キャンセル",
     "switch-restart-partial": "アカウントの切り替え後、{total} 個のペインのうち {failed} 個を再起動できませんでした。詳細はログを確認してください。",
     "switch-interrupted": "アカウントの切り替えで、ペイン「{pane}」で実行中だったターンが中断されました。{account} に切り替わり、元の会話を再開しています。",
     "needs-login": "このアカウントはサインアウトしています。サインインを開始します。",
@@ -13660,6 +13704,9 @@
       "account": "アカウント",
       "account-live": "現在サインイン中のアカウント",
       "account-note": "1 つのペインを別のアカウントで動かせるのは Claude Code だけです。ほかの CLI は現在サインイン中のアカウントを使います。",
+      "current-tag": "現在",
+      "account-current": "{name}（現在）",
+      "unchanged-note": "これは現在使用中の CLI とアカウントです。切り替えるには別の CLI かアカウントを選んでください。",
       "carry": "引き継ぐもの",
       "carry-name": "名前と役割",
       "carry-memory": "メモリ {count} 行",
@@ -14077,5 +14124,15 @@
       "unknown-cli": "その CLI はありません",
       "generic": "切り替えが完了しませんでした"
     }
+  },
+  "update-restart": {
+    "continue": "Navide を更新して再起動しました。中断した作業を続けてください。",
+    "title": "Navide を更新しました",
+    "panes-back": "{back}/{total} 個のペインを再開しました",
+    "problem": "{name}：{reason}",
+    "reason-manual": "手動で開く必要があります",
+    "reason-fresh": "元の会話を再開できませんでした",
+    "reason-failed-detail": "起動できませんでした：{detail}",
+    "reason-failed": "起動できませんでした"
   }
 }

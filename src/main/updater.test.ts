@@ -327,6 +327,26 @@ describe('initUpdater lifecycle', () => {
       .toBeLessThan(h.autoUpdater.quitAndInstall.mock.invocationCallOrder[0])
   })
 
+  it('installs from the owner chat exactly as the button does and reports each state', async () => {
+    const onInstallStarting = vi.fn()
+    vi.resetModules()
+    const updater = await import('./updater')
+    const seen: string[] = []
+    updater.onUpdaterStateChanged((state) => seen.push(state.status))
+    updater.initUpdater({ enabled: true, currentVersion: '1.0.0', onInstallStarting })
+
+    emit('update-available', { version: '1.0.1' })
+    await flush()
+    emit('update-downloaded', { version: '1.0.1' })
+    await flush()
+    expect(updater.getUpdaterState()).toMatchObject({ status: 'downloaded', availableVersion: '1.0.1' })
+
+    expect(updater.installUpdate().ok).toBe(true)
+    expect(onInstallStarting).toHaveBeenCalledOnce()
+    expect(h.autoUpdater.quitAndInstall).toHaveBeenCalled()
+    expect(seen).toEqual(expect.arrayContaining(['available', 'downloaded', 'installing']))
+  })
+
   it('hands back the waived quit confirmation when the install is refused outright', async () => {
     // Nothing downloaded: install() rejects its precondition and the app stays
     // up. Without the rollback, every later Cmd+Q would skip the user's

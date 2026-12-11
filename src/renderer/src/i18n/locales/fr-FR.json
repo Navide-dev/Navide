@@ -558,7 +558,40 @@
       "exited": "L’agent s’est arrêté (code de sortie {code}).",
       "placeholder": "Écrivez à l’agent. Entrée envoie, Maj+Entrée ajoute une ligne.",
       "send": "Envoyer",
-      "cancel": "Annuler le tour"
+      "cancel": "Annuler le tour",
+      "resumed": "La conversation précédente a été reprise.",
+      "resume-unsupported": "Cet agent ne peut pas rouvrir les conversations précédentes ; une nouvelle a été commencée.",
+      "resume-failed": "La conversation précédente n’a pas pu être rouverte ; une nouvelle a été commencée.",
+      "reconnect": "Reconnecter",
+      "guard-denied": "{why}. Bloqué.",
+      "guard-ask": "{why}. Vérifiez avant de décider.",
+      "guard-file": "{why} ({file})",
+      "guard-why": {
+        "secret": "Ceci lirait une clé ou un mot de passe",
+        "cloud": "Ceci supprimerait des ressources cloud",
+        "system": "Ceci modifierait le système ou un disque",
+        "delete": "Ceci supprimerait des fichiers",
+        "discard": "Ceci abandonnerait des modifications non enregistrées",
+        "push": "Ceci pousserait du code",
+        "publish": "Ceci publierait un paquet",
+        "run-download": "Ceci exécuterait un programme téléchargé depuis Internet",
+        "upload": "Ceci enverrait des fichiers à l’extérieur",
+        "settings": "Ceci modifierait des réglages d’outils ou d’automatisation",
+        "unclear": "On ne sait pas ce que ceci ferait",
+        "risky": "Cette action est risquée"
+      },
+      "plan": "Plan",
+      "mode": "Mode : {mode}",
+      "mode-changed": "Passé en {mode}",
+      "file-changed": "Modifié",
+      "file-changing": "Modification en cours",
+      "file-failed": "Non modifié",
+      "file-new": "nouveau fichier",
+      "diff-more": "Afficher {count} lignes de plus",
+      "status-pending": "Pas commencé",
+      "status-in-progress": "En cours",
+      "status-completed": "Terminé",
+      "status-failed": "Échec"
     },
     "opened-by": "Ouvert par {parent}",
     "git": {
@@ -620,6 +653,10 @@
       "backend-unavailable": "Backend indisponible – la saisie est suspendue jusqu’à son redémarrage.",
       "session-resumed": "{count} session reprise après le redémarrage du backend | {count} sessions reprises après le redémarrage du backend",
       "session-resume-failed": "Impossible de reprendre {count} session après le redémarrage du backend – utilisez « Reconstruire » pour réessayer | Impossible de reprendre {count} sessions après le redémarrage du backend – utilisez « Reconstruire » pour réessayer",
+      "spawn-retrying": "Nouveau démarrage (essai {attempt} sur {max})…",
+      "spawn-failed-title": "La CLI n’a pas démarré",
+      "spawn-failed-body": "L’ordinateur est très sollicité et la CLI n’a toujours pas démarré après 3 essais.",
+      "spawn-restart": "Redémarrer",
       "option-select-hint": "Cette CLI capture la souris – maintenez {key} en faisant glisser pour sélectionner du texte",
       "continue": "↻ Continuer",
       "continue-tooltip": "Cette session a été restaurée et attend à l’invite – envoyez « continue » pour reprendre le travail",
@@ -686,12 +723,6 @@
       "location-tab": "Onglet : {name}",
       "location-workspace": "Projet : {name}",
       "loop-tooltip": "Boucle – envoyer le prompt de boucle configuré à ce pane",
-      "more-menu": {
-        "label": "Autres commandes du pane",
-        "loop": "Lancer la boucle",
-        "readback": "Lire à voix haute",
-        "mute": "Notifications coupées"
-      },
       "skill-cast-failed": "Impossible d’envoyer le skill « {name} » à ce pane",
       "skill-cast-busy": "La boucle envoie son prochain prompt – relancez « {name} » dans un instant",
       "loop-start-failed": "Impossible de démarrer la boucle avec « {name} » dans ce pane",
@@ -789,32 +820,30 @@
       "reload": "Recharger la conversation depuis le journal de la CLI",
       "load-older": "Afficher les réponses précédentes",
       "unavailable": {
-        "no-session": "Ce panneau n’a pas encore de session que Navide peut lire : seules les réponses à venir s’affichent ici. Le Terminal a tout l’historique.",
-        "file-missing": "Le fichier journal de cette session est introuvable : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Le Terminal a tout l’historique.",
-        "failed": "Impossible de lire le journal de cette CLI : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Réessayez avec ↻ ou revenez au Terminal."
+        "no-session": "Ce panneau n’a pas encore de session que Navide peut lire : seules les réponses à venir s’affichent ici.",
+        "file-missing": "Le fichier journal de cette session est introuvable : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici.",
+        "failed": "Impossible de lire le journal de cette CLI : seules les réponses depuis l’ouverture de cette fenêtre s’affichent ici. Réessayez avec ↻."
       },
       "copy": "Copier",
       "copied": "Copié",
       "you": "Vous",
       "open-path": "Cliquer pour ouvrir",
-      "truncated": "…(coupé ici : revenez au Terminal pour la réponse complète)",
+      "truncated": "… (trop long : les 100 000 premiers caractères sont affichés)",
       "full": {
         "truncated": "… (trop long : les 100 000 premiers caractères sont affichés)",
         "show": "Afficher la réponse complète",
         "loading": "Chargement de la réponse complète…",
-        "failed": "Impossible de charger la réponse complète. Réessayez ou passez au Terminal pour la voir.",
+        "failed": "Impossible de charger la réponse complète. Réessayez.",
         "rendering": "Affichage de la réponse complète… ({done}/{total})"
       },
       "interrupt": {
-        "running": "En cours…",
-        "hint": "Échap pour interrompre",
         "stop": "Arrêter",
         "stop-title": "Interrompt l’agent — comme STOP dans la barre latérale"
       },
       "input": {
-        "placeholder": "Message pour la CLI : Entrée envoie, ⇧↩ ajoute une ligne",
-        "placeholder-files-commands": "Message pour la CLI : {'@'} pour les fichiers, / pour les commandes, Entrée envoie, ⇧↩ ajoute une ligne",
-        "placeholder-commands": "Message pour la CLI : / pour les commandes, Entrée envoie, ⇧↩ ajoute une ligne",
+        "placeholder": "Message pour la CLI : Entrée envoie, Shift+Enter ajoute une ligne",
+        "placeholder-files-commands": "Message pour la CLI : {'@'} pour les fichiers, / pour les commandes, Entrée envoie, Shift+Enter ajoute une ligne",
+        "placeholder-commands": "Message pour la CLI : / pour les commandes, Entrée envoie, Shift+Enter ajoute une ligne",
         "label": "Saisie pour la CLI",
         "closed": "La CLI de ce panneau est terminée ; impossible de saisir."
       },
@@ -826,18 +855,17 @@
         "send-text": "Envoyer",
         "yes": "Oui",
         "no": "Non",
-        "raw": "Navide n'a pas pu lire cette invite comme des options : la voici telle que le terminal l'affiche. Vos touches sont toujours transmises à la CLI."
+        "raw": "Répondez au clavier, par exemple avec ↑ ↓ et Entrée."
       },
       "live": {
         "title": "Écran en direct",
         "keys-hint": "Cliquez pour utiliser les flèches et Entrée comme dans le terminal",
-        "open": "Afficher l’écran en direct",
         "expand": "Afficher tout l’écran",
         "collapse": "Réduire",
         "dismiss": "Masquer jusqu’au prochain changement d’écran"
       },
       "steps": {
-        "dropped": "Les étapes précédentes de ce tour sont omises ici pour alléger la vue. Terminal les contient toutes.",
+        "dropped": "Les étapes précédentes de ce tour sont omises ici pour alléger la vue.",
         "show-earlier": "Afficher les étapes précédentes ({count})",
         "tool": "Outil",
         "input": "Entrée",
@@ -848,7 +876,7 @@
         "no-output": "Aucune sortie",
         "show-all": "Tout afficher",
         "show-less": "Afficher moins",
-        "cut": "…(coupé ici — Terminal contient le texte complet)",
+        "cut": "…(coupé ici)",
         "running": "En cours…",
         "image": "Image jointe",
         "summary": {
@@ -868,6 +896,24 @@
         "resumed-at": "Reprise à {time}",
         "continue": "Continuer",
         "continued": "Poursuivi"
+      },
+      "progress": {
+        "title": "En cours"
+      },
+      "model": {
+        "default": "Modèle par défaut",
+        "switching": "Changement…",
+        "title": "Changer de modèle",
+        "wait": "Attendez la fin de ce tour pour changer",
+        "used": "Modèles utilisés dans cet espace de travail",
+        "none": "Aucun modèle utilisé pour l’instant",
+        "other": "Autre nom de modèle, puis Entrée",
+        "effort": "Niveau d’effort",
+        "effort-default": "Inchangé",
+        "effort-restart": "Changer l’effort redémarre le panneau ; la conversation continue.",
+        "error": "Pas de passage à {model}",
+        "error-busy": "Le panneau est occupé ; changez après ce tour",
+        "error-unsupported": "Cette CLI ne peut pas utiliser {model}"
       }
     },
     "routing": {
@@ -2356,6 +2402,7 @@
       "language-beta-hint": "Traduction automatique. Relecture par un locuteur natif en attente.",
       "language-hint": "La langue est une préférence de l’utilisateur appliquée à tous les espaces de travail.",
       "language-display": "Langue de l’interface",
+      "language-system": "Selon le système",
       "ui-scale": "Échelle de l’interface",
       "ui-scale-hint": "Mettre à l’échelle toute l’interface – texte, icônes et espacements – dans chaque fenêtre. Indépendant de la taille de police du terminal et de l’éditeur, qui gardent leurs propres raccourcis ⌘= / ⌘-.",
       "restore-windows": "Restaurer les fenêtres",
@@ -8076,7 +8123,7 @@
       "delete-confirm": "Supprimer ce compte ?",
       "cli": {
         "title": "Comptes CLI",
-        "hint": "Cliquez sur « Se connecter » ou « + Nouveau compte » pour ouvrir un pane de connexion temporaire ; il se ferme une fois l’autorisation donnée dans le navigateur. « Passer à ce compte » bascule la connexion active de ce CLI sur ce compte, que les nouveaux panes utilisent. Si des panes tournent avec la connexion actuelle, Navide demande d’abord, puis les redémarre sur le nouveau compte en reprenant leurs conversations.",
+        "hint": "Cliquez sur « Se connecter » ou « + Nouveau compte » pour ouvrir un pane de connexion temporaire ; il se ferme une fois l’autorisation donnée dans le navigateur. « Passer à ce compte » bascule la connexion active de ce CLI sur ce compte, que les nouveaux panes utilisent. Les panes en cours terminent leur tour, puis redémarrent sur le nouveau compte en reprenant leurs conversations.",
         "hint-detail": "Tous les comptes partagent votre dossier personnel ; les sessions et l’historique sont donc conservés. Changer de compte échange les identifiants stockés sur place, et une connexion ne touche jamais le compte actif.",
         "hint-more": "Détails",
         "login-no-workspace": "Ouvrez d’abord un espace de travail – la connexion lance un pane de connexion temporaire.",
@@ -8638,6 +8685,7 @@
     "backend-pill-title-no-url": "État du backend : {state}",
     "backend-popover-title": "Backend",
     "backend-working": "traitement…",
+    "processing": "Traitement en cours…",
     "backend-restart": "Redémarrer",
     "backend-start": "Démarrer",
     "backend-stop": "Arrêter",
@@ -9393,10 +9441,6 @@
     "panes-running": "{count} pane CLI en cours d’exécution utilise ce compte : fermez-le avant de changer. | {count} panes CLI en cours d’exécution utilisent ce compte : fermez-les avant de changer.",
     "live-changed": "Le compte {agent} connecté a changé après cet avis, rien n’a donc été changé. Vérifiez Paramètres → Comptes.",
     "switch-rate-limited": "Trop de changements de compte : réessayez dans {seconds} s.",
-    "switch-restart-confirm-title": "Redémarrer les panes en cours",
-    "switch-restart-confirm-body": "Changer de compte redémarrera {count} pane {agent} en cours d’exécution. Continuer ? | Changer de compte redémarrera {count} panes {agent} en cours d’exécution. Continuer ?",
-    "switch-restart-confirm-confirm": "Changer et redémarrer",
-    "switch-restart-confirm-cancel": "Annuler",
     "switch-restart-partial": "Panes non redémarrés après le changement de compte : {failed} sur {total}. Consultez le journal pour plus de détails.",
     "switch-interrupted": "Le changement de compte a interrompu le tour en cours du volet « {pane} » ; il utilise maintenant {account} et a repris sa conversation.",
     "needs-login": "Ce compte est déconnecté : lancement d’une connexion.",
@@ -13660,6 +13704,9 @@
       "account": "Compte",
       "account-live": "Connexion actuelle",
       "account-note": "Seul Claude Code peut faire tourner un pane sur un autre compte ; les autres CLI utilisent leur connexion actuelle.",
+      "current-tag": "Actuel",
+      "account-current": "{name} (actuel)",
+      "unchanged-note": "C’est la CLI et le compte utilisés en ce moment. Choisissez une autre CLI ou un autre compte pour changer.",
       "carry": "Ce qui suit",
       "carry-name": "Nom et mission",
       "carry-memory": "Mémoire, {count} lignes",
@@ -14077,5 +14124,15 @@
       "unknown-cli": "ce CLI n'existe pas",
       "generic": "le changement n'a pas abouti"
     }
+  },
+  "update-restart": {
+    "continue": "Navide a été mis à jour et redémarré. Reprenez là où vous en étiez.",
+    "title": "Navide a été mis à jour",
+    "panes-back": "{back}/{total} volets rouverts",
+    "problem": "{name} : {reason}",
+    "reason-manual": "à ouvrir manuellement",
+    "reason-fresh": "sa conversation n’a pas pu être rouverte",
+    "reason-failed-detail": "démarrage impossible : {detail}",
+    "reason-failed": "démarrage impossible"
   }
 }

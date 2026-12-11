@@ -28,7 +28,7 @@ def _audit(
     from agent_team_backend.guard import runtime as guard_runtime
 
     what = f"model={model}" + (f" effort={effort}" if effort else "")
-    by = f"by agent {who} via MCP" if source == "agent" else f"by {who} via chat"
+    by = {"agent": f"by agent {who} via MCP", "user": "by the user in the window"}.get(source, f"by {who} via chat")
     try:
         guard_runtime.store().audit_add({
             "ts": time.time(), "pane_id": pane.pane_id, "vendor": pane.agent_key or "",
@@ -178,3 +178,34 @@ async def switch_pane_model(
     if payload.get("fallback"):
         answer["fallback"] = str(payload["fallback"])
     return answer
+
+
+def pane_model_info(pane_id: str) -> dict[str, Any]:
+    """A pane's model as Navide knows it: its CLI, the model and effort it was
+    opened or switched on, the efforts its CLI takes, and `known`, the models
+    this workspace's panes of the same CLI used (most recent first). {} for a
+    pane that is gone. Shared by the chat /model menu and the window's model
+    chip (pane_model_ws)."""
+    from agent_team_backend import agent_messaging, app
+    from agent_team_backend.cli_vendors import registry
+
+    pane = agent_messaging.current(pane_id)
+    if pane is None:
+        return {}
+    spec = registry.VENDORS.get(pane.agent_key or "")
+    project = app.project_store.peek(pane.workspace_path)
+    records = list(project.panes) if project else []
+    me = next((r for r in records if r.pane_id == pane.pane_id), None)
+    known: list[str] = []
+    for r in reversed(records):  # newest records last: most recent first
+        model = (r.model or "").strip()
+        if r.agent == pane.agent_key and model and model not in known:
+            known.append(model)
+    return {
+        "agent_key": pane.agent_key or "",
+        "model": (me.model if me else "") or "",
+        "effort": (me.effort if me else "") or "",
+        "supports_model": bool(spec and spec.supports_model),
+        "efforts": list(spec.known_efforts) if spec and spec.supports_effort else [],
+        "known": known,
+    }

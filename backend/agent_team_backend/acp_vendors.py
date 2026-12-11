@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .cli_vendors.base import Dep
+from .cli_vendors.copilot import SPEC as _COPILOT
+from .cli_vendors.opencode import SPEC as _OPENCODE
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,11 @@ class AcpLaunch:
     # Whether a session started in the terminal can be loaded in ACP and the
     # other way round. None = not established, so no "reopen in the other mode".
     session_shared_with_tui: bool | None = None
+    # The CLI's own install dependency, for a CLI that speaks ACP itself (no
+    # adapter): used only to find its executable on PATH, the way a terminal
+    # pane does. Never added to or removed from the install wizard here: the
+    # CLI's terminal declaration already lists it.
+    cli_dep: Dep | None = None
 
 
 #: The ui_settings key of Settings → CLI Agents → "ACP (experimental)". Off
@@ -50,12 +57,49 @@ CLAUDE_ACP_ADAPTER = Dep(
     npm_package=CLAUDE_ACP_PACKAGE,
 )
 
+#: OpenCode speaks ACP itself: `opencode acp` (https://opencode.ai/docs/cli/acp/,
+#: the ACP registry's "opencode" entry). Its initialize answered protocol
+#: version 1 with loadSession and session resume on this version.
+OPENCODE_ACP_VERSION = "1.15.12"
+
+#: GitHub Copilot CLI speaks ACP itself: `copilot --acp`, stdio by default
+#: (docs.github.com .../copilot-cli-reference/acp-server, public preview; the
+#: ACP registry's "github-copilot-cli" entry). Its initialize answered protocol
+#: version 1 with loadSession on this version; no session resume.
+COPILOT_ACP_VERSION = "1.0.81"
+
+#: Gemini CLI speaks ACP itself: `gemini --acp` (since 0.34.0, which renamed
+#: --experimental-acp; docs/cli/acp-mode.md in google-gemini/gemini-cli, the
+#: ACP registry's "gemini" entry). Its initialize answered protocol version 1
+#: with loadSession on this version; no session resume. Navide has no terminal
+#: declaration for it (an ACP-only CLI, frontend lib/acpOnlyAgents.ts), so the
+#: CLI itself is the launch's install-wizard entry, listed only while the
+#: switch is on, exactly like an adapter.
+GEMINI_ACP_VERSION = "0.49.0"
+GEMINI_CLI_PACKAGE = "@google/gemini-cli"
+GEMINI_CLI = Dep(
+    "gemini", "Gemini CLI (Google)",
+    f"Runs Gemini CLI over the Agent Client Protocol (experimental; verified with {GEMINI_ACP_VERSION})",
+    "agent_cli", ["gemini", "--version"], r"(\d+\.\d+\.\d+)",
+    install_cmd=f"npm install -g {GEMINI_CLI_PACKAGE}",
+    requires_binaries=("npm",), optional=True,
+    docs_url="https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/acp-mode.md",
+    npm_package=GEMINI_CLI_PACKAGE,
+)
+
 #: The CLIs whose ACP mode has been verified, served only while the switch is
 #: on. The terminal declaration of each (cli_vendors) is not touched.
 VERIFIED_LAUNCHES: dict[str, AcpLaunch] = {
     "claude": AcpLaunch(
         argv=("claude-agent-acp",), adapter=CLAUDE_ACP_ADAPTER, verified_version=CLAUDE_ACP_VERSION,
     ),
+    "opencode": AcpLaunch(
+        argv=("opencode", "acp"), cli_dep=_OPENCODE.install_dep, verified_version=OPENCODE_ACP_VERSION,
+    ),
+    "copilot": AcpLaunch(
+        argv=("copilot", "--acp"), cli_dep=_COPILOT.install_dep, verified_version=COPILOT_ACP_VERSION,
+    ),
+    "gemini": AcpLaunch(argv=("gemini", "--acp"), adapter=GEMINI_CLI, verified_version=GEMINI_ACP_VERSION),
 }
 
 # agent key -> how to run that CLI over ACP. Empty while the switch is off (the

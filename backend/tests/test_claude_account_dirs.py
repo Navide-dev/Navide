@@ -398,3 +398,67 @@ def test_a_correct_link_is_left_alone_when_readlink_reports_an_extended_path(
     vault.prepare_account_dir("p1")
     assert recreated == []
     assert (directory / "projects").is_symlink()
+
+
+def _settings_with_env_credentials(real: Path) -> str:
+    """Write a user settings.json whose env carries credentials; returns the
+    fake value (built at run time) so a test can check it never lands."""
+    fake = "fake-" + "token-" + "0" * 8
+    env = {
+        "ANTHROPIC_AUTH_TOKEN": fake,
+        "ANTHROPIC_API_KEY": fake,
+        "CLAUDE_CODE_OAUTH_TOKEN": fake,
+        "ANTHROPIC_BASE_URL": "https://gateway.example",
+    }
+    (real / "settings.json").write_text(json.dumps({"env": env, "hooks": {}}), encoding="utf-8")
+    return fake
+
+
+def test_a_signed_in_account_dir_drops_the_users_credential_env(tmp_path: Path) -> None:
+    """A token in the user's settings env would outrank the account's own
+    sign-in once Claude Code loads it: the account dir gets a copy without it."""
+    vault, _ = _vault(tmp_path)
+    real = _real_claude(tmp_path)
+    fake = _settings_with_env_credentials(real)
+
+    directory = vault.prepare_account_dir("p1")
+
+    settings_file = directory / "settings.json"
+    assert not settings_file.is_symlink()
+    settings = json.loads(settings_file.read_text(encoding="utf-8"))
+    assert settings["env"] == {"ANTHROPIC_BASE_URL": "https://gateway.example"}
+    assert settings["hooks"] == {}
+    assert fake not in settings_file.read_text(encoding="utf-8")
+    # The user's own file is left exactly as it was.
+    assert fake in (real / "settings.json").read_text(encoding="utf-8")
+    # The copy is the account dir's own on purpose, not an unshared leftover.
+    assert vault.account_dir_unshared("p1") == []
+    # Refreshed on every prepare.
+    assert vault.prepare_account_dir("p1") == directory
+    assert fake not in settings_file.read_text(encoding="utf-8")
+
+
+def test_the_link_comes_back_once_the_users_env_has_no_credentials(tmp_path: Path) -> None:
+    vault, _ = _vault(tmp_path)
+    real = _real_claude(tmp_path)
+    _settings_with_env_credentials(real)
+    directory = vault.prepare_account_dir("p1")
+    assert not (directory / "settings.json").is_symlink()
+
+    (real / "settings.json").write_text('{"env": {"OTHER": "1"}}', encoding="utf-8")
+    vault.prepare_account_dir("p1")
+
+    assert (directory / "settings.json").is_symlink()
+    assert (directory / "settings.json").resolve() == (real / "settings.json").resolve()
+    assert json.loads((real / "settings.json").read_text(encoding="utf-8")) == {"env": {"OTHER": "1"}}
+    assert not list(directory.glob("settings.json.*"))
+
+
+def test_settings_without_env_credentials_stay_linked(tmp_path: Path) -> None:
+    vault, _ = _vault(tmp_path)
+    real = _real_claude(tmp_path)
+    (real / "settings.json").write_text(
+        '{"env": {"ANTHROPIC_BASE_URL": "https://gateway.example"}}', encoding="utf-8"
+    )
+    directory = vault.prepare_account_dir("p1")
+    assert (directory / "settings.json").is_symlink()

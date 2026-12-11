@@ -457,6 +457,7 @@ watch(() => props.backend.status.value, (status) => { if (status === 'connected'
       v-if="flow.pendingConfirm.value"
       :pending="flow.pendingConfirm.value"
       :step="flow.pendingStep.value"
+      :busy="flow.busy.value"
       @confirm-replace="flow.confirmReplace"
       @confirm-publisher="flow.confirmPublisher"
       @confirm-risk="flow.confirmRisk"

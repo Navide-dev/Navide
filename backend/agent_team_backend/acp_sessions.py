@@ -33,7 +33,9 @@ runs its turns and stops it. The protocol itself is ``acp_client``.
 
 Events go to ``emit`` as dicts: ``acp.state``, ``acp.update`` (each
 session/update as the agent sent it), ``acp.permission`` (a request waiting
-for an answer), ``acp.turn_end`` and ``acp.exit``. Terminal panes and
+for an answer, with ``guard`` when Navide Guard asks about it),
+``acp.permission_guarded`` (a request Guard refused, answered without asking;
+see acp_guard), ``acp.turn_end`` and ``acp.exit``. Terminal panes and
 ``TerminalService`` are not touched.
 """
 
@@ -49,7 +51,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from . import osplat, pty_registry
+from . import acp_guard, acp_handoff, osplat, pty_registry
 from .acp_client import AcpClient, AcpClosed, AcpError, AcpInitResult, AcpProtocolError
 from .applog import app_data_dir, in_data_dir, log_dir
 
@@ -83,6 +85,8 @@ class _Permission:
     request_id: str
     params: dict[str, Any]
     answer: asyncio.Future[str | None]
+    # Navide Guard asked for this one: {"action": "ask", "reason"}; None otherwise.
+    guard: dict[str, Any] | None = None
 
 
 @dataclass
@@ -122,8 +126,21 @@ class AcpSession:
     transcript_path: Path | None = None
     # The running turn's reply: its agent_message_chunk texts.
     turn_text: list[str] = field(default_factory=list)
+    # Each turn as structured messages, for the handoff of a CLI switch (acp_handoff).
+    turns: list[dict[str, Any]] = field(default_factory=list)
     # The agent's descendants as last recorded (pid -> start-time identity).
     descendants: dict[int, str] = field(default_factory=dict)
+    # A start asked to reopen this earlier ACP session id ("" = it did not).
+    resume_requested: str = ""
+    # How that went: "resume" | "load" (reopened) | "new" (a new session was
+    # opened instead; resume_note says why). "" when no reopen was asked.
+    resumed: str = ""
+    resume_note: str = ""
+    # Navide's MCP server was passed on in mcpServers (see _servers_it_takes).
+    navide_mcp: bool = False
+    # The agent's modes: {"currentModeId", "availableModes": [{"id", "name"}]},
+    # from its session answer, kept current by current_mode_update. {} = none offered.
+    modes: dict[str, Any] = field(default_factory=dict)
 
     def stderr_tail(self) -> str:
         if self.stderr_path is None:
@@ -148,10 +165,16 @@ class AcpSession:
             "queued": len(self.queue),
             "permissions": [
                 {"request_id": p.request_id, "toolCall": p.params.get("toolCall"),
-                 "options": p.params.get("options")}
+                 "options": p.params.get("options"), **({"guard": p.guard} if p.guard else {})}
                 for p in self.permissions.values()
             ],
             "load_session": bool(self.init and self.init.load_session),
+            "resume_session": bool(self.init and self.init.resume_session),
+            "resume_requested": self.resume_requested,
+            "resumed": self.resumed,
+            "resume_note": self.resume_note,
+            "navide_mcp": self.navide_mcp,
+            "modes": self.modes,
             "agent_info": dict(self.init.agent_info) if self.init else {},
         }
 
@@ -331,13 +354,12 @@ class AcpSessionService:
         await self._set_state(session, "starting")
         try:
             session.init = await client.initialize(CLIENT_INFO)
+            mcp_servers = _servers_it_takes(session, mcp_servers)
             if load_session_id:
-                if not session.init.load_session:
-                    raise AcpStartError("acp-no-load", "this agent cannot load an earlier session")
-                await client.load_session(load_session_id, cwd, mcp_servers)
-                session.acp_session_id = load_session_id
+                await self._reopen(session, load_session_id, cwd, mcp_servers)
             else:
                 session.acp_session_id = await client.new_session(cwd, mcp_servers)
+            session.modes = dict(client.session_modes.get(session.acp_session_id, {}))
         except AcpStartError as err:
             await self.kill(session_id)
             err.stderr_tail = err.stderr_tail or session.stderr_tail()
@@ -353,6 +375,35 @@ class AcpSessionService:
         if session.queue:
             self._start_turn(session, session.queue.pop(0))
         return session
+
+    async def _reopen(
+        self, session: AcpSession, earlier: str, cwd: str, mcp_servers: list[dict[str, Any]] | None,
+    ) -> None:
+        """Reopen ``earlier``: session/resume when the agent offers it, else
+        session/load; when it offers neither, or refuses that session, a new
+        session is opened instead and ``session.resumed`` says "new" with the
+        reason, so the pane never claims a reconnect that did not happen."""
+        assert session.init is not None
+        session.resume_requested = earlier
+        client = session.client
+        how = "resume" if session.init.resume_session else "load" if session.init.load_session else ""
+        if how:
+            try:
+                if how == "resume":
+                    await client.resume_session(earlier, cwd, mcp_servers)
+                else:
+                    await client.load_session(earlier, cwd, mcp_servers)
+            except AcpError as err:
+                session.resume_note = f"the agent could not reopen the earlier session: {err.message or err.code}"
+                log.info("ACP %s: %s of %s refused (%s); opening a new session", session.id, how, earlier, err)
+            else:
+                session.acp_session_id = earlier
+                session.resumed = how
+                return
+        else:
+            session.resume_note = "this agent cannot reopen an earlier session"
+        session.acp_session_id = await client.new_session(cwd, mcp_servers)
+        session.resumed = "new"
 
     async def _abandon_if_closed(self, session: AcpSession) -> None:
         """The pane was closed while this start ran: stop what it started, now."""
@@ -459,6 +510,7 @@ class AcpSessionService:
     async def _run_turn(self, session: AcpSession, text: str) -> None:
         await self._set_state(session, "running")
         session.turn_text = []
+        acp_handoff.begin_turn(session, text)
         _append_transcript(session, "".join(f"> {line}\n" for line in text.splitlines() or [""]) + "\n")
         await self._activity(session, "agent_active", "", "acp:prompt")
         await self._note_descendants(session)
@@ -472,6 +524,7 @@ class AcpSessionService:
             # turn end and no "idle" in between, which a pane would flash.
             return
         _append_transcript(session, "\n\n")
+        acp_handoff.end_turn(session)
         await self._activity(
             session, "turn_complete", "".join(session.turn_text),
             stop_reason or (f"error: {error}" if error else ""),
@@ -488,6 +541,7 @@ class AcpSessionService:
     async def _on_update(self, session: AcpSession, params: dict[str, Any]) -> None:
         update = params.get("update")
         if isinstance(update, dict):
+            acp_handoff.note_update(session, update)
             kind = update.get("sessionUpdate")
             content = update.get("content")
             if kind == "agent_message_chunk" and isinstance(content, dict) and content.get("type") == "text":
@@ -496,16 +550,31 @@ class AcpSessionService:
                 _append_transcript(session, chunk)
             elif kind == "tool_call" and update.get("title"):
                 _append_transcript(session, f"\n[tool] {update.get('title')}\n")
+            elif kind == "current_mode_update" and isinstance(update.get("currentModeId"), str):
+                session.modes = {**session.modes, "currentModeId": update["currentModeId"]}
         await self._emit_event(session, "acp.update", {"update": update})
 
     async def _on_permission(self, session: AcpSession, params: dict[str, Any]) -> str | None:
+        # Navide Guard first, by the rules a terminal pane's hook applies (acp_guard).
+        verdict = await acp_guard.check(
+            pane_id=session.pane_id, vendor=session.agent_key, cwd=session.cwd, tool_call=params.get("toolCall"),
+        )
+        if verdict.action == "deny":
+            await self._emit_event(session, "acp.permission_guarded", {
+                "action": "deny", "reason": verdict.reason, "rules": list(verdict.rules),
+                "toolCall": params.get("toolCall"),
+            })
+            return acp_guard.reject_option(params.get("options"))
         request = _Permission(uuid.uuid4().hex, params, asyncio.get_running_loop().create_future())
+        if verdict.action == "ask":
+            request.guard = {"action": "ask", "reason": verdict.reason, "rules": list(verdict.rules)}
         session.permissions[request.request_id] = request
         try:
             await self._emit_event(session, "acp.permission", {
                 "request_id": request.request_id,
                 "toolCall": params.get("toolCall"),
                 "options": params.get("options"),
+                **({"guard": request.guard} if request.guard else {}),
             })
             return await request.answer
         finally:
@@ -756,6 +825,19 @@ def _stop_grace(agent_key: str) -> float:
     spec = vendor(agent_key)
     shutdown = spec.shutdown if spec is not None else None
     return float(shutdown.grace_s) if shutdown is not None else _DEFAULT_STOP_GRACE_S
+
+
+def _servers_it_takes(session: AcpSession, servers: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """The MCP servers the agent can take: an HTTP entry only when it declares
+    HTTP MCP support. ``session.navide_mcp`` records whether Navide's own was
+    passed on (snapshot); the entries themselves hold a credential and are
+    kept nowhere."""
+    assert session.init is not None
+    usable = [s for s in servers or [] if s.get("type") != "http" or session.init.mcp_http]
+    session.navide_mcp = bool(usable)
+    if servers and not usable:
+        log.info("ACP %s: the agent takes no HTTP MCP server; Navide's tools are not offered", session.id)
+    return usable
 
 
 def _needs_auth(err: Exception, init: AcpInitResult | None) -> bool:

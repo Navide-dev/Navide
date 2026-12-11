@@ -404,6 +404,8 @@ declare global {
         onStateChanged: (cb: (state: UpdateState) => void) => () => void
         getSettings: () => Promise<UpdaterSettings>
         setSettings: (patch: Partial<UpdaterSettings>) => Promise<UpdateSettingsResult>
+        /** Whether this launch follows an update restart. */
+        isUpdateRestart?: () => Promise<boolean>
       }
       gitAccounts?: {
         isAvailable: () => Promise<{ ok: boolean; available?: boolean; error?: string }>

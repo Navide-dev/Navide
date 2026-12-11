@@ -204,6 +204,13 @@ def _isolated_data_dir(tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _no_inherited_system_locale(monkeypatch):
+    """A test run inside a Navide pane inherits the app's system language;
+    drop it so unset-language tests see the historical default."""
+    monkeypatch.delenv("NAVIDE_SYSTEM_LOCALE", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_convenience_gate(tmp_path, monkeypatch):
     """A fresh convenience gate per test, every feature allowed.
 

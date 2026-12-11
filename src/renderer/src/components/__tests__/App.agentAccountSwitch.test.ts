@@ -92,6 +92,9 @@ function harness(opts: { panesRunning?: boolean } = {}) {
     FOLLOW_SWITCH_AGENT: 'claude',
     switchMovesPane,
     restartPaneForAccountSwitch,
+    waitForSwitchRestartSlot: async () => {},
+    switchRestartSlotDeps: {},
+    trackSwitchRestart: (rebuild: unknown) => rebuild,
     countPanesBusyForRebuild: (ids: string[]) => ids.filter((id) => status[id] === 'running').length,
     announceSwitchInterrupted: vi.fn(),
     rebuildPaneViaResume,
@@ -178,11 +181,11 @@ describe('App.vue ui.accounts.switch: the user\'s switch without the questions',
     expect(h.setDefault.mock.calls.at(-1)).toEqual(['codex', 'p-c', { force: true }])
   })
 
-  it('the user\'s own click with running panes still asks, as before', async () => {
+  it('the user\'s own click with running panes switches without asking (12-11: the working ones wait their turn)', async () => {
     const h = harness({ panesRunning: true })
-    h.confirm.mockResolvedValueOnce(false)
-    expect(await h.cliAccountSwitch('codex', 'p-b')).toEqual({ ok: false, code: 'PANES_RUNNING' })
-    expect(h.confirm).toHaveBeenCalledTimes(1)
+    expect(await h.cliAccountSwitch('codex', 'p-b')).toEqual({ ok: true })
+    expect(h.setDefault.mock.calls.at(-1)).toEqual(['codex', 'p-b', { force: true }])
+    expect(h.confirm).not.toHaveBeenCalled()
   })
 
   it('the newest request wins: a second request replaces the queued one', async () => {
@@ -278,13 +281,17 @@ describe('App.vue ui.accounts.switch: the user\'s switch without the questions',
     expect(h.confirm).not.toHaveBeenCalled()
   })
 
-  it('the user\'s own forced restart is unchanged', async () => {
+  it('the user\'s own click never stops a working pane either (12-11), and restarts an idle one at once', async () => {
     const h = harness()
     h.status.w1 = 'running'
     await h.restartAgentPanes('codex')
-    // Unchanged for a vendor other than claude: forced, no scrollback carry and
-    // no continue offer; onReplaced only learns the replacement's id (0.2.51).
-    expect(h.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', {
+    expect(h.scope.rebuildPaneViaResume).not.toHaveBeenCalled()
+    expect(h.queue.has('restart:w1')).toBe(true)
+    const idle = harness()
+    await idle.restartAgentPanes('codex')
+    // An idle pane: for a vendor other than claude, forced, no scrollback carry
+    // and no continue offer; onReplaced only learns the replacement's id (0.2.51).
+    expect(idle.scope.rebuildPaneViaResume).toHaveBeenCalledWith('w1', {
       suppressBusyToast: true, forceWhenRunning: true, onReplaced: expect.any(Function),
     })
   })

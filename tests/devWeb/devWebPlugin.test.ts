@@ -225,3 +225,10 @@ describe('isolated backend env', () => {
     expect(src).toMatch(/HOME: home,[\s\S]*AGENT_TEAM_ISOLATED_HOME: '1',[\s\S]*spawn\(cmd, argv, \{ cwd: runDir, env: childEnv/)
   })
 })
+
+describe('isolated backend run dir', () => {
+  it('records the server\'s own PID next to the backend\'s, so the documented stop never hits a wrapper shell', () => {
+    const src = readFileSync(new URL('../../scripts/dev-web/devWebPlugin.ts', import.meta.url), 'utf8')
+    expect(src).toMatch(/writeFileSync\(join\(runDir, 'server\.pid'\), String\(process\.pid\)\)/)
+  })
+})

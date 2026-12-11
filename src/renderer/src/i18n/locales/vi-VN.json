@@ -558,7 +558,40 @@
       "exited": "Agent đã dừng (mã thoát {code}).",
       "placeholder": "Nhắn cho agent. Enter để gửi, Shift+Enter để xuống dòng.",
       "send": "Gửi",
-      "cancel": "Hủy lượt"
+      "cancel": "Hủy lượt",
+      "resumed": "Đã tiếp tục cuộc trò chuyện trước.",
+      "resume-unsupported": "Agent này không mở lại được cuộc trò chuyện trước, nên đã bắt đầu cuộc mới.",
+      "resume-failed": "Không mở lại được cuộc trò chuyện trước, nên đã bắt đầu cuộc mới.",
+      "reconnect": "Kết nối lại",
+      "guard-denied": "{why}. Đã chặn.",
+      "guard-ask": "{why}. Hãy kiểm tra trước khi quyết định.",
+      "guard-file": "{why} ({file})",
+      "guard-why": {
+        "secret": "Thao tác này sẽ đọc khóa hoặc mật khẩu",
+        "cloud": "Thao tác này sẽ xóa tài nguyên đám mây",
+        "system": "Thao tác này sẽ thay đổi hệ thống hoặc ổ đĩa",
+        "delete": "Thao tác này sẽ xóa tệp",
+        "discard": "Thao tác này sẽ bỏ các thay đổi chưa lưu",
+        "push": "Thao tác này sẽ đẩy mã (push)",
+        "publish": "Thao tác này sẽ phát hành một gói",
+        "run-download": "Thao tác này sẽ chạy chương trình tải từ internet",
+        "upload": "Thao tác này sẽ gửi tệp ra ngoài",
+        "settings": "Thao tác này sẽ thay đổi cài đặt công cụ hoặc tự động hóa",
+        "unclear": "Không rõ thao tác này sẽ làm gì",
+        "risky": "Thao tác này có rủi ro"
+      },
+      "plan": "Kế hoạch",
+      "mode": "Chế độ: {mode}",
+      "mode-changed": "Đã chuyển sang {mode}",
+      "file-changed": "Đã sửa",
+      "file-changing": "Đang sửa",
+      "file-failed": "Chưa sửa được",
+      "file-new": "tệp mới",
+      "diff-more": "Hiện thêm {count} dòng",
+      "status-pending": "Chưa bắt đầu",
+      "status-in-progress": "Đang làm",
+      "status-completed": "Xong",
+      "status-failed": "Thất bại"
     },
     "opened-by": "Được mở bởi {parent}",
     "git": {
@@ -620,6 +653,10 @@
       "backend-unavailable": "Backend không khả dụng — tạm dừng nhập liệu cho đến khi backend được khởi động lại.",
       "session-resumed": "Đã tiếp tục {count} session sau khi backend khởi động lại",
       "session-resume-failed": "Không tiếp tục được {count} session sau khi backend khởi động lại — hãy dùng Dựng lại để thử lại",
+      "spawn-retrying": "Đang khởi động lại (lần {attempt}/{max})…",
+      "spawn-failed-title": "CLI chưa khởi động",
+      "spawn-failed-body": "Máy tính đang quá tải, CLI vẫn chưa khởi động sau 3 lần thử.",
+      "spawn-restart": "Khởi động lại",
       "option-select-hint": "CLI này chiếm chuột — hãy giữ {key} trong lúc kéo để chọn văn bản",
       "continue": "↻ Tiếp tục",
       "continue-tooltip": "Session này đã được khôi phục và đang chờ ở dấu nhắc — gửi “continue” để làm tiếp công việc",
@@ -686,12 +723,6 @@
       "location-tab": "Tab: {name}",
       "location-workspace": "Dự án: {name}",
       "loop-tooltip": "Loop — gửi prompt loop đã cấu hình tới pane này",
-      "more-menu": {
-        "label": "Thêm điều khiển của pane",
-        "loop": "Bắt đầu loop",
-        "readback": "Đọc to",
-        "mute": "Đã tắt thông báo"
-      },
       "skill-cast-failed": "Không gửi được skill “{name}” tới pane này",
       "skill-cast-busy": "Loop đang gửi prompt tiếp theo — hãy dùng lại “{name}” sau giây lát",
       "loop-start-failed": "Không bắt đầu được loop với “{name}” trong pane này",
@@ -789,32 +820,30 @@
       "reload": "Tải lại cuộc trò chuyện từ nhật ký của CLI",
       "load-older": "Hiển thị các câu trả lời trước đó",
       "unavailable": {
-        "no-session": "Ô này chưa có phiên nào Navide đọc được, nên chỉ hiện các câu trả lời từ giờ trở đi. Terminal có toàn bộ lịch sử.",
-        "file-missing": "Không tìm thấy tệp nhật ký của phiên này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Terminal có toàn bộ lịch sử.",
-        "failed": "Không đọc được nhật ký của CLI này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Hãy thử ↻ hoặc chuyển về Terminal."
+        "no-session": "Ô này chưa có phiên nào Navide đọc được, nên chỉ hiện các câu trả lời từ giờ trở đi.",
+        "file-missing": "Không tìm thấy tệp nhật ký của phiên này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này.",
+        "failed": "Không đọc được nhật ký của CLI này, nên chỉ hiện các câu trả lời kể từ khi mở cửa sổ này. Hãy thử ↻."
       },
       "copy": "Sao chép",
       "copied": "Đã sao chép",
       "you": "Bạn",
       "open-path": "Bấm để mở",
-      "truncated": "…(đã cắt bớt — chuyển về Terminal để xem toàn bộ câu trả lời)",
+      "truncated": "… (quá dài — đang hiển thị 100.000 ký tự đầu tiên)",
       "full": {
         "truncated": "… (quá dài — đang hiển thị 100.000 ký tự đầu tiên)",
         "show": "Hiện toàn bộ câu trả lời",
         "loading": "Đang tải toàn bộ câu trả lời…",
-        "failed": "Không tải được toàn bộ câu trả lời. Hãy thử lại hoặc chuyển sang Terminal để xem.",
+        "failed": "Không tải được toàn bộ câu trả lời. Hãy thử lại.",
         "rendering": "Đang hiển thị toàn bộ câu trả lời… ({done}/{total})"
       },
       "interrupt": {
-        "running": "Đang chạy…",
-        "hint": "Esc để ngắt",
         "stop": "Dừng",
         "stop-title": "Ngắt agent — giống STOP ở thanh bên"
       },
       "input": {
-        "placeholder": "Nhập cho CLI: Enter để gửi, ⇧↩ để xuống dòng",
-        "placeholder-files-commands": "Nhập cho CLI: {'@'} để chọn tệp, / để gọi lệnh, Enter để gửi, ⇧↩ để xuống dòng",
-        "placeholder-commands": "Nhập cho CLI: / để gọi lệnh, Enter để gửi, ⇧↩ để xuống dòng",
+        "placeholder": "Nhập cho CLI: Enter để gửi, Shift+Enter để xuống dòng",
+        "placeholder-files-commands": "Nhập cho CLI: {'@'} để chọn tệp, / để gọi lệnh, Enter để gửi, Shift+Enter để xuống dòng",
+        "placeholder-commands": "Nhập cho CLI: / để gọi lệnh, Enter để gửi, Shift+Enter để xuống dòng",
         "label": "Nhập cho CLI",
         "closed": "CLI của ô này đã thoát; không thể nhập."
       },
@@ -826,18 +855,17 @@
         "send-text": "Gửi",
         "yes": "Có",
         "no": "Không",
-        "raw": "Navide không đọc được lời nhắc này thành các lựa chọn, nên hiển thị nguyên văn như trên terminal. Phím bạn bấm vẫn được gửi tới CLI."
+        "raw": "Trả lời bằng bàn phím, ví dụ ↑ ↓ và Enter."
       },
       "live": {
         "title": "Màn hình trực tiếp",
         "keys-hint": "Nhấp vào để dùng phím mũi tên và Enter như trong terminal",
-        "open": "Hiện màn hình trực tiếp",
         "expand": "Hiện toàn bộ màn hình",
         "collapse": "Thu gọn",
         "dismiss": "Ẩn cho đến khi màn hình thay đổi"
       },
       "steps": {
-        "dropped": "Các bước trước của lượt này được lược bớt ở đây cho nhẹ. Terminal vẫn có đầy đủ.",
+        "dropped": "Các bước trước của lượt này được lược bớt ở đây cho nhẹ.",
         "show-earlier": "Hiện các bước trước ({count})",
         "tool": "Công cụ",
         "input": "Đầu vào",
@@ -848,7 +876,7 @@
         "no-output": "Không có đầu ra",
         "show-all": "Hiện tất cả",
         "show-less": "Thu gọn",
-        "cut": "…(cắt tại đây — Terminal có toàn văn)",
+        "cut": "…(cắt tại đây)",
         "running": "Đang chạy…",
         "image": "Ảnh đính kèm",
         "summary": {
@@ -868,6 +896,24 @@
         "resumed-at": "Nối lại lúc {time}",
         "continue": "Tiếp tục",
         "continued": "Đã tiếp tục"
+      },
+      "progress": {
+        "title": "Đang làm việc"
+      },
+      "model": {
+        "default": "Mô hình mặc định",
+        "switching": "Đang chuyển…",
+        "title": "Đổi mô hình",
+        "wait": "Chờ lượt này xong rồi đổi",
+        "used": "Các mô hình đã dùng trong không gian làm việc này",
+        "none": "Chưa dùng mô hình nào",
+        "other": "Nhập tên mô hình khác rồi nhấn Enter",
+        "effort": "Mức suy luận",
+        "effort-default": "Giữ nguyên",
+        "effort-restart": "Đổi mức suy luận sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
+        "error": "Chưa đổi sang {model}",
+        "error-busy": "Pane đang bận; đổi sau lượt này",
+        "error-unsupported": "CLI này không dùng được {model}"
       }
     },
     "routing": {
@@ -2356,6 +2402,7 @@
       "language-beta-hint": "Dịch bằng máy. Đang chờ người bản ngữ duyệt.",
       "language-hint": "Ngôn ngữ là tùy chọn cấp người dùng, áp dụng cho mọi workspace.",
       "language-display": "Ngôn ngữ hiển thị",
+      "language-system": "Theo hệ thống",
       "ui-scale": "Tỷ lệ giao diện",
       "ui-scale-hint": "Thu phóng toàn bộ giao diện — chữ, biểu tượng và khoảng cách — trong mọi cửa sổ. Tách biệt với cỡ chữ của terminal và trình soạn thảo, vốn có phím tắt ⌘= / ⌘- riêng.",
       "restore-windows": "Khôi phục cửa sổ",
@@ -8076,7 +8123,7 @@
       "delete-confirm": "Xóa tài khoản này?",
       "cli": {
         "title": "Tài khoản CLI",
-        "hint": "Nhấp “Đăng nhập” hoặc “+ Tài khoản mới” để mở một pane đăng nhập tạm thời; pane sẽ đóng khi bạn ủy quyền trong trình duyệt. “Chuyển sang tài khoản này” chuyển đăng nhập hiện tại của CLI này sang tài khoản đó, và các pane mới sẽ dùng nó. Nếu có pane đang chạy bằng đăng nhập hiện tại, Navide sẽ hỏi trước, rồi khởi động lại chúng bằng tài khoản mới và tiếp tục các cuộc trò chuyện.",
+        "hint": "Nhấp “Đăng nhập” hoặc “+ Tài khoản mới” để mở một pane đăng nhập tạm thời; pane sẽ đóng khi bạn ủy quyền trong trình duyệt. “Chuyển sang tài khoản này” chuyển đăng nhập hiện tại của CLI này sang tài khoản đó, và các pane mới sẽ dùng nó. Các pane đang chạy sẽ làm xong lượt hiện tại, rồi khởi động lại bằng tài khoản mới và tiếp tục các cuộc trò chuyện.",
         "hint-detail": "Mọi tài khoản dùng chung thư mục home của bạn, nên session và lịch sử được giữ nguyên; khi chuyển tài khoản, thông tin xác thực đã lưu được hoán đổi tại chỗ và việc đăng nhập không bao giờ đụng tới tài khoản đang hoạt động.",
         "hint-more": "Chi tiết",
         "login-no-workspace": "Hãy mở một workspace trước — đăng nhập sẽ khởi chạy một pane đăng nhập tạm thời.",
@@ -8638,6 +8685,7 @@
     "backend-pill-title-no-url": "Trạng thái backend: {state}",
     "backend-popover-title": "Backend",
     "backend-working": "đang xử lý…",
+    "processing": "Đang xử lý…",
     "backend-restart": "Khởi động lại",
     "backend-start": "Khởi động",
     "backend-stop": "Dừng",
@@ -9393,10 +9441,6 @@
     "panes-running": "Có {count} pane CLI đang chạy dùng tài khoản này — hãy đóng chúng trước khi chuyển.",
     "live-changed": "Tài khoản {agent} đang đăng nhập đã thay đổi sau thông báo này, nên không chuyển gì cả. Hãy kiểm tra Cài đặt → Tài khoản.",
     "switch-rate-limited": "Chuyển tài khoản quá nhiều lần — hãy thử lại sau {seconds} giây.",
-    "switch-restart-confirm-title": "Khởi động lại các pane đang chạy",
-    "switch-restart-confirm-body": "Chuyển tài khoản sẽ khởi động lại {count} pane {agent} đang chạy. Tiếp tục?",
-    "switch-restart-confirm-confirm": "Chuyển và khởi động lại",
-    "switch-restart-confirm-cancel": "Hủy",
     "switch-restart-partial": "Các pane không được khởi động lại sau khi chuyển tài khoản: {failed} trên {total} — xem nhật ký để biết chi tiết.",
     "switch-interrupted": "Việc chuyển tài khoản đã làm gián đoạn lượt đang chạy trong pane \"{pane}\"; pane giờ chạy trên {account} và đã tiếp tục cuộc trò chuyện cũ.",
     "needs-login": "Tài khoản này đã đăng xuất — đang bắt đầu đăng nhập.",
@@ -13660,6 +13704,9 @@
       "account": "Tài khoản",
       "account-live": "Phiên đăng nhập hiện tại",
       "account-note": "Chỉ Claude Code chạy được một pane bằng tài khoản khác; các CLI khác dùng phiên đăng nhập hiện tại.",
+      "current-tag": "Hiện tại",
+      "account-current": "{name} (hiện tại)",
+      "unchanged-note": "Đây là CLI và tài khoản đang dùng. Hãy chọn CLI hoặc tài khoản khác để chuyển.",
       "carry": "Mang theo",
       "carry-name": "Tên và trách nhiệm",
       "carry-memory": "Bộ nhớ, {count} dòng",
@@ -14077,5 +14124,15 @@
       "unknown-cli": "không có CLI này",
       "generic": "việc đổi chưa hoàn tất"
     }
+  },
+  "update-restart": {
+    "continue": "Navide đã được cập nhật và khởi động lại. Hãy tiếp tục công việc đang làm dở.",
+    "title": "Navide đã được cập nhật",
+    "panes-back": "Đã mở lại {back}/{total} khung",
+    "problem": "{name}: {reason}",
+    "reason-manual": "cần mở thủ công",
+    "reason-fresh": "không mở lại được cuộc trò chuyện cũ",
+    "reason-failed-detail": "không khởi động được: {detail}",
+    "reason-failed": "không khởi động được"
   }
 }

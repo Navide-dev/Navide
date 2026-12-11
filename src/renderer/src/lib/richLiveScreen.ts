@@ -85,3 +85,50 @@ export function claimLiveScreen(paneId: string): () => void {
 export function liveScreenShownElsewhere(paneId: string): boolean {
   return (shownElsewhere.get(paneId) ?? 0) > 0
 }
+
+/** Box-drawing frame characters, as CLIs draw their input box and panels. */
+const FRAME = /[\u2500-\u257f]/g
+/** The CLI's own input line ("> ", "❯ "). */
+const INPUT_ROW = /^[>❯›](\s|$)/
+/** The CLI's own footer rows: key hints and tips. */
+const HINT_ROW = /^(esc to (cancel|exit)\b|\? for shortcuts|(└\s*)?tip:)/i
+/** The CLI's spinner line ("✻ Thinking… (3s · esc to interrupt)"): the card
+ *  shows its own elapsed time. */
+const SPINNER_ROW = /^\S\s+\S[^(]*…\s*\(\d+s\b/
+
+/** The screen without the frames a CLI draws around its panels and prompts:
+ *  each row's own edge marks stripped, frame-only rows left blank. Rows keep
+ *  their place, so the menu readers see the prompt's own text. */
+export function unframeScreen(screen: string): string {
+  return screen
+    .split('\n')
+    .map((row) => row.replace(/^\s*[│┃║]\s?/, '').replace(/\s?[│┃║]\s*$/, '').replace(/\s+$/, ''))
+    .map((row) => (row.replace(FRAME, '').trim() ? row : ''))
+    .join('\n')
+}
+
+/** The CLI's own empty input line ("> " with nothing typed). */
+export const EMPTY_INPUT_ROW = /^\s*[>❯›]\s*$/
+
+/** The latest `max` lines of a working CLI's screen for the progress card:
+ *  above the CLI's own input area (the view has its own input box), without
+ *  frame-only, blank, empty-input, key-hint, tip or spinner rows, a row's own frame edges stripped, and
+ *  a status line's padding cut to two spaces. */
+export function progressLines(screen: string, max: number): string[] {
+  const rows = unframeScreen(screen).split('\n')
+  const content = (text: string) =>
+    !!text.trim() && !HINT_ROW.test(text.trim()) && !SPINNER_ROW.test(text.trim()) && !EMPTY_INPUT_ROW.test(text)
+  // An input line with only footer rows under it is the CLI's input area; one
+  // with output under it is a turn's echoed prompt.
+  let end = rows.length
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (!INPUT_ROW.test(rows[i].trim())) continue
+    if (!rows.slice(i + 1).some(content)) end = i
+    break
+  }
+  return rows
+    .slice(0, end)
+    .filter(content)
+    .map((text) => text.replace(/(\S) {3,}(?=\S)/g, '$1  '))
+    .slice(-max)
+}

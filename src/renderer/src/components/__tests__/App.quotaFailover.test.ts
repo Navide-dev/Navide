@@ -128,7 +128,7 @@ describe('quota failover wiring: commit', () => {
     // through lib/accountSwitchRestart. An ordinary rebuild still relies on
     // the CLI's own resume reprint (unchanged).
     expect(appSource.match(/preserveScrollback: true/g)).toHaveLength(2)
-    expect(functionBody('restartAgentPanes')).toContain('await restartPaneForAccountSwitch(p.id, agentKey, {')
+    expect(functionBody('restartAgentPanes')).toContain('await restartPaneForAccountSwitch(paneId, agentKey, {')
     const rebuild = functionBody('rebuildPaneViaResume')
     const serialized = rebuild.indexOf('serializeScrollback')
     const killed = rebuild.indexOf('await onKill(paneId, { markRemoved: false, force: true, keepInList: true })')

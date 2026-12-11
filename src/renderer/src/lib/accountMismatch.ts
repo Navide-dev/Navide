@@ -63,18 +63,23 @@ const CURSOR = '(❯ ?)?'
  *  input prompt a dialog that is gone leaves below it. */
 const TAIL = '([^❯]{0,200})$'
 
+// Case-insensitive, with every gap between words optional: Windows draws the
+// footers lower-case ("enter to confirm · esc to exit") and its first paint
+// can leave the spaces out ("Copytox@yandcontinue"; Twin Spark Lab, 12-10).
 const MENU = new RegExp(
-  `${loose('This session belongs to another account')} ${loose('Started as')} (.{1,120}?) `
-    + `${loose('Logged in as')} (.{1,200}?) ?`
+  `${loose('This session belongs to another account')} ?${loose('Started as')} ?(.{1,120}?) ?`
+    + `${loose('Logged in as')} ?(.{1,200}?) ?`
     + `${CURSOR}${loose(MISMATCH_OPTIONS[0])} ?${CURSOR}${loose(MISMATCH_OPTIONS[1])} ?`
-    + `${CURSOR}${loose('Copy to')} (.{1,200}?) ${loose('and continue')} ?`
+    + `${CURSOR}${loose('Copy to')} ?(.{1,200}?) ?${loose('and continue')} ?`
     + `${loose('Enter to confirm · Esc to exit')} ?${TAIL}`,
+  'i',
 )
 
 const CONFIRM = new RegExp(
-  `${loose('Copy this session to')} (.{1,200}?) ?\\? ${loose('Continuing this conversation in a new account')}.{0,400}? `
+  `${loose('Copy this session to')} ?(.{1,200}?) ?\\? ?${loose('Continuing this conversation in a new account')}.{0,400}? ?`
     + `${CURSOR}${loose(CONFIRM_OPTIONS[0])} ?${CURSOR}${loose(CONFIRM_OPTIONS[1])} ?`
     + `${loose('Enter to confirm · Esc to cancel')} ?${TAIL}`,
+  'i',
 )
 
 const copyOption = (account: string): string => `Copy to ${account} and continue`
@@ -107,28 +112,80 @@ export interface CopySessionDeps {
   /** Claude's dialogs ignore keys for a moment after they appear and after
    *  the last key, so each key waits this long. */
   settleMs: number
+  /** The arrow keys already sent into the dialog on this pane, kept across
+   *  answers (an answer given up on can leave keys still on their way). */
+  keys?: { current: DialogKeys | null }
 }
 
-/** Move the cursor of the dialog on screen to `choose` and press Enter,
- *  re-reading the screen before every key. The new screen, or false when the
- *  dialog changed under it or a key could not be written. */
+/** Where the cursor of a dialog goes, counted from the keys Navide sent:
+ *  `from` the row it was read on before the first key, `moved` the net
+ *  arrow keys since (down +1, up -1). Its menus wrap at both ends. */
+export interface DialogKeys {
+  stage: AccountMismatchScreen['stage']
+  from: number
+  moved: number
+}
+
+/** How long the screen may take to show a key Navide sent. A busy window
+ *  takes the CLI's output late (12-11 01:09: "pty output drain stalled
+ *  waited=10s"), and a key pressed on a screen that has not caught up lands
+ *  somewhere else: three Downs went in for two, wrapped to "Exit Claude
+ *  Code", and the Enter after them ended two CLIs. */
+export const KEY_ECHO_WAIT_MS = 15_000
+const KEY_ECHO_POLL_MS = 250
+
+/** Move the cursor of the dialog on screen to `choose` and press Enter.
+ *  One key at a time, and the next one only once the screen shows the row
+ *  every key sent so far leads to: a screen that lags its CLI is waited for,
+ *  never answered. Enter goes in only on that row and only when it is
+ *  `choose`. False when the dialog changed under it, the screen never caught
+ *  up, or a key could not be written. */
 async function pick(
   stage: AccountMismatchScreen['stage'],
   choose: string,
   deps: CopySessionDeps,
 ): Promise<boolean> {
-  let now = readAccountMismatch('claude', deps.readScreen())
-  for (let moves = 0; now?.stage === stage && now.cursorOn !== choose; moves++) {
-    const from = now.options.indexOf(now.cursorOn)
-    const to = now.options.indexOf(choose)
-    if (moves >= now.options.length || from < 0 || to < 0) return false
-    if (!(await deps.send(to > from ? DOWN : UP))) return false
-    await deps.sleep(deps.settleMs)
-    now = readAccountMismatch('claude', deps.readScreen())
+  const keys = deps.keys ?? { current: null }
+  const first = readAccountMismatch('claude', deps.readScreen())
+  if (first?.stage !== stage) return false
+  if (keys.current?.stage !== stage) {
+    const from = first.options.indexOf(first.cursorOn)
+    if (from < 0) return false
+    keys.current = { stage, from, moved: 0 }
   }
-  if (now?.stage !== stage) return false
+  const ledger = keys.current
+  const rows = first.options.length
+  const to = first.options.indexOf(choose)
+  if (to < 0) return false
+  for (let moves = 0; ; moves++) {
+    const at = (((ledger.from + ledger.moved) % rows) + rows) % rows
+    if (!(await screenShows(stage, first.options[at], deps))) return false
+    if (at === to) break
+    if (moves >= rows) return false
+    const step = to > at ? 1 : -1
+    // Counted before it goes: a write that times out may still arrive.
+    ledger.moved += step
+    if (!(await deps.send(step > 0 ? DOWN : UP))) {
+      ledger.moved -= step
+      return false
+    }
+    await deps.sleep(deps.settleMs)
+  }
   if (!(await deps.send('\r'))) return false
+  keys.current = null
   return true
+}
+
+/** Whether the dialog on screen comes to show its cursor on `row` within
+ *  KEY_ECHO_WAIT_MS; false at once when another dialog, or none, is up. */
+async function screenShows(stage: AccountMismatchScreen['stage'], row: string, deps: CopySessionDeps): Promise<boolean> {
+  for (let waited = 0; ; waited += KEY_ECHO_POLL_MS) {
+    const now = readAccountMismatch('claude', deps.readScreen())
+    if (now?.stage !== stage) return false
+    if (now.cursorOn === row) return true
+    if (waited >= KEY_ECHO_WAIT_MS) return false
+    await deps.sleep(KEY_ECHO_POLL_MS)
+  }
 }
 
 /** Answer the dialog for cli_answer_prompt: `option` is 1-based on the
@@ -246,6 +303,33 @@ export async function copySessionToCurrentLogin(deps: CopySessionDeps): Promise<
     if (readAccountMismatch('claude', deps.readScreen()) === null) return true
   }
   return false
+}
+
+/** How long Navide keeps answering one dialog itself, however many of its
+ *  answers never reached the CLI (keys that timed out are not counted). */
+export const ACCOUNT_MISMATCH_SELF_ANSWER_MS = 3 * 60_000
+
+/** Whether a pane reads as awaiting, given Claude's own awaiting anchors
+ *  (which match this dialog too) and the dialog Navide may be answering:
+ *  while Navide answers it, the pane is not waiting for anyone (12-11). */
+export function accountDialogAwaiting(input: { boxMatched: boolean; dialogUp: boolean; selfAnswering: boolean }): boolean {
+  return input.dialogUp ? !input.selfAnswering : input.boxMatched
+}
+
+/** Whether the dialog on a pane is still Navide's to answer: copying is on,
+ *  answers are left, and it has not been up past the ceiling. Until then it
+ *  is not a wait for the user, and nobody is told it is one. */
+export function answeringAccountMismatchItself(input: {
+  copyAllowed: boolean
+  /** Answers that reached the CLI and did not take. */
+  tries: number
+  maxTries: number
+  /** When the dialog was first seen. */
+  since: number
+  now: number
+}): boolean {
+  return input.copyAllowed && input.tries < input.maxTries
+    && input.now - input.since < ACCOUNT_MISMATCH_SELF_ANSWER_MS
 }
 
 /** Whether Navide answers the dialog itself with "Copy to … and continue".

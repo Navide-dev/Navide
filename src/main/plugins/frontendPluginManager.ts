@@ -22,6 +22,8 @@ import type { PluginCommandEntry, PluginCommandRunResult, PluginCommandTarget, P
 import { recordMainFault } from '../error-ledger'
 import { PDF_RENDER_REQUEST, handlePdfRenderRequest } from '../channel-pdf'
 import { PROXY_RESOLVE_REQUEST, handleProxyResolveRequest } from '../channel-proxy'
+import { APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateInstallRequest } from '../app-update-host'
+import type { UpdateActionResult, UpdateState } from '../../shared/updater'
 import { validateSupportedLocale, type SupportedLocale } from '../hostLocale'
 import { webPolicyDeniedMessage } from '../browserAgentStrings'
 import { composePluginFrameQuery } from './pluginContributionQuery'
@@ -2082,7 +2084,7 @@ export class FrontendPluginManager {
    * production activation-failure observer. */
   private readonly pluginReadyWaiters = new Map<
     string,
-    { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
+    { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> | undefined }
   >()
   /** Instances whose readiness budget already bought them one reload. A missed
    *  budget is usually a loaded machine rather than a broken package, so the
@@ -3603,6 +3605,21 @@ export class FrontendPluginManager {
     this.plansBackendFailureHandler = handler
   }
 
+  private appUpdateHost: { getState: () => UpdateState | null; install: () => UpdateActionResult } | null = null
+
+  /** The updater, for restart to update from the owner's chat (app-update-host.ts). */
+  setAppUpdateHost(host: { getState: () => UpdateState | null; install: () => UpdateActionResult } | null): void {
+    this.appUpdateHost = host
+  }
+
+  /** One updater event for the backend, best effort: dropped while no Host
+   *  session is registered (the next registration pushes the state again). */
+  sendAppUpdateEvent(type: string, payload: Record<string, unknown>): void {
+    const client = this.wsClient
+    if (!client || !this.hostSessionRegistered) return
+    void client.send(type, payload, 5_000).catch(() => undefined)
+  }
+
   /** Observe a headless Plans child that stopped for good (its restart budget
    *  is spent), once per child. */
   setPlansBackendStoppedHandler(
@@ -3663,22 +3680,50 @@ export class FrontendPluginManager {
   }
 
   /** Wait for the sender-authenticated readiness handshake without involving
-   * production activation recovery. Used only by candidate frontend preflight. */
-  private waitForPluginReady(instanceId: string): Promise<void> {
+   * production activation recovery. With `afterEntryLoad` (candidate frontend
+   * preflight) the 10 second budget starts once the entry has loaded, as the
+   * production activation's does: loading and parsing a large entry on a
+   * busy machine is not the plugin failing to answer. */
+  private waitForPluginReady(instanceId: string, options: { afterEntryLoad?: boolean } = {}): Promise<void> {
     const plugin = this.running.get(instanceId)
     if (!plugin) return Promise.reject(new BackendPluginError('INVALID_RUNTIME'))
     if (plugin.pluginReady) return Promise.resolve()
     return new Promise<void>((resolveReady, rejectReady) => {
-      const timer = setTimeout(() => {
-        if (this.pluginReadyWaiters.get(instanceId)?.timer !== timer) return
-        this.pluginReadyWaiters.delete(instanceId)
-        rejectReady(new BackendPluginError('INVALID_RUNTIME', 'plugin readiness handshake timed out'))
-      }, 10_000)
-      timer.unref?.()
-      this.pluginReadyWaiters.set(instanceId, {
+      const waiter: { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> | undefined } = {
         resolve: resolveReady,
         reject: rejectReady,
-        timer,
+        timer: undefined,
+      }
+      const startBudget = (): void => {
+        if (this.pluginReadyWaiters.get(instanceId) !== waiter) return
+        clearTimeout(waiter.timer)
+        const timer = setTimeout(() => {
+          if (this.pluginReadyWaiters.get(instanceId) !== waiter) return
+          this.pluginReadyWaiters.delete(instanceId)
+          rejectReady(new BackendPluginError('INVALID_RUNTIME', 'plugin readiness handshake timed out'))
+        }, 10_000)
+        timer.unref?.()
+        waiter.timer = timer
+      }
+      this.pluginReadyWaiters.set(instanceId, waiter)
+      if (!options.afterEntryLoad || plugin.ready) {
+        startBudget()
+        return
+      }
+      // A handshake that arrives before the load event still settles the
+      // waiter; a failed load or a destroyed guest fails it, and so does an
+      // entry that neither loads nor fails within 60 seconds.
+      const loadTimer = setTimeout(() => {
+        if (this.pluginReadyWaiters.get(instanceId) !== waiter || waiter.timer !== loadTimer) return
+        this.pluginReadyWaiters.delete(instanceId)
+        rejectReady(new BackendPluginError('INVALID_RUNTIME', 'plugin readiness handshake timed out'))
+      }, 60_000)
+      loadTimer.unref?.()
+      waiter.timer = loadTimer
+      this.waitForEntryReady(instanceId).then(startBudget, (error: Error) => {
+        if (this.pluginReadyWaiters.get(instanceId) !== waiter) return
+        this.pluginReadyWaiters.delete(instanceId)
+        rejectReady(error)
       })
     })
   }
@@ -10980,6 +11025,12 @@ export class FrontendPluginManager {
         // Same rule: only the live client answers.
         if (this.wsClient === client) void handleProxyResolveRequest(client, payload)
       })
+      client.on(APP_UPDATE_INSTALL_REQUEST, (payload) => {
+        // Only the backend this Host authenticated to may restart the app.
+        const host = this.appUpdateHost
+        if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
+        void handleAppUpdateInstallRequest(client, payload, host.getState, host.install)
+      })
       client.connect(this.backendWsUrl)
     }
     return this.wsClient
@@ -11124,6 +11175,8 @@ export class FrontendPluginManager {
             // A (re)connected backend starts with no third-party tools.
             void this.agentToolsHost?.onBackendConnected().catch(() => undefined)
             void this.channelBridge.announce().catch(() => undefined)
+            const updateState = this.appUpdateHost?.getState()
+            if (updateState) this.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(updateState))
           }
         }
       } catch (error) {
@@ -12938,7 +12991,7 @@ export class FrontendPluginManager {
           false,
         )
         mounted.push(handle)
-        await this.waitForPluginReady(handle.instanceId)
+        await this.waitForPluginReady(handle.instanceId, { afterEntryLoad: true })
       }
     } finally {
       for (const handle of mounted.reverse()) this.destroyInstance(handle.instanceId)

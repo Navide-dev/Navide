@@ -558,7 +558,40 @@
       "exited": "agent 已停止（結束碼 {code}）。",
       "placeholder": "傳訊息給 agent。Enter 送出，Shift+Enter 換行。",
       "send": "送出",
-      "cancel": "取消這一回合"
+      "cancel": "取消這一回合",
+      "resumed": "已接回先前的對話。",
+      "resume-unsupported": "這個 agent 無法接回先前的對話，已改開新的對話。",
+      "resume-failed": "無法接回先前的對話，已改開新的對話。",
+      "reconnect": "接回",
+      "guard-denied": "{why}，已擋下",
+      "guard-ask": "{why}，請確認後再決定",
+      "guard-file": "{why}（{file}）",
+      "guard-why": {
+        "secret": "這個動作會讀取金鑰或密碼",
+        "cloud": "這個動作會刪除雲端資源",
+        "system": "這個動作會改動系統或磁碟",
+        "delete": "這個動作會刪除檔案",
+        "discard": "這個動作會丟掉還沒存的改動",
+        "push": "這個動作會推送程式碼",
+        "publish": "這個動作會發佈套件",
+        "run-download": "這個動作會執行從網路下載的程式",
+        "upload": "這個動作會把檔案傳到外部",
+        "settings": "這個動作會改動工具或自動化設定",
+        "unclear": "看不出這個動作會做什麼",
+        "risky": "這個動作有風險"
+      },
+      "plan": "計畫",
+      "mode": "模式：{mode}",
+      "mode-changed": "切換為{mode}",
+      "file-changed": "已改",
+      "file-changing": "正在改",
+      "file-failed": "沒改成",
+      "file-new": "新檔案",
+      "diff-more": "再顯示 {count} 行",
+      "status-pending": "尚未開始",
+      "status-in-progress": "進行中",
+      "status-completed": "完成",
+      "status-failed": "失敗"
     },
     "opened-by": "由「{parent}」開啟",
     "git": {
@@ -620,6 +653,10 @@
       "backend-unavailable": "後端無法使用 — 重新啟動前暫停輸入。",
       "session-resumed": "後端重啟後已接回 {count} 個工作階段",
       "session-resume-failed": "後端重啟後有 {count} 個工作階段無法接回 — 可用「重建」重試",
+      "spawn-retrying": "正在重新啟動（第 {attempt}/{max} 次）…",
+      "spawn-failed-title": "CLI 沒有啟動",
+      "spawn-failed-body": "電腦目前負載較高，自動重試 3 次後仍未啟動。",
+      "spawn-restart": "重新啟動",
       "option-select-hint": "此 CLI 接管了滑鼠 — 按住 {key} 再拖曳即可劃選文字",
       "continue": "↻ 繼續",
       "continue-tooltip": "這個工作階段是恢復回來的，正停在提示字元等待 — 送出「繼續」讓它接續未完成的工作",
@@ -686,12 +723,6 @@
       "location-tab": "分頁：{name}",
       "location-workspace": "工作區：{name}",
       "loop-tooltip": "Loop — 將設定的 Loop 提示詞送入此分格",
-      "more-menu": {
-        "label": "更多分格控制項",
-        "loop": "開始 Loop",
-        "readback": "朗讀",
-        "mute": "通知已靜音"
-      },
       "skill-cast-failed": "無法將技能「{name}」送入此分格",
       "skill-cast-busy": "Loop 正在送出下一則提示詞 — 請稍後再施放「{name}」",
       "loop-start-failed": "無法在此分格以「{name}」啟動 Loop",
@@ -789,32 +820,30 @@
       "reload": "從 CLI 的紀錄重新載入對話",
       "load-older": "顯示更早的回覆",
       "unavailable": {
-        "no-session": "這個分格還沒有 Navide 讀得到的對話，只會顯示接下來的回覆；完整歷史請切回終端。",
-        "file-missing": "找不到這段對話的紀錄檔，只會顯示這個視窗開啟後的回覆；完整歷史請切回終端。",
-        "failed": "讀不到這個 CLI 的紀錄，只會顯示這個視窗開啟後的回覆；可按 ↻ 重試，或切回終端看完整歷史。"
+        "no-session": "這個分格還沒有 Navide 讀得到的對話，只會顯示接下來的回覆。",
+        "file-missing": "找不到這段對話的紀錄檔，只會顯示這個視窗開啟後的回覆。",
+        "failed": "讀不到這個 CLI 的紀錄，只會顯示這個視窗開啟後的回覆；可按 ↻ 重試。"
       },
       "copy": "複製",
       "copied": "已複製",
       "you": "你",
       "open-path": "點一下開啟",
-      "truncated": "…（內容過長已截斷，完整內容請切回終端）",
+      "truncated": "…（內容過長，這裡只顯示前 10 萬字）",
       "full": {
         "truncated": "…（內容過長，先顯示前 10 萬字）",
         "show": "顯示全文",
         "loading": "正在讀取全文…",
-        "failed": "讀不到全文；可再按一次重試，或切回終端查看。",
+        "failed": "讀不到全文；可再按一次重試。",
         "rendering": "正在顯示全文…（{done}/{total}）"
       },
       "interrupt": {
-        "running": "執行中…",
-        "hint": "Esc 中斷",
         "stop": "中斷",
         "stop-title": "中斷 agent，和側欄的 STOP 相同"
       },
       "input": {
-        "placeholder": "輸入要給 CLI 的內容：Enter 送出，⇧↩ 換行",
-        "placeholder-files-commands": "輸入要給 CLI 的內容：{'@'} 引用檔案，/ 指令，Enter 送出，⇧↩ 換行",
-        "placeholder-commands": "輸入要給 CLI 的內容：/ 指令，Enter 送出，⇧↩ 換行",
+        "placeholder": "輸入要給 CLI 的內容：Enter 送出，Shift+Enter 換行",
+        "placeholder-files-commands": "輸入要給 CLI 的內容：{'@'} 引用檔案，/ 指令，Enter 送出，Shift+Enter 換行",
+        "placeholder-commands": "輸入要給 CLI 的內容：/ 指令，Enter 送出，Shift+Enter 換行",
         "label": "給 CLI 的輸入",
         "closed": "這個分格的 CLI 已結束，無法輸入。"
       },
@@ -826,18 +855,17 @@
         "send-text": "送出",
         "yes": "是",
         "no": "否",
-        "raw": "Navide 讀不出這個提示的選項，下面是 Terminal 畫面上的原文。你按的鍵照樣會送給 CLI。"
+        "raw": "用鍵盤回答，例如 ↑ ↓ 和 Enter。"
       },
       "live": {
         "title": "即時畫面",
         "keys-hint": "點一下即可像在終端一樣用方向鍵與 Enter 操作",
-        "open": "顯示即時畫面",
         "expand": "顯示整個畫面",
         "collapse": "縮小",
         "dismiss": "收起，畫面有變化時再顯示"
       },
       "steps": {
-        "dropped": "這個回合較早的步驟已省略，以免畫面過重。Terminal 有完整內容。",
+        "dropped": "這個回合較早的步驟已省略，以免畫面過重。",
         "show-earlier": "顯示較早的步驟（{count}）",
         "tool": "工具",
         "input": "參數",
@@ -848,7 +876,7 @@
         "no-output": "沒有輸出",
         "show-all": "顯示全部",
         "show-less": "收起",
-        "cut": "…（到此截斷，完整內容請看 Terminal）",
+        "cut": "…（到此截斷）",
         "running": "執行中…",
         "image": "附圖",
         "summary": {
@@ -868,6 +896,24 @@
         "resumed-at": "{time} 接回",
         "continue": "繼續",
         "continued": "已繼續"
+      },
+      "progress": {
+        "title": "進行中"
+      },
+      "model": {
+        "default": "預設模型",
+        "switching": "切換中…",
+        "title": "切換模型",
+        "wait": "等這一輪結束再換",
+        "used": "這個工作區用過的模型",
+        "none": "還沒有用過的模型",
+        "other": "輸入其他模型名稱後按 Enter",
+        "effort": "推理強度",
+        "effort-default": "不變",
+        "effort-restart": "換強度會重新啟動分格，對話會接著進行。",
+        "error": "沒有換成 {model}",
+        "error-busy": "分格正在忙，等這一輪結束再換",
+        "error-unsupported": "這個 CLI 不能用 {model}"
       }
     },
     "routing": {
@@ -2356,6 +2402,7 @@
       "language-beta-hint": "機器翻譯，尚待母語者審閱。",
       "language-hint": "語言是使用者層級的偏好設定，對所有工作區生效。",
       "language-display": "介面語言",
+      "language-system": "跟隨系統",
       "ui-scale": "介面縮放",
       "ui-scale-hint": "整體放大或縮小介面——文字、圖示與間距——並套用到所有視窗。與終端機、編輯器的字級無關，那兩者仍各自使用 ⌘= / ⌘- 快捷鍵。",
       "restore-windows": "還原視窗",
@@ -8076,7 +8123,7 @@
       "delete-confirm": "確定刪除此帳號？",
       "cli": {
         "title": "CLI 帳號",
-        "hint": "按「登入」或「＋ 新增帳號」會開一個暫時的登入分格，在瀏覽器授權後自動關閉。「切換到此帳號」會把這個 CLI 的現用登入換成該帳號，新開的分格就用它。若有分格正在用目前的登入執行，Navide 會先詢問，同意後把它們重啟到新帳號並接回原本的對話。",
+        "hint": "按「登入」或「＋ 新增帳號」會開一個暫時的登入分格，在瀏覽器授權後自動關閉。「切換到此帳號」會把這個 CLI 的現用登入換成該帳號，新開的分格就用它。正在執行的分格會等這一輪做完，再重啟到新帳號並接回原本的對話。",
         "hint-detail": "所有帳號共用你的家目錄，session 與歷史互通；切換時就地替換儲存的憑證，登入也不會動到使用中的帳號。",
         "hint-more": "詳細說明",
         "login-no-workspace": "請先開啟工作區 — 登入需要啟動暫時的登入分格。",
@@ -8638,6 +8685,7 @@
     "backend-pill-title-no-url": "後端：{state}",
     "backend-popover-title": "後端",
     "backend-working": "處理中…",
+    "processing": "處理中…",
     "backend-restart": "重新啟動",
     "backend-start": "啟動",
     "backend-stop": "停止",
@@ -9393,10 +9441,6 @@
     "panes-running": "有 {count} 個執行中的 CLI 分格正在使用此帳號，請先關閉再切換。",
     "live-changed": "這則通知之後，登入中的 {agent} 帳號已經變了，所以沒有切換任何帳號。請到「設定 → 帳號」確認。",
     "switch-rate-limited": "帳號切換過於頻繁，請於 {seconds} 秒後再試。",
-    "switch-restart-confirm-title": "重啟執行中的分格",
-    "switch-restart-confirm-body": "切換帳號將重啟 {count} 個執行中的 {agent} 分格，繼續？",
-    "switch-restart-confirm-confirm": "切換並重啟",
-    "switch-restart-confirm-cancel": "取消",
     "switch-restart-partial": "帳號切換後有 {failed}/{total} 個分格未能重啟，詳情請見紀錄。",
     "switch-interrupted": "切換帳號時，分格「{pane}」正在進行的那一輪被中斷了；已換到 {account} 並接回原本的對話。",
     "needs-login": "這個帳號未登入，正在開啟登入流程。",
@@ -13660,6 +13704,9 @@
       "account": "帳號",
       "account-live": "目前登入的帳號",
       "account-note": "只有 Claude Code 能讓單一分格改用其他帳號；其他 CLI 使用目前登入的帳號。",
+      "current-tag": "目前",
+      "account-current": "{name}（目前）",
+      "unchanged-note": "這是目前使用中的 CLI 和帳號。請改選其他 CLI 或帳號再切換。",
       "carry": "會帶過去",
       "carry-name": "名字與職責",
       "carry-memory": "長期記憶 {count} 行",
@@ -14077,5 +14124,15 @@
       "unknown-cli": "沒有這個 CLI",
       "generic": "切換沒有完成"
     }
+  },
+  "update-restart": {
+    "continue": "Navide 已更新並重新啟動，請接續剛才的工作。",
+    "title": "Navide 已更新",
+    "panes-back": "已接回 {back}/{total} 個分格",
+    "problem": "{name}：{reason}",
+    "reason-manual": "需要手動開啟",
+    "reason-fresh": "原本的對話接不回來",
+    "reason-failed-detail": "接回失敗：{detail}",
+    "reason-failed": "接回失敗"
   }
 }

@@ -3117,9 +3117,14 @@ async def cli_send(
     `opened: {realized: true, reason}`. `reason: "fresh"` means the pane came
     up on a NEW session (resume behavior "never", or the user had chosen start
     fresh for that workspace): the agent does not remember its earlier
-    conversation, so say what it needs to know. If the open fails the message
-    is NOT sent — {ok: false, error_code: "open-failed", open: {realized:
-    false, reason}}. A target that is already open is unaffected by the flag.
+    conversation, so say what it needs to know. If the open does not finish
+    (a loaded host can outlast the wait) or fails, the message is parked on the
+    placeholder exactly as without the flag — `target_state: "not-opened"`,
+    `parked: "placeholder"` — plus `open: {realized: false, reason}`; an open
+    still running in the window delivers it once the pane is up, so do not
+    resend it. Only a pane its window no longer holds refuses the send:
+    {ok: false, error_code: "open-failed", open: {realized: false, reason:
+    "unknown-pane-id"}}. A target that is already open is unaffected by the flag.
 
     `open_target` applies to ONE named pane only. It is ignored — never
     forwarded, never acted on — for `to: "group"` and for a cross-device
@@ -3280,20 +3285,37 @@ async def _send(
     # cross-device relay returned above, so open_target cannot reach them.
     target = result.pane
     opened: dict[str, Any] | None = None
+    open_failed: dict[str, Any] | None = None
     if not target.realized and open_target:
         open_result = await _open_placeholder(target)
-        if not open_result["ok"]:
+        if open_result["ok"]:
+            opened = {"realized": True, "reason": open_result["reason"]}
+            target = open_result["pane"]
+        elif open_result["reason"] == "unknown-pane-id":
+            # The window holds no pane under that id and none took it over:
+            # there is nothing to park the message on.
             return {
                 "ok": False,
                 "error": (
-                    f'"{target.qualified_name}" is a restore placeholder and could not '
-                    f'be opened ({open_result["reason"]}); the message was not sent'
+                    f'"{target.qualified_name}" is no longer in its window; the '
+                    "message was not sent"
                 ),
                 "error_code": "open-failed",
                 "open": {"realized": False, "reason": open_result["reason"]},
             }
-        opened = {"realized": True, "reason": open_result["reason"]}
-        target = open_result["pane"]
+        else:
+            # The open did not finish in time or did not take. The message is
+            # parked on the placeholder rather than dropped: an open that only
+            # ran out of wait (ui_action_timeout on a loaded host) is still
+            # running in the window, whose queue hands its messages to the
+            # pane it becomes (handOverQueue), so it goes in once the pane is
+            # up. A sender that does not check the answer loses nothing.
+            open_failed = {"realized": False, "reason": open_result["reason"]}
+            _log.warning(
+                "cli_send: open_target for %s did not open it (%s); message parked",
+                target.qualified_name, open_result["reason"],
+            )
+            target = agent_messaging.current(target.pane_id) or target
 
     if not submit and target.agent_key != _TERMINAL_AGENT:
         return prefill_only
@@ -3331,6 +3353,8 @@ async def _send(
     if opened is not None:
         answer["opened"] = opened
     elif not target.realized:
+        if open_failed is not None:
+            answer["open"] = open_failed
         answer["target_state"] = "not-opened"
         # Stated in the fields a sender reads first: `ok` alone read as "it
         # went in" (2026-11-12), while the message sits until someone opens it.

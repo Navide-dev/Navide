@@ -31,6 +31,7 @@ from pydantic import ValidationError
 
 from . import (
     agent_messaging,
+    claude_session_owner,
     claude_switch_dirs,
     confirm_token,
     device_trust,
@@ -2715,12 +2716,14 @@ _ACCOUNT_DIR_UNSHARED_NOTIFIED: set[str] = set()
 
 
 def _claude_account_dir_check(
-    vault: Any, slot: str, command: Any, workspace_path: str
+    vault: Any, slot: str, command: Any, workspace_path: str, *, adopt_owner: bool = True
 ) -> tuple[Any, str, list[str]]:
     """For a claude pane about to run on account dir ``slot``:
     ``(command, resume_fallback_id, unshared entries)``. The command changes
     only when it resumes a session that config dir cannot see (see
-    ``claude.resume_fallback_command``). Blocking (directory scans)."""
+    ``claude.resume_fallback_command``). A resume it can see is carried over
+    to the account first, while ``adopt_owner`` (see
+    ``claude_session_owner``). Blocking (directory scans)."""
     from .cli_vendors.claude import resume_fallback_command
 
     directory = vault.account_dir_path(slot)
@@ -2730,7 +2733,21 @@ def _claude_account_dir_check(
         config_projects=directory / "projects",
         real_projects=vault._real_home / ".claude" / "projects",
     )
+    if adopt_owner and not fallback_id:
+        claude_session_owner.adopt_for_resume(
+            command, projects_root=directory / "projects", identity=vault.account_dir_identity(slot)
+        )
     return command, fallback_id, vault.account_dir_unshared(slot)
+
+
+def _claude_home_adopt(vault: Any, command: Any) -> str:
+    """``_claude_account_dir_check``'s carry-over for a pane on the home login
+    (``~/.claude``). Blocking."""
+    return claude_session_owner.adopt_for_resume(
+        command,
+        projects_root=vault._real_home / ".claude" / "projects",
+        identity=vault.live_account("claude"),
+    )
 
 
 def _account_dir_for_spawn(
@@ -8605,9 +8622,11 @@ async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: 
     # A pane's recent turns read back from its CLI's own log, for the rich
     # output view (contract: pane_id; before = the start of the page already
     # shown, absent for the newest; full: true + index and/or started_at and
-    # prompt = one turn's reply whole; errors are ok:false + error code).
+    # prompt = one turn's reply whole, or with offset its segment from there
+    # and its total length; errors are ok:false + error code).
     before = payload.get("before")
     index = payload.get("index")
+    offset = payload.get("offset")
     result = await app.scan_session_history(
         pane_id=str(payload.get("pane_id") or ""),
         before=before if isinstance(before, int) and not isinstance(before, bool) else None,
@@ -8616,6 +8635,25 @@ async def rich_history(session: "Session", msg_id: str, msg_type: str, payload: 
         index=index if isinstance(index, int) and not isinstance(index, bool) else None,
         started_at=str(payload.get("started_at") or ""),
         prompt=str(payload.get("prompt") or ""),
+        record=payload.get("record") is True,
+        offset=offset if isinstance(offset, int) and not isinstance(offset, bool) else None,
+        workspace_path=str(payload.get("workspace_path") or ""),
+    )
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
+@handler("rich.record")
+async def rich_record(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import app
+
+    # A turn of a pane whose CLI keeps no log Navide reads, as the window saw
+    # it (contract: pane_id, workspace_path; kind "prompt" = a prompt Navide
+    # sent, "reply" = the screen text the turn added; text).
+    result = await app.record_rich_turn(
+        pane_id=str(payload.get("pane_id") or ""),
+        workspace_path=str(payload.get("workspace_path") or ""),
+        kind=str(payload.get("kind") or ""),
+        text=payload.get("text") if isinstance(payload.get("text"), str) else "",
     )
     await session.send_json(make_response(msg_id, msg_type, result))
 
@@ -9547,8 +9585,12 @@ async def terminal_create(session: "Session", msg_id: str, msg_type: str, payloa
             "attribution_started": False,
             "cleanup_task": None,
             "codex_home_id": "",
+            "started_at": time.monotonic(),
+            "steps": [],
         }
         session._terminal_create_transactions[key] = transaction
+        heartbeat = asyncio.create_task(_create_heartbeat(session, pane_id, generation))
+        failure = ""
         try:
             # agent_key "remote" without a target is refused there too: it is
             # no local CLI and must never fall through to a plain spawn.
@@ -9563,9 +9605,11 @@ async def terminal_create(session: "Session", msg_id: str, msg_type: str, payloa
                     session, msg_id, msg_type, payload, transaction, generation
                 )
         except asyncio.CancelledError:
+            failure = "task-cancelled"
             await _rollback_terminal_create(session, transaction)
             raise
         except _TerminalCreateCancelled:
+            failure = "CREATE_CANCELLED"
             await _rollback_terminal_create(session, transaction)
             if not session.dead:
                 await session.send_json(
@@ -9578,6 +9622,7 @@ async def terminal_create(session: "Session", msg_id: str, msg_type: str, payloa
                     )
                 )
         except _TerminalCreateReapTimeout as err:
+            failure = "CREATE_REAP_TIMEOUT"
             # Its own code, not CREATE_CANCELLED: nobody cancelled this, and a
             # retry is the right response — the previous CLI has to be gone
             # first, and saying "cancelled" would hide that from the user.
@@ -9598,19 +9643,69 @@ async def terminal_create(session: "Session", msg_id: str, msg_type: str, payloa
                     )
                 )
         except quota_failover.FailoverRefused as err:
+            failure = f"{err.code}: {err}"
             await _rollback_terminal_create(session, transaction)
             session._terminal_create_transactions.pop(key, None)
             if not session.dead:
                 await session.send_json(make_error(msg_id, msg_type, err.code, str(err), err.details))
         except webhook_service.LaunchRefused as err:
+            failure = f"WEBHOOK_LAUNCH_REFUSED: {err}"
             await _rollback_terminal_create(session, transaction)
             session._terminal_create_transactions.pop(key, None)
             if not session.dead:
                 await session.send_json(make_error(msg_id, msg_type, "WEBHOOK_LAUNCH_REFUSED", str(err)))
-        except BaseException:
+        except BaseException as err:
+            failure = f"{type(err).__name__}: {err}"[:300]
             await _rollback_terminal_create(session, transaction)
             session._terminal_create_transactions.pop(key, None)
             raise
+        finally:
+            heartbeat.cancel()
+            _log_terminal_create(transaction, failure)
+
+
+#: How often a terminal.create still running tells the window so. The window
+#: fails a create after TERMINAL_CREATE_TIMEOUT_MS (30s) without progress; the
+#: named steps alone left gaps longer than that on a loaded host (the login
+#: lock, a dozen thread hops, the reap of the previous CLI), so a create that
+#: was moving was failed as "request terminal.create timeout". This beat is
+#: sent from the event loop, so a loop that is truly stuck still stops it, and
+#: the window's TERMINAL_CREATE_MAX_MS ceiling still bounds a create that
+#: never finishes.
+_CREATE_HEARTBEAT_S = 10.0
+
+
+async def _create_heartbeat(session: "Session", pane_id: str, generation: str) -> None:
+    while True:
+        await asyncio.sleep(_CREATE_HEARTBEAT_S)
+        await _create_progress(session, pane_id, generation, "working")
+
+
+def _log_terminal_create(transaction: dict[str, Any], failure: str) -> None:
+    """One diagnostics line per terminal.create: how long each step took and
+    how it ended, so a failed spawn can be traced from backend.log alone."""
+    started = float(transaction.get("started_at") or time.monotonic())
+    total = time.monotonic() - started
+    steps = " ".join(f"{name}+{at:.1f}s" for name, at in transaction.get("steps") or [])
+    if transaction.get("committed"):
+        outcome = "ok"
+    elif transaction.get("cancelled"):
+        outcome = "cancelled"
+    elif failure:
+        outcome = "failed"
+    else:
+        outcome = "refused"
+    level = logging.INFO if outcome == "ok" else logging.WARNING
+    log.log(
+        level,
+        "terminal.create: pane=%s gen=%s outcome=%s total=%.1fs steps=[%s]%s",
+        str(transaction.get("pane_id") or "")[:8],
+        str(transaction.get("generation") or "")[:8],
+        outcome,
+        total,
+        steps,
+        f" reason={failure}" if failure else "",
+    )
 
 
 class _TerminalCreateCancelled(Exception):
@@ -9897,6 +9992,11 @@ async def _create_progress(session: "Session", pane_id: str, generation: str, st
     host (a login-shell PATH refresh, an 8s CLI probe, a reap, a ConPTY spawn,
     each slow under a pinned CPU) is not failed while it is making progress.
     Best effort: a window that is gone has nothing to extend."""
+    transactions = getattr(session, "_terminal_create_transactions", None) or {}
+    transaction = transactions.get((pane_id, generation))
+    if transaction is not None and step != "working":
+        started = float(transaction.get("started_at") or time.monotonic())
+        transaction.setdefault("steps", []).append((step, time.monotonic() - started))
     try:
         await session.send_json(make_event("terminal.create.progress", {
             "pane_id": pane_id, "create_generation": generation, "step": step,
@@ -10160,6 +10260,7 @@ async def _terminal_create_impl(
                 functools.partial(
                     _claude_account_dir_check, vault, claude_slot, payload.get("command"),
                     str(metadata.get("workspace_path") or payload.get("cwd") or ""),
+                    adopt_owner=not payload.get("keep_session_owner"),
                 )
             )
             if resume_fallback_id:
@@ -10168,6 +10269,8 @@ async def _terminal_create_impl(
                     "starting a new conversation with a handoff prompt",
                     resume_fallback_id, claude_slot,
                 )
+        elif not is_login and not payload.get("keep_session_owner"):
+            await vault_to_thread(_claude_home_adopt, vault, payload.get("command"))
     elif agent_key == "claude" and not login_profile_id:
         account_dir_login = True
         try:
@@ -10208,6 +10311,7 @@ async def _terminal_create_impl(
                         account_dir_slot,
                         payload.get("command"),
                         str(metadata.get("workspace_path") or payload.get("cwd") or ""),
+                        adopt_owner=not payload.get("keep_session_owner"),
                     )
                 )
                 if resume_fallback_id:
@@ -10626,6 +10730,7 @@ async def _terminal_create_impl(
         # Claim immediately. A CLI can die while attribution registration is
         # still running; its terminal.exit must still reach this renderer.
         app._PTY_OWNERS[term.id] = session
+        await _create_progress(session, str(payload["pane_id"]), generation, "spawned")
         return term
 
     # The account this launch is pinned to, resolved ONCE (under the switch
@@ -10669,6 +10774,7 @@ async def _terminal_create_impl(
                 "respawn, the previous session was already closed — start the "
                 "pane again"
             ) from None
+        await _create_progress(session, str(payload["pane_id"]), generation, "lock")
         launch = None
         try:
             if managed_path and is_login and _running_regular_terminals(agent_key):
@@ -11074,6 +11180,11 @@ async def terminal_create_cancel(
                 "pane_id": pane_id,
                 "create_generation": generation,
                 "cancelled": cancelled,
+                # Committed before the cancel arrived: the PTY is live and this
+                # window is its owner. Named so a window that gave up on the
+                # create can put it down instead of leaving it running unseen.
+                **({"terminal_session_id": transaction["term_id"]}
+                   if transaction and transaction.get("committed") and transaction.get("term_id") else {}),
             },
         )
     )
@@ -12240,6 +12351,11 @@ async def project_set_ui_state(session: "Session", msg_id: str, msg_type: str, p
             ws_raw, full_history, context="set_ui_state"
         )
     spawn_history = full_history[-100:] if full_history is not None else None
+    if payload.get("spawn_history_merge_only") is True:
+        # A partial snapshot (one entry from a window that does not view this
+        # workspace): upsert it into the full store but leave the project.json
+        # mirror alone, which a partial list would otherwise replace.
+        spawn_history = None
 
     # Offload the blocking read-modify-write (json.dumps + write_text +
     # os.replace) to a worker thread: during cold-start restore storms the
@@ -15699,6 +15815,12 @@ from . import pane_cli_switch_ws  # noqa: E402
 for _name, _switch_handler in pane_cli_switch_ws.HANDLERS.items():
     handler(_name)(_switch_handler)
 
+# The model chip under a Formatted pane's input box (0.2.56).
+from . import pane_model_ws  # noqa: E402
+
+for _name, _model_handler in pane_model_ws.HANDLERS.items():
+    handler(_name)(_model_handler)
+
 
 # ── Task routing (task_routing.*) ──────────────────────────────────────────
 from . import task_routing_ws  # noqa: E402
@@ -15765,6 +15887,15 @@ handler(channels_pdf.RESULT_TYPE)(channels_pdf.handle_result)
 from .channels import proxy as channels_proxy  # noqa: E402
 
 handler(channels_proxy.RESULT_TYPE)(channels_proxy.handle_result)
+
+# Restart to update from the owner's chat (channels/app_update.py): the Host's updater
+# state, its answer to an install request, and an install that did not go through.
+from .channels import app_update as channels_app_update  # noqa: E402
+
+handler(channels_app_update.STATE_TYPE)(channels_app_update.handle_state)
+handler(channels_app_update.RESULT_TYPE)(channels_app_update.handle_result)
+handler(channels_app_update.ABANDONED_TYPE)(channels_app_update.handle_abandoned)
+handler(channels_app_update.OUTCOME_TYPE)(channels_app_update.handle_outcome)
 
 # Chat platforms a Navide plugin provides (channels/plugin_bridge.py): the Host's
 # announcements, inbound messages, status and answers. Host session only.

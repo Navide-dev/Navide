@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import threading
 from types import SimpleNamespace
@@ -356,6 +357,40 @@ async def test_cancel_after_ack_does_not_kill_committed_terminal() -> None:
     assert session.websocket.sent[-1]["payload"]["cancelled"] is False  # type: ignore[attr-defined]
     assert session.terminals.killed == []  # type: ignore[attr-defined]
     assert "term-1" in session.terminals._sessions  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_cancel_after_ack_names_the_committed_terminal() -> None:
+    """A window that gave up on the create (its request timed out) learns the
+    PTY it would otherwise leave running unseen."""
+    session = make_session()
+
+    await app.handle_message(session, create_message())
+    await app.handle_message(session, cancel_message())
+
+    assert session.websocket.sent[-1]["payload"]["terminal_session_id"] == "term-1"  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_cancel_before_any_create_names_no_terminal() -> None:
+    session = make_session()
+
+    await app.handle_message(session, cancel_message())
+
+    assert "terminal_session_id" not in session.websocket.sent[-1]["payload"]  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_every_create_logs_its_steps_and_outcome(caplog: pytest.LogCaptureFixture) -> None:
+    session = make_session()
+
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.ws_handlers"):
+        await app.handle_message(session, create_message())
+
+    [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("terminal.create: pane=")]
+    assert "outcome=ok" in line
+    for step in ("started+", "path+", "probe+", "spawn+", "spawned+"):
+        assert step in line, step
 
 @pytest.mark.asyncio
 async def test_terminal_kill_requires_owner_and_clears_owner() -> None:

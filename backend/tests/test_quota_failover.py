@@ -1286,13 +1286,23 @@ async def test_a_pane_that_cannot_resume_stops_the_run_without_touching_credenti
 
 
 @pytest.mark.asyncio
-async def test_a_pane_spawned_during_prepare_blocks_the_commit(h: Harness) -> None:
+async def test_a_pane_spawned_during_prepare_joins_the_switch(h: Harness) -> None:
+    """12-11: a pane opened while the switch waited cancelled the whole
+    automatic switch for good (new-pane-during-prepare), and the exhausted
+    account stayed live until someone switched by hand. The new pane is
+    queued into the switch instead: asked like the others, then committed."""
     s = h.session()
     incident, tx, _ = await _codex_incident(h, panes=[(s, "t1", "pane-1")])
     h.pane(s, "t-new", "codex", "pane-new", pin="__default__", auth_scope="codex")
+    sent_before = len(s.websocket.sent)  # type: ignore[attr-defined]
     await h.service.ack(_ready(tx.id, "pane-1"))
-    assert tx.state == "cancelled" and tx.reason == "new-pane-during-prepare"
-    assert h.vault.switch_calls == []
+    assert tx.open and tx.state == "waiting-safe" and incident.open
+    assert tx.panes["pane-new"]["ack"] == "busy" and h.vault.switch_calls == []
+    await h.service.tick(f"recommit:{tx.id}")
+    asked = [m for m in s.websocket.sent[sent_before:] if m["type"] == "quota_failover.prepare"]  # type: ignore[attr-defined]
+    assert len(asked) == 1 and [p["paneId"] for p in asked[0]["payload"]["panes"]] == ["pane-new"]
+    await h.service.ack(_ready(tx.id, "pane-new", "sess-new"))
+    assert tx.state == "committed" and len(h.vault.switch_calls) == 1
 
 
 @pytest.mark.asyncio

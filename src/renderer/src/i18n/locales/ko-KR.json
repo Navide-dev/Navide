@@ -558,7 +558,40 @@
       "exited": "agent가 중지되었습니다(종료 코드 {code}).",
       "placeholder": "agent에게 메시지를 보냅니다. Enter로 보내고 Shift+Enter로 줄을 바꿉니다.",
       "send": "보내기",
-      "cancel": "이번 턴 취소"
+      "cancel": "이번 턴 취소",
+      "resumed": "이전 대화를 이어서 열었습니다.",
+      "resume-unsupported": "이 agent는 이전 대화를 다시 열 수 없어 새 대화를 시작했습니다.",
+      "resume-failed": "이전 대화를 다시 열지 못해 새 대화를 시작했습니다.",
+      "reconnect": "다시 연결",
+      "guard-denied": "{why}. 차단했습니다",
+      "guard-ask": "{why}. 확인한 뒤 결정하세요",
+      "guard-file": "{why}({file})",
+      "guard-why": {
+        "secret": "이 작업은 키나 비밀번호를 읽습니다",
+        "cloud": "이 작업은 클라우드 리소스를 삭제합니다",
+        "system": "이 작업은 시스템이나 디스크를 바꿉니다",
+        "delete": "이 작업은 파일을 삭제합니다",
+        "discard": "이 작업은 저장하지 않은 변경을 버립니다",
+        "push": "이 작업은 코드를 푸시합니다",
+        "publish": "이 작업은 패키지를 게시합니다",
+        "run-download": "이 작업은 인터넷에서 받은 프로그램을 실행합니다",
+        "upload": "이 작업은 파일을 외부로 보냅니다",
+        "settings": "이 작업은 도구나 자동화 설정을 바꿉니다",
+        "unclear": "이 작업이 무엇을 하는지 알 수 없습니다",
+        "risky": "위험한 작업입니다"
+      },
+      "plan": "계획",
+      "mode": "모드: {mode}",
+      "mode-changed": "{mode}(으)로 전환됨",
+      "file-changed": "변경됨",
+      "file-changing": "변경 중",
+      "file-failed": "변경 실패",
+      "file-new": "새 파일",
+      "diff-more": "{count}줄 더 보기",
+      "status-pending": "시작 전",
+      "status-in-progress": "진행 중",
+      "status-completed": "완료",
+      "status-failed": "실패"
     },
     "opened-by": "「{parent}」이(가) 열었습니다",
     "git": {
@@ -620,6 +653,10 @@
       "backend-unavailable": "백엔드를 사용할 수 없어요 — 다시 시작될 때까지 입력이 일시 중지돼요.",
       "session-resumed": "백엔드가 다시 시작된 뒤 session {count}개를 재개했어요",
       "session-resume-failed": "백엔드가 다시 시작된 뒤 session {count}개를 재개하지 못했어요 — 다시 빌드로 재시도하세요",
+      "spawn-retrying": "다시 시작하는 중 ({attempt}/{max}번째)…",
+      "spawn-failed-title": "CLI가 시작되지 않았습니다",
+      "spawn-failed-body": "컴퓨터 부하가 높아 3번 다시 시도했지만 시작되지 않았습니다.",
+      "spawn-restart": "다시 시작",
       "option-select-hint": "이 CLI가 마우스를 사용하고 있어요 — 텍스트를 선택하려면 {key} 키를 누른 채 드래그하세요",
       "continue": "↻ 계속",
       "continue-tooltip": "이 session은 복원되어 프롬프트에서 기다리고 있어요 — \"continue\"를 보내 작업을 이어 가세요",
@@ -686,12 +723,6 @@
       "location-tab": "탭: {name}",
       "location-workspace": "프로젝트: {name}",
       "loop-tooltip": "Loop — 설정된 Loop 프롬프트를 이 pane에 보내요",
-      "more-menu": {
-        "label": "pane 추가 제어",
-        "loop": "Loop 시작",
-        "readback": "소리 내어 읽기",
-        "mute": "알림 꺼짐"
-      },
       "skill-cast-failed": "스킬 \"{name}\"을(를) 이 pane에 보내지 못했어요",
       "skill-cast-busy": "Loop가 다음 프롬프트를 보내는 중이에요 — 잠시 후 \"{name}\"을(를) 다시 보내세요",
       "loop-start-failed": "\"{name}\"(으)로 이 pane의 Loop를 시작하지 못했어요",
@@ -789,32 +820,30 @@
       "reload": "CLI 로그에서 대화 다시 불러오기",
       "load-older": "이전 답변 보기",
       "unavailable": {
-        "no-session": "이 패널에는 아직 Navide가 읽을 수 있는 대화가 없어 앞으로의 답변만 보여 줍니다. 전체 기록은 터미널에서 볼 수 있습니다.",
-        "file-missing": "이 대화의 로그 파일을 찾지 못해 이 창을 연 뒤의 답변만 보여 줍니다. 전체 기록은 터미널에서 볼 수 있습니다.",
-        "failed": "이 CLI의 로그를 읽지 못해 이 창을 연 뒤의 답변만 보여 줍니다. ↻로 다시 시도하거나 터미널에서 전체 기록을 보세요."
+        "no-session": "이 패널에는 아직 Navide가 읽을 수 있는 대화가 없어 앞으로의 답변만 보여 줍니다.",
+        "file-missing": "이 대화의 로그 파일을 찾지 못해 이 창을 연 뒤의 답변만 보여 줍니다.",
+        "failed": "이 CLI의 로그를 읽지 못해 이 창을 연 뒤의 답변만 보여 줍니다. ↻로 다시 시도하세요."
       },
       "copy": "복사",
       "copied": "복사됨",
       "you": "나",
       "open-path": "클릭하면 열립니다",
-      "truncated": "…(너무 길어 잘렸습니다. 전체 답변은 터미널로 돌아가서 보세요)",
+      "truncated": "… (내용이 너무 길어 처음 10만 자만 표시합니다)",
       "full": {
         "truncated": "… (내용이 너무 길어 처음 10만 자만 표시합니다)",
         "show": "전체 보기",
         "loading": "전체 내용을 불러오는 중…",
-        "failed": "전체 내용을 불러오지 못했습니다. 다시 시도하거나 터미널로 전환해 확인하세요.",
+        "failed": "전체 내용을 불러오지 못했습니다. 다시 시도하세요.",
         "rendering": "전체 내용을 표시하는 중… ({done}/{total})"
       },
       "interrupt": {
-        "running": "실행 중…",
-        "hint": "Esc로 중단",
         "stop": "중단",
         "stop-title": "에이전트를 중단합니다(사이드바의 STOP과 동일)"
       },
       "input": {
-        "placeholder": "CLI에 보낼 메시지: Enter로 전송, ⇧↩로 줄바꿈",
-        "placeholder-files-commands": "CLI에 보낼 메시지: {'@'}로 파일 참조, /로 명령, Enter로 전송, ⇧↩로 줄바꿈",
-        "placeholder-commands": "CLI에 보낼 메시지: /로 명령, Enter로 전송, ⇧↩로 줄바꿈",
+        "placeholder": "CLI에 보낼 메시지: Enter로 전송, Shift+Enter로 줄바꿈",
+        "placeholder-files-commands": "CLI에 보낼 메시지: {'@'}로 파일 참조, /로 명령, Enter로 전송, Shift+Enter로 줄바꿈",
+        "placeholder-commands": "CLI에 보낼 메시지: /로 명령, Enter로 전송, Shift+Enter로 줄바꿈",
         "label": "CLI 입력",
         "closed": "이 창의 CLI가 종료되어 입력할 수 없습니다."
       },
@@ -826,18 +855,17 @@
         "send-text": "보내기",
         "yes": "예",
         "no": "아니요",
-        "raw": "Navide가 이 프롬프트를 옵션으로 읽지 못해 Terminal 화면 그대로 보여 줍니다. 누르는 키는 그대로 CLI로 전달됩니다."
+        "raw": "키보드로 답하세요(예: ↑ ↓ 와 Enter)."
       },
       "live": {
         "title": "실시간 화면",
         "keys-hint": "클릭하면 터미널처럼 방향키와 Enter로 조작할 수 있습니다",
-        "open": "실시간 화면 보기",
         "expand": "화면 전체 보기",
         "collapse": "줄이기",
         "dismiss": "숨기기(화면이 바뀌면 다시 표시)"
       },
       "steps": {
-        "dropped": "화면을 가볍게 유지하려고 이 턴의 이전 단계는 생략했습니다. Terminal에는 모두 남아 있습니다.",
+        "dropped": "화면을 가볍게 유지하려고 이 턴의 이전 단계는 생략했습니다.",
         "show-earlier": "이전 단계 보기 ({count})",
         "tool": "도구",
         "input": "입력",
@@ -848,7 +876,7 @@
         "no-output": "출력 없음",
         "show-all": "모두 보기",
         "show-less": "접기",
-        "cut": "…(여기서 잘림 — 전체 내용은 Terminal에 있습니다)",
+        "cut": "…(여기서 잘림)",
         "running": "실행 중…",
         "image": "첨부 이미지",
         "summary": {
@@ -868,6 +896,24 @@
         "resumed-at": "{time}에 다시 연결",
         "continue": "계속",
         "continued": "계속함"
+      },
+      "progress": {
+        "title": "작업 중"
+      },
+      "model": {
+        "default": "기본 모델",
+        "switching": "전환 중…",
+        "title": "모델 전환",
+        "wait": "이번 턴이 끝난 뒤 전환하세요",
+        "used": "이 워크스페이스에서 사용한 모델",
+        "none": "아직 사용한 모델이 없습니다",
+        "other": "다른 모델 이름 입력 후 Enter",
+        "effort": "추론 강도",
+        "effort-default": "변경 안 함",
+        "effort-restart": "강도를 바꾸면 패널이 다시 시작되고 대화는 이어집니다.",
+        "error": "{model}(으)로 전환하지 못했습니다",
+        "error-busy": "패널이 작업 중입니다. 이번 턴이 끝난 뒤 전환하세요",
+        "error-unsupported": "이 CLI에서는 {model}을(를) 쓸 수 없습니다"
       }
     },
     "routing": {
@@ -2356,6 +2402,7 @@
       "language-beta-hint": "기계 번역이에요. 원어민 검토를 기다리고 있어요.",
       "language-hint": "언어는 모든 작업 영역에 적용되는 사용자 수준 환경설정이에요.",
       "language-display": "표시 언어",
+      "language-system": "시스템 따르기",
       "ui-scale": "인터페이스 크기",
       "ui-scale-hint": "모든 창에서 텍스트, 아이콘, 간격 등 인터페이스 전체의 크기를 조정해요. 터미널과 편집기 글꼴 크기와는 별개이며, 그쪽은 자체 ⌘= / ⌘- 단축키를 써요.",
       "restore-windows": "창 복원",
@@ -8076,7 +8123,7 @@
       "delete-confirm": "이 계정을 삭제할까요?",
       "cli": {
         "title": "CLI 계정",
-        "hint": "\"로그인\" 또는 \"+ 새 계정\"을 누르면 임시 로그인 pane이 열리고, 브라우저에서 승인하면 닫혀요. \"이 계정으로 전환\"은 이 CLI의 현재 로그인을 그 계정으로 바꾸고, 새 pane은 그 계정을 써요. 현재 로그인으로 실행 중인 pane이 있으면 Navide가 먼저 물어보고, 동의하면 대화를 이어서 새 계정으로 다시 시작해요.",
+        "hint": "\"로그인\" 또는 \"+ 새 계정\"을 누르면 임시 로그인 pane이 열리고, 브라우저에서 승인하면 닫혀요. \"이 계정으로 전환\"은 이 CLI의 현재 로그인을 그 계정으로 바꾸고, 새 pane은 그 계정을 써요. 실행 중인 pane은 지금 턴을 마친 뒤 대화를 이어서 새 계정으로 다시 시작해요.",
         "hint-detail": "모든 계정이 홈 디렉터리를 공유하므로 session과 기록이 그대로 이어져요. 전환하면 저장된 자격 증명을 그 자리에서 바꾸며, 로그인은 활성 계정을 건드리지 않아요.",
         "hint-more": "자세히",
         "login-no-workspace": "먼저 작업 영역을 여세요. 로그인하면 임시 로그인 pane이 열려요.",
@@ -8638,6 +8685,7 @@
     "backend-pill-title-no-url": "백엔드: {state}",
     "backend-popover-title": "백엔드",
     "backend-working": "작업하는 중…",
+    "processing": "처리 중…",
     "backend-restart": "다시 시작",
     "backend-start": "시작",
     "backend-stop": "중지",
@@ -9393,10 +9441,6 @@
     "panes-running": "실행 중인 CLI pane {count}개가 이 계정을 사용하고 있어요. 전환하기 전에 닫으세요.",
     "live-changed": "이 알림 이후 로그인된 {agent} 계정이 바뀌어 아무것도 전환하지 않았어요. 설정 → 계정을 확인하세요.",
     "switch-rate-limited": "계정 전환이 너무 많아요. {seconds}초 후에 다시 시도하세요.",
-    "switch-restart-confirm-title": "실행 중인 pane 다시 시작",
-    "switch-restart-confirm-body": "계정을 전환하면 실행 중인 {agent} pane {count}개가 다시 시작돼요. 계속할까요?",
-    "switch-restart-confirm-confirm": "전환 후 다시 시작",
-    "switch-restart-confirm-cancel": "취소",
     "switch-restart-partial": "계정 전환 후 pane {total}개 중 {failed}개를 다시 시작하지 못했어요. 자세한 내용은 로그를 확인하세요.",
     "switch-interrupted": "계정을 전환하면서 pane \"{pane}\"에서 진행 중이던 턴이 중단됐어요. {account}(으)로 바뀌어 원래 대화를 이어받았어요.",
     "needs-login": "이 계정은 로그아웃되어 있어요 — 로그인을 시작해요.",
@@ -13660,6 +13704,9 @@
       "account": "계정",
       "account-live": "현재 로그인한 계정",
       "account-note": "pane 하나를 다른 계정으로 실행할 수 있는 것은 Claude Code뿐이에요. 다른 CLI는 현재 로그인한 계정을 사용해요.",
+      "current-tag": "현재",
+      "account-current": "{name} (현재)",
+      "unchanged-note": "지금 사용 중인 CLI와 계정이에요. 전환하려면 다른 CLI나 계정을 선택하세요.",
       "carry": "함께 옮겨지는 것",
       "carry-name": "이름과 역할",
       "carry-memory": "메모리 {count}줄",
@@ -14077,5 +14124,15 @@
       "unknown-cli": "그런 CLI는 없어요",
       "generic": "전환이 끝나지 않았어요"
     }
+  },
+  "update-restart": {
+    "continue": "Navide가 업데이트되어 다시 시작되었습니다. 하던 작업을 이어서 진행해 주세요.",
+    "title": "Navide가 업데이트되었습니다",
+    "panes-back": "창 {back}/{total}개를 다시 열었습니다",
+    "problem": "{name}: {reason}",
+    "reason-manual": "직접 열어야 합니다",
+    "reason-fresh": "이전 대화를 다시 열 수 없습니다",
+    "reason-failed-detail": "시작하지 못했습니다: {detail}",
+    "reason-failed": "시작하지 못했습니다"
   }
 }
