@@ -73,19 +73,25 @@ export function dropTuiNoise(text: string): string {
 // only the cells that changed — the glyph, the verb, the seconds — so the
 // "esc to interrupt" keyword dropTuiNoise keys on is often not in the chunk.
 // Pieces can also land with nothing between them ("Proofing…12" when the
-// seconds cell follows a row move), so they are matched as a run.
+// seconds cell follows a row move), so they are consumed one after another
+// with a sticky regex: each step takes the longest piece at the cursor and
+// never backtracks, so the cost stays linear in the chunk length.
 const SPINNER_GLYPH_RE = /[*✻✶✽✢✳·]/g
-const SPINNER_RUN_RE = /^(?:\s*(?:[A-Z][a-z]+(?:…|\.\.\.)|\(?\d+(?:\.\d+)?[smk]?\)?|[↑↓]|tokens\)?|\())+\s*$/
+const SPINNER_PIECE_RE = /\s*(?:[A-Z][a-z]+(?:…|\.\.\.)|\(?\d+(?:\.\d+)?[smk]?\)?|[↑↓]|tokens\)?|\()/y
 const SPINNER_MAX_CHARS = 120
 
 /** True when cleaned output holds nothing but spinner pieces: the CLI saying
  *  it is working, not text it wrote. Used to explain a not-idle refusal. */
 export function isSpinnerFragment(cleaned: string): boolean {
-  if (cleaned.length > SPINNER_MAX_CHARS) return false
-  if (!cleaned.trim()) return false
-  const run = cleaned.replace(SPINNER_GLYPH_RE, ' ')
-  // Glyphs alone are the spinner's animation frame.
-  return !run.trim() || SPINNER_RUN_RE.test(run)
+  if (cleaned.length > SPINNER_MAX_CHARS || !cleaned.trim()) return false
+  const run = cleaned.replace(SPINNER_GLYPH_RE, ' ').trimEnd()
+  SPINNER_PIECE_RE.lastIndex = 0
+  while (SPINNER_PIECE_RE.lastIndex < run.length) {
+    const at = SPINNER_PIECE_RE.lastIndex
+    if (!SPINNER_PIECE_RE.test(run) || SPINNER_PIECE_RE.lastIndex === at) return false
+  }
+  // Glyphs alone (an empty run) are the spinner's animation frame.
+  return true
 }
 
 // A move to another row: CUU/CUD/CNL/CPL, VPA, CUP/HVP.

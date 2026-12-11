@@ -393,4 +393,11 @@ describe('isSpinnerFragment', () => {
     expect(isSpinnerFragment('❯ ')).toBe(false)
     expect(isSpinnerFragment('1'.repeat(200) + 'x')).toBe(false)
   })
+
+  it('answers a long near-match quickly (no backtracking)', () => {
+    const started = Date.now()
+    expect(isSpinnerFragment('1'.repeat(110) + 'x')).toBe(false)
+    expect(isSpinnerFragment('1.'.repeat(55) + 'x')).toBe(false)
+    expect(Date.now() - started).toBeLessThan(50)
+  })
 })
