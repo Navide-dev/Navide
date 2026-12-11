@@ -108,7 +108,7 @@ import { createMessageLogPersistence } from './composables/useMessageLogPersiste
 import type { ParsedAgentMessage } from './lib/agentMessaging'
 import { deliveryToast } from './lib/deliveryToast'
 import { parsePlanTargetArgs } from './lib/planTarget'
-import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, isChannelTarget, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnClocksFromActivity, turnEndConsumesDeliveries } from './lib/agentMessaging'
+import { INTERRUPT_ACTIVITY_DETAIL, VENDORS_WITHOUT_TURN_END, agentTurnActivityAt, quietTurnInFlight, fenceExternalContent, hasReplyRoute, isChannelTarget, hasUnparsedMessageAttempt, isExternalDelivery, isInjectedMessageText, isRecordOfEndedTurn, isReplayedBeforeResume, isTurnInFlight, messagingGateStatus, relaunchReplayCutoff, normalizeMessagingName, parseMessages, parseSpawns, pushCooldownMs, renderFallbackReport, renderFormatNotice, renderInterruptedChildrenNotice, renderSpawnKickoff, renderSpawnNotice, turnClocksFromActivity, turnEndConsumesDeliveries } from './lib/agentMessaging'
 import type { InterruptedNotResumedReason, RegisteredPaneActivity } from './lib/agentMessaging'
 import { backgroundTaskSeeds, createBackgroundTaskSeeder, type BackgroundTaskSeed, type RegisteredBackgroundTask } from './lib/backgroundTaskSeeds'
 import {
@@ -21715,7 +21715,12 @@ backend.on('agent.activity', (raw) => {
     // replays the transcript's recent tail: the dead turn's records have no
     // turn end, so stamped as live they held the pane mid-turn and Continue
     // sent nothing. Written before the resume, they are history.
-    const replayed = isReplayedBeforeResume(ev.timestamp, relaunchReplayCutoff(panes.value.find((p) => p.id === ev.pane_id)))
+    // The log reader can also deliver a turn's last records after its Stop
+    // hook already ended it: written before that end, they are the ended
+    // turn's history too, not new work.
+    const activityPane = panes.value.find((p) => p.id === ev.pane_id)
+    const replayed = isReplayedBeforeResume(ev.timestamp, relaunchReplayCutoff(activityPane))
+      || isRecordOfEndedTurn(ev.timestamp, paneTurnCompleteAt.get(ev.pane_id) ?? 0, activityPane)
     // idle_prompt fires about a minute after EVERY finished turn: the pane is
     // waiting, not working. Stamping the clocks with it made isTurnInFlight
     // read a finished pane as mid-turn and hold its queued messages. A tool
