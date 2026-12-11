@@ -912,6 +912,9 @@ export function registerPluginIpc(
   }
   // Packages verified by prepareInstall, awaiting a commit, keyed by plugin id.
   const prepared = new Map<string, { pkg: PreparedInstall }>()
+  // The entry a prepare replaced, so the bundled refresh can hand back a
+  // package the user prepared while it was downloading the same id.
+  const preparedReplaced = new WeakMap<{ pkg: PreparedInstall }, { pkg: PreparedInstall }>()
   // Local packages awaiting consent (card K3). Kept apart from Registry
   // prepares so commitInstall can never commit one, nor the reverse.
   const preparedLocal = new Map<string, PreparedInstall>()
@@ -2154,6 +2157,8 @@ export function registerPluginIpc(
     const marketplace = resolveConfiguredMarketplace(trust)
     const base = marketplace.registryUrl.replace(/\/+$/, '')
     const hostTarget = marketplace.trust.expectedTarget ?? currentPluginHostTarget()
+    // The prepared entries this refresh made: discard drops only these.
+    const own = new Map<string, { pkg: PreparedInstall }>()
     const outcomes = await refreshBundledOfficialPlugins({
       candidates: () => manager.listInstalledPackages()
         .filter((pkg) => pkg.provenance === 'factory-bundled' && pkg.packageVersion && isOfficialPluginId(pkg.id))
@@ -2190,7 +2195,9 @@ export function registerPluginIpc(
       prepare: async (id, version) => {
         const dot = id.indexOf('.')
         const summary = await prepareRegistryInstall({ namespace: id.slice(0, dot), name: id.slice(dot + 1), version })
-        const held = prepared.get(id)?.pkg
+        const entry = prepared.get(id)
+        if (entry) own.set(id, entry)
+        const held = entry?.pkg
         return {
           official: held?.official === true,
           disclosure: held && isManifestV2(held.manifest)
@@ -2205,8 +2212,15 @@ export function registerPluginIpc(
       commit: async (id) => {
         await commitRegistryInstall({ id, riskConfirmed: true })
       },
+      // As remove does: a package the user prepared meanwhile is never
+      // dropped, and one this refresh replaced is put back.
       discard: (id) => {
-        prepared.delete(id)
+        const entry = own.get(id)
+        own.delete(id)
+        if (!entry || prepared.get(id) !== entry) return
+        const replaced = preparedReplaced.get(entry)
+        if (replaced) prepared.set(id, replaced)
+        else prepared.delete(id)
       },
       warn: (message) => console.warn(message),
       settled: bundledRefreshSettled,
@@ -2707,7 +2721,10 @@ export function registerPluginIpc(
       if (isManifestV2(result.manifest) && result.manifest.extensionPack) {
         throw new Error(`${result.id} is an extension pack; install it from its Marketplace page`)
       }
-      prepared.set(result.id, { pkg: result })
+      const replaced = prepared.get(result.id)
+      const entry = { pkg: result }
+      prepared.set(result.id, entry)
+      if (replaced) preparedReplaced.set(entry, replaced)
       const disclosureDiff = updateDisclosureDiff(result)
       // Declared agent tools, for the trust dialog; absent when there are none.
       const agentTools = isManifestV2(result.manifest) ? computeDisclosure(result.manifest).agentTools : []
