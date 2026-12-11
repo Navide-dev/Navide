@@ -137,7 +137,7 @@ async def test_send_to_a_placeholder_warns_but_still_parks_the_message(
     delivered: list[dict[str, Any]],
 ) -> None:
     _seed()
-    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx())
+    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx(), open_target=False)
 
     assert result["ok"] is True
     assert result["target_state"] == "not-opened"
@@ -153,7 +153,7 @@ async def test_send_to_a_placeholder_says_it_was_not_delivered(
     """A sender that reads only `ok` took a parked message for a delivered one
     (2026-11-12): the answer now says so in the fields it reads first."""
     _seed()
-    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx())
+    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx(), open_target=False)
 
     assert result["delivered"] is False
     assert result["parked"] == "placeholder"
@@ -175,7 +175,7 @@ async def test_a_message_parked_ten_minutes_is_reported_once(
     delivered: list[dict[str, Any]],
 ) -> None:
     _seed()
-    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx())
+    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx(), open_target=False)
     sent_at = plan_mcp._mcp_message_status[result["msg_key"]]["created_at"]
 
     assert plan_mcp.take_overdue_parked(sent_at + 599) == []
@@ -191,7 +191,7 @@ async def test_a_parked_message_that_went_in_is_not_reported(
     delivered: list[dict[str, Any]],
 ) -> None:
     _seed()
-    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx())
+    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx(), open_target=False)
     entry = plan_mcp._mcp_message_status[result["msg_key"]]
     entry["status"] = "delivered"
 
@@ -213,8 +213,9 @@ async def test_open_target_opens_the_placeholder_before_delivering(
     assert result["opened"] == {"realized": True, "reason": "opened"}
     assert "target_state" not in result
     assert "warning" not in result
+    # A message's open queues behind the window's cold-restore starting limit.
     (request,) = _open_requests()
-    assert request["args"] == {"paneId": "pc"}
+    assert request["args"] == {"paneId": "pc", "throttle": True}
     # Delivered to the pane the restore rebuilt, not to the id it replaced —
     # the receiving window no longer has a handle under that one.
     assert [e["payload"]["target_pane_id"] for e in delivered] == ["pc2"]
@@ -360,6 +361,108 @@ async def test_open_target_never_crosses_devices(
     assert _open_requests() == []
     assert sent[0]["text"] == "hi"
     assert delivered == []
+
+
+# ── opening a placeholder is the default (0.2.57) ──────────────────────────
+@pytest.mark.asyncio
+async def test_a_plain_send_opens_the_placeholder_and_delivers(
+    delivered: list[dict[str, Any]],
+) -> None:
+    """A pane the memory reclaim put away is woken by a message to it by name."""
+    _seed()
+    task = asyncio.create_task(
+        _answer_open({"realized": True, "reason": "opened", "paneId": "pc2"}, register_as="pc2")
+    )
+    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx())
+    await task
+
+    assert result["ok"] is True
+    assert result["opened"] == {"realized": True, "reason": "opened"}
+    assert "parked" not in result and "target_state" not in result
+    (request,) = _open_requests()
+    assert request["args"] == {"paneId": "pc", "throttle": True}
+    # Exactly one delivery, to the pane the restore rebuilt.
+    assert [e["payload"]["target_pane_id"] for e in delivered] == ["pc2"]
+
+
+@pytest.mark.asyncio
+async def test_open_target_false_only_parks(delivered: list[dict[str, Any]]) -> None:
+    _seed()
+    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx(), open_target=False)
+
+    assert result["parked"] == "placeholder"
+    assert _open_requests() == []
+    assert [e["payload"]["target_pane_id"] for e in delivered] == ["pc"]
+
+
+@pytest.mark.asyncio
+async def test_a_plain_broadcast_still_opens_nothing(delivered: list[dict[str, Any]]) -> None:
+    _seed()
+
+    async def answer_peers() -> None:
+        for _ in range(400):
+            keys = list(plan_mcp._ui_invoke_pending.pending)
+            if keys:
+                plan_mcp.resolve_ui_invoke(keys[0], {"ok": True, "error": None, "result": {
+                    "group_id": "rg-1",
+                    "peers": [{"pane_id": "pb", "name": "live"}, {"pane_id": "pc", "name": "sleeper"}],
+                }})
+                return
+            await asyncio.sleep(0.005)
+        raise AssertionError("no pending ui.groupPeers request appeared")
+
+    task = asyncio.create_task(answer_peers())
+    result = await plan_mcp.cli_send("group", "stand up", _pane_ctx())
+    await task
+
+    assert result["delivered_to"] == 2
+    assert _open_requests() == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_default_open_parks_and_says_why(delivered: list[dict[str, Any]]) -> None:
+    """The transcript is gone: the sender reads why, and the message waits."""
+    _seed()
+    task = asyncio.create_task(_answer_open({"realized": False, "reason": "session-unavailable"}))
+    result = await plan_mcp.cli_send("sleeper", "wake up", _pane_ctx())
+    await task
+
+    assert result["ok"] is True
+    assert result["delivered"] is False
+    assert result["parked"] == "placeholder"
+    assert result["open"] == {"realized": False, "reason": "session-unavailable"}
+    status = await plan_mcp.cli_check_message(result["msg_key"], _pane_ctx())
+    assert status["status"] == "queued"
+    assert [e["payload"]["target_pane_id"] for e in delivered] == ["pc"]
+
+
+@pytest.mark.asyncio
+async def test_send_and_wait_opens_the_placeholder(delivered: list[dict[str, Any]]) -> None:
+    _seed()
+    task = asyncio.create_task(
+        _answer_open({"realized": True, "reason": "opened", "paneId": "pc2"}, register_as="pc2")
+    )
+    # No delivery budget: the open and the send are under test, not the wait.
+    await plan_mcp.cli_send_and_wait("sleeper", "wake up", _pane_ctx(), timeout_s=0)
+    await task
+
+    (request,) = _open_requests()
+    assert request["args"] == {"paneId": "pc", "throttle": True}
+    assert [e["payload"]["target_pane_id"] for e in delivered] == ["pc2"]
+
+
+@pytest.mark.asyncio
+async def test_cli_open_agent_by_id_is_not_throttled(delivered: list[dict[str, Any]]) -> None:
+    """Naming one pane to open is the caller's own click; only a message's open queues."""
+    _seed()
+    task = asyncio.create_task(
+        _answer_open({"realized": True, "reason": "opened", "paneId": "pc2"}, register_as="pc2")
+    )
+    await plan_mcp.cli_open_agent("", "", "", _pane_ctx(), pane_id="pc")
+    await task
+
+    (request,) = _open_requests()
+    assert request["args"] == {"paneId": "pc"}
 
 
 # ── cli_open_agent(pane_id=...) ────────────────────────────────────────────
@@ -536,3 +639,67 @@ async def test_an_unknown_id_with_no_rebind_still_fails_after_the_wait(
     assert result["error_code"] == "open-failed"
     assert result["open"] == {"realized": False, "reason": "unknown-pane-id"}
     assert delivered == []
+
+
+# ── an MSG block for a pane in another window (agent_msg.route) ────────────
+class _Socket:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+
+    async def send_json(self, data: dict[str, Any]) -> None:
+        self.sent.append(data)
+
+
+async def _route(open_target: bool | None, to: str = "alpha/sleeper") -> list[dict[str, Any]]:
+    payload: dict[str, Any] = {"from_pane_id": "pa", "to": to, "content": "report", "msg_key": "k1"}
+    if open_target is not None:
+        payload["open_target"] = open_target
+    socket = _Socket()
+    await app.handle_message(
+        app.Session(socket),  # type: ignore[arg-type]
+        {"id": "r1", "type": "agent_msg.route", "payload": payload},
+    )
+    return socket.sent
+
+
+@pytest.mark.asyncio
+async def test_a_routed_msg_block_opens_a_placeholder_after_delivering(
+    delivered: list[dict[str, Any]],
+) -> None:
+    _seed()
+    answered = await _route(True)
+    await _answer_open({"realized": True, "reason": "opened", "paneId": "pc2"}, register_as="pc2")
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert answered[0]["payload"]["ok"] is True
+    # The message is on the placeholder's queue first; the open then moves it.
+    assert [e["payload"]["target_pane_id"] for e in delivered] == ["pc"]
+    (request,) = _open_requests()
+    assert request["args"] == {"paneId": "pc", "throttle": True}
+
+
+@pytest.mark.asyncio
+async def test_a_routed_message_without_open_target_opens_nothing(
+    delivered: list[dict[str, Any]],
+) -> None:
+    _seed()
+    await _route(None)
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert [e["payload"]["target_pane_id"] for e in delivered] == ["pc"]
+    assert _open_requests() == []
+
+
+@pytest.mark.asyncio
+async def test_a_routed_msg_block_leaves_an_open_pane_alone(
+    delivered: list[dict[str, Any]],
+) -> None:
+    _seed()
+    await _route(True, to="alpha/live")
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert [e["payload"]["target_pane_id"] for e in delivered] == ["pb"]
+    assert _open_requests() == []
