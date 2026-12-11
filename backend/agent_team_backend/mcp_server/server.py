@@ -9565,10 +9565,11 @@ async def cli_reclaim_agent(target: PaneAddress, ctx: Context, pane_id: str = ""
         "error_code": "reclaim-refused",
         **(_stuck_pane_hint(pane) if refused.get("reason") == "preparing" else {}),
         # not-idle only: whether the pane is busy or its finished turn's output
-        # is still arriving.
+        # is still arriving, and whether that output was only the CLI's working
+        # spinner (the CLI is in a turn, a hook or a background task).
         **{
             key: refused[key]
-            for key in ("output_after_turn_end_ms", "last_clean_age_ms")
+            for key in ("output_after_turn_end_ms", "last_clean_age_ms", "last_output_spinner")
             if key in refused
         },
     }

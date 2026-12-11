@@ -5,7 +5,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { SerializeAddon } from '@xterm/addon-serialize'
 import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
-import { bufferTail, createRedrawGuard, dropNoiseRows, dropTuiNoise, stripAnsi } from '../lib/buffer'
+import { bufferTail, createRedrawGuard, dropNoiseRows, dropTuiNoise, isSpinnerFragment, stripAnsi } from '../lib/buffer'
 import { createResizeController, type ResizeController } from './useTerminalResize'
 import { installTerminalZoomShortcuts, terminalFontSize } from './useTerminalFontSize'
 import { getResumeConcurrency } from '../lib/resumeConcurrency'
@@ -888,6 +888,9 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   // idle. Once latched, only IDLE_CONFIRM_MS of clean silence (or an
   // authoritative turn_complete) clears it.
   const runningLatched = ref(false)
+  // Whether the output that last moved lastCleanBurstAt was only the CLI's
+  // working spinner (isSpinnerFragment); reported on a not-idle refusal.
+  let lastCleanSpinner = false
   // Authoritative turn end from the CLI's own log (agent.activity
   // turn_complete), fed in by App.vue. Lets claude/copilot drop to idle
   // immediately instead of waiting out IDLE_CONFIRM_MS.
@@ -1252,6 +1255,7 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
       // A gap > BURST_GAP_MS in clean output starts a new burst.
       if (sinceLastClean > BURST_GAP_MS) activityBurstStartAt.value = now
       lastCleanBurstAt.value = now
+      lastCleanSpinner = isSpinnerFragment(cleaned)
       if (!runningLatched.value && now - activityBurstStartAt.value >= MIN_BURST_MS) {
         runningLatched.value = true
       }
@@ -1319,13 +1323,19 @@ export function useTerminal(paneId: string, terminalPort: TerminalDockPort, opts
   /** How the pane's output sits relative to its last turn end, for the
    *  not-idle reclaim refusal: how long after the turn end the latest output
    *  arrived (null when none came after it, or no turn ended yet), and how old
-   *  that latest output is (null when there was none). */
-  function turnEndOutputStats(): { outputAfterTurnEndMs: number | null; lastCleanAgeMs: number | null } {
+   *  that latest output is (null when there was none), and whether it was only
+   *  the CLI's working spinner (null when there was none). */
+  function turnEndOutputStats(): {
+    outputAfterTurnEndMs: number | null
+    lastCleanAgeMs: number | null
+    lastOutputSpinner: boolean | null
+  } {
     const last = lastCleanBurstAt.value
     const turnEnd = turnCompleteAt.value
     return {
       outputAfterTurnEndMs: turnEnd > 0 && last > turnEnd ? last - turnEnd : null,
       lastCleanAgeMs: last > 0 ? Date.now() - last : null,
+      lastOutputSpinner: last > 0 ? lastCleanSpinner : null,
     }
   }
 

@@ -224,7 +224,7 @@ describe('useTerminal — output processed after turn_complete', () => {
 
   it('reports how late output came after the turn end and how old the last output is', async () => {
     const { mock, result } = await spawnedTerminal(true)
-    expect(result.turnEndOutputStats()).toEqual({ outputAfterTurnEndMs: null, lastCleanAgeMs: null })
+    expect(result.turnEndOutputStats()).toEqual({ outputAfterTurnEndMs: null, lastCleanAgeMs: null, lastOutputSpinner: null })
     await runTurn(mock)
     result.markTurnComplete()
     await vi.advanceTimersByTimeAsync(2_000)
@@ -235,6 +235,27 @@ describe('useTerminal — output processed after turn_complete', () => {
     expect(stats.outputAfterTurnEndMs).toBeLessThan(2_200)
     expect(stats.lastCleanAgeMs).toBeGreaterThanOrEqual(2_800)
     expect(stats.lastCleanAgeMs).toBeLessThan(3_100)
+    expect(stats.lastOutputSpinner).toBe(false)
+  })
+
+  // 0.2.57 (Windows be-account): after "Brewed for 41s" the pane went on
+  // repainting only its spinner's changed cells for 40+ s. The spinner means
+  // the CLI is working, so the pane stays busy; the stats must say that the
+  // output holding it is that spinner, not turn text.
+  it('a spinner still ticking after the turn end keeps the pane busy and is reported as the spinner', async () => {
+    const { mock, result } = await spawnedTerminal(true)
+    await runTurn(mock)
+    result.markTurnComplete()
+    expect(result.displayStatus.value).toBe('idle')
+    const glyphs = ['*', '✶', '✻', '✽', '✢', '·']
+    for (let i = 0; i < 40; i++) {
+      emit(mock, `\x1b[3;1H${glyphs[i % glyphs.length]}\x1b[3;3HProofing…\x1b[3;15H${10 + Math.floor(i / 4)}`)
+      await vi.advanceTimersByTimeAsync(250)
+    }
+    expect(result.displayStatus.value).toBe('running')
+    const stats = result.turnEndOutputStats()
+    expect(stats.outputAfterTurnEndMs).toBeGreaterThan(9_000)
+    expect(stats.lastOutputSpinner).toBe(true)
   })
 
   // Review follow-up: a tail that will never fully arrive must not mute the
