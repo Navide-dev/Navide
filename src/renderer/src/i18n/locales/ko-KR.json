@@ -703,6 +703,9 @@
       "close-idle-confirm-title": "이 pane을 닫을까요?",
       "close-idle-confirm-body": "닫으면 이 CLI가 종료되고 터미널 기록이 사라져요. 닫을까요?",
       "minimize-tooltip": "사이드바로 최소화",
+      "more-menu": {
+        "label": "pane 추가 제어"
+      },
       "muted-tooltip": "이 pane의 알림이 꺼져 있어요 — 클릭해서 켜기",
       "drag-to-tab-tooltip": "위의 탭으로 드래그하면 이 pane을 다른 탭으로 옮겨요",
       "commander-tooltip": "전역 관리자 — 여러 단계를 조율하고 각 단계가 언제 끝나는지 결정해요(---STAGE-DONE--- 전송)",
@@ -849,13 +852,12 @@
       },
       "prompt": {
         "title": "답변을 기다리는 중",
-        "hint": "옵션을 클릭하거나 Terminal에서처럼 ↑ ↓와 Enter로 고르세요. Esc는 '아니요'입니다.",
+        "hint": "옵션을 클릭하거나 ↑ ↓로 고르고 Enter로 확인하세요. Esc는 '아니요'입니다.",
         "submit": "제출",
         "text-placeholder": "답변 입력",
         "send-text": "보내기",
         "yes": "예",
-        "no": "아니요",
-        "raw": "키보드로 답하세요(예: ↑ ↓ 와 Enter)."
+        "no": "아니요"
       },
       "live": {
         "title": "실시간 화면",

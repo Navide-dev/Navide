@@ -190,8 +190,16 @@ async function loadGroups(): Promise<void> {
   position()
 }
 
+// Set when the pane header's "⋯" opens this (the button itself is folded
+// away): the popover then sits under that element.
+let anchorEl: HTMLElement | null = null
+function openFrom(anchor: HTMLElement | null): void {
+  anchorEl = anchor
+  void toggle()
+}
+
 function position(): void {
-  const rect = btnRef.value?.getBoundingClientRect()
+  const rect = (anchorEl ?? btnRef.value)?.getBoundingClientRect()
   const pop = popRef.value
   if (!rect || !pop) return
   const left = Math.max(8, Math.min(rect.left, window.innerWidth - pop.offsetWidth - 8))
@@ -224,6 +232,7 @@ async function toggle(): Promise<void> {
 }
 
 function close(): void {
+  anchorEl = null
   open.value = false
   pending.value = null
   query.value = ''
@@ -237,6 +246,12 @@ function onPointerDown(event: Event): void {
   if (target && (popRef.value?.contains(target) || btnRef.value?.contains(target))) return
   close()
 }
+
+defineExpose({
+  openFrom,
+  /** Shown at all (a channel store is there) and not bound yet: the connect button. */
+  connectShown: computed(() => !!store && !binding.value),
+})
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return

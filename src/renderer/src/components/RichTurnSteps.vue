@@ -88,6 +88,19 @@ watchEffect(() => {
 const openInput = reactive(new Set<string>())
 const openOutput = reactive(new Set<string>())
 const fullOutput = reactive(new Set<string>())
+// The tool card's icon, by the tool's name: read, edit, search, run, other.
+const TOOL_ICONS: Record<string, string> = {
+  Read: 'read',
+  Edit: 'edit',
+  Write: 'edit',
+  MultiEdit: 'edit',
+  Grep: 'search',
+  Glob: 'search',
+  Bash: 'exec',
+}
+function toolIcon(name: string | undefined): string {
+  return (name && TOOL_ICONS[name]) || 'other'
+}
 function toggle(set: Set<string>, key: string): void {
   if (set.has(key)) set.delete(key)
   else set.add(key)
@@ -139,6 +152,7 @@ function toggle(set: Set<string>, key: string): void {
         class="rich-step rich-tool"
         :class="{ 'is-error': item.result?.is_error, 'is-running': live && item.call && !item.result }"
         data-testid="rich-tool"
+        :data-tool="toolIcon(item.call?.name)"
         :data-step-call="item.callAt"
         :data-step-result="item.resultAt"
       >
@@ -236,15 +250,16 @@ function toggle(set: Set<string>, key: string): void {
   cursor: pointer;
 }
 .rich-steps-summary {
-  display: flex;
+  display: inline-flex;
   align-items: baseline;
   gap: 8px;
   align-self: flex-start;
   max-width: 100%;
-  padding: 2px 6px;
-  border: none;
-  border-radius: var(--radius-xs);
-  background: none;
+  margin: 12px 0 4px;
+  padding: 4px 12px 4px 8px;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
   color: var(--text-secondary);
   font: inherit;
   font-size: var(--font-xs);
@@ -252,7 +267,7 @@ function toggle(set: Set<string>, key: string): void {
   cursor: pointer;
 }
 .rich-steps-summary:hover { background: var(--bg-muted); color: var(--text-primary); }
-.rich-steps-summary:focus-visible { outline: 1px solid var(--accent-focus); outline-offset: -1px; }
+.rich-steps-summary:focus-visible { outline: var(--focus-ring-brand); outline-offset: 2px; }
 .rich-steps-summary-text {
   min-width: 0;
   overflow: hidden;
@@ -261,9 +276,11 @@ function toggle(set: Set<string>, key: string): void {
 }
 .rich-steps-more:hover { border-color: var(--accent-focus); color: var(--text-primary); }
 .rich-step-words {
-  padding-left: 10px;
+  margin: 8px 0;
+  padding-left: 12px;
   border-left: 2px solid var(--border-muted);
   color: var(--text-secondary);
+  font-size: var(--font-md);
 }
 .rich-step-image {
   display: inline-flex;
@@ -286,13 +303,21 @@ function toggle(set: Set<string>, key: string): void {
 }
 .rich-step-dim { color: var(--text-secondary); }
 .rich-tool {
+  margin: 8px 0;
   border: 1px solid var(--border-muted);
-  border-left: 3px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
+  border-left: 2px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-base);
   overflow: hidden;
 }
-.rich-tool.is-running { border-left-color: var(--accent-focus); }
+.rich-tool.is-running {
+  border-left-color: var(--accent-fg);
+  background-image: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--accent-fg) 6%, transparent) 50%, transparent 100%);
+  background-size: 200% 100%;
+  animation: rich-tool-sweep 1.8s linear infinite;
+}
+@keyframes rich-tool-sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .rich-tool.is-running { animation: none; } }
 .rich-tool.is-error {
   border-color: var(--danger-muted);
   border-left-color: var(--danger-fg);
@@ -305,21 +330,28 @@ function toggle(set: Set<string>, key: string): void {
   gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 4px 10px;
+  padding: 6px 12px;
   border: none;
   background: none;
   color: var(--text-primary);
   font: inherit;
-  font-size: var(--font-xs);
+  font-size: 12.5px;
+  line-height: 1.5;
   text-align: left;
   cursor: pointer;
 }
-.rich-tool-result-head { border-top: 1px solid var(--border-muted); color: var(--text-secondary); }
+.rich-tool-result-head {
+  padding: 5px 12px;
+  border-top: 1px solid var(--border-muted);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+}
 .rich-tool-head:hover,
-.rich-tool-result-head:hover { background: var(--bg-muted); }
-.rich-tool-result-head.is-empty { cursor: default; background: none; }
+.rich-tool-result-head:hover { background: var(--bg-subtle); }
+.rich-tool-result-head.is-empty { cursor: default; }
 .rich-tool-head:focus-visible,
-.rich-tool-result-head:focus-visible { outline: 1px solid var(--accent-focus); outline-offset: -1px; }
+.rich-tool-result-head:focus-visible { outline: var(--focus-ring-brand); outline-offset: -2px; }
 .rich-tool-caret {
   flex: none;
   display: inline-block;
@@ -333,8 +365,26 @@ function toggle(set: Set<string>, key: string): void {
   flex: none;
   font-family: var(--font-mono, ui-monospace, monospace);
   font-weight: 600;
-  color: var(--accent-fg);
+  color: var(--text-primary);
 }
+/* One 14px line icon per kind of tool; blue while the call runs. */
+.rich-tool-name::before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+  background: var(--text-muted);
+  -webkit-mask: var(--tool-icon) center / 14px 14px no-repeat;
+  mask: var(--tool-icon) center / 14px 14px no-repeat;
+}
+.rich-tool.is-running .rich-tool-name::before { background: var(--accent-fg); }
+.rich-tool { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3C/svg%3E"); }
+.rich-tool[data-tool='read'] { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5M9 13h6M9 17h6'/%3E%3C/svg%3E"); }
+.rich-tool[data-tool='edit'] { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'/%3E%3C/svg%3E"); }
+.rich-tool[data-tool='search'] { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E"); }
+.rich-tool[data-tool='exec'] { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 4 4-4 4M12 16h7'/%3E%3Crect x='2' y='3' width='20' height='18' rx='3'/%3E%3C/svg%3E"); }
 .rich-tool-summary {
   flex: 1 1 auto;
   min-width: 0;
@@ -350,7 +400,7 @@ function toggle(set: Set<string>, key: string): void {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 .rich-tool.is-error .rich-tool-result-head .rich-tool-label,
 .rich-tool.is-error .rich-tool-result-head .rich-tool-summary { color: var(--danger-fg); }

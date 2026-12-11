@@ -703,6 +703,9 @@
       "close-idle-confirm-title": "Fermer ce pane ?",
       "close-idle-confirm-body": "La fermeture arrête cette CLI et abandonne l’historique de son terminal. La fermer ?",
       "minimize-tooltip": "Réduire dans la barre latérale",
+      "more-menu": {
+        "label": "Autres commandes du pane"
+      },
       "muted-tooltip": "Notifications coupées pour ce pane – cliquer pour les réactiver",
       "drag-to-tab-tooltip": "Faire glisser sur un onglet ci-dessus pour déplacer ce pane vers un autre onglet",
       "commander-tooltip": "Gestionnaire global – coordonne les étapes et décide quand chacune est terminée (en envoyant ---STAGE-DONE---)",
@@ -849,13 +852,12 @@
       },
       "prompt": {
         "title": "En attente de votre réponse",
-        "hint": "Cliquez sur une option, ou utilisez ↑ ↓ et Entrée comme dans le Terminal. Échap répond Non.",
+        "hint": "Cliquez sur une option, ou choisissez avec ↑ ↓ et validez avec Entrée ; Échap répond Non.",
         "submit": "Valider",
         "text-placeholder": "Saisissez votre réponse",
         "send-text": "Envoyer",
         "yes": "Oui",
-        "no": "Non",
-        "raw": "Répondez au clavier, par exemple avec ↑ ↓ et Entrée."
+        "no": "Non"
       },
       "live": {
         "title": "Écran en direct",

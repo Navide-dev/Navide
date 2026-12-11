@@ -703,6 +703,9 @@
       "close-idle-confirm-title": "Close this pane?",
       "close-idle-confirm-body": "Closing ends this CLI and discards its terminal history. Close it?",
       "minimize-tooltip": "Minimize to Sidebar",
+      "more-menu": {
+        "label": "More pane controls"
+      },
       "muted-tooltip": "Notifications muted for this pane — click to unmute",
       "drag-to-tab-tooltip": "Drag onto a tab above to move this pane to another tab",
       "commander-tooltip": "Global Manager — coordinates across stages and decides when each stage is finished (by sending ---STAGE-DONE---)",
@@ -849,13 +852,12 @@
       },
       "prompt": {
         "title": "Waiting for your answer",
-        "hint": "Click an option, or use ↑ ↓ and Enter as in Terminal. Esc answers No.",
+        "hint": "Click an option, or pick with ↑ ↓ and confirm with Enter; Esc answers No.",
         "submit": "Submit",
         "text-placeholder": "Type your answer",
         "send-text": "Send",
         "yes": "Yes",
-        "no": "No",
-        "raw": "Answer with the keyboard, such as ↑ ↓ and Enter."
+        "no": "No"
       },
       "live": {
         "title": "Live screen",

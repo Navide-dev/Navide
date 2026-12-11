@@ -179,6 +179,8 @@ async function loadOlder(): Promise<void> {
 onMounted(reload)
 
 defineExpose({
+  /** Read the log again: the pane header's "⋯" offers it where ↻ is folded. */
+  reload,
   /** The turn at the top of the view, or null when it is at the bottom. */
   topTurnId(): number | null {
     const el = scroller.value
@@ -468,7 +470,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
       <RichComposer ref="composer" />
     </div>
     <!-- Outside the dock's scroller: a tall prompt never pushes these out of view. -->
-    <ComposerMeta>
+    <ComposerMeta class="rich-meta">
       <RichModelChip />
       <button
         v-if="input && working"
@@ -502,13 +504,56 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px 16px 24px;
+  padding: 16px 24px;
+  font-size: var(--font-md);
+  line-height: var(--lh-loose);
   user-select: text;
+  scroll-padding-bottom: 24px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-primary) 18%, transparent) transparent;
+  /* The last 24px fade out, so a turn running under the dock is not cut hard. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+}
+.rich-output::-webkit-scrollbar { width: 8px; }
+.rich-output::-webkit-scrollbar-track { background: transparent; }
+.rich-output::-webkit-scrollbar-thumb {
+  border: 2px solid var(--bg-base);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-primary) 18%, transparent);
 }
 .rich-dock {
   flex: none;
   max-height: 60%;
   overflow-y: auto;
+  padding: 0 24px;
+}
+/* The model chip and STOP sit inside the input box, at its bottom left. */
+.rich-meta {
+  position: relative;
+  z-index: 2;
+  max-width: calc(880px + 48px);
+  margin-top: -34px;
+  padding: 0 34px 20px;
+  pointer-events: none;
+}
+.rich-meta > :deep(*) { pointer-events: auto; }
+.rich-meta :deep(.composer-chip) {
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+.rich-meta :deep(.composer-chip)::before {
+  content: '';
+  flex: none;
+  width: 11px;
+  height: 11px;
+  background: currentColor;
+  -webkit-mask: var(--chip-icon) center / contain no-repeat;
+  mask: var(--chip-icon) center / contain no-repeat;
+  --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Crect x='9.5' y='9.5' width='5' height='5' rx='1'/%3E%3Cpath d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'/%3E%3C/svg%3E");
 }
 .rich-dock:empty { display: none; }
 .rich-stop {
@@ -524,6 +569,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-stop:hover { border-color: var(--accent-focus); }
 .rich-view:focus { outline: none; }
+.rich-view button:focus-visible { outline: var(--focus-ring-brand); outline-offset: 2px; }
 .rich-empty,
 .rich-note {
   color: var(--text-secondary);
@@ -535,8 +581,11 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   display: flex;
   justify-content: flex-end;
   gap: 6px;
-  padding: 4px 16px 0;
+  /* ↻ floats over the top right corner; its old 22px + 6px gap stay reserved,
+     so "load earlier" keeps its place. */
+  padding: 4px 44px 0 16px;
 }
+.rich-bar:has(> .rich-reload:only-child) { padding: 0; }
 .rich-bar-btn {
   height: 22px;
   border: 1px solid var(--border-default);
@@ -549,7 +598,32 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-bar-btn:hover:not(:disabled) { border-color: var(--accent-focus); color: var(--text-primary); }
 .rich-bar-btn:disabled { cursor: default; opacity: 0.7; }
-.rich-reload { width: 22px; padding: 0; font-size: var(--font-xs); }
+.rich-reload {
+  position: absolute;
+  top: 12px;
+  right: 1px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  padding: 0;
+  border-color: var(--border-muted);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-base) 90%, transparent);
+  color: var(--text-muted);
+  font-size: 0;
+}
+/* A clock with a back arrow: read the log again (not the rebuild arrow). */
+.rich-reload::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask: var(--reload-icon) center / contain no-repeat;
+  mask: var(--reload-icon) center / contain no-repeat;
+  --reload-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 3-6.7L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
+}
 .rich-reload.spinning { animation: rich-spin 0.9s linear infinite; }
 @keyframes rich-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .rich-reload.spinning { animation: none; } }
@@ -596,23 +670,42 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   max-width: 880px;
   margin: 0 auto 20px;
 }
+.rich-turn + .rich-turn {
+  padding-top: 20px;
+  border-top: 1px solid var(--border-muted);
+}
 .rich-prompt {
   display: flex;
+  align-items: flex-start;
   gap: 8px;
   margin-bottom: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-muted);
-  color: var(--text-secondary);
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent-fg) 15%, var(--bg-base));
+  border-radius: var(--radius-tile);
+  background: color-mix(in srgb, var(--accent-fg) 5%, var(--bg-base));
+  color: var(--text-primary);
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* "You" as a small round avatar in the brand gradient. */
 .rich-prompt-who {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -1px 10px 0 0;
+  border-radius: 50%;
+  background: var(--brand-gradient);
+  box-shadow: 0 0 0 2px var(--bg-base), 0 0 0 3px color-mix(in srgb, var(--accent-fg) 15%, var(--bg-base));
+  color: #fff;
+  font-size: var(--font-2xs);
   font-weight: 600;
-  color: var(--accent-fg);
+  line-height: 1;
 }
-.rich-reply { word-break: break-word; }
+.rich-reply { word-break: break-word; line-height: 1.7; color: var(--text-primary); }
+.rich-reply > :deep(:last-child) { margin-bottom: 0; }
 .rich-reply :deep(.rich-plain) { white-space: pre-wrap; }
 .rich-reply :deep(.rich-screen) {
   margin: 0;
@@ -633,7 +726,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 .rich-reply :deep(h1) { font-size: 1.4em; }
 .rich-reply :deep(h2) { font-size: 1.25em; border-bottom: 1px solid var(--border-muted); padding-bottom: 4px; }
 .rich-reply :deep(h3) { font-size: 1.1em; }
-.rich-reply :deep(p) { margin: 0 0 10px; }
+.rich-reply :deep(p) { margin: 8px 0; }
 .rich-reply :deep(ul),
 .rich-reply :deep(ol) { margin: 0 0 10px; padding-left: 22px; }
 .rich-reply :deep(li) { margin: 2px 0; }
@@ -651,24 +744,35 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 }
 .rich-reply :deep(code) {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.92em;
-  padding: 1px 4px;
+  font-size: 0.9em;
+  padding: 1px 5px;
   border-radius: var(--radius-xs);
-  background: var(--bg-muted);
+  background: color-mix(in srgb, var(--text-primary) 6%, var(--bg-base));
+  color: var(--text-primary);
 }
+/* As wide as its content, never the whole column. */
 .rich-reply :deep(table) {
-  border-collapse: collapse;
-  margin: 0 0 12px;
-  display: block;
-  overflow-x: auto;
+  display: inline-table;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  margin: 12px 0;
+  border: 1px solid var(--border-muted);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  font-size: var(--font-sm);
 }
 .rich-reply :deep(th),
 .rich-reply :deep(td) {
-  border: 1px solid var(--border-default);
-  padding: 4px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border-muted);
+  padding: 6px 16px;
   text-align: left;
 }
-.rich-reply :deep(th) { background: var(--bg-subtle); font-weight: 600; }
+.rich-reply :deep(tr:last-child td) { border-bottom: 0; }
+.rich-reply :deep(th) { background: var(--bg-subtle); font-weight: 600; color: var(--text-secondary); }
 .rich-reply :deep(hr) { border: none; border-top: 1px solid var(--border-muted); margin: 14px 0; }
 .rich-reply :deep(.rich-code) {
   margin: 0 0 12px;

@@ -30,12 +30,12 @@ const segments = computed(() => linkSegments(props.text))
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  padding: 0 6px 0 4px;
+  padding: 0 6px;
   border: 1px solid var(--border-muted);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--bg-subtle);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.9em;
+  font-size: var(--font-xs);
   line-height: 1.55;
   vertical-align: baseline;
   overflow-wrap: anywhere;
