@@ -147,6 +147,17 @@ async def _settle() -> None:
         await asyncio.sleep(0)
 
 
+async def _report(env: Env) -> str:
+    """The relaunch report, once sent. It reads the UI language in a thread first, so
+    a fixed number of loop turns is not enough on a loaded machine."""
+    done = notices.text("zh-TW", "update_done", version="0.2.56")
+    for _ in range(500):
+        if _texts(env) and _texts(env)[-1].startswith(done):
+            return _texts(env)[-1]
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"no relaunch report; last message: {_texts(env)[-1:]}")
+
+
 async def _outcome(workspace: str, resumed: list[str], failed: list[dict[str, str]] | None = None) -> None:
     await app_update.handle_outcome(_Session(False), "o", app_update.OUTCOME_TYPE,
                                     {"workspace_path": workspace, "resumed": resumed, "failed": failed or []})
@@ -156,7 +167,7 @@ async def _outcome(workspace: str, resumed: list[str], failed: list[dict[str, st
 async def test_the_relaunched_app_reports_the_new_version_once(env: Env, host: list[str]) -> None:
     app_update.remember_request("0.2.55")
     await _push({"status": "not-available", "currentVersion": "0.2.56"})
-    await _settle()
+    await _report(env)
     await _push({"status": "not-available", "currentVersion": "0.2.56"})
     await _settle()
     done = notices.text("zh-TW", "update_done", version="0.2.56")
@@ -171,8 +182,7 @@ async def test_the_report_counts_the_panes_back_and_names_the_rest(env: Env, hos
     await _outcome("/ws/a", ["build"], [{"name": "idle-one", "reason": "fresh"}])
     assert all("0.2.56" not in t for t in _texts(env)[-1:]) or "report" in app_update._read()
     await _outcome("/ws/b/", ["docs"])
-    report = _texts(env)[-1]
-    assert report.startswith(notices.text("zh-TW", "update_done", version="0.2.56"))
+    report = await _report(env)
     assert notices.text("zh-TW", "update_panes_back", back=2, total=3) in report
     assert notices.text("zh-TW", "update_pane_problem", name="idle-one",
                         reason=notices.text("zh-TW", "update_reason_fresh")) in report
@@ -186,8 +196,7 @@ async def test_a_workspace_that_never_reports_is_listed_after_the_wait(env: Env,
     await env.inbound("/update", chat=ME, thread="", direct=True)
     await _outcome("/ws/a", ["build", "idle-one"])
     await _push({"status": "not-available", "currentVersion": "0.2.56"})
-    await asyncio.sleep(0.05)
-    report = _texts(env)[-1]
+    report = await _report(env)
     assert notices.text("zh-TW", "update_panes_back", back=2, total=3) in report
     assert notices.text("zh-TW", "update_pane_problem", name="docs",
                         reason=notices.text("zh-TW", "update_reason_missing")) in report
