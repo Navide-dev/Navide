@@ -664,7 +664,7 @@ def _target_view(entry: Any, same_workspace: bool) -> dict[str, Any]:
         # False for a cold-restore placeholder: the window holds the saved pane
         # but no CLI is running behind it, so it reads as busy forever and a
         # message for it parks until someone opens it. Open it with ui.pane.open
-        # (ui_invoke) or cli_send(open_target=True).
+        # (ui_invoke) or cli_send (which opens it first unless open_target=False).
         "realized": entry.realized,
     }
     # Absent, not null, when nothing is queued for the pane: a target with no
@@ -1590,7 +1590,7 @@ async def cli_open_agent(
     opens a second pane called `<name>-2` and leaves the first one closed.
     `agent`, `name` and `task` are ignored on this path — the pane keeps its
     own, and nothing is injected; send the task with cli_send afterwards (or
-    use cli_send(open_target=True) to do both at once). Answers {ok, pane_id,
+    use cli_send, which opens it first by default, to do both at once). Answers {ok, pane_id,
     name, address, realized, reason, reopened: true}; `reason: "fresh"` means
     a new session with no memory of the earlier conversation. A pane that is
     already open answers reopened: false, reason "already-open" and is left
@@ -2585,7 +2585,9 @@ async def _send_to_device(
     }
 
 
-async def _open_placeholder(entry: Any, *, require_resume: bool = False) -> dict[str, Any]:
+async def _open_placeholder(
+    entry: Any, *, require_resume: bool = False, throttle: bool = False
+) -> dict[str, Any]:
     """Ask the window holding *entry* to open it (ui.pane.open) and re-read it.
 
     Returns {ok, realized, reason, pane} — `pane` is the registry entry the
@@ -2597,13 +2599,18 @@ async def _open_placeholder(entry: Any, *, require_resume: bool = False) -> dict
     "never", or the user chose start-fresh — so the agent does not remember
     its earlier conversation), or why it stayed closed. With `require_resume`
     the window opens it only onto the saved conversation and otherwise leaves
-    it closed ("fresh-refused" / "resume-unavailable").
+    it closed ("fresh-refused" / "resume-unavailable"). With `throttle` (a
+    message's open, which can arrive for many placeholders at once) the window
+    queues it behind its cold-restore starting limit instead of starting it
+    at once.
     """
     from agent_team_backend import agent_messaging
 
     args: dict[str, Any] = {"paneId": entry.pane_id}
     if require_resume:
         args["requireResume"] = True
+    if throttle:
+        args["throttle"] = True
     ui = await _ui_request(
         entry.workspace_path,
         "invoke",
@@ -2617,7 +2624,9 @@ async def _open_placeholder(entry: Any, *, require_resume: bool = False) -> dict
         # with the old id as a former id is on the way; open it by that id.
         successor = await _await_successor(entry.pane_id)
         if successor is not None:
-            return await _open_placeholder(successor, require_resume=require_resume)
+            return await _open_placeholder(
+                successor, require_resume=require_resume, throttle=throttle
+            )
     outcome = (ui.get("result") or {}) if ui.get("ok") else {}
     if not ui.get("ok") or not outcome.get("realized"):
         return {
@@ -2923,7 +2932,7 @@ async def cli_send(
     pane_id: str = "",
     reply_to: str = "",
     kind: str = "message",
-    open_target: bool = False,
+    open_target: bool = True,
     submit: bool = True,
 ) -> dict[str, Any]:
     """Send an instruction to another CLI pane, in this or another workspace.
@@ -3111,20 +3120,24 @@ async def cli_send(
     The send still succeeds, and the answer says so with
     `target_state: "not-opened"`, `delivered: false`, `parked: "placeholder"`
     and a `warning`; cli_check_message reports its hold as "not-opened", and
-    the user is told if it is still parked after 10 minutes. `open_target: true` opens it
-    first — the same restore the user's click would do, without the "resume
+    the user is told if it is still parked after 10 minutes. That is what
+    `open_target: false` does. By default (`open_target: true`) the send opens
+    it first — the same restore the user's click would do, without the "resume
     which?" modal — and only then delivers; the answer then carries
     `opened: {realized: true, reason}`. `reason: "fresh"` means the pane came
     up on a NEW session (resume behavior "never", or the user had chosen start
     fresh for that workspace): the agent does not remember its earlier
     conversation, so say what it needs to know. If the open does not finish
     (a loaded host can outlast the wait) or fails, the message is parked on the
-    placeholder exactly as without the flag — `target_state: "not-opened"`,
+    placeholder exactly as with `open_target: false` — `target_state: "not-opened"`,
     `parked: "placeholder"` — plus `open: {realized: false, reason}`; an open
     still running in the window delivers it once the pane is up, so do not
     resend it. Only a pane its window no longer holds refuses the send:
     {ok: false, error_code: "open-failed", open: {realized: false, reason:
     "unknown-pane-id"}}. A target that is already open is unaffected by the flag.
+    Many placeholders woken at once open a few at a time — the window's own
+    cold-restore limit — so a send can wait its turn; one that outlasts the
+    wait is parked as above and goes in once its pane is up.
 
     `open_target` applies to ONE named pane only. It is ignored — never
     forwarded, never acted on — for `to: "group"` and for a cross-device
@@ -3287,7 +3300,7 @@ async def _send(
     opened: dict[str, Any] | None = None
     open_failed: dict[str, Any] | None = None
     if not target.realized and open_target:
-        open_result = await _open_placeholder(target)
+        open_result = await _open_placeholder(target, throttle=True)
         if open_result["ok"]:
             opened = {"realized": True, "reason": open_result["reason"]}
             target = open_result["pane"]
@@ -3363,7 +3376,7 @@ async def _send(
         _mark_parked(msg_key)
         answer["warning"] = (
             "the target is a restore placeholder with no CLI running; the message "
-            "waits until someone opens it (ui.pane.open, or open_target=True)"
+            "waits until someone opens it (ui.pane.open, or cli_send without open_target=false)"
         )
     if target.agent_key == _TERMINAL_AGENT and not _TERMINAL_PROMPT_CHECK:
         answer["prompt_check"] = "unavailable"

@@ -339,6 +339,7 @@ import {
   AUTO_RESUME_ON_RECONNECT_SETTING_KEY,
   COLD_RESTORE_SETTLE_TIMEOUT_MS,
   COLD_RESTORE_STARTING_LIMIT,
+  createStartingSlots,
   INTERRUPTED_RESUME_LIMIT,
   RESUME_BEHAVIOR_SETTING_KEY,
   RESUME_INTERRUPTED_ON_LAUNCH_SETTING_KEY,
@@ -3715,7 +3716,8 @@ function onTurnCompleteForMessaging(paneId: string, text: string, timestamp: str
             },
           })
         } else {
-          messaging.sendMessage(senderName, msg.target, msg.content, { replyTo: msg.replyTo })
+          // One named pane: a reclaimed one is opened for it (openPlaceholderForMessage).
+          messaging.sendMessage(senderName, msg.target, msg.content, { replyTo: msg.replyTo, openTarget: true })
         }
       }
       settleSpawnReport(paneId, senderName, text, parsed)
@@ -4970,6 +4972,7 @@ async function routeRemoteMessage(args: {
   content: string
   msgKey: string
   replyTo?: string
+  openTarget?: boolean
 }): Promise<RouteResult> {
   const resp = await backend.send<{
     ok?: boolean
@@ -4990,6 +4993,8 @@ async function routeRemoteMessage(args: {
       // Only for a reply: the backend passes it through to the deliver event so
       // the window that handed out the id can link the two rows.
       ...(args.replyTo ? { reply_to: args.replyTo } : {}),
+      // An MSG block naming one pane: the window holding it opens it if reclaimed.
+      ...(args.openTarget ? { open_target: true } : {}),
     },
     // Generous: the handler broadcasts the delivery BEFORE it replies, so a
     // timeout here would report failure for a message the target already got.
@@ -5085,6 +5090,17 @@ onMounted(() => {
     pushTarget: (paneId) => (panes.value.find((p) => p.id === paneId)?.isLogin ? null : pushTargetForMessaging(paneId)),
     pushDeliver: pushDeliverAgentMessage,
     routeRemote: routeRemoteMessage,
+    openPlaceholder: (paneId) => {
+      if (panes.value.find((p) => p.id === paneId)?.realized !== false) return
+      void openPlaceholderForMessage(paneId).catch((err) => {
+        recordDiagnostic({
+          level: 'warn',
+          code: 'restore.messageOpenFailed',
+          message: err instanceof Error ? err.message : String(err),
+          paneId,
+        })
+      })
+    },
     reportDelivery: (msgKey, ok, reason) => {
       settleSpawnReportSend(msgKey, ok)
       backend
@@ -15101,15 +15117,44 @@ registerCommand('ui.pane.rename', async (args) => {
   await setPaneCustomName(pane.id, title)
   return { paneId: pane.id, oldName, name: messaging.nameOf(pane.id) ?? oldName, title: pane.customName ?? '' }
 })
+/** Open a restore placeholder because a message is for it: cli_send (ui.pane.open
+ *  with `throttle`), an MSG block naming one pane, and an Ask several answerer. Many
+ *  reclaimed panes can be messaged at once, so these opens queue behind the
+ *  cold-restore starting limit, each slot held until the pane's prep settles, as a
+ *  cold restore's are. What is queued for the placeholder moves to the pane it
+ *  becomes (handOverQueue). Resolves once the open is decided, with the id the
+ *  pane is known by now. */
+async function openPlaceholderForMessage(
+  paneId: string,
+  requireResume = false,
+): Promise<{ reason: RealizeOutcome; paneId: string; realized: boolean }> {
+  // Joining an open already under way starts nothing, so it takes no slot.
+  const release = restoringPanePromises.has(paneId) ? null : await startingSlots.acquire()
+  let reason: RealizeOutcome
+  try {
+    reason = await realizeRestoredPane(paneId, false, { explicit: true, requireResume })
+  } catch (err) {
+    release?.()
+    throw err
+  }
+  const opened = panes.value.find((p) => p.id === paneId || p.formerPaneIds?.includes(paneId))
+  if (release) {
+    if (opened?.realized) void waitForPanePrepSettled(opened.id).finally(release)
+    else release()
+  }
+  return { reason, paneId: opened?.id ?? paneId, realized: opened?.realized === true }
+}
 // The official form of what ui.pane.focus does as a side effect: open a
 // cold-restore placeholder. Unlike focus it waits for the restore to finish,
 // reports why it did or did not open, and — because the caller named ONE pane
 // — never raises the workspace-wide "resume which?" modal under ask mode
 // (explicitRestoreDecision). A pane that is already open is answered, not
 // restarted. The restored pane gets a fresh runtime id (the old one becomes
-// an alias), so the answer carries the id it is known by now.
+// an alias), so the answer carries the id it is known by now. `throttle`: a
+// message's open (cli_send), through openPlaceholderForMessage.
 registerCommand('ui.pane.open', async (args) => {
-  const { paneId, requireResume } = (args as { paneId?: string; requireResume?: boolean } | undefined) ?? {}
+  const { paneId, requireResume, throttle } =
+    (args as { paneId?: string; requireResume?: boolean; throttle?: boolean } | undefined) ?? {}
   if (!paneId) throw new Error(missingPaneIdMessage('ui.pane.open', args))
   const pane = panes.value.find((p) => p.id === paneId)
   if (!pane) throw unknownPaneIdError('ui.pane.open', paneId)
@@ -15120,6 +15165,12 @@ registerCommand('ui.pane.open', async (args) => {
     await realizeSettled(pane, (id) => restoringPanePromises.get(id))
     return paneOpenAnswer({ paneId, reason: 'already-open', realized: true, requireResume: required,
       launchedSessionId: pane.launchedSessionId })
+  }
+  if (throttle === true) {
+    const woke = await openPlaceholderForMessage(paneId, required)
+    const now = panes.value.find((p) => p.id === woke.paneId)
+    return paneOpenAnswer({ paneId: woke.paneId, reason: woke.reason, realized: woke.realized,
+      requireResume: required, launchedSessionId: now?.launchedSessionId })
   }
   const reason = await realizeRestoredPane(paneId, false, { explicit: true, requireResume: required })
   const opened = panes.value.find((p) => p.id === paneId || p.formerPaneIds?.includes(paneId))
@@ -18088,6 +18139,10 @@ const restoringPanePromises = new Map<string, Promise<RealizeOutcome>>()
 const scheduledRestoreIds = new Set<string>()
 /** Placeholder id → the pane id it was realized as, read once by realizeRestoredPaneSettled. */
 const realizedPaneIds = new Map<string, string>()
+/** CLIs starting from a placeholder at once, a cold restore's and a message's opens
+ *  together (realizeRestoredPaneSettled, openPlaceholderForMessage): one pool, so the
+ *  two cannot add up past COLD_RESTORE_STARTING_LIMIT. */
+const startingSlots = createStartingSlots(COLD_RESTORE_STARTING_LIMIT)
 /** `${agent}:${session}` of conversations a chat's wake (requireResume) has opened. */
 const wakeClaims = new WakeClaims()
 
@@ -18505,12 +18560,17 @@ function restoreOpensOnlyOnRequest(paneId: string): boolean {
  *  COLD_RESTORE_SETTLE_TIMEOUT_MS. Returns the realized pane's id, or null when
  *  it is still a placeholder. */
 async function realizeRestoredPaneSettled(paneId: string): Promise<string | null> {
-  const outcome = await realizeRestoredPane(paneId, true)
-  const newId = realizedPaneIds.get(paneId)
-  realizedPaneIds.delete(paneId)
-  if ((outcome !== 'opened' && outcome !== 'fresh') || !newId) return null
-  await waitForPanePrepSettled(newId)
-  return newId
+  const release = await startingSlots.acquire()
+  try {
+    const outcome = await realizeRestoredPane(paneId, true)
+    const newId = realizedPaneIds.get(paneId)
+    realizedPaneIds.delete(paneId)
+    if ((outcome !== 'opened' && outcome !== 'fresh') || !newId) return null
+    await waitForPanePrepSettled(newId)
+    return newId
+  } finally {
+    release()
+  }
 }
 
 function waitForPanePrepSettled(paneId: string): Promise<unknown> {
@@ -28884,12 +28944,19 @@ async function dispatchAnswerRun(run: ArenaAnswerRun, sender: string): Promise<v
     answerQueue.track(run.id, cand.id, msg.id)
     // A stop records its reason first; the backend keeps the first reason,
     // so a "send failed" for a question the stop took back changes nothing.
-    void messageSettled(msg.id, limitMs).then((status) => {
+    void (async () => {
+      // A reclaimed answerer is opened first; its question waits on it and moves
+      // with it. The time limit counts from the open, not from the wait for a slot.
+      let paneId = cand.pane_id
+      if (panes.value.find((p) => p.id === paneId)?.realized === false) {
+        paneId = (await openPlaceholderForMessage(paneId).catch(() => null))?.paneId ?? paneId
+      }
+      const status = await messageSettled(msg.id, limitMs)
       answerQueue.settle(run.id, cand.id)
       return status === 'delivered'
-        ? armAnswer(run, cand.id, cand.pane_id)
+        ? armAnswer(run, cand.id, paneId)
         : failAnswer(run, cand.id, i18n.global.t('arena.answer.send-failed'))
-    })
+    })()
   }
 }
 

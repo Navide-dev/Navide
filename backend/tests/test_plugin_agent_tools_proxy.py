@@ -260,7 +260,10 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.56 (previous pin 86492d44…): cli_send's description says
 #: an open_target that does not finish parks the message instead of refusing
 #: the send. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "e1f7509d383926f9a30907ba1ee79721f959d2dd05019a1ee2f233fc5e355956"
+#: Re-pinned for 0.2.57 (previous pin e1f7509d…): cli_send opens a restore
+#: placeholder by default (open_target defaults to true) and its description
+#: says so; cli_open_agent's description follows. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "4d2df8a915b384d852b537923b3489f92ca3fa5dbdb85e7bc6d248c9275902c0"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -578,7 +581,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.55 agent default key gate (previous pin f6413a80…).
 #: Re-pinned with MAIN for 0.2.55 task routing on cli_open_agent (previous pin 20e7816d…).
 #: Re-pinned with MAIN for 0.2.56 cli_send open_target parking (previous pin 0fd4aa26…).
-ACP_ON_TOOLS_LIST_SHA256 = "518029ae7b1395d4f6bf748c884242e128ed0bc81288c89df30a2dd949f4c116"
+#: Re-pinned with MAIN for 0.2.57 cli_send opening placeholders by default (previous pin 518029ae…).
+ACP_ON_TOOLS_LIST_SHA256 = "7fae39812f7cc5a889b5ae8326eb417eae8b6d915a9fa543e2a71ef41207c961"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
