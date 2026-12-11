@@ -112,28 +112,80 @@ export interface CopySessionDeps {
   /** Claude's dialogs ignore keys for a moment after they appear and after
    *  the last key, so each key waits this long. */
   settleMs: number
+  /** The arrow keys already sent into the dialog on this pane, kept across
+   *  answers (an answer given up on can leave keys still on their way). */
+  keys?: { current: DialogKeys | null }
 }
 
-/** Move the cursor of the dialog on screen to `choose` and press Enter,
- *  re-reading the screen before every key. The new screen, or false when the
- *  dialog changed under it or a key could not be written. */
+/** Where the cursor of a dialog goes, counted from the keys Navide sent:
+ *  `from` the row it was read on before the first key, `moved` the net
+ *  arrow keys since (down +1, up -1). Its menus wrap at both ends. */
+export interface DialogKeys {
+  stage: AccountMismatchScreen['stage']
+  from: number
+  moved: number
+}
+
+/** How long the screen may take to show a key Navide sent. A busy window
+ *  takes the CLI's output late (12-11 01:09: "pty output drain stalled
+ *  waited=10s"), and a key pressed on a screen that has not caught up lands
+ *  somewhere else: three Downs went in for two, wrapped to "Exit Claude
+ *  Code", and the Enter after them ended two CLIs. */
+export const KEY_ECHO_WAIT_MS = 15_000
+const KEY_ECHO_POLL_MS = 250
+
+/** Move the cursor of the dialog on screen to `choose` and press Enter.
+ *  One key at a time, and the next one only once the screen shows the row
+ *  every key sent so far leads to: a screen that lags its CLI is waited for,
+ *  never answered. Enter goes in only on that row and only when it is
+ *  `choose`. False when the dialog changed under it, the screen never caught
+ *  up, or a key could not be written. */
 async function pick(
   stage: AccountMismatchScreen['stage'],
   choose: string,
   deps: CopySessionDeps,
 ): Promise<boolean> {
-  let now = readAccountMismatch('claude', deps.readScreen())
-  for (let moves = 0; now?.stage === stage && now.cursorOn !== choose; moves++) {
-    const from = now.options.indexOf(now.cursorOn)
-    const to = now.options.indexOf(choose)
-    if (moves >= now.options.length || from < 0 || to < 0) return false
-    if (!(await deps.send(to > from ? DOWN : UP))) return false
-    await deps.sleep(deps.settleMs)
-    now = readAccountMismatch('claude', deps.readScreen())
+  const keys = deps.keys ?? { current: null }
+  const first = readAccountMismatch('claude', deps.readScreen())
+  if (first?.stage !== stage) return false
+  if (keys.current?.stage !== stage) {
+    const from = first.options.indexOf(first.cursorOn)
+    if (from < 0) return false
+    keys.current = { stage, from, moved: 0 }
   }
-  if (now?.stage !== stage) return false
+  const ledger = keys.current
+  const rows = first.options.length
+  const to = first.options.indexOf(choose)
+  if (to < 0) return false
+  for (let moves = 0; ; moves++) {
+    const at = (((ledger.from + ledger.moved) % rows) + rows) % rows
+    if (!(await screenShows(stage, first.options[at], deps))) return false
+    if (at === to) break
+    if (moves >= rows) return false
+    const step = to > at ? 1 : -1
+    // Counted before it goes: a write that times out may still arrive.
+    ledger.moved += step
+    if (!(await deps.send(step > 0 ? DOWN : UP))) {
+      ledger.moved -= step
+      return false
+    }
+    await deps.sleep(deps.settleMs)
+  }
   if (!(await deps.send('\r'))) return false
+  keys.current = null
   return true
+}
+
+/** Whether the dialog on screen comes to show its cursor on `row` within
+ *  KEY_ECHO_WAIT_MS; false at once when another dialog, or none, is up. */
+async function screenShows(stage: AccountMismatchScreen['stage'], row: string, deps: CopySessionDeps): Promise<boolean> {
+  for (let waited = 0; ; waited += KEY_ECHO_POLL_MS) {
+    const now = readAccountMismatch('claude', deps.readScreen())
+    if (now?.stage !== stage) return false
+    if (now.cursorOn === row) return true
+    if (waited >= KEY_ECHO_WAIT_MS) return false
+    await deps.sleep(KEY_ECHO_POLL_MS)
+  }
 }
 
 /** Answer the dialog for cli_answer_prompt: `option` is 1-based on the

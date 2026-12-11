@@ -44,6 +44,11 @@ describe('a session that belongs to another account', () => {
     expect(copy).toBeLessThan(settle.indexOf('copySessionToCurrentLogin('))
   })
 
+  it('shares the keys sent into the dialog across answers until it is gone (12-11 01:09)', () => {
+    expect(settle).toContain('copySessionToCurrentLogin(accountMismatchDeps(pane))')
+    expect(sync).toContain('if (!pane.accountMismatch) accountMismatchKeys.delete(pane.id)')
+  })
+
   it('remembers the session it copied from, so the copy\'s id is adopted', () => {
     expect(settle).toContain('noteAccountCopied(pane, from, loggedInAs)')
     expect(copied).toContain('if (from) pane.accountCopiedFrom = from')
@@ -161,7 +166,7 @@ describe('agents see the dialog and can answer it', () => {
     expect(sendKeys.indexOf('answerAccountMismatch(a.answer.option')).toBeGreaterThan(-1)
     expect(sendKeys.indexOf('answerAccountMismatch(a.answer.option')).toBeLessThan(sendKeys.indexOf('resolveAnswerKeys({'))
     expect(sendKeys).toContain('if (answered.copied) noteAccountCopied(pane, from, mismatch.loggedInAs)')
-    expect(sendKeys).toContain('startupPromptDeps(pane.agentKey, pane.id), copyOnAccountMismatch())')
+    expect(sendKeys).toContain('accountMismatchDeps(pane), copyOnAccountMismatch())')
   })
 })
 

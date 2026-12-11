@@ -252,7 +252,7 @@ import {
   runKickoffAttempts, submitHeldCopy, terminalKickoffOutcome, type ReportedKickoff,
 } from './lib/spawnKickoff'
 import { answerStartupPrompt, decideStartupPrompt, readContinueNotice, readStartupPrompt, settleStartupPrompts, waitStartupPromptGone } from './lib/startupPrompts'
-import { accountDialogAwaiting, answerAccountMismatch, answeringAccountMismatchItself, copyOnAccountMismatch, copySessionToCurrentLogin, readAccountMismatch, resumeTypingHold } from './lib/accountMismatch'
+import { type DialogKeys, accountDialogAwaiting, answerAccountMismatch, answeringAccountMismatchItself, copyOnAccountMismatch, copySessionToCurrentLogin, readAccountMismatch, resumeTypingHold } from './lib/accountMismatch'
 import { blockingDialogShown, confirmWeakSubmit, shouldWatchTurn } from './lib/submitTurnConfirm'
 import { awaitLateSubmit, awaitTurnAfterFailure, busyLines, newBusyLine, type LateSubmit } from './lib/submitStall'
 import { terminalMultilineRefusal } from './lib/terminalInput'
@@ -7815,6 +7815,14 @@ const accountMismatchInFlight = new Set<string>()
 /** Answers tried on a dialog still up, by pane: a copy that did not take is
  *  tried again, a bounded number of times. */
 const accountMismatchTries = new Map<string, { count: number; at: number; notified?: boolean }>()
+/** The arrow keys sent into the dialog on each pane (lib/accountMismatch
+ *  DialogKeys), shared by every answer to it until it is gone. */
+const accountMismatchKeys = new Map<string, { current: DialogKeys | null }>()
+function accountMismatchDeps(pane: ActivePane) {
+  let keys = accountMismatchKeys.get(pane.id)
+  if (!keys) accountMismatchKeys.set(pane.id, keys = { current: null })
+  return { ...startupPromptDeps(pane.agentKey, pane.id), keys }
+}
 const ACCOUNT_MISMATCH_RETRY_MS = 5_000
 const ACCOUNT_MISMATCH_MAX_TRIES = 5
 /** When a resumed pane's input prompt was first seen in an unbroken run. */
@@ -7852,6 +7860,7 @@ function syncPaneAccountMismatch(pane: ActivePane, screenKey: string, screen: st
   if (!read) {
     if (pane.accountMismatch && !accountMismatchInFlight.has(pane.id)) pane.accountMismatch = undefined
     if (!pane.accountMismatch) accountMismatchTries.delete(pane.id)
+    if (!pane.accountMismatch) accountMismatchKeys.delete(pane.id)
     return
   }
   // The prompt seen before the dialog does not count once it is gone: the
@@ -7967,7 +7976,7 @@ async function resolvePaneAccountMismatch(paneId: string): Promise<AccountMismat
       const from = paneResumeSessionId(pane)
       const loggedInAs = pane.accountMismatch.loggedInAs
       try {
-        if (await copySessionToCurrentLogin(startupPromptDeps(pane.agentKey, paneId))) {
+        if (await copySessionToCurrentLogin(accountMismatchDeps(pane))) {
           noteAccountCopied(pane, from, loggedInAs)
           return { ok: true, mode: 'copied', paneId }
         }
@@ -15441,7 +15450,7 @@ registerCommand('ui.pane.sendKeys', async (args) => {
     accountMismatchInFlight.add(pane.id)
     try {
       const from = paneResumeSessionId(pane)
-      const answered = await answerAccountMismatch(a.answer.option, startupPromptDeps(pane.agentKey, pane.id), copyOnAccountMismatch())
+      const answered = await answerAccountMismatch(a.answer.option, accountMismatchDeps(pane), copyOnAccountMismatch())
       if (!answered.ok) return { ok: false, sent: false, error: answered.error, error_code: answered.errorCode }
       if (answered.copied) noteAccountCopied(pane, from, mismatch.loggedInAs)
       return { ok: true, sent: true }

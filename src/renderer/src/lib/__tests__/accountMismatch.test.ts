@@ -10,6 +10,8 @@ import {
   COPY_ON_ACCOUNT_MISMATCH_KEY,
   copyOnAccountMismatch,
   copySessionToCurrentLogin,
+  type DialogKeys,
+  KEY_ECHO_WAIT_MS,
   readAccountMismatch,
   RESUME_PROMPT_SETTLE_MS,
   resumeTypingHold,
@@ -213,6 +215,83 @@ describe('copySessionToCurrentLogin', () => {
     const deps = { ...cli.deps, readScreen: () => PROMPT }
     expect(await copySessionToCurrentLogin(deps)).toBe(false)
     expect(cli.sent).toEqual([])
+  })
+})
+
+/** A CLI whose screen shows each key `lagMs` after it went in (a window
+ *  taking its output late, 12-11 01:09), and whose menus wrap at both ends
+ *  as Claude Code's do: Down on the copy row lands on "Exit Claude Code". */
+function laggingCli(lagMs: number) {
+  type State = { stage: 'menu' | 'confirm' | 'prompt' | 'exited'; cursor: number }
+  let clock = 0
+  let live: State = { stage: 'menu', cursor: 0 }
+  const shown: { at: number; state: State }[] = [{ at: -Infinity, state: live }]
+  const sent: string[] = []
+  const deps = {
+    readScreen: () => {
+      const { state } = shown.filter((s) => s.at + lagMs <= clock).at(-1)!
+      return state.stage === 'menu' ? menuScreen(state.cursor as 0 | 1 | 2)
+        : state.stage === 'confirm' ? confirmScreen(state.cursor as 0 | 1) : PROMPT
+    },
+    send: async (keys: string) => {
+      sent.push(keys)
+      const rows = live.stage === 'menu' ? 3 : 2
+      let next: State = { ...live }
+      if (keys === '\x1b[B') next.cursor = (live.cursor + 1) % rows
+      else if (keys === '\x1b[A') next.cursor = (live.cursor + rows - 1) % rows
+      else if (keys === '\r') {
+        if (live.stage === 'menu') next = live.cursor === 2 ? { stage: 'confirm', cursor: 1 } : { stage: 'exited', cursor: 0 }
+        else if (live.stage === 'confirm') next = live.cursor === 0 ? { stage: 'prompt', cursor: 0 } : { stage: 'menu', cursor: 0 }
+      }
+      live = next
+      shown.push({ at: clock, state: live })
+      return true
+    },
+    sleep: async (ms: number) => { clock += ms },
+    settleMs: 700,
+  }
+  return { deps, sent, stage: () => live.stage, wait: (ms: number) => { clock += ms } }
+}
+
+describe('a screen that shows the keys late (12-11 01:09)', () => {
+  it('waits for each key to show before the next, and never presses Enter on Exit', async () => {
+    const cli = laggingCli(1_000)
+    expect(await copySessionToCurrentLogin(cli.deps)).toBe(true)
+    expect(cli.sent).toEqual(['\x1b[B', '\x1b[B', '\r', '\x1b[A', '\r'])
+    expect(cli.stage()).toBe('prompt')
+  })
+
+  it('presses nothing more when the screen never catches up', async () => {
+    const cli = laggingCli(KEY_ECHO_WAIT_MS * 4)
+    expect(await copySessionToCurrentLogin(cli.deps)).toBe(false)
+    expect(cli.sent).toEqual(['\x1b[B'])
+    expect(cli.stage()).toBe('menu')
+  })
+
+  it('counts the keys an answer given up on left behind when the next one starts', async () => {
+    const cli = laggingCli(KEY_ECHO_WAIT_MS + 5_000)
+    const keys: { current: DialogKeys | null } = { current: null }
+    expect(await copySessionToCurrentLogin({ ...cli.deps, keys })).toBe(false)
+    cli.wait(1_000)
+    // The screen still shows Exit; the Down that is on its way is counted.
+    await copySessionToCurrentLogin({ ...cli.deps, keys })
+    expect(cli.stage()).not.toBe('exited')
+    expect(cli.sent.filter((k) => k === '\x1b[B')).toHaveLength(2)
+  })
+
+  it('counts a key whose write timed out, since it may still arrive', async () => {
+    const cli = laggingCli(1_000)
+    const keys: { current: DialogKeys | null } = { current: null }
+    let timeouts = 1
+    const send = async (k: string) => {
+      const ok = await cli.deps.send(k)
+      if (timeouts-- > 0) throw new Error('request timed out')
+      return ok
+    }
+    await expect(copySessionToCurrentLogin({ ...cli.deps, send, keys })).rejects.toThrow()
+    expect(await copySessionToCurrentLogin({ ...cli.deps, keys })).toBe(true)
+    expect(cli.sent).toEqual(['\x1b[B', '\x1b[B', '\r', '\x1b[A', '\r'])
+    expect(cli.stage()).toBe('prompt')
   })
 })
 
