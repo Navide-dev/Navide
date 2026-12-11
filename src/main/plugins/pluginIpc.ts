@@ -576,6 +576,10 @@ export interface PluginTrustRefreshController {
   /** D-f: rescans of installed versions that found new items since the last
    *  call, each reported once. Notice only. */
   takeRescanNotices(): PluginRescanNotice[]
+  /** Run one periodic pass (trust refresh, bundled refresh, update check) so
+   *  that each extension's Registry detail is read once and shared; a read
+   *  that failed is not shared. Results are the same as reading per step. */
+  shareExtensionDetails<T>(run: () => Promise<T>): Promise<T>
   /** Card K4: at startup, load the developer folders the user consented to,
    *  when Developer Mode is on. A folder whose permissions or backend changed
    *  since is left unloaded until the user consents again. */
@@ -890,6 +894,22 @@ export function registerPluginIpc(
   const marketplaceFetchTimeoutMs = options.marketplaceFetchTimeoutMs ?? MARKETPLACE_FETCH_TIMEOUT_MS
   const registryFetch = (url: string | URL, init: RequestInit = {}): Promise<Response> =>
     fetch(url, { ...init, signal: AbortSignal.timeout(marketplaceFetchTimeoutMs) })
+  // Extension details read during one periodic pass (shareExtensionDetails),
+  // keyed by URL; null outside a pass. Only successful reads are kept.
+  let passDetails: Map<string, { status: number; detail: unknown }> | null = null
+  const extensionDetailFetch = async (
+    url: string,
+    load: () => Promise<Response>,
+  ): Promise<Pick<Response, 'ok' | 'status' | 'json'>> => {
+    const details = passDetails
+    const shared = details?.get(url)
+    if (shared) return { ok: true, status: shared.status, json: async () => shared.detail }
+    const res = await load()
+    if (!details || !res.ok) return res
+    const detail: unknown = await res.json()
+    details.set(url, { status: res.status, detail })
+    return { ok: true, status: res.status, json: async () => detail }
+  }
   // Packages verified by prepareInstall, awaiting a commit, keyed by plugin id.
   const prepared = new Map<string, { pkg: PreparedInstall }>()
   // Local packages awaiting consent (card K3). Kept apart from Registry
@@ -2034,9 +2054,8 @@ export function registerPluginIpc(
         const namespace = pkg.id.slice(0, dot)
         const name = pkg.id.slice(dot + 1)
         try {
-          const res = await registryFetch(
-            `${base}/api/extensions/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`
-          )
+          const url = `${base}/api/extensions/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`
+          const res = await extensionDetailFetch(url, () => registryFetch(url))
           // A Testplace build is not listed publicly until it is promoted.
           if (res.status === 404 && activeRegistryChannel(pkg) === 'testplace') return null
           if (!res.ok) return { failed: pkg.id, reason: `HTTP ${res.status}` }
@@ -2160,10 +2179,8 @@ export function registerPluginIpc(
       marketplaceIsOfficial: () => marketplace.trust.registryAuthority === 'official',
       newestVersion: async (id) => {
         const dot = id.indexOf('.')
-        const res = await fetch(
-          `${base}/api/extensions/${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`,
-          { signal: AbortSignal.timeout(bundledRefreshTimeoutMs) }
-        )
+        const url = `${base}/api/extensions/${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`
+        const res = await extensionDetailFetch(url, () => fetch(url, { signal: AbortSignal.timeout(bundledRefreshTimeoutMs) }))
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const detail = (await res.json()) as { versions?: Parameters<typeof newestInstallableVersion>[0] }
         // Stable versions only: the pre-release opt-in is per installed package.
@@ -4113,7 +4130,8 @@ export function registerPluginIpc(
     const marketplace = resolveConfiguredMarketplace(trust)
     const base = marketplace.registryUrl.replace(/\/+$/, '')
     const dot = id.indexOf('.')
-    const res = await registryFetch(`${base}/api/extensions/${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`)
+    const url = `${base}/api/extensions/${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`
+    const res = await extensionDetailFetch(url, () => registryFetch(url))
     if (!res.ok) return false
     const detail = (await res.json()) as {
       trust_metadata: RegistryTrustMetadata
@@ -6059,6 +6077,16 @@ export function registerPluginIpc(
       })
       return revalidatingLocalInstalls
     },
+    async shareExtensionDetails(run) {
+      const details = new Map<string, { status: number; detail: unknown }>()
+      passDetails = details
+      try {
+        return await run()
+      } finally {
+        // A pass that overlapped this one keeps its own map.
+        if (passDetails === details) passDetails = null
+      }
+    },
     takeRescanNotices() {
       const taken = rescanNotices
       rescanNotices = []
@@ -6156,9 +6184,8 @@ export function registerPluginIpc(
         const [namespace, ...nameParts] = packageId.split('.')
         if (!namespace || nameParts.length === 0) continue
         try {
-          const response = await registryFetch(
-            `${base}/api/extensions/${namespace}/${nameParts.join('.')}`
-          )
+          const url = `${base}/api/extensions/${namespace}/${nameParts.join('.')}`
+          const response = await extensionDetailFetch(url, () => registryFetch(url))
           if (!response.ok) {
             lastRefreshError = new Error(
               `trust metadata refresh failed: HTTP ${response.status}`

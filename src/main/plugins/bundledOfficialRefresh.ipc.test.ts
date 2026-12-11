@@ -40,7 +40,8 @@ import type { InstallerTrustConfig } from './pluginInstaller'
 import type { PluginActivationCatalogEntry } from './installedPlugins'
 import { PluginDisabledStore } from './pluginDisabledStore'
 import { readRegistryTrustSnapshot } from './pluginInstalledTrust'
-import { registerPluginIpc, type PluginTrustRefreshController } from './pluginIpc'
+import { registerPluginIpc, type PluginTrustRefreshController, type PluginUpdateInfo } from './pluginIpc'
+import { refreshTrustThenUpdates } from './pluginUpdateReminder'
 import { FrontendPluginManager } from './frontendPluginManager'
 
 const OFFICIAL_URL = 'https://server.navide.dev/registry'
@@ -268,5 +269,62 @@ describe('a bundled first-party plugin following the Official Registry', () => {
     launch()
     serveRegistry('1.1.0', ['ui'])
     await expect(controller.refreshBundledOfficial()).resolves.toEqual([])
+  })
+})
+
+describe('one periodic refresh pass', () => {
+  /** Launches with the Marketplace copy installed in place of the bundled one. */
+  async function installedFromMarketplace(): Promise<void> {
+    launch()
+    serveRegistry('1.1.0', ['ui'])
+    await controller.refreshBundledOfficial()
+    launch()
+    await controller.activateStagedFirstInstalls()
+    expect(manager.listInstalledPackages()).toMatchObject([{ id: PLUGIN_ID, provenance: 'official-registry', packageVersion: '1.1.0' }])
+  }
+  const detailReads = () =>
+    vi.mocked(global.fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/extensions/navide/browser')).length
+  const pass = (published: PluginUpdateInfo[][]) => refreshTrustThenUpdates({
+    refreshTrust: async () => { await controller.refreshRegistryTrust() },
+    refreshBundled: () => controller.refreshBundledOfficial(),
+    checkUpdates: () => controller.checkUpdates(),
+    publish: (updates) => published.push(updates),
+    warn: () => {},
+  })
+
+  it('reads each extension detail once, with the same result as reading it for every step', async () => {
+    await installedFromMarketplace()
+    serveRegistry('1.2.0', ['ui', 'fs'])
+    const published: PluginUpdateInfo[][] = []
+    await pass(published)
+    expect(detailReads()).toBe(2)
+    await controller.shareExtensionDetails(() => pass(published))
+    expect(detailReads()).toBe(3)
+    expect(published).toHaveLength(2)
+    expect(published[1]).toEqual(published[0])
+    expect(published[1]).toMatchObject([{ id: PLUGIN_ID, installedVersion: '1.1.0', latestVersion: '1.2.0' }])
+    // Outside a pass every read goes to the Registry, as before.
+    await controller.checkUpdates()
+    await controller.checkUpdates()
+    expect(detailReads()).toBe(5)
+  })
+
+  it('does not share a read that failed', async () => {
+    await installedFromMarketplace()
+    serveRegistry('1.2.0', ['ui', 'fs'])
+    const serve = global.fetch
+    let failNext = true
+    global.fetch = vi.fn(async (url: unknown, init?: unknown) => {
+      if (failNext && String(url).endsWith('/api/extensions/navide/browser')) {
+        failNext = false
+        return { ok: false, status: 503, json: async () => ({}) }
+      }
+      return (serve as (u: unknown, i?: unknown) => Promise<unknown>)(url, init)
+    }) as unknown as typeof fetch
+    const published: PluginUpdateInfo[][] = []
+    // The trust refresh still reports its failure, and the update check reads again.
+    await expect(controller.shareExtensionDetails(() => pass(published))).rejects.toThrow('HTTP 503')
+    expect(detailReads()).toBe(2)
+    expect(published).toMatchObject([[{ id: PLUGIN_ID, latestVersion: '1.2.0' }]])
   })
 })
