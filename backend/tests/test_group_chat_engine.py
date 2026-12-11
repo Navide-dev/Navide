@@ -36,10 +36,19 @@ class Fake:
         self.commanders: dict[str, str] = {}
         self.release = asyncio.Event()
         self.holding = 0
+        self.opened: list[str] = []
+        self.open_ok = True
 
     async def deliver(self, pane_id: str, text: str, from_display: str) -> dict[str, Any]:
         self.sent.append((pane_id, text))
         return {"ok": True, "msg_key": f"k{len(self.sent)}", "pane_id": pane_id}
+
+    async def open(self, pane_id: str) -> bool:
+        """A restore placeholder opened for a message (ui.pane.open, throttled)."""
+        self.opened.append(pane_id)
+        if self.open_ok:
+            self.panes[pane_id].update(online=True, placeholder=False)
+        return self.open_ok
 
     async def delivered(self, msg_key: str, timeout: float) -> str:
         if self.status == "hold":
@@ -59,7 +68,7 @@ class Fake:
         return Seams(
             deliver=self.deliver, delivered=self.delivered, pane=lambda p: self.panes.get(p),
             alias=lambda p: self.aliases.get(p, ""), commander_pane=lambda c: self.commanders.get(c, ""),
-            emit=emit, clock=lambda: self.now,
+            emit=emit, clock=lambda: self.now, open=self.open,
         )
 
     def to(self, pane_id: str) -> list[str]:
@@ -294,6 +303,65 @@ async def test_an_offline_member_is_skipped_and_a_rebuilt_pane_keeps_its_seat(en
     await settle()
     assert sorted(p for p, _ in fake.sent) == ["p1", "p3b"]
     assert [m.pane_id for m in engine.store.members(cid)] == ["p1", "p2", "p3b"]
+
+
+# ── a reclaimed member is opened when @-mentioned (0.2.57) ─────────────────
+
+
+def _reclaim(fake: Fake, pane: str) -> None:
+    fake.panes[pane].update(online=False, placeholder=True)
+
+
+async def test_an_at_mentioned_placeholder_is_opened_and_then_gets_the_post(engine, fake):
+    cid = chat(engine)
+    _reclaim(fake, "p2")
+    await engine.post_user(cid, "@beta please look")
+    await settle()
+    assert fake.opened == ["p2"]
+    assert len(fake.to("p2")) == 1 and "@beta please look" in fake.to("p2")[0]
+
+
+async def test_a_placeholder_nobody_mentioned_stays_closed(engine, fake):
+    cid = chat(engine)
+    _reclaim(fake, "p2")
+    await engine.post_user(cid, "morning all")
+    await settle()
+    assert fake.opened == []
+    assert fake.to("p2") == []
+
+
+async def test_at_all_opens_no_placeholder(engine, fake):
+    cid = chat(engine)
+    _reclaim(fake, "p2")
+    await engine.post_user(cid, "@all standup")
+    await settle()
+    assert fake.opened == []
+    assert fake.to("p2") == []
+
+
+async def test_a_member_mentioning_a_placeholder_opens_it_too(engine, fake):
+    cid = chat(engine)
+    _reclaim(fake, "p3")
+    await engine.say(cid, "p1", "@gamma can you check")
+    await settle()
+    assert fake.opened == ["p3"]
+    assert len(fake.to("p3")) == 1
+
+
+async def test_a_failed_open_sends_nothing_and_a_later_mention_tries_again(engine, fake):
+    cid = chat(engine)
+    _reclaim(fake, "p2")
+    fake.open_ok = False
+    await engine.post_user(cid, "@beta one")
+    await settle()
+    assert fake.to("p2") == []
+    fake.open_ok = True
+    await engine.post_user(cid, "@beta two")
+    await settle()
+    assert fake.opened == ["p2", "p2"]
+    # Everything it had not seen, in one packet.
+    (packet,) = fake.to("p2")
+    assert "@beta one" in packet and "@beta two" in packet
 
 
 # ── review fixes (batch 1 review) ───────────────────────────────────────────

@@ -48,8 +48,9 @@ def _pane_info(pane_id: str) -> dict[str, Any] | None:
         return None
     return {
         "name": pane.name,
-        # A restore placeholder has no CLI behind it; a chat never wakes one.
+        # A restore placeholder has no CLI behind it: only an @-mention opens it (_open).
         "online": not pane.offline and pane.realized,
+        "placeholder": not pane.offline and not pane.realized,
         "agent_key": pane.agent_key,
         "workspace": pane.workspace_path,
     }
@@ -91,6 +92,21 @@ async def _deliver(pane_id: str, text: str, from_display: str) -> dict[str, Any]
     return {"ok": True, "msg_key": msg_key, "pane_id": target.pane_id}
 
 
+async def _open(pane_id: str) -> bool:
+    """Open an @-mentioned restore placeholder the way cli_send opens one: queued
+    behind the window's starting limit with the other opens for messages."""
+    from . import agent_messaging
+    from .mcp_server import server as mcp
+
+    pane = agent_messaging.current(pane_id)
+    if pane is None:
+        return False
+    if pane.realized:
+        return True
+    opened = await mcp._open_placeholder(pane, throttle=True)
+    return bool(opened["ok"])
+
+
 async def _delivered(msg_key: str, timeout: float) -> str:
     from .mcp_server import server as mcp
 
@@ -115,7 +131,7 @@ def engine() -> GroupChatEngine:
 
         _ENGINE = GroupChatEngine(GroupChatStore(app.database), Seams(
             deliver=_deliver, delivered=_delivered, pane=_pane_info, alias=_alias,
-            commander_pane=_commander_pane, emit=_emit,
+            commander_pane=_commander_pane, emit=_emit, open=_open,
         ))
         app.pane_activity_listeners.append(_ENGINE.on_pane_activity)
         app.hook_reply_listeners.append(_ENGINE.on_hook_reply)
