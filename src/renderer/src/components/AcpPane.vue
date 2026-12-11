@@ -14,6 +14,9 @@ import { statusBadgeStyle } from '../composables/useStatusBadgePrefs'
 import { useAcpSession, type AcpPort, type AcpPromptResult } from '../composables/useAcpSession'
 import type { AcpPaneApi } from '../lib/acpHost'
 import AcpTranscriptEntry from './AcpTranscriptEntry.vue'
+import ComposerMeta from './ComposerMeta.vue'
+import ComposerChip from './ComposerChip.vue'
+import { modeName } from '../lib/acpPane'
 
 interface Props {
   paneId: string
@@ -77,6 +80,8 @@ function onKeydown(ev: KeyboardEvent): void {
 
 // The last start's options, so "Reconnect" starts the agent the same way.
 let lastSpawn: { agentKey: string; cwd: string; outputLogFile?: string } | null = null
+// Its folder, for showing changed files relative to it.
+const lastSpawnCwd = ref(props.workspacePath ?? '')
 
 // After a start that asked to reopen: what the pane says about it.
 const resumeNotice = computed(() => {
@@ -99,6 +104,7 @@ const handle = {
       cwd: opts.cwd || props.workspacePath || '',
       outputLogFile: opts.outputLogFile,
     }
+    lastSpawnCwd.value = lastSpawn.cwd
     await session.create({ ...lastSpawn, resumeFromPane: opts.resumeFromPane })
   },
   // A message the messaging layer rendered, as a prompt (lib/acpHost.ts deliver).
@@ -138,6 +144,8 @@ defineExpose(handle)
 
 const transcript = session.transcript
 const permissions = session.permissions
+const modes = session.modes
+const currentModeName = computed(() => (session.currentModeId.value ? modeName(modes.value, session.currentModeId.value) : ''))
 </script>
 
 <template>
@@ -155,7 +163,7 @@ const permissions = session.permissions
     </header>
     <div ref="scroller" class="acp-transcript">
       <p v-if="resumeNotice" class="acp-resume" :data-resumed="session.resumed.value" data-testid="acp-resume">{{ $t(resumeNotice) }}</p>
-      <AcpTranscriptEntry v-for="(entry, i) in transcript" :key="i" :entry="entry" />
+      <AcpTranscriptEntry v-for="(entry, i) in transcript" :key="i" :entry="entry" :modes="modes" :cwd="lastSpawnCwd" />
       <div v-for="request in permissions" :key="request.requestId" class="acp-permission" data-testid="acp-permission">
         <p>{{ $t('pane.acp.permission', { title: request.title || '—' }) }}</p>
         <p v-if="session.guardReasons[request.requestId]" class="acp-guard" data-testid="acp-guard-reason">{{ session.guardReasons[request.requestId] }}</p>
@@ -191,6 +199,9 @@ const permissions = session.permissions
         <button v-if="canCancel" type="button" data-testid="acp-cancel" @click="session.cancel()">{{ $t('pane.acp.cancel') }}</button>
       </div>
     </footer>
+    <ComposerMeta v-if="currentModeName" class="acp-composer-meta">
+      <ComposerChip :label="$t('pane.acp.mode', { mode: currentModeName })" data-testid="acp-mode" />
+    </ComposerMeta>
   </div>
 </template>
 
@@ -285,4 +296,6 @@ const permissions = session.permissions
 }
 .acp-composer textarea { flex: 1; resize: none; font: inherit; }
 .acp-actions { display: flex; flex-direction: column; gap: 4px; }
+/* The shared row spans the pane and lines up with the input box above it. */
+.acp-pane > .acp-composer-meta { align-self: stretch; max-width: none; margin: 0; padding: 0 8px 6px; }
 </style>

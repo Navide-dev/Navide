@@ -579,7 +579,19 @@
         "settings": "この操作はツールや自動化の設定を変更します",
         "unclear": "この操作が何をするのか判断できません",
         "risky": "この操作は危険です"
-      }
+      },
+      "plan": "計画",
+      "mode": "モード：{mode}",
+      "mode-changed": "{mode}に切り替えました",
+      "file-changed": "変更済み",
+      "file-changing": "変更中",
+      "file-failed": "変更できませんでした",
+      "file-new": "新規ファイル",
+      "diff-more": "さらに {count} 行を表示",
+      "status-pending": "未着手",
+      "status-in-progress": "進行中",
+      "status-completed": "完了",
+      "status-failed": "失敗"
     },
     "opened-by": "「{parent}」が開いた",
     "git": {

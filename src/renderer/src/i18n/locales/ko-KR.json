@@ -579,7 +579,19 @@
         "settings": "이 작업은 도구나 자동화 설정을 바꿉니다",
         "unclear": "이 작업이 무엇을 하는지 알 수 없습니다",
         "risky": "위험한 작업입니다"
-      }
+      },
+      "plan": "계획",
+      "mode": "모드: {mode}",
+      "mode-changed": "{mode}(으)로 전환됨",
+      "file-changed": "변경됨",
+      "file-changing": "변경 중",
+      "file-failed": "변경 실패",
+      "file-new": "새 파일",
+      "diff-more": "{count}줄 더 보기",
+      "status-pending": "시작 전",
+      "status-in-progress": "진행 중",
+      "status-completed": "완료",
+      "status-failed": "실패"
     },
     "opened-by": "「{parent}」이(가) 열었습니다",
     "git": {

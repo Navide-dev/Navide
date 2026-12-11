@@ -579,7 +579,19 @@
         "settings": "Это действие изменит настройки инструментов или автоматизации",
         "unclear": "Непонятно, что сделает это действие",
         "risky": "Это рискованное действие"
-      }
+      },
+      "plan": "План",
+      "mode": "Режим: {mode}",
+      "mode-changed": "Режим изменён: {mode}",
+      "file-changed": "Изменён",
+      "file-changing": "Изменяется",
+      "file-failed": "Не изменён",
+      "file-new": "новый файл",
+      "diff-more": "Показать ещё {count} строк",
+      "status-pending": "Не начат",
+      "status-in-progress": "Выполняется",
+      "status-completed": "Готово",
+      "status-failed": "Ошибка"
     },
     "opened-by": "Открыт из {parent}",
     "git": {

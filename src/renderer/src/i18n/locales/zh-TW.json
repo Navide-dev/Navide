@@ -579,7 +579,19 @@
         "settings": "這個動作會改動工具或自動化設定",
         "unclear": "看不出這個動作會做什麼",
         "risky": "這個動作有風險"
-      }
+      },
+      "plan": "計畫",
+      "mode": "模式：{mode}",
+      "mode-changed": "切換為{mode}",
+      "file-changed": "已改",
+      "file-changing": "正在改",
+      "file-failed": "沒改成",
+      "file-new": "新檔案",
+      "diff-more": "再顯示 {count} 行",
+      "status-pending": "尚未開始",
+      "status-in-progress": "進行中",
+      "status-completed": "完成",
+      "status-failed": "失敗"
     },
     "opened-by": "由「{parent}」開啟",
     "git": {

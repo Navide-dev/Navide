@@ -579,7 +579,19 @@
         "settings": "Thao tác này sẽ thay đổi cài đặt công cụ hoặc tự động hóa",
         "unclear": "Không rõ thao tác này sẽ làm gì",
         "risky": "Thao tác này có rủi ro"
-      }
+      },
+      "plan": "Kế hoạch",
+      "mode": "Chế độ: {mode}",
+      "mode-changed": "Đã chuyển sang {mode}",
+      "file-changed": "Đã sửa",
+      "file-changing": "Đang sửa",
+      "file-failed": "Chưa sửa được",
+      "file-new": "tệp mới",
+      "diff-more": "Hiện thêm {count} dòng",
+      "status-pending": "Chưa bắt đầu",
+      "status-in-progress": "Đang làm",
+      "status-completed": "Xong",
+      "status-failed": "Thất bại"
     },
     "opened-by": "Được mở bởi {parent}",
     "git": {

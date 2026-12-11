@@ -579,7 +579,19 @@
         "settings": "这个操作会改动工具或自动化设置",
         "unclear": "看不出这个操作会做什么",
         "risky": "这个操作有风险"
-      }
+      },
+      "plan": "计划",
+      "mode": "模式：{mode}",
+      "mode-changed": "切换为{mode}",
+      "file-changed": "已改",
+      "file-changing": "正在改",
+      "file-failed": "没改成",
+      "file-new": "新文件",
+      "diff-more": "再显示 {count} 行",
+      "status-pending": "尚未开始",
+      "status-in-progress": "进行中",
+      "status-completed": "完成",
+      "status-failed": "失败"
     },
     "opened-by": "由「{parent}」打开",
     "git": {

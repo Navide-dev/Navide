@@ -579,7 +579,19 @@
         "settings": "Esto cambiaría la configuración de herramientas o automatizaciones",
         "unclear": "No está claro qué haría esto",
         "risky": "Esta acción es arriesgada"
-      }
+      },
+      "plan": "Plan",
+      "mode": "Modo: {mode}",
+      "mode-changed": "Cambiado a {mode}",
+      "file-changed": "Modificado",
+      "file-changing": "Modificando",
+      "file-failed": "Sin modificar",
+      "file-new": "archivo nuevo",
+      "diff-more": "Mostrar {count} líneas más",
+      "status-pending": "Sin empezar",
+      "status-in-progress": "En curso",
+      "status-completed": "Hecho",
+      "status-failed": "Error"
     },
     "opened-by": "Abierto por {parent}",
     "git": {
