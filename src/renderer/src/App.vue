@@ -347,6 +347,7 @@ import {
   CURRENT_LAUNCH_ID_SETTING_KEY,
   createWorkspaceRestoreSession,
   explicitRestoreDecision,
+  heldWorkspaceRestoreMode,
   interruptedRestoreTargetIds,
   liveReattachCandidates,
   noteColdRestore,
@@ -18387,6 +18388,7 @@ async function restoreAfterUpdate(session: RestoreSession): Promise<void> {
     }]
   }))
   const ids = [...rows].filter(([, row]) => !row.manual).map(([id]) => id)
+  diagLog(terminalPort, 'update-restart', `restore workspace=${workspacePath} on_screen=${normWs(workspacePath) === normWs(currentWorkspace.value)} pending=${rows.size} resuming=${ids.length}`)
   const results = new Map<string, { outcome: RealizeOutcome; newId: string | null }>()
   for (const id of ids) scheduledRestoreIds.add(id)
   try {
@@ -27283,8 +27285,39 @@ async function restoreHeldWorkspace(path: string): Promise<boolean> {
   // Same reason as prefetchHeldRunGroups: a serialized read loop, so a
   // rename made while it runs must survive the replies behind it.
   if (resp.project) workspaceAliases.adopt(path, resp.project.display_name ?? '', 'peek', aliasGen)
-  await restoreWorkspacePanes(resp, path)
+  const batch = await restoreWorkspacePanes(resp, path)
+  if (batch) queueHeldColdRestore(path, batch)
   return true
+}
+
+/** Held workspaces run their cold restores one after another, behind the
+ *  placeholders of every one of them, so each batch keeps its own ceiling
+ *  instead of the window starting the sum of them at once. */
+let heldColdRestoreChain: Promise<void> = Promise.resolve()
+
+function queueHeldColdRestore(path: string, batch: ColdRestoreBatch): void {
+  heldColdRestoreChain = heldColdRestoreChain
+    .then(() => runHeldColdRestore(path, batch))
+    .catch((err) => console.warn('[restore] held workspace restore failed for', path, err))
+}
+
+/** The cold restore of a held workspace, without waiting for a switch to it:
+ *  after an update restart every pane comes back (restoreAfterUpdate), and
+ *  under 'auto' the panes live at the last close do. Under any other setting
+ *  it is left to the switch, as before. */
+async function runHeldColdRestore(path: string, batch: ColdRestoreBatch): Promise<void> {
+  if (!isLocalWorkspace(path)) return
+  await settingsReady().catch(() => { /* a failed snapshot: read what is cached */ })
+  const session = workspaceRestoreSession(path)
+  // The switch to it (or an earlier pass) already started one.
+  if (session.coldRestoreStarted) return
+  const updateRestart = await updateRestartLaunchPromise
+  const mode = heldWorkspaceRestoreMode({ updateRestart, scope: session.scope, behavior: session.behavior })
+  diagLog(terminalPort, 'held-restore', `workspace=${path} mode=${mode} update_restart=${updateRestart} scope=${session.scope} behavior=${session.behavior} pending=${pendingRestorePaneIds(panes.value, path).length}`)
+  if (mode !== 'restore' || !isLocalWorkspace(path)) return
+  session.coldRestoreStarted = true
+  await advanceRestoreSession('cold', batch)
+  schedulePaneRecoveryCheck('restore')
 }
 
 watch(() => backend.status.value, (s) => {

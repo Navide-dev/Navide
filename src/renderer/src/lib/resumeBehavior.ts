@@ -132,6 +132,20 @@ export function wasLiveAtLastLaunch(saved: { last_live_launch?: string }, previo
     saved.last_live_launch === previousLaunchId
 }
 
+/** Whether a workspace the window holds but is not showing runs its cold
+ *  restore at launch ('restore') or, as before, on the first switch to it
+ *  ('on-switch'). An update restart brings every workspace back; otherwise only
+ *  'auto' with 'always' does, because it needs no on-screen tab or focus to
+ *  pick from and no question to ask. */
+export function heldWorkspaceRestoreMode(opts: {
+  updateRestart: boolean
+  scope: RestoreScope
+  behavior: ResumeBehavior
+}): 'restore' | 'on-switch' {
+  if (opts.updateRestart) return 'restore'
+  return opts.scope === 'auto' && opts.behavior === 'always' ? 'restore' : 'on-switch'
+}
+
 /** sessionStorage key: per workspace, the launch in which this window last ran
  *  a cold restore. sessionStorage outlives a window reload and nothing else. */
 export const COLD_RESTORE_LAUNCH_STORAGE_KEY = 'agentTeam.coldRestoreLaunch'
