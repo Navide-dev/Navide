@@ -2547,7 +2547,8 @@ function pauseMessaging(): void {
 function retryMessage(id: number): AgentMessage | null {
   const m = findMessage(id)
   if (!m || (m.status !== 'failed' && m.status !== 'cancelled')) return null
-  return sendMessage(m.from, m.to, m.content)
+  // A person sending it to one pane again: a reclaimed pane is opened for it.
+  return sendMessage(m.from, m.to, m.content, { openTarget: true })
 }
 
 function resumeMessaging(): void {

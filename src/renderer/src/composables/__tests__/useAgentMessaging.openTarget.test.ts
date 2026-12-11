@@ -49,6 +49,15 @@ describe('openTarget on a sent message', () => {
     expect(opened).toEqual([])
   })
 
+  it('a person resending a row to one pane asks to open it', () => {
+    const first = m.sendMessage('sender', 'sleeper', 'report')
+    expect(m.cancelMessage(first.id)).toBe(true)
+    expect(opened).toEqual([])
+    const again = m.retryMessage(first.id)
+    expect(again?.status).toBe('queued')
+    expect(opened).toEqual(['sleeper-id'])
+  })
+
   it('carries it to the window that holds a target in another workspace', async () => {
     m.sendMessage('sender', 'beta/sleeper', 'report', { openTarget: true })
     m.sendMessage('sender', 'beta/other', 'report')

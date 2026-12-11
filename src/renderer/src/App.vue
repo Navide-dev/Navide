@@ -15117,7 +15117,6 @@ registerCommand('ui.pane.rename', async (args) => {
   await setPaneCustomName(pane.id, title)
   return { paneId: pane.id, oldName, name: messaging.nameOf(pane.id) ?? oldName, title: pane.customName ?? '' }
 })
-const messageOpenSlots = createStartingSlots(COLD_RESTORE_STARTING_LIMIT)
 /** Open a restore placeholder because a message is for it: cli_send (ui.pane.open
  *  with `throttle`), an MSG block naming one pane, and an Ask several answerer. Many
  *  reclaimed panes can be messaged at once, so these opens queue behind the
@@ -15130,7 +15129,7 @@ async function openPlaceholderForMessage(
   requireResume = false,
 ): Promise<{ reason: RealizeOutcome; paneId: string; realized: boolean }> {
   // Joining an open already under way starts nothing, so it takes no slot.
-  const release = restoringPanePromises.has(paneId) ? null : await messageOpenSlots.acquire()
+  const release = restoringPanePromises.has(paneId) ? null : await startingSlots.acquire()
   let reason: RealizeOutcome
   try {
     reason = await realizeRestoredPane(paneId, false, { explicit: true, requireResume })
@@ -18140,6 +18139,10 @@ const restoringPanePromises = new Map<string, Promise<RealizeOutcome>>()
 const scheduledRestoreIds = new Set<string>()
 /** Placeholder id → the pane id it was realized as, read once by realizeRestoredPaneSettled. */
 const realizedPaneIds = new Map<string, string>()
+/** CLIs starting from a placeholder at once, a cold restore's and a message's opens
+ *  together (realizeRestoredPaneSettled, openPlaceholderForMessage): one pool, so the
+ *  two cannot add up past COLD_RESTORE_STARTING_LIMIT. */
+const startingSlots = createStartingSlots(COLD_RESTORE_STARTING_LIMIT)
 /** `${agent}:${session}` of conversations a chat's wake (requireResume) has opened. */
 const wakeClaims = new WakeClaims()
 
@@ -18557,12 +18560,17 @@ function restoreOpensOnlyOnRequest(paneId: string): boolean {
  *  COLD_RESTORE_SETTLE_TIMEOUT_MS. Returns the realized pane's id, or null when
  *  it is still a placeholder. */
 async function realizeRestoredPaneSettled(paneId: string): Promise<string | null> {
-  const outcome = await realizeRestoredPane(paneId, true)
-  const newId = realizedPaneIds.get(paneId)
-  realizedPaneIds.delete(paneId)
-  if ((outcome !== 'opened' && outcome !== 'fresh') || !newId) return null
-  await waitForPanePrepSettled(newId)
-  return newId
+  const release = await startingSlots.acquire()
+  try {
+    const outcome = await realizeRestoredPane(paneId, true)
+    const newId = realizedPaneIds.get(paneId)
+    realizedPaneIds.delete(paneId)
+    if ((outcome !== 'opened' && outcome !== 'fresh') || !newId) return null
+    await waitForPanePrepSettled(newId)
+    return newId
+  } finally {
+    release()
+  }
 }
 
 function waitForPanePrepSettled(paneId: string): Promise<unknown> {

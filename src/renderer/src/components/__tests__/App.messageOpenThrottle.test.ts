@@ -25,14 +25,21 @@ function body(name: string): string {
 }
 
 describe("a message's open waits for a starting slot", () => {
-  it('shares the cold-restore starting limit', () => {
-    expect(appSource).toContain('const messageOpenSlots = createStartingSlots(COLD_RESTORE_STARTING_LIMIT)')
+  it('shares one pool with a cold restore, capped at the cold-restore starting limit', () => {
+    expect(appSource).toContain('const startingSlots = createStartingSlots(COLD_RESTORE_STARTING_LIMIT)')
+    expect(appSource.match(/createStartingSlots\(/g)).toHaveLength(1)
+    // A cold restore's pane (and a relaunch retry, and a resume in place) takes its
+    // slot from the same pool, held until its prep settles.
+    const settled = body('realizeRestoredPaneSettled')
+    expect(settled).toMatch(/const release = await startingSlots\.acquire\(\)\s*try \{/)
+    expect(settled.indexOf('startingSlots.acquire()')).toBeLessThan(settled.indexOf('await realizeRestoredPane('))
+    expect(settled).toMatch(/await waitForPanePrepSettled\(newId\)[\s\S]*\} finally \{\s*release\(\)/)
   })
 
   it('takes a slot before the restore starts, unless it joins one under way', () => {
     const open = body('openPlaceholderForMessage')
-    expect(open).toContain('restoringPanePromises.has(paneId) ? null : await messageOpenSlots.acquire()')
-    expect(open.indexOf('messageOpenSlots.acquire()')).toBeLessThan(open.indexOf('await realizeRestoredPane('))
+    expect(open).toContain('restoringPanePromises.has(paneId) ? null : await startingSlots.acquire()')
+    expect(open.indexOf('startingSlots.acquire()')).toBeLessThan(open.indexOf('await realizeRestoredPane('))
   })
 
   it('holds the slot until the opened pane settles, and frees it on every other way out', () => {
