@@ -353,4 +353,18 @@ describe('the user installing the same update by hand', () => {
     await expect(commitInstall({ id: PLUGIN_ID, riskConfirmed: true, publisherConfirmed: true }))
       .resolves.toMatchObject({ id: PLUGIN_ID })
   })
+
+  it('keeps a prepared update whose commit failed, so the user can retry it once', async () => {
+    let failures = 1
+    launch('1.0.0', async () => {
+      if (failures-- > 0) throw new Error('plugin readiness handshake timed out')
+    })
+    serveRegistry('1.1.0', ['ui', 'fs'])
+    await prepareInstall({ namespace: 'navide', name: 'browser', version: '1.1.0' })
+    const args = { id: PLUGIN_ID, riskConfirmed: true, publisherConfirmed: true }
+    await expect(commitInstall(args)).rejects.toThrow('readiness handshake timed out')
+    await expect(commitInstall(args)).resolves.toMatchObject({ id: PLUGIN_ID })
+    // Used up once committed: a second commit has nothing to stage.
+    await expect(commitInstall(args)).rejects.toThrow('no prepared install')
+  })
 })

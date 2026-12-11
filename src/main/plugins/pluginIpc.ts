@@ -2972,7 +2972,11 @@ export function registerPluginIpc(
       // Commit deliberately stages only. It never drains the selected package,
       // registers a candidate descriptor, or changes a production grant.
       activeTransactions.add(pkg.id)
-      prepared.delete(args.id)
+      // A v2 commit that fails before its candidate is selected (a preflight
+      // that timed out, say) keeps the prepared package, so the user can
+      // retry from the same dialog; every retry re-resolves trust and
+      // verifies again. A v1 install is used up at once, as before.
+      if (!isManifestV2(pkg.manifest)) prepared.delete(args.id)
       try {
         // Manifest v1 packages have no activation to stage, so they keep the
         // mutable install path; v2 installs are staged immutably below.
@@ -3030,6 +3034,9 @@ export function registerPluginIpc(
         } else {
           candidateGrant = { packageVersion: candidate.packageVersion, system: [], storage: true }
         }
+        // Used up from here on: a selected candidate is never committed twice.
+        // A package prepared anew meanwhile stays.
+        if (prepared.get(args.id) === pending) prepared.delete(args.id)
         lifecycleSelector.stageCandidate(pkg.id, candidate, {
           candidateGrant: { selection: candidate, grant: candidateGrant },
         })
