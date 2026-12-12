@@ -789,25 +789,24 @@ async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -
     task = asyncio.ensure_future(run_or_take())
     _track(task, workspace)
     try:
-        result = await (asyncio.shield(task) if node_id else task)
+        answer = make_response(msg_id, msg_type, {"ok": True, **await (asyncio.shield(task) if node_id else task)})
     except asyncio.CancelledError:
         current = asyncio.current_task()
         if current is not None and current.cancelling():
             raise  # this request itself went away, not the run
-        await session.send_json(make_error(msg_id, msg_type, "ABORTED", "the pipeline run ended before the command did"))
-        return
+        answer = make_error(msg_id, msg_type, "ABORTED", "the pipeline run ended before the command did")
     except Refused as err:
-        await session.send_json(make_error(msg_id, msg_type, err.code, str(err)))
-        return
+        answer = make_error(msg_id, msg_type, err.code, str(err))
     except (OSError, ValueError) as err:
-        await session.send_json(make_error(msg_id, msg_type, "SPAWN_FAILED", str(err)))
+        answer = make_error(msg_id, msg_type, "SPAWN_FAILED", str(err))
+    await session.send_json(answer)
+    # Delivered: no one takes it again. Not when the connection dropped under
+    # the send (which does not raise): the window comes back to claim it.
+    if getattr(session, "dead", False):
         return
-    finally:
-        # Delivered, or ended for good: no one takes it again.
-        for job, held in waits_for:
-            if held.task.done() and _outcomes.get(job) is held:
-                del _outcomes[job]
-    await session.send_json(make_response(msg_id, msg_type, {"ok": True, **result}))
+    for job, held in waits_for:
+        if _outcomes.get(job) is held:
+            del _outcomes[job]
 
 
 async def command_cancel(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:

@@ -1104,6 +1104,30 @@ async def test_a_result_that_came_while_no_window_was_there_is_kept_for_one_clai
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("asked_by", ["run", "claim"])
+async def test_a_result_whose_answer_did_not_get_out_is_still_there(db, tmp_path, monkeypatch, asked_by) -> None:
+    # The connection drops while the answer is being sent: the window comes
+    # back for it, and it is not gone with the answer.
+    command = "sleep 0.5; echo kept"
+    await _approve(command, tmp_path)
+    _going(tmp_path)
+    if asked_by == "claim":
+        await _asked_and_left(command, tmp_path)
+    session = app.Session(FakeWebSocket())  # type: ignore[arg-type]
+
+    async def drops(data: dict[str, Any]) -> None:
+        session.dead = True  # what Session.send_json does when a send fails
+
+    monkeypatch.setattr(session, "send_json", drops)
+    await app.handle_message(session, {"id": "r", "type": "pipeline.command.run", "payload": {
+        "command": command, "workspace_path": str(tmp_path), "node_id": "qc", "claim": asked_by == "claim"}})
+    frame = await _claim(tmp_path, command=command)
+    assert frame["ok"] is True and frame["payload"]["stdout"] == "kept\n", frame
+    again = await _claim(tmp_path, command=command)
+    assert again["ok"] is False and again["error"]["code"] == "NOT_RUNNING", again
+
+
+@pytest.mark.asyncio
 async def test_a_claim_for_a_command_this_backend_never_ran_says_so(db, tmp_path) -> None:
     # The backend restarted meanwhile: what happened to it is not known here.
     _going(tmp_path)
