@@ -137,9 +137,11 @@ export const COMMAND_MAX_CHARS = 8000
 /** What a command line may not hold, so the line a user approves is all of
  *  what runs: a control character (line breaks included), a line or paragraph
  *  separator, a format character (bidirectional marks, zero-width ones with
- *  the joiners, tags), a letter that shows as blank or a variation selector
- *  but U+FE0F, which makes an emoji (twin: pipeline_graph.command_hidden_char). */
-const COMMAND_HIDDEN_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u034f\u115f\u1160\u180e\u2800\u3164\uffa0\ufe00-\ufe0e\u{e0100}-\u{e01ef}]/u
+ *  the joiners, tags) or one that shows nothing: Unicode's
+ *  Default_Ignorable_Code_Point but U+FE0F, which makes an emoji, and the blank
+ *  of Braille. The ranges are written out, as in the backend, so that both
+ *  refuse the same (twin: pipeline_graph.command_hidden_char). */
+const COMMAND_HIDDEN_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0e\ufeff\uffa0\ufff0-\ufff8\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/u
 /** 'U+XXXX' of the first character COMMAND_HIDDEN_RE refuses in a line, '' for none. */
 export function commandHiddenChar(line: string): string {
   const found = COMMAND_HIDDEN_RE.exec(line)

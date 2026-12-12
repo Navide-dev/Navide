@@ -77,7 +77,10 @@ HIDDEN = ["\n", "\r", "\t", "\x00", "\x1b", "\x7f", "\x85", "\u2028", "\u2029",
           "\u00ad", "\u061c", "\u200c", "\u200d", "\u2060", "\u2061", "\u2064", "\u206a", "\ufff9",
           "\U000e0001", "\U000e0041", "\U0001d173",
           "\u3164", "\u115f", "\u1160", "\uffa0", "\u180e", "\u034f", "\u2800",
-          "\ufe00", "\ufe0e", "\U000e0100", "\U000e01ef"]
+          "\ufe00", "\ufe0e", "\U000e0100", "\U000e01ef",
+          # The rest of Default_Ignorable_Code_Point, unassigned ones included.
+          "\u17b4", "\u17b5", "\u180b", "\u180d", "\u180f", "\u2065", "\ufff0", "\ufff8", "\U0001bca0",
+          "\U000e0000", "\U000e0002", "\U000e0fff"]
 
 
 @pytest.mark.parametrize("char", HIDDEN)

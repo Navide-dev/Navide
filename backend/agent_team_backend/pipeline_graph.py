@@ -58,10 +58,12 @@ COMMAND_MAX_CHARS = 8000
 # A command node's cwd: absolute on some platform, or ~ (the TS twin agrees).
 # pipeline_command.run_folder judges it for this one when the node runs.
 _COMMAND_CWD_RE = re.compile(r"~[^/\\]*(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\]")
-#: Letters and marks that show nothing, beside the format characters: blanks
-#: and fillers, and the variation selectors but U+FE0F (it makes an emoji).
-_BLANK_CHARS = frozenset("\u034f\u115f\u1160\u180e\u2800\u3164\uffa0").union(
-    map(chr, range(0xFE00, 0xFE0F)), map(chr, range(0xE0100, 0xE01F0)),
+#: What shows nothing: Unicode's Default_Ignorable_Code_Point (its ranges cover
+#: code points not assigned yet) but U+FE0F, which makes an emoji, and the
+#: blank of Braille. Written out: unicodedata does not have the property.
+_BLANK_RE = re.compile(
+    r"[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164"
+    r"\ufe00-\ufe0e\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
 )
 
 
@@ -71,9 +73,9 @@ def command_hidden_char(line: str) -> str:
     line break puts its tail out of view), a line or paragraph separator, a
     format character (category Cf: bidirectional marks rearrange what shows,
     zero-width ones, joiners included, and tags show nothing) or one of
-    _BLANK_CHARS. The TS twin is commandHiddenChar."""
+    _BLANK_RE. The TS twin is commandHiddenChar."""
     for char in line:
-        if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") or char in _BLANK_CHARS:
+        if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") or _BLANK_RE.match(char):
             return f"U+{ord(char):04X}"
     return ""
 
