@@ -73,4 +73,5 @@ Navide 已有被呼叫的 workflow 時，**Execute Workflow** 節點會變成子
 - 只有呼叫 Navide 已有 workflow 的 Execute Workflow 會變成子 Pipeline；遞迴呼叫與 Call n8n Workflow Tool 會維持需要確認。
 - `pinData` 會變成 Kickoff 裡的測試輸入，不會變成凍結輸出的步驟。
 - 超過約 8 個步驟只會警告；每個步驟都會開一個 CLI 分格。
+- Execute Command 不會轉成指令步驟，會和其他步驟一樣由 Agent 步驟代行。想不經 Agent 直接執行，請自己加一個指令步驟；它要等你核准那一行才會執行。
 - 節點對照表依 n8n 公開文件、按節點類型與版本整理；不認得的節點由 Agent 代行並標成需要確認。

@@ -178,6 +178,9 @@ Source: n8n's documentation, "Connect to n8n MCP server"
   recursive calls and Call n8n Workflow Tool stay for review.
 - `pinData` becomes test input shown in the kickoff, not a frozen step.
 - More than about 8 steps only warns; each step opens a CLI pane.
+- Execute Command is not turned into a command step: it is carried out by an
+  agent step like other steps. Add a command step by hand if you want it
+  run without an agent; it runs only once you approve its line.
 - The node table follows n8n's public documentation by node type and
   version; a node it does not know is carried out by an agent and marked
   for review.

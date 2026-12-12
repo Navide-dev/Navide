@@ -91,7 +91,15 @@ controls stand in for the ones a pane would have:
   the line starts. A position-3 caller can write and start a command node,
   never approve one; an edited line or folder is a new digest. `{{...}}`
   templates are not expanded in the line, so upstream output cannot change
-  what was approved.
+  what was approved. The line holds no line break, control character,
+  bidirectional mark or zero-width character (`COMMAND_HIDDEN_RE`, both
+  graph twins and the approve and run requests), and the Inspector shows it
+  wrapped with its length, so no tail hides behind what the user reads.
+- **Only what the run's graph holds.** `pipeline.command.run` also needs the
+  pipeline the workspace's run is of (a sub-pipeline's while one runs) to
+  hold a command node of exactly that `{command, cwd}`
+  (`NOT_IN_PIPELINE`): an approval made for one graph is no way to run the
+  line from a request that no graph asks for.
 - **Terminal command protection.** Every run passes
   `guard.terminal_policy.enforce` as a line typed into a terminal pane does,
   judged in the folder it runs in rather than the run's workspace, whatever
@@ -108,7 +116,9 @@ controls stand in for the ones a pane would have:
   killed, also when the line ends by itself, so a child it left in the
   background does not outlive it. Windows has no such group and no job
   object here: the process tree is read and killed while the shell still
-  runs, and what a shell that already exited left behind stays.
+  runs, and what a shell that already exited left behind stays. The group is
+  killed as soon as the shell exits, before its output is drained, while the
+  group's id (the shell's pid) cannot yet be another process's.
 - **The line stays out of the logs.** The run's log names the step and a
   shortened reason, the backend's log a digest: an argument can be a secret.
   The exception is a line terminal command protection refuses, or lets
@@ -116,6 +126,8 @@ controls stand in for the ones a pane would have:
   that decision's audit row, and in the reason of a refusal.
   The line itself is stored in the pipeline, and what it prints in the run's
   recorded outputs.
+  The last 3 lines it prints to standard error are in the step's error
+  message and the run's log: the user guide says not to print secrets there.
 
 Not covered: once approved, the line runs as the user wherever its program
 reaches (other paths, the network, `ssh`) — that is the feature. A process that
