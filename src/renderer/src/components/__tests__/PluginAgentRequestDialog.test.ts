@@ -79,6 +79,7 @@ describe('PluginAgentRequestDialog (B2)', () => {
     await flushPromises()
     expect(approve().attributes('disabled')).toBeDefined()
     expect(approve().find('.ext-busy-spinner').exists()).toBe(true)
+    expect(i18n.global.te('plugin-request.applying')).toBe(true)
     expect(approve().text()).toBe(i18n.global.t('plugin-request.applying'))
     release({ nonce: 'n', expires: '0', mac: 'm' })
     await flushPromises()
