@@ -166,6 +166,9 @@ def test_a_prefix_that_stays_in_the_folder_is_no_reason(ws, command) -> None:
     "echo x | python3 - qc.py", "echo x | sh -s qc.py", "echo x | sh /dev/stdin qc.py", "sh qc.py; echo x | (cd sub; sh)",
     "sh <(python3 qc.py)", ". <(python3 qc.py)", "sh qc.py; echo evil.sh | xargs sh", "sh qc.py; (sh) <<< 'sh evil.sh'",
     "find . -exec sh {} \\; ; sh qc.py", "sh qc.py; ls | xargs -I{} sh {}", "sh qc.py; echo x | bash -o pipefail",
+    # Which file it runs comes from what xargs reads, whatever stands for it.
+    "sh qc.py; xargs -I F sh F.sh < data.txt", "sh qc.py; xargs sh < data.txt", "sh qc.py; timeout 5 xargs -n1 python3 -u < data.txt",
+    "sh qc.py; function f { eval 'sh evil.sh'; }; f", "sh qc.py; function f() { eval 'sh evil.sh'; }; f",
     "sh qc.py; sh < <(echo x)", "sh qc.py; echo x | { sh; }", "sh qc.py; sh < /dev/stdin", "sh qc.py; . /dev/stdin <<< 'sh evil.sh'",
     # zsh reads both.
     "sh qc.py; sh < data.txt <<< 'sh evil.sh'", "sh qc.py; echo 'sh evil.sh' | sh < data.txt",
@@ -185,6 +188,7 @@ def test_code_that_comes_another_way_says_so(ws, command) -> None:
     ("cat data.txt | grep python3 | sort; sh qc.py", ["data.txt", "qc.py"]), ("sh -x qc.py | tee out", ["qc.py"]),
     ("bash -o pipefail qc.py | cat", ["qc.py"]), ("python3 -W ignore qc.py | cat", ["qc.py"]),
     ("command -v node && sh qc.py", ["qc.py"]), ("node --version; python3 -V; bash --version; sh qc.py", ["qc.py"]),
+    ("xargs grep node <data.txt; xargs npx eslint <data.txt", ["data.txt"]), ("find . -name x -exec cat {} ';' ; sh qc.py", ["qc.py"]),
     ("which sh python3; grep env -C 3 data.txt", ["data.txt"]), ("git add sh qc.py; ls node", ["qc.py"]),
     ("if (sh qc.py); then x=(a b); fi", ["qc.py"]), ("time (sh qc.py)", ["qc.py"]), ("awk '$1 || $2' data.txt", ["data.txt"]),
     ("trap - EXIT; sh qc.py", ["qc.py"]), ("npx eslint -c qc.py", ["qc.py"]), ("npx -y eslint -c qc.py", ["qc.py"]),
@@ -210,13 +214,15 @@ def test_what_only_looks_like_it_is_no_reason(ws, command, names) -> None:
     ("env 2>/dev/null -C sub sh qc.py", [], ["folder"]),
     ("timeout 5 env -C sub sh qc.py", [], ["folder"]),
     ("caffeinate env -C sub sh qc.py", [], ["folder"]),
-    ("xargs sudo -D sub sh qc.py <data.txt", ["data.txt"], ["folder"]),
+    ("xargs sudo -D sub sh qc.py <data.txt", ["data.txt"], ["inline", "folder"]),
     ("timeout 5 chroot sub sh qc.py", [], ["folder"]),
     ("repeat 1 cd sub; sh qc.py", ["qc.py"], ["folder"]),
     ("env -i A=b timeout 5 sudo -n -D sub sh qc.py", [], ["folder"]),
     ("timeout 5 sudo -u root sh qc.py -D", ["qc.py"], []),
     # An argument, as far as one can tell: what is here stays locked.
     ("sh qc.py cd", ["qc.py"], ["folder"]),
+    ("find sub -name y.py -execdir sh y.py ';'", [], ["folder"]),
+    ("sh qc.py; function f { cd sub; }; f; sh qc.py", ["qc.py"], []),
     # The redirect is the outer shell's: of this folder.
     ("env -C sub sh y.py <qc.py", ["qc.py"], ["folder"]),
 ])
@@ -225,7 +231,8 @@ def test_a_folder_changed_behind_something_is_followed_or_told(ws, command, name
 
 
 @posix
-@pytest.mark.parametrize("command", ["sh qc.py; sh ~+/evil.sh", "sh qc.py; sh ~-/evil.sh", "sh qc.py; sh evi(l|m).sh", "sh qc.py; sh evil.sh(.)", "sh qc.py; sh (evil|x).sh", "sh qc.py; sh evil<1-3>.sh"])
+@pytest.mark.parametrize("command", ["sh qc.py; sh ~+/evil.sh", "sh qc.py; sh ~-/evil.sh", "sh qc.py; sh evi(l|m).sh", "sh qc.py; sh evil.sh(.)", "sh qc.py; sh (evil|x).sh", "sh qc.py; sh evil<1-3>.sh",
+                                     "sh qc.py; find . -name evil.sh -exec {} ';'", "sh qc.py; find . -ok ./{} +"])
 def test_what_only_some_shells_expand_is_told_too(ws, command) -> None:
     files, why = _locked(command, ws)
     assert files == ["qc.py"] and "expands" in why

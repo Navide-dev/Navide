@@ -62,6 +62,7 @@ _STARTERS = frozenset((
 _SHOWS = frozenset(("echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "which", "type", "man"))
 #: These take a line of shell as a word.
 _TAKES_LINE = frozenset(("eval", "trap", "alias", "watch", "parallel"))
+_FIND_RUNS = ("-exec", "-execdir", "-ok", "-okdir")
 _CDS = ("cd", "chdir", "pushd", "popd")
 _ASSIGNMENT_RE = re.compile(r"[A-Za-z_]\w*\+?=")
 
@@ -242,6 +243,25 @@ def _moves(words: list[str]) -> bool:
     return False
 
 
+def _reads_scripts(name: str) -> bool:
+    """A shell or an interpreter that runs what it is fed."""
+    return any(n.fullmatch(name) for n, _ in _INTERPRETERS) and not re.fullmatch(_NO_STDIN, name, re.I)
+
+
+def _xargs_runs(words: list[str]) -> bool:
+    """Whether xargs starts a shell or an interpreter: which script it runs
+    comes from what is read (xargs sh <names, xargs -I F sh F.sh)."""
+    started = False
+    for word in words:
+        name = _base(word)
+        started = started or name == "xargs"
+        if name in _SHOWS:
+            return False
+        if started and _reads_scripts(name):
+            return True
+    return False
+
+
 def _given_code(words: list[str]) -> bool:
     """Whether code or a module to run is given on the line: to the command or
     to one it starts (timeout 5 python3 -c …). Not what comes after a script:
@@ -335,6 +355,9 @@ class _Reader:
             word = words[at]
             if word in _KEYWORDS:
                 keyword = True
+            elif word == "function":  # function f { eval …; }
+                keyword = True
+                at += 1
             elif _base(word) in _WRAPPERS:
                 wrapper = _base(word)
             elif wrapper and word.startswith("-"):
@@ -354,10 +377,15 @@ class _Reader:
         rest = words[at + 1 :]
         if (
             _given_code(words[at:])
+            or _xargs_runs(words[at:])
             or (name in _TAKES_LINE and rest[:1] not in ([], ["-"], [""]))
             or (not asks and not reads and self.waits(words[at:]))
         ):
             self.why.add("inline")
+        find = "find" in map(_base, words[at:])
+        if find and any(a in _FIND_RUNS and "{}" in b for a, b in zip(rest, rest[1:])):
+            self.why.add("expands")  # the files it finds are run
+        moved = moved or (find and ("-execdir" in rest or "-okdir" in rest))
         here = self.folders
         behind = name not in _SHOWS and _moves(rest)
         if moved or behind or name == "chroot":
@@ -379,7 +407,7 @@ class _Reader:
             name, given = _base(word), words[at + 1 :]
             if name in (".", "source") and not at and (not given or _FROM_ELSEWHERE_RE.fullmatch(given[0])):
                 return True
-            if any(n.fullmatch(name) for n, _ in _INTERPRETERS) and not re.fullmatch(_NO_STDIN, name, re.I):
+            if _reads_scripts(name):
                 shell = re.fullmatch(_SHELL, name) is not None
                 if any(w in ("--version", "--help") or (not shell and _ASKS_VERSION_RE.fullmatch(w)) for w in given):
                     return False
