@@ -389,7 +389,24 @@ async def test_a_wake_for_a_live_pane_is_still_answered_online(env: Env) -> None
     assert env.tg.texts()[-1] == _zh("already_online") and fw.calls == []
 
 
-async def test_a_plain_message_to_a_placeholder_is_still_delivered(env: Env) -> None:
+async def test_a_plain_message_to_a_placeholder_offers_a_wake_and_keeps_it(env: Env) -> None:
+    # A restore placeholder has no CLI behind it: delivering would leave the message queued
+    # for good, so the chat is offered the wake an offline pane gets (2026-12-12 TG report).
+    fw = FakeWake(env).install()
+    _not_live(env, fw)
+    env.m._seams = dataclasses.replace(env.m._seams, pane_placeholder=lambda _pane_id: True)
+    await env.inbound("hello")
+    notice = _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+    assert env.tg.texts()[-1] == notice
+    assert env.tg.buttons[notice] == WAKE_BUTTONS
+    assert env.fake.delivered == [] and fw.calls == []
+    await _press_wake(env)
+    assert fw.calls == [("pane-1", "/ws", "sess-1")]
+    assert env.fake.delivered[-1][:2] == ("pane-1b", "hello")
+
+
+async def test_a_plain_message_to_a_pane_in_its_offline_grace_is_still_delivered(env: Env) -> None:
+    # Its window just closed and may come back: unchanged, the message waits in its queue.
     fw = FakeWake(env).install()
     _not_live(env, fw)
     await env.inbound("hello")
