@@ -17635,6 +17635,8 @@ watch(
     // pane that was busy across the reconnect would never report it again.
     paneBusyReported.clear()
     for (const pane of panes.value) mirrorMessagingHandle(pane)
+    // The mid-turn reply flags are in-memory too (hook_drain): send them again.
+    messaging.resyncMidTurnPending()
     void refreshRemoteMessagingTargets()
     if (!recheckWorkspaceOnConnect) return
     const p = recheckWorkspaceOnConnect

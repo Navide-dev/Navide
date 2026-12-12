@@ -692,6 +692,49 @@ Turn 終了として報告します。Navide はその記録を Superseded と�
   Block で独自の上限を強制しますが、先に止めることで、上限は我々が説明できるもの
   に保たれます。
 
+### Turn の途中で返信を届ける
+
+Turn の終了を待たないメッセージが 1 種類あります。**この Pane が送り出した作業へ
+の返信**です。別の Pane にタスクを渡して作業を続けている claude Pane は、Turn 全
+体が終わるのを待たず、次の Tool 呼び出しが終わった時点で返信を受け取ります。
+Claude Code は Tool 呼び出しのたびに PostToolUse hook を実行し、Navide は報告専用
+のものの隣に同期の hook をもう 1 つ Install します。その回答は PostToolUse の
+`additionalContext` で、Claude は Tool の結果と一緒にそれを読みます。
+
+- **claude Pane だけ**、しかも PostToolUse hook を受け取る Claude Code（2.1.15 以
+  降。Navide が Version を読めなかった場合は 1 つも Install しません）に限ります。
+  Windows では、Install されている Claude Code が対応していれば Guard hook と同じ
+  `cmd.exe` の exec 形式を使います。
+- **この Pane 自身の作業への返信だけ。** Queue にあるメッセージは、次のすべてを満
+  たす場合に限り対象になります。
+  - 返信として紐付いている（`inReplyTo`）：送信者が、このウィンドウが発行した
+    correlation id を返している。
+  - 返信先のメッセージをこの Pane が送った——そのメッセージの correlation id（送信
+    Pane の id で始まる）で判断し、同じウィンドウ内の 2 つの Pane 間のメッセージ
+    なら送信者名で判断する。
+  - Navide の通知、Fallback 報告、ack ではなく、チャット、別のデバイス、その他
+    外部コンテンツとして区切られたものでもない。
+  - 確実に判断できないものはすべて対象外。
+- **ほかのメッセージは順序を保ちます。** 新しいタスク、本人のメッセージ、通知は、
+  すべて Queue で Turn の終了を待ちます。返信はそれらより先に取り出され、残りの位
+  置は変わりません。
+- **Tool 呼び出し 1 回につき 1 通。** 次の返信があれば、次の Tool 呼び出しが終わっ
+  たときに送られます。
+- **subagent の Tool 呼び出しはスキップします。** その context は Pane 自身の
+  Agent ではなく subagent に届いてしまうためです。
+- **渡すものがないときのコストはゼロ。** ウィンドウは Pane ごとに、この種の返信が
+  待っているかどうかを Backend に伝え、ないときは hook が即座に回答します。Backend
+  との接続が張り直されたとき（Backend の再起動を含む）、ウィンドウはこのフラグを送
+  り直します。
+- **失敗したら元の経路へ。** Stop hook と同じく、確保してから確認が取れて初めて配
+  信済みになりますが、時間制限はより短くなります（ウィンドウ **1 秒**、hook の
+  Request **2 秒**、hook 本体 **3 秒**）。届かなかった返信は元の位置に戻され、ほか
+  のメッセージと同じく Turn 終了時（Stop hook）か Pane が Idle になったときに送ら
+  れます。二重に届くことはありません。
+- **Stop 側の記録は一切なし。** Turn は終わっていないので Superseded のマークも付
+  かず、連続 5 通の上限にも数えません。Messages パネルでは、その行は Stop hook 配
+  信とまったく同じに見えます。
+
 ---
 
 ## Push Channel

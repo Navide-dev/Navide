@@ -2252,6 +2252,14 @@ function drainMidTurnReply(paneId: string): string | null {
   return drainForHook(paneId)
 }
 
+/** Report every pane's mid-turn flag again, from scratch: the backend keeps
+ *  them in memory only, so a reconnect (or a restarted backend) starts with
+ *  none, and syncMidTurnPending() alone sends only what changed here. */
+function resyncMidTurnPending(): void {
+  midTurnPendingSent.clear()
+  syncMidTurnPending()
+}
+
 /** Tell the backend which panes now have a mid-turn reply waiting — only the
  *  panes whose answer changed. */
 function syncMidTurnPending(): void {
@@ -2778,6 +2786,7 @@ export function useAgentMessaging() {
     confirmDelivery,
     drainForHook,
     drainMidTurnReply,
+    resyncMidTurnPending,
     settleHookDrain,
     findByUid,
     reserveIncoming,

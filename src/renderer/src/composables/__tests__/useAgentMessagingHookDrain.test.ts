@@ -490,6 +490,19 @@ describe('useAgentMessaging — mid-turn drain', () => {
     expect(pending).toEqual([['p1', true], ['p1', false]])
   })
 
+  it('reports every waiting reply again after the backend connection comes back', () => {
+    replyToLead()
+    m.pump()
+    expect(pending).toEqual([['p1', true]])
+
+    // A reconnect (or a restarted backend) has no flags: the next pump alone
+    // would send nothing, because nothing changed on this side.
+    m.resyncMidTurnPending()
+    expect(pending).toEqual([['p1', true], ['p1', true]])
+    m.pump()
+    expect(pending).toEqual([['p1', true], ['p1', true]])
+  })
+
   it('flags a local reply on the next pump and clears it when the Stop drain takes it', () => {
     replyToLead()
     m.pump()

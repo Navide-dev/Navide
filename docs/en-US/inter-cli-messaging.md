@@ -814,6 +814,50 @@ or until the next Stop hook that is let through clears it.
   Code enforces its own limit at 8 consecutive blocks, and stopping first keeps
   the limit ours to explain.
 
+### Delivering a reply mid-turn
+
+One kind of message does not wait for the turn to end: a **reply to work this
+pane sent out**. A claude pane that handed a task to another pane and kept
+working gets the answer when its next tool call finishes, instead of after its
+whole turn. Claude Code runs a PostToolUse hook after every tool call, and
+Navide installs a synchronous one beside the report-only one; its answer is
+PostToolUse's `additionalContext`, which Claude reads with the tool result.
+
+- **Only claude panes**, and only a Claude Code that gets the PostToolUse hooks
+  at all (2.1.15 or newer; a version Navide could not read gets none). On
+  Windows it uses the same `cmd.exe` exec form as the Guard hook where the
+  installed Claude Code supports it.
+- **Only replies to this pane's own work.** A queued message qualifies only
+  when all of these hold:
+  - it is linked as a reply (`inReplyTo`): its sender echoed back a
+    correlation id that this window handed out;
+  - the message it answers was sent by this pane — told by that message's
+    correlation id, which starts with the sending pane's id, or, for a message
+    between two panes of this window, by its sender name;
+  - it is not a Navide notice, fallback report or ack, and not from a chat
+    channel, another device, or any other row fenced as external;
+  - anything that cannot be told for certain is left out.
+- **Everything else keeps its order.** A new task, a person's message, a
+  notice: all of it waits in the queue for the turn end. The reply is taken
+  ahead of them; the rest keep their places.
+- **One message per tool call.** The next reply, if any, goes out when the
+  next tool call finishes.
+- **A subagent's tool calls are skipped.** Their context would reach the
+  subagent, not the pane's own agent.
+- **It costs nothing when there is nothing to hand over.** The window tells
+  the backend, per pane, whether a reply like this is waiting, and the hook
+  answers at once when none is. The window sends these flags again whenever
+  its connection to the backend is re-established, a restarted backend
+  included.
+- **Failure falls back.** The same reserve-then-confirm hand-over as the Stop
+  hook, with tighter limits (the window has **1s**, the hook's request **2s**,
+  the hook itself **3s**): a reply that does not get through is put back where
+  it was and goes out at the turn end (Stop hook) or once the pane is idle,
+  like any other message. It is never delivered twice.
+- **None of the Stop bookkeeping.** The turn is not ending, so nothing is
+  marked superseded and nothing counts toward the cap of 5 in a row. In the
+  Messages panel the row reads exactly like a Stop-hook delivery.
+
 ---
 
 ## Push channels

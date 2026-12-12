@@ -75,6 +75,15 @@ describe('agent_msg.hook_drain — mid-turn (PostToolUse) variant', () => {
     expect(body).toContain("'agent_msg.midturn_pending', { pane_id: paneId, pending }")
     expect(body).toContain('.catch(')
   })
+
+  it('reports the flags again whenever the backend connection is (re)established', () => {
+    // The same connected-edge watcher that re-mirrors the messaging registry.
+    const start = appSource.indexOf('for (const pane of panes.value) mirrorMessagingHandle(pane)')
+    expect(start).toBeGreaterThan(-1)
+    const watcher = appSource.slice(appSource.lastIndexOf('watch(', start), appSource.indexOf('\n)\n', start))
+    expect(watcher).toContain("if (s !== 'connected') return")
+    expect(watcher).toContain('messaging.resyncMidTurnPending()')
+  })
 })
 
 describe('agent.activity — a turn end the Stop hook superseded', () => {
