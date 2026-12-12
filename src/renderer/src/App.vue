@@ -139,7 +139,9 @@ import {
 } from './composables/useCliProfiles'
 import { useStages } from './composables/useStages'
 import { usePipelines } from './composables/usePipelines'
-import { usePipelineDag } from './composables/usePipelineDag'
+import { CALL_NOUN, usePipelineDag, type CallKind } from './composables/usePipelineDag'
+import { runCommandCalls } from './lib/pipelineCommandRun'
+import { stepProgress } from './lib/pipelineDagRun'
 import { signalsAfterKickoff } from './lib/pipelineDagRun'
 import type { NodeRunState } from './lib/pipelineGraph'
 import { detailsAction, startRefusalText, type StartRefusal } from './lib/pipelineErrors'
@@ -15634,15 +15636,19 @@ registerCommand('ui.pipeline.next', async () => {
       `ui.pipeline.next: stage ${before + 1} of ${stagesApi.stages.value.length} is the last one — there is no next stage to advance to`
     ), { code: 'last-stage', params: { stage: before + 1, total: stagesApi.stages.value.length } })
   }
+  if (pipelineDag.callRunning()) {
+    throw Object.assign(new Error('ui.pipeline.next: a step between this stage and the next is still running — the run goes on by itself once it ends'), { code: 'not-advanced' })
+  }
   await onPipelineNext()
   // Advancing IS the stageIndex move: onPipelineNext sets it before it
   // activates the stage. Anything that made the function return early leaves
-  // it where it was, and that must not read as ok.
+  // it where it was, and that must not read as ok — except a step with no pane
+  // before that stage: it is under way now, and the stage follows it.
   const gate = pipelineDag.awaitingGate.value
   if (gate && pipeline.stageIndex <= before) {
     throw Object.assign(new Error(`ui.pipeline.next: the run is waiting on gate "${gate.gateId}" — pass or reject it (ui.pipeline.gate_pass / gate_reject)`), { code: 'gate-waiting', params: { gate: gate.gateId } })
   }
-  if (pipeline.stageIndex <= before) {
+  if (pipeline.stageIndex <= before && !pipelineDag.callRunning()) {
     throw Object.assign(new Error(
       `ui.pipeline.next: the run did not advance (still on stage ${pipeline.stageIndex}, state "${pipeline.state}") — see the pipeline log for why`
     ), { code: 'not-advanced' })
@@ -16732,6 +16738,8 @@ const pipelineView = computed<PipelineStatusView>(() => ({
   state: pipeline.state,
   stageIndex: Math.max(0, pipeline.stageIndex),
   totalStages: stagesApi.stages.value.length || pipeline.stageIndex + 1,
+  // A pipeline of command nodes alone has no stage to count.
+  ...(stagesApi.stages.value.length ? {} : { steps: stepProgress(pipelineDag.nodeStates.value) }),
   task: pipeline.task,
   workspacePath: pipeline.workspacePath,
   log: pipeline.log,
@@ -17229,7 +17237,12 @@ function buildExistingProjectInfo(payload: ProjectPayload | null): ExistingProje
       break
     }
   }
-  if (stages.length === 0) return null
+  // Stages that say nothing of a run that has not finished: a pipeline of
+  // command nodes alone, or one stopped in a step after its last stage.
+  if (nextIdx < 0 && proj.state !== 'completed' && proj.state !== 'idle' && Object.keys(proj.node_states ?? {}).length) {
+    nextIdx = stages.length
+  }
+  if (stages.length === 0 && nextIdx < 0 && !(proj.state === 'completed' && Object.keys(proj.node_states ?? {}).length)) return null
   const validState = (['idle', 'running', 'completed', 'aborted'] as const).includes(
     (proj.state as never) ?? 'idle'
   )
@@ -18947,6 +18960,9 @@ async function onPipelineRestart(payload: { task: string; workspacePath: string;
     pipelineLog(`Restart refused: node ${payload.fromNodeId} is not in this pipeline — nothing was closed`)
     return
   }
+  // The calls before the restart point are reused from their recorded output,
+  // which a reopened window has only here.
+  if (payload.fromNodeId) pipelineDag.adoptCallOutputs(existingProject.value?.nodeOutputs)
   // Cancel any running watchers / questions left from a previous attempt
   // before we overwrite project state.
   cancelAllWatchers()
@@ -19015,15 +19031,15 @@ async function runPipelineResume(): Promise<void> {
   // (persisted as project.node_gate) instead of re-running the stage before
   // it. Otherwise gates before the resume stage count as passed and one after
   // it still holds.
-  // Recorded outputs of sub-pipeline calls an earlier run made, so they are
-  // reused rather than called again (only subpipeline nodes read them).
+  // Recorded outputs of the calls this run made, so what it finished is
+  // reused rather than run again.
   pipelineDag.adoptCallOutputs(info.nodeOutputs)
   const gateNext = info.nodeGate?.gateId
     ? await pipelineDag.beginAtGate(resumePipelineId, stagesApi.stages.value, info.nodeGate, info.nodeStates ?? {})
     : null
   const dagStart = gateNext !== null
     ? gateNext
-    : await pipelineDag.begin(resumePipelineId, stagesApi.stages.value, { startIndex: info.nextStageIndex })
+    : await pipelineDag.begin(resumePipelineId, stagesApi.stages.value, { startIndex: info.nextStageIndex, restored: info.nodeStates })
   if (dagStart === null) {
     pipelineLog('Resume aborted: could not prepare the run graph — see the line above')
     return
@@ -19045,16 +19061,16 @@ async function runPipelineResume(): Promise<void> {
   pipeline.task = info.taskDescription
   pipeline.workspacePath = resumeWorkspacePath
   pipelineRunWorkspace = resumeWorkspacePath
-  pipeline.stageIndex = info.nextStageIndex
+  // Paused at a gate: the run sits at the end of the stage before it.
+  pipeline.stageIndex = gateNext !== null ? gateNext - 1 : dagStart
   pipeline.state = 'running'
   runEndingSlots.clear()
-  // Paused at a gate: the run sits at the end of the stage before it.
-  if (gateNext !== null) pipeline.stageIndex = gateNext - 1
   pipeline.log = []
   // Rebuild the cross-stage Manager reference; only onPipelineStart used to do
   // this, so a resumed run routed nothing between Manager and workers.
   pipeline.globalManager = deriveGlobalManager(stagesApi.stages.value)
-  pipelineLog(`Resuming pipeline · jumping to Stage ${stagesApi.stages.value[info.nextStageIndex]?.id}`)
+  const resumeStage = stagesApi.stages.value[dagStart]
+  pipelineLog(`Resuming pipeline · ${resumeStage ? `jumping to Stage ${resumeStage.id}` : 'going on with the steps left to run'}`)
   const resp = await sendQuiet<ProjectPayload>('pipeline.resume', {
     workspace_path: pipeline.workspacePath
   })
@@ -19089,17 +19105,18 @@ async function runPipelineResume(): Promise<void> {
     .map((p) => p.id)
   await Promise.all(pendingPipeline.map((id) => realizeRestoredPane(id)))
   if (pipeline.state !== 'running') return
-  if (gateNext !== null) {
-    // Back to the hand-off the abort interrupted: wait on the gate.
-    pipelineDag.holdBeforeStage(gateNext)
-  } else if (pipelineDag.nextCall(info.nextStageIndex)) {
-    // A sub-pipeline before the resume stage is called first (or again,
-    // after its child failed and it has a try left).
-    await takeCall(pipelineDag.nextCall(info.nextStageIndex)!, info.nextStageIndex)
-    return
-  } else {
-    // activateStage builds context from prior stages and injects kickoffs.
-    await activateStage(info.nextStageIndex)
+  // Back to the hand-off the run stopped in: a call still to make, or the gate
+  // it waited on (or a sub-pipeline again, after its child failed and it has a
+  // try left).
+  if (!(await stopBeforeStage(dagStart))) {
+    if (resumeStage) {
+      // activateStage builds context from prior stages and injects kickoffs.
+      await activateStage(dagStart)
+    } else {
+      // Nothing was left but to finish the run.
+      pipeline.stageIndex = dagStart - 1
+      await onPipelineNext()
+    }
   }
   // Start the global Manager cross-stage router (if configured), same as start.
   if (pipeline.state === 'running' && pipeline.globalManager) startGlobalManagerRouter()
@@ -20286,26 +20303,16 @@ async function onPipelineStart(payload: { task: string; workspacePath: string; p
   }
   // Clear any stale Resume banner since we just overwrote project state.
   existingProject.value = null
-  // A gate before the first stage to run (one right after the trigger, or a
-  // restart AT a gate) is decided before anything spawns. The run waits at the
-  // end of the stage before it, as a resume paused at a gate does; passing it
-  // hands off through onPipelineNext.
-  if (pipelineDag.holdBeforeStage(startIndex)) {
-    pipeline.stageIndex = startIndex - 1
-    if (pipeline.globalManager) startGlobalManagerRouter()
+  // A call or a gate before the first stage to run (one right after the
+  // trigger, or a restart AT one) comes before anything spawns.
+  if (await stopBeforeStage(startIndex)) {
+    if (pipeline.state === 'running' && pipeline.globalManager) startGlobalManagerRouter()
     return ''
   }
-  // Likewise a sub-pipeline before the first stage: it is called first.
-  const firstCall = pipelineDag.nextCall(startIndex)
-  if (firstCall) {
-    // With no stage the run sits before stage 0, which does not exist: the
-    // hand-off after its last call (nextIndex === stageIndex + 1) then goes
-    // through onPipelineNext, which completes it.
-    if (noStages) pipeline.stageIndex = startIndex - 1
-    // A command layer can run for minutes: the start (an MCP or scheduled one
-    // too) answers once it is under way, not once it is over.
-    if (firstCall.kind === 'command') void takeCall(firstCall, startIndex)
-    else await takeCall(firstCall, startIndex)
+  if (startIndex >= stagesApi.stages.value.length) {
+    // Restarted past the last stage with nothing left to do there.
+    pipeline.stageIndex = startIndex - 1
+    await onPipelineNext()
     return ''
   }
   // Pre-spawn stage 01 only (role prompt, no kickoff). Every later stage is
@@ -20423,8 +20430,22 @@ function managerPaneAlive(managerPaneId: string): boolean {
   return panes.value.some((p) => p.id === managerPaneId && p.realized)
 }
 
+/** Whatever is drawn before stage `index`, for a run that starts or resumes
+ *  there: make the call, or wait on the gate, whichever comes first. The run
+ *  sits at the end of the stage before it meanwhile, and hands off through
+ *  onPipelineNext. false when there is nothing: the stage itself is next. */
+async function stopBeforeStage(index: number): Promise<boolean> {
+  const call = pipelineDag.nextCall(index)
+  if (!call && !pipelineDag.holdBeforeStage(index)) return false
+  pipeline.stageIndex = index - 1
+  if (call) await takeCall(call, index)
+  return true
+}
+
 async function onPipelineNext(): Promise<void> {
   if (pipeline.state !== 'running') return
+  // A call under way moves the run on itself once it ends.
+  if (pipelineDag.callRunning()) return
   const currentIndex = pipeline.stageIndex
   // Tear down the current stage's Manager router (if any) before advancing.
   // BUT: if this stage contains the global Manager pane, do NOT cancel its
@@ -20442,15 +20463,17 @@ async function onPipelineNext(): Promise<void> {
   }
   disposeStageRouter(currentIndex)
   const nextIndex = currentIndex + 1
-  // A DAG gate between this stage and the next pauses the hand-off here; the
-  // run resumes through onPipelineGateApprove / onPipelineGateReject.
-  if (pipelineDag.holdBeforeStage(nextIndex)) return
-  // A sub-pipeline between this stage and the next suspends the run here.
+  // A call (sub-pipeline, plugin or command node) between this stage and the
+  // next takes the hand-off over; the run comes back here once it ends. Asked
+  // before the gates: what a gate shows its approver ran before it.
   const call = pipelineDag.nextCall(nextIndex)
   if (call) {
     await takeCall(call, nextIndex)
     return
   }
+  // A DAG gate between this stage and the next pauses the hand-off here; the
+  // run resumes through onPipelineGateApprove / onPipelineGateReject.
+  if (pipelineDag.holdBeforeStage(nextIndex)) return
   if (nextIndex >= stagesApi.stages.value.length) {
     // Final stage finished. Wait for every pane in this stage to be raw-PTY
     // quiet before firing 🎉 so we don't claim "done" while a worker is
@@ -20464,7 +20487,7 @@ async function onPipelineNext(): Promise<void> {
       // A sub-pipeline's child run: hand its result back to the parent,
       // which resumes, instead of celebrating.
       pipeline.state = 'completed'
-      pipelineLog('◇ Sub-pipeline run completed all stages')
+      pipelineLog(`◇ Sub-pipeline run completed all ${stagesApi.stages.value.length ? 'stages' : 'steps'}`)
       const result = pipelineDag.childResult()
       await pipelineDag.end('completed')
       applyProjectPaths((await sendQuiet<ProjectPayload>('pipeline.complete', { workspace_path: pipeline.workspacePath })) ?? undefined)
@@ -20474,7 +20497,7 @@ async function onPipelineNext(): Promise<void> {
     }
     pipeline.state = 'completed'
     currentMode.value = 'completed'
-    pipelineLog('🎉 Pipeline completed all stages')
+    pipelineLog(`🎉 Pipeline completed all ${stagesApi.stages.value.length ? 'stages' : 'steps'}`)
     // Final node states land before the run is archived with them.
     await pipelineDag.end('completed')
     const resp = await sendQuiet<ProjectPayload>('pipeline.complete', {
@@ -20833,6 +20856,8 @@ async function onPipelineGateReject(gateId: string, comment = ''): Promise<boole
       await onPipelineNext()
       return true
     }
+    // Sent back to a call drawn before that stage: it runs again first.
+    if (await stopBeforeStage(result.targetIndex)) return true
     pipeline.stageIndex = result.targetIndex
     await activateStage(result.targetIndex)
     return true
@@ -20875,39 +20900,67 @@ async function onPipelineGateRejectFromPanel(gateId: string, comment = ''): Prom
   return onPipelineGateReject(gateId, comment)
 }
 
-/** The run cannot continue past subpipeline node `nodeId` (its child failed
- *  and it has neither a try left nor an error edge, or it could not be
- *  called): end it as failed, as a failed kickoff does. */
-async function failRunOnCall(nodeId: string, label: string, reason: string): Promise<void> {
+/** The run cannot continue past call `nodeId` (it failed and has neither a
+ *  try left nor an error edge, or it could not be made): end it as failed, as
+ *  a failed kickoff does. */
+async function failRunOnCall(nodeId: string, label: string, reason: string, of: CallKind = 'subpipeline'): Promise<void> {
   if (pipeline.state !== 'running') return
-  pipelineLog(`◇ Sub-pipeline "${label}" ✕ ${reason} — pipeline failed`)
+  pipelineLog(`◇ ${CALL_NOUN[of]} "${label}" ✕ ${reason} — pipeline failed`)
   tearDownPipelineOrchestration()
-  await pipelineDag.end('failed', `run stopped: sub-pipeline "${label}" failed (${reason})`)
+  await pipelineDag.end('failed', `run stopped: ${CALL_NOUN[of]} "${label}" failed (${reason})`)
   const resp = await sendQuiet<ProjectPayload>('pipeline.abort', { workspace_path: pipeline.workspacePath, reason: 'failed' })
   applyProjectPaths(resp ?? undefined)
-  notifyRestore.toast(i18n.global.t('error.pipeline-call-failed', { node: label || nodeId, reason }), { type: 'error' })
+  notifyRestore.toast(i18n.global.t(of === 'subpipeline' ? 'error.pipeline-call-failed' : 'error.pipeline-step-failed', { node: label || nodeId, reason }), { type: 'error' })
   if (pipelineDag.isChildRun() && await returnToParent('failed', { summary: '', output: null }, `${label}: ${reason}`)) return
   if (pipeline.workspacePath) await onWorkspaceCheck(pipeline.workspacePath)
 }
 
-/** Take over the hand-off to stage `nextIndex` for a sub-pipeline
- *  (pipelineDag.nextCall): call it, or fail the run on it. */
+/** Take over the hand-off to stage `nextIndex` for a call
+ *  (pipelineDag.nextCall): make it, or fail the run on it. A command or plugin
+ *  node can run for minutes, so whoever got the run here (Start, Resume, Next,
+ *  a passed gate; an agent or a schedule too) is answered once it is under way,
+ *  not once it is over. */
 async function takeCall(call: NonNullable<ReturnType<typeof pipelineDag.nextCall>>, nextIndex: number): Promise<void> {
-  if (call.kind === 'fail') await failRunOnCall(call.nodeId, call.label, call.reason)
-  else if (call.kind === 'plugin') await runPluginNode(call, nextIndex)
-  else if (call.kind === 'command') await runCommandNodes(call.commands, nextIndex)
-  else await startChildRun(call, nextIndex)
+  if (call.kind === 'fail') return failRunOnCall(call.nodeId, call.label, call.reason, call.of)
+  if (call.kind === 'call' && !call.waitMs) return startChildRun(call, nextIndex)
+  const token = pipelineDag.runToken()
+  const isCurrent = (): boolean => pipeline.state === 'running' && pipelineDag.runToken() === token
+  const work = async (): Promise<void> => {
+    if (call.kind === 'command') {
+      await runCommandCalls(call.commands, pipeline.workspacePath, {
+        send: (type, payload, timeoutMs) => backend.send(type, payload, timeoutMs),
+        dag: pipelineDag, isCurrent, log: pipelineLog, sleep,
+      })
+    } else {
+      if (call.waitMs) {
+        pipelineDag.callPausing(call.nodeId)
+        await sleep(call.waitMs)
+        if (!isCurrent()) return
+      }
+      if (call.kind === 'call') return startChildRun(call, nextIndex)
+      await runPluginNode(call, isCurrent)
+    }
+    // Back to the hand-off: the next call or gate before that stage, or it.
+    if (isCurrent()) await onPipelineNext()
+  }
+  const [kind, label] = call.kind === 'command'
+    ? ['command' as const, call.commands.map((c) => c.label).join(', ')]
+    : [call.kind === 'plugin' ? 'plugin' as const : 'subpipeline' as const, call.label]
+  void work().catch(async (err) => {
+    // Nobody waits on it: without this the run would stay 'running' for good.
+    if (isCurrent()) await failRunOnCall(call.nodeId, label, String((err as Error)?.message ?? err), kind)
+  }).catch((err) => { pipelineLog(`could not end the run: ${String(err)}`) })
 }
 
 /** Run plugin node `call.nodeId` in place (no child run): the Host calls the
  *  contributing plugin's backend with the node's expanded input. Its output is
  *  external content, so it is recorded as the node's output and summary only,
  *  never as an instruction. A failure is retried or routed like a sub-pipeline
- *  failure; a plugin without a backend here (Windows) fails at once. Then the
- *  hand-off to stage `nextIndex` goes on: the next call, or the stage. */
+ *  failure; a plugin without a backend here (Windows) fails at once. An answer
+ *  that comes after the run ended is dropped. */
 async function runPluginNode(
   call: { nodeId: string; label: string; pluginId: string; node: string; input: string; note: string },
-  nextIndex: number,
+  isCurrent: () => boolean,
 ): Promise<void> {
   pipelineDag.callStarted(call.nodeId)
   pipelineLog(`◇ Plugin node "${call.label}" → ${call.pluginId} ${call.node}`)
@@ -20916,7 +20969,7 @@ async function runPluginNode(
     ? await run({ workspacePath: pipeline.workspacePath, pluginId: call.pluginId, node: call.node, input: call.input, origin: pipelineRunOrigin })
         .catch(() => ({ ok: false as const, code: 'INTERNAL_ERROR', message: 'the plugin node failed' }))
     : { ok: false as const, code: 'BACKEND_UNAVAILABLE', message: 'plugin nodes are unavailable in this window' }
-  if (pipeline.state !== 'running') return
+  if (!isCurrent()) return
   if (answer.ok) {
     const summary = typeof answer.output === 'string' ? answer.output : JSON.stringify(answer.output)
     pipelineDag.callFinished(call.nodeId, { status: 'done', output: answer.output, summary: fenceExternalContent(`${call.pluginId}:\n${summary}`) })
@@ -20925,84 +20978,6 @@ async function runPluginNode(
     pipelineDag.callFinished(call.nodeId, { status: 'failed', error: `${answer.code}: ${answer.message}` })
     pipelineLog(`◇ Plugin node "${call.label}" ✕ ${answer.code}: ${answer.message}`)
   }
-  const next = pipelineDag.nextCall(nextIndex)
-  if (next) {
-    await takeCall(next, nextIndex)
-    return
-  }
-  if (nextIndex === pipeline.stageIndex + 1) await onPipelineNext()
-  else await activateStage(nextIndex)
-}
-
-/** What pipeline.command.run answers (pipeline_command.py). */
-interface CommandRunResult {
-  exit_code: number | null
-  timed_out: boolean
-  stdout: string
-  stderr: string
-  output: unknown
-  output_error: string
-  duration_ms: number
-}
-/** How much of a command's stdout becomes its output when it printed no
- *  ---OUTPUT-START--- block. */
-const COMMAND_OUTPUT_TAIL_CHARS = 4000
-
-/** Run command nodes `calls` in place — one layer's, in parallel; no pane, no
- *  agent. The backend runs each approved line past Guard, at most Settings →
- *  Pipelines' cap at once, and its exit code decides the node: 0 done, else
- *  failed (retried or routed like a plugin node). Its output is the JSON it
- *  printed between ---OUTPUT-START--- and ---OUTPUT-END---, else the end of
- *  its stdout, recorded as external content. Then the hand-off to stage
- *  `nextIndex` goes on: the next call, or the stage. */
-async function runCommandNodes(
-  calls: Array<{ nodeId: string; label: string; command: string; cwd: string; timeoutMs: number }>,
-  nextIndex: number,
-): Promise<void> {
-  const workspacePath = pipeline.workspacePath
-  await Promise.all(calls.map(async (call) => {
-    pipelineDag.callStarted(call.nodeId)
-    pipelineLog(`◇ Command node "${call.label}" → ${call.command}`)
-    let answer: { ok: true; result: CommandRunResult } | { ok: false; code: string; message: string }
-    try {
-      const resp = await backend.send<CommandRunResult>('pipeline.command.run', {
-        command: call.command, cwd: call.cwd, timeout_ms: call.timeoutMs, workspace_path: workspacePath,
-      }, call.timeoutMs + 60_000)
-      answer = resp.ok && resp.payload
-        ? { ok: true, result: resp.payload }
-        : { ok: false, code: resp.error?.code ?? 'INTERNAL_ERROR', message: resp.error?.message ?? 'the command node failed' }
-    } catch (err) {
-      answer = { ok: false, code: 'INTERNAL_ERROR', message: String((err as Error)?.message ?? err) }
-    }
-    if (pipeline.state !== 'running') return
-    if (!answer.ok) {
-      pipelineDag.callFinished(call.nodeId, { status: 'failed', error: `${answer.code}: ${answer.message}` })
-      pipelineLog(`◇ Command node "${call.label}" ✕ ${answer.code}: ${answer.message}`)
-      return
-    }
-    const r = answer.result
-    const seconds = Math.round(r.duration_ms / 100) / 10
-    if (r.exit_code === 0) {
-      const output = r.output ?? r.stdout.slice(-COMMAND_OUTPUT_TAIL_CHARS)
-      const text = typeof output === 'string' ? output : JSON.stringify(output)
-      pipelineDag.callFinished(call.nodeId, { status: 'done', output, summary: fenceExternalContent(`${call.label}:\n${text}`) })
-      pipelineLog(`◇ Command node "${call.label}" ✓ ${seconds}s` + (r.output_error ? ` (output block: ${r.output_error})` : ''))
-      return
-    }
-    const why = r.timed_out
-      ? `timed out after ${Math.round(call.timeoutMs / 1000)}s`
-      : `exit ${r.exit_code}` + (r.stderr.trim() ? `: ${r.stderr.trim().split('\n').slice(-3).join(' / ')}` : '')
-    pipelineDag.callFinished(call.nodeId, { status: 'failed', error: why })
-    pipelineLog(`◇ Command node "${call.label}" ✕ ${why}`)
-  }))
-  if (pipeline.state !== 'running') return
-  const next = pipelineDag.nextCall(nextIndex)
-  if (next) {
-    await takeCall(next, nextIndex)
-    return
-  }
-  if (nextIndex === pipeline.stageIndex + 1) await onPipelineNext()
-  else await activateStage(nextIndex)
 }
 
 /** Suspend this run at subpipeline node `call.nodeId` and start its child
@@ -31128,6 +31103,7 @@ function paneIsCommander(p: ActivePane): boolean {
     <CompletionModal
       v-if="showCompletionModal"
       :total-stages="stagesApi.stages.value.length"
+      :steps="stepProgress(pipelineDag.nodeStates.value)"
       @close="showCompletionModal = false"
     />
     <SettingsModal

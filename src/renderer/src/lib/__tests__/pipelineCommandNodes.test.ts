@@ -100,9 +100,9 @@ describe('a run takes one layer of command nodes together', () => {
     const t = await afterA(graph())
     expect(t.dag.nextCall(1)).toEqual({
       kind: 'command', nodeId: 'c1', commands: [
-        { nodeId: 'c1', label: 'c1', command: 'run c1', cwd: '', timeoutMs: COMMAND_DEFAULT_TIMEOUT_MS },
-        { nodeId: 'c2', label: 'c2', command: 'run c2', cwd: '/elsewhere', timeoutMs: 5000 },
-        { nodeId: 'c3', label: 'c3', command: 'run c3', cwd: '', timeoutMs: COMMAND_DEFAULT_TIMEOUT_MS },
+        { nodeId: 'c1', label: 'c1', command: 'run c1', cwd: '', timeoutMs: COMMAND_DEFAULT_TIMEOUT_MS, waitMs: 0 },
+        { nodeId: 'c2', label: 'c2', command: 'run c2', cwd: '/elsewhere', timeoutMs: 5000, waitMs: 0 },
+        { nodeId: 'c3', label: 'c3', command: 'run c3', cwd: '', timeoutMs: COMMAND_DEFAULT_TIMEOUT_MS, waitMs: 0 },
       ],
     })
   })
@@ -176,4 +176,151 @@ describe('a pipeline of command nodes alone', () => {
     t.dag.callFinished('c3', { status: 'done' })
     expect(t.dag.nextCall(0)).toBeNull()
   })
+})
+
+/** The nodes of `ids` in a row after the trigger: 'sX' a slot, 'gX' a gate,
+ *  anything else a command. */
+function line(...ids: string[]): PipelineGraph {
+  const all = ['trigger', ...ids]
+  return {
+    version: 1,
+    nodes: all.map((id) => id === 'trigger'
+      ? { id, kind: 'trigger', position: { x: 0, y: 0 } }
+      : id.startsWith('s') ? slot(id) : id.startsWith('g') ? { id, kind: 'gate', label: id, position: { x: 0, y: 0 } } : cmd(id)),
+    edges: ids.map((id, i) => ({ id: `e-${id}`, from: all[i], to: id, kind: 'main' as const })),
+  }
+}
+type Dag = ReturnType<typeof dagFor>['dag']
+/** What the run reaches before stage `next`: its calls, then a gate. */
+function reach(dag: Dag, next: number): string | null {
+  const call = dag.nextCall(next)
+  if (call?.kind === 'command') return call.commands.map((c) => c.nodeId).join('+')
+  if (call) return call.kind
+  return dag.holdBeforeStage(next) ? dag.awaitingGate.value!.gateId : null
+}
+function finish(dag: Dag, id: string, output: unknown = `${id} out`): void {
+  dag.callStarted(id)
+  dag.callFinished(id, { status: 'done', output, summary: `${id} out` })
+}
+
+describe('gates and commands go in the order the graph draws them', () => {
+  it('qc, then the gate, then publish: the gate shows what qc found', async () => {
+    const t = dagFor(line('qc', 'gate', 'publish'))
+    await t.dag.begin('p', t.stages)
+    expect(reach(t.dag, 0)).toBe('qc')
+    finish(t.dag, 'qc')
+    expect(reach(t.dag, 0)).toBe('gate')
+    expect(t.dag.nodeStates.value.publish.status).toBe('pending')
+    expect(t.dag.approve('gate')).toBe(true)
+    expect(reach(t.dag, 0)).toBe('publish')
+    finish(t.dag, 'publish')
+    expect(reach(t.dag, 0)).toBeNull()
+  })
+
+  it('between two stages', async () => {
+    const t = dagFor(line('s1', 'qc', 'gate', 's2'))
+    await t.dag.begin('p', t.stages)
+    expect(reach(t.dag, 0)).toBeNull()
+    t.dag.slotStarted(0, 's1', 'pane')
+    t.dag.slotFinished(0, 's1', 'done')
+    expect(reach(t.dag, 1)).toBe('qc')
+    finish(t.dag, 'qc')
+    expect(reach(t.dag, 1)).toBe('gate')
+  })
+
+  it('a gate first holds the command behind it', async () => {
+    const t = dagFor(line('gate', 'publish'))
+    await t.dag.begin('p', t.stages)
+    expect(reach(t.dag, 0)).toBe('gate')
+  })
+
+  it('the earlier of two gates comes first, however the graph lists them', async () => {
+    const g = line('g1', 'c1', 'g2')
+    g.nodes.reverse()
+    const t = dagFor(g)
+    await t.dag.begin('p', t.stages)
+    expect(reach(t.dag, 0)).toBe('g1')
+  })
+})
+
+describe('what a command finished is kept', () => {
+  it('Rerun from Here reuses the commands before it', async () => {
+    const t = dagFor(line('c1', 'c2'))
+    await t.dag.begin('p', t.stages)
+    finish(t.dag, 'c1', { n: 7 })
+    finish(t.dag, 'c2')
+    await t.dag.begin('p', t.stages, { fromNodeId: 'c2' })
+    expect(reach(t.dag, 0)).toBe('c2')
+  })
+
+  it('reports its output, for another window to reuse', async () => {
+    const sent: Array<Record<string, unknown>> = []
+    const dag = usePipelineDag({
+      send: async (type, payload) => {
+        sent.push(payload)
+        return type === 'pipelines.graph.get' ? { derived: false, graph: line('c1') } : {}
+      },
+      log: () => {},
+      workspacePath: () => '/ws',
+    })
+    await dag.begin('p', [])
+    finish(dag, 'c1', { n: 7 })
+    await dag.end('completed')
+    expect(Object.assign({}, ...sent.map((p) => p.outputs))).toMatchObject({ c1: { summary: 'c1 out', output: { n: 7 } } })
+  })
+
+  it('a resume goes on from the first command that did not finish', async () => {
+    const t = dagFor(line('c1', 'c2', 'c3'))
+    t.dag.adoptCallOutputs({ c1: { summary: 'c1 out', at: 'T' }, c2: { summary: 'an older run', at: 'T' } })
+    expect(await t.dag.begin('p', t.stages, {
+      startIndex: 0, restored: { c1: { status: 'done' }, c2: { status: 'aborted' }, c3: { status: 'pending' } },
+    })).toBe(0)
+    expect(reach(t.dag, 0)).toBe('c2')
+  })
+
+  it('a resume does not go back over a stage whose agents all finished', async () => {
+    const t = dagFor(line('s1', 'c1', 'c2', 's2'))
+    t.dag.adoptCallOutputs({ s1: { summary: 's1 said', at: 'T' }, c1: { summary: 'c1 out', at: 'T' } })
+    expect(await t.dag.begin('p', t.stages, {
+      startIndex: 0, restored: { s1: { status: 'done' }, c1: { status: 'done' }, c2: { status: 'aborted' }, s2: { status: 'pending' } },
+    })).toBe(1)
+    expect(reach(t.dag, 1)).toBe('c2')
+    expect(t.dag.frozenContext(1)).toContain('s1 said')
+  })
+
+  it('a resume asks again at a gate nobody passed', async () => {
+    const t = dagFor(line('c1', 'gate', 'publish'))
+    await t.dag.begin('p', t.stages, {
+      startIndex: 0, restored: { c1: { status: 'done' }, gate: { status: 'pending' }, publish: { status: 'pending' } },
+    })
+    expect(reach(t.dag, 0)).toBe('gate')
+    t.dag.approve('gate')
+    expect(reach(t.dag, 0)).toBe('publish')
+  })
+
+  it('a child pipeline of commands alone hands back what the last ones printed', async () => {
+    const t = dagFor(line('c1', 'c2'))
+    await t.dag.begin('p', t.stages)
+    finish(t.dag, 'c1')
+    finish(t.dag, 'c2', { url: 'x' })
+    expect(t.dag.childResult()).toEqual({ summary: 'c2 out', output: { url: 'x' } })
+  })
+})
+
+it('knows while a command is running', async () => {
+  const t = dagFor(line('c1'))
+  await t.dag.begin('p', t.stages)
+  expect(t.dag.callRunning()).toBe(false)
+  t.dag.callStarted('c1')
+  expect(t.dag.callRunning()).toBe(true)
+  t.dag.callFinished('c1', { status: 'done' })
+  expect(t.dag.callRunning()).toBe(false)
+})
+
+it('a command that failed for good says it was a command', async () => {
+  const t = dagFor(line('c1'))
+  await t.dag.begin('p', t.stages)
+  t.dag.callStarted('c1')
+  t.dag.callFinished('c1', { status: 'failed', error: 'exit 1' })
+  expect(t.dag.nextCall(0)).toMatchObject({ kind: 'fail', of: 'command', reason: 'exit 1' })
 })

@@ -8784,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "Unter-Pipeline {node} ist fehlgeschlagen ({reason}); der Lauf wurde angehalten.",
+    "pipeline-step-failed": "Schritt {node} ist fehlgeschlagen ({reason}); der Lauf wurde angehalten.",
     "pipeline-parent-suspended": "Ein angehaltener übergeordneter Lauf ({name}) wartet hier. Setze ihn zuerst fort oder setze ihn zurück.",
     "pipeline-node-failed": "Stufe {stage}: Schritt {slot} hat einen Fehler gemeldet ({reason}) und hat keine Versuche mehr. Der Lauf wurde angehalten; setze ihn fort, um es erneut zu versuchen.",
     "pipeline-start-refused": "Die Pipeline wurde nicht gestartet: {reason}",

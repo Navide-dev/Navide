@@ -8784,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "子 Pipeline {node} 失敗（{reason}），這一輪已停止。",
+    "pipeline-step-failed": "步驟 {node} 失敗（{reason}），這一輪已停止。",
     "pipeline-parent-suspended": "有一條掛起中的父 run（{name}），請先 resume 或 reset。",
     "pipeline-node-failed": "階段 {stage}：步驟 {slot} 回報失敗（{reason}），重試次數已用完。這一輪已停止，可以 resume 再試一次。",
     "pipeline-start-refused": "流程沒有啟動：{reason}",

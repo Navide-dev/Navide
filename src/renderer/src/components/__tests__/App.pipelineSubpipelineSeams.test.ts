@@ -16,13 +16,25 @@ function body(start: string, end: string): string {
 }
 
 describe('sub-pipeline seams in App.vue', () => {
-  it('every hand-off asks for a call after the gate check', () => {
+  it('every hand-off asks for a call before the gate check, and before the stage', () => {
+    // What is drawn before a gate runs before it is shown; nextCall itself
+    // holds back what is drawn after one (pipelineCommandNodes.test.ts).
     const next = body('async function onPipelineNext(', '\n/**')
-    expect(next.indexOf('pipelineDag.nextCall(nextIndex)')).toBeGreaterThan(next.indexOf('pipelineDag.holdBeforeStage(nextIndex)'))
+    const nextCall = next.indexOf('pipelineDag.nextCall(nextIndex)')
+    expect(nextCall).toBeGreaterThan(-1)
+    expect(nextCall).toBeLessThan(next.indexOf('pipelineDag.holdBeforeStage(nextIndex)'))
+    const before = body('async function stopBeforeStage(', '\nasync function ')
+    const beforeCall = before.indexOf('pipelineDag.nextCall(index)')
+    expect(beforeCall).toBeGreaterThan(-1)
+    expect(beforeCall).toBeLessThan(before.indexOf('pipelineDag.holdBeforeStage(index)'))
     const start = body('async function onPipelineStart(', '\n/** ControlPane')
-    expect(start.indexOf('pipelineDag.nextCall(startIndex)')).toBeGreaterThan(start.indexOf('pipelineDag.holdBeforeStage(startIndex)'))
+    const startAt = start.indexOf('await stopBeforeStage(startIndex)')
+    expect(startAt).toBeGreaterThan(-1)
+    expect(startAt).toBeLessThan(start.indexOf('await activateStage(startIndex)'))
     const resume = body('async function runPipelineResume(', '\n// Orders every project.set_ui_state')
-    expect(resume.indexOf('pipelineDag.nextCall(info.nextStageIndex)')).toBeLessThan(resume.indexOf('await activateStage(info.nextStageIndex)'))
+    const resumeAt = resume.indexOf('await stopBeforeStage(dagStart)')
+    expect(resumeAt).toBeGreaterThan(-1)
+    expect(resumeAt).toBeLessThan(resume.indexOf('await activateStage(dagStart)'))
     expect(resume).toContain('pipelineDag.adoptCallOutputs(info.nodeOutputs)')
   })
 

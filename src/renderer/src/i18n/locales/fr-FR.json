@@ -8784,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "Le sous-pipeline {node} a échoué ({reason}) ; l’exécution s’est arrêtée.",
+    "pipeline-step-failed": "L’étape {node} a échoué ({reason}) ; l’exécution s’est arrêtée.",
     "pipeline-parent-suspended": "Une exécution parente suspendue ({name}) attend ici. Reprenez-la ou réinitialisez-la d’abord.",
     "pipeline-node-failed": "Étape {stage} : l’étape {slot} a signalé un échec ({reason}) et n’a plus de tentatives. L’exécution s’est arrêtée ; reprenez-la pour réessayer.",
     "pipeline-start-refused": "Le pipeline n’a pas démarré : {reason}",

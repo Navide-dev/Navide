@@ -8784,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "O subpipeline {node} falhou ({reason}); a execução parou.",
+    "pipeline-step-failed": "O passo {node} falhou ({reason}); a execução parou.",
     "pipeline-parent-suspended": "Uma execução pai suspensa ({name}) está esperando aqui. Retome-a ou redefina-a primeiro.",
     "pipeline-node-failed": "Etapa {stage}: o passo {slot} relatou uma falha ({reason}) e não tem mais tentativas. A execução parou; retome-a para tentar de novo.",
     "pipeline-start-refused": "O pipeline não foi iniciado: {reason}",

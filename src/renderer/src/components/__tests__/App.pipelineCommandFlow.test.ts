@@ -1,0 +1,183 @@
+// A run of command nodes through App.vue's own hand-off functions and the real
+// DAG engine: no stage, so every step is a call or a gate. App.vue cannot be
+// mounted here (see App.pipelineActions.test.ts), so the functions are lifted
+// out, compiled and run against stubs passed by name.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import { transformWithEsbuild } from 'vite'
+import { CALL_NOUN, usePipelineDag } from '../../composables/usePipelineDag'
+import { runCommandCalls } from '../../lib/pipelineCommandRun'
+import type { GraphNode, PipelineGraph } from '../../lib/pipelineGraph'
+
+const appSource = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
+function block(startMarker: string, endMarker: string): string {
+  const start = appSource.indexOf(startMarker)
+  expect(start, `${startMarker} should exist`).toBeGreaterThan(-1)
+  const end = appSource.indexOf(endMarker, start + startMarker.length)
+  expect(end, `${endMarker} should exist after ${startMarker}`).toBeGreaterThan(-1)
+  return appSource.slice(start, end)
+}
+const SOURCE = [
+  block('function buildExistingProjectInfo(', '\n/** Guards against the same workspace'),
+  block('async function runPipelineResume(', '\n// Orders every project.set_ui_state'),
+  block('async function stopBeforeStage(', '\n/** Everything an abort does'),
+  block('async function onPipelineAbort(', '\n/** The run kept coming back'),
+  block('async function onPipelineGateApprove(', '\n/** Reject the gate'),
+  block('async function failRunOnCall(', '\n/** Run plugin node'),
+].join('\n')
+
+/** The nodes of `ids` in a row: 'gate…' a gate, anything else a command. */
+function line(...ids: string[]): PipelineGraph {
+  const all = ['trigger', ...ids]
+  return {
+    version: 1,
+    nodes: all.map((id): GraphNode => ({
+      id, label: id, position: { x: 0, y: 0 },
+      kind: id === 'trigger' ? 'trigger' : id.startsWith('gate') ? 'gate' : 'command',
+      ...(id === 'trigger' || id.startsWith('gate') ? {} : { command: { command: `run ${id}` } }),
+    })),
+    edges: ids.map((id, i) => ({ id: `e-${id}`, from: all[i], to: id, kind: 'main' as const })),
+  }
+}
+
+type Answer = { ok: boolean; payload: unknown; error: { code: string; message: string } | null }
+const EXIT_0: Answer = {
+  ok: true, error: null,
+  payload: { exit_code: 0, timed_out: false, stdout: 'ok', stderr: '', output: null, output_error: '', duration_ms: 5 },
+}
+
+async function window(graph: PipelineGraph, over: Record<string, unknown> = {}) {
+  const { code } = await transformWithEsbuild(
+    `${SOURCE}\nreturn { onPipelineNext, onPipelineGateApprove, onPipelineAbort, runPipelineResume, buildExistingProjectInfo }`, 'App.ts', { loader: 'ts' })
+  const pipeline = { state: 'running', workspacePath: '/ws', task: 't', stageIndex: -1, globalManager: null, log: [] as string[] }
+  /** Commands asked of the backend, each answered by the test. */
+  const asked: Array<{ command: string; answer: (a?: Answer) => void }> = []
+  const dag = usePipelineDag({
+    send: async (type) => (type === 'pipelines.graph.get' ? { derived: false, graph } : {}),
+    log: () => {},
+    workspacePath: () => '/ws',
+  })
+  const existingProject = { value: null as unknown }
+  const sendQuiet = vi.fn(async (_type: string, _payload: Record<string, unknown>) => ({ project: {} }) as unknown)
+  const toast = vi.fn()
+  const deps: Record<string, unknown> = {
+    pipeline, pipelineDag: dag, existingProject, sendQuiet,
+    stagesApi: { stages: { value: [] }, error: { value: '' }, refresh: async () => {} },
+    pipelinesApi: { activePipelineId: { value: 'p' }, pipelines: { value: [] } },
+    runPipelineId: { value: 'p' }, pipelineRunWorkspace: '/ws', currentMode: { value: 'pipeline' },
+    backend: { send: (_type: string, payload: { command: string }) => new Promise((done) => {
+      asked.push({ command: payload.command, answer: (a = EXIT_0) => done(a) })
+    }) },
+    runCommandCalls, CALL_NOUN,
+    pipelineLog: (l: string) => pipeline.log.push(l),
+    sleep: async () => {},
+    tearDownPipelineOrchestration: () => { pipeline.state = 'aborted' },
+    waitForStagePanesSettled: async () => {}, reclaimCompletedStagePanes: async () => {}, activateStage: vi.fn(async () => {}),
+    disposeStageRouter: () => {}, stopGlobalManagerRouter: () => {}, startGlobalManagerRouter: () => {},
+    deriveGlobalManager: () => null, globalManagerPaneId: () => '', watchers: new Map(), cancelWatcher: () => {},
+    routerDeliveries: new Map(), runEndingSlots: new Set(), panes: { value: [] }, realizeRestoredPane: async () => {},
+    runSlots: { adopt: () => {} }, applyProjectPaths: () => {}, onWorkspaceCheck: async () => {},
+    returnToParent: async () => false, startChildRun: async () => {}, runPluginNode: async () => {},
+    pipelineAbortLogLine: () => 'aborted', notifyRestore: { toast }, i18n: { global: { t: (k: string) => k } },
+    ...over,
+  }
+  const app = new Function(...Object.keys(deps), code)(...Object.values(deps)) as {
+    onPipelineNext: () => Promise<void>
+    onPipelineGateApprove: (id: string) => Promise<boolean>
+    onPipelineAbort: () => Promise<void>
+    runPipelineResume: () => Promise<void>
+    buildExistingProjectInfo: (p: unknown) => { nextStageIndex: number } | null
+  }
+  await dag.begin('p', [])
+  return { ...app, dag, pipeline, asked, existingProject, sendQuiet, toast }
+}
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+/** What the backend stores for a run that stopped with these node states. */
+const stored = (state: string, node_states: Record<string, unknown>) => ({
+  paths: {}, project: { id: 'x', name: 'n', state, stages: [], total_stages: 0, workspace_path: '/ws', pipeline_id: 'p', node_states },
+})
+
+describe('a run of command nodes alone', () => {
+  it('runs qc, waits at the gate, publishes once it is passed, and nobody waits for a command', async () => {
+    const t = await window(line('qc', 'gate', 'publish'))
+    // Each of these answers while the command it started still runs.
+    await t.onPipelineNext()
+    expect(t.asked.map((a) => a.command)).toEqual(['run qc'])
+    expect(t.dag.awaitingGate.value).toBeNull()
+    // Next in the meantime changes nothing: the run must not go past qc.
+    await t.onPipelineNext()
+    expect(t.dag.awaitingGate.value).toBeNull()
+
+    t.asked[0].answer()
+    await settle()
+    expect(t.dag.awaitingGate.value?.gateId).toBe('gate')
+    expect(t.asked).toHaveLength(1)
+
+    expect(await t.onPipelineGateApprove('gate')).toBe(true)
+    expect(t.asked.map((a) => a.command)).toEqual(['run qc', 'run publish'])
+    expect(t.pipeline.state).toBe('running')
+    t.asked[1].answer()
+    await settle()
+    expect(t.pipeline.state).toBe('completed')
+    expect(t.sendQuiet).toHaveBeenCalledWith('pipeline.complete', { workspace_path: '/ws' })
+  })
+
+  it('ends as failed when the hand-off after a command throws', async () => {
+    const t = await window(line('c1'), { waitForStagePanesSettled: async () => { throw new Error('boom') } })
+    await t.onPipelineNext()
+    t.asked[0].answer()
+    await settle()
+    expect(t.pipeline.state).toBe('aborted')
+    expect(t.sendQuiet).toHaveBeenCalledWith('pipeline.abort', { workspace_path: '/ws', reason: 'failed' })
+    expect(t.toast).toHaveBeenCalledWith('error.pipeline-step-failed', { type: 'error' })
+  })
+
+  it.each(['aborted', 'running'])('resumes a stored run left %s at the command that did not finish', async (state) => {
+    const t = await window(line('c1', 'c2', 'c3'))
+    t.pipeline.state = 'idle'
+    const info = t.buildExistingProjectInfo(stored(state, { c1: { status: 'done' }, c2: { status: state }, c3: { status: 'pending' } }))
+    expect(info).toMatchObject({ nextStageIndex: 0 })
+    t.existingProject.value = info
+    await t.runPipelineResume()
+    expect(t.pipeline.state).toBe('running')
+    expect(t.asked.map((a) => a.command)).toEqual(['run c2'])
+    t.asked[0].answer()
+    await settle()
+    t.asked[1].answer()
+    await settle()
+    expect(t.asked.map((a) => a.command)).toEqual(['run c2', 'run c3'])
+    expect(t.pipeline.state).toBe('completed')
+    expect(t.pipeline.log.join('\n')).not.toContain('undefined')
+  })
+
+  it('a parent whose sub-pipeline was its last step finishes when it resumes', async () => {
+    const t = await window(line('c1'))
+    t.pipeline.state = 'idle'
+    t.existingProject.value = t.buildExistingProjectInfo(stored('aborted', { c1: { status: 'done' } }))
+    await t.runPipelineResume()
+    expect(t.pipeline.state).toBe('completed')
+  })
+
+  it('a finished run and a workspace without one have nothing to resume', async () => {
+    const t = await window(line('c1'))
+    expect(t.buildExistingProjectInfo(stored('completed', { c1: { status: 'done' } }))).toMatchObject({ nextStageIndex: -1 })
+    expect(t.buildExistingProjectInfo(stored('idle', {}))).toBeNull()
+  })
+
+  it('a late answer from the aborted run does not touch the one resumed after it', async () => {
+    const t = await window(line('c1'))
+    await t.onPipelineNext()
+    await t.onPipelineAbort()
+    t.existingProject.value = t.buildExistingProjectInfo(stored('aborted', { c1: { status: 'aborted' } }))
+    await t.runPipelineResume()
+    expect(t.asked).toHaveLength(2)
+    t.asked[0].answer({ ok: false, payload: null, error: { code: 'ABORTED', message: 'stopped' } })
+    await settle()
+    expect(t.pipeline.state).toBe('running')
+    expect(t.dag.nodeStates.value.c1.status).toBe('running')
+    t.asked[1].answer()
+    await settle()
+    expect(t.pipeline.state).toBe('completed')
+  })
+})

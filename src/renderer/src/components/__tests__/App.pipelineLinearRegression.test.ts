@@ -38,6 +38,7 @@ const sources = [
     'async function onPipelineStart(payload: { task: string; workspacePath: string; pipelineId?: string',
     '\n/** Before firing 🎉',
   ),
+  block('async function stopBeforeStage(', '\nasync function onPipelineNext('),
   block('async function onPipelineNext(): Promise<void> {', '\n/** Everything an abort does'),
 ]
 
@@ -422,7 +423,8 @@ describe('a run that loses every slot', () => {
 })
 
 const abortSource = block("async function onPipelineAbort(reason: PipelineAbortReason = 'user'): Promise<void> {", '\nasync function onPipelineGateApprove(')
-const resumeSource = block('async function runPipelineResume(): Promise<void> {', '\n// Orders every project.set_ui_state')
+const resumeSource = block('async function runPipelineResume(): Promise<void> {', '\n// Orders every project.set_ui_state') +
+  block('async function stopBeforeStage(', '\nasync function onPipelineNext(')
 
 describe('a run aborted while paused at a gate', () => {
   it('keeps the gate across the abort and resumes waiting on it, not re-running the stage', async () => {

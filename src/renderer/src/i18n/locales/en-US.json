@@ -8784,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "Sub-pipeline {node} failed ({reason}); the run stopped.",
+    "pipeline-step-failed": "Step {node} failed ({reason}); the run stopped.",
     "pipeline-parent-suspended": "A suspended parent run ({name}) is waiting here. Resume or reset it first.",
     "pipeline-node-failed": "Stage {stage}: step {slot} reported a failure ({reason}) and has no tries left. The run stopped; resume it to try again.",
     "pipeline-start-refused": "The pipeline did not start: {reason}",

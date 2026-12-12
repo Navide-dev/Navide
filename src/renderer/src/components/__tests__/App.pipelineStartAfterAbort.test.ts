@@ -31,7 +31,7 @@ function block(startMarker: string, endMarker: string): string {
 const startSource = block(
   'async function onPipelineStart(payload: { task: string; workspacePath: string; pipelineId?: string',
   '\n/** Before firing 🎉',
-)
+) + block('async function stopBeforeStage(', '\nasync function onPipelineNext(')
 
 const stage = (id: string) => ({ id, title: id, sentinel: '', slots: [{ label: 'a', agentKey: 'claude', roleKey: '' }] })
 const CURRENT = [stage('storyboard'), stage('illustration')]
@@ -78,8 +78,7 @@ async function loadStart(opts: StartOpts = {}) {
   const runPipelineId = { value: '' }
   const createRunGroup = vi.fn()
   const preSpawnStage = vi.fn(async () => { if (opts.spawnFails) pipeline.state = 'aborted' })
-  // Never settles: a call's run is not what these tests watch.
-  const takeCall = vi.fn(() => new Promise<void>(() => {}))
+  const takeCall = vi.fn(async () => {})
   const deps: Record<string, unknown> = {
     pipeline,
     pipelinesApi,
@@ -99,6 +98,7 @@ async function loadStart(opts: StartOpts = {}) {
     }),
     preSpawnStage,
     activateStage: vi.fn(async () => {}),
+    onPipelineNext: vi.fn(async () => {}),
     takeCall,
     startGlobalManagerRouter: vi.fn(),
     pipelineDag: opts.dag ?? linearPipelineDag(() => pipeline.workspacePath).dag,
@@ -211,10 +211,8 @@ describe('a pipeline of command nodes alone (no stage)', () => {
     workspacePath: () => '/tmp/ws',
   })
 
-  it('starts, and hands its first layer over without waiting for it', async () => {
+  it('starts, and hands its first layer over', async () => {
     const t = await loadStart({ served: [], dag: commandOnlyDag() })
-    // Resolves although the call never settles: an MCP or scheduled start
-    // answers while a long command layer still runs.
     expect(await t.onPipelineStart(START)).toBe('')
     expect(t.pipeline.state).toBe('running')
     expect(t.sent.find((s) => s.type === 'pipeline.start')?.payload).toMatchObject({ total_stages: 0, stage_blueprint: [] })

@@ -136,13 +136,14 @@ function planFor(graph: PipelineGraph, stages: readonly Stage[]): DagPlan | null
     const want = stages[s].slots.map((sl) => sl.label)
     if (labels.length !== want.length || labels.some((l, i) => l !== want[i])) return null
   }
-  const gateIds = graph.nodes.filter((n) => n.kind === 'gate' && n.id in nodeLayer).map((n) => n.id)
+  const byLayer = (a: string, b: string): number => nodeLayer[a] - nodeLayer[b]
+  const gateIds = graph.nodes.filter((n) => n.kind === 'gate' && n.id in nodeLayer).map((n) => n.id).sort(byLayer)
   // Plugin and command nodes are calls too: the run stops at each one, the
   // Host (or the backend, for a command) runs it, and the run goes on.
   const callIds = graph.nodes
     .filter((n) => (n.kind === 'subpipeline' || n.kind === 'plugin' || n.kind === 'command') && n.id in nodeLayer)
     .map((n) => n.id)
-    .sort((a, b) => nodeLayer[a] - nodeLayer[b])
+    .sort(byLayer)
   const hasBranching = hasBranchingEdges(graph)
   const hasControlFlow =
     gateIds.length > 0 ||
@@ -201,13 +202,59 @@ export function createRunState(
   return { gates, loops: {}, nodes, notes: {}, looped: false, retries: {} }
 }
 
-/** Pending gates that must be resolved before stage `nextIndex` may start;
- *  nextIndex === stage count means "before the run completes". */
+/** Pending gates that must be resolved before stage `nextIndex` may start, in
+ *  layer order; nextIndex === stage count means "before the run completes".
+ *  Ask callBefore first: a call drawn before a gate runs before it is shown. */
 export function gatesBefore(plan: DagPlan, state: DagRunState, nextIndex: number): string[] {
   const limit = nextIndex < plan.stageLayer.length ? plan.stageLayer[nextIndex] : Infinity
   return plan.gateIds.filter(
     (g) => plan.nodeLayer[g] < limit && state.gates[g] !== 'approved' && !isUntaken(state.nodes[g]),
   )
+}
+
+/** True for a recorded state nothing is left to do about: what a resume keeps
+ *  instead of running again. */
+export function isSettled(st: NodeRunState | undefined): boolean {
+  return st?.status === 'done' || st?.status === 'skipped' || (st?.status === 'failed' && !!st.errorRouted)
+}
+
+/** How far the recorded node states say a run has come, for a run whose
+ *  stages say nothing (command nodes alone). */
+export function stepProgress(nodes: Record<string, NodeRunState> | undefined): { done: number; total: number } {
+  const states = Object.values(nodes ?? {})
+  return { done: states.filter((st) => isSettled(st)).length, total: states.length }
+}
+
+/** The stage a resume at `startIndex` really goes on from: past every stage
+ *  whose agents had all finished when the run stopped in a call after it. The
+ *  stage records cannot tell (a stage completes when the next one starts). A
+ *  plan without calls keeps `startIndex`. */
+export function resumeIndex(plan: DagPlan, startIndex: number, restored: Record<string, NodeRunState>): number {
+  let index = startIndex
+  if (plan.callIds.length) {
+    while (index < plan.stageNodeIds.length && plan.stageNodeIds[index].every((id) => isSettled(restored[id]))) index++
+  }
+  return index
+}
+
+/** Put back what the stopped run (`restored`, its recorded node states) had
+ *  come to before stage `startIndex`: its calls and gates as they were, so
+ *  what it finished is kept and what it did not is done now; and which of its
+ *  slots were never taken. createRunState counts all of them as passed. */
+export function restoreCalls(plan: DagPlan, state: DagRunState, startIndex: number, restored: Record<string, NodeRunState>): void {
+  const limit = plan.stageLayer[startIndex] ?? Infinity
+  for (const [id, layer] of Object.entries(plan.nodeLayer)) {
+    const st = restored[id]
+    if (layer >= limit || !state.nodes[id]) continue
+    if (plan.callIds.includes(id)) state.nodes[id] = isSettled(st) ? { ...st } : { status: 'pending' }
+    else if (plan.gateIds.includes(id)) {
+      if (isUntaken(st)) state.nodes[id] = { ...st }
+      else if (!isSettled(st)) {
+        state.gates[id] = 'pending'
+        state.nodes[id] = { status: 'pending' }
+      }
+    } else if (isUntaken(st) || st?.errorRouted) state.nodes[id] = { ...st }
+  }
 }
 
 export function approveGate(state: DagRunState, gateId: string, at = new Date().toISOString()): void {
@@ -671,12 +718,16 @@ export function routeFailure(
 
 // ── Sub-pipelines ────────────────────────────────────────────────────────────
 
-/** The first subpipeline node the run must call before stage `nextIndex`
- *  (nextIndex === stage count: before the run completes), or null. Only a
- *  pending call counts: done, reused, untaken and error-routed ones are past. */
+/** The first call the run must make before stage `nextIndex` (nextIndex ===
+ *  stage count: before the run completes), or null. Only a pending call
+ *  counts: done, reused, untaken and error-routed ones are past. One drawn
+ *  after a gate nobody passed yet waits for that gate. */
 export function callBefore(plan: DagPlan, state: DagRunState, nextIndex: number): string | null {
   const limit = nextIndex < plan.stageLayer.length ? plan.stageLayer[nextIndex] : Infinity
-  return plan.callIds.find((c) => plan.nodeLayer[c] < limit && state.nodes[c]?.status === 'pending') ?? null
+  const gate = gatesBefore(plan, state, nextIndex)[0]
+  const last = gate === undefined ? Infinity : plan.nodeLayer[gate]
+  return plan.callIds.find((c) =>
+    plan.nodeLayer[c] < limit && plan.nodeLayer[c] <= last && state.nodes[c]?.status === 'pending') ?? null
 }
 
 /** The pending command nodes on `nodeId`'s layer, `nodeId` first: the
@@ -689,7 +740,8 @@ export function commandCallsWith(plan: DagPlan, state: DagRunState, nodeId: stri
 }
 
 /** What a finished child run hands its parent's subpipeline node: the
- *  summaries of its last steps (slot nodes no forward edge leaves that ran),
+ *  summaries of its last steps (nodes with an output that ran and that no
+ *  forward edge leaves),
  *  and their structured output — one step's as is, several as {label: output}. */
 export function childResultOf(
   plan: DagPlan,
@@ -697,7 +749,7 @@ export function childResultOf(
   summaryOf: (id: string) => string,
   outputOf: (id: string) => unknown,
 ): { summary: string; output: unknown } {
-  const sinks = plan.stageNodeIds.flat().filter((id) => {
+  const sinks = [...plan.stageNodeIds.flat(), ...plan.callIds].filter((id) => {
     const st = state.nodes[id]
     if (!st || isUntaken(st) || (st.status !== 'done' && st.status !== 'skipped')) return false
     return !plan.graph.edges.some((e) => isForwardEdge(e) && e.from === id)

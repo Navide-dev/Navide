@@ -8784,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "Вложенный pipeline {node} завершился с ошибкой ({reason}); запуск остановлен.",
+    "pipeline-step-failed": "Шаг {node} завершился с ошибкой ({reason}); запуск остановлен.",
     "pipeline-parent-suspended": "Здесь ждёт приостановленный родительский запуск ({name}). Сначала продолжите или сбросьте его.",
     "pipeline-node-failed": "Этап {stage}: шаг {slot} сообщил об ошибке ({reason}), попытки закончились. Запуск остановлен; продолжите его, чтобы попробовать снова.",
     "pipeline-start-refused": "Pipeline не запустился: {reason}",

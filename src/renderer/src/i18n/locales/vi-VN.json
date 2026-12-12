@@ -8784,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "Pipeline con {node} thất bại ({reason}); lượt chạy đã dừng.",
+    "pipeline-step-failed": "Bước {node} thất bại ({reason}); lượt chạy đã dừng.",
     "pipeline-parent-suspended": "Một lượt chạy cha đang tạm dừng ({name}) đang chờ ở đây. Hãy tiếp tục hoặc đặt lại nó trước.",
     "pipeline-node-failed": "Giai đoạn {stage}: bước {slot} báo lỗi ({reason}) và đã hết lượt thử. Lượt chạy đã dừng; hãy tiếp tục để thử lại.",
     "pipeline-start-refused": "Pipeline không khởi động: {reason}",

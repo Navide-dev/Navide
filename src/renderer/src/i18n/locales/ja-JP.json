@@ -8784,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "サブ Pipeline {node} が失敗しました（{reason}）。実行は停止しました。",
+    "pipeline-step-failed": "ステップ {node} が失敗しました（{reason}）。実行は停止しました。",
     "pipeline-parent-suspended": "一時停止中の親 run（{name}）がここで待機しています。先に resume または reset してください。",
     "pipeline-node-failed": "ステージ {stage}: ステップ {slot} が失敗を報告しました（{reason}）。試行回数を使い切ったため、実行は停止しました。resume で再試行できます。",
     "pipeline-start-refused": "パイプラインは開始されませんでした：{reason}",

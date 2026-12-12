@@ -8784,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "La subpipeline {node} falló ({reason}); la ejecución se detuvo.",
+    "pipeline-step-failed": "El paso {node} falló ({reason}); la ejecución se detuvo.",
     "pipeline-parent-suspended": "Una ejecución padre suspendida ({name}) espera aquí. Reanúdala o restablécela primero.",
     "pipeline-node-failed": "Etapa {stage}: el paso {slot} informó de un fallo ({reason}) y no le quedan intentos. La ejecución se detuvo; reanúdala para volver a intentarlo.",
     "pipeline-start-refused": "La pipeline no se ha iniciado: {reason}",

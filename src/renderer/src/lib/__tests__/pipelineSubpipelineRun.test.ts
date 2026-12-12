@@ -53,7 +53,7 @@ describe('a run calls its sub-pipeline between stages', () => {
     t.dag.slotStarted(0, 'a', 'pane-a')
     t.dag.slotFinished(0, 'a', 'a did it')
     const call = t.dag.nextCall(1)
-    expect(call).toEqual({ kind: 'call', nodeId: 'call', label: 'Call', pipelineId: 'child', task: 'sub: {{task}} after a did it', note: '' })
+    expect(call).toEqual({ kind: 'call', nodeId: 'call', label: 'Call', pipelineId: 'child', task: 'sub: {{task}} after a did it', note: '', waitMs: 0 })
     t.dag.callStarted('call')
     expect(t.dag.nodeStates.value.call).toMatchObject({ status: 'running', attempts: 1 })
     expect(t.dag.nextCall(1)).toBeNull()
@@ -111,7 +111,7 @@ describe('a failed child', () => {
     const t = dagFor(parent())
     t.dag.expectCallResult('call', { status: 'failed', error: 'boom', attempts: 1 })
     await t.dag.begin('p', t.stages, { startIndex: 1 })
-    expect(t.dag.nextCall(1)).toEqual({ kind: 'fail', nodeId: 'call', label: 'Call', reason: 'boom' })
+    expect(t.dag.nextCall(1)).toEqual({ kind: 'fail', nodeId: 'call', label: 'Call', reason: 'boom', of: 'subpipeline' })
   })
 })
 
