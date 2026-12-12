@@ -339,3 +339,30 @@ async def test_an_external_caller_is_always_asked(gate, links, monkeypatch: pyte
     out = await tools.share_extend(link_id=LINK_ID, ctx=None, ttl_days=3, user_instruction=receipt)
     _pending(out, gate)
     assert links == []
+
+
+def test_every_p3_change_has_its_own_summary_wording() -> None:
+    from agent_team_backend import change_gate_text
+
+    kinds = ["share.extend", "share.purge", "account.rename", "account.reorder", "workspace.rename",
+             "pane.reorder", "plugin.setting", "plan.pin", "plan.delete", "plan.archive", "plan.rename",
+             "plan_note.edit", "plan_note.delete", "plan_todo.edit", "plan_todo.delete"]
+    for lang in ("zh-TW", "en"):
+        fallback = change_gate_text.s("fallback", lang)
+        for kind in kinds:
+            head = change_gate_text.summary_text({"kind": kind, "items": [{"id": "x"}]}, lang).split("\n")[0]
+            assert head and head != fallback, (lang, kind)
+        # Only a deleted schedule has the 24-hour restore line.
+        assert change_gate_text.s("restore", lang) not in change_gate_text.summary_text(
+            {"kind": "plan.delete", "items": [{"id": "x"}]}, lang)
+
+
+async def test_the_confirmation_card_shows_the_new_value(gate, workspace) -> None:
+    from agent_team_backend import change_gate_text
+
+    out = await tools.workspace_set_display_name(display_name="Client Portal", ctx=None)
+    _pending(out, gate)
+    request = gate["seen"]["announced"][-1]
+    assert request["items"][0]["detail"] == {"new_name": "Client Portal"}
+    card = change_gate_text.card_text(request, "zh-TW")
+    assert card.startswith("lead ") and "Client Portal" in card
