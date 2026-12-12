@@ -51,6 +51,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "zh-TW": {
         "open": "🔁 切換帳號",
         "title": "🔁 Claude 帳號（目前：{current}）\n按一下切換；每個分格下一次請求就會用新帳號",
+        "title_pane": "🔁 Claude 帳號（目前：{current}）\n按一下，只有這一格會換過去",
         "title_group": "🔁 Claude 帳號（目前：{current}）\n群組聊天室不能切換，請私訊 bot 傳 /account",
         "fixed": "有 {count} 個分格固定在帳號自己的資料夾，切換後不會跟著換",
         "signed_out": "尚未登入",
@@ -83,10 +84,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck_expired": "⌛ {agent} 停住的自動接續已到期結束（{reason}）。下次額度用完時會重新嘗試自動接續。",
         "switch_back": "↩ 改回 {to}",
         "switch_interrupted": "⚠️ 切換帳號時，分格「{pane}」正在進行的那一輪被中斷了。分格已換到 {to} 並接回原本的對話，請到 Navide 視窗確認要不要繼續。",
+        "scope_all": "範圍：全部分格",
+        "scope_pane": "範圍：只換「{pane}」，其他分格不變",
+        "to_pane": "📌 改成只換「{pane}」",
+        "to_all": "🔁 改成全部分格一起換",
+        "follow": "↩ 這一格恢復跟著全部切換",
+        "ok_pane_named": "✅ 「{pane}」已改用 {to}，其他分格不變。",
+        "ok_follow": "✅ 「{pane}」已恢復跟著全部分格切換。",
+        "queued_pane": "⏳ 「{pane}」正在工作，做完這一段就換成 {to}；換好會再通知。",
+        "pane_needs_login": "「{to}」還不能只給單一分格使用，需要先在 Navide 視窗登入一次；沒有切換。",
     },
     "en-US": {
         "open": "🔁 Switch account",
         "title": "🔁 Claude accounts (now: {current})\nTap one to switch; every pane uses it from its next request",
+        "title_pane": "🔁 Claude accounts (now: {current})\nTap one to move only this pane",
         "title_group": "🔁 Claude accounts (now: {current})\nA group chat cannot switch; message the bot directly and send /account",
         "fixed": "{count} pane(s) are fixed to an account's own folder and stay put when you switch",
         "signed_out": "Not signed in",
@@ -119,10 +130,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck_expired": "⌛ The stopped continuation for {agent} expired ({reason}). The next time the quota runs out, Navide tries to continue automatically again.",
         "switch_back": "↩ Switch back to {to}",
         "switch_interrupted": "⚠️ Switching accounts interrupted the turn pane \"{pane}\" was running. The pane now runs on {to} and resumed its conversation; check it in the Navide window and continue if needed.",
+        "scope_all": "Scope: every pane",
+        "scope_pane": "Scope: only \"{pane}\"; other panes stay as they are",
+        "to_pane": "📌 Switch only \"{pane}\" instead",
+        "to_all": "🔁 Switch every pane instead",
+        "follow": "↩ Make this pane follow every switch again",
+        "ok_pane_named": "✅ \"{pane}\" now runs on {to}; other panes stay as they were.",
+        "ok_follow": "✅ \"{pane}\" follows every account switch again.",
+        "queued_pane": "⏳ \"{pane}\" is working; it moves to {to} once this turn ends. You will be told when it is done.",
+        "pane_needs_login": "\"{to}\" cannot run a single pane yet: sign it in once in the Navide window. Nothing was switched.",
     },
     "ja-JP": {
         "open": "🔁 アカウント切替",
         "title": "🔁 Claude アカウント（現在：{current}）\nタップで切り替え。各ペインは次のリクエストから使います",
+        "title_pane": "🔁 Claude アカウント（現在：{current}）\nタップするとこのペインだけ切り替わります",
         "title_group": "🔁 Claude アカウント（現在：{current}）\nグループでは切り替えできません。bot に直接 /account を送ってください",
         "fixed": "{count} 個のペインはアカウント専用フォルダに固定されており、切り替えても移りません",
         "signed_out": "未ログイン",
@@ -155,10 +176,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck_expired": "⌛ 止まっていた {agent} の自動継続は期限切れで終了しました（{reason}）。次にクォータが切れたときは、改めて自動継続を試みます。",
         "switch_back": "↩ {to} に戻す",
         "switch_interrupted": "⚠️ アカウントの切り替えで、ペイン「{pane}」で実行中だったターンが中断されました。ペインは {to} に切り替わり、元の会話を再開しています。Navide のウィンドウで確認し、必要なら続けてください。",
+        "scope_all": "対象：すべてのペイン",
+        "scope_pane": "対象：「{pane}」だけ（ほかのペインはそのまま）",
+        "to_pane": "📌 「{pane}」だけ切り替える",
+        "to_all": "🔁 すべてのペインを切り替える",
+        "follow": "↩ このペインを全体の切り替えに戻す",
+        "ok_pane_named": "✅ 「{pane}」は {to} で動くようになりました。ほかのペインはそのままです。",
+        "ok_follow": "✅ 「{pane}」は再び全体の切り替えに従います。",
+        "queued_pane": "⏳ 「{pane}」は作業中です。このターンが終わると {to} に切り替わり、終わったらお知らせします。",
+        "pane_needs_login": "「{to}」はまだ一つのペインだけでは使えません。Navide ウィンドウで一度サインインしてください。切り替えていません。",
     },
     "zh-CN": {
         "open": "🔁 切换账号",
         "title": "🔁 Claude 账号（当前：{current}）\n点一下切换；每个分格下一次请求就会用新账号",
+        "title_pane": "🔁 Claude 账号（当前：{current}）\n按一下，只有这一格会换过去",
         "title_group": "🔁 Claude 账号（当前：{current}）\n群组聊天不能切换，请私聊 bot 发送 /account",
         "fixed": "有 {count} 个分格固定在账号自己的文件夹，切换后不会跟着换",
         "signed_out": "尚未登录",
@@ -191,10 +222,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck_expired": "⌛ {agent} 停住的自动接续已到期结束（{reason}）。下次额度用完时会重新尝试自动接续。",
         "switch_back": "↩ 改回 {to}",
         "switch_interrupted": "⚠️ 切换账号时，窗格「{pane}」正在进行的那一轮被中断了。窗格已换到 {to} 并接回原来的对话，请到 Navide 窗口确认是否继续。",
+        "scope_all": "范围：全部分格",
+        "scope_pane": "范围：只换“{pane}”，其他分格不变",
+        "to_pane": "📌 改成只换“{pane}”",
+        "to_all": "🔁 改成全部分格一起换",
+        "follow": "↩ 这一格恢复跟着全部切换",
+        "ok_pane_named": "✅ “{pane}”已改用 {to}，其他分格不变。",
+        "ok_follow": "✅ “{pane}”已恢复跟着全部分格切换。",
+        "queued_pane": "⏳ “{pane}”正在工作，做完这一段就换成 {to}；换好会再通知。",
+        "pane_needs_login": "“{to}”还不能只给单一分格使用，需要先在 Navide 窗口登录一次；没有切换。",
     },
     "ko-KR": {
         "open": "🔁 계정 전환",
         "title": "🔁 Claude 계정 (현재: {current})\n눌러서 전환하면 모든 창이 다음 요청부터 사용해요",
+        "title_pane": "🔁 Claude 계정 (현재: {current})\n누르면 이 창만 바뀌어요",
         "title_group": "🔁 Claude 계정 (현재: {current})\n그룹 채팅에서는 전환할 수 없어요. bot에게 직접 /account를 보내 주세요",
         "fixed": "{count}개 창은 계정 전용 폴더에 고정되어 있어 전환해도 그대로예요",
         "signed_out": "로그인 안 됨",
@@ -227,10 +268,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck_expired": "⌛ 멈춰 있던 {agent} 자동 이어가기가 만료되어 종료됐습니다({reason}). 다음에 할당량이 소진되면 다시 자동으로 이어가기를 시도합니다.",
         "switch_back": "↩ {to}(으)로 되돌리기",
         "switch_interrupted": "⚠️ 계정을 전환하면서 pane \"{pane}\"에서 진행 중이던 턴이 중단됐습니다. pane은 {to}(으)로 바뀌어 원래 대화를 이어받았습니다. Navide 창에서 확인하고 필요하면 계속하세요.",
+        "scope_all": "범위: 모든 창",
+        "scope_pane": "범위: \"{pane}\"만 (다른 창은 그대로)",
+        "to_pane": "📌 \"{pane}\"만 바꾸기",
+        "to_all": "🔁 모든 창 한꺼번에 바꾸기",
+        "follow": "↩ 이 창도 다시 전체 전환을 따르기",
+        "ok_pane_named": "✅ \"{pane}\"은(는) 이제 {to}(으)로 실행돼요. 다른 창은 그대로예요.",
+        "ok_follow": "✅ \"{pane}\"은(는) 다시 전체 계정 전환을 따라가요.",
+        "queued_pane": "⏳ \"{pane}\"이(가) 작업 중이에요. 이번 차례가 끝나면 {to}(으)로 바뀌고, 끝나면 알려 드릴게요.",
+        "pane_needs_login": "\"{to}\"은(는) 아직 한 창에만 쓸 수 없어요. Navide 창에서 한 번 로그인해 주세요. 전환하지 않았어요.",
     },
     "es-ES": {
         "open": "🔁 Cambiar cuenta",
         "title": "🔁 Cuentas de Claude (ahora: {current})\nToca una para cambiar; cada panel la usa desde su siguiente petición",
+        "title_pane": "🔁 Cuentas de Claude (ahora: {current})\nToca una para cambiar solo este panel",
         "title_group": "🔁 Cuentas de Claude (ahora: {current})\nUn grupo no puede cambiar; escribe al bot en privado y envía /account",
         "fixed": "{count} panel(es) están fijados a la carpeta propia de una cuenta y no cambian",
         "signed_out": "Sin sesión iniciada",
@@ -263,10 +314,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck_expired": "⌛ La continuación detenida de {agent} caducó ({reason}). La próxima vez que se agote la cuota, Navide volverá a intentar continuar automáticamente.",
         "switch_back": "↩ Volver a {to}",
         "switch_interrupted": "⚠️ El cambio de cuenta interrumpió el turno que ejecutaba el panel \"{pane}\". El panel ahora usa {to} y retomó su conversación; revísalo en la ventana de Navide y continúa si hace falta.",
+        "scope_all": "Alcance: todos los paneles",
+        "scope_pane": "Alcance: solo «{pane}»; los demás paneles no cambian",
+        "to_pane": "📌 Cambiar solo «{pane}»",
+        "to_all": "🔁 Cambiar todos los paneles",
+        "follow": "↩ Que este panel vuelva a seguir cada cambio",
+        "ok_pane_named": "✅ «{pane}» ahora usa {to}; los demás paneles no cambian.",
+        "ok_follow": "✅ «{pane}» vuelve a seguir cada cambio de cuenta.",
+        "queued_pane": "⏳ «{pane}» está trabajando; pasará a {to} cuando termine este turno. Te avisaremos al terminar.",
+        "pane_needs_login": "«{to}» aún no puede usarse en un solo panel: inicia sesión una vez en la ventana de Navide. No se cambió nada.",
     },
     "fr-FR": {
         "open": "🔁 Changer de compte",
         "title": "🔁 Comptes Claude (actuel : {current})\nTouchez-en un pour changer ; chaque panneau l’utilise dès sa prochaine requête",
+        "title_pane": "🔁 Comptes Claude (actuel : {current})\nTouchez-en un pour changer seulement ce panneau",
         "title_group": "🔁 Comptes Claude (actuel : {current})\nUn groupe ne peut pas changer ; écrivez au bot en privé et envoyez /account",
         "fixed": "{count} panneau(x) fixé(s) au dossier propre d’un compte ne suivent pas le changement",
         "signed_out": "Non connecté",
@@ -299,10 +360,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck_expired": "⌛ La reprise arrêtée de {agent} a expiré ({reason}). La prochaine fois que le quota sera épuisé, Navide réessaiera de reprendre automatiquement.",
         "switch_back": "↩ Revenir à {to}",
         "switch_interrupted": "⚠️ Le changement de compte a interrompu le tour en cours du volet « {pane} ». Le volet utilise maintenant {to} et a repris sa conversation ; vérifiez-le dans la fenêtre Navide et continuez si besoin.",
+        "scope_all": "Portée : tous les panneaux",
+        "scope_pane": "Portée : seulement « {pane} » ; les autres panneaux ne changent pas",
+        "to_pane": "📌 Changer seulement « {pane} »",
+        "to_all": "🔁 Changer tous les panneaux",
+        "follow": "↩ Ce panneau suit de nouveau chaque changement",
+        "ok_pane_named": "✅ « {pane} » utilise maintenant {to}. Les autres panneaux ne changent pas.",
+        "ok_follow": "✅ « {pane} » suit de nouveau chaque changement de compte.",
+        "queued_pane": "⏳ « {pane} » travaille ; il passera à {to} à la fin de ce tour. Vous serez prévenu une fois terminé.",
+        "pane_needs_login": "« {to} » ne peut pas encore servir à un seul panneau : connectez-le une fois dans la fenêtre Navide. Rien n’a été changé.",
     },
     "de-DE": {
         "open": "🔁 Konto wechseln",
         "title": "🔁 Claude-Konten (aktuell: {current})\nTippe eines an, um zu wechseln; jeder Bereich nutzt es ab seiner nächsten Anfrage",
+        "title_pane": "🔁 Claude-Konten (aktuell: {current})\nTippe auf eines, um nur diesen Bereich zu wechseln",
         "title_group": "🔁 Claude-Konten (aktuell: {current})\nIn einer Gruppe kann nicht gewechselt werden; schreib dem Bot direkt und sende /account",
         "fixed": "{count} Bereich(e) sind an den eigenen Ordner eines Kontos gebunden und wechseln nicht mit",
         "signed_out": "Nicht angemeldet",
@@ -335,10 +406,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck_expired": "⌛ Die stehengebliebene Fortsetzung für {agent} ist abgelaufen ({reason}). Wenn das Kontingent das nächste Mal aufgebraucht ist, versucht Navide wieder automatisch fortzusetzen.",
         "switch_back": "↩ Zurück zu {to}",
         "switch_interrupted": "⚠️ Der Kontowechsel hat den laufenden Durchgang im Bereich „{pane}“ unterbrochen. Der Bereich läuft jetzt mit {to} und hat sein Gespräch fortgesetzt; prüfe ihn im Navide-Fenster und mach bei Bedarf weiter.",
+        "scope_all": "Umfang: alle Bereiche",
+        "scope_pane": "Umfang: nur „{pane}“, die anderen Bereiche bleiben unverändert",
+        "to_pane": "📌 Nur „{pane}“ wechseln",
+        "to_all": "🔁 Alle Bereiche wechseln",
+        "follow": "↩ Diesen Bereich wieder jedem Wechsel folgen lassen",
+        "ok_pane_named": "✅ „{pane}“ läuft jetzt mit {to}; die anderen Bereiche bleiben unverändert.",
+        "ok_follow": "✅ „{pane}“ folgt wieder jedem Kontowechsel.",
+        "queued_pane": "⏳ „{pane}“ arbeitet gerade; nach diesem Durchgang wechselt es zu {to}. Du bekommst Bescheid, wenn es fertig ist.",
+        "pane_needs_login": "„{to}“ lässt sich noch nicht für einen einzelnen Bereich nutzen: Melde es einmal im Navide-Fenster an. Es wurde nichts gewechselt.",
     },
     "pt-BR": {
         "open": "🔁 Trocar conta",
         "title": "🔁 Contas do Claude (agora: {current})\nToque em uma para trocar; cada painel a usa a partir da próxima requisição",
+        "title_pane": "🔁 Contas do Claude (agora: {current})\nToque em uma para trocar só este painel",
         "title_group": "🔁 Contas do Claude (agora: {current})\nUm grupo não pode trocar; fale com o bot no privado e envie /account",
         "fixed": "{count} painel(is) estão fixos na pasta própria de uma conta e não trocam",
         "signed_out": "Sem login",
@@ -371,10 +452,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck_expired": "⌛ A continuação parada do {agent} expirou ({reason}). Na próxima vez que a cota acabar, o Navide tentará continuar automaticamente de novo.",
         "switch_back": "↩ Voltar para {to}",
         "switch_interrupted": "⚠️ A troca de conta interrompeu o turno que o painel \"{pane}\" estava executando. O painel agora usa {to} e retomou a conversa; confira na janela do Navide e continue se precisar.",
+        "scope_all": "Alcance: todos os painéis",
+        "scope_pane": "Alcance: só \"{pane}\"; os outros painéis não mudam",
+        "to_pane": "📌 Trocar só \"{pane}\"",
+        "to_all": "🔁 Trocar todos os painéis",
+        "follow": "↩ Fazer este painel seguir cada troca de novo",
+        "ok_pane_named": "✅ \"{pane}\" agora usa {to}; os outros painéis não mudam.",
+        "ok_follow": "✅ \"{pane}\" volta a seguir cada troca de conta.",
+        "queued_pane": "⏳ \"{pane}\" está trabalhando; passa para {to} quando este turno terminar. Você será avisado ao concluir.",
+        "pane_needs_login": "\"{to}\" ainda não pode ser usada em um único painel: entre nela uma vez na janela do Navide. Nada foi trocado.",
     },
     "ru-RU": {
         "open": "🔁 Сменить аккаунт",
         "title": "🔁 Аккаунты Claude (сейчас: {current})\nНажмите, чтобы переключить; каждая панель использует его со следующего запроса",
+        "title_pane": "🔁 Аккаунты Claude (сейчас: {current})\nНажмите, чтобы переключить только эту панель",
         "title_group": "🔁 Аккаунты Claude (сейчас: {current})\nВ группе переключать нельзя; напишите боту лично и отправьте /account",
         "fixed": "Панелей, закреплённых за папкой аккаунта: {count}; при переключении они не меняются",
         "signed_out": "Вход не выполнен",
@@ -407,10 +498,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck_expired": "⌛ Остановленное продолжение для {agent} истекло ({reason}). Когда квота закончится в следующий раз, Navide снова попробует продолжить автоматически.",
         "switch_back": "↩ Вернуть {to}",
         "switch_interrupted": "⚠️ Переключение аккаунта прервало ход, который выполняла панель «{pane}». Панель теперь работает на {to} и продолжила свой разговор; проверьте её в окне Navide и продолжите при необходимости.",
+        "scope_all": "Охват: все панели",
+        "scope_pane": "Охват: только «{pane}», остальные панели не меняются",
+        "to_pane": "📌 Переключить только «{pane}»",
+        "to_all": "🔁 Переключить все панели",
+        "follow": "↩ Снова переключать эту панель вместе со всеми",
+        "ok_pane_named": "✅ «{pane}» теперь работает на {to}; остальные панели не изменились.",
+        "ok_follow": "✅ «{pane}» снова переключается вместе со всеми.",
+        "queued_pane": "⏳ «{pane}» сейчас работает; перейдёт на {to}, когда закончит этот ход. Мы сообщим, когда всё будет готово.",
+        "pane_needs_login": "«{to}» пока нельзя использовать для одной панели: один раз войдите в него в окне Navide. Ничего не переключено.",
     },
     "vi-VN": {
         "open": "🔁 Đổi tài khoản",
         "title": "🔁 Tài khoản Claude (hiện tại: {current})\nBấm để đổi; mọi pane dùng nó từ yêu cầu kế tiếp",
+        "title_pane": "🔁 Tài khoản Claude (hiện tại: {current})\nChạm để chỉ đổi pane này",
         "title_group": "🔁 Tài khoản Claude (hiện tại: {current})\nNhóm không đổi được; hãy nhắn riêng cho bot và gửi /account",
         "fixed": "{count} pane được gắn vào thư mục riêng của một tài khoản và không đổi theo",
         "signed_out": "Chưa đăng nhập",
@@ -443,6 +544,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "failover_stuck_expired": "⌛ Lượt tiếp tục bị dừng của {agent} đã hết hạn ({reason}). Lần tới khi hết hạn mức, Navide sẽ thử tự động tiếp tục lại.",
         "switch_back": "↩ Đổi lại {to}",
         "switch_interrupted": "⚠️ Việc chuyển tài khoản đã làm gián đoạn lượt đang chạy trong pane \"{pane}\". Pane giờ chạy trên {to} và đã tiếp tục cuộc trò chuyện cũ; hãy kiểm tra trong cửa sổ Navide và tiếp tục nếu cần.",
+        "scope_all": "Phạm vi: tất cả pane",
+        "scope_pane": "Phạm vi: chỉ \"{pane}\", các pane khác giữ nguyên",
+        "to_pane": "📌 Chỉ đổi \"{pane}\"",
+        "to_all": "🔁 Đổi tất cả pane",
+        "follow": "↩ Cho pane này theo lại mỗi lần chuyển",
+        "ok_pane_named": "✅ \"{pane}\" giờ chạy trên {to}; các pane khác giữ nguyên.",
+        "ok_follow": "✅ \"{pane}\" lại theo mỗi lần chuyển tài khoản.",
+        "queued_pane": "⏳ \"{pane}\" đang làm việc; sẽ chuyển sang {to} khi xong lượt này. Bạn sẽ được báo khi hoàn tất.",
+        "pane_needs_login": "\"{to}\" chưa dùng riêng cho một pane được: hãy đăng nhập một lần trong cửa sổ Navide. Chưa chuyển gì.",
     },
 }
 
@@ -547,6 +657,12 @@ class Menu:
     fixed_count: int = 0
     message_id: str = ""
     tokens: list[str] = field(default_factory=list)
+    # The chat's bound pane as the window reported it (plan tg_6e9f17): its name is
+    # what the "switch only this pane" toggle offers; "" = no toggle.
+    pane_name: str = ""
+    pane_fixed: bool = False  # runs in an account's own folder, not on the live login
+    pane_profile: str = ""  # the account it runs on now when fixed
+    scope: str = "all"  # all | pane: what an account button switches
 
     def current_label(self, *, group: bool = False) -> str:
         return self.label_of(self.active_id, group=group)
@@ -555,12 +671,21 @@ class Menu:
         """The name the menu shows for an account, or its id when the menu has no such row."""
         return next((r.name(self.lang, group=group) for r in self.rows if r.id == account_id), account_id)
 
+    def targets(self) -> list[AccountRow]:
+        """The accounts an account button switches to in the menu's scope. Every pane: all
+        but the active one. Only the pane: all but the one it runs on now, and never the
+        built-in Default, which a single pane is not fixed to (it follows instead)."""
+        if self.scope != "pane":
+            return [r for r in self.rows if not r.active]
+        on = self.pane_profile if self.pane_fixed else self.active_id
+        return [r for r in self.rows if r.id not in (on, DEFAULT_ID)]
+
 
 @dataclass
 class Press:
     menu: Menu
-    action: str  # switch | cancel
-    value: str = ""  # the account id for "switch"
+    action: str  # switch | cancel | scope | follow
+    value: str = ""  # the account id for "switch", the new scope for "scope"
 
 
 class AccountMenus:
@@ -608,9 +733,14 @@ class AccountMenus:
         """The menu's text. A group chat gets the numbered list and no way to switch; a
         chat without buttons gets the numbered list and how to switch by typing."""
         lang = menu.lang
-        lines = [text(lang, "title_group" if group else "title", current=_label(menu.current_label(group=group)))]
+        only_pane = bool(menu.pane_name) and menu.scope == "pane" and not group and not numbered
+        title = "title_group" if group else "title_pane" if only_pane else "title"
+        lines = [text(lang, title, current=_label(menu.current_label(group=group)))]
         if menu.fixed_count:
             lines.append(text(lang, "fixed", count=menu.fixed_count))
+        if menu.pane_name and not group and not numbered:
+            lines.append(text(lang, "scope_pane", pane=_label(menu.pane_name)) if menu.scope == "pane"
+                         else text(lang, "scope_all"))
         if group or numbered:
             lines.extend(f"{i}. {r.shown(lang, group=group)}" for i, r in enumerate(menu.rows, 1))
         if numbered and not group:
@@ -618,9 +748,16 @@ class AccountMenus:
         return "\n".join(lines)
 
     def render(self, menu: Menu) -> tuple[str, list[list[tuple[str, str]]]]:
-        """The menu's body and one button per account but the active one, on fresh tokens."""
+        """The menu's body and one button per account it switches to, on fresh tokens; with a
+        bound pane, the scope toggle too (and "follow again" for a fixed pane)."""
         self.freeze(menu)
-        rows = [[self._button(menu, r.shown(menu.lang), "switch", r.id)] for r in menu.rows if not r.active]
+        rows = [[self._button(menu, r.shown(menu.lang), "switch", r.id)] for r in menu.targets()]
+        if menu.pane_name and menu.scope == "pane":
+            if menu.pane_fixed:
+                rows.append([self._button(menu, text(menu.lang, "follow"), "follow")])
+            rows.append([self._button(menu, text(menu.lang, "to_all"), "scope", "all")])
+        elif menu.pane_name:
+            rows.append([self._button(menu, text(menu.lang, "to_pane", pane=_label(menu.pane_name)), "scope", "pane")])
         return self.body(menu), [*rows, [self._button(menu, text(menu.lang, "cancel"), "cancel")]]
 
     def render_single(self, menu: Menu, target_id: str, label: str) -> list[list[tuple[str, str]]]:

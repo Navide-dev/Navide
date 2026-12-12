@@ -16576,6 +16576,16 @@ const channelAccountDeps: ChannelAccountDeps = {
     return { remaining: remainingPercent(snap), stale: snap?.stale === true }
   },
   fixedCount: () => panes.value.filter((p) => paneAccountFixed(p)).length,
+  // The chat's bound pane, for its "switch only this pane" toggle (plan tg_6e9f17).
+  pane: (paneId) => {
+    const pane = panes.value.find((p) => p.id === paneId)
+    if (!pane || pane.agentKey !== FOLLOW_SWITCH_AGENT || pane.isLogin || pane.remote || pane.sshRemote) return undefined
+    return {
+      name: pane.messagingName || pane.customName || paneId,
+      fixed: paneAccountFixed(pane),
+      profileId: pane.profileId ?? cliProfilesApi.defaultProfileId(pane.agentKey),
+    }
+  },
 }
 
 async function agentPaneAccountSwitch(args: Record<string, unknown>, callerPaneId: string): Promise<Record<string, unknown>> {
@@ -16604,6 +16614,7 @@ async function agentPaneAccountSwitch(args: Record<string, unknown>, callerPaneI
     dirSignedIn: followDirSignedIn,
     paneBusy: accountSwitchBusy,
     movePane: (paneId, profileId) => moveAgentPaneAccount(paneId, profileId, { unattended: true }),
+    followPane: (paneId) => unfixAgentPaneAccount(paneId),
     queue: accountSwitchQueue,
     onSettled: onQueuedAccountSwitchSettled(String(args.requestId ?? ''), ctx),
   })
@@ -16628,6 +16639,20 @@ async function moveAgentPaneAccount(
   const failure = await rebuildPaneViaResume(paneId, rebuild)
   if (failure) accountFollow.add(paneId)
   return failure
+}
+
+/** Put one fixed pane back on the live login through the pane header's own
+ *  unpin (toggleAccountPin), never asking: a working pane answers 'busy' and
+ *  waits in the switch queue (plan tg_6e9f17). */
+async function unfixAgentPaneAccount(paneId: string): Promise<string | undefined> {
+  const pane = panes.value.find((p) => p.id === paneId)
+  if (!pane) return 'missing-pane'
+  if (!paneAccountFixed(pane)) return undefined
+  if (accountSwitchBusy(paneId)) return 'busy'
+  await toggleAccountPin(paneId)
+  // The unpin reopens the pane; still listed and still fixed means it did not happen.
+  const still = panes.value.find((p) => p.id === paneId)
+  return still && paneAccountFixed(still) ? 'unfix-failed' : undefined
 }
 
 // Single source of truth for the 'modalOpen' keybinding context. Hoisted so

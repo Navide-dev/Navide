@@ -51,6 +51,9 @@ export interface ChannelAccountDeps {
   usage: (agentKey: string, profileId: string | null) => { remaining: number | null; stale: boolean }
   /** Panes running inside an account's own folder: a live switch does not move them. */
   fixedCount: () => number
+  /** How the chat's bound pane runs, for its "switch only this pane" toggle (plan
+   *  tg_6e9f17); undefined for a pane this window does not hold. */
+  pane?: (paneId: string) => { name: string; fixed: boolean; profileId: string | null } | undefined
 }
 
 export function channelAccountMenu(args: Record<string, unknown>, deps: ChannelAccountDeps): Record<string, unknown> {
@@ -80,5 +83,9 @@ export function channelAccountMenu(args: Record<string, unknown>, deps: ChannelA
       apiKey,
     }
   })
-  return { status: 'ok', agentKey, activeId: active ?? DEFAULT_SLOT_ID, fixedCount: deps.fixedCount(), rows }
+  const pane = args.paneId ? deps.pane?.(String(args.paneId)) : undefined
+  return {
+    status: 'ok', agentKey, activeId: active ?? DEFAULT_SLOT_ID, fixedCount: deps.fixedCount(), rows,
+    ...(pane ? { pane: { name: pane.name, fixed: pane.fixed, profileId: pane.profileId ?? DEFAULT_SLOT_ID } } : {}),
+  }
 }

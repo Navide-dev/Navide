@@ -13127,6 +13127,7 @@ async def request_account_switch(
     caller: "_Caller | None" = None,
     workspace_path: str = "",
     on_done: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    follow: bool = False,
 ) -> dict[str, Any]:
     """Switch a CLI account exactly as the user's own click in the window does.
 
@@ -13142,6 +13143,10 @@ async def request_account_switch(
 
     Every request is written to account_switch_log and the window shows a
     non-modal notice when it lands; neither waits on or holds the switch.
+
+    `follow` (with `pane_id`) puts a pane fixed to an account back on the
+    CLI's live login, as the pane header's unpin does: `profile_id` is then the
+    live account, for the record only.
 
     `expected_from` (an account id, "__default__" for Default) makes the
     window answer "stale" without switching when the CLI's active account is
@@ -13198,6 +13203,8 @@ async def request_account_switch(
 
     if not agent_key or not profile_id:
         return {**await settle("bad-request"), "error": "agent and profile_id are required"}
+    if follow and not target_pane:
+        return {**await settle("bad-request"), "error": "follow moves one pane: pane_id is required"}
     from agent_team_backend.remote_devcontainer_ws import is_remote_pane
 
     if target_pane and is_remote_pane(target_pane):
@@ -13222,6 +13229,8 @@ async def request_account_switch(
     }
     if target_pane:
         switch_args["paneId"] = target_pane
+    if follow:
+        switch_args["follow"] = True
     if expected_from is not None:
         switch_args["expectedFrom"] = str(expected_from)
     if caller is not None and caller.kind == "pane":
