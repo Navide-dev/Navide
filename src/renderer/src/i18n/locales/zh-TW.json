@@ -11287,7 +11287,7 @@
       "max-loops-range": "從「{label}」拉出的退回連線可重複 1 到 {max} 次。",
       "edge-must-start-at-work": "分支和錯誤連線必須從步驟拉出（「{label}」不是步驟）。",
       "branch-when": "從「{label}」拉出的分支連線需要一個比對值。",
-      "command-hidden-char": "「{label}」的指令含有 {char}，這是看不見的字元或控制字元（換行也算）。請刪掉它，把指令寫成一行。",
+      "command-hidden-char": "「{label}」的指令含有 {char}，這是看不見的字元或控制字元（換行也算）。請刪掉它，把指令寫成一行。這次修改沒有儲存。",
       "retry-config": "「{label}」的重試設定超出範圍：嘗試 1 到 {maxTries} 次，間隔 0 到 {maxWaitMs} 毫秒。",
       "subpipeline-links": "子 Pipeline 會互相呼叫形成循環，或呼叫了已不存在的 pipeline。",
       "no-graph": "pipeline 還沒載入完成，請稍後再試。",
@@ -11490,7 +11490,7 @@
       "command-review-summary": "{n} 條待核准",
       "command-review-scroll": "捲到最底下才能核准。",
       "command-review-warned": "{n} 條有警示",
-      "command-review-void": "另有 {n} 條不會核准",
+      "command-review-void": "{n} 條不會核准",
       "command-sep": "，",
       "command-runs-in": "工作目錄：",
       "command-approve-all": "檢視 {n} 個未核准的指令…"

@@ -11287,7 +11287,7 @@
       "max-loops-range": "The send-back link from {label} can repeat 1 to {max} times.",
       "edge-must-start-at-work": "Branch and error links have to start at a step ({label} is not one).",
       "branch-when": "The branch link from {label} needs a value to match.",
-      "command-hidden-char": "The command of {label} contains {char}, an invisible or control character (a line break is one). Remove it and write the command on one line.",
+      "command-hidden-char": "The command of {label} contains {char}, an invisible or control character (a line break is one). Remove it and write the command on one line. This change was not saved.",
       "retry-config": "Retry settings on {label} are out of range: 1 to {maxTries} tries, 0 to {maxWaitMs} ms between them.",
       "subpipeline-links": "Sub-pipelines would call each other in a loop, or call a pipeline that no longer exists.",
       "no-graph": "The pipeline has not loaded yet. Try again in a moment.",

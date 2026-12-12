@@ -129,7 +129,18 @@ describe('PipelineEditor', () => {
     const said = useNotify().toasts.value.slice(before).map((x) => x.message)
     expect(said).toEqual([i18n.global.t('pipelineErrors.graph.command-hidden-char', { label: 'QC', char: 'U+200D' })])
     expect(said[0]).toContain('U+200D')
-    expect(server.lastOps()).toBeUndefined()
+    expect(said[0]).toContain('not saved')
+    // Nothing was sent to be stored, and what can be approved is the old line.
+    expect(server.mock.sent.filter((s) => /^pipelines\.graph\.(apply|set)$/.test(s.type))).toEqual([])
+    expect(server.stored().nodes.find((n) => n.id === 'c1')?.command).toEqual({ command: 'sh qc.sh' })
+    expect(w.get('[data-field="command-review"]').element.textContent).toBe('sh qc.sh')
+    // The field, as it is now (no claim that it should be): what was typed
+    // stays until the Inspector renders again, then the stored line is back.
+    const field = () => (w.get('[data-field="command-line"]').element as HTMLTextAreaElement).value
+    expect(field()).toBe('sh qc.sh\u200d')
+    w.findComponent(PipelineInspector).vm.$forceUpdate()
+    await flushPromises()
+    expect(field()).toBe('sh qc.sh')
   })
 
   it('starts in the swimlane with one column per layer', async () => {
@@ -899,6 +910,8 @@ describe('PipelineInspector', () => {
       for (const key of keys) expect(text[key], `${locale} ${key}`).toBeTruthy()
       // Not only a cd, and the pipe is text, not a plural form.
       expect(text['command-unlocked-folder']).toContain('env -C')
+      // Said alone too, when nothing else is left in the list.
+      expect(text['command-review-void'], locale).not.toContain('另有')
       expect(text['command-unlocked-inline']).toContain("{'|'} sh")
       expect([text['command-review-summary'], text['command-review-warned'], text['command-review-void']].every((s) => s.includes('{n}')), locale).toBe(true)
       // Full-width marks where the language has them.

@@ -11287,7 +11287,7 @@
       "max-loops-range": "Le lien de renvoi partant de {label} peut se répéter de 1 à {max} fois.",
       "edge-must-start-at-work": "Les liens de branche et d’erreur doivent partir d’une étape ({label} n’en est pas une).",
       "branch-when": "Le lien de branche partant de {label} a besoin d’une valeur à comparer.",
-      "command-hidden-char": "La commande de {label} contient {char}, un caractère invisible ou de contrôle (un saut de ligne en est un). Supprimez-le et écrivez la commande sur une seule ligne.",
+      "command-hidden-char": "La commande de {label} contient {char}, un caractère invisible ou de contrôle (un saut de ligne en est un). Supprimez-le et écrivez la commande sur une seule ligne. Cette modification n’a pas été enregistrée.",
       "retry-config": "Les réglages de nouvelle tentative de {label} sont hors limites : 1 à {maxTries} tentatives, 0 à {maxWaitMs} ms entre elles.",
       "subpipeline-links": "Des sous-pipelines s’appelleraient en boucle, ou appelleraient un pipeline qui n’existe plus.",
       "no-graph": "Le pipeline n’est pas encore chargé. Réessayez dans un instant.",

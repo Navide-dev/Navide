@@ -11287,7 +11287,7 @@
       "max-loops-range": "Die Rückweisungsverbindung von {label} kann sich 1- bis {max}-mal wiederholen.",
       "edge-must-start-at-work": "Verzweigungs- und Fehlerverbindungen müssen an einem Schritt beginnen ({label} ist keiner).",
       "branch-when": "Die Verzweigungsverbindung von {label} braucht einen Vergleichswert.",
-      "command-hidden-char": "Der Befehl von {label} enthält {char}, ein unsichtbares Zeichen oder Steuerzeichen (auch ein Zeilenumbruch zählt). Entferne es und schreibe den Befehl in eine Zeile.",
+      "command-hidden-char": "Der Befehl von {label} enthält {char}, ein unsichtbares Zeichen oder Steuerzeichen (auch ein Zeilenumbruch zählt). Entferne es und schreibe den Befehl in eine Zeile. Diese Änderung wurde nicht gespeichert.",
       "retry-config": "Die Wiederholungseinstellungen von {label} liegen außerhalb des Bereichs: 1 bis {maxTries} Versuche, 0 bis {maxWaitMs} ms dazwischen.",
       "subpipeline-links": "Unter-Pipelines würden sich gegenseitig in einer Schleife aufrufen oder eine Pipeline aufrufen, die es nicht mehr gibt.",
       "no-graph": "Die Pipeline ist noch nicht geladen. Versuchen Sie es gleich noch einmal.",
