@@ -4860,7 +4860,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong> (présélectionné pour une nouvelle liaison) : répond uniquement aux messages envoyés depuis le chat ; rien de ce que vous tapez sur l’ordinateur n’est envoyé.",
             "minimal": "<strong>{minimal}</strong> : ajoute le résultat de chaque tour et les demandes de confirmation.",
-            "standard": "<strong>{standard}</strong> : ajoute aussi les avis de commandes locales, la progression et les résumés des sous-agents.",
+            "standard": "<strong>{standard}</strong> : ajoute aussi les avis de commandes locales, la progression et les résultats complets des sous-panes.",
             "full": "<strong>{full}</strong> : envoie tout."
           },
           "p3": "Un pane déjà lié auparavant au même chat réutilise son dernier niveau. Le masquage ne cache que les identifiants de ce bot ; tout le reste est envoyé tel quel, et la boîte de dialogue le signale. Une fois lié, l’en-tête affiche une puce avec le niveau, dont le menu permet de changer le niveau et liste les panes enfants. Les panes enfants qu’il ouvre obtiennent automatiquement leur propre sujet dans le même chat, et déplacer le pane vers un autre chat y déplace aussi ses sujets enfants.",
@@ -10885,7 +10885,7 @@
       "verbosity-full": "Complet",
       "verbosity-replies-hint": "Uniquement les réponses aux messages envoyés depuis le chat. Rien de ce que vous faites sur cet ordinateur n’est envoyé.",
       "verbosity-minimal-hint": "Envoie aussi le résultat de chaque tour et les demandes de confirmation, y compris pour les tours lancés sur cet ordinateur",
-      "verbosity-standard-hint": "Signale aussi quand vous tapez localement, ainsi que la progression et les résumés des sous-agents",
+      "verbosity-standard-hint": "Signale aussi quand vous tapez localement, ainsi que la progression et les résultats complets des sous-panes",
       "verbosity-full-hint": "Envoie tout dans le chat : ce que vous tapez sur cet ordinateur, chaque résultat et chaque texte de délégation",
       "redact-note": "Le texte reflété est envoyé tel quel : le masquage ne cache que les identifiants de bot propres à ce canal, pas les clés API ni les autres secrets des prompts ou des résultats.",
       "children": "Sous-agents",

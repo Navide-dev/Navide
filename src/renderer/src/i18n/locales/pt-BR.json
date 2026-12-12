@@ -4860,7 +4860,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong> (pré-selecionado em uma nova vinculação): só responde às mensagens enviadas pelo chat; nada do que você digita no computador é enviado.",
             "minimal": "<strong>{minimal}</strong>: acrescenta o resultado de cada turno e os pedidos de confirmação.",
-            "standard": "<strong>{standard}</strong>: acrescenta também avisos de comandos locais, progresso e resumos de subagents.",
+            "standard": "<strong>{standard}</strong>: acrescenta também avisos de comandos locais, progresso e os resultados completos dos subpanes.",
             "full": "<strong>{full}</strong>: envia tudo."
           },
           "p3": "Um pane que já esteve vinculado ao mesmo chat reutiliza o último nível. A ocultação só mascara as credenciais do próprio bot; todo o resto é enviado como está, e a caixa de diálogo avisa isso. Depois de vinculado, o cabeçalho mostra um chip com o nível, cujo menu muda o nível e lista os panes filhos. Os panes filhos que ele abre ganham automaticamente um tópico próprio no mesmo chat, e mover o pane para outro chat leva os tópicos filhos junto.",
@@ -10885,7 +10885,7 @@
       "verbosity-full": "Completo",
       "verbosity-replies-hint": "Somente respostas às mensagens enviadas pelo chat. Nada do que você faz nesta máquina é enviado.",
       "verbosity-minimal-hint": "Também envia o resultado de cada turno e os pedidos de confirmação, inclusive dos turnos que você inicia nesta máquina",
-      "verbosity-standard-hint": "Também avisa quando você digita localmente, além do progresso e dos resumos dos subagents",
+      "verbosity-standard-hint": "Também avisa quando você digita localmente, além do progresso e dos resultados completos dos subpanes",
       "verbosity-full-hint": "Envia tudo para o chat: o que você digita nesta máquina, cada resultado e cada texto de delegação",
       "redact-note": "O texto espelhado é enviado como está: a ocultação só mascara as credenciais do próprio bot deste canal, não chaves de API ou outros segredos nos prompts ou resultados.",
       "children": "Subagents",
