@@ -15660,7 +15660,19 @@ registerCommand('ui.pipeline.next', async () => {
     stages: stagesApi.stages.value.length,
   }
 })
-registerCommand('ui.pipeline.resume', async () => {
+/** A retry names the run it was pressed for (the editor's, args.pipelineId and
+ *  runId): refuse it unless that is the run stored now, read afresh. Node ids
+ *  repeat across pipelines, so the node alone does not tell. */
+async function checkRetriedRun(id: string, args: unknown): Promise<void> {
+  const a = (args as { pipelineId?: string; runId?: string } | undefined) ?? {}
+  if (a.pipelineId === undefined) return
+  const stored = buildExistingProjectInfo(await sendQuiet<ProjectPayload>('project.peek', { workspace_path: currentWorkspace.value }))
+  if (stored) existingProject.value = stored
+  if (stored?.pipelineId !== a.pipelineId || stored.runId !== a.runId) {
+    throw Object.assign(new Error(`${id}: the run to retry is not this workspace's last run any more`), { code: 'no-run' })
+  }
+}
+registerCommand('ui.pipeline.resume', async (args) => {
   if (!currentWorkspace.value) throw Object.assign(new Error('ui.pipeline.resume requires an open workspace'), { code: 'no-workspace' })
   // Same reason ui.pipeline.start guards a copy: the read after the await must
   // stay unnarrowed.
@@ -15668,6 +15680,7 @@ registerCommand('ui.pipeline.resume', async () => {
   if (before === 'running') {
     throw Object.assign(new Error('ui.pipeline.resume: a pipeline is already running in this workspace — abort it first'), { code: 'already-running' })
   }
+  await checkRetriedRun('ui.pipeline.resume', args)
   // onPipelineResume reads the recorded run and returns silently when there is
   // none, or when it has no stage left. Both are worth naming.
   const info = existingProject.value
@@ -15784,6 +15797,7 @@ registerCommand('ui.pipeline.restart_from', async (args) => {
   if (before === 'running') {
     throw Object.assign(new Error('ui.pipeline.restart_from: a pipeline is already running in this workspace — abort it first'), { code: 'already-running' })
   }
+  await checkRetriedRun('ui.pipeline.restart_from', args)
   const task = a.task || existingProject.value?.taskDescription || pipeline.task
   if (!task) throw Object.assign(new Error('ui.pipeline.restart_from: no task — pass task or start the pipeline once first'), { code: 'no-task' })
   await onPipelineRestart({ task, workspacePath: currentWorkspace.value, fromNodeId: a.nodeId })
@@ -16912,6 +16926,7 @@ interface ProjectPayload {
     updated_at?: string
     layout_mode?: string
     pipeline_id?: string
+    log_file_name?: string  // the run's own log: one per run
     tab_order?: string[]  // run-group tab order (ids); empty/absent = insertion order
     // Run-group tab records in display order; null/absent = never persisted
     // (legacy localStorage migration / default group applies), [] = user
@@ -17260,6 +17275,7 @@ function buildExistingProjectInfo(payload: ProjectPayload | null): ExistingProje
     updatedAt: proj.updated_at ?? '',
     workspacePath: proj.workspace_path,
     pipelineId: (proj.pipeline_id as string | undefined) ?? '',
+    runId: proj.log_file_name ?? '',
     runCount: (proj.run_count as number | undefined) ?? 0,
     nodeGate: proj.node_gate ?? null,
     nodeStates: proj.node_states ?? {},
@@ -18960,9 +18976,6 @@ async function onPipelineRestart(payload: { task: string; workspacePath: string;
     pipelineLog(`Restart refused: node ${payload.fromNodeId} is not in this pipeline — nothing was closed`)
     return
   }
-  // The calls before the restart point are reused from their recorded output,
-  // which a reopened window has only here.
-  if (payload.fromNodeId) pipelineDag.adoptCallOutputs(existingProject.value?.nodeOutputs)
   // Cancel any running watchers / questions left from a previous attempt
   // before we overwrite project state.
   cancelAllWatchers()
@@ -19027,6 +19040,22 @@ async function runPipelineResume(): Promise<void> {
     }
   }
   runPipelineId.value = resumePipelineId
+  // What the lines below overwrite, so a refused resume can put it back. The
+  // log is deliberately NOT in here: sendQuiet writes the reason a call failed
+  // into it, and other paths log into it while this one awaits — restoring the
+  // array threw all of that away and left the user with an abort line and no
+  // cause. pipelineResumeInFlight, not the 'running' flip, is what stops a
+  // second resume.
+  const before = {
+    task: pipeline.task,
+    workspacePath: pipeline.workspacePath,
+    runWorkspace: pipelineRunWorkspace,
+    stageIndex: pipeline.stageIndex,
+    state: pipeline.state,
+    globalManager: pipeline.globalManager,
+  }
+  // Before begin: it reports the run's states to this workspace.
+  pipeline.workspacePath = resumeWorkspacePath
   // A run aborted while paused at a gate goes back to waiting on that gate
   // (persisted as project.node_gate) instead of re-running the stage before
   // it. Otherwise gates before the resume stage count as passed and one after
@@ -19042,24 +19071,10 @@ async function runPipelineResume(): Promise<void> {
     : await pipelineDag.begin(resumePipelineId, stagesApi.stages.value, { startIndex: info.nextStageIndex, restored: info.nodeStates })
   if (dagStart === null) {
     pipelineLog('Resume aborted: could not prepare the run graph — see the line above')
+    pipeline.workspacePath = before.workspacePath
     return
   }
-  // What the lines below overwrite, so a refused resume can put it back. The
-  // log is deliberately NOT in here: sendQuiet writes the reason a call failed
-  // into it, and other paths log into it while this one awaits — restoring the
-  // array threw all of that away and left the user with an abort line and no
-  // cause. pipelineResumeInFlight, not the 'running' flip, is what stops a
-  // second resume.
-  const before = {
-    task: pipeline.task,
-    workspacePath: pipeline.workspacePath,
-    runWorkspace: pipelineRunWorkspace,
-    stageIndex: pipeline.stageIndex,
-    state: pipeline.state,
-    globalManager: pipeline.globalManager,
-  }
   pipeline.task = info.taskDescription
-  pipeline.workspacePath = resumeWorkspacePath
   pipelineRunWorkspace = resumeWorkspacePath
   // Paused at a gate: the run sits at the end of the stage before it.
   pipeline.stageIndex = gateNext !== null ? gateNext - 1 : dagStart
@@ -20240,6 +20255,12 @@ async function onPipelineStart(payload: { task: string; workspacePath: string; p
   pipeline.stageIndex = 0
   pipeline.state = 'running'
   runEndingSlots.clear()
+  if (payload.fromNodeId) {
+    // The calls before the restart point are reused from the output they
+    // recorded in this workspace for this pipeline; without one they run again.
+    const stored = (await sendQuiet<ProjectPayload>('project.peek', { workspace_path: payload.workspacePath }))?.project
+    if (stored?.pipeline_id === pid) pipelineDag.adoptCallOutputs(stored.node_outputs)
+  }
   // The graph decides where the run starts (0, or a restart-from-node point).
   const startIndex = await pipelineDag.begin(pid, stagesApi.stages.value, {
     fromNodeId: payload.fromNodeId,
@@ -20993,6 +21014,15 @@ async function startChildRun(
   const task = (call.note ? `${call.note}\n\n` : '') + call.task.split('{{task}}').join(pipeline.task)
   pipelineDag.callStarted(call.nodeId)
   pipelineLog(`◇ Sub-pipeline "${call.label}" → ${call.pipelineId}: suspending this run`)
+  // What is suspended is the run as stored, and what comes back after the child
+  // is that: states still on their way would be lost, and their steps run again.
+  const token = pipelineDag.runToken()
+  const saved = await pipelineDag.recorded()
+  if (pipeline.state !== 'running' || pipelineDag.runToken() !== token) return
+  if (!saved) {
+    await failRunOnCall(call.nodeId, call.label, 'the run could not be saved before its sub-pipeline — see the line above')
+    return
+  }
   const resp = await sendQuiet<ProjectPayload & { frame_id?: string }>('pipeline.suspend', {
     workspace_path: ws,
     node_id: call.nodeId,
@@ -21045,6 +21075,8 @@ async function onPipelineReset(paneIds?: readonly string[]): Promise<void> {
   // to (harmless, since its scan returns on state !== 'running', but it never
   // stopped and never logged that it had).
   stopGlobalManagerRouter()
+  // Closing the panes below takes a while; the run's commands end now.
+  pipelineDag.cancelCommands()
   cancelAllWatchers()
   stageCompletions.clear()
   runEndingSlots.clear()

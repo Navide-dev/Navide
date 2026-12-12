@@ -249,8 +249,18 @@ describe('what a command finished is kept', () => {
     await t.dag.begin('p', t.stages)
     finish(t.dag, 'c1', { n: 7 })
     finish(t.dag, 'c2')
+    t.dag.adoptCallOutputs({ c1: { summary: 's', at: 'T', output: { n: 7 } } })
     await t.dag.begin('p', t.stages, { fromNodeId: 'c2' })
     expect(reach(t.dag, 0)).toBe('c2')
+  })
+
+  it('a run started with nothing recorded reuses nothing this window remembers', async () => {
+    const t = dagFor(line('c1', 'c2'))
+    await t.dag.begin('p', t.stages)
+    finish(t.dag, 'c1', { n: 7 })
+    finish(t.dag, 'c2')
+    await t.dag.begin('p', t.stages, { fromNodeId: 'c2' })
+    expect(reach(t.dag, 0)).toBe('c1')
   })
 
   it('Rerun from Here runs a command before it that has no output of this pipeline', async () => {
@@ -336,4 +346,40 @@ it('a command that failed for good says it was a command', async () => {
   t.dag.callStarted('c1')
   t.dag.callFinished('c1', { status: 'failed', error: 'exit 1' })
   expect(t.dag.nextCall(0)).toMatchObject({ kind: 'fail', of: 'command', reason: 'exit 1' })
+})
+
+it('a command sent back by a gate has all its tries again', async () => {
+  const g = line('gate0', 'c1', 'gate')
+  g.nodes.find((n) => n.id === 'c1')!.retry = { maxTries: 2 }
+  g.edges.push({ id: 'r', from: 'gate', to: 'c1', kind: 'reject', maxLoops: 3 })
+  const t = dagFor(g)
+  await t.dag.begin('p', t.stages)
+  reach(t.dag, 0)
+  t.dag.approve('gate0')
+  const failOnce = (): void => {
+    t.dag.callStarted('c1')
+    t.dag.callFinished('c1', { status: 'failed', error: 'exit 1' })
+  }
+  failOnce()
+  expect(reach(t.dag, 0)).toBe('c1')
+  finish(t.dag, 'c1')
+  expect(reach(t.dag, 0)).toBe('gate')
+  expect(t.dag.reject('gate', 'again')).toMatchObject({ kind: 'loop' })
+  expect(reach(t.dag, 0)).toBe('c1')
+  failOnce()
+  expect(reach(t.dag, 0)).toBe('c1')
+})
+
+it('a new try of a command leaves the error of the last one behind', async () => {
+  const t = dagFor(graph({ retry: 2 }))
+  await t.dag.begin('p', t.stages)
+  const c1 = () => t.dag.nodeStates.value.c1
+  t.dag.callStarted('c1')
+  t.dag.callFinished('c1', { status: 'failed', error: 'exit 1' })
+  expect(c1().error).toBe('exit 1')
+  t.dag.callStarted('c1')
+  expect(c1().error).toBeUndefined()
+  t.dag.callFinished('c1', { status: 'done', summary: 's' })
+  expect(c1()).toMatchObject({ status: 'done', attempts: 2 })
+  expect(c1().error).toBeUndefined()
 })

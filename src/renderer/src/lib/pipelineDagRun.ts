@@ -311,8 +311,8 @@ export function rejectGate(
   }
   for (const c of plan.callIds) {
     if (plan.nodeLayer[c] >= targetLayer) {
-      state.nodes[c] = { status: 'pending', attempts: state.nodes[c]?.attempts }
-      delete state.retries[c]
+      // Its tries are counted by attempts, so they start over with the round.
+      state.nodes[c] = { status: 'pending' }
     }
   }
   plan.stageNodeIds.forEach((ids) => {

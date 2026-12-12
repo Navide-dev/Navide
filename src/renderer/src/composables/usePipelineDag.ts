@@ -128,24 +128,42 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     const current = gateOverride === undefined ? awaitingGate.value : gateOverride
     const gate = current ? { ...current } : {}
     const nodes = { ...run.nodes }
+    const pending = pendingOutputs
     // Serialised so the backend sees states in the order they happened.
     reportChain = reportChain.then(async () => {
       const payload: Record<string, unknown> = { workspace_path: ws, nodes, gate }
       // Outputs go out once, with whichever report sends first after they
       // were recorded; a failed report puts them back for the next one.
-      const outputs = pendingOutputs
-      pendingOutputs = {}
+      const outputs = { ...pending }
+      for (const id of Object.keys(outputs)) delete pending[id]
       if (Object.keys(outputs).length) payload.outputs = outputs
       const resp = await deps.send('pipeline.node_states', payload)
-      if (!resp && payload.outputs) pendingOutputs = { ...outputs, ...pendingOutputs }
+      if (!resp) Object.assign(pending, { ...outputs, ...pending })
       return resp
     }).catch(() => null)
     return reportChain
   }
 
+  /** Wait until the backend has recorded the run as it is now. False when it
+   *  did not: what it saves next would be an older state. */
+  async function recorded(): Promise<boolean> {
+    return !!(await report())
+  }
+
+  /** End the commands this run has in flight, now: the reports still queued
+   *  can take seconds, and each command that finishes meanwhile lets one that
+   *  waits for a free slot start. */
+  function cancelCommands(): void {
+    const ws = deps.workspacePath()
+    if (ws && run && plan.value?.graph.nodes.some((n) => n.kind === 'command' && run?.nodes[n.id]?.status === 'running')) {
+      void deps.send('pipeline.command.cancel', { workspace_path: ws })
+    }
+  }
+
   async function loadPlan(pipelineId: string, stages: readonly Stage[]): Promise<DagPlan | null> {
     plan.value = null
     run = null
+    pendingOutputs = {}
     awaitingGate.value = null
     return fetchPlan(pipelineId, stages)
   }
@@ -192,17 +210,22 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     }
     const restored = opts.restored && built.callIds.length && Object.keys(opts.restored).length ? opts.restored : null
     if (restored) startIndex = resumeIndex(built, startIndex, restored)
+    takeOutputs()
     plan.value = built
     run = createRunState(built, startIndex, startLayer ?? built.stageLayer[startIndex] ?? Infinity)
-    if (restored) {
-      restoreCalls(built, run, startIndex, restored)
-      // The stages before it may have run in a window that is gone.
-      for (const id of built.stageNodeIds.flat()) if (callOutputCandidates[id]) outputs[id] ??= callOutputCandidates[id]
-    }
+    if (restored) restoreCalls(built, run, startIndex, restored)
     settleCalls(built)
     nonces = new Map()
     void report()
     return startIndex
+  }
+
+  /** The outputs this run starts from are the ones handed over for it
+   *  (adoptCallOutputs) and no others: node ids repeat, so what the window
+   *  still holds may be another pipeline's or another workspace's. */
+  function takeOutputs(): void {
+    outputs = callOutputCandidates
+    callOutputCandidates = {}
   }
 
   /** Subpipeline nodes after a (re)start: a result the window was handed
@@ -212,14 +235,11 @@ export function usePipelineDag(deps: PipelineDagDeps) {
   function settleCalls(p: DagPlan): void {
     if (!run) return
     for (const c of p.callIds) {
-      const recorded = callOutputCandidates[c]
-      if (recorded) outputs[c] = recorded
       const given = pendingCallResults[c]
       if (given) run.nodes[c] = { ...given }
       else if (run.nodes[c]?.status === 'skipped' && !outputs[c]) run.nodes[c] = { status: 'pending' }
     }
     pendingCallResults = {}
-    callOutputCandidates = {}
     retryWaits.clear()
   }
 
@@ -229,8 +249,8 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     pendingCallResults[nodeId] = { ...state }
   }
 
-  /** Recorded outputs (project.node_outputs) of calls, for the next begin;
-   *  entries for slots are used only when it resumes past their stage. */
+  /** The recorded outputs (project.node_outputs) of the pipeline the next begin
+   *  runs. A begin without them reuses nothing. */
   function adoptCallOutputs(raw: unknown): void {
     if (raw && typeof raw === 'object') callOutputCandidates = { ...(raw as Record<string, NodeOutput>) }
   }
@@ -270,6 +290,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
       deps.log(`DAG ⚠ the paused gate ${gateId || '?'} is no longer in this pipeline — resuming normally`)
       return null
     }
+    takeOutputs()
     plan.value = built
     run = createRunState(built, nextIndex, built.nodeLayer[gateId])
     settleCalls(built)
@@ -487,7 +508,11 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     const prev = run.nodes[nodeId]
     run.nodes[nodeId] = { ...prev, ...state, endedAt: now() }
     if (state.status === 'done') {
-      outputs[nodeId] = { summary: state.summary ?? '', at: now(), ...('output' in state ? { output: state.output } : {}) }
+      outputs[nodeId] = {
+        summary: state.summary ?? '', at: now(),
+        ...('output' in state ? { output: state.output } : {}),
+        ...(state.branch !== undefined ? { branch: state.branch } : {}),
+      }
       pendingOutputs[nodeId] = outputs[nodeId]
     }
     void report()
@@ -526,7 +551,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     if (!run) return
     retryWaits.delete(nodeId)
     const prev = run.nodes[nodeId]
-    run.nodes[nodeId] = { ...prev, status: 'running', startedAt: now(), endedAt: undefined, attempts: (prev?.attempts ?? 0) + 1 }
+    run.nodes[nodeId] = { ...prev, status: 'running', startedAt: now(), endedAt: undefined, error: undefined, attempts: (prev?.attempts ?? 0) + 1 }
     void report()
   }
 
@@ -588,7 +613,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     const id = nodeId(index, label)
     if (!run || !id) return
     const prev = run.nodes[id]
-    run.nodes[id] = { ...prev, status: 'running', startedAt: now(), endedAt: undefined, paneId, attempts: (prev?.attempts ?? 0) + 1 }
+    run.nodes[id] = { ...prev, status: 'running', startedAt: now(), endedAt: undefined, error: undefined, paneId, attempts: (prev?.attempts ?? 0) + 1 }
     void report()
   }
 
@@ -710,6 +735,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
    *  themselves. */
   async function end(outcome: 'completed' | 'aborted' | 'failed', reason?: string): Promise<void> {
     if (!run) return
+    cancelCommands()
     const final: NodeRunState['status'] = outcome === 'completed' ? 'done' : outcome === 'failed' ? 'failed' : 'aborted'
     // An abort is a pause: the gate it paused on stays recorded so a resume
     // goes back to waiting on it. Any other ending clears it.
@@ -758,6 +784,8 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     callPausing,
     callStarted,
     callFinished,
+    recorded,
+    cancelCommands,
     childResult,
     takeNote,
     looped,

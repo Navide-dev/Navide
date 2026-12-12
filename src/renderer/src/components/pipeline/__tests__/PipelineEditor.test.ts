@@ -298,12 +298,12 @@ describe('PipelineEditor', () => {
     const restarted: unknown[] = []
     registerCommand('ui.pipeline.resume', (args) => { resumed.push(args) })
     registerCommand('ui.pipeline.restart_from', (args) => { restarted.push(args) })
-    const run: RunSnapshot = { pipelineId: 'p1', state: 'aborted', gate: null, nodes: { plan: { status: 'done' }, fe: { status: 'failed' }, be: { status: 'done' } } }
+    const run: RunSnapshot = { pipelineId: 'p1', runId: 'r1', state: 'aborted', gate: null, nodes: { plan: { status: 'done' }, fe: { status: 'failed' }, be: { status: 'done' } } }
     const { w } = await mountEditor({ run })
     await w.find('.lane-card[data-node-id="fe"]').trigger('click')
     await flushPromises()
     await recover(w, '.pi-foot', 'retry')
-    expect(resumed).toHaveLength(1)
+    expect(resumed).toEqual([{ pipelineId: 'p1', runId: 'r1' }])
     expect(restarted).toEqual([])
     // review failed while an earlier layer is still unfinished (fe): a resume
     // would start there, so the retry restarts from review instead.
@@ -311,7 +311,7 @@ describe('PipelineEditor', () => {
     await w.find('.lane-card[data-node-id="review"]').trigger('click')
     await flushPromises()
     await recover(w, '.pi-foot', 'retry')
-    expect(restarted).toEqual([{ nodeId: 'review' }])
+    expect(restarted).toEqual([{ nodeId: 'review', pipelineId: 'p1', runId: 'r1' }])
     expect(resumed).toHaveLength(1)
   })
 
@@ -337,11 +337,12 @@ describe('PipelineEditor', () => {
     await recover(w, '.pi-foot', 'retry')
     expect(restarted).toEqual([])
     expect(resumed).toHaveLength(1)
-    // b failed but the run went on down its error edge: a resume would start
-    // after it, so the retry restarts from it.
+    // b failed but its error link took over: the run went on, so there is
+    // nothing to retry.
     await w.setProps({ run: { ...run, nodes: { ...done, b: { status: 'failed', errorRouted: true }, after: { status: 'failed' } } } })
     await recover(w, '.pi-foot', 'retry')
-    expect(restarted).toEqual([{ nodeId: 'b' }])
+    expect(w.get('.pam-list [data-action="retry"]').text()).toContain(i18n.global.t('pipelineEditor.inspector.retry-blocked-routed'))
+    expect(restarted).toEqual([])
     expect(resumed).toHaveLength(1)
   })
 
@@ -771,6 +772,17 @@ describe('PipelineInspector', () => {
     expect(help.text()).toContain('---BRANCH:')
     const branchRow = w.findAll('.pi-links [data-test="link-row"]').find((r) => r.find('.pi-link-to').text() === 'Review')!
     expect((branchRow.get('[data-field="link-when"]').element as HTMLInputElement).value).toBe('ship')
+  })
+
+  it('says what a command step is, and how it names its branch value', async () => {
+    const node: GraphNode = { id: 'qc', kind: 'command', label: 'QC', position: { x: 0, y: 0 }, command: { command: 'qc' } }
+    const g = seedGraph()
+    g.nodes.push(node)
+    const w = mountInspector(node, { graph: g })
+    expect(w.text()).toContain(i18n.global.t('pipelineEditor.inspector.kind-command'))
+    expect(w.text()).not.toContain('kind-command')
+    expect(w.get('[data-test="branch-help"]').text()).toBe(i18n.global.t('pipelineEditor.link.branch-help-command'))
+    expect(w.get('[data-test="branch-help"]').text()).toContain('"branch"')
   })
 
   it('keeps the footer to one row: Freeze Output, Recover and Delete (D2)', async () => {

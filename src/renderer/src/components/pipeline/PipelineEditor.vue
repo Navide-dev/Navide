@@ -433,7 +433,8 @@ const decideGate = (nodeId: string, decision: 'approve' | 'reject', comment: str
 const restartFrom = (nodeId: string): Promise<void> => command('ui.pipeline.restart_from', { nodeId })
 /** Retry a failed step of a stopped run: a resume when it sits in the first
  *  unfinished layer (the stage the run resumes at, panes and context kept),
- *  otherwise a restart from it (earlier outputs reused). */
+ *  otherwise a restart from it (earlier outputs reused). It names the run
+ *  shown here, so the host refuses it when that is not the stored one. */
 function retryNode(nodeId: string): Promise<void> {
   const g = graph.value
   if (!g) return Promise.resolve()
@@ -443,7 +444,10 @@ function retryNode(nodeId: string): Promise<void> {
   const finished = (id: string): boolean =>
     ['gate', 'trigger'].includes(byId.value.get(id)?.kind ?? '') || isSettled(props.run.nodes[id])
   const firstOpen = layers.findIndex((l) => !l.every(finished))
-  return at >= 0 && at === firstOpen ? control('resume') : restartFrom(nodeId)
+  const shown = { pipelineId: props.run.pipelineId, runId: props.run.runId }
+  return at >= 0 && at === firstOpen
+    ? command('ui.pipeline.resume', shown)
+    : command('ui.pipeline.restart_from', { nodeId, ...shown })
 }
 async function openPane(paneId: string): Promise<void> {
   await command('ui.pane.focus', { paneId })
@@ -753,7 +757,7 @@ const saveText = computed(() => {
             v-if="selectedLinkEdge.kind === 'branch'" :key="selectedLinkEdge.id" class="pe-link-input" type="text"
             :value="whenText(selectedLinkEdge)" :readonly="typeof selectedLinkEdge.when === 'object'" :disabled="locked"
             :placeholder="t('pipelineEditor.link.when-placeholder')" :aria-label="t('pipelineEditor.link.when')"
-            :title="t('pipelineEditor.link.branch-help')"
+            :title="t(byId.get(selectedLinkEdge.from)?.kind === 'command' ? 'pipelineEditor.link.branch-help-command' : 'pipelineEditor.link.branch-help')"
             @change="setLinkWhen(selectedLinkEdge, ($event.target as HTMLInputElement).value)"
           />
           <button type="button" class="pe-text-btn" :disabled="locked" @click="removeEdge(selectedLinkEdge.id)">{{ t('pipelineEditor.link.remove') }}</button>

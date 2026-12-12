@@ -90,6 +90,18 @@ def test_a_command_node_starts_error_edges() -> None:
     assert pg.validate_graph(g) == []
 
 
+@pytest.mark.parametrize(("when", "valid"), [
+    ("pass", True), ("default", True), ({"path": "score", "equals": 3}, True),
+    ("", False), (None, False), (7, False), ({"path": "score"}, False), ({"regex": "p.*"}, False),
+    ({"path": "score", "equals": 3, "above": 1}, False),
+])
+def test_a_branch_a_command_cannot_decide_is_refused_on_save(when: Any, valid: bool) -> None:
+    g = _graph({"command": "ls"})
+    g["nodes"].append({"id": "ship", "kind": "gate", "position": {"x": 560, "y": 0}})
+    g["edges"].append({"id": "b-c-ship", "from": "c", "to": "ship", "kind": "branch", "when": when})
+    assert (pg.validate_graph(g) == []) is valid
+
+
 # ── Running one ─────────────────────────────────────────────────────────────
 
 @pytest.fixture

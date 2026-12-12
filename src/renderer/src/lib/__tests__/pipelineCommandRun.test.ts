@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createWsClient, type WsConstructor } from '../../../../shared/wsClient'
 import { usePipelineDag } from '../../composables/usePipelineDag'
 import { runCommandCalls, type CommandRunDeps } from '../pipelineCommandRun'
-import type { GraphNode, PipelineGraph } from '../pipelineGraph'
+import { deriveStagesFromGraph, validateGraph, type GraphNode, type PipelineGraph } from '../pipelineGraph'
 
 const MIN = 60_000
 
@@ -121,5 +121,63 @@ describe('a layer of command nodes', () => {
     await vi.advanceTimersByTimeAsync(2000)
     await done
     expect(dag.nodeStates.value.c0.status).toBe('pending')
+  })
+})
+
+describe('what a command hands on', () => {
+  /** Run "check" → ship (branch pass) / fix (branch default) with this result. */
+  async function check(result: Record<string, unknown>) {
+    const slot = (id: string): GraphNode => ({
+      id, kind: 'slot', label: id, position: { x: 0, y: 0 }, slot: { agentKey: 'claude', roleKey: '', label: id, kickoffBody: '' },
+    })
+    const graph: PipelineGraph = {
+      version: 1,
+      nodes: [
+        { id: 'trigger', kind: 'trigger', position: { x: 0, y: 0 } },
+        { id: 'check', kind: 'command', label: 'Check', position: { x: 0, y: 0 }, command: { command: 'deploy --token hunter2' } },
+        slot('fix'), slot('ship'),
+      ],
+      edges: [
+        { id: 'e', from: 'trigger', to: 'check', kind: 'main' },
+        { id: 'b1', from: 'check', to: 'ship', kind: 'branch', when: 'pass' },
+        { id: 'b2', from: 'check', to: 'fix', kind: 'branch', when: 'default' },
+      ],
+    }
+    expect(validateGraph(graph)).toEqual([])
+    const stages = deriveStagesFromGraph(graph)
+    const dag = usePipelineDag({
+      send: async (type) => (type === 'pipelines.graph.get' ? { derived: false, graph } : {}), log: () => {}, workspacePath: () => '/ws',
+    })
+    await dag.begin('p', stages)
+    const turn = dag.nextCall(0)
+    if (turn?.kind !== 'command') throw new Error('no command turn')
+    const log: string[] = []
+    await runCommandCalls(turn.commands, '/ws', {
+      dag, isCurrent: () => true, log: (l) => log.push(l), sleep: async () => {},
+      send: async () => ({ id: '1', type: 't', ok: true, error: null, timestamp: '', payload: {
+        exit_code: 0, timed_out: false, stdout: '', stderr: '', output: null, output_error: '', duration_ms: 1, ...result,
+      } }) as never,
+    })
+    dag.nextCall(0)
+    const skipped = [...dag.untakenLabels(0)]
+    return { skipped, log: log.join('\n'), state: dag.nodeStates.value.check }
+  }
+
+  it.each([
+    [{ branch: 'pass' }, ['fix']], [{ branch: ' PASS ' }, ['fix']],
+    [{ branch: 'other' }, ['ship']], [{ branch: 7 }, ['ship']], [{ result: 'pass' }, ['ship']], ['pass', ['ship']], [null, ['ship']],
+  ])('output %j skips %j', async (output, skipped) => {
+    expect((await check({ output })).skipped).toEqual(skipped)
+  })
+
+  it('logs the step and its outcome, never the command line', async () => {
+    const ok = await check({ output: { branch: 'pass' } })
+    expect(ok.log).toContain('Check')
+    expect(ok.log).not.toContain('hunter2')
+    const bad = await check({ exit_code: 2, stderr: 'x'.repeat(5000) })
+    expect(bad.log).toContain('exit 2')
+    expect(bad.log).not.toContain('hunter2')
+    expect(bad.log.length).toBeLessThan(600)
+    expect(bad.state.error!.length).toBeLessThan(400)
   })
 })

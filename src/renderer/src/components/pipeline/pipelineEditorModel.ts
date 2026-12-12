@@ -21,6 +21,8 @@ export const DND_NODE = 'application/x-navide-pipeline-node'
 export interface RunSnapshot {
   /** Pipeline the workspace's run uses; '' when no run. */
   pipelineId: string
+  /** That run itself (the project's log_file_name). */
+  runId?: string
   /** Workspace run state ('running', 'paused', 'idle', …). */
   state: string
   nodes: Record<string, NodeRunState>

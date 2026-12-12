@@ -158,9 +158,9 @@ describe('a pipeline without subpipeline nodes never calls (R8)', () => {
     g.nodes = g.nodes.filter((n) => n.id !== 'call')
     g.edges = [{ id: 'e-trigger-a', from: 'trigger', to: 'a', kind: 'main' }, { id: 'e-a-b', from: 'a', to: 'b', kind: 'main' }]
     const t = dagFor(g)
-    t.dag.adoptCallOutputs({ a: { summary: 'not adopted', at: 'T' } })
+    t.dag.adoptCallOutputs({ a: { summary: 'what a recorded', at: 'T' } })
     await t.dag.begin('p', t.stages, { startIndex: 1 })
     for (let i = 0; i <= 2; i++) expect(t.dag.nextCall(i)).toBeNull()
-    expect(t.dag.expandKickoff('{{prev.summary}}', 1, 'b')).toBe('(no output recorded)')
+    expect(t.dag.expandKickoff('{{prev.summary}}', 1, 'b')).toBe('what a recorded')
   })
 })

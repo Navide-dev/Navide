@@ -162,8 +162,11 @@ function editRetry(field: 'maxTries' | 'waitS', value: number): void {
 /** Why "Retry This Step" cannot run now ('' when it can). */
 const retryBlocked = computed(() => {
   if (props.run.state === 'running') return t('pipelineEditor.inspector.retry-blocked-running')
-  if (!props.run.pipelineId) return t('pipelineEditor.inspector.retry-blocked-no-run')
+  if (!props.run.pipelineId || (props.pipelineId && props.run.pipelineId !== props.pipelineId)) {
+    return t('pipelineEditor.inspector.retry-blocked-no-run')
+  }
   if (runState.value?.status !== 'failed') return t('pipelineEditor.inspector.retry-blocked-not-failed')
+  if (runState.value.errorRouted) return t('pipelineEditor.inspector.retry-blocked-routed')
   return ''
 })
 
@@ -804,7 +807,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
           />
           <button type="button" class="pi-btn" :disabled="!canAddLink" @click="addLink">{{ t('pipelineEditor.link.add') }}</button>
         </div>
-        <p v-if="hasBranch || newKind === 'branch'" class="pi-help pi-help--block" data-test="branch-help">{{ t('pipelineEditor.link.branch-help') }}</p>
+        <p v-if="hasBranch || newKind === 'branch'" class="pi-help pi-help--block" data-test="branch-help">{{ t(n.kind === 'command' ? 'pipelineEditor.link.branch-help-command' : 'pipelineEditor.link.branch-help') }}</p>
         <p v-if="hasError || newKind === 'error'" class="pi-help pi-help--block" data-test="error-help">{{ t('pipelineEditor.link.error-help') }}</p>
       </section>
     </div>

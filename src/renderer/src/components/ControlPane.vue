@@ -364,6 +364,8 @@ export interface ExistingProjectInfo {
    *  this; never derive it from `paths.project_file`, a file inside it. */
   workspacePath: string
   pipelineId: string
+  /** The run itself (project log_file_name). */
+  runId?: string
   runCount: number
   /** The DAG gate the run was paused on when it was aborted (project
    *  node_gate); resume waits on it again. Absent/null = not paused. */

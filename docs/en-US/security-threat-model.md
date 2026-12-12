@@ -77,33 +77,42 @@ credential (position 3) can write such a node through MCP `pipeline_graph`, an
 n8n import or the editor, and a schedule or webhook can start the run. Two
 controls stand in for the ones a pane would have:
 
-- **Approval, window-only.** `pipeline.command.run` runs a line only when the
-  SHA-256 of its canonical `{command, cwd}` is in the approved set, and only
-  `pipeline.command.approve` adds to it — which needs a `confirm_token` for
-  that exact `{command, cwd}`, minted by the main process for an app window
-  (`TRUST_CONFIRM_ACTIONS`). The `cwd` in both is the folder the line runs in,
-  absolute and with every link resolved (`run_folder`; an empty one is the
-  run's workspace, a relative one is refused), and it is the folder the
-  Inspector shows. So `sh qc.sh` approved in one project does not run in
-  another, and a link pointed elsewhere needs a new approval; the folder is
-  resolved again right before the line starts. A position-3 caller can write
-  and start a command node, never approve one; an edited line or folder is a
-  new digest. `{{...}}` templates are not expanded in the line, so upstream
-  output cannot change what was approved.
+- **Approval, window-only.** `pipeline.command.run` runs a line only when
+  the SHA-256 of its canonical `{command, cwd}` is in the approved set, and
+  only `pipeline.command.approve` adds to it — which needs a `confirm_token`
+  for that exact `{command, cwd}`, minted by the main process for an app
+  window (`TRUST_CONFIRM_ACTIONS`). The `cwd` in both is the folder the line
+  runs in, absolute and with every link resolved (`run_folder`; an empty one
+  is the run's workspace, a relative one is refused, and so is a network
+  folder on Windows, where `cmd.exe` would run the line in the Windows
+  folder instead), and it is the folder the Inspector shows. So `sh qc.sh`
+  approved in one project does not run in another, and a link pointed
+  elsewhere needs a new approval; the folder is resolved again right before
+  the line starts. A position-3 caller can write and start a command node,
+  never approve one; an edited line or folder is a new digest. `{{...}}`
+  templates are not expanded in the line, so upstream output cannot change
+  what was approved.
 - **Terminal command protection.** Every run passes
   `guard.terminal_policy.enforce` as a line typed into a terminal pane does,
   judged in the folder it runs in rather than the run's workspace, whatever
   the approval says (`GUARD_REFUSED`).
-- **Ending the run ends its commands.** `pipeline.abort` and `pipeline.reset`
-  cancel every command the workspace's run has in flight
-  (`pipeline_command.abort_running`), from the moment it was asked for: a
-  running one is killed with everything it started, as on a timeout, one
-  waiting for a slot never starts, and one asked for after the run ended is
-  refused. On macOS and Linux the whole process group is killed, also when the
-  line ends by itself, so a child it left in the background does not outlive
-  it. Windows has no such group and no job object here: the process tree is
-  read and killed while the shell still runs, and what a shell that already
-  exited left behind stays.
+- **Ending the run ends its commands.** `pipeline.abort` and
+  `pipeline.reset` cancel every command the workspace's run has in flight,
+  whichever way its path is spelled (`pipeline_command.abort_running`), from
+  the moment it was asked for: a running one is killed with everything it
+  started, as on a timeout, one waiting for a slot never starts, and one
+  asked for after the run ended is refused. A window sends
+  `pipeline.command.cancel` ahead of the abort, so the node states it stores
+  in between cannot give a waiting command the time to start; that message
+  only ever ends commands. On macOS and Linux the whole process group is
+  killed, also when the line ends by itself, so a child it left in the
+  background does not outlive it. Windows has no such group and no job
+  object here: the process tree is read and killed while the shell still
+  runs, and what a shell that already exited left behind stays.
+- **The line stays out of the logs.** The run's log names the step and a
+  shortened reason, the backend's log a digest: an argument can be a secret.
+  The line itself is stored in the pipeline, and what it prints in the run's
+  recorded outputs.
 
 Not covered: once approved, the line runs as the user wherever its program
 reaches (other paths, the network, `ssh`) — that is the feature. A process that

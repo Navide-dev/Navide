@@ -10364,7 +10364,9 @@ async def pipeline_graph(
     default 600000, counted from when it starts). Exit 0 is done,
     anything else failed (retry and error edges as for a slot); its output is
     the JSON between a line ---OUTPUT-START--- and a line ---OUTPUT-END--- on
-    stdout, else the end of stdout. The line runs verbatim ({{...}} is not
+    stdout, else the end of stdout. A string `when` on its branch edges is
+    matched against the string `branch` of that JSON object. On Windows `cwd`
+    cannot be a network folder. The line runs verbatim ({{...}} is not
     expanded). Command nodes of one layer run in parallel, at most the
     user's Settings → Pipelines ceiling at once (8 by default). You may write
     one, but it does NOT run until the user approves that exact command in
