@@ -10671,6 +10671,12 @@
       "no-cap": "上限なし",
       "save-failed": "設定を保存できませんでした"
     },
+    "chatLanguage": {
+      "title": "チャットメッセージの言語",
+      "desc": "Bot がチャットで送るメッセージ、ボタン、メニューの言語です。",
+      "same-as-app": "App と同じ（{language}）",
+      "save-failed": "設定を保存できませんでした"
+    },
     "nav": "チャット連携",
     "platform": {
       "telegram": "Telegram",

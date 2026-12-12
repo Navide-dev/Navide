@@ -150,10 +150,13 @@ def _disabled() -> bool:
 
 
 def _language() -> str:
-    from agent_team_backend import app, prompt_skills
+    """The chat language: the digest is sent to chats."""
+    from agent_team_backend import app, channels, prompt_skills
 
     try:
-        return prompt_skills.language(app.ui_settings_store.get())
+        settings = app.ui_settings_store.get()
+        manager = channels.get_manager()
+        return manager.chat_language(settings) if manager is not None else prompt_skills.language(settings)
     except Exception:  # noqa: BLE001 - the default language still reads
         return prompt_skills.DEFAULT_LANGUAGE
 

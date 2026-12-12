@@ -11,6 +11,8 @@ import pytest
 
 from agent_team_backend import pane_rescue
 
+_REAL_LANGUAGE = pane_rescue._language  # the fixture below stubs it
+
 
 @pytest.fixture(autouse=True)
 def _data_dir(tmp_path, monkeypatch):
@@ -170,3 +172,15 @@ def test_a_rescue_keeps_whether_its_continue_went_in():
     assert rows["not-sent"]["continued"] is False
     # No continue was tried: nothing is claimed either way.
     assert rows["no-menu"]["continued"] is None
+
+
+def test_the_notice_is_in_the_chat_language(monkeypatch):
+    # The notice goes to the chats, so it follows Settings → Channels → "Chat message language".
+    from agent_team_backend import channels
+
+    class Manager:
+        async def _lang(self) -> str:
+            return "en-US"
+
+    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    assert asyncio.run(_REAL_LANGUAGE()) == "en-US"

@@ -10,6 +10,12 @@ from typing import Any
 
 from agent_team_backend.channels import notices
 from agent_team_backend.channels.manager import ChannelManager
+from agent_team_backend import prompt_skills
+
+
+async def _app_lang(ui_settings: Any) -> str:
+    """The fake manager's chat language: none chosen, so the App's."""
+    return prompt_skills.language(await ui_settings())
 
 LIVE = {"owner-1", "other-2"}
 
@@ -29,7 +35,7 @@ def _manager(bindings: list[Any], owner_chats: list[Any], sent: list[tuple[str, 
     fake = SimpleNamespace(
         store=SimpleNamespace(bindings=lambda: bindings),
         _owner_chats=lambda: owner_chats,
-        _ui_settings=ui_settings,
+        _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings),
         _seams=SimpleNamespace(resolve_pane=lambda p: p if p in LIVE else ""),
         mirror=SimpleNamespace(send=send),
     )

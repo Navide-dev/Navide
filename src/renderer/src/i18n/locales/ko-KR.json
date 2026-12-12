@@ -10671,6 +10671,12 @@
       "no-cap": "제한 없음",
       "save-failed": "설정을 저장하지 못했어요"
     },
+    "chatLanguage": {
+      "title": "채팅 메시지 언어",
+      "desc": "Bot이 채팅에서 보내는 메시지, 버튼, 메뉴의 언어입니다.",
+      "same-as-app": "App과 동일 ({language})",
+      "save-failed": "설정을 저장하지 못했어요"
+    },
     "nav": "채널",
     "platform": {
       "telegram": "Telegram",

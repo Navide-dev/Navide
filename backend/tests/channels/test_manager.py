@@ -354,6 +354,105 @@ async def test_a_built_adapter_reads_the_navide_language(env: Env, monkeypatch) 
     assert env.tg.command_language() == "zh-TW"
 
 
+async def test_the_chat_language_follows_the_app_until_one_is_chosen(env: Env, monkeypatch) -> None:
+    # Settings → Channels → "Chat message language": unset is "same as the App".
+    monkeypatch.setattr(FakeAdapter, "command_language", None, raising=False)
+    assert (await env.m.configure("telegram", {}, {"token": "tok-A"}))["ok"]
+    env.fake.settings = {"agent-team:language": "en-US"}
+    assert env.m.store.chat_language() is None
+    assert await env.m._lang() == "en-US"
+    assert env.tg.command_language() == "en-US"
+    await env.m.set_chat_language("zh-TW")
+    assert env.m.store.chat_language() == "zh-TW"
+    assert await env.m._lang() == "zh-TW"
+    assert env.tg.command_language() == "zh-TW"
+    await env.m.set_chat_language(None)
+    assert await env.m._lang() == "en-US"
+
+
+async def test_chat_text_uses_the_chosen_chat_language_not_the_app_one(env: Env) -> None:
+    env.fake.settings = {"agent-team:language": "en-US"}
+    await env.m.set_chat_language("zh-TW")
+    await env.inbound("hi", sender="99", chat="99", thread="", direct=True)
+    assert "配對" in env.tg.texts()[-1]
+
+
+async def test_an_unknown_chat_language_is_refused_and_keeps_the_old_one(env: Env) -> None:
+    await env.m.set_chat_language("ja-JP")
+    with pytest.raises(ValueError):
+        await env.m.set_chat_language("fr")
+    assert env.m.store.chat_language() == "ja-JP"
+
+
+async def test_choosing_a_chat_language_rewrites_the_menu_at_once(env: Env, monkeypatch) -> None:
+    # Telegram's "/" menu is only written at connect; a new choice must not wait for a reconnect.
+    calls: list[str] = []
+
+    async def refresh_commands(self) -> None:
+        calls.append(self.account)
+
+    monkeypatch.setattr(FakeAdapter, "refresh_commands", refresh_commands, raising=False)
+    assert (await env.m.configure("telegram", {}, {"token": "tok-A"}))["ok"]
+    calls.clear()
+    await env.m.set_chat_language("en-US")
+    assert calls == ["default"]
+
+
+async def test_the_chat_language_over_ws(env: Env) -> None:
+    from agent_team_backend.channels import ws_api
+
+    assert {"channels.get_chat_language", "channels.set_chat_language"} <= set(ws_api.MESSAGE_TYPES)
+    assert await ws_api._dispatch(env.m, "channels.get_chat_language", {}) == {"ok": True, "language": None}
+    assert await ws_api._dispatch(env.m, "channels.set_chat_language", {"language": "ja-JP"}) == {
+        "ok": True, "language": "ja-JP"}
+    assert env.m.store.chat_language() == "ja-JP"
+    bad = await ws_api._dispatch(env.m, "channels.set_chat_language", {"language": "fr"})
+    assert bad["ok"] is False and env.m.store.chat_language() == "ja-JP"
+    assert await ws_api._dispatch(env.m, "channels.set_chat_language", {"language": None}) == {
+        "ok": True, "language": None}
+
+
+async def test_changing_the_app_language_rewrites_the_menu_at_once(monkeypatch) -> None:
+    # With the chat language left at "Same as App", the "/" menu follows the App's language.
+    from types import SimpleNamespace
+
+    from agent_team_backend import app, channels, prompt_skills, ws_handlers
+
+    stored: dict[str, Any] = {}
+
+    def fake_set(updates: dict[str, Any]) -> dict[str, Any]:
+        delta = {k: v for k, v in updates.items() if stored.get(k) != v}
+        stored.update(updates)
+        return delta
+
+    async def no_broadcast(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    refreshed: list[str] = []
+
+    async def refresh_language() -> None:
+        refreshed.append(stored.get(prompt_skills.LANGUAGE_KEY))
+
+    class Window:
+        async def send_json(self, _msg: Any) -> None:
+            return None
+
+    monkeypatch.setattr(app, "ui_settings_store", SimpleNamespace(set=fake_set, get=lambda: stored))
+    monkeypatch.setattr(app, "broadcast", no_broadcast)
+    monkeypatch.setattr(channels, "_manager", SimpleNamespace(refresh_language=refresh_language))
+    window = Window()
+    await ws_handlers.ui_settings_set(window, "m1", "ui.settings.set",
+                                      {"updates": {prompt_skills.LANGUAGE_KEY: "en-US"}})
+    assert refreshed == ["en-US"]
+    await ws_handlers.ui_settings_set(window, "m2", "ui.settings.set", {"updates": {"theme": "dark"}})
+    await ws_handlers.ui_settings_set(window, "m3", "ui.settings.set",
+                                      {"updates": {prompt_skills.LANGUAGE_KEY: "en-US"}})
+    assert refreshed == ["en-US"]  # another key, or the same language again, leaves it alone
+    monkeypatch.setattr(channels, "_manager", None)  # no chat channels running: nothing to reword
+    await ws_handlers.ui_settings_set(window, "m4", "ui.settings.set",
+                                      {"updates": {prompt_skills.LANGUAGE_KEY: "ja-JP"}})
+
+
 async def test_stranger_dm_gets_pairing_code_group_stranger_dropped(env: Env) -> None:
     await env.inbound("hi", sender="99", chat="99", thread="", direct=True)
     assert "配對" in env.tg.texts()[-1]

@@ -13,6 +13,12 @@ from typing import Any
 import pytest
 
 from agent_team_backend import disk_monitor as dm
+from agent_team_backend import prompt_skills
+
+
+async def _app_lang(ui_settings: Any) -> str:
+    """The fake manager's chat language: none chosen, so the App's."""
+    return prompt_skills.language(await ui_settings())
 
 GB = 1 << 30
 Usage = namedtuple("Usage", "total used free")
@@ -270,7 +276,7 @@ def test_the_notice_names_the_disk_and_the_growing_folders() -> None:
         return {prompt_skills.LANGUAGE_KEY: "zh-TW"}
 
     owner = SimpleNamespace(location=lambda: "owner-chat", platform="telegram")
-    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _owner_chats=lambda: [owner], _ui_settings=ui_settings)
+    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _owner_chats=lambda: [owner], _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings))
     asyncio.run(manager_mod.ChannelManager.notify_disk_low(
         fake,
         {"path": "/Users/me/work", "free_bytes": 3 * GB, "total_bytes": 500 * GB, "threshold_bytes": 10 * GB},

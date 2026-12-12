@@ -12,6 +12,12 @@ from typing import Any
 import pytest
 
 from agent_team_backend import resource_monitor as rm
+from agent_team_backend import prompt_skills
+
+
+async def _app_lang(ui_settings: Any) -> str:
+    """The fake manager's chat language: none chosen, so the App's."""
+    return prompt_skills.language(await ui_settings())
 
 
 @pytest.fixture(autouse=True)
@@ -245,7 +251,7 @@ def _fake_manager(sent: list, replies: list | None = None):
 
     owner = SimpleNamespace(location=lambda: "owner-chat", platform="telegram")
     return SimpleNamespace(mirror=SimpleNamespace(send=send), _owner_chats=lambda: [owner],
-                           _ui_settings=ui_settings, _reply=reply)
+                           _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings), _reply=reply)
 
 
 def test_the_critical_notice_names_the_heaviest_panes_and_offers_the_button() -> None:

@@ -768,6 +768,42 @@ async def test_an_unreadable_language_still_writes_the_default_wording(api: Fake
     assert api.calls_of("setMyCommands")[0]["commands"] == BOT_COMMANDS
 
 
+async def test_refreshing_the_commands_rewrites_them_in_the_new_language(api: FakeBotApi) -> None:
+    from agent_team_backend.channels.telegram import bot_commands
+
+    menu: list[dict] = []
+
+    def set_commands(params: dict) -> bool:
+        menu[:] = [dict(c) for c in params["commands"]]
+        return True
+
+    api.handlers["getMyCommands"] = lambda params: [dict(c) for c in menu]
+    api.handlers["setMyCommands"] = set_commands
+    lang = ["zh-TW"]
+    ad = _adapter(api)
+    ad.command_language = lambda: lang[0]
+
+    async def emit(msg: InboundMessage) -> None:
+        pass
+
+    await ad.start(emit)
+    try:
+        await _until(lambda: api.calls_of("getUpdates"))
+        assert menu == bot_commands("zh-TW")
+        lang[0] = "en-US"
+        await ad.refresh_commands()
+        assert menu == bot_commands("en-US")
+    finally:
+        await ad.stop()
+
+
+async def test_refreshing_the_commands_before_connecting_writes_nothing(api: FakeBotApi) -> None:
+    ad = _adapter(api)
+    ad.command_language = lambda: "en-US"
+    await ad.refresh_commands()
+    assert api.calls_of("getMyCommands") == [] and api.calls_of("setMyCommands") == []
+
+
 async def test_every_language_describes_every_command() -> None:
     from agent_team_backend.channels.telegram import BOT_COMMANDS, bot_commands
     from agent_team_backend.prompt_skills import LANGUAGES

@@ -10671,6 +10671,12 @@
       "no-cap": "No limit",
       "save-failed": "Could not save the setting"
     },
+    "chatLanguage": {
+      "title": "Chat message language",
+      "desc": "Language of the messages, buttons and menus bots send in chats.",
+      "same-as-app": "Same as App ({language})",
+      "save-failed": "Could not save the setting"
+    },
     "nav": "Channels",
     "platform": {
       "telegram": "Telegram",

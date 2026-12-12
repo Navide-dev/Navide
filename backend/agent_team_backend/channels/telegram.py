@@ -558,6 +558,12 @@ class TelegramAdapter:
         except Exception as exc:  # noqa: BLE001
             log.info("telegram: updating the bot's commands failed: %s", exc)
 
+    async def refresh_commands(self) -> None:
+        """Reword ours in the "/" menu now (the chat language changed); before connecting, the
+        connect itself writes them."""
+        if self.status.connected:
+            await self._add_commands()
+
     async def _navide_language(self) -> str:
         """The Navide language from ``command_language``; "" (zh-TW) when unset or unreadable."""
         if self.command_language is None:
