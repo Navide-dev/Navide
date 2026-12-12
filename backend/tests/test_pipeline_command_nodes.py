@@ -670,7 +670,7 @@ def test_a_running_command_is_on_record_until_it_ends(tmp_path, monkeypatch) -> 
 
     during, result = asyncio.run(main())
     assert result["exit_code"] == 0
-    assert len(during) == 1 and during[0]["pid"] > 0 and during[0]["created"] > 0
+    assert len(during) == 1 and during[0]["pid"] > 0 and during[0]["created"] > 0 and during[0]["boot"] > 0
     assert json.loads(record.read_text()) == []
 
 
@@ -696,19 +696,44 @@ async def test_a_group_whose_id_was_handed_on_is_not_killed_after_the_command(tm
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+@pytest.mark.parametrize("recorded", ["another boot", "no boot"])
+def test_groups_recorded_before_a_restart_of_the_machine_are_left_alone(tmp_path, monkeypatch, recorded) -> None:
+    # After a reboot the ids are other processes'; with its leader gone, the
+    # start time has nothing to be compared to.
+    import psutil
+    import subprocess
+
+    record = tmp_path / "groups.json"
+    monkeypatch.setattr(pc, "groups_file", lambda: record)
+    other = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    try:
+        entry = {"pid": other.pid, "created": psutil.Process(other.pid).create_time()}
+        if recorded == "another boot":
+            entry["boot"] = psutil.boot_time() - 86_400
+        record.write_text(json.dumps([entry]))
+        assert pc.end_orphans() == 0
+        assert other.poll() is None
+        assert json.loads(record.read_text()) == []
+    finally:
+        other.kill()
+        other.wait()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
 def test_the_next_backend_ends_what_the_last_one_left_running(tmp_path, monkeypatch) -> None:
     import psutil
     import subprocess
 
+    boot = psutil.boot_time()
     record = tmp_path / "groups.json"
     monkeypatch.setattr(pc, "groups_file", lambda: record)
     left = subprocess.Popen(["sleep", "30"], start_new_session=True)
     other = subprocess.Popen(["sleep", "30"], start_new_session=True)
     try:
         record.write_text(json.dumps([
-            {"pid": left.pid, "created": psutil.Process(left.pid).create_time()},
+            {"pid": left.pid, "created": psutil.Process(left.pid).create_time(), "boot": boot},
             # Its pid was handed on: another process's now, left alone.
-            {"pid": other.pid, "created": psutil.Process(other.pid).create_time() - 100},
+            {"pid": other.pid, "created": psutil.Process(other.pid).create_time() - 100, "boot": boot},
         ]))
         assert pc.end_orphans() == 1
         assert left.wait(timeout=5) is not None

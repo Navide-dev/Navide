@@ -151,9 +151,10 @@ reaches (other paths, the network, `ssh`) — that is the feature. A process tha
 moves itself to a session of its own (`setsid`, a daemon) leaves the group and
 can outlive the run. A command's group outlives a backend that is killed or
 crashes; on macOS and Linux the groups of running commands are recorded in
-the app data folder (`pipeline-command-groups.json`, pid and start time) and
-the next backend ends them at startup (`end_orphans`), skipping a group whose
-leader is a different process now. On Windows nothing ends them. The approval
+the app data folder (`pipeline-command-groups.json`, pid, start time and
+the machine's boot time) and the next backend ends them at startup
+(`end_orphans`), skipping a group whose leader is a different process now and
+every one recorded before the machine restarted. On Windows nothing ends them. The approval
 binds the text of the line and the content (SHA-256) of each file the line
 names (`command_scripts.script_lock`: split at the shell's operators, `~`
 expanded, relative from the folder its `cd`s lead to, regular files under

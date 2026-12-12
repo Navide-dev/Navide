@@ -403,6 +403,16 @@ def _created(pid: int) -> float:
         return 0.0
 
 
+def _boot_time() -> float:
+    import psutil
+
+    return float(psutil.boot_time())
+
+
+#: How far the boot time of the same boot may move (the system clock was set).
+_BOOT_SLACK_S = 60.0
+
+
 def _still_its_group(pid: int, created: Any) -> bool:
     """Whether group ``pid`` is still the one a command that started at
     ``created`` leads: not when its pid was handed on to another process. With
@@ -421,7 +431,7 @@ def _note_group(pid: int, created: float | None) -> None:
     with _groups_lock:
         groups = [g for g in _groups() if g["pid"] != pid]
         if created is not None:
-            groups.append({"pid": pid, "created": created})
+            groups.append({"pid": pid, "created": created, "boot": _boot_time()})
         _write_groups(groups)
 
 
@@ -430,13 +440,16 @@ def end_orphans() -> int:
     left running (it was killed or crashed). A group whose leader is alive but
     is not the process recorded (its pid was handed on) is left alone; one
     whose leader is gone cannot have been handed on while its members live.
+    After a restart of the machine no recorded id means anything: none is ended.
     Returns how many groups were ended."""
     if osplat.platform_id == "win32":
         return 0
     ended = 0
     with _groups_lock:
         for group in _groups():
-            pid = group["pid"]
+            pid, booted = group["pid"], group.get("boot")
+            if not isinstance(booted, (int, float)) or abs(_boot_time() - booted) > _BOOT_SLACK_S:
+                continue
             if not _still_its_group(pid, group.get("created")):
                 continue
             try:
