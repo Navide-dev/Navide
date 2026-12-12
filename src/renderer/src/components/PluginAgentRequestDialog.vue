@@ -447,7 +447,8 @@ watch(() => props.backend.status.value, (status) => { if (status === 'connected'
             data-testid="plugin-request-approve"
             @click="decide(true)"
           >
-            {{ busy ? $t('plugin-request.applying') : $t(current.kind === 'plugin-clear-secrets' ? 'settings.extensions.marketplace.uninstallSecretsDelete' : 'plugin-request.approve') }}
+            <template v-if="busy"><span class="ext-busy-spinner" aria-hidden="true"></span>{{ $t('plugin-request.applying') }}</template>
+            <template v-else>{{ $t(current.kind === 'plugin-clear-secrets' ? 'settings.extensions.marketplace.uninstallSecretsDelete' : 'plugin-request.approve') }}</template>
           </button>
         </template>
       </footer>
@@ -522,6 +523,24 @@ h1 { margin: 6px 0 0; color: var(--text-bright); font-size: 20px; overflow-wrap:
 .pr-btn:hover:not(:disabled) { background: var(--bg-hover-strong); border-color: var(--border-strong); }
 .pr-btn.primary:hover:not(:disabled) { background: var(--accent-focus); border-color: var(--accent-focus); }
 .pr-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ext-busy-spinner {
+  width: 11px;
+  height: 11px;
+  border: 1.6px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ext-busy-spin 0.8s linear infinite;
+}
+@keyframes ext-busy-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ext-busy-spinner {
+    animation: none;
+    border-right-color: currentColor;
+    opacity: 0.6;
+  }
+}
 @media (max-width: 620px) {
   .pr-page { padding: 14px; }
   .pr-dialog { width: calc(100vw - 28px); }
