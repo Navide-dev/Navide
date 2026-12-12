@@ -4860,7 +4860,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong>（新綁定預選）：只回覆從聊天送來的訊息，你在電腦上打的字一律不送。",
             "minimal": "<strong>{minimal}</strong>：再加上每一回合的結果與確認提示。",
-            "standard": "<strong>{standard}</strong>：再加上本機指令的通知、進度與子代理摘要。",
+            "standard": "<strong>{standard}</strong>：再加上本機指令的通知、進度與子分格的完整結果。",
             "full": "<strong>{full}</strong>：全部都送。"
           },
           "p3": "同一個分格以前綁過同一個聊天時，沿用上次的等級。遮蔽只會遮掉這個 bot 自己的憑證，其他內容照原樣送出——對話框也會這樣寫。綁定之後標題列會出現一個顯示等級的 chip，點開可以改等級、看子分格。由它開出的子分格會在同一個聊天底下自動開子主題；分格換到別的聊天，子主題一起搬過去。",
@@ -10885,7 +10885,7 @@
       "verbosity-full": "完整",
       "verbosity-replies-hint": "只回覆聊天室傳來的訊息，本機的任何內容都不會送出",
       "verbosity-minimal-hint": "另外送出每一回合的結果與確認提示，包括你在本機下的指令",
-      "verbosity-standard-hint": "另外通知你在本機下了指令，並附上進度與子代理摘要",
+      "verbosity-standard-hint": "另外通知你在本機下了指令，並附上進度與子分格的完整結果",
       "verbosity-full-hint": "全部送到聊天室：你在本機打的內容、每次結果與委派內容",
       "redact-note": "鏡像內容原樣送出：遮蔽只涵蓋這個頻道自己的機器人憑證，指令或結果中的 API 金鑰等其他機密不會被遮蔽。",
       "children": "子代理",

@@ -4860,7 +4860,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong> (bei einer neuen Bindung vorausgewählt): beantwortet nur Nachrichten aus dem Chat; nichts, was Sie am Computer tippen, wird gesendet.",
             "minimal": "<strong>{minimal}</strong>: zusätzlich das Ergebnis jeder Runde und Bestätigungsabfragen.",
-            "standard": "<strong>{standard}</strong>: außerdem Hinweise zu lokalen Befehlen, Fortschritt und Zusammenfassungen von Sub-Agents.",
+            "standard": "<strong>{standard}</strong>: außerdem Hinweise zu lokalen Befehlen, Fortschritt und die vollständigen Ergebnisse von Unterbereichen.",
             "full": "<strong>{full}</strong>: sendet alles."
           },
           "p3": "Ein Bereich, der schon einmal an denselben Chat gebunden war, übernimmt seine letzte Stufe. Die Schwärzung maskiert nur die eigenen Anmeldeinformationen dieses Bots; alles andere wird unverändert gesendet, und der Dialog weist darauf hin. Nach dem Binden zeigt die Kopfzeile einen Chip mit der Stufe, dessen Menü die Stufe ändert und untergeordnete Bereiche auflistet. Untergeordnete Bereiche, die er öffnet, erhalten automatisch ein eigenes Thema im selben Chat, und wird der Bereich in einen anderen Chat verschoben, ziehen seine untergeordneten Themen mit.",
@@ -10885,7 +10885,7 @@
       "verbosity-full": "Vollständig",
       "verbosity-replies-hint": "Nur Antworten auf Nachrichten, die aus dem Chat gesendet wurden. Nichts, was Sie auf diesem Computer tun, wird gesendet.",
       "verbosity-minimal-hint": "Sendet außerdem das Ergebnis jeder Runde und Bestätigungsabfragen, auch für Runden, die Sie auf diesem Computer starten",
-      "verbosity-standard-hint": "Meldet außerdem, wenn Sie lokal tippen, sowie Fortschritt und Zusammenfassungen von Sub-Agents",
+      "verbosity-standard-hint": "Meldet außerdem, wenn Sie lokal tippen, sowie Fortschritt und die vollständigen Ergebnisse von Unterbereichen",
       "verbosity-full-hint": "Sendet alles an den Chat: was Sie auf diesem Computer eingeben, jedes Ergebnis und jeden Delegationstext",
       "redact-note": "Gespiegelter Text wird unverändert gesendet: Die Schwärzung maskiert nur die eigenen Bot-Anmeldeinformationen dieses Kanals, nicht API-Schlüssel oder andere Geheimnisse in Prompts oder Ergebnissen.",
       "children": "Sub-Agents",

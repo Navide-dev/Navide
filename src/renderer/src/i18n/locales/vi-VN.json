@@ -4860,7 +4860,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong> (chọn sẵn khi gắn mới): chỉ trả lời tin nhắn gửi từ cuộc chat; không gửi bất cứ gì bạn gõ trên máy tính.",
             "minimal": "<strong>{minimal}</strong>: thêm kết quả của mỗi lượt và các yêu cầu xác nhận.",
-            "standard": "<strong>{standard}</strong>: thêm cả thông báo về lệnh cục bộ, tiến độ và tóm tắt của sub-agent.",
+            "standard": "<strong>{standard}</strong>: thêm cả thông báo về lệnh cục bộ, tiến độ và toàn bộ kết quả của khung con.",
             "full": "<strong>{full}</strong>: gửi tất cả."
           },
           "p3": "Pane từng được gắn với cùng cuộc chat sẽ dùng lại mức trước đó. Việc che chỉ ẩn thông tin xác thực của chính bot này; mọi thứ khác được gửi nguyên văn, và hộp thoại có nói rõ điều đó. Sau khi gắn, phần đầu pane hiện một nhãn ghi mức, menu của nhãn này đổi mức và liệt kê các pane con. Các pane con nó mở sẽ tự có chủ đề riêng trong cùng cuộc chat, và khi chuyển pane sang cuộc chat khác, các chủ đề con cũng đi theo.",
@@ -10885,7 +10885,7 @@
       "verbosity-full": "Đầy đủ",
       "verbosity-replies-hint": "Chỉ các câu trả lời cho tin nhắn gửi từ cuộc trò chuyện. Không gửi gì về những việc bạn làm trên máy này.",
       "verbosity-minimal-hint": "Gửi thêm kết quả của mỗi lượt và các lời nhắc xác nhận, kể cả lượt bạn bắt đầu trên máy này",
-      "verbosity-standard-hint": "Báo thêm khi bạn gõ tại máy, cùng tiến độ và tóm tắt sub-agent",
+      "verbosity-standard-hint": "Báo thêm khi bạn gõ tại máy, cùng tiến độ và toàn bộ kết quả của khung con",
       "verbosity-full-hint": "Gửi mọi thứ vào cuộc trò chuyện: những gì bạn gõ trên máy này, mọi kết quả và nội dung giao việc",
       "redact-note": "Văn bản phản chiếu được gửi nguyên trạng: việc che chỉ che thông tin xác thực bot của chính kênh này, không che khóa API hay bí mật khác trong prompt hoặc kết quả.",
       "children": "Sub-agent",

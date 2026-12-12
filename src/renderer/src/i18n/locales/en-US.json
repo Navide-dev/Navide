@@ -4860,7 +4860,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong> (preselected for a new binding): only answers messages sent from the chat; nothing you type at the computer is sent.",
             "minimal": "<strong>{minimal}</strong>: adds each turn's result and confirmation prompts.",
-            "standard": "<strong>{standard}</strong>: also adds notices of local commands, progress and subagent summaries.",
+            "standard": "<strong>{standard}</strong>: also adds notices of local commands, progress and the full results of child panes.",
             "full": "<strong>{full}</strong>: sends everything."
           },
           "p3": "A pane that was bound to the same chat before reuses its last level. Redaction only masks this bot's own credentials; everything else is sent as is, and the dialog says so. Once bound, the header shows a chip with the level, whose menu changes the level and lists child panes. Child panes it opens get their own topic under the same chat automatically, and moving the pane to another chat moves its child topics with it.",
@@ -10885,7 +10885,7 @@
       "verbosity-full": "Full",
       "verbosity-replies-hint": "Only answers to messages sent from the chat. Nothing you do on this machine is sent.",
       "verbosity-minimal-hint": "Also sends every turn's result and confirmation prompts, including turns you start on this machine",
-      "verbosity-standard-hint": "Also says when you type locally, plus progress and sub-agent summaries",
+      "verbosity-standard-hint": "Also says when you type locally, plus progress and the full results of child panes",
       "verbosity-full-hint": "Sends everything to the chat: what you type on this machine, every result and delegation text",
       "redact-note": "Mirrored text is sent as is: redaction only masks this channel's own bot credentials, not API keys or other secrets in prompts or results.",
       "children": "Sub-agents",

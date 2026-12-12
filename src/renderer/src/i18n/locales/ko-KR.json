@@ -4860,7 +4860,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong>(새 연결의 기본 선택): 채팅에서 보낸 메시지에만 답하며, 컴퓨터에서 입력한 내용은 보내지 않아요.",
             "minimal": "<strong>{minimal}</strong>: 각 턴의 결과와 확인 프롬프트를 추가해요.",
-            "standard": "<strong>{standard}</strong>: 로컬 명령 알림, 진행 상황, 하위 agent 요약도 추가해요.",
+            "standard": "<strong>{standard}</strong>: 로컬 명령 알림, 진행 상황, 하위 pane의 전체 결과도 추가해요.",
             "full": "<strong>{full}</strong>: 모든 것을 보내요."
           },
           "p3": "전에 같은 채팅에 연결됐던 pane은 마지막 수준을 다시 사용해요. 가림 처리는 이 bot 자체의 자격 증명만 가리며, 나머지는 그대로 보내고 대화 상자에도 그렇게 적혀 있어요. 연결되면 헤더에 수준이 표시된 칩이 생기고, 그 메뉴에서 수준을 바꾸고 하위 pane을 볼 수 있어요. 그 pane이 연 하위 pane은 같은 채팅 아래에 자동으로 자체 주제를 갖고, pane을 다른 채팅으로 옮기면 하위 주제도 함께 옮겨져요.",
@@ -10885,7 +10885,7 @@
       "verbosity-full": "전체",
       "verbosity-replies-hint": "채팅에서 보낸 메시지에 대한 답변만 보내요. 이 컴퓨터에서 하는 작업은 보내지 않아요.",
       "verbosity-minimal-hint": "이 컴퓨터에서 시작한 턴을 포함해 모든 턴의 결과와 확인 프롬프트도 보내요",
-      "verbosity-standard-hint": "로컬에서 입력할 때 알리고, 진행 상황과 하위 agent 요약도 보내요",
+      "verbosity-standard-hint": "로컬에서 입력할 때 알리고, 진행 상황과 하위 pane의 전체 결과도 보내요",
       "verbosity-full-hint": "이 컴퓨터에서 입력한 내용, 모든 결과와 위임 텍스트까지 전부 채팅으로 보내요",
       "redact-note": "미러링된 텍스트는 그대로 전송돼요. 가리기는 이 채널 bot의 자격 증명만 숨기며, 프롬프트나 결과에 있는 API 키 등 다른 비밀 정보는 숨기지 않아요.",
       "children": "하위 agent",

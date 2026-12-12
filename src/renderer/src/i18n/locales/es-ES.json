@@ -4860,7 +4860,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong> (preseleccionado en una vinculación nueva): solo responde a los mensajes enviados desde el chat; no se envía nada de lo que escribes en el ordenador.",
             "minimal": "<strong>{minimal}</strong>: añade el resultado de cada turno y las solicitudes de confirmación.",
-            "standard": "<strong>{standard}</strong>: añade también avisos de comandos locales, progreso y resúmenes de subagentes.",
+            "standard": "<strong>{standard}</strong>: añade también avisos de comandos locales, progreso y los resultados completos de los subpanes.",
             "full": "<strong>{full}</strong>: lo envía todo."
           },
           "p3": "Un pane que ya estuvo vinculado al mismo chat reutiliza su último nivel. La censura solo oculta las credenciales propias de este bot; todo lo demás se envía tal cual, y el diálogo lo advierte. Una vez vinculado, la cabecera muestra un chip con el nivel, cuyo menú cambia el nivel y lista los panes hijos. Los panes hijos que abre reciben automáticamente su propio tema dentro del mismo chat, y al mover el pane a otro chat sus temas hijos se mueven con él.",
@@ -10885,7 +10885,7 @@
       "verbosity-full": "Completo",
       "verbosity-replies-hint": "Solo responde a los mensajes enviados desde el chat. No se envía nada de lo que hagas en este equipo.",
       "verbosity-minimal-hint": "Envía también el resultado de cada turno y las solicitudes de confirmación, incluidos los turnos que inicies en este equipo",
-      "verbosity-standard-hint": "Indica también cuándo escribes en local, además del progreso y los resúmenes de subagentes",
+      "verbosity-standard-hint": "Indica también cuándo escribes en local, además del progreso y los resultados completos de los subpanes",
       "verbosity-full-hint": "Lo envía todo al chat: lo que escribes en este equipo, cada resultado y el texto de las delegaciones",
       "redact-note": "El texto reflejado se envía tal cual: la censura solo oculta las credenciales propias del bot de este canal, no las claves de API ni otros secretos de los prompts o los resultados.",
       "children": "Subagentes",
