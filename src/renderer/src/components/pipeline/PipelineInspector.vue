@@ -1189,6 +1189,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
 
 .pi-decision {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   padding: var(--space-3);
   border-radius: var(--radius-md);
@@ -1196,7 +1197,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
   background: var(--attention-subtle);
 }
 .pi-decision h3 { margin: 0; font-size: var(--font-sm); color: var(--attention-fg); }
-.pi-decision p { margin: 0; font-size: var(--font-xs); color: var(--text-primary); }
+.pi-decision p { margin: 0; font-size: var(--font-xs); color: var(--text-primary); overflow-wrap: anywhere; }
 
 .pi-live {
   flex: 1;
@@ -1246,7 +1247,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
   padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--border-muted);
 }
-.pi-row { display: flex; gap: var(--space-2); }
+.pi-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .pi-spacer { flex: 1; }
 .pi-btn {
   height: var(--control-h-sm);

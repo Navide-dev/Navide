@@ -797,9 +797,16 @@ describe('PipelineInspector', () => {
     expect(w.get('[data-field="command-review"]').text()).toBe(line)
     // Wrapped, however long a word is: what is off the side is not seen.
     expect(w.get('[data-field="command-review"]').classes()).toContain('pi-review')
-    const css = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/pipeline/PipelineInspector.vue'), 'utf8').match(/\.pi \.pi-review \{([^}]*)\}/)?.[1]
+    const source = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/pipeline/PipelineInspector.vue'), 'utf8')
+    const css = source.match(/\.pi \.pi-review \{([^}]*)\}/)?.[1]
     expect(css).toContain('white-space: pre-wrap')
     expect(css).toContain('overflow-wrap: anywhere')
+    // Two buttons and the count do not fit one row: they wrap, and no long
+    // word widens the section past the panel (measured in a browser).
+    const rule = (name: string): string | undefined => source.match(new RegExp(`\\n\\.${name} \\{([^}]*)\\}`))?.[1]
+    expect(rule('pi-row')).toContain('flex-wrap: wrap')
+    expect(rule('pi-decision')).toContain('grid-template-columns: minmax(0, 1fr)')
+    expect(rule('pi-decision p')).toContain('overflow-wrap: anywhere')
     expect(w.get('[data-field="command-length"]').text()).toBe(i18n.global.t('pipelineEditor.inspector.command-length', { n: [...line].length }))
     expect(w.get('[data-field="command-length"]').text()).toContain(String([...line].length))
   })
