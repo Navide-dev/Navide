@@ -7687,7 +7687,7 @@ button.icon-btn.muted:hover {
 }
 .agent-item.expanded.manager {
   --agent-card-border: var(--attention-muted);
-  --agent-card-bar: linear-gradient(var(--attention-emphasis), var(--attention-emphasis));
+  --agent-card-bar: linear-gradient(var(--commander-accent), var(--commander-accent));
 }
 /* The open card: a quiet frame with the brand stripe down its left edge. The
    stripe is a background layer rather than ::before, which the group rail
