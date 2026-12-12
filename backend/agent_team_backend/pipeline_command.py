@@ -403,16 +403,25 @@ def _created(pid: int) -> float:
         return 0.0
 
 
-def _note_group(pid: int, add: bool) -> None:
+def _still_its_group(pid: int, created: Any) -> bool:
+    """Whether group ``pid`` is still the one a command that started at
+    ``created`` leads: not when its pid was handed on to another process. With
+    its leader gone it is: the id cannot be handed on while members live."""
+    now = _created(pid)
+    return not now or (isinstance(created, (int, float)) and abs(now - created) <= 1.0)
+
+
+def _note_group(pid: int, created: float | None) -> None:
     """Keep the process groups of the running commands on disk (POSIX), so a
     backend that starts after this one was killed can end them (end_orphans):
-    a command runs in a session of its own and outlives its backend."""
+    a command runs in a session of its own and outlives its backend.
+    ``created`` is when it started (_created), None once it ended."""
     if osplat.platform_id == "win32":
         return
     with _groups_lock:
         groups = [g for g in _groups() if g["pid"] != pid]
-        if add:
-            groups.append({"pid": pid, "created": _created(pid)})
+        if created is not None:
+            groups.append({"pid": pid, "created": created})
         _write_groups(groups)
 
 
@@ -427,9 +436,8 @@ def end_orphans() -> int:
     ended = 0
     with _groups_lock:
         for group in _groups():
-            pid, created = group["pid"], group.get("created")
-            now = _created(pid)
-            if now and (not isinstance(created, (int, float)) or abs(now - created) > 1.0):
+            pid = group["pid"]
+            if not _still_its_group(pid, group.get("created")):
                 continue
             try:
                 os.killpg(pid, signal.SIGKILL)
@@ -504,18 +512,28 @@ async def run(command: str, folder: str, timeout_s: float) -> dict[str, Any]:
     return work.result()
 
 
+def _end_group(pid: int, created: float) -> None:
+    """Kill what is left of a command's process group (POSIX), unless its id,
+    the shell's pid, is another process's by now. Windows has no group to ask:
+    what a shell that exited by itself left running stays there."""
+    if osplat.platform_id != "win32" and _still_its_group(pid, created):
+        process_tree.end_contained(pid)
+
+
 async def _run_until(stop: asyncio.Event, command: str, folder: str, timeout_s: float) -> dict[str, Any]:
     started = time.monotonic()
     process = await _spawn(command, folder)
     job = None
+    created = 0.0
     out, err = _Tail(STDOUT_TAIL_BYTES), _Tail(STDERR_TAIL_BYTES)
     readers: list[asyncio.Future[None]] = []
     timed_out = False
     # Nothing is awaited between the process being there and this try.
     try:
         job = process_tree.start_own_group(process.pid)
+        created = _created(process.pid)
         readers = [asyncio.ensure_future(out.read(process.stdout)), asyncio.ensure_future(err.read(process.stderr))]
-        await asyncio.to_thread(_note_group, process.pid, True)
+        await asyncio.to_thread(_note_group, process.pid, created)
         # The process itself: ``process.wait()`` on asyncio's own loop also
         # waits for its pipes to close, which a child it left behind puts off.
         deadline = time.monotonic() + timeout_s
@@ -523,11 +541,9 @@ async def _run_until(stop: asyncio.Event, command: str, folder: str, timeout_s: 
             await asyncio.sleep(0.02)
             timed_out = process.returncode is None and time.monotonic() >= deadline
         if process.returncode is not None:
-            # At once, while the group's id (the shell's pid) cannot be another
-            # process's yet: a child the shell left behind ends here, not after
-            # the linger below, by when that pid may have been handed on.
-            if osplat.platform_id != "win32":
-                process_tree.end_contained(process.pid)
+            # At once: a child the shell left behind ends here, not after the
+            # linger below, by when the group's id may have been handed on.
+            _end_group(process.pid, created)
             await asyncio.wait(readers, timeout=LINGER_S)
     finally:
         # However it ended (its own exit, a timeout, the run aborted, the
@@ -535,14 +551,11 @@ async def _run_until(stop: asyncio.Event, command: str, folder: str, timeout_s: 
         if process.returncode is None:
             ended, job = job, None
             await _kill_tree_and_reap(process, ended)
-        # By the group id, which is the shell's pid and outlives the shell.
-        # Windows has no group to ask: there the kill above is all, and what a
-        # shell that exited by itself left running stays.
-        if osplat.platform_id != "win32":
-            process_tree.end_contained(process.pid)
+        # The group outlives the shell that led it.
+        _end_group(process.pid, created)
         if job is not None:
             process_tree.release_contained(process.pid, job)
-        await asyncio.to_thread(_note_group, process.pid, False)
+        await asyncio.to_thread(_note_group, process.pid, None)
         # Past this only a process that left the group can hold the pipes.
         if readers:
             try:

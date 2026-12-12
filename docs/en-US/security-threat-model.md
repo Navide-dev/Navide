@@ -131,7 +131,8 @@ controls stand in for the ones a pane would have:
   object here: the process tree is read and killed while the shell still
   runs, and what a shell that already exited left behind stays. The group is
   killed as soon as the shell exits, before its output is drained, while the
-  group's id (the shell's pid) cannot yet be another process's.
+  group's id (the shell's pid) cannot yet be another process's; it is killed
+  again at the end only if that id is not another process's by then.
 - **The line stays out of the logs.** The run's log names the step and a
   shortened reason, the backend's log a digest: an argument can be a secret.
   The exception is a line terminal command protection refuses, or lets

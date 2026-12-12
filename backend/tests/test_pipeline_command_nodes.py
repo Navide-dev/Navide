@@ -675,6 +675,27 @@ def test_a_running_command_is_on_record_until_it_ends(tmp_path, monkeypatch) -> 
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+@pytest.mark.asyncio
+async def test_a_group_whose_id_was_handed_on_is_not_killed_after_the_command(tmp_path, monkeypatch) -> None:
+    # Between the shell's exit and the clean-up the pid can become another
+    # process's: the group of that id is then not this command's any more.
+    monkeypatch.setattr(pc, "groups_file", lambda: tmp_path / "groups.json")
+    killed: list[int] = []
+    monkeypatch.setattr(pc.process_tree, "end_contained", lambda pid, job=None: killed.append(pid))
+    real, seen = pc._created, []
+
+    def handed_on(pid: int) -> float:
+        seen.append(pid)
+        return real(pid) if len(seen) == 1 else time.time() + 100  # started, then someone else's
+
+    monkeypatch.setattr(pc, "_created", handed_on)
+    result = await pc.run("exit 0", str(tmp_path), 10)
+    assert result["exit_code"] == 0
+    assert len(seen) > 1, "the id was not looked at again before the kill"
+    assert killed == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
 def test_the_next_backend_ends_what_the_last_one_left_running(tmp_path, monkeypatch) -> None:
     import psutil
     import subprocess
