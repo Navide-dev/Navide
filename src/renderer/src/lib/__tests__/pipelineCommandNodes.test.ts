@@ -253,6 +253,19 @@ describe('what a command finished is kept', () => {
     expect(reach(t.dag, 0)).toBe('c2')
   })
 
+  it('Rerun from Here runs a command before it that has no output of this pipeline', async () => {
+    const t = dagFor(line('cmd', 'publish'))
+    // Pipeline A ran "cmd"; then B, whose own "cmd" failed.
+    await t.dag.begin('A', t.stages)
+    finish(t.dag, 'cmd')
+    await t.dag.begin('B', t.stages)
+    t.dag.adoptOutputs({}) // what pipeline.start answers for B
+    t.dag.callStarted('cmd')
+    t.dag.callFinished('cmd', { status: 'failed', error: 'exit 1' })
+    await t.dag.begin('B', t.stages, { fromNodeId: 'publish' })
+    expect(reach(t.dag, 0)).toBe('cmd')
+  })
+
   it('reports its output, for another window to reuse', async () => {
     const sent: Array<Record<string, unknown>> = []
     const dag = usePipelineDag({

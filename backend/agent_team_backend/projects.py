@@ -305,7 +305,11 @@ class Project:
     node_gate: dict[str, Any] = field(default_factory=dict)
     # Last output summary per graph node, kept ACROSS runs so a pinned node
     # can hand its frozen output to downstream nodes ({{prev.summary}}).
+    # Those of `pipeline_id` only: node ids repeat between pipelines ("cmd"),
+    # so another pipeline's wait in `other_outputs` (pipeline id -> outputs)
+    # until it runs here again.
     node_outputs: dict[str, Any] = field(default_factory=dict)
+    other_outputs: dict[str, Any] = field(default_factory=dict)
     # Sub-pipeline calls: one frame per parent run suspended at a subpipeline
     # node while its child runs here (innermost last). A frame holds the
     # parent's run fields (RUN_FIELDS) as they were when it suspended, plus
@@ -676,7 +680,12 @@ class ProjectStore:
             _refuse_live_run(project, "start a pipeline run")
             project.task_description = task_description
             project.total_stages = total_stages
-            if pipeline_id:
+            if pipeline_id and pipeline_id != project.pipeline_id:
+                if child_of:
+                    # With what was reported after the parent's run was saved.
+                    project.run_stack[-1]["run"]["node_outputs"] = copy.deepcopy(project.node_outputs)
+                project.other_outputs[project.pipeline_id] = project.node_outputs
+                project.node_outputs = copy.deepcopy(project.other_outputs.get(pipeline_id, {}))
                 project.pipeline_id = pipeline_id
             project.state = "running"
             project.current_stage_index = -1  # spawn_stage will bump to 0

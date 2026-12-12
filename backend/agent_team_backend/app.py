@@ -4962,6 +4962,7 @@ def _project_payload(project) -> dict[str, Any]:
     # "runs/20260528-020041-task". Empty string for projects with no active run.
     run_dir = log_file_name.rsplit("/", 1)[0] if "/" in log_file_name else ""
     project_dict = asdict(project)
+    project_dict.pop("other_outputs", None)  # the store's own; no window reads it
     return {
         "project": project_dict,
         "paths": {
