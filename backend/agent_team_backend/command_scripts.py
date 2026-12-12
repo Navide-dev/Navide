@@ -78,6 +78,7 @@ _WRAPPER_OPTIONS = {
     ),
     "nice": ("n", "", ("--adjustment",), ()),
     "exec": ("a", "", (), ()),
+    "xargs": ("adEIJLnPRSs", "", ("--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-procs"), ()),
 }
 
 #: env -S 'sh x.sh': a line of its own in one word.
@@ -243,6 +244,38 @@ def _moves(words: list[str]) -> bool:
     return False
 
 
+def _command_at(words: list[str], at: int, wrapper: str = "") -> int:
+    """Where the command is from ``at`` on, past _WRAPPERS and their options."""
+    while at < len(words):
+        if _base(words[at]) in _WRAPPERS:
+            wrapper = _base(words[at])
+        elif wrapper and words[at].startswith("-"):
+            at += _wrapper_option(wrapper, words[at])[1]
+        elif not _ASSIGNMENT_RE.match(words[at]):
+            break
+        at += 1
+    return at
+
+
+def _runs_what_it_finds(words: list[str]) -> bool:
+    """Whether the name of a command is filled in: by find (-exec sudo {}), or
+    by xargs with what stands for a name it reads (-I F ./F.sh)."""
+    finds = "find" in map(_base, words)
+    for at, word in enumerate(words):
+        marks = ["{}"] if finds and word in _FIND_RUNS else []
+        command = _command_at(words, at + 1, "xargs" if _base(word) == "xargs" else "")
+        if _base(word) == "xargs":
+            options = words[at + 1 : command]
+            for option, after in zip(options, [*options[1:], ""]):
+                if given := re.match(r"-[0oprtx]*[IJ](.*)", option):
+                    marks.append(given[1] or after)
+                elif given := re.match(r"(?:-[0oprtx]*i|--replace=?)(.*)", option):
+                    marks.append(given[1] or "{}")
+        if any(mark and mark in name for mark in marks for name in words[command : command + 1]):
+            return True
+    return False
+
+
 def _reads_scripts(name: str) -> bool:
     """A shell or an interpreter that runs what it is fed."""
     return any(n.fullmatch(name) for n, _ in _INTERPRETERS) and not re.fullmatch(_NO_STDIN, name, re.I)
@@ -303,6 +336,8 @@ class _Reader:
         self.before = ""
         #: Every segment of this && chain so far was a cd that is taken.
         self.certain = True
+        #: In a function's definition: the { open in it. Else None.
+        self.body: int | None = None
 
     def follow(self, command: str) -> None:
         words: list[str] = []
@@ -328,6 +363,8 @@ class _Reader:
                 ):
                     self.why.add("expands")  # zsh: sh x(1|2).sh, x.sh(.)
                 self.segment(words, op, read)
+                if token.startswith("()") and op == "(" and words:
+                    self.body = self.body or 0  # f() {
                 words, read = [], []
         self.segment(words, "", read)
 
@@ -350,6 +387,13 @@ class _Reader:
         """One command of the line, ``reads`` if from a file; whether it was a
         ``cd``."""
         at, keyword, moved, asks = 0, False, False, False
+        if words[0] == "function":
+            self.body = self.body or 0
+        defines = self.body is not None
+        if self.body is not None:
+            self.body += words.count("{") - (words[0] == "}")
+            if self.body <= 0:
+                self.body = None
         wrapper = ""
         while at < len(words):
             word = words[at]
@@ -373,6 +417,8 @@ class _Reader:
         name = re.split(r"[/\\]", words[at])[-1] if at < len(words) else ""
         if (name.lower() if _windows() else name) in _CDS:
             self.change(name.lower(), words[at + 1 :], keyword, after)
+            if defines:
+                self.why.add("folder")  # where it leaves depends on its calls
             return True
         rest = words[at + 1 :]
         if (
@@ -383,8 +429,8 @@ class _Reader:
         ):
             self.why.add("inline")
         find = "find" in map(_base, words[at:])
-        if find and any(a in _FIND_RUNS and "{}" in b for a, b in zip(rest, rest[1:])):
-            self.why.add("expands")  # the files it finds are run
+        if _runs_what_it_finds(words[at:]):
+            self.why.add("expands")
         moved = moved or (find and ("-execdir" in rest or "-okdir" in rest))
         here = self.folders
         behind = name not in _SHOWS and _moves(rest)

@@ -189,6 +189,7 @@ def test_code_that_comes_another_way_says_so(ws, command) -> None:
     ("bash -o pipefail qc.py | cat", ["qc.py"]), ("python3 -W ignore qc.py | cat", ["qc.py"]),
     ("command -v node && sh qc.py", ["qc.py"]), ("node --version; python3 -V; bash --version; sh qc.py", ["qc.py"]),
     ("xargs grep node <data.txt; xargs npx eslint <data.txt", ["data.txt"]), ("find . -name x -exec cat {} ';' ; sh qc.py", ["qc.py"]),
+    ("find . -exec sudo cat {} ';' ; xargs -I F cat F <data.txt; xargs -n 5 ls <data.txt", ["data.txt"]),
     ("which sh python3; grep env -C 3 data.txt", ["data.txt"]), ("git add sh qc.py; ls node", ["qc.py"]),
     ("if (sh qc.py); then x=(a b); fi", ["qc.py"]), ("time (sh qc.py)", ["qc.py"]), ("awk '$1 || $2' data.txt", ["data.txt"]),
     ("trap - EXIT; sh qc.py", ["qc.py"]), ("npx eslint -c qc.py", ["qc.py"]), ("npx -y eslint -c qc.py", ["qc.py"]),
@@ -222,7 +223,14 @@ def test_what_only_looks_like_it_is_no_reason(ws, command, names) -> None:
     # An argument, as far as one can tell: what is here stays locked.
     ("sh qc.py cd", ["qc.py"], ["folder"]),
     ("find sub -name y.py -execdir sh y.py ';'", [], ["folder"]),
-    ("sh qc.py; function f { cd sub; }; f; sh qc.py", ["qc.py"], []),
+    # Where a function that goes elsewhere leaves depends on who calls it, and how often.
+    ("function f { cd sub; }; f; f; sh qc.py", ["qc.py"], ["folder"]),
+    ("function f() { cd sub; }; f; f; sh qc.py", ["qc.py"], ["folder"]),
+    ("f() { cd sub; }; f; f; sh qc.py", ["qc.py"], ["folder"]),
+    ("f() { sh qc.py; { true; }; cd sub; }; f; f", ["qc.py"], ["folder"]),
+    # Past the function, a cd is followed again.
+    ("f() { sh qc.py; }; f; cd sub && sh y.py", ["qc.py", "sub/y.py"], []),
+    ("function f { sh qc.py; }; f; cd sub && sh y.py", ["qc.py", "sub/y.py"], []),
     # The redirect is the outer shell's: of this folder.
     ("env -C sub sh y.py <qc.py", ["qc.py"], ["folder"]),
 ])
@@ -232,7 +240,10 @@ def test_a_folder_changed_behind_something_is_followed_or_told(ws, command, name
 
 @posix
 @pytest.mark.parametrize("command", ["sh qc.py; sh ~+/evil.sh", "sh qc.py; sh ~-/evil.sh", "sh qc.py; sh evi(l|m).sh", "sh qc.py; sh evil.sh(.)", "sh qc.py; sh (evil|x).sh", "sh qc.py; sh evil<1-3>.sh",
-                                     "sh qc.py; find . -name evil.sh -exec {} ';'", "sh qc.py; find . -ok ./{} +"])
+                                     "sh qc.py; find . -name evil.sh -exec {} ';'", "sh qc.py; find . -ok ./{} +",
+                                     "sh qc.py; find . -exec sudo -n env -i A=b nice -n 5 {} ';'", "sh qc.py; find . -execdir env {} +",
+                                     "sh qc.py; xargs -I F ./F.sh", "sh qc.py; xargs -n1 -IF env F", "sh qc.py; xargs -0I {} sudo {}",
+                                     "sh qc.py; xargs --replace ./{}", "sh qc.py; xargs -i {}"])
 def test_what_only_some_shells_expand_is_told_too(ws, command) -> None:
     files, why = _locked(command, ws)
     assert files == ["qc.py"] and "expands" in why
