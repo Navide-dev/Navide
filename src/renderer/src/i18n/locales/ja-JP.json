@@ -11468,6 +11468,14 @@
       "command-length": "{n} 文字",
       "command-locked": "あわせてロック：{files}",
       "command-script-changed": "{files} は承認後に変更されました。このコマンドを再承認してください。",
+      "command-unlocked": "ロックされたスクリプトはありません：{why}。この行が実行するスクリプトが変わっても、再確認は求められません。",
+      "command-unlocked-part": "この行が実行するものの一部はロックされていません：{why}。その部分が変わっても、再確認は求められません。",
+      "command-unlocked-none": "ユーザーのファイルを指定していません",
+      "command-unlocked-expands": "変数、コマンド置換、ワイルドカードで実行内容が決まります",
+      "command-unlocked-inline": "実行するコードやモジュールが直接指定されています（-c、-e、-m）",
+      "command-unlocked-large": "4 MB 以上または読み取れないファイルがあります",
+      "command-unlocked-unsplit": "この行をシェルコマンドとして解釈できません",
+      "command-unlocked-folder": "cd の移動先フォルダーを特定できません",
       "command-approve-all": "このパイプラインの未承認コマンドをすべて承認（{n} 件）"
     },
     "lane": {

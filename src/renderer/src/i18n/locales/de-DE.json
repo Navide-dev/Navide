@@ -11468,6 +11468,14 @@
       "command-length": "{n} Zeichen",
       "command-locked": "Ebenfalls gesperrt: {files}",
       "command-script-changed": "{files} wurde seit der Freigabe geändert; gib den Befehl erneut frei.",
+      "command-unlocked": "Kein Skript gesperrt: {why}. Ein Skript, das diese Zeile ausführt, kann sich ohne neue Rückfrage ändern.",
+      "command-unlocked-part": "Nicht alles, was diese Zeile ausführt, ist gesperrt: {why}. Dieser Teil kann sich ohne neue Rückfrage ändern.",
+      "command-unlocked-none": "sie nennt keine deiner Dateien",
+      "command-unlocked-expands": "eine Variable, Befehlsersetzung oder ein Platzhalter bestimmt, was läuft",
+      "command-unlocked-inline": "Code oder ein Modul wird direkt angegeben (-c, -e, -m)",
+      "command-unlocked-large": "eine Datei ist 4 MB oder größer oder nicht lesbar",
+      "command-unlocked-unsplit": "die Zeile lässt sich nicht als Shell-Befehl lesen",
+      "command-unlocked-folder": "der Ordner, in den ein cd führt, ist nicht bestimmbar",
       "command-approve-all": "Alle {n} nicht freigegebenen Befehle freigeben"
     },
     "lane": {

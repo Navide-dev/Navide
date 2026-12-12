@@ -11468,6 +11468,14 @@
       "command-length": "{n} caracteres",
       "command-locked": "Também bloqueado: {files}",
       "command-script-changed": "{files} mudou desde que este comando foi aprovado; aprove-o de novo.",
+      "command-unlocked": "Nenhum script bloqueado: {why}. Um script que esta linha executa pode mudar sem perguntar de novo.",
+      "command-unlocked-part": "Nem tudo que esta linha executa está bloqueado: {why}. Essa parte pode mudar sem perguntar de novo.",
+      "command-unlocked-none": "ela não nomeia nenhum arquivo seu",
+      "command-unlocked-expands": "uma variável, substituição de comando ou curinga decide o que roda",
+      "command-unlocked-inline": "recebe código ou um módulo diretamente (-c, -e, -m)",
+      "command-unlocked-large": "um arquivo tem 4 MB ou mais, ou não pode ser lido",
+      "command-unlocked-unsplit": "a linha não pode ser lida como comando de shell",
+      "command-unlocked-folder": "não dá para saber a que pasta um cd leva",
       "command-approve-all": "Aprovar os {n} comandos não aprovados"
     },
     "lane": {

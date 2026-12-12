@@ -25,6 +25,8 @@ interface Known {
   files: Record<string, string>
   /** Those files changed since it was approved. */
   changed: string[]
+  /** Why approving it does not lock all it runs (REASONS in command_scripts.py). */
+  unlocked: string[]
 }
 /** Per workspace, command and cwd. */
 const known = reactive(new Map<string, Known>())
@@ -58,6 +60,12 @@ export function commandChanged(node: GraphNode): string[] {
   return entryOf(node)?.changed ?? []
 }
 
+/** Why approving `node`'s line does not lock all it runs: keys of
+ *  pipelineEditor.inspector.command-unlocked-*; [] when it does. */
+export function commandUnlocked(node: GraphNode): string[] {
+  return entryOf(node)?.unlocked ?? []
+}
+
 /** Read the approval of every command node in `nodes`, run in
  *  `workspacePath`, from the backend. */
 export async function refreshCommandApprovals(send: Send, nodes: readonly GraphNode[], workspacePath: string): Promise<void> {
@@ -70,12 +78,13 @@ export async function refreshCommandApprovals(send: Send, nodes: readonly GraphN
     const keys = part.map((c) => keyOf(c.command, c.cwd))
     try {
       const resp = await send<{
-        approved?: boolean[]; folders?: string[]; files?: Array<Record<string, string>>; changed?: string[][]
+        approved?: boolean[]; folders?: string[]; files?: Array<Record<string, string>>; changed?: string[][]; unlocked?: string[][]
       }>('pipeline.command.approvals', { workspace_path: workspacePath, commands: part })
-      const { approved, folders, files, changed } = resp.payload ?? {}
+      const { approved, folders, files, changed, unlocked } = resp.payload ?? {}
       if (!resp.ok || !Array.isArray(approved) || !Array.isArray(folders)) return
       keys.forEach((key, i) => known.set(key, {
         approved: approved[i] === true, folder: folders[i] ?? '', files: files?.[i] ?? {}, changed: changed?.[i] ?? [],
+        unlocked: unlocked?.[i] ?? [],
       }))
     } catch {
       return // Unknown stays unknown; the run itself still refuses an unapproved line.
@@ -107,7 +116,7 @@ export async function approveCommand(send: Send, command: string, cwd: string): 
   } catch (err) {
     return err instanceof Error ? err.message : String(err)
   }
-  known.set(key, { approved: true, folder, files, changed: [] })
+  known.set(key, { approved: true, folder, files, changed: [], unlocked: known.get(key)?.unlocked ?? [] })
   return ''
 }
 

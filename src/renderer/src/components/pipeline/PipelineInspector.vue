@@ -15,7 +15,7 @@ import type { Stage, StageSlot } from '../../data/stages'
 import { pipelineDisplayName } from '../../lib/builtinNames'
 import { builtinTextForUi } from '../../lib/builtinPipelineText'
 import {
-  approveAllCommands, approveCommand, commandApproved, commandChanged, commandFiles, commandFolder,
+  approveAllCommands, approveCommand, commandApproved, commandChanged, commandFiles, commandFolder, commandUnlocked,
 } from '../../composables/useCommandApprovals'
 import {
   COMMAND_DEFAULT_TIMEOUT_MS,
@@ -295,6 +295,13 @@ async function approveSelectedCommand(): Promise<void> {
 const commandLocked = computed(() => Object.entries(n.value ? commandFiles(n.value) : {})
   .map(([path, sha]) => `${baseName(path)} (${sha.slice(0, 8)})`).join(', '))
 const commandScriptsChanged = computed(() => (n.value ? commandChanged(n.value) : []).map(baseName).join(', '))
+/** What approving a line leaves unlocked, in words ('' when nothing is). */
+function unlockedText(reasons: readonly string[], someLocked: boolean): string {
+  if (!reasons.length) return ''
+  const why = reasons.map((r) => t(`pipelineEditor.inspector.command-unlocked-${r}`)).join(', ')
+  return t(someLocked ? 'pipelineEditor.inspector.command-unlocked-part' : 'pipelineEditor.inspector.command-unlocked', { why })
+}
+const commandNotLocked = computed(() => (n.value ? unlockedText(commandUnlocked(n.value), !!commandLocked.value) : ''))
 function baseName(path: string): string {
   return path.split(/[/\\]/).pop() ?? path
 }
@@ -571,6 +578,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
           <pre class="pi-mono pi-review" data-field="command-review">{{ n.command?.command ?? '' }}</pre>
           <p class="pi-help">{{ t('pipelineEditor.inspector.command-cwd') }}: <span class="pi-mono">{{ commandFolder(n) || n.command?.cwd || workspacePath }}</span></p>
           <p v-if="commandLocked" class="pi-help" data-field="command-files">{{ t('pipelineEditor.inspector.command-locked', { files: commandLocked }) }}</p>
+          <p v-if="commandNotLocked" class="pi-warn" data-field="command-unlocked">{{ commandNotLocked }}</p>
           <p v-if="commandScriptsChanged" class="pi-help" role="alert" data-field="command-changed">{{ t('pipelineEditor.inspector.command-script-changed', { files: commandScriptsChanged }) }}</p>
           <div class="pi-row">
             <button v-if="commandIsApproved !== true" type="button" class="pi-btn pi-btn--primary" data-action="approve-command" @click="approveSelectedCommand">{{ t('pipelineEditor.inspector.command-approve') }}</button>
@@ -988,6 +996,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
 .pi-label { font-size: var(--font-xs); font-weight: 500; color: var(--text-secondary); }
 .pi-req { color: var(--danger-fg); margin-left: 2px; }
 .pi-help { font-size: var(--font-2xs); line-height: var(--lh-base); color: var(--text-muted); }
+.pi-warn { margin: 0; font-size: var(--font-2xs); line-height: var(--lh-base); color: var(--attention-fg); overflow-wrap: anywhere; }
 .pi-help--block { margin: 0; }
 .pi-prose { margin: 0; font-size: var(--font-sm); line-height: var(--lh-loose); color: var(--text-secondary); }
 .pi input[type='text'],

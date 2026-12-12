@@ -798,7 +798,7 @@ describe('PipelineInspector', () => {
   })
 
   /** Command approvals as the backend reports them, read into the module state. */
-  async function readApprovals(nodes: GraphNode[], answer: { approved: boolean[]; files?: Array<Record<string, string>>; changed?: string[][] }) {
+  async function readApprovals(nodes: GraphNode[], answer: { approved: boolean[]; files?: Array<Record<string, string>>; changed?: string[][]; unlocked?: string[][] }) {
     await refreshCommandApprovals((async () => ({
       ok: true, error: null, payload: { folders: nodes.map(() => '/ws'), ...answer },
     })) as never, nodes, '/ws')
@@ -814,6 +814,30 @@ describe('PipelineInspector', () => {
     expect(w.get('[data-field="command-files"]').text()).toContain('abcdef12')
     expect(w.get('[data-field="command-files"]').text()).not.toContain('abcdef123')
     expect(w.get('[data-field="command-changed"]').text()).toContain('qc.py')
+  })
+
+  it('says when no script is locked, and why, before the line is approved', async () => {
+    const nodes: GraphNode[] = ['a', 'b', 'c'].map((id) => ({ id, kind: 'command', label: id, position: { x: 0, y: 0 }, command: { command: `python3 ${id}` } }))
+    const g = seedGraph()
+    g.nodes.push(...nodes)
+    await readApprovals(nodes, {
+      approved: [false, false, false], files: [{}, { '/ws/qc.py': 'abcdef1234567890' }, { '/ws/qc.py': 'abcdef1234567890' }],
+      unlocked: [['expands', 'inline'], ['large'], []],
+    })
+    const none = mountInspector(nodes[0], { graph: g }).get('[data-field="command-unlocked"]').text()
+    expect(none).toContain('No script locked')
+    expect(none).toContain('wildcard')
+    expect(none).toContain('-c, -e, -m')
+    const part = mountInspector(nodes[1], { graph: g }).get('[data-field="command-unlocked"]').text()
+    expect(part).toContain('Not all')
+    expect(part).toContain('4 MB')
+    expect(mountInspector(nodes[2], { graph: g }).find('[data-field="command-unlocked"]').exists()).toBe(false)
+  })
+
+  it('has words for every reason the backend gives', () => {
+    for (const reason of ['none', 'expands', 'inline', 'large', 'unsplit', 'folder']) {
+      expect(i18n.global.te(`pipelineEditor.inspector.command-unlocked-${reason}`)).toBe(true)
+    }
   })
 
   it.each([

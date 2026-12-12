@@ -11468,6 +11468,14 @@
       "command-length": "{n}자",
       "command-locked": "함께 잠금: {files}",
       "command-script-changed": "{files}이(가) 승인 후 변경되었습니다. 이 명령을 다시 승인하세요.",
+      "command-unlocked": "잠긴 스크립트 없음: {why}. 이 줄이 실행하는 스크립트가 바뀌어도 다시 묻지 않습니다.",
+      "command-unlocked-part": "이 줄이 실행하는 것 중 일부가 잠기지 않음: {why}. 그 부분이 바뀌어도 다시 묻지 않습니다.",
+      "command-unlocked-none": "사용자 파일을 지정하지 않음",
+      "command-unlocked-expands": "변수, 명령 치환 또는 와일드카드가 실행 대상을 결정함",
+      "command-unlocked-inline": "실행할 코드나 모듈을 직접 지정함(-c, -e, -m)",
+      "command-unlocked-large": "4 MB 이상이거나 읽을 수 없는 파일이 있음",
+      "command-unlocked-unsplit": "이 줄을 셸 명령으로 해석할 수 없음",
+      "command-unlocked-folder": "cd가 이동할 폴더를 알 수 없음",
       "command-approve-all": "이 파이프라인의 미승인 명령 모두 승인({n}개)"
     },
     "lane": {

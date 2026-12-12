@@ -39,16 +39,14 @@ import json
 import logging
 import os
 import re
-import shlex
 import signal
-import stat
 import threading
 import time
 from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, NamedTuple
 
-from . import confirm_token, pipeline_graph
+from . import command_scripts, confirm_token, pipeline_graph
 from .db_executor import run_in_db_thread
 from .host_shell import _kill_tree_and_reap
 from .ipc import make_error, make_response
@@ -61,15 +59,6 @@ APPROVE_ACTION = "pipeline.command.approve"
 APPROVED_KEY = "pipeline.command.approved"
 #: Oldest approvals drop off past this many.
 MAX_APPROVED = 1000
-#: A file the line names is locked into its approval below this size.
-MAX_SCRIPT_BYTES = 4 * 1024 * 1024
-#: Where the programs of the system and its package managers live: the
-#: program a line starts with is not locked when it is one of these (an
-#: update of python3 is not a change to the user's script).
-_SYSTEM_PREFIXES = ("/bin/", "/sbin/", "/usr/", "/opt/", "/System/", "/Library/", "/Applications/", "/nix/")
-#: How a compiled program starts (ELF, Mach-O, universal Mach-O, PE): one the
-#: line starts with is an interpreter or tool, not a script of the user's.
-_PROGRAM_MAGIC = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"MZ")
 #: Most lines one pipeline.command.approvals asks about (the window asks in parts).
 MAX_APPROVALS_ASKED = 500
 MAX_COMMAND_CHARS = pipeline_graph.COMMAND_MAX_CHARS
@@ -121,46 +110,10 @@ def run_folder(cwd: str, workspace: str) -> str:
     return folder
 
 
-def _arguments(command: str) -> list[str]:
-    """The words of the line as a POSIX shell splits them ([] when it cannot)."""
-    try:
-        if osplat.platform_id == "win32":
-            return [w[1:-1] if len(w) > 1 and w[0] == w[-1] == '"' else w for w in shlex.split(command, posix=False)]
-        return shlex.split(command)
-    except ValueError:
-        return []
-
-
-def _system_program(real: str) -> bool:
-    if osplat.platform_id == "win32":
-        roots = [os.environ.get(k, "") for k in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)")]
-        return any(r and os.path.normcase(real).startswith(os.path.normcase(r) + os.sep) for r in roots)
-    return real.startswith(_SYSTEM_PREFIXES)
-
-
 def script_files(command: str, folder: str) -> dict[str, str]:
-    """{realpath: sha256} of each file the line names as a word of its own:
-    ``~`` expanded, a relative one from ``folder``, a regular file under
-    MAX_SCRIPT_BYTES — not the program the line starts with when that is a
-    system one or a compiled program (python3, node, a tool). Approval binds these, so an edited script asks again."""
-    files: dict[str, str] = {}
-    for index, word in enumerate(_arguments(command)):
-        path = os.path.expanduser(word)
-        if not path or "\0" in path:
-            continue
-        try:
-            real = os.path.realpath(path if os.path.isabs(path) else os.path.join(folder, path))
-            info = os.stat(real)
-            if not stat.S_ISREG(info.st_mode) or info.st_size >= MAX_SCRIPT_BYTES:
-                continue
-            with open(real, "rb") as fh:
-                content = fh.read(MAX_SCRIPT_BYTES)
-            if index == 0 and (_system_program(real) or content.startswith(_PROGRAM_MAGIC)):
-                continue
-            files[real] = hashlib.sha256(content).hexdigest()
-        except (OSError, ValueError):
-            continue
-    return files
+    """{realpath: sha256} of the files the line names (command_scripts).
+    Approval binds these, so an edited script asks again."""
+    return command_scripts.script_lock(command, folder)[0]
 
 
 def approval_subject(command: str, folder: str, files: dict[str, str]) -> str:
@@ -824,23 +777,26 @@ def _folders(items: list, workspace: str) -> list[str]:
 
 
 def _approval_status(items: list, folders: list[str], approvals: dict[str, dict[str, str]]) -> dict[str, list]:
-    approved, files, changed = [], [], []
+    approved, files, changed, unlocked = [], [], [], []
     for item, folder in zip(items, folders):
-        now = script_files(item["command"], folder) if folder else {}
+        now, why = command_scripts.script_lock(item["command"], folder) if folder else ({}, [])
         was = approvals.get(_digest(item["command"], folder)) if folder else None
         diff = changed_files(was, now) if was is not None else []
         approved.append(was is not None and not diff)
         files.append(now)
         changed.append(diff)
-    return {"approved": approved, "files": files, "changed": changed}
+        unlocked.append(why)
+    return {"approved": approved, "files": files, "changed": changed, "unlocked": unlocked}
 
 
 async def command_approvals(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
     """{workspace_path, commands: [{command, cwd}]} → {approved: [bool],
-    folders: [str], files: [{path: sha256}], changed: [[path]]}, in order:
+    folders: [str], files: [{path: sha256}], changed: [[path]], unlocked:
+    [[reason]]}, in order:
     whether each may run in this workspace, the folder it runs in ('' when it
     has none), the files it names (script_files) — the three are what
-    approving it covers — and those changed since it was approved."""
+    approving it covers — those changed since it was approved, and why the
+    files are not all that the line runs (command_scripts.REASONS)."""
     from . import app
 
     items = payload.get("commands")

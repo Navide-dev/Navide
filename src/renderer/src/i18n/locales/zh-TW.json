@@ -11468,6 +11468,14 @@
       "command-length": "{n} 字元",
       "command-locked": "一併鎖定：{files}",
       "command-script-changed": "{files} 在核准後改過，需要重新核准這個指令。",
+      "command-unlocked": "沒有鎖定腳本：{why}。這行執行的腳本改了也不會再問你。",
+      "command-unlocked-part": "這行執行的東西沒有全部鎖定：{why}。沒鎖到的部分改了也不會再問你。",
+      "command-unlocked-none": "沒有點名任何你的檔案",
+      "command-unlocked-expands": "由變數、命令替換或萬用字元決定執行什麼",
+      "command-unlocked-inline": "直接給了要執行的程式碼或模組（-c、-e、-m）",
+      "command-unlocked-large": "有檔案達到 4 MB 或讀不到",
+      "command-unlocked-unsplit": "這行無法當成 shell 指令解析",
+      "command-unlocked-folder": "無法判斷 cd 會進到哪個資料夾",
       "command-approve-all": "核准這條 pipeline 所有未核准的指令（{n} 個）"
     },
     "lane": {

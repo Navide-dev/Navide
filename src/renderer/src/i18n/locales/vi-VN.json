@@ -11468,6 +11468,14 @@
       "command-length": "{n} ký tự",
       "command-locked": "Khóa kèm: {files}",
       "command-script-changed": "{files} đã thay đổi kể từ khi lệnh này được duyệt; hãy duyệt lại.",
+      "command-unlocked": "Không khóa script nào: {why}. Script mà dòng này chạy có thể thay đổi mà không hỏi lại bạn.",
+      "command-unlocked-part": "Chưa khóa hết những gì dòng này chạy: {why}. Phần đó có thể thay đổi mà không hỏi lại bạn.",
+      "command-unlocked-none": "dòng này không nêu tệp nào của bạn",
+      "command-unlocked-expands": "biến, thay thế lệnh hoặc ký tự đại diện quyết định thứ được chạy",
+      "command-unlocked-inline": "mã hoặc mô-đun được đưa trực tiếp (-c, -e, -m)",
+      "command-unlocked-large": "có tệp từ 4 MB trở lên hoặc không đọc được",
+      "command-unlocked-unsplit": "không thể phân tích dòng này như một lệnh shell",
+      "command-unlocked-folder": "không xác định được cd dẫn tới thư mục nào",
       "command-approve-all": "Duyệt tất cả {n} lệnh chưa duyệt"
     },
     "lane": {

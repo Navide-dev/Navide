@@ -141,7 +141,7 @@ def test_a_backend_told_to_stop_ends_the_commands_it_runs(tmp_path, window) -> N
             ws.close()
         assert _still(pids) == [], "commands went on after the backend stopped"
         for pid in pids:  # what they started themselves, too
-            with pytest.raises(ProcessLookupError):
+            with pytest.raises((ProcessLookupError, PermissionError)):  # EPERM: zombies only (macOS)
                 os.killpg(pid, 0)
     finally:
         _stop(backend, pids)

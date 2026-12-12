@@ -11468,6 +11468,14 @@
       "command-length": "{n} characters",
       "command-locked": "Also locked: {files}",
       "command-script-changed": "{files} changed since this command was approved; approve it again.",
+      "command-unlocked": "No script locked: {why}. A script this line runs can change without asking you again.",
+      "command-unlocked-part": "Not all this line runs is locked: {why}. That part can change without asking you again.",
+      "command-unlocked-none": "it names no file of yours",
+      "command-unlocked-expands": "a variable, command substitution or wildcard decides what runs",
+      "command-unlocked-inline": "it is given code or a module to run (-c, -e, -m)",
+      "command-unlocked-large": "a file is 4 MB or larger, or cannot be read",
+      "command-unlocked-unsplit": "the line cannot be read as a shell command",
+      "command-unlocked-folder": "the folder a cd leads to cannot be told",
       "command-approve-all": "Approve all {n} unapproved commands"
     },
     "lane": {

@@ -377,7 +377,7 @@ def test_an_approval_locks_the_files_the_line_names(tmp_path, monkeypatch) -> No
     (tmp_path / "qc.py").write_text("print('qc')\n")
     (tmp_path / "tools").mkdir()
     (tmp_path / "tools" / "lint.sh").write_text("echo ok\n")
-    (tmp_path / "big.bin").write_bytes(b"0" * (pc.MAX_SCRIPT_BYTES + 1))
+    (tmp_path / "big.bin").write_bytes(b"0" * (pc.command_scripts.MAX_SCRIPT_BYTES + 1))
     folder = os.path.realpath(tmp_path)
     files = pc.script_files("/bin/sh qc.py ~/tools/lint.sh big.bin tools missing.py && echo done", folder)
     assert files == {
@@ -418,6 +418,21 @@ async def test_a_script_changed_since_its_approval_is_not_run(db, tmp_path) -> N
     assert stale["ok"] is False and stale["error"]["code"] == "CONFIRMATION_REQUIRED"
     assert (await _approve(command, tmp_path))["ok"] is True
     assert (await _run(command, tmp_path))["payload"]["stdout"].strip() == "swapped"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("command", "script"), [
+    ("sh qc.sh; echo done", "qc.sh"), ("(sh qc.sh)", "qc.sh"), ("cd sub && sh y.sh", "sub/y.sh"),
+])
+async def test_a_changed_script_is_refused_wherever_it_stands_in_the_line(db, tmp_path, command, script) -> None:
+    (tmp_path / "sub").mkdir()
+    (tmp_path / script).write_text("echo approved\n")
+    await _approve(command, tmp_path)
+    assert "approved" in (await _run(command, tmp_path))["payload"]["stdout"]
+    (tmp_path / script).write_text("echo swapped\n")
+    frame = await _run(command, tmp_path)
+    assert frame["ok"] is False and frame["error"]["code"] == "NOT_APPROVED", frame
+    assert os.path.basename(script) in frame["error"]["message"]
 
 
 @pytest.mark.asyncio
@@ -953,13 +968,14 @@ async def test_a_command_aborted_before_it_is_on_record_is_ended(tmp_path, monke
         await asyncio.wait_for(running, timeout=10)
     try:
         assert await _gone(spawned[0], 1.0), "the command outlived its abort"
-        with pytest.raises(ProcessLookupError):
+        # (EPERM is macOS' answer for a group of which only zombies are left.)
+        with pytest.raises((ProcessLookupError, PermissionError)):
             os.killpg(spawned[0], 0)
         assert pc._groups() == []
     finally:
         try:
             os.killpg(spawned[0], 9)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             pass
 
 

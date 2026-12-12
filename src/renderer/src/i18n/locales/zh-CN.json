@@ -11468,6 +11468,14 @@
       "command-length": "{n} 个字符",
       "command-locked": "一并锁定：{files}",
       "command-script-changed": "{files} 在批准后已更改，需要重新批准此命令。",
+      "command-unlocked": "没有锁定脚本：{why}。这行运行的脚本改了也不会再问你。",
+      "command-unlocked-part": "这行运行的内容没有全部锁定：{why}。没锁定的部分改了也不会再问你。",
+      "command-unlocked-none": "没有指定任何你的文件",
+      "command-unlocked-expands": "由变量、命令替换或通配符决定运行什么",
+      "command-unlocked-inline": "直接给了要运行的代码或模块（-c、-e、-m）",
+      "command-unlocked-large": "有文件达到 4 MB 或无法读取",
+      "command-unlocked-unsplit": "这行无法按 shell 命令解析",
+      "command-unlocked-folder": "无法判断 cd 会进入哪个文件夹",
       "command-approve-all": "批准此 pipeline 中所有未批准的命令（{n} 个）"
     },
     "lane": {
