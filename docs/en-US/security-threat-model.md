@@ -110,7 +110,10 @@ reaches (other paths, the network, `ssh`) — that is the feature. A process tha
 moves itself to a session of its own (`setsid`, a daemon) leaves the group and
 can outlive the run. The approval
 binds the text of the line, not what a script it names does when it runs, so
-editing that script needs no new approval.
+editing that script needs no new approval. Between the last look at the folder
+and the start of the line, whoever can write there can still swap the folder or
+a link on the way to it; they could already edit the scripts the line runs, so
+this gives them nothing more.
 
 ## What we do about it (where the controls are)
 
