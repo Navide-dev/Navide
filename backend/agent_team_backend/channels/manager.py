@@ -418,13 +418,14 @@ class Seams:
     list_models: Callable[[str], Awaitable[dict[str, Any]]] = lambda _p: _no_list_models()
     # pane_id -> the window's account rows for the pane's CLI (ui.accounts.channelMenu):
     # {status: "ok", agentKey, activeId, fixedCount, rows: [{id, label, remaining, stale,
-    # signedOut, active}]}, {status: "unsupported"} for a CLI a chat cannot switch, or
-    # {status: "no-window" | "pane-gone"}
+    # signedOut, active}], pane?: {name, fixed, profileId}}, {status: "unsupported"} for a
+    # CLI a chat cannot switch, or {status: "no-window" | "pane-gone"}
     account_menu: Callable[[str], Awaitable[dict[str, Any]]] = lambda _p: _no_account()
-    # (pane_id, profile_id, from_id, who) -> {status: "switched" | "switched-signed-out",
-    # from, to, fixedCount} or {status: "stale" | "needs-window" | "refused" | ..., code?};
-    # the window's own switch, audited as from `who`
-    switch_account: Callable[[str, str, str, str], Awaitable[dict[str, Any]]] = lambda *_a: _no_account()
+    # (pane_id, profile_id, from_id, who, on_settled=None, *, scope="all") -> {status:
+    # "switched" | "switched-signed-out" | "switched-pane", from, to, fixedCount} or {status:
+    # "stale" | "needs-window" | "refused" | ..., code?}; the window's own switch, audited as
+    # from `who`; scope "pane" / "follow" acts on the bound pane only
+    switch_account: Callable[..., Awaitable[dict[str, Any]]] = lambda *_a, **_k: _no_account()
     # pane_id -> what /status shows of one pane (channels.status_card): {agent, agent_label?,
     # model?, effort?, status?, prompt?, last?: {type, text?, age_seconds}, account?: {name,
     # email?}, quota?: {window, used_percent, resets_at, stale}}; {} when unknown. One window
@@ -4510,6 +4511,11 @@ class ChannelManager:
             agent_key=str(info.get("agentKey") or ""), active_id=str(info.get("activeId") or account_menu.DEFAULT_ID),
             rows=rows, fixed_count=fixed if isinstance(fixed, int) and not isinstance(fixed, bool) else 0,
         )
+        pane = info.get("pane")
+        if isinstance(pane, dict) and str(pane.get("name") or "").strip():
+            menu.pane_name = str(pane["name"]).strip()
+            menu.pane_fixed = pane.get("fixed") is True
+            menu.pane_profile = str(pane.get("profileId") or "")
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         if self._kind_at(loc) != "direct":
             self.accounts.close(menu)
@@ -4532,9 +4538,7 @@ class ChannelManager:
         adapter = self._adapters.get((msg.platform, msg.account))
         if adapter is None:
             return
-        body, rows = self.accounts.render(menu)
-        # The two chat menus link to each other: /model is one press away.
-        rows = [*rows[:-1], [(account_menu.text(menu.lang, "model_link"), model_menu.OPEN_CALLBACK)], rows[-1]]
+        body, rows = self._account_buttons(menu)
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         try:
             menu.message_id = await adapter.send_menu(loc, redact.redact_text(body), rows)
@@ -4542,6 +4546,26 @@ class ChannelManager:
             log.warning("channels: sending the account menu on %s failed: %s", msg.platform, exc)
             self.accounts.close(menu)
             await self._reply(msg, quick_menu.text(menu.lang, "send_failed", error=redact.redact_text(str(exc))))
+
+    def _account_buttons(self, menu: account_menu.Menu) -> tuple[str, list[list[tuple[str, str]]]]:
+        body, rows = self.accounts.render(menu)
+        # The two chat menus link to each other: /model is one press away.
+        return body, [*rows[:-1], [(account_menu.text(menu.lang, "model_link"), model_menu.OPEN_CALLBACK)], rows[-1]]
+
+    async def _account_rescope(self, msg: InboundMessage, menu: account_menu.Menu, scope: str) -> None:
+        """The scope toggle: the same message, redrawn for every pane or for the bound one."""
+        menu.scope = scope
+        body, rows = self._account_buttons(menu)
+        adapter = self._adapters.get((msg.platform, msg.account))
+        loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
+        try:
+            if adapter is None or not menu.message_id:
+                raise RuntimeError("no menu message to edit")
+            await adapter.edit_menu(loc, menu.message_id, redact.redact_text(body), rows)
+        except Exception as exc:  # noqa: BLE001 — the old buttons are dead: say so
+            log.warning("channels: redrawing the account menu on %s failed: %s", msg.platform, exc)
+            self.accounts.close(menu)
+            await self._reply(msg, account_menu.text(menu.lang, "expired"))
 
     async def _account_settle(self, msg: InboundMessage, menu: account_menu.Menu, body: str) -> bool:
         """The menu's message as plain text, its buttons gone; False when there is none to edit."""
@@ -4569,23 +4593,36 @@ class ChannelManager:
         pane_id = self._seams.resolve_pane(binding.pane_id) if binding is not None else ""
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         # The chat must still be a bound direct chat; the account must still be one the
-        # menu offered and not the one it was opened on.
-        if (not pane_id or self._kind_at(loc) != "direct" or press.action not in ("switch", "cancel")
-                or (press.action == "switch" and (press.value == menu.active_id
-                                                  or press.value not in {r.id for r in menu.rows}))):
+        # menu's scope offers (not the one it runs on); a toggle or "follow again" only
+        # where the menu showed it.
+        action = press.action
+        if (not pane_id or self._kind_at(loc) != "direct" or action not in ("switch", "cancel", "scope", "follow")
+                or (action == "switch" and menu.scope != "pane"
+                    and (press.value == menu.active_id or press.value not in {r.id for r in menu.rows}))
+                or (action == "switch" and menu.scope == "pane" and press.value not in {r.id for r in menu.targets()})
+                or (action == "scope" and (not menu.pane_name or press.value not in ("all", "pane")))
+                or (action == "follow" and not (menu.pane_name and menu.scope == "pane" and menu.pane_fixed))):
             self.accounts.close(menu)
             await self._account_settle(msg, menu, account_menu.text(menu.lang, "expired"))
             return
-        if press.action == "cancel":
+        if action == "cancel":
             self.accounts.close(menu)
             await self._account_settle(msg, menu, account_menu.text(menu.lang, "cancelled"))
             return
-        await self._account_switch(msg, pane_id, menu, press.value)
+        if action == "scope":
+            await self._account_rescope(msg, menu, press.value)
+            return
+        if action == "follow":
+            # Back on the live login: the pane follows every switch again.
+            await self._account_switch(msg, pane_id, menu, menu.active_id, scope="follow")
+            return
+        await self._account_switch(msg, pane_id, menu, press.value, scope=menu.scope)
 
     async def _account_switch(self, msg: InboundMessage, pane_id: str, menu: account_menu.Menu,
-                              target: str) -> None:
+                              target: str, *, scope: str = "all") -> None:
         """Switch to ``target`` once: the menu is closed first, so a second press is expired.
-        The window re-checks that the active account is still the one the menu showed."""
+        The window re-checks that the active account is still the one the menu showed.
+        ``scope`` "pane" moves only the bound pane; "follow" puts it back on the live login."""
         lang = menu.lang
         to_label = menu.label_of(target)
         self.accounts.close(menu)
@@ -4593,21 +4630,37 @@ class ChannelManager:
 
         async def settled(answer: dict[str, Any]) -> None:
             # A queued switch ended: its own message, the queued one stays as it was.
-            await self._reply(msg, redact.redact_text(self._account_result(answer, menu, to_label)))
+            await self._reply(msg, redact.redact_text(self._account_result(answer, menu, to_label, scope)))
 
-        result = await self._seams.switch_account(pane_id, target, menu.active_id, self._model_who(msg), settled)
-        body = self._account_result(result, menu, to_label)
+        who = self._model_who(msg)
+        if scope == "all":
+            result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled)
+        else:
+            result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled, scope=scope)
+        body = self._account_result(result, menu, to_label, scope)
         if not await self._account_settle(msg, menu, body):
             await self._reply(msg, redact.redact_text(body))
 
     @staticmethod
-    def _account_result(result: dict[str, Any], menu: account_menu.Menu, to_label: str) -> str:
+    def _account_result(result: dict[str, Any], menu: account_menu.Menu, to_label: str,
+                        scope: str = "all") -> str:
         """What the chat is told about a switch's answer, or about a queued one's end."""
         lang = menu.lang
         status = str(result.get("status") or "")
         # The menu's names, as its buttons showed them: the window's from/to are the
         # agent-facing names ("Account 5"), which tell the person nothing.
         to_shown = account_menu.mask_email(to_label or str(result.get("to") or ""))
+        if scope != "all":
+            pane = account_menu.mask_email(menu.pane_name)
+            audited = account_menu.text(lang, "audited")
+            if status == "switched-pane":
+                done = (account_menu.text(lang, "ok_follow", pane=pane) if scope == "follow"
+                        else account_menu.text(lang, "ok_pane_named", pane=pane, to=to_shown))
+                return "\n".join([done, audited])
+            if status == "queued":
+                return account_menu.text(lang, "queued_pane", pane=pane, to=to_shown)
+            if status == "needs-user" and scope == "pane":
+                return account_menu.text(lang, "pane_needs_login", to=to_shown)
         if status in ("switched", "switched-signed-out"):
             from_label = account_menu.mask_email(menu.current_label() or str(result.get("from") or ""))
             lines = [account_menu.text(lang, "ok", to=to_shown, **{"from": from_label}) if status == "switched"

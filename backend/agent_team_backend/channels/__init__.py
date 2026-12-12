@@ -340,12 +340,14 @@ def default_seams() -> Seams:
     async def account_menu(pane_id: str) -> dict[str, Any]:
         # The rows the window's usage badge shows for the pane's CLI (ui.accounts.channelMenu);
         # read from the window's own state, nothing asks a vendor or reads a credential.
+        # With the pane named, the window also says how that pane runs (its "only this
+        # pane" toggle, plan tg_6e9f17).
         pane = agent_messaging.current(pane_id)
         if pane is None:
             return {"status": "pane-gone"}
         reply = await mcp._ui_request(
             pane.workspace_path, "invoke", caller=mcp._pane_caller(pane.pane_id),
-            action="ui.accounts.channelMenu", args={"agentKey": pane.agent_key or ""},
+            action="ui.accounts.channelMenu", args={"agentKey": pane.agent_key or "", "paneId": pane.pane_id},
         )
         if not reply.get("ok"):
             return {"status": "no-window"}
@@ -376,10 +378,12 @@ def default_seams() -> Seams:
         return await engine.candidates(agent_key)
 
     async def switch_account(pane_id: str, profile_id: str, from_id: str, who: str,
-                             on_settled: Any = None) -> dict[str, Any]:
+                             on_settled: Any = None, *, scope: str = "all") -> dict[str, Any]:
         # The shared no-confirm switch (mcp_server request_account_switch): the same as a
         # click in the window with its restart confirmed, written to account_switch_log.
         # Also put on the pane's Guard audit trail, as a chat's model switch is.
+        # `scope` "pane" moves only the chat's pane onto the account (the badge's "only this
+        # pane"); "follow" puts that pane back on the live login. Both audited with the scope.
         pane = agent_messaging.current(pane_id)
         if pane is None:
             return {"status": "pane-gone"}
@@ -387,9 +391,15 @@ def default_seams() -> Seams:
         if request is None:
             return {"status": "unavailable"}
 
+        async def audit(status: str) -> None:
+            if scope == "all":
+                await run_in_db_thread(_audit_account_switch, pane, who, from_id, profile_id, status)
+            else:
+                await run_in_db_thread(_audit_account_switch, pane, who, from_id, profile_id, status, scope=scope)
+
         async def done(row: dict[str, Any]) -> None:
             answer = _switch_answer(row)
-            await run_in_db_thread(_audit_account_switch, pane, who, from_id, profile_id, answer["status"])
+            await audit(answer["status"])
             if on_settled is not None:
                 await on_settled(answer)
 
@@ -397,13 +407,15 @@ def default_seams() -> Seams:
         from .. import api_key_accounts
 
         key_pane = api_key_accounts.is_api_key(await asyncio.to_thread(mcp._app_store_get, profile_id))
+        one_pane = key_pane or scope in ("pane", "follow")
+        extra: dict[str, Any] = {"follow": True} if scope == "follow" else {}
         answer = _switch_answer(await request(
             # The chat platform names the source ("telegram"); `who` is "<platform>:<sender>".
             agent_key=pane.agent_key or "", profile_id=profile_id, source=who.split(":", 1)[0] or "channel", who=who,
-            reason="", expected_from=from_id, on_done=done, pane_id=pane.pane_id if key_pane else "",
+            reason="", expected_from=from_id, on_done=done, pane_id=pane.pane_id if one_pane else "", **extra,
         ))
         if answer["status"] != "queued":
-            await run_in_db_thread(_audit_account_switch, pane, who, from_id, profile_id, answer["status"])
+            await audit(answer["status"])
         return answer
 
     def windows_open() -> bool:
@@ -533,13 +545,15 @@ def _switch_answer(answer: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _audit_account_switch(pane: Any, who: str, from_id: str, to_id: str, status: str) -> None:
+def _audit_account_switch(pane: Any, who: str, from_id: str, to_id: str, status: str,
+                          scope: str = "all") -> None:
     """Record a chat's account switch in the pane's Navide Guard audit trail: who pressed,
-    from which account to which, and how it ended. Ids only, never an email."""
+    from which account to which, for every pane or only this one, and how it ended. Ids
+    only, never an email."""
     from ..guard import runtime as guard_runtime
 
     done = status in ("switched", "switched-signed-out", "switched-pane")
-    what = f"account {from_id} -> {to_id}"
+    what = f"account {from_id} -> {to_id}, scope {scope}"
     try:
         guard_runtime.store().audit_add({
             "ts": time.time(), "pane_id": pane.pane_id, "vendor": pane.agent_key or "",

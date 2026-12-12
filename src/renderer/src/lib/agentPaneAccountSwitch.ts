@@ -31,7 +31,11 @@ export interface AgentPaneAccountTarget {
 }
 
 export type AgentPaneAccountSwitchPlan =
-  | { kind: 'move'; agentKey: string; paneId: string; paneName: string; targetId: string; fromId: string | null }
+  | {
+      kind: 'move'; agentKey: string; paneId: string; paneName: string; targetId: string; fromId: string | null
+      /** Back on the live login (unfix) instead of into `targetId`'s folder. */
+      follow?: boolean
+    }
   | {
       kind: 'refused'
       code: 'bad-request' | 'unsupported' | 'unknown-pane' | 'unknown-profile' | 'already-active' | 'needs-user'
@@ -48,7 +52,7 @@ export interface AgentPaneAccountSwitchPlanDeps {
 }
 
 export function planAgentPaneAccountSwitch(
-  req: { agentKey: string; profileId: string; paneId: string },
+  req: { agentKey: string; profileId: string; paneId: string; follow?: boolean },
   deps: AgentPaneAccountSwitchPlanDeps,
 ): AgentPaneAccountSwitchPlan {
   const { agentKey, profileId, paneId } = req
@@ -64,6 +68,15 @@ export function planAgentPaneAccountSwitch(
   const pane = deps.pane(paneId)
   if (!pane || pane.isLogin || pane.agentKey !== agentKey) {
     return { kind: 'refused', code: 'unknown-pane', message: `no ${agentKey} pane "${paneId}" in this window` }
+  }
+  // "Follow again" from a chat (plan tg_6e9f17): a fixed pane goes back on the
+  // live login, as the pane header's unpin does; one that follows already stays.
+  if (req.follow) {
+    if (!pane.fixed) {
+      return { kind: 'refused', code: 'already-active', message: 'that pane already follows the live account; nothing was switched' }
+    }
+    const live = deps.accounts.defaultProfileId(agentKey) ?? DEFAULT_SLOT_ID
+    return { kind: 'move', agentKey, paneId, paneName: pane.name, targetId: live, fromId: pane.profileId, follow: true }
   }
   // The built-in Default has a folder of its own too (plan fb667e, scheme A):
   // it is moved onto like any account once it has signed in there.
@@ -88,6 +101,8 @@ export interface AgentPaneAccountSwitchDeps extends AgentPaneAccountSwitchPlanDe
   /** The window's single-pane move, never asking: resolves a failure token
    *  ('busy' when the pane is working), or undefined once it runs on the account. */
   movePane: (paneId: string, profileId: string) => Promise<string | undefined>
+  /** The window's unfix (the pane header's unpin), never asking: the same answers as movePane. */
+  followPane?: (paneId: string) => Promise<string | undefined>
   queue: AccountSwitchQueue
   /** A move that answered "queued" ended (or was superseded). */
   onSettled: (outcome: SwitchOutcome) => void
@@ -102,6 +117,7 @@ export async function runAgentPaneAccountSwitch(
     agentKey: String(args.agentKey ?? ''),
     profileId: String(args.profileId ?? ''),
     paneId: String(args.paneId ?? ''),
+    follow: args.follow === true,
   }
   let plan = planAgentPaneAccountSwitch(request, deps)
   // As for the CLI-wide switch: re-read a cache that may lag a new account.
@@ -120,7 +136,9 @@ export async function runAgentPaneAccountSwitch(
     const to = agentFacingAccountName(deps.accounts, now.agentKey, now.targetId)
     const queued = { status: 'queued', waiting: 1, from, to, paneName: now.paneName }
     if (deps.paneBusy(now.paneId)) return queued
-    const failure = await deps.movePane(now.paneId, now.targetId)
+    const unfix = now.follow ? deps.followPane : undefined
+    if (now.follow && !unfix) return { status: 'unsupported', message: 'this window cannot unfix a pane' }
+    const failure = unfix ? await unfix(now.paneId) : await deps.movePane(now.paneId, now.targetId)
     if (!failure) {
       return { status: 'switched-pane', from, to, paneName: now.paneName, fromProfileId: now.fromId ?? DEFAULT_SLOT_ID }
     }
