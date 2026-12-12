@@ -27,7 +27,11 @@ def _caller(ctx: Context) -> tuple[Any, dict[str, Any] | None]:
 
 
 def _actor(caller: Any) -> dict[str, Any]:
-    return {**core._caller_view(caller), "workspace": core._caller_workspace(caller)}
+    """Who asks, as the confirmation card names them: {kind, pane_id,
+    pane_name, workspace} for a pane, {kind: "external"} otherwise."""
+    from .toolkit import caller_actor
+
+    return caller_actor(caller)
 
 
 async def _gated(caller: Any, kind: str, summary: str, target: dict[str, Any], workspace: str,
@@ -50,7 +54,7 @@ async def _gated(caller: Any, kind: str, summary: str, target: dict[str, Any], w
     # An app-wide change (share links, accounts, plugin settings) reaches no
     # other workspace: it is checked as the caller's own. A caller with no
     # workspace (external) still counts as outside and is always asked.
-    answer = await change_gate.run(actor, kind, summary, [target], workspace or actor["workspace"],
+    answer = await change_gate.run(actor, kind, summary, [target], workspace or actor.get("workspace", ""),
                                    user_instruction or "", apply)
     if answer.get("status") == "executed":
         result = dict((answer.get("results") or [{}])[0])
@@ -146,7 +150,7 @@ async def share_revoke_all(ctx: Context, user_instruction: str = "") -> dict:
 
     actor = _actor(caller)
     answer = await change_gate.run(actor, "share.purge", f"Revoke {len(targets)} share links", targets,
-                                   actor["workspace"], user_instruction or "", apply)
+                                   actor.get("workspace", ""), user_instruction or "", apply)
     if answer.get("status") == "executed":
         results = answer.get("results") or []
         return {"ok": all(r.get("ok") for r in results), "status": "executed",
@@ -208,7 +212,8 @@ async def cli_account_rename(agent: str, profile_id: str, name: str, ctx: Contex
 
     label = before or profile_id
     return await _gated(caller, "account.rename", f"Rename {agent} account {label} to {name!r}",
-                        {"id": f"{agent}/{profile_id}", "label": f"{agent} account {label}"}, "",
+                        {"id": f"{agent}/{profile_id}", "label": f"{agent} account {label}",
+                         "detail": {"new_name": name}}, "",
                         user_instruction, apply_one)
 
 
@@ -285,7 +290,8 @@ async def workspace_set_display_name(display_name: str, ctx: Context, workspace_
         return {"ok": True, "display_name": name, "before": {"name": before}, "after": {"name": name}}
 
     return await _gated(caller, "workspace.rename", f"Show {workspace} as {name!r}",
-                        {"id": workspace, "label": f"workspace {before or workspace}", "workspace": workspace},
+                        {"id": workspace, "label": f"workspace {before or workspace}", "workspace": workspace,
+                         "detail": {"new_name": name}},
                         workspace, user_instruction, apply_one)
 
 
@@ -405,7 +411,8 @@ async def plugins_settings_set(namespace: str, name: str, key: str, value: bool 
         return await _host_setting(caller, plugin_id, key, value)
 
     return await _gated(caller, "plugin.setting", f"Set {key} of {plugin_id} to {value!r}",
-                        {"id": f"{plugin_id}/{key}", "label": f"{plugin_id} setting {key}"}, "",
+                        {"id": f"{plugin_id}/{key}", "label": f"{plugin_id} setting {key}",
+                         "detail": {"new_value": value}}, "",
                         user_instruction, apply_one)
 
 

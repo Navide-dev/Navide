@@ -66,7 +66,12 @@ def _executed(out: dict[str, Any], kind: str) -> None:
 def _pending(out: dict[str, Any], gate: dict[str, Any]) -> None:
     assert out["ok"] is True and out["status"] == "pending_confirmation" and out["request_id"], out
     assert change_gate.audit().recent() == []
-    assert gate["seen"]["announced"][-1]["status"] == "pending"
+    request = gate["seen"]["announced"][-1]
+    assert request["status"] == "pending"
+    # The card names who asks: the pane by name, or an outside client.
+    who = request["requester"]
+    assert who == {"kind": "pane", "pane_id": "p-1", "pane_name": "lead", "workspace": str(gate["ws"])} \
+        or who == {"kind": "external", "pane_id": "", "pane_name": "", "workspace": ""}, who
 
 
 # ── share links ─────────────────────────────────────────────────────────────

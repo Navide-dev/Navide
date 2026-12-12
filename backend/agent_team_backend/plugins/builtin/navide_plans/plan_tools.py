@@ -1187,15 +1187,15 @@ async def _plugin_plan_call(caller: Caller, workspace_path: str, name: str, argu
 
 async def _gated_plan_change(
     ctx: Context, workspace_path: str, user_instruction: str, kind: str, summary: str,
-    target_id: str, label: str, method: str, arguments: dict[str, Any],
+    target_id: str, label: str, method: str, arguments: dict[str, Any], detail: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run one plan change through the change gate, then the Plans plugin."""
+    """Run one plan change through the change gate, then the Plans plugin.
+    ``detail`` is the new value, shown on the confirmation card."""
     from agent_team_backend import change_gate
-    from agent_team_backend.mcp_server import server as core
 
     caller = resolve_caller(ctx)
     workspace_path = await caller_workspace(caller, workspace_path)
-    actor = {**core._caller_view(caller), "workspace": core._caller_workspace(caller)}
+    actor = caller_actor(caller)
 
     async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not items:
@@ -1207,7 +1207,8 @@ async def _gated_plan_change(
         return [{"id": items[0]["id"], "ok": True, "result": result, "after": arguments}]
 
     answer = await change_gate.run(
-        actor, kind, summary, [{"id": target_id, "label": label, "workspace": workspace_path}],
+        actor, kind, summary,
+        [{"id": target_id, "label": label, "workspace": workspace_path, **({"detail": detail} if detail else {})}],
         workspace_path, user_instruction or "", apply,
     )
     if answer.get("status") != "executed":
@@ -1265,6 +1266,7 @@ async def plan_rename(
     return await _gated_plan_change(
         ctx, workspace_path, user_instruction, "plan.rename", f"Rename plan {rel_path} to {new_name}",
         rel_path, f"plan {rel_path}", "plans.rename", {"from": rel_path, "to": target},
+        {"new_name": new_name},
     )
 
 
@@ -1277,7 +1279,7 @@ async def plan_edit_note(
     return await _gated_plan_change(
         ctx, workspace_path, user_instruction, "plan_note.edit", f"Edit note {note_id} of {rel_path}",
         f"{rel_path}#{note_id}", f"note {note_id} of {rel_path}", "plans.review_note_edit",
-        {"rel_path": rel_path, "note_id": note_id, "text": text},
+        {"rel_path": rel_path, "note_id": note_id, "text": text}, {"new_text": text},
     )
 
 
@@ -1299,7 +1301,7 @@ async def plan_edit_todo(
     return await _gated_plan_change(
         ctx, workspace_path, user_instruction, "plan_todo.edit", f"Edit todo {todo_id} of {rel_path}",
         f"{rel_path}#{todo_id}", f"todo {todo_id} of {rel_path}", "plans.todo_edit",
-        {"rel_path": rel_path, "todo_id": todo_id, "content": content},
+        {"rel_path": rel_path, "todo_id": todo_id, "content": content}, {"new_text": content},
     )
 
 
@@ -1358,7 +1360,6 @@ async def plan_set_pinned(
     Returns {ok, status: "executed", rel_path, pinned, pinned_plans} with
     every pinned plan of the workspace in order, or {ok: false, error}."""
     from agent_team_backend import change_gate
-    from agent_team_backend.mcp_server import server as core
 
     if not isinstance(rel_path, str) or not rel_path.strip():
         raise FsError("rel_path is required", code="INVALID_ARGUMENT")
@@ -1366,7 +1367,7 @@ async def plan_set_pinned(
         raise FsError("pinned must be true or false", code="INVALID_ARGUMENT")
     caller = resolve_caller(ctx)
     workspace_path = await caller_workspace(caller, workspace_path)
-    actor = {**core._caller_view(caller), "workspace": core._caller_workspace(caller)}
+    actor = caller_actor(caller)
 
     async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not items:
