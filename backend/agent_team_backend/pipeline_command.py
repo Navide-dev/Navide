@@ -193,18 +193,18 @@ def abort_running(workspace: str) -> int:
 # ── Running one ──────────────────────────────────────────────────────────────
 
 async def _spawn(command: str, folder: str) -> asyncio.subprocess.Process:
-    kwargs: dict[str, Any] = {
-        "cwd": folder,
-        "stdin": asyncio.subprocess.DEVNULL,
-        "stdout": asyncio.subprocess.PIPE,
-        "stderr": asyncio.subprocess.PIPE,
-        **process_tree.own_group_spawn_kwargs(),
-    }
+    group = process_tree.own_group_spawn_kwargs()
     if osplat.platform_id == "win32":
         # The line whole (%COMSPEC% /c "<line>"): as an argv, list2cmdline
         # would escape its quotes in a way cmd.exe does not read.
-        return await asyncio.create_subprocess_shell(command, **kwargs)
-    return await asyncio.create_subprocess_exec(os.environ.get("SHELL") or "/bin/sh", "-lc", command, **kwargs)
+        return await asyncio.create_subprocess_shell(
+            command, cwd=folder, stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **group,
+        )
+    return await asyncio.create_subprocess_exec(
+        os.environ.get("SHELL") or "/bin/sh", "-lc", command, cwd=folder, stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **group,
+    )
 
 
 class _Tail:
