@@ -719,7 +719,11 @@ WS 訊息）同一個後端排程器，所以在這裡建立的 job 會立刻出
 
 **擁有權。** 每個 job 都記錄建立者（`owner`）與最後修改者（`updated_by`）。在 Navide 視窗建的
 job 屬於使用者；透過這些 Tool 建的屬於呼叫的 agent。agent 只能更新、刪除、暫停／恢復或
-`run_now` 自己建的 job，其他 job 一律回 `{ok: false, code: "SCHEDULER_NOT_OWNER", owner, error}`；
+`run_now` 自己建的 job，其他 job 一律回 `{ok: false, code: "SCHEDULER_NOT_OWNER", owner, error}`。
+例外是使用者要求的時候：分格帶 `user_instruction`（見下方「依使用者的指令變更」）就能修改不屬於
+自己的 job（包括已關閉分格建的 job）；沒帶的話，這項變更會改成請使用者確認的請求。Navide 自己的
+系統 job 不論如何都拒絕。用這種方式改過的 job，`updated_by` 仍記錄呼叫的分格（附 `for_user: true`），
+所以 Guard 仍把它送出的內容視為 agent 寫的。刪除的 job 會在排程面板的回收區保留 24 小時。
 列表與執行紀錄則所有人都能讀。Navide 視窗代表使用者，可以修改任何 job。建立 job 的分格
 關閉後，job 照常執行，但改由使用者管理（`owner_gone: true`）；之後同名的新分格不會繼承，
 面板上會出現「改為我的」。在記錄建立者之前就存在的 job 一律屬於使用者。分格只能指定自己
@@ -744,6 +748,35 @@ Workspace 裡的分格（否則回 `{ok: false, code: "SCHEDULER_CROSS_WORKSPACE
 解讀）；到了這個時間 job 會自動停用，原因記為 `ended`，仍保留在清單裡。更新時沒帶就保留原本的結束
 時間，傳 `null` 則清除。agent 存了沒有結束時間的重複 job，回應會附 `advisory` 提醒，job 照樣建立。
 agent 建的 once job 跑完 30 天後自動刪除。
+
+### 依使用者的指令變更
+
+有些變更必須由使用者決定：修改或刪除不屬於你的 job（見上方），以及核准計畫——用
+`plan_update_stage` 把核准前的計畫改成 `approved`、`in-progress` 或 `done`，或用 `plan_create`
+直接建立 `approved`、`in-progress` 的計畫。這些 Tool 都接受 `user_instruction`：填入使用者要求這項
+變更的那則訊息中的 `receipt:` 值（使用者從聊天傳來的訊息會附上），或填 `"local"`，代表使用者剛在
+你自己分格輸入的那一行。指令可用時，變更會立刻執行，回傳 `{ok: true, status: "executed", results}`；
+Navide 會記錄下來，並告訴聊天（或視窗）做了什麼，連續多次呼叫只會合併成一則。要把指令轉交給其他
+分格，用 `cli_send(on_behalf_of=<receipt>)`；對方會拿到自己的 receipt，離使用者最多 3 手，而且不能
+轉到其他 Workspace。
+
+沒有指令、或指令不能用時，回傳 `{ok: true, status: "pending_confirmation", request_id, reason}`，
+這時還沒有任何變更：使用者會在 Navide 或聊天裡核准（全部或部分項目）或拒絕。用
+`change_request_status(request_id, wait_s)` 查結果；請求還在等待時，不要重複送出同一項變更。
+以下情況指令不能用：
+
+- 超過 30 分鐘，或是給別的分格的；
+- **之後你的分格又被放進任何其他內容**——其他分格的訊息、排程訊息、貼上的文字。指令只對它開始的
+  那一輪有效。如果使用者的指令做到一半時有訊息進來，剩下的呼叫會變成請求：告訴使用者還剩哪些，
+  或等 `change_request_status` 的結果，不要直接重試；
+- 會刪除超過 20 項，或會動到其他 Workspace。
+
+變更這台電腦信任什麼的操作（配對、裝置、憑證、金鑰等）就算帶了指令也一律拒絕：只能由使用者在
+Navide 裡操作。
+
+| Tool | 參數 | 作用 |
+|---|---|---|
+| `change_request_status` | `request_id`、`wait_s?`（0–60） | 你送出的請求目前的狀態：`pending`、`completed`（附 `results`）、`rejected`、`expired`（15 分鐘後）或 `failed`。只有送出請求的分格能查 |
 
 ### CLI 權限
 
