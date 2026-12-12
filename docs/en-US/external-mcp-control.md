@@ -984,6 +984,9 @@ Changes to what this machine trusts (pairing, devices, credentials, keys and
 similar) are refused even with an instruction: only the user makes them, in
 Navide.
 
+This gate covers the MCP tools only, not files changed directly: editing a
+plan file by hand, for example, does not go through it.
+
 | Tool | Parameters | What it does |
 |---|---|---|
 | `change_request_status` | `request_id`, `wait_s?` (0–60) | The state of a request you filed: `pending`, `completed` (with `results`), `rejected`, `expired` (after 15 minutes) or `failed`. Only the pane that filed it may ask |

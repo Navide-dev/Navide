@@ -774,6 +774,8 @@ Navide 會記錄下來，並告訴聊天（或視窗）做了什麼，連續多�
 變更這台電腦信任什麼的操作（配對、裝置、憑證、金鑰等）就算帶了指令也一律拒絕：只能由使用者在
 Navide 裡操作。
 
+這個閘門只管 MCP Tool，不管直接修改檔案：例如直接編輯計畫檔，就不會經過閘門。
+
 | Tool | 參數 | 作用 |
 |---|---|---|
 | `change_request_status` | `request_id`、`wait_s?`（0–60） | 你送出的請求目前的狀態：`pending`、`completed`（附 `results`）、`rejected`、`expired`（15 分鐘後）或 `failed`。只有送出請求的分格能查 |
