@@ -31,6 +31,11 @@ const subpipeline = computed<PaletteItem>(() => ({
   label: t('pipelineEditor.palette.subpipeline'),
   description: t('pipelineEditor.palette.subpipeline-desc'),
 }))
+const command = computed<PaletteItem>(() => ({
+  kind: 'command',
+  label: t('pipelineEditor.palette.command'),
+  description: t('pipelineEditor.palette.command-desc'),
+}))
 const gate = computed<PaletteItem>(() => ({
   kind: 'gate',
   label: t('pipelineEditor.palette.gate'),
@@ -49,7 +54,7 @@ const roleItems = computed<PaletteItem[]>(() =>
     .map((r) => ({ kind: 'role', roleKey: r.key, label: r.label, description: roleDisplayOneLine(r) }))
 )
 const flowItems = computed<PaletteItem[]>(() =>
-  [gate.value, subpipeline.value].filter((item) => matches(`${item.label} ${item.description}`))
+  [gate.value, subpipeline.value, command.value].filter((item) => matches(`${item.label} ${item.description}`))
 )
 const empty = computed(() => !roleItems.value.length && !flowItems.value.length)
 
@@ -121,6 +126,9 @@ onMounted(() => {
         >
           <span v-if="item.kind === 'subpipeline'" class="pp-glyph pp-glyph--subpipeline" aria-hidden="true">
             <svg viewBox="0 0 16 16"><path d="M2.5 3.5h7v4h-7zM6.5 8.5h7v4h-7zM4.5 7.5v3h2" /></svg>
+          </span>
+          <span v-else-if="item.kind === 'command'" class="pp-glyph pp-glyph--subpipeline" aria-hidden="true">
+            <svg viewBox="0 0 16 16"><path d="m3 4.5 3.5 3.5L3 11.5M8 12h5" /></svg>
           </span>
           <span v-else class="pp-glyph pp-glyph--gate" aria-hidden="true">
             <svg viewBox="0 0 16 16"><path d="M8 1.8 14.2 8 8 14.2 1.8 8z" /></svg>

@@ -8380,7 +8380,9 @@
       "max-wait-hint": "The longest a step may wait before trying again.",
       "no-cap": "No limit",
       "unit-minutes": "minutes",
-      "save-failed": "Couldn't save the pipeline setting"
+      "save-failed": "Couldn't save the pipeline setting",
+      "max-parallel": "Most command steps at once",
+      "max-parallel-hint": "How many command steps of one layer run at the same time."
     }
   },
   "label": {
@@ -11398,7 +11400,8 @@
       "unpin": "Unfreeze Output",
       "link-kind": "Change Link Type",
       "link-when": "Change Branch Value",
-      "loop-budget": "Change Retry Limit"
+      "loop-budget": "Change Retry Limit",
+      "command": "Edit command"
     },
     "inspector": {
       "subpipeline-task-help": "Empty: this run's task. The previous step's summary and other steps' outputs can be used here, as in a kickoff.",
@@ -11450,7 +11453,15 @@
       "trigger-help": "Every run starts here — from the sidebar, a command, or a CLI through MCP. Link it to the first steps.",
       "unpin": "Unfreeze Output",
       "variables": "Insert:",
-      "handoff": "Their output reaches this step as"
+      "handoff": "Their output reaches this step as",
+      "command-line": "Command line",
+      "command-line-help": "Runs as typed, through your shell. Exit 0 passes; anything else fails the step. Print JSON between lines ---OUTPUT-START--- and ---OUTPUT-END--- to pass it on.",
+      "command-cwd": "Working directory",
+      "command-timeout": "Timeout (seconds)",
+      "command-approved": "Approved",
+      "command-unapproved": "Not approved",
+      "command-approve-help": "This exact line runs on this machine whenever the pipeline reaches it, including runs an agent, a schedule or a webhook starts. Changing the line or directory needs approval again.",
+      "command-approve": "Approve this command"
     },
     "lane": {
       "add-parallel": "+ Run in Parallel",
@@ -11471,7 +11482,8 @@
       "pinned": "Output frozen",
       "tokens": "{n} tok",
       "trigger-sub": "Manual, command or MCP",
-      "needs-review": "Imported from n8n: check this step before running the pipeline"
+      "needs-review": "Imported from n8n: check this step before running the pipeline",
+      "command-unapproved": "Command not approved yet — it will not run"
     },
     "notice": {
       "external-edit": "This pipeline was changed elsewhere. Showing the latest version; undo history was cleared.",
@@ -11488,7 +11500,9 @@
       "no-match": "Nothing matches “{q}”.",
       "quick-add": "Add a step",
       "search": "Search roles and nodes",
-      "title": "Nodes"
+      "title": "Nodes",
+      "command": "Command",
+      "command-desc": "Run a command line on this machine, with no agent"
     },
     "state": {
       "empty-body": "Drag a role from the left, or press +, to add the first step.",

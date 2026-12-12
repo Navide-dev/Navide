@@ -8380,7 +8380,9 @@
       "max-wait-hint": "Một bước được chờ lâu nhất bao lâu trước khi thử lại.",
       "no-cap": "Không giới hạn",
       "unit-minutes": "phút",
-      "save-failed": "Không lưu được cài đặt pipeline"
+      "save-failed": "Không lưu được cài đặt pipeline",
+      "max-parallel": "Số bước lệnh chạy cùng lúc tối đa",
+      "max-parallel-hint": "Bao nhiêu bước lệnh của một lớp chạy cùng lúc."
     }
   },
   "label": {
@@ -11398,7 +11400,8 @@
       "unpin": "Bỏ cố định đầu ra",
       "link-kind": "Đổi loại liên kết",
       "link-when": "Đổi giá trị nhánh",
-      "loop-budget": "Đổi giới hạn thử lại"
+      "loop-budget": "Đổi giới hạn thử lại",
+      "command": "Sửa lệnh"
     },
     "inspector": {
       "subpipeline-task-help": "Để trống: dùng tác vụ của lượt chạy này. Có thể dùng tóm tắt của bước trước và đầu ra của các bước khác, như trong kickoff.",
@@ -11450,7 +11453,15 @@
       "trigger-help": "Mọi lần chạy bắt đầu ở đây — từ thanh bên, một lệnh, hoặc một CLI qua MCP. Hãy liên kết nó với các bước đầu tiên.",
       "unpin": "Bỏ cố định đầu ra",
       "variables": "Chèn:",
-      "handoff": "Đầu ra của chúng tới bước này dưới dạng"
+      "handoff": "Đầu ra của chúng tới bước này dưới dạng",
+      "command-line": "Dòng lệnh",
+      "command-line-help": "Chạy đúng như đã nhập, qua shell của bạn. Mã thoát 0 là đạt; mã khác làm bước thất bại. In JSON giữa hai dòng ---OUTPUT-START--- và ---OUTPUT-END--- để chuyển tiếp.",
+      "command-cwd": "Thư mục làm việc",
+      "command-timeout": "Thời gian chờ (giây)",
+      "command-approved": "Đã duyệt",
+      "command-unapproved": "Chưa duyệt",
+      "command-approve-help": "Đúng dòng này sẽ chạy trên máy này mỗi khi pipeline tới đây, kể cả các lần chạy do tác tử, lịch hoặc webhook khởi động. Đổi dòng lệnh hoặc thư mục cần duyệt lại.",
+      "command-approve": "Duyệt lệnh này"
     },
     "lane": {
       "add-parallel": "+ Chạy song song",
@@ -11471,7 +11482,8 @@
       "pinned": "Đầu ra đã cố định",
       "tokens": "{n} token",
       "trigger-sub": "Thủ công, lệnh hoặc MCP",
-      "needs-review": "Đã nhập từ n8n: hãy kiểm tra bước này trước khi chạy pipeline"
+      "needs-review": "Đã nhập từ n8n: hãy kiểm tra bước này trước khi chạy pipeline",
+      "command-unapproved": "Lệnh chưa được duyệt — sẽ không chạy"
     },
     "notice": {
       "external-edit": "Pipeline này đã được thay đổi ở nơi khác. Đang hiện phiên bản mới nhất; lịch sử hoàn tác đã bị xóa.",
@@ -11488,7 +11500,9 @@
       "no-match": "Không có gì khớp với “{q}”.",
       "quick-add": "Thêm một bước",
       "search": "Tìm vai trò và nút",
-      "title": "Nút"
+      "title": "Nút",
+      "command": "Lệnh",
+      "command-desc": "Chạy một dòng lệnh trên máy này, không cần tác tử"
     },
     "state": {
       "empty-body": "Kéo một vai trò từ bên trái, hoặc nhấn +, để thêm bước đầu tiên.",

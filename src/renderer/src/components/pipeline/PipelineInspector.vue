@@ -14,7 +14,11 @@ import type { Role } from '../../composables/useRoles'
 import type { Stage, StageSlot } from '../../data/stages'
 import { pipelineDisplayName } from '../../lib/builtinNames'
 import { builtinTextForUi } from '../../lib/builtinPipelineText'
+import { approveCommand, commandApproved } from '../../composables/useCommandApprovals'
 import {
+  COMMAND_DEFAULT_TIMEOUT_MS,
+  COMMAND_MAX_TIMEOUT_MS,
+  COMMAND_MIN_TIMEOUT_MS,
   edgeId,
   isPropertyVisible,
   LIMITS,
@@ -146,7 +150,7 @@ function editParam(name: string, value: ParamValue): void {
 /** maxTries 1 (or less) clears the policy: one try is the default. */
 function editRetry(field: 'maxTries' | 'waitS', value: number): void {
   const node = n.value
-  if (!node || (node.kind !== 'slot' && node.kind !== 'subpipeline') || props.locked || !Number.isFinite(value)) return
+  if (!node || (node.kind !== 'slot' && node.kind !== 'subpipeline' && node.kind !== 'command') || props.locked || !Number.isFinite(value)) return
   const tries = Math.round(field === 'maxTries' ? value : (node.retry?.maxTries ?? 1))
   const waitMs = Math.round(field === 'waitS' ? value * 1000 : (node.retry?.waitMs ?? 0))
   const maxTries = Math.min(LIMITS.max_tries ?? Infinity, Math.max(1, tries))
@@ -265,6 +269,24 @@ function editSubpipeline(patch: { pipelineId?: string; task?: string }): void {
   if ((patch.pipelineId ?? current.pipelineId) === current.pipelineId && (patch.task ?? current.task) === current.task) return
   emit('edit', t('pipelineEditor.history.subpipeline'), [{ op: 'update_node', id: node.id, subpipeline: patch }])
 }
+
+function editCommand(patch: { command?: string; cwd?: string; timeoutMs?: number }): void {
+  const node = n.value
+  if (!node || node.kind !== 'command' || props.locked) return
+  const current = node.command ?? { command: '' }
+  if (patch.command !== undefined && !patch.command.trim()) return
+  if (Object.entries(patch).every(([k, v]) => current[k as keyof typeof current] === v)) return
+  emit('edit', t('pipelineEditor.history.command'), [{ op: 'update_node', id: node.id, command: patch }])
+}
+/** The selected command node's line is approved (undefined: not read yet). */
+const commandIsApproved = computed(() => (n.value ? commandApproved(n.value) : undefined))
+const approveError = ref('')
+async function approveSelectedCommand(): Promise<void> {
+  const c = n.value?.kind === 'command' ? n.value.command : undefined
+  if (!c?.command) return
+  approveError.value = await approveCommand(props.backend.send, c.command, c.cwd ?? '')
+}
+watch(() => n.value?.id, () => { approveError.value = '' })
 
 function editGate(prompt: string): void {
   const node = n.value
@@ -490,6 +512,56 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
           </label>
         </section>
       </template>
+      <template v-else-if="n?.kind === 'command'">
+        <label class="pi-field">
+          <span class="pi-label">{{ t('label.label') }}</span>
+          <input :value="n.label ?? ''" type="text" spellcheck="false" :disabled="locked" @change="editLabel(valueOf($event))" />
+        </label>
+        <label class="pi-field">
+          <span class="pi-label">{{ t('pipelineEditor.inspector.command-line') }}</span>
+          <textarea
+            data-field="command-line" rows="3" spellcheck="false" class="pi-mono"
+            :value="n.command?.command ?? ''" :disabled="locked" @change="editCommand({ command: valueOf($event) })"
+          ></textarea>
+          <span class="pi-help">{{ t('pipelineEditor.inspector.command-line-help') }}</span>
+        </label>
+        <label class="pi-field">
+          <span class="pi-label">{{ t('pipelineEditor.inspector.command-cwd') }}</span>
+          <input
+            data-field="command-cwd" type="text" spellcheck="false" class="pi-mono" :placeholder="workspacePath"
+            :value="n.command?.cwd ?? ''" :disabled="locked" @change="editCommand({ cwd: valueOf($event) })"
+          />
+        </label>
+        <label class="pi-field">
+          <span class="pi-label">{{ t('pipelineEditor.inspector.command-timeout') }}</span>
+          <input
+            data-field="command-timeout" type="number" step="1"
+            :min="COMMAND_MIN_TIMEOUT_MS / 1000" :max="COMMAND_MAX_TIMEOUT_MS / 1000"
+            :value="Math.round((n.command?.timeoutMs ?? COMMAND_DEFAULT_TIMEOUT_MS) / 1000)" :disabled="locked"
+            @change="editCommand({ timeoutMs: Math.min(COMMAND_MAX_TIMEOUT_MS, Math.max(COMMAND_MIN_TIMEOUT_MS, Math.round(Number(valueOf($event)) * 1000) || COMMAND_DEFAULT_TIMEOUT_MS)) })"
+          />
+        </label>
+        <section class="pi-decision" data-test="command-approval">
+          <h3>{{ commandIsApproved ? t('pipelineEditor.inspector.command-approved') : t('pipelineEditor.inspector.command-unapproved') }}</h3>
+          <p class="pi-help">{{ t('pipelineEditor.inspector.command-approve-help') }}</p>
+          <pre class="pi-mono" data-field="command-review">{{ n.command?.command ?? '' }}</pre>
+          <p class="pi-help">{{ t('pipelineEditor.inspector.command-cwd') }}: <span class="pi-mono">{{ n.command?.cwd || workspacePath }}</span></p>
+          <div v-if="commandIsApproved === false" class="pi-row">
+            <button type="button" class="pi-btn pi-btn--primary" data-action="approve-command" @click="approveSelectedCommand">{{ t('pipelineEditor.inspector.command-approve') }}</button>
+          </div>
+          <p v-if="approveError" class="pi-help" role="alert">{{ approveError }}</p>
+        </section>
+        <section class="pi-props" data-test="retry-policy">
+          <h3 class="pi-section">{{ t('pipelineEditor.inspector.retry-title') }}</h3>
+          <label class="pi-field">
+            <span class="pi-label">{{ t('pipelineEditor.inspector.retry-tries') }}</span>
+            <input
+              type="number" min="1" :max="LIMITS.max_tries ?? undefined" step="1" data-field="retry-tries"
+              :value="n.retry?.maxTries ?? 1" :disabled="locked" @change="editRetry('maxTries', Number(valueOf($event)))"
+            />
+          </label>
+        </section>
+      </template>
       <template v-else-if="n?.kind === 'gate'">
         <section v-if="isAwaitingGate" class="pi-decision">
           <h3>{{ t('pipelineEditor.gate.awaiting') }}</h3>
@@ -690,7 +762,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
 
       <!-- ── Links out (slot settings, sub-pipeline) ───────────────────── -->
       <section
-        v-if="n && (n.kind === 'subpipeline' || (n.kind === 'slot' && tab === 'settings'))"
+        v-if="n && (n.kind === 'subpipeline' || n.kind === 'command' || (n.kind === 'slot' && tab === 'settings'))"
         class="pi-props pi-links" :aria-label="t('pipelineEditor.link.out-title')"
       >
         <h3 class="pi-section">{{ t('pipelineEditor.link.out-title') }}</h3>

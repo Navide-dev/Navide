@@ -13,6 +13,7 @@ import { CLI_AGENT_SPECS } from '@navide/plugin-shell'
 import type { useBackend } from '../../composables/useBackend'
 import type { Role } from '../../composables/useRoles'
 import { usePipelineGraphEditor, type EditorError, type EditResult } from '../../composables/usePipelineGraphEditor'
+import { refreshCommandApprovals } from '../../composables/useCommandApprovals'
 import {
   edgeId,
   layerGraph,
@@ -201,6 +202,13 @@ function nodeFor(item: PaletteItem): GraphNode {
       position: { x: 0, y: 0 }, subpipeline: { pipelineId: callable.value[0] ?? '', task: '{{task}}', wait: true },
     }
   }
+  if (item.kind === 'command') {
+    // Placed empty; the Inspector takes the line, and it runs only once approved.
+    return {
+      id: freshNodeId(g, 'cmd'), kind: 'command', label: uniqueLabel(g, t('pipelineEditor.palette.command')),
+      position: { x: 0, y: 0 }, command: { command: 'echo done' },
+    }
+  }
   if (item.kind === 'gate') {
     return { id: freshNodeId(g, 'gate'), kind: 'gate', label: uniqueLabel(g, t('pipelineEditor.palette.gate')), position: { x: 0, y: 0 }, gate: {} }
   }
@@ -317,7 +325,7 @@ const selectedRejectEdge = computed(() => {
 const selectedLinkEdge = computed(() => {
   const e = graph.value?.edges.find((x) => x.id === selectedEdgeId.value)
   const from = byId.value.get(e?.from ?? '')?.kind
-  return e && e.kind !== 'reject' && (from === 'slot' || from === 'subpipeline') ? e : null
+  return e && e.kind !== 'reject' && (from === 'slot' || from === 'subpipeline' || from === 'command') ? e : null
 })
 const whenText = (e: GraphEdge): string =>
   typeof e.when === 'string' ? e.when : e.when ? `${e.when.path} = ${JSON.stringify(e.when.equals)}` : ''
@@ -526,6 +534,9 @@ function closeTopLayer(): boolean {
   if (inspectorOpen.value) { selectedId.value = null; selectedLayer.value = null; return true }
   return false
 }
+// Command nodes show whether their line is approved (it runs only then).
+watch(graph, (g) => { if (g) void refreshCommandApprovals(props.backend.send, g.nodes) }, { immediate: true })
+
 /** Select the step a stage slot became — the Roles tab's "go to usage". */
 let pendingFocus: [string, string] | null = null
 watch(graph, (g) => {

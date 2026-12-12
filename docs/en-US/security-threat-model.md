@@ -68,8 +68,36 @@ its reach, and the audits say so wherever a control stops there.
 | Renderer IPC | `isAppWindowSender` on sensitive handlers | preload exposes narrow functions | — | previews via capability URL | — | webview prefs pinned |
 | Hooks HTTP | 0600 header file read at fire time | vendor allowlist | — | empty 403 body | — | — |
 
+### Pipeline command nodes
+
+A pipeline `command` node runs one command line as this OS user, with no pane
+and no agent CLI (`pipeline_command.py`), so neither the CLI's own permission
+mode nor Guard's tool hooks see it. Anyone holding the ws socket or a pane
+credential (position 3) can write such a node through MCP `pipeline_graph`, an
+n8n import or the editor, and a schedule or webhook can start the run. Two
+controls stand in for the ones a pane would have:
+
+- **Approval, window-only.** `pipeline.command.run` runs a line only when the
+  SHA-256 of its canonical `{command, cwd}` is in the approved set, and only
+  `pipeline.command.approve` adds to it — which needs a `confirm_token` for
+  that exact `{command, cwd}`, minted by the main process for an app window
+  (`TRUST_CONFIRM_ACTIONS`). A position-3 caller can write and start a
+  command node, never approve one; an edited line or cwd is a new digest.
+  `{{...}}` templates are not expanded in the line, so upstream output cannot
+  change what was approved.
+- **Terminal command protection.** Every run passes
+  `guard.terminal_policy.enforce` exactly as a line typed into a terminal pane
+  does, whatever the approval says (`GUARD_REFUSED`).
+
+Not covered: once approved, the line runs as the user wherever its program
+reaches (other paths, the network, `ssh`) — that is the feature. The approval
+binds the text of the line, not what a script it names does when it runs, so
+editing that script needs no new approval.
+
 ## What we do about it (where the controls are)
 
+- `backend/agent_team_backend/pipeline_command.py` (approval digest, Guard
+  check), tested in `backend/tests/test_pipeline_command_nodes.py`
 - `backend/agent_team_backend/confirm_token.py`, `ws_auth.py`, `hook_auth.py`,
   `trust_store.py`, `device_pairing.py`, `device_signing.py`,
   `device_crypto.py`, `pane_policy.py`, `model_args.py`

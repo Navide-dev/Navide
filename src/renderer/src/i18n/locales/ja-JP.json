@@ -8380,7 +8380,9 @@
       "max-wait-hint": "失敗したステップが再試行まで待てる最長時間。",
       "no-cap": "上限なし",
       "unit-minutes": "分",
-      "save-failed": "パイプライン設定を保存できませんでした"
+      "save-failed": "パイプライン設定を保存できませんでした",
+      "max-parallel": "同時に実行するコマンドステップの上限",
+      "max-parallel-hint": "同じ層のコマンドステップを同時にいくつ実行するか。"
     }
   },
   "label": {
@@ -11398,7 +11400,8 @@
       "unpin": "固定を解除",
       "link-kind": "接続の種類を変更",
       "link-when": "分岐の値を変更",
-      "loop-budget": "再試行上限を変更"
+      "loop-budget": "再試行上限を変更",
+      "command": "コマンドを編集"
     },
     "inspector": {
       "subpipeline-task-help": "空欄ならこの実行のタスクを使います。前のステップの要約や他のステップの出力を、Kickoff と同じように使えます。",
@@ -11450,7 +11453,15 @@
       "trigger-help": "すべての実行はここから始まります（サイドバー、コマンド、MCP 経由の CLI）。最初のステップに接続してください。",
       "unpin": "固定を解除",
       "variables": "挿入：",
-      "handoff": "その出力はこの変数でこのステップに渡ります："
+      "handoff": "その出力はこの変数でこのステップに渡ります：",
+      "command-line": "コマンド",
+      "command-line-help": "入力どおりシェルで実行します。終了コード 0 で成功、それ以外は失敗です。---OUTPUT-START--- と ---OUTPUT-END--- の行の間に JSON を出力すると後続に渡せます。",
+      "command-cwd": "作業ディレクトリ",
+      "command-timeout": "タイムアウト（秒）",
+      "command-approved": "承認済み",
+      "command-unapproved": "未承認",
+      "command-approve-help": "パイプラインがここに来るたび、この行がこのマシンで実行されます（エージェント・スケジュール・Webhook が開始した実行も含む）。コマンドやディレクトリを変えると再承認が必要です。",
+      "command-approve": "このコマンドを承認"
     },
     "lane": {
       "add-parallel": "＋ 並行ステップ",
@@ -11471,7 +11482,8 @@
       "pinned": "出力固定済み",
       "tokens": "{n} tok",
       "trigger-sub": "手動・コマンド・MCP",
-      "needs-review": "n8n からインポート：パイプラインを実行する前にこのステップを確認してください"
+      "needs-review": "n8n からインポート：パイプラインを実行する前にこのステップを確認してください",
+      "command-unapproved": "コマンドは未承認のため実行されません"
     },
     "notice": {
       "external-edit": "このパイプラインは別の場所で変更されました。最新版を表示し、元に戻す履歴を消去しました。",
@@ -11488,7 +11500,9 @@
       "no-match": "「{q}」に一致する項目はありません。",
       "quick-add": "ステップを追加",
       "search": "ロールとノードを検索",
-      "title": "ノード"
+      "title": "ノード",
+      "command": "コマンド",
+      "command-desc": "エージェントなしで、このマシンでコマンドを 1 行実行"
     },
     "state": {
       "empty-body": "左からロールをドラッグするか ＋ を押して、最初のステップを追加します。",

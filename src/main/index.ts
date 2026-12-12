@@ -6188,6 +6188,9 @@ const TRUST_CONFIRM_ACTIONS = new Set([
   'guard.rules.add',
   'guard.rules.remove',
   'guard.branches.remove',
+  // Approving a pipeline command node's exact line: from then on a run —
+  // agent-, schedule- or webhook-started too — may run it with no pane.
+  'pipeline.command.approve',
 ])
 ipcMain.handle('trust:confirm', async (event, action: unknown, deviceId: unknown, subject: unknown) => {
   // Minting is the one thing this list exists to keep away from anything

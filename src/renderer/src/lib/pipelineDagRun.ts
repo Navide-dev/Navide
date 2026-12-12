@@ -137,10 +137,10 @@ function planFor(graph: PipelineGraph, stages: readonly Stage[]): DagPlan | null
     if (labels.length !== want.length || labels.some((l, i) => l !== want[i])) return null
   }
   const gateIds = graph.nodes.filter((n) => n.kind === 'gate' && n.id in nodeLayer).map((n) => n.id)
-  // Plugin nodes are calls too: the run stops at each one, the Host runs it on
-  // the contributing plugin's backend, and the run goes on.
+  // Plugin and command nodes are calls too: the run stops at each one, the
+  // Host (or the backend, for a command) runs it, and the run goes on.
   const callIds = graph.nodes
-    .filter((n) => (n.kind === 'subpipeline' || n.kind === 'plugin') && n.id in nodeLayer)
+    .filter((n) => (n.kind === 'subpipeline' || n.kind === 'plugin' || n.kind === 'command') && n.id in nodeLayer)
     .map((n) => n.id)
     .sort((a, b) => nodeLayer[a] - nodeLayer[b])
   const hasBranching = hasBranchingEdges(graph)
@@ -316,8 +316,8 @@ export function upstreamSlotNodes(plan: DagPlan, nodeId: string): string[] {
       if (!isForwardEdge(e) || e.to !== id || seen.has(e.from)) continue
       seen.add(e.from)
       const n = node(plan, e.from)
-      // A subpipeline or plugin node hands on its output, as a slot does.
-      if (n?.kind === 'slot' || n?.kind === 'subpipeline' || n?.kind === 'plugin') out.push(n.id)
+      // A subpipeline, plugin or command node hands on its output, as a slot does.
+      if (n?.kind === 'slot' || n?.kind === 'subpipeline' || n?.kind === 'plugin' || n?.kind === 'command') out.push(n.id)
       else visit(e.from)
     }
   }
@@ -614,9 +614,10 @@ export function expandNodeOutputs(
 ): string {
   if (!text.includes('{{node.')) return text
   const ids = new Set(graph.nodes.map((n) => n.id))
-  // A plugin node's output came from a third-party package: external content
-  // wherever it lands in a prompt, never an instruction.
-  const external = new Set(graph.nodes.filter((n) => n.kind === 'plugin').map((n) => n.id))
+  // A plugin node's output came from a third-party package, a command node's
+  // from whatever its program read: external content wherever it lands in a
+  // prompt, never an instruction.
+  const external = new Set(graph.nodes.filter((n) => n.kind === 'plugin' || n.kind === 'command').map((n) => n.id))
   return text.replace(NODE_OUTPUT_RE, (whole, id: string, path: string) => {
     if (!ids.has(id)) return whole
     const v = path ? valueAtPath(outputOf(id), path.slice(1)) : outputOf(id)
@@ -676,6 +677,15 @@ export function routeFailure(
 export function callBefore(plan: DagPlan, state: DagRunState, nextIndex: number): string | null {
   const limit = nextIndex < plan.stageLayer.length ? plan.stageLayer[nextIndex] : Infinity
   return plan.callIds.find((c) => plan.nodeLayer[c] < limit && state.nodes[c]?.status === 'pending') ?? null
+}
+
+/** The pending command nodes on `nodeId`'s layer, `nodeId` first: the
+ *  command calls the run takes together (they run in parallel). */
+export function commandCallsWith(plan: DagPlan, state: DagRunState, nodeId: string): string[] {
+  const layer = plan.nodeLayer[nodeId]
+  const rest = plan.callIds.filter((c) =>
+    c !== nodeId && plan.nodeLayer[c] === layer && node(plan, c)?.kind === 'command' && state.nodes[c]?.status === 'pending')
+  return [nodeId, ...rest]
 }
 
 /** What a finished child run hands its parent's subpipeline node: the

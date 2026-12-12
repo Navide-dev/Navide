@@ -8380,7 +8380,9 @@
       "max-wait-hint": "步骤失败后，再试之前最长可以等多久。",
       "no-cap": "不限制",
       "unit-minutes": "分钟",
-      "save-failed": "流程设置没有保存成功"
+      "save-failed": "流程设置没有保存成功",
+      "max-parallel": "同时执行的命令步骤上限",
+      "max-parallel-hint": "同一层的命令步骤最多同时执行几个。"
     }
   },
   "label": {
@@ -11398,7 +11400,8 @@
       "unpin": "取消冻结",
       "link-kind": "更改连接类型",
       "link-when": "更改分支值",
-      "loop-budget": "修改重试上限"
+      "loop-budget": "修改重试上限",
+      "command": "编辑命令"
     },
     "inspector": {
       "subpipeline-task-help": "留空时使用本轮的任务。可以使用上一步的摘要和其他步骤的产出，用法与 Kickoff 相同。",
@@ -11450,7 +11453,15 @@
       "trigger-help": "每次运行都从这里开始——侧栏、指令，或 CLI 通过 MCP 启动。把它连到第一个步骤。",
       "unpin": "取消冻结",
       "variables": "插入：",
-      "handoff": "它们的产出会以这个变量带进这一步："
+      "handoff": "它们的产出会以这个变量带进这一步：",
+      "command-line": "命令",
+      "command-line-help": "按原样通过你的 shell 执行。退出码 0 为通过，其他都算失败。在 ---OUTPUT-START--- 与 ---OUTPUT-END--- 两行之间输出 JSON，可传给下游。",
+      "command-cwd": "工作目录",
+      "command-timeout": "超时（秒）",
+      "command-approved": "已批准",
+      "command-unapproved": "尚未批准",
+      "command-approve-help": "只要 pipeline 走到这里，这一行就会在这台电脑执行，包括代理、计划任务或 webhook 启动的运行。修改命令或目录需要重新批准。",
+      "command-approve": "批准这个命令"
     },
     "lane": {
       "add-parallel": "＋ 并行步骤",
@@ -11471,7 +11482,8 @@
       "pinned": "产出已冻结",
       "tokens": "{n} tok",
       "trigger-sub": "手动、指令或 MCP",
-      "needs-review": "从 n8n 导入：运行流程前，请先确认这个步骤"
+      "needs-review": "从 n8n 导入：运行流程前，请先确认这个步骤",
+      "command-unapproved": "命令尚未批准，不会执行"
     },
     "notice": {
       "external-edit": "这条 pipeline 在别处被修改了。已显示最新版本，undo 记录已清除。",
@@ -11488,7 +11500,9 @@
       "no-match": "没有符合“{q}”的项目。",
       "quick-add": "添加步骤",
       "search": "搜索角色与节点",
-      "title": "节点"
+      "title": "节点",
+      "command": "命令",
+      "command-desc": "在这台电脑直接执行一行命令，不启动代理"
     },
     "state": {
       "empty-body": "从左侧拖一个角色进来，或按 ＋，加入第一个步骤。",

@@ -1,6 +1,6 @@
 import { ref, shallowRef } from 'vue'
 import { holdsWebhookData, type Stage } from '../data/stages'
-import type { NodeRunState, PipelineGraph } from '../lib/pipelineGraph'
+import { COMMAND_DEFAULT_TIMEOUT_MS, type NodeRunState, type PipelineGraph } from '../lib/pipelineGraph'
 import {
   approveGate,
   buildDagPlan,
@@ -37,6 +37,7 @@ import {
   type NodeResult,
   type RejectResult,
   type RetryTurn,
+  commandCallsWith,
 } from '../lib/pipelineDagRun'
 
 /** Characters of a finished slot's terminal tail kept as its summary. */
@@ -77,6 +78,9 @@ export interface NodeOutput {
  * linear pipeline's run identical; node states are still reported for it so
  * the canvas can show them.
  */
+/** One command node to run: its line verbatim (nothing is expanded). */
+export interface CommandCall { nodeId: string; label: string; command: string; cwd: string; timeoutMs: number }
+
 export function usePipelineDag(deps: PipelineDagDeps) {
   const plan = shallowRef<DagPlan | null>(null)
   const awaitingGate = ref<AwaitingGate | null>(null)
@@ -368,6 +372,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
   type CallTurn =
     | { kind: 'call'; nodeId: string; label: string; pipelineId: string; task: string; note: string }
     | { kind: 'plugin'; nodeId: string; label: string; pluginId: string; node: string; input: string; note: string }
+    | { kind: 'command'; nodeId: string; commands: CommandCall[] }
     | { kind: 'fail'; nodeId: string; label: string; reason: string }
 
   /** The sub-pipeline the run must call before stage `nextIndex`, or why
@@ -405,6 +410,18 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     const id = callBefore(p, run, nextIndex)
     if (!id) return null
     const n = p.graph.nodes.find((x) => x.id === id)!
+    if (n.kind === 'command') {
+      // Every pending command node of this layer goes together: they run in
+      // parallel (the backend caps how many at once).
+      const commands = commandCallsWith(p, run, id).map((cid) => {
+        const c = p.graph.nodes.find((x) => x.id === cid)!
+        return {
+          nodeId: cid, label: c.label || cid, command: c.command?.command ?? '', cwd: c.command?.cwd ?? '',
+          timeoutMs: c.command?.timeoutMs ?? COMMAND_DEFAULT_TIMEOUT_MS,
+        }
+      })
+      return { kind: 'command', nodeId: id, commands }
+    }
     if (n.kind === 'plugin') {
       const input = n.plugin?.input?.trim() ? n.plugin.input : '{{task}}'
       return {

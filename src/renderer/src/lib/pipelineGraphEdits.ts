@@ -26,6 +26,7 @@ export const NODE_SIZE: Record<GraphNode['kind'], { w: number; h: number }> = {
   gate: { w: 196, h: 68 },
   subpipeline: { w: 232, h: 76 },
   plugin: { w: 232, h: 76 },
+  command: { w: 232, h: 76 },
 }
 
 const LAYER_DX = 300

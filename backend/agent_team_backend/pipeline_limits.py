@@ -1,8 +1,8 @@
 """The user's pipeline ceilings (Settings → Pipelines), in the global kv store.
 
-Four values, each a whole number or None for no limit: a reject edge's loop
-budget, a node's retry tries, the wait between retries and how deep
-sub-pipelines nest. pipeline_graph.LIMITS holds the values in force; this
+Five values, each a whole number or None for no limit: a reject edge's loop
+budget, a node's retry tries, the wait between retries, how deep
+sub-pipelines nest and how many command nodes run at once. pipeline_graph.LIMITS holds the values in force; this
 module loads them at startup and keeps them in step when the user saves.
 
 A graph is checked against the ceilings when it is saved, so one saved under a
@@ -19,7 +19,9 @@ from .ipc import make_error, make_response
 
 KEY = "pipeline.limits"
 #: The lowest value each ceiling takes.
-_LOWEST = {"max_loops": 1, "max_tries": 1, "max_retry_wait_ms": 0, "max_subpipeline_depth": 1}
+_LOWEST = {
+    "max_loops": 1, "max_tries": 1, "max_retry_wait_ms": 0, "max_subpipeline_depth": 1, "max_parallel_commands": 1,
+}
 
 
 class LimitsInvalid(ValueError):

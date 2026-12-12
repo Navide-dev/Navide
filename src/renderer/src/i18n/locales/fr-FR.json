@@ -8380,7 +8380,9 @@
       "max-wait-hint": "Le plus longtemps qu’une étape peut attendre avant de réessayer.",
       "no-cap": "Sans limite",
       "unit-minutes": "min",
-      "save-failed": "Impossible d’enregistrer le réglage du pipeline"
+      "save-failed": "Impossible d’enregistrer le réglage du pipeline",
+      "max-parallel": "Étapes de commande simultanées au maximum",
+      "max-parallel-hint": "Combien d’étapes de commande d’une même couche s’exécutent en même temps."
     }
   },
   "label": {
@@ -11398,7 +11400,8 @@
       "unpin": "Défiger la sortie",
       "link-kind": "Changer le type de lien",
       "link-when": "Changer la valeur de branche",
-      "loop-budget": "Changer la limite de tentatives"
+      "loop-budget": "Changer la limite de tentatives",
+      "command": "Modifier la commande"
     },
     "inspector": {
       "subpipeline-task-help": "Vide : la tâche de cette exécution. Le résumé de l’étape précédente et les sorties d’autres étapes s’utilisent comme dans un kickoff.",
@@ -11450,7 +11453,15 @@
       "trigger-help": "Chaque exécution commence ici, depuis la barre latérale, une commande ou une CLI via MCP. Liez-le aux premières étapes.",
       "unpin": "Défiger la sortie",
       "variables": "Insérer :",
-      "handoff": "Leur sortie arrive à cette étape sous la forme"
+      "handoff": "Leur sortie arrive à cette étape sous la forme",
+      "command-line": "Ligne de commande",
+      "command-line-help": "S’exécute telle quelle dans votre shell. Le code 0 réussit ; tout autre fait échouer l’étape. Affichez du JSON entre les lignes ---OUTPUT-START--- et ---OUTPUT-END--- pour le transmettre.",
+      "command-cwd": "Répertoire de travail",
+      "command-timeout": "Délai (secondes)",
+      "command-approved": "Approuvée",
+      "command-unapproved": "Non approuvée",
+      "command-approve-help": "Cette ligne exacte s’exécute sur cette machine chaque fois que la pipeline arrive ici, y compris lors d’exécutions lancées par un agent, une planification ou un webhook. Modifier la ligne ou le répertoire demande une nouvelle approbation.",
+      "command-approve": "Approuver cette commande"
     },
     "lane": {
       "add-parallel": "+ Exécuter en parallèle",
@@ -11471,7 +11482,8 @@
       "pinned": "Sortie figée",
       "tokens": "{n} tok",
       "trigger-sub": "Manuel, commande ou MCP",
-      "needs-review": "Importé depuis n8n : vérifiez cette étape avant d’exécuter le pipeline"
+      "needs-review": "Importé depuis n8n : vérifiez cette étape avant d’exécuter le pipeline",
+      "command-unapproved": "Commande pas encore approuvée : elle ne s’exécutera pas"
     },
     "notice": {
       "external-edit": "Ce pipeline a été modifié ailleurs. Affichage de la dernière version ; l’historique d’annulation a été effacé.",
@@ -11488,7 +11500,9 @@
       "no-match": "Rien ne correspond à « {q} ».",
       "quick-add": "Ajouter une étape",
       "search": "Rechercher des rôles et des nœuds",
-      "title": "Nœuds"
+      "title": "Nœuds",
+      "command": "Commande",
+      "command-desc": "Exécuter une ligne de commande sur cette machine, sans agent"
     },
     "state": {
       "empty-body": "Faites glisser un rôle depuis la gauche, ou appuyez sur +, pour ajouter la première étape.",

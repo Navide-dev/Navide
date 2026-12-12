@@ -8380,7 +8380,9 @@
       "max-wait-hint": "실패한 단계가 다시 시도하기 전 기다릴 수 있는 최대 시간.",
       "no-cap": "제한 없음",
       "unit-minutes": "분",
-      "save-failed": "파이프라인 설정을 저장하지 못했어요"
+      "save-failed": "파이프라인 설정을 저장하지 못했어요",
+      "max-parallel": "동시에 실행할 명령 단계 수",
+      "max-parallel-hint": "한 층의 명령 단계를 동시에 몇 개까지 실행할지."
     }
   },
   "label": {
@@ -11398,7 +11400,8 @@
       "unpin": "출력 고정 해제",
       "link-kind": "연결 유형 변경",
       "link-when": "분기 값 변경",
-      "loop-budget": "재시도 한도 변경"
+      "loop-budget": "재시도 한도 변경",
+      "command": "명령 편집"
     },
     "inspector": {
       "subpipeline-task-help": "비워 두면 이 실행의 작업을 씁니다. 이전 단계의 요약과 다른 단계의 출력을 Kickoff와 같은 방식으로 쓸 수 있습니다.",
@@ -11450,7 +11453,15 @@
       "trigger-help": "모든 실행은 사이드바, 명령 또는 MCP를 통한 CLI에서 여기로 시작해요. 첫 단계들과 연결하세요.",
       "unpin": "출력 고정 해제",
       "variables": "삽입:",
-      "handoff": "이전 단계의 출력이 이 단계에 전달되는 형태"
+      "handoff": "이전 단계의 출력이 이 단계에 전달되는 형태",
+      "command-line": "명령",
+      "command-line-help": "입력한 그대로 셸에서 실행합니다. 종료 코드 0이면 통과, 그 외는 실패입니다. ---OUTPUT-START--- 와 ---OUTPUT-END--- 줄 사이에 JSON을 출력하면 다음 단계로 전달됩니다.",
+      "command-cwd": "작업 디렉터리",
+      "command-timeout": "시간 제한(초)",
+      "command-approved": "승인됨",
+      "command-unapproved": "승인 안 됨",
+      "command-approve-help": "파이프라인이 여기에 도달할 때마다 이 줄이 이 컴퓨터에서 실행됩니다(에이전트, 일정, 웹훅이 시작한 실행 포함). 명령이나 디렉터리를 바꾸면 다시 승인해야 합니다.",
+      "command-approve": "이 명령 승인"
     },
     "lane": {
       "add-parallel": "+ 병렬 실행",
@@ -11471,7 +11482,8 @@
       "pinned": "출력 고정됨",
       "tokens": "{n} tok",
       "trigger-sub": "수동, 명령 또는 MCP",
-      "needs-review": "n8n에서 가져옴: pipeline을 실행하기 전에 이 단계를 확인하세요"
+      "needs-review": "n8n에서 가져옴: pipeline을 실행하기 전에 이 단계를 확인하세요",
+      "command-unapproved": "명령이 아직 승인되지 않아 실행되지 않습니다"
     },
     "notice": {
       "external-edit": "이 pipeline이 다른 곳에서 변경되었어요. 최신 버전을 표시하며 실행 취소 기록은 지워졌어요.",
@@ -11488,7 +11500,9 @@
       "no-match": "“{q}”과(와) 일치하는 항목이 없어요.",
       "quick-add": "단계 추가",
       "search": "역할 및 노드 검색",
-      "title": "노드"
+      "title": "노드",
+      "command": "명령",
+      "command-desc": "에이전트 없이 이 컴퓨터에서 명령 한 줄 실행"
     },
     "state": {
       "empty-body": "왼쪽에서 역할을 끌어오거나 +를 눌러 첫 단계를 추가하세요.",

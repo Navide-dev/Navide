@@ -8380,7 +8380,9 @@
       "max-wait-hint": "Lo máximo que un paso puede esperar antes de reintentar.",
       "no-cap": "Sin límite",
       "unit-minutes": "minutos",
-      "save-failed": "No se pudo guardar el ajuste del pipeline"
+      "save-failed": "No se pudo guardar el ajuste del pipeline",
+      "max-parallel": "Máximo de pasos de comando a la vez",
+      "max-parallel-hint": "Cuántos pasos de comando de una capa se ejecutan al mismo tiempo."
     }
   },
   "label": {
@@ -11398,7 +11400,8 @@
       "unpin": "Descongelar la salida",
       "link-kind": "Cambiar tipo de enlace",
       "link-when": "Cambiar valor de rama",
-      "loop-budget": "Cambiar el límite de reintentos"
+      "loop-budget": "Cambiar el límite de reintentos",
+      "command": "Editar comando"
     },
     "inspector": {
       "subpipeline-task-help": "Vacío: la tarea de esta ejecución. Se pueden usar el resumen del paso anterior y las salidas de otros pasos, como en un kickoff.",
@@ -11450,7 +11453,15 @@
       "trigger-help": "Todas las ejecuciones empiezan aquí: desde la barra lateral, un comando o una CLI mediante MCP. Enlázalo con los primeros pasos.",
       "unpin": "Descongelar salida",
       "variables": "Insertar:",
-      "handoff": "Su salida llega a este paso como"
+      "handoff": "Su salida llega a este paso como",
+      "command-line": "Línea de comandos",
+      "command-line-help": "Se ejecuta tal cual en tu shell. Salida 0 pasa; cualquier otra hace fallar el paso. Imprime JSON entre las líneas ---OUTPUT-START--- y ---OUTPUT-END--- para pasarlo adelante.",
+      "command-cwd": "Directorio de trabajo",
+      "command-timeout": "Tiempo límite (segundos)",
+      "command-approved": "Aprobado",
+      "command-unapproved": "No aprobado",
+      "command-approve-help": "Esta línea exacta se ejecuta en este equipo cada vez que la pipeline llega aquí, incluidas las ejecuciones que inicia un agente, una programación o un webhook. Cambiar la línea o el directorio requiere aprobarla de nuevo.",
+      "command-approve": "Aprobar este comando"
     },
     "lane": {
       "add-parallel": "+ Ejecutar en paralelo",
@@ -11471,7 +11482,8 @@
       "pinned": "Salida congelada",
       "tokens": "{n} tok.",
       "trigger-sub": "Manual, comando o MCP",
-      "needs-review": "Importado de n8n: revisa este paso antes de ejecutar la pipeline"
+      "needs-review": "Importado de n8n: revisa este paso antes de ejecutar la pipeline",
+      "command-unapproved": "Comando aún no aprobado: no se ejecutará"
     },
     "notice": {
       "external-edit": "Esta pipeline se ha cambiado en otro sitio. Se muestra la última versión; se ha borrado el historial de deshacer.",
@@ -11488,7 +11500,9 @@
       "no-match": "Nada coincide con «{q}».",
       "quick-add": "Añadir un paso",
       "search": "Buscar roles y nodos",
-      "title": "Nodos"
+      "title": "Nodos",
+      "command": "Comando",
+      "command-desc": "Ejecuta una línea de comandos en este equipo, sin agente"
     },
     "state": {
       "empty-body": "Arrastra un rol desde la izquierda o pulsa + para añadir el primer paso.",

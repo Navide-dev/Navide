@@ -34,7 +34,10 @@ def graph(retry=None, loops=None):
 
 
 def test_the_defaults(db):
-    assert pl.read(db) == {"max_loops": 100, "max_tries": 20, "max_retry_wait_ms": 1_800_000, "max_subpipeline_depth": 5}
+    assert pl.read(db) == {
+        "max_loops": 100, "max_tries": 20, "max_retry_wait_ms": 1_800_000, "max_subpipeline_depth": 5,
+        "max_parallel_commands": 8,
+    }
 
 
 def test_the_new_defaults_take_what_the_old_ceilings_refused():
@@ -54,7 +57,8 @@ def test_a_saved_value_is_in_force_and_kept(db):
 
 
 def test_no_limit_takes_any_value_past_the_old_ceilings(db):
-    pl.save(db, {"max_loops": None, "max_tries": None, "max_retry_wait_ms": None, "max_subpipeline_depth": None})
+    pl.save(db, {"max_loops": None, "max_tries": None, "max_retry_wait_ms": None, "max_subpipeline_depth": None,
+                 "max_parallel_commands": None})
     assert all(v is None for v in pl.read(db).values())
     assert pg.validate_graph(graph(retry={"maxTries": 500, "waitMs": 86_400_000}, loops=10_000)) == []
     errors = "\n".join(pg.validate_graph(graph(retry={"maxTries": 0}, loops=0)))

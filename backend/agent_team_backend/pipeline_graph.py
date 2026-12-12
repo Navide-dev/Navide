@@ -21,12 +21,14 @@ GRAPH_VERSION = 1
 DEFAULT_MAX_LOOPS = 2
 # Ceilings the user sets (pipeline_limits), None for no limit: a reject edge's
 # maxLoops, a node's retry maxTries (counting the first try) and waitMs, and
-# how deep sub-pipelines nest at run time (the outermost run is depth 1).
+# how deep sub-pipelines nest at run time (the outermost run is depth 1), and
+# how many command nodes run at once (pipeline_command).
 DEFAULT_LIMITS: dict[str, int | None] = {
     "max_loops": 100,
     "max_tries": 20,
     "max_retry_wait_ms": 30 * 60_000,
     "max_subpipeline_depth": 5,
+    "max_parallel_commands": 8,
 }
 # The ceilings in force; pipeline_limits keeps them in step with the settings.
 LIMITS: dict[str, int | None] = dict(DEFAULT_LIMITS)
@@ -43,10 +45,13 @@ def _range(low: int, key: str) -> str:
 
 
 TRIGGER_NODE_ID = "trigger"
-NODE_KINDS = ("trigger", "slot", "gate", "subpipeline", "plugin")
+NODE_KINDS = ("trigger", "slot", "gate", "subpipeline", "plugin", "command")
 # Nodes that run work and can fail: they may carry retry and start branch and
 # error edges.
-WORK_NODE_KINDS = ("slot", "subpipeline", "plugin")
+WORK_NODE_KINDS = ("slot", "subpipeline", "plugin", "command")
+# A command node's timeoutMs bounds (the TS twin and pipeline_command agree).
+COMMAND_MIN_TIMEOUT_MS = 1_000
+COMMAND_MAX_TIMEOUT_MS = 24 * 60 * 60_000
 # A plugin node's pluginId: the Manifest v2 id grammar (pluginManifestV2.ts).
 _PLUGIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$")
 EDGE_KINDS = ("main", "reject", "branch", "error")
@@ -166,6 +171,29 @@ def _plugin_errors(nid: str, config: Any) -> list[str]:
         errors.append(f"plugin node {nid}: input must be a string")
     if set(config) - {"pluginId", "node", "input"}:
         errors.append(f"plugin node {nid}: plugin takes only pluginId, node and input")
+    return errors
+
+
+def _command_errors(nid: str, config: Any) -> list[str]:
+    """A command node's {command, cwd?, timeoutMs?} (see the TS twin): one
+    command line the backend runs with no pane (pipeline_command)."""
+    if not isinstance(config, dict):
+        return [f"command node {nid} needs command.command"]
+    errors: list[str] = []
+    line = config.get("command")
+    if not isinstance(line, str) or not line.strip():
+        errors.append(f"command node {nid} needs command.command")
+    if "cwd" in config and not isinstance(config["cwd"], str):
+        errors.append(f"command node {nid}: cwd must be a string")
+    ms = config.get("timeoutMs")
+    if "timeoutMs" in config and (
+        not isinstance(ms, int) or isinstance(ms, bool) or not COMMAND_MIN_TIMEOUT_MS <= ms <= COMMAND_MAX_TIMEOUT_MS
+    ):
+        errors.append(
+            f"command node {nid}: timeoutMs must be an integer {COMMAND_MIN_TIMEOUT_MS}..{COMMAND_MAX_TIMEOUT_MS}"
+        )
+    if set(config) - {"command", "cwd", "timeoutMs"}:
+        errors.append(f"command node {nid}: command takes only command, cwd and timeoutMs")
     return errors
 
 
@@ -431,6 +459,10 @@ def validate_graph(graph: Any) -> list[str]:
             errors.extend(_plugin_errors(nid, n.get("plugin")))
         elif n.get("plugin") is not None:
             errors.append(f"node {nid}: only plugin nodes carry plugin config")
+        if k == "command":
+            errors.extend(_command_errors(nid, n.get("command")))
+        elif n.get("command") is not None:
+            errors.append(f"node {nid}: only command nodes carry command config")
         pos = n.get("position")
         if not isinstance(pos, dict) or not _finite(pos.get("x")) or not _finite(pos.get("y")):
             errors.append(f"node {nid} needs a numeric position")
@@ -660,6 +692,10 @@ def _apply_ops(graph: dict[str, Any], ops: list[dict[str, Any]]) -> dict[str, An
                 if n.get("kind") != "plugin":
                     raise GraphError([f"node {n['id']} is not a plugin node"])
                 n["plugin"] = {**(n.get("plugin") or {}), **op["plugin"]}
+            if op.get("command"):
+                if n.get("kind") != "command":
+                    raise GraphError([f"node {n['id']} is not a command node"])
+                n["command"] = {**(n.get("command") or {}), **op["command"]}
         elif kind == "move_node":
             pos = op.get("position") or {}
             node(op.get("id"))["position"] = {"x": pos.get("x"), "y": pos.get("y")}

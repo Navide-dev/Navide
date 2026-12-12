@@ -20885,6 +20885,7 @@ async function failRunOnCall(nodeId: string, label: string, reason: string): Pro
 async function takeCall(call: NonNullable<ReturnType<typeof pipelineDag.nextCall>>, nextIndex: number): Promise<void> {
   if (call.kind === 'fail') await failRunOnCall(call.nodeId, call.label, call.reason)
   else if (call.kind === 'plugin') await runPluginNode(call, nextIndex)
+  else if (call.kind === 'command') await runCommandNodes(call.commands, nextIndex)
   else await startChildRun(call, nextIndex)
 }
 
@@ -20914,6 +20915,77 @@ async function runPluginNode(
     pipelineDag.callFinished(call.nodeId, { status: 'failed', error: `${answer.code}: ${answer.message}` })
     pipelineLog(`◇ Plugin node "${call.label}" ✕ ${answer.code}: ${answer.message}`)
   }
+  const next = pipelineDag.nextCall(nextIndex)
+  if (next) {
+    await takeCall(next, nextIndex)
+    return
+  }
+  if (nextIndex === pipeline.stageIndex + 1) await onPipelineNext()
+  else await activateStage(nextIndex)
+}
+
+/** What pipeline.command.run answers (pipeline_command.py). */
+interface CommandRunResult {
+  exit_code: number | null
+  timed_out: boolean
+  stdout: string
+  stderr: string
+  output: unknown
+  output_error: string
+  duration_ms: number
+}
+/** How much of a command's stdout becomes its output when it printed no
+ *  ---OUTPUT-START--- block. */
+const COMMAND_OUTPUT_TAIL_CHARS = 4000
+
+/** Run command nodes `calls` in place — one layer's, in parallel; no pane, no
+ *  agent. The backend runs each approved line past Guard, at most Settings →
+ *  Pipelines' cap at once, and its exit code decides the node: 0 done, else
+ *  failed (retried or routed like a plugin node). Its output is the JSON it
+ *  printed between ---OUTPUT-START--- and ---OUTPUT-END---, else the end of
+ *  its stdout, recorded as external content. Then the hand-off to stage
+ *  `nextIndex` goes on: the next call, or the stage. */
+async function runCommandNodes(
+  calls: Array<{ nodeId: string; label: string; command: string; cwd: string; timeoutMs: number }>,
+  nextIndex: number,
+): Promise<void> {
+  const workspacePath = pipeline.workspacePath
+  await Promise.all(calls.map(async (call) => {
+    pipelineDag.callStarted(call.nodeId)
+    pipelineLog(`◇ Command node "${call.label}" → ${call.command}`)
+    let answer: { ok: true; result: CommandRunResult } | { ok: false; code: string; message: string }
+    try {
+      const resp = await backend.send<CommandRunResult>('pipeline.command.run', {
+        command: call.command, cwd: call.cwd, timeout_ms: call.timeoutMs, workspace_path: workspacePath,
+      }, call.timeoutMs + 60_000)
+      answer = resp.ok && resp.payload
+        ? { ok: true, result: resp.payload }
+        : { ok: false, code: resp.error?.code ?? 'INTERNAL_ERROR', message: resp.error?.message ?? 'the command node failed' }
+    } catch (err) {
+      answer = { ok: false, code: 'INTERNAL_ERROR', message: String((err as Error)?.message ?? err) }
+    }
+    if (pipeline.state !== 'running') return
+    if (!answer.ok) {
+      pipelineDag.callFinished(call.nodeId, { status: 'failed', error: `${answer.code}: ${answer.message}` })
+      pipelineLog(`◇ Command node "${call.label}" ✕ ${answer.code}: ${answer.message}`)
+      return
+    }
+    const r = answer.result
+    const seconds = Math.round(r.duration_ms / 100) / 10
+    if (r.exit_code === 0) {
+      const output = r.output ?? r.stdout.slice(-COMMAND_OUTPUT_TAIL_CHARS)
+      const text = typeof output === 'string' ? output : JSON.stringify(output)
+      pipelineDag.callFinished(call.nodeId, { status: 'done', output, summary: fenceExternalContent(`${call.label}:\n${text}`) })
+      pipelineLog(`◇ Command node "${call.label}" ✓ ${seconds}s` + (r.output_error ? ` (output block: ${r.output_error})` : ''))
+      return
+    }
+    const why = r.timed_out
+      ? `timed out after ${Math.round(call.timeoutMs / 1000)}s`
+      : `exit ${r.exit_code}` + (r.stderr.trim() ? `: ${r.stderr.trim().split('\n').slice(-3).join(' / ')}` : '')
+    pipelineDag.callFinished(call.nodeId, { status: 'failed', error: why })
+    pipelineLog(`◇ Command node "${call.label}" ✕ ${why}`)
+  }))
+  if (pipeline.state !== 'running') return
   const next = pipelineDag.nextCall(nextIndex)
   if (next) {
     await takeCall(next, nextIndex)

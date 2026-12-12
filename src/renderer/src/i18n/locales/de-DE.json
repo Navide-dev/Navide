@@ -8380,7 +8380,9 @@
       "max-wait-hint": "Wie lange ein Schritt höchstens wartet, bevor er es erneut versucht.",
       "no-cap": "Ohne Limit",
       "unit-minutes": "Minuten",
-      "save-failed": "Die Pipeline-Einstellung konnte nicht gespeichert werden"
+      "save-failed": "Die Pipeline-Einstellung konnte nicht gespeichert werden",
+      "max-parallel": "Höchstens gleichzeitige Befehlsschritte",
+      "max-parallel-hint": "Wie viele Befehlsschritte einer Ebene gleichzeitig laufen."
     }
   },
   "label": {
@@ -11398,7 +11400,8 @@
       "unpin": "Einfrieren aufheben",
       "link-kind": "Verbindungstyp ändern",
       "link-when": "Verzweigungswert ändern",
-      "loop-budget": "Wiederholungslimit ändern"
+      "loop-budget": "Wiederholungslimit ändern",
+      "command": "Befehl bearbeiten"
     },
     "inspector": {
       "subpipeline-task-help": "Leer: die Aufgabe dieses Laufs. Die Zusammenfassung des vorigen Schritts und Ausgaben anderer Schritte lassen sich wie in einem Kickoff verwenden.",
@@ -11450,7 +11453,15 @@
       "trigger-help": "Jeder Lauf beginnt hier – über die Seitenleiste, einen Befehl oder eine CLI über MCP. Verbinden Sie ihn mit den ersten Schritten.",
       "unpin": "Einfrieren aufheben",
       "variables": "Einfügen:",
-      "handoff": "Ihre Ausgabe erreicht diesen Schritt als"
+      "handoff": "Ihre Ausgabe erreicht diesen Schritt als",
+      "command-line": "Befehlszeile",
+      "command-line-help": "Läuft wie eingegeben in deiner Shell. Exit 0 besteht, alles andere lässt den Schritt scheitern. JSON zwischen den Zeilen ---OUTPUT-START--- und ---OUTPUT-END--- wird weitergegeben.",
+      "command-cwd": "Arbeitsverzeichnis",
+      "command-timeout": "Zeitlimit (Sekunden)",
+      "command-approved": "Freigegeben",
+      "command-unapproved": "Nicht freigegeben",
+      "command-approve-help": "Genau diese Zeile läuft auf diesem Rechner, sobald die Pipeline hierher kommt, auch in Läufen, die ein Agent, ein Zeitplan oder ein Webhook startet. Eine geänderte Zeile oder ein geändertes Verzeichnis braucht eine neue Freigabe.",
+      "command-approve": "Diesen Befehl freigeben"
     },
     "lane": {
       "add-parallel": "+ Parallel ausführen",
@@ -11471,7 +11482,8 @@
       "pinned": "Ausgabe eingefroren",
       "tokens": "{n} Tok.",
       "trigger-sub": "Manuell, per Befehl oder MCP",
-      "needs-review": "Aus n8n importiert: Prüfen Sie diesen Schritt, bevor Sie die Pipeline ausführen"
+      "needs-review": "Aus n8n importiert: Prüfen Sie diesen Schritt, bevor Sie die Pipeline ausführen",
+      "command-unapproved": "Befehl noch nicht freigegeben – er wird nicht ausgeführt"
     },
     "notice": {
       "external-edit": "Diese Pipeline wurde an anderer Stelle geändert. Die neueste Version wird angezeigt; der Rückgängig-Verlauf wurde gelöscht.",
@@ -11488,7 +11500,9 @@
       "no-match": "Nichts passt zu „{q}“.",
       "quick-add": "Schritt hinzufügen",
       "search": "Rollen und Knoten durchsuchen",
-      "title": "Knoten"
+      "title": "Knoten",
+      "command": "Befehl",
+      "command-desc": "Eine Befehlszeile auf diesem Rechner ausführen, ohne Agent"
     },
     "state": {
       "empty-body": "Ziehen Sie eine Rolle von links herein oder drücken Sie +, um den ersten Schritt hinzuzufügen.",

@@ -361,6 +361,7 @@ def _build() -> list[Spec]:
                 ("max_tries", "Tries per step", 1, ""),
                 ("max_retry_wait_ms", "Wait between retries", 0, "ms"),
                 ("max_subpipeline_depth", "Sub-pipeline depth", 1, ""),
+                ("max_parallel_commands", "Command steps at once", 1, ""),
             )
         ],
         Spec("agent_message_log.retention_days", "Message log retention", "messages", "b", "int",
@@ -440,6 +441,7 @@ _LABELS = {
     "pipeline.limits.max_tries": "settings.pipelineLimits.max-tries",
     "pipeline.limits.max_retry_wait_ms": "settings.pipelineLimits.max-wait",
     "pipeline.limits.max_subpipeline_depth": "settings.pipelineLimits.max-depth",
+    "pipeline.limits.max_parallel_commands": "settings.pipelineLimits.max-parallel",
     "agent_message_log.retention_days": "settings.message-log.retention",
     "guard.enabled": "guard.enabled.title",
     "agentTeam.yolo": "settings.cliPermission.global-label",
