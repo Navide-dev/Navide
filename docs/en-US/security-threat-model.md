@@ -121,7 +121,11 @@ controls stand in for the ones a pane would have:
   only ever ends commands. A window's connection dropping does not end a
   command it asked for as a node: the backend holds it by (workspace, run,
   node) and the window takes the result back with `claim` once reconnected;
-  a claim never starts a command. On macOS and Linux the whole process group is
+  a claim never starts a command, and is answered only for the line and folder
+  that node's command was started with, never after an abort. A run that
+  starts in the workspace ends what an earlier one still held
+  (`end_held_before`), a parent run waiting for it excepted, and the backend
+  ends every command when it stops (`shutdown`). On macOS and Linux the whole process group is
   killed, also when the line ends by itself, so a child it left in the
   background does not outlive it. Windows has no such group and no job
   object here: the process tree is read and killed while the shell still
@@ -138,7 +142,10 @@ controls stand in for the ones a pane would have:
   The last 3 lines it prints to standard error are in the step's error
   message and the run's log: the user guide says not to print secrets there.
 
-Not covered: once approved, the line runs as the user wherever its program
+Not covered: a command whose window went away and never comes back runs until it
+ends, its timeout (10 minutes unless the step sets another, 24 hours at most),
+an abort or reset, a new run in that workspace or the end of the app; no timer
+ends it earlier. Once approved, the line runs as the user wherever its program
 reaches (other paths, the network, `ssh`) — that is the feature. A process that
 moves itself to a session of its own (`setsid`, a daemon) leaves the group and
 can outlive the run. A command's group outlives a backend that is killed or

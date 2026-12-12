@@ -1181,6 +1181,89 @@ async def test_a_resume_after_an_abort_while_the_window_was_away_runs_the_comman
     assert count.read_text() == "x\nx\n"
 
 
+# ── A new run in the same workspace ─────────────────────────────────────────
+
+async def _start(ws: Any, task: str, **extra: Any) -> dict[str, Any]:
+    frame = await raw("pipeline.start", {"workspace_path": str(ws), "task_description": task, "total_stages": 0,
+                                         "stage_blueprint": [], "pipeline_id": "qc", **extra})
+    assert frame["ok"], frame
+    return frame
+
+
+def _set_state(ws: Any, state: str) -> None:
+    project = app.project_store.peek(str(ws))
+    project.state = state
+    app.project_store.save(project)
+
+
+@pytest.fixture
+def starts(monkeypatch):
+    """What pipeline.start touches beside the run itself."""
+    async def quiet(*_a: Any, **_k: Any) -> None:
+        pass
+
+    monkeypatch.setattr(app, "tokens_store", SimpleNamespace(start_run=lambda *a, **k: None, end_run=lambda *a, **k: None))
+    monkeypatch.setattr(app, "_register_workspace_and_backfill", lambda *_a: None)
+    monkeypatch.setattr(app, "broadcast_tokens_changed", quiet)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finished", [False, True])
+async def test_a_new_run_ends_what_the_last_one_still_held(db, tmp_path, starts, finished) -> None:
+    pid = tmp_path / "pid"
+    command = f"echo $$ > {pid}; sleep {0.6 if finished else 30}; echo old"
+    await _approve(command, tmp_path)
+    await _start(tmp_path, "same task")
+    await _asked_and_left(command, tmp_path)
+    if finished:
+        await asyncio.sleep(1.0)
+        assert pc._outcomes
+    # The window of that run is gone for good, and another starts one: in the
+    # same second with the same task, its run id is the old one's too.
+    _set_state(tmp_path, "idle")
+    await _start(tmp_path, "same task")
+    assert not pc._jobs and not pc._outcomes
+    assert await _gone(int(pid.read_text())), "the last run's command went on beside the new run"
+
+
+@pytest.mark.asyncio
+async def test_a_command_the_last_run_left_waiting_does_not_start_in_the_new_one(db, tmp_path, starts, monkeypatch) -> None:
+    monkeypatch.setitem(pg.LIMITS, "max_parallel_commands", 1)
+    marker = tmp_path / "ran"
+    await _approve("sleep 2", tmp_path)
+    await _approve(f"touch {marker}", tmp_path)
+    await _start(tmp_path, "first")
+    first = asyncio.ensure_future(_run("sleep 2", tmp_path))  # no node: not held
+    await asyncio.sleep(0.4)
+    waiting = asyncio.ensure_future(_run(f"touch {marker}", tmp_path))
+    await asyncio.sleep(0.4)
+    _set_state(tmp_path, "idle")
+    await _start(tmp_path, "second")
+    frame = await asyncio.wait_for(waiting, timeout=10)
+    assert frame["ok"] is False and frame["error"]["code"] == "ABORTED", frame
+    assert not marker.exists()
+    await first
+
+
+@pytest.mark.asyncio
+async def test_starting_a_child_run_leaves_its_parents_commands_going(db, tmp_path, starts) -> None:
+    command = "sleep 1.2; echo parent"
+    await _approve(command, tmp_path)
+    await _start(tmp_path, "parent")
+    await _asked_and_left(command, tmp_path)
+    project = app.project_store.peek(str(tmp_path))
+    held = dict(pc._jobs)
+    project.run_stack = [{"id": "f1", "pipeline_name": "qc", "run": {
+        "log_file_name": project.log_file_name, "pipeline_id": project.pipeline_id}}]
+    project.state = "suspended"
+    app.project_store.save(project)
+    await _start(tmp_path, "child", child_of="f1")
+    assert held and pc._jobs == held
+    await asyncio.sleep(1.2)
+    (done,) = pc._outcomes.values()
+    assert done.task.result()["stdout"] == "parent\n"
+
+
 # ── The run as every window sees it once it ended ───────────────────────────
 
 @pytest.mark.asyncio

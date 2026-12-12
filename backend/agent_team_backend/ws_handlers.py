@@ -13263,6 +13263,7 @@ async def pipeline_start(session: "Session", msg_id: str, msg_type: str, payload
             return
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", str(err)))
         return
+    pipeline_command.end_held_before(project)
     from .guard.taint import arm_pipeline_run, pipeline_run_started
 
     if child_of and frame is not None and frame.get("taint"):

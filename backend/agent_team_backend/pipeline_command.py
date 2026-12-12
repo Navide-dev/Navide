@@ -297,6 +297,31 @@ def abort_running(workspace: str) -> int:
     return len(tasks)
 
 
+def _waiting_runs(project: Any) -> set[str]:
+    """The ids of the parent runs suspended in this workspace's run_stack."""
+    frames = getattr(project, "run_stack", None) or []
+    return {str((frame.get("run") or {}).get("log_file_name") or "") for frame in frames if isinstance(frame, dict)}
+
+
+def end_held_before(project: Any) -> int:
+    """A run just started in ``project``'s workspace: end the commands still
+    held for the runs before it, whose windows will not come back for them.
+    Those of a parent run waiting for this one go on. Told before any window
+    knows of the new run, so none here is its own, whatever its id (two runs
+    of one task in the same second share it). Returns how many."""
+    keys, waiting = _run_keys(project.workspace_path), _waiting_runs(project)
+    ended = 0
+    for kept in (_jobs, _outcomes):
+        for job in [job for job in kept if os.path.normcase(job[0]) in keys and job[1] not in waiting]:
+            task = kept.pop(job).task
+            if not task.done() and not task.cancelling():
+                task.cancel()
+                ended += 1
+    if ended:
+        log.info("pipeline commands: ending %d of the run before the one that started", ended)
+    return ended
+
+
 #: The backend is stopping: no command starts any more.
 _closing = False
 #: How long shutdown waits for what it ended; what is left by then is on
@@ -569,9 +594,11 @@ def _in_run_graph(command: str, cwd: str, workspace: str) -> bool:
     return False
 
 
-async def _run_vetted(command: str, folder: str, cwd: str, workspace: str, timeout_s: float) -> dict[str, Any]:
-    """Run one line of the run in ``workspace`` in ``folder`` (its run_folder):
-    approved, past Guard, and only while that run is going."""
+async def _run_vetted(
+    command: str, folder: str, cwd: str, workspace: str, run_id: str, timeout_s: float,
+) -> dict[str, Any]:
+    """Run one line of run ``run_id`` in ``workspace`` in ``folder`` (its
+    run_folder): approved, past Guard, and only while that run is going."""
     from . import app
     from .guard import terminal_policy
 
@@ -588,9 +615,12 @@ async def _run_vetted(command: str, folder: str, cwd: str, workspace: str, timeo
         ))
     async with _slot():
         # The wait for a slot can be long: the run may have ended before this
-        # was in flight, and a link in the path may lead elsewhere by now.
+        # was in flight, or another be going by now, and a link in the path may
+        # lead elsewhere.
         project = await run_in_db_thread(app.project_store.peek, workspace)
-        if project is None or project.state != "running":
+        if project is None or project.state != "running" or run_id not in {
+            str(project.log_file_name or ""), *_waiting_runs(project),
+        }:
             raise Refused("ABORTED", "the pipeline run is not running any more")
         if await asyncio.to_thread(run_folder, cwd, workspace) != folder:
             raise Refused("NOT_APPROVED", "the working directory leads to another folder now; approve the command again")
@@ -602,17 +632,14 @@ async def _run_vetted(command: str, folder: str, cwd: str, workspace: str, timeo
     return result
 
 
-def _job_key(workspace: str, node_id: str) -> tuple[str, str, str] | None:
-    """(workspace, run id, node id) of node ``node_id`` of the run going in
-    ``workspace`` (None without a node id or a run)."""
+def _run_of(workspace: str) -> tuple[str, str] | None:
+    """(workspace, run id) of the run in ``workspace``, None without one."""
     from . import app
 
-    if not node_id:
-        return None
     project = app.project_store.peek(workspace)
     if project is None:
         return None
-    return (os.path.normcase(os.path.realpath(workspace)), str(project.log_file_name or ""), node_id)
+    return (os.path.normcase(os.path.realpath(workspace)), str(project.log_file_name or ""))
 
 
 def _track(task: asyncio.Task, workspace: str) -> None:
@@ -704,7 +731,8 @@ async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -
         if _closing:
             raise Refused("ABORTED", "Navide is stopping")
         folder = await asyncio.to_thread(run_folder, cwd, workspace)
-        job = await run_in_db_thread(_job_key, workspace, node_id) if node_id else None
+        run = await run_in_db_thread(_run_of, workspace)
+        job = (*run, node_id) if run is not None and node_id else None
         held = None
         if claim:
             held = _claimed(job, command, folder)
@@ -715,7 +743,8 @@ async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -
                 held = await _make_way(job, command, folder, files)
             # Nothing is awaited from here to _hold: one command per node.
             if held is None:
-                inner = asyncio.ensure_future(_run_vetted(command, folder, cwd, workspace, timeout_ms / 1000))
+                inner = asyncio.ensure_future(_run_vetted(
+                    command, folder, cwd, workspace, run[1] if run is not None else "", timeout_ms / 1000))
                 _track(inner, workspace)
                 held = _Held(inner, command, folder, files)
                 if job is not None:
