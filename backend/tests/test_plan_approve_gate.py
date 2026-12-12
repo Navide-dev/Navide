@@ -145,3 +145,13 @@ async def test_a_host_token_caller_is_gated_like_any_agent(env) -> None:
     env["caller"]["now"] = mcp._Caller(kind="host")
     out = await _approve(env)
     assert out["status"] == "pending_confirmation" and _meta(env)["stage"] == "in-review"
+
+
+async def test_a_report_created_done_cannot_be_reopened_as_approved(env) -> None:
+    """A plan at "done" may never have been approved: back to approved or
+    in-progress is approving it."""
+    report = await plan_tools.plan_create("Report", "o", [], ctx=None, workspace_path=str(env["ws"]), stage="done")
+    for stage in ("approved", "in-progress"):
+        out = await plan_tools.plan_update_stage(report["rel_path"].rsplit("/", 1)[-1], stage, ctx=None,
+                                                 workspace_path=str(env["ws"]))
+        assert out["status"] == "pending_confirmation"

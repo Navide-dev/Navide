@@ -207,9 +207,13 @@ def carries_no_words(data: str) -> bool:
     return all(ch < " " or ch == "\x7f" for ch in _ESCAPE.sub("", data))
 
 
-#: pane id -> receipts on their way into that pane (a delivery that carries
-#: one): the injection that types them in does not void them.
-_in_transit: dict[str, set[str]] = {}
+#: pane id -> {receipt id: deadline} for receipts on their way into that pane
+#: (a delivery that carries one): the injection that types them in does not
+#: void them. Injections into a pane go in order, so one typed in while a
+#: receipt is in transit came before it; a receipt whose envelope never goes in
+#: (a failed or cancelled delivery) is dropped at its deadline.
+_in_transit: dict[str, dict[str, float]] = {}
+TRANSIT_TTL_S = 600
 
 
 def forget_local(pane_id: str, keep: str = "") -> None:
@@ -221,9 +225,8 @@ def forget_local(pane_id: str, keep: str = "") -> None:
         _local_latest.pop(pane_id, None)
         for rid in [r for r, rec in _receipts.items() if r != keep and _same_pane(rec.pane_id, pane_id)]:
             del _receipts[rid]
-        transit = {keep} if keep and keep in _receipts else set()
-        if transit:
-            _in_transit[pane_id] = transit
+        if keep and keep in _receipts:
+            _in_transit[pane_id] = {keep: _now() + TRANSIT_TTL_S}
         else:
             _in_transit.pop(pane_id, None)
     _typed.pop(pane_id, None)
@@ -233,8 +236,9 @@ def injected(pane_id: str, text: str) -> None:
     """Text was typed into ``pane_id`` by Navide (not the user's keyboard).
     Every instruction the pane holds is void, but for a receipt this text
     carries or one still on its way in (the envelope that types it in)."""
+    now = _now()
     with _lock:
-        transit = set(_in_transit.get(pane_id, ()))
+        transit = {r for r, deadline in _in_transit.get(pane_id, {}).items() if deadline > now}
         seen = {r for r in transit if r in text}
         held = [r for r, rec in _receipts.items() if _same_pane(rec.pane_id, pane_id)]
         keep = transit | {r for r in held if r in text}
@@ -242,7 +246,7 @@ def injected(pane_id: str, text: str) -> None:
         for rid in held:
             if rid not in keep:
                 del _receipts[rid]
-        left = transit - seen
+        left = {r: _in_transit[pane_id][r] for r in transit - seen}
         if left:
             _in_transit[pane_id] = left
         else:

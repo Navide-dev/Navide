@@ -905,8 +905,11 @@ async def plan_update_stage(
         return await update()
     plan = await asyncio.to_thread(_read_plan_sync, workspace_path, rel_path)
     meta = plan.get("meta") or {}
-    if meta.get("stage") in PAST_APPROVAL:
-        return await update()  # already approved: moving on needs nothing
+    current = meta.get("stage")
+    if current in ("approved", "in-progress") or (current == "done" and stage == "done"):
+        # Already approved: moving on needs nothing. A plan at "done" may be a
+        # report that was never approved, so reopening it is approving it.
+        return await update()
     before = {"stage": meta.get("stage"), "approvedAt": meta.get("approvedAt")}
     label = str(meta.get("name") or plan.get("rel_path") or rel_path)
     return await _through_gate(caller, workspace_path, str(plan.get("rel_path") or rel_path), label,

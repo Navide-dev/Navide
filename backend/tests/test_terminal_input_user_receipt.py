@@ -127,3 +127,12 @@ async def test_a_non_main_window_cannot_keep_a_receipt_by_quoting_it(session) ->
     session.main = False
     await _input(session, data=f"receipt: {rid}", inject_id=uuid.uuid4().hex, seq=0)
     assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Refusal)
+
+
+async def test_a_receipt_whose_envelope_never_goes_in_is_dropped(session, monkeypatch) -> None:
+    rid = user_commands.issue("p-1", "telegram", "刪掉", {"chat_id": "7"})
+    user_commands.forget_local("p-1", keep=rid)
+    clock = user_commands._now() + user_commands.TRANSIT_TTL_S + 1
+    monkeypatch.setattr(user_commands, "_now", lambda: clock)
+    await _input(session, data="[Navide MSG] from: peer", inject_id=uuid.uuid4().hex, seq=0)
+    assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Refusal)
