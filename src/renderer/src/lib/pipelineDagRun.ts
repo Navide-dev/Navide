@@ -658,19 +658,24 @@ export function expandNodeOutputs(
   text: string,
   graph: PipelineGraph,
   outputOf: (id: string) => unknown,
+  /** True for a node whose recorded output is external content for another
+   *  reason than its kind: a sub-pipeline node whose child run's last step
+   *  was a command or plugin node (childResultOf's `external`). */
+  externalOf: (id: string) => boolean = () => false,
 ): string {
   if (!text.includes('{{node.')) return text
   const ids = new Set(graph.nodes.map((n) => n.id))
   // A plugin node's output came from a third-party package, a command node's
   // from whatever its program read: external content wherever it lands in a
-  // prompt, never an instruction.
+  // prompt, never an instruction. So is a sub-pipeline node's that handed one
+  // of those back (externalOf).
   const external = new Set(graph.nodes.filter((n) => n.kind === 'plugin' || n.kind === 'command').map((n) => n.id))
   return text.replace(NODE_OUTPUT_RE, (whole, id: string, path: string) => {
     if (!ids.has(id)) return whole
     const v = path ? valueAtPath(outputOf(id), path.slice(1)) : outputOf(id)
     if (v === undefined || v === null) return ''
     const value = typeof v === 'string' ? v : JSON.stringify(v)
-    return external.has(id) ? fenceExternalContent(value) : value
+    return external.has(id) || externalOf(id) ? fenceExternalContent(value) : value
   })
 }
 
@@ -742,13 +747,17 @@ export function commandCallsWith(plan: DagPlan, state: DagRunState, nodeId: stri
 /** What a finished child run hands its parent's subpipeline node: the
  *  summaries of its last steps (nodes with an output that ran and that no
  *  forward edge leaves),
- *  and their structured output — one step's as is, several as {label: output}. */
+ *  and their structured output — one step's as is, several as {label: output}.
+ *  `external` when any of that output is external content (a command or
+ *  plugin node's, or a nested sub-pipeline's that was): the parent fences it
+ *  wherever a kickoff reads it, as it would that node's own. */
 export function childResultOf(
   plan: DagPlan,
   state: DagRunState,
   summaryOf: (id: string) => string,
   outputOf: (id: string) => unknown,
-): { summary: string; output: unknown } {
+  externalOf: (id: string) => boolean = () => false,
+): { summary: string; output: unknown; external: boolean } {
   const sinks = [...plan.stageNodeIds.flat(), ...plan.callIds].filter((id) => {
     const st = state.nodes[id]
     if (!st || isUntaken(st) || (st.status !== 'done' && st.status !== 'skipped')) return false
@@ -764,5 +773,9 @@ export function childResultOf(
     : withOutput.length === 1 && sinks.length === 1
       ? outputOf(withOutput[0])
       : Object.fromEntries(withOutput.map((id) => [label(id), outputOf(id)]))
-  return { summary, output }
+  const external = withOutput.some((id) => {
+    const kind = node(plan, id)?.kind
+    return kind === 'command' || kind === 'plugin' || externalOf(id)
+  })
+  return { summary, output, external }
 }

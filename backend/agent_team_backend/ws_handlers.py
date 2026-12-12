@@ -13104,6 +13104,7 @@ async def pipeline_child_finished(session: "Session", msg_id: str, msg_type: str
     popped = await run_in_db_thread(app.project_store.finish_child,
         ws, outcome=outcome, summary=str(payload.get("summary") or ""),
         output=payload.get("output"), error=str(payload.get("error") or ""),
+        external=payload.get("external") is True,
     )
     if popped is None:
         await session.send_json(make_response(msg_id, msg_type, {"popped": False}))

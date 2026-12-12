@@ -268,6 +268,9 @@ export interface NodeRunState {
   skipReason?: 'untaken'
   /** A failed node whose failure went down its error edge(s): the run went on. */
   errorRouted?: boolean
+  /** Its output is external content (a sub-pipeline node whose child run's
+   *  last step was a command or plugin node): fenced where a kickoff reads it. */
+  external?: boolean
   /** The value the agent reported with ---BRANCH:<code>: <value>---. */
   branch?: string
   /** The JSON the agent reported between ---OUTPUT-START/END--- (null when it

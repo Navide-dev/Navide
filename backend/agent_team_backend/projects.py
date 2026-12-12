@@ -2161,11 +2161,13 @@ class ProjectStore:
         summary: str = "",
         output: Any = None,
         error: str = "",
+        external: bool = False,
     ) -> tuple[Project, dict[str, Any]] | None:
         """The child run ended (``outcome`` "completed" or "failed"): pop the
         top frame and restore its parent's run fields, with the subpipeline
         node recorded done (its output = the child's summary and output) or
-        failed. The parent stays stopped ("aborted") until the window resumes
+        failed. ``external``: that output is external content (a command or
+        plugin step's), recorded so the parent fences it where a kickoff reads it. The parent stays stopped ("aborted") until the window resumes
         or fails it. None when no parent is waiting."""
         with self._save_lock:
             project = self.load_or_create(workspace_path)
@@ -2187,8 +2189,11 @@ class ProjectStore:
             now = _now_iso()
             prev = dict(project.node_states.get(node_id) or {})
             if outcome == "completed":
-                project.node_states[node_id] = {**prev, "status": "done", "endedAt": now, "summary": summary, "output": output}
-                project.node_outputs[node_id] = {"summary": summary, "at": now, "output": output}
+                marked = {"external": True} if external else {}
+                prev.pop("external", None)
+                project.node_states[node_id] = {**prev, "status": "done", "endedAt": now, "summary": summary, "output": output,
+                                                **marked}
+                project.node_outputs[node_id] = {"summary": summary, "at": now, "output": output, **marked}
             else:
                 project.node_states[node_id] = {**prev, "status": "failed", "endedAt": now,
                                                 "error": error or "the sub-pipeline run failed"}

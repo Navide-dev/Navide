@@ -126,7 +126,7 @@ describe('what a child run hands back', () => {
     await t.dag.begin('c', t.stages)
     t.dag.slotFinished(0, 'x', 'first')
     t.dag.slotFinished(1, 'y', 'final words')
-    expect(t.dag.childResult()).toEqual({ summary: 'final words', output: null })
+    expect(t.dag.childResult()).toEqual({ summary: 'final words', output: null, external: false })
   })
 
   it('several last steps, labelled', async () => {
@@ -139,7 +139,7 @@ describe('what a child run hands back', () => {
     await t.dag.begin('c', t.stages)
     t.dag.slotFinished(0, 'x', 'from x')
     t.dag.slotFinished(0, 'y', 'from y')
-    expect(t.dag.childResult()).toEqual({ summary: '[x]\nfrom x\n\n[y]\nfrom y', output: null })
+    expect(t.dag.childResult()).toEqual({ summary: '[x]\nfrom x\n\n[y]\nfrom y', output: null, external: false })
   })
 
   it('a child run knows it is one', async () => {

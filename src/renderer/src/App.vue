@@ -21066,11 +21066,12 @@ async function startChildRun(
 /** This run is a sub-pipeline's child and it ended: hand its result to the
  *  parent (the backend pops run_stack) and resume the parent. false when no
  *  parent waits — the caller then finishes the run as usual. */
-async function returnToParent(outcome: 'completed' | 'failed', result: { summary: string; output: unknown }, error = ''): Promise<boolean> {
+async function returnToParent(outcome: 'completed' | 'failed', result: { summary: string; output: unknown; external?: boolean }, error = ''): Promise<boolean> {
   if (!pipelineDag.isChildRun()) return false
   const ws = pipeline.workspacePath || pipelineRunWorkspace
   const resp = await sendQuiet<ProjectPayload & { popped?: boolean; node_id?: string }>('pipeline.child_finished', {
     workspace_path: ws, outcome, summary: result.summary, output: result.output, error,
+    ...(result.external ? { external: true } : {}),
   })
   if (!resp?.popped || !resp.node_id) return false
   runSlots.endChildRun()
@@ -21078,7 +21079,9 @@ async function returnToParent(outcome: 'completed' | 'failed', result: { summary
   const recorded = resp.project?.node_states?.[resp.node_id]
   pipelineDag.expectCallResult(
     resp.node_id,
-    recorded ?? (outcome === 'completed' ? { status: 'done', summary: result.summary } : { status: 'failed', error }),
+    recorded ?? (outcome === 'completed'
+      ? { status: 'done', summary: result.summary, ...(result.external ? { external: true } : {}) }
+      : { status: 'failed', error }),
   )
   pipelineLog(`◇ Sub-pipeline ${outcome === 'completed' ? 'finished' : 'failed'} — back to the calling run`)
   applyProjectPaths(resp)

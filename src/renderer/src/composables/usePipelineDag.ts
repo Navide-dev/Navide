@@ -74,6 +74,8 @@ export interface NodeOutput {
   /** Only for a node with branch edges / an output contract (see NodeResult). */
   branch?: string
   output?: unknown
+  /** See NodeRunState.external. */
+  external?: boolean
 }
 
 /**
@@ -564,10 +566,18 @@ export function usePipelineDag(deps: PipelineDagDeps) {
   }
 
   /** What this run, as a sub-pipeline's child, hands back to its parent. */
-  function childResult(): { summary: string; output: unknown } {
+  function childResult(): { summary: string; output: unknown; external: boolean } {
     const p = plan.value
-    if (!p || !run) return { summary: '', output: null }
-    return childResultOf(p, run, summaryOf, (id) => resultOf(id).output)
+    if (!p || !run) return { summary: '', output: null, external: false }
+    return childResultOf(p, run, summaryOf, (id) => resultOf(id).output, externalOf)
+  }
+
+  /** The node's output is external content by what it recorded (see
+   *  NodeRunState.external), live or reused. */
+  function externalOf(id: string): boolean {
+    const st = run?.nodes[id]
+    const live = st?.status === 'done' || st?.status === 'failed'
+    return (live ? st?.external : outputs[id]?.external) === true
   }
 
   /** True when this slot's failures go down an error edge. */
@@ -717,7 +727,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
         label: p.graph.nodes.find((n) => n.id === up)?.label || up,
         summary: summaryOf(up) || '(no output recorded)',
       }))
-    return expandNodeOutputs(expandPrevSummary(text, upstream), p.graph, (up) => resultOf(up).output)
+    return expandNodeOutputs(expandPrevSummary(text, upstream), p.graph, (up) => resultOf(up).output, externalOf)
   }
 
   /** Context lines for earlier nodes this run did not execute (pinned or
