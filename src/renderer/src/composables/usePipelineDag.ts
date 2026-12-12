@@ -76,6 +76,8 @@ export interface NodeOutput {
   output?: unknown
   /** See NodeRunState.external. */
   external?: boolean
+  /** It failed down its error edge: settled, with no output. */
+  errorRouted?: boolean
 }
 
 /**
@@ -240,6 +242,9 @@ export function usePipelineDag(deps: PipelineDagDeps) {
       const given = pendingCallResults[c]
       if (given) run.nodes[c] = { ...given }
       else if (run.nodes[c]?.status === 'skipped' && !outputs[c]) run.nodes[c] = { status: 'pending' }
+      // One that failed down its error edge stays failed so: what its main
+      // edge leads to is untaken again, and it is not run again.
+      else if (run.nodes[c]?.status === 'skipped' && outputs[c]?.errorRouted) run.nodes[c] = { status: 'failed', errorRouted: true }
     }
     pendingCallResults = {}
     retryWaits.clear()
@@ -466,6 +471,10 @@ export function usePipelineDag(deps: PipelineDagDeps) {
       }
       const reason = st.error ?? `the ${CALL_NOUN[callKind(c)]} failed`
       if (planRouteFailure(p, run, c, reason, now())) {
+        // Recorded as settled, like an output: a run restarted past it (Rerun
+        // from Here on the error path) reuses this outcome, not runs it again.
+        outputs[c] = { summary: '', at: now(), errorRouted: true }
+        pendingOutputs[c] = outputs[c]
         deps.log(`DAG ↯ ${CALL_NOUN[callKind(c)]} "${label}" failed — taking its error edge`)
         settleUntaken(p, run, resultOf)
         continue

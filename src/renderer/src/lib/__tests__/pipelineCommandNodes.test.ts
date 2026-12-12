@@ -327,6 +327,35 @@ describe('what a command finished is kept', () => {
     expect(reach(t.dag, 0)).toBe('cmd')
   })
 
+  it('Rerun from Here past a command that failed down its error link does not run it again', async () => {
+    // trigger → c1 → c2, and c1 ↯ c4 → c5: c1 failed, the run took c4 and c5.
+    const g = line('c1', 'c2')
+    g.nodes.push(cmd('c4'), cmd('c5'))
+    g.edges.push({ id: 'x-c1-c4', from: 'c1', to: 'c4', kind: 'error' }, { id: 'e-c4-c5', from: 'c4', to: 'c5', kind: 'main' })
+    const sent: Array<Record<string, unknown>> = []
+    const dag = usePipelineDag({
+      send: async (type, payload) => {
+        sent.push(payload)
+        return type === 'pipelines.graph.get' ? { derived: false, graph: g } : {}
+      },
+      log: () => {},
+      workspacePath: () => '/ws',
+    })
+    const stages = deriveStagesFromGraph(g)
+    await dag.begin('p', stages)
+    dag.callStarted('c1')
+    dag.callFinished('c1', { status: 'failed', error: 'exit 1' })
+    expect(reach(dag, 0)).toBe('c4')
+    finish(dag, 'c4')
+    expect(reach(dag, 0)).toBe('c5')
+    finish(dag, 'c5')
+    await dag.end('completed')
+    // What pipeline.start hands the next run: what this one reported.
+    dag.adoptCallOutputs(Object.assign({}, ...sent.map((p) => p.outputs ?? {})))
+    await dag.begin('p', stages, { fromNodeId: 'c5' })
+    expect(reach(dag, 0)).toBe('c5')
+  })
+
   it('reports its output, for another window to reuse', async () => {
     const sent: Array<Record<string, unknown>> = []
     const dag = usePipelineDag({
