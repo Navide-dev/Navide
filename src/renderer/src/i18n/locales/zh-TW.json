@@ -11463,9 +11463,12 @@
       "command-timeout": "逾時（秒）",
       "command-approved": "已核准",
       "command-unapproved": "尚未核准",
-      "command-approve-help": "只要 pipeline 走到這裡，這一行就會在這台電腦執行，包括代理、排程或 webhook 啟動的執行。改了指令或目錄要重新核准。指令呼叫的腳本內容之後改了，不會再問。",
+      "command-approve-help": "每次 pipeline 執行到這裡，就會在這台電腦上執行這一行，包括由 agent、排程或 webhook 啟動的執行。改了指令或目錄要重新核准；指令直接點名的檔案（例如它執行的腳本）內容改了也要。那些腳本再 import 或 source 的檔案不在範圍內。",
       "command-approve": "核准這個指令",
-      "command-length": "{n} 字元"
+      "command-length": "{n} 字元",
+      "command-locked": "一併鎖定：{files}",
+      "command-script-changed": "{files} 在核准後改過，需要重新核准這個指令。",
+      "command-approve-all": "核准這條 pipeline 所有未核准的指令（{n} 個）"
     },
     "lane": {
       "add-parallel": "＋ 並行步驟",
@@ -11487,7 +11490,8 @@
       "tokens": "{n} tok",
       "trigger-sub": "手動、指令或 MCP",
       "needs-review": "從 n8n 匯入：執行流程前，請先確認這個步驟",
-      "command-unapproved": "指令尚未核准，不會執行"
+      "command-unapproved": "指令尚未核准，不會執行",
+      "command-script-changed": "{files} 在核准後改過，需要重新核准"
     },
     "notice": {
       "external-edit": "這條 pipeline 在別處被修改了。已顯示最新版本，undo 紀錄已清除。",

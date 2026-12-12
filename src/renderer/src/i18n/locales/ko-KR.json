@@ -11463,9 +11463,12 @@
       "command-timeout": "시간 제한(초)",
       "command-approved": "승인됨",
       "command-unapproved": "승인 안 됨",
-      "command-approve-help": "파이프라인이 여기에 도달할 때마다 이 줄이 이 컴퓨터에서 실행됩니다(에이전트, 일정, 웹훅이 시작한 실행 포함). 명령이나 디렉터리를 바꾸면 다시 승인해야 합니다. 명령이 호출하는 스크립트의 내용이 나중에 바뀌어도 다시 묻지 않습니다.",
+      "command-approve-help": "파이프라인이 여기에 도달할 때마다 이 줄이 이 컴퓨터에서 실행됩니다. 에이전트, 일정 또는 웹훅이 시작한 실행도 포함됩니다. 줄이나 디렉터리를 바꾸면 다시 승인해야 하며, 줄이 직접 지정한 파일(실행하는 스크립트 등)의 내용을 바꿔도 마찬가지입니다. 그 스크립트가 import하거나 source하는 파일은 포함되지 않습니다.",
       "command-approve": "이 명령 승인",
-      "command-length": "{n}자"
+      "command-length": "{n}자",
+      "command-locked": "함께 잠금: {files}",
+      "command-script-changed": "{files}이(가) 승인 후 변경되었습니다. 이 명령을 다시 승인하세요.",
+      "command-approve-all": "이 파이프라인의 미승인 명령 모두 승인({n}개)"
     },
     "lane": {
       "add-parallel": "+ 병렬 실행",
@@ -11487,7 +11490,8 @@
       "tokens": "{n} tok",
       "trigger-sub": "수동, 명령 또는 MCP",
       "needs-review": "n8n에서 가져옴: pipeline을 실행하기 전에 이 단계를 확인하세요",
-      "command-unapproved": "명령이 아직 승인되지 않아 실행되지 않습니다"
+      "command-unapproved": "명령이 아직 승인되지 않아 실행되지 않습니다",
+      "command-script-changed": "{files}이(가) 승인 후 변경됨 — 다시 승인하세요"
     },
     "notice": {
       "external-edit": "이 pipeline이 다른 곳에서 변경되었어요. 최신 버전을 표시하며 실행 취소 기록은 지워졌어요.",

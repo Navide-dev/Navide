@@ -11463,9 +11463,12 @@
       "command-timeout": "タイムアウト（秒）",
       "command-approved": "承認済み",
       "command-unapproved": "未承認",
-      "command-approve-help": "パイプラインがここに来るたび、この行がこのマシンで実行されます（エージェント・スケジュール・Webhook が開始した実行も含む）。コマンドやディレクトリを変えると再承認が必要です。呼び出すスクリプトの中身が後で変わっても、再確認はされません。",
+      "command-approve-help": "パイプラインがここに来るたびに、この行がこのマシンで実行されます。エージェント、スケジュール、Webhook が開始した実行も含みます。行やディレクトリを変えると再承認が必要です。行が直接指定したファイル（実行するスクリプトなど）の内容を変えた場合も同じです。そのスクリプトが import や source するファイルは対象外です。",
       "command-approve": "このコマンドを承認",
-      "command-length": "{n} 文字"
+      "command-length": "{n} 文字",
+      "command-locked": "あわせてロック：{files}",
+      "command-script-changed": "{files} は承認後に変更されました。このコマンドを再承認してください。",
+      "command-approve-all": "このパイプラインの未承認コマンドをすべて承認（{n} 件）"
     },
     "lane": {
       "add-parallel": "＋ 並行ステップ",
@@ -11487,7 +11490,8 @@
       "tokens": "{n} tok",
       "trigger-sub": "手動・コマンド・MCP",
       "needs-review": "n8n からインポート：パイプラインを実行する前にこのステップを確認してください",
-      "command-unapproved": "コマンドは未承認のため実行されません"
+      "command-unapproved": "コマンドは未承認のため実行されません",
+      "command-script-changed": "{files} は承認後に変更されました。再承認が必要です"
     },
     "notice": {
       "external-edit": "このパイプラインは別の場所で変更されました。最新版を表示し、元に戻す履歴を消去しました。",

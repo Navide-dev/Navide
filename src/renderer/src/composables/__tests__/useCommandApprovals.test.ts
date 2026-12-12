@@ -1,7 +1,9 @@
 // What the canvas and the Inspector know about command nodes' approvals: the
 // folder each line runs in here, and that approving covers that folder.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { approveCommand, commandApproved, commandFolder, refreshCommandApprovals } from '../useCommandApprovals'
+import {
+  approveAllCommands, approveCommand, commandApproved, commandChanged, commandFiles, commandFolder, refreshCommandApprovals,
+} from '../useCommandApprovals'
 import type { GraphNode } from '../../lib/pipelineGraph'
 
 const node = (command: string, cwd?: string): GraphNode => ({
@@ -9,14 +11,18 @@ const node = (command: string, cwd?: string): GraphNode => ({
 })
 type Sent = { type: string; payload: Record<string, unknown> }
 /** A backend where lines are approved per folder; `/link` leads to `/real`. */
-function backend(approvedIn: Record<string, string[]> = {}) {
+function backend(approvedIn: Record<string, string[]> = {}, scripts: Record<string, Record<string, string>> = {},
+  changedIn: Record<string, string[]> = {}) {
   const sent: Sent[] = []
   const send = vi.fn(async (type: string, payload: Record<string, unknown> = {}) => {
     sent.push({ type, payload })
     if (type === 'pipeline.command.approve') return { ok: true, payload: { ok: true }, error: null }
-    const folders = (payload.commands as Array<{ cwd: string }>).map((c) => (c.cwd || String(payload.workspace_path)).replace('/link', '/real'))
-    const approved = (payload.commands as Array<{ command: string }>).map((c, i) => !!approvedIn[folders[i]]?.includes(c.command))
-    return { ok: true, payload: { ok: true, approved, folders }, error: null }
+    const commands = payload.commands as Array<{ command: string; cwd: string }>
+    const folders = commands.map((c) => (c.cwd || String(payload.workspace_path)).replace('/link', '/real'))
+    const approved = commands.map((c, i) => !!approvedIn[folders[i]]?.includes(c.command))
+    const files = commands.map((c) => scripts[c.command] ?? {})
+    const changed = commands.map((c) => changedIn[c.command] ?? [])
+    return { ok: true, payload: { ok: true, approved, folders, files, changed }, error: null }
   })
   return { send: send as never, sent }
 }
@@ -42,9 +48,37 @@ describe('command approvals', () => {
     await refreshCommandApprovals(send, [linked], '/ws')
     expect(commandFolder(linked)).toBe('/real')
     expect(await approveCommand(send, 'pwd', '/link')).toBe('')
-    expect(trustConfirm).toHaveBeenCalledWith('pipeline.command.approve', '', '{"command":"pwd","cwd":"/real"}')
+    expect(trustConfirm).toHaveBeenCalledWith('pipeline.command.approve', '', '{"command":"pwd","cwd":"/real","files":{}}')
     expect(sent.at(-1)?.payload).toMatchObject({ command: 'pwd', cwd: '/link', workspace_path: '/ws' })
     expect(commandApproved(linked)).toBe(true)
+  })
+
+  it('confirms the scripts the line names as shown, and says which changed', async () => {
+    const sha = 'a'.repeat(64)
+    const { send } = backend({}, { 'python3 qc.py': { '/ws/qc.py': sha } }, { 'python3 qc.py': ['/ws/qc.py'] })
+    const trustConfirm = vi.fn(async (..._a: unknown[]) => ({ nonce: 'n', expires: '1', mac: 'm' }))
+    vi.stubGlobal('window', { agentTeam: { trustConfirm } })
+    const qc = node('python3 qc.py')
+    await refreshCommandApprovals(send, [qc], '/ws')
+    expect(commandFiles(qc)).toEqual({ '/ws/qc.py': sha })
+    expect(commandChanged(qc)).toEqual(['/ws/qc.py'])
+    expect(await approveCommand(send, 'python3 qc.py', '')).toBe('')
+    expect(trustConfirm).toHaveBeenCalledWith('pipeline.command.approve', '',
+      `{"command":"python3 qc.py","cwd":"/ws","files":{"/ws/qc.py":"${sha}"}}`)
+    expect(commandApproved(qc)).toBe(true)
+    expect(commandChanged(qc)).toEqual([])
+  })
+
+  it('approves every unapproved command of a pipeline in one go', async () => {
+    const { send, sent } = backend({ '/ws': ['ls'] })
+    const trustConfirm = vi.fn(async (..._a: unknown[]) => ({ nonce: 'n', expires: '1', mac: 'm' }))
+    vi.stubGlobal('window', { agentTeam: { trustConfirm } })
+    const nodes = [node('ls'), node('sh a.sh'), node('sh b.sh', '/other'), node('sh a.sh')]
+    await refreshCommandApprovals(send, nodes, '/ws')
+    expect(await approveAllCommands(send, nodes)).toEqual([])
+    const approvals = sent.filter((s) => s.type === 'pipeline.command.approve').map((s) => [s.payload.command, s.payload.cwd])
+    expect(approvals).toEqual([['sh a.sh', ''], ['sh b.sh', '/other']])
+    expect(nodes.map(commandApproved)).toEqual([true, true, true, true])
   })
 
   it('reads more command nodes than one request takes', async () => {

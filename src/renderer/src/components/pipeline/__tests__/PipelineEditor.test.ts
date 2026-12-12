@@ -23,6 +23,7 @@ import PipelinePalette from '../PipelinePalette.vue'
 import PipelineExecutions from '../PipelineExecutions.vue'
 import { DND_NODE, DND_PALETTE, EMPTY_RUN, type RunSnapshot } from '../pipelineEditorModel'
 import { laneBadges } from '../../../lib/pipelineGraphEdits'
+import { refreshCommandApprovals } from '../../../composables/useCommandApprovals'
 
 i18n.global.locale.value = 'en-US'
 
@@ -794,6 +795,45 @@ describe('PipelineInspector', () => {
     expect(w.get('[data-field="command-review"]').text()).toBe(line)
     expect(w.get('[data-field="command-length"]').text()).toBe(i18n.global.t('pipelineEditor.inspector.command-length', { n: [...line].length }))
     expect(w.get('[data-field="command-length"]').text()).toContain(String([...line].length))
+  })
+
+  /** Command approvals as the backend reports them, read into the module state. */
+  async function readApprovals(nodes: GraphNode[], answer: { approved: boolean[]; files?: Array<Record<string, string>>; changed?: string[][] }) {
+    await refreshCommandApprovals((async () => ({
+      ok: true, error: null, payload: { folders: nodes.map(() => '/ws'), ...answer },
+    })) as never, nodes, '/ws')
+  }
+
+  it('shows the scripts an approval locks, and which changed since', async () => {
+    const node: GraphNode = { id: 'qc', kind: 'command', label: 'QC', position: { x: 0, y: 0 }, command: { command: 'python3 qc.py' } }
+    const g = seedGraph()
+    g.nodes.push(node)
+    await readApprovals([node], { approved: [false], files: [{ '/ws/qc.py': 'abcdef1234567890' }], changed: [['/ws/qc.py']] })
+    const w = mountInspector(node, { graph: g })
+    expect(w.get('[data-field="command-files"]').text()).toContain('qc.py')
+    expect(w.get('[data-field="command-files"]').text()).toContain('abcdef12')
+    expect(w.get('[data-field="command-files"]').text()).not.toContain('abcdef123')
+    expect(w.get('[data-field="command-changed"]').text()).toContain('qc.py')
+  })
+
+  it('approves every unapproved command of the pipeline from one button', async () => {
+    const nodes: GraphNode[] = ['a', 'b', 'c'].map((id) => ({ id, kind: 'command', label: id, position: { x: 0, y: 0 }, command: { command: `run ${id}` } }))
+    const g = seedGraph()
+    g.nodes.push(...nodes)
+    await readApprovals(nodes, { approved: [false, true, false] })
+    const trustConfirm = vi.fn(async () => ({ nonce: 'n', expires: '1', mac: 'm' }))
+    ;(window as unknown as { agentTeam: unknown }).agentTeam = { trustConfirm }
+    const w = mountInspector(nodes[0], { graph: g })
+    const approved: unknown[] = []
+    const send = w.props('backend').send as (type: string, payload: Record<string, unknown>) => Promise<unknown>
+    ;(w.props('backend') as { send: unknown }).send = async (type: string, payload: Record<string, unknown>) => {
+      if (type === 'pipeline.command.approve') { approved.push(payload.command); return { ok: true, error: null, payload: { ok: true } } }
+      return send(type, payload)
+    }
+    await w.get('[data-action="approve-all-commands"]').trigger('click')
+    await flushPromises()
+    expect(approved).toEqual(['run a', 'run c'])
+    delete (window as unknown as { agentTeam?: unknown }).agentTeam
   })
 
   it('keeps the footer to one row: Freeze Output, Recover and Delete (D2)', async () => {

@@ -11463,9 +11463,12 @@
       "command-timeout": "Zeitlimit (Sekunden)",
       "command-approved": "Freigegeben",
       "command-unapproved": "Nicht freigegeben",
-      "command-approve-help": "Genau diese Zeile läuft auf diesem Rechner, sobald die Pipeline hierher kommt, auch in Läufen, die ein Agent, ein Zeitplan oder ein Webhook startet. Eine geänderte Zeile oder ein geändertes Verzeichnis braucht eine neue Freigabe. Spätere Änderungen an einem Skript, das sie aufruft, lösen keine neue Nachfrage aus.",
+      "command-approve-help": "Genau diese Zeile läuft auf diesem Rechner, sobald die Pipeline sie erreicht, auch in Läufen, die ein Agent, ein Zeitplan oder ein Webhook startet. Eine geänderte Zeile oder ein geändertes Verzeichnis braucht eine neue Freigabe, ebenso eine geänderte Datei, die die Zeile direkt nennt (etwa das Skript, das sie ausführt). Dateien, die diese Skripte importieren oder einbinden, sind nicht erfasst.",
       "command-approve": "Diesen Befehl freigeben",
-      "command-length": "{n} Zeichen"
+      "command-length": "{n} Zeichen",
+      "command-locked": "Ebenfalls gesperrt: {files}",
+      "command-script-changed": "{files} wurde seit der Freigabe geändert; gib den Befehl erneut frei.",
+      "command-approve-all": "Alle {n} nicht freigegebenen Befehle freigeben"
     },
     "lane": {
       "add-parallel": "+ Parallel ausführen",
@@ -11487,7 +11490,8 @@
       "tokens": "{n} Tok.",
       "trigger-sub": "Manuell, per Befehl oder MCP",
       "needs-review": "Aus n8n importiert: Prüfen Sie diesen Schritt, bevor Sie die Pipeline ausführen",
-      "command-unapproved": "Befehl noch nicht freigegeben – er wird nicht ausgeführt"
+      "command-unapproved": "Befehl noch nicht freigegeben – er wird nicht ausgeführt",
+      "command-script-changed": "{files} seit der Freigabe geändert – Befehl erneut freigeben"
     },
     "notice": {
       "external-edit": "Diese Pipeline wurde an anderer Stelle geändert. Die neueste Version wird angezeigt; der Rückgängig-Verlauf wurde gelöscht.",

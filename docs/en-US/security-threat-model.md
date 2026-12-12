@@ -133,8 +133,13 @@ Not covered: once approved, the line runs as the user wherever its program
 reaches (other paths, the network, `ssh`) — that is the feature. A process that
 moves itself to a session of its own (`setsid`, a daemon) leaves the group and
 can outlive the run. The approval
-binds the text of the line, not what a script it names does when it runs, so
-editing that script needs no new approval. Between the last look at the folder
+binds the text of the line and the content (SHA-256) of each file the line
+names as a word of its own (`script_files`: `~` expanded, relative from the
+folder, regular files under 4 MB, not the program it starts with when that is
+a system or compiled one); a changed file is `NOT_APPROVED` until approved
+again. Files those scripts import or source are not covered, and the files
+are hashed again just before the line starts, so whoever can write them can
+still swap one in that short window. Between the last look at the folder
 and the start of the line, whoever can write there can still swap the folder or
 a link on the way to it; they could already edit the scripts the line runs, so
 this gives them nothing more.

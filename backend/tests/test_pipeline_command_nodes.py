@@ -197,11 +197,16 @@ def _py(code: str) -> str:
     return f"{json.dumps(PY)} -c {json.dumps(code)}"
 
 
+def _subject(command: str, folder: str) -> str:
+    """What a window confirms: the line, its folder and the scripts it names, as shown."""
+    return pc.approval_subject(command, folder, pc.script_files(command, folder))
+
+
 async def _approve(command: str, workspace: Any, cwd: str = "") -> dict[str, Any]:
     _in_graph(command, cwd)
     return await raw("pipeline.command.approve", {
         "command": command, "cwd": cwd, "workspace_path": str(workspace),
-        "confirm": _confirmation(pc.approval_subject(command, os.path.realpath(cwd or str(workspace)))),
+        "confirm": _confirmation(_subject(command, os.path.realpath(cwd or str(workspace)))),
     })
 
 
@@ -225,7 +230,7 @@ async def test_approving_needs_a_confirmation_from_a_window(db, tmp_path) -> Non
     refused = await raw("pipeline.command.approve", line)
     assert refused["ok"] is False and refused["error"]["code"] == "CONFIRMATION_REQUIRED"
     other = await raw("pipeline.command.approve", {
-        **line, "confirm": _confirmation(pc.approval_subject("echo other", os.path.realpath(tmp_path))),
+        **line, "confirm": _confirmation(_subject("echo other", os.path.realpath(tmp_path))),
     })
     assert other["ok"] is False and other["error"]["code"] == "CONFIRMATION_REQUIRED"
     assert (await _run(command, tmp_path))["error"]["code"] == "NOT_APPROVED"
@@ -329,7 +334,7 @@ async def test_a_command_with_a_hidden_character_is_neither_approved_nor_run(db,
     command = _py(f"open({str(marker)!r}, 'w').close()") + char + "echo hidden"
     approved = await _approve(command, tmp_path)
     assert approved["ok"] is False and approved["error"]["code"] == "BAD_REQUEST", approved
-    await asyncio.to_thread(pc.approve, db, command, os.path.realpath(tmp_path))
+    await asyncio.to_thread(pc.approve, db, command, os.path.realpath(tmp_path), {})
     frame = await _run(command, tmp_path)
     assert frame["ok"] is False and frame["error"]["code"] == "BAD_REQUEST", frame
     assert not marker.exists()
@@ -356,6 +361,61 @@ async def test_a_command_the_runs_pipeline_does_not_hold_is_refused(db, tmp_path
     _in_graph(command)
     assert (await _run(command, tmp_path))["payload"]["exit_code"] == 0
     assert marker.exists()
+
+
+# ── The scripts a line names ────────────────────────────────────────────────
+
+def _sha(path: Any) -> str:
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX paths")
+def test_an_approval_locks_the_files_the_line_names(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "qc.py").write_text("print('qc')\n")
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "lint.sh").write_text("echo ok\n")
+    (tmp_path / "big.bin").write_bytes(b"0" * (pc.MAX_SCRIPT_BYTES + 1))
+    folder = os.path.realpath(tmp_path)
+    files = pc.script_files("/bin/sh qc.py ~/tools/lint.sh big.bin tools missing.py && echo done", folder)
+    assert files == {
+        os.path.join(folder, "qc.py"): _sha(tmp_path / "qc.py"),
+        os.path.join(folder, "tools", "lint.sh"): _sha(tmp_path / "tools" / "lint.sh"),
+    }
+    # A line shlex cannot split names no file.
+    assert pc.script_files("python3 qc.py 'unclosed", folder) == {}
+    # The program itself is a script of the user's when it is not a system one.
+    assert pc.script_files("./tools/lint.sh", folder) == {os.path.join(folder, "tools", "lint.sh"): _sha(tmp_path / "tools" / "lint.sh")}
+
+
+@pytest.mark.asyncio
+async def test_a_script_changed_since_its_approval_is_not_run(db, tmp_path) -> None:
+    script = tmp_path / "qc.py"
+    script.write_text("print('approved')\n")
+    command = f"{json.dumps(PY)} qc.py"
+    assert (await _approve(command, tmp_path))["ok"] is True
+    status = await raw("pipeline.command.approvals", {"workspace_path": str(tmp_path), "commands": [{"command": command, "cwd": ""}]})
+    real = os.path.realpath(script)
+    assert status["payload"]["approved"] == [True]
+    assert status["payload"]["files"] == [{real: _sha(script)}]
+    assert (await _run(command, tmp_path))["payload"]["stdout"].strip() == "approved"
+
+    script.write_text("print('swapped')\n")
+    frame = await _run(command, tmp_path)
+    assert frame["ok"] is False and frame["error"]["code"] == "NOT_APPROVED", frame
+    assert "qc.py" in frame["error"]["message"] and "changed" in frame["error"]["message"]
+    status = await raw("pipeline.command.approvals", {"workspace_path": str(tmp_path), "commands": [{"command": command, "cwd": ""}]})
+    assert status["payload"]["approved"] == [False]
+    assert status["payload"]["changed"] == [[real]]
+
+    # An approval confirmed for the script as it was does not cover it now.
+    stale = await raw("pipeline.command.approve", {
+        "command": command, "cwd": "", "workspace_path": str(tmp_path),
+        "confirm": _confirmation(pc.approval_subject(command, os.path.realpath(tmp_path), {real: "0" * 64})),
+    })
+    assert stale["ok"] is False and stale["error"]["code"] == "CONFIRMATION_REQUIRED"
+    assert (await _approve(command, tmp_path))["ok"] is True
+    assert (await _run(command, tmp_path))["payload"]["stdout"].strip() == "swapped"
 
 
 @pytest.mark.asyncio

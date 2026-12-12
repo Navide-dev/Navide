@@ -14,7 +14,9 @@ import type { Role } from '../../composables/useRoles'
 import type { Stage, StageSlot } from '../../data/stages'
 import { pipelineDisplayName } from '../../lib/builtinNames'
 import { builtinTextForUi } from '../../lib/builtinPipelineText'
-import { approveCommand, commandApproved, commandFolder } from '../../composables/useCommandApprovals'
+import {
+  approveAllCommands, approveCommand, commandApproved, commandChanged, commandFiles, commandFolder,
+} from '../../composables/useCommandApprovals'
 import {
   COMMAND_DEFAULT_TIMEOUT_MS,
   COMMAND_MAX_TIMEOUT_MS,
@@ -289,6 +291,18 @@ async function approveSelectedCommand(): Promise<void> {
   if (!c?.command) return
   approveError.value = await approveCommand(props.backend.send, c.command, c.cwd ?? '')
 }
+/** 'qc.py (1a2b3c4d)' for each file the approval locks. */
+const commandLocked = computed(() => Object.entries(n.value ? commandFiles(n.value) : {})
+  .map(([path, sha]) => `${baseName(path)} (${sha.slice(0, 8)})`).join(', '))
+const commandScriptsChanged = computed(() => (n.value ? commandChanged(n.value) : []).map(baseName).join(', '))
+function baseName(path: string): string {
+  return path.split(/[/\\]/).pop() ?? path
+}
+/** Command nodes of this pipeline whose line is not approved. */
+const unapprovedCommands = computed(() => props.graph.nodes.filter((m) => m.kind === 'command' && commandApproved(m) === false))
+async function approveAll(): Promise<void> {
+  approveError.value = (await approveAllCommands(props.backend.send, props.graph.nodes)).join('\n')
+}
 watch(() => n.value?.id, () => { approveError.value = '' })
 
 function editGate(prompt: string): void {
@@ -549,8 +563,11 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
           <p class="pi-help">{{ t('pipelineEditor.inspector.command-approve-help') }}</p>
           <pre class="pi-mono pi-review" data-field="command-review">{{ n.command?.command ?? '' }}</pre>
           <p class="pi-help">{{ t('pipelineEditor.inspector.command-cwd') }}: <span class="pi-mono">{{ commandFolder(n) || n.command?.cwd || workspacePath }}</span></p>
+          <p v-if="commandLocked" class="pi-help" data-field="command-files">{{ t('pipelineEditor.inspector.command-locked', { files: commandLocked }) }}</p>
+          <p v-if="commandScriptsChanged" class="pi-help" role="alert" data-field="command-changed">{{ t('pipelineEditor.inspector.command-script-changed', { files: commandScriptsChanged }) }}</p>
           <div class="pi-row">
             <button v-if="commandIsApproved === false" type="button" class="pi-btn pi-btn--primary" data-action="approve-command" @click="approveSelectedCommand">{{ t('pipelineEditor.inspector.command-approve') }}</button>
+            <button v-if="unapprovedCommands.length > 1 || (unapprovedCommands.length === 1 && unapprovedCommands[0].id !== n.id)" type="button" class="pi-btn" data-action="approve-all-commands" @click="approveAll">{{ t('pipelineEditor.inspector.command-approve-all', { n: unapprovedCommands.length }) }}</button>
             <span class="pi-help" data-field="command-length">{{ t('pipelineEditor.inspector.command-length', { n: [...(n.command?.command ?? '')].length }) }}</span>
           </div>
           <p v-if="approveError" class="pi-help" role="alert">{{ approveError }}</p>

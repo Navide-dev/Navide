@@ -11463,9 +11463,12 @@
       "command-timeout": "Timeout (seconds)",
       "command-approved": "Approved",
       "command-unapproved": "Not approved",
-      "command-approve-help": "This exact line runs on this machine whenever the pipeline reaches it, including runs an agent, a schedule or a webhook starts. Changing the line or directory needs approval again. Changes made later to a script it runs are not asked about.",
+      "command-approve-help": "This exact line runs on this machine whenever the pipeline reaches it, including runs an agent, a schedule or a webhook starts. Changing the line or directory needs approval again, and so does changing a file the line names directly (such as the script it runs). Files those scripts import or source are not covered.",
       "command-approve": "Approve this command",
-      "command-length": "{n} characters"
+      "command-length": "{n} characters",
+      "command-locked": "Also locked: {files}",
+      "command-script-changed": "{files} changed since this command was approved; approve it again.",
+      "command-approve-all": "Approve all {n} unapproved commands"
     },
     "lane": {
       "add-parallel": "+ Run in Parallel",
@@ -11487,7 +11490,8 @@
       "tokens": "{n} tok",
       "trigger-sub": "Manual, command or MCP",
       "needs-review": "Imported from n8n: check this step before running the pipeline",
-      "command-unapproved": "Command not approved yet — it will not run"
+      "command-unapproved": "Command not approved yet — it will not run",
+      "command-script-changed": "{files} changed since approval — approve the command again"
     },
     "notice": {
       "external-edit": "This pipeline was changed elsewhere. Showing the latest version; undo history was cleared.",

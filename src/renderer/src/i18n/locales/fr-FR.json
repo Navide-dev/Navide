@@ -11463,9 +11463,12 @@
       "command-timeout": "Délai (secondes)",
       "command-approved": "Approuvée",
       "command-unapproved": "Non approuvée",
-      "command-approve-help": "Cette ligne exacte s’exécute sur cette machine chaque fois que la pipeline arrive ici, y compris lors d’exécutions lancées par un agent, une planification ou un webhook. Modifier la ligne ou le répertoire demande une nouvelle approbation. Si le contenu d’un script qu’elle appelle change ensuite, rien ne vous est redemandé.",
+      "command-approve-help": "Cette ligne exacte s’exécute sur cette machine chaque fois que la pipeline l’atteint, y compris lors d’exécutions lancées par un agent, une planification ou un webhook. Modifier la ligne ou le dossier demande une nouvelle approbation, tout comme modifier un fichier que la ligne nomme directement (comme le script qu’elle exécute). Les fichiers que ces scripts importent ou chargent ne sont pas couverts.",
       "command-approve": "Approuver cette commande",
-      "command-length": "{n} caractères"
+      "command-length": "{n} caractères",
+      "command-locked": "Aussi verrouillé : {files}",
+      "command-script-changed": "{files} a changé depuis l’approbation de cette commande ; approuvez-la de nouveau.",
+      "command-approve-all": "Approuver les {n} commandes non approuvées"
     },
     "lane": {
       "add-parallel": "+ Exécuter en parallèle",
@@ -11487,7 +11490,8 @@
       "tokens": "{n} tok",
       "trigger-sub": "Manuel, commande ou MCP",
       "needs-review": "Importé depuis n8n : vérifiez cette étape avant d’exécuter le pipeline",
-      "command-unapproved": "Commande pas encore approuvée : elle ne s’exécutera pas"
+      "command-unapproved": "Commande pas encore approuvée : elle ne s’exécutera pas",
+      "command-script-changed": "{files} a changé depuis l’approbation — approuvez de nouveau la commande"
     },
     "notice": {
       "external-edit": "Ce pipeline a été modifié ailleurs. Affichage de la dernière version ; l’historique d’annulation a été effacé.",

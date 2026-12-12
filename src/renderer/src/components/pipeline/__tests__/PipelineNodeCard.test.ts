@@ -6,6 +6,7 @@ import { mount } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
 import PipelineNodeCard from '../PipelineNodeCard.vue'
 import type { GraphNode } from '../../../lib/pipelineGraph'
+import { refreshCommandApprovals } from '../../../composables/useCommandApprovals'
 
 i18n.global.locale.value = 'en-US'
 
@@ -59,5 +60,15 @@ describe('PipelineNodeCard', () => {
     const w = mount(PipelineNodeCard, { props: { node, run: { status: 'done' } }, global: { plugins: [i18n] } })
     expect(w.find('.pnc-status').attributes('title')).toBeUndefined()
     w.unmount()
+  })
+
+  it('marks a command whose script changed since its approval', async () => {
+    const node: GraphNode = { id: 'qc', kind: 'command', label: 'QC', position: { x: 0, y: 0 }, command: { command: 'python3 qc.py' } }
+    await refreshCommandApprovals((async () => ({
+      ok: true, error: null, payload: { approved: [false], folders: ['/ws'], files: [{ '/ws/qc.py': 'f'.repeat(64) }], changed: [['/ws/qc.py']] },
+    })) as never, [node], '/ws')
+    const w = mount(PipelineNodeCard, { props: { node }, global: { plugins: [i18n] } })
+    const mark = w.get('[data-mark="command-unapproved"]')
+    expect(mark.attributes('aria-label')).toBe(i18n.global.t('pipelineEditor.node.command-script-changed', { files: 'qc.py' }))
   })
 })

@@ -11463,9 +11463,12 @@
       "command-timeout": "Tempo limite (segundos)",
       "command-approved": "Aprovado",
       "command-unapproved": "Não aprovado",
-      "command-approve-help": "Esta linha exata roda nesta máquina sempre que a pipeline chegar aqui, inclusive em execuções iniciadas por um agente, um agendamento ou um webhook. Mudar a linha ou o diretório exige nova aprovação. Se o conteúdo de um script que ela chama mudar depois, nada é perguntado de novo.",
+      "command-approve-help": "Esta linha exata roda nesta máquina sempre que a pipeline chega aqui, inclusive em execuções iniciadas por um agente, um agendamento ou um webhook. Mudar a linha ou o diretório exige nova aprovação, assim como mudar um arquivo que a linha nomeia diretamente (como o script que ela executa). Arquivos que esses scripts importam ou carregam não são cobertos.",
       "command-approve": "Aprovar este comando",
-      "command-length": "{n} caracteres"
+      "command-length": "{n} caracteres",
+      "command-locked": "Também bloqueado: {files}",
+      "command-script-changed": "{files} mudou desde que este comando foi aprovado; aprove-o de novo.",
+      "command-approve-all": "Aprovar os {n} comandos não aprovados"
     },
     "lane": {
       "add-parallel": "+ Executar em paralelo",
@@ -11487,7 +11490,8 @@
       "tokens": "{n} tok.",
       "trigger-sub": "Manual, comando ou MCP",
       "needs-review": "Importado do n8n: revise este passo antes de executar o pipeline",
-      "command-unapproved": "Comando ainda não aprovado — ele não será executado"
+      "command-unapproved": "Comando ainda não aprovado — ele não será executado",
+      "command-script-changed": "{files} mudou desde a aprovação — aprove o comando de novo"
     },
     "notice": {
       "external-edit": "Este pipeline foi alterado em outro lugar. Exibindo a versão mais recente; o histórico de desfazer foi limpo.",

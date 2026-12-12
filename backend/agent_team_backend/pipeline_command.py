@@ -11,7 +11,8 @@ What keeps a pipeline from becoming a shell for whoever can write one (an
 agent through MCP ``pipeline_graph``, an n8n import, a webhook-started run):
 
 - **Approval.** A line runs only after the user approved that exact command
-  in that exact folder in a window (``pipeline.command.approve``, which needs a
+  in that exact folder, with the files it names as they were (``script_files``),
+  in a window (``pipeline.command.approve``, which needs a
   ``confirm_token`` only the main process mints, and only for a window). The
   folder is the one it runs in with every link resolved (``run_folder``), so
   an approval in one project covers no other, and a link pointed elsewhere
@@ -21,6 +22,10 @@ agent through MCP ``pipeline_graph``, an n8n import, a webhook-started run):
   (``guard.terminal_policy.enforce``), exactly as a line typed into a
   terminal pane in that folder: an approved line Guard refuses is still
   refused.
+
+What the approval of the files covers: only those the line names itself, as
+arguments; what a script imports or sources is not looked at, and a file can
+still be swapped between the last check and the start of the line.
 
 ``{{...}}`` templates are not expanded in the line: what was approved is what
 runs, and upstream output cannot write into it.
@@ -34,6 +39,8 @@ import json
 import logging
 import os
 import re
+import shlex
+import stat
 import time
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
@@ -51,6 +58,15 @@ APPROVE_ACTION = "pipeline.command.approve"
 APPROVED_KEY = "pipeline.command.approved"
 #: Oldest approvals drop off past this many.
 MAX_APPROVED = 1000
+#: A file the line names is locked into its approval below this size.
+MAX_SCRIPT_BYTES = 4 * 1024 * 1024
+#: Where the programs of the system and its package managers live: the
+#: program a line starts with is not locked when it is one of these (an
+#: update of python3 is not a change to the user's script).
+_SYSTEM_PREFIXES = ("/bin/", "/sbin/", "/usr/", "/opt/", "/System/", "/Library/", "/Applications/", "/nix/")
+#: How a compiled program starts (ELF, Mach-O, universal Mach-O, PE): one the
+#: line starts with is an interpreter or tool, not a script of the user's.
+_PROGRAM_MAGIC = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"MZ")
 #: Most lines one pipeline.command.approvals asks about (the window asks in parts).
 MAX_APPROVALS_ASKED = 500
 MAX_COMMAND_CHARS = pipeline_graph.COMMAND_MAX_CHARS
@@ -102,26 +118,92 @@ def run_folder(cwd: str, workspace: str) -> str:
     return folder
 
 
-def approval_subject(command: str, folder: str) -> str:
+def _arguments(command: str) -> list[str]:
+    """The words of the line as a POSIX shell splits them ([] when it cannot)."""
+    try:
+        if osplat.platform_id == "win32":
+            return [w[1:-1] if len(w) > 1 and w[0] == w[-1] == '"' else w for w in shlex.split(command, posix=False)]
+        return shlex.split(command)
+    except ValueError:
+        return []
+
+
+def _system_program(real: str) -> bool:
+    if osplat.platform_id == "win32":
+        roots = [os.environ.get(k, "") for k in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)")]
+        return any(r and os.path.normcase(real).startswith(os.path.normcase(r) + os.sep) for r in roots)
+    return real.startswith(_SYSTEM_PREFIXES)
+
+
+def script_files(command: str, folder: str) -> dict[str, str]:
+    """{realpath: sha256} of each file the line names as a word of its own:
+    ``~`` expanded, a relative one from ``folder``, a regular file under
+    MAX_SCRIPT_BYTES — not the program the line starts with when that is a
+    system one or a compiled program (python3, node, a tool). Approval binds these, so an edited script asks again."""
+    files: dict[str, str] = {}
+    for index, word in enumerate(_arguments(command)):
+        path = os.path.expanduser(word)
+        if not path or "\0" in path:
+            continue
+        try:
+            real = os.path.realpath(path if os.path.isabs(path) else os.path.join(folder, path))
+            info = os.stat(real)
+            if not stat.S_ISREG(info.st_mode) or info.st_size >= MAX_SCRIPT_BYTES:
+                continue
+            with open(real, "rb") as fh:
+                content = fh.read(MAX_SCRIPT_BYTES)
+            if index == 0 and (_system_program(real) or content.startswith(_PROGRAM_MAGIC)):
+                continue
+            files[real] = hashlib.sha256(content).hexdigest()
+        except (OSError, ValueError):
+            continue
+    return files
+
+
+def approval_subject(command: str, folder: str, files: dict[str, str]) -> str:
     """The confirm_token subject for approving ``command`` in ``folder`` (as
-    run_folder resolves it): canonical JSON, as src/shared/canonicalJson.ts
-    spells it in the window."""
-    return confirm_token.canonical_json({"command": command, "cwd": folder})
+    run_folder resolves it) with ``files`` (script_files) as they are now:
+    canonical JSON, as src/shared/canonicalJson.ts spells it in the window."""
+    return confirm_token.canonical_json({"command": command, "cwd": folder, "files": files})
 
 
 def _digest(command: str, folder: str) -> str:
-    return hashlib.sha256(approval_subject(command, folder).encode("utf-8")).hexdigest()
+    """The line in its folder; what its files held is kept beside it."""
+    subject = confirm_token.canonical_json({"command": command, "cwd": folder})
+    return hashlib.sha256(subject.encode("utf-8")).hexdigest()
 
 
-def _approved(db: Any) -> list[str]:
+def _approved(db: Any) -> dict[str, dict[str, str]]:
+    """{_digest: the script_files it was approved with}."""
     stored = db.kv_get(APPROVED_KEY, [])
-    return [d for d in stored if isinstance(d, str)] if isinstance(stored, list) else []
+    out: dict[str, dict[str, str]] = {}
+    for item in stored if isinstance(stored, list) else []:
+        if isinstance(item, dict) and isinstance(item.get("k"), str) and isinstance(item.get("files"), dict):
+            out[item["k"]] = {str(p): str(h) for p, h in item["files"].items()}
+    return out
 
 
-def approve(db: Any, command: str, folder: str) -> None:
+def approve(db: Any, command: str, folder: str, files: dict[str, str]) -> None:
     digest = _digest(command, folder)
-    kept = [d for d in _approved(db) if d != digest][-(MAX_APPROVED - 1):]
-    db.kv_set(APPROVED_KEY, [*kept, digest], now=int(time.time()))
+    kept = [{"k": k, "files": f} for k, f in _approved(db).items() if k != digest][-(MAX_APPROVED - 1):]
+    db.kv_set(APPROVED_KEY, [*kept, {"k": digest, "files": files}], now=int(time.time()))
+
+
+def changed_files(approved: dict[str, str], now: dict[str, str]) -> list[str]:
+    """The files whose content is not what was approved (or that came or went)."""
+    return sorted(p for p in set(approved) | set(now) if approved.get(p) != now.get(p))
+
+
+def _check_approved(approvals: dict[str, dict[str, str]], command: str, folder: str) -> None:
+    """Raise NOT_APPROVED unless the line is approved in ``folder`` with its
+    files as they are now."""
+    approved = approvals.get(_digest(command, folder))
+    if approved is None:
+        raise Refused("NOT_APPROVED", f"approve this command for {folder} in the pipeline editor before it runs")
+    changed = changed_files(approved, script_files(command, folder))
+    if changed:
+        names = ", ".join(os.path.basename(p) for p in changed)
+        raise Refused("NOT_APPROVED", f"the script {names} changed since the command was approved; approve it again")
 
 
 def _no_constant(name: str) -> Any:
@@ -365,8 +447,8 @@ async def _run_vetted(command: str, cwd: str, workspace: str, timeout_s: float) 
 
     folder = await asyncio.to_thread(run_folder, cwd, workspace)
     digest = _digest(command, folder)
-    if digest not in await run_in_db_thread(_approved, app.database):
-        raise Refused("NOT_APPROVED", f"approve this command for {folder} in the pipeline editor before it runs")
+    approvals = await run_in_db_thread(_approved, app.database)
+    await asyncio.to_thread(_check_approved, approvals, command, folder)
     if not await run_in_db_thread(_in_run_graph, command, cwd, workspace):
         raise Refused("NOT_IN_PIPELINE", "the pipeline this run is of has no command step with this command and folder")
     refusal = terminal_policy.enforce(command, workspace=folder, pane_id="", via="pipeline.command")
@@ -380,6 +462,8 @@ async def _run_vetted(command: str, cwd: str, workspace: str, timeout_s: float) 
             raise Refused("ABORTED", "the pipeline run is not running any more")
         if await asyncio.to_thread(run_folder, cwd, workspace) != folder:
             raise Refused("NOT_APPROVED", "the working directory leads to another folder now; approve the command again")
+        # Its scripts may have changed while it waited, too.
+        await asyncio.to_thread(_check_approved, await run_in_db_thread(_approved, app.database), command, folder)
         result = await run(command, folder, timeout_s)
     log.info("pipeline command %s: exit %s in %d ms%s", digest[:12], result["exit_code"],
              result["duration_ms"], " (timed out)" if result["timed_out"] else "")
@@ -450,10 +534,24 @@ def _folders(items: list, workspace: str) -> list[str]:
     return folders
 
 
+def _approval_status(items: list, folders: list[str], approvals: dict[str, dict[str, str]]) -> dict[str, list]:
+    approved, files, changed = [], [], []
+    for item, folder in zip(items, folders):
+        now = script_files(item["command"], folder) if folder else {}
+        was = approvals.get(_digest(item["command"], folder)) if folder else None
+        diff = changed_files(was, now) if was is not None else []
+        approved.append(was is not None and not diff)
+        files.append(now)
+        changed.append(diff)
+    return {"approved": approved, "files": files, "changed": changed}
+
+
 async def command_approvals(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
     """{workspace_path, commands: [{command, cwd}]} → {approved: [bool],
-    folders: [str]}, in order: whether each may run in this workspace, and the
-    folder it runs in ('' when it has none), which is what approving it covers."""
+    folders: [str], files: [{path: sha256}], changed: [[path]]}, in order:
+    whether each may run in this workspace, the folder it runs in ('' when it
+    has none), the files it names (script_files) — the three are what
+    approving it covers — and those changed since it was approved."""
     from . import app
 
     items = payload.get("commands")
@@ -463,15 +561,16 @@ async def command_approvals(session: Any, msg_id: str, msg_type: str, payload: d
                                            f"commands must be a list of at most {MAX_APPROVALS_ASKED}"))
         return
     folders = await asyncio.to_thread(_folders, items, workspace)
-    digests = set(await run_in_db_thread(_approved, app.database))
-    approved = [bool(folder) and _digest(item["command"], folder) in digests for item, folder in zip(items, folders)]
-    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "approved": approved, "folders": folders}))
+    approvals = await run_in_db_thread(_approved, app.database)
+    status = await asyncio.to_thread(_approval_status, items, folders, approvals)
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "folders": folders, **status}))
 
 
 async def command_approve(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
     """{command, cwd, workspace_path, confirm}: the user approved this line in a
-    window, for the folder it runs in now. The confirmation names that folder,
-    so what the window showed is what is approved."""
+    window, for the folder it runs in now and the files it names as they are
+    now. The confirmation names that folder and those files' sha256, so what
+    the window showed is what is approved: a script changed meanwhile fails."""
     from . import app
 
     command = _line(payload)
@@ -485,13 +584,14 @@ async def command_approve(session: Any, msg_id: str, msg_type: str, payload: dic
     except Refused as err:
         await session.send_json(make_error(msg_id, msg_type, err.code, str(err)))
         return
+    files = await asyncio.to_thread(script_files, command, folder)
     reason = confirm_token.check(payload.get("confirm"), action=APPROVE_ACTION, device_id="",
-                                 subject=approval_subject(command, folder))
+                                 subject=approval_subject(command, folder, files))
     if reason:
         await session.send_json(make_error(msg_id, msg_type, "CONFIRMATION_REQUIRED", reason))
         return
-    await run_in_db_thread(approve, app.database, command, folder)
-    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "folder": folder}))
+    await run_in_db_thread(approve, app.database, command, folder, files)
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "folder": folder, "files": files}))
 
 
 HANDLERS = {
