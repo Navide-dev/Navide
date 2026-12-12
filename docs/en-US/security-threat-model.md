@@ -149,7 +149,8 @@ leader is a different process now. On Windows nothing ends them. The approval
 binds the text of the line and the content (SHA-256) of each file the line
 names (`command_scripts.script_lock`: split at the shell's operators, `~`
 expanded, relative from the folder its `cd`s lead to, regular files under
-4 MB, not a compiled program a command starts with); a changed file is
+4 MB, not a compiled program a command starts with, nor the target of a `>`
+redirect, which the line writes and does not run); a changed file is
 `NOT_APPROVED` until approved again. What a line runs without naming it as a
 file is not bound — a variable or wildcard, `-c`/`-e`/`-m` code, a larger
 file, a line or a `cd` that cannot be followed, no file at all — and the

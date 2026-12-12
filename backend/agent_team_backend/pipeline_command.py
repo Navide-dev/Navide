@@ -161,7 +161,10 @@ def _check_approved(approvals: dict[str, dict[str, str]], command: str, folder: 
     changed = changed_files(approved, script_files(command, folder))
     if changed:
         names = ", ".join(os.path.basename(p) for p in changed)
-        raise Refused("NOT_APPROVED", f"the script {names} changed since the command was approved; approve it again")
+        raise Refused("NOT_APPROVED", (
+            f"{names} changed since the command was approved; approve it again "
+            "(a file the command itself writes must not be an argument of the line)"
+        ))
 
 
 def _no_constant(name: str) -> Any:

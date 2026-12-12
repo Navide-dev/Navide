@@ -449,6 +449,30 @@ async def test_a_changed_script_is_refused_wherever_it_stands_in_the_line(db, tm
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("redirect", ["> out.txt", ">> out.txt", "2> out.txt", "&> out.txt", ">|out.txt"])
+async def test_a_file_a_line_writes_its_output_to_is_not_locked(db, tmp_path, redirect) -> None:
+    (tmp_path / "qc.sh").write_text("date +%s%N; echo err $$ >&2\n")
+    command = f"sh qc.sh {redirect}"
+    await _approve(command, tmp_path)
+    for _ in range(2):
+        frame = await _run(command, tmp_path)
+        assert frame["ok"] is True and frame["payload"]["exit_code"] == 0, frame
+    assert (tmp_path / "out.txt").exists()
+
+
+@pytest.mark.asyncio
+async def test_a_file_the_command_rewrites_as_an_argument_is_named_when_it_is_refused(db, tmp_path) -> None:
+    (tmp_path / "qc.sh").write_text('echo $$ > "$2"\n')
+    await _approve("sh qc.sh --out report.txt", tmp_path)
+    assert (await _run("sh qc.sh --out report.txt", tmp_path))["ok"] is True
+    frame = await _run("sh qc.sh --out report.txt", tmp_path)
+    assert frame["ok"] is False and frame["error"]["code"] == "NOT_APPROVED", frame
+    assert "report.txt" in frame["error"]["message"] and "qc.sh" not in frame["error"]["message"]
+    # What to do about it, when it is the command's own doing.
+    assert "writes" in frame["error"]["message"]
+
+
+@pytest.mark.asyncio
 async def test_guard_refuses_what_it_refuses_in_a_terminal(db, tmp_path) -> None:
     # Approved, and still refused: approval is not a way around Guard.
     command = "rm -rf ~"
