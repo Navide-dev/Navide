@@ -213,11 +213,15 @@ function limitHit(
 export function detectUsageLimit(
   agentKey: string | undefined | null,
   tail: string,
-  now: number = Date.now()
+  now: number = Date.now(),
+  /** The pane's own account's reading. Given, it alone speaks for the pane —
+   *  the window's active account can be another one, with quota left. */
+  account?: { reading: UsageSnapshot | undefined }
 ): UsageLimitHit | typeof QUOTA_READING_VETO | null {
+  const reading = account ? account.reading : usageFor(agentKey)
   const clocked = matchSessionLimit(tail)
   if (clocked !== null) {
-    if (hasHeadlineHeadroom(usageFor(agentKey))) return QUOTA_READING_VETO
+    if (hasHeadlineHeadroom(reading)) return QUOTA_READING_VETO
     const parsed = parseLimitReset(clocked, now)
     return limitHit(agentKey, clocked, parsed ?? usageResumeAt(agentKey, now), now)
   }
@@ -228,10 +232,10 @@ export function detectUsageLimit(
   const declared = AGENT_SPECS.find((s) => s.agentKey === agentKey)?.quotaExhausted?.pattern
   const own = declared ? declared.exec(tail.replace(/\s+/g, ' ')) : null
   if (own) {
-    if (hasHeadlineHeadroom(usageFor(agentKey))) return QUOTA_READING_VETO
+    if (hasHeadlineHeadroom(reading)) return QUOTA_READING_VETO
     return limitHit(agentKey, own[0], usageResumeAt(agentKey, now), now)
   }
   const bare = BARE_LIMIT_RE.exec(tail.replace(/\s+/g, ' '))
-  if (!bare || exhaustedWindow(usageFor(agentKey)) === undefined) return null
+  if (!bare || exhaustedWindow(reading) === undefined) return null
   return limitHit(agentKey, bare[0], usageResumeAt(agentKey, now), now)
 }

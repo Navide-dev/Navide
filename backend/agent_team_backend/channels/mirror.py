@@ -932,7 +932,7 @@ class Mirror:
                 continue
             for _, child in self.descendants(b.pane_id, directory):
                 cid = str(child["pane_id"])
-                if cid in self._seen_children:
+                if cid in self._seen_children or self._follow_rebuilt_child(cid):
                     continue
                 parent_id = str(child.get("spawned_by") or b.pane_id)
                 try:
@@ -947,6 +947,20 @@ class Mirror:
         for b in self.m.store.bindings():
             if b.auto:
                 self._watch_release(b, directory)
+
+    def _follow_rebuilt_child(self, cid: str) -> bool:
+        """A child already announced under an id its rebuild retired (the old id is now an
+        alias of ``cid``): it is the same child, so it moves to the new id unannounced."""
+        former = next((s for s in self._seen_children
+                       if s != cid and self.m._seams.resolve_pane(s) == cid), None)
+        if former is None:
+            return False
+        self._seen_children.discard(former)
+        self._seen_children.add(cid)
+        if former in self._topic_failed:
+            self._topic_failed.discard(former)
+            self._topic_failed.add(cid)
+        return True
 
     async def _adopt_child(self, root: Binding, parent: dict[str, Any], child: dict[str, Any]) -> None:
         cid, cname = str(child["pane_id"]), str(child["name"])
