@@ -439,31 +439,50 @@ class _Tail:
         return self.kept.decode("utf-8", "replace")
 
 
-async def _exited(process: asyncio.subprocess.Process) -> None:
-    """Wait for the process itself. ``process.wait()`` on asyncio's own loop
-    also waits for its pipes to close, which a child it left behind puts off."""
-    while process.returncode is None:  # noqa: ASYNC110 - no event for it on both loops
-        await asyncio.sleep(0.02)
-
-
 async def run(command: str, folder: str, timeout_s: float) -> dict[str, Any]:
     """Run ``command`` in ``folder``. exit_code is None when it timed out and
     was killed with everything it started. The shell's exit ends the command:
     a child it left in the background holds nothing up, and is ended too
-    (POSIX)."""
+    (POSIX).
+
+    Cancelling this ends the command, whenever it lands — also while the
+    process is being started — and returns once nothing of it is left: the work
+    is a task of its own that is told to stop, never cancelled half-way."""
+    stop = asyncio.Event()
+    work = asyncio.ensure_future(_run_until(stop, command, folder, timeout_s))
+    cancelled = False
+    while not work.done():
+        try:
+            await asyncio.wait({work})
+        except asyncio.CancelledError:
+            cancelled = True
+            stop.set()
+    if cancelled:
+        if not work.cancelled():
+            work.exception()  # read, so a failed start is not reported as unseen
+        raise asyncio.CancelledError
+    return work.result()
+
+
+async def _run_until(stop: asyncio.Event, command: str, folder: str, timeout_s: float) -> dict[str, Any]:
     started = time.monotonic()
     process = await _spawn(command, folder)
-    job = process_tree.start_own_group(process.pid)
-    await asyncio.to_thread(_note_group, process.pid, True)
+    job = None
     out, err = _Tail(STDOUT_TAIL_BYTES), _Tail(STDERR_TAIL_BYTES)
-    readers = [asyncio.ensure_future(out.read(process.stdout)), asyncio.ensure_future(err.read(process.stderr))]
+    readers: list[asyncio.Future[None]] = []
     timed_out = False
+    # Nothing is awaited between the process being there and this try.
     try:
-        try:
-            await asyncio.wait_for(_exited(process), timeout=timeout_s)
-        except asyncio.TimeoutError:
-            timed_out = True
-        else:
+        job = process_tree.start_own_group(process.pid)
+        readers = [asyncio.ensure_future(out.read(process.stdout)), asyncio.ensure_future(err.read(process.stderr))]
+        await asyncio.to_thread(_note_group, process.pid, True)
+        # The process itself: ``process.wait()`` on asyncio's own loop also
+        # waits for its pipes to close, which a child it left behind puts off.
+        deadline = time.monotonic() + timeout_s
+        while process.returncode is None and not stop.is_set() and not timed_out:
+            await asyncio.sleep(0.02)
+            timed_out = process.returncode is None and time.monotonic() >= deadline
+        if process.returncode is not None:
             # At once, while the group's id (the shell's pid) cannot be another
             # process's yet: a child the shell left behind ends here, not after
             # the linger below, by when that pid may have been handed on.
@@ -485,11 +504,12 @@ async def run(command: str, folder: str, timeout_s: float) -> dict[str, Any]:
             process_tree.release_contained(process.pid, job)
         await asyncio.to_thread(_note_group, process.pid, False)
         # Past this only a process that left the group can hold the pipes.
-        try:
-            await asyncio.wait(readers, timeout=LINGER_S)
-        finally:
-            for reader in readers:
-                reader.cancel()
+        if readers:
+            try:
+                await asyncio.wait(readers, timeout=LINGER_S)
+            finally:
+                for reader in readers:
+                    reader.cancel()
     out_text = out.text()
     output, output_error = output_block(out_text, out.cut)
     return {

@@ -871,6 +871,96 @@ async def test_ending_a_run_again_does_not_cut_short_the_first_clean_up(store, d
     assert await _gone(parent) and await _gone(child)
 
 
+# ── An abort while a command starts ─────────────────────────────────────────
+
+def _pids_of(tag: str) -> list[int]:
+    """The processes this test started: those whose command line has ``tag``."""
+    import subprocess
+
+    out = subprocess.run(["pgrep", "-f", tag], capture_output=True, text=True, check=False).stdout
+    return [int(p) for p in out.split()]
+
+
+def _end(pids: list[int]) -> None:
+    for pid in pids:
+        try:
+            os.kill(pid, 9)
+        except OSError:
+            pass
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pgrep")
+@pytest.mark.asyncio
+async def test_an_abort_while_commands_start_leaves_none_running(store, db, tmp_path, monkeypatch) -> None:
+    monkeypatch.setitem(pg.LIMITS, "max_parallel_commands", None)
+    tag = f"sleep 97{os.getpid()}"
+    left: dict[float, int] = {}
+    try:
+        for delay in (0.05, 0.1, 0.15, 0.2, 0.3):
+            commands = [f"{tag} # {delay}-{i}" for i in range(20)]
+            for command in commands:
+                await _approve(command, tmp_path)
+            _going(tmp_path)
+            asked = [asyncio.ensure_future(_run(c, tmp_path, node_id=f"n{i}")) for i, c in enumerate(commands)]
+            await asyncio.sleep(delay)
+            await raw("pipeline.abort", {"workspace_path": str(tmp_path)})
+            for frame in await asyncio.wait_for(asyncio.gather(*asked), timeout=30):
+                assert frame["ok"] is False, frame
+            await asyncio.sleep(0.3)
+            left[delay] = len(_pids_of(tag))
+            _end(_pids_of(tag))
+    finally:
+        _end(_pids_of(tag))
+    assert not any(left.values()), left
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell and process groups")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("at", ["spawn", "note"])
+async def test_a_command_aborted_before_it_is_on_record_is_ended(tmp_path, monkeypatch, at) -> None:
+    # The process is there, and run() has not come to wait for it yet.
+    monkeypatch.setattr(pc, "groups_file", lambda: tmp_path / "groups.json")
+    started = asyncio.Event()
+    spawned: list[int] = []
+    spawn, note = pc._spawn, pc._note_group
+
+    async def slow_spawn(command: str, folder: str) -> Any:
+        process = await spawn(command, folder)
+        spawned.append(process.pid)
+        if at == "spawn":
+            started.set()
+            await asyncio.sleep(0.2)
+        return process
+
+    loop = asyncio.get_running_loop()
+
+    def slow_note(*args: Any) -> None:
+        if at == "note" and not started.is_set():
+            loop.call_soon_threadsafe(started.set)
+            time.sleep(0.2)
+        note(*args)
+
+    monkeypatch.setattr(pc, "_spawn", slow_spawn)
+    monkeypatch.setattr(pc, "_note_group", slow_note)
+    running = asyncio.ensure_future(pc.run("sleep 30 & sleep 30; true", str(tmp_path), 60))
+    await started.wait()
+    running.cancel()
+    await asyncio.sleep(0.05)
+    running.cancel()  # a second one does not cut the clean-up short
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(running, timeout=10)
+    try:
+        assert await _gone(spawned[0], 1.0), "the command outlived its abort"
+        with pytest.raises(ProcessLookupError):
+            os.killpg(spawned[0], 0)
+        assert pc._groups() == []
+    finally:
+        try:
+            os.killpg(spawned[0], 9)
+        except ProcessLookupError:
+            pass
+
+
 # ── A window that goes away ─────────────────────────────────────────────────
 
 async def _asked_and_left(command: str, ws: Any, node_id: str = "qc") -> None:
