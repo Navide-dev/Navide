@@ -135,6 +135,9 @@ export async function approveCommand(send: Send, command: string, cwd: string): 
   }
   const error = await confirmLine(send, workspacePath, { command, cwd }, shown)
   if (!error) known.set(key, { ...shown, approved: true, changed: [] })
+  // Refused, mostly because the folder or a file is not what was shown: show
+  // what is there now, for the user to look at before approving again.
+  else if (workspace.value === workspacePath) await refreshCommandApprovals(send, [asNode(command, cwd)], workspacePath)
   return error
 }
 

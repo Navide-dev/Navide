@@ -84,6 +84,24 @@ describe('command approvals', () => {
     expect(trustConfirm).toHaveBeenCalledWith('pipeline.command.approve', '', '{"command":"not read yet","cwd":"/ws","files":{}}')
   })
 
+  it('reads the line again when its approval is refused, so what is shown is what is there now', async () => {
+    const scripts = { 'sh a.sh': { '/ws/a.sh': '1'.repeat(64) } }
+    const changedIn: Record<string, string[]> = {}
+    const { send } = backend({}, scripts, changedIn)
+    vi.stubGlobal('window', { agentTeam: { trustConfirm: vi.fn(async () => ({ nonce: 'n', expires: '1', mac: 'm' })) } })
+    const a = node('sh a.sh')
+    await refreshCommandApprovals(send, [a], '/ws')
+    scripts['sh a.sh'] = { '/ws/a.sh': '2'.repeat(64) }
+    changedIn['sh a.sh'] = ['/ws/a.sh']
+    const refusing = (async (type: string, payload: Record<string, unknown>) => (type === 'pipeline.command.approve'
+      ? { ok: false, payload: null, error: { code: 'CONFIRMATION_REQUIRED', message: 'the confirmation does not match this action' } }
+      : (send as unknown as (t: string, p: unknown) => Promise<unknown>)(type, payload))) as never
+    expect(await approveCommand(refusing, 'sh a.sh', '')).toBe('the confirmation does not match this action')
+    expect(commandApproved(a)).toBe(false)
+    expect(commandFiles(a)).toEqual({ '/ws/a.sh': '2'.repeat(64) })
+    expect(commandChanged(a)).toEqual(['/ws/a.sh'])
+  })
+
   describe('approving several', () => {
     const confirmed = vi.fn(async (..._a: unknown[]) => ({ nonce: 'n', expires: '1', mac: 'm' }))
     const approvals = (sent: Sent[]) => sent.filter((s) => s.type === 'pipeline.command.approve').map((s) => [s.payload.command, s.payload.cwd])
