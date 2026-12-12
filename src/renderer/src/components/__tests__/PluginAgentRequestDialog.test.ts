@@ -66,6 +66,25 @@ describe('PluginAgentRequestDialog (B2)', () => {
     return w
   }
 
+  it('shows a spinner beside "applying" on the approve button while the decision is sent, and drops it after', async () => {
+    let release: (v: { nonce: string; expires: string; mac: string }) => void = () => {}
+    trustConfirm.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [request()] })
+    mock.setResponse('plugins.agent_request.decide', { approval: { ...request(), status: 'rejected' } })
+    wrapper = await open(mock)
+    const approve = () => wrapper!.find('[data-testid="plugin-request-approve"]')
+    expect(approve().find('.ext-busy-spinner').exists()).toBe(false)
+    await approve().trigger('click')
+    await flushPromises()
+    expect(approve().attributes('disabled')).toBeDefined()
+    expect(approve().find('.ext-busy-spinner').exists()).toBe(true)
+    expect(approve().text()).toBe(i18n.global.t('plugin-request.applying'))
+    release({ nonce: 'n', expires: '0', mac: 'm' })
+    await flushPromises()
+    expect(wrapper.find('.ext-busy-spinner').exists()).toBe(false)
+  })
+
   it('asks for open requests on mount and stays hidden without any', async () => {
     const mock = createMockBackend('connected')
     mock.setResponse('plugins.agent_requests.list', { requests: [] })
