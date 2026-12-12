@@ -208,3 +208,23 @@ async def test_a_relayed_instruction_does_not_reach_another_workspace(env, tmp_p
     decision = await gate.authorize({"kind": "pane", "pane_id": "far-1", "workspace": other}, "scheduler.remove",
                                     "", [{"id": "x"}], other, hop.receipt_id)
     assert decision.decision == "request"
+
+
+async def test_a_job_changed_for_the_user_stays_marked_as_the_agents(env) -> None:
+    """M1: Guard still sees the agent behind an edit the user let through."""
+    made = await env.service.upsert({
+        "name": "mine", "schedule": {"kind": "every", "every_ms": 600_000},
+        "action": {"kind": "message", "workspace": env.ws, "pane_name": "lead", "text": "go"},
+    })
+    job_id = made["job"]["id"]
+    rid = user_commands.issue("lead-1", "telegram", "改一下", TG)
+    out = await mcp.scheduler_upsert({"id": job_id, "name": "mine, renamed"}, pane("lead-1"), user_instruction=rid)
+    assert out["status"] == "executed", out
+    job = await env.service.store.get_job(job_id)
+    assert job["owner"]["kind"] == "user"
+    assert job["updated_by"]["kind"] == "pane" and job["updated_by"]["for_user"] is True
+    assert sched_mod.TAINT_KEY in sched_mod._with_origin(job)
+    rid = user_commands.issue("lead-1", "telegram", "暫停", TG)
+    out = await mcp.scheduler_set_enabled(job_id, False, pane("lead-1"), user_instruction=rid)
+    assert out["status"] == "executed"
+    assert (await env.service.store.get_job(job_id))["updated_by"]["for_user"] is True

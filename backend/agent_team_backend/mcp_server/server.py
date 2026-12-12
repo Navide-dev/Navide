@@ -2890,7 +2890,7 @@ async def _dispatch_delivery(
     if kind != "ack":
         from agent_team_backend import user_commands
 
-        user_commands.forget_local(entry.pane_id)
+        user_commands.forget_local(entry.pane_id, keep=receipt)
     await app.broadcast(
         make_event(
             "agent_msg.deliver",
@@ -10813,7 +10813,8 @@ async def _gated_job_change(
         return result
     action = job.get("action") or {}
     target_ws = str(action.get("workspace") or (job.get("owner") or {}).get("workspace") or "")
-    on_behalf = {"kind": "user", "on_behalf_of": actor.get("pane_id", "")}
+    # Still the agent (Guard marks what it wrote), let through for the user.
+    on_behalf = {**actor, "for_user": True}
 
     async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []

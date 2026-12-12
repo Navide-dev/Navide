@@ -342,8 +342,9 @@ CHANNEL_CORE_TOOLS = frozenset({
 #: plan_set_block, plan_remove_block and plan_check_blocks were added.
 #: Re-pinned in 0.2.58 (previous pin a704c7a1…): plan_update_stage takes
 #: user_instruction, and approving goes through the shared change gate (its
-#: description says so). No other plan_* or skills_* tool changed.
-MAIN_PLAN_SKILLS_TOOLS_SHA256 = "33014c4eeb31445769de79cf44bdd040593b9c05342bd9012b8681d97e60e5c4"
+#: description says so); plan_create takes user_instruction too, for a plan
+#: started at "approved" or "in-progress". No other plan_* or skills_* tool changed.
+MAIN_PLAN_SKILLS_TOOLS_SHA256 = "9a1c9a1b46d25237a705553e7d94e7e7939d23e2963dfb854fd4becea715d5cb"
 #: The same for the ship_log_* tools the built-in Shipped Log package
 #: (navide.shipped-log) installs, new in 0.2.44. Re-pinned in 0.2.46 (previous
 #: pin 6b200031…) for the full version: ship_log_config_register and

@@ -20,6 +20,7 @@ instruction is then simply confirmed the ordinary way.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 import threading
@@ -62,9 +63,11 @@ class Receipt:
     workspace: str = ""
 
     def public(self) -> dict[str, Any]:
-        """What an audit row or a change request may show about the receipt."""
+        """What an audit row or a change request may show about the receipt.
+        Never the id itself (it is usable while it lives): ``ref`` names the
+        instruction, the same for every hop of it."""
         return {
-            "receipt_id": self.receipt_id, "root_id": self.root_id, "source": self.source,
+            "ref": hashlib.sha256(self.root_id.encode()).hexdigest()[:16], "source": self.source,
             "text": self.text, "hops": self.hops, "chain": list(self.chain),
             "issued_at": self.issued_at, "workspace": self.workspace,
         }
@@ -197,17 +200,53 @@ def note_typed(pane_id: str, data: str) -> list[str]:
     return issued
 
 
-def only_terminal_reports(data: str) -> bool:
-    """True when ``data`` is nothing but escape sequences: a terminal's own
-    answers (focus, mouse, cursor position), which carry no words for an agent."""
-    return not _ESCAPE.sub("", data)
+def carries_no_words(data: str) -> bool:
+    """True when ``data`` is nothing but escape sequences and control keys: a
+    terminal's own answers (focus, mouse) or keys such as Enter and Ctrl-U,
+    which put no words in front of an agent."""
+    return all(ch < " " or ch == "\x7f" for ch in _ESCAPE.sub("", data))
 
 
-def forget_local(pane_id: str) -> None:
+#: pane id -> receipts on their way into that pane (a delivery that carries
+#: one): the injection that types them in does not void them.
+_in_transit: dict[str, set[str]] = {}
+
+
+def forget_local(pane_id: str, keep: str = "") -> None:
     """Something other than the user was put into ``pane_id``: the agent's
-    next turn may be acting on that, so "local" no longer vouches for it."""
+    next turn may be acting on that, so no instruction it holds vouches any
+    more: "local", a chat receipt or one relayed to it. ``keep`` is the
+    receipt the incoming delivery itself carries; it stays, on its way in."""
     with _lock:
         _local_latest.pop(pane_id, None)
+        for rid in [r for r, rec in _receipts.items() if r != keep and _same_pane(rec.pane_id, pane_id)]:
+            del _receipts[rid]
+        transit = {keep} if keep and keep in _receipts else set()
+        if transit:
+            _in_transit[pane_id] = transit
+        else:
+            _in_transit.pop(pane_id, None)
+    _typed.pop(pane_id, None)
+
+
+def injected(pane_id: str, text: str) -> None:
+    """Text was typed into ``pane_id`` by Navide (not the user's keyboard).
+    Every instruction the pane holds is void, but for a receipt this text
+    carries or one still on its way in (the envelope that types it in)."""
+    with _lock:
+        transit = set(_in_transit.get(pane_id, ()))
+        seen = {r for r in transit if r in text}
+        held = [r for r, rec in _receipts.items() if _same_pane(rec.pane_id, pane_id)]
+        keep = transit | {r for r in held if r in text}
+        _local_latest.pop(pane_id, None)
+        for rid in held:
+            if rid not in keep:
+                del _receipts[rid]
+        left = transit - seen
+        if left:
+            _in_transit[pane_id] = left
+        else:
+            _in_transit.pop(pane_id, None)
     _typed.pop(pane_id, None)
 
 
@@ -274,4 +313,5 @@ def _reset_for_test() -> None:
     with _lock:
         _receipts.clear()
         _local_latest.clear()
+        _in_transit.clear()
     _typed.clear()

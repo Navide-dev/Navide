@@ -88,7 +88,42 @@ async def test_a_write_from_another_session_voids_local(session) -> None:
     assert isinstance(user_commands.verify("local", "p-1"), user_commands.Refusal)
 
 
-async def test_a_focus_report_from_the_main_window_keeps_local(session) -> None:
+async def test_keys_and_reports_from_the_main_window_keep_local(session) -> None:
     await _input(session, data="暫停排程\r", human=True)
     await _input(session, data="\x1b[I\x1b[<0;10;5M")
+    await _input(session, data="\x15\r\x1b")
     assert isinstance(user_commands.verify("local", "p-1"), user_commands.Receipt)
+
+
+async def test_any_injection_voids_a_chat_receipt_the_pane_holds(session) -> None:
+    """M4: not only "local" — a Telegram receipt and a relayed one go too."""
+    tg = user_commands.issue("p-1", "telegram", "刪掉", {"chat_id": "7"})
+    other = user_commands.issue("p-0", "telegram", "暫停", {"chat_id": "7"})
+    child = user_commands.relay(other, "p-0", "p-1").receipt_id
+    await _input(session, data="[Navide MSG] from: lead", inject_id=uuid.uuid4().hex, seq=0)
+    assert isinstance(user_commands.verify(tg, "p-1"), user_commands.Refusal)
+    assert isinstance(user_commands.verify(child, "p-1"), user_commands.Refusal)
+    assert isinstance(user_commands.verify(other, "p-0"), user_commands.Receipt)
+
+
+async def test_the_envelope_that_carries_a_receipt_keeps_it_across_chunks(session) -> None:
+    old = user_commands.issue("p-1", "telegram", "舊的", {"chat_id": "7"})
+    new = user_commands.issue("p-1", "telegram", "刪掉", {"chat_id": "7"})
+    user_commands.forget_local("p-1", keep=new)  # the delivery that carries it
+    assert isinstance(user_commands.verify(old, "p-1"), user_commands.Refusal)
+    inject_id = uuid.uuid4().hex
+    await _input(session, data="[Navide MSG] from: telegram:alice\n刪掉\n", inject_id=inject_id, seq=0)
+    await _input(session, data=f"receipt: {new[:6]}", inject_id=inject_id, seq=1)
+    await _input(session, data=f"{new[6:]}\n(reply hint)", inject_id=inject_id, seq=2)
+    await _input(session, data="\r")  # the submit
+    assert isinstance(user_commands.verify(new, "p-1"), user_commands.Receipt)
+    # The next message typed in voids it.
+    await _input(session, data="[Navide MSG] from: peer", inject_id=uuid.uuid4().hex, seq=0)
+    assert isinstance(user_commands.verify(new, "p-1"), user_commands.Refusal)
+
+
+async def test_a_non_main_window_cannot_keep_a_receipt_by_quoting_it(session) -> None:
+    rid = user_commands.issue("p-1", "telegram", "刪掉", {"chat_id": "7"})
+    session.main = False
+    await _input(session, data=f"receipt: {rid}", inject_id=uuid.uuid4().hex, seq=0)
+    assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Refusal)

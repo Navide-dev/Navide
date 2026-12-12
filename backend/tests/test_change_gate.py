@@ -190,7 +190,8 @@ async def test_user_ticks_items_and_only_those_apply(gate) -> None:
                                 [{"id": "a"}, {"id": "b"}, {"id": "c"}], gate["ws"], "", _applier(applied))
     done = await change_gate.decide(out["request_id"], True, ["a", "c"])
     assert done["status"] == "completed" and applied == ["a", "c"]
-    assert {r["target_id"] for r in change_gate.audit().recent()} == {"a", "c"}
+    assert {r["target_id"]: r["status"] for r in change_gate.audit().recent()} == {
+        "a": "confirmed", "b": "rejected", "c": "confirmed"}
     again = await change_gate.decide(out["request_id"], True)
     assert again["ok"] is False and again["error_code"] == "not-pending"
 

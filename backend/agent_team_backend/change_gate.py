@@ -171,6 +171,8 @@ class _Request:
     error: str | None = None
     #: Single-use tokens for chat buttons: token -> decision ("approve"/"reject").
     button_tokens: dict[str, str] = field(default_factory=dict)
+    #: The instruction behind it, if any (never shown: its id is usable).
+    receipt: Any = None
 
     def public(self) -> dict[str, Any]:
         return {
@@ -187,6 +189,14 @@ class Requests:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._records: dict[str, _Request] = {}
+        #: Requests that just expired, still to be written to the audit.
+        self._lapsed: list[_Request] = []
+
+    def _audit_lapsed(self) -> None:
+        with self._lock:
+            lapsed, self._lapsed = self._lapsed, []
+        for rec in lapsed:
+            _audit_items(rec, "expired")
 
     def file(self, **fields: Any) -> _Request:
         now = time.time()
@@ -200,12 +210,16 @@ class Requests:
     def get(self, request_id: str) -> _Request | None:
         with self._lock:
             self._expire(time.time())
-            return self._records.get(request_id)
+            rec = self._records.get(request_id)
+        self._audit_lapsed()
+        return rec
 
     def pending(self) -> list[_Request]:
         with self._lock:
             self._expire(time.time())
-            return [r for r in self._records.values() if r.status == "pending"]
+            out = [r for r in self._records.values() if r.status == "pending"]
+        self._audit_lapsed()
+        return out
 
     def claim(self, request_id: str) -> _Request | None:
         """Take a pending request for deciding; None when it is not pending.
@@ -213,17 +227,20 @@ class Requests:
         with self._lock:
             self._expire(time.time())
             rec = self._records.get(request_id)
-            if rec is None or rec.status != "pending":
-                return None
-            rec.status = "deciding"
-            rec.button_tokens.clear()
-            return rec
+            if rec is not None and rec.status == "pending":
+                rec.status = "deciding"
+                rec.button_tokens.clear()
+            else:
+                rec = None
+        self._audit_lapsed()
+        return rec
 
     def _expire(self, now: float) -> None:
         for rec in self._records.values():
             if rec.status == "pending" and rec.expires_at <= now:
                 rec.status = "expired"
                 rec.button_tokens.clear()
+                self._lapsed.append(rec)
         for rid in [i for i, r in self._records.items()
                     if r.status in FINAL and r.expires_at + REQUEST_TTL_S <= now]:
             del self._records[rid]
@@ -231,6 +248,7 @@ class Requests:
     def _reset_for_test(self) -> None:
         with self._lock:
             self._records.clear()
+            self._lapsed.clear()
 
 
 requests = Requests()
@@ -305,7 +323,9 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     ``targets`` are ``{id, label, workspace?, before?, after?}``.
     """
     if is_trust_kind(kind):
-        return Decision("refuse", "this changes what this machine trusts; only the user can change it, in Navide")
+        why = "this changes what this machine trusts; only the user can change it, in Navide"
+        await _audit_refused(kind, actor, targets, why)
+        return Decision("refuse", why)
     receipt: user_commands.Receipt | None = None
     why = "no instruction from the user came with this change"
     if user_instruction:
@@ -326,7 +346,7 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     rec = requests.file(
         kind=kind, summary=summary[:500], actor=dict(actor), workspace=workspace,
         items=[{**_item(t), "checked": True} for t in targets],
-        instruction=_instruction(receipt, why), why=why, apply=apply,
+        instruction=_instruction(receipt, why), why=why, apply=apply, receipt=receipt,
     )
     rec.button_tokens = {secrets.token_urlsafe(12): "approve", secrets.token_urlsafe(12): "reject"}
     await _announce(rec)
@@ -399,6 +419,11 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
     for item in items:
         res = by_id.get(item["id"]) or {"id": item["id"], "ok": False, "error": "not applied"}
         if not res.get("ok"):
+            await run_in_db_thread(lambda item=item, res=res: audit().add(
+                kind=kind, target_id=item["id"], label=labels[item["id"]], before=res.get("before"),
+                after={"error": str(res.get("error") or "")}, actor=actor, instruction=instruction,
+                status="failed", request_id=request_id,
+            ))
             continue
         await run_in_db_thread(lambda item=item, res=res: audit().add(
             kind=kind, target_id=item["id"], label=labels[item["id"]], before=res.get("before"),
@@ -483,13 +508,19 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
         if known is None:
             return {"ok": False, "error_code": "unknown-request", "error": "no such request"}
         return {"ok": False, "error_code": "not-pending", "error": f"the request is {known.status}"}
+    from .db_executor import run_in_db_thread
+
     if not approve:
         rec.status = "rejected"
+        await run_in_db_thread(_audit_items, rec, "rejected")
         await _announce(rec)
         return {"ok": True, "status": "rejected"}
     chosen = rec.items if selected is None else [i for i in rec.items if i["id"] in set(selected)]
     for item in rec.items:
         item["checked"] = item in chosen
+    left_out = [i for i in rec.items if i not in chosen]
+    if left_out:
+        await run_in_db_thread(_audit_items, rec, "rejected", left_out)
     if not chosen:
         rec.status = "rejected"
         await _announce(rec)
@@ -499,15 +530,12 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
         rec.error = "nothing can carry this change out any more"
         await _announce(rec)
         return {"ok": False, "error_code": "no-apply", "error": rec.error}
-    receipt = None
-    if rec.instruction.get("receipt_id"):
-        found = user_commands._lookup(rec.instruction["receipt_id"], time.time())
-        receipt = found if isinstance(found, user_commands.Receipt) else None
     try:
-        results = await _carry_out(rec.kind, rec.actor, [dict(i) for i in chosen], rec.apply, receipt,
+        results = await _carry_out(rec.kind, rec.actor, [dict(i) for i in chosen], rec.apply, rec.receipt,
                                    rec.request_id, rec.why)
     except Exception as err:  # noqa: BLE001
         rec.status, rec.error = "failed", str(err)
+        await run_in_db_thread(_audit_items, rec, "failed", chosen)
         await _announce(rec)
         return {"ok": False, "error_code": "apply-failed", "error": str(err)}
     rec.status, rec.result = "completed", results
@@ -534,6 +562,33 @@ async def wait(request_id: str, wait_s: float) -> dict[str, Any] | None:
         if rec is None or rec.status not in ("pending", "deciding") or time.monotonic() >= deadline:
             return rec.public() if rec else None
         await asyncio.sleep(0.25)
+
+
+def _audit_items(rec: _Request, status: str, items: list[dict[str, Any]] | None = None) -> None:
+    """Write what became of a request that changed nothing (rejected, expired,
+    failed): every outcome is on record, not only what was carried out."""
+    try:
+        for item in rec.items if items is None else items:
+            audit().add(kind=rec.kind, target_id=item["id"], label=item.get("label", ""), before=None,
+                        after=None, actor=rec.actor, instruction=rec.instruction, status=status,
+                        request_id=rec.request_id)
+    except Exception as err:  # noqa: BLE001 — the decision stands either way
+        log.warning("change_gate: could not audit %s request %s: %s", status, rec.request_id, err)
+
+
+async def _audit_refused(kind: str, actor: dict[str, Any], targets: list[dict[str, Any]], why: str) -> None:
+    from .db_executor import run_in_db_thread
+
+    def write() -> None:
+        try:
+            for t in targets:
+                item = _item(t)
+                audit().add(kind=kind, target_id=item["id"], label=item["label"], before=None, after=None,
+                            actor=actor, instruction={"source": "agent", "why": why}, status="refused")
+        except Exception as err:  # noqa: BLE001
+            log.warning("change_gate: could not audit a refusal: %s", err)
+
+    await run_in_db_thread(write)
 
 
 async def _announce(rec: _Request) -> None:

@@ -108,6 +108,40 @@ async def test_a_relayed_receipt_holds_for_three_hops_not_four(env) -> None:
     assert isinstance(user_commands.relay(h3.receipt_id, "p-lead", "p-d"), user_commands.Refusal)
 
 
-async def test_other_stages_need_nothing(env) -> None:
-    out = await plan_tools.plan_update_stage("beta.html", "done", ctx=None, workspace_path=str(env["ws"]))
-    assert out["stage"] == "done" and change_gate.requests.pending() == []
+async def test_stages_before_approval_need_nothing(env) -> None:
+    for stage in ("draft", "abandoned"):
+        out = await plan_tools.plan_update_stage("beta.html", stage, ctx=None, workspace_path=str(env["ws"]))
+        assert out["stage"] == stage and change_gate.requests.pending() == []
+
+
+async def test_skipping_ahead_to_in_progress_or_done_is_approving_too(env) -> None:
+    """M3: in-review → in-progress/done crosses the approval gate as well."""
+    for stage in ("in-progress", "done"):
+        out = await plan_tools.plan_update_stage("beta.html", stage, ctx=None, workspace_path=str(env["ws"]))
+        assert out["status"] == "pending_confirmation" and _meta(env)["stage"] == "in-review"
+
+
+async def test_moving_on_after_approval_needs_nothing(env) -> None:
+    await change_gate.decide((await _approve(env))["request_id"], True)
+    out = await plan_tools.plan_update_stage("beta.html", "in-progress", ctx=None, workspace_path=str(env["ws"]))
+    assert out["stage"] == "in-progress"
+
+
+async def test_creating_a_plan_already_approved_waits_for_the_user(env) -> None:
+    out = await plan_tools.plan_create("Gamma", "o", [], ctx=None, workspace_path=str(env["ws"]), stage="approved")
+    assert out["status"] == "pending_confirmation"
+    assert not list((env["ws"] / ".agent-team/plans").glob("gamma*"))
+    out = await plan_tools.plan_create("Eta", "o", [], ctx=None, workspace_path=str(env["ws"]), stage="in-progress")
+    assert out["status"] == "pending_confirmation"
+    draft = await plan_tools.plan_create("Delta", "o", [], ctx=None, workspace_path=str(env["ws"]))
+    assert draft["stage"] == "draft"
+    # A report of finished work starts at "done": there is nothing to approve.
+    report = await plan_tools.plan_create("Report", "o", [], ctx=None, workspace_path=str(env["ws"]), stage="done")
+    assert report["stage"] == "done"
+
+
+async def test_a_host_token_caller_is_gated_like_any_agent(env) -> None:
+    """M3: a CLI config without a pane id calls with the host token."""
+    env["caller"]["now"] = mcp._Caller(kind="host")
+    out = await _approve(env)
+    assert out["status"] == "pending_confirmation" and _meta(env)["stage"] == "in-review"

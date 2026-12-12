@@ -211,6 +211,11 @@
               ],
               "default": null,
               "title": "Blocks"
+            },
+            "user_instruction": {
+              "default": "",
+              "title": "User Instruction",
+              "type": "string"
             }
           },
           "required": [

@@ -584,7 +584,10 @@ def normalize_job(raw: Any, existing: dict[str, Any] | None, now_ms: int) -> dic
 def owner_of(actor: dict[str, Any]) -> dict[str, Any]:
     """The owner record of a job ``actor`` creates."""
     if actor.get("kind") == "pane":
-        return {key: actor.get(key, "") for key in ("kind", "pane_id", "pane_name", "workspace")}
+        record = {key: actor.get(key, "") for key in ("kind", "pane_id", "pane_name", "workspace")}
+        # An agent changing the user's job on the user's instruction or
+        # confirmation (change_gate): still the agent's edit for Guard.
+        return {**record, "for_user": True} if actor.get("for_user") is True else record
     if actor.get("kind") == SYSTEM:
         return {key: actor.get(key, "") for key in ("kind", "feature", "workspace")}
     return {"kind": actor.get("kind") or "external"}
@@ -630,7 +633,8 @@ def may_change(actor: dict[str, Any], job: dict[str, Any]) -> bool:
         return is_system(actor) and owner_of(actor) == owner_of(owner)
     if is_system(actor):
         return False  # a feature acts only on its own job
-    if not is_agent(actor):
+    if not is_agent(actor) or (actor.get("kind") == "pane" and actor.get("for_user") is True):
+        # for_user: an agent the change gate let through on the user's say-so.
         return True
     if owner.get("kind") == "pane":
         return actor.get("kind") == "pane" and _owner_pane(owner) == actor.get("pane_id")
@@ -2053,13 +2057,16 @@ class SchedulerService:
         restored job does not fire for slots that passed while it was deleted:
         its next run is recomputed, and a once job whose moment passed comes
         back disabled."""
+        if not isinstance(job_id, str) or not job_id.strip():
+            return {"ok": False, "error": "restore needs a job id"}
         async with self._lock:
+            # Checked before anything leaves the trash: a refused restore keeps it there.
+            if await self.store.get_job(job_id) is not None:
+                return {"ok": False, "error": "a job with that id exists again"}
             taken = await self.store.untrash(job_id, self.now_ms() - TRASH_KEEP_MS)
             if taken is None:
                 return {"ok": False, "error": "that job is not in the trash (kept for 24 hours)"}
             job, runs = taken
-            if await self.store.get_job(job_id) is not None:
-                return {"ok": False, "error": "a job with that id exists again"}
             now = self.now_ms()
             state = job.setdefault("state", {})
             state["running_at"] = None
