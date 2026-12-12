@@ -7678,21 +7678,24 @@ button.icon-btn.muted:hover {
   border-color: var(--border-muted);
   padding-bottom: 8px;
 }
+/* Pipeline and manager cards share the open card's frame below and change
+   only its three colours: fill, border and the stripe. */
 .agent-item.expanded.pipeline {
-  border-color: var(--accent-muted);
-  background: var(--accent-subtle);
+  --agent-card-fill: var(--accent-subtle);
+  --agent-card-border: var(--accent-muted);
+  --agent-card-bar: linear-gradient(var(--accent-emphasis), var(--accent-emphasis));
 }
 .agent-item.expanded.manager {
-  border-color: var(--attention-muted);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--manager-fg) 15%, transparent) inset;
+  --agent-card-border: var(--attention-muted);
+  --agent-card-bar: linear-gradient(var(--attention-emphasis), var(--attention-emphasis));
 }
 /* The open card: a quiet frame with the brand stripe down its left edge. The
    stripe is a background layer rather than ::before, which the group rail
-   already uses. Pipeline and manager cards keep their own frames above. */
-.agent-item.expanded:where(:not(.pipeline, .manager)) {
+   already uses. */
+.agent-item.expanded {
   --agent-card-shadow: 0 1px 3px color-mix(in srgb, var(--shadow-overlay) 27%, transparent);
-  background: var(--brand-gradient-v) left top / 3px 100% no-repeat, var(--bg-elevated);
-  border-color: var(--border-default);
+  background: var(--agent-card-bar, var(--brand-gradient-v)) left top / 3px 100% no-repeat, var(--agent-card-fill, var(--bg-elevated));
+  border-color: var(--agent-card-border, var(--border-default));
   border-radius: 10px;
   box-shadow: var(--agent-card-shadow);
   padding-top: 10px;
@@ -7707,8 +7710,8 @@ button.icon-btn.muted:hover {
   border-color: var(--accent-focus);
   box-shadow: inset 2px 0 0 var(--accent-focus), 0 0 0 1px var(--accent-focus);
 }
-.agent-item.expanded.agent-item--focus:where(:not(.pipeline, .manager)) {
-  border-color: var(--border-default);
+.agent-item.expanded.agent-item--focus {
+  border-color: var(--agent-card-border, var(--border-default));
   box-shadow: var(--agent-card-shadow);
 }
 /* Multi-select highlight — softer than focus, mirrors the pane surfaces'
@@ -7717,7 +7720,7 @@ button.icon-btn.muted:hover {
   background: color-mix(in srgb, var(--accent-focus) 16%, transparent);
   box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent-focus) 55%, transparent);
 }
-.agent-item.expanded.agent-item--selected:where(:not(.pipeline, .manager)) {
+.agent-item.expanded.agent-item--selected {
   box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent-focus) 55%, transparent), var(--agent-card-shadow);
 }
 /* Every row a batch drag is carrying fades out together, so it is obvious the
@@ -7749,7 +7752,7 @@ button.icon-btn.muted:hover {
   color: var(--accent-focus);
   pointer-events: none;
 }
-.agent-item.expanded.agent-item--nest:where(:not(.pipeline, .manager)) {
+.agent-item.expanded.agent-item--nest {
   box-shadow: inset 2px 0 0 var(--accent-focus), var(--agent-card-shadow);
 }
 /* Group header as drop target: the drop makes the dragged pane a root of this
