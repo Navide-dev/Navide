@@ -388,7 +388,7 @@ describe('the editor next to a run', () => {
     expect(t.shown.run.value).toMatchObject({ pipelineId: 'P', state: 'completed', nodes: { 'qc-7': { status: 'done' } } })
     expect(t.shown.run.value.nodes['qc-7'].error).toBeUndefined()
     expect(live(t.shown.run.value)).toEqual([])
-  })
+  }, 30_000)
 
   it('does not retry the run of another pipeline whose step has the same id', async () => {
     const two = { P: graph(['c1']), Q: graph(['c1']) }

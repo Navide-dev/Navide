@@ -111,6 +111,9 @@ controls stand in for the ones a pane would have:
   runs, and what a shell that already exited left behind stays.
 - **The line stays out of the logs.** The run's log names the step and a
   shortened reason, the backend's log a digest: an argument can be a secret.
+  The exception is a line terminal command protection refuses, or lets
+  through only by a user's exemption: at most 200 characters of it are in
+  that decision's audit row, and in the reason of a refusal.
   The line itself is stored in the pipeline, and what it prints in the run's
   recorded outputs.
 
