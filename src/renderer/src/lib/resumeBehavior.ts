@@ -358,6 +358,35 @@ export async function runWithConcurrency(
   await Promise.all(Array.from({ length: workers }, () => worker()))
 }
 
+/** At most `limit` holders at once, the rest wait in arrival order. For starts that
+ *  arrive one by one (a message's ui.pane.open) rather than as a known batch, which
+ *  runWithConcurrency covers. `acquire` resolves to this holder's release; calling
+ *  it more than once releases once. */
+export function createStartingSlots(limit: number): { acquire(): Promise<() => void> } {
+  let active = 0
+  const waiting: Array<() => void> = []
+  const grant = (): (() => void) => {
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      const next = waiting.shift()
+      if (next) next()
+      else active -= 1
+    }
+  }
+  return {
+    acquire(): Promise<() => void> {
+      if (active < limit) {
+        active += 1
+        return Promise.resolve(grant())
+      }
+      // The releaser hands its slot straight over, so `active` stays put.
+      return new Promise((resolve) => waiting.push(() => resolve(grant())))
+    },
+  }
+}
+
 /** Remove a hand-written `--session-id <uuid>` (or `--session-id=<uuid>`) from a
  *  saved custom command. Used only on the start-fresh path: that id's transcript
  *  still exists, so keeping it baked into the command would make the "fresh" pane

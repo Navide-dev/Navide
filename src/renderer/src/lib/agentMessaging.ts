@@ -899,6 +899,27 @@ export function relaunchReplayCutoff(
   return pane.relaunchInterrupted?.resumedAt
 }
 
+/**
+ * Whether an agent_active record belongs to the turn whose end the window
+ * already has: written before that turn end was received (`lastTurnEndAt`, a
+ * receive time). Claude's Stop hook reports the turn end straight away while
+ * the log reader can deliver the turn's last records after it; stamped with
+ * their receive time they read as activity after the turn end, and the pane
+ * stayed "mid-turn" for up to QUIET_TURN_STALE_MS. A record without a time of
+ * its own (a hook), or from a clock that is not ours (the panes
+ * relaunchReplayCutoff leaves out), still counts as work.
+ */
+export function isRecordOfEndedTurn(
+  timestamp: string | undefined,
+  lastTurnEndAt: number,
+  pane: { remote?: unknown; sshRemote?: unknown; agentKey?: string } | undefined,
+): boolean {
+  if (!timestamp || lastTurnEndAt <= 0) return false
+  if (!pane || pane.remote || pane.sshRemote || pane.agentKey === 'cursor') return false
+  const at = Date.parse(timestamp)
+  return !Number.isNaN(at) && at < lastTurnEndAt
+}
+
 export function agentTurnActivityAt(timestamp: string | undefined, now: number): number {
   const at = timestamp ? Date.parse(timestamp) : NaN
   return Number.isNaN(at) ? now : at

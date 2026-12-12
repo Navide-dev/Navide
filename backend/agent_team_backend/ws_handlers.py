@@ -14968,7 +14968,12 @@ async def agent_msg_route(session: "Session", msg_id: str, msg_type: str, payloa
         f"message from {agent_messaging.readable_sender(from_pane_id, from_display)}",
         msg_key,
     )
-    asyncio.create_task(app.broadcast(make_event("agent_msg.deliver", deliver_payload)))
+    if payload.get("open_target") is True and not result.pane.realized:
+        # An MSG block naming one reclaimed pane: open it the way cli_send does,
+        # once the window holds the message (it moves to the opened pane).
+        asyncio.create_task(_deliver_then_open(deliver_payload, result.pane))
+    else:
+        asyncio.create_task(app.broadcast(make_event("agent_msg.deliver", deliver_payload)))
     await session.send_json(
         make_response(
             msg_id,
@@ -14983,6 +14988,22 @@ async def agent_msg_route(session: "Session", msg_id: str, msg_type: str, payloa
             },
         )
     )
+
+
+async def _deliver_then_open(deliver_payload: dict[str, Any], pane: Any) -> None:
+    """agent_msg.route's deliver, then the open of its placeholder target. In this
+    order, so the message is on the placeholder's queue before the window rebuilds it.
+    An open that does not take leaves the message parked there, as cli_send does."""
+    from . import app
+    from .mcp_server import server as mcp_server
+
+    await app.broadcast(make_event("agent_msg.deliver", deliver_payload))
+    opened = await mcp_server._open_placeholder(pane, throttle=True)
+    if not opened["ok"]:
+        log.warning(
+            "agent_msg.route: open of %s did not take (%s); message parked",
+            pane.qualified_name, opened["reason"],
+        )
 
 
 @handler("agent_msg.hook_drain_result")

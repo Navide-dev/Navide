@@ -116,6 +116,7 @@ async def test_a_not_idle_refusal_carries_the_output_timing(monkeypatch: pytest.
                 "refused": [{
                     "paneId": "pw", "reason": "not-idle", "detail": "busy",
                     "output_after_turn_end_ms": 8500, "last_clean_age_ms": 1200,
+                    "last_output_spinner": True,
                 }],
             },
         },
@@ -124,6 +125,8 @@ async def test_a_not_idle_refusal_carries_the_output_timing(monkeypatch: pytest.
     assert result["reason"] == "not-idle"
     assert result["output_after_turn_end_ms"] == 8500
     assert result["last_clean_age_ms"] == 1200
+    # 0.2.57: whether that latest output was only the CLI's working spinner.
+    assert result["last_output_spinner"] is True
 
 
 @pytest.mark.asyncio

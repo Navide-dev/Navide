@@ -1971,6 +1971,7 @@ def _record_pane_activity(
     pane_id: str, event_type: str, text: str, *, detail: str = "",
     source: str = "", turn_start: bool = False, event_wall: float | None = None,
     hook_turn: dict[str, Any] | None = None, turn_msgs: str = "",
+    own_record_time: bool = False,
 ) -> None:
     if not pane_id:
         return
@@ -1985,6 +1986,18 @@ def _record_pane_activity(
         _pane_tracked_since[key] = time.time()
     prior = _pane_activity.get(key)
     _note_background_tasks(key, detail, text, event_type == "turn_complete", now)
+    # The log reader can deliver a turn's last records after its Stop hook
+    # already ended it. Written before the turn end recorded here, such a
+    # record is that turn's history: replacing the turn end with it made
+    # cli_get_status read the pane as active and a reloaded window restore it
+    # mid-turn (pane_activity_clock). Same rule as the window's
+    # isRecordOfEndedTurn; only for a record stamped with its own write time.
+    if (
+        own_record_time and event_type == "agent_active" and wall is not None
+        and prior is not None and prior["event_type"] == "turn_complete"
+        and wall < (prior.get("event_wall") or 0)
+    ):
+        return
     if event_type == "turn_complete" and source in ("hook", "log"):
         _note_turn_end_gap(key, source, now)
         if source == "hook":
@@ -2284,6 +2297,9 @@ async def _on_log_activity(event: ActivityEvent) -> None:
             pane_id, "agent_active" if superseded else event.event_type, event.text,
             detail=event.detail, source="log", turn_start=prompted,
             event_wall=parse_event_time(event.timestamp), turn_msgs=event.turn_msgs,
+            # Cursor's store has no time per record: a pass is stamped with
+            # meta.json's time (see the window's relaunchReplayCutoff).
+            own_record_time=event.vendor != "cursor",
         )
         if prompted:
             for prompt_listener in pane_prompt_listeners:
