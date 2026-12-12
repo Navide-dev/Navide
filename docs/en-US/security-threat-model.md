@@ -98,7 +98,7 @@ controls stand in for the ones a pane would have:
   templates are not expanded in the line, so upstream output cannot change
   what was approved. The line holds no line break, control character,
   format character (Unicode category Cf: bidirectional marks, zero-width
-  characters, tags) or blank letter (`command_hidden_char`, both graph twins
+  characters, tags), variation selector but U+FE0F, or blank letter (`command_hidden_char`, both graph twins
   and the approve and run requests), and the Inspector shows it
   wrapped with its length, so no tail hides behind what the user reads.
 - **Only what the run's graph holds.** `pipeline.command.run` also needs the
@@ -161,11 +161,13 @@ expanded, relative from the folder its `cd`s lead to, regular files under
 4 MB, not a compiled program a command starts with, nor the target of a `>`
 redirect, which the line writes and does not run); a changed file is
 `NOT_APPROVED` until approved again. What a line runs without naming it as a
-file is not bound — a variable or wildcard, `-c`/`-e`/`-m` code, a larger
-file, a line or a `cd` that cannot be followed, no file at all — and the
-approval says so with the reason (`unlocked`) instead of passing it over. Files
-those scripts import or source, a folder's contents and a program found through
-`PATH` are not covered and are only documented, and the files
+file is not bound. Where the line itself shows it — a variable or wildcard,
+`-c`/`-e`/`-m` code for an interpreter or shell, a larger file, a line, a `cd`
+or a prefix such as `env -C` that cannot be followed, no file at all — the
+approval says so with the reason (`unlocked`). Files those scripts import or
+source, a folder's contents, a program found through `PATH` and what a program
+runs by itself (`npm run build` after a locked script) are not covered and are
+only documented, and the files
 are hashed again just before the line starts, so whoever can write them can
 still swap one in that short window. Between the last look at the folder
 and the start of the line, whoever can write there can still swap the folder or

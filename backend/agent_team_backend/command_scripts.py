@@ -2,12 +2,13 @@
 
 Approving a pipeline command (``pipeline_command``) binds what these files
 hold, so an edited script asks again. A line is split as a shell would at its
-operators and followed through its ``cd``s; what cannot be followed is never
-passed over in silence: ``script_lock`` says why, and the window shows it next
+operators and followed through its ``cd``s. Where the line itself shows that
+this is not all it runs, ``script_lock`` says why, and the window shows it next
 to the files before the user approves.
 
 Only files the line names: what a script imports or sources, what a folder
-given as an argument holds, and a program found through PATH are not looked at.
+given as an argument holds, a program found through PATH and what a program
+goes on to run by itself (``npm run build``) are not looked at, nor told of.
 """
 
 from __future__ import annotations
