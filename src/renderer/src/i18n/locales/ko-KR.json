@@ -8382,7 +8382,7 @@
       "unit-minutes": "분",
       "save-failed": "파이프라인 설정을 저장하지 못했어요",
       "max-parallel": "동시에 실행할 명령 단계 수",
-      "max-parallel-hint": "한 층의 명령 단계를 동시에 몇 개까지 실행할지."
+      "max-parallel-hint": "앱 전체에서 동시에 실행되는 명령 단계 수입니다. 모든 작업 공간과 창이 이 한도를 함께 씁니다."
     }
   },
   "label": {
@@ -11464,7 +11464,8 @@
       "command-approved": "승인됨",
       "command-unapproved": "승인 안 됨",
       "command-approve-help": "파이프라인이 여기에 도달할 때마다 이 줄이 이 컴퓨터에서 실행됩니다(에이전트, 일정, 웹훅이 시작한 실행 포함). 명령이나 디렉터리를 바꾸면 다시 승인해야 합니다. 명령이 호출하는 스크립트의 내용이 나중에 바뀌어도 다시 묻지 않습니다.",
-      "command-approve": "이 명령 승인"
+      "command-approve": "이 명령 승인",
+      "command-length": "{n}자"
     },
     "lane": {
       "add-parallel": "+ 병렬 실행",

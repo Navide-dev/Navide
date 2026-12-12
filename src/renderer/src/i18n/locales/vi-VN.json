@@ -8382,7 +8382,7 @@
       "unit-minutes": "phút",
       "save-failed": "Không lưu được cài đặt pipeline",
       "max-parallel": "Số bước lệnh chạy cùng lúc tối đa",
-      "max-parallel-hint": "Bao nhiêu bước lệnh của một lớp chạy cùng lúc."
+      "max-parallel-hint": "Số bước lệnh chạy cùng lúc trong toàn ứng dụng: mọi không gian làm việc và cửa sổ dùng chung con số này."
     }
   },
   "label": {
@@ -11464,7 +11464,8 @@
       "command-approved": "Đã duyệt",
       "command-unapproved": "Chưa duyệt",
       "command-approve-help": "Đúng dòng này sẽ chạy trên máy này mỗi khi pipeline tới đây, kể cả các lần chạy do tác tử, lịch hoặc webhook khởi động. Đổi dòng lệnh hoặc thư mục cần duyệt lại. Nếu nội dung tập lệnh mà nó gọi thay đổi sau này, sẽ không hỏi lại.",
-      "command-approve": "Duyệt lệnh này"
+      "command-approve": "Duyệt lệnh này",
+      "command-length": "{n} ký tự"
     },
     "lane": {
       "add-parallel": "+ Chạy song song",

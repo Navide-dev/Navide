@@ -136,6 +136,15 @@ export const COMMAND_DEFAULT_TIMEOUT_MS = 10 * 60_000
 export const COMMAND_MAX_CHARS = 8000
 /** Absolute on some platform, or ~: the backend judges it for this one when
  *  the node runs. */
+/** What a command line may not hold, so the line a user approves is all of
+ *  what runs: a line break, a control character, a bidirectional mark or a
+ *  zero-width one (twin: pipeline_graph.COMMAND_HIDDEN_RE). */
+const COMMAND_HIDDEN_RE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/u
+/** 'U+XXXX' of the first character COMMAND_HIDDEN_RE refuses in a line, '' for none. */
+export function commandHiddenChar(line: string): string {
+  const found = COMMAND_HIDDEN_RE.exec(line)
+  return found ? `U+${found[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}` : ''
+}
 const COMMAND_CWD_RE = /^(?:~[^/\\]*(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/
 
 export interface GraphNode {
@@ -374,6 +383,9 @@ function commandNodeErrors(n: GraphNode): CodedErrors {
   const push = (message: string): void => { errors.push(['command-config', message]) }
   if (typeof o.command !== 'string' || !o.command.trim()) push(`command node ${n.id} needs command.command`)
   else if ([...o.command].length > COMMAND_MAX_CHARS) push(`command node ${n.id}: command is longer than ${COMMAND_MAX_CHARS} characters`)
+  else if (commandHiddenChar(o.command)) {
+    push(`command node ${n.id}: command holds ${commandHiddenChar(o.command)}, a line break, control character or invisible mark; write it on one line`)
+  }
   if (o.cwd !== undefined && typeof o.cwd !== 'string') push(`command node ${n.id}: cwd must be a string`)
   else if (o.cwd && !COMMAND_CWD_RE.test(o.cwd)) push(`command node ${n.id}: cwd must be an absolute path (or empty for the run's workspace)`)
   const ms = o.timeoutMs

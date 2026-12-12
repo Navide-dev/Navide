@@ -162,10 +162,30 @@ def _condition() -> asyncio.Condition:
     return _changed[1]
 
 
+def wake_waiters() -> None:
+    """The cap changed (pipeline_limits.save, on any thread): let the commands
+    waiting for a slot look again, so a raised cap starts them at once."""
+    changed = _changed
+    if changed is None:
+        return
+    loop, cond = changed
+
+    async def notify() -> None:
+        async with cond:
+            cond.notify_all()
+
+    try:
+        loop.call_soon_threadsafe(lambda: loop.create_task(notify()))
+    except RuntimeError:
+        pass  # that loop is closed: nothing waits on it
+
+
 @asynccontextmanager
 async def _slot() -> AsyncIterator[None]:
     """Wait for a free slot under Settings → Pipelines' max_parallel_commands
-    (None: no cap), read at each wait so a changed setting applies at once."""
+    (None: no cap). The cap is one for the whole app — every workspace's runs
+    and every window share it — and is read at each wait; wake_waiters makes a
+    changed setting apply at once."""
     global _running
     cond = _condition()
     async with cond:
@@ -268,6 +288,11 @@ async def run(command: str, folder: str, timeout_s: float) -> dict[str, Any]:
         except asyncio.TimeoutError:
             timed_out = True
         else:
+            # At once, while the group's id (the shell's pid) cannot be another
+            # process's yet: a child the shell left behind ends here, not after
+            # the linger below, by when that pid may have been handed on.
+            if osplat.platform_id != "win32":
+                process_tree.end_contained(process.pid)
             await asyncio.wait(readers, timeout=LINGER_S)
     finally:
         # However it ended (its own exit, a timeout, the run aborted, the
@@ -304,8 +329,32 @@ async def run(command: str, folder: str, timeout_s: float) -> dict[str, Any]:
 # ── WS handlers ──────────────────────────────────────────────────────────────
 
 def _line(payload: dict, key: str = "command") -> str | None:
+    """The command line of a request: one a graph could hold (pipeline_graph
+    refuses a line break, control character or invisible mark in one)."""
     value = payload.get(key)
-    return value if isinstance(value, str) and value.strip() and len(value) <= MAX_COMMAND_CHARS else None
+    ok = isinstance(value, str) and value.strip() and len(value) <= MAX_COMMAND_CHARS
+    return value if ok and not pipeline_graph.command_hidden_char(value) else None
+
+
+def _in_run_graph(command: str, cwd: str, workspace: str) -> bool:
+    """Whether the pipeline the run in ``workspace`` is of (a sub-pipeline's,
+    while one runs) has a command node of exactly this command and cwd: an
+    approval covers a line wherever it is asked for, so without this anyone
+    who can reach pipeline.command.run could run any line once approved."""
+    from . import app
+
+    project = app.project_store.peek(workspace)
+    if project is None:
+        return False
+    try:
+        graph = app.stages_store.get_graph(project.pipeline_id or None)["graph"]
+    except (KeyError, LookupError):
+        return False
+    for node in graph.get("nodes", []) if isinstance(graph, dict) else []:
+        config = node.get("command") if isinstance(node, dict) and node.get("kind") == "command" else None
+        if isinstance(config, dict) and config.get("command") == command and (config.get("cwd") or "") == cwd:
+            return True
+    return False
 
 
 async def _run_vetted(command: str, cwd: str, workspace: str, timeout_s: float) -> dict[str, Any]:
@@ -318,6 +367,8 @@ async def _run_vetted(command: str, cwd: str, workspace: str, timeout_s: float) 
     digest = _digest(command, folder)
     if digest not in await run_in_db_thread(_approved, app.database):
         raise Refused("NOT_APPROVED", f"approve this command for {folder} in the pipeline editor before it runs")
+    if not await run_in_db_thread(_in_run_graph, command, cwd, workspace):
+        raise Refused("NOT_IN_PIPELINE", "the pipeline this run is of has no command step with this command and folder")
     refusal = terminal_policy.enforce(command, workspace=folder, pane_id="", via="pipeline.command")
     if refusal is not None:
         raise Refused("GUARD_REFUSED", refusal.message())

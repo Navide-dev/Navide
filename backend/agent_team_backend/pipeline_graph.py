@@ -58,6 +58,19 @@ COMMAND_MAX_CHARS = 8000
 # pipeline_command.run_folder judges it for this one when the node runs.
 _COMMAND_CWD_RE = re.compile(r"~[^/\\]*(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\]")
 # A plugin node's pluginId: the Manifest v2 id grammar (pluginManifestV2.ts).
+#: What a command line may not hold, so the line a user approves is all of what
+#: runs: a line break (its tail out of view), a control character, a
+#: bidirectional mark (what shows rearranged) or a zero-width one (nothing
+#: shows). See the TS twin COMMAND_HIDDEN_RE.
+COMMAND_HIDDEN_RE = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]")
+
+
+def command_hidden_char(line: str) -> str:
+    """'U+XXXX' of the first character COMMAND_HIDDEN_RE refuses in ``line``, '' for none."""
+    found = COMMAND_HIDDEN_RE.search(line)
+    return f"U+{ord(found.group()):04X}" if found else ""
+
+
 _PLUGIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$")
 EDGE_KINDS = ("main", "reject", "branch", "error")
 # Edge kinds that carry flow forward (layering, cycle check, readiness).
@@ -190,6 +203,11 @@ def _command_errors(nid: str, config: Any) -> list[str]:
         errors.append(f"command node {nid} needs command.command")
     elif len(line) > COMMAND_MAX_CHARS:
         errors.append(f"command node {nid}: command is longer than {COMMAND_MAX_CHARS} characters")
+    elif hidden := command_hidden_char(line):
+        errors.append(
+            f"command node {nid}: command holds {hidden}, a line break, control character or invisible mark; "
+            "write it on one line"
+        )
     cwd = config.get("cwd", "")
     if not isinstance(cwd, str):
         errors.append(f"command node {nid}: cwd must be a string")

@@ -8382,7 +8382,7 @@
       "unit-minutes": "分钟",
       "save-failed": "流程设置没有保存成功",
       "max-parallel": "同时执行的命令步骤上限",
-      "max-parallel-hint": "同一层的命令步骤最多同时执行几个。"
+      "max-parallel-hint": "整个应用同时运行的命令步骤上限：所有工作区和窗口共用这一个名额。"
     }
   },
   "label": {
@@ -11464,7 +11464,8 @@
       "command-approved": "已批准",
       "command-unapproved": "尚未批准",
       "command-approve-help": "只要 pipeline 走到这里，这一行就会在这台电脑执行，包括代理、计划任务或 webhook 启动的运行。修改命令或目录需要重新批准。命令调用的脚本内容之后改了，不会再问。",
-      "command-approve": "批准这个命令"
+      "command-approve": "批准这个命令",
+      "command-length": "{n} 个字符"
     },
     "lane": {
       "add-parallel": "＋ 并行步骤",

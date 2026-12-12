@@ -2,7 +2,8 @@
 
 Five values, each a whole number or None for no limit: a reject edge's loop
 budget, a node's retry tries, the wait between retries, how deep
-sub-pipelines nest and how many command nodes run at once. pipeline_graph.LIMITS holds the values in force; this
+sub-pipelines nest and how many command nodes run at once (one count for the
+whole app, every workspace and window together). pipeline_graph.LIMITS holds the values in force; this
 module loads them at startup and keeps them in step when the user saves.
 
 A graph is checked against the ceilings when it is saved, so one saved under a
@@ -66,6 +67,9 @@ def save(db: Any, changes: Any) -> dict[str, int | None]:
     settings = _normalize(changes, read(db))
     db.kv_set(KEY, settings, now=int(time.time()))
     pipeline_graph.LIMITS.update(settings)
+    from . import pipeline_command
+
+    pipeline_command.wake_waiters()
     return settings
 
 

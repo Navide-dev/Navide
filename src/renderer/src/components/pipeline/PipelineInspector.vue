@@ -547,10 +547,11 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
         <section class="pi-decision" data-test="command-approval">
           <h3>{{ commandIsApproved ? t('pipelineEditor.inspector.command-approved') : t('pipelineEditor.inspector.command-unapproved') }}</h3>
           <p class="pi-help">{{ t('pipelineEditor.inspector.command-approve-help') }}</p>
-          <pre class="pi-mono" data-field="command-review">{{ n.command?.command ?? '' }}</pre>
+          <pre class="pi-mono pi-review" data-field="command-review">{{ n.command?.command ?? '' }}</pre>
           <p class="pi-help">{{ t('pipelineEditor.inspector.command-cwd') }}: <span class="pi-mono">{{ commandFolder(n) || n.command?.cwd || workspacePath }}</span></p>
-          <div v-if="commandIsApproved === false" class="pi-row">
-            <button type="button" class="pi-btn pi-btn--primary" data-action="approve-command" @click="approveSelectedCommand">{{ t('pipelineEditor.inspector.command-approve') }}</button>
+          <div class="pi-row">
+            <button v-if="commandIsApproved === false" type="button" class="pi-btn pi-btn--primary" data-action="approve-command" @click="approveSelectedCommand">{{ t('pipelineEditor.inspector.command-approve') }}</button>
+            <span class="pi-help" data-field="command-length">{{ t('pipelineEditor.inspector.command-length', { n: [...(n.command?.command ?? '')].length }) }}</span>
           </div>
           <p v-if="approveError" class="pi-help" role="alert">{{ approveError }}</p>
         </section>
@@ -976,6 +977,8 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
 .pi input[type='text'], .pi input[type='number'], .pi select { height: var(--control-h-md); padding-top: 0; padding-bottom: 0; }
 .pi textarea { resize: vertical; line-height: var(--lh-base); }
 .pi .pi-mono { font-family: var(--font-mono); font-size: var(--font-xs); }
+/* The whole line, however long: nothing to approve is out of view. */
+.pi .pi-review { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pi input:focus, .pi select:focus, .pi textarea:focus {
   outline: none;
   border-color: var(--accent-emphasis);

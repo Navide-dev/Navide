@@ -8382,7 +8382,7 @@
       "unit-minutes": "分鐘",
       "save-failed": "流程設定沒有存成功",
       "max-parallel": "同時執行的指令步驟上限",
-      "max-parallel-hint": "同一層的指令步驟最多同時執行幾個。"
+      "max-parallel-hint": "整個應用程式同時執行的指令步驟上限：所有工作區與視窗共用這一個名額。"
     }
   },
   "label": {
@@ -11464,7 +11464,8 @@
       "command-approved": "已核准",
       "command-unapproved": "尚未核准",
       "command-approve-help": "只要 pipeline 走到這裡，這一行就會在這台電腦執行，包括代理、排程或 webhook 啟動的執行。改了指令或目錄要重新核准。指令呼叫的腳本內容之後改了，不會再問。",
-      "command-approve": "核准這個指令"
+      "command-approve": "核准這個指令",
+      "command-length": "{n} 字元"
     },
     "lane": {
       "add-parallel": "＋ 並行步驟",

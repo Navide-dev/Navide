@@ -8382,7 +8382,7 @@
       "unit-minutes": "minutos",
       "save-failed": "Não foi possível salvar a configuração do pipeline",
       "max-parallel": "Máximo de etapas de comando ao mesmo tempo",
-      "max-parallel-hint": "Quantas etapas de comando de uma camada rodam ao mesmo tempo."
+      "max-parallel-hint": "Quantas etapas de comando rodam ao mesmo tempo em todo o aplicativo: todos os espaços de trabalho e janelas compartilham este limite."
     }
   },
   "label": {
@@ -11464,7 +11464,8 @@
       "command-approved": "Aprovado",
       "command-unapproved": "Não aprovado",
       "command-approve-help": "Esta linha exata roda nesta máquina sempre que a pipeline chegar aqui, inclusive em execuções iniciadas por um agente, um agendamento ou um webhook. Mudar a linha ou o diretório exige nova aprovação. Se o conteúdo de um script que ela chama mudar depois, nada é perguntado de novo.",
-      "command-approve": "Aprovar este comando"
+      "command-approve": "Aprovar este comando",
+      "command-length": "{n} caracteres"
     },
     "lane": {
       "add-parallel": "+ Executar em paralelo",

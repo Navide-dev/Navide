@@ -8382,7 +8382,7 @@
       "unit-minutes": "分",
       "save-failed": "パイプライン設定を保存できませんでした",
       "max-parallel": "同時に実行するコマンドステップの上限",
-      "max-parallel-hint": "同じ層のコマンドステップを同時にいくつ実行するか。"
+      "max-parallel-hint": "アプリ全体で同時に実行するコマンドステップの上限です。すべてのワークスペースとウィンドウでこの数を共有します。"
     }
   },
   "label": {
@@ -11464,7 +11464,8 @@
       "command-approved": "承認済み",
       "command-unapproved": "未承認",
       "command-approve-help": "パイプラインがここに来るたび、この行がこのマシンで実行されます（エージェント・スケジュール・Webhook が開始した実行も含む）。コマンドやディレクトリを変えると再承認が必要です。呼び出すスクリプトの中身が後で変わっても、再確認はされません。",
-      "command-approve": "このコマンドを承認"
+      "command-approve": "このコマンドを承認",
+      "command-length": "{n} 文字"
     },
     "lane": {
       "add-parallel": "＋ 並行ステップ",

@@ -785,6 +785,17 @@ describe('PipelineInspector', () => {
     expect(w.get('[data-test="branch-help"]').text()).toContain('"branch"')
   })
 
+  it('shows the whole line to approve, wrapped, with how many characters it is', async () => {
+    const line = `python3 qc.py ${'x'.repeat(300)} ; echo 終`
+    const node: GraphNode = { id: 'qc', kind: 'command', label: 'QC', position: { x: 0, y: 0 }, command: { command: line } }
+    const g = seedGraph()
+    g.nodes.push(node)
+    const w = mountInspector(node, { graph: g })
+    expect(w.get('[data-field="command-review"]').text()).toBe(line)
+    expect(w.get('[data-field="command-length"]').text()).toBe(i18n.global.t('pipelineEditor.inspector.command-length', { n: [...line].length }))
+    expect(w.get('[data-field="command-length"]').text()).toContain(String([...line].length))
+  })
+
   it('keeps the footer to one row: Freeze Output, Recover and Delete (D2)', async () => {
     const run: RunSnapshot = { pipelineId: 'p1', state: 'aborted', gate: null, nodes: { fe: { status: 'done' } } }
     const w = mountInspector(slot('fe', 'Frontend'), { run })
