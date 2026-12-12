@@ -129,3 +129,14 @@ def test_only_the_gate_calls_the_plugin_for_a_gated_change() -> None:
                 if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_plugin_plan_call":
                     callers.append((path, func.name))
     assert callers == [("plugins/builtin/navide_plans/plan_tools.py", "_gated_plan_change")]
+
+
+def test_the_generic_plugin_proxy_never_serves_a_gated_plan_tool() -> None:
+    """The proxy drops core tool names, so these stay the core's gated shells
+    and never the plugin's declared tool with only a write confirmation."""
+    from agent_team_backend.plugins import agent_tools_contract as contract
+
+    gated = {tool.__name__ for tool in plan_tools._GATED_PLAN_TOOLS}
+    assert len(gated) == 7
+    assert gated <= set(contract.CORE_TOOL_NAMES)
+    assert gated <= set(contract.FIRST_PARTY_CORE_TOOL_NAMES["navide.plans"])
