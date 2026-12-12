@@ -14080,7 +14080,8 @@
       "update-prompt": "Update prompt",
       "trust-folder": "Folder trust prompt",
       "hung-busy": "No output for a long time",
-      "quota": "Out of usage, waiting for reset"
+      "quota": "Out of usage, waiting for reset",
+      "resume-menu": "Stopped on a menu, waiting for an answer"
     },
     "fail": {
       "no-conversation": "The original conversation was not found",

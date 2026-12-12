@@ -14080,7 +14080,8 @@
       "update-prompt": "Invite de mise à jour",
       "trust-folder": "Invite de confiance du dossier",
       "hung-busy": "Aucune sortie depuis longtemps",
-      "quota": "Quota épuisé, en attente de réinitialisation"
+      "quota": "Quota épuisé, en attente de réinitialisation",
+      "resume-menu": "Arrêté sur un menu, en attente d’une réponse"
     },
     "fail": {
       "no-conversation": "La conversation d’origine est introuvable",

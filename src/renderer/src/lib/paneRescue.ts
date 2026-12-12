@@ -11,11 +11,12 @@
  */
 
 import { fenceExternalContent } from './agentMessaging'
+import { matchAwaitingInput } from './cliAwaitingInput'
 import { liveWorkHold, type ReclaimProbe } from './idleReclaim'
 import { PANE_STUCK_AFTER_MS } from './paneStuck'
 import { paneProblems, remediesFor, type PaneCheckInput, type PaneProblem, type PaneRemedy } from './paneRecoveryCheck'
 
-export type RescueProblem = PaneProblem | 'update-prompt' | 'trust-folder' | 'hung-busy' | 'quota'
+export type RescueProblem = PaneProblem | 'update-prompt' | 'trust-folder' | 'hung-busy' | 'quota' | 'resume-menu'
 
 export type RescueRemedy = PaneRemedy | 'skip-update' | 'accept-trust'
 
@@ -28,6 +29,9 @@ export interface RescueInput extends PaneCheckInput {
   trustPrompt: 'none' | 'own-folder' | 'other-folder'
   /** Out of quota and waiting for the reset (not a stale menu). */
   quotaOut: boolean
+  /** Claude Code's resume-from-summary menu is up and waits for an answer
+   *  (screenShowsResumeMenu). Only the user picks an option. */
+  resumeMenu?: boolean
   /** lib/paneStuck: when a turn in flight went quiet, else null. */
   hungSince: number | null
   /** Work still runs under the pane — a command, a build, a dev server the
@@ -93,6 +97,10 @@ export function diagnosePane(input: RescueInput): RescueDiagnosis {
       else needsUser.push('trust-folder')
     }
     if (input.quotaOut && !input.staleLimitMenu) problems.push('quota')
+    if (input.resumeMenu) {
+      problems.push('resume-menu')
+      needsUser.push('resume-menu')
+    }
     // A turn quiet this long may be a long command that prints nothing (a
     // queued test run, a build, a release script): only an empty process
     // tree makes it a hang.
@@ -186,6 +194,14 @@ export function screenShowsCliExited(tail: string): boolean {
   if (at < 0) return false
   // The banner, its session id, Navide's own exit line, at most a shell prompt.
   return /^Resume this session with:? claude (?:--resume|-r) \S+(?: \[session\][^[]*?)*(?: [^\[]{0,60}[$%#❯>])? ?$/.test(text.slice(at))
+}
+
+/** Claude Code's resume-from-summary menu (2.1.339: "Resume from summary
+ *  (instant, recommended)" / "Resume full session as-is") is the live dialog
+ *  on screen, not text quoted above the input box or typed into it. 12-12
+ *  qa-bloomtap: a pane parked on it was reported healthy. */
+export function screenShowsResumeMenu(screen: string): boolean {
+  return /\d\. Resume from summary\b.{0,300}?\d\. Resume full session as-is/.test(screen.replace(/\s+/g, ' ')) && matchAwaitingInput('claude', screen)
 }
 
 /** The last turn on screen ended in a report back (the bare-line protocol's
