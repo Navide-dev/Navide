@@ -218,9 +218,10 @@ export async function projectLegacyPlansPreferences(
             value,
           ))
           if (!created) {
-            // Pins an agent set before this projection ran (plan_set_pinned)
-            // must not hide the user's own: the legacy ones go first, then
-            // the ones already stored that they do not have.
+            // Pins an agent set before the legacy ones were ever projected
+            // (plan_set_pinned) must not hide the user's own: merged once,
+            // the legacy ones first. Any other stored value is the user's
+            // and stays as it is, unpins included.
             if (key === PLANS_PINNED_KEY && await mergeLegacyPins(store, options.packageVersion, options.workspaceId, value)) {
               written.push(key)
               continue
@@ -245,6 +246,10 @@ export async function projectLegacyPlansPreferences(
 /** The workspace preference holding the pinned plans: a JSON string of an
  * array of rel_paths, in the order they were pinned (PlansApp togglePin). */
 export const PLANS_PINNED_KEY = 'plans.pinned'
+
+/** Set by plan_set_pinned when it writes the first pins of a partition, so
+ * the next legacy projection merges the legacy pins into them, once. */
+const PLANS_PINNED_BEFORE_LEGACY_KEY = 'plans.pinnedBeforeLegacy'
 
 function pinnedPaths(value: unknown): string[] {
   if (typeof value !== 'string') return []
@@ -290,18 +295,31 @@ export async function setPlansPinned(
       await store.execute(execution(
         'storage.set', PLANS_PINNED_KEY, packageVersion, 'active', 'workspace', workspaceId, written,
       ))
+      if (!current.found) {
+        await store.execute(execution(
+          'storage.set', PLANS_PINNED_BEFORE_LEGACY_KEY, packageVersion, 'active', 'workspace', workspaceId, true,
+        ))
+      }
       return { before, after, written }
     },
   )
 }
 
-/** Union of the legacy pins and the stored ones, written when it adds any. */
+/** Union of the legacy pins and the stored ones, written when it adds any;
+ * only while an agent's pins are waiting for the legacy ones, and once. */
 async function mergeLegacyPins(
   store: PluginStorageStore,
   packageVersion: string,
   workspaceId: string,
   legacy: string,
 ): Promise<boolean> {
+  const marker = await store.execute(execution(
+    'storage.get', PLANS_PINNED_BEFORE_LEGACY_KEY, packageVersion, 'active', 'workspace', workspaceId,
+  )) as { found: boolean }
+  if (!marker.found) return false
+  await store.execute(execution(
+    'storage.delete', PLANS_PINNED_BEFORE_LEGACY_KEY, packageVersion, 'active', 'workspace', workspaceId,
+  ))
   const current = await store.execute(execution(
     'storage.get', PLANS_PINNED_KEY, packageVersion, 'active', 'workspace', workspaceId,
   )) as { found: boolean; value?: unknown }

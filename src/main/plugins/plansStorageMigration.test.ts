@@ -333,6 +333,37 @@ describe('Plans storage migration', () => {
       })).resolves.toMatchObject({ completed: true, preserved: ['plans.pinned'] })
     })
 
+    it('does not pin again what was unpinned after the legacy pins were projected', async () => {
+      const store = await pinStore()
+      const project = () => projectLegacyPlansPreferences(store, {
+        packageVersion: currentVersion,
+        workspaceId,
+        values: { 'plans.pinned': '["x.html"]' } as never,
+      })
+      await expect(project()).resolves.toMatchObject({ completed: true, written: ['plans.pinned'] })
+      await pinAs(store, 'x.html', false)
+      // Every mount and workspace switch projects the same legacy value again.
+      await expect(project()).resolves.toMatchObject({ completed: true, preserved: ['plans.pinned'] })
+      await expect(store.execute(pinnedExecution('storage.get'))).resolves.toEqual({ found: true, value: '[]' })
+    })
+
+    it('merges the legacy pins into an agent\'s first pins once, then leaves unpins alone', async () => {
+      const store = await pinStore()
+      const project = () => projectLegacyPlansPreferences(store, {
+        packageVersion: currentVersion,
+        workspaceId,
+        values: { 'plans.pinned': '["x.html"]' } as never,
+      })
+      await pinAs(store, 'c.html', true)
+      await expect(project()).resolves.toMatchObject({ completed: true, written: ['plans.pinned'] })
+      await expect(store.execute(pinnedExecution('storage.get')))
+        .resolves.toEqual({ found: true, value: '["x.html","c.html"]' })
+      await pinAs(store, 'x.html', false)
+      await expect(project()).resolves.toMatchObject({ completed: true, preserved: ['plans.pinned'] })
+      await expect(store.execute(pinnedExecution('storage.get')))
+        .resolves.toEqual({ found: true, value: '["c.html"]' })
+    })
+
     it('keeps the pins projected from the legacy renderer when an agent pins another', async () => {
       const store = await pinStore()
       await expect(projectLegacyPlansPreferences(store, {
