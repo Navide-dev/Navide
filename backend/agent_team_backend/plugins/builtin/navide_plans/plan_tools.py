@@ -1286,7 +1286,11 @@ async def plan_edit_note(
 async def plan_delete_note(
     rel_path: str, note_id: str, ctx: Context, workspace_path: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
-    """Delete one review note from a plan."""
+    """Delete one review note from a plan.
+
+    A note of any author can be deleted, as in the Plans view (only the
+    user's own notes can be edited). It goes through the change gate and
+    counts toward the instruction's deletion limit."""
     return await _gated_plan_change(
         ctx, workspace_path, user_instruction, "plan_note.delete", f"Delete note {note_id} of {rel_path}",
         f"{rel_path}#{note_id}", f"note {note_id} of {rel_path}", "plans.review_note_delete",
