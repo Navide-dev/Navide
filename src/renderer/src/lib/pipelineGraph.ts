@@ -134,19 +134,19 @@ export const COMMAND_MIN_TIMEOUT_MS = 1_000
 export const COMMAND_MAX_TIMEOUT_MS = 24 * 60 * 60_000
 export const COMMAND_DEFAULT_TIMEOUT_MS = 10 * 60_000
 export const COMMAND_MAX_CHARS = 8000
-/** Absolute on some platform, or ~: the backend judges it for this one when
- *  the node runs. */
 /** What a command line may not hold, so the line a user approves is all of
  *  what runs: a control character (line breaks included), a line or paragraph
  *  separator, a format character (bidirectional marks, zero-width ones with
- *  the joiners, tags) or a letter that shows as blank (twin:
- *  pipeline_graph.command_hidden_char). */
-const COMMAND_HIDDEN_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u180e\u3164\uffa0]/u
+ *  the joiners, tags), a letter that shows as blank or a variation selector
+ *  but U+FE0F, which makes an emoji (twin: pipeline_graph.command_hidden_char). */
+const COMMAND_HIDDEN_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u034f\u115f\u1160\u180e\u2800\u3164\uffa0\ufe00-\ufe0e\u{e0100}-\u{e01ef}]/u
 /** 'U+XXXX' of the first character COMMAND_HIDDEN_RE refuses in a line, '' for none. */
 export function commandHiddenChar(line: string): string {
   const found = COMMAND_HIDDEN_RE.exec(line)
   return found ? `U+${found[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}` : ''
 }
+/** Absolute on some platform, or ~: the backend judges it for this one when
+ *  the node runs. */
 const COMMAND_CWD_RE = /^(?:~[^/\\]*(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/
 
 export interface GraphNode {

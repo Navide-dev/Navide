@@ -58,8 +58,11 @@ COMMAND_MAX_CHARS = 8000
 # A command node's cwd: absolute on some platform, or ~ (the TS twin agrees).
 # pipeline_command.run_folder judges it for this one when the node runs.
 _COMMAND_CWD_RE = re.compile(r"~[^/\\]*(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\]")
-#: Letters and marks that show as blank, beside the format characters.
-_BLANK_CHARS = frozenset("\u115f\u1160\u180e\u3164\uffa0")
+#: Letters and marks that show nothing, beside the format characters: blanks
+#: and fillers, and the variation selectors but U+FE0F (it makes an emoji).
+_BLANK_CHARS = frozenset("\u034f\u115f\u1160\u180e\u2800\u3164\uffa0").union(
+    map(chr, range(0xFE00, 0xFE0F)), map(chr, range(0xE0100, 0xE01F0)),
+)
 
 
 def command_hidden_char(line: str) -> str:
@@ -67,8 +70,8 @@ def command_hidden_char(line: str) -> str:
     so the line a user approves is all of what runs: a control character (a
     line break puts its tail out of view), a line or paragraph separator, a
     format character (category Cf: bidirectional marks rearrange what shows,
-    zero-width ones, joiners included, and tags show nothing) or a blank
-    letter. The TS twin is commandHiddenChar."""
+    zero-width ones, joiners included, and tags show nothing) or one of
+    _BLANK_CHARS. The TS twin is commandHiddenChar."""
     for char in line:
         if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") or char in _BLANK_CHARS:
             return f"U+{ord(char):04X}"

@@ -76,7 +76,8 @@ HIDDEN = ["\n", "\r", "\t", "\x00", "\x1b", "\x7f", "\x85", "\u2028", "\u2029",
           # letters that show as blank.
           "\u00ad", "\u061c", "\u200c", "\u200d", "\u2060", "\u2061", "\u2064", "\u206a", "\ufff9",
           "\U000e0001", "\U000e0041", "\U0001d173",
-          "\u3164", "\u115f", "\u1160", "\uffa0", "\u180e"]
+          "\u3164", "\u115f", "\u1160", "\uffa0", "\u180e", "\u034f", "\u2800",
+          "\ufe00", "\ufe0e", "\U000e0100", "\U000e01ef"]
 
 
 @pytest.mark.parametrize("char", HIDDEN)
