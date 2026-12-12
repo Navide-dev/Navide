@@ -10934,7 +10934,6 @@
     },
     "monitor": {
       "title": "Kết nối kênh",
-      "tagline": "Mọi pane đã liên kết với một cuộc trò chuyện. Trạng thái là của bot: Đã kết nối nghĩa là bot đang trực tuyến, không có nghĩa mọi cuộc trò chuyện đều liên lạc được.",
       "open": "Kết nối kênh",
       "close": "Đóng",
       "empty": "Chưa có pane nào liên kết với kênh.",

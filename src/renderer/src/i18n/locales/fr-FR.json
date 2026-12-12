@@ -10934,7 +10934,6 @@
     },
     "monitor": {
       "title": "Connexions des canaux",
-      "tagline": "Tous les panes liés à un chat. L’état est celui du bot : « Connecté » signifie que le bot est en ligne, pas que tous les chats sont joignables.",
       "open": "Connexions des canaux",
       "close": "Fermer",
       "empty": "Aucun pane n’est encore lié à un canal.",

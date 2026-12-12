@@ -10934,7 +10934,6 @@
     },
     "monitor": {
       "title": "Kanalverbindungen",
-      "tagline": "Jeder mit einem Chat verknüpfte Bereich. Der Status ist der des Bots: „Verbunden“ bedeutet, dass der Bot online ist, nicht, dass jeder Chat erreichbar ist.",
       "open": "Kanalverbindungen",
       "close": "Schließen",
       "empty": "Noch ist kein Bereich mit einem Kanal verknüpft.",
