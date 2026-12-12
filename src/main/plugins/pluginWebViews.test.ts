@@ -775,6 +775,16 @@ describe('attach and lifecycle', () => {
     expect(changes).toEqual([{ pluginId: 'navide.browser', views: [] }])
   })
 
+  it('keeps an agent view that was never attached when its attach is denied', () => {
+    const { registry, views } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'a' }, 'agent')
+    const denied = (): never => { throw new WebViewError('CAPABILITY_DENIED', { message: 'no host' }) }
+    expect(errorOf(() => registry.attach('navide.browser', viewId, { x: 0, y: 0, width: 10, height: 10 }, denied)).code)
+      .toBe('CAPABILITY_DENIED')
+    expect(views[0].webContents.closed).toBe(0)
+    expect(registry.list('navide.browser').map(view => view.viewId)).toEqual([viewId])
+  })
+
   it('keeps a view that was attached before when its attach is denied, so it can move between views', () => {
     const { registry, views } = setup()
     const surface = host()

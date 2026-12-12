@@ -352,8 +352,9 @@ export class PluginWebViewRegistry {
   /** Stack the view on the caller's plugin view at its own rect; several
    *  views may be attached at once, up to the user's limit per plugin. When
    *  the caller's view cannot host one (`host` throws CAPABILITY_DENIED), a
-   *  view never attached anywhere is closed, so it does not load in the
-   *  background with nothing showing it. */
+   *  user view never attached anywhere is closed, so it does not load in the
+   *  background with nothing showing it. An agent's view runs unattached by
+   *  design and is kept. */
   attach(pluginId: string, viewId: string, rect: WebViewRect, host: WebHostSurface | (() => WebHostSurface)): void {
     let surface: WebHostSurface
     try {
@@ -361,7 +362,7 @@ export class PluginWebViewRegistry {
     } catch (error) {
       const orphan = this.views.get(viewId)
       if (error instanceof WebViewError && error.code === 'CAPABILITY_DENIED'
-        && orphan?.pluginId === pluginId && !orphan.everAttached) {
+        && orphan?.pluginId === pluginId && orphan.owner === 'user' && !orphan.everAttached) {
         this.destroyEntry(orphan)
         this.changed(pluginId)
       }
