@@ -265,6 +265,7 @@
   --attention-subtle: var(--yellow-7);/* #2d2100 */
   --warning-fg: var(--yellow-4);      /* #f0883e — orange warnings */
   --manager-fg: var(--yellow-2);      /* #d8b46d — manager / admin designation */
+  --commander-accent: #f59e0b;        /* stage-manager card stripe (amber) */
 
   /* ── Status role tokens ───────────────────────────────────────
    * Which family a pane status borrows its hue from, one indirection away
