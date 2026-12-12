@@ -2844,3 +2844,51 @@ async def test_manual_set_default_handler_calls_the_failover_hook(h: Harness, mo
     got = await _call(s, "cli_profiles.set_default", {"agent_key": "claude", "profile_id": b})
     assert got["ok"]
     assert h.service.epoch("claude") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_manual_switch_away_from_the_exhausted_account_closes_its_incident(h: Harness) -> None:
+    """12-12: after a manual switch the incident sat in notify-stopped, open,
+    reminding about an account nobody is on any more (cf82d1d142ad)."""
+    await h.service.set_policy("auto")
+    h.vault.slot_secrets[("codex", "__default__")] = "secret"
+    b = h.profile("codex", "B")
+    s = h.session()
+    h.pane(s, "t1", "codex", "pane-1", pin="__default__", auth_scope="codex")
+    h.exhausted_reading("codex", "__default__")
+    h.headroom_reading("codex", b)
+    incident, _ = await h.service.report(h.report_payload("codex", "pane-1"))
+    tx = h.service.transactions[incident.transaction_ids[0]]
+    await h.service.on_manual_switch("codex", b)
+    assert tx.state == "cancelled" and tx.reason == "manual-switch"
+    assert incident.state == "notify-stopped" and incident.reason == "manual-switch"
+    assert not incident.open
+    assert f"stuck:{incident.id}" not in h.service._timers
+
+
+@pytest.mark.asyncio
+async def test_an_incident_already_stopped_is_closed_by_a_manual_switch_away_too(h: Harness) -> None:
+    h.vault.slot_secrets[("codex", "__default__")] = "secret"
+    b = h.profile("codex", "B")
+    s = h.session()
+    h.pane(s, "t1", "codex", "pane-1", pin="__default__", auth_scope="codex")
+    h.exhausted_reading("codex", "__default__")
+    incident, _ = await h.service.report(h.report_payload("codex", "pane-1"))
+    incident.state = "notify-stopped"
+    incident.reason = "no-candidate"
+    await h.service.on_manual_switch("codex", b)
+    assert not incident.open and incident.reason == "manual-switch"
+
+
+@pytest.mark.asyncio
+async def test_a_manual_switch_back_onto_the_exhausted_account_leaves_the_incident_open(h: Harness) -> None:
+    await h.service.set_policy("auto")
+    h.vault.slot_secrets[("codex", "__default__")] = "secret"
+    b = h.profile("codex", "B")
+    s = h.session()
+    h.pane(s, "t1", "codex", "pane-1", pin="__default__", auth_scope="codex")
+    h.exhausted_reading("codex", "__default__")
+    h.headroom_reading("codex", b)
+    incident, _ = await h.service.report(h.report_payload("codex", "pane-1"))
+    await h.service.on_manual_switch("codex", None)
+    assert incident.open and incident.state == "notify-stopped"

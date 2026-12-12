@@ -542,6 +542,7 @@ import {
 } from './lib/accountFollowSwitch'
 import { createSwitchRestartCoalescer, orderSwitchRestarts, restartPaneForAccountSwitch, screenShowsLimit, switchMovesPane, waitForSwitchRestartSlot, type SwitchRestartRequest } from './lib/accountSwitchRestart'
 import { createPaneContinueRegistry } from './lib/paneContinueRegistry'
+import { createSwitchPendingHolds } from './lib/switchPendingHolds'
 import { markSwitchInterrupted } from './composables/useSwitchInterrupted'
 import { markAccountCopied } from './composables/useAccountCopied'
 import {
@@ -3527,6 +3528,9 @@ function isPaneIdleForMessaging(paneId: string): boolean {
  *  input. */
 function deliveryHoldKey(paneId: string, opts: { ignoreTyping?: boolean } = {}): string | null {
   const key = messagingHoldKey(paneId, opts)
+  // An account switch will restart it and has not yet: the old process would
+  // answer on the account being left. Held until it is back on the new one.
+  if (switchPendingHolds.has(paneId)) return key ?? 'starting'
   if (key !== null && key !== 'mid-turn' && key !== 'settling') return key
   // Claude's numbered limit menu up: a message waits until it is left
   // (lib/claudeLimitMenu). Here and not in messagingHoldKey, whose other
@@ -5088,7 +5092,7 @@ onMounted(() => {
       !!paneRefs[paneId]?.stopHeldForUser,
     ) === 'stopped',
     // A push skips refuseDelivery, so a sign-in pane is never offered one.
-    pushTarget: (paneId) => (panes.value.find((p) => p.id === paneId)?.isLogin ? null : pushTargetForMessaging(paneId)),
+    pushTarget: (paneId) => (panes.value.find((p) => p.id === paneId)?.isLogin || switchPendingHolds.has(paneId) ? null : pushTargetForMessaging(paneId)),
     pushDeliver: pushDeliverAgentMessage,
     routeRemote: routeRemoteMessage,
     openPlaceholder: (paneId) => {
@@ -12516,6 +12520,10 @@ const switchRestartStartedAt = new Map<string, number>()
  *  account chosen (createSwitchRestartCoalescer). */
 const switchRestartCoalescer = createSwitchRestartCoalescer((agentKey, req) => switchRestartRound(agentKey, req))
 
+/** Panes a switch has planned to restart that still run on the old account:
+ *  their messages wait (deliveryHoldKey) instead of reaching the old process. */
+const switchPendingHolds = createSwitchPendingHolds()
+
 /** The pane's screen shows it stopped at its usage limit: the limit menu, or
  *  the limit sentence just above its prompt, judged by its own account. */
 function paneLimitOnScreen(pane: ActivePane): boolean {
@@ -12539,10 +12547,12 @@ function switchRestartRound(agentKey: string, req: SwitchRestartRequest): Promis
   }
   return restartAgentPanes(agentKey, {
     limitedAtSwitch,
+    hold: switchPendingHolds,
     skip: (paneId) => (switchRestartStartedAt.get(paneId) ?? -Infinity) >= req.since,
     order: (batch) => orderSwitchRestarts(batch, {
       atLimit: (p) => limitedAtSwitch.has(p.id) || p.usageLimitAt != null,
-      chatBound: (p) => useChannels(backend).bindingFor(p.id) !== null,
+      // Bound to a chat, or with messages waiting: someone is waiting on it.
+      chatBound: (p) => useChannels(backend).bindingFor(p.id) !== null || messaging.queuedCountFor(p.id) > 0,
     }),
   })
 }
@@ -12562,6 +12572,9 @@ async function restartAgentPanes(
     skip?: (paneId: string) => boolean
     /** The order panes restart in. */
     order?: (batch: ActivePane[]) => ActivePane[]
+    /** Held from being planned until its restart settled: its messages wait
+     *  for the new account (switchPendingHolds). */
+    hold?: { add: (paneId: string) => void; release: (paneId: string) => void }
   },
 ): Promise<void> {
   if (opts?.coalesce) return switchRestartCoalescer.request(agentKey, opts.limitedAtSwitch ?? new Map())
@@ -12608,9 +12621,13 @@ async function restartAgentPanes(
         })
         return failure === 'busy' ? { status: 'queued' } : { status: failure ? 'refused' : 'restarted' }
       },
-      settle: (outcome) => pipelineLog(`⟳ account-switch deferred restart ${paneId.slice(0, 8)}: ${outcome.status}`),
+      settle: (outcome) => {
+        opts?.hold?.release(paneId)
+        pipelineLog(`⟳ account-switch deferred restart ${paneId.slice(0, 8)}: ${outcome.status}`)
+      },
     })
   }
+  for (const p of batch) opts?.hold?.add(p.id)
   for (const p of batch.filter((pane) => accountSwitchBusy(pane.id) && !limitDeps.atLimit(pane.id))) deferRestart(p.id)
   batch = batch.filter((pane) => !accountSwitchBusy(pane.id) || limitDeps.atLimit(pane.id))
   if (opts?.order) batch = opts.order(batch)
@@ -12639,13 +12656,17 @@ async function restartAgentPanes(
         deferRestart(id)
         return undefined
       }
-      return restartPaneForAccountSwitch(id, agentKey, {
-        // A pane the limit stopped has no turn left to cut off.
-        running: (paneId) => !limitDeps.atLimit(paneId) && countPanesBusyForRebuild([paneId]) > 0,
-        rebuild: trackSwitchRestart(rebuildPaneViaResume),
-        interrupted: (newPaneId, previousPaneId) => announceSwitchInterrupted(agentKey, newPaneId, previousPaneId),
-        ...limitDeps,
-      })
+      try {
+        return await restartPaneForAccountSwitch(id, agentKey, {
+          // A pane the limit stopped has no turn left to cut off.
+          running: (paneId) => !limitDeps.atLimit(paneId) && countPanesBusyForRebuild([paneId]) > 0,
+          rebuild: trackSwitchRestart(rebuildPaneViaResume),
+          interrupted: (newPaneId, previousPaneId) => announceSwitchInterrupted(agentKey, newPaneId, previousPaneId),
+          ...limitDeps,
+        })
+      } finally {
+        opts?.hold?.release(id)
+      }
     },
     pipelineLog,
     (failed, total) =>

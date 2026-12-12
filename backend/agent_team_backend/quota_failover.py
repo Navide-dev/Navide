@@ -3385,14 +3385,20 @@ class QuotaFailoverService:
         withdrawn and the epoch moves, so a stale proposal cannot commit
         later against the account the user chose."""
         now = self._now()
+        target = to_slot_id or DEFAULT_SLOT_ID
         self._bump_epoch(agent_key)
         for tx in list(self.transactions.values()):
             if tx.agent_key == agent_key and tx.open:
                 self._withdraw(tx, "manual-switch", now)
         for incident in self.incidents.values():
-            if incident.open and incident.agent_key == agent_key and incident.state in (
-                "waiting-safe", "switching", "detected",
-            ):
+            if not incident.open or incident.agent_key != agent_key:
+                continue
+            if incident.outgoing_slot_id != target:
+                # The user moved off the exhausted account: nothing is left
+                # for the incident to do, and left open it would keep
+                # reminding about an account nobody is on (12-12).
+                self._close_incident(incident, "notify-stopped", "manual-switch", now)
+            elif incident.state in ("waiting-safe", "switching", "detected"):
                 incident.state = "notify-stopped"
                 incident.reason = "manual-switch"
                 incident.updated_at = now

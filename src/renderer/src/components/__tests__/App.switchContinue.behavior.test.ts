@@ -17,6 +17,8 @@ import { QUOTA_READING_VETO, detectUsageLimit } from '../../lib/cliUsageLimit'
 import { switchContinueText } from '../../lib/loopFailoverResume'
 import { rekeyChildren } from '../../lib/paneLineage'
 import { accountUsageFor } from '../../composables/useUsage'
+import { useAgentMessaging } from '../../composables/useAgentMessaging'
+import { createSwitchPendingHolds } from '../../lib/switchPendingHolds'
 
 // 12-12 (plan tg_6e9f17, n1): three account switches from a chat within 61 s
 // left the panes stopped at the limit sitting idle. These run the real App
@@ -145,6 +147,8 @@ function switchHarness(opts: {
     orderSwitchRestarts,
     useChannels: () => ({ bindingFor: (id: string) => (opts.bound?.has(id) ? { pane_id: id } : null) }),
     backend: {},
+    messaging: useAgentMessaging(),
+    switchPendingHolds: createSwitchPendingHolds(),
   }
   let round!: (agentKey: string, req: unknown) => Promise<void>
   scope.switchRestartCoalescer = createSwitchRestartCoalescer((agentKey, req) => round(agentKey, req))

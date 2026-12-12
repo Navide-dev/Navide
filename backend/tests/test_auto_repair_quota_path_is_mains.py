@@ -156,12 +156,19 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: like a busy one (_park_busy, asked again by _recommit) instead of cancelling
 #: it ("new-pane-during-prepare"). Detection, ranking, the budget and the swap
 #: are unchanged.
+#: quota_failover was updated deliberately in 0.2.57 (12-12, plan tg_6e9f17;
+#: Navide指揮-approved fix/account-switch-continue-2-0257): on_manual_switch
+#: closes an open incident early with reason "manual-switch" when the user
+#: switches to an account other than the exhausted one (the incident's
+#: outgoing slot) — the end stuck-expired would reach hours later. A manual
+#: switch back onto the exhausted account keeps the old behaviour (open,
+#: notify-stopped). Detection, ranking, the budget and the swap are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "5cb7ae772839b71c0de23581ef94ad0fb2672029fb474a19befaafe02f10f786", frozenset(),
+        "15e06d36eeef23c49963c74badde123b63254d92f3b4681037ab0267e679ce10", frozenset(),
     ),
 }
 
