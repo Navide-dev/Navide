@@ -162,12 +162,18 @@ expanded, relative from the folder its `cd`s lead to, regular files under
 redirect, which the line writes and does not run); a changed file is
 `NOT_APPROVED` until approved again. What a line runs without naming it as a
 file is not bound. Where the line itself shows it — a variable or wildcard,
-`-c`/`-e`/`-m` code for an interpreter or shell, a larger file, a line, a `cd`
-or a prefix such as `env -C` that cannot be followed, no file at all — the
-approval says so with the reason (`unlocked`). Files those scripts import or
-source, a folder's contents, a program found through `PATH` and what a program
-runs by itself (`npm run build` after a locked script) are not covered and are
-only documented, and the files
+`-c`/`-e`/`-m` code for an interpreter or shell, one fed by a pipe, `<<<` or
+`<(…)` (`… | sh`), a `trap` or an `eval`, a larger file, a line, a `cd` or a
+prefix such as `env -C` that cannot be followed, no file at all — the
+approval says so with the reason (`unlocked`), rather once too often than not
+at all. Files those scripts import or source, a folder's contents, a program
+found through `PATH` and what a program runs by itself (`npm run build` after
+a locked script) are not covered and are only documented. Nor is code a tool
+takes in a way of its own (`npm exec -c`, `make --eval`, `git -c` settings
+without a `!` such as `core.pager`, the `e` command of `sed`, a line for
+`ssh`), a function or alias defined in another file, or a pattern that only a
+shell option turns on (zsh's `extendedglob`, bash's `extglob` outside
+parentheses). And the files
 are hashed again just before the line starts, so whoever can write them can
 still swap one in that short window. Between the last look at the folder
 and the start of the line, whoever can write there can still swap the folder or

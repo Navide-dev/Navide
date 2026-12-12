@@ -9,6 +9,11 @@ to the files before the user approves.
 Only files the line names: what a script imports or sources, what a folder
 given as an argument holds, a program found through PATH and what a program
 goes on to run by itself (``npm run build``) are not looked at, nor told of.
+Nor is code that a tool takes in a way of its own (``npm exec -c``, ``make
+--eval``, ``git -c core.pager=…``, ``sed``'s ``e``, a line for ``ssh``), a
+function or an alias another file defines, or a pattern only a shell option
+turns on. Where a line may or may not run something else, it is told of: a
+reason too many costs a look, one too few an unread script.
 """
 
 from __future__ import annotations
@@ -38,14 +43,26 @@ _PROGRAM_MAGIC = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\x
 
 _OPERATORS = "();<>|&"
 _OPERATOR_RE = re.compile(r"&>>|&>|>>|>\||>&|>\(|<\(|<<<|<<|<>|<&|&&|\|\||[;&|()<>]")
-#: The word after one of these is written to, not run.
+#: The word after one of these is written to, or read: no word of the command.
 _WRITES = ("&>>", "&>", ">>", ">|", ">&", ">")
 _READS = ("<", "<<", "<<<", "<>", "<&")
+#: What a redirect may start with: 2>err, {fd}>out.
+_DESCRIPTOR_RE = re.compile(r"(?:^|(?<=[\s();<>|&]))(?:\d+|\{[A-Za-z_]\w*\})$")
 _OPENS = ("(", "<(", ">(")
 
 #: Words in front of a command that leave it the command.
 _KEYWORDS = frozenset(("if", "then", "elif", "else", "while", "until", "do", "{", "!"))
 _WRAPPERS = frozenset(("env", "exec", "nohup", "time", "command", "builtin", "nice", "sudo", "call"))
+#: Others that start the command given to them. And who only shows or looks for
+#: its words, whatever they say.
+_STARTERS = frozenset((
+    "arch", "busybox", "caffeinate", "chroot", "chrt", "coproc", "doas", "ionice", "nocorrect", "noglob", "repeat",
+    "setsid", "stdbuf", "strace", "taskset", "timeout", "gtimeout", "unbuffer", "xargs",
+))
+_SHOWS = frozenset(("echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "which", "type", "man"))
+#: These take a line of shell as a word.
+_TAKES_LINE = frozenset(("eval", "trap", "alias", "watch", "parallel"))
+_CDS = ("cd", "chdir", "pushd", "popd")
 _ASSIGNMENT_RE = re.compile(r"[A-Za-z_]\w*\+?=")
 
 #: The options of a wrapper that take the next word, and those after which the
@@ -65,19 +82,33 @@ _WRAPPER_OPTIONS = {
 #: env -S 'sh x.sh': a line of its own in one word.
 _ENV_LINE_RE = re.compile(r"-[0iv]*S|--s")
 
+_SHELL = r"r?(?:ba|z|da|a|k|mk|fi|c|tc|xon|o|y)?sh[\d.]*|elvish|nu"
+#: These take code by an option, and run none that is piped to them.
+_NO_STDIN = r"npx|bunx|n?vim?|emacs"
+
 #: Who takes code or a module on the line, and the option it comes with, joined
 #: to others or not (python3 -Ec, sh -ce, perl -lane): elsewhere -c, -e and -m
 #: mean something else (git commit -m, grep -c).
 _INTERPRETERS = tuple((re.compile(name, re.I), re.compile(option)) for name, option in (
-    (r"(?:ba|z|da|a|k|mk|fi|c|tc)?sh[\d.]*", r"-[A-Za-z]*c|--command"),
-    (r"(?:python|pypy)[\d.]*w?|py", r"-[bBdEhiIOPqRsSuvVx\d.]*[cm]"),
-    (r"node|nodejs|deno|bun", r"-[ep]|--(?:eval|print)|eval$"),
+    (_SHELL, r"-[A-Za-z]*[csC]|--(?:init-)?command"),
+    (r"(?:i?python|pypy)[\d.]*w?|py", r"-[bBdEhiIOPqRsSuvVx\d.]*[cm]"),
+    (r"node|nodejs|deno|bun|tsx|ts-node", r"-[ep]|--(?:eval|print)|eval$"),
     (r"perl[\d.]*", r"-(?![MmICDFx])[0-9A-Za-z]*[eE]"),
     (r"ruby[\d.]*", r"-(?![rICEKFWx])[0-9A-Za-z]*e"),
     (r"php[\d.]*", r"-[rRBE]|--(?:run|process-)"),
-    (r"lua[\d.]*|osascript|rscript|julia|elixir|groovy|scala|swift|clojure|clj|bb", r"-[eE]|--(?:eval|expr)"),
+    (r"expect", r"-c"),
+    (r"lua[\d.]*|osascript|rscript|r|julia|elixir|groovy|scala|swift|clojure|clj|bb", r"-[eE]|--(?:eval|expr)"),
     (r"powershell|pwsh", r"(?i:[-/](?:c|com[a-z]*|cwa|e|ec|enc[a-z]*)$)"),
+    (_NO_STDIN, r"-c|--(?:call|cmd|eval|execute)|-eval|\+."),
 ))
+#: Options that take no next word, where what follows one often has a -c.
+_ALONE = ("-y", "--yes")
+#: In place of a script: what is read from a pipe, what xargs or find fills in.
+_FROM_ELSEWHERE_RE = re.compile(r"-|\{\}|/dev/(?:stdin|fd/\d+)|/proc/.*/fd/\d+")
+_ASKS_VERSION_RE = re.compile(r"--version|--help|-V+|-[hv]")
+_AWK_RE = re.compile(r"[gmn]?awk|original-awk")
+#: awk starts a command from its program; || is an or.
+_AWK_RUNS_RE = re.compile(r"system\s*\(|(?<!\|)\|(?!\|)")
 #: These hand a line to a shell, whatever stands before it (su root -c …).
 _HANDS_OVER_RE = re.compile(r"su|runuser|script|flock")
 _HANDED_RE = re.compile(r"-[A-Za-z]*c$|--(?:session-)?command")
@@ -107,6 +138,11 @@ def _expands(command: str) -> bool:
             if end < 0:
                 return False  # unsplit says so
             i = end
+        elif not quoted and (
+            (c == "~" and re.match(r"~[-+\d]", command[i:i + 2]) and (i == 0 or command[i - 1] in " \t=:" + _OPERATORS))
+            or (c == "<" and re.match(r"<\d*-\d*>", command[i:]))
+        ):
+            return True  # ~+, the folder the shell is in; <1-9>, zsh's
         elif c == "`" or (c == "$" and after and not after.isspace() and not (quoted and after == '"')):
             return True
         elif not quoted and (
@@ -120,9 +156,13 @@ def _expands(command: str) -> bool:
 def _shield(command: str) -> tuple[str, dict[int, str]]:
     """The line with each quoted or escaped operator replaced by a character
     it does not hold, and how to put them back (str.translate). shlex takes the
-    quotes off, after which an operator in them looks like a real one."""
-    free = (chr(c) for c in range(0xE000, 0xF900) if chr(c) not in command)
-    stand_in = {c: next(free) for c in _OPERATORS}
+    quotes off, after which an operator in them looks like a real one. The
+    descriptor in front of a redirect, 2>err, is left out: past here it would
+    look like a word. Raises ValueError when the line holds every character."""
+    free = [chr(c) for c in range(0xE000, 0xF900) if chr(c) not in command]
+    if len(free) < len(_OPERATORS):
+        raise ValueError("no character left to stand in for an operator")
+    stand_in = dict(zip(_OPERATORS, free))
     windows = _windows()
     out, quote, i = [], "", 0
     while i < len(command):
@@ -136,6 +176,10 @@ def _shield(command: str) -> tuple[str, dict[int, str]]:
             c = stand_in.get(c, c)
         elif c == '"' or (c == "'" and not windows):
             quote = c
+        elif c in "<>":
+            fd = _DESCRIPTOR_RE.search("".join(out[-64:]))
+            if fd and fd[0] and (len(fd[0]) < 64 or len(out) == 64):
+                del out[-len(fd[0]) :]
         out.append(c)
         i += 1
     return "".join(out), {ord(to): c for c, to in stand_in.items()}
@@ -160,7 +204,8 @@ def _split(command: str) -> tuple[list[str], dict[int, str]]:
 def _base(word: str) -> str:
     """The name of the program a word starts: 'env' for /usr/bin/env."""
     name = re.split(r"[/\\]", word)[-1]
-    return name[:-4] if name.lower().endswith(".exe") else name
+    name = name[:-4] if name.lower().endswith(".exe") else name
+    return name[1:] if name.startswith("=") else name  # zsh's =python3
 
 
 def _wrapper_option(wrapper: str, word: str) -> tuple[bool, bool]:
@@ -181,6 +226,22 @@ def _wrapper_option(wrapper: str, word: str) -> tuple[bool, bool]:
     return False, False
 
 
+def _moves(words: list[str]) -> bool:
+    """Whether one of the words starts the next in another folder, behind one
+    that starts it: timeout 5 env -C sub sh x.sh."""
+    for at, word in enumerate(words):
+        wrapper = _base(word)
+        if wrapper == "chroot" or wrapper in _CDS:
+            return True
+        at += 1
+        while wrapper in _WRAPPER_OPTIONS and at < len(words) and words[at].startswith("-"):
+            moves, takes_next = _wrapper_option(wrapper, words[at])
+            if moves:
+                return True
+            at += 1 + takes_next
+    return False
+
+
 def _given_code(words: list[str]) -> bool:
     """Whether code or a module to run is given on the line: to the command or
     to one it starts (timeout 5 python3 -c …). Not what comes after a script:
@@ -190,15 +251,22 @@ def _given_code(words: list[str]) -> bool:
         name = _base(word)
         if _HANDS_OVER_RE.fullmatch(name) and any(_HANDED_RE.match(w) for w in words[at + 1 :]):
             return True
+        if name == "git" and any(a == "-c" and "!" in b for a, b in zip(words[at + 1 :], words[at + 2 :])):
+            return True  # an alias that is a line of shell
+        if _AWK_RE.fullmatch(name) and any(
+            _AWK_RUNS_RE.search(w) for before, w in zip(words[at:], words[at + 1 :])
+            if before not in ("-F", "-v") and not w.startswith("-F")
+        ):
+            return True
         option = next((o for n, o in _INTERPRETERS if n.fullmatch(name)), None)
         after_option = False
         for given in words[at + 1 :] if option else ():
-            if option.match(given):
+            if option.match(given) or _FROM_ELSEWHERE_RE.fullmatch(given):
                 return True
             is_option = given.startswith(("-", "+"))
             if not is_option and not after_option:
                 break
-            after_option = is_option
+            after_option = is_option and given not in _ALONE
     return False
 
 
@@ -218,25 +286,35 @@ class _Reader:
 
     def follow(self, command: str) -> None:
         words: list[str] = []
-        target = False
+        read: list[bool] = []
+        redirect = ""
         tokens, back = _split(command)
         for token in tokens:
             if not token or token.strip(_OPERATORS):
-                if not target:
-                    words.append(token.translate(back))
-                target = False
+                word = token.translate(back)
+                if not redirect:
+                    words.append(word)
+                elif redirect in _READS:
+                    self.word(word, runs=False)
+                    read.append(redirect in ("<", "<>") and not word.startswith("/dev/"))
+                redirect = ""
                 continue
             for op in _OPERATOR_RE.findall(token):
-                target = op in _WRITES
-                if op in _WRITES or op in _READS:
+                redirect = op if op in _WRITES or op in _READS else ""
+                if redirect:
                     continue
-                self.segment(words, op)
-                words = []
-        self.segment(words, "")
+                if op == "(" and not token.startswith("()") and not _windows() and not all(
+                    w in _KEYWORDS or _base(w) in _WRAPPERS or _ASSIGNMENT_RE.match(w) for w in words
+                ):
+                    self.why.add("expands")  # zsh: sh x(1|2).sh, x.sh(.)
+                self.segment(words, op, read)
+                words, read = [], []
+        self.segment(words, "", read)
 
-    def segment(self, words: list[str], after: str) -> None:
+    def segment(self, words: list[str], after: str, read: list[bool]) -> None:
         if words:
-            is_cd = self.command(words, after)
+            # Only from files: zsh reads a pipe or a <<< next to one too.
+            is_cd = self.command(words, after, bool(read) and all(read) and self.before != "|")
             self.certain = self.certain and is_cd
         if after in (";", *_OPENS) or (after == "&" and _windows()):
             self.certain = True
@@ -248,9 +326,10 @@ class _Reader:
             self.folders = self.outer.pop()
         self.before = after
 
-    def command(self, words: list[str], after: str) -> bool:
-        """One command of the line; whether it was a ``cd``."""
-        at, keyword, moved = 0, False, False
+    def command(self, words: list[str], after: str, reads: bool) -> bool:
+        """One command of the line, ``reads`` if from a file; whether it was a
+        ``cd``."""
+        at, keyword, moved, asks = 0, False, False, False
         wrapper = ""
         while at < len(words):
             word = words[at]
@@ -263,19 +342,27 @@ class _Reader:
                 moved = moved or moves
                 if wrapper == "env" and _ENV_LINE_RE.match(word):
                     self.why.add("inline")
+                asks = asks or (wrapper == "command" and "v" in word.lower())
                 at += takes_next
             elif not _ASSIGNMENT_RE.match(word):
                 break
             at += 1
         name = re.split(r"[/\\]", words[at])[-1] if at < len(words) else ""
-        if (name.lower() if _windows() else name) in ("cd", "chdir", "pushd", "popd"):
+        if (name.lower() if _windows() else name) in _CDS:
             self.change(name.lower(), words[at + 1 :], keyword, after)
             return True
-        if name == "eval" or _given_code(words[at:]):
+        rest = words[at + 1 :]
+        if (
+            _given_code(words[at:])
+            or (name in _TAKES_LINE and rest[:1] not in ([], ["-"], [""]))
+            or (not asks and not reads and self.waits(words[at:]))
+        ):
             self.why.add("inline")
         here = self.folders
-        if moved or name == "chroot":
+        behind = name not in _SHOWS and _moves(rest)
+        if moved or behind or name == "chroot":
             self.why.add("folder")
+        if moved or (behind and name in _STARTERS and not any(_base(w) in _CDS for w in rest)) or name == "chroot":
             self.folders = []  # a relative name is not of this folder
         for i, word in enumerate(words):
             self.word(word, runs=i <= at)
@@ -284,10 +371,33 @@ class _Reader:
         self.folders = here
         return False
 
+    def waits(self, words: list[str]) -> bool:
+        """Whether this is a shell or an interpreter given no script, which
+        runs what it is fed: by a pipe, <<<, <(…), from around it ((sh) <<<
+        …). Behind one of _STARTERS too: it may come from there (xargs sh)."""
+        for at, word in enumerate(words):
+            name, given = _base(word), words[at + 1 :]
+            if name in (".", "source") and not at and (not given or _FROM_ELSEWHERE_RE.fullmatch(given[0])):
+                return True
+            if any(n.fullmatch(name) for n, _ in _INTERPRETERS) and not re.fullmatch(_NO_STDIN, name, re.I):
+                shell = re.fullmatch(_SHELL, name) is not None
+                if any(w in ("--version", "--help") or (not shell and _ASKS_VERSION_RE.fullmatch(w)) for w in given):
+                    return False
+                # After an option it may be the option's (bash -o pipefail).
+                return not any(
+                    not w.startswith(("-", "+")) and (not before.startswith("-") or before in _ALONE or self.there(w))
+                    for before, w in zip([""] + given, given)
+                )
+            if _base(words[0]) not in _STARTERS:
+                return False
+        return False
+
+    def there(self, name: str) -> bool:
+        path = os.path.expanduser(name)
+        return "\0" not in path and any(os.path.exists(os.path.join(f, path)) for f in self.folders or ["/"])
+
     def change(self, name: str, words: list[str], keyword: bool, after: str) -> None:
         to = [w for w in words if not (w == "--" or re.fullmatch(r"-[LPqsn]+", w) or (_windows() and w.lower() == "/d"))]
-        if len(to) > 1:  # cd sub 2>/dev/null: the 2 is the redirect's
-            to = [w for w in to if not w.isdigit()]
         found: list[str] = []
         if name != "popd" and len(to) <= 1 and to != ["-"] and (to or name != "pushd"):
             there = os.path.expanduser(to[0] if to else "~")

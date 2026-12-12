@@ -40,7 +40,7 @@ def _locked(command: str, ws: str) -> tuple[list[str], list[str]]:
     ("python3 qc.py||exit 1", ["qc.py"]),
     ("python3 qc.py|tee log", ["qc.py"]),
     ("(python3 qc.py)", ["qc.py"]),
-    ("sh <(python3 qc.py)", ["qc.py"]),
+    ("cat <(python3 qc.py)", ["qc.py"]),
     ("python3 <qc.py", ["qc.py"]),
     ("true;sh sub/y.py&wait", ["sub/y.py"]),
     ("python3 'qc.py'", ["qc.py"]),
@@ -153,6 +153,92 @@ def test_a_prefix_that_changes_the_folder_locks_no_file_of_this_one(ws, command,
 ])
 def test_a_prefix_that_stays_in_the_folder_is_no_reason(ws, command) -> None:
     assert _locked(command, ws) == (["qc.py"], [])
+
+
+@posix
+@pytest.mark.parametrize("command", [
+    # A redirect stands anywhere in a command, and is none of its words.
+    "sh qc.py; sh 2>/dev/null -c 'sh evil.sh'", "sh qc.py; sh </dev/null -c 'sh evil.sh'", "sh qc.py; sh &>/dev/null -c 'sh evil.sh'",
+    "python3 2>/dev/null -m pytest qc.py", "python3 2>/dev/null 3<data.txt -c x qc.py", "2>/dev/null python3 -c x qc.py",
+    "sh {fd}>out -c 'sh evil.sh' qc.py", "sh 2>&1 -c x qc.py", "sh 2>&- -c x qc.py",
+    # Fed to a shell or an interpreter that is given no script.
+    "sh qc.py; sh <<< 'sh evil.sh'", "sh qc.py; echo 'sh evil.sh' | sh", "sh qc.py; echo 'sh evil.sh' | sudo -n bash -x",
+    "echo x | python3 - qc.py", "echo x | sh -s qc.py", "echo x | sh /dev/stdin qc.py", "sh qc.py; echo x | (cd sub; sh)",
+    "sh <(python3 qc.py)", ". <(python3 qc.py)", "sh qc.py; echo evil.sh | xargs sh", "sh qc.py; (sh) <<< 'sh evil.sh'",
+    "find . -exec sh {} \\; ; sh qc.py", "sh qc.py; ls | xargs -I{} sh {}", "sh qc.py; echo x | bash -o pipefail",
+    "sh qc.py; sh < <(echo x)", "sh qc.py; echo x | { sh; }", "sh qc.py; sh < /dev/stdin", "sh qc.py; . /dev/stdin <<< 'sh evil.sh'",
+    # zsh reads both.
+    "sh qc.py; sh < data.txt <<< 'sh evil.sh'", "sh qc.py; echo 'sh evil.sh' | sh < data.txt",
+    "sh qc.py; trap 'sh evil.sh' EXIT", "sh qc.py; watch 'sh evil.sh'", "sh qc.py; alias x='sh evil.sh'",
+    "rbash -c x qc.py", "ipython -c x qc.py", "expect -c x qc.py", "npx -c x qc.py", "npx -y -c x qc.py", "fish -C x qc.py", "=python3 -c x qc.py",
+    "gawk 'BEGIN{system(\"sh evil.sh\")}' qc.py", "awk '{print | \"sh\"}' qc.py", "mawk '{\"sh evil.sh\" | getline}' qc.py",
+    "git -c alias.x='!sh evil.sh' x qc.py",
+])
+def test_code_that_comes_another_way_says_so(ws, command) -> None:
+    files, why = _locked(command, ws)
+    assert "qc.py" in files and "inline" in why, (files, why)
+
+
+@posix
+@pytest.mark.parametrize(("command", "names"), [
+    ("cat data.txt | python3 qc.py", ["data.txt", "qc.py"]), ("cat data.txt | python3 -u qc.py x", ["data.txt", "qc.py"]),
+    ("cat data.txt | grep python3 | sort; sh qc.py", ["data.txt", "qc.py"]), ("sh -x qc.py | tee out", ["qc.py"]),
+    ("bash -o pipefail qc.py | cat", ["qc.py"]), ("python3 -W ignore qc.py | cat", ["qc.py"]),
+    ("command -v node && sh qc.py", ["qc.py"]), ("node --version; python3 -V; bash --version; sh qc.py", ["qc.py"]),
+    ("which sh python3; grep env -C 3 data.txt", ["data.txt"]), ("git add sh qc.py; ls node", ["qc.py"]),
+    ("if (sh qc.py); then x=(a b); fi", ["qc.py"]), ("time (sh qc.py)", ["qc.py"]), ("awk '$1 || $2' data.txt", ["data.txt"]),
+    ("trap - EXIT; sh qc.py", ["qc.py"]), ("npx eslint -c qc.py", ["qc.py"]), ("npx -y eslint -c qc.py", ["qc.py"]),
+    ("git -c color.ui=never diff qc.py", ["qc.py"]), ("awk -F '|' '{print $1}' data.txt", ["data.txt"]),
+    ("python3 < qc.py", ["qc.py"]), ("python3 qc.py 2 < data.txt", ["data.txt", "qc.py"]), ("echo cd env -C; sh qc.py", ["qc.py"]),
+    # A number is a descriptor only where it touches the redirect.
+    ("cd 2 >out && sh only.sh", ["2/only.sh"]), ("sh qc.py 3<data.txt 2>err", ["data.txt", "qc.py"]),
+])
+def test_what_only_looks_like_it_is_no_reason(ws, command, names) -> None:
+    os.mkdir(os.path.join(ws, "2"))
+    with open(os.path.join(ws, "2/only.sh"), "w") as fh:
+        fh.write("# x\n")
+    assert _locked(command, ws) == (names, [])
+
+
+@posix
+@pytest.mark.parametrize(("command", "names", "why"), [
+    ("2>/dev/null cd sub && sh y.py", ["sub/y.py"], []),
+    (">out cd sub && sh y.py", ["sub/y.py"], []),
+    ("cd 2>/dev/null sub && sh y.py", ["sub/y.py"], []),
+    # zsh goes there, another shell does not.
+    ("noglob cd sub; sh qc.py", ["qc.py"], ["folder"]),
+    ("env 2>/dev/null -C sub sh qc.py", [], ["folder"]),
+    ("timeout 5 env -C sub sh qc.py", [], ["folder"]),
+    ("caffeinate env -C sub sh qc.py", [], ["folder"]),
+    ("xargs sudo -D sub sh qc.py <data.txt", ["data.txt"], ["folder"]),
+    ("timeout 5 chroot sub sh qc.py", [], ["folder"]),
+    ("repeat 1 cd sub; sh qc.py", ["qc.py"], ["folder"]),
+    ("env -i A=b timeout 5 sudo -n -D sub sh qc.py", [], ["folder"]),
+    ("timeout 5 sudo -u root sh qc.py -D", ["qc.py"], []),
+    # An argument, as far as one can tell: what is here stays locked.
+    ("sh qc.py cd", ["qc.py"], ["folder"]),
+    # The redirect is the outer shell's: of this folder.
+    ("env -C sub sh y.py <qc.py", ["qc.py"], ["folder"]),
+])
+def test_a_folder_changed_behind_something_is_followed_or_told(ws, command, names, why) -> None:
+    assert _locked(command, ws) == (names, why)
+
+
+@posix
+@pytest.mark.parametrize("command", ["sh qc.py; sh ~+/evil.sh", "sh qc.py; sh ~-/evil.sh", "sh qc.py; sh evi(l|m).sh", "sh qc.py; sh evil.sh(.)", "sh qc.py; sh (evil|x).sh", "sh qc.py; sh evil<1-3>.sh"])
+def test_what_only_some_shells_expand_is_told_too(ws, command) -> None:
+    files, why = _locked(command, ws)
+    assert files == ["qc.py"] and "expands" in why
+
+
+@posix
+def test_a_function_and_a_home_folder_are_no_expansion(ws) -> None:
+    assert _locked("f() { sh qc.py; }; f; sh ~/h.py", ws) == (["home/h.py", "qc.py"], [])
+
+
+@posix
+def test_a_line_with_no_character_left_to_stand_in_is_unsplit(ws) -> None:
+    assert _locked("sh qc.py " + "".join(map(chr, range(0xE000, 0xF900))), ws) == ([], ["unsplit"])
 
 
 @posix
