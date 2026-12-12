@@ -74,7 +74,8 @@ async def test_a_host_without_plans_storage_is_reported(gate, host, monkeypatch)
     out = await plan_tools.plan_set_pinned(rel_path=PLAN, pinned=True, ctx=None, user_instruction=_receipt())
     assert out["ok"] is False and out["error"] == "Plans storage is unavailable"
     assert out["error_code"] == "ACTION_FAILED"
-    assert change_gate.audit().recent() == []
+    # Recorded as failed: every outcome is on record, not only a change.
+    assert [row["status"] for row in change_gate.audit().recent()] == ["failed"]
 
 
 def test_the_first_docstring_line_is_a_full_sentence() -> None:

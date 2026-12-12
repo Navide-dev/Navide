@@ -329,7 +329,8 @@ async def test_an_asked_change_the_user_turns_down_changes_nothing(gate, links) 
     await change_gate.decide(out["request_id"], False)
     status = await mcp._change_tools.change_request_status(out["request_id"], None)
     assert status["ok"] and status["status"] == "rejected"
-    assert _revoked(links) == [] and change_gate.audit().recent() == []
+    assert _revoked(links) == []
+    assert [row["status"] for row in change_gate.audit().recent()] == ["rejected"] * 3
 
 
 async def test_an_external_caller_is_always_asked(gate, links, monkeypatch: pytest.MonkeyPatch) -> None:

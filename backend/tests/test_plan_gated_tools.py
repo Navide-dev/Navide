@@ -73,7 +73,7 @@ async def test_a_plugin_without_the_method_asks_for_an_update(gate, plugin, monk
     with pytest.raises(FsError) as raised:
         await plan_tools.plan_delete(rel_path=PLAN, ctx=None, user_instruction=_receipt())
     assert raised.value.code == "PLUGIN_UPDATE_REQUIRED"
-    assert change_gate.audit().recent() == []
+    assert [row["status"] for row in change_gate.audit().recent()] == ["failed"]
 
 
 @pytest.mark.parametrize("new_name", ["Beta.html", "beta.html", "beta_12345.html", "../x_1a2b3c.html", ""])
