@@ -1513,6 +1513,15 @@ async def _session_archive_loop() -> None:
 
 
 @app.on_event("shutdown")
+async def _end_pipeline_commands() -> None:
+    """First: each pipeline command is a session of its own and outlives the
+    backend. They end while the steps below run; _stop_log_watcher waits."""
+    from . import pipeline_command
+
+    pipeline_command.begin_shutdown()
+
+
+@app.on_event("shutdown")
 async def _drain_broadcasts() -> None:
     """Broadcasts still in flight get a moment to finish, then are cancelled."""
     await drain_broadcasts()
@@ -3751,6 +3760,7 @@ async def _start_log_watcher() -> None:
     # Pipeline commands a backend before this one was killed while running.
     from . import pipeline_command
 
+    pipeline_command.open_up()
     try:
         await asyncio.to_thread(pipeline_command.end_orphans)
     except Exception as err:  # noqa: BLE001
@@ -4074,6 +4084,14 @@ async def _stop_log_watcher() -> None:
             trust_store.flush_seen_messages()
         except Exception as err:  # noqa: BLE001
             log.warning("delivered-message ledger shutdown flush failed: %s", err)
+        # Told to end in _end_pipeline_commands. Here, so no step that raises
+        # skips it, and before the databases close.
+        try:
+            from . import pipeline_command
+
+            await pipeline_command.shutdown()
+        except Exception as err:  # noqa: BLE001
+            log.warning("pipeline commands could not be ended at shutdown: %s", err)
     await mcp_manager.shutdown()
     log.info("shutdown: MCP clients stopped")
     try:

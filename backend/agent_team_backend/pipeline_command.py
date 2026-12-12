@@ -324,6 +324,48 @@ def abort_running(workspace: str) -> int:
     return len(tasks)
 
 
+#: The backend is stopping: no command starts any more.
+_closing = False
+#: How long shutdown waits for what it ended; what is left by then is on
+#: record for the next start (end_orphans).
+SHUTDOWN_WAIT_S = 2.0
+
+
+def open_up() -> None:
+    """At startup: commands may run (a stop in this process is over)."""
+    global _closing
+    _closing = False
+
+
+def begin_shutdown() -> None:
+    """End every command in flight, whatever run or window it is of: each is a
+    session of its own and would outlive the backend. Does not wait."""
+    global _closing
+    _closing = True
+    loop = asyncio.get_running_loop()
+    for task in list(_in_flight):
+        if task.get_loop() is loop and not task.done() and not task.cancelling():
+            task.cancel()
+
+
+async def shutdown() -> None:
+    """begin_shutdown, then wait until they are gone (SHUTDOWN_WAIT_S at most)."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + SHUTDOWN_WAIT_S
+    while True:
+        begin_shutdown()
+        left = [task for task in _in_flight if task.get_loop() is loop and not task.done()]
+        remaining = deadline - loop.time()
+        if not left:
+            break
+        if remaining <= 0:
+            log.warning("pipeline commands: %d still ending at shutdown", len(left))
+            break
+        await asyncio.wait(left, timeout=remaining)
+    _jobs.clear()
+    _outcomes.clear()
+
+
 # ── What a backend that went down left running ──────────────────────────────
 
 _groups_lock = threading.Lock()
@@ -648,6 +690,8 @@ async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -
     held: dict[str, Any] = {}
 
     async def run_or_take() -> dict[str, Any]:
+        if _closing:
+            raise Refused("ABORTED", "Navide is stopping")
         job = await run_in_db_thread(_job_key, workspace, node_id) if node_id else None
         inner = None if job is None else _jobs.get(job) or _outcomes.pop(job, None)
         if inner is None:
