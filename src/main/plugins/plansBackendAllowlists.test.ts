@@ -136,12 +136,16 @@ describe('the Plans package manifest (tests/fixtures/navide-plans, a copy of the
   it('is accepted with its plan_* agent tools, and its agent methods come from them', () => {
     const parsed = parseInstalledManifest(JSON.parse(readFileSync('tests/fixtures/navide-plans/manifest.json', 'utf8')))
     const lists = plansBackendAllowlists(parsed as PluginManifestV2)
-    expect(lists.methods).toEqual([...PLANS_BACKEND_METHODS])
+    // 1.4.0 adds the todo edit and delete methods; the legacy table stays as it was.
+    expect(lists.methods).toEqual([...PLANS_BACKEND_METHODS, 'plans.todo_edit', 'plans.todo_delete'])
     expect(lists.events).toEqual([...PLANS_BACKEND_EVENTS])
+    // 0.2.58: the plan management tools run through the core's change gate
+    // before they reach these methods, deletion included.
     expect(lists.agentMethods).toEqual([
       'plans.list', 'plans.read', 'plans.create', 'plans.update_stage', 'plans.update_todo',
       'plans.add_note', 'plans.add_todo', 'plans.set_block', 'plans.remove_block', 'plans.check_blocks',
+      'plans.delete', 'plans.update_archive', 'plans.rename', 'plans.review_note_edit',
+      'plans.review_note_delete', 'plans.todo_edit', 'plans.todo_delete',
     ])
-    expect(lists.agentMethods).not.toContain('plans.delete')
   })
 })
