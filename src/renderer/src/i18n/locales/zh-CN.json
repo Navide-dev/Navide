@@ -14080,7 +14080,8 @@
       "update-prompt": "更新提示",
       "trust-folder": "信任文件夹提示",
       "hung-busy": "很久没有输出",
-      "quota": "额度用完，等重置"
+      "quota": "额度用完，等重置",
+      "resume-menu": "停在菜单等回答"
     },
     "fail": {
       "no-conversation": "找不到原来的对话",

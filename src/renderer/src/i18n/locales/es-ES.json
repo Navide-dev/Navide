@@ -14080,7 +14080,8 @@
       "update-prompt": "Aviso de actualización",
       "trust-folder": "Aviso de confianza en la carpeta",
       "hung-busy": "Sin salida desde hace mucho",
-      "quota": "Sin uso disponible, esperando el reinicio"
+      "quota": "Sin uso disponible, esperando el reinicio",
+      "resume-menu": "Detenido en un menú, esperando respuesta"
     },
     "fail": {
       "no-conversation": "No se encontró la conversación original",

@@ -14080,7 +14080,8 @@
       "update-prompt": "Thông báo cập nhật",
       "trust-folder": "Hỏi tin cậy thư mục",
       "hung-busy": "Lâu không có đầu ra",
-      "quota": "Hết hạn mức, chờ đặt lại"
+      "quota": "Hết hạn mức, chờ đặt lại",
+      "resume-menu": "Dừng ở menu, chờ trả lời"
     },
     "fail": {
       "no-conversation": "Không tìm thấy cuộc trò chuyện ban đầu",

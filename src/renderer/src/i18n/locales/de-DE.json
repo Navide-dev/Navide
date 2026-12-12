@@ -14080,7 +14080,8 @@
       "update-prompt": "Update-Hinweis",
       "trust-folder": "Ordner-Vertrauensabfrage",
       "hung-busy": "Lange keine Ausgabe",
-      "quota": "Kontingent aufgebraucht, warte auf Zurücksetzung"
+      "quota": "Kontingent aufgebraucht, warte auf Zurücksetzung",
+      "resume-menu": "Wartet im Menü auf eine Antwort"
     },
     "fail": {
       "no-conversation": "Die ursprüngliche Unterhaltung wurde nicht gefunden",

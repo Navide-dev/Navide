@@ -14080,7 +14080,8 @@
       "update-prompt": "更新の案内",
       "trust-folder": "フォルダ信頼の確認",
       "hung-busy": "長時間出力なし",
-      "quota": "使用量切れ、リセット待ち"
+      "quota": "使用量切れ、リセット待ち",
+      "resume-menu": "メニューで回答待ち"
     },
     "fail": {
       "no-conversation": "元の会話が見つかりません",

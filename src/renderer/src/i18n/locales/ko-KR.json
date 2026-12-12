@@ -14080,7 +14080,8 @@
       "update-prompt": "업데이트 안내",
       "trust-folder": "폴더 신뢰 확인",
       "hung-busy": "오랫동안 출력 없음",
-      "quota": "사용량 소진, 초기화 대기"
+      "quota": "사용량 소진, 초기화 대기",
+      "resume-menu": "메뉴에서 응답 대기 중"
     },
     "fail": {
       "no-conversation": "원래 대화를 찾을 수 없습니다",
