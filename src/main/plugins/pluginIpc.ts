@@ -113,7 +113,7 @@ import type {
   PluginPackageRestartTransaction,
 } from './frontendPluginManager'
 import { BUILTIN_PLUGIN_NAMES, isReservedPluginId } from './frontendPluginManager'
-import { answerPluginAgentAction, type PluginAgentActionNotice, type PluginAgentRequester } from './pluginAgentAction'
+import { agentInitiatorFor, answerPluginAgentAction, type PluginAgentActionNotice, type PluginAgentRequester } from './pluginAgentAction'
 import { refreshBundledOfficialPlugins, type BundledRefreshOutcome } from './bundledOfficialRefresh'
 import type { ContributionIcon } from './pluginContributionIcon'
 import type { BackendCallConcurrency, BackendResourceUsage } from './pluginBackendHost'
@@ -5963,7 +5963,8 @@ export function registerPluginIpc(
         const current = await manager.readPluginSettings(pluginId)
         return current && current.settings.some((setting) => setting.key === key) ? current.values[key] : undefined
       },
-      writeSetting: (pluginId, key, value) => manager.writePluginSetting(pluginId, key, value),
+      writeSetting: (pluginId, key, value, requester) =>
+        manager.writePluginSetting(pluginId, key, value, agentInitiatorFor(requester)),
       setPlanPinned: options.setPlanPinned,
       isDisabled: (pluginId) => disabledPlugins.has(pluginId),
       disableSource: (pluginId) => disableSources.get(pluginId),

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { answerPluginAgentAction, parsePluginAgentActionRequest, type PluginAgentActionDeps } from './pluginAgentAction'
+import { agentInitiatorFor, answerPluginAgentAction, parsePluginAgentActionRequest, type PluginAgentActionDeps } from './pluginAgentAction'
+import { isAuthenticatedInitiator } from './pluginCapabilityBroker'
 
 const requester = { paneId: 'p-41', paneName: 'dev', workspace: '/Users/me/project', callerKind: 'pane' as const }
 const request = { request_id: 'pa:1', action: 'disable', plugin_id: 'nerdtechnic.devmap', requester }
@@ -300,7 +301,9 @@ describe('plugins_settings_set: one declared setting (0.2.58)', () => {
     await expect(answerPluginAgentAction(setting, d)).resolves.toEqual({
       ok: true, setting: true, pluginId: 'nerdtechnic.devmap', key: 'autosave', before: false, value: true,
     })
-    expect(d.writeSetting).toHaveBeenCalledWith('nerdtechnic.devmap', 'autosave', true)
+    // Written on the agent's behalf: the requester goes with it, so the
+    // storage write is attributed to that pane, not to the user.
+    expect(d.writeSetting).toHaveBeenCalledWith('nerdtechnic.devmap', 'autosave', true, requester)
     expect(values.autosave).toBe(true)
     expect(d.setDisabled).not.toHaveBeenCalled()
     expect(d.notify).not.toHaveBeenCalled()
@@ -327,7 +330,22 @@ describe('plugins_settings_set: one declared setting (0.2.58)', () => {
     await expect(answerPluginAgentAction({ ...setting, plugin_id: 'navide.plans' }, d)).resolves.toMatchObject({
       ok: true, setting: true, pluginId: 'navide.plans',
     })
-    expect(d.writeSetting).toHaveBeenCalledWith('navide.plans', 'autosave', true)
+    expect(d.writeSetting).toHaveBeenCalledWith('navide.plans', 'autosave', true, requester)
+  })
+
+  it('attributes the write to the pane that asked, or to an outside client', () => {
+    const pane = agentInitiatorFor(requester)
+    expect(isAuthenticatedInitiator(pane)).toBe(true)
+    expect(pane).toMatchObject({
+      kind: 'agent', source: 'mcp', pane: 'dev',
+      caller: { kind: 'pane', paneId: 'p-41', workspace: '/Users/me/project', verifiedTo: 'pane' },
+    })
+    const outside = agentInitiatorFor({ paneId: null, paneName: null, workspace: null, callerKind: 'external' })
+    expect(isAuthenticatedInitiator(outside)).toBe(true)
+    expect(outside).toMatchObject({
+      kind: 'agent', caller: { kind: 'external', paneId: null, workspace: null, verifiedTo: 'caller-kind' },
+    })
+    expect(outside).not.toHaveProperty('pane')
   })
 })
 

@@ -7,6 +7,8 @@ import type { DisclosureDiff } from '../../shared/pluginDisclosure'
 import type { PluginSource } from '../../shared/pluginSource'
 import type { DisableSource } from './pluginDisableSource'
 import { compareSemver, isValidManifestV2PluginId } from './pluginManifestV2'
+import { randomUUID } from 'node:crypto'
+import type { AgentInitiatorCaller, AuthenticatedInitiator } from './pluginCapabilityBroker'
 
 /** Who asked, as the backend resolved it from the MCP credential. */
 export type PluginAgentRequester = PluginApprovalRequest['requester']
@@ -89,13 +91,29 @@ export interface PluginAgentActionDeps {
   readSetting?(pluginId: string, key: string): Promise<boolean | string | number | undefined>
   /** plugins_settings_set: the same write as the user's settings form;
    *  false for a value the declaration does not allow. */
-  writeSetting?(pluginId: string, key: string, value: unknown): Promise<boolean>
+  writeSetting?(pluginId: string, key: string, value: unknown, requester: PluginAgentRequester): Promise<boolean>
   /** plan_set_pinned: pin or unpin one plan of a workspace in the Plans
    *  storage; null while that storage is unavailable. */
   setPlanPinned?(workspacePath: string, relPath: string, pinned: boolean): Promise<{ before: string[]; after: string[] } | null>
 }
 
 const REQUESTER_KEYS = ['paneId', 'paneName', 'workspace', 'callerKind']
+
+/** The agent a write on a requester's behalf is attributed to: the pane the
+ *  core MCP server resolved from its credential, or an outside client. */
+export function agentInitiatorFor(requester: PluginAgentRequester): AuthenticatedInitiator {
+  const pane = requester.callerKind === 'pane' && requester.paneId
+  const caller: AgentInitiatorCaller = pane
+    ? { kind: 'pane', paneId: requester.paneId, workspace: requester.workspace || null, verifiedTo: 'pane' }
+    : { kind: requester.callerKind === 'host' ? 'host' : 'external', paneId: null, workspace: null, verifiedTo: 'caller-kind' }
+  return Object.freeze({
+    kind: 'agent',
+    source: 'mcp',
+    id: randomUUID(),
+    caller,
+    ...(pane && requester.paneName ? { pane: requester.paneName } : {}),
+  })
+}
 
 function nullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string'
@@ -225,6 +243,7 @@ async function answerAgentSetting(
   pluginId: string,
   key: string,
   value: unknown,
+  requester: PluginAgentRequester,
   deps: PluginAgentActionDeps,
 ): Promise<PluginAgentActionAnswer> {
   if (!deps.readSetting || !deps.writeSetting) {
@@ -236,7 +255,7 @@ async function answerAgentSetting(
   }
   let written: boolean
   try {
-    written = await deps.writeSetting(pluginId, key, value)
+    written = await deps.writeSetting(pluginId, key, value, requester)
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error), error_code: 'ACTION_FAILED' }
   }
@@ -279,7 +298,7 @@ export async function answerPluginAgentAction(
   const { action, pluginId, requester } = request
   // A setting is the user's settings form, for any installed package that
   // declares it, bundled ones included; the backend's change gate decided.
-  if (action === 'setting') return answerAgentSetting(pluginId, request.key ?? '', request.value, deps)
+  if (action === 'setting') return answerAgentSetting(pluginId, request.key ?? '', request.value, requester, deps)
   // A pin is the Plans list's own star, for the bundled Plans plugin; the
   // backend's change gate decided.
   if (action === 'planPin') {

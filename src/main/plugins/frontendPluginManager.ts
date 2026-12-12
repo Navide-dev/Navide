@@ -14398,8 +14398,14 @@ export class FrontendPluginManager {
 
   /** Write one setting the user changed into the package's own storage and
    *  tell its live views (`ui.pluginStorageChanged`). Refuses a key the
-   *  package does not declare or a value its declaration does not allow. */
-  async writePluginSetting(pluginId: string, key: string, value: unknown): Promise<boolean> {
+   *  package does not declare or a value its declaration does not allow.
+   *  `initiator` is who changed it: the user, or the agent that asked. */
+  async writePluginSetting(
+    pluginId: string,
+    key: string,
+    value: unknown,
+    initiator: AuthenticatedInitiator = HOST_USER_INITIATOR,
+  ): Promise<boolean> {
     const target = this.pluginSettingsTarget(pluginId)
     const setting = target?.settings.find((candidate) => candidate.key === key)
     if (!target || !setting || !this.publicStorageHandler || !pluginSettingAccepts(setting, value)) return false
@@ -14410,7 +14416,7 @@ export class FrontendPluginManager {
       args: { scope: 'plugin', key: storageKey, value },
       partition,
       snapshot: target.snapshot,
-      initiator: HOST_USER_INITIATOR,
+      initiator,
     })
     const payload = { scope: 'plugin' as const, key: storageKey, value: value as JsonValue, deleted: false }
     for (const receiver of this.running.values()) {
