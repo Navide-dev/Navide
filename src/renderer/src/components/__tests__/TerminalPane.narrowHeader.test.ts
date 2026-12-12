@@ -11,7 +11,7 @@ import { channelsKey, useChannels } from '../../composables/useChannels'
 import { createMockBackend } from '../../composables/__tests__/mockBackend'
 
 // The CLI header wraps what does not fit onto the next line instead of
-// cutting it off. Below a 720px pane it folds exactly five controls (ask
+// cutting it off. Below a 560px pane it folds exactly five controls (ask
 // several, connect a chat channel, reload, rebuild, minimize) into "⋯";
 // everything else, ∞ and the input box above all, shows at every width.
 // happy-dom does no layout, so this applies the header's container queries
@@ -99,7 +99,7 @@ const ROW = '.pane:not(.pane-agent) .header-main'
 const CONTROLS = ['.role-chip', ':deep(.ps-anchor)', '.multi-answer-btn', '.rich-toggle', '.readback-toggle', '.muted-inline']
 
 /** The fold width, read from the component so the two cannot drift. */
-const FOLD_BELOW = Number(/const AGENT_PANEL_FOLD_BELOW_PX = (\d+)/.exec(pane)?.[1])
+const FOLD_BELOW = Number(/const HEADER_FOLD_BELOW_PX = (\d+)/.exec(pane)?.[1])
 /** What a folded pane hides: the selectors of its display:none rules. */
 const foldedHides = (style: string): string[] => rulesAt(style, Infinity)
   .filter((r) => r.selector.includes('.pane.pane-folded') && /display:\s*none/.test(r.body))
@@ -190,8 +190,8 @@ describe('TerminalPane – the narrow CLI header folds five controls into ⋯', 
     return wrapper
   }
 
-  it('folds at the agent panel fold width, 720px', () => {
-    expect(FOLD_BELOW).toBe(720)
+  it('folds below 560px, where the full row stops fitting', () => {
+    expect(FOLD_BELOW).toBe(560)
   })
 
   it('hides exactly ask several, the channel button, reload, rebuild and minimize when folded', () => {
@@ -201,7 +201,7 @@ describe('TerminalPane – the narrow CLI header folds five controls into ⋯', 
     }
   })
 
-  it.each([1280, 860])('lays all five out and shows no ⋯ in a %ipx pane', async (w) => {
+  it.each([1280, 860, 640])('lays all five out and shows no ⋯ in a %ipx pane', async (w) => {
     const pane = mountAt(w)
     await flushPromises()
     expect(pane.get('.pane').classes()).not.toContain('pane-folded')
@@ -212,7 +212,7 @@ describe('TerminalPane – the narrow CLI header folds five controls into ⋯', 
     expect(pane.find('[data-testid="channel-connect"]').exists()).toBe(true)
   })
 
-  it.each([428, 218])('folds the five into ⋯ in a %ipx pane, keeping ∞, role, status and the view toggle', async (w) => {
+  it.each([540, 428, 218])('folds the five into ⋯ in a %ipx pane, keeping ∞, role, status and the view toggle', async (w) => {
     const pane = mountAt(w)
     await flushPromises()
     expect(pane.get('.pane').classes()).toContain('pane-folded')

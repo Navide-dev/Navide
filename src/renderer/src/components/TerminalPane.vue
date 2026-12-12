@@ -846,8 +846,10 @@ onBeforeUnmount(() => {
 /** A CLI pane narrower than this folds five controls into the header's "⋯":
  *  ask several, connect a chat channel, reload the Formatted view, rebuild
  *  and minimize. Every other control stays in view at every width. Measured
- *  on the pane itself, as the agent panel fold is. */
-const HEADER_FOLD_BELOW_PX = AGENT_PANEL_FOLD_BELOW_PX
+ *  on the pane itself, as the agent panel fold is. Its own width, not the
+ *  agent panel's 720: the full CLI row measured about 553px, so it folds only
+ *  once that row no longer fits. */
+const HEADER_FOLD_BELOW_PX = 560
 const paneNarrow = ref(false)
 let foldObserver: ResizeObserver | null = null
 onMounted(() => {
