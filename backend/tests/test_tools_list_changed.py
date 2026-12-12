@@ -74,10 +74,12 @@ async def test_the_plan_tool_entries_are_byte_identical_to_before() -> None:
 
     probe = FastMCP(name="p")
     plan_tools.install(probe)
-    entries = sorted(
-        (tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in await probe.list_tools()),
-        key=lambda tool: tool["name"],
-    )
+    # 0.2.58 adds the gated plan management tools; the ten before them stay
+    # byte-identical.
+    added = {tool.__name__ for tool in plan_tools._GATED_PLAN_TOOLS}
+    every = [tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in await probe.list_tools()]
+    assert len(every) == 10 + len(added) == 17
+    entries = sorted((tool for tool in every if tool["name"] not in added), key=lambda tool: tool["name"])
     assert len(entries) == 10
     text = json.dumps(entries, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     assert hashlib.sha256(text.encode()).hexdigest() == PLAN_ENTRIES_SHA256
