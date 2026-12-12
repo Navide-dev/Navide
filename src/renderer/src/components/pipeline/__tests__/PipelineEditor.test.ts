@@ -835,7 +835,7 @@ describe('PipelineInspector', () => {
     expect(w.get('[data-field="command-files"]').text()).toContain('/ws/qc.py')
     expect(w.get('[data-field="command-changed"]').text()).toContain('qc.py')
     expect(w.get('[data-field="command-changed"] strong').text()).toBe('Script changed')
-    expect(w.get('[data-field="command-changed"] svg').exists()).toBe(true)
+    expect(w.find('[data-field="command-changed"] svg').exists()).toBe(true)
   })
 
   it('shows an approved line as one, and an unapproved one not', async () => {
