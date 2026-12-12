@@ -2,6 +2,8 @@
 // Pipeline editor UI: the gestures each view offers must become the right
 // graph ops, the inspector must generate its form from Role properties, and
 // run control must reach the host's UI commands.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { effectScope, type EffectScope } from 'vue'
@@ -793,6 +795,11 @@ describe('PipelineInspector', () => {
     g.nodes.push(node)
     const w = mountInspector(node, { graph: g })
     expect(w.get('[data-field="command-review"]').text()).toBe(line)
+    // Wrapped, however long a word is: what is off the side is not seen.
+    expect(w.get('[data-field="command-review"]').classes()).toContain('pi-review')
+    const css = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/pipeline/PipelineInspector.vue'), 'utf8').match(/\.pi \.pi-review \{([^}]*)\}/)?.[1]
+    expect(css).toContain('white-space: pre-wrap')
+    expect(css).toContain('overflow-wrap: anywhere')
     expect(w.get('[data-field="command-length"]').text()).toBe(i18n.global.t('pipelineEditor.inspector.command-length', { n: [...line].length }))
     expect(w.get('[data-field="command-length"]').text()).toContain(String([...line].length))
   })

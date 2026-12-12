@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { transformWithEsbuild } from 'vite'
+import { nextTick, ref, watch } from 'vue'
 import { CALL_NOUN, usePipelineDag } from '../../composables/usePipelineDag'
 import { runCommandCalls } from '../../lib/pipelineCommandRun'
 import type { GraphNode, PipelineGraph } from '../../lib/pipelineGraph'
@@ -26,6 +27,7 @@ const SOURCE = [
   block('async function onPipelineGateApprove(', '\n/** Reject the gate'),
   block('async function failRunOnCall(', '\n/** Run plugin node'),
   block('async function onPipelineReset(', '\n/** The backend leg of the user'),
+  block('async function doCloseWorkspace(', '\n// Titlebar'),
 ].join('\n')
 
 /** The nodes of `ids` in a row: 'gate…' a gate, anything else a command. */
@@ -50,10 +52,11 @@ const EXIT_0: Answer = {
 
 async function window(graph: PipelineGraph, over: Record<string, unknown> = {}) {
   const { code } = await transformWithEsbuild(
-    `${SOURCE}\nreturn { onPipelineNext, onPipelineGateApprove, onPipelineAbort, onPipelineReset, runPipelineResume, buildExistingProjectInfo }`, 'App.ts', { loader: 'ts' })
+    `${SOURCE}\nreturn { onPipelineNext, onPipelineGateApprove, onPipelineAbort, onPipelineReset, doCloseWorkspace, runPipelineResume, buildExistingProjectInfo }`, 'App.ts', { loader: 'ts' })
   const pipeline = { state: 'running', workspacePath: '/ws', task: 't', stageIndex: -1, globalManager: null, log: [] as string[] }
-  /** Commands asked of the backend, each answered by the test. */
-  const asked: Array<{ command: string; answer: (a?: Answer) => void }> = []
+  /** Commands asked of the backend, each answered by the test, or lost with the connection. */
+  const asked: Array<{ command: string; claim?: boolean; answer: (a?: Answer) => void; lose: () => void }> = []
+  const status = ref('connected')
   const dag = usePipelineDag({
     send: async (type) => (type === 'pipelines.graph.get' ? { derived: false, graph } : {}),
     log: () => {},
@@ -67,9 +70,15 @@ async function window(graph: PipelineGraph, over: Record<string, unknown> = {}) 
     stagesApi: { stages: { value: [] }, error: { value: '' }, refresh: async () => {} },
     pipelinesApi: { activePipelineId: { value: 'p' }, pipelines: { value: [] } },
     runPipelineId: { value: 'p' }, pipelineRunWorkspace: '/ws', currentMode: { value: 'pipeline' },
-    backend: { send: (_type: string, payload: { command: string }) => new Promise((done) => {
-      asked.push({ command: payload.command, answer: (a = EXIT_0) => done(a) })
+    watch,
+    backend: { status, send: (_type: string, payload: { command: string; claim?: boolean }) => new Promise((done, reject) => {
+      asked.push({ command: payload.command, claim: payload.claim, answer: (a = EXIT_0) => done(a), lose: () => reject(new Error('connection lost')) })
     }) },
+    // doCloseWorkspace's own
+    confirmCloseWorkspace: { value: true }, panesInView: { value: [] }, workspaceOrder: { value: ['/ws'] }, currentWorkspace: { value: '/ws' },
+    normWs: (w: string) => w, persistExtraWorkspaces: () => {}, _forgetRunGroups: () => {}, workspaceSelected: { value: true },
+    runGroups: { value: [] }, currentRunGroupId: { value: '' }, activeTab: { value: '' }, sessionStorage: { removeItem: () => {} },
+    WS_SELECTED_KEY: 's', WS_PATH_KEY: 'p', switchToWorkspace: async () => {},
     // onPipelineReset's own
     cancelAllWatchers: () => {}, stageCompletions: new Map(), stagePrewarms: new Map(), stageRouters: new Map(),
     questionQueue: [], activeQuestion: { value: null }, clearStageStallAutoTimer: () => {}, stageStallPrompt: { value: null },
@@ -92,11 +101,12 @@ async function window(graph: PipelineGraph, over: Record<string, unknown> = {}) 
     onPipelineGateApprove: (id: string) => Promise<boolean>
     onPipelineAbort: () => Promise<void>
     onPipelineReset: (paneIds?: readonly string[]) => Promise<void>
+    doCloseWorkspace: () => Promise<void>
     runPipelineResume: () => Promise<void>
     buildExistingProjectInfo: (p: unknown) => { nextStageIndex: number } | null
   }
   await dag.begin('p', [])
-  return { ...app, dag, pipeline, asked, existingProject, sendQuiet, toast }
+  return { ...app, dag, pipeline, asked, status, existingProject, sendQuiet, toast }
 }
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 /** What the backend stores for a run that stopped with these node states. */
@@ -132,6 +142,63 @@ describe('a Reset or a closed workspace while a command runs', () => {
     expect(t.toast).not.toHaveBeenCalled()
     expect(t.sendQuiet).not.toHaveBeenCalledWith('pipeline.abort', expect.anything())
     expect(t.pipeline.state).toBe('idle')
+  })
+
+  it('does not go on with the run while a closed workspace is ending it', async () => {
+    const graph = line('c1', 'c2')
+    graph.nodes[1].retry = { maxTries: 3 }
+    let aborted!: () => void
+    const t = await window(graph, { sendQuiet: (type: string) => (type === 'pipeline.abort'
+      ? new Promise((r) => { aborted = () => r({ project: {} }) }) : Promise.resolve({ project: {} })) })
+    await t.onPipelineNext()
+    const closing = t.doCloseWorkspace()
+    // The backend answers the command before it answers the abort.
+    t.asked[0].answer(ABORTED)
+    await settle()
+    await settle()
+    expect(t.asked.map((a) => a.command)).toEqual(['run c1'])
+    expect(t.toast).not.toHaveBeenCalled()
+    aborted()
+    await closing
+    await settle()
+    expect(t.asked.map((a) => a.command)).toEqual(['run c1'])
+    expect(t.pipeline.state).toBe('idle')
+  })
+})
+
+describe('a command whose connection dropped', () => {
+  const dropped = async () => {
+    const t = await window(line('c1', 'c2'))
+    await t.onPipelineNext()
+    t.status.value = 'disconnected'
+    t.asked[0].lose()
+    await settle()
+    expect(t.asked).toHaveLength(1)
+    expect(t.pipeline.state).toBe('running')
+    return t
+  }
+
+  it('is taken back, not run again, once the window is connected', async () => {
+    const t = await dropped()
+    t.status.value = 'connected'
+    await nextTick()
+    await settle()
+    expect(t.asked.map(({ command, claim }) => ({ command, claim }))).toEqual([
+      { command: 'run c1', claim: undefined }, { command: 'run c1', claim: true },
+    ])
+    t.asked[1].answer()
+    await settle()
+    expect(t.asked.slice(2).map(({ command, claim }) => ({ command, claim }))).toEqual([{ command: 'run c2', claim: undefined }])
+  })
+
+  it('is left alone when the run was aborted meanwhile', async () => {
+    const t = await dropped()
+    await t.onPipelineAbort()
+    t.status.value = 'connected'
+    await nextTick()
+    await settle()
+    expect(t.asked).toHaveLength(1)
+    expect(t.pipeline.state).toBe('aborted')
   })
 })
 

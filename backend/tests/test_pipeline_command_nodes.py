@@ -1297,6 +1297,25 @@ async def test_a_new_run_ends_what_the_last_one_still_held(db, tmp_path, starts,
 
 
 @pytest.mark.asyncio
+async def test_a_script_changed_while_its_command_waited_for_a_slot_is_not_run(db, tmp_path, monkeypatch) -> None:
+    monkeypatch.setitem(pg.LIMITS, "max_parallel_commands", 1)
+    marker = tmp_path / "ran"
+    (tmp_path / "qc.sh").write_text("echo reviewed\n")
+    await _approve("sleep 1.5", tmp_path)
+    await _approve("sh qc.sh", tmp_path)
+    first = asyncio.ensure_future(_run("sleep 1.5", tmp_path))
+    await asyncio.sleep(0.4)
+    waiting = asyncio.ensure_future(_run("sh qc.sh", tmp_path))
+    await asyncio.sleep(0.4)
+    assert not waiting.done()
+    (tmp_path / "qc.sh").write_text(f"touch {marker}\n")
+    frame = await asyncio.wait_for(waiting, timeout=10)
+    assert frame["ok"] is False and frame["error"]["code"] == "NOT_APPROVED", frame
+    assert not marker.exists()
+    await first
+
+
+@pytest.mark.asyncio
 async def test_a_command_the_last_run_left_waiting_does_not_start_in_the_new_one(db, tmp_path, starts, monkeypatch) -> None:
     monkeypatch.setitem(pg.LIMITS, "max_parallel_commands", 1)
     marker = tmp_path / "ran"

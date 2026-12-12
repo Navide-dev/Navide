@@ -241,6 +241,31 @@ describe.each([0, 5])('a run that calls a sub-pipeline, its states answered afte
   })
 })
 
+describe('what a sub-pipeline hands back', () => {
+  it('reaches its parent marked as external when a command printed it', async () => {
+    const t = await app({ P: graph(['call'], ['publish']), C: graph(['inner']) })
+    await t.onPipelineStart({ ...START, pipelineId: 'P' })
+    await t.over()
+    expect(t.pipeline.state).toBe('completed')
+    expect(t.store.sent.find((m) => m.type === 'pipeline.child_finished')?.payload).toMatchObject({ outcome: 'completed', external: true })
+  })
+
+  it('stays marked when the answer does not carry the parent\'s states', async () => {
+    const t = await app({ P: graph(['call'], ['publish']), C: graph(['inner']) })
+    const finished = t.store.on['pipeline.child_finished']
+    t.store.on['pipeline.child_finished'] = (m) => {
+      const answer = finished(m) as { project: Json }
+      return { ...answer, project: { ...answer.project, node_states: {} } }
+    }
+    const expected: Json[] = []
+    const real = t.dag.expectCallResult
+    t.dag.expectCallResult = (id, state) => { expected.push(state as unknown as Json); real(id, state) }
+    await t.onPipelineStart({ ...START, pipelineId: 'P' })
+    await t.over()
+    expect(expected).toEqual([expect.objectContaining({ status: 'done', external: true })])
+  })
+})
+
 describe('a run whose states could not be saved', () => {
   it('fails at its sub-pipeline instead of suspending with older ones', async () => {
     const t = await app({ P: graph(['call'], ['publish']), C: graph(['inner']) })
