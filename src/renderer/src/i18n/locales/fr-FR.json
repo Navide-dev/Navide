@@ -11476,7 +11476,13 @@
       "command-unlocked-large": "un fichier fait 4 Mo ou plus, ou est illisible",
       "command-unlocked-unsplit": "la ligne ne peut pas être lue comme une commande shell",
       "command-unlocked-folder": "le dossier où mène un cd ne peut pas être déterminé",
-      "command-approve-all": "Approuver les {n} commandes non approuvées"
+      "command-review-title": "Commandes à approuver",
+      "command-review-help": "Seules les lignes affichées ici sont approuvées, chacune pour le dossier et les fichiers indiqués. Elles s’exécutent ensuite sans demander.",
+      "command-review-confirm": "Approuver ces {n}",
+      "command-review-stale": "Modifiée depuis l’ouverture de cette liste : non approuvée. Fermez la liste et vérifiez de nouveau.",
+      "command-review-unread": "Les approbations n’ont pas pu être lues. Réessayez.",
+      "command-read-first": "Affiché ci-dessus maintenant : vérifiez le dossier et ce qui est verrouillé, puis approuvez.",
+      "command-approve-all": "Vérifier {n} commandes non approuvées…"
     },
     "lane": {
       "add-parallel": "+ Exécuter en parallèle",

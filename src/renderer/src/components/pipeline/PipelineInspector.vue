@@ -15,7 +15,8 @@ import type { Stage, StageSlot } from '../../data/stages'
 import { pipelineDisplayName } from '../../lib/builtinNames'
 import { builtinTextForUi } from '../../lib/builtinPipelineText'
 import {
-  approveAllCommands, approveCommand, commandApproved, commandChanged, commandFiles, commandFolder, commandUnlocked,
+  approveCommand, approveReviewed, COMMAND_READ_FIRST, commandApproved, commandChanged, commandFiles, commandFolder, commandUnlocked,
+  reviewCommands, reviewIsCurrent, type CommandReview,
 } from '../../composables/useCommandApprovals'
 import {
   COMMAND_DEFAULT_TIMEOUT_MS,
@@ -289,7 +290,10 @@ const approveError = ref('')
 async function approveSelectedCommand(): Promise<void> {
   const c = n.value?.kind === 'command' ? n.value.command : undefined
   if (!c?.command) return
-  approveError.value = await approveCommand(props.backend.send, c.command, c.cwd ?? '')
+  const error = await approveCommand(props.backend.send, c.command, c.cwd ?? '')
+  approveError.value = error === COMMAND_READ_FIRST
+    ? t(commandIsApproved.value === undefined ? 'pipelineEditor.inspector.command-review-unread' : 'pipelineEditor.inspector.command-read-first')
+    : error
 }
 /** 'qc.py (1a2b3c4d)' for each file the approval locks. */
 const commandLocked = computed(() => Object.entries(n.value ? commandFiles(n.value) : {})
@@ -307,10 +311,35 @@ function baseName(path: string): string {
 }
 /** Command nodes of this pipeline whose line is not approved. */
 const unapprovedCommands = computed(() => props.graph.nodes.filter((m) => m.kind === 'command' && commandApproved(m) === false))
-async function approveAll(): Promise<void> {
-  approveError.value = (await approveAllCommands(props.backend.send, props.graph.nodes)).join('\n')
+/** The list the user reads before approving several at once; null when closed. */
+const review = ref<CommandReview[] | null>(null)
+const reviewBusy = ref(false)
+const reviewOpen = computed(() => (review.value ?? []).filter((item) => item.state === 'open' && reviewIsCurrent(item, props.graph.nodes)))
+async function openReview(): Promise<void> {
+  const selected = n.value?.id
+  const { items, unread } = await reviewCommands(props.backend.send, props.graph.nodes, props.workspacePath)
+  if (n.value?.id !== selected) return
+  approveError.value = unread ? t('pipelineEditor.inspector.command-review-unread') : ''
+  review.value = items.length ? items : null
 }
-watch(() => n.value?.id, () => { approveError.value = '' })
+/** Approve what is listed, as listed; what did not go through stays, marked. */
+async function confirmReview(): Promise<void> {
+  const items = review.value
+  if (!items || reviewBusy.value) return
+  reviewBusy.value = true
+  try {
+    await approveReviewed(props.backend.send, items, () => props.graph.nodes)
+  } finally {
+    reviewBusy.value = false
+  }
+  if (review.value !== items) return
+  const left = items.filter((item) => item.state !== 'approved')
+  review.value = left.length ? left : null
+}
+function reviewFiles(item: CommandReview): string {
+  return Object.entries(item.files).map(([path, sha]) => `${path} (${sha.slice(0, 8)})`).join(', ')
+}
+watch(() => n.value?.id, () => { approveError.value = ''; review.value = null })
 
 function editGate(prompt: string): void {
   const node = n.value
@@ -582,10 +611,30 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
           <p v-if="commandScriptsChanged" class="pi-help" role="alert" data-field="command-changed">{{ t('pipelineEditor.inspector.command-script-changed', { files: commandScriptsChanged }) }}</p>
           <div class="pi-row">
             <button v-if="commandIsApproved !== true" type="button" class="pi-btn pi-btn--primary" data-action="approve-command" @click="approveSelectedCommand">{{ t('pipelineEditor.inspector.command-approve') }}</button>
-            <button v-if="unapprovedCommands.length > 1 || (unapprovedCommands.length === 1 && unapprovedCommands[0].id !== n.id)" type="button" class="pi-btn" data-action="approve-all-commands" @click="approveAll">{{ t('pipelineEditor.inspector.command-approve-all', { n: unapprovedCommands.length }) }}</button>
+            <button v-if="!review && (unapprovedCommands.length > 1 || (unapprovedCommands.length === 1 && unapprovedCommands[0].id !== n.id))" type="button" class="pi-btn" data-action="approve-all-commands" @click="openReview">{{ t('pipelineEditor.inspector.command-approve-all', { n: unapprovedCommands.length }) }}</button>
             <span class="pi-help" data-field="command-length">{{ t('pipelineEditor.inspector.command-length', { n: [...(n.command?.command ?? '')].length }) }}</span>
           </div>
           <p v-if="approveError" class="pi-help" role="alert">{{ approveError }}</p>
+        </section>
+        <section v-if="review" class="pi-decision" data-test="command-review-list">
+          <h3>{{ t('pipelineEditor.inspector.command-review-title') }}</h3>
+          <p class="pi-help">{{ t('pipelineEditor.inspector.command-review-help') }}</p>
+          <ul class="pi-reviews">
+            <li v-for="item in review" :key="`${item.cwd}\n${item.command}`" data-field="review-item">
+              <strong>{{ item.label }}</strong>
+              <pre class="pi-mono pi-review" data-field="review-command">{{ item.command }}</pre>
+              <p class="pi-help">{{ t('pipelineEditor.inspector.command-cwd') }}: <span class="pi-mono pi-review">{{ item.folder || item.cwd || item.workspace }}</span></p>
+              <p v-if="reviewFiles(item)" class="pi-help pi-review">{{ t('pipelineEditor.inspector.command-locked', { files: reviewFiles(item) }) }}</p>
+              <p v-if="item.unlocked.length" class="pi-warn">{{ unlockedText(item.unlocked, !!reviewFiles(item)) }}</p>
+              <p v-if="item.changed.length" class="pi-warn" data-field="review-changed">{{ t('pipelineEditor.inspector.command-script-changed', { files: item.changed.map(baseName).join(', ') }) }}</p>
+              <p v-if="item.state === 'changed' || (item.state === 'open' && !reviewIsCurrent(item, graph.nodes))" class="pi-warn" role="alert" data-field="review-stale">{{ t('pipelineEditor.inspector.command-review-stale') }}</p>
+              <p v-else-if="item.state === 'failed'" class="pi-warn" role="alert">{{ item.error }}</p>
+            </li>
+          </ul>
+          <div class="pi-row">
+            <button v-if="reviewOpen.length" type="button" class="pi-btn pi-btn--primary" data-action="confirm-approve-all" :disabled="reviewBusy" @click="confirmReview">{{ t('pipelineEditor.inspector.command-review-confirm', { n: reviewOpen.length }) }}</button>
+            <button type="button" class="pi-btn" data-action="cancel-approve-all" @click="review = null">{{ t('action.cancel') }}</button>
+          </div>
         </section>
         <section class="pi-props" data-test="retry-policy">
           <h3 class="pi-section">{{ t('pipelineEditor.inspector.retry-title') }}</h3>
@@ -1019,6 +1068,8 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
 .pi .pi-mono { font-family: var(--font-mono); font-size: var(--font-xs); }
 /* The whole line, however long: nothing to approve is out of view. */
 .pi .pi-review { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pi-reviews { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.pi-reviews pre { margin: var(--space-1) 0; }
 .pi input:focus, .pi select:focus, .pi textarea:focus {
   outline: none;
   border-color: var(--accent-emphasis);

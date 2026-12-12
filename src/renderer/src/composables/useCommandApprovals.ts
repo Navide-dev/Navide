@@ -67,8 +67,8 @@ export function commandUnlocked(node: GraphNode): string[] {
 }
 
 /** Read the approval of every command node in `nodes`, run in
- *  `workspacePath`, from the backend. */
-export async function refreshCommandApprovals(send: Send, nodes: readonly GraphNode[], workspacePath: string): Promise<void> {
+ *  `workspacePath`, from the backend. Whether all of them were read. */
+export async function refreshCommandApprovals(send: Send, nodes: readonly GraphNode[], workspacePath: string): Promise<boolean> {
   workspace.value = workspacePath
   const commands = nodes
     .filter((n) => n.kind === 'command' && n.command?.command)
@@ -81,59 +81,132 @@ export async function refreshCommandApprovals(send: Send, nodes: readonly GraphN
         approved?: boolean[]; folders?: string[]; files?: Array<Record<string, string>>; changed?: string[][]; unlocked?: string[][]
       }>('pipeline.command.approvals', { workspace_path: workspacePath, commands: part })
       const { approved, folders, files, changed, unlocked } = resp.payload ?? {}
-      if (!resp.ok || !Array.isArray(approved) || !Array.isArray(folders)) return
+      if (!resp.ok || !Array.isArray(approved) || !Array.isArray(folders)) return false
       keys.forEach((key, i) => known.set(key, {
         approved: approved[i] === true, folder: folders[i] ?? '', files: files?.[i] ?? {}, changed: changed?.[i] ?? [],
         unlocked: unlocked?.[i] ?? [],
       }))
     } catch {
-      return // Unknown stays unknown; the run itself still refuses an unapproved line.
+      return false // Unknown stays unknown; the run itself still refuses an unapproved line.
     }
-    if (workspace.value !== workspacePath) return // the window moved on; its own read follows
+    if (workspace.value !== workspacePath) return false // the window moved on; its own read follows
   }
+  return true
 }
 
-/** Approve `command` in `cwd` ('' is the workspace) for the folder and the
- *  files shown. '' on success, else why not. */
-export async function approveCommand(send: Send, command: string, cwd: string): Promise<string> {
-  const key = keyOf(command, cwd)
-  const workspacePath = workspace.value
-  // Not read yet (or the read failed): read it now, so what is confirmed is
-  // the folder and files it would run with.
-  if (!known.has(key)) {
-    await refreshCommandApprovals(send, [{ id: '', kind: 'command', position: { x: 0, y: 0 }, command: { command, cwd } }], workspacePath)
-  }
-  const folder = known.get(key)?.folder ?? ''
-  const files = known.get(key)?.files ?? {}
+/** approveCommand's answer when the line's folder and files were not known, so
+ *  never shown: nothing is approved, and they were read now to be. */
+export const COMMAND_READ_FIRST = 'READ_FIRST'
+
+/** Ask the backend to approve one line for the folder and files the user was
+ *  shown; it refuses when they are not what it finds. '' on success. */
+async function confirmLine(
+  send: Send, workspacePath: string, line: { command: string; cwd: string }, shown: Pick<Known, 'folder' | 'files'>,
+): Promise<string> {
   // Without a folder there is nothing to confirm: the backend says why.
-  const confirm = folder
-    ? await window.agentTeam?.trustConfirm(COMMAND_APPROVE_ACTION, '', canonicalJson({ command, cwd: folder, files }))
+  const confirm = shown.folder
+    ? await window.agentTeam?.trustConfirm(COMMAND_APPROVE_ACTION, '',
+        canonicalJson({ command: line.command, cwd: shown.folder, files: shown.files }))
     : null
-  if (folder && !confirm) return 'this window cannot confirm the approval'
+  if (shown.folder && !confirm) return 'this window cannot confirm the approval'
   try {
-    const resp = await send(COMMAND_APPROVE_ACTION, { command, cwd, workspace_path: workspacePath, confirm })
+    const resp = await send(COMMAND_APPROVE_ACTION, { ...line, workspace_path: workspacePath, confirm })
     if (!resp.ok) return resp.error?.message ?? 'the approval failed'
   } catch (err) {
     return err instanceof Error ? err.message : String(err)
   }
-  known.set(key, { approved: true, folder, files, changed: [], unlocked: known.get(key)?.unlocked ?? [] })
   return ''
 }
 
-/** Approve every command line of `nodes` not approved yet, each for the
- *  folder and files shown — one confirmation each, as one at a time would.
- *  Returns why each that failed did not. */
-export async function approveAllCommands(send: Send, nodes: readonly GraphNode[]): Promise<string[]> {
-  const errors: string[] = []
-  const seen = new Set<string>()
-  for (const n of nodes) {
-    if (n.kind !== 'command' || !n.command?.command || commandApproved(n) !== false) continue
-    const cwd = n.command.cwd ?? ''
-    const key = keyOf(n.command.command, cwd)
-    if (seen.has(key)) continue
-    seen.add(key)
-    const error = await approveCommand(send, n.command.command, cwd)
-    if (error) errors.push(`${n.label || n.id}: ${error}`)
+function asNode(command: string, cwd: string): GraphNode {
+  return { id: '', kind: 'command', position: { x: 0, y: 0 }, command: { command, cwd } }
+}
+
+/** Approve `command` in `cwd` ('' is the workspace) for the folder and the
+ *  files shown. '' on success, COMMAND_READ_FIRST when there were none to
+ *  show yet, else why not. */
+export async function approveCommand(send: Send, command: string, cwd: string): Promise<string> {
+  const key = keyOf(command, cwd)
+  const workspacePath = workspace.value
+  const shown = known.get(key)
+  if (!shown) {
+    await refreshCommandApprovals(send, [asNode(command, cwd)], workspacePath)
+    return COMMAND_READ_FIRST
   }
-  return errors
+  const error = await confirmLine(send, workspacePath, { command, cwd }, shown)
+  if (!error) known.set(key, { ...shown, approved: true, changed: [] })
+  return error
+}
+
+/** One line of the list the user reads before approving several: a snapshot,
+ *  which is all that approving the list covers. */
+export interface CommandReview {
+  command: string
+  cwd: string
+  folder: string
+  files: Record<string, string>
+  changed: string[]
+  unlocked: string[]
+  /** The steps that run it, by name. */
+  label: string
+  workspace: string
+  /** 'changed': the step, its folder or a file is not what was listed. */
+  state: 'open' | 'approved' | 'changed' | 'failed'
+  error: string
+}
+
+/** The unapproved command lines of `nodes`, read from the backend now, for the
+ *  user to check; `unread` when that failed. Approves nothing. */
+export async function reviewCommands(
+  send: Send, nodes: readonly GraphNode[], workspacePath: string,
+): Promise<{ items: CommandReview[]; unread: boolean }> {
+  if (!await refreshCommandApprovals(send, nodes, workspacePath)) return { items: [], unread: true }
+  const items = new Map<string, CommandReview>()
+  for (const n of nodes) {
+    const entry = entryOf(n)
+    if (!entry || entry.approved) continue
+    const { command, cwd = '' } = n.command!
+    const key = keyOf(command, cwd)
+    const label = n.label || n.id
+    const listed = items.get(key)
+    if (listed) listed.label += `, ${label}`
+    else {
+      items.set(key, {
+        command, cwd, folder: entry.folder, files: { ...entry.files }, changed: [...entry.changed], unlocked: [...entry.unlocked],
+        label, workspace: workspacePath, state: 'open', error: '',
+      })
+    }
+  }
+  return { items: [...items.values()], unread: false }
+}
+
+/** Whether a step of `nodes` still runs the line as `item` lists it. */
+export function reviewIsCurrent(item: CommandReview, nodes: readonly GraphNode[]): boolean {
+  return workspace.value === item.workspace
+    && nodes.some((n) => n.kind === 'command' && n.command?.command === item.command && (n.command.cwd ?? '') === item.cwd)
+}
+
+/** Approve the lines of a list the user read, each exactly as listed. One that
+ *  is not the same any more — in the graph `nodes` gives at that moment, or as
+ *  the backend finds its folder and files — is not approved, and is marked. */
+export async function approveReviewed(send: Send, items: CommandReview[], nodes: () => readonly GraphNode[]): Promise<void> {
+  for (const item of items) {
+    if (item.state !== 'open') continue
+    if (!reviewIsCurrent(item, nodes())) { item.state = 'changed'; continue }
+    const key = keyOf(item.command, item.cwd)
+    item.error = await confirmLine(send, item.workspace, { command: item.command, cwd: item.cwd }, item)
+    if (!item.error) {
+      item.state = 'approved'
+      known.set(key, { approved: true, folder: item.folder, files: item.files, changed: [], unlocked: item.unlocked })
+      continue
+    }
+    // Refused: for what it finds now, or for some other reason?
+    item.state = 'failed'
+    if (workspace.value !== item.workspace) continue
+    const read = await refreshCommandApprovals(send, [asNode(item.command, item.cwd)], item.workspace)
+    const now = read ? known.get(key) : undefined
+    if (now && canonicalJson({ folder: now.folder, files: now.files }) !== canonicalJson({ folder: item.folder, files: item.files })) {
+      item.state = 'changed'
+    }
+  }
 }

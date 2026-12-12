@@ -11476,7 +11476,13 @@
       "command-unlocked-large": "4 MB 이상이거나 읽을 수 없는 파일이 있음",
       "command-unlocked-unsplit": "이 줄을 셸 명령으로 해석할 수 없음",
       "command-unlocked-folder": "cd가 이동할 폴더를 알 수 없음",
-      "command-approve-all": "이 파이프라인의 미승인 명령 모두 승인({n}개)"
+      "command-review-title": "승인할 명령",
+      "command-review-help": "여기에 표시된 줄만, 표시된 폴더와 파일에 한해 승인합니다. 승인 후에는 묻지 않고 실행됩니다.",
+      "command-review-confirm": "이 {n}개 승인",
+      "command-review-stale": "목록을 연 뒤 변경되어 승인하지 않았습니다. 목록을 닫고 다시 검토하세요.",
+      "command-review-unread": "승인 상태를 읽지 못했습니다. 다시 시도하세요.",
+      "command-read-first": "위에 표시했습니다. 폴더와 잠금 대상을 확인한 뒤 승인하세요.",
+      "command-approve-all": "미승인 명령 {n}개 검토…"
     },
     "lane": {
       "add-parallel": "+ 병렬 실행",

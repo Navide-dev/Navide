@@ -11476,7 +11476,13 @@
       "command-unlocked-large": "um arquivo tem 4 MB ou mais, ou não pode ser lido",
       "command-unlocked-unsplit": "a linha não pode ser lida como comando de shell",
       "command-unlocked-folder": "não dá para saber a que pasta um cd leva",
-      "command-approve-all": "Aprovar os {n} comandos não aprovados"
+      "command-review-title": "Comandos a aprovar",
+      "command-review-help": "Só as linhas listadas aqui são aprovadas, cada uma para a pasta e os arquivos mostrados. Depois rodam sem perguntar.",
+      "command-review-confirm": "Aprovar estes {n}",
+      "command-review-stale": "Mudou desde que esta lista foi aberta: não aprovado. Feche a lista e revise de novo.",
+      "command-review-unread": "Não foi possível ler as aprovações. Tente de novo.",
+      "command-read-first": "Agora aparece acima: confira a pasta e o que é bloqueado, depois aprove.",
+      "command-approve-all": "Revisar {n} comandos não aprovados…"
     },
     "lane": {
       "add-parallel": "+ Executar em paralelo",

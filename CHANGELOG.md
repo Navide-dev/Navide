@@ -7,7 +7,7 @@ All notable released changes to Navide will be documented in this file. The form
 ### Added
 
 - Pipelines have a **Command** step: it runs one command line on this machine with no agent and no pane — a script, a check, an `ssh` to another host — and its exit code passes or fails the step. Command steps of one layer run at the same time, up to **Most command steps at once** in **Settings → General → Pipelines**, shared by the whole app. JSON printed between `---OUTPUT-START---` and `---OUTPUT-END---` is the step's output, and a `branch` in it picks a branch link.
-- A command step runs only after you approve it in its Inspector, which shows the whole line, its length, the folder it runs in and the files it names that the approval also locks. Changing the line, the folder or one of those files asks again; **Approve all unapproved commands** approves the rest of the pipeline's in one go. An agent can add command steps but not approve them, and every run also passes terminal command protection.
+- A command step runs only after you approve it in its Inspector, which shows the whole line, its length, the folder it runs in and the files it names that the approval also locks. Changing the line, the folder or one of those files asks again. When a script the line runs cannot be locked (a variable, a wildcard, `-c`…), the Inspector says so and why. **Review unapproved commands** lists the rest of the pipeline's to read and approves exactly what it listed. An agent can add command steps but not approve them, and every run also passes terminal command protection.
 
 ### Changed
 

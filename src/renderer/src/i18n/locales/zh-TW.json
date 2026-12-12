@@ -11476,7 +11476,13 @@
       "command-unlocked-large": "有檔案達到 4 MB 或讀不到",
       "command-unlocked-unsplit": "這行無法當成 shell 指令解析",
       "command-unlocked-folder": "無法判斷 cd 會進到哪個資料夾",
-      "command-approve-all": "核准這條 pipeline 所有未核准的指令（{n} 個）"
+      "command-review-title": "要核准的指令",
+      "command-review-help": "只會核准這裡列出的指令，各自限於所示的資料夾與檔案。核准後就能直接執行，不再詢問。",
+      "command-review-confirm": "核准這 {n} 個",
+      "command-review-stale": "清單打開後已變更，沒有核准。請關閉清單重新檢視。",
+      "command-review-unread": "讀不到核准狀態，請再試一次。",
+      "command-read-first": "現在已顯示在上方：請確認資料夾與鎖定的檔案，再按核准。",
+      "command-approve-all": "檢視 {n} 個未核准的指令…"
     },
     "lane": {
       "add-parallel": "＋ 並行步驟",

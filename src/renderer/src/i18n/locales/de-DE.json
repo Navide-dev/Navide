@@ -11476,7 +11476,13 @@
       "command-unlocked-large": "eine Datei ist 4 MB oder größer oder nicht lesbar",
       "command-unlocked-unsplit": "die Zeile lässt sich nicht als Shell-Befehl lesen",
       "command-unlocked-folder": "der Ordner, in den ein cd führt, ist nicht bestimmbar",
-      "command-approve-all": "Alle {n} nicht freigegebenen Befehle freigeben"
+      "command-review-title": "Freizugebende Befehle",
+      "command-review-help": "Nur die hier aufgeführten Zeilen werden freigegeben, jeweils für den gezeigten Ordner und die gezeigten Dateien. Danach laufen sie ohne Rückfrage.",
+      "command-review-confirm": "Diese {n} freigeben",
+      "command-review-stale": "Seit dem Öffnen dieser Liste geändert: nicht freigegeben. Liste schließen und erneut prüfen.",
+      "command-review-unread": "Die Freigaben konnten nicht gelesen werden. Versuche es erneut.",
+      "command-read-first": "Wird jetzt oben angezeigt: Ordner und Sperren prüfen, dann freigeben.",
+      "command-approve-all": "{n} nicht freigegebene Befehle prüfen…"
     },
     "lane": {
       "add-parallel": "+ Parallel ausführen",

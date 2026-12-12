@@ -16,16 +16,18 @@ agent through MCP ``pipeline_graph``, an n8n import, a webhook-started run):
   ``confirm_token`` only the main process mints, and only for a window). The
   folder is the one it runs in with every link resolved (``run_folder``), so
   an approval in one project covers no other, and a link pointed elsewhere
-  asks again. Anyone may write a command node; nothing runs until a person has
-  seen the line and the folder.
+  asks again. Anyone may write a command node; nothing runs until a person was
+  shown the line, its folder and the files locked (or why none are) and
+  approved it. Approving several at once is no shortcut past that: the window
+  lists them first, and confirms each as it was listed.
 - **Guard.** Every run goes through terminal command protection
   (``guard.terminal_policy.enforce``), exactly as a line typed into a
   terminal pane in that folder: an approved line Guard refuses is still
   refused.
 
-What the approval of the files covers: only those the line names itself, as
-arguments; what a script imports or sources is not looked at, and a file can
-still be swapped between the last check and the start of the line.
+What the approval of the files covers: only those the line names itself
+(``command_scripts``); what a script imports or sources is not looked at, and a
+file can still be swapped between the last check and the start of the line.
 
 ``{{...}}`` templates are not expanded in the line: what was approved is what
 runs, and upstream output cannot write into it.

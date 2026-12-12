@@ -11476,7 +11476,13 @@
       "command-unlocked-large": "có tệp từ 4 MB trở lên hoặc không đọc được",
       "command-unlocked-unsplit": "không thể phân tích dòng này như một lệnh shell",
       "command-unlocked-folder": "không xác định được cd dẫn tới thư mục nào",
-      "command-approve-all": "Duyệt tất cả {n} lệnh chưa duyệt"
+      "command-review-title": "Lệnh cần duyệt",
+      "command-review-help": "Chỉ những dòng liệt kê ở đây được duyệt, mỗi dòng cho đúng thư mục và tệp hiển thị. Sau đó chúng chạy mà không hỏi lại.",
+      "command-review-confirm": "Duyệt {n} lệnh này",
+      "command-review-stale": "Đã thay đổi sau khi mở danh sách: chưa duyệt. Hãy đóng danh sách và xem lại.",
+      "command-review-unread": "Không đọc được trạng thái duyệt. Hãy thử lại.",
+      "command-read-first": "Đã hiển thị ở trên: kiểm tra thư mục và tệp được khóa, rồi duyệt.",
+      "command-approve-all": "Xem {n} lệnh chưa duyệt…"
     },
     "lane": {
       "add-parallel": "+ Chạy song song",

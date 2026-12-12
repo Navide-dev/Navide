@@ -11476,7 +11476,13 @@
       "command-unlocked-large": "有文件达到 4 MB 或无法读取",
       "command-unlocked-unsplit": "这行无法按 shell 命令解析",
       "command-unlocked-folder": "无法判断 cd 会进入哪个文件夹",
-      "command-approve-all": "批准此 pipeline 中所有未批准的命令（{n} 个）"
+      "command-review-title": "要批准的命令",
+      "command-review-help": "只会批准这里列出的命令，各自限于所示的文件夹与文件。批准后即可直接运行，不再询问。",
+      "command-review-confirm": "批准这 {n} 个",
+      "command-review-stale": "列表打开后已更改，没有批准。请关闭列表重新查看。",
+      "command-review-unread": "无法读取批准状态，请重试。",
+      "command-read-first": "现在已显示在上方：请确认文件夹与锁定的文件，再批准。",
+      "command-approve-all": "查看 {n} 个未批准的命令…"
     },
     "lane": {
       "add-parallel": "＋ 并行步骤",

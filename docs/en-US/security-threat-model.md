@@ -89,7 +89,12 @@ controls stand in for the ones a pane would have:
   approved in one project does not run in another, and a link pointed
   elsewhere needs a new approval; the folder is resolved again right before
   the line starts. A position-3 caller can write and start a command node,
-  never approve one; an edited line or folder is a new digest. `{{...}}`
+  never approve one; an edited line or folder is a new digest. Approving
+  several at once goes through a list the user reads first (whole line,
+  folder, locked files or why there are none, scripts changed since): each is
+  then confirmed for the folder and hashes the list shows, so one whose graph
+  node, folder or script changed meanwhile is refused and marked, and a line
+  whose folder and files were never read is not approved but shown. `{{...}}`
   templates are not expanded in the line, so upstream output cannot change
   what was approved. The line holds no line break, control character,
   bidirectional mark or zero-width character (`COMMAND_HIDDEN_RE`, both
@@ -141,10 +146,15 @@ the app data folder (`pipeline-command-groups.json`, pid and start time) and
 the next backend ends them at startup (`end_orphans`), skipping a group whose
 leader is a different process now. On Windows nothing ends them. The approval
 binds the text of the line and the content (SHA-256) of each file the line
-names as a word of its own (`script_files`: `~` expanded, relative from the
-folder, regular files under 4 MB, not the program it starts with when that is
-a system or compiled one); a changed file is `NOT_APPROVED` until approved
-again. Files those scripts import or source are not covered, and the files
+names (`command_scripts.script_lock`: split at the shell's operators, `~`
+expanded, relative from the folder its `cd`s lead to, regular files under
+4 MB, not a compiled program a command starts with); a changed file is
+`NOT_APPROVED` until approved again. What a line runs without naming it as a
+file is not bound — a variable or wildcard, `-c`/`-e`/`-m` code, a larger
+file, a line or a `cd` that cannot be followed, no file at all — and the
+approval says so with the reason (`unlocked`) instead of passing it over. Files
+those scripts import or source, a folder's contents and a program found through
+`PATH` are not covered and are only documented, and the files
 are hashed again just before the line starts, so whoever can write them can
 still swap one in that short window. Between the last look at the folder
 and the start of the line, whoever can write there can still swap the folder or
@@ -154,7 +164,9 @@ this gives them nothing more.
 ## What we do about it (where the controls are)
 
 - `backend/agent_team_backend/pipeline_command.py` (approval digest, Guard
-  check, ending a run's commands), tested in `backend/tests/test_pipeline_command_nodes.py`
+  check, ending a run's commands) and `command_scripts.py` (the files a line
+  names), tested in `backend/tests/test_pipeline_command_nodes.py`,
+  `test_pipeline_command_scripts.py` and `test_pipeline_command_backend_exit.py`
 - `backend/agent_team_backend/confirm_token.py`, `ws_auth.py`, `hook_auth.py`,
   `trust_store.py`, `device_pairing.py`, `device_signing.py`,
   `device_crypto.py`, `pane_policy.py`, `model_args.py`

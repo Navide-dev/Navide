@@ -11476,7 +11476,13 @@
       "command-unlocked-large": "a file is 4 MB or larger, or cannot be read",
       "command-unlocked-unsplit": "the line cannot be read as a shell command",
       "command-unlocked-folder": "the folder a cd leads to cannot be told",
-      "command-approve-all": "Approve all {n} unapproved commands"
+      "command-review-title": "Commands to approve",
+      "command-review-help": "Only the lines listed here are approved, each for the folder and files shown. They can then run without asking.",
+      "command-review-confirm": "Approve these {n}",
+      "command-review-stale": "Changed since this list was opened: not approved. Close the list and review it again.",
+      "command-review-unread": "The approvals could not be read. Try again.",
+      "command-read-first": "Shown above now: check the folder and what is locked, then approve.",
+      "command-approve-all": "Review {n} unapproved commands…"
     },
     "lane": {
       "add-parallel": "+ Run in Parallel",
