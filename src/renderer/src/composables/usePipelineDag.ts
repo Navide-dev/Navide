@@ -216,6 +216,14 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     return !!built && restartPointFor(built, nodeId) !== null
   }
 
+  /** True when a run of this pipeline has a node it runs without a pane
+   *  (command, plugin, sub-pipeline): such a pipeline runs although it may
+   *  derive no stage at all. Reads the graph without touching the current run. */
+  async function hasCallNodes(pipelineId: string, stages: readonly Stage[]): Promise<boolean> {
+    const built = await fetchPlan(pipelineId, stages)
+    return !!built && built.callIds.length > 0
+  }
+
   /** Resume a run that was aborted while paused at `gate` (as persisted in
    *  project.node_gate): the run is set up to wait on that gate again, with
    *  the node states it had restored. Returns the stage index the gate opens
@@ -657,6 +665,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     nodeStates,
     begin,
     canRestartFrom,
+    hasCallNodes,
     beginAtGate,
     adoptOutputs,
     holdBeforeStage,

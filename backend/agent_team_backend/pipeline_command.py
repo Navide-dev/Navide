@@ -130,6 +130,24 @@ async def _slot() -> AsyncIterator[None]:
             cond.notify_all()
 
 
+# ── Ending a run's commands ──────────────────────────────────────────────────
+
+#: Commands in flight (waiting for a slot or running), by their run's workspace.
+_in_flight: dict[str, set[asyncio.Task]] = {}
+
+
+def abort_running(workspace: str) -> int:
+    """End every command the run in ``workspace`` has in flight — the run was
+    aborted or reset: a running one is killed with everything it started (its
+    process group), one waiting for a slot never starts. Returns how many."""
+    tasks = list(_in_flight.get(workspace, ()))
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        log.info("pipeline commands: ending %d in flight for an ended run", len(tasks))
+    return len(tasks)
+
+
 # ── Running one ──────────────────────────────────────────────────────────────
 
 def _shell_argv(command: str) -> list[str]:
@@ -235,12 +253,28 @@ async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -
     if not Path(where).is_dir():
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", f"no such directory: {where}"))
         return
-    async with _slot():
-        try:
-            result = await run(command, where, timeout_ms / 1000)
-        except OSError as err:
-            await session.send_json(make_error(msg_id, msg_type, "SPAWN_FAILED", str(err)))
-            return
+    async def slotted() -> dict[str, Any]:
+        async with _slot():
+            return await run(command, where, timeout_ms / 1000)
+
+    task = asyncio.ensure_future(slotted())
+    in_flight = _in_flight.setdefault(workspace, set())
+    in_flight.add(task)
+    try:
+        result = await task
+    except asyncio.CancelledError:
+        current = asyncio.current_task()
+        if current is not None and current.cancelling():
+            raise  # this request itself went away, not the run
+        await session.send_json(make_error(msg_id, msg_type, "ABORTED", "the pipeline run ended before the command did"))
+        return
+    except OSError as err:
+        await session.send_json(make_error(msg_id, msg_type, "SPAWN_FAILED", str(err)))
+        return
+    finally:
+        in_flight.discard(task)
+        if not in_flight and _in_flight.get(workspace) is in_flight:
+            del _in_flight[workspace]
     log.info("pipeline command %s: exit %s in %d ms%s", _digest(command, cwd)[:12], result["exit_code"],
              result["duration_ms"], " (timed out)" if result["timed_out"] else "")
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, **result}))

@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import os
 import sys
 import time
 import uuid
@@ -234,3 +235,118 @@ def test_the_output_block_is_parsed_from_the_last_one() -> None:
     assert pc.output_block("no block") == (None, "")
     value, error = pc.output_block("---OUTPUT-START---\nnot json\n---OUTPUT-END---")
     assert value is None and error
+
+
+# ── Abort and reset end what is running ─────────────────────────────────────
+
+@pytest.fixture
+def store(db, monkeypatch):
+    """The real ProjectStore behind the real pipeline.abort / pipeline.reset."""
+    from types import SimpleNamespace
+
+    from agent_team_backend.projects import ProjectStore
+
+    project_store = ProjectStore()
+
+    async def quiet(*_a: Any, **_k: Any) -> None:
+        pass
+
+    monkeypatch.setattr(app, "project_store", project_store, raising=False)
+    monkeypatch.setattr(app, "broadcast_tokens_changed", quiet, raising=False)
+    monkeypatch.setattr(app, "recent_workspaces_store", SimpleNamespace(touch=lambda *a, **k: None, list=lambda: []), raising=False)
+    monkeypatch.setattr(app, "tokens_store", SimpleNamespace(end_run=lambda *a, **k: None), raising=False)
+    monkeypatch.setattr(app, "_project_payload", lambda p: {"state": getattr(p, "state", None)}, raising=False)
+    return project_store
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+async def _gone(pid: int, within: float = 5.0) -> bool:
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        if not _alive(pid):
+            return True
+        await asyncio.sleep(0.05)
+    return False
+
+
+async def _started_tree(db, tmp_path, ws: str) -> tuple[asyncio.Future, int, int]:
+    """A running command that started a child of its own: (its run, its pid,
+    the child's pid)."""
+    pids = tmp_path / "pids"
+    command = _py(
+        "import os, subprocess, sys, time; "
+        "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        f"open({str(pids)!r}, 'w').write(str(os.getpid()) + ' ' + str(c.pid)); "
+        "time.sleep(60)"
+    )
+    await _approve(command)
+    running = asyncio.ensure_future(_run(command, ws))
+    deadline = time.monotonic() + 15
+    while not (pids.exists() and len(pids.read_text().split()) == 2):
+        assert time.monotonic() < deadline, "the command never started"
+        assert not running.done(), running.result()
+        await asyncio.sleep(0.05)
+    parent, child = map(int, pids.read_text().split())
+    return running, parent, child
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["pipeline.abort", "pipeline.reset"])
+async def test_ending_the_run_ends_its_running_commands_and_their_children(store, db, tmp_path, ending) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    store.start_pipeline(str(ws), task_description="qc", total_stages=0, stage_blueprint=[])
+    running, parent, child = await _started_tree(db, tmp_path, str(ws))
+
+    await raw(ending, {"workspace_path": str(ws)})
+
+    frame = await asyncio.wait_for(running, timeout=10)
+    assert frame["ok"] is False and frame["error"]["code"] == "ABORTED", frame
+    assert await _gone(parent), "the command outlived its run"
+    assert await _gone(child), "a process the command started outlived its run"
+
+
+@pytest.mark.asyncio
+async def test_ending_one_run_leaves_another_workspaces_commands_alone(store, db, tmp_path) -> None:
+    mine, other = tmp_path / "mine", tmp_path / "other"
+    mine.mkdir()
+    other.mkdir()
+    store.start_pipeline(str(mine), task_description="qc", total_stages=0, stage_blueprint=[])
+    running, parent, child = await _started_tree(db, tmp_path, str(other))
+    try:
+        await raw("pipeline.abort", {"workspace_path": str(mine)})
+        await asyncio.sleep(0.3)
+        assert not running.done() and _alive(parent) and _alive(child)
+    finally:
+        pc.abort_running(str(other))
+        await asyncio.wait_for(running, timeout=10)
+
+
+@pytest.mark.asyncio
+async def test_an_aborted_run_does_not_start_commands_still_waiting_for_a_slot(store, db, tmp_path, monkeypatch) -> None:
+    monkeypatch.setitem(pg.LIMITS, "max_parallel_commands", 1)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    store.start_pipeline(str(ws), task_description="qc", total_stages=0, stage_blueprint=[])
+    running, parent, _child = await _started_tree(db, tmp_path, str(ws))
+    marker = tmp_path / "queued-ran"
+    queued_command = _py(f"open({str(marker)!r}, 'w').close()")
+    await _approve(queued_command)
+    queued = asyncio.ensure_future(_run(queued_command, str(ws)))
+    await asyncio.sleep(0.2)
+    assert not queued.done()
+
+    await raw("pipeline.abort", {"workspace_path": str(ws)})
+
+    for frame in await asyncio.wait_for(asyncio.gather(running, queued), timeout=10):
+        assert frame["ok"] is False and frame["error"]["code"] == "ABORTED", frame
+    await asyncio.sleep(0.3)
+    assert not marker.exists()
+    assert await _gone(parent)

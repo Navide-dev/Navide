@@ -13503,6 +13503,8 @@ async def pipeline_abort(session: "Session", msg_id: str, msg_type: str, payload
         await session.send_json(make_error(msg_id, msg_type, "NOT_INTERRUPTED", "no interrupted run in this workspace"))
         return
     project = await run_in_db_thread(app.project_store.abort_pipeline, payload["workspace_path"], reason=reason)
+    # Abort leaves the run's panes alive, but ends its command nodes' processes.
+    pipeline_command.abort_running(payload["workspace_path"])
     _mirror_pipeline_state(project)
     if reason == "failed" and payload.get("kickoff_failed") is True and (webhooks := webhook_service.current()) is not None:
         webhooks.note_kickoff_failed(payload["workspace_path"])
@@ -13531,6 +13533,7 @@ async def pipeline_reset(session: "Session", msg_id: str, msg_type: str, payload
     peek = getattr(app.project_store, "peek", None)
     ended = webhook_service.end_state_of(peek(payload["workspace_path"]) if peek else None)
     project = await run_in_db_thread(app.project_store.reset_pipeline, payload["workspace_path"])
+    pipeline_command.abort_running(payload["workspace_path"])
     if (webhooks := webhook_service.current()) is not None:
         webhooks.run_reset(payload["workspace_path"], ended)
     if project is not None:

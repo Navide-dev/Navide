@@ -88,6 +88,11 @@ controls stand in for the ones a pane would have:
 - **Terminal command protection.** Every run passes
   `guard.terminal_policy.enforce` exactly as a line typed into a terminal pane
   does, whatever the approval says (`GUARD_REFUSED`).
+- **Ending the run ends its commands.** `pipeline.abort` and `pipeline.reset`
+  cancel every command the workspace's run has in flight
+  (`pipeline_command.abort_running`): a running one is killed with its whole
+  process group (job object on Windows), as on a timeout, and one waiting for a
+  slot never starts. A stopped run leaves no command of its own running.
 
 Not covered: once approved, the line runs as the user wherever its program
 reaches (other paths, the network, `ssh`) — that is the feature. The approval
@@ -97,7 +102,7 @@ editing that script needs no new approval.
 ## What we do about it (where the controls are)
 
 - `backend/agent_team_backend/pipeline_command.py` (approval digest, Guard
-  check), tested in `backend/tests/test_pipeline_command_nodes.py`
+  check, ending a run's commands), tested in `backend/tests/test_pipeline_command_nodes.py`
 - `backend/agent_team_backend/confirm_token.py`, `ws_auth.py`, `hook_auth.py`,
   `trust_store.py`, `device_pairing.py`, `device_signing.py`,
   `device_crypto.py`, `pane_policy.py`, `model_args.py`

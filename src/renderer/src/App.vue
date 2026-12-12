@@ -20200,7 +20200,10 @@ async function onPipelineStart(payload: { task: string; workspacePath: string; p
     runPipelineId.value = runBefore
     return refuse(`could not load the stages of pipeline ${pid} — ${stagesApi.error.value}`, 'stages-load-failed')
   }
-  if (!stagesApi.isLoaded.value || stagesApi.stages.value.length === 0) {
+  // No stage is fine for a pipeline of command (or plugin, sub-pipeline) nodes
+  // alone: they run with no pane.
+  const noStages = stagesApi.stages.value.length === 0
+  if (!stagesApi.isLoaded.value || (noStages && !(await pipelineDag.hasCallNodes(pid, stagesApi.stages.value)))) {
     runPipelineId.value = runBefore
     return refuse(`pipeline ${pid} has no stages`, 'no-stages')
   }
@@ -20295,7 +20298,14 @@ async function onPipelineStart(payload: { task: string; workspacePath: string; p
   // Likewise a sub-pipeline before the first stage: it is called first.
   const firstCall = pipelineDag.nextCall(startIndex)
   if (firstCall) {
-    await takeCall(firstCall, startIndex)
+    // With no stage the run sits before stage 0, which does not exist: the
+    // hand-off after its last call (nextIndex === stageIndex + 1) then goes
+    // through onPipelineNext, which completes it.
+    if (noStages) pipeline.stageIndex = startIndex - 1
+    // A command layer can run for minutes: the start (an MCP or scheduled one
+    // too) answers once it is under way, not once it is over.
+    if (firstCall.kind === 'command') void takeCall(firstCall, startIndex)
+    else await takeCall(firstCall, startIndex)
     return ''
   }
   // Pre-spawn stage 01 only (role prompt, no kickoff). Every later stage is
