@@ -20001,7 +20001,7 @@ describe('web.* view capabilities (Host web view registry)', () => {
     })).rejects.toThrow(/execution policy/)
   })
 
-  it('refuses to attach to a frame-carried view', async () => {
+  it('refuses to attach to a frame-carried view, says how to host one, and closes the never-attached view', async () => {
     const mgr = newManager()
     const a = await openWeb(mgr, 'acme.web-frame')
     const viewId = (await a.call('create', { space: 's' }, gesture)).result!.viewId as string
@@ -20016,11 +20016,15 @@ describe('web.* view capabilities (Host web view registry)', () => {
         scope: 'plugin',
         args: { viewId, rect: { x: 0, y: 0, width: 10, height: 10 } },
         runtime: record.capabilityContext!.runtimeBinding!,
-      })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      })).rejects.toMatchObject({
+        code: 'CAPABILITY_DENIED',
+        message: 'only a window view can host a web view; open one with ui.openPluginWindow',
+      })
     } finally {
       record.carrier = 'surface'
     }
     expect(a.host.children).toHaveLength(1)
+    await expect(a.call('list')).resolves.toMatchObject({ ok: true, result: { views: [] } })
   })
 
   it('attaches several views at once and answers RESOURCE_LIMIT past a number the user set', async () => {
