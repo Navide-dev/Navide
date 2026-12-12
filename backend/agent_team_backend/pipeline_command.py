@@ -40,8 +40,11 @@ import logging
 import os
 import re
 import shlex
+import signal
 import stat
+import threading
 import time
+from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 
@@ -321,6 +324,84 @@ def abort_running(workspace: str) -> int:
     return len(tasks)
 
 
+# ── What a backend that went down left running ──────────────────────────────
+
+_groups_lock = threading.Lock()
+
+
+def groups_file() -> Path:
+    from .applog import app_data_dir
+
+    return app_data_dir() / "pipeline-command-groups.json"
+
+
+def _groups() -> list[dict[str, Any]]:
+    try:
+        stored = json.loads(groups_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [g for g in stored if isinstance(g, dict) and isinstance(g.get("pid"), int)] if isinstance(stored, list) else []
+
+
+def _write_groups(groups: list[dict[str, Any]]) -> None:
+    path = groups_file()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(groups), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as err:
+        log.warning("pipeline commands: cannot record running groups: %s", err)
+
+
+def _created(pid: int) -> float:
+    import psutil
+
+    try:
+        return float(psutil.Process(pid).create_time())
+    except (psutil.Error, OSError):
+        return 0.0
+
+
+def _note_group(pid: int, add: bool) -> None:
+    """Keep the process groups of the running commands on disk (POSIX), so a
+    backend that starts after this one was killed can end them (end_orphans):
+    a command runs in a session of its own and outlives its backend."""
+    if osplat.platform_id == "win32":
+        return
+    with _groups_lock:
+        groups = [g for g in _groups() if g["pid"] != pid]
+        if add:
+            groups.append({"pid": pid, "created": _created(pid)})
+        _write_groups(groups)
+
+
+def end_orphans() -> int:
+    """At startup: end the process group of every command the last backend
+    left running (it was killed or crashed). A group whose leader is alive but
+    is not the process recorded (its pid was handed on) is left alone; one
+    whose leader is gone cannot have been handed on while its members live.
+    Returns how many groups were ended."""
+    if osplat.platform_id == "win32":
+        return 0
+    ended = 0
+    with _groups_lock:
+        for group in _groups():
+            pid, created = group["pid"], group.get("created")
+            now = _created(pid)
+            if now and (not isinstance(created, (int, float)) or abs(now - created) > 1.0):
+                continue
+            try:
+                os.killpg(pid, signal.SIGKILL)
+                ended += 1
+            except (ProcessLookupError, PermissionError):
+                pass
+        _write_groups([])
+    if ended:
+        log.warning("pipeline commands: ended %d left running by a backend that went down", ended)
+    return ended
+
+
 # ── Running one ──────────────────────────────────────────────────────────────
 
 async def _spawn(command: str, folder: str) -> asyncio.subprocess.Process:
@@ -373,6 +454,7 @@ async def run(command: str, folder: str, timeout_s: float) -> dict[str, Any]:
     started = time.monotonic()
     process = await _spawn(command, folder)
     job = process_tree.start_own_group(process.pid)
+    await asyncio.to_thread(_note_group, process.pid, True)
     out, err = _Tail(STDOUT_TAIL_BYTES), _Tail(STDERR_TAIL_BYTES)
     readers = [asyncio.ensure_future(out.read(process.stdout)), asyncio.ensure_future(err.read(process.stderr))]
     timed_out = False
@@ -401,6 +483,7 @@ async def run(command: str, folder: str, timeout_s: float) -> dict[str, Any]:
             process_tree.end_contained(process.pid)
         if job is not None:
             process_tree.release_contained(process.pid, job)
+        await asyncio.to_thread(_note_group, process.pid, False)
         # Past this only a process that left the group can hold the pipes.
         try:
             await asyncio.wait(readers, timeout=LINGER_S)

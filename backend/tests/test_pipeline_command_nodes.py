@@ -596,6 +596,50 @@ def test_a_child_the_shell_left_holding_its_output_is_ended_when_the_shell_exits
     assert not marker.exists()
 
 
+# ── A backend that went down while commands ran ─────────────────────────────
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+def test_a_running_command_is_on_record_until_it_ends(tmp_path, monkeypatch) -> None:
+    record = tmp_path / "groups.json"
+    monkeypatch.setattr(pc, "groups_file", lambda: record)
+
+    async def main() -> tuple[list[Any], dict[str, Any]]:
+        running = asyncio.ensure_future(pc.run("sleep 1", str(tmp_path), 10))
+        await asyncio.sleep(0.4)
+        during = json.loads(record.read_text())
+        return during, await running
+
+    during, result = asyncio.run(main())
+    assert result["exit_code"] == 0
+    assert len(during) == 1 and during[0]["pid"] > 0 and during[0]["created"] > 0
+    assert json.loads(record.read_text()) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+def test_the_next_backend_ends_what_the_last_one_left_running(tmp_path, monkeypatch) -> None:
+    import psutil
+    import subprocess
+
+    record = tmp_path / "groups.json"
+    monkeypatch.setattr(pc, "groups_file", lambda: record)
+    left = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    other = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    try:
+        record.write_text(json.dumps([
+            {"pid": left.pid, "created": psutil.Process(left.pid).create_time()},
+            # Its pid was handed on: another process's now, left alone.
+            {"pid": other.pid, "created": psutil.Process(other.pid).create_time() - 100},
+        ]))
+        assert pc.end_orphans() == 1
+        assert left.wait(timeout=5) is not None
+        assert other.poll() is None
+        assert json.loads(record.read_text()) == []
+    finally:
+        for p in (left, other):
+            p.kill()
+            p.wait()
+
+
 # ── Abort and reset end what is running ─────────────────────────────────────
 
 def _alive(pid: int) -> bool:

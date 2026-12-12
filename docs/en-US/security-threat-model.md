@@ -135,7 +135,11 @@ controls stand in for the ones a pane would have:
 Not covered: once approved, the line runs as the user wherever its program
 reaches (other paths, the network, `ssh`) — that is the feature. A process that
 moves itself to a session of its own (`setsid`, a daemon) leaves the group and
-can outlive the run. The approval
+can outlive the run. A command's group outlives a backend that is killed or
+crashes; on macOS and Linux the groups of running commands are recorded in
+the app data folder (`pipeline-command-groups.json`, pid and start time) and
+the next backend ends them at startup (`end_orphans`), skipping a group whose
+leader is a different process now. On Windows nothing ends them. The approval
 binds the text of the line and the content (SHA-256) of each file the line
 names as a word of its own (`script_files`: `~` expanded, relative from the
 folder, regular files under 4 MB, not the program it starts with when that is

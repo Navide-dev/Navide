@@ -3748,6 +3748,14 @@ async def _start_log_watcher() -> None:
     except Exception as err:  # noqa: BLE001
         log.warning("pipeline limits failed to load: %s", err)
 
+    # Pipeline commands a backend before this one was killed while running.
+    from . import pipeline_command
+
+    try:
+        await asyncio.to_thread(pipeline_command.end_orphans)
+    except Exception as err:  # noqa: BLE001
+        log.warning("pipeline commands left running could not be ended: %s", err)
+
     # Webhook triggers: empty tables and no listener until the user turns them on.
     from . import webhook_service, webhook_ws
 
