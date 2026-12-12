@@ -143,6 +143,8 @@ def store(monkeypatch):
     monkeypatch.setattr(app, "tokens_store", SimpleNamespace(end_run=lambda *a, **k: None), raising=False)
     monkeypatch.setattr(app, "_project_payload", lambda p: {"state": getattr(p, "state", None)}, raising=False)
     _GRAPH_NODES.clear()
+    for held in (pc._jobs, pc._outcomes, pc._in_flight):
+        held.clear()
     monkeypatch.setattr(app.stages_store, "get_graph", _run_graph)
     return project_store
 
@@ -1020,6 +1022,110 @@ async def test_abort_still_ends_a_command_whose_window_went_away(db, tmp_path) -
     assert await _gone(int(pid_file.read_text()))
     frame = await _claim(tmp_path, command=command)
     assert frame["ok"] is False and frame["error"]["code"] in ("ABORTED", "NOT_RUNNING"), frame
+
+
+# ── A result belongs to the line that made it ───────────────────────────────
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("still_running", [False, True])
+async def test_a_changed_command_runs_instead_of_taking_the_old_result(db, tmp_path, still_running) -> None:
+    old = f"echo $$ > {tmp_path / 'pid'}; sleep {20 if still_running else 0.6}; echo OLD"
+    await _approve(old, tmp_path)
+    await _approve("echo NEW", tmp_path)
+    await _asked_and_left(old, tmp_path)
+    if not still_running:
+        await asyncio.sleep(1.0)
+    frame = await asyncio.wait_for(_run("echo NEW", tmp_path, node_id="qc"), timeout=10)
+    assert frame["ok"] is True and frame["payload"]["stdout"] == "NEW\n", frame
+    # The node runs one command at a time: the old one is gone by then.
+    assert not _alive(int((tmp_path / "pid").read_text()))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("still_running", [False, True])
+async def test_an_unapproved_line_never_gets_the_result_of_an_approved_one(db, tmp_path, still_running) -> None:
+    old = f"sleep {2 if still_running else 0.6}; echo OLD"
+    await _approve(old, tmp_path)
+    await _asked_and_left(old, tmp_path)
+    if not still_running:
+        await asyncio.sleep(1.0)
+    frame = await _run("echo never-approved", tmp_path, node_id="qc")
+    assert frame["ok"] is False and frame["error"]["code"] == "NOT_APPROVED", frame
+
+
+@pytest.mark.asyncio
+async def test_a_new_request_for_the_same_line_runs_it_again(db, tmp_path) -> None:
+    # Only a claim takes a result that is there: a Resume asks for a new one.
+    count = tmp_path / "count"
+    command = f"echo x >> {count}; sleep 0.6"
+    await _approve(command, tmp_path)
+    await _asked_and_left(command, tmp_path)
+    await asyncio.sleep(1.0)
+    assert (await _run(command, tmp_path, node_id="qc"))["ok"] is True
+    assert count.read_text() == "x\nx\n"
+
+
+@pytest.mark.asyncio
+async def test_a_new_request_joins_the_same_line_while_it_still_runs(db, tmp_path) -> None:
+    count = tmp_path / "count"
+    command = f"echo x >> {count}; sleep 1.5; echo joined"
+    await _approve(command, tmp_path)
+    await _asked_and_left(command, tmp_path)
+    frame = await _run(command, tmp_path, node_id="qc")
+    assert frame["ok"] is True and frame["payload"]["stdout"] == "joined\n", frame
+    assert count.read_text() == "x\n"
+
+
+@pytest.mark.asyncio
+async def test_a_script_changed_while_it_runs_is_not_joined(db, tmp_path) -> None:
+    script = tmp_path / "qc.sh"
+    script.write_text("sleep 5; echo OLD\n")
+    await _approve("sh qc.sh", tmp_path)
+    await _asked_and_left("sh qc.sh", tmp_path)
+    # Replaced, not written into: sh reads a running script as it goes.
+    (tmp_path / "new").write_text("echo NEW\n")
+    os.replace(tmp_path / "new", script)
+    frame = await _run("sh qc.sh", tmp_path, node_id="qc")
+    assert frame["ok"] is False and frame["error"]["code"] == "NOT_APPROVED", frame
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("done", [False, True])
+async def test_a_claim_for_another_line_is_not_given_the_result(db, tmp_path, done) -> None:
+    command = "sleep 0.8; echo OLD"
+    await _approve(command, tmp_path)
+    await _asked_and_left(command, tmp_path)
+    if done:
+        await asyncio.sleep(1.0)
+    frame = await _claim(tmp_path, command="echo NEW")
+    assert frame["ok"] is False and frame["error"]["code"] == "NOT_RUNNING", frame
+    other = tmp_path / "other"
+    other.mkdir()
+    frame = await raw("pipeline.command.run", {"command": command, "cwd": str(other), "workspace_path": str(tmp_path),
+                                               "node_id": "qc", "claim": True})
+    assert frame["ok"] is False and frame["error"]["code"] == "NOT_RUNNING", frame
+    # It is still there for the one it belongs to.
+    assert (await _claim(tmp_path, command=command))["payload"]["stdout"] == "OLD\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finished", [False, True])
+async def test_a_resume_after_an_abort_while_the_window_was_away_runs_the_command(db, tmp_path, finished) -> None:
+    count = tmp_path / "count"
+    command = f"echo x >> {count}; sleep 0.8; echo ran"
+    await _approve(command, tmp_path)
+    await _asked_and_left(command, tmp_path)
+    if finished:
+        await asyncio.sleep(1.2)
+    await raw("pipeline.abort", {"workspace_path": str(tmp_path)})
+    await asyncio.sleep(0.5)
+    assert not pc._outcomes and not pc._jobs, "an aborted command left a result"
+    project = app.project_store.peek(str(tmp_path))
+    project.state = "running"
+    app.project_store.save(project)
+    frame = await raw("pipeline.command.run", {"command": command, "workspace_path": str(tmp_path), "node_id": "qc"})
+    assert frame["ok"] is True and frame["payload"]["stdout"] == "ran\n", frame
+    assert count.read_text() == "x\nx\n"
 
 
 # ── The run as every window sees it once it ended ───────────────────────────
