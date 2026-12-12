@@ -539,6 +539,14 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     return run
   }
 
+  /** The run is ending (a Reset, a closed workspace): from now on no work
+   *  started for it counts as the run's — a command it cancels answers
+   *  ABORTED, and that must not retry it, take its error link or fail the run.
+   *  Its node states stay for what the ending records. */
+  function retireRun(): void {
+    if (run) run = { ...run }
+  }
+
   /** The node's next try waits out its retry pause: the run is busy with it. */
   function callPausing(nodeId: string): void {
     if (!run) return
@@ -781,6 +789,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     nextCall,
     callRunning,
     runToken,
+    retireRun,
     callPausing,
     callStarted,
     callFinished,

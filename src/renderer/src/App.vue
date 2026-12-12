@@ -21096,7 +21096,10 @@ async function onPipelineReset(paneIds?: readonly string[]): Promise<void> {
   // to (harmless, since its scan returns on state !== 'running', but it never
   // stopped and never logged that it had).
   stopGlobalManagerRouter()
-  // Closing the panes below takes a while; the run's commands end now.
+  // Closing the panes below takes a while; the run's commands end now. The run
+  // stops being the current one first: a cancelled command answers at once,
+  // and that answer must not retry it, take its error link or fail the run.
+  pipelineDag.retireRun()
   pipelineDag.cancelCommands()
   cancelAllWatchers()
   stageCompletions.clear()
@@ -21267,6 +21270,8 @@ async function doCloseWorkspace(): Promise<void> {
   } catch {
     /* ignore */
   }
+  // Before anything ends: what its commands answer from here is not the run's.
+  pipelineDag.retireRun()
   if (pipeline.state === 'running' && wsPathForAbort) {
     cancelAllWatchers()
     stopGlobalManagerRouter()

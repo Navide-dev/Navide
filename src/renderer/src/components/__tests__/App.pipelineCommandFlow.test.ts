@@ -25,6 +25,7 @@ const SOURCE = [
   block('async function onPipelineAbort(', '\n/** The run kept coming back'),
   block('async function onPipelineGateApprove(', '\n/** Reject the gate'),
   block('async function failRunOnCall(', '\n/** Run plugin node'),
+  block('async function onPipelineReset(', '\n/** The backend leg of the user'),
 ].join('\n')
 
 /** The nodes of `ids` in a row: 'gate…' a gate, anything else a command. */
@@ -49,7 +50,7 @@ const EXIT_0: Answer = {
 
 async function window(graph: PipelineGraph, over: Record<string, unknown> = {}) {
   const { code } = await transformWithEsbuild(
-    `${SOURCE}\nreturn { onPipelineNext, onPipelineGateApprove, onPipelineAbort, runPipelineResume, buildExistingProjectInfo }`, 'App.ts', { loader: 'ts' })
+    `${SOURCE}\nreturn { onPipelineNext, onPipelineGateApprove, onPipelineAbort, onPipelineReset, runPipelineResume, buildExistingProjectInfo }`, 'App.ts', { loader: 'ts' })
   const pipeline = { state: 'running', workspacePath: '/ws', task: 't', stageIndex: -1, globalManager: null, log: [] as string[] }
   /** Commands asked of the backend, each answered by the test. */
   const asked: Array<{ command: string; answer: (a?: Answer) => void }> = []
@@ -69,6 +70,10 @@ async function window(graph: PipelineGraph, over: Record<string, unknown> = {}) 
     backend: { send: (_type: string, payload: { command: string }) => new Promise((done) => {
       asked.push({ command: payload.command, answer: (a = EXIT_0) => done(a) })
     }) },
+    // onPipelineReset's own
+    cancelAllWatchers: () => {}, stageCompletions: new Map(), stagePrewarms: new Map(), stageRouters: new Map(),
+    questionQueue: [], activeQuestion: { value: null }, clearStageStallAutoTimer: () => {}, stageStallPrompt: { value: null },
+    onKillAll: async () => {},
     runCommandCalls, CALL_NOUN,
     pipelineLog: (l: string) => pipeline.log.push(l),
     sleep: async () => {},
@@ -86,6 +91,7 @@ async function window(graph: PipelineGraph, over: Record<string, unknown> = {}) 
     onPipelineNext: () => Promise<void>
     onPipelineGateApprove: (id: string) => Promise<boolean>
     onPipelineAbort: () => Promise<void>
+    onPipelineReset: (paneIds?: readonly string[]) => Promise<void>
     runPipelineResume: () => Promise<void>
     buildExistingProjectInfo: (p: unknown) => { nextStageIndex: number } | null
   }
@@ -96,6 +102,37 @@ const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 /** What the backend stores for a run that stopped with these node states. */
 const stored = (state: string, node_states: Record<string, unknown>) => ({
   paths: {}, project: { id: 'x', name: 'n', state, stages: [], total_stages: 0, workspace_path: '/ws', pipeline_id: 'p', node_states },
+})
+
+describe('a Reset or a closed workspace while a command runs', () => {
+  const ABORTED: Answer = { ok: false, payload: null, error: { code: 'ABORTED', message: 'the pipeline run ended before the command did' } }
+
+  it.each([
+    ['a retry', (g: PipelineGraph) => { g.nodes[1].retry = { maxTries: 3 } }],
+    ['an error link', (g: PipelineGraph) => {
+      g.nodes.push({ id: 'alert', label: 'alert', kind: 'command', position: { x: 0, y: 0 }, command: { command: 'run alert' } })
+      g.edges.push({ id: 'x-c1-alert', from: 'c1', to: 'alert', kind: 'error' })
+    }],
+    ['neither', () => {}],
+  ])('does not take the command\'s end as a failure of the run, with %s', async (_name, shape) => {
+    const graph = line('c1', 'c2')
+    shape(graph)
+    // Closing the panes takes a while, and the backend answers the cancel at once.
+    let panesClosed!: () => void
+    const t = await window(graph, { onKillAll: () => new Promise<void>((r) => { panesClosed = r }) })
+    await t.onPipelineNext()
+    expect(t.asked.map((a) => a.command)).toEqual(['run c1'])
+    const reset = t.onPipelineReset()
+    t.asked[0].answer(ABORTED)
+    await settle()
+    await settle()
+    panesClosed()
+    await reset
+    expect(t.asked.map((a) => a.command)).toEqual(['run c1'])
+    expect(t.toast).not.toHaveBeenCalled()
+    expect(t.sendQuiet).not.toHaveBeenCalledWith('pipeline.abort', expect.anything())
+    expect(t.pipeline.state).toBe('idle')
+  })
 })
 
 describe('a run of command nodes alone', () => {
