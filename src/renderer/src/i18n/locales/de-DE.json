@@ -703,6 +703,9 @@
       "close-idle-confirm-title": "Diesen Bereich schließen?",
       "close-idle-confirm-body": "Beim Schließen wird diese CLI beendet und ihr Terminalverlauf verworfen. Schließen?",
       "minimize-tooltip": "In Seitenleiste minimieren",
+      "more-menu": {
+        "label": "Weitere Bereichssteuerungen"
+      },
       "muted-tooltip": "Benachrichtigungen für diesen Bereich stummgeschaltet – zum Aufheben klicken",
       "drag-to-tab-tooltip": "Auf einen Tab oben ziehen, um diesen Bereich in einen anderen Tab zu verschieben",
       "commander-tooltip": "Globaler Manager – koordiniert über Stufen hinweg und entscheidet, wann jede Stufe fertig ist (durch Senden von ---STAGE-DONE---)",
@@ -849,13 +852,12 @@
       },
       "prompt": {
         "title": "Wartet auf deine Antwort",
-        "hint": "Klicke eine Option an oder nutze ↑ ↓ und Enter wie im Terminal. Esc antwortet mit Nein.",
+        "hint": "Klicke eine Option an oder wähle mit ↑ ↓ und bestätige mit Enter; Esc antwortet mit Nein.",
         "submit": "Absenden",
         "text-placeholder": "Antwort eingeben",
         "send-text": "Senden",
         "yes": "Ja",
-        "no": "Nein",
-        "raw": "Mit der Tastatur antworten, etwa mit ↑ ↓ und Enter."
+        "no": "Nein"
       },
       "live": {
         "title": "Live-Bildschirm",

@@ -703,6 +703,9 @@
       "close-idle-confirm-title": "Fechar este pane?",
       "close-idle-confirm-body": "Fechar encerra esta CLI e descarta o histórico do terminal dela. Fechar?",
       "minimize-tooltip": "Minimizar na barra lateral",
+      "more-menu": {
+        "label": "Mais controles do pane"
+      },
       "muted-tooltip": "Notificações silenciadas para este pane: clique para reativar",
       "drag-to-tab-tooltip": "Arraste para uma guia acima para mover este pane para outra guia",
       "commander-tooltip": "Gerente global: coordena entre as etapas e decide quando cada etapa termina (enviando ---STAGE-DONE---)",
@@ -849,13 +852,12 @@
       },
       "prompt": {
         "title": "Aguardando sua resposta",
-        "hint": "Clique em uma opção ou use ↑ ↓ e Enter como no Terminal. Esc responde Não.",
+        "hint": "Clique em uma opção, ou escolha com ↑ ↓ e confirme com Enter; Esc responde Não.",
         "submit": "Enviar",
         "text-placeholder": "Digite sua resposta",
         "send-text": "Enviar",
         "yes": "Sim",
-        "no": "Não",
-        "raw": "Responda pelo teclado, por exemplo com ↑ ↓ e Enter."
+        "no": "Não"
       },
       "live": {
         "title": "Tela ao vivo",

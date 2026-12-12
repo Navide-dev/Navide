@@ -703,6 +703,9 @@
       "close-idle-confirm-title": "このペインを閉じますか？",
       "close-idle-confirm-body": "閉じると、この CLI が終了し、ターミナルの履歴が破棄されます。閉じますか？",
       "minimize-tooltip": "サイドバーに最小化",
+      "more-menu": {
+        "label": "ペインのその他の操作"
+      },
       "muted-tooltip": "このペインの通知はミュートされています。クリックで解除します",
       "drag-to-tab-tooltip": "上のタブにドラッグすると、このペインを別のタブに移動できます",
       "commander-tooltip": "全体管理者 — ステージをまたいで調整し、各ステージの完了を判断します（---STAGE-DONE--- を送信）",
@@ -849,13 +852,12 @@
       },
       "prompt": {
         "title": "回答を待っています",
-        "hint": "選択肢をクリックするか、Terminal と同じく ↑ ↓ と Enter で選びます。Esc は「いいえ」です。",
+        "hint": "選択肢をクリックするか、↑ ↓ で選んで Enter で確定します。Esc は「いいえ」です。",
         "submit": "送信",
         "text-placeholder": "回答を入力",
         "send-text": "送信",
         "yes": "はい",
-        "no": "いいえ",
-        "raw": "キーボードで答えてください（↑ ↓ と Enter など）。"
+        "no": "いいえ"
       },
       "live": {
         "title": "ライブ画面",

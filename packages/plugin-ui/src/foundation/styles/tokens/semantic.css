@@ -121,6 +121,15 @@
   /* Extension / app icon tiles. */
   --radius-tile: 10px;
 
+  /* ── Brand accents (same in every theme) ───────────────────────
+   * The Navide mark's cyan → indigo → violet, kept to a few marks in a
+   * CLI pane (the "you" avatar, the awaiting dot and bar), and the one
+   * keyboard focus ring of the pane header and its Formatted view. */
+  --brand-gradient: linear-gradient(135deg, #22d3ee 0%, #6366f1 55%, #a855f7 100%);
+  --brand-gradient-v: linear-gradient(180deg, #22d3ee 0%, #6366f1 55%, #a855f7 100%);
+  --brand-indigo: #6366f1;
+  --focus-ring-brand: 2px solid var(--brand-indigo);
+
   /* ── Trust roles ────────────────────────────────────────────
    * One meaning per colour, everywhere a package's trust shows:
    * verified publisher > signed > unsigned. Unsigned borrows the risk

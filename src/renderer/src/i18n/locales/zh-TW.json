@@ -703,6 +703,9 @@
       "close-idle-confirm-title": "關閉這個分格？",
       "close-idle-confirm-body": "關閉後這個 CLI 會結束，終端機內容也會消失。確定要關閉嗎？",
       "minimize-tooltip": "縮到側邊欄",
+      "more-menu": {
+        "label": "更多分格控制項"
+      },
       "muted-tooltip": "此分格的通知已靜音——點一下取消",
       "drag-to-tab-tooltip": "拖曳到上方分頁可移動到其他分頁",
       "commander-tooltip": "全域管理者 — 跨階段協調，並決定每個階段何時算完成（送出 ---STAGE-DONE---）",
@@ -849,13 +852,12 @@
       },
       "prompt": {
         "title": "等你回答",
-        "hint": "點選項，或像在 Terminal 一樣用 ↑ ↓ 和 Enter 選。Esc 等於選「否」。",
+        "hint": "點選項，或用 ↑ ↓ 選、Enter 確認；Esc 等於選「否」。",
         "submit": "送出",
         "text-placeholder": "輸入你的回答",
         "send-text": "送出",
         "yes": "是",
-        "no": "否",
-        "raw": "用鍵盤回答，例如 ↑ ↓ 和 Enter。"
+        "no": "否"
       },
       "live": {
         "title": "即時畫面",

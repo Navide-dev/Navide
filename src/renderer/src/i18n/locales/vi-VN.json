@@ -703,6 +703,9 @@
       "close-idle-confirm-title": "Đóng pane này?",
       "close-idle-confirm-body": "Đóng sẽ kết thúc CLI này và bỏ lịch sử terminal của nó. Đóng chứ?",
       "minimize-tooltip": "Thu nhỏ vào thanh bên",
+      "more-menu": {
+        "label": "Thêm điều khiển của pane"
+      },
       "muted-tooltip": "Thông báo của pane này đang tắt — nhấp để bật",
       "drag-to-tab-tooltip": "Kéo vào một tab phía trên để chuyển pane này sang tab khác",
       "commander-tooltip": "Quản lý chung — điều phối giữa các giai đoạn và quyết định khi nào mỗi giai đoạn hoàn tất (bằng cách gửi ---STAGE-DONE---)",
@@ -849,13 +852,12 @@
       },
       "prompt": {
         "title": "Đang chờ bạn trả lời",
-        "hint": "Nhấn vào một lựa chọn, hoặc dùng ↑ ↓ và Enter như trong Terminal. Esc là chọn Không.",
+        "hint": "Nhấn vào một lựa chọn, hoặc chọn bằng ↑ ↓ và xác nhận bằng Enter; Esc là chọn Không.",
         "submit": "Gửi",
         "text-placeholder": "Nhập câu trả lời",
         "send-text": "Gửi",
         "yes": "Có",
-        "no": "Không",
-        "raw": "Trả lời bằng bàn phím, ví dụ ↑ ↓ và Enter."
+        "no": "Không"
       },
       "live": {
         "title": "Màn hình trực tiếp",

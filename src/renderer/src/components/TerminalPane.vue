@@ -25,6 +25,7 @@ import { i18n } from '@navide/plugin-ui/foundation'
 import { windowOutputLostNotice } from '../lib/windowOutputLostNotice'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { vIconTip } from '../lib/iconTip'
+import { helpKeysAll } from '../lib/helpKeys'
 import { invokeCommand, isMacPlatform } from '@navide/plugin-ui/shared'
 import RebuildIcon from './RebuildIcon.vue'
 import UsageBadge from './UsageBadge.vue'
@@ -672,7 +673,7 @@ onBeforeUnmount(() => richViewPanes.delete(props.paneId))
 // Switching views keeps the reader on the same turn: Formatted opens at the
 // turn the terminal shows, and the terminal scrolls to the turn Formatted
 // showed. Pre-flush, so the view is still mounted when it is switched off.
-const richViewRef = ref<{ topTurnId(): number | null } | null>(null)
+const richViewRef = ref<{ topTurnId(): number | null; reload(): void } | null>(null)
 const richAnchorTurnId = ref<number | null>(null)
 function richTurnRows(): (number | null)[] {
   return locateTurnRows(terminal.readBufferLines(), richTurnList.value.map((t) => t.prompt))
@@ -840,6 +841,82 @@ onBeforeUnmount(() => {
   badgeObserver?.disconnect()
   if (agentTick !== null) clearInterval(agentTick)
 })
+
+// ── Narrow CLI header ───────────────────────────────────────────────────────
+/** A CLI pane narrower than this folds five controls into the header's "⋯":
+ *  ask several, connect a chat channel, reload the Formatted view, rebuild
+ *  and minimize. Every other control stays in view at every width. Measured
+ *  on the pane itself, as the agent panel fold is. Its own width, not the
+ *  agent panel's 720: the full CLI row measured about 553px, so it folds only
+ *  once that row no longer fits. */
+const HEADER_FOLD_BELOW_PX = 560
+const paneNarrow = ref(false)
+let foldObserver: ResizeObserver | null = null
+onMounted(() => {
+  const root = containerRef.value?.parentElement
+  if (!root) return
+  const measure = (): void => {
+    const w = root.clientWidth
+    paneNarrow.value = w > 0 && w < HEADER_FOLD_BELOW_PX
+  }
+  measure()
+  if (typeof ResizeObserver !== 'undefined') {
+    foldObserver = new ResizeObserver(measure)
+    foldObserver.observe(root)
+  }
+})
+onBeforeUnmount(() => foldObserver?.disconnect())
+const headerFolded = computed(() => paneNarrow.value && !agentView.value)
+
+const channelRef = ref<{ openFrom(anchor: HTMLElement | null): void; connectShown: boolean } | null>(null)
+const moreBtnRef = ref<HTMLElement | null>(null)
+const moreMenuRef = ref<HTMLElement | null>(null)
+const moreMenuPos = ref<{ right: number; top: number } | null>(null)
+const moreMenuId = `pane-more-menu-${props.paneId}`
+const rebuildKeys = computed(() => helpKeysAll('workbench.action.rebuildFocusedPane').join(' / '))
+function moreMenuItems(): HTMLElement[] {
+  return [...(moreMenuRef.value?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])]
+}
+function onMoreMenuOutside(e: MouseEvent): void {
+  const t = e.target as Node | null
+  if (t && (moreMenuRef.value?.contains(t) || moreBtnRef.value?.contains(t))) return
+  closeMoreMenu()
+}
+function closeMoreMenu(refocus = false): void {
+  if (!moreMenuPos.value) return
+  moreMenuPos.value = null
+  document.removeEventListener('mousedown', onMoreMenuOutside, true)
+  if (refocus) moreBtnRef.value?.focus()
+}
+function toggleMoreMenu(): void {
+  if (moreMenuPos.value) { closeMoreMenu(); return }
+  const r = moreBtnRef.value?.getBoundingClientRect()
+  moreMenuPos.value = { right: Math.max(4, window.innerWidth - (r?.right ?? 0)), top: (r?.bottom ?? 0) + 4 }
+  document.addEventListener('mousedown', onMoreMenuOutside, true)
+  void nextTick(() => moreMenuItems()[0]?.focus())
+}
+function onMoreMenuKey(e: KeyboardEvent): void {
+  if (e.key === 'Escape') { e.preventDefault(); closeMoreMenu(true); return }
+  if (e.key === 'Tab') { closeMoreMenu(); return }
+  const items = moreMenuItems()
+  if (!items.length) return
+  const at = items.indexOf(document.activeElement as HTMLElement)
+  const next = e.key === 'ArrowDown' ? (at + 1) % items.length
+    : e.key === 'ArrowUp' ? (at - 1 + items.length) % items.length
+      : e.key === 'Home' ? 0
+        : e.key === 'End' ? items.length - 1
+          : -1
+  if (next < 0) return
+  e.preventDefault()
+  items[next].focus()
+}
+/** Runs one menu item: the same call as the button it stands in for. */
+function fromMoreMenu(action: () => void): void {
+  closeMoreMenu()
+  action()
+}
+watch(headerFolded, (folded) => { if (!folded) closeMoreMenu() })
+onBeforeUnmount(() => closeMoreMenu())
 
 /** The enabled schedule that wakes this agent next, for the header chip. */
 const agentNextRun = computed(() => {
@@ -1207,7 +1284,7 @@ onMounted(() => {
 
 <template>
   <div
-    :class="['pane', { 'pane-focus': isFocus, 'pane-selected': isSelected, 'pane-agent': agentView, 'pane-agent-awaiting': agentView && displayStatus === 'awaiting', 'pane-agent-narrow': agentView && agentNarrow, 'agent-badges-open': agentView && agentNarrow && agentBadgesOpen }]"
+    :class="['pane', { 'pane-focus': isFocus, 'pane-selected': isSelected, 'pane-agent': agentView, 'pane-agent-awaiting': agentView && displayStatus === 'awaiting', 'pane-agent-narrow': agentView && agentNarrow, 'agent-badges-open': agentView && agentNarrow && agentBadgesOpen, 'pane-folded': headerFolded }]"
     :style="agentView ? { '--agent-color': agentView.color } : undefined"
   >
     <button
@@ -1588,7 +1665,82 @@ onMounted(() => {
             @click.stop="richMode = true"
           >{{ $t('pane.rich.rich') }}</button>
         </div>
-        <PaneChannelButton :pane-id="paneId" :pane-name="title" :agent-key="agentKey" />
+        <button
+          v-if="headerFolded"
+          ref="moreBtnRef"
+          type="button"
+          class="header-more"
+          data-testid="header-more"
+          aria-haspopup="menu"
+          :aria-controls="moreMenuId"
+          :aria-expanded="moreMenuPos ? 'true' : 'false'"
+          :aria-label="$t('pane.terminal.more-menu.label')"
+          v-icon-tip="$t('pane.terminal.more-menu.label')"
+          @click.stop="toggleMoreMenu"
+          @dblclick.stop
+        >⋯</button>
+        <Teleport to="body">
+          <div
+            v-if="moreMenuPos"
+            :id="moreMenuId"
+            ref="moreMenuRef"
+            class="more-menu"
+            role="menu"
+            data-testid="header-more-menu"
+            :aria-label="$t('pane.terminal.more-menu.label')"
+            :style="{ right: `${moreMenuPos.right}px`, top: `${moreMenuPos.top}px` }"
+            @keydown="onMoreMenuKey"
+            @mousedown.stop
+            @click.stop
+          >
+            <button
+              v-if="askSeveral && displayStatus !== 'exited' && displayStatus !== 'error'"
+              type="button"
+              class="more-menu-item"
+              role="menuitem"
+              data-testid="more-menu-ask-several"
+              @click="fromMoreMenu(() => askSeveral?.())"
+            >{{ $t('arena.answer.header-button') }}</button>
+            <button
+              v-if="channelRef?.connectShown"
+              type="button"
+              class="more-menu-item"
+              role="menuitem"
+              data-testid="more-menu-channel"
+              @click="fromMoreMenu(() => channelRef?.openFrom(moreBtnRef))"
+            >{{ $t('channels.pane.connect') }}</button>
+            <button
+              v-if="richMode && richSupported"
+              type="button"
+              class="more-menu-item"
+              role="menuitem"
+              data-testid="more-menu-reload"
+              @click="fromMoreMenu(() => richViewRef?.reload())"
+            >{{ $t('pane.rich.reload') }}</button>
+            <div
+              v-if="(askSeveral && displayStatus !== 'exited' && displayStatus !== 'error') || channelRef?.connectShown || (richMode && richSupported)"
+              class="more-menu-sep"
+              role="separator"
+            />
+            <button
+              v-if="rebuildVisible"
+              type="button"
+              class="more-menu-item"
+              role="menuitem"
+              data-testid="more-menu-rebuild"
+              :disabled="rebuilding || !canRebuild"
+              @click="fromMoreMenu(() => emit('rebuild'))"
+            ><span class="more-menu-text">{{ $t('iconTip.rebuild') }}</span><span v-if="rebuildKeys" class="more-menu-key">{{ rebuildKeys }}</span></button>
+            <button
+              type="button"
+              class="more-menu-item"
+              role="menuitem"
+              data-testid="more-menu-minimize"
+              @click="fromMoreMenu(() => emit('minimize'))"
+            >{{ $t('pane.terminal.minimize-tooltip') }}</button>
+          </div>
+        </Teleport>
+        <PaneChannelButton ref="channelRef" :pane-id="paneId" :pane-name="title" :agent-key="agentKey" />
         <template v-if="agentView">
         <span
           v-if="agentNextRun"
@@ -2524,6 +2676,185 @@ onMounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* CLI pane header and frame (0.2.57). Agent panes keep their own look.
+   Chips 20px high with a 6px radius; the corner buttons 24px squares with
+   16px line icons drawn as masks, so their text and labels stay as they are. */
+.pane.pane-focus:not(.pane-agent) { border-radius: var(--radius-md); }
+/* Multi-select keeps its own stronger frame. */
+.pane.pane-focus:not(.pane-agent):not(.pane-selected) {
+  border-color: color-mix(in srgb, var(--accent-fg) 50%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-fg) 8%, transparent);
+}
+.pane:not(.pane-agent) .pane-header { padding: 8px 72px 8px 16px; }
+.pane:not(.pane-agent) .header-main { gap: 6px; }
+.pane:not(.pane-agent) .title { flex: 0 1 auto; font-size: var(--font-sm); color: var(--text-primary); }
+.pane:not(.pane-agent) .header-sub { margin-top: 2px; font-size: var(--font-2xs); color: var(--text-muted); }
+.pane:not(.pane-agent) .role-chip,
+.pane:not(.pane-agent) .loop-btn,
+.pane:not(.pane-agent) .multi-answer-btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-base);
+  color: var(--text-secondary);
+  font-size: var(--font-2xs);
+  line-height: 1;
+}
+.pane:not(.pane-agent) .role-chip--empty { border-style: solid; }
+/* ∞ keeps its glyph; only its frame matches the chips beside it. */
+.pane:not(.pane-agent) .loop-btn { justify-content: center; min-width: 28px; padding: 0 7px; font-size: 15px; }
+.pane:not(.pane-agent) .role-chip::before,
+.pane:not(.pane-agent) .multi-answer-btn::before {
+  content: '';
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: var(--chip-icon) center / contain no-repeat;
+  mask: var(--chip-icon) center / contain no-repeat;
+}
+.pane:not(.pane-agent) .role-chip { --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21a8 8 0 0 1 16 0'/%3E%3C/svg%3E"); }
+.pane:not(.pane-agent) .multi-answer-btn { --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='7' height='16' rx='2'/%3E%3Crect x='14' y='4' width='7' height='16' rx='2'/%3E%3C/svg%3E"); }
+.pane:not(.pane-agent) .status {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-2xs);
+  font-weight: 600;
+}
+/* A running pane's badge glows out softly every 1.6s; still with reduced motion. */
+.pane:not(.pane-agent) .status[data-status='running'] { animation: pane-running-pulse 1.6s ease-out infinite; }
+@keyframes pane-running-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-fg) 35%, transparent); }
+  70% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent-fg) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-fg) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .pane:not(.pane-agent) .status[data-status='running'] { animation: none; } }
+.pane:not(.pane-agent) .rich-toggle {
+  padding: 1px;
+  border-color: var(--border-muted);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+.pane:not(.pane-agent) .rich-toggle button { padding: 1px 9px; border-radius: 5px; font-size: var(--font-2xs); }
+.pane:not(.pane-agent) .rich-toggle button.active {
+  background: var(--bg-base);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 10%, transparent), inset 0 -2px 0 var(--brand-indigo);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.pane:not(.pane-agent) .minimize-btn,
+.pane:not(.pane-agent) .rebuild-btn,
+.pane:not(.pane-agent) .header-main :deep(.pch-btn) {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  font-size: 0;
+}
+.pane:not(.pane-agent) .minimize-btn { top: 9px; right: 8px; }
+.pane:not(.pane-agent) .rebuild-btn { top: 9px; right: 38px; }
+.pane:not(.pane-agent) .header-main :deep(.pch-btn) { margin: -4px 0; }
+.pane:not(.pane-agent) .header-main :deep(.pane-channel) { margin-left: 2px; }
+.pane:not(.pane-agent) .minimize-btn:hover,
+.pane:not(.pane-agent) .rebuild-btn:hover:not(:disabled),
+.pane:not(.pane-agent) .header-main :deep(.pch-btn:hover) { background: var(--bg-subtle); }
+.pane:not(.pane-agent) .rebuild-btn > *,
+.pane:not(.pane-agent) .header-main :deep(.pch-btn > *) { display: none; }
+.pane:not(.pane-agent) .minimize-btn::before,
+.pane:not(.pane-agent) .rebuild-btn::before,
+.pane:not(.pane-agent) .header-main :deep(.pch-btn)::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  -webkit-mask: var(--btn-icon) center / contain no-repeat;
+  mask: var(--btn-icon) center / contain no-repeat;
+}
+.pane:not(.pane-agent) .header-main :deep(.pch-btn) { --btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z'/%3E%3C/svg%3E"); }
+.pane:not(.pane-agent) .rebuild-btn { --btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-2.6-6.4'/%3E%3Cpath d='M21 3v6h-6'/%3E%3C/svg%3E"); }
+.pane:not(.pane-agent) .minimize-btn { --btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E%3Cpath d='M9 3v18'/%3E%3Cpath d='m16 9-3 3 3 3'/%3E%3C/svg%3E"); }
+/* One keyboard focus ring for the header and its corner buttons. */
+.pane:not(.pane-agent) .pane-header button:focus-visible,
+.pane:not(.pane-agent) .pane-header [role='button']:focus-visible,
+.pane:not(.pane-agent) .minimize-btn:focus-visible,
+.pane:not(.pane-agent) .rebuild-btn:focus-visible,
+.pane:not(.pane-agent) .header-main :deep(.pch-btn:focus-visible) {
+  outline: var(--focus-ring-brand);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+/* A CLI pane narrower than HEADER_FOLD_BELOW_PX: ask several, connect a
+   channel, rebuild, minimize and reload go into "⋯" at the end of the first
+   row; role and ∞ move to a second row. The DOM order stays as it is. */
+.header-more {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-base);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+.header-more:hover,
+.header-more[aria-expanded='true'] { background: var(--bg-subtle); color: var(--text-primary); }
+.pane.pane-folded .multi-answer-btn,
+.pane.pane-folded .rebuild-btn,
+.pane.pane-folded .minimize-btn,
+.pane.pane-folded .header-main :deep(.pch-btn),
+.pane.pane-folded :deep(.rich-reload) { display: none; }
+.pane.pane-folded .pane-header { padding-right: 16px; }
+.pane.pane-folded .header-main::after { content: ''; order: 50; flex-basis: 100%; height: 0; }
+.pane.pane-folded .header-main :deep(.pane-channel) { order: 48; }
+.pane.pane-folded .header-main > .header-more { order: 49; }
+.pane.pane-folded .header-main > .role-chip,
+.pane.pane-folded .header-main > :deep(.ps-anchor) { order: 60; }
+.more-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 4px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+}
+.more-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: var(--radius-xs);
+  padding: 4px 8px;
+  font-size: var(--font-xs);
+  color: var(--text-primary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.more-menu-item:hover:not(:disabled),
+.more-menu-item:focus-visible { background: var(--bg-muted); outline: none; }
+.more-menu-item:disabled { opacity: 0.5; cursor: default; }
+.more-menu-text { flex: 1 1 auto; }
+.more-menu-key { flex: none; color: var(--text-muted); font-size: var(--font-2xs); }
+.more-menu-sep { height: 1px; margin: 4px 2px; background: var(--border-muted); }
 .xterm-host.agent-with-panel { margin-right: 200px; }
 .xterm-host.agent-panel-folded { margin-right: 18px; }
 .xterm-host.drag-over,
