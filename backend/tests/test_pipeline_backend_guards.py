@@ -113,6 +113,53 @@ def test_a_stopped_run_still_starts_over_and_resumes(wired, ws) -> None:
     assert wired.store.peek(ws).task_description == "again"
 
 
+def _start_without_stages(store: ProjectStore, ws: str) -> None:
+    """A pipeline of command nodes alone: it derives no stage."""
+    store.start_pipeline(ws, task_description="t", total_stages=0, stage_blueprint=[], pipeline_id="pl-1")
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_run_of_command_nodes_alone_resumes(wired, ws, stopped) -> None:
+    """Aborted, or left 'running' by a window that went away."""
+    _start_without_stages(wired.store, ws)
+    wired.store.record_node_states(ws, nodes={"c1": {"status": "done"}, "c2": {"status": "running"}})
+    if stopped:
+        wired.store.abort_pipeline(ws)
+    else:
+        wired.monkeypatch.setattr(pipeline_liveness, "run_is_live", lambda project: False)
+
+    project, next_index = wired.store.resume_pipeline(ws)
+
+    assert (project.state, next_index) == ("running", 0)
+    assert project.node_states["c1"] == {"status": "done"}
+
+
+def test_a_run_whose_stages_are_all_done_resumes_at_the_steps_after_them(wired, ws) -> None:
+    """A sub-pipeline after the last stage: suspending for it completed every
+    stage, and the parent has yet to finish."""
+    _start(wired.store, ws)
+    wired.store.suspend_for_child(ws, node_id="call", next_index=2, pipeline_name="P", child_pipeline_id="child")
+    wired.store.finish_child(ws, outcome="completed", summary="ok")
+
+    project, next_index = wired.store.resume_pipeline(ws)
+
+    assert (project.state, next_index) == ("running", 2)
+
+
+def test_a_workspace_without_a_run_or_with_a_finished_one_has_nothing_to_resume(wired, ws) -> None:
+    from agent_team_backend.projects import NoRunToResume
+
+    wired.store.load_or_create(ws)
+    with pytest.raises(NoRunToResume):
+        wired.store.resume_pipeline(ws)
+
+    _start_without_stages(wired.store, ws)
+    wired.store.record_node_states(ws, nodes={"c1": {"status": "done"}})
+    wired.store.complete_pipeline(ws)
+    project, next_index = wired.store.resume_pipeline(ws)
+    assert (project.state, next_index) == ("completed", -1)
+
+
 async def test_a_run_nobody_drives_any_more_starts_over(wired, ws) -> None:
     """The crash case: a stored running run no window claims is not live."""
     _start(wired.store, ws)

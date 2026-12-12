@@ -1982,8 +1982,11 @@ class ProjectStore:
     def resume_pipeline(self, workspace_path: str) -> tuple[Project, int]:
         """Mark an existing pipeline as running again. Returns (project, next_stage_index).
 
-        next_stage_index = -1 means "all stages already completed".
-        Picks the first stage whose status is not 'completed'.
+        Picks the first stage whose status is not 'completed'. The stage count
+        itself when the stages are done (or there are none) but the run is
+        not: what is left are steps without a pane (command, plugin and
+        sub-pipeline nodes) and gates, which the window goes on with from
+        node_states. -1 means the whole run is already completed.
 
         Only a stopped run resumes: one a window still drives raises
         :class:`PipelineAlreadyRunning`, so its running stage keeps its pane.
@@ -2002,7 +2005,7 @@ class ProjectStore:
                 project.stages = [_stage_record(s) for s in frame["run"].get("stages", [])]
                 kept = [p for p in project.panes if p.origin != "pipeline"]
                 project.panes = kept + [_pane_record(p) for p in frame["run"].get("panes", [])]
-            if not project.stages:
+            if not project.stages and not (project.node_states and project.state != "idle"):
                 raise NoRunToResume("no pipeline to resume — start one first")
 
             next_idx = -1
@@ -2010,9 +2013,13 @@ class ProjectStore:
                 if s.status != "completed":
                     next_idx = i
                     break
+            if next_idx == -1 and project.node_states and project.state != "completed":
+                next_idx = len(project.stages)
 
             if next_idx == -1:
                 project.state = "completed"
+            elif next_idx == len(project.stages):
+                project.state = "running"
             else:
                 project.state = "running"
                 project.current_stage_index = next_idx
