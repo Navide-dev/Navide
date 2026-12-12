@@ -826,6 +826,35 @@ agent 能碰到的設定都列在同一份登錄表（`settings_registry.py`）�
 
 有 `safer` 的設定依方向分層：往安全的方向改（降低上限、延長保留天數、打開 Guard）會當成 a 層直接生效，反方向則要使用者確認。只有 CLI 分格可以改設定（否則回 `pane-caller-required`），紀錄才寫得出是哪個分格。請求存在記憶體裡，後端重啟就會清掉。這些工具只處理這台機器的設定。
 
+### 介面上已有的變更
+
+這些工具做的是使用者在 Navide 視窗裡本來就能做的變更。每一個都有選填的 `user_instruction`，並且都經過同一道變更閘門：
+
+- **帶有效的 `user_instruction`**（使用者親口對你這個分格下的指令所附的憑據 id：允許聊天裡的 Telegram 訊息，或用 `"local"` 代表使用者最近一次在這個分格打的字）：直接執行。執行紀錄會留下指令原文，並回報摘要到指令來源。
+- **沒有憑據**，或憑據不成立（別的分格的、超過 30 分鐘、轉述超過 3 手）：先問使用者。回應是 `{ok: true, status: "pending_confirmation", request_id}`，Navide（和綁定的 Telegram 聊天）會出現確認卡，用 `change_request_status(request_id, wait_s)` 查使用者的決定。同一則指令刪除超過 20 筆，或改到你分格工作區以外的東西，也一樣先確認。
+
+執行成功的回應是 `{ok: true, status: "executed", ...}`，加上下表列出的欄位。
+
+| 工具 | 參數 | 用途 |
+|---|---|---|
+| `share_extend` | `link_id`, `ttl_days=7`, `user_instruction` | 讓一條分享連結從現在起再開 `ttl_days` 天（1～30）（需要 Navide Cloud） |
+| `share_revoke_all` | `user_instruction` | 撤銷這個帳號的所有分享連結（需要 Navide Cloud） |
+| `cli_account_rename` | `agent`, `profile_id`, `name`, `user_instruction` | 幫一個 CLI 帳號改名；`"__default__"` 是內建的 Default；`""` 清掉名稱。回應帶 `name` |
+| `cli_account_reorder` | `agent`, `slot_ids`, `user_instruction` | 自動切換時嘗試帳號的順序；`[]` 改回依剩餘額度排序。回應帶 `slotOrder` |
+| `workspace_set_display_name` | `display_name`, `workspace_path=""`, `user_instruction` | 工作區顯示的名稱；`""` 改回資料夾名稱。資料夾本身不會改名 |
+| `cli_reorder_pane` | `target` 或 `pane_id`, `before`, `user_instruction` | 把一個分格移到 `before` 分格的位置（同一個工作區、同一個分頁），跟在側欄拖曳一樣 |
+| `plugins_settings_set` | `namespace`, `name`, `key`, `value`, `user_instruction` | 已安裝外掛宣告的一項設定，寫法跟外掛的設定表單相同。外掛的密鑰不算設定，這裡碰不到 |
+| `plan_delete` | `rel_path`, `workspace_path=""`, `user_instruction` | 刪除計畫（移到系統垃圾桶） |
+| `plan_set_archived` | `rel_path`, `archived`, `workspace_path=""`, `user_instruction` | 封存計畫，或取消封存 |
+| `plan_rename` | `rel_path`, `new_name`, `workspace_path=""`, `user_instruction` | 計畫檔改名；`new_name` 的格式像 `release-notes_3fa2c1.html` |
+| `plan_set_pinned` | `rel_path`, `pinned`, `workspace_path=""`, `user_instruction` | 把計畫釘選在計畫列表最上方，或取消釘選。釘選只存在這台機器；開著的計畫列表會立刻更新 |
+| `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | 修改使用者寫的審閱備註 |
+| `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | 刪除一則審閱備註 |
+| `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | 修改一個待辦的文字（狀態仍用 `plan_update_todo`） |
+| `plan_delete_todo` | `rel_path`, `todo_id`, `workspace_path=""`, `user_instruction` | 刪除一個待辦 |
+
+這裡的 `plan_*` 工具由 Plans 外掛 1.4.0 以上執行；外掛較舊時回 `PLUGIN_UPDATE_REQUIRED`，什麼都不改。跟這台機器信任什麼有關的變更（配對、裝置、憑證、金鑰、App Lock、同步、Guard 允許前綴），就算帶憑據也一律拒絕：只能由使用者本人在視窗裡改。
+
 ## Resources
 
 三個唯讀 URI。Resource 是 Client 代表使用者去列出與讀取的 —— 把某個 Resource 附進

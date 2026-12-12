@@ -295,6 +295,10 @@ REBUILD_CORE_TOOLS = frozenset({"cli_rebuild_pane"})
 RESCUE_CORE_TOOLS = frozenset({"cli_rescue_scan", "cli_rescue_pane"})
 #: Switching a pane to another CLI (0.2.55, pane_cli_tool.py), registered after cli_rebuild_pane.
 SET_CLI_CORE_TOOLS = frozenset({"cli_set_cli"})
+#: Changes the window already offers, through the change gate (0.2.58, ui_parity_tools.py), registered last.
+UI_PARITY_CORE_TOOLS = frozenset({"share_extend", "share_revoke_all", "cli_account_rename", "cli_account_reorder",
+                                  "workspace_set_display_name", "cli_reorder_pane", "plugins_settings_set",
+                                  "plan_set_pinned"})
 SETTINGS_CORE_TOOLS = frozenset({"settings_list", "settings_get", "settings_set", "settings_reset",
                                  "settings_request_status"})
 #: The shared change gate's status tool (0.2.58, change_tools.py), registered last.
@@ -539,7 +543,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
              | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
              | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
              | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS
-             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS)
+             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
+             | UI_PARITY_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
     module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -604,7 +609,8 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
                  | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
                  | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
                  | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS
-             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS)
+             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
+             | UI_PARITY_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
         text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()

@@ -14428,6 +14428,32 @@ export class FrontendPluginManager {
     return true
   }
 
+  /** Tell the live views of one plugin version bound to `workspaceId` that
+   *  the Host wrote a key of their workspace storage themselves
+   *  (`ui.pluginStorageChanged`), as writePluginSetting does for settings. */
+  notifyWorkspaceStorageChanged(
+    pluginId: string,
+    packageVersion: string,
+    workspaceId: string,
+    key: string,
+    value: JsonValue,
+  ): void {
+    const payload = { scope: 'workspace' as const, key, value, deleted: false }
+    for (const receiver of this.running.values()) {
+      const context = receiver.capabilityContext
+      const binding = context?.runtimeBinding
+      if (
+        !context || !binding || binding.pluginId !== pluginId ||
+        binding.packageVersion !== packageVersion ||
+        context.storageSnapshotTier !== 'active' ||
+        binding.workspaceId !== workspaceId
+      ) continue
+      if (this.isPublicEventAllowedForInstance(receiver, 'ui.pluginStorageChanged', payload, binding)) {
+        this.emitToInstance(receiver.instanceId, 'ui.pluginStorageChanged', payload)
+      }
+    }
+  }
+
   private pluginSettingsTarget(pluginId: string): {
     settings: PluginManifestV2Setting[]
     snapshot: StorageSnapshotRef

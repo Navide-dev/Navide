@@ -747,6 +747,9 @@ export interface PluginIpcOptions {
   /** An agent disabled or enabled an installed Marketplace package (B2-c):
    *  tell the user who, with a one-click undo. */
   onPluginAgentAction?: (notice: PluginAgentActionNotice) => void
+  /** plan_set_pinned: pin or unpin one plan of a workspace in the Plans
+   *  storage; null while that storage is unavailable. */
+  setPlanPinned?: (workspacePath: string, relPath: string, pinned: boolean) => Promise<{ before: string[]; after: string[] } | null>
   /** Decision d5: the one-time dialog about a local install whose `.vsix`
    *  Navide blocked since; resolves to the user's choice. Absent, nobody is
    *  asked and only the list labels it. */
@@ -5956,6 +5959,12 @@ export function registerPluginIpc(
         return result
       },
       notify: (notice) => options.onPluginAgentAction?.(notice),
+      readSetting: async (pluginId, key) => {
+        const current = await manager.readPluginSettings(pluginId)
+        return current && current.settings.some((setting) => setting.key === key) ? current.values[key] : undefined
+      },
+      writeSetting: (pluginId, key, value) => manager.writePluginSetting(pluginId, key, value),
+      setPlanPinned: options.setPlanPinned,
       isDisabled: (pluginId) => disabledPlugins.has(pluginId),
       disableSource: (pluginId) => disableSources.get(pluginId),
       now: () => Date.now(),

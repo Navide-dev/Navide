@@ -1,0 +1,82 @@
+"""Plan management through the change gate (0.2.58, plan_tools.py): delete,
+archive, rename, and edit or delete a note or todo. With a receipt for the
+user's instruction each goes to the Plans plugin at once and is audited;
+without one the plugin is not called and the user is asked first."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from agent_team_backend import change_gate
+from agent_team_backend.fs_service import FsError
+from agent_team_backend.mcp_server import server as mcp
+from agent_team_backend.plugins.builtin.navide_plans import plan_tools
+
+from .test_ui_parity_tools import _executed, _pending, _receipt, gate  # noqa: F401 - gate is a fixture
+
+PLAN = "alpha_1a2b3c.html"
+
+#: (tool, its arguments, audit kind, the Plans method, the arguments it gets)
+CASES = [
+    ("plan_delete", {"rel_path": PLAN}, "plan.delete", "plans.delete", {"rel_path": PLAN}),
+    ("plan_set_archived", {"rel_path": PLAN, "archived": False}, "plan.archive", "plans.update_archive",
+     {"rel_path": PLAN, "archived_at": None}),
+    ("plan_rename", {"rel_path": PLAN, "new_name": "beta-notes_4d5e6f.html"}, "plan.rename", "plans.rename",
+     {"from": PLAN, "to": "beta-notes_4d5e6f.html"}),
+    ("plan_edit_note", {"rel_path": PLAN, "note_id": "n1", "text": "new text"}, "plan_note.edit",
+     "plans.review_note_edit", {"rel_path": PLAN, "note_id": "n1", "text": "new text"}),
+    ("plan_delete_note", {"rel_path": PLAN, "note_id": "n1"}, "plan_note.delete", "plans.review_note_delete",
+     {"rel_path": PLAN, "note_id": "n1"}),
+    ("plan_edit_todo", {"rel_path": PLAN, "todo_id": "t1", "content": "do it"}, "plan_todo.edit",
+     "plans.todo_edit", {"rel_path": PLAN, "todo_id": "t1", "content": "do it"}),
+    ("plan_delete_todo", {"rel_path": PLAN, "todo_id": "t1"}, "plan_todo.delete", "plans.todo_delete",
+     {"rel_path": PLAN, "todo_id": "t1"}),
+]
+
+
+@pytest.fixture
+def plugin(gate, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:  # noqa: F811
+    monkeypatch.setattr(plan_tools, "resolve_caller", lambda ctx: mcp._Caller(kind="pane", pane_id="p-1"))
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def host_call(caller: Any, workspace_path: str, name: str, arguments: dict[str, Any]) -> Any:
+        calls.append((name, arguments))
+        return {"ok": True}
+
+    monkeypatch.setattr(plan_tools, "_host_agent_plan_call", host_call)
+    return calls
+
+
+@pytest.mark.parametrize(("tool", "args", "kind", "method", "sent"), CASES)
+async def test_with_a_receipt_the_plugin_is_called_at_once(gate, plugin, tool, args, kind, method, sent) -> None:  # noqa: F811
+    out = await getattr(plan_tools, tool)(ctx=None, user_instruction=_receipt(), **args)
+    _executed(out, kind)
+    assert plugin == [(method, sent)]
+
+
+@pytest.mark.parametrize(("tool", "args", "kind", "method", "sent"), CASES)
+async def test_without_a_receipt_the_plugin_is_not_called(gate, plugin, tool, args, kind, method, sent) -> None:  # noqa: F811
+    out = await getattr(plan_tools, tool)(ctx=None, **args)
+    _pending(out, gate)
+    assert plugin == []
+
+
+async def test_a_plugin_without_the_method_asks_for_an_update(gate, plugin, monkeypatch) -> None:  # noqa: F811
+    async def not_allowlisted(*_a: Any) -> Any:
+        raise FsError("Plans agent method is not allowlisted: plans.delete", code="CAPABILITY_DENIED")
+
+    monkeypatch.setattr(plan_tools, "_host_agent_plan_call", not_allowlisted)
+    with pytest.raises(FsError) as raised:
+        await plan_tools.plan_delete(rel_path=PLAN, ctx=None, user_instruction=_receipt())
+    assert raised.value.code == "PLUGIN_UPDATE_REQUIRED"
+    assert change_gate.audit().recent() == []
+
+
+@pytest.mark.parametrize("new_name", ["Beta.html", "beta.html", "beta_12345.html", "../x_1a2b3c.html", ""])
+async def test_plan_rename_rejects_a_bad_new_name(gate, plugin, new_name) -> None:  # noqa: F811
+    with pytest.raises(FsError) as raised:
+        await plan_tools.plan_rename(rel_path=PLAN, new_name=new_name, ctx=None, user_instruction=_receipt())
+    assert raised.value.code == "INVALID_ARGUMENT"
+    assert plugin == [] and change_gate.audit().recent() == []

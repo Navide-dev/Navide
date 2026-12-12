@@ -1159,6 +1159,244 @@ async def plan_check_blocks(
     )
 
 
+# ── plan management through the change gate (0.2.58) ───────────────────────
+# What the Plans view already lets the user do: delete, archive, rename, and
+# edit or delete a todo or note. The Plans plugin carries each one out; the
+# core only runs the change gate first. There is no local fallback: the plan
+# format is the plugin's.
+
+PLUGIN_UPDATE_NEEDED_MESSAGE = (
+    "PLUGIN_UPDATE_REQUIRED: the Plans plugin installed in Navide does not offer this tool yet; "
+    "nothing was changed. Ask the user to update the Plans plugin in Extensions, then retry."
+)
+_NOT_ALLOWLISTED = "Plans agent method is not allowlisted"
+_PLAN_FILENAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*_[0-9a-f]{6}\.html$")
+
+
+async def _plugin_plan_call(caller: Caller, workspace_path: str, name: str, arguments: dict[str, Any]) -> Any:
+    try:
+        routed = await _host_agent_plan_call(caller, workspace_path, name, arguments)
+    except FsError as err:
+        if getattr(err, "code", "") == "CAPABILITY_DENIED" and _NOT_ALLOWLISTED in str(err):
+            raise FsError(PLUGIN_UPDATE_NEEDED_MESSAGE, code="PLUGIN_UPDATE_REQUIRED") from err
+        raise
+    if routed is _NO_HOST_ROUTE:
+        raise FsError(PLUGIN_UPDATE_NEEDED_MESSAGE, code="PLUGIN_UPDATE_REQUIRED")
+    return routed
+
+
+async def _gated_plan_change(
+    ctx: Context, workspace_path: str, user_instruction: str, kind: str, summary: str,
+    target_id: str, label: str, method: str, arguments: dict[str, Any],
+) -> dict[str, Any]:
+    """Run one plan change through the change gate, then the Plans plugin."""
+    from agent_team_backend import change_gate
+    from agent_team_backend.mcp_server import server as core
+
+    caller = resolve_caller(ctx)
+    workspace_path = await caller_workspace(caller, workspace_path)
+    actor = {**core._caller_view(caller), "workspace": core._caller_workspace(caller)}
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not items:
+            return []
+        try:
+            result = await _plugin_plan_call(caller, workspace_path, method, arguments)
+        except FsError as err:
+            return [{"id": items[0]["id"], "ok": False, "error": str(err), "error_code": getattr(err, "code", "")}]
+        return [{"id": items[0]["id"], "ok": True, "result": result, "after": arguments}]
+
+    answer = await change_gate.run(
+        actor, kind, summary, [{"id": target_id, "label": label, "workspace": workspace_path}],
+        workspace_path, user_instruction or "", apply,
+    )
+    if answer.get("status") != "executed":
+        return answer
+    [outcome] = answer.get("results") or [{}]
+    if not outcome.get("ok"):
+        raise FsError(str(outcome.get("error") or "the plan was not changed"), code=str(outcome.get("error_code") or ""))
+    result = outcome.get("result")
+    return {**(result if isinstance(result, dict) else {"result": result}), "status": "executed"}
+
+
+_INSTRUCTION_DOC = """
+
+    user_instruction: the receipt id of the user's instruction that asked for
+    this ("local" for what the user last typed into this pane). With a valid
+    one it runs at once; without one the user is asked to confirm in Navide
+    and the answer is {ok: true, status: "pending_confirmation", request_id}:
+    follow it with change_request_status.
+
+    workspace_path defaults to your own pane's workspace."""
+
+
+async def plan_delete(rel_path: str, ctx: Context, workspace_path: str = "", user_instruction: str = "") -> dict[str, Any]:
+    """Delete a plan document (it goes to the system Trash)."""
+    return await _gated_plan_change(
+        ctx, workspace_path, user_instruction, "plan.delete", f"Delete plan {rel_path}",
+        rel_path, f"plan {rel_path}", "plans.delete", {"rel_path": rel_path},
+    )
+
+
+async def plan_set_archived(
+    rel_path: str, archived: bool, ctx: Context, workspace_path: str = "", user_instruction: str = "",
+) -> dict[str, Any]:
+    """Archive a plan (archived=true) or bring it back from the archive (false)."""
+    archived_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z") if archived else None
+    verb = "Archive" if archived else "Unarchive"
+    return await _gated_plan_change(
+        ctx, workspace_path, user_instruction, "plan.archive", f"{verb} plan {rel_path}",
+        rel_path, f"plan {rel_path}", "plans.update_archive", {"rel_path": rel_path, "archived_at": archived_at},
+    )
+
+
+async def plan_rename(
+    rel_path: str, new_name: str, ctx: Context, workspace_path: str = "", user_instruction: str = "",
+) -> dict[str, Any]:
+    """Rename a plan's file.
+
+    new_name is the new file name only, in the same form as the others:
+    lowercase-words-with-dashes, "_", six hex characters, ".html" (for
+    example release-notes_3fa2c1.html)."""
+    if not _PLAN_FILENAME_RE.fullmatch(new_name or ""):
+        raise FsError("new_name must look like name-with-dashes_1a2b3c.html", code="INVALID_ARGUMENT")
+    parent = rel_path.rsplit("/", 1)[0] if "/" in rel_path else ""
+    target = f"{parent}/{new_name}" if parent else new_name
+    return await _gated_plan_change(
+        ctx, workspace_path, user_instruction, "plan.rename", f"Rename plan {rel_path} to {new_name}",
+        rel_path, f"plan {rel_path}", "plans.rename", {"from": rel_path, "to": target},
+    )
+
+
+async def plan_edit_note(
+    rel_path: str, note_id: str, text: str, ctx: Context, workspace_path: str = "", user_instruction: str = "",
+) -> dict[str, Any]:
+    """Change the text of a review note the user wrote.
+
+    Notes an agent wrote cannot be edited, as in the Plans view."""
+    return await _gated_plan_change(
+        ctx, workspace_path, user_instruction, "plan_note.edit", f"Edit note {note_id} of {rel_path}",
+        f"{rel_path}#{note_id}", f"note {note_id} of {rel_path}", "plans.review_note_edit",
+        {"rel_path": rel_path, "note_id": note_id, "text": text},
+    )
+
+
+async def plan_delete_note(
+    rel_path: str, note_id: str, ctx: Context, workspace_path: str = "", user_instruction: str = "",
+) -> dict[str, Any]:
+    """Delete one review note from a plan."""
+    return await _gated_plan_change(
+        ctx, workspace_path, user_instruction, "plan_note.delete", f"Delete note {note_id} of {rel_path}",
+        f"{rel_path}#{note_id}", f"note {note_id} of {rel_path}", "plans.review_note_delete",
+        {"rel_path": rel_path, "note_id": note_id},
+    )
+
+
+async def plan_edit_todo(
+    rel_path: str, todo_id: str, content: str, ctx: Context, workspace_path: str = "", user_instruction: str = "",
+) -> dict[str, Any]:
+    """Change the text of one todo (its status is plan_update_todo's)."""
+    return await _gated_plan_change(
+        ctx, workspace_path, user_instruction, "plan_todo.edit", f"Edit todo {todo_id} of {rel_path}",
+        f"{rel_path}#{todo_id}", f"todo {todo_id} of {rel_path}", "plans.todo_edit",
+        {"rel_path": rel_path, "todo_id": todo_id, "content": content},
+    )
+
+
+async def plan_delete_todo(
+    rel_path: str, todo_id: str, ctx: Context, workspace_path: str = "", user_instruction: str = "",
+) -> dict[str, Any]:
+    """Delete one todo from a plan (its row and its entry)."""
+    return await _gated_plan_change(
+        ctx, workspace_path, user_instruction, "plan_todo.delete", f"Delete todo {todo_id} of {rel_path}",
+        f"{rel_path}#{todo_id}", f"todo {todo_id} of {rel_path}", "plans.todo_delete",
+        {"rel_path": rel_path, "todo_id": todo_id},
+    )
+
+
+async def _host_plan_pin(caller: Caller, workspace_path: str, rel_path: str, pinned: bool) -> dict[str, Any]:
+    """Ask the Host to pin or unpin one plan, as the Plans list's star does.
+
+    Pins live in the Plans plugin's workspace storage, which only the Host
+    writes; it also tells the open Plans views so the star follows."""
+    from agent_team_backend import app
+    from agent_team_backend.ipc import make_event
+    from agent_team_backend.mcp_server import server as core
+    from agent_team_backend.pending_registry import TIMEOUT
+    from agent_team_backend.plugins import agent_tools_contract as contract
+
+    request_id = f"pa:{secrets.token_hex(16)}"
+    future = core._agent_action_pending.register(request_id)
+    try:
+        sent = await app.unicast_host(make_event(contract.PLUGIN_AGENT_ACTION_REQUEST_EVENT, {
+            "request_id": request_id, "action": "planPin", "plugin_id": "navide.plans",
+            "requester": core._approval_requester(caller),
+            "workspace_path": workspace_path, "rel_path": rel_path, "pinned": pinned,
+        }))
+        if not sent:
+            return {"ok": False, "error": "Navide Host is not connected", "error_code": "HOST_UNAVAILABLE"}
+        result = await core._agent_action_pending.wait(request_id, future, timeout=core._AGENT_ACTION_TIMEOUT_S)
+    finally:
+        core._agent_action_pending.discard(request_id)
+    if result is TIMEOUT:
+        return {"ok": False, "error": "Navide Host did not answer", "error_code": "HOST_UNAVAILABLE"}
+    if result.get("ok") is True and result.get("planPin") is True:
+        before = result.get("before") if isinstance(result.get("before"), list) else []
+        after = result.get("after") if isinstance(result.get("after"), list) else []
+        return {"ok": True, "rel_path": rel_path, "pinned": pinned, "pinned_plans": after,
+                "before": {"pinned": rel_path in before}, "after": {"pinned": pinned}}
+    code = result.get("error_code")
+    code = code if code in contract.PLUGIN_AGENT_ACTION_ERROR_CODES else "ACTION_FAILED"
+    return {"ok": False, "error": str(result.get("error") or "the plan was not pinned"), "error_code": code}
+
+
+async def plan_set_pinned(
+    rel_path: str, pinned: bool, ctx: Context, workspace_path: str = "", user_instruction: str = "",
+) -> dict[str, Any]:
+    """Pin a plan to the top of the Plans list (pinned=true) or unpin it.
+
+    Returns {ok, status: "executed", rel_path, pinned, pinned_plans} with
+    every pinned plan of the workspace in order, or {ok: false, error}."""
+    from agent_team_backend import change_gate
+    from agent_team_backend.mcp_server import server as core
+
+    if not isinstance(rel_path, str) or not rel_path.strip():
+        raise FsError("rel_path is required", code="INVALID_ARGUMENT")
+    if not isinstance(pinned, bool):
+        raise FsError("pinned must be true or false", code="INVALID_ARGUMENT")
+    caller = resolve_caller(ctx)
+    workspace_path = await caller_workspace(caller, workspace_path)
+    actor = {**core._caller_view(caller), "workspace": core._caller_workspace(caller)}
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not items:
+            return []
+        out = await _host_plan_pin(caller, workspace_path, rel_path, pinned)
+        return [{"id": items[0]["id"], **out}]
+
+    verb = "Pin" if pinned else "Unpin"
+    answer = await change_gate.run(
+        actor, "plan.pin", f"{verb} plan {rel_path}",
+        [{"id": rel_path, "label": f"plan {rel_path}", "workspace": workspace_path}],
+        workspace_path, user_instruction or "", apply,
+    )
+    if answer.get("status") != "executed":
+        return answer
+    result = dict((answer.get("results") or [{}])[0])
+    result.pop("id", None)
+    return {**result, "status": "executed"}
+
+
+_GATED_PLAN_TOOLS = (
+    plan_delete, plan_set_archived, plan_rename, plan_edit_note, plan_delete_note, plan_edit_todo, plan_delete_todo,
+)
+# plan_set_pinned is not the Plans plugin's agent tool: the Host keeps pins in
+# the plugin's storage, so there is no plugin method to declare it on. It is
+# a core tool, registered by mcp_server/ui_parity_tools.py.
+for _tool in (*_GATED_PLAN_TOOLS, plan_set_pinned):
+    _tool.__doc__ = (_tool.__doc__ or "") + _INSTRUCTION_DOC + "\n    "
+
+
 # ── installation onto the core MCP server ───────────────────────────────────
 
 #: Registered in this order; the order is what an agent sees in tools/list.
@@ -1173,6 +1411,7 @@ PLAN_TOOLS = (
     plan_set_block,
     plan_remove_block,
     plan_check_blocks,
+    *_GATED_PLAN_TOOLS,
 )
 
 

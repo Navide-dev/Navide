@@ -13906,3 +13906,6 @@ from . import pane_rescue_tool as _pane_rescue_tool  # noqa: E402,F401
 from . import pane_cli_tool as _pane_cli_tool  # noqa: E402,F401
 # Registered after them (0.2.58): change_request_status for the shared change gate.
 from . import change_tools as _change_tools  # noqa: E402,F401
+# Registered last (0.2.58, plan mcp-agent_fb0090 P3): changes the window
+# already offers, through the change gate.
+from . import ui_parity_tools as _ui_parity_tools  # noqa: E402,F401

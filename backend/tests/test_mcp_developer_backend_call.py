@@ -142,9 +142,13 @@ async def test_an_explicit_workspace_is_the_target(monkeypatch: pytest.MonkeyPat
 def test_the_tool_is_registered_last() -> None:
     names = [tool.name for tool in core.server._tool_manager.list_tools()]  # noqa: SLF001
     core_names = [name for name in names if not name.startswith(("plan_", "skills_", "ship_log_"))]
-    # 0.2.58's change_request_status (change_tools.py) is registered last of all.
-    assert core_names[-1] == "change_request_status"
-    core_names = core_names[:-1]
+    # 0.2.58's changes the window already offers (ui_parity_tools.py) are registered last of all,
+    assert core_names[-7:] == ["share_extend", "share_revoke_all", "cli_account_rename", "cli_account_reorder",
+                               "workspace_set_display_name", "cli_reorder_pane",
+                               "plugins_settings_set"]
+    # after 0.2.58's change_request_status (change_tools.py).
+    assert core_names[-8] == "change_request_status"
+    core_names = core_names[:-8]
     # 0.2.51's commander tools (commander_tools.py) are registered after these.
     assert core_names[-27:-24] == ["cli_rename_pane", "plugins_developer_backend_call", "cli_set_model"]
     assert core_names[-24:-20] == ["commander_list", "commander_get", "commander_tree", "commander_memory_append"]
@@ -161,5 +165,5 @@ def test_the_tool_is_registered_last() -> None:
     assert core_names[-4:-3] == ["cli_rebuild_pane"]
     # 0.2.55's pane rescue tools (pane_rescue_tool.py) after it.
     assert core_names[-3:-1] == ["cli_rescue_scan", "cli_rescue_pane"]
-    # 0.2.55's cli_set_cli (pane_cli_tool.py) last of those.
+    # 0.2.55's cli_set_cli (pane_cli_tool.py) after them.
     assert core_names[-1:] == ["cli_set_cli"]
