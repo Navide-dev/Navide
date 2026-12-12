@@ -336,8 +336,6 @@ def open_outbound(raw: str) -> tuple[Outbound | None, str]:
 # Chat-side notices, in the languages quick_menu.STRINGS covers.
 STRINGS: dict[str, dict[str, str]] = {
     "zh-TW": {
-        "long.title": "完整回覆",
-        "long.attached": "📎 內容較長，完整內容見附件",
         "reply.lost": "抱歉，這則回覆沒能送出，請再問一次。",
         "card.todos": "待辦 {done}/{total}",
         "card.pages": "{n} 頁",
@@ -366,8 +364,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason.changed": "檢查後檔案被更動或換成連結",
     },
     "en-US": {
-        "long.title": "Full reply",
-        "long.attached": "📎 This reply is long; the full text is attached",
         "reply.lost": "Sorry, this reply couldn't be sent. Please ask again.",
         "card.todos": "todos {done}/{total}",
         "card.pages": "{n} pages",
@@ -396,8 +392,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason.changed": "the file changed or became a link after it was checked",
     },
     "ja-JP": {
-        "long.title": "返信の全文",
-        "long.attached": "📎 長い返信のため、全文を添付しました",
         "reply.lost": "申し訳ありません。この返信を送信できませんでした。もう一度お尋ねください。",
         "card.todos": "ToDo {done}/{total}",
         "card.pages": "{n} ページ",
@@ -426,8 +420,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason.changed": "確認した後にファイルが変更されたか、リンクに置き換えられました",
     },
     "zh-CN": {
-        "long.title": "完整回复",
-        "long.attached": "📎 内容较长，完整内容见附件",
         "reply.lost": "抱歉，这条回复没能发送，请再问一次。",
         "card.todos": "待办 {done}/{total}",
         "card.pages": "{n} 页",
@@ -456,8 +448,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason.changed": "检查后文件被修改或换成了链接",
     },
     "ko-KR": {
-        "long.title": "전체 답변",
-        "long.attached": "📎 답변이 길어서 전체 내용을 첨부했어요",
         "reply.lost": "죄송해요, 이 답변을 보내지 못했어요. 다시 한 번 물어봐 주세요.",
         "card.todos": "할 일 {done}/{total}",
         "card.pages": "{n}페이지",
@@ -486,8 +476,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason.changed": "확인한 뒤 파일이 바뀌었거나 링크로 바뀌었어요",
     },
     "es-ES": {
-        "long.title": "Respuesta completa",
-        "long.attached": "📎 Esta respuesta es larga; el texto completo va adjunto",
         "reply.lost": "Lo sentimos, no se pudo enviar esta respuesta. Vuelve a preguntar.",
         "card.todos": "tareas {done}/{total}",
         "card.pages": "{n} páginas",
@@ -516,8 +504,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason.changed": "el archivo cambió o se convirtió en un enlace después de comprobarlo",
     },
     "fr-FR": {
-        "long.title": "Réponse complète",
-        "long.attached": "📎 Cette réponse est longue\u00a0; le texte complet est joint",
         "reply.lost": "Désolé, cette réponse n’a pas pu être envoyée. Merci de reposer la question.",
         "card.todos": "tâches {done}/{total}",
         "card.pages": "{n} pages",
@@ -546,8 +532,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason.changed": "le fichier a changé ou est devenu un lien après la vérification",
     },
     "de-DE": {
-        "long.title": "Vollständige Antwort",
-        "long.attached": "📎 Diese Antwort ist lang; der vollständige Text ist angehängt",
         "reply.lost": "Diese Antwort konnte leider nicht gesendet werden. Bitte die Frage noch einmal stellen.",
         "card.todos": "Aufgaben {done}/{total}",
         "card.pages": "{n} Seiten",
@@ -576,8 +560,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason.changed": "die Datei wurde nach der Prüfung geändert oder durch einen Link ersetzt",
     },
     "pt-BR": {
-        "long.title": "Resposta completa",
-        "long.attached": "📎 Esta resposta é longa; o texto completo está anexado",
         "reply.lost": "Desculpe, não foi possível enviar esta resposta. Pergunte novamente.",
         "card.todos": "tarefas {done}/{total}",
         "card.pages": "{n} páginas",
@@ -606,8 +588,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason.changed": "o arquivo mudou ou virou um link depois de ser verificado",
     },
     "ru-RU": {
-        "long.title": "Полный ответ",
-        "long.attached": "📎 Ответ длинный; полный текст во вложении",
         "reply.lost": "Извините, этот ответ не удалось отправить. Спросите ещё раз.",
         "card.todos": "задачи {done}/{total}",
         "card.pages": "страниц: {n}",
@@ -636,8 +616,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "reason.changed": "файл изменился или стал ссылкой после проверки",
     },
     "vi-VN": {
-        "long.title": "Toàn bộ câu trả lời",
-        "long.attached": "📎 Câu trả lời này dài; toàn văn có trong tệp đính kèm",
         "reply.lost": "Xin lỗi, không gửi được câu trả lời này. Vui lòng hỏi lại.",
         "card.todos": "việc cần làm {done}/{total}",
         "card.pages": "{n} trang",

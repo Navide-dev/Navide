@@ -43,7 +43,6 @@ log = logging.getLogger(__name__)
 SRC_LOCAL = "🖥 本機"
 ENVELOPE_PREFIX = "[Navide MSG]"
 LOCAL_PROMPT_MAX = 16000  # log_readers.base.FULL_PROMPT_MAX_CHARS: longer prompts arrive cut here
-CHILD_SUMMARY_CHARS = 300
 OWNER_MAP_MAX = 500
 ECHO_TTL_S = 300.0
 ECHO_MARKER_CHARS = 40
@@ -70,7 +69,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ 已送出中斷（{name}）",
         "child_closed": "🔌 ↳ {child} 已關閉，話題已釋放",
         "routed": "✔ 已轉給 {child}",
-        "summary_tail": "\n完整內容請在 Navide 查看",
         "prompt_cut": "…\n（完整內容請在 Navide 查看）",
         "local_notice": "🖥 本機下了新指令",
         "you": "🖥 你：{text}",
@@ -93,7 +91,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Interrupt sent ({name})",
         "child_closed": "🔌 ↳ {child} closed; its topic is released",
         "routed": "✔ Forwarded to {child}",
-        "summary_tail": "\nSee the full text in Navide",
         "prompt_cut": "…\n(See the full text in Navide)",
         "local_notice": "🖥 A new prompt was typed at the computer",
         "you": "🖥 You: {text}",
@@ -116,7 +113,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ 中断を送りました（{name}）",
         "child_closed": "🔌 ↳ {child} が閉じられ、トピックを解放しました",
         "routed": "✔ {child} に転送しました",
-        "summary_tail": "\n全文は Navide で確認してください",
         "prompt_cut": "…\n（全文は Navide で確認してください）",
         "local_notice": "🖥 コンピューターで新しい指示が入力されました",
         "you": "🖥 あなた：{text}",
@@ -139,7 +135,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ 已发送中断（{name}）",
         "child_closed": "🔌 ↳ {child} 已关闭，话题已释放",
         "routed": "✔ 已转给 {child}",
-        "summary_tail": "\n完整内容请在 Navide 查看",
         "prompt_cut": "…\n（完整内容请在 Navide 查看）",
         "local_notice": "🖥 本机下了新指令",
         "you": "🖥 你：{text}",
@@ -162,7 +157,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ 중단을 보냈어요 ({name})",
         "child_closed": "🔌 ↳ {child} 닫힘, 토픽을 해제했어요",
         "routed": "✔ {child}에 전달했어요",
-        "summary_tail": "\n전체 내용은 Navide에서 확인하세요",
         "prompt_cut": "…\n(전체 내용은 Navide에서 확인하세요)",
         "local_notice": "🖥 컴퓨터에서 새 지시를 입력했어요",
         "you": "🖥 나: {text}",
@@ -185,7 +179,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Interrupción enviada ({name})",
         "child_closed": "🔌 ↳ {child} se cerró; su tema quedó libre",
         "routed": "✔ Reenviado a {child}",
-        "summary_tail": "\nConsulta el texto completo en Navide",
         "prompt_cut": "…\n(Consulta el texto completo en Navide)",
         "local_notice": "🖥 Se escribió una nueva instrucción en el ordenador",
         "you": "🖥 Tú: {text}",
@@ -208,7 +201,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Interruption envoyée ({name})",
         "child_closed": "🔌 ↳ {child} est fermé\u00a0; son sujet est libéré",
         "routed": "✔ Transmis à {child}",
-        "summary_tail": "\nConsultez le texte complet dans Navide",
         "prompt_cut": "…\n(Consultez le texte complet dans Navide)",
         "local_notice": "🖥 Une nouvelle instruction a été saisie sur l’ordinateur",
         "you": "🖥 Vous\u00a0: {text}",
@@ -231,7 +223,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Unterbrechung gesendet ({name})",
         "child_closed": "🔌 ↳ {child} wurde geschlossen; sein Thema ist freigegeben",
         "routed": "✔ An {child} weitergeleitet",
-        "summary_tail": "\nDen vollständigen Text findest du in Navide",
         "prompt_cut": "…\n(Den vollständigen Text findest du in Navide)",
         "local_notice": "🖥 Am Computer wurde eine neue Anweisung eingegeben",
         "you": "🖥 Du: {text}",
@@ -254,7 +245,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Interrupção enviada ({name})",
         "child_closed": "🔌 ↳ {child} foi fechado; o tópico foi liberado",
         "routed": "✔ Encaminhado para {child}",
-        "summary_tail": "\nVeja o texto completo no Navide",
         "prompt_cut": "…\n(Veja o texto completo no Navide)",
         "local_notice": "🖥 Uma nova instrução foi digitada no computador",
         "you": "🖥 Você: {text}",
@@ -277,7 +267,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Прерывание отправлено ({name})",
         "child_closed": "🔌 ↳ {child} закрыт; тема освобождена",
         "routed": "✔ Передано в {child}",
-        "summary_tail": "\nПолный текст — в Navide",
         "prompt_cut": "…\n(Полный текст — в Navide)",
         "local_notice": "🖥 На компьютере введена новая команда",
         "you": "🖥 Вы: {text}",
@@ -300,7 +289,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Đã gửi lệnh ngắt ({name})",
         "child_closed": "🔌 ↳ {child} đã đóng; chủ đề đã được giải phóng",
         "routed": "✔ Đã chuyển cho {child}",
-        "summary_tail": "\nXem toàn bộ nội dung trong Navide",
         "prompt_cut": "…\n(Xem toàn bộ nội dung trong Navide)",
         "local_notice": "🖥 Có lệnh mới được nhập trên máy tính",
         "you": "🖥 Bạn: {text}",
@@ -377,14 +365,6 @@ def result_text(source: str, text: str, child: str = "", lang: str = DEFAULT_LAN
     shown = chat_text(lang, "src_local") if source == SRC_LOCAL else source
     head = f"{child_tag(child) + ' ' if child else ''}{chat_text(lang, 'done', source=shown)}"
     return f"{head}\n{text}" if text else head
-
-
-def summarize(text: str, lang: str = DEFAULT_LANGUAGE) -> str:
-    text = text.strip()
-    tail = chat_text(lang, "summary_tail")
-    if len(text) <= CHILD_SUMMARY_CHARS:
-        return text + tail if text else text
-    return text[:CHILD_SUMMARY_CHARS].rstrip() + "…" + tail
 
 
 def status_word(display_status: str, lang: str = DEFAULT_LANGUAGE) -> str:

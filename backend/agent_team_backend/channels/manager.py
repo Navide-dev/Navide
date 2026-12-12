@@ -27,7 +27,6 @@ import math
 import os
 import re
 import secrets
-import tempfile
 import time
 import unicodedata
 from collections import OrderedDict, deque
@@ -40,7 +39,7 @@ from . import account_menu, app_update, cli_menu, held, inbound, media, model_me
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from .mirror import (
-    CHILD_SUMMARY_CHARS, SRC_LOCAL, Mirror, chat_text, normalize_verbosity, result_text, source_chat, status_word, summarize,
+    SRC_LOCAL, Mirror, normalize_verbosity, result_text, source_chat, status_word,
 )
 from .base import (RETRY_AFTER_CAP_S, ChannelAdapter, ChannelSendError, InboundMessage, Location, MediaTooLarge,
                    is_shared_sender)
@@ -165,7 +164,6 @@ STATUS_POLL_S = 1.0
 DEBOUNCE_S = 0.5  # lines from one sender to one location within this window become one message
 DEBOUNCE_MAX_S = 3.0
 JOB_STALL_WARN_S = 60.0  # an inbound job running longer than this is logged: the chat's next ones wait
-LONG_REPLY_MAX_CHUNKS = 3  # past this, a reply is a preview plus the whole text as a file
 TELEGRAM_DIRECT_KINDS = ("private", "direct")  # the adapter's chat type; what _remember_chat stores
 REPLY_QUOTE_MAX_CHARS = 500  # a native reply's quoted message, cut before it reaches the pane
 REPLY_QUOTE_NAME_MAX_CHARS = 64
@@ -571,7 +569,6 @@ class _Pending:
     child: str = ""
     quiet: bool = False  # no typing / status message (replies/minimal, or a child in the parent chat)
     silent: bool = False  # no result either (replies, or a child at minimal verbosity)
-    summary: bool = False  # child result in the parent chat below full: a short excerpt
     owner: str = ""  # pane whose messages these are, for reply-to routing
     limit_noticed: bool = False  # the chat was told this run's pane hit a usage limit
     silence_noticed: bool = False  # the chat was told this run's pane has reported nothing
@@ -2203,7 +2200,6 @@ class ChannelManager:
             loc=route.binding.location(), source=source, child=route.child, owner=pane_id,
             quiet=level in ("replies", "minimal") or rides_parent,
             silent=level == "replies" or (rides_parent and level == "minimal"),
-            summary=rides_parent and level != "full",
         )
 
     def _begin_run(self, pane_id: str, route: Any, source: str) -> None:
@@ -2256,44 +2252,18 @@ class ChannelManager:
             return
         # Only an MSG block to the chat sends files; elsewhere the lines are dropped, not posted.
         body = media.split_attachments(strip_msg_markers(text))[0]
-        if pending.summary and not bodies:
-            await self._post_reply(pending, summarize(body, await self._lang()), full=body)
-        else:
-            await self._post_reply(pending, body)
+        await self._post_reply(pending, body)
         if bodies and paths:
             # The text went as the turn text instead; the files the reply named still go.
             await self._send_attachments(pending, paths)
 
-    async def _post_reply(self, pending: _Pending, body: str, full: str = "") -> bool:
-        """Chunk and send one reply; False when a chunk could not be sent. ``full`` is the
-        whole text when ``body`` is its summary. A reply past ``LONG_REPLY_MAX_CHUNKS``
-        chunks, or a summary that left text out, goes as a preview with the whole text
-        attached as a file, where the platform takes files."""
-        body, full = self._for_chat(pending.loc, body), self._for_chat(pending.loc, full)
-        raw = body
+    async def _post_reply(self, pending: _Pending, body: str) -> bool:
+        """Chunk and send one reply, every chunk in order; False when a chunk could not be sent."""
+        body = self._for_chat(pending.loc, body)
         reply_lang = await self._lang()
         empty = notices.text(reply_lang, "empty_reply")
         body = result_text(pending.source, body or empty, pending.child, reply_lang) if pending.source else body
         chunks = chunk_for(pending.loc.platform, redact.redact_text(body)) or [empty]
-        whole = full.strip() if len(full.strip()) > CHILD_SUMMARY_CHARS else ""
-        if not full and len(chunks) > LONG_REPLY_MAX_CHUNKS:
-            whole = raw.strip()
-        adapter = self._adapters.get((pending.loc.platform, pending.loc.account))
-        rest: list[str] = []
-        lang = ""
-        if whole and callable(getattr(adapter, "send_file", None)):
-            lang = prompt_skills.language(await self._ui_settings())
-            notice = media.text(lang, "long.attached")
-            if full:
-                preview = body.removesuffix(chat_text(reply_lang, "summary_tail")) + "\n" + notice
-                chunks = chunk_for(pending.loc.platform, redact.redact_text(preview))
-            else:
-                # The first chunk, cut until it and the notice fit in one message.
-                lines, cut = chunks[0].rstrip().split("\n"), []
-                while len(lines) > 1 and len(chunk_for(pending.loc.platform, "\n".join(lines + ["…", notice]))) > 1:
-                    cut.insert(0, lines.pop())
-                rest = chunk_for(pending.loc.platform, "\n".join(cut)) + chunks[1:]
-                chunks = chunk_for(pending.loc.platform, "\n".join(lines + ["…", notice]))
         for index, chunk in enumerate(chunks):
             try:
                 ids = await self.mirror.send(pending.loc, chunk)
@@ -2311,31 +2281,6 @@ class ChannelManager:
                 return False
             if pending.owner:
                 self.mirror.owners.remember(pending.loc.key(), ids, pending.owner)
-        if lang and not await self._send_whole_text(adapter, pending, redact.redact_text(whole), lang):
-            for chunk in rest:  # the file did not go: the chunks the preview stood for still do
-                with contextlib.suppress(Exception):
-                    ids = await self.mirror.send(pending.loc, chunk)
-                    if pending.owner:
-                        self.mirror.owners.remember(pending.loc.key(), ids, pending.owner)
-        return True
-
-    async def _send_whole_text(self, adapter: Any, pending: _Pending, text: str, lang: str) -> bool:
-        """A long reply's whole text as a Markdown file with its card; False if it did not go."""
-        data = text.encode("utf-8")
-        first = next((line for line in text.splitlines() if line.strip()), "")
-        card = report.Caption(media.text(lang, "long.title"), report.clean(first, report.SUMMARY_MAX),
-                              f"MD · {media.human_size(len(data))}")
-        try:
-            with tempfile.TemporaryFile() as fh:
-                fh.write(data)
-                fh.seek(0)
-                ids = await adapter.send_file(pending.loc, fh, f"reply-{time.strftime('%Y%m%d-%H%M%S')}.md",
-                                              caption=card)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("channels: the whole reply to %s did not go as a file: %s", pending.loc.key(), exc)
-            return False
-        if pending.owner:
-            self.mirror.owners.remember(pending.loc.key(), ids, pending.owner)
         return True
 
     # --- inbound ------------------------------------------------------------------
