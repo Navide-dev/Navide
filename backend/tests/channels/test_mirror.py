@@ -410,7 +410,8 @@ async def test_without_threads_child_results_ride_the_parent_chat_with_a_prefix(
     assert sum(t.count("T") for t in env.tg.texts()) == 900
     _set_verbosity(env, "standard")
     env.turn_complete("pane-2", long_text)
-    await _until(lambda: _said(env, "完整內容請在 Navide 查看"))
+    # Below full, a child's result is still posted whole, never cut to an excerpt.
+    await _until(lambda: sum(t.count("T") for t in env.tg.texts()) == 1800)
     _set_verbosity(env, "minimal")
     before = len(env.tg.sent)
     env.turn_complete("pane-2", "hidden")
