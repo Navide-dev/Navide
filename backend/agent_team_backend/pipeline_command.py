@@ -11,13 +11,16 @@ What keeps a pipeline from becoming a shell for whoever can write one (an
 agent through MCP ``pipeline_graph``, an n8n import, a webhook-started run):
 
 - **Approval.** A line runs only after the user approved that exact command
-  and cwd in a window (``pipeline.command.approve``, which needs a
-  ``confirm_token`` only the main process mints, and only for a window).
-  Changing either asks again. Anyone may write a command node; nothing runs
-  until a person has seen the line.
+  in that exact folder in a window (``pipeline.command.approve``, which needs a
+  ``confirm_token`` only the main process mints, and only for a window). The
+  folder is the one it runs in with every link resolved (``run_folder``), so
+  an approval in one project covers no other, and a link pointed elsewhere
+  asks again. Anyone may write a command node; nothing runs until a person has
+  seen the line and the folder.
 - **Guard.** Every run goes through terminal command protection
   (``guard.terminal_policy.enforce``), exactly as a line typed into a
-  terminal pane: an approved line Guard refuses is still refused.
+  terminal pane in that folder: an approved line Guard refuses is still
+  refused.
 
 ``{{...}}`` templates are not expanded in the line: what was approved is what
 runs, and upstream output cannot write into it.
@@ -33,7 +36,6 @@ import os
 import re
 import time
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any, AsyncIterator
 
 from . import confirm_token, pipeline_graph
@@ -49,26 +51,61 @@ APPROVE_ACTION = "pipeline.command.approve"
 APPROVED_KEY = "pipeline.command.approved"
 #: Oldest approvals drop off past this many.
 MAX_APPROVED = 1000
-MAX_COMMAND_CHARS = 8000
+#: Most lines one pipeline.command.approvals asks about (the window asks in parts).
+MAX_APPROVALS_ASKED = 500
+MAX_COMMAND_CHARS = pipeline_graph.COMMAND_MAX_CHARS
 DEFAULT_TIMEOUT_MS = 10 * 60_000
 MIN_TIMEOUT_MS = pipeline_graph.COMMAND_MIN_TIMEOUT_MS
 MAX_TIMEOUT_MS = pipeline_graph.COMMAND_MAX_TIMEOUT_MS
 #: What a result keeps of each stream: the end, where a script reports.
 STDOUT_TAIL_BYTES = 64 * 1024
 STDERR_TAIL_BYTES = 8 * 1024
+#: How long the output of a shell that exited may stay open (a child still
+#: flushing) before whatever it left running is ended.
+LINGER_S = 1.0
 
-_OUTPUT_RE = re.compile(r"^[ \t]*---OUTPUT-START---[ \t]*$(.*?)^[ \t]*---OUTPUT-END---[ \t]*$", re.M | re.S)
+# [ \t\r]: a Windows program ends its lines with \r\n.
+_OUTPUT_RE = re.compile(r"^[ \t]*---OUTPUT-START---[ \t\r]*$(.*?)^[ \t]*---OUTPUT-END---[ \t\r]*$", re.M | re.S)
+_OUTPUT_END_RE = re.compile(r"^[ \t]*---OUTPUT-END---[ \t\r]*$", re.M)
 
 
-def approval_subject(command: str, cwd: str) -> str:
-    """The confirm_token subject for approving ``command`` in ``cwd`` ('' is
-    the run's workspace): canonical JSON, as src/shared/canonicalJson.ts
+class Refused(Exception):
+    """The line does not run; ``code`` is the WS error code."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def run_folder(cwd: str, workspace: str) -> str:
+    """The folder a node's ``cwd`` ('' is the run's workspace) runs in:
+    absolute, with every link resolved. Approval, Guard and the run itself all
+    use this one path. Raises Refused for a relative cwd (it would resolve from
+    the backend's own folder) or one that is no directory."""
+    path = os.path.expanduser(cwd or workspace)
+    if not path:
+        raise Refused("BAD_REQUEST", "no workspace is open and the command has no working directory")
+    if not os.path.isabs(path):
+        raise Refused("BAD_REQUEST", f"the working directory must be an absolute path: {path}")
+    try:
+        folder = os.path.realpath(path)
+        found = os.path.isdir(folder)
+    except (OSError, ValueError) as err:
+        raise Refused("BAD_REQUEST", f"cannot use the working directory {path!r}: {err}") from err
+    if not found:
+        raise Refused("BAD_REQUEST", f"no such directory: {path}")
+    return folder
+
+
+def approval_subject(command: str, folder: str) -> str:
+    """The confirm_token subject for approving ``command`` in ``folder`` (as
+    run_folder resolves it): canonical JSON, as src/shared/canonicalJson.ts
     spells it in the window."""
-    return confirm_token.canonical_json({"command": command, "cwd": cwd})
+    return confirm_token.canonical_json({"command": command, "cwd": folder})
 
 
-def _digest(command: str, cwd: str) -> str:
-    return hashlib.sha256(approval_subject(command, cwd).encode("utf-8")).hexdigest()
+def _digest(command: str, folder: str) -> str:
+    return hashlib.sha256(approval_subject(command, folder).encode("utf-8")).hexdigest()
 
 
 def _approved(db: Any) -> list[str]:
@@ -76,25 +113,25 @@ def _approved(db: Any) -> list[str]:
     return [d for d in stored if isinstance(d, str)] if isinstance(stored, list) else []
 
 
-def is_approved(db: Any, command: str, cwd: str) -> bool:
-    return _digest(command, cwd) in _approved(db)
-
-
-def approve(db: Any, command: str, cwd: str) -> None:
-    digest = _digest(command, cwd)
+def approve(db: Any, command: str, folder: str) -> None:
+    digest = _digest(command, folder)
     kept = [d for d in _approved(db) if d != digest][-(MAX_APPROVED - 1):]
     db.kv_set(APPROVED_KEY, [*kept, digest], now=int(time.time()))
 
 
-def output_block(text: str) -> tuple[Any, str]:
+def output_block(text: str, cut: bool = False) -> tuple[Any, str]:
     """The JSON of the last ---OUTPUT-START--- … ---OUTPUT-END--- block in
     ``text``: (value, '') — (None, '') with no block, (None, why) when it
-    does not parse."""
-    blocks = _OUTPUT_RE.findall(text)
+    does not parse. ``cut``: ``text`` lost its beginning, so a block that ends
+    in it may have started before it."""
+    blocks = list(_OUTPUT_RE.finditer(text))
+    ends = list(_OUTPUT_END_RE.finditer(text))
+    if cut and ends and (not blocks or ends[-1].end() > blocks[-1].end()):
+        return None, f"the output block is longer than the {STDOUT_TAIL_BYTES // 1024} KB kept of the output"
     if not blocks:
         return None, ""
     try:
-        return json.loads(blocks[-1]), ""
+        return json.loads(blocks[-1][1]), ""
     except ValueError as err:
         return None, str(err)
 
@@ -132,15 +169,20 @@ async def _slot() -> AsyncIterator[None]:
 
 # ── Ending a run's commands ──────────────────────────────────────────────────
 
-#: Commands in flight (waiting for a slot or running), by their run's workspace.
+#: Commands in flight (from the moment they are asked for), by _run_key.
 _in_flight: dict[str, set[asyncio.Task]] = {}
+
+
+def _run_key(workspace: str) -> str:
+    """A run's workspace as ProjectStore keys it, however a caller spelled it."""
+    return os.path.abspath(workspace)
 
 
 def abort_running(workspace: str) -> int:
     """End every command the run in ``workspace`` has in flight — the run was
     aborted or reset: a running one is killed with everything it started (its
     process group), one waiting for a slot never starts. Returns how many."""
-    tasks = list(_in_flight.get(workspace, ()))
+    tasks = list(_in_flight.get(_run_key(workspace), ()))
     for task in tasks:
         task.cancel()
     if tasks:
@@ -150,66 +192,92 @@ def abort_running(workspace: str) -> int:
 
 # ── Running one ──────────────────────────────────────────────────────────────
 
-def _shell_argv(command: str) -> list[str]:
-    if osplat.platform_id == "win32":
-        return [os.environ.get("COMSPEC") or "cmd.exe", "/d", "/s", "/c", command]
-    return [os.environ.get("SHELL") or "/bin/sh", "-lc", command]
-
-
-async def _tail(stream: asyncio.StreamReader | None, limit: int) -> bytes:
-    kept = bytearray()
-    if stream is None:
-        return b""
-    while chunk := await stream.read(65536):
-        kept += chunk
-        if len(kept) > limit:
-            del kept[: len(kept) - limit]
-    return bytes(kept)
-
-
-async def run(command: str, cwd: str, timeout_s: float) -> dict[str, Any]:
-    """Run ``command`` in ``cwd``. exit_code is None when it timed out and
-    was killed with everything it started."""
-    started = time.monotonic()
-    process = await asyncio.create_subprocess_exec(
-        *_shell_argv(command),
-        cwd=cwd,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+async def _spawn(command: str, folder: str) -> asyncio.subprocess.Process:
+    kwargs: dict[str, Any] = {
+        "cwd": folder,
+        "stdin": asyncio.subprocess.DEVNULL,
+        "stdout": asyncio.subprocess.PIPE,
+        "stderr": asyncio.subprocess.PIPE,
         **process_tree.own_group_spawn_kwargs(),
-    )
+    }
+    if osplat.platform_id == "win32":
+        # The line whole (%COMSPEC% /c "<line>"): as an argv, list2cmdline
+        # would escape its quotes in a way cmd.exe does not read.
+        return await asyncio.create_subprocess_shell(command, **kwargs)
+    return await asyncio.create_subprocess_exec(os.environ.get("SHELL") or "/bin/sh", "-lc", command, **kwargs)
+
+
+class _Tail:
+    """The last ``limit`` bytes of a stream, readable at any moment: what came
+    before a pipe some stray process holds open is not lost."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.kept = bytearray()
+        self.cut = False
+
+    async def read(self, stream: asyncio.StreamReader | None) -> None:
+        while stream is not None and (chunk := await stream.read(65536)):
+            self.kept += chunk
+            if len(self.kept) > self.limit:
+                del self.kept[: len(self.kept) - self.limit]
+                self.cut = True
+
+    def text(self) -> str:
+        return self.kept.decode("utf-8", "replace")
+
+
+async def _exited(process: asyncio.subprocess.Process) -> None:
+    """Wait for the process itself. ``process.wait()`` on asyncio's own loop
+    also waits for its pipes to close, which a child it left behind puts off."""
+    while process.returncode is None:  # noqa: ASYNC110 - no event for it on both loops
+        await asyncio.sleep(0.02)
+
+
+async def run(command: str, folder: str, timeout_s: float) -> dict[str, Any]:
+    """Run ``command`` in ``folder``. exit_code is None when it timed out and
+    was killed with everything it started. The shell's exit ends the command:
+    a child it left in the background holds nothing up, and is ended too
+    (POSIX)."""
+    started = time.monotonic()
+    process = await _spawn(command, folder)
     job = process_tree.start_own_group(process.pid)
-    readers = (
-        asyncio.ensure_future(_tail(process.stdout, STDOUT_TAIL_BYTES)),
-        asyncio.ensure_future(_tail(process.stderr, STDERR_TAIL_BYTES)),
-    )
+    out, err = _Tail(STDOUT_TAIL_BYTES), _Tail(STDERR_TAIL_BYTES)
+    readers = [asyncio.ensure_future(out.read(process.stdout)), asyncio.ensure_future(err.read(process.stderr))]
     timed_out = False
     try:
-        await asyncio.wait_for(process.wait(), timeout=timeout_s)
-    except asyncio.TimeoutError:
-        timed_out = True
+        try:
+            await asyncio.wait_for(_exited(process), timeout=timeout_s)
+        except asyncio.TimeoutError:
+            timed_out = True
+        else:
+            await asyncio.wait(readers, timeout=LINGER_S)
     finally:
-        # A timeout, or the caller went away (window closed): end the whole tree.
+        # However it ended (its own exit, a timeout, the run aborted, the
+        # window gone): nothing it started is left running.
         if process.returncode is None:
             ended, job = job, None
             await _kill_tree_and_reap(process, ended)
+        # By the group id, which is the shell's pid and outlives the shell.
+        # Windows has no group to ask: there the kill above is all, and what a
+        # shell that exited by itself left running stays.
+        if osplat.platform_id != "win32":
+            process_tree.end_contained(process.pid)
         if job is not None:
             process_tree.release_contained(process.pid, job)
-    try:
-        stdout, stderr = await asyncio.wait_for(asyncio.gather(*readers), timeout=5)
-    except asyncio.TimeoutError:
-        # A grandchild still holds the pipe open; report what there is.
-        for reader in readers:
-            reader.cancel()
-        stdout, stderr = b"", b""
-    out_text = stdout.decode("utf-8", "replace")
-    output, output_error = output_block(out_text)
+        # Past this only a process that left the group can hold the pipes.
+        try:
+            await asyncio.wait(readers, timeout=LINGER_S)
+        finally:
+            for reader in readers:
+                reader.cancel()
+    out_text = out.text()
+    output, output_error = output_block(out_text, out.cut)
     return {
         "exit_code": None if timed_out else process.returncode,
         "timed_out": timed_out,
         "stdout": out_text,
-        "stderr": stderr.decode("utf-8", "replace"),
+        "stderr": err.text(),
         "output": output,
         "output_error": output_error,
         "duration_ms": int((time.monotonic() - started) * 1000),
@@ -223,12 +291,37 @@ def _line(payload: dict, key: str = "command") -> str | None:
     return value if isinstance(value, str) and value.strip() and len(value) <= MAX_COMMAND_CHARS else None
 
 
-async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
-    """{command, cwd?, timeout_ms?, workspace_path} → the run's result. Only an
-    approved line runs, and only past Guard."""
+async def _run_vetted(command: str, cwd: str, workspace: str, timeout_s: float) -> dict[str, Any]:
+    """Run one line of the run in ``workspace``: approved, past Guard, and only
+    while that run is going."""
     from . import app
     from .guard import terminal_policy
 
+    folder = await asyncio.to_thread(run_folder, cwd, workspace)
+    digest = _digest(command, folder)
+    if digest not in await run_in_db_thread(_approved, app.database):
+        raise Refused("NOT_APPROVED", f"approve this command for {folder} in the pipeline editor before it runs")
+    refusal = terminal_policy.enforce(command, workspace=folder, pane_id="", via="pipeline.command")
+    if refusal is not None:
+        raise Refused("GUARD_REFUSED", refusal.message())
+    async with _slot():
+        # The wait for a slot can be long: the run may have ended before this
+        # was in flight, and a link in the path may lead elsewhere by now.
+        project = await run_in_db_thread(app.project_store.peek, workspace)
+        if project is None or project.state != "running":
+            raise Refused("ABORTED", "the pipeline run is not running any more")
+        if await asyncio.to_thread(run_folder, cwd, workspace) != folder:
+            raise Refused("NOT_APPROVED", "the working directory leads to another folder now; approve the command again")
+        result = await run(command, folder, timeout_s)
+    log.info("pipeline command %s: exit %s in %d ms%s", digest[:12], result["exit_code"],
+             result["duration_ms"], " (timed out)" if result["timed_out"] else "")
+    return result
+
+
+async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """{command, cwd?, timeout_ms?, workspace_path} → the run's result. Only an
+    approved line runs, and only past Guard. timeout_ms counts from when the
+    command starts, not from when it was asked for."""
     command = _line(payload)
     cwd = payload.get("cwd") or ""
     workspace = payload.get("workspace_path")
@@ -241,24 +334,10 @@ async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST",
                                            "needs command, workspace_path and an optional cwd and timeout_ms"))
         return
-    if not await run_in_db_thread(is_approved, app.database, command, cwd):
-        await session.send_json(make_error(msg_id, msg_type, "NOT_APPROVED",
-                                           "approve this command in the pipeline editor before it runs"))
-        return
-    refusal = terminal_policy.enforce(command, workspace=workspace, pane_id="", via="pipeline.command")
-    if refusal is not None:
-        await session.send_json(make_error(msg_id, msg_type, "GUARD_REFUSED", refusal.message()))
-        return
-    where = str(Path(cwd or workspace).expanduser())
-    if not Path(where).is_dir():
-        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", f"no such directory: {where}"))
-        return
-    async def slotted() -> dict[str, Any]:
-        async with _slot():
-            return await run(command, where, timeout_ms / 1000)
-
-    task = asyncio.ensure_future(slotted())
-    in_flight = _in_flight.setdefault(workspace, set())
+    # In flight before anything is awaited, so no abort can land unseen.
+    task = asyncio.ensure_future(_run_vetted(command, cwd, workspace, timeout_ms / 1000))
+    key = _run_key(workspace)
+    in_flight = _in_flight.setdefault(key, set())
     in_flight.add(task)
     try:
         result = await task
@@ -268,51 +347,75 @@ async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -
             raise  # this request itself went away, not the run
         await session.send_json(make_error(msg_id, msg_type, "ABORTED", "the pipeline run ended before the command did"))
         return
-    except OSError as err:
+    except Refused as err:
+        await session.send_json(make_error(msg_id, msg_type, err.code, str(err)))
+        return
+    except (OSError, ValueError) as err:
         await session.send_json(make_error(msg_id, msg_type, "SPAWN_FAILED", str(err)))
         return
     finally:
         in_flight.discard(task)
-        if not in_flight and _in_flight.get(workspace) is in_flight:
-            del _in_flight[workspace]
-    log.info("pipeline command %s: exit %s in %d ms%s", _digest(command, cwd)[:12], result["exit_code"],
-             result["duration_ms"], " (timed out)" if result["timed_out"] else "")
+        if not in_flight and _in_flight.get(key) is in_flight:
+            del _in_flight[key]
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, **result}))
 
 
+def _folders(items: list, workspace: str) -> list[str]:
+    """Each item's run_folder, '' for one that has none."""
+    folders = []
+    for item in items:
+        folder = ""
+        if isinstance(item, dict) and isinstance(item.get("command"), str) and isinstance(item.get("cwd", ""), str):
+            try:
+                folder = run_folder(item.get("cwd", ""), workspace)
+            except Refused:
+                pass
+        folders.append(folder)
+    return folders
+
+
 async def command_approvals(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
-    """{commands: [{command, cwd}]} → {approved: [bool]}, in order."""
+    """{workspace_path, commands: [{command, cwd}]} → {approved: [bool],
+    folders: [str]}, in order: whether each may run in this workspace, and the
+    folder it runs in ('' when it has none), which is what approving it covers."""
     from . import app
 
     items = payload.get("commands")
-    if not isinstance(items, list) or len(items) > 500:
-        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "commands must be a list"))
+    workspace = payload.get("workspace_path") or ""
+    if not isinstance(items, list) or len(items) > MAX_APPROVALS_ASKED or not isinstance(workspace, str):
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST",
+                                           f"commands must be a list of at most {MAX_APPROVALS_ASKED}"))
         return
-    approved = await run_in_db_thread(_approved, app.database)
-    answer = [
-        isinstance(item, dict) and isinstance(item.get("command"), str) and isinstance(item.get("cwd", ""), str)
-        and _digest(item["command"], item.get("cwd", "")) in approved
-        for item in items
-    ]
-    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "approved": answer}))
+    folders = await asyncio.to_thread(_folders, items, workspace)
+    digests = set(await run_in_db_thread(_approved, app.database))
+    approved = [bool(folder) and _digest(item["command"], folder) in digests for item, folder in zip(items, folders)]
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "approved": approved, "folders": folders}))
 
 
 async def command_approve(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
-    """{command, cwd, confirm}: the user approved this line in a window."""
+    """{command, cwd, workspace_path, confirm}: the user approved this line in a
+    window, for the folder it runs in now. The confirmation names that folder,
+    so what the window showed is what is approved."""
     from . import app
 
     command = _line(payload)
     cwd = payload.get("cwd") or ""
-    if command is None or not isinstance(cwd, str):
-        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "needs command and cwd"))
+    workspace = payload.get("workspace_path") or ""
+    if command is None or not isinstance(cwd, str) or not isinstance(workspace, str):
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "needs command, cwd and workspace_path"))
+        return
+    try:
+        folder = await asyncio.to_thread(run_folder, cwd, workspace)
+    except Refused as err:
+        await session.send_json(make_error(msg_id, msg_type, err.code, str(err)))
         return
     reason = confirm_token.check(payload.get("confirm"), action=APPROVE_ACTION, device_id="",
-                                 subject=approval_subject(command, cwd))
+                                 subject=approval_subject(command, folder))
     if reason:
         await session.send_json(make_error(msg_id, msg_type, "CONFIRMATION_REQUIRED", reason))
         return
-    await run_in_db_thread(approve, app.database, command, cwd)
-    await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
+    await run_in_db_thread(approve, app.database, command, folder)
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "folder": folder}))
 
 
 HANDLERS = {

@@ -52,6 +52,11 @@ WORK_NODE_KINDS = ("slot", "subpipeline", "plugin", "command")
 # A command node's timeoutMs bounds (the TS twin and pipeline_command agree).
 COMMAND_MIN_TIMEOUT_MS = 1_000
 COMMAND_MAX_TIMEOUT_MS = 24 * 60 * 60_000
+# Characters of a command node's line (likewise).
+COMMAND_MAX_CHARS = 8000
+# A command node's cwd: absolute on some platform, or ~ (the TS twin agrees).
+# pipeline_command.run_folder judges it for this one when the node runs.
+_COMMAND_CWD_RE = re.compile(r"~[^/\\]*(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\]")
 # A plugin node's pluginId: the Manifest v2 id grammar (pluginManifestV2.ts).
 _PLUGIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$")
 EDGE_KINDS = ("main", "reject", "branch", "error")
@@ -183,8 +188,13 @@ def _command_errors(nid: str, config: Any) -> list[str]:
     line = config.get("command")
     if not isinstance(line, str) or not line.strip():
         errors.append(f"command node {nid} needs command.command")
-    if "cwd" in config and not isinstance(config["cwd"], str):
+    elif len(line) > COMMAND_MAX_CHARS:
+        errors.append(f"command node {nid}: command is longer than {COMMAND_MAX_CHARS} characters")
+    cwd = config.get("cwd", "")
+    if not isinstance(cwd, str):
         errors.append(f"command node {nid}: cwd must be a string")
+    elif cwd and not _COMMAND_CWD_RE.match(cwd):
+        errors.append(f"command node {nid}: cwd must be an absolute path (or empty for the run's workspace)")
     ms = config.get("timeoutMs")
     if "timeoutMs" in config and (
         not isinstance(ms, int) or isinstance(ms, bool) or not COMMAND_MIN_TIMEOUT_MS <= ms <= COMMAND_MAX_TIMEOUT_MS

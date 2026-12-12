@@ -75,10 +75,18 @@ describe('the graph takes command nodes', () => {
     [{ command: 'ls', timeoutMs: 999 }],
     [{ command: 'ls', timeoutMs: 1.5e3 + 0.5 }],
     [{ command: 'ls', extra: 1 }],
+    [{ command: 'ls', cwd: 'sub/folder' }],
+    [{ command: 'x'.repeat(8001) }],
   ])('refuses a malformed config %j', (config) => {
     const g = graph()
     g.nodes[2] = cmd('c1', config as Partial<CommandNodeConfig>)
     expect(validateGraph(g).some((e) => e.includes('command node c1'))).toBe(true)
+  })
+
+  it.each(['', '/tmp', '~', '~/video', 'C:\\work', '\\\\host\\share'])('accepts cwd %j', (cwd) => {
+    const g = graph()
+    g.nodes[2] = cmd('c1', { command: 'ls', cwd })
+    expect(validateGraph(g)).toEqual([])
   })
 
   it('merges a partial command on update_node', () => {

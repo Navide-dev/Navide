@@ -11460,7 +11460,7 @@
       "command-timeout": "Zeitlimit (Sekunden)",
       "command-approved": "Freigegeben",
       "command-unapproved": "Nicht freigegeben",
-      "command-approve-help": "Genau diese Zeile läuft auf diesem Rechner, sobald die Pipeline hierher kommt, auch in Läufen, die ein Agent, ein Zeitplan oder ein Webhook startet. Eine geänderte Zeile oder ein geändertes Verzeichnis braucht eine neue Freigabe.",
+      "command-approve-help": "Genau diese Zeile läuft auf diesem Rechner, sobald die Pipeline hierher kommt, auch in Läufen, die ein Agent, ein Zeitplan oder ein Webhook startet. Eine geänderte Zeile oder ein geändertes Verzeichnis braucht eine neue Freigabe. Spätere Änderungen an einem Skript, das sie aufruft, lösen keine neue Nachfrage aus.",
       "command-approve": "Diesen Befehl freigeben"
     },
     "lane": {

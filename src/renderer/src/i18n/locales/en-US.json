@@ -11460,7 +11460,7 @@
       "command-timeout": "Timeout (seconds)",
       "command-approved": "Approved",
       "command-unapproved": "Not approved",
-      "command-approve-help": "This exact line runs on this machine whenever the pipeline reaches it, including runs an agent, a schedule or a webhook starts. Changing the line or directory needs approval again.",
+      "command-approve-help": "This exact line runs on this machine whenever the pipeline reaches it, including runs an agent, a schedule or a webhook starts. Changing the line or directory needs approval again. Changes made later to a script it runs are not asked about.",
       "command-approve": "Approve this command"
     },
     "lane": {

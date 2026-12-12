@@ -11460,7 +11460,7 @@
       "command-timeout": "Délai (secondes)",
       "command-approved": "Approuvée",
       "command-unapproved": "Non approuvée",
-      "command-approve-help": "Cette ligne exacte s’exécute sur cette machine chaque fois que la pipeline arrive ici, y compris lors d’exécutions lancées par un agent, une planification ou un webhook. Modifier la ligne ou le répertoire demande une nouvelle approbation.",
+      "command-approve-help": "Cette ligne exacte s’exécute sur cette machine chaque fois que la pipeline arrive ici, y compris lors d’exécutions lancées par un agent, une planification ou un webhook. Modifier la ligne ou le répertoire demande une nouvelle approbation. Si le contenu d’un script qu’elle appelle change ensuite, rien ne vous est redemandé.",
       "command-approve": "Approuver cette commande"
     },
     "lane": {

@@ -10358,17 +10358,19 @@ async def pipeline_graph(
     subpipeline nodes runs exactly as before.
 
     A "command" node runs one command line on this machine with no pane and
-    no agent: `command` through the user's shell, in `cwd` (empty: the run's
-    workspace; any absolute path works), killed with everything it started
-    after `timeoutMs` (1000..86400000, default 600000). Exit 0 is done,
+    no agent: `command` (at most 8000 characters) through the user's shell,
+    in `cwd` (empty: the run's workspace; else an absolute path anywhere),
+    killed with everything it started after `timeoutMs` (1000..86400000,
+    default 600000, counted from when it starts). Exit 0 is done,
     anything else failed (retry and error edges as for a slot); its output is
     the JSON between a line ---OUTPUT-START--- and a line ---OUTPUT-END--- on
     stdout, else the end of stdout. The line runs verbatim ({{...}} is not
     expanded). Command nodes of one layer run in parallel, at most the
     user's Settings → Pipelines ceiling at once (8 by default). You may write
-    one, but it does NOT run until the user approves that exact command and
-    cwd in the pipeline editor (a run reaching an unapproved one fails it,
-    "NOT_APPROVED"; changing either needs approval again), and every run
+    one, but it does NOT run until the user approves that exact command in
+    that exact folder in the pipeline editor (a run reaching an unapproved one
+    fails it, "NOT_APPROVED"; changing either, or running the pipeline in
+    another workspace with `cwd` empty, needs approval again), and every run
     passes the user's terminal command protection like a line typed into a
     terminal ("GUARD_REFUSED"). Tell the user to open the node and approve it.
 

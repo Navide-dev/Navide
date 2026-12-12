@@ -11460,7 +11460,7 @@
       "command-timeout": "超时（秒）",
       "command-approved": "已批准",
       "command-unapproved": "尚未批准",
-      "command-approve-help": "只要 pipeline 走到这里，这一行就会在这台电脑执行，包括代理、计划任务或 webhook 启动的运行。修改命令或目录需要重新批准。",
+      "command-approve-help": "只要 pipeline 走到这里，这一行就会在这台电脑执行，包括代理、计划任务或 webhook 启动的运行。修改命令或目录需要重新批准。命令调用的脚本内容之后改了，不会再问。",
       "command-approve": "批准这个命令"
     },
     "lane": {

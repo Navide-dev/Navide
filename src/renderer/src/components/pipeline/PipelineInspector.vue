@@ -14,7 +14,7 @@ import type { Role } from '../../composables/useRoles'
 import type { Stage, StageSlot } from '../../data/stages'
 import { pipelineDisplayName } from '../../lib/builtinNames'
 import { builtinTextForUi } from '../../lib/builtinPipelineText'
-import { approveCommand, commandApproved } from '../../composables/useCommandApprovals'
+import { approveCommand, commandApproved, commandFolder } from '../../composables/useCommandApprovals'
 import {
   COMMAND_DEFAULT_TIMEOUT_MS,
   COMMAND_MAX_TIMEOUT_MS,
@@ -545,7 +545,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
           <h3>{{ commandIsApproved ? t('pipelineEditor.inspector.command-approved') : t('pipelineEditor.inspector.command-unapproved') }}</h3>
           <p class="pi-help">{{ t('pipelineEditor.inspector.command-approve-help') }}</p>
           <pre class="pi-mono" data-field="command-review">{{ n.command?.command ?? '' }}</pre>
-          <p class="pi-help">{{ t('pipelineEditor.inspector.command-cwd') }}: <span class="pi-mono">{{ n.command?.cwd || workspacePath }}</span></p>
+          <p class="pi-help">{{ t('pipelineEditor.inspector.command-cwd') }}: <span class="pi-mono">{{ commandFolder(n) || n.command?.cwd || workspacePath }}</span></p>
           <div v-if="commandIsApproved === false" class="pi-row">
             <button type="button" class="pi-btn pi-btn--primary" data-action="approve-command" @click="approveSelectedCommand">{{ t('pipelineEditor.inspector.command-approve') }}</button>
           </div>

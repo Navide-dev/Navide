@@ -11460,7 +11460,7 @@
       "command-timeout": "Tiempo límite (segundos)",
       "command-approved": "Aprobado",
       "command-unapproved": "No aprobado",
-      "command-approve-help": "Esta línea exacta se ejecuta en este equipo cada vez que la pipeline llega aquí, incluidas las ejecuciones que inicia un agente, una programación o un webhook. Cambiar la línea o el directorio requiere aprobarla de nuevo.",
+      "command-approve-help": "Esta línea exacta se ejecuta en este equipo cada vez que la pipeline llega aquí, incluidas las ejecuciones que inicia un agente, una programación o un webhook. Cambiar la línea o el directorio requiere aprobarla de nuevo. Si después cambia el contenido de un script que ejecuta, no se vuelve a preguntar.",
       "command-approve": "Aprobar este comando"
     },
     "lane": {

@@ -122,9 +122,10 @@ export interface PluginNodeConfig {
  *  (pipeline_command.py): exit 0 is done, anything else failed. It runs only
  *  once the user approved this exact command and cwd in a window. */
 export interface CommandNodeConfig {
-  /** Run verbatim through the user's shell; {{...}} is not expanded. */
+  /** Run verbatim through the user's shell; {{...}} is not expanded. At most
+   *  COMMAND_MAX_CHARS characters. */
   command: string
-  /** Working directory; empty or absent: the run's workspace. */
+  /** Working directory, absolute; empty or absent: the run's workspace. */
   cwd?: string
   /** COMMAND_MIN_TIMEOUT_MS..COMMAND_MAX_TIMEOUT_MS; absent: 10 minutes. */
   timeoutMs?: number
@@ -132,6 +133,10 @@ export interface CommandNodeConfig {
 export const COMMAND_MIN_TIMEOUT_MS = 1_000
 export const COMMAND_MAX_TIMEOUT_MS = 24 * 60 * 60_000
 export const COMMAND_DEFAULT_TIMEOUT_MS = 10 * 60_000
+export const COMMAND_MAX_CHARS = 8000
+/** Absolute on some platform, or ~: the backend judges it for this one when
+ *  the node runs. */
+const COMMAND_CWD_RE = /^(?:~[^/\\]*(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/
 
 export interface GraphNode {
   id: string
@@ -368,7 +373,9 @@ function commandNodeErrors(n: GraphNode): CodedErrors {
   const errors: CodedErrors = []
   const push = (message: string): void => { errors.push(['command-config', message]) }
   if (typeof o.command !== 'string' || !o.command.trim()) push(`command node ${n.id} needs command.command`)
+  else if ([...o.command].length > COMMAND_MAX_CHARS) push(`command node ${n.id}: command is longer than ${COMMAND_MAX_CHARS} characters`)
   if (o.cwd !== undefined && typeof o.cwd !== 'string') push(`command node ${n.id}: cwd must be a string`)
+  else if (o.cwd && !COMMAND_CWD_RE.test(o.cwd)) push(`command node ${n.id}: cwd must be an absolute path (or empty for the run's workspace)`)
   const ms = o.timeoutMs
   if (ms !== undefined && (typeof ms !== 'number' || !Number.isInteger(ms) || ms < COMMAND_MIN_TIMEOUT_MS || ms > COMMAND_MAX_TIMEOUT_MS)) {
     push(`command node ${n.id}: timeoutMs must be an integer ${COMMAND_MIN_TIMEOUT_MS}..${COMMAND_MAX_TIMEOUT_MS}`)

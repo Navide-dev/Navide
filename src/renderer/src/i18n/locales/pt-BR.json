@@ -11460,7 +11460,7 @@
       "command-timeout": "Tempo limite (segundos)",
       "command-approved": "Aprovado",
       "command-unapproved": "Não aprovado",
-      "command-approve-help": "Esta linha exata roda nesta máquina sempre que a pipeline chegar aqui, inclusive em execuções iniciadas por um agente, um agendamento ou um webhook. Mudar a linha ou o diretório exige nova aprovação.",
+      "command-approve-help": "Esta linha exata roda nesta máquina sempre que a pipeline chegar aqui, inclusive em execuções iniciadas por um agente, um agendamento ou um webhook. Mudar a linha ou o diretório exige nova aprovação. Se o conteúdo de um script que ela chama mudar depois, nada é perguntado de novo.",
       "command-approve": "Aprovar este comando"
     },
     "lane": {

@@ -81,21 +81,34 @@ controls stand in for the ones a pane would have:
   SHA-256 of its canonical `{command, cwd}` is in the approved set, and only
   `pipeline.command.approve` adds to it — which needs a `confirm_token` for
   that exact `{command, cwd}`, minted by the main process for an app window
-  (`TRUST_CONFIRM_ACTIONS`). A position-3 caller can write and start a
-  command node, never approve one; an edited line or cwd is a new digest.
-  `{{...}}` templates are not expanded in the line, so upstream output cannot
-  change what was approved.
+  (`TRUST_CONFIRM_ACTIONS`). The `cwd` in both is the folder the line runs in,
+  absolute and with every link resolved (`run_folder`; an empty one is the
+  run's workspace, a relative one is refused), and it is the folder the
+  Inspector shows. So `sh qc.sh` approved in one project does not run in
+  another, and a link pointed elsewhere needs a new approval; the folder is
+  resolved again right before the line starts. A position-3 caller can write
+  and start a command node, never approve one; an edited line or folder is a
+  new digest. `{{...}}` templates are not expanded in the line, so upstream
+  output cannot change what was approved.
 - **Terminal command protection.** Every run passes
-  `guard.terminal_policy.enforce` exactly as a line typed into a terminal pane
-  does, whatever the approval says (`GUARD_REFUSED`).
+  `guard.terminal_policy.enforce` as a line typed into a terminal pane does,
+  judged in the folder it runs in rather than the run's workspace, whatever
+  the approval says (`GUARD_REFUSED`).
 - **Ending the run ends its commands.** `pipeline.abort` and `pipeline.reset`
   cancel every command the workspace's run has in flight
-  (`pipeline_command.abort_running`): a running one is killed with its whole
-  process group (job object on Windows), as on a timeout, and one waiting for a
-  slot never starts. A stopped run leaves no command of its own running.
+  (`pipeline_command.abort_running`), from the moment it was asked for: a
+  running one is killed with everything it started, as on a timeout, one
+  waiting for a slot never starts, and one asked for after the run ended is
+  refused. On macOS and Linux the whole process group is killed, also when the
+  line ends by itself, so a child it left in the background does not outlive
+  it. Windows has no such group and no job object here: the process tree is
+  read and killed while the shell still runs, and what a shell that already
+  exited left behind stays.
 
 Not covered: once approved, the line runs as the user wherever its program
-reaches (other paths, the network, `ssh`) — that is the feature. The approval
+reaches (other paths, the network, `ssh`) — that is the feature. A process that
+moves itself to a session of its own (`setsid`, a daemon) leaves the group and
+can outlive the run. The approval
 binds the text of the line, not what a script it names does when it runs, so
 editing that script needs no new approval.
 

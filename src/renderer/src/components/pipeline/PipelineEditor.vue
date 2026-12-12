@@ -534,8 +534,12 @@ function closeTopLayer(): boolean {
   if (inspectorOpen.value) { selectedId.value = null; selectedLayer.value = null; return true }
   return false
 }
-// Command nodes show whether their line is approved (it runs only then).
-watch(graph, (g) => { if (g) void refreshCommandApprovals(props.backend.send, g.nodes) }, { immediate: true })
+// Command nodes show whether their line is approved (it runs only then), in
+// this workspace. Read again when one is selected: the folder it shows is what
+// approving covers, and a link on the way may lead elsewhere by now.
+watch([graph, () => props.workspacePath, selectedId], ([g, path]) => {
+  if (g) void refreshCommandApprovals(props.backend.send, g.nodes, path)
+}, { immediate: true })
 
 /** Select the step a stage slot became — the Roles tab's "go to usage". */
 let pendingFocus: [string, string] | null = null

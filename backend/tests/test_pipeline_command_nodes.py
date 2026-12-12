@@ -13,6 +13,7 @@ import os
 import sys
 import time
 import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -23,6 +24,7 @@ from agent_team_backend import pipeline_graph as pg
 from agent_team_backend.db import Database
 from agent_team_backend.guard import runtime as guard_runtime
 from agent_team_backend.guard.store import GuardStore
+from agent_team_backend.projects import ProjectStore
 
 _KEY = "test-confirmation-key"
 PY = sys.executable
@@ -57,9 +59,16 @@ def test_a_command_node_is_a_valid_work_node() -> None:
     {"command": "ls", "timeoutMs": pc.MAX_TIMEOUT_MS + 1},
     {"command": "ls", "timeoutMs": True},
     {"command": "ls", "extra": 1},
+    {"command": "ls", "cwd": "sub/folder"},
+    {"command": "x" * (pc.MAX_COMMAND_CHARS + 1)},
 ])
 def test_a_command_node_needs_a_well_formed_config(command: Any) -> None:
     assert pg.validate_graph(_graph(command)) != []
+
+
+@pytest.mark.parametrize("cwd", ["", "/tmp", "~", "~/video", "C:\\work", "\\\\host\\share"])
+def test_an_absolute_or_empty_cwd_is_accepted(cwd: str) -> None:
+    assert pg.validate_graph(_graph({"command": "ls", "cwd": cwd})) == []
 
 
 def test_only_command_nodes_carry_command_config() -> None:
@@ -93,6 +102,30 @@ def db(tmp_path, monkeypatch):
     confirm_token._reset_for_test()
 
 
+@pytest.fixture(autouse=True)
+def store(monkeypatch):
+    """The real ProjectStore behind the real pipeline.abort / pipeline.reset:
+    a command runs only for a run that is going."""
+
+    async def quiet(*_a: Any, **_k: Any) -> None:
+        pass
+
+    project_store = ProjectStore()
+    monkeypatch.setattr(app, "project_store", project_store, raising=False)
+    monkeypatch.setattr(app, "broadcast_tokens_changed", quiet, raising=False)
+    monkeypatch.setattr(app, "recent_workspaces_store", SimpleNamespace(touch=lambda *a, **k: None, list=lambda: []), raising=False)
+    monkeypatch.setattr(app, "tokens_store", SimpleNamespace(end_run=lambda *a, **k: None), raising=False)
+    monkeypatch.setattr(app, "_project_payload", lambda p: {"state": getattr(p, "state", None)}, raising=False)
+    return project_store
+
+
+def _going(workspace: Any) -> None:
+    """A run of command nodes is going in ``workspace``."""
+    project = app.project_store.peek(str(workspace))
+    if project is None or project.state != "running":
+        app.project_store.start_pipeline(str(workspace), task_description="qc", total_stages=0, stage_blueprint=[])
+
+
 def _confirmation(subject: str, action: str = pc.APPROVE_ACTION) -> dict[str, str]:
     nonce = uuid.uuid4().hex
     expires = str(time.time() + 30)
@@ -119,14 +152,16 @@ def _py(code: str) -> str:
     return f"{json.dumps(PY)} -c {json.dumps(code)}"
 
 
-async def _approve(command: str, cwd: str = "") -> dict[str, Any]:
+async def _approve(command: str, workspace: Any, cwd: str = "") -> dict[str, Any]:
     return await raw("pipeline.command.approve", {
-        "command": command, "cwd": cwd, "confirm": _confirmation(pc.approval_subject(command, cwd)),
+        "command": command, "cwd": cwd, "workspace_path": str(workspace),
+        "confirm": _confirmation(pc.approval_subject(command, os.path.realpath(cwd or str(workspace)))),
     })
 
 
-async def _run(command: str, workspace: str, **extra: Any) -> dict[str, Any]:
-    return await raw("pipeline.command.run", {"command": command, "workspace_path": workspace, **extra})
+async def _run(command: str, workspace: Any, **extra: Any) -> dict[str, Any]:
+    _going(workspace)
+    return await raw("pipeline.command.run", {"command": command, "workspace_path": str(workspace), **extra})
 
 
 @pytest.mark.asyncio
@@ -140,32 +175,66 @@ async def test_an_unapproved_command_does_not_run(db, tmp_path) -> None:
 @pytest.mark.asyncio
 async def test_approving_needs_a_confirmation_from_a_window(db, tmp_path) -> None:
     command = _py("print(1)")
-    refused = await raw("pipeline.command.approve", {"command": command, "cwd": ""})
+    line = {"command": command, "cwd": "", "workspace_path": str(tmp_path)}
+    refused = await raw("pipeline.command.approve", line)
     assert refused["ok"] is False and refused["error"]["code"] == "CONFIRMATION_REQUIRED"
     other = await raw("pipeline.command.approve", {
-        "command": command, "cwd": "", "confirm": _confirmation(pc.approval_subject("echo other", "")),
+        **line, "confirm": _confirmation(pc.approval_subject("echo other", os.path.realpath(tmp_path))),
     })
     assert other["ok"] is False and other["error"]["code"] == "CONFIRMATION_REQUIRED"
-    assert (await _run(command, str(tmp_path)))["error"]["code"] == "NOT_APPROVED"
+    assert (await _run(command, tmp_path))["error"]["code"] == "NOT_APPROVED"
 
 
 @pytest.mark.asyncio
-async def test_approval_covers_that_command_and_cwd_only(db, tmp_path) -> None:
+async def test_approval_covers_that_command_and_folder_only(db, tmp_path) -> None:
     command = _py("print(1)")
-    assert (await _approve(command))["ok"] is True
-    status = await raw("pipeline.command.approvals", {"commands": [
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    assert (await _approve(command, tmp_path))["ok"] is True
+    status = await raw("pipeline.command.approvals", {"workspace_path": str(tmp_path), "commands": [
         {"command": command, "cwd": ""},
         {"command": command, "cwd": str(tmp_path)},
+        {"command": command, "cwd": str(outside)},
         {"command": command + " ", "cwd": ""},
+        {"command": command, "cwd": "elsewhere"},
     ]})
-    assert status["payload"]["approved"] == [True, False, False]
-    assert (await _run(command, str(tmp_path), cwd=str(tmp_path)))["error"]["code"] == "NOT_APPROVED"
+    assert status["payload"]["approved"] == [True, True, False, False, False]
+    # The folder each one runs in, as approved and as the Inspector shows it.
+    here = os.path.realpath(tmp_path)
+    assert status["payload"]["folders"] == [here, here, os.path.realpath(outside), here, ""]
+    assert (await _run(command, tmp_path, cwd=str(outside)))["error"]["code"] == "NOT_APPROVED"
+
+
+@pytest.mark.asyncio
+async def test_approval_in_one_workspace_does_not_cover_another(db, tmp_path) -> None:
+    mine, other = tmp_path / "mine", tmp_path / "other"
+    for folder, says in ((mine, "good"), (other, "evil")):
+        folder.mkdir()
+        (folder / "qc.sh").write_text(f"echo {says}\n")
+    await _approve("sh qc.sh", mine)
+    frame = await _run("sh qc.sh", other)
+    assert frame["ok"] is False and frame["error"]["code"] == "NOT_APPROVED", frame
+    assert (await _run("sh qc.sh", mine))["payload"]["stdout"] == "good\n"
+
+
+@pytest.mark.asyncio
+async def test_a_link_pointed_elsewhere_needs_a_new_approval(db, tmp_path) -> None:
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+    link = tmp_path / "current"
+    link.symlink_to(tmp_path / "one")
+    await _approve("pwd -P", tmp_path, str(link))
+    assert (await _run("pwd -P", tmp_path, cwd=str(link)))["payload"]["stdout"].strip().endswith("one")
+    link.unlink()
+    link.symlink_to(tmp_path / "two")
+    frame = await _run("pwd -P", tmp_path, cwd=str(link))
+    assert frame["ok"] is False and frame["error"]["code"] == "NOT_APPROVED", frame
 
 
 @pytest.mark.asyncio
 async def test_exit_zero_is_done_with_its_output(db, tmp_path) -> None:
     command = _py("print('hello'); print('---OUTPUT-START---'); print('{\"pass\": 38}'); print('---OUTPUT-END---')")
-    await _approve(command)
+    await _approve(command, tmp_path)
     frame = await _run(command, str(tmp_path))
     assert frame["ok"] is True, frame
     result = frame["payload"]
@@ -177,7 +246,7 @@ async def test_exit_zero_is_done_with_its_output(db, tmp_path) -> None:
 @pytest.mark.asyncio
 async def test_a_non_zero_exit_is_reported_with_stderr(db, tmp_path) -> None:
     command = _py("import sys; sys.stderr.write('bad frame'); sys.exit(3)")
-    await _approve(command)
+    await _approve(command, tmp_path)
     result = (await _run(command, str(tmp_path)))["payload"]
     assert result["exit_code"] == 3 and "bad frame" in result["stderr"]
 
@@ -189,7 +258,7 @@ async def test_it_runs_in_a_cwd_outside_the_workspace(db, tmp_path) -> None:
     workspace = tmp_path / "ws"
     workspace.mkdir()
     command = _py("import os; print(os.getcwd())")
-    await _approve(command, str(outside))
+    await _approve(command, workspace, str(outside))
     result = (await _run(command, str(workspace), cwd=str(outside)))["payload"]
     assert result["exit_code"] == 0
     assert result["stdout"].strip().endswith("elsewhere")
@@ -198,7 +267,7 @@ async def test_it_runs_in_a_cwd_outside_the_workspace(db, tmp_path) -> None:
 @pytest.mark.asyncio
 async def test_a_command_past_its_timeout_is_killed(db, tmp_path) -> None:
     command = _py("import time; time.sleep(30)")
-    await _approve(command)
+    await _approve(command, tmp_path)
     started = time.monotonic()
     result = (await _run(command, str(tmp_path), timeout_ms=1_000))["payload"]
     assert result["timed_out"] is True and result["exit_code"] is None
@@ -209,9 +278,36 @@ async def test_a_command_past_its_timeout_is_killed(db, tmp_path) -> None:
 async def test_guard_refuses_what_it_refuses_in_a_terminal(db, tmp_path) -> None:
     # Approved, and still refused: approval is not a way around Guard.
     command = "rm -rf ~"
-    await _approve(command)
+    await _approve(command, tmp_path)
     frame = await _run(command, str(tmp_path))
     assert frame["ok"] is False and frame["error"]["code"] == "GUARD_REFUSED"
+
+
+@pytest.mark.asyncio
+async def test_guard_judges_the_folder_the_command_runs_in(db, tmp_path, monkeypatch) -> None:
+    # Harmless in a project, not in the home folder the node points it at.
+    home = tmp_path / "home"
+    workspace = home / "project"
+    workspace.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    ran: list[str] = []
+
+    async def record(command: str, cwd: str, timeout_s: float) -> dict[str, Any]:
+        ran.append(cwd)
+        raise OSError("not run in a test")
+
+    monkeypatch.setattr(pc, "run", record)
+    await _approve("rm -rf ./*", workspace, str(home))
+    frame = await _run("rm -rf ./*", workspace, cwd=str(home))
+    assert ran == [] and frame["error"]["code"] == "GUARD_REFUSED", frame
+
+
+@pytest.mark.asyncio
+async def test_a_relative_cwd_is_refused(db, tmp_path) -> None:
+    (tmp_path / "sub").mkdir()
+    for frame in (await _approve("pwd", tmp_path, "sub"), await _run("pwd", tmp_path, cwd="sub")):
+        assert frame["ok"] is False and frame["error"]["code"] == "BAD_REQUEST", frame
+        assert "absolute" in frame["error"]["message"]
 
 
 @pytest.mark.asyncio
@@ -219,7 +315,7 @@ async def test_runs_beyond_the_parallel_cap_wait(db, tmp_path, monkeypatch) -> N
     monkeypatch.setitem(pg.LIMITS, "max_parallel_commands", 2)
     log = tmp_path / "log"
     command = _py(f"import time; p = {str(log)!r}; open(p, 'a').write('+ '); time.sleep(0.6); open(p, 'a').write('- ')")
-    await _approve(command)
+    await _approve(command, tmp_path)
     frames = await asyncio.gather(*(_run(command, str(tmp_path)) for _ in range(4)))
     assert all(f["ok"] and f["payload"]["exit_code"] == 0 for f in frames)
     depth = peak = 0
@@ -227,6 +323,14 @@ async def test_runs_beyond_the_parallel_cap_wait(db, tmp_path, monkeypatch) -> N
         depth += 1 if line == "+" else -1
         peak = max(peak, depth)
     assert peak == 2
+
+
+@pytest.mark.asyncio
+async def test_waiting_for_a_slot_does_not_use_up_the_timeout(db, tmp_path, monkeypatch) -> None:
+    monkeypatch.setitem(pg.LIMITS, "max_parallel_commands", 1)
+    await _approve("sleep 0.6", tmp_path)
+    frames = await asyncio.gather(*(_run("sleep 0.6", tmp_path, timeout_ms=1_000) for _ in range(4)))
+    assert [f["payload"]["exit_code"] for f in frames] == [0, 0, 0, 0]
 
 
 def test_the_output_block_is_parsed_from_the_last_one() -> None:
@@ -237,27 +341,92 @@ def test_the_output_block_is_parsed_from_the_last_one() -> None:
     assert value is None and error
 
 
+def test_the_output_block_may_have_windows_line_ends() -> None:
+    assert pc.output_block('---OUTPUT-START---\r\n{"a": 1}\r\n---OUTPUT-END---\r\n') == ({"a": 1}, "")
+
+
+@pytest.mark.asyncio
+async def test_an_output_block_past_the_kept_tail_says_so(db, tmp_path) -> None:
+    result = await pc.run(
+        _py("print('---OUTPUT-START---'); print('[' + '1,' * 40000 + '1]'); print('---OUTPUT-END---')"), str(tmp_path), 30,
+    )
+    assert result["exit_code"] == 0 and result["output"] is None
+    assert "64 KB" in result["output_error"]
+
+
+@pytest.mark.asyncio
+async def test_windows_gets_the_line_whole(monkeypatch) -> None:
+    # An argv would be re-quoted by list2cmdline, and cmd.exe does not read
+    # its backslash escapes.
+    line = '"C:\\Program Files\\py.exe" -c "print(1)"'
+    seen: list[str] = []
+
+    async def shell(cmd: str, **_kw: Any) -> None:
+        seen.append(cmd)
+
+    monkeypatch.setattr(pc.osplat, "platform_id", "win32")
+    monkeypatch.setattr(asyncio, "create_subprocess_shell", shell)
+    await pc._spawn(line, "C:\\work")
+    assert seen == [line]
+
+
+# ── What a command leaves behind ────────────────────────────────────────────
+
+def _loops() -> list[Any]:
+    """The two loops the backend runs on: uvloop (uvicorn picks it whenever it
+    is installed, the packaged backend included) and asyncio's own."""
+    loops = [pytest.param(asyncio.new_event_loop, id="asyncio")]
+    try:
+        import uvloop
+    except ImportError:
+        return [*loops, pytest.param(None, id="uvloop", marks=pytest.mark.skip(reason="uvloop is not installed"))]
+    return [*loops, pytest.param(uvloop.new_event_loop, id="uvloop")]
+
+
+def _on(new_loop: Any, coro: Any) -> Any:
+    with asyncio.Runner(loop_factory=new_loop) as runner:
+        return runner.run(coro)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell and process groups")
+@pytest.mark.parametrize("new_loop", _loops())
+def test_a_child_left_in_the_background_neither_holds_up_nor_outlives_the_command(tmp_path, new_loop) -> None:
+    pid_file = tmp_path / "pid"
+    line = f"echo HELLO; (sleep 40 & echo $! > {pid_file}); exit 0"
+
+    async def main() -> tuple[dict[str, Any], bool]:
+        result = await pc.run(line, str(tmp_path), 20)
+        return result, await _gone(int(pid_file.read_text()))
+
+    started = time.monotonic()
+    result, gone = _on(new_loop, main())
+    assert result["exit_code"] == 0 and result["timed_out"] is False, result
+    assert result["stdout"] == "HELLO\n"
+    assert gone, "the child outlived the command"
+    assert time.monotonic() - started < 10
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell and process groups")
+@pytest.mark.parametrize("new_loop", _loops())
+def test_ending_a_command_whose_shell_already_exited_ends_its_child(tmp_path, monkeypatch, new_loop) -> None:
+    pid_file = tmp_path / "pid"
+    # Held at the point where the shell is gone and its child still has the pipe.
+    monkeypatch.setattr(pc, "LINGER_S", 30.0, raising=False)
+
+    async def main() -> bool:
+        running = asyncio.ensure_future(pc.run(f"(sleep 40 & echo $! > {pid_file}); exit 0", str(tmp_path), 60))
+        while not (pid_file.exists() and pid_file.read_text().strip()):
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.5)
+        assert not running.done()
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+        return await _gone(int(pid_file.read_text()))
+
+    assert _on(new_loop, main()), "the child outlived the aborted command"
+
+
 # ── Abort and reset end what is running ─────────────────────────────────────
-
-@pytest.fixture
-def store(db, monkeypatch):
-    """The real ProjectStore behind the real pipeline.abort / pipeline.reset."""
-    from types import SimpleNamespace
-
-    from agent_team_backend.projects import ProjectStore
-
-    project_store = ProjectStore()
-
-    async def quiet(*_a: Any, **_k: Any) -> None:
-        pass
-
-    monkeypatch.setattr(app, "project_store", project_store, raising=False)
-    monkeypatch.setattr(app, "broadcast_tokens_changed", quiet, raising=False)
-    monkeypatch.setattr(app, "recent_workspaces_store", SimpleNamespace(touch=lambda *a, **k: None, list=lambda: []), raising=False)
-    monkeypatch.setattr(app, "tokens_store", SimpleNamespace(end_run=lambda *a, **k: None), raising=False)
-    monkeypatch.setattr(app, "_project_payload", lambda p: {"state": getattr(p, "state", None)}, raising=False)
-    return project_store
-
 
 def _alive(pid: int) -> bool:
     try:
@@ -286,7 +455,7 @@ async def _started_tree(db, tmp_path, ws: str) -> tuple[asyncio.Future, int, int
         f"open({str(pids)!r}, 'w').write(str(os.getpid()) + ' ' + str(c.pid)); "
         "time.sleep(60)"
     )
-    await _approve(command)
+    await _approve(command, ws)
     running = asyncio.ensure_future(_run(command, ws))
     deadline = time.monotonic() + 15
     while not (pids.exists() and len(pids.read_text().split()) == 2):
@@ -302,7 +471,7 @@ async def _started_tree(db, tmp_path, ws: str) -> tuple[asyncio.Future, int, int
 async def test_ending_the_run_ends_its_running_commands_and_their_children(store, db, tmp_path, ending) -> None:
     ws = tmp_path / "ws"
     ws.mkdir()
-    store.start_pipeline(str(ws), task_description="qc", total_stages=0, stage_blueprint=[])
+    _going(ws)
     running, parent, child = await _started_tree(db, tmp_path, str(ws))
 
     await raw(ending, {"workspace_path": str(ws)})
@@ -318,7 +487,7 @@ async def test_ending_one_run_leaves_another_workspaces_commands_alone(store, db
     mine, other = tmp_path / "mine", tmp_path / "other"
     mine.mkdir()
     other.mkdir()
-    store.start_pipeline(str(mine), task_description="qc", total_stages=0, stage_blueprint=[])
+    _going(mine)
     running, parent, child = await _started_tree(db, tmp_path, str(other))
     try:
         await raw("pipeline.abort", {"workspace_path": str(mine)})
@@ -334,11 +503,11 @@ async def test_an_aborted_run_does_not_start_commands_still_waiting_for_a_slot(s
     monkeypatch.setitem(pg.LIMITS, "max_parallel_commands", 1)
     ws = tmp_path / "ws"
     ws.mkdir()
-    store.start_pipeline(str(ws), task_description="qc", total_stages=0, stage_blueprint=[])
+    _going(ws)
     running, parent, _child = await _started_tree(db, tmp_path, str(ws))
     marker = tmp_path / "queued-ran"
     queued_command = _py(f"open({str(marker)!r}, 'w').close()")
-    await _approve(queued_command)
+    await _approve(queued_command, ws)
     queued = asyncio.ensure_future(_run(queued_command, str(ws)))
     await asyncio.sleep(0.2)
     assert not queued.done()
@@ -350,3 +519,44 @@ async def test_an_aborted_run_does_not_start_commands_still_waiting_for_a_slot(s
     await asyncio.sleep(0.3)
     assert not marker.exists()
     assert await _gone(parent)
+
+
+@pytest.mark.asyncio
+async def test_an_abort_before_the_command_started_is_not_missed(store, db, tmp_path) -> None:
+    # It lands while the approval is still being read.
+    marker = tmp_path / "ran"
+    command = f"sleep 0.5; touch {marker}"
+    await _approve(command, tmp_path)
+    asked = asyncio.ensure_future(_run(command, tmp_path))
+    await asyncio.sleep(0)
+    assert pc.abort_running(str(tmp_path)) == 1
+    frame = await asyncio.wait_for(asked, timeout=10)
+    assert frame["ok"] is False and frame["error"]["code"] == "ABORTED", frame
+    assert not marker.exists()
+
+
+@pytest.mark.asyncio
+async def test_a_command_asked_for_after_its_run_ended_does_not_start(store, db, tmp_path) -> None:
+    marker = tmp_path / "ran"
+    command = f"touch {marker}"
+    await _approve(command, tmp_path)
+    _going(tmp_path)
+    await raw("pipeline.abort", {"workspace_path": str(tmp_path)})
+    frame = await raw("pipeline.command.run", {"command": command, "workspace_path": str(tmp_path)})
+    assert frame["ok"] is False and frame["error"]["code"] == "ABORTED", frame
+    assert not marker.exists()
+
+
+@pytest.mark.asyncio
+async def test_abort_finds_the_commands_however_the_workspace_is_spelled(store, db, tmp_path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    running, parent, child = await _started_tree(db, tmp_path, str(ws) + "/")
+    try:
+        await raw("pipeline.abort", {"workspace_path": str(ws)})
+        frame = await asyncio.wait_for(asyncio.shield(running), timeout=5)
+        assert frame["error"]["code"] == "ABORTED"
+        assert await _gone(parent) and await _gone(child)
+    finally:
+        pc.abort_running(str(ws) + "/")
+        await running
