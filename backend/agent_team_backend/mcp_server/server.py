@@ -10375,6 +10375,11 @@ async def pipeline_graph(
     another workspace with `cwd` empty, needs approval again), and every run
     passes the user's terminal command protection like a line typed into a
     terminal ("GUARD_REFUSED"). Tell the user to open the node and approve it.
+    The approval also holds the files the line names, such as the script it
+    runs: once one is edited it needs approval again. So do not name a file
+    the command itself writes as an argument (`--out report.json` asks again
+    after every run); redirect to it (`> report.json`) or let the script pick
+    the path.
 
     Refused while the workspace's run is using this pipeline (error_code
     "pipeline_running"), like stage_define. `pipeline_id` empty means the

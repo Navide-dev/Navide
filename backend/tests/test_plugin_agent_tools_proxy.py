@@ -263,7 +263,7 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for pipeline command nodes (previous pin e1f7509d…): the
 #: pipeline_graph description documents the "command" node kind. No other tool
 #: changed.
-MAIN_TOOLS_LIST_SHA256 = "d1feb24e873bdb602628dd63afa5fe12b386d7914e6e0e14e0aec20f3894ea8a"
+MAIN_TOOLS_LIST_SHA256 = "4f238071704aab692f15252d66468ffdd2e1a00a1c73476f031f231ebbab9fe3"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -582,7 +582,7 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.55 task routing on cli_open_agent (previous pin 20e7816d…).
 #: Re-pinned with MAIN for 0.2.56 cli_send open_target parking (previous pin 0fd4aa26…).
 #: Re-pinned with MAIN for pipeline command nodes (previous pin 518029ae…).
-ACP_ON_TOOLS_LIST_SHA256 = "bb2cf017fdda91b0d0b27918023f2ecf9530ba8e78bc934a9c6ea073d7d65ef3"
+ACP_ON_TOOLS_LIST_SHA256 = "12cafdce6f4c78066fcc5c420e52920b3ce67755cd522d09d68d8b0bb9382acf"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
