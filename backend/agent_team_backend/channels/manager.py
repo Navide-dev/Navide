@@ -386,6 +386,9 @@ class Seams:
     # pane_id -> whether it runs in a connected window: False for a restore placeholder
     # not yet opened, or a pane whose window closed (still registered, waiting out its grace)
     pane_live: Callable[[str], bool] = lambda _pane_id: True
+    # pane_id -> whether it is a restore placeholder not yet opened: no CLI runs behind it,
+    # so a message delivered to it would wait for good
+    pane_placeholder: Callable[[str], bool] = lambda _pane_id: False
     # (pane_id, workspace_path, session_id) -> {ok, pane_id} with the pane back on that same
     # conversation, or {ok: False, code, started, detail?, agent?}; never a fresh conversation.
     # `started` is False when it was refused before anything was opened
@@ -2663,6 +2666,10 @@ class ChannelManager:
         if pane_id and wake_asked and not self._seams.pane_live(pane_id):
             # Registered but not running (a restore placeholder, or its window just closed):
             # a wake opens it rather than answering that it is online.
+            pane_id = ""
+        if pane_id and self._seams.pane_placeholder(pane_id):
+            # A restore placeholder never takes a message in: it is offered a wake like an
+            # offline pane. One whose window just closed keeps waiting out its grace.
             pane_id = ""
         if not pane_id:
             self._not_to_pane(msg, "pane offline (kept for a wake, or the chat told)")
