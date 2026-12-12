@@ -11456,7 +11456,7 @@
       "variables": "Insérer :",
       "handoff": "Leur sortie arrive à cette étape sous la forme",
       "command-line": "Ligne de commande",
-      "command-line-help": "S’exécute telle quelle dans votre shell. Le code 0 réussit ; tout autre fait échouer l’étape. Affichez du JSON entre les lignes ---OUTPUT-START--- et ---OUTPUT-END--- pour le transmettre.",
+      "command-line-help": "S’exécute telle quelle dans votre shell. Le code 0 réussit ; tout autre fait échouer l’étape. Affichez du JSON entre les lignes ---OUTPUT-START--- et ---OUTPUT-END--- pour le transmettre.",
       "command-cwd": "Répertoire de travail",
       "command-timeout": "Délai (secondes)",
       "command-approved": "Approuvée",
@@ -11484,7 +11484,7 @@
       "tokens": "{n} tok",
       "trigger-sub": "Manuel, commande ou MCP",
       "needs-review": "Importé depuis n8n : vérifiez cette étape avant d’exécuter le pipeline",
-      "command-unapproved": "Commande pas encore approuvée : elle ne s’exécutera pas"
+      "command-unapproved": "Commande pas encore approuvée : elle ne s’exécutera pas"
     },
     "notice": {
       "external-edit": "Ce pipeline a été modifié ailleurs. Affichage de la dernière version ; l’historique d’annulation a été effacé.",
