@@ -322,13 +322,14 @@ async function openReview(): Promise<void> {
   approveError.value = unread ? t('pipelineEditor.inspector.command-review-unread') : ''
   review.value = items.length ? items : null
 }
-/** Approve what is listed, as listed; what did not go through stays, marked. */
+/** Approve what is listed, as listed; what did not go through stays, marked.
+ *  Closing the list (Cancel, another step, the panel) stops the rest. */
 async function confirmReview(): Promise<void> {
   const items = review.value
   if (!items || reviewBusy.value) return
   reviewBusy.value = true
   try {
-    await approveReviewed(props.backend.send, items, () => props.graph.nodes)
+    await approveReviewed(props.backend.send, items, () => props.graph.nodes, () => review.value !== items)
   } finally {
     reviewBusy.value = false
   }
@@ -340,6 +341,7 @@ function reviewFiles(item: CommandReview): string {
   return Object.entries(item.files).map(([path, sha]) => `${path} (${sha.slice(0, 8)})`).join(', ')
 }
 watch(() => n.value?.id, () => { approveError.value = ''; review.value = null })
+onBeforeUnmount(() => { review.value = null })
 
 function editGate(prompt: string): void {
   const node = n.value

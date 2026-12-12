@@ -102,6 +102,30 @@ describe('command approvals', () => {
     expect(commandChanged(a)).toEqual(['/ws/a.sh'])
   })
 
+  it.each(['the confirmation', 'the answer'])('stops a list at the line whose %s it waits for when told to', async (at) => {
+    const { send, sent } = backend()
+    const nodes = [node('run a'), node('run b'), node('run c')]
+    let stopped = false
+    const asked: string[] = []
+    vi.stubGlobal('window', { agentTeam: { trustConfirm: vi.fn(async (_a: string, _b: string, subject: string) => {
+      asked.push(subject)
+      if (at === 'the confirmation') stopped = true
+      return { nonce: 'n', expires: '1', mac: 'm' }
+    }) } })
+    const { items } = await reviewCommands(send, nodes, '/ws')
+    const during = (async (type: string, payload: Record<string, unknown>) => {
+      const answer = await (send as unknown as (t: string, p: unknown) => Promise<unknown>)(type, payload)
+      if (type === 'pipeline.command.approve') stopped = true
+      return answer
+    }) as never
+    await approveReviewed(during, items, () => nodes, () => stopped)
+    const approved = sent.filter((m) => m.type === 'pipeline.command.approve').map((m) => m.payload.command)
+    // What was sent before is approved; nothing is sent after.
+    expect(approved).toEqual(at === 'the confirmation' ? [] : ['run a'])
+    expect(asked).toHaveLength(1)
+    expect(items.map((i) => i.state)).toEqual([at === 'the confirmation' ? 'open' : 'approved', 'open', 'open'])
+  })
+
   describe('approving several', () => {
     const confirmed = vi.fn(async (..._a: unknown[]) => ({ nonce: 'n', expires: '1', mac: 'm' }))
     const approvals = (sent: Sent[]) => sent.filter((s) => s.type === 'pipeline.command.approve').map((s) => [s.payload.command, s.payload.cwd])

@@ -931,6 +931,24 @@ describe('PipelineInspector', () => {
       expect(w.find('[data-action="confirm-approve-all"]').exists()).toBe(false)
     })
 
+    it.each(['Cancel', 'another step', 'a closed panel'])('approves no more of the list after %s', async (how) => {
+      const { w, g, approved } = await mountForAll()
+      let confirmed!: () => void
+      const trustConfirm = vi.fn(() => new Promise((r) => { confirmed = () => r({ nonce: 'n', expires: '1', mac: 'm' }) }))
+      ;(window as unknown as { agentTeam: unknown }).agentTeam = { trustConfirm }
+      await w.get('[data-action="approve-all-commands"]').trigger('click')
+      await flushPromises()
+      await w.get('[data-action="confirm-approve-all"]').trigger('click')
+      expect(trustConfirm).toHaveBeenCalledTimes(1)
+      if (how === 'Cancel') await w.get('[data-action="cancel-approve-all"]').trigger('click')
+      else if (how === 'another step') await w.setProps({ node: g.nodes.find((n) => n.id === 'b') })
+      else w.unmount()
+      confirmed()
+      await flushPromises()
+      expect(approved).toEqual([])
+      expect(trustConfirm).toHaveBeenCalledTimes(1)
+    })
+
     it('approves nothing when the list is closed', async () => {
       const { w, approved } = await mountForAll()
       await w.get('[data-action="approve-all-commands"]').trigger('click')

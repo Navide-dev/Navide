@@ -98,16 +98,22 @@ export async function refreshCommandApprovals(send: Send, nodes: readonly GraphN
  *  never shown: nothing is approved, and they were read now to be. */
 export const COMMAND_READ_FIRST = 'READ_FIRST'
 
+/** confirmLine's answer when the user took it back before it was sent. */
+const STOPPED = 'STOPPED'
+
 /** Ask the backend to approve one line for the folder and files the user was
- *  shown; it refuses when they are not what it finds. '' on success. */
+ *  shown; it refuses when they are not what it finds. '' on success, STOPPED
+ *  when `stopped` by the time there is something to send. */
 async function confirmLine(
   send: Send, workspacePath: string, line: { command: string; cwd: string }, shown: Pick<Known, 'folder' | 'files'>,
+  stopped: () => boolean = () => false,
 ): Promise<string> {
   // Without a folder there is nothing to confirm: the backend says why.
   const confirm = shown.folder
     ? await window.agentTeam?.trustConfirm(COMMAND_APPROVE_ACTION, '',
         canonicalJson({ command: line.command, cwd: shown.folder, files: shown.files }))
     : null
+  if (stopped()) return STOPPED
   if (shown.folder && !confirm) return 'this window cannot confirm the approval'
   try {
     const resp = await send(COMMAND_APPROVE_ACTION, { ...line, workspace_path: workspacePath, confirm })
@@ -191,14 +197,20 @@ export function reviewIsCurrent(item: CommandReview, nodes: readonly GraphNode[]
 
 /** Approve the lines of a list the user read, each exactly as listed. One that
  *  is not the same any more — in the graph `nodes` gives at that moment, or as
- *  the backend finds its folder and files — is not approved, and is marked. */
-export async function approveReviewed(send: Send, items: CommandReview[], nodes: () => readonly GraphNode[]): Promise<void> {
+ *  the backend finds its folder and files — is not approved, and is marked.
+ *  Once `stopped` (the list was closed), nothing more is sent. */
+export async function approveReviewed(
+  send: Send, items: CommandReview[], nodes: () => readonly GraphNode[], stopped: () => boolean = () => false,
+): Promise<void> {
   for (const item of items) {
+    if (stopped()) return
     if (item.state !== 'open') continue
     if (!reviewIsCurrent(item, nodes())) { item.state = 'changed'; continue }
     const key = keyOf(item.command, item.cwd)
-    item.error = await confirmLine(send, item.workspace, { command: item.command, cwd: item.cwd }, item)
-    if (!item.error) {
+    const error = await confirmLine(send, item.workspace, { command: item.command, cwd: item.cwd }, item, stopped)
+    if (error === STOPPED) return
+    item.error = error
+    if (!error) {
       item.state = 'approved'
       known.set(key, { approved: true, folder: item.folder, files: item.files, changed: [], unlocked: item.unlocked })
       continue
