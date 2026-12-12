@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pathlib import Path
+
 import pytest
 
 from agent_team_backend import change_gate
@@ -80,3 +82,50 @@ async def test_plan_rename_rejects_a_bad_new_name(gate, plugin, new_name) -> Non
         await plan_tools.plan_rename(rel_path=PLAN, new_name=new_name, ctx=None, user_instruction=_receipt())
     assert raised.value.code == "INVALID_ARGUMENT"
     assert plugin == [] and change_gate.audit().recent() == []
+
+
+# ── no way around the gate ──────────────────────────────────────────────────
+
+_GATED_METHODS = {"plans.delete", "plans.update_archive", "plans.rename", "plans.review_note_edit",
+                  "plans.review_note_delete", "plans.todo_edit", "plans.todo_delete"}
+
+
+def _backend_sources() -> list[tuple[str, "ast.Module"]]:
+    import ast
+    import agent_team_backend
+
+    root = Path(agent_team_backend.__file__).resolve().parent
+    return [(str(path.relative_to(root)), ast.parse(path.read_text(encoding="utf-8")))
+            for path in sorted(root.rglob("*.py"))]
+
+
+def test_the_gated_plan_methods_are_reached_only_through_the_gate() -> None:
+    """The Host allowlists these methods for agents once the Plans manifest
+    declares them, so no backend code may name one except as the method a
+    _gated_plan_change call hands to the plugin after the gate."""
+    import ast
+
+    allowed: set[int] = set()
+    found: list[tuple[str, int, str]] = []
+    for path, tree in _backend_sources():
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_gated_plan_change":
+                allowed.update(id(arg) for arg in node.args)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and node.value in _GATED_METHODS and id(node) not in allowed:
+                found.append((path, node.lineno, node.value))
+    assert found == []
+
+
+def test_only_the_gate_calls_the_plugin_for_a_gated_change() -> None:
+    import ast
+
+    callers: list[tuple[str, str]] = []
+    for path, tree in _backend_sources():
+        for func in tree.body:  # module-level functions; a nested apply counts as its outer function
+            if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for node in ast.walk(func):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_plugin_plan_call":
+                    callers.append((path, func.name))
+    assert callers == [("plugins/builtin/navide_plans/plan_tools.py", "_gated_plan_change")]
