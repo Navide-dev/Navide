@@ -107,6 +107,18 @@ def test_the_pane_file_holds_exactly_the_hooks_phase_2_wrote(homes, tmp_path) ->
     assert pane.parent == push_delivery.runtime_dir("claude")
 
 
+def test_the_pane_file_carries_one_midturn_hook(homes, monkeypatch) -> None:
+    monkeypatch.setattr(claude_hooks, "_known_claude_version", lambda: (2, 1, 303))
+    port = str(homes["port"])
+
+    claude_hooks.prepare_pane_settings(port, frozenset())
+    claude_hooks.prepare_pane_settings(port, frozenset())
+
+    post = json.loads(claude_hooks.pane_settings_path().read_text(encoding="utf-8"))["hooks"]["PostToolUse"]
+    midturn = [h for e in post for h in e["hooks"] if "kind=midturn" in h.get("command", "")]
+    assert midturn == [claude_hooks.midturn_hook_entry(port)]
+
+
 def test_the_pane_file_leaves_out_the_hooks_the_user_removed(homes, tmp_path) -> None:
     port = str(homes["port"])
     skip = frozenset({"Notification:notification", "PreToolUse:guard"})

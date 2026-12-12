@@ -15033,6 +15033,25 @@ async def agent_msg_hook_drain_result(
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "delivered": delivered}))
 
 
+@handler("agent_msg.midturn_pending")
+async def agent_msg_midturn_pending(
+    session: "Session", msg_id: str, msg_type: str, payload: dict
+) -> None:
+    """A window saying whether a pane's queue holds a reply that may be handed
+    over mid-turn — the flag that lets the per-tool PostToolUse hook skip the
+    round trip when there is nothing to hand over (see hook_drain)."""
+    from . import hook_drain
+
+    pane_id = str(payload.get("pane_id") or "")
+    if not pane_id:
+        await session.send_json(
+            make_error(msg_id, msg_type, "BAD_REQUEST", "agent_msg.midturn_pending needs pane_id")
+        )
+        return
+    hook_drain.set_midturn_pending(pane_id, bool(payload.get("pending")))
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
+
+
 @handler("agent_msg.push")
 async def agent_msg_push(
     session: "Session", msg_id: str, msg_type: str, payload: dict

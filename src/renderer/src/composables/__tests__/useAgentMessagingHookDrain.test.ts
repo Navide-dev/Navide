@@ -2,7 +2,10 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   useAgentMessaging,
   _resetMessagingForTest,
+  isMidTurnReply,
   LOOP_ECHO_THRESHOLD,
+  NOTICE_SENDER,
+  type AgentMessage,
   type MessageReason,
   type MessagingDeps,
 } from '../useAgentMessaging'
@@ -270,5 +273,230 @@ describe('useAgentMessaging — Stop-hook drain', () => {
       status: 'delivered',
       delivered_at: clock,
     })
+  })
+})
+
+/**
+ * Mid-turn delivery: a claude pane's PostToolUse hook asks for a reply to work
+ * this pane sent out, and only that. Everything else in its queue keeps its
+ * order and waits for the turn to end.
+ */
+describe('isMidTurnReply', () => {
+  const original: AgentMessage = {
+    id: 1, uid: 'b:1', from: 'lead', to: 'worker', content: 'do X', status: 'delivered', createdAt: 0,
+  }
+  const reply: AgentMessage = {
+    id: 2, uid: 'b:2', from: 'worker', to: 'lead', content: 'X done', status: 'queued', createdAt: 1,
+    inReplyTo: 'b:1',
+  }
+
+  it('takes a reply to a message this pane sent from this window', () => {
+    expect(isMidTurnReply(reply, original, 'p-lead', 'lead')).toBe(true)
+  })
+
+  it('takes a routed reply to a message this pane sent by its routing key', () => {
+    const routed = { ...original, from: 'Agent-Team/lead', correlationId: 'p-lead:mcp:ab12', remote: 'inbound' as const }
+    const answer = { ...reply, correlationId: 'p-worker:mcp:cd34', remote: 'inbound' as const, envelopeFlags: 'routed' }
+    expect(isMidTurnReply(answer, routed, 'p-lead', 'lead')).toBe(true)
+  })
+
+  it('refuses a reply to a message another pane sent', () => {
+    expect(isMidTurnReply(reply, original, 'p-other', 'other')).toBe(false)
+    expect(isMidTurnReply(reply, { ...original, correlationId: 'p-other:mcp:ab12' }, 'p-lead', 'lead')).toBe(false)
+  })
+
+  it('refuses anything that is not a linked reply', () => {
+    expect(isMidTurnReply({ ...reply, inReplyTo: undefined }, original, 'p-lead', 'lead')).toBe(false)
+    expect(isMidTurnReply(reply, undefined, 'p-lead', 'lead')).toBe(false)
+    expect(isMidTurnReply({ ...reply, inReplyTo: 'b:9' }, original, 'p-lead', 'lead')).toBe(false)
+    expect(isMidTurnReply(reply, original, 'p-lead', undefined)).toBe(false)
+  })
+
+  it("refuses Navide's own notices and labelled rows", () => {
+    for (const kind of ['notice', 'fallback', 'ack'] as const) {
+      expect(isMidTurnReply({ ...reply, kind }, original, 'p-lead', 'lead')).toBe(false)
+    }
+    expect(isMidTurnReply({ ...reply, from: NOTICE_SENDER }, original, 'p-lead', 'lead')).toBe(false)
+  })
+
+  it('refuses a person, a chat channel and another device', () => {
+    expect(isMidTurnReply({ ...reply, from: 'telegram:12345' }, original, 'p-lead', 'lead')).toBe(false)
+    const fenced = { ...reply, remote: 'inbound' as const, correlationId: 'k-1', envelopeFlags: 'routed external' }
+    expect(isMidTurnReply(fenced, original, 'p-lead', 'lead')).toBe(false)
+    // Routed in with no record of how: fenced as external too.
+    expect(isMidTurnReply({ ...reply, correlationId: 'k-1' }, original, 'p-lead', 'lead')).toBe(false)
+  })
+
+  it('refuses a row that is not waiting', () => {
+    expect(isMidTurnReply({ ...reply, status: 'delivering' }, original, 'p-lead', 'lead')).toBe(false)
+  })
+})
+
+describe('useAgentMessaging — mid-turn drain', () => {
+  let clock: number
+  let delivered: Array<{ paneId: string; text: string }>
+  let pending: Array<[string, boolean]>
+  let m: ReturnType<typeof useAgentMessaging>
+
+  const deps: MessagingDeps = {
+    now: () => clock,
+    deliver: async (paneId, text) => {
+      delivered.push({ paneId, text })
+      return true
+    },
+    // Every pane is mid-turn: nothing goes in over the typed path.
+    isPaneIdle: () => false,
+    reportMidTurnPending: (paneId, isPending) => {
+      pending.push([paneId, isPending])
+    },
+  }
+
+  beforeEach(() => {
+    _resetMessagingForTest()
+    clock = 1_000_000
+    delivered = []
+    pending = []
+    m = useAgentMessaging()
+    m.configureMessaging(deps)
+    m.registerPane('p1', 'claude', 'lead')
+    m.registerPane('p2', 'claude', 'worker')
+    m.registerPane('p3', 'claude', 'other')
+  })
+
+  /** lead hands worker a task; worker answers it while lead is still busy. */
+  function replyToLead(text = 'task done'): AgentMessage {
+    const task = m.sendMessage('lead', 'worker', 'do the task')
+    return m.sendMessage('worker', 'lead', text, { replyTo: task.uid })
+  }
+
+  it('hands over the first reply, skipping what must wait for the turn end', () => {
+    const assignment = m.sendMessage('other', 'lead', 'a new assignment')
+    const reply = replyToLead()
+
+    const envelope = m.drainMidTurnReply('p1')
+    expect(envelope).toContain('task done')
+    expect(reply.status).toBe('delivering')
+    expect(reply.route).toBe('hook')
+
+    m.settleHookDrain('p1', true)
+    expect(reply.status).toBe('delivered')
+    expect(assignment.status).toBe('queued')
+    // Nothing else is a reply: the assignment waits for the Stop hook.
+    expect(m.drainMidTurnReply('p1')).toBeNull()
+    expect(m.drainForHook('p1')).toContain('a new assignment')
+  })
+
+  it('puts a reply the hook never received back where it was', () => {
+    const first = m.sendMessage('other', 'lead', 'first assignment')
+    const reply = replyToLead()
+    const last = m.sendMessage('other', 'lead', 'second assignment')
+
+    expect(m.drainMidTurnReply('p1')).toContain('task done')
+    m.settleHookDrain('p1', false)
+    expect(reply.status).toBe('queued')
+
+    // The Stop hook then takes the queue in its original order.
+    for (const expected of [first, reply, last]) {
+      expect(m.drainForHook('p1')).toContain(expected.content)
+      m.settleHookDrain('p1', true)
+    }
+  })
+
+  it('never hands over a reply to work another pane sent out', () => {
+    const task = m.sendMessage('other', 'worker', 'do the task')
+    // worker answers lead with other's correlation id: not lead's own work.
+    m.sendMessage('worker', 'lead', 'about that task', { replyTo: task.uid })
+
+    expect(m.drainMidTurnReply('p1')).toBeNull()
+  })
+
+  it('cannot double-deliver against the Stop drain or the typed path', async () => {
+    replyToLead()
+    m.sendMessage('other', 'lead', 'a new assignment')
+
+    expect(m.drainMidTurnReply('p1')).toContain('task done')
+    // Reserved: the Stop hook and a second tool end get nothing meanwhile.
+    expect(m.drainForHook('p1')).toBeNull()
+    expect(m.drainMidTurnReply('p1')).toBeNull()
+    m.pump()
+    await flush()
+    expect(delivered).toEqual([])
+
+    m.settleHookDrain('p1', true)
+    expect(m.drainMidTurnReply('p1')).toBeNull()
+  })
+
+  it('hands over nothing while the Stop drain holds the pane', () => {
+    m.sendMessage('other', 'lead', 'a new assignment')
+    replyToLead()
+
+    expect(m.drainForHook('p1')).toContain('a new assignment')
+    expect(m.drainMidTurnReply('p1')).toBeNull()
+  })
+
+  it('stays quiet while paused or held by a STOP', () => {
+    const reply = replyToLead()
+    m.pauseMessaging()
+    expect(m.drainMidTurnReply('p1')).toBeNull()
+    m.resumeMessaging()
+
+    m.configureMessaging({ ...deps, stopHeld: () => true })
+    expect(m.drainMidTurnReply('p1')).toBeNull()
+    expect(reply.status).toBe('queued')
+  })
+
+  it('takes a routed reply (cli_send) to a cli_send this pane made', () => {
+    m.acceptRemoteMessage({
+      msgKey: 'p1:mcp:aa', targetPaneId: 'p2', fromDisplay: 'lead', content: 'do the task', crossWorkspace: false,
+    })
+    m.acceptRemoteMessage({
+      msgKey: 'p2:mcp:bb', targetPaneId: 'p1', fromDisplay: 'worker', content: 'task done',
+      replyTo: 'p1:mcp:aa', crossWorkspace: false,
+    })
+
+    expect(m.drainMidTurnReply('p1')).toContain('task done')
+  })
+
+  it('leaves a fenced reply from another device for the turn end', () => {
+    m.acceptRemoteMessage({
+      msgKey: 'p1:mcp:aa', targetPaneId: 'p2', fromDisplay: 'lead', content: 'do the task', crossWorkspace: false,
+    })
+    m.acceptRemoteMessage({
+      msgKey: 'remote:1', targetPaneId: 'p1', fromDisplay: 'laptop/worker', content: 'task done',
+      replyTo: 'p1:mcp:aa', external: true,
+    })
+
+    expect(m.drainMidTurnReply('p1')).toBeNull()
+  })
+
+  it('tells the backend when a reply is waiting, and when it no longer is', () => {
+    m.acceptRemoteMessage({
+      msgKey: 'p1:mcp:aa', targetPaneId: 'p2', fromDisplay: 'lead', content: 'do the task', crossWorkspace: false,
+    })
+    expect(pending).toEqual([])
+
+    // Enqueued: acceptRemoteMessage pumps at once.
+    m.acceptRemoteMessage({
+      msgKey: 'p2:mcp:bb', targetPaneId: 'p1', fromDisplay: 'worker', content: 'task done',
+      replyTo: 'p1:mcp:aa', crossWorkspace: false,
+    })
+    expect(pending).toEqual([['p1', true]])
+
+    m.pump()
+    expect(pending).toEqual([['p1', true]])
+
+    m.drainMidTurnReply('p1')
+    m.settleHookDrain('p1', true)
+    expect(pending).toEqual([['p1', true], ['p1', false]])
+  })
+
+  it('flags a local reply on the next pump and clears it when the Stop drain takes it', () => {
+    replyToLead()
+    m.pump()
+    expect(pending).toEqual([['p1', true]])
+
+    m.drainForHook('p1')
+    m.settleHookDrain('p1', true)
+    expect(pending).toEqual([['p1', true], ['p1', false]])
   })
 })

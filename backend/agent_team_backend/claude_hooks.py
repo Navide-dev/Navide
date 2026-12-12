@@ -19,6 +19,9 @@ event name they do not know.
 
 PreToolUse also carries a second, synchronous hook: Navide Guard's decision
 (`_build_guard_command`), whose printed body can deny or ask for the call.
+PostToolUse likewise carries a synchronous one beside its async report: mid-turn
+delivery (`_build_midturn_command`), whose printed body hands a busy pane a
+reply to work it sent out.
 
 PreToolUse and SubagentStop together are what let the backend count the
 background subagents a pane is waiting on: Task going in, its stop coming
@@ -226,7 +229,7 @@ def _build_guard_command(port_file: str, endpoint: str = "claude") -> str:
 
 
 def guard_hook_entry(port_file: str, endpoint: str = "claude") -> dict[str, Any]:
-    script = _windows_guard_script(port_file) if endpoint == "claude" else None
+    script = _windows_guard_script(port_file, "guard") if endpoint == "claude" else None
     if script is not None:
         # Exec form: Claude Code starts cmd.exe itself, with no PowerShell in
         # between. A PowerShell 5.1 cold start alone can outlast the hook
@@ -244,6 +247,55 @@ def guard_hook_entry(port_file: str, endpoint: str = "claude") -> dict[str, Any]
     }
 
 
+#: Mid-turn delivery: a synchronous PostToolUse hook whose printed body hands
+#: the agent a reply to work its pane sent out, as the tool result's
+#: additionalContext. It runs after every tool call, so its deadlines are short
+#: and ordered like the guard's: the backend's own wait for the window
+#: (hook_drain.MIDTURN_TIMEOUT_S) gives up first, then curl, then the hook.
+MIDTURN_EVENT = "PostToolUse"
+_MIDTURN_TIMEOUT_S = 3
+_MIDTURN_CURL_TIMEOUT_S = 2
+
+
+def _build_midturn_command(port_file: str) -> str:
+    """Build the mid-turn delivery hook: POST the payload, print the body.
+
+    A separate hook object from the async PostToolUse report, which stays
+    fire-and-forget. Fails open like the guard: no port file, a refused
+    connection, a 403 or a timeout all leave stdout empty and exit 0, which
+    is "nothing to add" and lets the turn carry on as it would without us.
+    """
+    from . import guard_hooks, hook_auth
+
+    return f"{_AGENT_TEAM_MARKER} kind=midturn\n" + osplat.scripts.hook_post_json(
+        port_file=port_file,
+        header_file=str(hook_auth.header_file()),
+        url_path="/hooks/claude/posttooluse",
+        event="post_tool_use",
+        timeout_s=_MIDTURN_CURL_TIMEOUT_S,
+        keep_body=True,
+        env_header=(guard_hooks.PANE_TOKEN_HEADER, guard_hooks.PANE_TOKEN_ENV),
+        bash_builtin=True,
+    )
+
+
+def midturn_hook_entry(port_file: str) -> dict[str, Any]:
+    """The mid-turn hook, in the exec form on Windows where the guard takes it
+    (a PowerShell cold start per tool call would be the hook's whole budget)."""
+    script = _windows_guard_script(port_file, "midturn")
+    if script is not None:
+        return {
+            "type": "command",
+            "command": "cmd.exe",
+            "args": ["/d", "/c", str(script)],
+            "timeout": _MIDTURN_TIMEOUT_S,
+        }
+    return {
+        **osplat.scripts.hook_entry(_build_midturn_command(port_file)),
+        "timeout": _MIDTURN_TIMEOUT_S,
+    }
+
+
 #: The first Claude Code build that runs a hook's `args` (exec form) without a
 #: shell. An older one ignores `args` and runs a bare `cmd.exe` under the
 #: shell, which reads the hook's JSON as commands — so the exec form is written
@@ -251,6 +303,14 @@ def guard_hook_entry(port_file: str, endpoint: str = "claude") -> dict[str, Any]
 #: otherwise.
 _EXEC_FORM_SINCE = (2, 1, 139)
 _GUARD_SCRIPT_NAME = "navide-guard.cmd"
+#: The exec-form scripts by marker kind: (file name, what it is, event header,
+#: endpoint, curl deadline). The guard's line renders exactly as before.
+_EXEC_SCRIPTS: dict[str, tuple[str, str, str, str, int]] = {
+    "guard": (_GUARD_SCRIPT_NAME, "Navide Guard for Claude Code", "pre_tool_use",
+              "/hooks/claude/pretooluse", _GUARD_CURL_TIMEOUT_S),
+    "midturn": ("navide-midturn.cmd", "mid-turn delivery for Claude Code", "post_tool_use",
+                "/hooks/claude/posttooluse", _MIDTURN_CURL_TIMEOUT_S),
+}
 _CLAUDE_VERSION_KV_KEY = "claude_hooks_cli_version"
 #: `cmd /c "<path>"` keeps the quotes Node puts around a path with a space only
 #: when none of these sit between them (`cmd /?`); a path with one falls back.
@@ -258,8 +318,8 @@ _CMD_UNSAFE = frozenset('&<>()@^|"%!')
 _version_refresh_started = False
 
 
-def _guard_script_text(port_name: str, header_name: str) -> str:
-    """The batch file behind the exec-form guard hook.
+def _guard_script_text(port_name: str, header_name: str, kind: str = "guard") -> str:
+    """The batch file behind an exec-form hook (the guard, or mid-turn delivery).
 
     ASCII only, because cmd reads a batch file in the OEM code page: the paths
     it needs are siblings of the script and reach it through `%~dp0`, which
@@ -273,28 +333,30 @@ def _guard_script_text(port_name: str, header_name: str) -> str:
     """
     from . import guard_hooks
 
+    _name, what, event, url_path, curl_timeout_s = _EXEC_SCRIPTS[kind]
     lines = [
         "@echo off",
-        f"rem {_AGENT_TEAM_MARKER} kind=guard: Navide Guard for Claude Code, rewritten on every hook install",
+        f"rem {_AGENT_TEAM_MARKER} kind={kind}: {what}, rewritten on every hook install",
         'set "NAVIDE_PORT="',
         f'for /f "usebackq delims=" %%p in ("%~dp0{port_name}") do set "NAVIDE_PORT=%%p"',
         "if not defined NAVIDE_PORT exit /b 0",
-        f"%SystemRoot%\\System32\\curl.exe -fsS -m {_GUARD_CURL_TIMEOUT_S} -X POST "
+        f"%SystemRoot%\\System32\\curl.exe -fsS -m {curl_timeout_s} -X POST "
         '-H "Content-Type: application/json" '
-        '-H "X-Agent-Team-Event: pre_tool_use" '
+        f'-H "X-Agent-Team-Event: {event}" '
         f'-H "@%~dp0{header_name}" '
         f'-H "{guard_hooks.PANE_TOKEN_HEADER}: %{guard_hooks.PANE_TOKEN_ENV}%" '
         "--data-binary @- "
-        '"http://127.0.0.1:%NAVIDE_PORT%/hooks/claude/pretooluse"',
+        f'"http://127.0.0.1:%NAVIDE_PORT%{url_path}"',
         "exit /b 0",
     ]
     return "\r\n".join(lines) + "\r\n"
 
 
-def _windows_guard_script(port_file: str) -> Path | None:
-    """Write the exec-form guard script and return its path, or None to keep
-    the PowerShell hook: not Windows, no probe has seen a Claude Code that runs
-    `args`, or a path the script cannot reach safely."""
+def _windows_guard_script(port_file: str, kind: str = "guard") -> Path | None:
+    """Write the exec-form script for ``kind`` (see _EXEC_SCRIPTS) and return
+    its path, or None to keep the PowerShell hook: not Windows, no probe has
+    seen a Claude Code that runs `args`, or a path the script cannot reach
+    safely."""
     from . import hook_auth
 
     if osplat.platform_id != "win32":
@@ -304,17 +366,17 @@ def _windows_guard_script(port_file: str) -> Path | None:
         return None
     port = Path(port_file)
     header = hook_auth.header_file()
-    script = port.parent / _GUARD_SCRIPT_NAME
+    script = port.parent / _EXEC_SCRIPTS[kind][0]
     if header.parent != port.parent or _CMD_UNSAFE & set(str(script)):
         return None
     if not (port.name.isascii() and header.name.isascii()):
         return None
-    text = _guard_script_text(port.name, header.name)
+    text = _guard_script_text(port.name, header.name, kind)
     try:
         if not script.is_file() or script.read_bytes() != text.encode("ascii"):
             script.write_bytes(text.encode("ascii"))
     except OSError as err:
-        log.warning("could not write the guard hook script %s: %s", script, err)
+        log.warning("could not write the %s hook script %s: %s", kind, script, err)
         return None
     return script
 
@@ -455,18 +517,23 @@ def _is_ours(command: str) -> bool:
 
 
 def _hook_is_ours(hook: Any) -> bool:
-    """Ours by the marker in the command, or, for the exec-form guard hook
-    (whose command is a bare `cmd.exe`), by the script it runs. An older
-    Navide only knows the marker and leaves that entry in place."""
+    """Ours by the marker in the command, or, for an exec-form hook (whose
+    command is a bare `cmd.exe`), by the script it runs. An older Navide only
+    knows the marker and leaves that entry in place."""
     if not isinstance(hook, dict):
         return False
     if _is_ours(str(hook.get("command", ""))):
         return True
+    return _exec_kind(hook) is not None
+
+
+def _exec_kind(hook: dict) -> str | None:
+    """The marker kind of an exec-form hook, by the script it runs."""
     args = hook.get("args")
-    return (
-        isinstance(args, list) and bool(args)
-        and str(args[-1]).replace("/", "\\").endswith("\\" + _GUARD_SCRIPT_NAME)
-    )
+    if not (isinstance(args, list) and args):
+        return None
+    script = str(args[-1]).replace("/", "\\")
+    return next((kind for kind, spec in _EXEC_SCRIPTS.items() if script.endswith("\\" + spec[0])), None)
 
 
 def _hook_text(hook: dict) -> str:
@@ -630,6 +697,9 @@ def install_hooks(
             ours.append(signal)
         if event_name == GUARD_EVENT and f"{event_name}:guard" not in skip:
             ours.append(guard_hook_entry(port_file))
+        # Gated with the async report beside it: same event name, same floor.
+        if event_name == MIDTURN_EVENT and permission_hold and f"{event_name}:midturn" not in skip:
+            ours.append(midturn_hook_entry(port_file))
         if event_name in _REWAKE_EVENTS and rewake_wanted and f"{event_name}:rewake" not in skip:
             ours.append({
                 **osplat.scripts.hook_entry(_build_rewake_command(port_file)),
@@ -913,9 +983,9 @@ def hook_parts(settings_file: Path | None = None) -> set[str]:
             inner = entry.get("hooks") if isinstance(entry, dict) else None
             for hook in inner if isinstance(inner, list) else []:
                 if _hook_is_ours(hook):
-                    # The exec-form guard runs a script and carries no marker.
+                    # An exec-form hook runs a script and carries no marker.
                     match = _KIND_RE.search(str(hook.get("command", "")))
-                    parts.add(f"{event_name}:{match.group(1) if match else 'guard'}")
+                    parts.add(f"{event_name}:{match.group(1) if match else _exec_kind(hook)}")
     return parts
 
 

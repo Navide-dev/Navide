@@ -96,10 +96,78 @@ def test_claude_per_tool_report_hooks_run_in_the_background(tmp_path) -> None:
 
     hooks = json.loads(settings.read_text())["hooks"]
     for event, kind in (("PostToolUse", "post_tool_use"), ("PostToolUseFailure", "post_tool_use_failure")):
-        assert _ours(hooks[event]) == [
+        # PostToolUse also carries the mid-turn delivery hook after it (below).
+        assert _ours(hooks[event])[0] == (
             {**osplat.scripts.hook_entry(_build_curl_command("/tmp/port-file", kind)), "async": True}
-        ], event
+        ), event
+    assert len(_ours(hooks["PostToolUseFailure"])) == 1
     assert all("async" not in h for h in _ours(hooks["PermissionRequest"]))
+
+
+def _midturn(entries: list) -> list[dict]:
+    return [h for h in _ours(entries) if "kind=midturn" in str(h.get("command", ""))]
+
+
+def test_claude_posttooluse_adds_a_synchronous_midturn_hook(tmp_path) -> None:
+    # A reply to work this pane sent out is handed over at the next tool end,
+    # so this one is read: synchronous, its body kept, failing open.
+    settings = tmp_path / "settings.json"
+    claude_hooks.install_hooks("/tmp/port-file", settings_file=settings)
+
+    entries = json.loads(settings.read_text())["hooks"]["PostToolUse"]
+    post = _ours(entries)
+    assert len(post) == 2
+    (midturn,) = _midturn(entries)
+    assert post[1] == midturn
+    assert midturn["command"].startswith("# agent-team-hook kind=midturn\n")
+    assert "/hooks/claude/posttooluse" in midturn["command"]
+    assert "async" not in midturn
+    assert midturn["timeout"] == 3
+    assert "-m 2 " in midturn["command"]
+    assert "-o /dev/null" not in midturn["command"]
+    assert midturn == claude_hooks.midturn_hook_entry("/tmp/port-file")
+
+
+@pytest.mark.parametrize("version, written", [
+    (None, False), ((2, 1, 14), False), ((2, 1, 15), True), ((2, 1, 303), True),
+])
+def test_claude_midturn_hook_follows_the_posttooluse_gate(tmp_path, monkeypatch, version, written) -> None:
+    monkeypatch.setattr(claude_hooks, "_known_claude_version", lambda: version)
+    settings = tmp_path / "settings.json"
+    claude_hooks.install_hooks("/tmp/port-file", settings_file=settings)
+
+    hooks = json.loads(settings.read_text())["hooks"]
+    assert len(_midturn(hooks.get("PostToolUse", []))) == (1 if written else 0)
+
+
+def test_claude_upgrade_adds_one_midturn_hook_and_keeps_the_rest(tmp_path) -> None:
+    # A settings file an earlier build wrote: the async report hook alone.
+    old_signal = {**osplat.scripts.hook_entry(_build_curl_command("/tmp/port-file", "post_tool_use")), "async": True}
+    user = {"matcher": "Edit", "hooks": [{"type": "command", "command": "mine.sh"}]}
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"hooks": {"PostToolUse": [user, {"hooks": [old_signal]}]}}))
+
+    for _ in range(3):
+        claude_hooks.install_hooks("/tmp/port-file", settings_file=settings)
+
+    post = json.loads(settings.read_text())["hooks"]["PostToolUse"]
+    assert post[0] == user
+    assert _ours(post)[0] == old_signal
+    assert len(_ours(post)) == 2
+    assert len(_midturn(post)) == 1
+    assert "PostToolUse:midturn" in claude_hooks.hook_parts(settings)
+
+    claude_hooks.uninstall_hooks(settings_file=settings)
+    assert json.loads(settings.read_text())["hooks"] == {"PostToolUse": [user]}
+
+
+def test_claude_midturn_hook_the_user_removed_is_not_written_back(tmp_path) -> None:
+    settings = tmp_path / "settings.json"
+    claude_hooks.install_hooks("/tmp/port-file", settings_file=settings, skip=frozenset({"PostToolUse:midturn"}))
+
+    post = json.loads(settings.read_text())["hooks"]["PostToolUse"]
+    assert _midturn(post) == []
+    assert len(_ours(post)) == 1
 
 
 _HOLD_EVENTS = ("PermissionRequest", "PostToolUse", "PostToolUseFailure")
@@ -313,6 +381,28 @@ def test_claude_guard_hook_prints_the_decision_and_exits_zero(tmp_path, status, 
         thread.join(timeout=ceiling + 11)
         server.server_close()
     assert received and received[0][0] == "/hooks/claude/pretooluse"
+    assert result.returncode == 0
+    assert result.stdout.removesuffix("\n").removesuffix("\r") == expected
+
+
+@pytest.mark.parametrize("status,body,expected", [
+    (200, b'{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"x"}}',
+     '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"x"}}'),
+    (200, b"", ""),
+    (403, b"", ""),
+])
+def test_claude_midturn_hook_prints_the_body_and_exits_zero(tmp_path, status, body, expected) -> None:
+    port_file = tmp_path / "backend.port"
+    argv = hook_shell.shell_argv(osplat.scripts.hook_entry(claude_hooks._build_midturn_command(str(port_file))))
+    ceiling = hook_shell.hang_ceiling(argv, 45)
+    server, thread, received = _serve_once(body, status, listen_s=ceiling + 10)
+    port_file.write_text(str(server.server_port), encoding="utf-8")
+    try:
+        result = _run_to_completion(argv, '{"tool_name":"Bash"}', timeout=ceiling)
+    finally:
+        thread.join(timeout=ceiling + 11)
+        server.server_close()
+    assert received and received[0][0] == "/hooks/claude/posttooluse"
     assert result.returncode == 0
     assert result.stdout.removesuffix("\n").removesuffix("\r") == expected
 

@@ -420,3 +420,147 @@ def test_the_stop_delivery_form_follows_the_installed_claude(
     # Delivered either way: the message left the queue and the pane keeps working.
     assert window.requests[0]["pane_id"] == "pane-1"
     assert _last_activity(events)["event_type"] == "agent_active"
+
+
+# ── Mid-turn delivery: a reply handed over at the next tool end ────────────
+# PostToolUse runs after every tool call, synchronously, so the endpoint has to
+# cost nothing unless the owning window said a reply is waiting for this pane.
+
+
+def _post_tool(client: TestClient, **payload: Any):
+    body = {"session_id": "s-1", "cwd": "/ws/alpha", "tool_name": "Bash", **payload}
+    return client.post("/hooks/claude/posttooluse", headers={"X-Agent-Team-Event": "post_tool_use"}, json=body)
+
+
+def test_midturn_with_no_pending_reply_answers_nothing_and_asks_no_window(
+    client: TestClient, events: list[dict]
+) -> None:
+    window = FakeWindow("envelope")
+    _register(window)
+
+    resp = _post_tool(client)
+
+    assert resp.status_code == 200
+    assert resp.content == b""
+    assert window.requests == []
+
+
+def test_midturn_hands_a_pending_reply_over_as_additional_context(
+    client: TestClient, events: list[dict]
+) -> None:
+    window = FakeWindow("[Navide MSG] from: builder\n完成了")
+    _register(window)
+    hook_drain.set_midturn_pending("pane-1", True)
+
+    resp = _post_tool(client)
+
+    assert resp.status_code == 200
+    assert resp.json() == {"hookSpecificOutput": {
+        "hookEventName": "PostToolUse",
+        "additionalContext": "[Navide MSG] from: builder\n完成了",
+    }}
+    # ASCII on the wire, like the guard's body: the hook's shell may re-encode it.
+    assert resp.content.isascii()
+    assert window.requests == [{"request_id": window.requests[0]["request_id"], "pane_id": "pane-1", "mid_turn": True}]
+
+
+def test_midturn_window_timeout_answers_nothing(
+    client: TestClient, events: list[dict], monkeypatch
+) -> None:
+    monkeypatch.setattr(hook_drain, "MIDTURN_TIMEOUT_S", 0.05)
+    _register(FakeWindow(None))
+    hook_drain.set_midturn_pending("pane-1", True)
+
+    resp = _post_tool(client)
+
+    assert resp.content == b""
+
+
+def test_midturn_does_none_of_the_stop_side_effects(
+    client: TestClient, events: list[dict]
+) -> None:
+    _register(FakeWindow("envelope"))
+    hook_drain.set_midturn_pending("pane-1", True)
+
+    for _ in range(hook_drain.MAX_CONSECUTIVE + 2):
+        assert _post_tool(client).content
+
+    assert not hook_drain.turn_end_is_superseded("pane-1")
+    assert "pane-1" not in hook_drain._consecutive
+    assert "pane-1" not in app_module._pane_activity
+    assert events == []
+
+
+@pytest.mark.parametrize("case", ["codex", "no-owner", "unattributed", "subagent"])
+def test_midturn_never_asks_for_a_pane_it_cannot_deliver_to(
+    client: TestClient, events: list[dict], monkeypatch, case: str
+) -> None:
+    window = FakeWindow("envelope")
+    if case == "codex":
+        _register(window, agent_key="codex")
+    elif case == "no-owner":
+        agent_messaging.register("pane-1", "worker", "/ws/alpha", agent_key="claude")
+    else:
+        _register(window)
+    if case == "unattributed":
+        monkeypatch.setattr(app_module.attribution, "pane_for_session", lambda _sid: (None, None, None))
+    hook_drain.set_midturn_pending("pane-1", True)
+
+    resp = _post_tool(client, **({"agent_id": "sub-1"} if case == "subagent" else {}))
+
+    assert resp.content == b""
+    assert window.requests == []
+
+
+def test_midturn_needs_the_hook_secret(client: TestClient, events: list[dict]) -> None:
+    window = FakeWindow("envelope")
+    _register(window)
+    hook_drain.set_midturn_pending("pane-1", True)
+    del client.headers[hook_auth.HEADER]
+
+    resp = _post_tool(client)
+
+    assert resp.status_code == 403
+    assert resp.content == b""
+    assert window.requests == []
+
+
+def test_the_pending_flag_follows_the_window_and_dies_with_the_pane() -> None:
+    hook_drain.set_midturn_pending("pane-1", True)
+    assert hook_drain.midturn_pending("pane-1")
+    hook_drain.set_midturn_pending("pane-1", False)
+    assert not hook_drain.midturn_pending("pane-1")
+
+    hook_drain.set_midturn_pending("pane-1", True)
+    app_module.forget_pane_activity("pane-1")
+    assert not hook_drain.midturn_pending("pane-1")
+
+
+class _Session:
+    def __init__(self) -> None:
+        self.sent: list[dict] = []
+
+    async def send_json(self, data: dict) -> None:
+        self.sent.append(data)
+
+
+def test_the_window_sets_the_pending_flag_over_ws() -> None:
+    from agent_team_backend import ws_handlers
+
+    session = _Session()
+    asyncio.run(ws_handlers.agent_msg_midturn_pending(
+        session, "1", "agent_msg.midturn_pending", {"pane_id": "pane-1", "pending": True}  # type: ignore[arg-type]
+    ))
+    assert hook_drain.midturn_pending("pane-1")
+    assert session.sent[-1]["payload"] == {"ok": True}
+
+    asyncio.run(ws_handlers.agent_msg_midturn_pending(
+        session, "2", "agent_msg.midturn_pending", {"pane_id": "pane-1", "pending": False}  # type: ignore[arg-type]
+    ))
+    assert not hook_drain.midturn_pending("pane-1")
+
+    asyncio.run(ws_handlers.agent_msg_midturn_pending(
+        session, "3", "agent_msg.midturn_pending", {"pending": True}  # type: ignore[arg-type]
+    ))
+    assert session.sent[-1]["ok"] is False
+    assert session.sent[-1]["error"]["code"] == "BAD_REQUEST"

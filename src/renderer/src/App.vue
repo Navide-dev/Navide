@@ -5120,6 +5120,11 @@ onMounted(() => {
         .send('agent_msg.hold_update', { msg_key: msgKey, hold: hold ?? null })
         .catch(() => { /* an MCP caller just sees the message as queued */ })
     },
+    reportMidTurnPending: (paneId, pending) => {
+      backend
+        .send('agent_msg.midturn_pending', { pane_id: paneId, pending })
+        .catch(() => { /* the reply just waits for the turn end */ })
+    },
     notifyLoopPaused: (a, b, minutes) => {
       const title = i18n.global.t('msg.loop-paused-title')
       const body = i18n.global.t('msg.loop-paused-body', { a, b, minutes })
@@ -22323,12 +22328,14 @@ backend.on('agent_spawn.request', (raw) => {
 // typing hold, and no idle gate. Answering with '' lets the turn end normally.
 // Sent to this window alone (the backend knows who owns the pane), and the hook
 // gives up quickly, so reply on the spot rather than awaiting anything.
+// `mid_turn`: the pane's PostToolUse hook asking instead, mid-turn, which may
+// take only a reply to work that pane sent out (drainMidTurnReply).
 backend.on('agent_msg.hook_drain', (raw) => {
-  const ev = raw as { request_id?: string; pane_id?: string }
+  const ev = raw as { request_id?: string; pane_id?: string; mid_turn?: boolean }
   if (!ev?.request_id) return
   const paneId = ev.pane_id ?? ''
   const envelope = (paneId && panes.value.some((p) => p.id === paneId))
-    ? messaging.drainForHook(paneId)
+    ? (ev.mid_turn ? messaging.drainMidTurnReply(paneId) : messaging.drainForHook(paneId))
     : null
   // The message is only reserved until the backend confirms the hook was still
   // waiting for it. `delivered: false` means it gave up first and Claude has

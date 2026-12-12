@@ -121,6 +121,37 @@ def test_an_upgrade_replaces_the_powershell_guard_and_keeps_user_hooks(on_window
     assert json.loads(settings.read_text(encoding="utf-8"))["hooks"] == {"PreToolUse": [USER_HOOK]}
 
 
+def test_the_midturn_hook_takes_the_exec_form_beside_the_guard(on_windows, monkeypatch, tmp_path) -> None:
+    _version(monkeypatch, (2, 1, 287))
+    port_file = _port_file()
+    entry = claude_hooks.midturn_hook_entry(port_file)
+    script = Path(port_file).parent / "navide-midturn.cmd"
+    assert entry == {"type": "command", "command": "cmd.exe", "args": ["/d", "/c", str(script)], "timeout": 3}
+    text = script.read_bytes().decode("ascii")
+    assert "/hooks/claude/posttooluse" in text and "X-Agent-Team-Event: post_tool_use" in text
+    assert "kind=midturn" in text and " -m 2 " in text
+    assert text.rstrip().endswith("exit /b 0")
+
+    settings = tmp_path / "settings.json"
+    for _ in range(3):
+        claude_hooks.install_hooks(port_file, settings_file=settings)
+    post = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PostToolUse"]
+    assert [h for e in post for h in e["hooks"] if h.get("args")] == [entry]
+    assert claude_hooks.hook_parts(settings) >= {"PostToolUse:midturn", "PreToolUse:guard"}
+    claude_hooks.uninstall_hooks(settings_file=settings)
+    assert "PostToolUse" not in json.loads(settings.read_text(encoding="utf-8"))["hooks"]
+
+
+def test_an_older_claude_keeps_the_powershell_midturn_hook(on_windows, monkeypatch) -> None:
+    _version(monkeypatch, (2, 1, 138))
+    port_file = _port_file()
+    assert claude_hooks.midturn_hook_entry(port_file) == {
+        **osplat.scripts.hook_entry(claude_hooks._build_midturn_command(port_file)),
+        "timeout": 3,
+    }
+    assert not (Path(port_file).parent / "navide-midturn.cmd").exists()
+
+
 def test_a_changed_probe_reinstalls_and_an_unchanged_one_does_not(monkeypatch) -> None:
     store: dict = {}
 

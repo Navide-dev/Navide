@@ -61,6 +61,22 @@ describe('agent_msg.hook_drain — the window side', () => {
   })
 })
 
+describe('agent_msg.hook_drain — mid-turn (PostToolUse) variant', () => {
+  it('takes only a reply when the backend asks mid-turn, and settles it like Stop', () => {
+    const body = handler('agent_msg.hook_drain')
+    expect(body).toContain('ev.mid_turn ? messaging.drainMidTurnReply(paneId) : messaging.drainForHook(paneId)')
+    expect(body).toContain('messaging.settleHookDrain(paneId, !!resp.ok && !!resp.payload?.delivered)')
+  })
+
+  it('tells the backend which panes have a reply waiting', () => {
+    const start = appSource.indexOf('reportMidTurnPending: (paneId, pending) =>')
+    expect(start).toBeGreaterThan(-1)
+    const body = appSource.slice(start, appSource.indexOf('\n    },', start))
+    expect(body).toContain("'agent_msg.midturn_pending', { pane_id: paneId, pending }")
+    expect(body).toContain('.catch(')
+  })
+})
+
 describe('agent.activity — a turn end the Stop hook superseded', () => {
   // The whole turn_complete branch, up to the agent_active branch that follows
   // it — bounded by structure, not by a character count that a new comment

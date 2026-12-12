@@ -4815,6 +4815,40 @@ async def cli_hook(vendor: str, request: Request) -> Any:
     return {"ok": True}
 
 
+@app.post("/hooks/claude/posttooluse")
+async def claude_midturn_hook(request: Request) -> Response:
+    """Mid-turn delivery: hand a busy claude pane a reply to work it sent out.
+
+    The synchronous PostToolUse hook beside the async report one; its body is
+    read by Claude Code as the hook's own output, so it is either a
+    PostToolUse additionalContext or nothing. Runs after every tool call, so
+    a pane its window has not flagged (hook_drain.midturn_pending) is
+    answered at once with no window round trip. A subagent's tool call is
+    left alone: the context would reach the subagent, not the pane's agent.
+    """
+    if not hook_auth.presented(request.headers.get(hook_auth.HEADER)):
+        return Response(status_code=403)
+    try:
+        payload = await request.json()
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict) or payload.get("agent_id"):
+        return Response(status_code=200)
+    pane_id, _, _ = attribution.pane_for_session(str(payload.get("session_id") or ""))
+    if not pane_id:
+        # Not attributed yet (a /clear): the pane token, as the guard hook does.
+        pane_id = _pane_for_guard_token(request.headers.get(guard_hooks.PANE_TOKEN_HEADER, ""))
+    envelope = await hook_drain.drain_midturn(pane_id or "")
+    if not envelope:
+        return Response(status_code=200)
+    # ASCII-only JSON, as the guard's: the body may pass through a shell that
+    # re-encodes native output with the console code page.
+    return Response(
+        json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": envelope}}),
+        media_type="application/json",
+    )
+
+
 #: How long a rewake waiter waits for its session to be attributed to a pane
 #: before giving up. SessionStart fires before the conversation log exists, so a
 #: fresh pane has nothing to match on for a moment; a pane that never resolves

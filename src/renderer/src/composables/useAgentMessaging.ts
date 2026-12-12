@@ -339,6 +339,10 @@ export interface MessagingDeps {
    *  caller can read the hold this panel shows. Called only when a message's
    *  hold KEY changes — never on the per-second re-annotation. */
   reportHold?: (msgKey: string, hold: MessageHold | null) => void
+  /** Tell the backend whether a pane's queue holds a reply drainMidTurnReply()
+   *  would hand over, so its per-tool hook skips the round trip otherwise.
+   *  Called only when the answer for a pane changes. */
+  reportMidTurnPending?: (paneId: string, pending: boolean) => void
   /** Tell the user two panes were caught answering each other in a loop and
    *  messages between them are paused. Called once per pause. */
   notifyLoopPaused?: (a: string, b: string, minutes: number) => void
@@ -664,6 +668,11 @@ let pushAttempts = 0
  *  backend that did not answer the write, by message id. Compared against
  *  {@link INJECT_TIMEOUT_RETRY_LIMIT} in pumpPane(). */
 const injectTimeoutCount = new Map<number, number>()
+/** Panes the backend was last told have a mid-turn reply waiting. */
+const midTurnPendingSent = new Set<string>()
+/** Where a reply drainMidTurnReply() moved to the head stood before, by pane,
+ *  so a hand-over that did not land puts it back in line. */
+const midTurnOrigin = new Map<string, number>()
 
 function configureMessaging(d: MessagingDeps): void {
   deps = d
@@ -1805,6 +1814,7 @@ function pump(): void {
   // waiting — it delivers nothing.
   expireReadReservations(now)
   syncQueuedCounts()
+  syncMidTurnPending()
   if (paused.value) {
     for (const q of queues.values()) annotateHold(q, 'paused')
     return
@@ -2150,6 +2160,8 @@ function drainForHook(paneId: string): string | null {
 function settleHookDrain(paneId: string, ok: boolean): void {
   if (!deps) return
   delivering.delete(paneId)
+  const origin = midTurnOrigin.get(paneId)
+  midTurnOrigin.delete(paneId)
   const q = queues.get(paneId)
   const id = q?.[0]
   if (!q || id === undefined) return
@@ -2159,6 +2171,10 @@ function settleHookDrain(paneId: string, ok: boolean): void {
     msg.status = 'queued'
     delete msg.route
     deps.persistUpdate?.([{ uid: msg.uid, status: 'queued' }])
+    if (origin !== undefined) {
+      q.shift()
+      q.splice(Math.min(origin, q.length), 0, id)
+    }
     return
   }
   q.shift()
@@ -2170,6 +2186,93 @@ function settleHookDrain(paneId: string, ok: boolean): void {
   // leaves `queued` whichever way its message actually arrived — and only once
   // it actually has.
   ackInbound(id, true, null)
+  syncMidTurnPending()
+}
+
+/**
+ * Whether `msg`, queued for `paneId` (known here as `paneName`), may be handed
+ * to that pane's agent mid-turn: a reply to work this same pane sent out, and
+ * nothing else. `original` is the row `msg.inReplyTo` names.
+ *
+ * Who sent the original is read from its routing key (`<paneId>:<seq>` or
+ * `<paneId>:mcp:<hex>`, see AgentMessage.correlationId) when it has one, and
+ * otherwise from its sender handle, which for a row between two panes of this
+ * window is the pane's name. Anything that cannot be told — no link, no
+ * original, a handle this pane no longer has — is not a mid-turn reply.
+ */
+export function isMidTurnReply(
+  msg: AgentMessage,
+  original: AgentMessage | undefined,
+  paneId: string,
+  paneName: string | undefined,
+): boolean {
+  if (msg.status !== 'queued' || msg.kind || isReservedName(msg.from)) return false
+  if (!msg.inReplyTo || !original || original.uid !== msg.inReplyTo) return false
+  // A person's message (a chat channel), another device, or a row whose
+  // origin was not recorded.
+  if (msg.remote === 'outbound' || isExternalRow(msg)) return false
+  if (original.correlationId) return original.correlationId.startsWith(`${paneId}:`)
+  return !original.remote && !!paneName && original.from === paneName
+}
+
+/** isMidTurnReply() for a queued id, plus the queue state only this module
+ *  knows: the user lane, a reader's reservation, the envelope to hand over. */
+function midTurnEligible(id: number, paneId: string): boolean {
+  const msg = findMessage(id)
+  if (!msg?.inReplyTo || userLane.has(id) || isReadReserved(id) || !envelopes.has(id)) return false
+  return isMidTurnReply(msg, findByUid(msg.inReplyTo), paneId, nameByPane.get(paneId))
+}
+
+/**
+ * drainForHook() for a pane's PostToolUse hook, mid-turn: reserve the first
+ * reply to work this pane sent out (see isMidTurnReply) and return its
+ * envelope. Anything else in the queue — a new task, a person's message, a
+ * notice — keeps its place and waits for the turn to end.
+ *
+ * The reply is moved to the head and reserved through drainForHook(), so it
+ * takes the same `delivering` guard and settles through settleHookDrain()
+ * exactly like a Stop-hook hand-over; one that did not land goes back to
+ * where it stood.
+ */
+function drainMidTurnReply(paneId: string): string | null {
+  if (!deps || paused.value) return null
+  if (delivering.has(paneId)) return null
+  if (deps.stopHeld?.(paneId)) return null
+  const q = queues.get(paneId)
+  if (!q || q.length === 0 || isReadReserved(q[0])) return null
+  const at = q.findIndex((id) => midTurnEligible(id, paneId))
+  if (at < 0) {
+    syncMidTurnPending()
+    return null
+  }
+  if (at > 0) {
+    q.unshift(...q.splice(at, 1))
+    midTurnOrigin.set(paneId, at)
+  }
+  return drainForHook(paneId)
+}
+
+/** Tell the backend which panes now have a mid-turn reply waiting — only the
+ *  panes whose answer changed. */
+function syncMidTurnPending(): void {
+  const report = deps?.reportMidTurnPending
+  if (!report) return
+  const now = new Set<string>()
+  if (!paused.value) {
+    for (const [paneId, q] of queues) {
+      if (q.some((id) => midTurnEligible(id, paneId))) now.add(paneId)
+    }
+  }
+  for (const paneId of midTurnPendingSent) {
+    if (now.has(paneId)) continue
+    midTurnPendingSent.delete(paneId)
+    report(paneId, false)
+  }
+  for (const paneId of now) {
+    if (midTurnPendingSent.has(paneId)) continue
+    midTurnPendingSent.add(paneId)
+    report(paneId, true)
+  }
 }
 
 // ── Recipient-initiated read ───────────────────────────────────────────────
@@ -2641,6 +2744,8 @@ export function _resetMessagingForTest(): void {
   pushAttempts = 0
   injectTimeoutCount.clear()
   cancelRequested.clear()
+  midTurnPendingSent.clear()
+  midTurnOrigin.clear()
 }
 
 export function useAgentMessaging() {
@@ -2672,6 +2777,7 @@ export function useAgentMessaging() {
     resolveRemoteDelivery,
     confirmDelivery,
     drainForHook,
+    drainMidTurnReply,
     settleHookDrain,
     findByUid,
     reserveIncoming,

@@ -51,6 +51,12 @@ MAX_CONSECUTIVE = 5
 #: next Stop hook that is allowed through clears it early anyway.
 SUPERSEDED_TURN_END_S = 15.0
 
+#: How long a PostToolUse hook waits for the owning window to hand over a
+#: reply (mid-turn delivery). Shorter than DRAIN_TIMEOUT_S: this runs after a
+#: tool call the agent is waiting to move on from, and below the hook's curl
+#: deadline (claude_hooks._MIDTURN_CURL_TIMEOUT_S) so the backend gives up first.
+MIDTURN_TIMEOUT_S = 1.0
+
 _pending: PendingRegistry[dict[str, Any]] = PendingRegistry()
 
 #: pane_id -> consecutive hook deliveries since that pane last stopped for real.
@@ -58,6 +64,11 @@ _consecutive: dict[str, int] = {}
 
 #: pane_id -> monotonic time of the Stop this pane was last blocked from making.
 _blocked_at: dict[str, float] = {}
+
+#: Panes whose window reported at least one queued reply that may be handed
+#: over mid-turn (agent_msg.midturn_pending). Keyed by the id the window sent;
+#: read through the alias, so a hook still naming an older id finds it.
+_midturn_pending: set[str] = set()
 
 
 def resolve_drain(request_id: str, result: dict[str, Any]) -> bool:
@@ -97,6 +108,53 @@ def forget_pane(pane_id: str) -> None:
     """Drop a closed pane's counter."""
     _consecutive.pop(pane_id, None)
     _blocked_at.pop(pane_id, None)
+    _midturn_pending.discard(pane_id)
+
+
+def set_midturn_pending(pane_id: str, pending: bool) -> None:
+    """Record what the owning window said about this pane's queue."""
+    if pending:
+        _midturn_pending.add(pane_id)
+    else:
+        _midturn_pending.discard(pane_id)
+
+
+def midturn_pending(pane_id: str) -> bool:
+    return bool(pane_id) and _current(pane_id) in _midturn_pending
+
+
+async def drain_midturn(pane_id: str) -> str:
+    """The reply this pane's PostToolUse hook should hand the agent, or "".
+
+    Mid-turn delivery: only replies to work the pane itself sent out, and the
+    window alone decides which those are. The pending flag the window keeps
+    here is what lets every other tool call return without a round trip.
+    None of the Stop bookkeeping applies: the turn is not ending, so nothing
+    is marked superseded and nothing counts toward MAX_CONSECUTIVE.
+    """
+    if not midturn_pending(pane_id):
+        return ""
+    pane_id = _current(pane_id)
+    entry = agent_messaging.get(pane_id)
+    if entry is None or entry.agent_key != "claude":
+        return ""
+    owner = agent_messaging.owner(pane_id)
+    if owner is None:
+        return ""
+    request_id = f"{pane_id}:midturn:{secrets.token_hex(8)}"
+    fut = _pending.register(request_id)
+    try:
+        await owner.send_json(make_event(
+            "agent_msg.hook_drain", {"request_id": request_id, "pane_id": pane_id, "mid_turn": True}
+        ))
+    except Exception as err:  # noqa: BLE001 — a dead socket is just "no message"
+        log.debug("mid-turn drain request failed for %s: %s", pane_id, err)
+        _pending.discard(request_id)
+        return ""
+    result = await _pending.wait(request_id, fut, timeout=MIDTURN_TIMEOUT_S)
+    if result is TIMEOUT or not isinstance(result, dict):
+        return ""
+    return str(result.get("envelope") or "")
 
 
 async def drain_for_stop_hook(pane_id: str, *, stop_hook_active: bool) -> str:
@@ -172,3 +230,4 @@ def _reset_for_test() -> None:
     _pending.pending.clear()
     _consecutive.clear()
     _blocked_at.clear()
+    _midturn_pending.clear()
