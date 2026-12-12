@@ -46,7 +46,11 @@ async def _gated(caller: Any, kind: str, summary: str, target: dict[str, Any], w
             out = {"ok": False, "error": str(err)}
         return [{"id": items[0]["id"], **out}]
 
-    answer = await change_gate.run(_actor(caller), kind, summary, [target], workspace,
+    actor = _actor(caller)
+    # An app-wide change (share links, accounts, plugin settings) reaches no
+    # other workspace: it is checked as the caller's own. A caller with no
+    # workspace (external) still counts as outside and is always asked.
+    answer = await change_gate.run(actor, kind, summary, [target], workspace or actor["workspace"],
                                    user_instruction or "", apply)
     if answer.get("status") == "executed":
         result = dict((answer.get("results") or [{}])[0])
