@@ -10671,6 +10671,12 @@
       "no-cap": "不限",
       "save-failed": "无法保存设置"
     },
+    "chatLanguage": {
+      "title": "聊天室消息语言",
+      "desc": "Bot 在聊天室发送的消息、按钮和菜单所用的语言。",
+      "same-as-app": "与 App 相同（{language}）",
+      "save-failed": "无法保存设置"
+    },
     "nav": "聊天室",
     "platform": {
       "telegram": "Telegram",

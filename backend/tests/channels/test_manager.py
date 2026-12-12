@@ -354,6 +354,64 @@ async def test_a_built_adapter_reads_the_navide_language(env: Env, monkeypatch) 
     assert env.tg.command_language() == "zh-TW"
 
 
+async def test_the_chat_language_follows_the_app_until_one_is_chosen(env: Env, monkeypatch) -> None:
+    # Settings → Channels → "Chat message language": unset is "same as the App".
+    monkeypatch.setattr(FakeAdapter, "command_language", None, raising=False)
+    assert (await env.m.configure("telegram", {}, {"token": "tok-A"}))["ok"]
+    env.fake.settings = {"agent-team:language": "en-US"}
+    assert env.m.store.chat_language() is None
+    assert await env.m._lang() == "en-US"
+    assert env.tg.command_language() == "en-US"
+    await env.m.set_chat_language("zh-TW")
+    assert env.m.store.chat_language() == "zh-TW"
+    assert await env.m._lang() == "zh-TW"
+    assert env.tg.command_language() == "zh-TW"
+    await env.m.set_chat_language(None)
+    assert await env.m._lang() == "en-US"
+
+
+async def test_chat_text_uses_the_chosen_chat_language_not_the_app_one(env: Env) -> None:
+    env.fake.settings = {"agent-team:language": "en-US"}
+    await env.m.set_chat_language("zh-TW")
+    await env.inbound("hi", sender="99", chat="99", thread="", direct=True)
+    assert "配對" in env.tg.texts()[-1]
+
+
+async def test_an_unknown_chat_language_is_refused_and_keeps_the_old_one(env: Env) -> None:
+    await env.m.set_chat_language("ja-JP")
+    with pytest.raises(ValueError):
+        await env.m.set_chat_language("fr")
+    assert env.m.store.chat_language() == "ja-JP"
+
+
+async def test_choosing_a_chat_language_rewrites_the_menu_at_once(env: Env, monkeypatch) -> None:
+    # Telegram's "/" menu is only written at connect; a new choice must not wait for a reconnect.
+    calls: list[str] = []
+
+    async def refresh_commands(self) -> None:
+        calls.append(self.account)
+
+    monkeypatch.setattr(FakeAdapter, "refresh_commands", refresh_commands, raising=False)
+    assert (await env.m.configure("telegram", {}, {"token": "tok-A"}))["ok"]
+    calls.clear()
+    await env.m.set_chat_language("en-US")
+    assert calls == ["default"]
+
+
+async def test_the_chat_language_over_ws(env: Env) -> None:
+    from agent_team_backend.channels import ws_api
+
+    assert {"channels.get_chat_language", "channels.set_chat_language"} <= set(ws_api.MESSAGE_TYPES)
+    assert await ws_api._dispatch(env.m, "channels.get_chat_language", {}) == {"ok": True, "language": None}
+    assert await ws_api._dispatch(env.m, "channels.set_chat_language", {"language": "ja-JP"}) == {
+        "ok": True, "language": "ja-JP"}
+    assert env.m.store.chat_language() == "ja-JP"
+    bad = await ws_api._dispatch(env.m, "channels.set_chat_language", {"language": "fr"})
+    assert bad["ok"] is False and env.m.store.chat_language() == "ja-JP"
+    assert await ws_api._dispatch(env.m, "channels.set_chat_language", {"language": None}) == {
+        "ok": True, "language": None}
+
+
 async def test_stranger_dm_gets_pairing_code_group_stranger_dropped(env: Env) -> None:
     await env.inbound("hi", sender="99", chat="99", thread="", direct=True)
     assert "配對" in env.tg.texts()[-1]

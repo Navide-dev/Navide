@@ -123,9 +123,7 @@ async def _language() -> str:
     manager = channels.get_manager()
     if manager is None:
         return quick_menu.DEFAULT_LANGUAGE
-    from . import prompt_skills
-
-    return prompt_skills.language(await manager._ui_settings())
+    return await manager._lang()
 
 
 async def _send_to_commander(pane_id: str, text: str) -> None:

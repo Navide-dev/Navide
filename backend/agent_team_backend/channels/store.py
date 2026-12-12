@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from .. import prompt_skills
 from ..db import Database
 from .base import Location, is_shared_sender
 from .inbound import chat_hash
@@ -25,6 +26,8 @@ KV_SHARE_OPEN_NOTIFY = "channels.share_open_notify"
 # A person's cap on chat lines into one pane per minute; absent or null: no cap (the default).
 KV_CHAT_RATE_MAX = "channels.chat_rate_max"
 CHAT_RATE_SETTING_MAX = 1000  # the largest cap the setting takes
+# The language every chat-side text is written in; absent or null: the App's (the default).
+KV_CHAT_LANGUAGE = "channels.chat_language"
 # location key -> previews of the messages kept for a wake, so a restart can say which were lost
 KV_WAKE_KEPT = "channels.wake_kept"
 # the same, carried over from before a restart until each chat's bot is running to be told
@@ -282,6 +285,14 @@ class ChannelStore:
 
     def set_chat_rate_max(self, value: int | None) -> None:
         self._db.kv_set(KV_CHAT_RATE_MAX, value, now=int(time.time()))
+
+    def chat_language(self) -> str | None:
+        """The language chosen for chat text, or None to follow the App's."""
+        value = self._db.kv_get(KV_CHAT_LANGUAGE, None)
+        return value if value in prompt_skills.LANGUAGES else None
+
+    def set_chat_language(self, value: str | None) -> None:
+        self._db.kv_set(KV_CHAT_LANGUAGE, value, now=int(time.time()))
 
     def kept_previews(self) -> dict[str, list[str]]:
         kept = self._db.kv_get(KV_WAKE_KEPT, {})

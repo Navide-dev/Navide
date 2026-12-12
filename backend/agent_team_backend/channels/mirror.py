@@ -26,7 +26,6 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
-from .. import prompt_skills
 from ..db_executor import run_in_db_thread
 from . import redact
 from .base import Location
@@ -950,7 +949,7 @@ class Mirror:
         adapter = self.m._adapters.get((root.platform, root.account))
         if adapter is None:
             return
-        lang = prompt_skills.language(await self.m._ui_settings())
+        lang = await self.m._lang()
         opened = chat_text(lang, "child_opened", parent=parent["name"], child=cname)
         chat = f"{root.platform}:{root.account}:{root.chat_id}"
         now = self.m._clock()
@@ -1007,7 +1006,7 @@ class Mirror:
         if binding is None or not binding.auto or self.m._seams.resolve_pane(pane_id):
             return
         self._seen_children.discard(pane_id)
-        lang = prompt_skills.language(await self.m._ui_settings())
+        lang = await self.m._lang()
         await self.m.unbind(pane_id, reason="closed", pane_name=binding.title.removeprefix("↳ "))
         parent = next((x for x in self.m.store.bindings() if x.pane_id == binding.parent_pane_id), None)
         if parent is not None and shows(parent.verbosity, "standard"):
@@ -1036,7 +1035,7 @@ class Mirror:
         if cmd == "status":
             root = directory.get(pane_id) or {"name": binding.title or pane_id, "display_status": ""}
             nested = self.descendants(pane_id, directory)
-            tree = format_tree(root, nested, prompt_skills.language(await self.m._ui_settings()))
+            tree = format_tree(root, nested, await self.m._lang())
             cards = await self.m.status_cards([{"pane_id": pane_id, **root}, *(p for _, p in nested)],
                                               Location(msg.platform, msg.account, msg.chat_id, msg.thread_id))
             await self.m._reply(msg, "\n".join([tree, *await self.m.status_details(pane_id), *([cards] if cards else [])]),
@@ -1045,9 +1044,9 @@ class Mirror:
         if cmd == "stop":
             target = match_name(arg, kids + ([directory[pane_id]] if pane_id in directory else []))
             if target is None:
-                await self.m._reply(msg, chat_text(prompt_skills.language(await self.m._ui_settings()), "no_child", name=arg))
+                await self.m._reply(msg, chat_text(await self.m._lang(), "no_child", name=arg))
                 return True
-            lang = prompt_skills.language(await self.m._ui_settings())
+            lang = await self.m._lang()
             await self.m._interrupt(msg, str(target["pane_id"]), chat_text(lang, "stopped", name=target["name"]))
             return True
         if not kids or msg.callback_data:
@@ -1071,7 +1070,7 @@ class Mirror:
         if await self.m._held_by_prompt(forwarded, str(child["pane_id"]), binding):
             return  # not routed yet: kept until the child's prompt clears, and the chat told
         await self.m._deliver(forwarded, binding, str(child["pane_id"]))
-        await self.m._reply(msg, chat_text(prompt_skills.language(await self.m._ui_settings()), "routed", child=child["name"]))
+        await self.m._reply(msg, chat_text(await self.m._lang(), "routed", child=child["name"]))
 
     def rename_pane(self, old: str, new: str) -> None:
         self.owners.rename(old, new)

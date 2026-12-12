@@ -10671,6 +10671,12 @@
       "no-cap": "Không giới hạn",
       "save-failed": "Không lưu được cài đặt"
     },
+    "chatLanguage": {
+      "title": "Ngôn ngữ tin nhắn trò chuyện",
+      "desc": "Ngôn ngữ của tin nhắn, nút và menu mà bot gửi trong cuộc trò chuyện.",
+      "same-as-app": "Giống App ({language})",
+      "save-failed": "Không lưu được cài đặt"
+    },
     "nav": "Kênh",
     "platform": {
       "telegram": "Telegram",

@@ -912,7 +912,7 @@ class ChannelManager:
             adapter.on_missed_updates = on_missed_updates
         if hasattr(adapter, "command_language"):
             # Telegram describes its "/" menu in the language the rest of Navide speaks.
-            adapter.command_language = lambda: prompt_skills.language(self._seams.ui_settings())
+            adapter.command_language = lambda: self.chat_language(self._seams.ui_settings())
         await adapter.start(emit)
         await self._replay_inbound(bot)
         await self._report_lost_kept(bot)
@@ -1693,7 +1693,7 @@ class ChannelManager:
         await self._changed()
         adapter = self._adapters.get((parked.platform, parked.account))
         if adapter is not None:
-            lang = prompt_skills.language(await self._ui_settings())
+            lang = await self._lang()
             text = wake.text(lang, "parked", name=pane_name or parked.title or pane_id)
             loc = parked.location()
             buttons = _offer_buttons(lang, parked)
@@ -1710,7 +1710,7 @@ class ChannelManager:
         binding = next((b for b in self.store.bindings() if b.pane_id == pane_id), None)
         if binding is None:
             return {"ok": False, "error": "no such binding"}
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         if self._seams.resolve_pane(pane_id) and self._seams.pane_live(self._seams.resolve_pane(pane_id)):
             return {"ok": True, "pane_id": self._seams.resolve_pane(pane_id), "message": wake.text(lang, "already_online")}
         if fresh or not binding.session_id:
@@ -1740,7 +1740,7 @@ class ChannelManager:
 
     async def _unlink_from_chat(self, msg: InboundMessage, binding: Binding, *, confirmed: bool) -> None:
         """/unlink asks once more; /unlink_confirm (its button) unbinds, and unbind tells the chat."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         if not confirmed:
             await self._reply(msg, wake.text(lang, "unlink_ask", name=self._binding_name(binding)),
                               buttons=[(wake.text(lang, "unlink_yes"), UNLINK_CONFIRM_CALLBACK),
@@ -1796,7 +1796,7 @@ class ChannelManager:
                  from_pane_id, to_pane_id)
         adapter = self._adapters.get((bound.platform, bound.account))
         if adapter is not None:
-            lang = prompt_skills.language(await self._ui_settings())
+            lang = await self._lang()
             text = wake.text(lang, "succeeded", name=from_name or self._binding_name(bound),
                              to=to_name or to_pane_id)
             loc = bound.location()
@@ -2058,7 +2058,7 @@ class ChannelManager:
         adapter = self._adapters.get((loc.platform, loc.account))
         if adapter is None:
             return False
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         return await self._notice(adapter, loc, media.text(lang, "reply.lost"))
 
     def _count_awaiting(self, pending: _Pending, delta: int) -> None:
@@ -2492,7 +2492,7 @@ class ChannelManager:
             log.info("channels: replaying %d unsettled message(s) of %s", replayed, _bot_label(bot))
         for msgs in old.values():
             async def tell(msgs: list[InboundMessage] = msgs) -> None:
-                lang = prompt_skills.language(await self._ui_settings())
+                lang = await self._lang()
                 previews = [_preview(m) for m in msgs]
                 await self._reply(msgs[0], wake.text(lang, "not_sent_restart", count=len(msgs),
                                                      items=wake.quoted(previews)))
@@ -2511,7 +2511,7 @@ class ChannelManager:
             loc = b.location()
 
             async def tell(loc: Location = loc) -> None:
-                lang = prompt_skills.language(await self._ui_settings())
+                lang = await self._lang()
                 await self._notice(adapter, loc, inbound.text(lang, "updates_missed", count=count))
 
             self._enqueue(loc.key(), tell)
@@ -2584,7 +2584,7 @@ class ChannelManager:
             return
         if msg.callback_data == UNLINK_KEEP_CALLBACK:
             self._not_to_pane(msg, "an unlink kept")
-            await self._reply(msg, wake.text(prompt_skills.language(await self._ui_settings()), "unlink_kept"))
+            await self._reply(msg, wake.text(await self._lang(), "unlink_kept"))
             return
         if msg.callback_data in _CALLBACK_COMMANDS:
             # Then on through the binding checks below, as if the command had been typed.
@@ -2648,7 +2648,7 @@ class ChannelManager:
             return
         if msg.unsupported_kind:
             self._not_to_pane(msg, f"unsupported content ({msg.unsupported_kind}); the chat is told")
-            lang = prompt_skills.language(await self._ui_settings())
+            lang = await self._lang()
             await self._reply(msg, inbound.text(lang, "unsupported", kind=msg.unsupported_kind))
             return
         word = _command_word(quick_menu.strip_mention(msg.text, self._identity(msg)))
@@ -2675,7 +2675,7 @@ class ChannelManager:
         if wake_asked or key in self._wake_kept:
             # The pane is back (on its own, or a wake asked for before it came back): what
             # was kept for it goes in first, in order.
-            lang = prompt_skills.language(await self._ui_settings())
+            lang = await self._lang()
             if wake_asked:
                 await self._reply(msg, wake.text(lang, "already_online"))
             # A new message follows unless this was a wake: it keeps its place in the queue.
@@ -2743,7 +2743,7 @@ class ChannelManager:
         A binding without a stored workspace and conversation (one made before waking
         existed, not seen online since) is only told, as before. Otherwise the chat can wake
         the pane onto its own conversation, and what it sent is kept for that wake."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         hint = wake.text(lang, "typed_hint", commands="{commands}")
         offer = _offer_buttons(lang, binding)
         if offer == unlink_buttons(lang):
@@ -2895,7 +2895,7 @@ class ChannelManager:
         adapter = self._adapters.get(bot)
         if not lost or adapter is None:
             return
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         for b in self.store.bindings():
             loc = b.location()
             previews = lost.get(loc.key())
@@ -3023,7 +3023,7 @@ class ChannelManager:
                     request: relay.RelayRequest | None, since: float | None) -> None:
         """Keep ``msg`` for ``pane_id`` until its prompt clears and tell the chat, quoting the
         prompt with its own buttons as the old warning did, plus a withdraw button."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         kept = self._prompt_held.setdefault(pane_id, [])
         kept.append((self._clock() if since is None else since, msg, binding))
         self._park(msg)
@@ -3062,7 +3062,7 @@ class ChannelManager:
                 kept = self._prompt_held.get(pane_id) or []
                 if not kept:
                     break
-                lang = prompt_skills.language(await self._ui_settings())
+                lang = await self._lang()
                 now = self._clock()
                 expired = [k for k in kept if now - k[0] >= held.HELD_TTL_S]
                 if expired:
@@ -3132,7 +3132,7 @@ class ChannelManager:
             by_loc.setdefault(k[1].location_key(), []).append(k)
 
         async def tell(items: list[tuple[float, InboundMessage, Binding]]) -> None:
-            await self._tell_held(items, prompt_skills.language(await self._ui_settings()), "revoked")
+            await self._tell_held(items, await self._lang(), "revoked")
 
         for key, items in by_loc.items():
             self._enqueue(key, lambda i=items: tell(i))
@@ -3140,7 +3140,7 @@ class ChannelManager:
     async def status_details(self, pane_id: str) -> list[str]:
         """What /status adds under the pane tree: how long the pane has waited on a prompt,
         how many kept messages follow it, and its last turn's text (redacted, one line)."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         lines: list[str] = []
         kept = self._prompt_held.get(pane_id) or []
         if self._seams.pane_state(pane_id).get("display_status") == "awaiting":
@@ -3163,7 +3163,7 @@ class ChannelManager:
         """What /status adds after its details: one card per pane of the tree (bound pane
         first), the idle ones folded when there are many (channels.status_card). Account
         emails are whole only in a chat known to be direct."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
 
         async def one(pid: str) -> dict[str, Any]:
             try:
@@ -3454,7 +3454,7 @@ class ChannelManager:
         """The queue-full notice's switch button: move the pane to the account the quota
         failover ranks first, through the same switch /account makes (same window checks,
         same audit), so the pane's queued messages go out on that account."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         info = await self._seams.account_menu(pane_id)
         status = str(info.get("status") or "")
         if status == "unsupported":
@@ -3545,7 +3545,7 @@ class ChannelManager:
         if not msg.attachments:
             return []
         adapter = self._adapters.get((msg.platform, msg.account))
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         if adapter is None or not callable(getattr(adapter, "download", None)):
             await self._reply(msg, media.text(lang, "unsupported"))
             return []
@@ -3596,7 +3596,7 @@ class ChannelManager:
         file goes as an A4 PDF, or as itself with the card saying why it is not one."""
         loc = pending.loc
         adapter = self._adapters.get((loc.platform, loc.account))
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
 
         async def note(text: str) -> None:
             with contextlib.suppress(Exception):
@@ -3896,7 +3896,7 @@ class ChannelManager:
         kept = self._cli_held.get(pane_id)
         if not kept and not await self._cli_login_expired(pane_id):
             return False
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         kept = self._cli_held.setdefault(pane_id, [])
         agent = self._seams.pane_agent(pane_id)
         agent = "Claude" if agent in ("", "claude") else agent
@@ -3918,7 +3918,7 @@ class ChannelManager:
                 kept = self._cli_held.get(pane_id) or []
                 if not kept:
                     break
-                lang = prompt_skills.language(await self._ui_settings())
+                lang = await self._lang()
                 if not self._seams.resolve_pane(pane_id):
                     self._cli_held.pop(pane_id, None)
                     await self._tell_cli_held(kept, lang, "gone")
@@ -3975,9 +3975,28 @@ class ChannelManager:
         return adapter.status.identity if adapter is not None else ""
 
     async def _lang(self) -> str:
-        """The Navide UI language, which every chat-side text follows."""
-        self.chat_lang = prompt_skills.language(await self._ui_settings())
+        """The language every chat-side text follows (Settings → Channels)."""
+        self.chat_lang = self.chat_language(await self._ui_settings())
         return self.chat_lang
+
+    def chat_language(self, settings: dict[str, Any]) -> str:
+        """The chat language chosen in Settings → Channels; unset, the App's."""
+        return self.store.chat_language() or prompt_skills.language(settings)
+
+    async def set_chat_language(self, value: str | None) -> None:
+        """Choose the chat language (None: same as the App) and reword the bots' "/" menus now."""
+        if value is not None and value not in prompt_skills.LANGUAGES:
+            raise ValueError(f"unknown language {value!r}")
+        await run_in_db_thread(self.store.set_chat_language, value)
+        await self.refresh_language()
+
+    async def refresh_language(self) -> None:
+        """The chat language may have changed: re-read it and rewrite every running bot's menu."""
+        await self._lang()
+        for adapter in list(self._adapters.values()):
+            refresh = getattr(adapter, "refresh_commands", None)
+            if refresh is not None:
+                await refresh()
 
     async def _ui_settings(self) -> dict[str, Any]:
         try:
@@ -4000,7 +4019,7 @@ class ChannelManager:
         ``/skills`` ("s"): its skills; ``/mcp`` ("mcp"): MCP servers, read-only. ``/menu``
         and a bare ``/start`` ("all") answer with buttons pointing to those three."""
         settings = await self._ui_settings()
-        lang = prompt_skills.language(settings)
+        lang = self.chat_language(settings)
         binding = self._binding_for(msg)
         if binding is None:
             # Like any unbound message, a bot sharing a group with others stays quiet.
@@ -4056,7 +4075,7 @@ class ChannelManager:
 
     async def model_buttons(self) -> list[tuple[str, str]]:
         """The /status button that opens /model, in the Navide language."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         return [(model_menu.text(lang, "open"), model_menu.OPEN_CALLBACK)]
 
     async def _model_rows(self, root_pane_id: str, binding: Binding) -> list[model_menu.PaneRow]:
@@ -4094,7 +4113,7 @@ class ChannelManager:
         """``/model`` opens the menu (numbered lines where there are no buttons);
         ``/model [n] <model> [effort]`` switches pane n (default: the bound one) at once,
         and on a busy pane waits for it to go idle."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         index, model, effort = parsed
         rows = await self._model_rows(pane_id, binding)
         if not rows:
@@ -4186,7 +4205,7 @@ class ChannelManager:
     async def _model_press(self, msg: InboundMessage) -> None:
         token = model_menu.parse_callback(msg.callback_data) or ""
         press, why = self.models.press(token, msg.location_key(), msg.sender_id)
-        lang = press.menu.lang if press is not None else prompt_skills.language(await self._ui_settings())
+        lang = press.menu.lang if press is not None else await self._lang()
         if press is None:
             await self._reply(msg, model_menu.text(lang, why or "expired"))
             return
@@ -4397,7 +4416,7 @@ class ChannelManager:
 
     async def _cli_command(self, msg: InboundMessage, pane_id: str, choice: str) -> None:
         """``/cli`` lists the CLIs the pane can move to; ``/cli <n|key>`` switches (direct chat)."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         labels = await asyncio.to_thread(self._seams.cli_labels)
         agent = self._seams.pane_agent(pane_id) or "claude"
         current = labels.get(agent, agent)
@@ -4424,7 +4443,7 @@ class ChannelManager:
                                index: int | None) -> None:
         """``/account`` opens the menu (numbered lines where there are no buttons, the list
         only in a group chat); ``/account <n>`` switches to row n at once (direct chat)."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         info = await self._seams.account_menu(pane_id)
         status = str(info.get("status") or "")
         if status == "unsupported":
@@ -4518,7 +4537,7 @@ class ChannelManager:
         token = account_menu.parse_callback(msg.callback_data) or ""
         press, why = self.accounts.press(token, msg.location_key(), msg.sender_id)
         if press is None:
-            lang = prompt_skills.language(await self._ui_settings())
+            lang = await self._lang()
             await self._reply(msg, account_menu.text(lang, why or "expired"))
             return
         menu = press.menu
@@ -4631,7 +4650,7 @@ class ChannelManager:
         settings = await self._ui_settings()
         parsed = quick_menu.parse_callback(msg.callback_data)
         press = self.quick.press(*parsed, msg.location_key()) if parsed else None
-        lang = press.menu.lang if press is not None else prompt_skills.language(settings)
+        lang = press.menu.lang if press is not None else self.chat_language(settings)
         binding = self._binding_for(msg)
         pane_id = self._seams.resolve_pane(binding.pane_id) if binding is not None else ""
         # A menu made for a pane the chat no longer drives is as dead as an expired one.
@@ -4661,7 +4680,7 @@ class ChannelManager:
         (``mcp``): server ``n`` of its /mcp list."""
         settings = await self._ui_settings()
         menu = self.quick.latest(msg.location_key(), mcp, scope)
-        lang = menu.lang if menu is not None else prompt_skills.language(settings)
+        lang = menu.lang if menu is not None else self.chat_language(settings)
         binding = self._binding_for(msg)
         if binding is None:
             # As /menu: a bot sharing a group with others stays quiet.
@@ -4787,7 +4806,7 @@ class ChannelManager:
 
         if not self._shares_reachable(msg):
             return False
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         outcome, links = await self._share_call(msg, lang, share_links.list_links)
         if outcome != "ok":
             return outcome == "failed"
@@ -4814,7 +4833,7 @@ class ChannelManager:
 
         if self._binding_for(msg) is None:
             return False
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         if command == "stop" and not arg:
             await self._reply(msg, quick_menu.text(lang, "plugins_stop_usage"))
             return True
@@ -4854,7 +4873,7 @@ class ChannelManager:
         binding = self._binding_for(msg)
         if binding is None:
             return False
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         workspace = binding.workspace_path or self._seams.pane_workspace(
             self._seams.resolve_pane(binding.pane_id) or binding.pane_id)
         await self._reply(msg, await shipped_cmds.answer(workspace, arg, lang))
@@ -4893,7 +4912,7 @@ class ChannelManager:
 
         if not self._shares_reachable(msg):
             return False
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         token = share_cmds.parse_callback(msg.callback_data)
         link_id = self.share_buttons.press(token, msg.location_key()) if token else None
         if link_id is None:
@@ -4995,7 +5014,7 @@ class ChannelManager:
 
     async def notify_plugin_paused(self, plugin_id: str, rule: str) -> None:
         """Plan P5: the main bot's direct chat, in the user's language."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         text = quick_menu.text(lang, "plugins_auto_paused", id=plugin_id, reason=quick_menu.text(lang, f"plugins_rule_{rule}"))
         for b in self._owner_chats():
             try:
@@ -5007,7 +5026,7 @@ class ChannelManager:
         """A notice (channels.notices `key`) about nothing pane-bound, such as a
         webhook paused for a flood, to the main bot's direct chats in the
         user's language."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         text = notices.text(lang, key, **fields)
         for b in self._owner_chats():
             try:
@@ -5048,7 +5067,7 @@ class ChannelManager:
         in the user's language: to the chats bound to the target pane (a parked binding still
         names it) and to the owner's — its pane's chats, or the main bot's direct chats when
         the user owns the job. Returns how many chats it reached."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         reason = (notices.text(lang, "schedule_reason_wake", code=wake_code) if wake_code
                   else notices.text(lang, "schedule_reason_gone"))
         text = notices.text(lang, "schedule_not_sent", name=name, reason=reason)
@@ -5077,7 +5096,7 @@ class ChannelManager:
         """A pane's own queued CLI switch (cli_set_cli on itself) did not happen: the chats
         bound to it, in the user's language, with the short reason for ``code``. Returns
         how many chats it reached."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         reason = cli_menu.reason(lang, code)
         if code == "kickoff-failed":
             # The switch happened; only the handoff did not go in.
@@ -5098,7 +5117,7 @@ class ChannelManager:
     async def notify_account_needs_login(self, account: str) -> None:
         """The main bot's direct chat, in the user's language: the claude
         account just switched in cannot sign in (account_switch_verify)."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         text = quick_menu.text(lang, "account_needs_login", account=account)
         for b in self._owner_chats():
             try:
@@ -5127,7 +5146,7 @@ class ChannelManager:
         """The main bot's direct chat, in the user's language: a sign-in lapsed
         (identity_notice). States and names only. ``relogin`` (agent, profile id)
         adds a button that opens that account's sign-in in the Navide window."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         text = quick_menu.text(lang, f"identity_{kind}_{status.replace('-', '_')}",
                                name=label, platform=platform, days=days if days is not None else "")
         buttons = None
@@ -5148,7 +5167,7 @@ class ChannelManager:
         """The main bot's direct chat, in the user's language: Navide's own MCP
         endpoint stopped answering and the automatic MCP restart did not bring it
         back (mcp_server.health). A notice about no one pane: _owner_chats."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         text = quick_menu.text(lang, "mcp_endpoint_down")
         for b in self._owner_chats():
             try:
@@ -5160,7 +5179,7 @@ class ChannelManager:
         """The main bot's direct chat, in the user's language: the app's main
         process stopped beating, most likely suspended by macOS (app_heartbeat).
         A notice about no one pane: _owner_chats."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         text = quick_menu.text(lang, "app_unresponsive", minutes=minutes)
         panes = await self._reclaimable_lines()
         if panes:
@@ -5186,7 +5205,7 @@ class ChannelManager:
         """The main bot's direct chats, in the user's language: the machine is about to run
         out of memory (resource_monitor, S5). The heaviest panes, and a button that reclaims
         the idle ones only when pressed. A notice about no one pane: _owner_chats."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         text = quick_menu.text(
             lang, "resource_critical",
             available=_size(sample.get("available_bytes")), total=_size(sample.get("total_bytes")),
@@ -5205,7 +5224,7 @@ class ChannelManager:
         """The main bot's direct chats, in the user's language: a disk Navide works on is
         running out of space (disk_monitor), with the temp folders that grew the most.
         Advisory: nothing is deleted. A notice about no one pane: _owner_chats."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         text = quick_menu.text(
             lang, "disk_low", path=disk.get("path") or "-", free=_size(disk.get("free_bytes")),
             total=_size(disk.get("total_bytes")), threshold=_size(disk.get("threshold_bytes")),
@@ -5230,7 +5249,7 @@ class ChannelManager:
         (identity_notice.request_sign_in). The user finishes it in the browser."""
         from .. import identity_notice
 
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         agent, _, profile_id = target.partition(":")
         opened = await identity_notice.request_sign_in(agent, profile_id) if agent and profile_id else False
         await self._reply(msg, quick_menu.text(
@@ -5311,7 +5330,7 @@ class ChannelManager:
     async def _resource_reclaim_press(self, msg: InboundMessage) -> None:
         from .. import resource_monitor
 
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         result = await resource_monitor.reclaim_idle(f"chat:{msg.platform}")
         names = [str(n) for n in result.get("reclaimed") or []]
         if result.get("ok") and names:
@@ -5342,7 +5361,7 @@ class ChannelManager:
         # A pane-level event: only chats bound to that pane, to a pane of its workspace or
         # to its direct parent (2026-11-23: one stuck pane told every client's bot). None
         # of them, no chat notice; the window still badges and toasts the pane.
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         await self._notify_pane_chats(quick_menu.text(lang, key, pane=pane), pane_id, workspace_path,
                                       parent_pane_id)
 
@@ -5369,7 +5388,7 @@ class ChannelManager:
         connection notice reaches hear which CLI it used and which picks it passed."""
         names = ", ".join(dict.fromkeys(str(s.get("agent") or "") for s in skipped if s.get("agent")))
         await self._notify_pane_chats(quick_menu.text(
-            prompt_skills.language(await self._ui_settings()), "routing_fallback",
+            await self._lang(), "routing_fallback",
             pane=pane, category=category, used=used, skipped=names,
         ), pane_id, workspace_path, parent_pane_id)
 
@@ -5382,7 +5401,7 @@ class ChannelManager:
         buttons, a claude switch carries "switch back": a one-row /account menu, so the
         press goes the /account way (owner and chat checked, the active account
         re-checked by the window, written to account_switch_log). Returns the chats told."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         from_row = account_menu.AccountRow(id=from_id, label=account_menu.mask_email(from_label or from_id),
                                            builtin=from_builtin)
         to_row = account_menu.AccountRow(id=to_id, label=account_menu.mask_email(to_label or to_id),
@@ -5425,7 +5444,7 @@ class ChannelManager:
         """A stopped automatic continuation nobody acted on (a reminder), or its
         expiry (``final``): once per bound direct chat whose pane reported the
         exhaustion. Text only. Returns the chats told."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         agent = agent_key.capitalize()
         body = (account_menu.text(lang, "failover_stuck_expired", agent=agent, reason=reason)
                 if final else
@@ -5455,7 +5474,7 @@ class ChannelManager:
         scheme A): once per bound direct chat of that pane, text only. ``pane_ids``
         names the pane before and after its restart, so a binding not yet re-keyed
         still matches. Returns the chats told."""
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         to_row = account_menu.AccountRow(id="", label=account_menu.mask_email(to_label), builtin=to_builtin)
         body = account_menu.text(lang, "switch_interrupted", pane=pane, to=to_row.name(lang))
         named = {pid for pid in pane_ids if pid}
@@ -5482,7 +5501,7 @@ class ChannelManager:
         if chat_id and not targets:
             log.info("channels: the chat picked for share link %s is not a bound direct chat; not sent",
                      share_cmds.short(link))
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         for loc in targets:
             await self._share_notice(loc, share_cmds.created_text(lang, link))
 
@@ -5506,7 +5525,7 @@ class ChannelManager:
             return
         opens = event.get("openCount")
         opens = opens if isinstance(opens, int) else int(link.get("openCount") or 0)
-        lang = prompt_skills.language(await self._ui_settings())
+        lang = await self._lang()
         for loc in self._share_targets(str(link.get("paneId") or "")):
             await self._share_notice(loc, share_cmds.opened_text(lang, link, opens))
 
@@ -5719,7 +5738,7 @@ class ChannelManager:
         # Another account may still have quota: offer the switch where a press can make it.
         if (agent == "Claude" and adapter.capabilities.buttons
                 and self._kind_at(pending.loc) == "direct"):
-            lang = prompt_skills.language(await self._ui_settings())
+            lang = await self._lang()
             buttons = [(account_menu.text(lang, "open"), account_menu.OPEN_CALLBACK)]
         await self._notice(adapter, pending.loc, "\n".join(lines), buttons=buttons)
 

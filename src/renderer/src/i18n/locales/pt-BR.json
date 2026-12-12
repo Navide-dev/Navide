@@ -10671,6 +10671,12 @@
       "no-cap": "Sem limite",
       "save-failed": "Não foi possível salvar a configuração"
     },
+    "chatLanguage": {
+      "title": "Idioma das mensagens do chat",
+      "desc": "Idioma das mensagens, botões e menus que os bots enviam nos chats.",
+      "same-as-app": "Igual ao App ({language})",
+      "save-failed": "Não foi possível salvar a configuração"
+    },
     "nav": "Canais",
     "platform": {
       "telegram": "Telegram",
