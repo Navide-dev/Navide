@@ -149,7 +149,7 @@ def issue_local(pane_id: str, text: str) -> str:
     return rid
 
 
-_ESCAPE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
+_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
 #: pane id -> what the user has typed there since their last Enter.
 _typed: dict[str, str] = {}
 _TYPED_MAX = 8000
@@ -195,6 +195,12 @@ def note_typed(pane_id: str, data: str) -> list[str]:
         i += 1
     _typed[pane_id] = buf[-_TYPED_MAX:]
     return issued
+
+
+def only_terminal_reports(data: str) -> bool:
+    """True when ``data`` is nothing but escape sequences: a terminal's own
+    answers (focus, mouse, cursor position), which carry no words for an agent."""
+    return not _ESCAPE.sub("", data)
 
 
 def forget_local(pane_id: str) -> None:

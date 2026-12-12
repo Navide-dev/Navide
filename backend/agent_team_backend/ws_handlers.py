@@ -11336,13 +11336,19 @@ async def terminal_input(session: "Session", msg_id: str, msg_type: str, payload
     pending = session.terminals.write(session_id, payload["data"])
     if tag is not None:
         _remember_inject_chunk(session_id, *tag)
-        # The one place every injection is written, whatever sent it: what goes
-        # in next is not the user's line, so "local" no longer vouches.
-        injected_into = session.terminals.get(session_id)
-        if injected_into is not None and injected_into.pane_id:
-            from . import user_commands
+    # Anything written here that is not a main window's own keyboard (an
+    # injection, a paste, another session's write) is not the user's line, so
+    # "local" no longer vouches. A main window's bare terminal reports (focus,
+    # mouse) carry no words and leave it be.
+    if payload["data"]:
+        from . import user_commands
 
-            user_commands.forget_local(injected_into.pane_id)
+        from_keyboard = payload.get("human") is True and app.is_main_window(session)
+        terminal_reports = app.is_main_window(session) and tag is None and user_commands.only_terminal_reports(
+            payload["data"])
+        written_to = session.terminals.get(session_id) if not (from_keyboard or terminal_reports) else None
+        if written_to is not None and written_to.pane_id:
+            user_commands.forget_local(written_to.pane_id)
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "pending": pending}))
     # A keyboard frame (the renderer flags only those: not mouse/focus reports,
     # not paste or programmatic injection) is a human dev-time heartbeat for

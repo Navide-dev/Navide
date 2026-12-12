@@ -73,3 +73,22 @@ async def test_keyboard_input_from_a_non_main_window_issues_nothing(session) -> 
     session.main = False
     await _input(session, data="暫停排程\r", human=True)
     assert isinstance(user_commands.verify("local", "p-1"), user_commands.Refusal)
+
+
+async def test_an_untagged_write_that_is_not_the_keyboard_voids_local(session) -> None:
+    await _input(session, data="暫停排程\r", human=True)
+    await _input(session, data="pasted words")
+    assert isinstance(user_commands.verify("local", "p-1"), user_commands.Refusal)
+
+
+async def test_a_write_from_another_session_voids_local(session) -> None:
+    await _input(session, data="暫停排程\r", human=True)
+    session.main = False
+    await _input(session, data="x", human=True)
+    assert isinstance(user_commands.verify("local", "p-1"), user_commands.Refusal)
+
+
+async def test_a_focus_report_from_the_main_window_keeps_local(session) -> None:
+    await _input(session, data="暫停排程\r", human=True)
+    await _input(session, data="\x1b[I\x1b[<0;10;5M")
+    assert isinstance(user_commands.verify("local", "p-1"), user_commands.Receipt)
