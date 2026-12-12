@@ -196,12 +196,13 @@ export function screenShowsCliExited(tail: string): boolean {
   return /^Resume this session with:? claude (?:--resume|-r) \S+(?: \[session\][^[]*?)*(?: [^\[]{0,60}[$%#❯>])? ?$/.test(text.slice(at))
 }
 
-/** Claude Code's resume-from-summary menu (2.1.339: "Resume from summary
- *  (instant, recommended)" / "Resume full session as-is") is the live dialog
- *  on screen, not text quoted above the input box or typed into it. 12-12
- *  qa-bloomtap: a pane parked on it was reported healthy. */
+/** One of Claude Code's resume dialogs is the live dialog on screen, not
+ *  text quoted above the input box or typed into it: the resume-from-summary
+ *  menu (2.1.339: "Resume from summary (instant, recommended)" / "Resume full
+ *  session as-is") or "Resume this conversation?" (Resume / Start a new
+ *  conversation). 12-12 qa-bloomtap: a pane parked on one was reported healthy. */
 export function screenShowsResumeMenu(screen: string): boolean {
-  return /\d\. Resume from summary\b.{0,300}?\d\. Resume full session as-is/.test(screen.replace(/\s+/g, ' ')) && matchAwaitingInput('claude', screen)
+  return /\d\. Resume from summary\b.{0,300}?\d\. Resume full session as-is|Resume this conversation\?.{0,600}?\d\. Start a new conversation/.test(screen.replace(/\s+/g, ' ')) && matchAwaitingInput('claude', screen)
 }
 
 /** The last turn on screen ended in a report back (the bare-line protocol's
