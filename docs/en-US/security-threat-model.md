@@ -97,8 +97,9 @@ controls stand in for the ones a pane would have:
   whose folder and files were never read is not approved but shown. `{{...}}`
   templates are not expanded in the line, so upstream output cannot change
   what was approved. The line holds no line break, control character,
-  bidirectional mark or zero-width character (`COMMAND_HIDDEN_RE`, both
-  graph twins and the approve and run requests), and the Inspector shows it
+  format character (Unicode category Cf: bidirectional marks, zero-width
+  characters, tags) or blank letter (`command_hidden_char`, both graph twins
+  and the approve and run requests), and the Inspector shows it
   wrapped with its length, so no tail hides behind what the user reads.
 - **Only what the run's graph holds.** `pipeline.command.run` also needs the
   pipeline the workspace's run is of (a sub-pipeline's while one runs) to

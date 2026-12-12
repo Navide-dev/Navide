@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import re
+import unicodedata
 from typing import Any
 
 GRAPH_VERSION = 1
@@ -57,20 +58,24 @@ COMMAND_MAX_CHARS = 8000
 # A command node's cwd: absolute on some platform, or ~ (the TS twin agrees).
 # pipeline_command.run_folder judges it for this one when the node runs.
 _COMMAND_CWD_RE = re.compile(r"~[^/\\]*(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\]")
-# A plugin node's pluginId: the Manifest v2 id grammar (pluginManifestV2.ts).
-#: What a command line may not hold, so the line a user approves is all of what
-#: runs: a line break (its tail out of view), a control character, a
-#: bidirectional mark (what shows rearranged) or a zero-width one (nothing
-#: shows). See the TS twin COMMAND_HIDDEN_RE.
-COMMAND_HIDDEN_RE = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]")
+#: Letters and marks that show as blank, beside the format characters.
+_BLANK_CHARS = frozenset("\u115f\u1160\u180e\u3164\uffa0")
 
 
 def command_hidden_char(line: str) -> str:
-    """'U+XXXX' of the first character COMMAND_HIDDEN_RE refuses in ``line``, '' for none."""
-    found = COMMAND_HIDDEN_RE.search(line)
-    return f"U+{ord(found.group()):04X}" if found else ""
+    """'U+XXXX' of the first character a command line may not hold, '' for none,
+    so the line a user approves is all of what runs: a control character (a
+    line break puts its tail out of view), a line or paragraph separator, a
+    format character (category Cf: bidirectional marks rearrange what shows,
+    zero-width ones, joiners included, and tags show nothing) or a blank
+    letter. The TS twin is commandHiddenChar."""
+    for char in line:
+        if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") or char in _BLANK_CHARS:
+            return f"U+{ord(char):04X}"
+    return ""
 
 
+# A plugin node's pluginId: the Manifest v2 id grammar (pluginManifestV2.ts).
 _PLUGIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$")
 EDGE_KINDS = ("main", "reject", "branch", "error")
 # Edge kinds that carry flow forward (layering, cycle check, readiness).

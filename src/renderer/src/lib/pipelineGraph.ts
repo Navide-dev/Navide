@@ -137,9 +137,11 @@ export const COMMAND_MAX_CHARS = 8000
 /** Absolute on some platform, or ~: the backend judges it for this one when
  *  the node runs. */
 /** What a command line may not hold, so the line a user approves is all of
- *  what runs: a line break, a control character, a bidirectional mark or a
- *  zero-width one (twin: pipeline_graph.COMMAND_HIDDEN_RE). */
-const COMMAND_HIDDEN_RE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/u
+ *  what runs: a control character (line breaks included), a line or paragraph
+ *  separator, a format character (bidirectional marks, zero-width ones with
+ *  the joiners, tags) or a letter that shows as blank (twin:
+ *  pipeline_graph.command_hidden_char). */
+const COMMAND_HIDDEN_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u180e\u3164\uffa0]/u
 /** 'U+XXXX' of the first character COMMAND_HIDDEN_RE refuses in a line, '' for none. */
 export function commandHiddenChar(line: string): string {
   const found = COMMAND_HIDDEN_RE.exec(line)
