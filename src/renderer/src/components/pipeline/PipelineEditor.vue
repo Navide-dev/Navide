@@ -39,6 +39,7 @@ import {
   uniqueLabel,
   type LaneBadge,
 } from '../../lib/pipelineGraphEdits'
+import { isSettled } from '../../lib/pipelineDagRun'
 import { applyGraphOps, applyPipelineLimits, DEFAULT_MAX_LOOPS, LIMITS, type PipelineLimits } from '../../lib/pipelineGraph'
 import { backendErrorText, detailsAction, graphProblemText, runErrorText } from '../../lib/pipelineErrors'
 import PipelineSwimlane, { type LaneTarget } from './PipelineSwimlane.vue'
@@ -438,7 +439,9 @@ function retryNode(nodeId: string): Promise<void> {
   if (!g) return Promise.resolve()
   const { layers } = layerGraph(g)
   const at = layers.findIndex((l) => l.includes(nodeId))
-  const finished = (id: string): boolean => byId.value.get(id)?.kind !== 'slot' || ['done', 'skipped'].includes(props.run.nodes[id]?.status ?? '')
+  // A gate or the trigger never holds a layer open; a step does until it is settled.
+  const finished = (id: string): boolean =>
+    ['gate', 'trigger'].includes(byId.value.get(id)?.kind ?? '') || isSettled(props.run.nodes[id])
   const firstOpen = layers.findIndex((l) => !l.every(finished))
   return at >= 0 && at === firstOpen ? control('resume') : restartFrom(nodeId)
 }

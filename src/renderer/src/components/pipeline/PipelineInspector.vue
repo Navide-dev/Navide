@@ -815,7 +815,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
         :aria-pressed="!!n.pinned" :title="t('pipelineEditor.inspector.pin-help')" @click="togglePin"
       >{{ n.pinned ? t('pipelineEditor.inspector.unpin') : t('pipelineEditor.inspector.pin') }}</button>
       <PipelineActionMenu
-        v-if="n.kind === 'slot' || n.kind === 'subpipeline'" up
+        v-if="n.kind === 'slot' || n.kind === 'subpipeline' || n.kind === 'command'" up
         :label="t('pipelineEditor.recover.title')" :items="recoverItems" @select="onRecover"
       />
       <span class="pi-spacer"></span>

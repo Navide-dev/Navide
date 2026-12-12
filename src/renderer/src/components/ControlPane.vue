@@ -2240,13 +2240,20 @@ const effectiveStageCount = computed(() => {
   return openedPipeline.value?.stage_count ?? 0
 })
 
+/** Whether it has anything to run: command nodes (and other steps without a
+ *  pane) derive no stage, so only the step count knows of them. */
+const hasSteps = computed(() => {
+  const id = openedPipelineId.value || runId.value
+  return effectiveStageCount.value > 0 || (props.pipelines?.find((p) => p.id === id)?.step_count ?? 0) > 0
+})
+
 const canRunPipeline = computed(
   () =>
     props.backendStatus === 'connected' &&
     workspacePath.value.trim().length > 0 &&
     taskDescription.value.trim().length > 0 &&
     props.pipeline.state !== 'running' &&
-    effectiveStageCount.value > 0
+    hasSteps.value
 )
 
 /** The condition holding Run back, in canRunPipeline's order ('' when it can
@@ -2254,7 +2261,7 @@ const canRunPipeline = computed(
 const runBlockedReason = computed(() => {
   if (props.backendStatus !== 'connected') return i18n.global.t('pipelineEditor.run.blocked-backend')
   if (!workspacePath.value.trim()) return i18n.global.t('pipelineEditor.run.blocked-workspace')
-  if (effectiveStageCount.value <= 0) return i18n.global.t('pipelineEditor.state.empty-title')
+  if (!hasSteps.value) return i18n.global.t('pipelineEditor.state.empty-title')
   if (!taskDescription.value.trim()) return i18n.global.t('pipelineEditor.run.blocked-task')
   return ''
 })

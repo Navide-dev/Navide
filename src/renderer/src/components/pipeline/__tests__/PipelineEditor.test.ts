@@ -101,8 +101,8 @@ describe('PipelineEditor', () => {
   })
   afterEach(() => { wrapper?.unmount(); wrapper = undefined; scope?.stop(); scope = undefined })
 
-  async function mountEditor(opts: { run?: RunSnapshot; locked?: boolean } = {}) {
-    const server = graphServer()
+  async function mountEditor(opts: { run?: RunSnapshot; locked?: boolean; graph?: PipelineGraph } = {}) {
+    const server = graphServer(opts.graph)
     scope = effectScope()
     const w = scope.run(() => mount(PipelineEditor, {
       props: { backend: server.mock.backend, pipelineId: 'p1', roles, workspacePath: '/ws', run: opts.run ?? EMPTY_RUN, locked: !!opts.locked },
@@ -312,6 +312,36 @@ describe('PipelineEditor', () => {
     await flushPromises()
     await recover(w, '.pi-foot', 'retry')
     expect(restarted).toEqual([{ nodeId: 'review' }])
+    expect(resumed).toHaveLength(1)
+  })
+
+  it('retries one failed command of a layer by resuming, which keeps the ones that passed', async () => {
+    const resumed: unknown[] = []
+    const restarted: unknown[] = []
+    registerCommand('ui.pipeline.resume', (args) => { resumed.push(args) })
+    registerCommand('ui.pipeline.restart_from', (args) => { restarted.push(args) })
+    const ids = ['a', 'b', 'c', 'd']
+    const graph: PipelineGraph = {
+      version: 1,
+      nodes: [
+        { id: 'trigger', kind: 'trigger', label: 'Start', position: { x: 0, y: 0 } },
+        ...[...ids, 'after'].map((id): GraphNode => ({ id, kind: 'command', label: id, position: { x: 0, y: 0 }, command: { command: `run ${id}` } })),
+      ],
+      edges: ids.flatMap((id) => [edge('trigger', id), edge(id, 'after')]),
+    }
+    const done = { a: { status: 'done' }, c: { status: 'done' }, d: { status: 'done' } } as const
+    const run: RunSnapshot = { pipelineId: 'p1', state: 'aborted', gate: null, nodes: { ...done, b: { status: 'failed' }, after: { status: 'pending' } } }
+    const { w } = await mountEditor({ run, graph })
+    await w.find('.lane-card[data-node-id="b"]').trigger('click')
+    await flushPromises()
+    await recover(w, '.pi-foot', 'retry')
+    expect(restarted).toEqual([])
+    expect(resumed).toHaveLength(1)
+    // b failed but the run went on down its error edge: a resume would start
+    // after it, so the retry restarts from it.
+    await w.setProps({ run: { ...run, nodes: { ...done, b: { status: 'failed', errorRouted: true }, after: { status: 'failed' } } } })
+    await recover(w, '.pi-foot', 'retry')
+    expect(restarted).toEqual([{ nodeId: 'b' }])
     expect(resumed).toHaveLength(1)
   })
 

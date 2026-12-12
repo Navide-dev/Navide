@@ -32395,7 +32395,9 @@ function paneIsCommander(p: ActivePane): boolean {
         >{{ pluginSlotLabel(item) }}</span>
         <span v-if="pipeline.state !== 'idle'" class="sb-item sb-pipeline" :class="'sb-' + pipeline.state">
           {{ pipeline.state === 'running'
-            ? $t('label.pipeline-pill-stage', { current: pipeline.stageIndex + 1, total: stagesApi.stages.value.length || '?' })
+            ? pipelineView.steps
+              ? $t('pipelineEditor.exec.progress', pipelineView.steps)
+              : $t('label.pipeline-pill-stage', { current: pipeline.stageIndex + 1, total: stagesApi.stages.value.length || '?' })
             : $t('label.pipeline-pill-' + pipeline.state) }}
         </span>
         <span

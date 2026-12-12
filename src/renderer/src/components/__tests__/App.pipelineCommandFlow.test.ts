@@ -151,6 +151,22 @@ describe('a run of command nodes alone', () => {
     expect(t.pipeline.log.join('\n')).not.toContain('undefined')
   })
 
+  it('resumes a layer of commands at the one that failed, not at those that passed', async () => {
+    const graph = line('a', 'b', 'c', 'd')
+    graph.edges = ['a', 'b', 'c', 'd'].map((id) => ({ id: `e-${id}`, from: 'trigger', to: id, kind: 'main' as const }))
+    const t = await window(graph)
+    await t.onPipelineNext()
+    expect(t.asked).toHaveLength(4)
+    for (const a of t.asked) {
+      a.answer(a.command === 'run b' ? { ...EXIT_0, payload: { ...(EXIT_0.payload as object), exit_code: 1 } } : undefined)
+    }
+    await settle()
+    expect(t.pipeline.state).toBe('aborted')
+    t.existingProject.value = t.buildExistingProjectInfo(stored('aborted', t.dag.nodeStates.value))
+    await t.runPipelineResume()
+    expect(t.asked.slice(4).map((a) => a.command)).toEqual(['run b'])
+  })
+
   it('a parent whose sub-pipeline was its last step finishes when it resumes', async () => {
     const t = await window(line('c1'))
     t.pipeline.state = 'idle'
