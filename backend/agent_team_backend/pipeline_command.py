@@ -81,7 +81,8 @@ def run_folder(cwd: str, workspace: str) -> str:
     """The folder a node's ``cwd`` ('' is the run's workspace) runs in:
     absolute, with every link resolved. Approval, Guard and the run itself all
     use this one path. Raises Refused for a relative cwd (it would resolve from
-    the backend's own folder) or one that is no directory."""
+    the backend's own folder), one that is no directory, or a network folder on
+    Windows."""
     path = os.path.expanduser(cwd or workspace)
     if not path:
         raise Refused("BAD_REQUEST", "no workspace is open and the command has no working directory")
@@ -94,6 +95,10 @@ def run_folder(cwd: str, workspace: str) -> str:
         raise Refused("BAD_REQUEST", f"cannot use the working directory {path!r}: {err}") from err
     if not found:
         raise Refused("BAD_REQUEST", f"no such directory: {path}")
+    if osplat.platform_id == "win32" and folder.startswith("\\\\"):
+        # cmd.exe cannot have one as its folder: it says so and runs the line
+        # in the Windows folder, which nobody approved.
+        raise Refused("BAD_REQUEST", f"a command cannot run in a network folder on Windows: {folder}")
     return folder
 
 
@@ -119,10 +124,15 @@ def approve(db: Any, command: str, folder: str) -> None:
     db.kv_set(APPROVED_KEY, [*kept, digest], now=int(time.time()))
 
 
+def _no_constant(name: str) -> Any:
+    raise ValueError(f"{name} is not JSON")
+
+
 def output_block(text: str, cut: bool = False) -> tuple[Any, str]:
     """The JSON of the last ---OUTPUT-START--- … ---OUTPUT-END--- block in
     ``text``: (value, '') — (None, '') with no block, (None, why) when it
-    does not parse. ``cut``: ``text`` lost its beginning, so a block that ends
+    does not parse or holds what the answer could not carry as JSON (NaN, a
+    number past a float's range, half a surrogate pair). ``cut``: ``text`` lost its beginning, so a block that ends
     in it may have started before it."""
     blocks = list(_OUTPUT_RE.finditer(text))
     ends = list(_OUTPUT_END_RE.finditer(text))
@@ -131,8 +141,10 @@ def output_block(text: str, cut: bool = False) -> tuple[Any, str]:
     if not blocks:
         return None, ""
     try:
-        return json.loads(blocks[-1][1]), ""
-    except ValueError as err:
+        value = json.loads(blocks[-1][1], parse_constant=_no_constant)
+        json.dumps(value, allow_nan=False, ensure_ascii=False).encode("utf-8")
+        return value, ""
+    except (ValueError, RecursionError) as err:
         return None, str(err)
 
 
@@ -169,20 +181,25 @@ async def _slot() -> AsyncIterator[None]:
 
 # ── Ending a run's commands ──────────────────────────────────────────────────
 
-#: Commands in flight (from the moment they are asked for), by _run_key.
-_in_flight: dict[str, set[asyncio.Task]] = {}
+#: Commands in flight (from the moment they are asked for), with the _run_keys
+#: of the run each belongs to.
+_in_flight: dict[asyncio.Task, frozenset[str]] = {}
 
 
-def _run_key(workspace: str) -> str:
-    """A run's workspace as ProjectStore keys it, however a caller spelled it."""
-    return os.path.abspath(workspace)
+def _run_keys(workspace: str) -> frozenset[str]:
+    """A run's workspace as spelled and with its links resolved, neither by
+    case on Windows: two spellings that share one name the same run. Both, so a
+    link pointed elsewhere meanwhile still finds it."""
+    return frozenset(os.path.normcase(f(workspace)) for f in (os.path.abspath, os.path.realpath))
 
 
 def abort_running(workspace: str) -> int:
     """End every command the run in ``workspace`` has in flight — the run was
     aborted or reset: a running one is killed with everything it started (its
     process group), one waiting for a slot never starts. Returns how many."""
-    tasks = list(_in_flight.get(_run_key(workspace), ()))
+    keys = _run_keys(workspace)
+    # Once each: a second cancel would cut short the clean-up of the first.
+    tasks = [task for task, run_keys in _in_flight.items() if run_keys & keys and not task.cancelling()]
     for task in tasks:
         task.cancel()
     if tasks:
@@ -336,9 +353,7 @@ async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -
         return
     # In flight before anything is awaited, so no abort can land unseen.
     task = asyncio.ensure_future(_run_vetted(command, cwd, workspace, timeout_ms / 1000))
-    key = _run_key(workspace)
-    in_flight = _in_flight.setdefault(key, set())
-    in_flight.add(task)
+    _in_flight[task] = _run_keys(workspace)
     try:
         result = await task
     except asyncio.CancelledError:
@@ -354,10 +369,20 @@ async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -
         await session.send_json(make_error(msg_id, msg_type, "SPAWN_FAILED", str(err)))
         return
     finally:
-        in_flight.discard(task)
-        if not in_flight and _in_flight.get(key) is in_flight:
-            del _in_flight[key]
+        del _in_flight[task]
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, **result}))
+
+
+async def command_cancel(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """{workspace_path} → {ended}: end every command of the run there, the ones
+    waiting for a slot too. A window that aborts a run sends this first: the
+    node states it stores next can take a while, and a command that ended
+    meanwhile would let a waiting one start."""
+    workspace = payload.get("workspace_path")
+    if not isinstance(workspace, str) or not workspace:
+        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "needs workspace_path"))
+        return
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "ended": abort_running(workspace)}))
 
 
 def _folders(items: list, workspace: str) -> list[str]:
@@ -420,6 +445,7 @@ async def command_approve(session: Any, msg_id: str, msg_type: str, payload: dic
 
 HANDLERS = {
     "pipeline.command.run": command_run,
+    "pipeline.command.cancel": command_cancel,
     "pipeline.command.approvals": command_approvals,
     APPROVE_ACTION: command_approve,
 }

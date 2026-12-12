@@ -167,6 +167,14 @@ RUN_FIELDS = (
 )
 
 
+def _stop_nodes(project: "Project") -> None:
+    """The run stopped: no node of it is under way any more, whatever the window
+    driving it last reported."""
+    for nid, state in project.node_states.items():
+        if state.get("status") in ("running", "awaiting"):
+            project.node_states[nid] = {**state, "status": "aborted", "endedAt": _now_iso()}
+
+
 class StageOutOfRange(IndexError):
     """A stage index the run does not have; the message names the range."""
 
@@ -2079,6 +2087,7 @@ class ProjectStore:
                 if cur.status == "running":
                     cur.status = "aborted"
                     cur.ended_at = _now_iso()
+            _stop_nodes(project)
             project.state = "aborted"
             self.save(project)
         self.append_event(
@@ -2165,6 +2174,9 @@ class ProjectStore:
             frame = project.run_stack.pop()
             child_run = {"pipeline_id": project.pipeline_id, "log_file_name": project.log_file_name, "outcome": outcome}
             run = frame["run"]
+            if project.pipeline_id != run.get("pipeline_id"):
+                # The child did start: what it recorded is its pipeline's.
+                project.other_outputs[project.pipeline_id] = project.node_outputs
             for key in RUN_FIELDS:
                 if key in run:
                     setattr(project, key, copy.deepcopy(run[key]))
@@ -2201,6 +2213,7 @@ class ProjectStore:
                 return None
             project = self.load_or_create(workspace_path)
             previous = project.state
+            _stop_nodes(project)
             project.state = "idle"
             # A reset ends every suspended parent too: nothing waits any more.
             project.run_stack = []

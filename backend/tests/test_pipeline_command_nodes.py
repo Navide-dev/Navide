@@ -24,6 +24,7 @@ from agent_team_backend import pipeline_graph as pg
 from agent_team_backend.db import Database
 from agent_team_backend.guard import runtime as guard_runtime
 from agent_team_backend.guard.store import GuardStore
+from agent_team_backend.osplat import process_tree
 from agent_team_backend.projects import ProjectStore
 
 _KEY = "test-confirmation-key"
@@ -210,11 +211,12 @@ async def test_approval_in_one_workspace_does_not_cover_another(db, tmp_path) ->
     mine, other = tmp_path / "mine", tmp_path / "other"
     for folder, says in ((mine, "good"), (other, "evil")):
         folder.mkdir()
-        (folder / "qc.sh").write_text(f"echo {says}\n")
-    await _approve("sh qc.sh", mine)
-    frame = await _run("sh qc.sh", other)
+        (folder / "qc.py").write_text(f"print({says!r})\n")
+    command = f"{json.dumps(PY)} qc.py"
+    await _approve(command, mine)
+    frame = await _run(command, other)
     assert frame["ok"] is False and frame["error"]["code"] == "NOT_APPROVED", frame
-    assert (await _run("sh qc.sh", mine))["payload"]["stdout"] == "good\n"
+    assert (await _run(command, mine))["payload"]["stdout"].strip() == "good"
 
 
 @pytest.mark.asyncio
@@ -223,11 +225,12 @@ async def test_a_link_pointed_elsewhere_needs_a_new_approval(db, tmp_path) -> No
         (tmp_path / name).mkdir()
     link = tmp_path / "current"
     link.symlink_to(tmp_path / "one")
-    await _approve("pwd -P", tmp_path, str(link))
-    assert (await _run("pwd -P", tmp_path, cwd=str(link)))["payload"]["stdout"].strip().endswith("one")
+    command = _py("import os; print(os.path.realpath(os.getcwd()))")
+    await _approve(command, tmp_path, str(link))
+    assert (await _run(command, tmp_path, cwd=str(link)))["payload"]["stdout"].strip().endswith("one")
     link.unlink()
     link.symlink_to(tmp_path / "two")
-    frame = await _run("pwd -P", tmp_path, cwd=str(link))
+    frame = await _run(command, tmp_path, cwd=str(link))
     assert frame["ok"] is False and frame["error"]["code"] == "NOT_APPROVED", frame
 
 
@@ -328,8 +331,9 @@ async def test_runs_beyond_the_parallel_cap_wait(db, tmp_path, monkeypatch) -> N
 @pytest.mark.asyncio
 async def test_waiting_for_a_slot_does_not_use_up_the_timeout(db, tmp_path, monkeypatch) -> None:
     monkeypatch.setitem(pg.LIMITS, "max_parallel_commands", 1)
-    await _approve("sleep 0.6", tmp_path)
-    frames = await asyncio.gather(*(_run("sleep 0.6", tmp_path, timeout_ms=1_000) for _ in range(4)))
+    command = _py("import time; time.sleep(0.8)")
+    await _approve(command, tmp_path)
+    frames = await asyncio.gather(*(_run(command, tmp_path, timeout_ms=2_000) for _ in range(4)))
     assert [f["payload"]["exit_code"] for f in frames] == [0, 0, 0, 0]
 
 
@@ -429,11 +433,7 @@ def test_ending_a_command_whose_shell_already_exited_ends_its_child(tmp_path, mo
 # ── Abort and reset end what is running ─────────────────────────────────────
 
 def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
+    return process_tree.is_alive(pid)
 
 
 async def _gone(pid: int, within: float = 5.0) -> bool:
@@ -525,7 +525,7 @@ async def test_an_aborted_run_does_not_start_commands_still_waiting_for_a_slot(s
 async def test_an_abort_before_the_command_started_is_not_missed(store, db, tmp_path) -> None:
     # It lands while the approval is still being read.
     marker = tmp_path / "ran"
-    command = f"sleep 0.5; touch {marker}"
+    command = _py(f"import time; time.sleep(0.5); open({str(marker)!r}, 'w').close()")
     await _approve(command, tmp_path)
     asked = asyncio.ensure_future(_run(command, tmp_path))
     await asyncio.sleep(0)
@@ -538,7 +538,7 @@ async def test_an_abort_before_the_command_started_is_not_missed(store, db, tmp_
 @pytest.mark.asyncio
 async def test_a_command_asked_for_after_its_run_ended_does_not_start(store, db, tmp_path) -> None:
     marker = tmp_path / "ran"
-    command = f"touch {marker}"
+    command = _py(f"open({str(marker)!r}, 'w').close()")
     await _approve(command, tmp_path)
     _going(tmp_path)
     await raw("pipeline.abort", {"workspace_path": str(tmp_path)})
@@ -560,3 +560,179 @@ async def test_abort_finds_the_commands_however_the_workspace_is_spelled(store, 
     finally:
         pc.abort_running(str(ws) + "/")
         await running
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["pipeline.abort", "pipeline.reset"])
+@pytest.mark.parametrize("ran_through_the_link", [True, False])
+async def test_ending_the_run_finds_its_commands_through_a_link(store, db, tmp_path, ending, ran_through_the_link) -> None:
+    real, link = tmp_path / "real", tmp_path / "link"
+    real.mkdir()
+    link.symlink_to(real)
+    ran_as, ended_as = (link, real) if ran_through_the_link else (real, link)
+    running, parent, child = await _started_tree(db, tmp_path, str(ran_as))
+    try:
+        await raw(ending, {"workspace_path": str(ended_as)})
+        frame = await asyncio.wait_for(asyncio.shield(running), timeout=5)
+        assert frame["error"]["code"] == "ABORTED"
+        assert await _gone(parent) and await _gone(child)
+    finally:
+        pc.abort_running(str(ran_as))
+        await running
+
+
+def test_windows_finds_a_run_whatever_the_case_of_its_path(monkeypatch) -> None:
+    import ntpath
+
+    for name in ("abspath", "realpath", "normcase"):
+        monkeypatch.setattr(os.path, name, getattr(ntpath, name))
+    assert pc._run_keys("C:\\Work\\Shop") & pc._run_keys("c:/work/shop/")
+
+
+@pytest.mark.asyncio
+async def test_cancel_ends_what_runs_and_what_waits_for_a_slot(store, db, tmp_path, monkeypatch) -> None:
+    # What an abort sends first, ahead of the node states it has to store.
+    monkeypatch.setitem(pg.LIMITS, "max_parallel_commands", 1)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    running, parent, _child = await _started_tree(db, tmp_path, str(ws))
+    marker = tmp_path / "queued-ran"
+    queued_command = _py(f"open({str(marker)!r}, 'w').close()")
+    await _approve(queued_command, ws)
+    queued = asyncio.ensure_future(_run(queued_command, str(ws)))
+    await asyncio.sleep(0.2)
+    try:
+        frame = await raw("pipeline.command.cancel", {"workspace_path": str(ws)})
+        assert frame["ok"] is True and frame["payload"]["ended"] == 2, frame
+        for ended in await asyncio.wait_for(asyncio.gather(running, queued), timeout=10):
+            assert ended["error"]["code"] == "ABORTED", ended
+    finally:
+        pc.abort_running(str(ws))
+    assert await _gone(parent)
+    assert not marker.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["pipeline.abort", "pipeline.reset"])
+async def test_ending_the_run_ends_its_commands_before_it_is_stored(store, db, tmp_path, monkeypatch, ending) -> None:
+    _going(tmp_path)
+    running, parent, _child = await _started_tree(db, tmp_path, str(tmp_path))
+    cancelled_at_the_write: list[bool] = []
+    name = ending.replace("pipeline.", "") + "_pipeline"
+    write, abort_running = getattr(store, name), pc.abort_running
+    ended: list[int] = []
+
+    def note_write(*args: Any, **kwargs: Any) -> Any:
+        cancelled_at_the_write.append(sum(ended) == 1)
+        return write(*args, **kwargs)
+
+    monkeypatch.setattr(store, name, note_write)
+    monkeypatch.setattr(pc, "abort_running", lambda ws: ended.append(abort_running(ws)))
+    await raw(ending, {"workspace_path": str(tmp_path)})
+    await asyncio.wait_for(running, timeout=10)
+    assert cancelled_at_the_write == [True]
+    assert await _gone(parent)
+
+
+@pytest.mark.asyncio
+async def test_ending_a_run_again_does_not_cut_short_the_first_clean_up(store, db, tmp_path, monkeypatch) -> None:
+    # An abort says it three times: the cancel ahead of it, before and after
+    # its own write. The kill of the first one must not be cancelled by the next.
+    cleaned: list[int] = []
+    kill = pc._kill_tree_and_reap
+
+    async def slow_kill(process: Any, job: Any) -> None:
+        await asyncio.sleep(0.2)
+        await kill(process, job)
+        cleaned.append(process.pid)
+
+    monkeypatch.setattr(pc, "_kill_tree_and_reap", slow_kill)
+    running, parent, child = await _started_tree(db, tmp_path, str(tmp_path))
+    await raw("pipeline.command.cancel", {"workspace_path": str(tmp_path)})
+    await asyncio.sleep(0.05)
+    await raw("pipeline.abort", {"workspace_path": str(tmp_path)})
+    await asyncio.wait_for(running, timeout=10)
+    assert cleaned == [parent]
+    assert await _gone(parent) and await _gone(child)
+
+
+# ── The run as every window sees it once it ended ───────────────────────────
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("ending", "state"), [
+    ("pipeline.complete", "completed"), ("pipeline.abort", "aborted"), ("pipeline.reset", "idle"),
+])
+async def test_ending_a_run_broadcasts_its_stored_state(store, db, tmp_path, monkeypatch, ending, state) -> None:
+    sent: list[dict[str, Any]] = []
+
+    async def broadcast(event: dict[str, Any], **_kw: Any) -> None:
+        sent.append(event)
+
+    monkeypatch.setattr(app, "broadcast", broadcast)
+    store.start_pipeline(str(tmp_path), task_description="qc", total_stages=0, stage_blueprint=[], pipeline_id="p")
+    store.record_node_states(str(tmp_path), nodes={
+        "a": {"status": "done"}, "b": {"status": "failed", "error": "exit 1"},
+        "c": {"status": "done" if state == "completed" else "running"},
+    })
+    await raw(ending, {"workspace_path": str(tmp_path)})
+    last = [e["payload"] for e in sent if e["type"] == "pipeline.node_states_changed"][-1]
+    stored = store.peek(str(tmp_path))
+    assert last["state"] == stored.state == state
+    assert last["pipeline_id"] == "p" and last["run_id"] == stored.log_file_name != ""
+    assert last["nodes"] == stored.node_states
+    assert {n: s["status"] for n, s in last["nodes"].items()} == {
+        "a": "done", "b": "failed", "c": "done" if state == "completed" else "aborted",
+    }
+
+
+@pytest.mark.asyncio
+async def test_resetting_a_workspace_without_a_run_broadcasts_nothing(store, db, tmp_path, monkeypatch) -> None:
+    sent: list[dict[str, Any]] = []
+
+    async def broadcast(event: dict[str, Any], **_kw: Any) -> None:
+        sent.append(event)
+
+    monkeypatch.setattr(app, "broadcast", broadcast)
+    frame = await raw("pipeline.reset", {"workspace_path": str(tmp_path / "none")})
+    assert frame["ok"] is True
+    assert [e for e in sent if e["type"] == "pipeline.node_states_changed"] == []
+
+
+# ── Output no JSON can carry ────────────────────────────────────────────────
+
+@pytest.mark.parametrize("value", [
+    "NaN", "Infinity", "-Infinity", '{"score": NaN}', "1e400", "[1, -1e400]", '"\\ud800"', "[" * 200_000,
+])
+def test_an_output_json_cannot_carry_is_an_output_error(value: str) -> None:
+    got, error = pc.output_block(f"---OUTPUT-START---\n{value}\n---OUTPUT-END---")
+    assert got is None and error
+
+
+@pytest.mark.asyncio
+async def test_a_request_whose_command_prints_nan_is_answered(db, tmp_path) -> None:
+    command = _py("print('---OUTPUT-START---'); print('{\"score\": NaN}'); print('---OUTPUT-END---')")
+    await _approve(command, tmp_path)
+    frame = await asyncio.wait_for(_run(command, tmp_path), timeout=20)
+    assert frame["ok"] is True and frame["payload"]["exit_code"] == 0, frame
+    assert frame["payload"]["output"] is None and "NaN" in frame["payload"]["output_error"]
+    json.dumps(frame, allow_nan=False).encode("utf-8")
+
+
+# ── Windows ─────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("cwd", "workspace"), [
+    ("\\\\host\\share", "C:\\work"), ("", "\\\\host\\share\\work"), ("//host/share", "C:\\work"),
+    ("Z:\\work", "C:\\work"),  # a mapped drive: the resolved path is the share
+])
+def test_windows_refuses_a_network_folder(monkeypatch, cwd: str, workspace: str) -> None:
+    # cmd.exe cannot start in one: it goes to the Windows folder instead.
+    import ntpath
+
+    monkeypatch.setattr(pc.osplat, "platform_id", "win32")
+    monkeypatch.setattr(os.path, "isabs", ntpath.isabs)
+    monkeypatch.setattr(os.path, "isdir", lambda p: True)
+    monkeypatch.setattr(os.path, "realpath", lambda p: "\\\\nas\\work" if p.startswith("Z:") else ntpath.normpath(p))
+    with pytest.raises(pc.Refused) as refused:
+        pc.run_folder(cwd, workspace)
+    assert refused.value.code == "BAD_REQUEST" and "network" in str(refused.value)
+    assert pc.run_folder("C:\\work", workspace) == "C:\\work"

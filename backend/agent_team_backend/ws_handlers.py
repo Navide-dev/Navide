@@ -13475,6 +13475,20 @@ async def pipeline_slot_kickoff(session: "Session", msg_id: str, msg_type: str, 
     )
 
 
+async def _broadcast_run(project: Any) -> None:
+    """The run as it is stored now, for the canvases of every window."""
+    from . import app
+
+    await app.broadcast(make_event("pipeline.node_states_changed", {
+        "workspace_path": project.workspace_path,
+        "pipeline_id": project.pipeline_id,
+        "run_id": project.log_file_name,
+        "state": project.state,
+        "nodes": project.node_states,
+        "gate": project.node_gate,
+    }))
+
+
 @handler("pipeline.complete")
 async def pipeline_complete(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import app
@@ -13488,6 +13502,7 @@ async def pipeline_complete(session: "Session", msg_id: str, msg_type: str, payl
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
+    await _broadcast_run(project)
 
 
 @handler("pipeline.abort")
@@ -13502,8 +13517,11 @@ async def pipeline_abort(session: "Session", msg_id: str, msg_type: str, payload
         # crash left behind: never a run another window is still driving.
         await session.send_json(make_error(msg_id, msg_type, "NOT_INTERRUPTED", "no interrupted run in this workspace"))
         return
+    # Abort leaves the run's panes alive, but ends its command nodes' processes:
+    # before the write, which can wait behind others while a finished command
+    # lets the next one start, and after it, for one asked for in between.
+    pipeline_command.abort_running(payload["workspace_path"])
     project = await run_in_db_thread(app.project_store.abort_pipeline, payload["workspace_path"], reason=reason)
-    # Abort leaves the run's panes alive, but ends its command nodes' processes.
     pipeline_command.abort_running(payload["workspace_path"])
     _mirror_pipeline_state(project)
     if reason == "failed" and payload.get("kickoff_failed") is True and (webhooks := webhook_service.current()) is not None:
@@ -13521,6 +13539,7 @@ async def pipeline_abort(session: "Session", msg_id: str, msg_type: str, payload
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
+    await _broadcast_run(project)
 
 
 @handler("pipeline.reset")
@@ -13532,6 +13551,7 @@ async def pipeline_reset(session: "Session", msg_id: str, msg_type: str, payload
 
     peek = getattr(app.project_store, "peek", None)
     ended = webhook_service.end_state_of(peek(payload["workspace_path"]) if peek else None)
+    pipeline_command.abort_running(payload["workspace_path"])
     project = await run_in_db_thread(app.project_store.reset_pipeline, payload["workspace_path"])
     pipeline_command.abort_running(payload["workspace_path"])
     if (webhooks := webhook_service.current()) is not None:
@@ -13542,6 +13562,8 @@ async def pipeline_reset(session: "Session", msg_id: str, msg_type: str, payload
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project) if project is not None else {"project": None})
     )
+    if project is not None:
+        await _broadcast_run(project)
 
 
 @handler("pipeline.start_refused")
@@ -13592,13 +13614,7 @@ async def pipeline_node_states(session: "Session", msg_id: str, msg_type: str, p
     )
     dropped = sorted({str(n) for n in [*nodes, *(outputs or {})]} - known) if known is not None else []
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, **({"dropped": dropped} if dropped else {})}))
-    await app.broadcast(make_event("pipeline.node_states_changed", {
-        "workspace_path": project.workspace_path,
-        "pipeline_id": project.pipeline_id,
-        "state": project.state,
-        "nodes": project.node_states,
-        "gate": project.node_gate,
-    }))
+    await _broadcast_run(project)
     plugin_host_events.on_pipeline_node_states(
         project.workspace_path, project.pipeline_id, before_statuses, project.node_states
     )
