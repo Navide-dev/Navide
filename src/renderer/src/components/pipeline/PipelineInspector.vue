@@ -527,6 +527,13 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
               :value="n.retry?.maxTries ?? 1" :disabled="locked" @change="editRetry('maxTries', Number(valueOf($event)))"
             />
           </label>
+          <label v-if="(n.retry?.maxTries ?? 1) > 1" class="pi-field">
+            <span class="pi-label">{{ t('pipelineEditor.inspector.retry-wait') }}</span>
+            <input
+              type="number" min="0" :max="LIMITS.max_retry_wait_ms === null ? undefined : LIMITS.max_retry_wait_ms / 1000" step="1" data-field="retry-wait"
+              :value="(n.retry?.waitMs ?? 0) / 1000" :disabled="locked" @change="editRetry('waitS', Number(valueOf($event)))"
+            />
+          </label>
         </section>
       </template>
       <template v-else-if="n?.kind === 'command'">
@@ -579,6 +586,13 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
             <input
               type="number" min="1" :max="LIMITS.max_tries ?? undefined" step="1" data-field="retry-tries"
               :value="n.retry?.maxTries ?? 1" :disabled="locked" @change="editRetry('maxTries', Number(valueOf($event)))"
+            />
+          </label>
+          <label v-if="(n.retry?.maxTries ?? 1) > 1" class="pi-field">
+            <span class="pi-label">{{ t('pipelineEditor.inspector.retry-wait') }}</span>
+            <input
+              type="number" min="0" :max="LIMITS.max_retry_wait_ms === null ? undefined : LIMITS.max_retry_wait_ms / 1000" step="1" data-field="retry-wait"
+              :value="(n.retry?.waitMs ?? 0) / 1000" :disabled="locked" @change="editRetry('waitS', Number(valueOf($event)))"
             />
           </label>
         </section>

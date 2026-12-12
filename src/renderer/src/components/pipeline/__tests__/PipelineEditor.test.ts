@@ -816,6 +816,17 @@ describe('PipelineInspector', () => {
     expect(w.get('[data-field="command-changed"]').text()).toContain('qc.py')
   })
 
+  it.each([
+    ['command', { command: { command: 'qc' } }],
+    ['subpipeline', { subpipeline: { pipelineId: 'child', task: '', wait: true } }],
+  ] as const)('a %s step that retries says how long to wait between tries', async (kind, config) => {
+    const node = { id: 'x', kind, label: 'X', position: { x: 0, y: 0 }, retry: { maxTries: 3, waitMs: 5000 }, ...config } as GraphNode
+    const g = seedGraph()
+    g.nodes.push(node)
+    const w = mountInspector(node, { graph: g })
+    expect((w.get('[data-field="retry-wait"]').element as HTMLInputElement).value).toBe('5')
+  })
+
   it('offers the approval while it could not be read', async () => {
     const node: GraphNode = { id: 'unread', kind: 'command', label: 'U', position: { x: 0, y: 0 }, command: { command: 'never read here' } }
     const g = seedGraph()
