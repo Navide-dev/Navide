@@ -144,10 +144,6 @@ EMPTY_TURN_GRACE_S = 120.0
 # follow, and it does, until RUN_WATCH_MAX_S.
 LATE_TEXT_STATUS_AFTER_S = 10.0
 RUN_WATCH_MAX_S = 1800.0  # stop typing/editing after this; a late turn_complete still replies
-#: A pane that has reported nothing at all (no hook, no log line) this long after a chat
-#: message went in is one whose reply may never come back: the chat is told once.
-#: 2026-12-09: a session id changed under a live pane and its replies were dropped unseen.
-SILENT_PANE_NOTICE_S = 900.0
 HOOK_REPLIED_REMEMBERED = 16  # per pane: turn texts a Stop hook answered, for the log's late copy
 VERDICT_POLL_S = 5.0
 # Right after a restart a platform hands over what queued while Navide was down, before the
@@ -571,7 +567,6 @@ class _Pending:
     silent: bool = False  # no result either (replies, or a child at minimal verbosity)
     owner: str = ""  # pane whose messages these are, for reply-to routing
     limit_noticed: bool = False  # the chat was told this run's pane hit a usage limit
-    silence_noticed: bool = False  # the chat was told this run's pane has reported nothing
     next_limit_probe: float = 0.0
     # The queued message whose place in the pane's queue the status message shows, and the
     # line last shown; cleared once a message of this chat goes in.
@@ -721,7 +716,6 @@ class ChannelManager:
         self._live_inbound: set[int] = set()
         self._parked: set[int] = set()
         self._last_turn_text: dict[str, str] = {}  # pane_id -> its last turn's text, for /status
-        self._last_event: dict[str, float] = {}  # pane_id -> self._clock() at its latest activity
         self.mirror = Mirror(self)
 
     # --- lifecycle --------------------------------------------------------------
@@ -1767,10 +1761,6 @@ class ChannelManager:
             return {"ok": True}
         self.mirror.rename_pane(from_pane_id, to_pane_id)
         self._drop_held(from_pane_id)
-        # The pane's last event goes with it: under the new id the run would read none
-        # and tell the chat the pane fell silent.
-        if (last := self._last_event.pop(from_pane_id, None)) is not None:
-            self._last_event[to_pane_id] = last
         pending = self._pending.pop(from_pane_id, None)
         if pending is not None:
             if pending.task:
@@ -1917,9 +1907,7 @@ class ChannelManager:
             self._turn_source.pop(pane_id, None)
             self._hook_replied.pop(pane_id, None)
             self._last_turn_text.pop(pane_id, None)
-            self._last_event.pop(pane_id, None)
             return
-        self._last_event[pane_id] = self._clock()
         if pane_id not in self._known_panes:
             # First activity from this id (e.g. after a restart): rebind by alias.
             self._known_panes.add(pane_id)
@@ -5694,22 +5682,7 @@ class ChannelManager:
             if not pending.limit_noticed and now >= pending.next_limit_probe:
                 pending.next_limit_probe = now + LIMIT_PROBE_EVERY_S
                 await self._check_usage_limit(adapter, pane_id, pending)
-            # A pane at the usage-limit menu is silent by nature, and the chat was told why.
-            if (not pending.silence_noticed and not pending.limit_noticed and pending.armed_at is not None
-                    and now - pending.armed_at >= SILENT_PANE_NOTICE_S
-                    and self._last_event.get(pane_id, float("-inf")) < pending.armed_at):
-                pending.silence_noticed = True
-                await self._tell_silent(adapter, pane_id, pending)
             await asyncio.sleep(RUN_TICK_S)
-
-    async def _tell_silent(self, adapter: ChannelAdapter, pane_id: str, pending: _Pending) -> None:
-        """The pane has reported nothing since the chat's message went in: tell the chat,
-        at any verbosity, that the reply may not come. The run stays open, so a reply
-        that does come is still posted."""
-        log.warning("channels: %s reported no activity %.0fs after a message from %s went in; "
-                    "its reply may not reach the chat", pane_id, SILENT_PANE_NOTICE_S, pending.loc.key())
-        minutes = int(SILENT_PANE_NOTICE_S // 60)
-        await self._notice(adapter, pending.loc, notices.text(await self._lang(), "pane_silent", minutes=minutes))
 
     async def _check_usage_limit(self, adapter: ChannelAdapter, pane_id: str, pending: _Pending) -> None:
         """Tell the chat, once per run, that its pane hit a usage limit. A limited turn writes

@@ -1420,10 +1420,8 @@ async def test_relay_rejects_stranger_and_reports_seam_error(env: Env) -> None:
     assert env.tg.texts()[-1] == "⚠️ 送出失敗：unsupported for aider"
 
 
-async def test_relay_id_expires_when_pane_leaves_awaiting_or_ttl(clocked, monkeypatch) -> None:
+async def test_relay_id_expires_when_pane_leaves_awaiting_or_ttl(clocked) -> None:
     env, clock = clocked
-    # The TTL jump below would also pass the silent-pane notice, which is not this test's.
-    monkeypatch.setattr(mgr_mod, "SILENT_PANE_NOTICE_S", 1e9)
     await _awaiting(env)
     clock.t += 1  # the fake clock only moves when told: let the awaiting probe run
     await _until_relay_prompt(env)
@@ -2724,87 +2722,6 @@ async def test_a_log_end_stamped_after_the_hook_is_not_its_copy(env: Env) -> Non
                                       "event_wall": time.time() + 5.0, "ts_monotonic": env.clock() + 1e-6})
     await _until(lambda: sum("好。" in t for t in env.tg.texts()) == 2)
     assert env.m._pending.get("pane-1") is None
-
-
-# --- a pane that reports nothing after the chat's message went in -------------------
-#
-# 2026-12-09: a pane's session id changed under it and the backend heard nothing from
-# it again — no hook, no log line. Its replies never reached the chat, and the chat
-# was never told: the run just sat there.
-
-
-def _silent_notice(env: Env) -> int:
-    return sum("沒有回報進度" in t for t in env.tg.texts())
-
-
-async def test_a_pane_silent_since_the_message_went_in_tells_the_chat_once(clocked) -> None:
-    env, clock = clocked
-    await env.inbound("are you there")
-    env.fake.verdicts["k1"] = {"status": "delivered"}
-    await _until(lambda: MSG_WORKING in env.tg.texts())
-    clock.t += mgr_mod.SILENT_PANE_NOTICE_S + 1
-    await _until(lambda: _silent_notice(env) == 1)
-    clock.t += mgr_mod.SILENT_PANE_NOTICE_S + 1
-    await asyncio.sleep(0.1)
-    assert _silent_notice(env) == 1  # once per run
-    assert "pane-1" in env.m._pending  # the run stays open: a late reply still lands
-    env.turn_complete("pane-1", "here after all")
-    await _until(lambda: _said(env, "here after all"))
-
-
-async def test_a_pane_that_reports_activity_gets_no_silent_notice(clocked) -> None:
-    env, clock = clocked
-    await env.inbound("long job")
-    env.fake.verdicts["k1"] = {"status": "delivered"}
-    await _until(lambda: MSG_WORKING in env.tg.texts())
-    clock.t += 1
-    env.m.on_pane_activity("pane-1", {"event_type": "agent_active", "text": "", "source": "hook",
-                                      "ts_monotonic": clock.t})
-    clock.t += mgr_mod.SILENT_PANE_NOTICE_S + 1
-    await asyncio.sleep(0.1)
-    assert _silent_notice(env) == 0
-
-
-async def test_the_silent_notice_reaches_a_chat_bound_at_replies_only(clocked) -> None:
-    """Replies-only hides progress, not a reply that is not coming."""
-    env, clock = clocked
-    env.store.bind("pane-1", Location("telegram", "default", "-100", "50", "api"), verbosity="replies")
-    await env.inbound("are you there")
-    env.fake.verdicts["k1"] = {"status": "delivered"}
-    await _until(lambda: "pane-1" in env.m._pending and env.m._pending["pane-1"].armed_at is not None)
-    clock.t += mgr_mod.SILENT_PANE_NOTICE_S + 1
-    await _until(lambda: _silent_notice(env) == 1)
-
-
-async def test_a_pane_at_the_usage_limit_menu_gets_no_silent_notice(clocked) -> None:
-    """The chat was told the pane hit its limit; its silence is that, not a lost reply."""
-    env, clock = clocked
-    await env.inbound("long job")
-    env.fake.verdicts["k1"] = {"status": "delivered"}
-    await _until(lambda: MSG_WORKING in env.tg.texts())
-    env.fake.limit = {"buffer": _LIMIT_SCREEN}
-    clock.t += mgr_mod.LIMIT_PROBE_EVERY_S + 1
-    await _until(lambda: _said(env, "額度已用完"))
-    clock.t += mgr_mod.SILENT_PANE_NOTICE_S + 1
-    await asyncio.sleep(0.1)
-    assert _silent_notice(env) == 0
-
-
-async def test_a_rebuilt_pane_keeps_its_last_event_and_gets_no_silent_notice(clocked) -> None:
-    """The pane reported progress, then was rebuilt under a new id: the run moves with
-    the binding, and so must the pane's last event, or the run reads none."""
-    env, clock = clocked
-    await env.inbound("long job")
-    env.fake.verdicts["k1"] = {"status": "delivered"}
-    await _until(lambda: MSG_WORKING in env.tg.texts())
-    clock.t += 1
-    env.m.on_pane_activity("pane-1", {"event_type": "agent_active", "text": "", "source": "hook",
-                                      "ts_monotonic": clock.t})
-    assert (await env.m.rebind("pane-1", "pane-1n"))["ok"]
-    assert "pane-1" not in env.m._last_event and "pane-1n" in env.m._last_event
-    clock.t += mgr_mod.SILENT_PANE_NOTICE_S + 1
-    await asyncio.sleep(0.1)
-    assert _silent_notice(env) == 0
 
 
 # --- MSG blocks written before the turn's final message (2026-12-09) -----------------
