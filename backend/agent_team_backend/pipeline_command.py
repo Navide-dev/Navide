@@ -287,6 +287,16 @@ async def _slot() -> AsyncIterator[None]:
 #: of the run each belongs to.
 _in_flight: dict[asyncio.Task, frozenset[str]] = {}
 
+#: A command a window asked for as a node of its run, by (workspace, the run's
+#: id, node id): the backend holds it, so a window whose connection drops can
+#: take it back (``claim``) once it is connected again. Only an abort, a reset
+#: or its timeout ends it.
+_jobs: dict[tuple[str, str, str], asyncio.Task] = {}
+#: How a held command ended while no window was waiting for it, kept for one
+#: claim. Bounded: the oldest go first.
+_outcomes: dict[tuple[str, str, str], asyncio.Task] = {}
+MAX_OUTCOMES = 200
+
 
 def _run_keys(workspace: str) -> frozenset[str]:
     """A run's workspace as spelled and with its links resolved, neither by
@@ -304,6 +314,8 @@ def abort_running(workspace: str) -> int:
     tasks = [task for task, run_keys in _in_flight.items() if run_keys & keys and not task.cancelling()]
     for task in tasks:
         task.cancel()
+    for job in [job for job in _outcomes if os.path.normcase(job[0]) in keys]:
+        del _outcomes[job]
     if tasks:
         log.info("pipeline commands: ending %d in flight for an ended run", len(tasks))
     return len(tasks)
@@ -470,27 +482,88 @@ async def _run_vetted(command: str, cwd: str, workspace: str, timeout_s: float) 
     return result
 
 
+def _job_key(workspace: str, node_id: str) -> tuple[str, str, str] | None:
+    """(workspace, run id, node id) of node ``node_id`` of the run going in
+    ``workspace`` (None without a node id or a run)."""
+    from . import app
+
+    if not node_id:
+        return None
+    project = app.project_store.peek(workspace)
+    if project is None:
+        return None
+    return (os.path.normcase(os.path.realpath(workspace)), str(project.log_file_name or ""), node_id)
+
+
+def _hold(job: tuple[str, str, str] | None, task: asyncio.Task, workspace: str) -> None:
+    """Track ``task`` until it ends; when it is a node's (``job``), keep how it
+    ended for a window that comes back for it."""
+    _in_flight[task] = _run_keys(workspace)
+    if job is not None:
+        _jobs[job] = task
+
+    def ended(done: asyncio.Task) -> None:
+        _in_flight.pop(done, None)
+        if job is not None and _jobs.get(job) is done:
+            del _jobs[job]
+            _outcomes[job] = done
+            while len(_outcomes) > MAX_OUTCOMES:
+                del _outcomes[next(iter(_outcomes))]
+
+    task.add_done_callback(ended)
+
+
 async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
-    """{command, cwd?, timeout_ms?, workspace_path} → the run's result. Only an
-    approved line runs, and only past Guard. timeout_ms counts from when the
-    command starts, not from when it was asked for."""
+    """{command, cwd?, timeout_ms?, workspace_path, node_id?, claim?} → the
+    run's result. Only an approved line runs, and only past Guard. timeout_ms
+    counts from when the command starts, not from when it was asked for.
+
+    With ``node_id`` the backend holds the command for that node of the run:
+    the request going away (the window's connection dropped) does not end it.
+    ``claim`` asks for the result of that one again — waiting for it if it
+    still runs — and never starts a command: NOT_RUNNING when this backend has
+    none (it restarted, or the result was taken already)."""
     command = _line(payload)
     cwd = payload.get("cwd") or ""
     workspace = payload.get("workspace_path")
     timeout_ms = payload.get("timeout_ms", DEFAULT_TIMEOUT_MS)
-    if (
-        command is None or not isinstance(cwd, str) or not isinstance(workspace, str) or not workspace
-        or not isinstance(timeout_ms, int) or isinstance(timeout_ms, bool)
-        or not MIN_TIMEOUT_MS <= timeout_ms <= MAX_TIMEOUT_MS
+    node_id = payload.get("node_id") or ""
+    claim = payload.get("claim") is True
+    if not isinstance(workspace, str) or not workspace or not isinstance(node_id, str) or (claim and not node_id) or (
+        not claim and (
+            command is None or not isinstance(cwd, str)
+            or not isinstance(timeout_ms, int) or isinstance(timeout_ms, bool)
+            or not MIN_TIMEOUT_MS <= timeout_ms <= MAX_TIMEOUT_MS
+        )
     ):
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST",
-                                           "needs command, workspace_path and an optional cwd and timeout_ms"))
+                                           "needs command, workspace_path and an optional cwd, timeout_ms and node_id"))
         return
-    # In flight before anything is awaited, so no abort can land unseen.
-    task = asyncio.ensure_future(_run_vetted(command, cwd, workspace, timeout_ms / 1000))
-    _in_flight[task] = _run_keys(workspace)
+    held: dict[str, Any] = {}
+
+    async def run_or_take() -> dict[str, Any]:
+        job = await run_in_db_thread(_job_key, workspace, node_id) if node_id else None
+        inner = None if job is None else _jobs.get(job) or _outcomes.pop(job, None)
+        if inner is None:
+            if claim:
+                raise Refused("NOT_RUNNING", "this backend is not running that command and holds no result of it")
+            assert command is not None
+            inner = asyncio.ensure_future(_run_vetted(command, cwd, workspace, timeout_ms / 1000))
+            _hold(job, inner, workspace)
+        held.update(job=job, task=inner)
+        # From here an abort ends it through the command itself (counted once).
+        me = asyncio.current_task()
+        if me is not None and me is not inner:
+            _in_flight.pop(me, None)
+        # Shielded: only an abort (which cancels both) ends the command.
+        return await asyncio.shield(inner) if job is not None else await inner
+
+    # In flight before anything is awaited, so no abort can land unseen; and
+    # shielded from this request, so its going away leaves a node's command running.
+    task = asyncio.ensure_future(run_or_take())
+    _hold(None, task, workspace)
     try:
-        result = await task
+        result = await (asyncio.shield(task) if node_id else task)
     except asyncio.CancelledError:
         current = asyncio.current_task()
         if current is not None and current.cancelling():
@@ -504,7 +577,10 @@ async def command_run(session: Any, msg_id: str, msg_type: str, payload: dict) -
         await session.send_json(make_error(msg_id, msg_type, "SPAWN_FAILED", str(err)))
         return
     finally:
-        del _in_flight[task]
+        # Delivered, or ended for good: no one takes it again.
+        job, inner = held.get("job"), held.get("task")
+        if job is not None and inner is not None and inner.done() and _outcomes.get(job) is inner:
+            del _outcomes[job]
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, **result}))
 
 

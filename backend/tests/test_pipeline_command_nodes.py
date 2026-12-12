@@ -822,6 +822,67 @@ async def test_ending_a_run_again_does_not_cut_short_the_first_clean_up(store, d
     assert await _gone(parent) and await _gone(child)
 
 
+# ── A window that goes away ─────────────────────────────────────────────────
+
+async def _asked_and_left(command: str, ws: Any, node_id: str = "qc") -> None:
+    """Ask for ``command`` as node ``node_id`` and go away (the window's
+    connection dropped) once it is running."""
+    _going(ws)
+    asked = asyncio.ensure_future(raw("pipeline.command.run", {"command": command, "workspace_path": str(ws), "node_id": node_id}))
+    await asyncio.sleep(0.4)
+    assert not asked.done()
+    asked.cancel()
+    await asyncio.gather(asked, return_exceptions=True)
+
+
+def _claim(ws: Any, node_id: str = "qc", command: str = "") -> Any:
+    return raw("pipeline.command.run", {"command": command, "workspace_path": str(ws), "node_id": node_id, "claim": True})
+
+
+@pytest.mark.asyncio
+async def test_a_command_goes_on_when_its_window_goes_away_and_the_window_takes_its_result_back(db, tmp_path) -> None:
+    marker = tmp_path / "done"
+    command = _py(f"import time; open({str(marker)!r}, 'a').write('+'); time.sleep(1); print('finished')")
+    await _approve(command, tmp_path)
+    await _asked_and_left(command, tmp_path)
+    frame = await asyncio.wait_for(_claim(tmp_path, command=command), timeout=10)
+    assert frame["ok"] is True and frame["payload"]["exit_code"] == 0, frame
+    assert frame["payload"]["stdout"].strip() == "finished"
+    assert marker.read_text() == "+", "the command ran again instead of being taken back"
+
+
+@pytest.mark.asyncio
+async def test_a_result_that_came_while_no_window_was_there_is_kept_for_one_claim(db, tmp_path) -> None:
+    command = _py("import time; time.sleep(0.6); print('kept')")
+    await _approve(command, tmp_path)
+    await _asked_and_left(command, tmp_path)
+    await asyncio.sleep(1.5)
+    frame = await _claim(tmp_path, command=command)
+    assert frame["ok"] is True and frame["payload"]["stdout"].strip() == "kept", frame
+    again = await _claim(tmp_path, command=command)
+    assert again["ok"] is False and again["error"]["code"] == "NOT_RUNNING", again
+
+
+@pytest.mark.asyncio
+async def test_a_claim_for_a_command_this_backend_never_ran_says_so(db, tmp_path) -> None:
+    # The backend restarted meanwhile: what happened to it is not known here.
+    _going(tmp_path)
+    frame = await _claim(tmp_path, command="ls")
+    assert frame["ok"] is False and frame["error"]["code"] == "NOT_RUNNING", frame
+
+
+@pytest.mark.asyncio
+async def test_abort_still_ends_a_command_whose_window_went_away(db, tmp_path) -> None:
+    pid_file = tmp_path / "pid"
+    command = _py(f"import os, time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(30)")
+    await _approve(command, tmp_path)
+    await _asked_and_left(command, tmp_path)
+    await raw("pipeline.abort", {"workspace_path": str(tmp_path)})
+    assert await _gone(int(pid_file.read_text()))
+    frame = await _claim(tmp_path, command=command)
+    assert frame["ok"] is False and frame["error"]["code"] in ("ABORTED", "NOT_RUNNING"), frame
+
+
 # ── The run as every window sees it once it ended ───────────────────────────
 
 @pytest.mark.asyncio

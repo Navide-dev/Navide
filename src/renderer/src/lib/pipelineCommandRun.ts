@@ -28,6 +28,10 @@ const REASON_CHARS = 300
  *  free slot before that is not known. A lost connection still rejects. */
 const NO_DEADLINE_MS = 2 ** 31 - 1
 
+/** How often a step takes its command back after the connection dropped
+ *  before it fails. */
+const MAX_CLAIMS = 5
+
 export interface CommandRunDeps {
   send: (type: string, payload: Record<string, unknown>, timeoutMs: number) => Promise<WsResponse<CommandRunResult>>
   dag: { callStarted(nodeId: string): void; callFinished(nodeId: string, state: NodeRunState): void }
@@ -36,6 +40,10 @@ export interface CommandRunDeps {
   isCurrent: () => boolean
   log: (line: string) => void
   sleep: (ms: number) => Promise<void>
+  /** Resolves once the window is connected to the backend again (false: it
+   *  will not be). The backend holds a command whose window went away, so
+   *  the step takes it back rather than failing (or running it twice). */
+  reconnected?: () => Promise<boolean>
 }
 
 /** Run `calls` in parallel; resolves once each has its result recorded. The
@@ -56,14 +64,23 @@ export async function runCommandCalls(calls: readonly CommandCall[], workspacePa
     if (call.waitMs) await deps.sleep(call.waitMs)
     if (!deps.isCurrent()) return
     deps.log(`◇ Command node "${call.label}" started`)
-    let resp: WsResponse<CommandRunResult>
-    try {
-      resp = await deps.send('pipeline.command.run', {
-        command: call.command, cwd: call.cwd, timeout_ms: call.timeoutMs, workspace_path: workspacePath,
-      }, NO_DEADLINE_MS)
-    } catch (err) {
-      if (deps.isCurrent()) fail(`INTERNAL_ERROR: ${String((err as Error)?.message ?? err)}`)
-      return
+    const ask = {
+      command: call.command, cwd: call.cwd, timeout_ms: call.timeoutMs, workspace_path: workspacePath, node_id: call.nodeId,
+    }
+    let resp: WsResponse<CommandRunResult> | undefined
+    for (let claims = 0; !resp; claims++) {
+      try {
+        resp = await deps.send('pipeline.command.run', claims ? { ...ask, claim: true } : ask, NO_DEADLINE_MS)
+      } catch (err) {
+        // The backend keeps running it: take it back once connected again.
+        const back = claims < MAX_CLAIMS && deps.reconnected ? await deps.reconnected() : false
+        if (!deps.isCurrent()) return
+        if (!back) {
+          fail(`INTERNAL_ERROR: ${String((err as Error)?.message ?? err)}`)
+          return
+        }
+        deps.log(`◇ Command node "${call.label}" connection lost — taking it back`)
+      }
     }
     if (!deps.isCurrent()) return
     const r = resp.payload

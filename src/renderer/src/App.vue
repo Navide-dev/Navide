@@ -20936,6 +20936,26 @@ async function failRunOnCall(nodeId: string, label: string, reason: string, of: 
   if (pipeline.workspacePath) await onWorkspaceCheck(pipeline.workspacePath)
 }
 
+/** How long a command step waits for the backend to come back after its
+ *  connection dropped, before it fails. */
+const RECONNECT_WAIT_MS = 10 * 60_000
+
+/** Resolves true once the window is connected to the backend again, false
+ *  when the run ended meanwhile or the backend stayed away too long. */
+function backendReconnected(isCurrent: () => boolean): Promise<boolean> {
+  return new Promise((resolve) => {
+    let stop: (() => void) | undefined
+    let settled = false
+    const done = (back: boolean): void => { settled = true; clearTimeout(timer); stop?.(); resolve(back) }
+    const timer = setTimeout(() => done(false), RECONNECT_WAIT_MS)
+    stop = watch(() => [backend.status.value, pipeline.state] as const, ([status]) => {
+      if (!isCurrent()) done(false)
+      else if (status === 'connected') done(true)
+    }, { immediate: true })
+    if (settled) stop()
+  })
+}
+
 /** Take over the hand-off to stage `nextIndex` for a call
  *  (pipelineDag.nextCall): make it, or fail the run on it. A command or plugin
  *  node can run for minutes, so whoever got the run here (Start, Resume, Next,
@@ -20951,6 +20971,7 @@ async function takeCall(call: NonNullable<ReturnType<typeof pipelineDag.nextCall
       await runCommandCalls(call.commands, pipeline.workspacePath, {
         send: (type, payload, timeoutMs) => backend.send(type, payload, timeoutMs),
         dag: pipelineDag, isCurrent, log: pipelineLog, sleep,
+        reconnected: () => backendReconnected(isCurrent),
       })
     } else {
       if (call.waitMs) {

@@ -124,6 +124,52 @@ describe('a layer of command nodes', () => {
   })
 })
 
+describe('a window whose connection drops', () => {
+  const ok = (stdout: string) => ({ id: '1', type: 't', ok: true, error: null, timestamp: '', payload: {
+    exit_code: 0, timed_out: false, stdout, stderr: '', output: null, output_error: '', duration_ms: 1,
+  } }) as never
+
+  it('takes its command back once connected again, without running it twice', async () => {
+    vi.useRealTimers()
+    const dag = await layerOf(1)
+    const turn = dag.nextCall(0)
+    if (turn?.kind !== 'command') throw new Error('no command turn')
+    const asked: Array<Record<string, unknown>> = []
+    let reconnects = 0
+    await runCommandCalls(turn.commands, '/ws', {
+      dag, isCurrent: () => true, log: () => {}, sleep: async () => {},
+      reconnected: async () => { reconnects++; return true },
+      send: async (_type, payload) => {
+        asked.push(payload)
+        if (asked.length === 1) throw new Error('connection lost')
+        return ok('taken back')
+      },
+    })
+    expect(reconnects).toBe(1)
+    expect(asked[0]).toMatchObject({ node_id: 'c0', command: 'seg 0' })
+    expect(asked[0].claim).toBeUndefined()
+    expect(asked[1]).toMatchObject({ node_id: 'c0', claim: true })
+    expect(dag.nodeStates.value.c0).toMatchObject({ status: 'done', output: 'taken back' })
+  })
+
+  it('fails the step when the backend has nothing to give back', async () => {
+    vi.useRealTimers()
+    const dag = await layerOf(1)
+    const turn = dag.nextCall(0)
+    if (turn?.kind !== 'command') throw new Error('no command turn')
+    let n = 0
+    await runCommandCalls(turn.commands, '/ws', {
+      dag, isCurrent: () => true, log: () => {}, sleep: async () => {}, reconnected: async () => true,
+      send: async () => {
+        if (n++ === 0) throw new Error('connection lost')
+        return { id: '1', type: 't', ok: false, timestamp: '', payload: null, error: { code: 'NOT_RUNNING', message: 'restarted' } } as never
+      },
+    })
+    expect(dag.nodeStates.value.c0).toMatchObject({ status: 'failed' })
+    expect(dag.nodeStates.value.c0.error).toContain('NOT_RUNNING')
+  })
+})
+
 describe('what a command hands on', () => {
   /** Run "check" → ship (branch pass) / fix (branch default) with this result. */
   async function check(result: Record<string, unknown>) {

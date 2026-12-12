@@ -112,7 +112,10 @@ controls stand in for the ones a pane would have:
   asked for after the run ended is refused. A window sends
   `pipeline.command.cancel` ahead of the abort, so the node states it stores
   in between cannot give a waiting command the time to start; that message
-  only ever ends commands. On macOS and Linux the whole process group is
+  only ever ends commands. A window's connection dropping does not end a
+  command it asked for as a node: the backend holds it by (workspace, run,
+  node) and the window takes the result back with `claim` once reconnected;
+  a claim never starts a command. On macOS and Linux the whole process group is
   killed, also when the line ends by itself, so a child it left in the
   background does not outlive it. Windows has no such group and no job
   object here: the process tree is read and killed while the shell still
