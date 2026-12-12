@@ -4268,6 +4268,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
           class="ws-head ws-head--current"
           :class="{
             'ws-head--viewing': ws.path === workspacePath,
+            'ws-head--open': !ws.collapsed,
             'ws-head--switchable': !detachedWindow && ws.path !== workspacePath,
             'ws-head--drop': wsDragOverPath === ws.path,
           }"
@@ -6932,6 +6933,28 @@ button.icon-btn.muted:hover {
 /* The workspace on screen. The others in this window keep running; their
    headings read as links to switch to. */
 .ws-head--viewing .ws-name { color: var(--accent-bright, var(--text-bright)); }
+/* The project on screen: a brand-tinted row with a short bar inside it and a
+   purple folder. Open, it stands 8px off its first card so the bar and the
+   card's stripe never meet. */
+.ws-head--viewing {
+  position: relative;
+  background: color-mix(in srgb, var(--brand-indigo) 9%, var(--bg-base));
+  border-radius: var(--radius-md);
+}
+.ws-head--viewing.ws-head--open { margin-bottom: 8px; }
+.ws-head--viewing::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--brand-indigo);
+  pointer-events: none;
+}
+.ws-head--viewing .ws-icon { color: var(--brand-indigo); }
+.ws-head--viewing .ws-icon .folder-icon { fill: color-mix(in srgb, var(--brand-indigo) 18%, transparent); }
 /* Where a dragged workspace would land. A line above the row rather than a
    filled background: the heading already uses background for hover, and a drop
    marker that looks like hover says the wrong thing about what is about to
