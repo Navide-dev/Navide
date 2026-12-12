@@ -1402,6 +1402,11 @@ function agentTypeLabel(agentKey: string): string {
   return props.agentSpecs?.find(s => s.agentKey === agentKey)?.label ?? agentKey
 }
 
+/** The CLI's tile on a sidebar row: the Open Agent menu's mark for it. */
+function paneMark(agentKey: string): { text: string; color: string } {
+  return agentMark(agentKey, agentTypeLabel(agentKey) ?? '')
+}
+
 const yoloLocal = computed<boolean>({
   get: () => props.yoloEnabled,
   set: (v) => emit('update:yoloEnabled', v)
@@ -4515,6 +4520,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
             >◦</span>
             <span v-if="p.isCommander" class="manager-inline" :title="$t('label.stage-manager-tooltip')">{{ $t('label.manager-badge') }}</span>
             <span v-if="isEvolveSystemPane(p.id)" class="evolve-pane-tag" data-test="evolve-pane-tag" :title="$t('evolve.panel.system-pane-title')">{{ $t('evolve.panel.system-pane') }}</span>
+            <span v-if="!isRowExpanded(p.id)" class="agent-mark" :style="{ background: paneMark(p.agentKey).color }" aria-hidden="true">{{ paneMark(p.agentKey).text }}</span>
             <span v-if="!isRowExpanded(p.id)" class="agent-line-sub" v-truncate>{{ agentTypeLabel(p.agentKey) }} · {{ p.roleLabel || $t('label.no-role') }}</span>
             <span
               v-if="p.loopActive"
@@ -4537,7 +4543,8 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
               {{ $t('label.docked') }}
             </span>
-            <span class="expand-caret" aria-hidden="true">▶</span>
+            <span v-if="isRowExpanded(p.id)" class="state" :data-state="p.status" :style="statusBadgeStyle(p.status)">{{ paneStatusLabelText(p.status) }}</span>
+            <span class="expand-caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></span>
             <span class="agent-line-actions">
               <button
                 v-if="p.rebuildVisible && !p.isMinimized"
@@ -4549,7 +4556,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
               >
                 <RebuildIcon />
               </button>
-              <button class="icon-btn agent-minimize-btn" :title="$t('pane.terminal.minimize-tooltip')" @click.stop="emit('minimize', p.id)">⊟</button>
+              <button class="icon-btn agent-minimize-btn" :title="$t('pane.terminal.minimize-tooltip')" @click.stop="emit('minimize', p.id)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M9 3v18" /><path d="m16 9-3 3 3 3" /></svg></button>
             </span>
           </div>
           <!-- Which project this pane belongs to, on its own line.
@@ -4575,8 +4582,8 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
           >{{ openedByLabel(p.openedBy) }}</div>
           <template v-if="isRowExpanded(p.id)">
             <div class="agent-role-line">
+              <span class="agent-mark" :style="{ background: paneMark(p.agentKey).color }" aria-hidden="true">{{ paneMark(p.agentKey).text }}</span>
               <span class="agent-role-main" v-truncate>{{ agentTypeLabel(p.agentKey) }}<span v-if="p.roleLabel"> · {{ p.roleLabel }}</span></span>
-              <span class="state" :data-state="p.status" :style="statusBadgeStyle(p.status)">{{ paneStatusLabelText(p.status) }}</span>
             </div>
             <div v-if="!p.isMinimized && p.origin === 'pipeline'" class="stage-line">
               {{ $t('label.pane-origin-stage', { id: p.stageId }) }} · {{ preparationLabel(p.preparationStatus) }} · {{ injectionLabel(p.injectionStatus) }} {{ kickoffLabel(p.kickoffStatus) }}
@@ -4584,7 +4591,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
             <div v-else-if="!p.isMinimized" class="stage-line">
               {{ $t('label.pane-origin-manual') }} · {{ preparationLabel(p.preparationStatus) }} · {{ injectionLabel(p.injectionStatus) }} {{ kickoffLabel(p.kickoffStatus) }}
             </div>
-            <div v-if="!p.isMinimized" class="agent-cmd"><code v-truncate>{{ p.command }}</code></div>
+            <div v-if="!p.isMinimized" class="agent-cmd"><svg class="agent-cmd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-5-6-5" /><path d="M12 19h8" /></svg><code v-truncate>{{ p.command }}</code></div>
             <div v-if="!p.isMinimized && p.sessionId" class="agent-session" :title="$t('label.session-id-tooltip')">
               <span class="agent-session-k">{{ $t('turn-stats.session') }}</span><code v-truncate>{{ p.sessionId }}</code>
             </div>
@@ -6863,7 +6870,7 @@ button.icon-btn.muted:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  opacity: 0.7;
+  color: var(--text-muted);
 }
 .ws-icon svg { display: block; }
 /* Name over path. Both line-heights are set tight — this row repeats down the
@@ -6887,6 +6894,9 @@ button.icon-btn.muted:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   line-height: 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 /* Takes the name's place in the same flex line. `min-width: 0` and an explicit
    border-box are both load-bearing: an input's intrinsic width is ~20 chars,
@@ -6912,8 +6922,8 @@ button.icon-btn.muted:hover {
 .ws-path {
   min-width: 0;
   font-weight: 400;
-  font-size: 9.5px;
-  line-height: 11px;
+  font-size: var(--font-2xs);
+  line-height: 13px;
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -7019,8 +7029,15 @@ button.icon-btn.muted:hover {
   color: var(--status-badge-fg, var(--status-starting-fg));
 }
 .ws-count[data-state='idle'] {
-  background: var(--status-badge-bg, var(--status-idle-muted));
-  color: var(--status-badge-fg, var(--status-idle-fg));
+  background: var(--status-badge-bg, var(--bg-muted));
+  color: var(--status-badge-fg, var(--text-secondary));
+}
+/* The project row's tally is a full pill; the group heading's keeps its chip. */
+.ws-head .ws-count {
+  height: 17px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  font-size: var(--font-2xs);
 }
 .ws-count[data-state='awaiting'] {
   background: var(--status-badge-bg, color-mix(in srgb, var(--warning-fg) 20%, transparent));
@@ -7603,6 +7620,21 @@ button.icon-btn.muted:hover {
   pointer-events: none;
 }
 .ws-head ~ .agent-item.in-group-last::before { bottom: 2px; }
+/* A folded row shares the open card's rhythm. Left padding is left to the
+   indent rules above (lineage rails sit in it), and :where() keeps this below
+   free mode's card frame and every state rule that follows. */
+.agent-item:where(:not(.expanded)) {
+  border-radius: var(--radius-md);
+  padding-top: 6px;
+  padding-right: 12px;
+  padding-bottom: 6px;
+}
+.agent-item:where(:not(.expanded, .agent-item--focus, .agent-item--selected, .drag-over, .agent-item--nest)):hover {
+  background: var(--bg-hover);
+}
+.agent-item:not(.expanded) .agent-line:hover {
+  background: transparent;
+}
 /* Free mode's rows are every project's panes in one flat list, each with a
    second line under its name, so with nothing around them they read as one
    block of text. A 1px frame is the lightest separation that still leaves the
@@ -7631,6 +7663,19 @@ button.icon-btn.muted:hover {
   border-color: var(--attention-muted);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--manager-fg) 15%, transparent) inset;
 }
+/* The open card: a quiet frame with the brand stripe down its left edge. The
+   stripe is a background layer rather than ::before, which the group rail
+   already uses. Pipeline and manager cards keep their own frames above. */
+.agent-item.expanded:where(:not(.pipeline, .manager)) {
+  --agent-card-shadow: 0 1px 3px color-mix(in srgb, var(--shadow-overlay) 27%, transparent);
+  background: var(--brand-gradient-v) left top / 3px 100% no-repeat, var(--bg-elevated);
+  border-color: var(--border-default);
+  border-radius: 10px;
+  box-shadow: var(--agent-card-shadow);
+  padding-top: 10px;
+  padding-right: 12px;
+  padding-bottom: 12px;
+}
 .agent-item--focus {
   background: color-mix(in srgb, var(--accent-focus) 10%, transparent);
   box-shadow: inset 2px 0 0 var(--accent-focus);
@@ -7639,11 +7684,18 @@ button.icon-btn.muted:hover {
   border-color: var(--accent-focus);
   box-shadow: inset 2px 0 0 var(--accent-focus), 0 0 0 1px var(--accent-focus);
 }
+.agent-item.expanded.agent-item--focus:where(:not(.pipeline, .manager)) {
+  border-color: var(--border-default);
+  box-shadow: var(--agent-card-shadow);
+}
 /* Multi-select highlight — softer than focus, mirrors the pane surfaces'
    *--selected styles (accent at reduced strength). */
 .agent-item--selected {
   background: color-mix(in srgb, var(--accent-focus) 16%, transparent);
   box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent-focus) 55%, transparent);
+}
+.agent-item.expanded.agent-item--selected:where(:not(.pipeline, .manager)) {
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent-focus) 55%, transparent), var(--agent-card-shadow);
 }
 /* Every row a batch drag is carrying fades out together, so it is obvious the
    whole selection is moving and not just the grabbed row. */
@@ -7673,6 +7725,9 @@ button.icon-btn.muted:hover {
   font-weight: 700;
   color: var(--accent-focus);
   pointer-events: none;
+}
+.agent-item.expanded.agent-item--nest:where(:not(.pipeline, .manager)) {
+  box-shadow: inset 2px 0 0 var(--accent-focus), var(--agent-card-shadow);
 }
 /* Group header as drop target: the drop makes the dragged pane a root of this
    group. Same ring as a reorder target so it reads as "drop here". */
@@ -7719,7 +7774,7 @@ button.icon-btn.muted:hover {
 }
 .status-dot[data-state='running'] {
   background: var(--status-badge-fg, var(--success-fg));
-  animation: agent-dot-pulse 1.6s ease-in-out infinite;
+  animation: agent-dot-ripple 1.6s ease-out infinite;
 }
 .status-dot[data-state='starting'] {
   background: var(--status-badge-fg, var(--status-starting-fg));
@@ -7733,8 +7788,8 @@ button.icon-btn.muted:hover {
    all happens until the user acts, so it must not read as "quiet, all done". */
 .status-dot[data-state='awaiting'] {
   background: var(--status-badge-fg, var(--warning-fg));
-  box-shadow: 0 0 0 2px
-    color-mix(in srgb, var(--status-badge-fg, var(--warning-fg)) 25%, transparent);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--status-badge-fg, var(--warning-fg)) 18%, transparent);
   animation: agent-dot-pulse 1.2s ease-in-out infinite;
 }
 /* Cold-restore placeholder: nothing spawned yet — a hollow ring, so it never
@@ -7755,13 +7810,33 @@ button.icon-btn.muted:hover {
 @keyframes agent-dot-pulse {
   50% { opacity: 0.35; }
 }
+/* Running sends a ring outward in the dot's own colour. */
+@keyframes agent-dot-ripple {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-badge-fg, var(--success-fg)) 45%, transparent); }
+  70% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--status-badge-fg, var(--success-fg)) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-badge-fg, var(--success-fg)) 0%, transparent); }
+}
 .expand-caret {
   margin-left: auto;
   flex-shrink: 0;
-  font-size: 8px;
+  display: inline-flex;
+  width: 12px;
+  height: 12px;
   color: var(--text-muted);
   transition: transform var(--motion-fast) var(--ease-out);
 }
+.expand-caret svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Open, the status pill takes the free space and the caret follows it. */
+.agent-line .state ~ .expand-caret { margin-left: 0; }
+.agent-line .minimized-tag ~ .state { margin-left: 6px; }
 .agent-item.expanded .expand-caret {
   transform: rotate(90deg);
 }
@@ -7772,7 +7847,7 @@ button.icon-btn.muted:hover {
   .progress .bar::after { animation: none; }
 }
 .agent-line-sub {
-  font-size: var(--font-3xs);
+  font-size: var(--font-2xs);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -7784,6 +7859,22 @@ button.icon-btn.muted:hover {
      expanded card anyway. */
   flex-shrink: 4;
 }
+/* The CLI's tile, the same mark as the Open Agent menu's, at row size. */
+.agent-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-xs);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.agent-line .agent-mark { margin-right: -2px; }
 /* Free mode's "which project is this" line, `parent/name`, under the row.
    Indented to the badge's left edge so the eye reads it as belonging to the
    name above it rather than to the row below. The full path is in its title.
@@ -7812,6 +7903,22 @@ button.icon-btn.muted:hover {
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
+}
+.agent-line-actions .icon-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+}
+.agent-line-actions .icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.agent-line-actions .icon-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
 }
 .agent-line:hover .agent-line-actions,
 .agent-line:focus-within .agent-line-actions,
@@ -7843,15 +7950,24 @@ button.icon-btn.muted:hover {
      measured, with the ▶ and the status dot still inside the line. */
   flex-shrink: 0;
   max-width: 62%;
+  background: transparent;
+  padding: 0;
+  font-size: var(--font-xs);
+  color: var(--text-primary);
+}
+/* On the open card the name gives way first, so the status pill beside it and
+   the controls after it always stay on the row. */
+.agent-item.expanded .agent-line .badge {
+  flex-shrink: 1;
+  font-size: 13px;
 }
 .agent-role-line {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
-  font-size: var(--font-2xs);
+  font-size: var(--font-xs);
   color: var(--text-secondary);
-  margin: 4px 0 5px;
+  margin: 6px 0 2px;
 }
 /* The agent's own name is the one thing worth reading at a glance; the rest of
    the card is deliberately quieter so the eye lands here first. */
@@ -7866,17 +7982,29 @@ button.icon-btn.muted:hover {
 /* Actions read as one quiet pair: Remove only fills in on hover, so a card at
    rest is not dominated by a red block. */
 .agent-item.expanded > .row.tight {
-  margin-top: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
 }
 .agent-item.expanded > .row.tight button {
-  font-size: var(--font-2xs);
-  padding: 4px 10px;
-  border-radius: var(--radius-xs);
+  height: 26px;
+  white-space: nowrap;
+  font-size: var(--font-xs);
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+.agent-item.expanded > .row.tight button:disabled {
+  background: var(--bg-subtle);
+  color: var(--text-disabled);
 }
 .agent-item.expanded > .row.tight button.danger {
+  margin-left: auto;
   background: transparent;
   color: var(--danger-fg);
-  border: 1px solid color-mix(in srgb, var(--danger-fg) 40%, transparent);
+  border: 1px solid var(--danger-muted);
 }
 .agent-item.expanded > .row.tight button.danger:hover {
   background: var(--danger-emphasis);
@@ -7906,13 +8034,28 @@ button.icon-btn.muted:hover {
 }
 .agent-minimize-btn:hover {
   color: var(--text-primary);
-  background: var(--bg-muted);
+  background: var(--bg-hover);
+}
+.agent-minimize-btn svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .agent-minimize-btn:focus-visible,
 .agent-close-btn:focus-visible,
 .agent-rebuild-btn:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 2px var(--accent-focus);
+}
+/* One focus ring across the card and the project row, the same as the pane's. */
+.agent-item button:focus-visible,
+.agent-line:focus-visible,
+.ws-head button:focus-visible {
+  outline: var(--focus-ring-brand);
+  outline-offset: 2px;
+  box-shadow: none;
 }
 .agent-rebuild-btn {
   flex: 0 0 auto;
@@ -7931,7 +8074,7 @@ button.icon-btn.muted:hover {
 }
 .agent-rebuild-btn:hover:not(:disabled) {
   color: var(--accent-fg);
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 .agent-rebuild-btn:disabled {
   opacity: 0.4;
@@ -7943,7 +8086,7 @@ button.icon-btn.muted:hover {
 }
 .stage-line {
   color: var(--text-muted);
-  font-size: var(--font-3xs);
+  font-size: var(--font-2xs);
   margin-bottom: 6px;
 }
 .pipe-tag {
@@ -8054,11 +8197,15 @@ button.icon-btn.muted:hover {
 .state {
   margin-left: auto;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  box-sizing: border-box;
   white-space: nowrap;
-  font-size: var(--font-3xs);
+  font-size: var(--font-2xs);
   text-transform: uppercase;
-  padding: 2px 6px;
-  border-radius: 999px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
   background: var(--status-badge-bg, var(--bg-muted));
   color: var(--status-badge-fg, var(--text-secondary));
 }
@@ -8118,27 +8265,62 @@ button.icon-btn.muted:hover {
 }
 .agent-session-k {
   flex: none;
-  font-size: 9px;
+  font-size: var(--font-2xs);
   letter-spacing: 0.4px;
   text-transform: uppercase;
   color: var(--text-muted);
 }
 /* Command and session id are both machine strings: same chip, one line each,
    truncated rather than wrapped. The full value is in the row's title. */
+/* Command over session id, one quiet panel: no gap between the two halves. */
+.agent-item.expanded > .agent-cmd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  margin-bottom: 0;
+  padding: 6px 8px 2px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+.agent-item.expanded > .agent-session {
+  margin-top: 0;
+  margin-bottom: 0;
+  padding: 2px 8px 6px 26px;
+  background: var(--bg-subtle);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+.agent-item.expanded > .agent-cmd:not(:has(+ .agent-session)) {
+  padding-bottom: 6px;
+  border-radius: var(--radius-md);
+}
+.agent-cmd-icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .agent-item.expanded > .agent-cmd code,
 .agent-item.expanded > .agent-session code {
   display: block;
   flex: 1;
   min-width: 0;
-  background: var(--bg-muted);
-  border-radius: var(--radius-xs);
-  padding: 3px 6px;
-  font-size: var(--font-3xs);
+  background: transparent;
+  border-radius: 0;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-2xs);
+  line-height: 1.4;
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.agent-item.expanded > .agent-session code { color: var(--text-muted); }
 .err {
   color: var(--danger-fg);
   font-size: var(--font-3xs);

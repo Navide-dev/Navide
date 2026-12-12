@@ -1892,6 +1892,7 @@ onMounted(() => {
     <button
       v-if="showContinueButton"
       class="continue-btn"
+      :class="{ 'continue-btn--rich': richMode && richSupported }"
       type="button"
       :title="$t('pane.terminal.continue-tooltip')"
       @click.stop="emit('continue-resume')"
@@ -2921,6 +2922,17 @@ onMounted(() => {
 .continue-btn:hover {
   background: var(--accent-subtle);
   border-color: var(--accent-focus);
+}
+/* Formatted view: inside the input box, at the right end of the model chip's
+   row (RichOutputView's .rich-meta: a 22px chip over 20px of padding). The box
+   is 880px wide at most, centred, with 24px of gutter on each side. */
+.continue-btn--rich {
+  right: calc(max(24px, (100% - 880px) / 2) + 10px);
+  bottom: 20px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
 }
 /* Sits over the top of the terminal area rather than covering it: the
    scrollback stays readable and selectable while the backend is away. */
