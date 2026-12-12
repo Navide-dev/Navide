@@ -537,6 +537,24 @@ async def test_a_rebuilt_child_is_followed_not_released(env: Env) -> None:
     assert {b.pane_id for b in env.store.bindings()} == {"pane-1", "pane-2n"}
 
 
+async def test_a_rebuilt_child_is_not_announced_again(env: Env) -> None:
+    # No threads: the child rides the parent chat, so no binding follows it across the rebuild.
+    env.tg.capabilities = NO_THREADS
+    panes = _use_directory(env, [_pane("pane-1", "main"), _pane("pane-2", "tester", "pane-1")])
+    await env.m.mirror.sync_lineage()
+    await _until(lambda: "🤖 main 開了子分格「tester」" in env.tg.texts())
+    # An account switch rebuilds the child: new id, the old one is an alias of it.
+    panes[1] = _pane("pane-2n", "tester", "pane-1")
+    env.fake.aliases["pane-2"] = "pane-2n"
+    await env.m.mirror.sync_lineage()
+    await asyncio.sleep(0.1)
+    assert env.tg.texts().count("🤖 main 開了子分格「tester」") == 1
+    # A child that is really new is still announced.
+    panes.append(_pane("pane-3", "reviewer", "pane-1"))
+    await env.m.mirror.sync_lineage()
+    await _until(lambda: "🤖 main 開了子分格「reviewer」" in env.tg.texts())
+
+
 async def test_unbinding_the_parent_releases_its_auto_topics(env: Env) -> None:
     _topics(env)
     _use_directory(env, [_pane("pane-1", "main"), _pane("pane-2", "tester", "pane-1")])

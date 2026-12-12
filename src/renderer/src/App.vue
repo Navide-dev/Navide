@@ -418,7 +418,7 @@ import {
 } from './lib/welcomeTour'
 import { accountUsageFor, formatRemaining, hasHeadlineHeadroom, initUsage, isExhausted, readingIsCurrent, refreshUsage, remainingPercent, remainingTier, usageFor } from './composables/useUsage'
 import { judgeReading, quotaSemanticsFor } from './lib/quotaFailover'
-import { leaveLimitMenuAndResume, paneParkedOnLimitMenu, quotaHoldsMessages, screenShowsLimitMenu } from './lib/claudeLimitMenu'
+import { leaveLimitMenuAndResume, paneParkedOnLimitMenu, quotaHoldsMessages, screenShowsLimitMenu, typeContinueWhenReady, type LimitMenuOutcome } from './lib/claudeLimitMenu'
 import { QUOTA_RESET_RESUME_SETTING_KEY, quotaResetAlreadyResumed, shouldResumeAfterQuotaReset, type QuotaResetResumed } from './lib/quotaResetResume'
 import { deadBeforeSwitch, markSwitchChecked, noteSwitchStart, PANE_CHECK_DELAY_MS, PANE_RECHECK_MS, paneProblems, remediesFor, unrecoveredLines, type PaneCheckInput, type PaneProblem, type PaneRemedy, type SwitchSnapshot } from './lib/paneRecoveryCheck'
 import {
@@ -540,7 +540,8 @@ import {
   type QuotaTarget,
   type QuotaTargetInput,
 } from './lib/accountFollowSwitch'
-import { restartPaneForAccountSwitch, switchMovesPane, waitForSwitchRestartSlot } from './lib/accountSwitchRestart'
+import { createSwitchRestartCoalescer, orderSwitchRestarts, restartPaneForAccountSwitch, screenShowsLimit, switchMovesPane, waitForSwitchRestartSlot, type SwitchRestartRequest } from './lib/accountSwitchRestart'
+import { createPaneContinueRegistry } from './lib/paneContinueRegistry'
 import { markSwitchInterrupted } from './composables/useSwitchInterrupted'
 import { markAccountCopied } from './composables/useAccountCopied'
 import {
@@ -7364,6 +7365,14 @@ function paneQuotaReading(pane: ActivePane) {
   return accountUsageFor(pane.agentKey, pane.profileId)
 }
 
+/** The reading the limit detector judges a pane by: its own account's, once
+ *  the pane's account is recorded — the active account may be another one
+ *  with quota left. Unrecorded: the detector's own default. */
+function paneOwnReading(pane: ActivePane): { reading: ReturnType<typeof accountUsageFor> } | undefined {
+  if (pane.profileId === undefined || pane.profileId === '') return undefined
+  return { reading: paneQuotaReading(pane) }
+}
+
 function setLoopEstimate(pane: ActivePane): void {
   const estimate = loopEstimate(paneQuotaReading(pane), Date.now())
   pane.loopEstimateResetAt = estimate.at
@@ -7418,7 +7427,7 @@ function checkPaneUsageLimit(
   // Provider readings carry no account/epoch proof. Only the backend's ready
   // incident can release a failover hold after validating that attribution.
   const tail = unseenTail(buf, bytes, watcher.limitBaseline, PANE_HEALTH_TAIL_CHARS)
-  const hit = detectUsageLimit(pane.agentKey, tail, now)
+  const hit = detectUsageLimit(pane.agentKey, tail, now, paneOwnReading(pane))
   if (hit === QUOTA_READING_VETO) {
     // Judged, so consume it: an overruled sentence left unconsumed is re-judged
     // every poll, and a later change of state promotes minutes-old prose to a
@@ -8095,11 +8104,11 @@ const continueInFlight = new Set<string>()
 /** After a hot account switch: leave Claude's "You've hit your limit" menu if
  *  the pane is parked on it, then (when wanted) type the continue text so the
  *  original task carries on under the new account. */
-async function leaveLimitMenuAfterSwitch(paneId: string, resume: boolean): Promise<void> {
+async function leaveLimitMenuAfterSwitch(paneId: string, resume: boolean): Promise<LimitMenuOutcome | undefined> {
   const pane = panes.value.find((p) => p.id === paneId)
   const ref = paneRefs[paneId]
-  if (!pane?.realized || pane.agentKey !== 'claude' || pane.isLogin || !ref?.sessionId) return
-  if (continueInFlight.has(paneId)) return
+  if (!pane?.realized || pane.agentKey !== 'claude' || pane.isLogin || !ref?.sessionId) return undefined
+  if (continueInFlight.has(paneId)) return undefined
   continueInFlight.add(paneId)
   try {
     const screen = (): string => (ref.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? ''
@@ -8107,23 +8116,30 @@ async function leaveLimitMenuAfterSwitch(paneId: string, resume: boolean): Promi
       read: screen,
       write: (data) => { void backend.send('terminal.input', { terminal_session_id: ref.sessionId as string, data }) },
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      // Tried again while the pane is not ready or the typing did not take,
+      // within typeContinueWhenReady's bound.
       resume: resume
-        ? async () => {
+        ? () => typeContinueWhenReady({
           // Same gate every other unsolicited injection passes.
-          if (messagingHoldKey(paneId) !== null) return false
-          await acquireInjectionSlot()
-          try {
-            return await injectPane(paneId, settingsGet(LOOP_RESUME_SETTING_KEY, DEFAULT_LOOP_RESUME), 'failover-continue', true)
-          } finally {
-            releaseInjectionSlot()
-          }
-        }
+          ready: () => messagingHoldKey(paneId) === null,
+          send: async () => {
+            await acquireInjectionSlot()
+            try {
+              return await injectPane(paneId, settingsGet(LOOP_RESUME_SETTING_KEY, DEFAULT_LOOP_RESUME), 'failover-continue', true)
+            } finally {
+              releaseInjectionSlot()
+            }
+          },
+          sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+          now: Date.now,
+        })
         : undefined,
     })
     if (outcome === 'menu-stuck' || outcome === 'resume-failed') {
       console.warn(`[failover-continue] pane ${paneId}: ${outcome}`)
       pane.resumeContinueAvailable = true
     }
+    return outcome
   } finally {
     continueInFlight.delete(paneId)
   }
@@ -11829,6 +11845,8 @@ interface PaneRescueResult {
   suggestClose: boolean
   /** Missed messages handed to the pane after it came back. */
   missedSent: number
+  /** Leaving the limit menu: whether the continue text went in. */
+  continued?: boolean
   reason?: string
 }
 /** Failed messages older than this are history, not something a rescue hands on. */
@@ -12021,7 +12039,7 @@ async function rescuePane(paneId: string, trigger: 'manual' | 'auto' | 'agent', 
         if (resumed.ok) current = resumed.paneId
         else result.reason = resumed.reason
       } else if (remedy === 'leave-menu') {
-        await leaveLimitMenuAfterSwitch(current, true)
+        result.continued = (await leaveLimitMenuAfterSwitch(current, true)) === 'resumed'
       } else if (remedy === 'skip-update') {
         ok = (await paneClearUpdatePrompt(current)) !== 'blocked'
       } else if (remedy === 'accept-trust') {
@@ -12075,6 +12093,7 @@ function recordPaneRescue(pane: ActivePane, result: PaneRescueResult, trigger: '
     needs_user: result.needsUser,
     suggest_close: result.suggestClose,
     missed_sent: result.missedSent,
+    continued: result.continued ?? null,
     ok: result.ok,
     reason: result.reason ?? null,
   })
@@ -12476,12 +12495,55 @@ const switchRestartSlotDeps = { settling: switchRestartsSettling, now: Date.now,
 function trackSwitchRestart<O extends { onReplaced: (newPaneId: string) => void }>(
   rebuild: (paneId: string, opts: O) => Promise<string | undefined>,
 ): (paneId: string, opts: O) => Promise<string | undefined> {
-  return (paneId, opts) => rebuild(paneId, {
-    ...opts,
-    onReplaced: (newPaneId: string) => {
-      switchRestartedAt.set(newPaneId, Date.now())
-      opts.onReplaced(newPaneId)
-    },
+  return (paneId, opts) => {
+    const startedAt = Date.now()
+    return rebuild(paneId, {
+      ...opts,
+      onReplaced: (newPaneId: string) => {
+        switchRestartedAt.set(newPaneId, Date.now())
+        switchRestartStartedAt.set(newPaneId, startedAt)
+        opts.onReplaced(newPaneId)
+      },
+    })
+  }
+}
+
+/** When each switch restart began, by the replacement's id: a restart begun
+ *  after a switch arrived already runs on that switch's account. */
+const switchRestartStartedAt = new Map<string, number>()
+
+/** Switches in quick succession restart each pane once, onto the last
+ *  account chosen (createSwitchRestartCoalescer). */
+const switchRestartCoalescer = createSwitchRestartCoalescer((agentKey, req) => switchRestartRound(agentKey, req))
+
+/** The pane's screen shows it stopped at its usage limit: the limit menu, or
+ *  the limit sentence just above its prompt, judged by its own account. */
+function paneLimitOnScreen(pane: ActivePane): boolean {
+  return screenShowsLimit(paneVisibleScreen(pane.id), (tail) => {
+    const hit = detectUsageLimit(pane.agentKey, tail, Date.now(), paneOwnReading(pane))
+    return hit !== null && hit !== QUOTA_READING_VETO
+  })
+}
+
+/** One coalesced restart round. A pane counts as stopped at its limit by the
+ *  flag the switch read, a continue it is still owed from an earlier switch,
+ *  or its screen — the flag alone was cleared by that earlier switch. Panes
+ *  the limit stopped go first, then those a chat is bound to. */
+function switchRestartRound(agentKey: string, req: SwitchRestartRequest): Promise<void> {
+  const limitedAtSwitch = new Map(req.limited)
+  for (const p of panes.value) {
+    if (p.agentKey !== agentKey || limitedAtSwitch.has(p.id)) continue
+    if (paneContinues.has(p.id) || paneLimitOnScreen(p)) {
+      limitedAtSwitch.set(p.id, carriedLimitDismissals.get(p.id) ?? p.usageLimitUntil ?? null)
+    }
+  }
+  return restartAgentPanes(agentKey, {
+    limitedAtSwitch,
+    skip: (paneId) => (switchRestartStartedAt.get(paneId) ?? -Infinity) >= req.since,
+    order: (batch) => orderSwitchRestarts(batch, {
+      atLimit: (p) => limitedAtSwitch.has(p.id) || p.usageLimitAt != null,
+      chatBound: (p) => useChannels(backend).bindingFor(p.id) !== null,
+    }),
   })
 }
 
@@ -12492,13 +12554,23 @@ function trackSwitchRestart<O extends { onReplaced: (newPaneId: string) => void 
  *  one summary toast. */
 async function restartAgentPanes(
   agentKey: string,
-  opts?: { limitedAtSwitch?: ReadonlyMap<string, number | null> },
+  opts?: {
+    limitedAtSwitch?: ReadonlyMap<string, number | null>
+    /** A switch's broadcast: run through the coalescer (switchRestartRound). */
+    coalesce?: boolean
+    /** A pane whose restart already landed it on the newest account. */
+    skip?: (paneId: string) => boolean
+    /** The order panes restart in. */
+    order?: (batch: ActivePane[]) => ActivePane[]
+  },
 ): Promise<void> {
+  if (opts?.coalesce) return switchRestartCoalescer.request(agentKey, opts.limitedAtSwitch ?? new Map())
   // Rebuild replaces pane ids — capture the batch up front.
   let batch = panes.value.filter((p) => {
     const paneRef = paneRefs[p.id]
     const status = (paneRef?.displayStatus ?? paneRef?.status) as string | undefined
-    return paneNeedsAccountRestart(p, agentKey, status) && switchMovesPane(p.id, agentKey, (id) => accountFollow.has(id))
+    return paneNeedsAccountRestart(p, agentKey, status) && switchMovesPane(p.id, agentKey, (id) => accountFollow.has(id)) &&
+      !opts?.skip?.(p.id)
   })
   // A pane the usage limit stopped is told to carry on once it is back, and
   // its old banner is not taken for the new account running out — whether it
@@ -12541,6 +12613,7 @@ async function restartAgentPanes(
   }
   for (const p of batch.filter((pane) => accountSwitchBusy(pane.id) && !limitDeps.atLimit(pane.id))) deferRestart(p.id)
   batch = batch.filter((pane) => !accountSwitchBusy(pane.id) || limitDeps.atLimit(pane.id))
+  if (opts?.order) batch = opts.order(batch)
   const ids = batch.map((p) => p.id)
   // Diagnostics: one line per selected pane, so a partial-restart toast can be
   // traced back to which panes were eligible and what state they were in.
@@ -14120,41 +14193,43 @@ function announceResumedFromLimit(agentKey: string, paneId: string, previousPane
   })
 }
 
+/** Continues owed to panes the usage limit stopped, by the pane's current id:
+ *  a rebuild before the pane came back hands what it is owed to its
+ *  replacement (rekeyLineage) instead of dropping it. */
+const paneContinues = createPaneContinueRegistry()
+const paneContinueTimer: { id: number | null } = { id: null }
+
 /** Once the restarted CLI is free at its prompt and no limit is lit, type
  *  `text` into it (once); past the timeout fall back to the Continue button. */
 function armPaneContinue(paneId: string, text: string): void {
-  const armedAt = Date.now()
-  let sending = false
-  const timer = window.setInterval(() => {
-    const pane = panes.value.find((p) => p.id === paneId)
-    if (!pane) {
-      clearInterval(timer)
+  paneContinues.arm(paneId, text, Date.now())
+  if (paneContinueTimer.id !== null) return
+  paneContinueTimer.id = window.setInterval(() => {
+    if (paneContinues.size() === 0) {
+      clearInterval(paneContinueTimer.id as number)
+      paneContinueTimer.id = null
       return
     }
-    if (sending) return
-    const status = paneRefs[paneId]?.displayStatus as string | undefined
-    const step = loopFailoverResumeStep({
-      armedAt,
-      now: Date.now(),
-      limitLit: pane.usageLimitAt != null,
-      promptFree: status === 'idle' && messagingHoldKey(paneId) === null,
+    void paneContinues.tick(Date.now(), {
+      exists: (id) => panes.value.some((p) => p.id === id),
+      limitLit: (id) => panes.value.find((p) => p.id === id)?.usageLimitAt != null,
+      promptFree: (id) => (paneRefs[id]?.displayStatus as string | undefined) === 'idle' && messagingHoldKey(id) === null,
+      send: async (id, text) => {
+        await acquireInjectionSlot()
+        try {
+          const ok = await injectPane(id, text, 'failover-continue', true)
+          const pane = panes.value.find((p) => p.id === id)
+          if (pane) pane.resumeContinueAvailable = !ok
+          return ok
+        } finally {
+          releaseInjectionSlot()
+        }
+      },
+      giveUp: (id) => {
+        const pane = panes.value.find((p) => p.id === id)
+        if (pane) pane.resumeContinueAvailable = true
+      },
     })
-    if (step === 'wait') return
-    clearInterval(timer)
-    if (step === 'give-up') {
-      pane.resumeContinueAvailable = true
-      return
-    }
-    sending = true
-    void (async () => {
-      await acquireInjectionSlot()
-      try {
-        const ok = await injectPane(paneId, text, 'failover-continue', true)
-        pane.resumeContinueAvailable = !ok
-      } finally {
-        releaseInjectionSlot()
-      }
-    })()
   }, LOOP_LIMIT_POLL_MS)
 }
 
@@ -17108,6 +17183,8 @@ function rekeyLineage(oldId: string, newId: string): void {
   runSlots.rekey(oldId, newId)
   // The follow-the-default-account flag rides the same id hand-offs.
   accountFollow.rekey(oldId, newId)
+  // So does a continue still owed to a pane the usage limit stopped.
+  paneContinues.rekey(oldId, newId, Date.now())
   rekeyChildren(panes.value, (p) => p.id, oldId, newId)
   // Who opened a pane names the same kind of id, so it follows the same hand-off.
   for (const p of panes.value) {
@@ -17644,6 +17721,17 @@ watch(
  *  Full cold loads create placeholders; explicit activation realizes and
  *  resumes (or fresh-spawns) one record at a time. Detached/group reattachments
  *  remain eager so their live PTYs reconnect immediately. */
+/** A saved pane record whose pane a rebuild is replacing (its id or session
+ *  is locked by the rebuild), or whose id a live pane already carries as a
+ *  former one. A project.peek in the gap before the backend renames the
+ *  record still lists the old id; a placeholder for it would be a leftover
+ *  copy ("<name>-2") beside the replacement. */
+function restoreRecordSuperseded(saved: { pane_id: string; session_id?: string }): boolean {
+  const sessionId = (saved.session_id ?? '').trim()
+  if (rebuildingPanes.has(saved.pane_id) || (sessionId !== '' && rebuildingPanes.has(sessionId))) return true
+  return panes.value.some((p) => p.formerPaneIds?.includes(saved.pane_id) === true)
+}
+
 async function restoreWorkspacePanes(payload: ProjectPayload, workspacePath: string, onlyGroupId?: string, isStale?: () => boolean, onlyHeld?: ReadonlySet<string>): Promise<ColdRestoreBatch | null> {
   // Don't restore the workspace the run is in — its panes are already alive.
   //
@@ -17874,6 +17962,8 @@ async function restoreWorkspacePanes(payload: ProjectPayload, workspacePath: str
       // existing placeholder. An activation may already be awaiting a decision
       // or probe, and its deferred metadata is its identity/race guard.
       if (existing) continue
+      // A record a rebuild is moving to a new id is not a pane to bring back.
+      if (restoreRecordSuperseded(saved)) continue
       const spec = agentSpecs.find((s) => s.agentKey === saved.agent)
       const rawSessionId = (saved.session_id ?? '').trim()
       const sessionId = normalizeResumeSessionId(saved.agent, rawSessionId)
@@ -22957,7 +23047,7 @@ backend.on('cli_profiles.changed', (raw) => {
   }
   const restartKey = forcedRestartAgentKey(ev)
   if (restartKey) {
-    void restartAgentPanes(restartKey, { limitedAtSwitch })
+    void restartAgentPanes(restartKey, { limitedAtSwitch, coalesce: true })
     schedulePaneRecoveryCheck('switch', { agentKey: restartKey })
     return
   }

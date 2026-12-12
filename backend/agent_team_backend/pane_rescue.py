@@ -46,6 +46,10 @@ def _clean(entry: dict[str, Any]) -> dict[str, Any]:
     row["suggest_close"] = bool(entry.get("suggest_close"))
     row["ok"] = bool(entry.get("ok"))
     row["missed_sent"] = max(0, int(entry.get("missed_sent") or 0))
+    # Leaving the limit menu: whether the continue text went in. None when no
+    # continue was tried, so a record never claims one either way.
+    continued = entry.get("continued")
+    row["continued"] = None if continued is None else bool(continued)
     return row
 
 
