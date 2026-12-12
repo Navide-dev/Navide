@@ -761,6 +761,38 @@ describe('attach and lifecycle', () => {
     expect(registry.create('navide.browser', { space: 'again' }, 'user').viewId).toEqual(expect.any(String))
   })
 
+  it('closes a view that was never attached when its attach is denied for want of a host', async () => {
+    const { registry, views, changes } = setup()
+    const { viewId } = registry.create('navide.browser', { space: 'a' }, 'user')
+    await nextTick()
+    changes.length = 0
+    const denied = (): never => { throw new WebViewError('CAPABILITY_DENIED', { message: 'no host' }) }
+    expect(errorOf(() => registry.attach('navide.browser', viewId, { x: 0, y: 0, width: 10, height: 10 }, denied)).code)
+      .toBe('CAPABILITY_DENIED')
+    expect(views[0].webContents.closed).toBe(1)
+    expect(registry.list('navide.browser')).toEqual([])
+    await nextTick()
+    expect(changes).toEqual([{ pluginId: 'navide.browser', views: [] }])
+  })
+
+  it('keeps a view that was attached before when its attach is denied, so it can move between views', () => {
+    const { registry, views } = setup()
+    const surface = host()
+    const { viewId } = registry.create('navide.browser', { space: 'a' }, 'user')
+    const rect = { x: 0, y: 0, width: 10, height: 10 }
+    registry.attach('navide.browser', viewId, rect, surface)
+    const denied = (): never => { throw new WebViewError('CAPABILITY_DENIED', { message: 'no host' }) }
+    // Still attached to its window view.
+    expect(errorOf(() => registry.attach('navide.browser', viewId, rect, denied)).code).toBe('CAPABILITY_DENIED')
+    expect(surface.children).toEqual([views[0]])
+    // Its window closed, so it runs on no window, yet it was attached once.
+    registry.hostClosed('host-1')
+    expect(errorOf(() => registry.attach('navide.browser', viewId, rect, denied)).code).toBe('CAPABILITY_DENIED')
+    expect(views[0].webContents.closed).toBe(0)
+    registry.attach('navide.browser', viewId, rect, () => host('host-2'))
+    expect(registry.list('navide.browser')[0].attached).toBe(true)
+  })
+
   it('keeps views running when their window closes and destroys them with the plugin', () => {
     const { registry, views } = setup()
     const surface = host()

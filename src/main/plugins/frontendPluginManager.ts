@@ -7976,7 +7976,7 @@ export class FrontendPluginManager {
           ...(typeof args.url === 'string' ? { url: args.url } : {}),
         }, 'user')
       case 'web.attach':
-        registry.attach(pluginId, viewId, args.rect as WebViewRect, this.webHostSurface(plugin))
+        registry.attach(pluginId, viewId, args.rect as WebViewRect, () => this.webHostSurface(plugin))
         return { ok: true }
       case 'web.detach':
         registry.detach(pluginId, viewId)
@@ -8023,7 +8023,7 @@ export class FrontendPluginManager {
   private webHostSurface(plugin: RunningPlugin): WebHostSurface {
     const native = plugin.view.nativeView
     if (plugin.carrier === 'frame' || !native) {
-      throw new WebViewError('CAPABILITY_DENIED', { message: 'this view cannot host a web view' })
+      throw new WebViewError('CAPABILITY_DENIED', { message: 'only a window view can host a web view; open one with ui.openPluginWindow' })
     }
     const hostWindow = plugin.hostWindow
     return {
