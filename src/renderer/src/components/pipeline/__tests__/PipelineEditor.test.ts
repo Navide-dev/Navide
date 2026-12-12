@@ -816,6 +816,14 @@ describe('PipelineInspector', () => {
     expect(w.get('[data-field="command-changed"]').text()).toContain('qc.py')
   })
 
+  it('offers the approval while it could not be read', async () => {
+    const node: GraphNode = { id: 'unread', kind: 'command', label: 'U', position: { x: 0, y: 0 }, command: { command: 'never read here' } }
+    const g = seedGraph()
+    g.nodes.push(node)
+    const w = mountInspector(node, { graph: g })
+    expect(w.find('[data-action="approve-command"]').exists()).toBe(true)
+  })
+
   it('approves every unapproved command of the pipeline from one button', async () => {
     const nodes: GraphNode[] = ['a', 'b', 'c'].map((id) => ({ id, kind: 'command', label: id, position: { x: 0, y: 0 }, command: { command: `run ${id}` } }))
     const g = seedGraph()

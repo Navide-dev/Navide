@@ -89,6 +89,11 @@ export async function refreshCommandApprovals(send: Send, nodes: readonly GraphN
 export async function approveCommand(send: Send, command: string, cwd: string): Promise<string> {
   const key = keyOf(command, cwd)
   const workspacePath = workspace.value
+  // Not read yet (or the read failed): read it now, so what is confirmed is
+  // the folder and files it would run with.
+  if (!known.has(key)) {
+    await refreshCommandApprovals(send, [{ id: '', kind: 'command', position: { x: 0, y: 0 }, command: { command, cwd } }], workspacePath)
+  }
   const folder = known.get(key)?.folder ?? ''
   const files = known.get(key)?.files ?? {}
   // Without a folder there is nothing to confirm: the backend says why.

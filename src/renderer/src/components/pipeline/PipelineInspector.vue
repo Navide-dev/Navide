@@ -566,7 +566,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
           <p v-if="commandLocked" class="pi-help" data-field="command-files">{{ t('pipelineEditor.inspector.command-locked', { files: commandLocked }) }}</p>
           <p v-if="commandScriptsChanged" class="pi-help" role="alert" data-field="command-changed">{{ t('pipelineEditor.inspector.command-script-changed', { files: commandScriptsChanged }) }}</p>
           <div class="pi-row">
-            <button v-if="commandIsApproved === false" type="button" class="pi-btn pi-btn--primary" data-action="approve-command" @click="approveSelectedCommand">{{ t('pipelineEditor.inspector.command-approve') }}</button>
+            <button v-if="commandIsApproved !== true" type="button" class="pi-btn pi-btn--primary" data-action="approve-command" @click="approveSelectedCommand">{{ t('pipelineEditor.inspector.command-approve') }}</button>
             <button v-if="unapprovedCommands.length > 1 || (unapprovedCommands.length === 1 && unapprovedCommands[0].id !== n.id)" type="button" class="pi-btn" data-action="approve-all-commands" @click="approveAll">{{ t('pipelineEditor.inspector.command-approve-all', { n: unapprovedCommands.length }) }}</button>
             <span class="pi-help" data-field="command-length">{{ t('pipelineEditor.inspector.command-length', { n: [...(n.command?.command ?? '')].length }) }}</span>
           </div>

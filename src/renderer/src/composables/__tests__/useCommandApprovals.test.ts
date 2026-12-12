@@ -69,6 +69,16 @@ describe('command approvals', () => {
     expect(commandChanged(qc)).toEqual([])
   })
 
+  it('reads a line it does not know before approving it, so it confirms the folder it runs in', async () => {
+    const { send, sent } = backend()
+    const trustConfirm = vi.fn(async (..._a: unknown[]) => ({ nonce: 'n', expires: '1', mac: 'm' }))
+    vi.stubGlobal('window', { agentTeam: { trustConfirm } })
+    await refreshCommandApprovals(send, [], '/ws')
+    expect(await approveCommand(send, 'not read yet', '')).toBe('')
+    expect(sent.map((s) => s.type)).toEqual(['pipeline.command.approvals', 'pipeline.command.approve'])
+    expect(trustConfirm).toHaveBeenCalledWith('pipeline.command.approve', '', '{"command":"not read yet","cwd":"/ws","files":{}}')
+  })
+
   it('approves every unapproved command of a pipeline in one go', async () => {
     const { send, sent } = backend({ '/ws': ['ls'] })
     const trustConfirm = vi.fn(async (..._a: unknown[]) => ({ nonce: 'n', expires: '1', mac: 'm' }))
