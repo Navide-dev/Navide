@@ -20,6 +20,7 @@ instruction is then simply confirmed the ordinary way.
 
 from __future__ import annotations
 
+import re
 import secrets
 import threading
 import time
@@ -135,11 +136,60 @@ def issue_local(pane_id: str, text: str) -> str:
     return rid
 
 
+_ESCAPE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
+#: pane id -> what the user has typed there since their last Enter.
+_typed: dict[str, str] = {}
+_TYPED_MAX = 8000
+
+
+def note_typed(pane_id: str, data: str) -> list[str]:
+    """Feed keyboard input the user sent to ``pane_id`` from the window.
+
+    Each Enter submits the line typed so far: a receipt is issued for it (see
+    :func:`issue_local`). Escape sequences are dropped and backspace applied,
+    so the receipt holds roughly the line the user saw. An Enter that follows
+    ESC (Shift/Alt+Enter in most CLIs) is a newline inside the line, not a
+    submit. Returns the receipt ids issued.
+    """
+    if not pane_id or not data:
+        return []
+    issued: list[str] = []
+    buf = _typed.get(pane_id, "")
+    i = 0
+    while i < len(data):
+        ch = data[i]
+        if ch == "\x1b" and i + 1 < len(data) and data[i + 1] in "\r\n":
+            buf += "\n"
+            i += 2
+            continue
+        if ch == "\x1b":
+            m = _ESCAPE.match(data, i)
+            i = m.end() if m else i + 1
+            continue
+        if ch in "\r\n":
+            line = buf.strip()
+            buf = ""
+            if line:
+                issued.append(issue_local(pane_id, line))
+        elif ch in "\x7f\b":
+            buf = buf[:-1]
+        elif ch == "\x15":  # Ctrl-U: kill line
+            buf = ""
+        elif ch == "\x03":  # Ctrl-C
+            buf = ""
+        elif ch >= " " or ch == "\t":
+            buf += ch
+        i += 1
+    _typed[pane_id] = buf[-_TYPED_MAX:]
+    return issued
+
+
 def forget_local(pane_id: str) -> None:
     """Something other than the user was put into ``pane_id``: the agent's
     next turn may be acting on that, so "local" no longer vouches for it."""
     with _lock:
         _local_latest.pop(pane_id, None)
+    _typed.pop(pane_id, None)
 
 
 def _resolve_local(caller_pane_id: str) -> str:
@@ -205,3 +255,4 @@ def _reset_for_test() -> None:
     with _lock:
         _receipts.clear()
         _local_latest.clear()
+    _typed.clear()

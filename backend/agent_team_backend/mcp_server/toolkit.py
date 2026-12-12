@@ -18,11 +18,13 @@ from .server import CallerUnknown
 from .server import _Caller as Caller
 from .server import _plan_workspace as caller_workspace
 from .server import _resolve_caller as resolve_caller
+from .server import _scheduler_actor as caller_actor
 from .server import _workspace_mismatch_warning as workspace_mismatch_warning
 
 __all__ = [
     "Caller",
     "CallerUnknown",
+    "caller_actor",
     "caller_workspace",
     "resolve_caller",
     "workspace_mismatch_warning",

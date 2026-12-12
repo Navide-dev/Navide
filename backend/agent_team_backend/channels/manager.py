@@ -3710,6 +3710,16 @@ class ChannelManager:
         return msg.reply_to_self or (bool(author) and (
             author == msg.sender_id or self.gate.is_allowed(msg.platform, author, msg.account)))
 
+    def counts_as_user(self, msg: InboundMessage) -> bool:
+        """Whether ``msg`` is the user speaking in person, so what it asks of a
+        pane is the user's own instruction (user_commands receipts).
+
+        The one place that decides it. Today: a Telegram direct message from a
+        sender on the bot's allowlist; group chats never count.
+        """
+        return (msg.platform == "telegram" and msg.is_direct and bool(msg.sender_id)
+                and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account))
+
     async def _deliver(self, msg: InboundMessage, binding: Binding, pane_id: str, *,
                        held_since: float | None = None, past_login: bool = False, fresh: bool = True) -> bool:
         """True when the text went to the pane; every refusal has already been replied to.
@@ -3750,8 +3760,13 @@ class ChannelManager:
         body = _with_reply_quote(dataclasses.replace(msg, text=text), self._quote_trusted(msg),
                                  self.mirror.reports.get(msg))
         try:
+            user_chat = ({"channel": msg.platform, "account": msg.account, "chat_id": msg.chat_id,
+                          "thread_id": msg.thread_id, "sender_id": msg.sender_id, "text": msg.text,
+                          "lang": await self._lang()}
+                         if self.counts_as_user(msg) else None)
             result = await self._seams.deliver(pane_id, body, f"{msg.platform}:{msg.sender_name}",
-                                               **({"msg_key": reuse} if reuse else {}))
+                                               **({"msg_key": reuse} if reuse else {}),
+                                               **({"user_chat": user_chat} if user_chat else {}))
         except Exception as exc:  # noqa: BLE001
             result = {"ok": False, "error": str(exc)}
         if not result.get("ok"):

@@ -478,10 +478,23 @@ export function neutralizeExternalBoundary(content: string): string {
  * cannot fake its way out: any copy of a boundary line inside it is broken the
  * same way marker tokens are.
  */
+/** Navide's line under a message the user wrote in person (a chat channel):
+ *  the receipt id an agent passes back to act on it without a confirmation. */
+export function receiptNote(receipt: string): string {
+  return `receipt: ${receipt}（這則是使用者本人的指令；依它做變更時，把這個值填進工具的 user_instruction 參數）`
+}
+
 export function renderEnvelope(
   sender: string,
   content: string,
-  opts: { includeReplyHint?: boolean; correlationId?: string; external?: boolean; noReplyRoute?: boolean; restored?: boolean } = {},
+  opts: {
+    includeReplyHint?: boolean
+    correlationId?: string
+    external?: boolean
+    noReplyRoute?: boolean
+    restored?: boolean
+    receipt?: string
+  } = {},
 ): string {
   const body = sanitizeMessageContent(content)
   const lines = opts.external
@@ -489,6 +502,7 @@ export function renderEnvelope(
     : [`${MSG_ENVELOPE_PREFIX} ${sender}`, body]
   // Outside the fence: Navide's own word, not the sender's.
   if (opts.restored) lines.push(RESTORED_DELIVERY_NOTE)
+  if (opts.receipt) lines.push(receiptNote(opts.receipt))
   if (opts.includeReplyHint !== false && opts.noReplyRoute) {
     lines.push(lastOutputReplyHint(opts.correlationId))
   } else if (opts.includeReplyHint !== false) {

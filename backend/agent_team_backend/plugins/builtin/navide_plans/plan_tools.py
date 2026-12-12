@@ -24,6 +24,7 @@ from typing import Any
 from agent_team_backend.fs_service import FsError, _resolve_safe, write_file
 from agent_team_backend.mcp_server.toolkit import (
     Caller,
+    caller_actor,
     caller_workspace,
     resolve_caller,
     workspace_mismatch_warning,
@@ -850,7 +851,7 @@ async def plan_create(
 
 
 async def plan_update_stage(
-    rel_path: str, stage: str, ctx: Context, workspace_path: str = ""
+    rel_path: str, stage: str, ctx: Context, workspace_path: str = "", user_instruction: str = ""
 ) -> dict[str, Any]:
     """Set a plan's lifecycle stage (island + visible stage pill).
 
@@ -859,20 +860,66 @@ async def plan_update_stage(
     time (ISO-8601, Z suffix). Fails with a conflict error if the file changed
     on disk during the update. Returns {stage, approvedAt}.
 
+    APPROVING IS THE USER'S CALL. "approved" needs user_instruction: the
+    `receipt:` value of the message in which the user said to start or
+    approved the plan (or "local" for what the user typed into your pane).
+    With it the plan is approved at once. Without one the answer is {ok: true,
+    status: "pending_confirmation", request_id}: the user approves or turns it
+    down in Navide (or in the chat), and change_request_status tells you which;
+    until then the stage does not change. Other stages need nothing.
+
     workspace_path defaults to your own pane's workspace; pass it only to
     update another project's plan.
     """
     caller = resolve_caller(ctx)
     workspace_path = await caller_workspace(caller, workspace_path)
-    routed = await _host_agent_plan_call(
-        caller,
-        workspace_path,
-        "plans.update_stage",
-        {"rel_path": rel_path, "stage": stage},
+
+    async def update() -> Any:
+        routed = await _host_agent_plan_call(
+            caller,
+            workspace_path,
+            "plans.update_stage",
+            {"rel_path": rel_path, "stage": stage},
+        )
+        if routed is not _NO_HOST_ROUTE:
+            return routed
+        return await asyncio.to_thread(_update_stage_sync, workspace_path, rel_path, stage)
+
+    # Navide itself (a host caller) is not an agent; only agents go through the gate.
+    if stage != "approved" or caller.kind == "host":
+        return await update()
+    return await _approve_through_gate(caller, workspace_path, rel_path, user_instruction, update)
+
+
+async def _approve_through_gate(
+    caller: Caller, workspace_path: str, rel_path: str, user_instruction: str, update: Any,
+) -> dict[str, Any]:
+    from agent_team_backend import change_gate
+
+    plan = await asyncio.to_thread(_read_plan_sync, workspace_path, rel_path)
+    meta = plan.get("meta") or {}
+    before = {"stage": meta.get("stage"), "approvedAt": meta.get("approvedAt")}
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        try:
+            after = await update()
+        except Exception as err:  # noqa: BLE001 — reported per item
+            return [{"id": items[0]["id"], "ok": False, "error": str(err)}]
+        return [{"id": items[0]["id"], "ok": True, "before": before, "after": after}]
+
+    actor = caller_actor(caller)
+    label = str(meta.get("name") or plan.get("rel_path") or rel_path)
+    out = await change_gate.run(
+        actor, "plan.approve", "", [{"id": plan.get("rel_path") or rel_path, "label": label,
+                                     "workspace": workspace_path}],
+        str(actor.get("workspace") or ""), user_instruction, apply,
     )
-    if routed is not _NO_HOST_ROUTE:
-        return routed
-    return await asyncio.to_thread(_update_stage_sync, workspace_path, rel_path, stage)
+    if out.get("status") == "executed":
+        result = out["results"][0]
+        if not result.get("ok"):
+            raise FsError(str(result.get("error") or "the plan could not be approved"))
+        return result["after"]
+    return out
 
 
 async def plan_update_todo(

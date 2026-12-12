@@ -187,6 +187,16 @@ def _run_row(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def _create_trash(cur: sqlite3.Cursor) -> None:
+    # A job an agent deleted, kept with its run history for TRASH_KEEP_MS so the
+    # user can bring it back; purged after that.
+    cur.execute(
+        "CREATE TABLE scheduler_trash ("
+        " id TEXT PRIMARY KEY, deleted_at INTEGER NOT NULL, job TEXT NOT NULL,"
+        " runs TEXT NOT NULL, deleted_by TEXT NOT NULL)"
+    )
+
+
 class SchedulerStore:
     """Jobs and run history in the global database."""
 
@@ -199,6 +209,7 @@ class SchedulerStore:
         db.migrate(_COMPONENT, 5, _drop_daily_totals)
         db.migrate(_COMPONENT, 6, _drop_auto_expiry)
         db.migrate(_COMPONENT, 7, _store_lifted_caps)
+        db.migrate(_COMPONENT, 8, _create_trash)
 
     # ── sync bodies (always called through to_thread) ────────────────────
 
@@ -273,6 +284,53 @@ class SchedulerStore:
             removed = cur.rowcount > 0
             cur.execute("DELETE FROM scheduler_runs WHERE job_id = ?", (job_id,))
         return removed
+
+    def _trash_job(self, job_id: str, now: int, deleted_by: dict[str, Any]) -> dict[str, Any] | None:
+        """Move a job and its runs into the trash; the trashed job, or None."""
+        with self.db.transaction() as cur:
+            row = cur.execute("SELECT * FROM scheduler_jobs WHERE id = ?", (job_id,)).fetchone()
+            if row is None:
+                return None
+            job = _job_row(row)
+            runs = [_run_row(r) for r in cur.execute(
+                "SELECT * FROM scheduler_runs WHERE job_id = ? ORDER BY id", (job_id,)).fetchall()]
+            cur.execute(
+                "INSERT OR REPLACE INTO scheduler_trash (id, deleted_at, job, runs, deleted_by)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (job_id, now, _dumps(job), _dumps(runs), _dumps(deleted_by)),
+            )
+            cur.execute("DELETE FROM scheduler_jobs WHERE id = ?", (job_id,))
+            cur.execute("DELETE FROM scheduler_runs WHERE job_id = ?", (job_id,))
+        return job
+
+    def _list_trash(self, since: int) -> list[dict[str, Any]]:
+        with self.db.transaction() as cur:
+            cur.execute("DELETE FROM scheduler_trash WHERE deleted_at < ?", (since,))
+            rows = cur.execute("SELECT * FROM scheduler_trash ORDER BY deleted_at DESC").fetchall()
+        return [{"job": json.loads(r["job"]), "deleted_at": r["deleted_at"],
+                 "deleted_by": json.loads(r["deleted_by"])} for r in rows]
+
+    def _untrash(self, job_id: str, since: int) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+        """Take a job and its runs out of the trash (None when it is not there,
+        or was deleted before ``since``). The caller puts the job back."""
+        with self.db.transaction() as cur:
+            row = cur.execute(
+                "SELECT * FROM scheduler_trash WHERE id = ? AND deleted_at >= ?", (job_id, since)
+            ).fetchone()
+            if row is None:
+                return None
+            cur.execute("DELETE FROM scheduler_trash WHERE id = ?", (job_id,))
+        return json.loads(row["job"]), json.loads(row["runs"])
+
+    def _restore_runs(self, job_id: str, runs: list[dict[str, Any]]) -> None:
+        with self.db.transaction() as cur:
+            for run in runs[-RUNS_PER_JOB:]:
+                cur.execute(
+                    "INSERT INTO scheduler_runs (job_id, started_at, ended_at, status, reason, detail)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (job_id, run["started_at"], run.get("ended_at"), run["status"],
+                     run.get("reason"), run.get("detail")),
+                )
 
     def _append_run(self, job_id: str, run: dict[str, Any]) -> None:
         with self.db.transaction() as cur:
@@ -349,6 +407,18 @@ class SchedulerStore:
 
     async def delete_job(self, job_id: str) -> bool:
         return await asyncio.to_thread(self._delete_job, job_id)
+
+    async def trash_job(self, job_id: str, now: int, deleted_by: dict[str, Any]) -> dict[str, Any] | None:
+        return await asyncio.to_thread(self._trash_job, job_id, now, deleted_by)
+
+    async def list_trash(self, since: int) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._list_trash, since)
+
+    async def untrash(self, job_id: str, since: int) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+        return await asyncio.to_thread(self._untrash, job_id, since)
+
+    async def restore_runs(self, job_id: str, runs: list[dict[str, Any]]) -> None:
+        await asyncio.to_thread(self._restore_runs, job_id, runs)
 
     async def append_run(self, job_id: str, run: dict[str, Any]) -> None:
         await asyncio.to_thread(self._append_run, job_id, run)

@@ -240,3 +240,27 @@ def test_anything_put_into_the_pane_voids_local() -> None:
     user_commands.issue_local("p-1", "刪掉")
     user_commands.forget_local("p-1")
     assert isinstance(user_commands.verify("local", "p-1"), user_commands.Refusal)
+
+
+async def test_unknown_workspace_asks_instead_of_executing(gate) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "local", "改")
+    out = await change_gate.run({"kind": "pane", "pane_id": "p-1"}, "scheduler.update", "x",
+                                [{"id": "j"}], gate["ws"], rid, _applier(applied))
+    assert out["status"] == "pending_confirmation" and applied == []
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.update", "x", [{"id": "j"}], "", rid,
+                                _applier(applied))
+    assert out["status"] == "pending_confirmation" and applied == []
+
+
+async def test_failed_items_give_their_deletion_allowance_back(gate) -> None:
+    rid = user_commands.issue("p-1", "telegram", "刪", TG)
+
+    async def half(items: list[dict]) -> list[dict]:
+        return [{"id": i["id"], "ok": n % 2 == 0} for n, i in enumerate(items)]
+
+    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                          [{"id": f"a{i}"} for i in range(20)], gate["ws"], rid, half)
+    again = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                  [{"id": f"b{i}"} for i in range(10)], gate["ws"], rid, _applier([]))
+    assert again["status"] == "executed"

@@ -138,10 +138,13 @@ class FakeSeams:
         self.window_keys: set[str] = set()  # msg_keys the window already took
         self.handed: dict[str, str] = {}  # msg_key -> status in the persisted message log
         self.reused: list[str] = []  # the msg_key each deliver was asked to reuse ("" none)
+        self.user_chats: list[dict[str, Any] | None] = []  # user_chat each deliver got
         self._n = 0
 
-    async def deliver(self, pane_id: str, text: str, from_display: str, msg_key: str = "") -> dict[str, Any]:
+    async def deliver(self, pane_id: str, text: str, from_display: str, msg_key: str = "",
+                      user_chat: dict[str, Any] | None = None) -> dict[str, Any]:
         self.reused.append(msg_key)
+        self.user_chats.append(user_chat)
         if msg_key and msg_key in self.window_keys:
             # A window that outlived the backend already holds this key: it does not take it twice.
             return {"ok": True, "msg_key": msg_key, "pane_id": pane_id}
@@ -1685,11 +1688,11 @@ async def test_stuck_seam_does_not_block_other_chats(env: Env, stuck: str) -> No
     seen: list[str] = []  # texts that reached the deliver seam, stuck or not
     real_deliver = env.fake.deliver
 
-    async def deliver(pane_id, text, from_display):
+    async def deliver(pane_id, text, from_display, **kw):
         seen.append(text)
         if stuck == "deliver":
             return await gate.block()
-        return await real_deliver(pane_id, text, from_display)
+        return await real_deliver(pane_id, text, from_display, **kw)
 
     env.m._seams.deliver = deliver
     env.store.bind("pane-2", Location("telegram", "default", "-200", "", "other"))
@@ -2926,3 +2929,17 @@ async def test_a_stop_hook_brings_the_turns_earlier_msg_blocks(env: Env) -> None
     _log_end(env, "standing by")  # the log's copy of the same turn comes later
     await asyncio.sleep(0.3)
     assert sum("back online" in t for t in env.tg.texts()) == 1
+
+
+async def test_only_an_allowed_senders_direct_message_counts_as_the_user(env: Env) -> None:
+    def msg(sender: str = "7", direct: bool = True, platform: str = "telegram") -> InboundMessage:
+        return InboundMessage(platform=platform, account="default", chat_id=sender, thread_id="",
+                              sender_id=sender, sender_name="alice", text="刪掉", message_id="m",
+                              is_direct=direct, ts=time.time())
+
+    assert env.m.counts_as_user(msg())
+    assert not env.m.counts_as_user(msg(direct=False))
+    assert not env.m.counts_as_user(msg(sender="99"))
+    assert not env.m.counts_as_user(msg(platform="discord"))
+    await env.inbound("hello from the group")
+    assert env.fake.user_chats[-1] is None

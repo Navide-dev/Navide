@@ -189,6 +189,8 @@ USER: dict[str, Any] = {"kind": "user"}
 NOT_OWNER = "SCHEDULER_NOT_OWNER"
 #: The owner kind of a job Navide itself keeps for one of its features.
 SYSTEM = "system"
+#: How long a job an agent deleted stays restorable.
+TRASH_KEEP_MS = 24 * 60 * 60 * 1000
 #: The refusal code for any change to a system job made through the public API.
 SYSTEM_JOB = "SCHEDULER_SYSTEM_JOB"
 LIMIT = "SCHEDULER_LIMIT"
@@ -2020,19 +2022,60 @@ class SchedulerService:
             answer["advisory"] = UNTIL_ADVISORY
         return answer
 
-    async def remove(self, job_id: str, actor: dict[str, Any] = USER) -> dict[str, Any]:
+    async def remove(self, job_id: str, actor: dict[str, Any] = USER, *, trash: bool = False) -> dict[str, Any]:
+        """Delete a job. ``trash`` keeps it (with its runs) for TRASH_KEEP_MS,
+        where :meth:`restore` can bring it back."""
         async with self._lock:
             job = await self.store.get_job(job_id)
             if job is None:
                 return {"ok": False, "error": f'unknown job id "{job_id}"'}
             if not may_change(actor, job):
                 return _not_owner(job)
-            await self.store.delete_job(job_id)
+            if trash:
+                await self.store.trash_job(job_id, self.now_ms(), owner_of(actor))
+            else:
+                await self.store.delete_job(job_id)
             entry = self._runs.pop(job_id, None)
         if entry is not None:
             entry[0].cancel()
         self.wake()
         return {"ok": True}
+
+    async def trashed(self) -> list[dict[str, Any]]:
+        """Jobs deleted into the trash in the last TRASH_KEEP_MS, newest first;
+        older ones are purged on the way."""
+        rows = await self.store.list_trash(self.now_ms() - TRASH_KEEP_MS)
+        return [{**row, "job": view(row["job"]), "restore_until": row["deleted_at"] + TRASH_KEEP_MS}
+                for row in rows]
+
+    async def restore(self, job_id: str) -> dict[str, Any]:
+        """Bring a trashed job back as it was, its run history included. A
+        restored job does not fire for slots that passed while it was deleted:
+        its next run is recomputed, and a once job whose moment passed comes
+        back disabled."""
+        async with self._lock:
+            taken = await self.store.untrash(job_id, self.now_ms() - TRASH_KEEP_MS)
+            if taken is None:
+                return {"ok": False, "error": "that job is not in the trash (kept for 24 hours)"}
+            job, runs = taken
+            if await self.store.get_job(job_id) is not None:
+                return {"ok": False, "error": "a job with that id exists again"}
+            now = self.now_ms()
+            state = job.setdefault("state", {})
+            state["running_at"] = None
+            if job.get("enabled"):
+                if job["schedule"].get("kind") == "once":
+                    try:
+                        state["next_run_at"] = _once_rearm(job["schedule"], now)
+                    except JobInvalid:
+                        job["enabled"] = False
+                else:
+                    state["next_run_at"] = next_run_after(job["schedule"], now)
+            job["updated_at"] = now
+            await self.store.put_job(job)
+            await self.store.restore_runs(job_id, runs)
+        self.wake()
+        return {"ok": True, "job": view(job)}
 
     async def adopt(self, job_id: str) -> dict[str, Any]:
         """Make a job the user's ("make it mine"); only a window calls this."""

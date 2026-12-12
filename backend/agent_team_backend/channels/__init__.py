@@ -46,7 +46,8 @@ def default_seams() -> Seams:
     from ..ipc import make_event
     from ..mcp_server import server as mcp
 
-    async def deliver(pane_id: str, text: str, from_display: str, msg_key: str = "") -> dict[str, Any]:
+    async def deliver(pane_id: str, text: str, from_display: str, msg_key: str = "",
+                      user_chat: dict[str, Any] | None = None) -> dict[str, Any]:
         res = agent_messaging.resolve_pane_id("", pane_id)
         if res.pane is None:
             return {"ok": False, "error": res.error or "pane is gone"}
@@ -60,13 +61,21 @@ def default_seams() -> Seams:
             opened = await mcp._open_placeholder(target)
             if opened.get("ok"):
                 target = opened["pane"]
+        # The user's own words (manager.counts_as_user): a receipt for the pane
+        # they land in, shown in the envelope for the agent to pass back.
+        receipt = ""
+        if user_chat:
+            from .. import user_commands
+
+            chat_ref = {k: v for k, v in user_chat.items() if k != "text"}
+            receipt = user_commands.issue(target.pane_id, "telegram", str(user_chat.get("text") or text), chat_ref)
         # _dispatch_delivery marks the pane for Guard, linked to the msg_key it mints.
         try:
             msg_key = await mcp._dispatch_delivery(
                 target, text, caller=mcp._Caller(kind="host"), me="",
                 cross_workspace=res.cross_workspace, from_display=from_display, origin="channel",
                 taint_detail=f"chat message from {from_display}", taint_source="remote",
-                msg_key=msg_key,
+                msg_key=msg_key, receipt=receipt,
             )
         except mcp.TerminalExternalRefused as refused:
             return {"ok": False, "error": str(refused)}

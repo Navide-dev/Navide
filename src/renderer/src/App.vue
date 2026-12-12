@@ -22187,6 +22187,8 @@ backend.on('agent_msg.deliver', (raw) => {
     origin?: string
     // false only for a terminal prefill (cli_send submit: false).
     submit?: boolean
+    // A user-command receipt the backend issued to the target for this message.
+    receipt?: string
   }
   if (!ev?.msg_key || !ev.target_pane_id || !ev.content) return
   if (ev.from_pane_id) {
@@ -22244,6 +22246,7 @@ backend.on('agent_msg.deliver', (raw) => {
     // An MCP caller with no pane: a MSG reply to it would bounce (hasReplyRoute).
     noReplyRoute: !hasReplyRoute(ev),
     ...(ev.submit === false ? { prefill: true } : {}),
+    ...(ev.receipt ? { receipt: ev.receipt } : {}),
   })
   if (!accepted) return
   // Say where the instruction came from — another machine, a chat channel or

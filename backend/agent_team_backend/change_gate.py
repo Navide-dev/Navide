@@ -288,11 +288,12 @@ def _normalize_ws(path: str) -> str:
 
 
 def _cross_workspace(actor: dict[str, Any], workspace: str, targets: list[dict[str, Any]]) -> bool:
+    """Fails closed: an unknown workspace on either side counts as outside."""
     own = _normalize_ws(str(actor.get("workspace") or ""))
-    if not own:
-        return False
-    spaces = [workspace] + [str(t.get("workspace") or "") for t in targets]
-    return any(s and _normalize_ws(s) != own for s in spaces)
+    if not own or not workspace:
+        return True
+    spaces = [workspace] + [str(t.get("workspace") or workspace) for t in targets]
+    return any(_normalize_ws(s) != own for s in spaces)
 
 
 async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
@@ -316,7 +317,7 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     if receipt is not None:
         if _cross_workspace(actor, workspace, targets):
             why = "the change reaches outside this pane's workspace"
-        elif is_delete_kind(kind) and _deleted_count(receipt.root_id) + len(targets) > DELETE_LIMIT:
+        elif is_delete_kind(kind) and not _reserve_deletes(receipt.root_id, len(targets)):
             why = f"one instruction may delete at most {DELETE_LIMIT} items without a confirmation"
         else:
             return Decision("execute", receipt=receipt)
@@ -341,9 +342,23 @@ def _item(target: dict[str, Any]) -> dict[str, Any]:
             **({"workspace": target["workspace"]} if target.get("workspace") else {})}
 
 
-def _deleted_count(root_id: str) -> int:
+def _reserve_deletes(root_id: str, n: int) -> bool:
+    """Take ``n`` deletions off the instruction's allowance, all or nothing.
+    Reserved before the change runs, so concurrent calls cannot both pass;
+    whatever then fails is given back (:func:`_release_deletes`)."""
     with _deleted_lock:
-        return _deleted.get(root_id, 0)
+        used = _deleted.get(root_id, 0)
+        if used + n > DELETE_LIMIT:
+            return False
+        _deleted[root_id] = used + n
+        return True
+
+
+def _release_deletes(root_id: str, n: int) -> None:
+    if n <= 0:
+        return
+    with _deleted_lock:
+        _deleted[root_id] = max(0, _deleted.get(root_id, 0) - n)
 
 
 async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
@@ -363,7 +378,13 @@ async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict
 async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any]], apply: Apply,
                      receipt: user_commands.Receipt | None, request_id: str | None,
                      why: str = "") -> list[dict[str, Any]]:
-    results = await apply(items)
+    reserved = receipt is not None and request_id is None and is_delete_kind(kind)
+    try:
+        results = await apply(items)
+    except BaseException:
+        if reserved:
+            _release_deletes(receipt.root_id, len(items))
+        raise
     by_id = {r.get("id"): r for r in results}
     labels = {i["id"]: i["label"] for i in items}
     instruction = _instruction(receipt, why)
@@ -380,9 +401,8 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
             status="confirmed" if request_id else "executed", request_id=request_id,
         ))
         done.append({"id": item["id"], "label": labels[item["id"]]})
-    if receipt is not None and is_delete_kind(kind) and done:
-        with _deleted_lock:
-            _deleted[receipt.root_id] = _deleted.get(receipt.root_id, 0) + len(done)
+    if reserved:
+        _release_deletes(receipt.root_id, len(items) - len(done))
     if done:
         _queue_summary(kind, actor, receipt, done)
     return results

@@ -10,6 +10,7 @@ from agent_team_backend.shipped_log import ship_log_tools
 from agent_team_backend.skills import skills_tools
 
 MCP_TOOLS = [
+    "change_request_status",
     "channels_bind",
     "channels_bindings",
     "channels_bot_add_fill",

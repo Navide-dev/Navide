@@ -11342,6 +11342,12 @@ async def terminal_input(session: "Session", msg_id: str, msg_type: str, payload
     # the pane behind the PTY. human_input never raises.
     if payload.get("human") is True and payload["data"]:
         term = session.terminals.get(payload["terminal_session_id"])
+        if term is not None and term.pane_id and app.is_main_window(session):
+            # Only a main window's own keyboard: a line the user submits there
+            # is their instruction to this pane (user_commands, "local").
+            from . import user_commands
+
+            user_commands.note_typed(term.pane_id, payload["data"])
         if term is not None:
             workspace_path = str(term.metadata.get("workspace_path") or term.cwd)
             if await run_in_db_thread(app.dev_time_store.human_input, workspace_path, term.pane_id):

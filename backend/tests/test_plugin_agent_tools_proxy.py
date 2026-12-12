@@ -263,7 +263,10 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.57 (previous pin e1f7509d…): cli_send opens a restore
 #: placeholder by default (open_target defaults to true) and its description
 #: says so; cli_open_agent's description follows. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "4d2df8a915b384d852b537923b3489f92ca3fa5dbdb85e7bc6d248c9275902c0"
+#: Re-pinned for 0.2.58 (previous pin 4d2df8a9…): cli_send takes on_behalf_of
+#: and the four changing scheduler_* tools take user_instruction (the shared
+#: change gate), each description saying so. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "036c4584d8e0dd059384689ca2d73115cb4d4443484e04183152338b42080fd5"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -294,6 +297,8 @@ RESCUE_CORE_TOOLS = frozenset({"cli_rescue_scan", "cli_rescue_pane"})
 SET_CLI_CORE_TOOLS = frozenset({"cli_set_cli"})
 SETTINGS_CORE_TOOLS = frozenset({"settings_list", "settings_get", "settings_set", "settings_reset",
                                  "settings_request_status"})
+#: The shared change gate's status tool (0.2.58, change_tools.py), registered last.
+CHANGE_GATE_CORE_TOOLS = frozenset({"change_request_status"})
 #: Core tools added after that digest by plan mcp_614482 (read-only failover state and accounts, account sign-in).
 ACCOUNT_CORE_TOOLS = frozenset({"cli_failover_state", "cli_accounts_list", "cli_account_sign_in", "cli_account_switch"})
 #: Core tools added after that digest by plan mcp-navide-0-2-27 W3 (developer forms, marketplace_forms.py).
@@ -335,7 +340,10 @@ CHANNEL_CORE_TOOLS = frozenset({
 #: Re-pinned in 0.2.52 (previous pin 2db42581…) for report blocks: plan_create
 #: gained optional template/blocks (and its description says so), and
 #: plan_set_block, plan_remove_block and plan_check_blocks were added.
-MAIN_PLAN_SKILLS_TOOLS_SHA256 = "a704c7a1b56d314168499367735e56160e7fcfd7e35e86386de75be70533179a"
+#: Re-pinned in 0.2.58 (previous pin a704c7a1…): plan_update_stage takes
+#: user_instruction, and approving goes through the shared change gate (its
+#: description says so). No other plan_* or skills_* tool changed.
+MAIN_PLAN_SKILLS_TOOLS_SHA256 = "33014c4eeb31445769de79cf44bdd040593b9c05342bd9012b8681d97e60e5c4"
 #: The same for the ship_log_* tools the built-in Shipped Log package
 #: (navide.shipped-log) installs, new in 0.2.44. Re-pinned in 0.2.46 (previous
 #: pin 6b200031…) for the full version: ship_log_config_register and
@@ -530,7 +538,7 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
              | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
              | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
              | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS
-             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS)
+             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
     module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -582,7 +590,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.55 task routing on cli_open_agent (previous pin 20e7816d…).
 #: Re-pinned with MAIN for 0.2.56 cli_send open_target parking (previous pin 0fd4aa26…).
 #: Re-pinned with MAIN for 0.2.57 cli_send opening placeholders by default (previous pin 518029ae…).
-ACP_ON_TOOLS_LIST_SHA256 = "7fae39812f7cc5a889b5ae8326eb417eae8b6d915a9fa543e2a71ef41207c961"
+#: Re-pinned with MAIN for 0.2.58 cli_send on_behalf_of and scheduler user_instruction (previous pin 7fae3981…).
+ACP_ON_TOOLS_LIST_SHA256 = "cf84ee59b635ef9f952abeef5fe60388cda6c90cb8f06b368a064cb69cc3abf1"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
@@ -594,7 +603,7 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
                  | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
                  | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
                  | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS
-             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS)
+             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
         text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()
