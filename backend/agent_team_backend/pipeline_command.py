@@ -548,7 +548,10 @@ async def _run_vetted(command: str, cwd: str, workspace: str, timeout_s: float) 
         raise Refused("NOT_IN_PIPELINE", "the pipeline this run is of has no command step with this command and folder")
     refusal = terminal_policy.enforce(command, workspace=folder, pane_id="", via="pipeline.command")
     if refusal is not None:
-        raise Refused("GUARD_REFUSED", refusal.message())
+        raise Refused("GUARD_REFUSED", (
+            f"Guard refused this command step: `{refusal.segment[:200]}` — {refusal.reason}. "
+            "Change the command, or ask the user to add an allow prefix in Settings → Security."
+        ))
     async with _slot():
         # The wait for a slot can be long: the run may have ended before this
         # was in flight, and a link in the path may lead elsewhere by now.

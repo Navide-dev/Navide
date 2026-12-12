@@ -425,6 +425,11 @@ async def test_guard_refuses_what_it_refuses_in_a_terminal(db, tmp_path) -> None
     await _approve(command, tmp_path)
     frame = await _run(command, str(tmp_path))
     assert frame["ok"] is False and frame["error"]["code"] == "GUARD_REFUSED"
+    # Said for a command step, not with a terminal's advice.
+    message = frame["error"]["message"]
+    assert message.startswith("Guard refused this command step: `rm -rf ~`")
+    assert "terminal" not in message.split("—", 1)[0] and "submit: false" not in message
+    assert "Settings → Security" in message
 
 
 @pytest.mark.asyncio
