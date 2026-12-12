@@ -11336,6 +11336,13 @@ async def terminal_input(session: "Session", msg_id: str, msg_type: str, payload
     pending = session.terminals.write(session_id, payload["data"])
     if tag is not None:
         _remember_inject_chunk(session_id, *tag)
+        # The one place every injection is written, whatever sent it: what goes
+        # in next is not the user's line, so "local" no longer vouches.
+        injected_into = session.terminals.get(session_id)
+        if injected_into is not None and injected_into.pane_id:
+            from . import user_commands
+
+            user_commands.forget_local(injected_into.pane_id)
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "pending": pending}))
     # A keyboard frame (the renderer flags only those: not mouse/focus reports,
     # not paste or programmatic injection) is a human dev-time heartbeat for
@@ -14981,6 +14988,10 @@ async def agent_msg_route(session: "Session", msg_id: str, msg_type: str, payloa
         f"message from {agent_messaging.readable_sender(from_pane_id, from_display)}",
         msg_key,
     )
+    # Another pane's words are going in: "local" no longer vouches (user_commands).
+    from . import user_commands
+
+    user_commands.forget_local(result.pane.pane_id)
     if payload.get("open_target") is True and not result.pane.realized:
         # An MSG block naming one reclaimed pane: open it the way cli_send does,
         # once the window holds the message (it moves to the opened pane).
@@ -15067,6 +15078,10 @@ async def agent_msg_push(
             make_error(msg_id, msg_type, "BAD_REQUEST", "agent_msg.push needs pane_id and text")
         )
         return
+    # Whatever is pushed is not the user typing: "local" no longer vouches.
+    from . import user_commands
+
+    user_commands.forget_local(pane_id)
     push_id = str(payload.get("push_id") or "")
     key = (pane_id, push_id)
     pushed = _PUSHES.get(key) if push_id else None
@@ -15850,6 +15865,14 @@ from . import settings_changes  # noqa: E402
 
 for _name, _settings_handler in settings_changes.HANDLERS.items():
     handler(_name)(_settings_handler)
+
+
+# ── Shared change gate (change_gate.request.*, scheduler.trash.*) ──────────
+# Main windows only: confirming an agent's change, and restoring a deleted job.
+from . import change_gate_ws  # noqa: E402
+
+for _name, _gate_handler in change_gate_ws.HANDLERS.items():
+    handler(_name)(_gate_handler)
 
 
 # ── Commanders (commander.*) ───────────────────────────────────────────────

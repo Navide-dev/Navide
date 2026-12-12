@@ -315,8 +315,10 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         else:
             receipt = checked
     if receipt is not None:
-        if _cross_workspace(actor, workspace, targets):
-            why = "the change reaches outside this pane's workspace"
+        if _cross_workspace(actor, workspace, targets) or (
+            receipt.workspace and _normalize_ws(receipt.workspace) != _normalize_ws(str(actor.get("workspace") or ""))
+        ):
+            why = "the change reaches outside the workspace the instruction was given in"
         elif is_delete_kind(kind) and not _reserve_deletes(receipt.root_id, len(targets)):
             why = f"one instruction may delete at most {DELETE_LIMIT} items without a confirmation"
         else:
@@ -338,8 +340,11 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
 
 
 def _item(target: dict[str, Any]) -> dict[str, Any]:
+    """One item as a request shows it. ``detail`` is what would change (new
+    values), so the user confirms the change itself and not only its name."""
     return {"id": str(target.get("id") or ""), "label": str(target.get("label") or target.get("id") or ""),
-            **({"workspace": target["workspace"]} if target.get("workspace") else {})}
+            **({"workspace": target["workspace"]} if target.get("workspace") else {}),
+            **({"detail": copy.deepcopy(target["detail"])} if target.get("detail") else {})}
 
 
 def _reserve_deletes(root_id: str, n: int) -> bool:

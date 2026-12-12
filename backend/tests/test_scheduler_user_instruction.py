@@ -185,3 +185,26 @@ async def test_cli_send_on_behalf_of_hands_the_instruction_on(env, monkeypatch) 
     assert out["status"] == "executed"
     bad = await mcp.cli_send("lead", "x", pane("peer-1"), on_behalf_of="uc_nope")
     assert bad["ok"] and bad["receipt_refused"]
+
+
+async def test_a_confirmation_shows_what_would_change(env) -> None:
+    out = await mcp.scheduler_upsert({"id": env.ids[0], "action": {"kind": "message", "workspace": env.ws,
+                                                                  "pane_name": "lead", "text": "rm -rf"}},
+                                     pane("lead-1"))
+    assert out["status"] == "pending_confirmation"
+    (item,) = env.seen["announced"][-1]["items"]
+    assert item["detail"]["action"]["text"] == "rm -rf"
+
+
+async def test_a_relayed_instruction_does_not_reach_another_workspace(env, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(mcp, "_record_message_sent", lambda *a, **k: None)
+    other = str(tmp_path / "other")
+    agent_messaging.register("far-1", "far", other, "claude")
+    rid = user_commands.issue("lead-1", "telegram", "刪掉", TG)
+    hop = user_commands.relay(rid, "lead-1", "far-1")
+    assert hop.workspace == env.ws
+    from agent_team_backend import change_gate as gate
+
+    decision = await gate.authorize({"kind": "pane", "pane_id": "far-1", "workspace": other}, "scheduler.remove",
+                                    "", [{"id": "x"}], other, hop.receipt_id)
+    assert decision.decision == "request"

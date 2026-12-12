@@ -2943,3 +2943,35 @@ async def test_only_an_allowed_senders_direct_message_counts_as_the_user(env: En
     assert not env.m.counts_as_user(msg(platform="discord"))
     await env.inbound("hello from the group")
     assert env.fake.user_chats[-1] is None
+
+
+async def test_a_change_card_is_answered_once_and_only_by_the_user(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    applied: list[str] = []
+
+    async def apply(items):
+        applied.extend(i["id"] for i in items)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+    change_gate.post_request_to_chat = env.m.post_change_request
+    try:
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.remove", "", [{"id": "j1", "label": "nightly"}], "/w",
+                                    apply=apply, chat_ref=ref)
+        loc, card = env.tg.sent[-1]
+        assert loc.chat_id == "7" and "nightly" in card and "lead" in card
+        (approve_label, approve), (_, reject) = env.tg.buttons[card]
+        assert approve_label == "執行" and approve.startswith("nv4:cg:") and len(approve.encode()) <= 64
+        # A group press does not count, even from an allowed sender.
+        await env.inbound("", callback=approve, direct=False)
+        assert applied == []
+        await env.inbound("", callback=approve, direct=True, chat="7", thread="")
+        assert applied == ["j1"] and env.tg.sent[-1][1] == "已執行。"
+        await env.inbound("", callback=approve, direct=True, chat="7", thread="")
+        await env.inbound("", callback=reject, direct=True, chat="7", thread="")
+        assert applied == ["j1"] and env.tg.sent[-1][1] == "這個按鈕已經用過或已過期。"
+    finally:
+        change_gate._reset_for_test()

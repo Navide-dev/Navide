@@ -10796,6 +10796,7 @@ def _job_snapshot(job: dict[str, Any] | None) -> dict[str, Any] | None:
 async def _gated_job_change(
     caller: _Caller, job_id: str, kind: str, user_instruction: str,
     do: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]],
+    detail: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run ``do(actor)`` as the calling agent; a job that is not the agent's
     (and not Navide's) goes through the change gate instead, where the user's
@@ -10828,7 +10829,8 @@ async def _gated_job_change(
         return out
 
     return await change_gate.run(
-        actor, kind, "", [{"id": job_id, "label": job.get("name") or job_id, "workspace": target_ws}],
+        actor, kind, "", [{"id": job_id, "label": job.get("name") or job_id, "workspace": target_ws,
+                           **({"detail": detail} if detail else {})}],
         str(actor.get("workspace") or ""), user_instruction, apply,
     )
 
@@ -11177,7 +11179,8 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context, user_instruction: 
     if not job_id:
         result = await do(_scheduler_actor(caller))
     else:
-        result = await _gated_job_change(caller, job_id, "scheduler.update", user_instruction, do)
+        changes = {k: v for k, v in job.items() if k not in ("id", "state", "owner", "updated_by")}
+        result = await _gated_job_change(caller, job_id, "scheduler.update", user_instruction, do, changes)
     if result.get("ok") and result.get("job") is not None:
         await _announce_scheduler()
     return result

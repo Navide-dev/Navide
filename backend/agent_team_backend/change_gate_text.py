@@ -3,6 +3,7 @@ carried out and the confirmation card. Only what the user needs to read."""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 #: How many item names a summary lists before it says "and N more".
@@ -68,6 +69,16 @@ def card_text(request: dict[str, Any], lang: str = "") -> str:
     items = request.get("items") or []
     for item in items[:LIST_MAX]:
         lines.append(f"• {item.get('label') or item.get('id')}")
+        if item.get("detail"):
+            lines.append("  " + _detail(item["detail"]))
     if len(items) > LIST_MAX:
         lines.append("• " + s("more", lang, n=len(items) - LIST_MAX))
     return "\n".join(line for line in lines if line)
+
+
+DETAIL_MAX = 300
+
+
+def _detail(detail: Any) -> str:
+    text = json.dumps(detail, ensure_ascii=False, separators=(", ", ": "), default=str)
+    return text if len(text) <= DETAIL_MAX else text[: DETAIL_MAX - 1] + "…"

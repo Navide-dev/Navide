@@ -57,13 +57,16 @@ class Receipt:
     hops: int = 0
     #: Pane ids the instruction passed through, the user's own pane first.
     chain: tuple[str, ...] = field(default_factory=tuple)
+    #: The workspace of the pane the user spoke to; a relay keeps it, so an
+    #: instruction never vouches for a change in another project.
+    workspace: str = ""
 
     def public(self) -> dict[str, Any]:
         """What an audit row or a change request may show about the receipt."""
         return {
             "receipt_id": self.receipt_id, "root_id": self.root_id, "source": self.source,
             "text": self.text, "hops": self.hops, "chain": list(self.chain),
-            "issued_at": self.issued_at,
+            "issued_at": self.issued_at, "workspace": self.workspace,
         }
 
 
@@ -104,6 +107,16 @@ def _same_pane(a: str, b: str) -> bool:
     return ea is not None and eb is not None and ea.pane_id == eb.pane_id
 
 
+def _workspace_of(pane_id: str) -> str:
+    try:
+        from . import agent_messaging
+
+        entry = agent_messaging.current(pane_id)
+    except Exception:  # noqa: BLE001
+        return ""
+    return entry.workspace_path if entry is not None else ""
+
+
 def _purge(now: float) -> None:
     for rid in [r for r, rec in _receipts.items() if rec.expires_at <= now]:
         del _receipts[rid]
@@ -122,7 +135,7 @@ def issue(pane_id: str, source: str, text: str, chat_ref: dict[str, Any] | None 
         _receipts[rid] = Receipt(
             receipt_id=rid, pane_id=pane_id, source=source, text=str(text or "")[:4000],
             chat_ref=dict(chat_ref or {}), issued_at=now, expires_at=now + RECEIPT_TTL_S,
-            root_id=rid, chain=(pane_id,),
+            root_id=rid, chain=(pane_id,), workspace=_workspace_of(pane_id),
         )
     return rid
 
@@ -244,7 +257,7 @@ def relay(receipt_id: str, sender_pane_id: str, recipient_pane_id: str) -> Recei
         receipt_id=rid, pane_id=recipient_pane_id, source=parent.source, text=parent.text,
         chat_ref=parent.chat_ref, issued_at=_now(), expires_at=parent.expires_at,
         parent_id=parent.receipt_id, root_id=parent.root_id, hops=parent.hops + 1,
-        chain=(*parent.chain, recipient_pane_id),
+        chain=(*parent.chain, recipient_pane_id), workspace=parent.workspace,
     )
     with _lock:
         _receipts[rid] = child

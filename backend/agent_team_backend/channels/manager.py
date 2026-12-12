@@ -83,6 +83,8 @@ RESOURCE_RECLAIM_CALLBACK = "nv4:res-reclaim"
 # A CLI account's sign-in notice's button (identity_notice): ask the Navide window to open that
 # account's sign-in. Pressed only; "<prefix><agent>:<profile id>".
 RELOGIN_CALLBACK_PREFIX = "nv4:relogin:"
+#: A change-confirmation card's button: "nv4:cg:<single-use token>" (change_gate).
+CHANGE_CALLBACK_PREFIX = "nv4:cg:"
 # The update-downloaded notice's button (app_update): restart to update. Owner chats only,
 # like the reclaim button; /update is its typed form.
 UPDATE_INSTALL_CALLBACK = "nv4:update"
@@ -2554,6 +2556,10 @@ class ChannelManager:
             self._not_to_pane(msg, "an account menu button")
             await self._account_press(msg)
             return
+        if msg.callback_data.startswith(CHANGE_CALLBACK_PREFIX):
+            self._not_to_pane(msg, "a change confirmation button")
+            await self._change_press(msg)
+            return
         if msg.callback_data.startswith(share_cmds.CALLBACK_PREFIX) and await self._share_press(msg):
             self._not_to_pane(msg, "a share button")
             return
@@ -4927,6 +4933,48 @@ class ChannelManager:
             await self._reply(msg, redact.redact_text(quick_menu.text(
                 lang, "revoked", title=share_cmds.title(lang, link), short=share_cmds.short(link))))
         return outcome != "unavailable"
+
+    async def _change_press(self, msg: InboundMessage) -> None:
+        """Approve or turn down an agent's change from its card. The token is
+        spent on the first press; a press by anyone but the user does nothing."""
+        from .. import change_gate, change_gate_text
+
+        lang = await self._lang()
+        token = msg.callback_data[len(CHANGE_CALLBACK_PREFIX):]
+        out = await change_gate.decide_by_button(token, self.counts_as_user(msg))
+        if out.get("error_code") == "not-owner":
+            return
+        if not out.get("ok"):
+            await self._reply(msg, change_gate_text.s("spent", lang))
+            return
+        key = "decided_ok" if out.get("status") == "completed" else "decided_no"
+        await self._reply(msg, change_gate_text.s(key, lang))
+
+    async def post_change_request(self, chat_ref: dict[str, Any], request: dict[str, Any]) -> None:
+        """Put an agent's change request in the chat the instruction came from,
+        with one Approve and one Decline button (each usable once)."""
+        from .. import change_gate_text
+
+        lang = str(chat_ref.get("lang") or await self._lang())
+        buttons = sorted(request.get("buttons", {}).items(), key=lambda kv: kv[1] != "approve")
+        rows = [(change_gate_text.s("approve" if d == "approve" else "reject", lang), CHANGE_CALLBACK_PREFIX + t)
+                for t, d in buttons]
+        await self._post_to_chat(chat_ref, change_gate_text.card_text(request, lang), rows)
+
+    async def post_change_summary(self, chat_ref: dict[str, Any], text: str, items: list[dict[str, Any]]) -> None:
+        """Tell the chat an instruction it gave was carried out."""
+        await self._post_to_chat(chat_ref, text, None)
+
+    async def _post_to_chat(self, chat_ref: dict[str, Any], text: str,
+                            buttons: list[tuple[str, str]] | None) -> None:
+        platform, account = str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT)
+        adapter = self._adapters.get((platform, account))
+        if adapter is None:
+            return
+        if buttons and not adapter.capabilities.buttons:
+            buttons = None  # the card is still in the window
+        loc = Location(platform, account, str(chat_ref.get("chat_id") or ""), str(chat_ref.get("thread_id") or ""))
+        await self.mirror.send(loc, text, buttons=buttons)
 
     async def _share_press(self, msg: InboundMessage) -> bool:
         """A revoke button; False leaves the press to be dropped as before."""

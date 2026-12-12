@@ -29,7 +29,8 @@ from agent_team_backend.mcp_server import (
     wiring as plan_mcp_wiring,
 )
 
-PLAN_ENTRIES_SHA256 = "25753938e7e2145ce099306249d85520033c42bee426986a0ee8fba7c03adabb"
+# 0.2.58: plan_update_stage gained user_instruction (approval through the change gate).
+PLAN_ENTRIES_SHA256 = "d6e38b570ad6ce737dc07ccec8219320a713f3ac3caec1accec54dbbe5fc5db3"
 INSTRUCTIONS_SHA256 = "943e202640eb388736415fcfa918de95e38df3616dc28490f29df8f939a05d17"
 CAPABILITIES = {
     "experimental": {},
