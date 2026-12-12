@@ -26,8 +26,9 @@ MAX_SCRIPT_BYTES = 4 * 1024 * 1024
 #: Why the approval of a line does not lock all it runs (script_lock), for the
 #: window to word: no file of the user's is named; a variable, a command
 #: substitution or a wildcard names something; code or a module is given on
-#: the line (-c, -e, -m); a file is too large or cannot be read; the line
-#: cannot be split; a ``cd`` leads to a folder that cannot be told.
+#: the line to an interpreter or a shell (-c, -e, -m); a file is too large or
+#: cannot be read; the line cannot be split; a ``cd``, or a prefix such as
+#: ``env -C``, leads to a folder that is not followed.
 REASONS = ("none", "expands", "inline", "large", "unsplit", "folder")
 
 #: How a compiled program starts (ELF, Mach-O, universal Mach-O). With a NUL in
@@ -40,20 +41,45 @@ _OPERATOR_RE = re.compile(r"&>>|&>|>>|>\||>&|>\(|<\(|<<<|<<|<>|<&|&&|\|\||[;&|()
 _WRITES = ("&>>", "&>", ">>", ">|", ">&", ">")
 _READS = ("<", "<<", "<<<", "<>", "<&")
 _OPENS = ("(", "<(", ">(")
-#: An operator in quotes: shlex gives it back looking like a real one.
-_QUOTED_OPERATOR_RE = re.compile(r"\\[();<>|&]|(['\"])[();<>|&]+\1")
 
 #: Words in front of a command that leave it the command.
 _KEYWORDS = frozenset(("if", "then", "elif", "else", "while", "until", "do", "{", "!"))
 _WRAPPERS = frozenset(("env", "exec", "nohup", "time", "command", "builtin", "nice", "sudo", "call"))
 _ASSIGNMENT_RE = re.compile(r"[A-Za-z_]\w*\+?=")
 
-_INLINE_RE = re.compile(r"-[A-Za-z]{0,2}[cem]|--(?:eval|exec|command|module|print)(?:=.*)?", re.S)
-#: An interpreter also takes the code joined to the option (python3 -cprint).
-_INTERPRETER_RE = re.compile(r"(?:python|pypy|perl|ruby|node|nodejs|deno|bun|php|lua|osascript|powershell|pwsh)[\d.]*(?:\.exe)?", re.I)
-_INTERPRETER_INLINE_RE = re.compile(r"-[A-Za-z]{0,2}[cemEpr]")
-_SHELL_RE = re.compile(r"[a-z]*sh(?:\.exe)?", re.I)
-_SHELL_INLINE_RE = re.compile(r"-[A-Za-z]{0,2}c")
+#: The options of a wrapper that take the next word, and those after which the
+#: command runs in another folder: one-letter ones, then the long ones.
+_WRAPPER_OPTIONS = {
+    "env": ("uCSP", "C", ("--unset", "--chdir", "--split-string"), ("--chdir",)),
+    "sudo": (
+        "aCcDghpRrtTUu", "DRi",
+        ("--chdir", "--chroot", "--close-from", "--command-timeout", "--group", "--host", "--other-user", "--prompt",
+         "--role", "--type", "--user"),
+        ("--chdir", "--chroot", "--login"),
+    ),
+    "nice": ("n", "", ("--adjustment",), ()),
+    "exec": ("a", "", (), ()),
+}
+
+#: env -S 'sh x.sh': a line of its own in one word.
+_ENV_LINE_RE = re.compile(r"-[0iv]*S|--s")
+
+#: Who takes code or a module on the line, and the option it comes with, joined
+#: to others or not (python3 -Ec, sh -ce, perl -lane): elsewhere -c, -e and -m
+#: mean something else (git commit -m, grep -c).
+_INTERPRETERS = tuple((re.compile(name, re.I), re.compile(option)) for name, option in (
+    (r"(?:ba|z|da|a|k|mk|fi|c|tc)?sh[\d.]*", r"-[A-Za-z]*c|--command"),
+    (r"(?:python|pypy)[\d.]*w?|py", r"-[bBdEhiIOPqRsSuvVx\d.]*[cm]"),
+    (r"node|nodejs|deno|bun", r"-[ep]|--(?:eval|print)|eval$"),
+    (r"perl[\d.]*", r"-(?![MmICDFx])[0-9A-Za-z]*[eE]"),
+    (r"ruby[\d.]*", r"-(?![rICEKFWx])[0-9A-Za-z]*e"),
+    (r"php[\d.]*", r"-[rRBE]|--(?:run|process-)"),
+    (r"lua[\d.]*|osascript|rscript|julia|elixir|groovy|scala|swift|clojure|clj|bb", r"-[eE]|--(?:eval|expr)"),
+    (r"powershell|pwsh", r"(?i:[-/](?:c|com[a-z]*|cwa|e|ec|enc[a-z]*)$)"),
+))
+#: These hand a line to a shell, whatever stands before it (su root -c …).
+_HANDS_OVER_RE = re.compile(r"su|runuser|script|flock")
+_HANDED_RE = re.compile(r"-[A-Za-z]*c$|--(?:session-)?command")
 
 _BRACES_RE = re.compile(r"\{[^\s{}]*(?:,|\.\.)\S*\}")
 
@@ -90,10 +116,36 @@ def _expands(command: str) -> bool:
     return False
 
 
-def _split(command: str) -> list[str]:
-    """The words and runs of operators of the line. Raises ValueError."""
+def _shield(command: str) -> tuple[str, dict[int, str]]:
+    """The line with each quoted or escaped operator replaced by a character
+    it does not hold, and how to put them back (str.translate). shlex takes the
+    quotes off, after which an operator in them looks like a real one."""
+    free = (chr(c) for c in range(0xE000, 0xF900) if chr(c) not in command)
+    stand_in = {c: next(free) for c in _OPERATORS}
     windows = _windows()
-    lexer = shlex.shlex(command, posix=not windows, punctuation_chars=_OPERATORS)
+    out, quote, i = [], "", 0
+    while i < len(command):
+        c = command[i]
+        if c == "\\" and quote != "'" and not windows and i + 1 < len(command):
+            out += [c, stand_in.get(command[i + 1], command[i + 1])]
+            i += 2
+            continue
+        if quote:
+            quote = "" if c == quote else quote
+            c = stand_in.get(c, c)
+        elif c == '"' or (c == "'" and not windows):
+            quote = c
+        out.append(c)
+        i += 1
+    return "".join(out), {ord(to): c for c, to in stand_in.items()}
+
+
+def _split(command: str) -> tuple[list[str], dict[int, str]]:
+    """The words and runs of operators of the line, quoted operators still
+    replaced, and how to put those back (_shield). Raises ValueError."""
+    windows = _windows()
+    shielded, back = _shield(command)
+    lexer = shlex.shlex(shielded, posix=not windows, punctuation_chars=_OPERATORS)
     lexer.whitespace_split = True
     lexer.commenters = ""
     if windows:
@@ -101,7 +153,52 @@ def _split(command: str) -> list[str]:
     words = list(lexer)
     if windows:
         words = [w[1:-1] if len(w) > 1 and w[0] == w[-1] == '"' else w for w in words]
-    return words
+    return words, back
+
+
+def _base(word: str) -> str:
+    """The name of the program a word starts: 'env' for /usr/bin/env."""
+    name = re.split(r"[/\\]", word)[-1]
+    return name[:-4] if name.lower().endswith(".exe") else name
+
+
+def _wrapper_option(wrapper: str, word: str) -> tuple[bool, bool]:
+    """Whether option ``word`` of ``wrapper`` makes its command run in another
+    folder, and whether it takes the next word."""
+    valued, moving, long_valued, long_moving = _WRAPPER_OPTIONS.get(wrapper, ("", "", (), ()))
+    if word.startswith("--"):
+        name, joined, _value = word.partition("=")
+        if len(name) < 3:
+            return False, False
+        # A long option may be cut short (env --chd=sub).
+        return any(o.startswith(name) for o in long_moving), not joined and any(o.startswith(name) for o in long_valued)
+    for i, letter in enumerate(word[1:], 2):
+        if letter in valued:
+            return letter in moving, i == len(word)
+        if letter in moving:
+            return True, False
+    return False, False
+
+
+def _given_code(words: list[str]) -> bool:
+    """Whether code or a module to run is given on the line: to the command or
+    to one it starts (timeout 5 python3 -c …). Not what comes after a script:
+    that is the script's. A word after an option may be that option's, so the
+    search goes on past it: rather said once too often than not at all."""
+    for at, word in enumerate(words):
+        name = _base(word)
+        if _HANDS_OVER_RE.fullmatch(name) and any(_HANDED_RE.match(w) for w in words[at + 1 :]):
+            return True
+        option = next((o for n, o in _INTERPRETERS if n.fullmatch(name)), None)
+        after_option = False
+        for given in words[at + 1 :] if option else ():
+            if option.match(given):
+                return True
+            is_option = given.startswith(("-", "+"))
+            if not is_option and not after_option:
+                break
+            after_option = is_option
+    return False
 
 
 class _Reader:
@@ -119,17 +216,17 @@ class _Reader:
         self.certain = True
 
     def follow(self, command: str) -> None:
-        keep_targets = _QUOTED_OPERATOR_RE.search(command) is not None
         words: list[str] = []
         target = False
-        for token in _split(command):
+        tokens, back = _split(command)
+        for token in tokens:
             if not token or token.strip(_OPERATORS):
                 if not target:
-                    words.append(token)
+                    words.append(token.translate(back))
                 target = False
                 continue
             for op in _OPERATOR_RE.findall(token):
-                target = op in _WRITES and not keep_targets
+                target = op in _WRITES
                 if op in _WRITES or op in _READS:
                     continue
                 self.segment(words, op)
@@ -152,32 +249,39 @@ class _Reader:
 
     def command(self, words: list[str], after: str) -> bool:
         """One command of the line; whether it was a ``cd``."""
-        at, keyword = 0, False
-        wrapped = False
+        at, keyword, moved = 0, False, False
+        wrapper = ""
         while at < len(words):
             word = words[at]
             if word in _KEYWORDS:
                 keyword = True
-            elif word in _WRAPPERS:
-                wrapped = True
-            elif not (_ASSIGNMENT_RE.match(word) or (wrapped and word.startswith("-"))):
+            elif _base(word) in _WRAPPERS:
+                wrapper = _base(word)
+            elif wrapper and word.startswith("-"):
+                moves, takes_next = _wrapper_option(wrapper, word)
+                moved = moved or moves
+                if wrapper == "env" and _ENV_LINE_RE.match(word):
+                    self.why.add("inline")
+                at += takes_next
+            elif not _ASSIGNMENT_RE.match(word):
                 break
             at += 1
         name = re.split(r"[/\\]", words[at])[-1] if at < len(words) else ""
         if (name.lower() if _windows() else name) in ("cd", "chdir", "pushd", "popd"):
             self.change(name.lower(), words[at + 1 :], keyword, after)
             return True
-        self.inline(name, words[at + 1 :])
+        if name == "eval" or _given_code(words[at:]):
+            self.why.add("inline")
+        here = self.folders
+        if moved or name == "chroot":
+            self.why.add("folder")
+            self.folders = []  # a relative name is not of this folder
         for i, word in enumerate(words):
-            self.word(word, runs=i == at)
+            self.word(word, runs=i <= at)
             if "=" in word:  # --script=qc.py
                 self.word(word.split("=", 1)[1], runs=False)
+        self.folders = here
         return False
-
-    def inline(self, name: str, words: list[str]) -> None:
-        own = _SHELL_INLINE_RE if _SHELL_RE.fullmatch(name) else _INTERPRETER_INLINE_RE if _INTERPRETER_RE.fullmatch(name) else None
-        if name == "eval" or any(_INLINE_RE.fullmatch(w) or (own is not None and own.match(w)) for w in words):
-            self.why.add("inline")
 
     def change(self, name: str, words: list[str], keyword: bool, after: str) -> None:
         to = [w for w in words if not (w == "--" or re.fullmatch(r"-[LPqsn]+", w) or (_windows() and w.lower() == "/d"))]

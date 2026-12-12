@@ -97,6 +97,90 @@ def test_a_line_whose_scripts_are_not_all_locked_says_why(ws, command, names, wh
 
 
 @posix
+@pytest.mark.parametrize(("command", "names"), [
+    ("cut -d';' -f1 data.txt > out", ["data.txt"]),
+    ("awk -F'|' '{print $1}' data.txt > out", ["data.txt"]),
+    ("cat data.txt | grep '>' > out", ["data.txt"]),
+    ('cat data.txt | grep ">" > out', ["data.txt"]),
+    ("cat data.txt | grep \\> > out", ["data.txt"]),
+    ('grep "\\">" data.txt > out', ["data.txt"]),
+    ("grep 'a;b' data.txt >> out; python3 qc.py", ["data.txt", "qc.py"]),
+    # A quoted operator is part of a name, and what it names is locked.
+    ("python3 'a;b.py' > out", ["a;b.py"]),
+    ('python3 "a;b.py" > out', ["a;b.py"]),
+    ("python3 a\\;b.py > out", ["a;b.py"]),
+    ("python3 '>' qc.py", [">", "qc.py"]),
+    ("echo ';' ; python3 qc.py > out", ["qc.py"]),
+    ("echo 'it' \\' > out; python3 qc.py; echo \\'", ["qc.py"]),
+    # Back-quoted quotes and quotes in quotes.
+    ("echo \"it's\" > out; python3 qc.py 'x\"' > out", ["qc.py"]),
+])
+def test_a_quoted_operator_hides_neither_a_redirect_nor_a_script(ws, command, names) -> None:
+    for name in ("a;b.py", "out", *(n for n in names if n == ">")):
+        with open(os.path.join(ws, name), "w") as fh:
+            fh.write("# x\n")
+    assert _locked(command, ws) == (names, [])
+
+
+@posix
+@pytest.mark.parametrize(("command", "names"), [
+    ("env -C sub python3 y.py", []),
+    ("env -Csub python3 y.py", []),
+    ("env -iC sub python3 y.py", []),
+    ("env --chdir=sub python3 y.py", []),
+    ("env --chdir sub python3 y.py", []),
+    ("env -C sub X=1 python3 qc.py", []),
+    ("sudo -D sub python3 qc.py", []),
+    ("/usr/bin/env -C sub python3 qc.py", []),
+    ("env --chd=sub python3 qc.py", []),
+    ("chroot sub python3 qc.py", []),
+    ("sudo -u root -D sub python3 qc.py", []),
+    ("sudo --chdir=sub python3 qc.py", []),
+    ("sudo -i python3 qc.py", []),
+    ("sudo -R sub python3 qc.py", []),
+    ("nohup env -C sub python3 qc.py", []),
+    ("env -C sub python3 qc.py; python3 data.txt", ["data.txt"]),
+    ("env -C sub python3 {ws}/qc.py", ["qc.py"]),
+])
+def test_a_prefix_that_changes_the_folder_locks_no_file_of_this_one(ws, command, names) -> None:
+    assert _locked(command.replace("{ws}", ws), ws) == (names, ["folder"])
+
+
+@posix
+@pytest.mark.parametrize("command", [
+    "env -i python3 qc.py", "env -u C python3 qc.py", "sudo -u root python3 qc.py", "sudo -E python3 qc.py",
+    "python3 qc.py -C sub", "nice -n 5 python3 qc.py",
+])
+def test_a_prefix_that_stays_in_the_folder_is_no_reason(ws, command) -> None:
+    assert _locked(command, ws) == (["qc.py"], [])
+
+
+@posix
+@pytest.mark.parametrize("command", [
+    "git commit -m qc.py", "grep -c x qc.py", "grep -e x qc.py", "sort -m qc.py", "tar -cf out.tar qc.py", "gcc -c qc.py",
+    "python3 -E qc.py", "python3 -u qc.py", "python3 qc.py -c x", "python3 qc.py -m x", "python3 -W ignore::m qc.py",
+    "sh qc.py -c x", "bash -x qc.py", "node -c qc.py", "perl -w qc.py", "perl -Mstrict qc.py", "ruby -rset qc.py",
+    "./qc.py --command=x", "git push -c qc.py",
+])
+def test_only_code_for_an_interpreter_is_code_on_the_line(ws, command) -> None:
+    assert _locked(command, ws) == (["qc.py"], [])
+
+
+@posix
+@pytest.mark.parametrize("command", [
+    "python3 -Ec 'x' qc.py", "python3 -Ecx qc.py", "python3 -OOBuc 'x' qc.py", "python3 -W ignore -c 'x' qc.py", "python3.12 -Im pytest qc.py",
+    "/usr/bin/python3 -c x qc.py", "env -i python3 -c x qc.py", "timeout 5 python3 -c x qc.py", "uv run python -m x qc.py",
+    "sh -ce 'x' qc.py", "bash -euo pipefail -c 'x' qc.py", "zsh -lic 'x' qc.py", "xargs sh -c 'x' qc.py",
+    "perl -ne 'x' qc.py", "perl -lane 'x' qc.py", "perl -E 'x' qc.py", "ruby -ne 'x' qc.py", "php -r 'x' qc.py",
+    "node -pe 'x' qc.py", "node --print=x qc.py", "deno eval 'x' qc.py", "osascript -e 'x' qc.py",
+    "env -S 'sh evil.sh' qc.py", "/usr/bin/env -iS 'sh evil.sh' qc.py", "env --split-string='sh evil.sh' qc.py",
+    "pwsh -Command x qc.py", "pwsh -NoProfile -EncodedCommand x qc.py", "su root -c 'x' qc.py", "true && python3 -c x qc.py",
+])
+def test_code_given_to_an_interpreter_says_so(ws, command) -> None:
+    assert _locked(command, ws) == (["qc.py"], ["inline"])
+
+
+@posix
 @pytest.mark.parametrize("command", [
     "python3 qc.py 'costs $5 * 2'", "python3 qc.py \\$x", "[ -f qc.py ] && python3 qc.py", "[[ -f qc.py ]] && sh qc.py",
 ])

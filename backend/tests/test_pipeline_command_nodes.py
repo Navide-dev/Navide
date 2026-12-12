@@ -461,6 +461,19 @@ async def test_a_file_a_line_writes_its_output_to_is_not_locked(db, tmp_path, re
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("command", [
+    "cut -d';' -f1 a.csv > out.txt; date +%s%N >> out.txt", "awk -F'|' '{print $1 rand()}' a.csv > out.txt; echo $$ >> out.txt",
+    "cat a.csv | grep '>' > out.txt; echo $$ >> out.txt",
+])
+async def test_a_quoted_operator_does_not_lock_the_file_written_to(db, tmp_path, command) -> None:
+    (tmp_path / "a.csv").write_text("a;b|c>d\n")
+    await _approve(command, tmp_path)
+    for _ in range(2):
+        frame = await _run(command, tmp_path)
+        assert frame["ok"] is True and frame["payload"]["exit_code"] == 0, frame
+
+
+@pytest.mark.asyncio
 async def test_a_file_the_command_rewrites_as_an_argument_is_named_when_it_is_refused(db, tmp_path) -> None:
     (tmp_path / "qc.sh").write_text('echo $$ > "$2"\n')
     await _approve("sh qc.sh --out report.txt", tmp_path)
