@@ -903,7 +903,11 @@ async def plan_update_stage(
     # config without a pane id carries the host token).
     if stage not in PAST_APPROVAL:
         return await update()
-    plan = await asyncio.to_thread(_read_plan_sync, workspace_path, rel_path)
+    # Read where the change will be made (the Host's Plans backend, else the
+    # local one): its failure is the call's failure, with the Host's code.
+    plan = await _read_plan_via_host(caller, workspace_path, rel_path)
+    if plan is _NO_HOST_ROUTE:
+        plan = await asyncio.to_thread(_read_plan_sync, workspace_path, rel_path)
     meta = plan.get("meta") or {}
     current = meta.get("stage")
     if current in ("approved", "in-progress") or (current == "done" and stage == "done"):
