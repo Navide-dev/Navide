@@ -412,6 +412,47 @@ async def test_the_chat_language_over_ws(env: Env) -> None:
         "ok": True, "language": None}
 
 
+async def test_changing_the_app_language_rewrites_the_menu_at_once(monkeypatch) -> None:
+    # With the chat language left at "Same as App", the "/" menu follows the App's language.
+    from types import SimpleNamespace
+
+    from agent_team_backend import app, channels, prompt_skills, ws_handlers
+
+    stored: dict[str, Any] = {}
+
+    def fake_set(updates: dict[str, Any]) -> dict[str, Any]:
+        delta = {k: v for k, v in updates.items() if stored.get(k) != v}
+        stored.update(updates)
+        return delta
+
+    async def no_broadcast(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    refreshed: list[str] = []
+
+    async def refresh_language() -> None:
+        refreshed.append(stored.get(prompt_skills.LANGUAGE_KEY))
+
+    class Window:
+        async def send_json(self, _msg: Any) -> None:
+            return None
+
+    monkeypatch.setattr(app, "ui_settings_store", SimpleNamespace(set=fake_set, get=lambda: stored))
+    monkeypatch.setattr(app, "broadcast", no_broadcast)
+    monkeypatch.setattr(channels, "_manager", SimpleNamespace(refresh_language=refresh_language))
+    window = Window()
+    await ws_handlers.ui_settings_set(window, "m1", "ui.settings.set",
+                                      {"updates": {prompt_skills.LANGUAGE_KEY: "en-US"}})
+    assert refreshed == ["en-US"]
+    await ws_handlers.ui_settings_set(window, "m2", "ui.settings.set", {"updates": {"theme": "dark"}})
+    await ws_handlers.ui_settings_set(window, "m3", "ui.settings.set",
+                                      {"updates": {prompt_skills.LANGUAGE_KEY: "en-US"}})
+    assert refreshed == ["en-US"]  # another key, or the same language again, leaves it alone
+    monkeypatch.setattr(channels, "_manager", None)  # no chat channels running: nothing to reword
+    await ws_handlers.ui_settings_set(window, "m4", "ui.settings.set",
+                                      {"updates": {prompt_skills.LANGUAGE_KEY: "ja-JP"}})
+
+
 async def test_stranger_dm_gets_pairing_code_group_stranger_dropped(env: Env) -> None:
     await env.inbound("hi", sender="99", chat="99", thread="", direct=True)
     assert "配對" in env.tg.texts()[-1]
