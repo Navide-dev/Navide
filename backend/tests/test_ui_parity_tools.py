@@ -81,8 +81,10 @@ def links(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict]]:
         calls.append((verb, payload))
         if verb == "extend":
             return {"ok": True, "payload": {"linkId": payload["linkId"], "expiresAt": "2026-12-20T00:00:00Z"}}
-        if verb == "revokeAll":
-            return {"ok": True, "payload": {"revoked": 3}}
+        if verb == "list":
+            return {"ok": True, "payload": {"links": [{"linkId": c * 32} for c in "abc"]}}
+        if verb == "revoke":
+            return {"ok": True, "payload": {"linkId": payload["linkId"]}}
         return {"ok": False, "error": {"code": "UNKNOWN_TYPE", "message": verb}}
 
     monkeypatch.setattr(server_link, "links_request", links_request)
@@ -102,16 +104,36 @@ async def test_share_extend_without_a_receipt_asks(gate, links) -> None:
     assert links == []
 
 
+def _revoked(links: list[tuple[str, dict]]) -> list[str]:
+    return [payload["linkId"] for verb, payload in links if verb == "revoke"]
+
+
 async def test_share_revoke_all_with_a_receipt_runs_at_once(gate, links) -> None:
     out = await tools.share_revoke_all(ctx=None, user_instruction=_receipt())
-    _executed(out, "share.revoke_all")
-    assert links == [("revokeAll", {})]
+    assert out["ok"] is True and out["status"] == "executed" and out["revoked"] == 3, out
+    rows = change_gate.audit().recent()
+    assert len(rows) == 3 and {r["kind"] for r in rows} == {"share.purge"}
+    assert _revoked(links) == [c * 32 for c in "abc"]
 
 
 async def test_share_revoke_all_without_a_receipt_asks(gate, links) -> None:
     out = await tools.share_revoke_all(ctx=None)
     _pending(out, gate)
-    assert links == []
+    assert _revoked(links) == []
+
+
+async def test_share_revoke_all_counts_each_link_toward_the_deletion_allowance(gate, links, monkeypatch) -> None:
+    monkeypatch.setattr(change_gate, "DELETE_LIMIT", 2)
+    out = await tools.share_revoke_all(ctx=None, user_instruction=_receipt())
+    _pending(out, gate)
+    assert _revoked(links) == []
+
+
+async def test_share_revoke_all_revokes_only_the_links_the_user_ticks(gate, links) -> None:
+    out = await tools.share_revoke_all(ctx=None)
+    _pending(out, gate)
+    done = await change_gate.decide(out["request_id"], True, ["b" * 32])
+    assert done["status"] == "completed" and _revoked(links) == ["b" * 32]
 
 
 # ── CLI accounts ────────────────────────────────────────────────────────────
@@ -276,3 +298,38 @@ async def test_plugins_settings_set_without_a_receipt_asks(gate, host) -> None:
     out = await tools.plugins_settings_set(namespace="acme", name="notes", key="autosave", value=True, ctx=None)
     _pending(out, gate)
     assert host == []
+
+
+# ── end to end: asked, looked up, decided ───────────────────────────────────
+
+
+async def test_an_asked_change_is_looked_up_and_carried_out_once_the_user_confirms(gate, workspace) -> None:
+    out = await tools.workspace_set_display_name(display_name="Client Portal", ctx=None)
+    _pending(out, gate)
+    status = await mcp._change_tools.change_request_status(out["request_id"], None)
+    assert status["ok"] and status["status"] == "pending" and status["kind"] == "workspace.rename"
+    assert _display_name(gate["ws"]) == ""
+    done = await change_gate.decide(out["request_id"], True)
+    assert done["status"] == "completed" and _display_name(gate["ws"]) == "Client Portal"
+    status = await mcp._change_tools.change_request_status(out["request_id"], None)
+    assert status["ok"] and status["status"] == "completed"
+    assert [r["ok"] for r in status["result"]] == [True]
+    (row,) = change_gate.audit().recent()
+    assert row["kind"] == "workspace.rename"
+
+
+async def test_an_asked_change_the_user_turns_down_changes_nothing(gate, links) -> None:
+    out = await tools.share_revoke_all(ctx=None)
+    _pending(out, gate)
+    await change_gate.decide(out["request_id"], False)
+    status = await mcp._change_tools.change_request_status(out["request_id"], None)
+    assert status["ok"] and status["status"] == "rejected"
+    assert _revoked(links) == [] and change_gate.audit().recent() == []
+
+
+async def test_an_external_caller_is_always_asked(gate, links, monkeypatch: pytest.MonkeyPatch) -> None:
+    receipt = _receipt()
+    monkeypatch.setattr(mcp, "_resolve_caller", lambda ctx: mcp._Caller(kind="external"))
+    out = await tools.share_extend(link_id=LINK_ID, ctx=None, ttl_days=3, user_instruction=receipt)
+    _pending(out, gate)
+    assert links == []

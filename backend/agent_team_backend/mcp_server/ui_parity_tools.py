@@ -107,7 +107,7 @@ async def share_revoke_all(ctx: Context, user_instruction: str = "") -> dict:
     asked to confirm in Navide and the answer is {ok: true, status:
     "pending_confirmation", request_id}: follow it with change_request_status.
     """
-    from agent_team_backend import share_links
+    from agent_team_backend import change_gate, share_links
 
     if not core._share_cloud_ready():
         return {"ok": False, "error": core._SHARE_NEEDS_CLOUD}
@@ -115,14 +115,43 @@ async def share_revoke_all(ctx: Context, user_instruction: str = "") -> dict:
     if failure:
         return failure
 
-    async def apply_one() -> dict[str, Any]:
-        async def call(client: Any) -> dict:
-            return await share_links.revoke_all(client)
+    async def listing(client: Any) -> dict:
+        return {"links": await share_links.list_links(client)}
 
-        return await core._share_run(call)
+    listed = await core._share_run(listing)
+    if not listed.get("ok", True) or "links" not in listed:
+        return listed
+    # One item per link, so the gate counts each toward the instruction's
+    # deletion allowance and the user can untick any of them.
+    targets = [{"id": str(row.get("linkId") or row.get("link_id") or ""),
+                "label": f"share link {row.get('title') or row.get('linkId') or row.get('link_id')}"}
+               for row in listed["links"]]
+    targets = [t for t in targets if t["id"]]
+    if not targets:
+        return {"ok": True, "status": "executed", "revoked": 0}
 
-    return await _gated(caller, "share.revoke_all", "Revoke every share link",
-                        {"id": "all", "label": "every share link"}, "", user_instruction, apply_one)
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        results = []
+        for item in items:
+            async def call(client: Any, link_id: str = item["id"]) -> dict:
+                return await share_links.revoke(client, link_id)
+
+            try:
+                out = await core._share_run(call)
+            except Exception as err:  # noqa: BLE001 - reported per item, like the gate expects
+                out = {"ok": False, "error": str(err)}
+            results.append({"id": item["id"], "ok": bool(out.get("ok", True)) and not out.get("error"),
+                            **({"error": out["error"]} if out.get("error") else {})})
+        return results
+
+    actor = _actor(caller)
+    answer = await change_gate.run(actor, "share.purge", f"Revoke {len(targets)} share links", targets,
+                                   actor["workspace"], user_instruction or "", apply)
+    if answer.get("status") == "executed":
+        results = answer.get("results") or []
+        return {"ok": all(r.get("ok") for r in results), "status": "executed",
+                "revoked": sum(1 for r in results if r.get("ok")), "results": results}
+    return answer
 
 
 # ── CLI accounts ────────────────────────────────────────────────────────────
