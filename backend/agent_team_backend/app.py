@@ -1515,10 +1515,14 @@ async def _session_archive_loop() -> None:
 @app.on_event("shutdown")
 async def _end_pipeline_commands() -> None:
     """First: each pipeline command is a session of its own and outlives the
-    backend. They end while the steps below run; _stop_log_watcher waits."""
-    from . import pipeline_command
+    backend. They end while the steps below run; _wait_for_pipeline_commands
+    waits for them. Must not raise: the handlers after it would be skipped."""
+    try:
+        from . import pipeline_command
 
-    pipeline_command.begin_shutdown()
+        pipeline_command.begin_shutdown()
+    except Exception as err:  # noqa: BLE001
+        log.warning("pipeline commands could not be told to end at shutdown: %s", err)
 
 
 @app.on_event("shutdown")
@@ -3989,6 +3993,19 @@ async def _start_log_watcher() -> None:
 
 
 @app.on_event("shutdown")
+async def _wait_for_pipeline_commands() -> None:
+    """The commands _end_pipeline_commands told to end are gone, or a moment
+    has passed (SHUTDOWN_WAIT_S). Before _stop_log_watcher, which closes the
+    databases. Must not raise: that one would be skipped."""
+    try:
+        from . import pipeline_command
+
+        await pipeline_command.shutdown()
+    except Exception as err:  # noqa: BLE001
+        log.warning("pipeline commands could not be ended at shutdown: %s", err)
+
+
+@app.on_event("shutdown")
 async def _stop_log_watcher() -> None:
     global _log_watcher, _git_watcher, _credential_watcher
     try:
@@ -4084,14 +4101,6 @@ async def _stop_log_watcher() -> None:
             trust_store.flush_seen_messages()
         except Exception as err:  # noqa: BLE001
             log.warning("delivered-message ledger shutdown flush failed: %s", err)
-        # Told to end in _end_pipeline_commands. Here, so no step that raises
-        # skips it, and before the databases close.
-        try:
-            from . import pipeline_command
-
-            await pipeline_command.shutdown()
-        except Exception as err:  # noqa: BLE001
-            log.warning("pipeline commands could not be ended at shutdown: %s", err)
     await mcp_manager.shutdown()
     log.info("shutdown: MCP clients stopped")
     try:

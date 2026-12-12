@@ -324,9 +324,11 @@ def end_held_before(project: Any) -> int:
 
 #: The backend is stopping: no command starts any more.
 _closing = False
-#: How long shutdown waits for what it ended; what is left by then is on
-#: record for the next start (end_orphans).
-SHUTDOWN_WAIT_S = 2.0
+#: How long shutdown waits for what it ended, out of the few seconds the main
+#: process gives the backend to quit (test_shutdown_budget). What is left by
+#: then goes on ending beside the later steps, and is on record for the next
+#: start (end_orphans).
+SHUTDOWN_WAIT_S = 0.5
 
 
 def open_up() -> None:

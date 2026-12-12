@@ -168,3 +168,32 @@ def test_a_backend_that_starts_ends_what_a_killed_one_left_running(tmp_path) -> 
         assert _still(pids, 10.0) == [], "the new backend left them running"
     finally:
         _stop(backend, pids)
+
+
+def test_the_wait_for_commands_stands_before_the_databases_close_and_skips_nothing(monkeypatch) -> None:
+    import asyncio
+
+    from agent_team_backend import app, pipeline_command
+
+    order = [handler.__name__ for handler in app.app.router.on_shutdown]
+    assert order[0] == "_end_pipeline_commands"
+    assert order.index("_wait_for_pipeline_commands") < order.index("_stop_log_watcher")
+
+    def fails(*_a: Any) -> None:
+        raise RuntimeError("boom")
+
+    # The router stops at the first handler that raises: neither may.
+    monkeypatch.setattr(pipeline_command, "begin_shutdown", fails)
+    asyncio.run(app._end_pipeline_commands())
+    asyncio.run(app._wait_for_pipeline_commands())
+
+
+def test_the_wait_for_commands_fits_into_the_time_main_gives_the_backend() -> None:
+    # It comes before the PTY sweep now, so its wait adds to the sweep's.
+    from agent_team_backend import __main__ as backend_main, pipeline_command
+    from agent_team_backend.cli_vendors.registry import VENDORS
+    from tests.test_shutdown_budget import _SWEEP_HEADROOM_S, _main_sigkill_timer_s
+
+    grace = max((s.shutdown.grace_s for s in VENDORS.values() if s.shutdown is not None and s.shutdown.graceful), default=0.0)
+    needed = backend_main._GRACEFUL_SHUTDOWN_S + pipeline_command.SHUTDOWN_WAIT_S + grace + _SWEEP_HEADROOM_S
+    assert needed <= _main_sigkill_timer_s()
