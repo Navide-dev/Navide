@@ -11287,6 +11287,7 @@
       "max-loops-range": "「{label}」からの差し戻し接続の繰り返しは 1〜{max} 回です。",
       "edge-must-start-at-work": "分岐とエラーの接続はステップから引く必要があります（「{label}」はステップではありません）。",
       "branch-when": "「{label}」からの分岐接続には照合する値が必要です。",
+      "command-hidden-char": "「{label}」のコマンドに {char} が含まれています。見えない文字か制御文字です（改行も含みます）。削除して、コマンドを 1 行で書いてください。",
       "retry-config": "「{label}」の再試行設定が範囲外です：試行 1〜{maxTries} 回、間隔 0〜{maxWaitMs} ミリ秒。",
       "subpipeline-links": "サブ Pipeline 同士が循環して呼び出すか、存在しないパイプラインを呼び出しています。",
       "no-graph": "パイプラインをまだ読み込んでいません。少ししてからもう一度お試しください。",
@@ -11486,8 +11487,12 @@
       "command-unlocked-part-title": "実行内容の一部がロックされていません",
       "command-script-changed-title": "スクリプトが変更されています",
       "command-review-stale-title": "変更あり：承認されません",
-      "command-review-summary": "承認待ち {n} 件、警告あり {m} 件",
+      "command-review-summary": "承認待ち {n} 件",
       "command-review-scroll": "承認ボタンは一覧のいちばん下にあります。",
+      "command-review-warned": "警告あり {n} 件",
+      "command-review-void": "承認されないもの {n} 件",
+      "command-sep": "、",
+      "command-runs-in": "作業ディレクトリ：",
       "command-approve-all": "未承認コマンド {n} 件を確認…"
     },
     "lane": {

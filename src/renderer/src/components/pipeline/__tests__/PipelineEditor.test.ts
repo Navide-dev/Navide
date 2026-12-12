@@ -117,6 +117,21 @@ describe('PipelineEditor', () => {
     return { w, server }
   }
 
+  it('says which character a command may not hold, in words of its own', async () => {
+    const g = seedGraph()
+    g.nodes.push({ id: 'c1', kind: 'command', label: 'QC', position: { x: 0, y: 0 }, command: { command: 'sh qc.sh' } })
+    g.edges.push({ id: 'e-c1', from: 'trigger', to: 'c1', kind: 'main' })
+    const { w, server } = await mountEditor({ graph: g })
+    await w.find('.lane-card[data-node-id="c1"]').trigger('click')
+    const before = useNotify().toasts.value.length
+    await w.get('[data-field="command-line"]').setValue('sh qc.sh\u200d') // and change
+    await flushPromises()
+    const said = useNotify().toasts.value.slice(before).map((x) => x.message)
+    expect(said).toEqual([i18n.global.t('pipelineErrors.graph.command-hidden-char', { label: 'QC', char: 'U+200D' })])
+    expect(said[0]).toContain('U+200D')
+    expect(server.lastOps()).toBeUndefined()
+  })
+
   it('starts in the swimlane with one column per layer', async () => {
     const { w } = await mountEditor()
     const titles = w.findAll('.lane .lane-title').map((t) => t.text())
@@ -876,7 +891,7 @@ describe('PipelineInspector', () => {
 
   it('words every part of the approval in every language', () => {
     const keys = ['command-unlocked-title', 'command-unlocked-part-title', 'command-script-changed-title', 'command-review-stale-title',
-      'command-review-summary', 'command-review-scroll', 'command-unlocked-folder', 'command-unlocked-inline']
+      'command-review-summary', 'command-review-warned', 'command-review-void', 'command-sep', 'command-runs-in', 'command-review-scroll', 'command-unlocked-folder', 'command-unlocked-inline']
     for (const locale of ['en-US', 'zh-TW', 'zh-CN', 'ja-JP', 'ko-KR', 'de-DE', 'es-ES', 'fr-FR', 'pt-BR', 'ru-RU', 'vi-VN']) {
       const catalog = JSON.parse(readFileSync(resolve(process.cwd(), `src/renderer/src/i18n/locales/${locale}.json`), 'utf8')) as
         { pipelineEditor: { inspector: Record<string, string> } }
@@ -885,7 +900,9 @@ describe('PipelineInspector', () => {
       // Not only a cd, and the pipe is text, not a plural form.
       expect(text['command-unlocked-folder']).toContain('env -C')
       expect(text['command-unlocked-inline']).toContain("{'|'} sh")
-      expect(text['command-review-summary']).toMatch(/\{n\}[^]*\{m\}/)
+      expect([text['command-review-summary'], text['command-review-warned'], text['command-review-void']].every((s) => s.includes('{n}')), locale).toBe(true)
+      // Full-width marks where the language has them.
+      if (/^(zh|ja)/.test(locale)) expect(text['command-sep'] + text['command-runs-in'], locale).not.toMatch(/[,: ]/)
     }
   })
 
@@ -976,8 +993,7 @@ describe('PipelineInspector', () => {
       await flushPromises()
       const steps = () => w.findAll('[data-field="review-item"] .pi-card-title').map((e) => e.text())
       expect(steps()).toEqual(['Step c', 'Step a', 'Step p', 'Step q'])
-      const summary = (n: number, m: number) => i18n.global.t('pipelineEditor.inspector.command-review-summary', { n, m })
-      expect(w.get('[data-field="review-summary"]').text()).toContain(summary(4, 1))
+      expect(w.get('[data-field="review-summary"]').text()).toBe('4 to approve, 1 with a warning')
       const warned = w.get('[data-field="review-item"]')
       expect(warned.element.firstElementChild!.className).toContain('pi-alert')
       expect(warned.get('.pi-alert strong').text()).toBe('Not everything it runs is locked')
@@ -988,11 +1004,32 @@ describe('PipelineInspector', () => {
       const void_ = w.findAll('[data-field="review-item"]')[1]
       expect(void_.classes()).toContain('pi-card--void')
       expect(void_.get('[data-field="review-stale"] strong').text()).toBe('Changed: will not be approved')
-      expect(w.get('[data-field="review-summary"]').text()).toContain(summary(3, 2))
+      expect(w.get('[data-field="review-summary"]').text()).toBe('3 to approve, 1 with a warning, 1 will not be approved')
       expect(w.get('[data-action="confirm-approve-all"]').text()).toBe(i18n.global.t('pipelineEditor.inspector.command-review-confirm', { n: 3 }))
       await w.get('[data-action="confirm-approve-all"]').trigger('click')
       await flushPromises()
       expect([...approved].sort()).toEqual([long, 'run c', 'run p'].sort())
+    })
+
+    it('takes a line that only names no file as a note: not counted, not moved up', async () => {
+      const { w, g, nodes } = await mountForAll()
+      const send = async (type: string, payload: Record<string, unknown>) => {
+        const commands = payload.commands as Array<{ command: string }>
+        return { ok: true, error: null, payload: type === 'pipeline.command.approvals' ? {
+          approved: commands.map(() => false), folders: commands.map(() => '/ws'), files: commands.map(() => ({})), changed: commands.map(() => []),
+          unlocked: commands.map((c) => [c.command === 'run b' ? 'none' : c.command === 'run c' ? 'inline' : 'none']),
+        } : {} }
+      }
+      await w.setProps({ graph: { ...g, nodes }, backend: { ...createMockBackend('connected').backend, send } as never })
+      await refreshCommandApprovals(send as never, nodes, '/ws')
+      expect(w.get('[data-field="command-unlocked"]').classes()).toEqual(['pi-note'])
+      await w.get('[data-action="approve-all-commands"]').trigger('click')
+      await flushPromises()
+      const rows = w.findAll('[data-field="review-item"]')
+      expect(rows.map((r) => r.get('.pi-card-title').text())).toEqual(['Step c', 'Step a', 'Step b'])
+      expect(rows.map((r) => r.get('[data-field="review-unlocked"]').classes())).toEqual([['pi-alert'], ['pi-note'], ['pi-note']])
+      expect(rows[1].text()).toContain('No script locked')
+      expect(w.get('[data-field="review-summary"]').text()).toBe('3 to approve, 1 with a warning')
     })
 
     it('marks a line edited while the list is open, and does not approve it', async () => {
@@ -1010,6 +1047,8 @@ describe('PipelineInspector', () => {
       const rows = w.findAll('[data-field="review-item"]')
       expect(rows).toHaveLength(1)
       expect(rows[0].find('[data-field="review-stale"]').exists()).toBe(true)
+      // Nothing left to approve or warned of: only what is said.
+      expect(w.get('[data-field="review-summary"]').text()).toBe('1 will not be approved')
       expect(w.find('[data-action="confirm-approve-all"]').exists()).toBe(false)
     })
 

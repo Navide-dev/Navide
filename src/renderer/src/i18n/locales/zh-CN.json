@@ -11287,6 +11287,7 @@
       "max-loops-range": "从“{label}”拉出的退回连接可重复 1 到 {max} 次。",
       "edge-must-start-at-work": "分支和错误连接必须从步骤拉出（“{label}”不是步骤）。",
       "branch-when": "从“{label}”拉出的分支连接需要一个匹配值。",
+      "command-hidden-char": "“{label}”的命令含有 {char}，这是看不见的字符或控制字符（换行也算）。请删除它，把命令写成一行。",
       "retry-config": "“{label}”的重试设置超出范围：尝试 1 到 {maxTries} 次，间隔 0 到 {maxWaitMs} 毫秒。",
       "subpipeline-links": "子 Pipeline 会互相调用形成循环，或调用了已不存在的 pipeline。",
       "no-graph": "pipeline 还没加载完成，请稍后再试。",
@@ -11486,8 +11487,12 @@
       "command-unlocked-part-title": "运行的内容没有全部锁定",
       "command-script-changed-title": "脚本改过",
       "command-review-stale-title": "已更改，不会批准",
-      "command-review-summary": "{n} 条待批准，{m} 条有警告",
+      "command-review-summary": "{n} 条待批准",
       "command-review-scroll": "滚动到最底部才能批准。",
+      "command-review-warned": "{n} 条有警告",
+      "command-review-void": "另有 {n} 条不会批准",
+      "command-sep": "，",
+      "command-runs-in": "工作目录：",
       "command-approve-all": "查看 {n} 个未批准的命令…"
     },
     "lane": {

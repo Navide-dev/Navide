@@ -391,7 +391,7 @@ function commandNodeErrors(n: GraphNode): CodedErrors {
   if (typeof o.command !== 'string' || !o.command.trim()) push(`command node ${n.id} needs command.command`)
   else if ([...o.command].length > COMMAND_MAX_CHARS) push(`command node ${n.id}: command is longer than ${COMMAND_MAX_CHARS} characters`)
   else if (commandHiddenChar(o.command)) {
-    push(`command node ${n.id}: command holds ${commandHiddenChar(o.command)}, a line break, control character or invisible mark; write it on one line`)
+    errors.push(['command-hidden-char', `command node ${n.id}: command holds ${commandHiddenChar(o.command)}, a line break, control character or invisible mark; write it on one line`])
   }
   if (o.cwd !== undefined && typeof o.cwd !== 'string') push(`command node ${n.id}: cwd must be a string`)
   else if (o.cwd && !COMMAND_CWD_RE.test(o.cwd)) push(`command node ${n.id}: cwd must be an absolute path (or empty for the run's workspace)`)
@@ -687,7 +687,9 @@ export function graphProblems(graph: PipelineGraph): GraphProblem[] {
     else if (n.subpipeline != null) add('misplaced-config', `node ${n.id}: only subpipeline nodes carry subpipeline config`, n.id)
     if (n.kind === 'plugin') for (const [code, m] of pluginNodeErrors(n)) add(code, m, n.id)
     else if (n.plugin != null) add('misplaced-config', `node ${n.id}: only plugin nodes carry plugin config`, n.id)
-    if (n.kind === 'command') for (const [code, m] of commandNodeErrors(n)) add(code, m, n.id)
+    if (n.kind === 'command') for (const [code, m] of commandNodeErrors(n)) {
+      add(code, m, n.id, code === 'command-hidden-char' ? { char: commandHiddenChar(n.command!.command) } : undefined)
+    }
     else if (n.command != null) add('misplaced-config', `node ${n.id}: only command nodes carry command config`, n.id)
     if (n.kind === 'slot' && (!n.slot || !n.slot.agentKey || !n.slot.label)) {
       add('slot-incomplete', `slot node ${n.id} needs slot.agentKey and slot.label`, n.id)

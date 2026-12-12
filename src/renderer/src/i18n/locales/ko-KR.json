@@ -11287,6 +11287,7 @@
       "max-loops-range": "{label}에서 나가는 반려 연결은 1~{max}번 반복할 수 있어요.",
       "edge-must-start-at-work": "분기 연결과 오류 연결은 단계에서 시작해야 해요({label}은(는) 단계가 아니에요).",
       "branch-when": "{label}에서 나가는 분기 연결에는 비교할 값이 필요해요.",
+      "command-hidden-char": "{label}의 명령에 {char}이(가) 들어 있어요. 보이지 않는 문자나 제어 문자예요(줄바꿈 포함). 지우고 명령을 한 줄로 쓰세요.",
       "retry-config": "{label}의 재시도 설정이 범위를 벗어났어요: 시도 1~{maxTries}회, 간격 0~{maxWaitMs}ms.",
       "subpipeline-links": "하위 Pipeline이 서로를 반복해서 호출하거나, 더 이상 없는 pipeline을 호출해요.",
       "no-graph": "pipeline을 아직 불러오지 못했어요. 잠시 후 다시 시도하세요.",
@@ -11486,8 +11487,12 @@
       "command-unlocked-part-title": "실행 내용이 모두 잠기지 않음",
       "command-script-changed-title": "스크립트 변경됨",
       "command-review-stale-title": "변경됨: 승인되지 않음",
-      "command-review-summary": "승인 대기 {n}개, 경고 {m}개",
+      "command-review-summary": "승인 대기 {n}개",
       "command-review-scroll": "승인 버튼은 목록 맨 아래에 있습니다.",
+      "command-review-warned": "경고 {n}개",
+      "command-review-void": "승인되지 않을 항목 {n}개",
+      "command-sep": ", ",
+      "command-runs-in": "작업 디렉터리: ",
       "command-approve-all": "미승인 명령 {n}개 검토…"
     },
     "lane": {

@@ -11287,6 +11287,7 @@
       "max-loops-range": "Liên kết trả về đi ra từ {label} có thể lặp lại từ 1 đến {max} lần.",
       "edge-must-start-at-work": "Liên kết rẽ nhánh và liên kết lỗi phải bắt đầu từ một bước ({label} không phải là bước).",
       "branch-when": "Liên kết rẽ nhánh đi ra từ {label} cần một giá trị để so khớp.",
+      "command-hidden-char": "Lệnh của {label} chứa {char}, một ký tự ẩn hoặc ký tự điều khiển (ngắt dòng cũng vậy). Hãy xóa nó và viết lệnh trên một dòng.",
       "retry-config": "Thiết lập thử lại của {label} nằm ngoài phạm vi: từ 1 đến {maxTries} lần thử, cách nhau từ 0 đến {maxWaitMs} ms.",
       "subpipeline-links": "Các pipeline con sẽ gọi nhau thành vòng lặp, hoặc gọi một pipeline không còn tồn tại.",
       "no-graph": "Pipeline chưa tải xong. Hãy thử lại sau giây lát.",
@@ -11486,8 +11487,12 @@
       "command-unlocked-part-title": "Chưa khóa hết những gì được chạy",
       "command-script-changed-title": "Script đã thay đổi",
       "command-review-stale-title": "Đã thay đổi: sẽ không được duyệt",
-      "command-review-summary": "{n} lệnh chờ duyệt, {m} có cảnh báo",
+      "command-review-summary": "{n} lệnh chờ duyệt",
       "command-review-scroll": "Nút duyệt nằm ở cuối cùng, sau lệnh cuối.",
+      "command-review-warned": "{n} có cảnh báo",
+      "command-review-void": "{n} lệnh sẽ không được duyệt",
+      "command-sep": ", ",
+      "command-runs-in": "Thư mục làm việc: ",
       "command-approve-all": "Xem {n} lệnh chưa duyệt…"
     },
     "lane": {

@@ -11287,6 +11287,7 @@
       "max-loops-range": "Le lien de renvoi partant de {label} peut se répéter de 1 à {max} fois.",
       "edge-must-start-at-work": "Les liens de branche et d’erreur doivent partir d’une étape ({label} n’en est pas une).",
       "branch-when": "Le lien de branche partant de {label} a besoin d’une valeur à comparer.",
+      "command-hidden-char": "La commande de {label} contient {char}, un caractère invisible ou de contrôle (un saut de ligne en est un). Supprimez-le et écrivez la commande sur une seule ligne.",
       "retry-config": "Les réglages de nouvelle tentative de {label} sont hors limites : 1 à {maxTries} tentatives, 0 à {maxWaitMs} ms entre elles.",
       "subpipeline-links": "Des sous-pipelines s’appelleraient en boucle, ou appelleraient un pipeline qui n’existe plus.",
       "no-graph": "Le pipeline n’est pas encore chargé. Réessayez dans un instant.",
@@ -11486,8 +11487,12 @@
       "command-unlocked-part-title": "Tout ce qu’elle exécute n’est pas verrouillé",
       "command-script-changed-title": "Script modifié",
       "command-review-stale-title": "Modifiée : ne sera pas approuvée",
-      "command-review-summary": "{n} à approuver, {m} avec avertissement",
+      "command-review-summary": "{n} à approuver",
       "command-review-scroll": "Le bouton d’approbation est tout en bas, après la dernière commande.",
+      "command-review-warned": "{n} avec avertissement",
+      "command-review-void": "ne seront pas approuvées : {n}",
+      "command-sep": ", ",
+      "command-runs-in": "Répertoire de travail : ",
       "command-approve-all": "Vérifier {n} commandes non approuvées…"
     },
     "lane": {

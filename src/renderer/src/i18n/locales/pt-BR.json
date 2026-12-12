@@ -11287,6 +11287,7 @@
       "max-loops-range": "O vínculo de rejeição que sai de {label} pode se repetir de 1 a {max} vezes.",
       "edge-must-start-at-work": "Vínculos de ramificação e de erro precisam sair de um passo ({label} não é um passo).",
       "branch-when": "O vínculo de ramificação que sai de {label} precisa de um valor para comparar.",
+      "command-hidden-char": "O comando de {label} contém {char}, um caractere invisível ou de controle (uma quebra de linha também é). Remova-o e escreva o comando em uma só linha.",
       "retry-config": "As configurações de nova tentativa de {label} estão fora do intervalo: de 1 a {maxTries} tentativas, de 0 a {maxWaitMs} ms entre elas.",
       "subpipeline-links": "Subpipelines chamariam uns aos outros em loop ou chamariam um pipeline que não existe mais.",
       "no-graph": "O pipeline ainda não foi carregado. Tente de novo daqui a pouco.",
@@ -11486,8 +11487,12 @@
       "command-unlocked-part-title": "Nem tudo o que ele executa está bloqueado",
       "command-script-changed-title": "Script alterado",
       "command-review-stale-title": "Alterado: não será aprovado",
-      "command-review-summary": "{n} a aprovar, {m} com aviso",
+      "command-review-summary": "{n} a aprovar",
       "command-review-scroll": "O botão de aprovar fica no final, depois do último comando.",
+      "command-review-warned": "{n} com aviso",
+      "command-review-void": "não serão aprovados: {n}",
+      "command-sep": ", ",
+      "command-runs-in": "Diretório de trabalho: ",
       "command-approve-all": "Revisar {n} comandos não aprovados…"
     },
     "lane": {
