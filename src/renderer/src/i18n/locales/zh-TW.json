@@ -10933,9 +10933,8 @@
       "count-failed": "無法讀取這個 bot 已知的聊天室：{error}"
     },
     "monitor": {
-      "title": "Channel 連線監控",
-      "tagline": "集中查看每個與聊天室連線的分格。狀態指的是 bot：顯示已連線代表這個 bot 在線，不代表每個聊天室都能送達。",
-      "open": "Channel 連線監控",
+      "title": "聊天頻道連線",
+      "open": "聊天頻道連線",
       "close": "關閉",
       "empty": "目前沒有任何分格連線到 channel。",
       "disconnect": "關閉連線",

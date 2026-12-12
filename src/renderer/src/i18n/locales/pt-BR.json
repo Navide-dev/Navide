@@ -10934,7 +10934,6 @@
     },
     "monitor": {
       "title": "Conexões de canais",
-      "tagline": "Todos os panes vinculados a um chat. O status é o do bot: Conectado significa que o bot está online, não que todos os chats podem ser alcançados.",
       "open": "Conexões de canais",
       "close": "Fechar",
       "empty": "Nenhum pane está vinculado a um canal ainda.",
