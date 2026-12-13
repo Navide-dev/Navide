@@ -5377,11 +5377,18 @@ class ChannelManager:
             log.warning("channels: a share-link notice to %s failed: %s", loc.platform,
                         share_cmds.mask_links(str(exc)))
 
-    async def find_change_chat(self, actor: dict[str, Any]) -> dict[str, Any] | None:
-        """Where the card of a request no chat asked for goes: a direct chat bound
+    async def find_change_chat(self, actor: dict[str, Any],
+                               prefer: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """Where the card of a request no chat asked for goes: ``prefer`` (the chat
+        the instruction came from) when it is a direct chat, else a direct chat bound
         to the pane that asked, else to the pane above it (and up), else the main
         bot's direct chat that last had a message in. Groups never; None: only the
         window shows it. An outside tool has no pane: the main bot's straight away."""
+        if prefer and prefer.get("channel"):
+            at = Location(str(prefer["channel"]), str(prefer.get("account") or DEFAULT_ACCOUNT),
+                          str(prefer.get("chat_id") or ""), str(prefer.get("thread_id") or ""))
+            if self._kind_at(at) == "direct":
+                return dict(prefer)
         direct = [b for b in self.store.bindings() if self._chat_kind(b) == "direct"]
         directory = {str(p.get("pane_id") or ""): p for p in self._seams.pane_directory()}
         cur = str(actor.get("pane_id") or "") if actor.get("kind") == "pane" else ""

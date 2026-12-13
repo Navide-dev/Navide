@@ -673,19 +673,21 @@ def test_only_removing_a_person_leaves_the_trust_kinds() -> None:
     from agent_team_backend import change_gate
 
     assert not change_gate.is_trust_kind("pairing.remove") and change_gate.is_delete_kind("pairing.remove")
-    for kind in ("pairing.approve", "pairing.add", "pairing.allow", "pairing.remove_all", "pairing"):
+    # Letting someone in is asked by a card only a press confirms (BUTTON_ONLY_KINDS).
+    assert not change_gate.is_trust_kind("pairing.approve")
+    for kind in ("pairing.add", "pairing.allow", "pairing.remove_all", "pairing"):
         assert change_gate.is_trust_kind(kind), kind
 
 
-async def test_approving_a_pairing_through_the_gate_is_still_refused(acting, gate_hooks) -> None:
+async def test_approving_a_pairing_through_the_gate_waits_for_a_press(acting, gate_hooks) -> None:
     from agent_team_backend import change_gate
 
     async def apply(items: list[dict]) -> list[dict]:
-        raise AssertionError("a trust change must never run")
+        raise AssertionError("only a press on the card lets someone in")
 
     out = await change_gate.run({"pane_id": "p-41"}, "pairing.approve", "", [{"id": "telegram/default/42"}],
                                 "", receipt("p-41"), apply)
-    assert out["ok"] is False and out["code"] == "CHANGE_REFUSED", out
+    assert out["status"] == "pending_confirmation", out
 
 
 def test_several_members_are_counted_and_each_names_its_bot() -> None:

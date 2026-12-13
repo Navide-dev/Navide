@@ -59,8 +59,15 @@ TRUST_KINDS = (
     "pairing", "device", "credential", "password", "key", "app_lock", "yolo",
     "sync", "bot_credential", "guard_allow",
 )
+#: Kinds whose card goes to a direct chat only, never a group: the one the
+#: instruction came from when it is direct, else the user's (find_user_chat);
+#: with none, the window alone.
+DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
+#: Kinds only a press on their card carries out: a valid instruction still asks.
+BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
 #: Kinds under a trust area that are not the user's alone: taking a person off
-#: a bot's allowed list is an ordinary removal (adding one stays trust).
+#: a bot's allowed list is an ordinary removal; letting one in is asked by a card
+#: only the user's press confirms. Other trust kinds stay refused.
 TRUST_EXCEPTIONS = ("pairing.remove",
                     # T9: another machine's knock on a pane, answered on its card
                     # (remote_consent): no instruction ever comes with one.
@@ -72,7 +79,8 @@ TRUST_EXCEPTIONS = ("pairing.remove",
                     # tools (mcp_server/device_tools): asked, or run on the
                     # user's own instruction like any other change.
                     "device.block", "device.unblock", "device.unpair", "device.defer",
-                    "device.rebuild_trust")
+                    "device.rebuild_trust",
+                    *sorted(DM_ONLY_KINDS | BUTTON_ONLY_KINDS))
 #: Verbs that remove something; they count against DELETE_LIMIT.
 DELETE_VERBS = ("remove", "delete", "purge")
 #: Kinds whose summary goes to the chat before the change runs, not after:
@@ -215,6 +223,7 @@ class _Request:
             "instruction": copy.deepcopy(self.instruction), "why": self.why,
             "status": self.status, "result": copy.deepcopy(self.result), "error": self.error,
             "created_at": self.created_at, "expires_at": self.expires_at, "unasked": self.unasked,
+            "button_only": self.kind in BUTTON_ONLY_KINDS,
         }
 
 
@@ -304,7 +313,7 @@ post_summary_to_chat: Callable[[dict[str, Any], str, list[dict[str, Any]]], Awai
 notify_window: Callable[[dict[str, Any]], Awaitable[None]] | None = None
 #: async (actor) -> chat_ref or None: the user's direct chat for a request no
 #: chat asked for (the pane's own, a parent's, else the main bot's latest).
-find_user_chat: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None
+find_user_chat: Callable[[dict[str, Any], dict[str, Any] | None], Awaitable[dict[str, Any] | None]] | None = None
 
 
 # ── deciding ────────────────────────────────────────────────────────────────
@@ -374,7 +383,9 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
             why = f"the instruction could not be used: {checked.detail}"
         else:
             receipt = checked
-    if receipt is not None:
+    if receipt is not None and kind in BUTTON_ONLY_KINDS:
+        why = "only the user's press on the card confirms this"
+    elif receipt is not None:
         if kind in ALWAYS_ASK:
             why = "this cannot be undone, so it is asked on the card even with an instruction"
         elif _cross_workspace(actor, workspace, targets) or (
@@ -395,11 +406,15 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     _expiry_timers[rec.request_id] = asyncio.get_running_loop().create_task(_expire_at(rec))
     await _announce(rec)
     ref = (receipt.chat_ref if receipt is not None else None) or chat_ref
-    if not ref and rec.unasked and find_user_chat is not None:
-        try:
-            ref = await find_user_chat(dict(actor))
-        except Exception as err:  # noqa: BLE001 — the window still has it
-            log.warning("change_gate: could not find a chat for a request: %s", err)
+    if kind in DM_ONLY_KINDS or (not ref and rec.unasked):
+        # A direct-only card goes back to the chat it came from only when that
+        # chat is direct; a group never sees it, the window always does.
+        prefer, ref = (ref if kind in DM_ONLY_KINDS else None), None
+        if find_user_chat is not None:
+            try:
+                ref = await find_user_chat(dict(actor), prefer)
+            except Exception as err:  # noqa: BLE001 — the window still has it
+                log.warning("change_gate: could not find a chat for a request: %s", err)
     if ref and ref.get("channel") and post_request_to_chat is not None:
         rec.chat_ref = dict(ref)
         _send_card(rec)

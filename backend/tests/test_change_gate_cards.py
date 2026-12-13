@@ -770,3 +770,13 @@ def test_a_card_no_one_asked_for_says_who_did() -> None:
     plain = change_gate_text.card_text({"kind": "scheduler.remove", "summary": "", "requester": {"pane_name": "lead"},
                                         "items": [{"id": "a", "label": "Nightly"}]}, "en")
     assert "didn't ask" not in plain
+
+
+def test_a_button_only_card_says_only_a_press_confirms_it() -> None:
+    request = {"kind": "channel.bind_group", "summary": "s", "requester": {"pane_name": "lead"},
+               "button_only": True, "items": [{"id": "a", "label": "Team"}]}
+    assert change_gate_text.card_text(request, "zh-TW").split("\n")[-1] == "這項只能由你親手確認。"
+    assert change_gate_text.card_text(request, "en").split("\n")[-1] == "Only you can confirm this, by tapping."
+    # The window says the same.
+    assert change_gate_text.window_card(request, "en")["notes"] == ["Only you can confirm this, by tapping."]
+    assert "親手" not in change_gate_text.card_text({**request, "button_only": False}, "zh-TW")

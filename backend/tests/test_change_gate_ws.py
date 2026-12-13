@@ -167,7 +167,7 @@ async def test_every_outcome_is_audited_without_a_usable_id(env, monkeypatch) ->
                                      env.ws, apply=apply)
     await change_gate.decide(d2.request_id, True, ["bad", "c"])
     d3 = await change_gate.authorize(actor, "scheduler.update", "", [{"id": "d"}], env.ws, apply=apply)
-    await change_gate.authorize(actor, "pairing.approve", "", [{"id": "e"}], env.ws, apply=apply)
+    await change_gate.authorize(actor, "credential.update", "", [{"id": "e"}], env.ws, apply=apply)
     later = change_gate.time.time() + change_gate.REQUEST_TTL_S + 1
     monkeypatch.setattr(change_gate.time, "time", lambda: later)
     assert change_gate.requests.get(d3.request_id).status == "expired"

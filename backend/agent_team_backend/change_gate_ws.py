@@ -35,9 +35,9 @@ def install() -> None:
     change_gate.announce_request = announce
     change_gate.post_request_to_chat = to_chat
     change_gate.post_summary_to_chat = summary
-    async def user_chat(actor: dict[str, Any]) -> dict[str, Any] | None:
+    async def user_chat(actor: dict[str, Any], prefer: dict[str, Any] | None) -> dict[str, Any] | None:
         manager = channels.get_manager()
-        return await manager.find_change_chat(actor) if manager is not None else None
+        return await manager.find_change_chat(actor, prefer) if manager is not None else None
 
     change_gate.notify_window = window
     change_gate.find_user_chat = user_chat

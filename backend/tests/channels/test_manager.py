@@ -3256,7 +3256,8 @@ def _chat(env: Env, chat_id: str, kind: str, seen: int = 1) -> None:
     env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), chat_id, chat_id, kind, False, seen)  # noqa: SLF001
 
 
-async def _unasked(env: Env, actor: dict | None = None) -> tuple[list[tuple[str, str]], list[str], str]:
+async def _unasked(env: Env, actor: dict | None = None, *, kind: str = "scheduler.remove",
+                   chat_ref: dict | None = None) -> tuple[list[tuple[str, str]], list[str], str]:
     """An agent's request with no instruction and no chat behind it: where its
     card went (chat id, text), what was applied, and the request id."""
     from agent_team_backend import change_gate
@@ -3272,7 +3273,8 @@ async def _unasked(env: Env, actor: dict | None = None) -> tuple[list[tuple[str,
     before = len(env.tg.sent)
     d = await change_gate.authorize(actor or {"kind": "pane", "pane_id": "pane-2", "pane_name": "lead",
                                               "workspace": "/w"},
-                                    "scheduler.remove", "", [{"id": "j1", "label": "nightly"}], "/w", apply=apply)
+                                    kind, "", [{"id": "j1", "label": "nightly"}], "/w", apply=apply,
+                                    chat_ref=chat_ref)
     assert d.decision == "request"
     await change_gate.cards_sent()
     return [(loc.chat_id, text) for loc, text in env.tg.sent[before:]], applied, d.request_id
@@ -3362,6 +3364,36 @@ async def test_an_unasked_card_says_the_user_did_not_ask_for_it(env: Env, gate_r
     env.store.bind("pane-8", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
     assert sent[0][1].split("\n")[1] == "這不是你下的指令，是 lead 自己提出的。"
+
+
+def _at(chat_id: str) -> dict:
+    return {"channel": "telegram", "account": "default", "chat_id": chat_id, "thread_id": ""}
+
+
+async def test_a_dm_only_card_never_goes_to_the_group_it_was_asked_from(env: Env, gate_reset) -> None:
+    _chat(env, "-100", "group", seen=9)
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env, kind="channel.bind_group", chat_ref=_at("-100"))
+    assert {chat for chat, _ in sent} == {"42"}
+
+
+async def test_a_dm_only_card_asked_from_a_direct_chat_goes_back_there(env: Env, gate_reset) -> None:
+    _chat(env, "41", "direct", seen=5)
+    _chat(env, "42", "direct", seen=9)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env, kind="pairing.approve", chat_ref=_at("41"))
+    assert {chat for chat, _ in sent} == {"41"}
+
+
+async def test_a_dm_only_card_with_no_direct_chat_stays_in_the_window(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    _chat(env, "-100", "group", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    sent, _, rid = await _unasked(env, kind="channel.bind_new_chat", chat_ref=_at("-100"))
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
 
 
 async def test_a_change_filed_with_no_receipt_through_run_reaches_the_users_direct_chat(env: Env, gate_reset) -> None:

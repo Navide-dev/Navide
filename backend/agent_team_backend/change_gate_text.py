@@ -188,6 +188,7 @@ _STRINGS = {
         "restore": "刪除的排程 24 小時內可以在排程面板的「已刪除」分頁復原。",
         "unasked": "這不是你下的指令，是 {pane} 自己提出的。",
         "unasked_outside": "這不是你下的指令，是外部工具自己提出的。",
+        "button_only": "這項只能由你親手確認。",
         "card_title": "{pane} 想做這項變更，要執行嗎？", "approve": "執行", "reject": "不要",
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
         "press_in_dm": "這張卡片要在和機器人的私訊裡按。",
@@ -200,6 +201,7 @@ _STRINGS = {
         "restore": "Deleted schedules can be restored from the Deleted tab of the Schedule panel for 24 hours.",
         "unasked": "You didn't ask for this \u2014 {pane} did.",
         "unasked_outside": "You didn't ask for this \u2014 an outside tool did.",
+        "button_only": "Only you can confirm this, by tapping.",
         "card_title": "{pane} wants to make this change. Go ahead?", "approve": "Go ahead",
         "reject": "Don't", "decided_ok": "Done.", "decided_no": "Cancelled.",
         "spent": "This button was already used or has expired.",
@@ -355,8 +357,7 @@ def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
                 block = [f"\u2022 {said[0]}"] + ["  " + line for line in said[1:]]
             blocks.append(sub + block)
             sub = []
-    if kind in _NOTES:
-        blocks.append([_NOTES[kind][code]])
+    blocks.extend([note] for note in _closing(request, kind, code))
     return [b for b in ([line for line in block if line] for block in blocks) if b]
 
 
@@ -379,7 +380,13 @@ def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
             items.append(entry)
     return {"lead": [_LEADS[kind][code]] if kind in _LEADS else [],
             "title": head[0], "lines": [line for line in head[1:] if line], "items": items,
-            "notes": [_NOTES[kind][code]] if kind in _NOTES else []}
+            "notes": _closing(request, kind, code)}
+
+
+def _closing(request: dict[str, Any], kind: str, code: str) -> list[str]:
+    """The lines after a card's items: its kind's note, and that only a press confirms it."""
+    return ([_NOTES[kind][code]] if kind in _NOTES else []) + (
+        [s("button_only", code)] if request.get("button_only") else [])
 
 
 def _card_head(request: dict[str, Any], code: str) -> tuple[str, list[str], list[tuple[str, list[dict[str, Any]]]]]:

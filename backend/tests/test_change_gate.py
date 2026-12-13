@@ -151,7 +151,7 @@ async def test_receipts_that_do_not_hold_become_requests(gate, monkeypatch, case
     assert gate["seen"]["announced"][-1]["status"] == "pending"
 
 
-@pytest.mark.parametrize("kind", ["pairing.approve", "device.trust", "credential.update", "password.set",
+@pytest.mark.parametrize("kind", ["pairing.allow", "device.trust", "credential.update", "password.set",
                                   "key.rotate", "app_lock.disable", "yolo.enable", "sync.enable",
                                   "bot_credential.set", "guard_allow.add"])
 async def test_trust_kinds_are_refused_even_with_a_receipt(gate, kind) -> None:
@@ -379,3 +379,30 @@ async def test_a_card_decided_before_it_goes_out_is_not_sent(gate) -> None:
     assert change_gate.requests.claim(d.request_id) is not None
     await change_gate.cards_sent()
     assert gate["seen"]["chat"] == []
+
+
+# ── changes only a press on the card carries out ───────────────────────────
+
+
+async def test_a_button_only_change_asks_even_with_a_valid_instruction(gate) -> None:
+    for kind in ("pairing.approve", "channel.bind_group", "channel.bind_new_chat"):
+        applied: list[str] = []
+
+        async def apply(items, applied=applied):
+            applied.extend(i["id"] for i in items)
+            return [{"id": i["id"], "ok": True} for i in items]
+
+        rid = user_commands.issue("p1", "telegram", "let them in", TG)
+        d = await change_gate.authorize(_actor("p1", gate["ws"]), kind, "", [{"id": "a"}], gate["ws"], rid,
+                                        apply=apply)
+        assert d.decision == "request", kind
+        assert applied == [] and change_gate.requests.get(d.request_id).status == "pending"
+        assert change_gate.requests.get(d.request_id).public()["button_only"] is True
+
+
+async def test_the_other_trust_changes_are_still_refused(gate) -> None:
+    for kind in ("pairing.allow", "credential.set", "password.set", "key.rotate", "app_lock.set",
+                 "bot_credential.set"):
+        rid = user_commands.issue("p1", "telegram", "do it", TG)
+        d = await change_gate.authorize(_actor("p1", gate["ws"]), kind, "", [{"id": "a"}], gate["ws"], rid)
+        assert d.decision == "refuse", kind
