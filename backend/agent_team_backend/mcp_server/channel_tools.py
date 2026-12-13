@@ -547,6 +547,22 @@ async def channels_allowed(platform: str = "") -> dict[str, Any]:
     return _scrub(manager.allow_list(platform or None))
 
 
+def speaker_refusal(receipt: Any, items: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Refuse the whole removal when it names the chat account the instruction
+    came from (its receipt's channel, bot and sender). A receipt from this
+    computer has no such account, and nothing is refused for it."""
+    from agent_team_backend import change_gate_text
+
+    ref = getattr(receipt, "chat_ref", None) or {}
+    sender = str(ref.get("sender_id") or "")
+    if not ref.get("channel") or not sender:
+        return None
+    speaker = f"{ref['channel']}/{ref.get('account') or DEFAULT_ACCOUNT}/{sender}"
+    if all(str(item.get("id")) != speaker for item in items):
+        return None
+    return {"ok": False, "code": "CHANGE_REFUSED", "error": change_gate_text.speaker_refusal_text(str(ref.get("lang") or ""))}
+
+
 @core.server.tool()
 async def channels_allow_remove(platform: str, sender_id: str, ctx: Context, account: str = "",
                                 user_instruction: str = "") -> dict[str, Any]:
@@ -556,11 +572,12 @@ async def channels_allow_remove(platform: str, sender_id: str, ctx: Context, acc
     as channels_allowed lists them. `user_instruction`: the receipt of the
     user's own instruction to remove them (see change_request_status). A
     valid one removes them at once — {ok, status: "executed", results} — and
-    the chat the instruction came from is told first, since the person may
-    be the one who gave it. Without one, the user is asked: {ok, status:
+    the chat the instruction came from is told first. Without one, the user is asked: {ok, status:
     "pending_confirmation", request_id, ...}; change_request_status(request_id,
     wait_s) follows it.
-    Removing counts toward the deletions one instruction may make.
+    Removing counts toward the deletions one instruction may make. The chat
+    account the instruction came from cannot remove itself: {ok: false,
+    code: "CHANGE_REFUSED"}, and nobody is removed.
     """
     from agent_team_backend import change_gate
 
@@ -584,10 +601,17 @@ async def channels_allow_remove(platform: str, sender_id: str, ctx: Context, acc
         return [{"id": item["id"], "ok": bool(out.get("ok")),
                  **({} if out.get("ok") else {"error": str(out.get("error") or "not removed")})} for item in items]
 
+    items = [{"id": f"{platform}/{bot}/{sender_id}", "label": label, "detail": detail}]
+    actor = core._scheduler_actor(caller)
+    if user_instruction:
+        from agent_team_backend import user_commands
+
+        checked = user_commands.verify(user_instruction, str(actor.get("pane_id") or ""))
+        refused = None if isinstance(checked, user_commands.Refusal) else speaker_refusal(checked, items)
+        if refused is not None:
+            return refused
     answer = await change_gate.run(
-        core._scheduler_actor(caller), "pairing.remove", "",
-        [{"id": f"{platform}/{bot}/{sender_id}", "label": label, "detail": detail}],
-        core._caller_workspace(caller), user_instruction, apply,
+        actor, "pairing.remove", "", items, core._caller_workspace(caller), user_instruction, apply,
     )
     return _scrub(answer)
 

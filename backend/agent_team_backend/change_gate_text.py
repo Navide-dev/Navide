@@ -101,6 +101,17 @@ def _lang(lang: str) -> str:
     return "zh-TW" if str(lang or "").lower().startswith("zh") else "en"
 
 
+_SPEAKER_REFUSAL = {
+    "zh-TW": "不能移除正在跟你對話的這個帳號。",
+    "en": "You can't remove the account you're talking from.",
+}
+
+
+def speaker_refusal_text(lang: str = "") -> str:
+    """Why a chat account may not take itself off the allowed list."""
+    return _SPEAKER_REFUSAL[_lang(lang)]
+
+
 def s(key: str, lang: str = "", **kw: Any) -> str:
     return _STRINGS[_lang(lang)][key].format(**kw)
 

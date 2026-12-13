@@ -650,3 +650,51 @@ def test_several_members_are_counted_and_each_names_its_bot() -> None:
     en = change_gate_text.card_text({"kind": "pairing.remove", "items": items, "requester": {"pane_name": "lead"}},
                                     "en-US").split("\n")[0]
     assert en == "lead wants to remove 3 members from the allowed list. Go ahead?"
+
+
+def _speaker_receipt(pane_id: str, sender_id: str, account: str = "default") -> str:
+    from agent_team_backend import user_commands
+
+    return user_commands.issue(pane_id, "telegram", "remove them",
+                               {"channel": "telegram", "account": account, "chat_id": sender_id,
+                                "sender_id": sender_id, "lang": "en-US"})
+
+
+async def test_the_account_giving_the_instruction_cannot_remove_itself(acting, gate_hooks) -> None:
+    env, _, _ = acting
+    out = await channel_tools.channels_allow_remove("telegram", "7", None,
+                                                    user_instruction=_speaker_receipt("p-41", "7"))
+    assert out["ok"] is False and out["code"] == "CHANGE_REFUSED", out
+    assert out["error"] == "You can't remove the account you're talking from."
+    assert env.m.gate.is_allowed("telegram", "7", "default")
+    assert gate_hooks["announced"] == [] and gate_hooks["summary"] == []
+
+
+async def test_someone_else_is_removed_on_the_speakers_instruction(acting, gate_hooks) -> None:
+    env, _, _ = acting
+    env.store.add_allow("telegram", "8", "bob", 0)
+    out = await channel_tools.channels_allow_remove("telegram", "8", None,
+                                                    user_instruction=_speaker_receipt("p-41", "7"))
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert not env.m.gate.is_allowed("telegram", "8", "default") and env.m.gate.is_allowed("telegram", "7", "default")
+
+
+def test_a_batch_naming_the_speaker_is_refused_whole() -> None:
+    from agent_team_backend import user_commands
+    from agent_team_backend.mcp_server.channel_tools import speaker_refusal
+
+    rid = _speaker_receipt("p-41", "7")
+    rec = user_commands.verify(rid, "p-41")
+    items = [{"id": "telegram/default/8"}, {"id": "telegram/default/7"}]
+    refused = speaker_refusal(rec, items)
+    assert refused is not None and refused["code"] == "CHANGE_REFUSED"
+    assert speaker_refusal(rec, [{"id": "telegram/default/8"}, {"id": "telegram/other/7"}]) is None
+    local = user_commands.verify(user_commands.issue("p-41", "local", "remove them"), "p-41")
+    assert speaker_refusal(local, items) is None
+
+
+def test_the_refusal_is_worded_for_the_user() -> None:
+    from agent_team_backend import change_gate_text
+
+    assert change_gate_text.speaker_refusal_text("zh-TW") == "不能移除正在跟你對話的這個帳號。"
+    assert change_gate_text.speaker_refusal_text("en-US") == "You can't remove the account you're talking from."
