@@ -777,9 +777,38 @@ async def test_long_local_prompts_are_mirrored_whole_up_to_the_cap(env: Env) -> 
     long_prompt = "詳細" * 1000  # 2000 chars: past the 500-char naming cap
     env.m.mirror.on_local_prompt("pane-1", long_prompt)
     await _until(lambda: sum(t.count("詳細") for t in env.tg.texts()) == 1000)
-    assert not _said(env, "完整內容請在 Navide 查看")
-    env.m.mirror.on_local_prompt("pane-1", "x" * mirror_mod.LOCAL_PROMPT_MAX)
-    await _until(lambda: _said(env, "完整內容請在 Navide 查看"))
+    assert not _said(env, "完整內容在附件") and not _said(env, "已截斷")
+    # Without files on the platform a prompt past the cap is cut, and says so.
+    env.m.mirror.on_local_prompt("pane-1", "y" * (mirror_mod.LOCAL_PROMPT_MAX + 1))
+    await _until(lambda: _said(env, "已截斷"))
+    assert sum(t.count("y") for t in env.tg.texts()) == mirror_mod.LOCAL_PROMPT_MAX
+    assert not any("Navide" in t for t in env.tg.texts())
+
+
+async def test_a_prompt_past_the_cap_goes_whole_as_a_text_file(env: Env, monkeypatch) -> None:
+    files: list[tuple[str, bytes]] = []
+
+    async def send_file(loc, fh, filename, caption=None):
+        files.append((filename, fh.read()))
+        return ["f1"]
+
+    env.tg.send_file = send_file  # type: ignore[attr-defined]
+    secret = "sk-" + "a" * 40
+    monkeypatch.setattr(redact, "redact_text", lambda text: text.replace(secret, "[redacted]"))
+    prompt = "z" * 20000 + secret + "end"
+    env.m.mirror.on_local_prompt("pane-1", prompt)
+    await _until(lambda: files)
+    assert _said(env, "完整內容在附件") and not any("Navide" in t for t in env.tg.texts())
+    assert sum(t.count("z") for t in env.tg.texts()) == mirror_mod.PROMPT_HEAD_CHARS
+    name, data = files[0]
+    assert name == "prompt.txt"
+    assert data.decode() == "z" * 20000 + "[redacted]end"
+    # Past the file cap the text is cut and says so.
+    monkeypatch.setattr(mirror_mod, "PROMPT_FILE_MAX_BYTES", 30000)
+    env.m.mirror.on_local_prompt("pane-1", "w" * 40000)
+    await _until(lambda: len(files) == 2)
+    data = files[1][1].decode()
+    assert len(data.encode()) <= 30000 and data.endswith("已截斷）") and data.startswith("w" * 1000)
 
 
 # --- C1: telling children apart in a chat without topics -------------------------------

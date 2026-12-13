@@ -61,12 +61,15 @@ USER_PROMPT_MAX_CHARS = 500
 
 #: Cap for the longer copy of the same prompt kept for chat-channel mirroring.
 FULL_PROMPT_MAX_CHARS = 16000
+#: Cap for ``PromptText.full``, the copy only the chat mirror reads: it sends a long
+#: prompt whole as a .txt (channels.mirror.PROMPT_FILE_MAX_BYTES).
+MIRROR_PROMPT_MAX_CHARS = 1_000_000
 
 
 class PromptText(str):
     """A user prompt capped at ``USER_PROMPT_MAX_CHARS`` (what pane naming and every
     other consumer sees) that also carries ``.full``: the same normalized text up to
-    ``FULL_PROMPT_MAX_CHARS``. Only the chat mirror reads ``.full``; anything that
+    ``MIRROR_PROMPT_MAX_CHARS``. Only the chat mirror reads ``.full``; anything that
     slices or copies the string gets a plain ``str`` and is unaffected."""
 
     full: str = ""
@@ -81,7 +84,7 @@ def user_prompt_text(raw: str) -> str:
     if not text or text.startswith("<"):
         return ""
     out = PromptText(text[:USER_PROMPT_MAX_CHARS])
-    out.full = text[:FULL_PROMPT_MAX_CHARS]
+    out.full = text[:MIRROR_PROMPT_MAX_CHARS]
     return out
 
 
