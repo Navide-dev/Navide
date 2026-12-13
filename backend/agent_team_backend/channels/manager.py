@@ -3249,9 +3249,15 @@ class ChannelManager:
     async def _list_pending(self, msg: InboundMessage) -> None:
         """/pending: send this chat's waiting prompts again, each with its buttons. The new
         message becomes the prompt's own (settled when it is answered); the old one drops
-        its buttons."""
-        live = self.relay.for_location(msg.location_key())
+        its buttons. In an allowed sender's direct message it lists everything waiting,
+        wherever it was asked: every pane's prompts and change cards move here, and
+        pairing requests are named (they are answered on their own card)."""
+        everywhere = self._from_allowed_dm(msg)
+        live = self.relay.all() if everywhere else self.relay.for_location(msg.location_key())
         lang = await self._lang()
+        others = await self._list_pending_elsewhere(msg, lang) if everywhere else 0
+        if not live and others:
+            return
         if not live:
             # A bot that does not drive this chat stays quiet when several share it.
             if self._binding_for(msg) is not None or self._sole_bot(msg.platform):
@@ -3266,17 +3272,34 @@ class ChannelManager:
             head = notices.text(lang, "pending_head", name=names.get(request.pane_id) or request.pane_id, minutes=minutes)
             text = f"{head}\n{relay.prompt_text(request, request.prompt, lang)}"
             buttons = _relay_buttons(adapter, request, lang)
+            to = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id) if everywhere else request.loc
             try:
-                ids = await self.mirror.send(request.loc, text, owner=request.pane_id, buttons=buttons or None)
+                ids = await self.mirror.send(to, text, owner=request.pane_id, buttons=buttons or None)
             except Exception as exc:  # noqa: BLE001
-                log.warning("channels: /pending to %s failed: %s", request.loc.key(), exc)
+                log.warning("channels: /pending to %s failed: %s", to.key(), exc)
                 continue
             if not ids:
                 continue
             old = dataclasses.replace(request)
+            request.loc = to  # answered from here now
             request.message_id = ids[-1]
             request.message_text = text if len(ids) == 1 else ""
             self._spawn(self._settle_prompt(old, "pending_relisted"))
+
+    async def _list_pending_elsewhere(self, msg: InboundMessage, lang: str) -> int:
+        """The global /pending's change cards (sent here again) and pairing requests
+        (named; answered on their own card). How many it listed."""
+        from .. import change_gate
+
+        chat_ref = {"channel": msg.platform, "account": msg.account, "chat_id": msg.chat_id,
+                    "thread_id": msg.thread_id, "lang": lang}
+        cards = await change_gate.resend_all_to(chat_ref)
+        self.gate.prune()
+        pairings = self.store.list_pairing(None)
+        for r in pairings:
+            await self._reply(msg, notices.text(lang, "pending_pairing", name=r.sender_name or r.sender_id,
+                                                platform=r.platform))
+        return cards + len(pairings)
 
     async def _held_with_buttons(self, msg: InboundMessage, request: relay.RelayRequest) -> None:
         """The warning carries the prompt's options and buttons, and quotes the prompt

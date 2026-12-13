@@ -677,6 +677,19 @@ async def resend_in_chat(here: Callable[[dict[str, Any]], bool]) -> int:
     return len(waiting)
 
 
+async def resend_all_to(chat_ref: dict[str, Any]) -> int:
+    """/pending in the user's direct message: every request still waiting,
+    wherever its card went (or none did), is sent to ``chat_ref`` again whole,
+    with new buttons; the request follows to that chat. The count sent."""
+    if post_request_to_chat is None:
+        return 0
+    waiting = requests.pending()
+    for rec in waiting:
+        rec.chat_ref = dict(chat_ref)
+        _send_card(rec)
+    return len(waiting)
+
+
 def _send_card(rec: _Request) -> None:
     """Send ``rec``'s card in the background: a card of many messages takes a
     while, and the agent's call or the chat must not wait on it. A card sent

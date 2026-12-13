@@ -605,6 +605,11 @@ class RelayTable:
                 self._on_expired(req)
         return gone
 
+    def all(self) -> list[RelayRequest]:
+        """Every live request, whichever chat it was prompted in."""
+        self.prune()
+        return list(self._by_id.values())
+
     def for_location(self, location_key: str) -> list[RelayRequest]:
         self.prune()
         return [r for r in self._by_id.values() if r.loc.key() == location_key]
