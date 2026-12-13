@@ -271,7 +271,10 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.57 item 57 (previous pin 0546c573…): the four changing
 #: scheduler_* tools no longer name a deletion limit, and scheduler_remove
 #: answers a `note` that a deleted job can be restored. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "2b232a6762dc8269688722ab9fb8a79405458f0c6d762bbb65a2ca59f1d03879"
+#: Re-pinned for 0.2.57 (previous pin 2b232a67…): cli_answer_prompt takes
+#: `options` and `text` for multi-select menus and free-text rows. No other
+#: tool changed.
+MAIN_TOOLS_LIST_SHA256 = "c7af0291593f2876fa280aea879b94cfb0a0316b9462e3f55ffc4f6fffaefa56"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -619,7 +622,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.58 cli_send on_behalf_of and scheduler user_instruction (previous pin 7fae3981…).
 #: Re-pinned with MAIN for 0.2.57 T9 devices_* in cli_list_targets / cli_whoami (previous pin cf84ee59…).
 #: Re-pinned with MAIN for 0.2.57 item 57 scheduler_* deletion wording (previous pin 653bae11…).
-ACP_ON_TOOLS_LIST_SHA256 = "9c6ba19e117c6bb45df2c886e563aefb63940f0cc1ec682599acedc60a64be86"
+#: Re-pinned with MAIN for 0.2.57 cli_answer_prompt options and text (previous pin 9c6ba19e…).
+ACP_ON_TOOLS_LIST_SHA256 = "0bb08a22fa5650f27d8d078d1b70355698bd3fbb69008052795c83ef8a3e3e1e"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

@@ -5596,7 +5596,8 @@ def _answer_refusal(pane: Any, code: str, error: str, **extra: Any) -> dict[str,
 
 @server.tool()
 async def cli_answer_prompt(
-    target: PaneAddress, answer: str, prompt_fingerprint: str, ctx: Context, pane_id: str = ""
+    target: PaneAddress, answer: str, prompt_fingerprint: str, ctx: Context, pane_id: str = "",
+    options: list[int] | None = None, text: str = "",
 ) -> dict[str, Any]:
     """Answer another CLI pane's permission prompt or option menu, as an agent.
 
@@ -5609,8 +5610,14 @@ async def cli_answer_prompt(
 
     `answer` is "allow" (the menu's "Yes", option 1), "deny" (its "No"), or
     an option number "1".."9" from `ui.awaitingOptions`. aider takes only
-    allow / deny. `prompt_fingerprint` must be the one cli_get_status gave
-    for the prompt you decided on; when the screen has moved on since, the
+    allow / deny. A free-text row ("Other", "Type something") is answered
+    with its number and `text`, the words to type there (one line; control
+    and invisible characters are dropped). A multi-select menu (rows with
+    boxes) is answered with `answer` "submit" and `options`, the numbers of
+    every box to leave ticked (the others are unticked), plus `text` when its
+    free-text box is one of them. Only claude's menus take text or boxes.
+    `prompt_fingerprint` must be the one cli_get_status gave for the prompt
+    you decided on; when the screen has moved on since, the
     answer is refused with `error_code` "prompt-changed" and the reply
     carries the current `prompt`, `options` and `prompt_fingerprint` to
     decide again with.
@@ -5629,8 +5636,9 @@ async def cli_answer_prompt(
       - "guard-veto" — Navide Guard rates the prompt high or critical (or
         cannot screen it); approving needs the user. `guard` says why.
         Refusing ("deny", or a "No …" option) is never vetoed.
-      - "computer-only" — a multi-select menu or a free-text row.
-      - "unsupported-cli" — only claude, codex and aider have mapped keys.
+      - "computer-only" — a multi-select menu or a free-text row of a CLI
+        whose menus Navide cannot fill in (all but claude).
+      - "unsupported-cli" — a CLI Navide has no answer keys for.
       - "not-awaiting", "prompt-changed", "invalid-answer".
       - "answer-local-only" — a pane on another device: there is no relay.
     The raw key action (ui_invoke "ui.pane.sendKeys") stays refused for
@@ -5670,10 +5678,22 @@ async def cli_answer_prompt(
         return refused
 
     word = (answer or "").strip().lower()
-    choice = _ANSWER_WORDS.get(word) or (word if len(word) == 1 and word in "123456789" else "")
-    if not choice:
-        return _answer_refusal(pane, "invalid-answer",
-                               f'answer must be "allow", "deny" or an option number 1-9, not {answer!r}')
+    picks = sorted(set(options or []))
+    typed = relay.answer_text(text or "")
+    if text and not typed:
+        return _answer_refusal(pane, "invalid-answer", "text is empty once control characters are dropped")
+    if word == "submit":
+        choice = ",".join(str(n) for n in picks) if picks and all(1 <= n <= 9 for n in picks) else ""
+        if not choice:
+            return _answer_refusal(pane, "invalid-answer",
+                                   'answer "submit" takes options: the numbers 1-9 of the boxes to tick')
+    else:
+        choice = _ANSWER_WORDS.get(word) or (word if len(word) == 1 and word in "123456789" else "")
+        if not choice:
+            return _answer_refusal(pane, "invalid-answer",
+                                   f'answer must be "allow", "deny", "submit" or an option number 1-9, not {answer!r}')
+        if picks:
+            return _answer_refusal(pane, "invalid-answer", 'options goes with answer "submit", for a multi-select menu')
     if pane.agent_key not in relay.ANSWERABLE_AGENTS:
         return _answer_refusal(
             pane, "unsupported-cli",
@@ -5699,25 +5719,43 @@ async def cli_answer_prompt(
             "the prompt on screen is not the one prompt_fingerprint names; read it and decide again",
             prompt=prompt, options=options, prompt_fingerprint=current)
 
+    multi = any(relay.is_multi_select(o) for o in options)
     request = relay.RelayRequest(
-        id="", pane_id=pane.pane_id, kind="question" if choice.isdigit() else "permission",
+        id="", pane_id=pane.pane_id, kind="question" if picks or choice.isdigit() else "permission",
         options=options, loc=relay.Location("mcp", "", ""), prompt=prompt, agent_key=pane.agent_key or "",
+        multi=multi,
         # The whole permission box, read from its start, as the chat relay screens it.
         command=str(screen.get("awaitingCommand") or ""), cut=bool(screen.get("awaitingCommandCut")),
         scopes=relay.option_scopes(screen.get("awaitingOptionScopes"), options))
-    if any(relay.is_multi_select(o) for o in options):
+    free_row = choice.isdigit() and int(choice) <= len(options) and relay.is_free_text(options[int(choice) - 1])
+    if (multi or free_row or typed) and pane.agent_key not in relay.TEXT_MENU_AGENTS:
         return _answer_refusal(pane, "computer-only", relay.COMPUTER_ONLY)
-    if relay.refuses_permanent(request, choice):
+    if multi != bool(picks):
+        return _answer_refusal(
+            pane, "invalid-answer",
+            'a multi-select menu is answered with answer "submit" and options' if multi
+            else 'answer "submit" is for a multi-select menu; this one takes one choice', options=options)
+    if picks and picks[-1] > len(options):
+        return _answer_refusal(pane, "invalid-answer", f"option {picks[-1]} is not on the menu (1-{len(options)})",
+                               options=options)
+    if any(relay.permanent_row(request, n) for n in picks) or relay.refuses_permanent(request, choice):
         return _answer_refusal(pane, "permanent-allow-refused",
                                "that choice allows more than this one prompt; only the user can make it")
-    if choice.isdigit() and int(choice) <= len(options) and relay.is_free_text(options[int(choice) - 1]):
-        return _answer_refusal(pane, "computer-only", relay.COMPUTER_ONLY)
-    payload = relay.answer_payload(request, choice)
+    if free_row and not typed:
+        return _answer_refusal(pane, "invalid-answer", f"option {choice} is a free-text row: pass text to type there")
+    payload = relay.answer_payload(request, choice, typed)
     if payload is None:
-        return _answer_refusal(pane, "invalid-answer",
-                               f"option {choice} is not on the menu (1-{len(options)})", options=options)
+        return _answer_refusal(
+            pane, "invalid-answer",
+            "text goes with a free-text row, and only there" if typed
+            else f"option {choice} is not on the menu (1-{len(options)})", options=options)
     chosen = options[int(choice) - 1] if choice.isdigit() and options else ""
-    what = (f"option {choice} — {chosen}" if chosen else f"option {choice}") if choice.isdigit() else word
+    if picks:
+        what = "boxes " + ", ".join(f"{n} — {options[n - 1]}" for n in picks)
+    else:
+        what = (f"option {choice} — {chosen}" if chosen else f"option {choice}") if choice.isdigit() else word
+    if typed:
+        what += f' with text "{typed[:80]}{"…" if len(typed) > 80 else ""}"'
     who = _caller_label(caller)
 
     decision = None
