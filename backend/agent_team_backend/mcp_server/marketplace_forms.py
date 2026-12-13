@@ -271,8 +271,9 @@ async def marketplace_developer_status(ctx: Context) -> dict[str, Any]:
 
     next_step says what the user does next: "sign-in" (with NOT_SIGNED_IN),
     "apply" (marketplace_developer_application_open or _fill), "wait-for-review",
-    "register-key" (turn on publishing rights in Settings > Navide Marketplace >
-    Developer, a one-time confirm), "publish" (marketplace_publish_open or _fill), or null when
+    "register-key" (marketplace_developer_sign_in with scope "publish", then
+    marketplace_developer_key_register; the user confirms each, from a chat
+    too), "publish" (marketplace_publish_open or _fill), or null when
     the developer status was revoked; guide is the page that explains every
     step, to give the user.
     """
