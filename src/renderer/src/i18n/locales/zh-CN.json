@@ -9590,7 +9590,7 @@
     },
     "replaces": {
       "local": "会取代目前安装的 {name}（来源：本机文件）",
-      "marketplace": "会取代目前安装的 {name}（来源：Navide Marketplace）",
+      "marketplace": "会取代目前安装的 {name}（来源：Navide 市场）",
       "staged": "会取代等待重新启动才生效的本机文件版本 {version}"
     },
     "file": {
@@ -9600,8 +9600,8 @@
       "unreviewed": "有 agent 要求安装这个文件。Navide 没有审核过它。核准后会打开和“从文件安装”相同的安装对话框，装进去的是 agent 提出要求时 Navide 读到的那一份，SHA-256 就是上面这一串。",
       "unreviewed-folder": "有 agent 要求加载这个开发者文件夹。Navide 没有审核过它，内容也可能随时改变。核准后会打开和你自己加载文件夹时相同的对话框。",
       "digestChanged": "Navide 为这个请求保存的文件和请求上显示的不一样，所以没有安装。请 agent 重新送出。",
-      "card": "这个套件声明的内容（来自本机文件，不是 Navide Marketplace）",
-      "no-card": "这个本机套件没有揭露数据。它来自本机文件，不是 Navide Marketplace，Navide 也没有审核过它。"
+      "card": "这个套件声明的内容（来自本机文件，不是 Navide 市场）",
+      "no-card": "这个本机套件没有揭露数据。它来自本机文件，不是 Navide 市场，Navide 也没有审核过它。"
     },
     "kicker": "Navide 插件请求",
     "title": {
@@ -9627,8 +9627,8 @@
     "not-recorded": "未记录",
     "reason": "理由（由 agent 撰写）",
     "diff": "和已安装版本相比的变化",
-    "card": "这个版本声明的内容（来自 Navide Marketplace，尚未验证）",
-    "no-card": "Navide Marketplace 没有这个版本的揭露数据。套件本身会在下载时、安装任何东西之前验证。",
+    "card": "这个版本声明的内容（来自 Navide 市场，尚未验证）",
+    "no-card": "Navide 市场没有这个版本的揭露数据。套件本身会在下载时、安装任何东西之前验证。",
     "expired": "这个请求已经过期。",
     "approve": "核准",
     "reject": "拒绝",

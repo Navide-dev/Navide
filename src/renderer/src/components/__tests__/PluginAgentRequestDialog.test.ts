@@ -6,6 +6,16 @@ import { i18n, useNotify } from '@navide/plugin-ui/foundation'
 import { createMockBackend } from '../../composables/__tests__/mockBackend'
 import { computeDisclosure } from '../../../../shared/pluginDisclosure'
 import { PLUGIN_APPROVAL_REQUEST_EVENT } from '../../../../shared/pluginAgentTools'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const LOCALES = join(__dirname, '..', '..', 'i18n', 'locales')
+function pluginRequestStrings(locale: string): string[] {
+  const walk = (value: unknown): string[] => typeof value === 'string'
+    ? [value]
+    : value && typeof value === 'object' ? Object.values(value).flatMap(walk) : []
+  return walk(JSON.parse(readFileSync(join(LOCALES, `${locale}.json`), 'utf8'))['plugin-request'])
+}
 
 const disclosure = (version: string, permissions: Record<string, unknown>) => computeDisclosure({
   schemaVersion: 2, id: 'acme.indexer', version, publisher: 'acme', permissions,
@@ -670,5 +680,18 @@ describe('PluginAgentRequestDialog (B2)', () => {
       plugin: 'Plan Board', reason: i18n.global.t('plugin-request.auto.reason.cancelled'),
     }))
     expect(messages.join(' ')).not.toContain('not-applied')
+  })
+
+  // docs/en-US/glossary.md: each locale's own name for the Navide Marketplace,
+  // the one the rest of its strings use.
+  it.each([
+    ['zh-TW', 'Navide 市集'], ['zh-CN', 'Navide 市场'], ['ja-JP', 'Navide マーケットプレイス'], ['ko-KR', 'Navide 마켓플레이스'],
+    ['en-US', 'Navide Marketplace'], ['de-DE', 'Navide Marketplace'], ['es-ES', 'Navide Marketplace'],
+    ['fr-FR', 'Navide Marketplace'], ['pt-BR', 'Navide Marketplace'], ['ru-RU', 'Navide Marketplace'],
+    ['vi-VN', 'Navide Marketplace'],
+  ])('names the Navide Marketplace by its %s term', (locale, term) => {
+    const named = pluginRequestStrings(locale).filter((text) => /Marketplace|市集|市场|マーケットプレイス|마켓플레이스/.test(text))
+    expect(named.length).toBeGreaterThan(0)
+    expect(named.filter((text) => !text.includes(term))).toEqual([])
   })
 })

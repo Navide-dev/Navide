@@ -1403,7 +1403,7 @@ async def test_a_rollback_whose_permissions_cannot_be_compared_says_so_and_still
     card = await _rollback_card(host, gate_hooks, monkeypatch, tmp_path)
     lines = change_gate_text.card_text(card, "zh-TW").split("\n")
     assert "  " + line in lines
-    assert ("  \u26a0\ufe0f 這個舊版已經不在 Navide Marketplace 上了" in lines) is (versions is not None)
+    assert ("  \u26a0\ufe0f 這個舊版已經不在 Navide 市集上了" in lines) is (versions is not None)
     await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     [record] = skills_approvals.registry.plugin_requests()
     assert record["kind"] == "plugin-rollback" and record["status"] == "applying" and record["auto"] is True
@@ -1655,20 +1655,21 @@ def test_a_late_report_is_waited_for_as_long_as_a_plugin_request_lasts() -> None
     assert skills_approvals.LATE_FINISH_TTL_S == contract.PLUGIN_APPROVAL_TTL_S
 
 
-def test_plugin_cards_name_the_navide_marketplace_in_full() -> None:
-    """A plugin card never says a bare 市集 / Marketplace: the glossary names it
-    the Navide Marketplace, as the request dialog does."""
+def test_plugin_cards_name_the_navide_marketplace_by_the_glossary() -> None:
+    """A plugin card never says a bare 市集 / Marketplace, and each language
+    names it with its glossary term (docs/en-US/glossary.md): 「Navide 市集」,
+    "Navide Marketplace"."""
     import re
 
     from agent_team_backend import change_gate_text as text
 
-    def strings(value: object) -> list[str]:
+    def strings(value: object, lang: str = "") -> list[tuple[str, str]]:
         if isinstance(value, str):
-            return [value]
+            return [(lang, value)]
         if isinstance(value, dict):
-            return [s for v in value.values() for s in strings(v)]
+            return [s for k, v in value.items() for s in strings(v, k if k in ("zh-TW", "en") else lang)]
         if isinstance(value, (list, tuple)):
-            return [s for v in value for s in strings(v)]
+            return [s for v in value for s in strings(v, lang)]
         return []
 
     plugin_kinds = [k for k in (*text._NOTES, *text._LEADS) if k.startswith("plugin.")]
@@ -1678,6 +1679,9 @@ def test_plugin_cards_name_the_navide_marketplace_in_full() -> None:
                   text._REPLACED_SOURCE, text._REPLACES_STAGED, text._WARNINGS, text._ROLLBACK,
                   text._BUILTIN_PLUGIN_NOTES, text._BUILTIN_KEEPS_SECRETS):
         shown += strings(table)
-    assert shown
-    bare = [s for s in shown if re.search(r"(?<!Navide )市集|(?<!Navide )Marketplace", s)]
+    assert {lang for lang, _ in shown} >= {"zh-TW", "en"}
+    bare = [s for _, s in shown if re.search(r"(?<!Navide )市集|(?<!Navide )Marketplace", s)]
     assert bare == []
+    # Chinese says 「Navide 市集」, never the English name.
+    assert [s for lang, s in shown if lang == "zh-TW" and "Marketplace" in s] == []
+    assert any("Navide 市集" in s for lang, s in shown if lang == "zh-TW")

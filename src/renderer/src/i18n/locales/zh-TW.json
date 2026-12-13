@@ -9590,7 +9590,7 @@
     },
     "replaces": {
       "local": "會取代目前安裝的 {name}（來源：本機檔案）",
-      "marketplace": "會取代目前安裝的 {name}（來源：Navide Marketplace）",
+      "marketplace": "會取代目前安裝的 {name}（來源：Navide 市集）",
       "staged": "會取代等待重新啟動才生效的本機檔案版本 {version}"
     },
     "file": {
@@ -9600,8 +9600,8 @@
       "unreviewed": "有 agent 要求安裝這個檔案。Navide 沒有審核過它。核准後會開啟和「從檔案安裝」相同的安裝對話框，裝進去的是 agent 提出要求時 Navide 讀到的那一份，SHA-256 就是上面這一串。",
       "unreviewed-folder": "有 agent 要求載入這個開發者資料夾。Navide 沒有審核過它，內容也可能隨時改變。核准後會開啟和你自己載入資料夾時相同的對話框。",
       "digestChanged": "Navide 為這個請求儲存的檔案和請求上顯示的不一樣，所以沒有安裝。請 agent 重新送出。",
-      "card": "這個套件宣告的內容（來自本機檔案，不是 Navide Marketplace）",
-      "no-card": "這個本機套件沒有揭露資料。它來自本機檔案，不是 Navide Marketplace，Navide 也沒有審核過它。"
+      "card": "這個套件宣告的內容（來自本機檔案，不是 Navide 市集）",
+      "no-card": "這個本機套件沒有揭露資料。它來自本機檔案，不是 Navide 市集，Navide 也沒有審核過它。"
     },
     "kicker": "Navide 外掛請求",
     "title": {
@@ -9627,8 +9627,8 @@
     "not-recorded": "未記錄",
     "reason": "理由（由 agent 撰寫）",
     "diff": "和已安裝版本相比的變化",
-    "card": "這個版本宣告的內容（來自 Navide Marketplace，尚未驗證）",
-    "no-card": "Navide Marketplace 沒有這個版本的揭露資料。套件本身會在下載時、安裝任何東西之前驗證。",
+    "card": "這個版本宣告的內容（來自 Navide 市集，尚未驗證）",
+    "no-card": "Navide 市集沒有這個版本的揭露資料。套件本身會在下載時、安裝任何東西之前驗證。",
     "expired": "這個請求已經過期。",
     "approve": "核准",
     "reject": "拒絕",
