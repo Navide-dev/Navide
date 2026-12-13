@@ -28,6 +28,9 @@ export interface PluginRequestRecord {
   approval_id: string
   kind: PluginRequestKind
   status: string
+  /** Approved by the user's own instruction to an agent, or in a chat: a main
+   *  window claims it and carries it out without asking again. */
+  auto?: boolean
   target: {
     id: string
     namespace: string
@@ -37,6 +40,8 @@ export interface PluginRequestRecord {
     /** plugin-install-file: the Host's staged copy and the digest the card shows. */
     stagingId?: string
     digest?: string | null
+    /** plugin-remove: whether the plugin's own data goes too, as the agent asked. */
+    deleteData?: boolean
   }
 }
 
@@ -62,6 +67,8 @@ export interface PluginRequestApplyDeps {
   rollback(pluginId: string): Promise<void>
   /** The Extensions remove flow (it asks whether to keep native backend data). */
   remove(pluginId: string): Promise<void>
+  /** Remove with the data answer already given (an `auto` request): no dialog. */
+  removeAnswered?(pluginId: string, deleteData: boolean): Promise<void>
   /** The Extensions Enable switch (the user's own action: plugins.setDisabled(id, false)). */
   enable(pluginId: string): Promise<void>
   /** Delete the package's own secrets (plugins:clearSecrets); the Host tells the user. */
@@ -125,7 +132,11 @@ export async function applyApprovedRequest(record: PluginRequestRecord, deps: Pl
   const { id, namespace, name, version } = record.target
   let failure: string | null = null
   try {
-    if (record.kind === 'plugin-remove') await deps.remove(id)
+    if (record.kind === 'plugin-remove') {
+      const deleteData = record.target.deleteData
+      if (record.auto && typeof deleteData === 'boolean' && deps.removeAnswered) await deps.removeAnswered(id, deleteData)
+      else await deps.remove(id)
+    }
     else if (record.kind === 'plugin-enable') await deps.enable(id)
     else if (record.kind === 'plugin-clear-secrets') await deps.clearSecrets(id)
     else if (record.kind === 'plugin-rollback') failure = await rollbackToApproved(id, version, deps)

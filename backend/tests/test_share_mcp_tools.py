@@ -80,6 +80,8 @@ CHANNEL_TOOLS = [
     "channels_managed_bot_create",
     "channels_pairing_approve_request",
     "channels_bot_remove_request",
+    "channels_allowed",
+    "channels_allow_remove",
     "channels_request_status",
 ]
 #: Core tools registered after those: 0.2.40's pane rename

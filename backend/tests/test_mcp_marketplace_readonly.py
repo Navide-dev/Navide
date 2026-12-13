@@ -371,6 +371,18 @@ async def test_installed_returns_the_hosts_inventory(
     assert tainted
 
 
+async def test_installed_leaves_out_the_name_the_host_adds_for_approval_cards(
+    monkeypatch: pytest.MonkeyPatch, pane_caller: None, tainted: list[Any]
+) -> None:
+    items = [{
+        "id": "nerdtechnic.devmap", "name": "Dev Map", "version": "0.1.0", "enabled": True, "quarantined": False,
+        "hasBackend": False, "agentTools": [],
+    }]
+    _host(monkeypatch, {"ok": True, "result": {"kind": "installed", "items": items}})
+    [item] = (await mcp.plugins_list_installed(None))["items"]  # type: ignore[arg-type]
+    assert "name" not in item and set(item) == {"id", "version", "enabled", "quarantined", "hasBackend", "agentTools"}
+
+
 # ── transport ───────────────────────────────────────────────────────────────
 
 

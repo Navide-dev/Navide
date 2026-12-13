@@ -529,4 +529,24 @@ describe('PluginAgentRequestDialog (B2)', () => {
     expect(plugins.prepareInstall).not.toHaveBeenCalled()
     expect(mock.sent.find((s) => s.type === 'plugins.agent_request.finish')!.payload).toMatchObject({ status: 'completed' })
   })
+
+  it('carries out an auto request it claims, with the remove answer given and no card', async () => {
+    const auto = request({
+      approval_id: 'auto1', kind: 'plugin-remove', status: 'applying',
+      target: { id: 'acme.indexer', namespace: 'acme', name: 'indexer', version: null, fromVersion: '1.2.0', deleteData: true },
+    } as never)
+    ;(auto as unknown as { auto: boolean }).auto = true
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [auto], applyingInLiveWindow: [] })
+    mock.setResponse('plugins.agent_request.claim', { approval: auto })
+    mock.setResponse('plugins.agent_request.finish', { approval: { ...auto, status: 'completed' } })
+    wrapper = await open(mock)
+    await flushPromises()
+    expect(mock.sent.map((s) => s.type)).toContain('plugins.agent_request.claim')
+    expect(plugins.nativeBackendData).not.toHaveBeenCalled()
+    expect(plugins.remove).toHaveBeenCalledTimes(1)
+    const finish = mock.sent.find((s) => s.type === 'plugins.agent_request.finish')
+    expect((finish?.payload as { status: string }).status).toBe('completed')
+    expect(wrapper.find('[data-testid="plugin-request-dialog"]').exists()).toBe(false)
+  })
 })

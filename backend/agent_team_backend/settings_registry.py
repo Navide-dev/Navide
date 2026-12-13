@@ -603,3 +603,82 @@ def describe(spec: Spec, value: Any = MISSING) -> dict[str, Any]:
     else:
         entry["agent_access"] = "direct" if spec.tier == "a" else "user confirms"
     return entry
+
+
+# ── how a confirmation card in a chat words a setting ─────────────────────
+
+#: zh-TW and en names of the tier b settings an instruction may change, as
+#: the Settings page labels them (without the unit, which the value carries).
+#: A tier b setting added later needs its names here (test_settings_names).
+NAMES: dict[str, tuple[str, str]] = {
+    "agentTeam.limits.arenaMaxCandidates": ("模型擂台最多幾個模型", "Most models per arena"),
+    "agentTeam.resources.autoReclaim": ("記憶體吃緊時回收閒置分格", "Reclaim idle panes when memory runs short"),
+    "agentTeam.resources.idleMinutes": ("閒置多久才回收", "Idle time before reclaiming"),
+    "agentTeam.resources.maxLiveClisMode": ("同時執行的 CLI 上限方式", "How the running CLI cap is set"),
+    "agentTeam.resources.maxLiveClis": ("同時執行的 CLI 上限", "Most CLIs running at once"),
+    "agentTeam.limits.evolveTimeoutReclaimMinutes": ("回收逾時的自我進化分格", "Reclaim self-evolution panes that time out"),
+    "agentTeam.limits.focusedReclaimHours": ("被聚焦的分格久未動也一併回收", "Also reclaim the focused pane when it sits untouched"),
+    "agentTeam.plugins.webViewsPerPlugin": ("每個 Navide 外掛的網頁數", "Web pages per Navide plugin"),
+    "agentTeam.plugins.webViewsAttached": ("每個 Navide 外掛同時顯示的網頁數", "Web pages a Navide plugin shows at once"),
+    "agentTeam.plugins.uploadFiles": ("Navide 外掛每次上傳的檔案數", "Files per Navide plugin upload"),
+    "agentTeam.plugins.uploadTotalMb": ("Navide 外掛每次上傳的大小", "Size of one Navide plugin upload"),
+    "agentTeam.plugins.backendRestarts": ("Navide 外掛後端當掉時的重新啟動次數（每 10 分鐘）",
+                                         "Restarts of a crashing Navide plugin backend (per 10 minutes)"),
+    "agentTeam.plugins.networkResponseMb": ("Navide 外掛下載的大小", "Navide plugin download size"),
+    "agentTeam.plugins.networkTimeoutSeconds": ("Navide 外掛請求等待時間", "Navide plugin request wait"),
+    "agentTeam.plugins.networkRequests": ("Navide 外掛同時發出的請求數", "Navide plugin requests at once"),
+    "agentTeam.plugins.networkWebSockets": ("Navide 外掛同時開啟的即時連線數", "Navide plugin live connections at once"),
+    "scheduler.settings.max_runs_per_day": ("每個排程每天最多幾次", "Runs a day per job"),
+    "scheduler.settings.agent_max_runs_per_day": ("分格建立的排程每天最多幾次", "Runs a day per job a pane created"),
+    "scheduler.settings.agent_min_every_ms": ("分格建立的排程最短間隔", "Shortest interval for jobs a pane created"),
+    "scheduler.settings.max_every_ms": ("排程週期最長", "Longest interval"),
+    "channels.chat_rate_max": ("每分鐘訊息上限", "Messages per minute"),
+    "pipeline.limits.max_loops": ("退回迴圈最多幾次", "Most send-backs per loop"),
+    "pipeline.limits.max_tries": ("每個步驟最多試幾次", "Most tries per step"),
+    "pipeline.limits.max_retry_wait_ms": ("重試前最長等待", "Longest wait between tries"),
+    "pipeline.limits.max_subpipeline_depth": ("子流程最多幾層", "Deepest sub-pipeline nesting"),
+    "agent_message_log.retention_days": ("訊息保留", "Keep messages for"),
+}
+#: Settings where 0 turns the feature off ("0 is never").
+_ZERO_IS_OFF = ("agentTeam.limits.evolveTimeoutReclaimMinutes", "agentTeam.limits.focusedReclaimHours")
+_WORDS = {
+    "zh-TW": {True: "開啟", False: "關閉", None: "不限", "unlimited": "不限", "auto": "自動", "manual": "手動"},
+    "en": {True: "On", False: "Off", None: "No limit", "unlimited": "No limit", "auto": "Automatic", "manual": "Manual"},
+}
+_UNITS = {
+    "zh-TW": {"minutes": "{n} 分鐘", "hours": "{n} 小時", "seconds": "{n} 秒", "days": "{n} 天", "MB": "{n} MB",
+              "ms": "{n} 毫秒"},
+    "en": {"minutes": "{n} min", "hours": "{n} h", "seconds": "{n} s", "days": "{n} days", "MB": "{n} MB", "ms": "{n} ms"},
+}
+
+
+def display_name(key: str, lang: str) -> str:
+    names = NAMES.get(key)
+    if names is None:
+        spec = lookup(key)
+        return spec.title if spec else key
+    return names[0] if lang == "zh-TW" else names[1]
+
+
+def display_value(key: str, value: Any, lang: str) -> str:
+    """A setting's value as a person reads it: On/Off, No limit, with its unit."""
+    words = _WORDS["zh-TW" if lang == "zh-TW" else "en"]
+    spec = lookup(key)
+    if isinstance(value, bool) or value is None:
+        return words[value]
+    if isinstance(value, str):
+        return words.get(value, value)
+    if spec is not None and value in spec.unlimited:
+        return words["unlimited"]
+    if key in _ZERO_IS_OFF and value == 0:
+        return words[False]
+    if not isinstance(value, int) or spec is None or not spec.unit:
+        return str(value)
+    unit, n = spec.unit, value
+    if unit == "ms":
+        for size, name in ((86_400_000, "days"), (3_600_000, "hours"), (60_000, "minutes"), (1000, "seconds")):
+            if n and n % size == 0:
+                unit, n = name, n // size
+                break
+    units = _UNITS["zh-TW" if lang == "zh-TW" else "en"]
+    return units.get(unit, "{n} " + unit).format(n=n)

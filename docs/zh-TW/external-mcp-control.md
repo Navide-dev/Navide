@@ -520,6 +520,8 @@ Skills 工作流另提供經使用者授權的安裝與投遞變更；mutation a
 | `channels_managed_bot_create` | `manager_account=""`、`username=""`、`name=""` | 由一個開了 Bot Management Mode、且有人連結的 Telegram bot 建立新 bot：`{ok, id, url, expires_at, note}`。那個人在 `url` 按下建立後，Navide 自己向 Telegram 取得新 bot 的憑證並加入；沒有任何人經手憑證。`result` 為 `{account, name, link}` |
 | `channels_pairing_approve_request` | `platform`、`code`、`bind_pane=""`、`bind_pane_id=""`、`reason=""` | 放某人進來的請求；指定分格時，同一次按下也會把他的聊天室綁到該分格。`result` 為 `{sender_id, binding?, bind_error?}` |
 | `channels_bot_remove_request` | `platform`、`account`、`reason=""` | 移除 bot 的請求（它儲存的憑證、被放行的人與綁定會一起刪除） |
+| `channels_allowed` | `platform=""` | 各個 bot 允許下指令的人：`{ok, entries: [{platform, account, sender_id, sender_name, added_at, source, shared}]}` |
+| `channels_allow_remove` | `platform`、`sender_id`、`account=""`、`user_instruction=""` | 把某人從 bot 的允許名單移除，之後他無法再透過 bot 下指令。附上使用者的指令就立刻執行，並先通知聊天室（被移除的人可能就是下指令的人）；沒有指令時由使用者確認（`change_request_status`）。計入一個指令可刪除的上限。放行新的人仍然只有使用者能做 |
 | `channels_request_status` | `id`、`wait_s=0` | 請求的進度：`{ok, id, kind, status, result, error, reason, target, created_at, expires_at}`，status 為 `pending`、`applying`、`completed`、`failed`、`rejected`（使用者拒絕）或 `expired`；還在等使用者的連結碼會多一個 `pairing_code`。`wait_s`（最多 60）會等到它結束。只有提出請求的分格讀得到，後端重啟會忘掉所有請求（`unknown-request`） |
 
 所有會做變更或提出請求的 tool 都需要 CLI 分格呼叫者（`pane-caller-required`），紀錄才能寫出是哪個分格；`channels_unbind` 與 `channels_set_verbosity` 還要求分格在呼叫者自己的工作區（`cross-workspace`），提出請求需要有開著的主視窗（`no-main-window`）。每個變更與請求都會連同呼叫者寫進 agent 操作紀錄（`agent-window-actions.jsonl`）；每個主視窗都會跳 toast 寫出是哪個分格做的變更，Channels 頁在「agent 的請求」下列出待決定的請求，附核准與拒絕（新增 bot 則是開啟表單）。決定只接受主視窗自己的連線，agent 沒有這條連線。頻道閘道回絕時是 `{ok: false, error, error_code: "channels-refused"}`；平台或 bot id 格式錯誤是 `bad-request`。
@@ -780,6 +782,28 @@ Navide 裡操作。
 | Tool | 參數 | 作用 |
 |---|---|---|
 | `change_request_status` | `request_id`、`wait_s?`（0–60） | 你送出的請求目前的狀態：`pending`、`completed`（附 `results`）、`rejected`、`expired`（15 分鐘後）或 `failed`。只有送出請求的分格能查 |
+
+#### 原本就會詢問使用者的請求
+
+會送請求到主視窗的 Tool 也接受 `user_instruction`：`channels_bot_remove_request`、`channels_bind`
+（把其他 Workspace 的分格綁到已放行過的聊天室）、`skills_install`、`skills_set_delivery`（擴大派送
+範圍時）、`marketplace_request_install`、`marketplace_request_update`、`marketplace_request_rollback`、
+`plugins_request_remove`、`plugins_enable`（使用者自己停用的外掛）、`plugins_install_file_fill`、
+`settings_set` 與 `settings_reset`（tier b）。指令可用時，變更會立刻執行，回傳
+`{ok: true, status: "executed", results}`。否則每個 Tool 的回傳都跟以前一樣（各自的請求 id 與狀態），
+請求照舊出現在 Navide，對應的狀態查詢 Tool（`channels_request_status`、`skills_install_status`、
+`marketplace_request_status`、`settings_request_status`）也照常可用。指令來自聊天時，使用者也可以
+直接在那個聊天裡核准或拒絕。
+
+- **外掛**：指令等於使用者的核准，由 Navide 主視窗執行變更。安裝、更新、從檔案安裝時，安裝對話框
+  （簽章與權限）仍然要有人在桌面確認；主視窗沒開時回傳 `error_code: "no-main-window"`。執行後的回傳
+  多一個 `approval_id`，用 `marketplace_request_status` 追蹤。
+- `plugins_request_remove(delete_data)`：`false`（預設）保留外掛的資料，`true` 一併刪除。帶指令或在
+  聊天裡核准時，Navide 不會再問資料要不要留；外掛的金鑰一律保留。
+- 刪除機器人時，會先通知聊天再執行，因為那個聊天可能會跟著機器人一起斷線。
+- 不論帶什麼都只能由使用者在主視窗決定：放人進來（`channels_pairing_approve_request`）、新增機器人、
+  綁定沒有人被放行過的聊天室或群組、刪除外掛的金鑰（`plugins_disable(clear_secrets)`）、tier c 設定，
+  以及關閉 Guard。表單類 Tool（開發者申請、上架、下架、Testplace 邀請的 `*_fill`）仍要等使用者按送出。
 
 ### CLI 權限
 

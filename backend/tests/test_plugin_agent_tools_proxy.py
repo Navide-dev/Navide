@@ -334,6 +334,7 @@ CHANNEL_CORE_TOOLS = frozenset({
     "channels_bind", "channels_unbind", "channels_set_verbosity", "channels_bot_rename", "channels_bot_set_enabled",
     "channels_pairing_reject", "channels_bot_add_open", "channels_bot_add_fill", "channels_managed_bot_create",
     "channels_pairing_approve_request", "channels_bot_remove_request", "channels_request_status",
+    "channels_allowed", "channels_allow_remove",
 })
 #: The same for the plan_* and skills_* tools the built-in Plans and Skills
 #: packages install (computed on a probe server). Re-pinned in 0.2.32 when
@@ -351,8 +352,11 @@ CHANNEL_CORE_TOOLS = frozenset({
 #: (previous pin 9a1c9a1b…): the gated plan tools plan_delete,
 #: plan_set_archived, plan_rename, plan_edit_note, plan_delete_note (a note
 #: of any author, as in the Plans view), plan_edit_todo and plan_delete_todo
-#: were added. No other plan_* or skills_* tool changed.
-MAIN_PLAN_SKILLS_TOOLS_SHA256 = "e5dd40dbb010613414ce82b5c6c368f677757a3178a327f7afd8bcdfe691ff0d"
+#: were added. Re-pinned again in 0.2.58 (previous pin e5dd40db…):
+#: skills_install and skills_set_delivery take user_instruction (the user's
+#: own instruction installs or widens at once; their descriptions say so).
+#: No other plan_* or skills_* tool changed.
+MAIN_PLAN_SKILLS_TOOLS_SHA256 = "9a0cca03248dd6d47af52147fe58ee1bf32544fa5db540ca974e7b8f5b516c6c"
 #: The same for the ship_log_* tools the built-in Shipped Log package
 #: (navide.shipped-log) installs, new in 0.2.44. Re-pinned in 0.2.46 (previous
 #: pin 6b200031…) for the full version: ship_log_config_register and

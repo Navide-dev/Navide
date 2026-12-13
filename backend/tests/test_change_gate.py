@@ -265,3 +265,101 @@ async def test_failed_items_give_their_deletion_allowance_back(gate) -> None:
     again = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
                                   [{"id": f"b{i}"} for i in range(10)], gate["ws"], rid, _applier([]))
     assert again["status"] == "executed"
+
+
+# ── requests mirrored from an older registry (gate_bridge, P5) ─────────────
+
+
+async def test_a_mirrored_request_is_not_shown_in_the_window(gate) -> None:
+    rid = user_commands.issue("p-1", "telegram", "刪", TG)
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, _applier([]), window=False)
+    assert out["status"] == "pending_confirmation"
+    assert gate["seen"]["announced"] == [] and len(gate["seen"]["chat"]) == 1
+    from agent_team_backend import change_gate_ws
+
+    sent: list = []
+
+    class _Session:
+        async def send_json(self, msg: dict) -> None:
+            sent.append(msg)
+
+    import agent_team_backend.app as app_module
+
+    orig = app_module.is_main_window
+    app_module.is_main_window = lambda s: True
+    try:
+        await change_gate_ws.ws_request_list(_Session(), "m1", "change_gate.request.list", {})
+    finally:
+        app_module.is_main_window = orig
+    assert sent[-1]["payload"]["requests"] == []
+
+
+async def test_settle_ends_a_pending_request_and_spends_its_buttons(gate) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "telegram", "刪", TG)
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, _applier(applied), window=False)
+    buttons = gate["seen"]["chat"][-1][1]["buttons"]
+    assert await change_gate.settle(out["request_id"], "completed") is True
+    assert await change_gate.settle(out["request_id"], "rejected") is False
+    approve = next(t for t, d in buttons.items() if d == "approve")
+    assert (await change_gate.decide_by_button(approve, presser_is_owner=True))["error_code"] == "spent"
+    assert applied == [] and change_gate.requests.get(out["request_id"]).status == "completed"
+    assert {r["status"] for r in change_gate.audit().recent()} == {"confirmed"}
+
+
+async def test_turning_a_request_down_runs_on_reject(gate) -> None:
+    called: list = []
+
+    async def on_reject() -> None:
+        called.append(True)
+
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.update", "x", [{"id": "j"}], gate["ws"], "",
+                                _applier([]), window=False, on_reject=on_reject)
+    assert (await change_gate.decide(out["request_id"], False))["status"] == "rejected" and called == [True]
+
+
+async def test_a_notice_first_kind_tells_the_chat_before_it_runs(gate) -> None:
+    order: list = []
+    rid = user_commands.issue("p-1", "telegram", "把這個 bot 刪掉", TG)
+
+    async def summary(ref: dict, text: str, items: list) -> None:
+        order.append(("summary", text))
+
+    async def apply(items: list[dict]) -> list[dict]:
+        order.append(("apply", items[0]["id"]))
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    change_gate.post_summary_to_chat = summary
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "channel_bot.remove", "",
+                                [{"id": "telegram/default", "label": "Helper (telegram)"}], gate["ws"], rid, apply)
+    await change_gate.flush_all_summaries()
+    assert out["status"] == "executed"
+    assert [step for step, _ in order] == ["summary", "apply"]
+    assert "Helper (telegram)" in order[0][1] and "斷線" in order[0][1]
+
+
+async def test_a_pending_route_approved_before_its_area_request_never_runs_directly(gate) -> None:
+    from agent_team_backend import gate_bridge
+
+    gate_bridge._reset_for_test()
+    direct: list = []
+    via: list = []
+
+    async def via_area(area_id: str, items: list[dict]) -> list[dict]:
+        via.append(area_id)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    async def reject_area(area_id: str) -> None:
+        return None
+
+    rid = user_commands.issue("p-1", "telegram", "刪", TG)
+    routed = await gate_bridge.route(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                     [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, area="plugins",
+                                     direct=_applier(direct), via_area=via_area, reject_area=reject_area)
+    assert routed is not None and routed.answer is None and routed.gate_id
+    # Approved in the chat before the area filed (or after it failed to file) its own request.
+    out = await change_gate.decide(routed.gate_id, True)
+    assert direct == [] and via == []
+    assert out["ok"] is False or not all(r.get("ok") for r in out.get("results") or [{}])

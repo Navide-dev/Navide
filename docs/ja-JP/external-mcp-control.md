@@ -581,6 +581,8 @@ CLI が既に何を渡されているのか、このプロジェクトが既に�
 | `channels_managed_bot_create` | `manager_account=""`、`username=""`、`name=""` | Bot Management Mode で誰かがリンク済みの Telegram bot から新しい bot を作る：`{ok, id, url, expires_at, note}`。その人が `url` で作成を押すと、Navide が Telegram から新しい bot の認証情報を自分で取得して追加する。誰も認証情報に触れない。`result` は `{account, name, link}` |
 | `channels_pairing_approve_request` | `platform`、`code`、`bind_pane=""`、`bind_pane_id=""`、`reason=""` | 人を通す依頼。ペインを指定すれば、同じ操作でその人のチャットをそのペインに紐付ける。`result` は `{sender_id, binding?, bind_error?}` |
 | `channels_bot_remove_request` | `platform`、`account`、`reason=""` | bot 削除の依頼（保存された認証情報、通された人、紐付けも一緒に消える） |
+| `channels_allowed` | `platform=""` | 各 bot にコマンドを出せる人：`{ok, entries: [{platform, account, sender_id, sender_name, added_at, source, shared}]}` |
+| `channels_allow_remove` | `platform`、`sender_id`、`account=""`、`user_instruction=""` | bot の許可リストから人を外し、その人は bot にコマンドを出せなくなります。ユーザーの指示があればすぐ実行し、先にチャットへ知らせます（外される人が指示を出した本人かもしれないため）。指示がなければユーザーが確認します（`change_request_status`）。1 つの指示で削除できる上限に数えます。人を通すのは引き続きユーザーだけです |
 | `channels_request_status` | `id`、`wait_s=0` | 依頼の状況：`{ok, id, kind, status, result, error, reason, target, created_at, expires_at}`。status は `pending`、`applying`、`completed`、`failed`、`rejected`（ユーザーが断った）、`expired`。ユーザー待ちのリンクコードには `pairing_code` が付く。`wait_s`（最大 60）で決着まで待つ。読めるのは依頼したペインだけで、バックエンドを再起動するとすべての依頼は消える（`unknown-request`） |
 
 変更や依頼を行う tool はすべて CLI ペインの呼び出し元が必要（`pane-caller-required`）。記録にどのペインかを残すため。`channels_unbind` と `channels_set_verbosity` は呼び出し元のワークスペースのペインであることも必要（`cross-workspace`）。依頼にはメインウィンドウが開いている必要がある（`no-main-window`）。すべての変更と依頼は呼び出し元とともにエージェント操作記録（`agent-window-actions.jsonl`）に残る。変更があるとすべてのメインウィンドウにどのペインが行ったかのトーストが出て、Channels ページの「エージェントからのリクエスト」に未決の依頼が承認・拒否ボタン付きで並ぶ（bot 追加はフォームを開く）。決定はメインウィンドウ自身の接続からしか受け付けず、エージェントはその接続を持たない。チャンネルゲートウェイが拒否したときは `{ok: false, error, error_code: "channels-refused"}`、プラットフォームや bot id の形式が不正なら `bad-request`。
@@ -866,6 +868,34 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 | Tool | パラメータ | 内容 |
 |---|---|---|
 | `change_request_status` | `request_id`、`wait_s?`（0–60） | 自分が出したリクエストの状態：`pending`、`completed`（`results` 付き）、`rejected`、`expired`（15 分後）、`failed`。照会できるのはリクエストを出した Pane だけです |
+
+#### もともとユーザーに確認していたリクエスト
+
+メインウィンドウにリクエストを出す Tool も `user_instruction` を受け取ります：
+`channels_bot_remove_request`、`channels_bind`（別の Workspace の Pane を、すでに許可された人のチャット
+に結び付ける場合）、`skills_install`、`skills_set_delivery`（配信先を広げる変更）、
+`marketplace_request_install`、`marketplace_request_update`、`marketplace_request_rollback`、
+`plugins_request_remove`、`plugins_enable`（ユーザーが無効にしたプラグイン）、`plugins_install_file_fill`、
+`settings_set` と `settings_reset`（tier b）。使える指示があれば変更はすぐ実行され、
+`{ok: true, status: "executed", results}` を返します。そうでなければ各 Tool はこれまでどおりの応答
+（それぞれのリクエスト id と状態）を返し、リクエストもこれまでどおり Navide に表示され、対応する状態
+確認の Tool（`channels_request_status`、`skills_install_status`、`marketplace_request_status`、
+`settings_request_status`）も使えます。指示がチャットから来た場合は、そのチャットでも承認・拒否できます。
+
+- **プラグイン**：指示はユーザーの承認として扱われ、Navide のメインウィンドウが変更を実行します。
+  インストール・更新・ファイルからのインストールでは、インストールダイアログ（署名と権限）の確認に
+  デスクトップの誰かが必要です。メインウィンドウが開いていなければ `error_code: "no-main-window"` を
+  返します。実行時の応答には `approval_id` が加わります。`marketplace_request_status` で追ってください。
+- `plugins_request_remove(delete_data)`：`false`（既定）はプラグインのデータを残し、`true` は削除します。
+  指示がある場合やチャットで承認された場合、Navide はデータについて改めて尋ねません。プラグインの
+  シークレットは常に残ります。
+- ボットの削除では、実行の前にチャットへ知らせます。そのチャットはボットと一緒に切れることがあるため
+  です。
+- 何を渡してもメインウィンドウでユーザーだけが決めるもの：人の受け入れ
+  （`channels_pairing_approve_request`）、ボットの追加、誰も許可されていないチャットやグループへの
+  結び付け、プラグインのシークレットの削除（`plugins_disable(clear_secrets)`）、tier c の設定、Guard を
+  オフにすること。フォームの Tool（開発者申請・公開・取り下げ・Testplace 招待の `*_fill`）は、引き続き
+  ユーザーが送信を押すのを待ちます。
 
 ### CLI の権限
 

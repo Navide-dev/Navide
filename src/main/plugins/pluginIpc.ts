@@ -1920,9 +1920,12 @@ export function registerPluginIpc(
     answerMarketplaceQuery(query, {
       search: (text, searchOptions) => marketplaceSearch(text, undefined, searchOptions),
       detail: (namespace, name) => marketplaceDetail({ namespace, name }),
-      installed: () =>
-        listInstalledSummaries().map((summary) => ({
+      installed: () => {
+        // The manifest's own name, for telling same-named plugins apart on a card.
+        const names = new Map(manager.listDescriptors().map((d) => [d.id, d.displayName]))
+        return listInstalledSummaries().map((summary) => ({
           id: summary.id,
+          ...(typeof names.get(summary.id) === 'string' ? { name: names.get(summary.id) as string } : {}),
           packageVersion: summary.packageVersion,
           disabled: summary.disabled,
           hasBackend: manager.installedPackageHasBackend(summary.id),
@@ -1930,7 +1933,8 @@ export function registerPluginIpc(
             ? { source: summary.localSignature === 'verified' ? 'local-signed' : summary.source }
             : {}),
           ...(summary.localSignature === 'revoked' ? { signatureRevoked: true } : {}),
-        })),
+        }))
+      },
       // W1 (S1, S1b): plugins_validate_package and plugins_package. The same
       // checks a local install applies, with the lists refreshed first.
       localValidate: async (path) => {
@@ -1992,7 +1996,7 @@ export function registerPluginIpc(
       assertFolderIdFree(described.pluginId, path)
       const disclosure = described.summary.disclosure as ManifestDisclosure
       return {
-        ...base, valid: true, id: described.pluginId, version: String(described.summary.version),
+        ...base, valid: true, id: described.pluginId, name: described.name, version: String(described.summary.version),
         disclosure, risk: cardRiskLevel(disclosure, null),
       }
     } catch (error) {
@@ -3383,6 +3387,7 @@ export function registerPluginIpc(
   /** What the consent dialog shows for a developer folder, from its manifest. */
   const describeFolder = (dir: string): {
     pluginId: string
+    name: string
     permissionsDigest: string
     summary: Record<string, unknown>
   } => {
@@ -3408,6 +3413,7 @@ export function registerPluginIpc(
     const permissionsDigest = developerPermissionsDigest(manifest)
     return {
       pluginId: manifest.id,
+      name: manifest.name,
       permissionsDigest,
       summary: {
         id: manifest.id,
