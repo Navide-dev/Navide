@@ -494,6 +494,29 @@ async def test_masked_args_or_url_are_left_out_when_what_they_go_to_changes(env,
         assert row[key] == value
 
 
+async def test_masked_args_with_other_args_say_the_address_changed(env) -> None:
+    _keyed(env)
+    shown = _shown(env, "keyed")
+    server = {k: shown[k] for k in ("name", "transport", "command", "env")}
+    out = await tools.mcp_servers_upsert(server={**server, "args": ["-y", "other", "--api-key", "***"]}, ctx=None,
+                                         user_instruction=_receipt())
+    assert out["ok"] is True and out["keys_note"].startswith(
+        "The address it connects to changed, so the 1 stored keys"), out
+    assert _saved(env, "keyed")["args"] == ["-y", "other", "--api-key"]
+    assert _token() not in json.dumps(out) and _token() not in json.dumps(_saved(env, "keyed"))
+
+
+async def test_a_masked_env_value_with_the_args_left_out_says_the_address_changed(env) -> None:
+    # The args are left out: the row is saved without them, so the key does not go back.
+    out = await tools.mcp_servers_upsert(
+        server={"name": "files", "transport": "stdio", "command": "npx", "env": {"API_TOKEN": "***"}},
+        ctx=None, user_instruction=_receipt())
+    assert out["ok"] is True and out["keys_note"].startswith(
+        "The address it connects to changed, so the 1 stored keys"), out
+    row = _saved(env, "files")
+    assert "API_TOKEN" not in (row.get("env") or {}) and _token() not in json.dumps(env["servers"].list_servers())
+
+
 async def test_masked_args_sent_back_unchanged_keep_the_stored_key(env) -> None:
     _keyed(env)
     shown = _shown(env, "keyed")

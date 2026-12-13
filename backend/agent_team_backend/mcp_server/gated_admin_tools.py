@@ -285,7 +285,11 @@ def _unmask(server: dict[str, Any], existing: dict[str, Any] | None) -> tuple[di
         if placeholder and same_program and same_neighbours:
             merged[field_name] = copy.deepcopy(stored.get(field_name))
             continue
-        why = "unstored" if not placeholder else "program" if not same_program else "neighbours"
+        # A stored key in this field the masked value stood for (mcp_list
+        # masked something), and why it does not go back.
+        held = bool(stored) and shown.get(field_name) != stored.get(field_name)
+        why = ("unstored" if not held else "program" if not same_program
+               else "destination" if not placeholder else "neighbours")
         if isinstance(value, list):
             kept_args = [v for v in value if REDACTED_SECRET not in str(v)]
             drop(why, len(value) - len(kept_args))
