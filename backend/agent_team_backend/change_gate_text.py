@@ -206,6 +206,12 @@ _DETAIL = {
         "every_minutes": "每 {n} 分鐘", "every_hours": "每 {n} 小時", "daily_at": "每天 {time}",
         "weekly_at": "每{days} {time}", "day_separator": "、", "once_at": "一次：{time}",
         "days_of_week": ("週一", "週二", "週三", "週四", "週五", "週六", "週日"),
+        "action_commander": "新的動作：傳送指令給指揮", "action_evolve": "新的動作：自我優化",
+        "action_ship_digest": "新的動作：上線紀錄摘要", "action_task": "新的任務：{v}",
+        "catch_up": "錯過時：{v}", "catch_up_once": "補一次", "catch_up_skip": "跳過",
+        "max_runs_default": "每日上限：依設定", "timeout": "每次最長執行 {v} 分鐘",
+        "heavy_on": "標為重工作", "heavy_off": "不標為重工作", "until_clear": "不設結束時間",
+        "anchor": "從 {time} 起算",
     },
     "en": {
         "new_name": "New name: {v}", "clear_name": "Clear the name", "new_value": "New value: {v}", "on": "On",
@@ -220,6 +226,13 @@ _DETAIL = {
         "every_minutes": "Every {n} min", "every_hours": "Every {n} h", "daily_at": "Daily at {time}",
         "weekly_at": "Every {days} at {time}", "day_separator": ", ", "once_at": "Once: {time}",
         "days_of_week": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+        "action_commander": "New action: Send an instruction to the commander",
+        "action_evolve": "New action: Self-evolution", "action_ship_digest": "New action: Shipped Log digest",
+        "action_task": "New task: {v}",
+        "catch_up": "If missed: {v}", "catch_up_once": "Run once", "catch_up_skip": "Skip",
+        "max_runs_default": "Daily limit: as in Settings", "timeout": "Each run may take up to {v} min",
+        "heavy_on": "Marked heavy", "heavy_off": "Not marked heavy", "until_clear": "No end time",
+        "anchor": "Counting from {time}",
     },
 }
 
@@ -295,6 +308,28 @@ def _detail_lines(detail: dict[str, Any], code: str, kind: str = "") -> list[str
     """The new value a change asks for, one localized line per known key.
     Anything without wording of its own still shows, as its values only, so
     nothing a change asks for is hidden from whoever approves it."""
+    lines, rest = _worded(detail, code, kind)
+    leaves = _leaves(rest, code)
+    if leaves:
+        lines.append(clean(" \u00b7 ".join(leaves), DETAIL_MAX))
+    return lines
+
+
+def unworded(detail: dict[str, Any], kind: str = "") -> list[str]:
+    """The keys of ``detail`` (dotted, for nested ones) that have no wording
+    of their own and would show as bare values."""
+    _, rest = _worded(detail, "en", kind)
+
+    def paths(value: Any, prefix: str) -> list[str]:
+        if isinstance(value, dict) and value:
+            return [p for k, v in value.items() for p in paths(v, f"{prefix}.{k}" if prefix else str(k))]
+        return [prefix]
+
+    return sorted(paths(rest, "")) if rest else []
+
+
+def _worded(detail: dict[str, Any], code: str, kind: str) -> tuple[list[str], dict[str, Any]]:
+    """The lines for every key that has wording, and what is left over."""
     d = _DETAIL[code]
     lines: list[str] = []
     rest = dict(detail)
@@ -314,78 +349,110 @@ def _detail_lines(detail: dict[str, Any], code: str, kind: str = "") -> list[str
         order = [name for name in (_value(v, code) for v in rest.pop("new_order") or []) if name]
         text = " \u2192 ".join(order)
         lines.append(d["new_order"].format(v=clean(text, DETAIL_MAX)) if order else d["by_quota"])
-    days = rest.pop("days", None)
-    if isinstance(days, int) and not isinstance(days, bool):
-        lines.append(d["days"].format(v=days))
+    if isinstance(rest.get("days"), int) and not isinstance(rest.get("days"), bool):
+        lines.append(d["days"].format(v=rest.pop("days")))
     if "place_of" in rest:
         lines.append(d["place_of"].format(v=clean(rest.pop("place_of"))))
     # The heading says which way a pin or archive goes.
-    rest.pop("pinned", None)
-    rest.pop("archived", None)
-    rest.pop("current_hint", None)
-    leaves = _leaves(rest, code)
-    if leaves:
-        lines.append(clean(" \u00b7 ".join(leaves), DETAIL_MAX))
-    return lines
+    for said in ("pinned", "archived"):
+        if isinstance(rest.get(said), bool):
+            rest.pop(said)
+    return lines, rest
+
+
+#: The parts of a schedule change each line words, as the job validator
+#: (scheduler.normalize_job) reads them. Workspaces and ids are taken in
+#: without being shown: a pane by its name, a pipeline by its name.
+_ACTION_SHOWN_AS = frozenset({"kind", "workspace", "pane_id", "pane_name", "commander_id", "text",
+                              "pipeline_id", "pipeline_name", "task"})
+_TIMING_SHOWN_AS = frozenset({"kind", "every_ms", "anchor_ms", "at", "tz", "days", "at_ms", "in_ms"})
 
 
 def _schedule_lines(rest: dict[str, Any], code: str) -> list[str]:
     """A schedule change in the Schedule panel's words; what it reads is
-    taken out of ``rest``. Workspaces and pane ids are never shown."""
+    taken out of ``rest``. Workspaces, pane ids and zone names are never shown."""
     d = _DETAIL[code]
     lines: list[str] = []
     if "name" in rest:
         name = clean(rest.pop("name"), DETAIL_MAX)
         lines.append(d["new_name"].format(v=name) if name else d["clear_name"])
-    action = rest.pop("action", None)
+    action = rest.get("action")
     if isinstance(action, dict):
-        action = dict(action)
-        for hidden in ("workspace", "pane_id", "commander_id", "pipeline_id"):
-            action.pop(hidden, None)
-        what = action.pop("kind", None)
-        if what == "message":
-            pane = clean(action.pop("pane_name", "") or "")
-            lines.append(d["action_message"].format(v=pane) if pane else d["action_message_any"])
-            if "text" in action:
-                lines.append(d["action_text"].format(v=clean(action.pop("text"), DETAIL_MAX)))
-        elif what == "pipeline_start":
-            pipeline = clean(action.pop("pipeline_name", "") or "")
-            lines.append(d["action_pipeline"].format(v=pipeline) if pipeline else d["action_pipeline_any"])
-            if "task" in action:
-                lines.append(d["action_text"].format(v=clean(action.pop("task"), DETAIL_MAX)))
-        elif what is not None:
-            action["kind"] = what
-        if action:
-            rest["action"] = action
-    elif action is not None:
-        rest["action"] = action
-    schedule = rest.pop("schedule", None)
+        said = _action_lines(action, code)
+        if said is not None:
+            rest.pop("action")
+            left = {k: v for k, v in action.items() if k not in _ACTION_SHOWN_AS}
+            if left:
+                rest["action"] = left
+            lines.extend(said)
+    schedule = rest.get("schedule")
     if isinstance(schedule, dict):
-        schedule = dict(schedule)
-        until = schedule.pop("until_ms", None)
+        left = dict(schedule)
         when = _when(schedule, code)
         if when:
             lines.append(d["when"].format(v=when))
-        elif schedule:
-            rest["schedule"] = schedule
-        if _is_ms(until):
-            lines.append(d["until"].format(v=_time(until)))
-    elif schedule is not None:
-        rest["schedule"] = schedule
-    enabled = rest.pop("enabled", None)
-    if isinstance(enabled, bool):
-        lines.append(d["enable" if enabled else "disable"])
-    policy = rest.pop("policy", None)
+            for key in _TIMING_SHOWN_AS:
+                left.pop(key, None)
+            if _is_ms(schedule.get("anchor_ms")) and schedule.get("kind") == "every":
+                lines.append(d["anchor"].format(time=_time(schedule["anchor_ms"])))
+        for key in ("until", "until_ms"):
+            if key in left:
+                given = left.pop(key)
+                if given is None:
+                    lines.append(d["until_clear"])
+                elif _is_ms(given):
+                    lines.append(d["until"].format(v=_time(given)))
+                else:
+                    lines.append(d["until"].format(v=clean(given)))
+        rest.pop("schedule")
+        if left:
+            rest["schedule"] = left
+    if isinstance(rest.get("enabled"), bool):
+        lines.append(d["enable" if rest.pop("enabled") else "disable"])
+    policy = rest.get("policy")
     if isinstance(policy, dict):
-        policy = dict(policy)
-        runs = policy.pop("max_runs_per_day", None)
-        if isinstance(runs, int) and not isinstance(runs, bool):
-            lines.append(d["max_runs"].format(v=runs))
-        if policy:
-            rest["policy"] = policy
-    elif policy is not None:
-        rest["policy"] = policy
+        left = dict(policy)
+        if "max_runs_per_day" in left:
+            runs = left.pop("max_runs_per_day")
+            if runs is None:
+                lines.append(d["max_runs_default"])
+            elif isinstance(runs, int) and not isinstance(runs, bool):
+                lines.append(d["max_runs"].format(v=runs))
+            else:
+                left["max_runs_per_day"] = runs
+        if left.get("catch_up") in ("once", "skip"):
+            lines.append(d["catch_up"].format(v=d["catch_up_" + left.pop("catch_up")]))
+        timeout = left.get("timeout_s")
+        if isinstance(timeout, int) and not isinstance(timeout, bool) and timeout > 0:
+            lines.append(d["timeout"].format(v=max(1, -(-left.pop("timeout_s") // 60))))
+        if isinstance(left.get("heavy"), bool):
+            lines.append(d["heavy_on" if left.pop("heavy") else "heavy_off"])
+        rest.pop("policy")
+        if left:
+            rest["policy"] = left
     return lines
+
+
+def _action_lines(action: dict[str, Any], code: str) -> list[str] | None:
+    """A job's new action, or None for a kind this does not know."""
+    d = _DETAIL[code]
+    what = action.get("kind")
+    if what == "message":
+        pane = clean(action.get("pane_name") or "")
+        if pane:
+            head = d["action_message"].format(v=pane)
+        elif action.get("commander_id"):
+            head = d["action_commander"]
+        else:
+            head = d["action_message_any"]
+        return [head] + ([d["action_text"].format(v=clean(action["text"], DETAIL_MAX))] if "text" in action else [])
+    if what == "pipeline_start":
+        pipeline = clean(action.get("pipeline_name") or "")
+        head = d["action_pipeline"].format(v=pipeline) if pipeline else d["action_pipeline_any"]
+        return [head] + ([d["action_task"].format(v=clean(action["task"], DETAIL_MAX))] if "task" in action else [])
+    if what in ("evolve", "ship_digest"):
+        return [d["action_" + what]]
+    return None
 
 
 def _is_ms(value: Any) -> bool:
@@ -401,6 +468,24 @@ def _time(ms: Any) -> str:
         return ""
 
 
+def _utc_offset(tz: Any) -> str:
+    """"UTC+08:00" for a zone name, or "" when there is none or it is unknown."""
+    import datetime
+    import zoneinfo
+
+    if not isinstance(tz, str) or not tz:
+        return ""
+    try:
+        offset = datetime.datetime.now(zoneinfo.ZoneInfo(tz)).utcoffset()
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        return ""
+    if offset is None:
+        return ""
+    minutes = int(offset.total_seconds() // 60)
+    sign = "+" if minutes >= 0 else "-"
+    return f"UTC{sign}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}"
+
+
 def _when(schedule: dict[str, Any], code: str) -> str:
     """A schedule's timing as the Schedule panel lists it, or "" for one it
     does not know (left for the values-only line)."""
@@ -414,6 +499,10 @@ def _when(schedule: dict[str, Any], code: str) -> str:
         if every % 3_600_000 == 0:
             return d["every_hours"].format(n=every // 3_600_000)
         return d["every_minutes"].format(n=max(1, every // 60_000))
+    if kind in ("daily", "weekly") and at:
+        # A zone shows as its offset from UTC, not by its name.
+        offset = _utc_offset(schedule.get("tz"))
+        at = _DETAIL[code]["with_hint"].format(v=at, h=offset) if offset else at
     if kind == "daily" and at:
         return d["daily_at"].format(time=at)
     if kind == "weekly" and at and isinstance(schedule.get("days"), list):

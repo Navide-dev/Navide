@@ -14373,10 +14373,9 @@ export class FrontendPluginManager {
 
   /** The names the confirmation card of an agent's setting change shows:
    *  the package's display name ('' when it has none) and the declared
-   *  setting's title and type; its publisher (the manifest's, else the id's
-   *  namespace Extensions shows) and whether another installed package goes
-   *  by the same display name, so the card can tell the two apart. Never
-   *  reads the value. */
+   *  setting's title and type; the manifest's publisher ('' when it names
+   *  none) and whether another installed package goes by the same display
+   *  name, so the card can tell the two apart. Never reads the value. */
   describePluginSetting(pluginId: string, key: string): {
     pluginName: string
     settingTitle: string
@@ -14392,7 +14391,7 @@ export class FrontendPluginManager {
       .some((other) => other.id !== pluginId && other.displayName === pluginName)
     return {
       pluginName, settingTitle: setting.title, type: setting.type,
-      publisher: descriptor?.publisher || pluginId.split('.')[0] || '', nameShared,
+      publisher: descriptor?.publisher ?? '', nameShared,
     }
   }
 

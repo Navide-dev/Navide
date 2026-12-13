@@ -503,8 +503,8 @@ SETTING_INFO_TIMEOUT_S = 3.0
 
 async def _host_setting_label(caller: Any, plugin_id: str, key: str) -> dict[str, Any]:
     """{label: "<plugin name> · <setting title>"} from the installed manifest,
-    as the settings form shows them, with hint: the publisher when another
-    installed plugin goes by the same name; or the key alone when the Host
+    as the settings form shows them, with hint: "<publisher> · <namespace>"
+    when another installed plugin goes by the same name; or the key alone when the Host
     does not answer in time, has no such setting or is not there. Never the
     setting's value."""
     import secrets
@@ -531,9 +531,14 @@ async def _host_setting_label(caller: Any, plugin_id: str, key: str) -> dict[str
         return {"label": change_gate_text.clean(key)}
     plugin = change_gate_text.clean(result.get("pluginName") or "", 40)
     title = change_gate_text.clean(result.get("settingTitle") or "", 60) or change_gate_text.clean(key)
-    publisher = change_gate_text.clean(result.get("publisher") or "", 40)
-    # Another installed plugin goes by the same name: its publisher tells them apart.
-    hint = {"hint": publisher} if plugin and publisher and result.get("nameShared") is True else {}
+    # Another installed plugin goes by the same name: its publisher and its
+    # namespace (the id's first part, which the Registry holds to one
+    # publisher) tell them apart, even when both manifests name the same one.
+    hint: dict[str, Any] = {}
+    if plugin and result.get("nameShared") is True:
+        publisher = change_gate_text.clean(result.get("publisher") or "", 40)
+        namespace = plugin_id.split(".", 1)[0]
+        hint = {"hint": " \u00b7 ".join(dict.fromkeys(p for p in (publisher, namespace) if p))}
     return {"label": f"{plugin} \u00b7 {title}" if plugin else title, **hint}
 
 

@@ -64,7 +64,7 @@ describe('describePluginSetting: the names on an agent setting change card', () 
     }
     const info = FrontendPluginManager.prototype.describePluginSetting.call(fake as never, 'acme.notes', 'endpoint')
     expect(info).toEqual({
-      pluginName: 'Acme Notes', settingTitle: 'Endpoint', type: 'string', publisher: 'acme', nameShared: false,
+      pluginName: 'Acme Notes', settingTitle: 'Endpoint', type: 'string', publisher: '', nameShared: false,
     })
     expect(JSON.stringify(info)).not.toContain(secretish)
     expect(storage).not.toHaveBeenCalled()

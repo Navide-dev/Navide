@@ -33,7 +33,11 @@ LANGS = ("zh-TW", "en")
 
 
 def _card(gate: dict[str, Any], lang: str) -> str:
-    card = change_gate_text.card_text(gate["seen"]["announced"][-1], lang)
+    request = gate["seen"]["announced"][-1]
+    # Everything the tool put in the detail has wording of its own.
+    for item in request.get("items") or []:
+        assert change_gate_text.unworded(item.get("detail") or {}, request["kind"]) == [], item
+    card = change_gate_text.card_text(request, lang)
     if os.environ.get("NAVIDE_DUMP_CARDS"):
         print(f"\n--- {lang}\n{card}")
     return card
@@ -237,11 +241,11 @@ def test_a_schedule_change_reads_as_the_schedule_panel_does() -> None:
     request = _request("scheduler.update", {"id": "job-1", "label": "Nightly report", "detail": detail})
     expected = {
         "zh-TW": ["修改排程", "• Nightly report", "  新名稱：Nightly", "  新的動作：傳送指令給分格「worker」",
-                  "  新的指令內容：Write the weekly report", "  新的時間：每週一、週三 09:00", "  停用",
+                  "  新的指令內容：Write the weekly report", "  新的時間：每週一、週三 09:00（UTC+08:00）", "  停用",
                   "  每日上限：2 次"],
         "en": ["Change a schedule", "• Nightly report", "  New name: Nightly",
                "  New action: Send an instruction to pane \u201cworker\u201d", "  New instruction: Write the weekly report",
-               "  New time: Every Mon, Wed at 09:00", "  Disable", "  Daily limit: 2 runs"],
+               "  New time: Every Mon, Wed at 09:00 (UTC+08:00)", "  Disable", "  Daily limit: 2 runs"],
     }
     for lang in LANGS:
         card = change_gate_text.card_text(request, lang)
@@ -255,18 +259,19 @@ def test_a_schedule_starting_a_pipeline_every_two_hours() -> None:
               "action": {"kind": "pipeline_start", "workspace": "/w", "pipeline_id": "pl-1", "task": "Ship"}}
     card = change_gate_text.card_text(_request("scheduler.update", {"id": "j", "label": "Ship", "detail": detail}),
                                       "zh-TW")
-    assert "  新的動作：啟動 Pipeline" in card.split("\n") and "  新的指令內容：Ship" in card
+    assert "  新的動作：啟動 Pipeline" in card.split("\n") and "  新的任務：Ship" in card.split("\n")
     assert "  新的時間：每 2 小時" in card.split("\n") and "pl-1" not in card
 
 
 def test_a_value_without_wording_shows_only_its_values() -> None:
-    detail = {"policy": {"catch_up": "skip", "heavy": True}, "colour": "teal"}
+    # A field no schedule has today: its values show, never its name.
+    detail = {"colour": "teal", "extra": {"mode": "skip", "loud": True}}
     for lang in LANGS:
         card = change_gate_text.card_text(_request("scheduler.update", {"id": "j", "label": "J", "detail": detail}),
                                           lang)
         on = "開啟" if lang == "zh-TW" else "On"
         assert card.split("\n")[-1] == f"  teal \u00b7 skip \u00b7 {on}", card
-        for hidden in ("policy", "catch_up", "heavy", "colour", "{", ":"):
+        for hidden in ("extra", "mode", "loud", "colour", "{", ":"):
             assert hidden not in card.split("\n", 1)[1], (hidden, card)
 
 
@@ -367,4 +372,113 @@ async def test_a_plugin_named_like_another_shows_its_publisher(gate, monkeypatch
                                 "type": "boolean", "publisher": "Acme Inc.", "nameShared": True})
     _pending(await tools.plugins_settings_set(namespace="acme", name="notes", key="autosave", value=True,
                                               ctx=None), gate)
-    assert _card(gate, "en").split("\n")[2] == "• Notes · Autosave (Acme Inc.)"
+    assert _card(gate, "en").split("\n")[2] == "• Notes · Autosave (Acme Inc. · acme)"
+
+
+async def test_same_named_plugins_by_the_same_publisher_differ_by_namespace(gate, monkeypatch) -> None:
+    cards = []
+    for namespace in ("acme", "acmelabs"):
+        _setting_host(monkeypatch, {"ok": True, "settingInfo": True, "pluginName": "Notes",
+                                    "settingTitle": "Autosave", "type": "boolean", "publisher": "Acme Inc.",
+                                    "nameShared": True})
+        _pending(await tools.plugins_settings_set(namespace=namespace, name="notes", key="autosave", value=True,
+                                                  ctx=None), gate)
+        cards.append(_card(gate, "zh-TW").split("\n")[2])
+    assert cards == ["• Notes · Autosave（Acme Inc. · acme）", "• Notes · Autosave（Acme Inc. · acmelabs）"]
+
+
+async def test_a_same_named_plugin_without_a_publisher_shows_its_namespace(gate, monkeypatch) -> None:
+    _setting_host(monkeypatch, {"ok": True, "settingInfo": True, "pluginName": "Notes", "settingTitle": "Autosave",
+                                "type": "boolean", "publisher": "", "nameShared": True})
+    _pending(await tools.plugins_settings_set(namespace="acme", name="notes", key="autosave", value=True,
+                                              ctx=None), gate)
+    assert _card(gate, "en").split("\n")[2] == "• Notes · Autosave (acme)"
+
+
+# ── every part of a schedule change has wording of its own ─────────────────
+# The key sets come from the job validator itself, so a field added there
+# without wording here breaks this test.
+
+
+def _keys_read(*functions: Any, built: bool = True) -> set[str]:
+    """The keys these functions read from their input (and, with ``built``,
+    the keys of the dicts they build)."""
+    import inspect
+    import re
+
+    found: set[str] = set()
+    for fn in functions:
+        source = inspect.getsource(fn)
+        found |= set(re.findall(r'raw(?:\.get\(|\[)"(\w+)"', source))
+        found |= set(re.findall(r'keep\("(\w+)"\)', source))
+        for group in re.findall(r"for \w+ in \(([^)]*)\)", source):
+            found |= set(re.findall(r'"(\w+)"', group))
+        if built:
+            found |= set(re.findall(r'^\s*"(\w+)":', source, re.M))
+            found |= set(re.findall(r'\{"(\w+)":', source))
+            found |= set(re.findall(r'(?:action|schedule|policy)\["(\w+)"\]', source))
+    return found
+
+
+def _kinds_named(fn: Any) -> set[str]:
+    import inspect
+    import re
+
+    return set(re.findall(r'kind(?:"\))? [!=]= "(\w+)"', inspect.getsource(fn)))
+
+
+#: A value of the right shape for each field, so its wording applies.
+SAMPLE = {
+    "name": "Nightly", "enabled": False, "kind": None, "workspace": "/Users/me/project", "pane_id": "p-9",
+    "pane_name": "worker", "commander_id": "cmd-1", "text": "Write it", "pipeline_id": "pl-1",
+    "pipeline_name": "Release", "task": "Ship", "every_ms": 7_200_000, "anchor_ms": 1_797_000_000_000,
+    "at": "09:00", "tz": "Asia/Taipei", "days": [1, 3], "at_ms": 1_897_000_000_000, "in_ms": 3_600_000,
+    "until": "2027-01-01", "until_ms": 1_897_000_000_000, "catch_up": "skip", "max_runs_per_day": 3,
+    "timeout_s": 900, "heavy": True,
+}
+
+
+def test_every_field_of_a_schedule_change_has_wording() -> None:
+    from agent_team_backend import scheduler
+    from agent_team_backend.mcp_server import server
+
+    # scheduler_upsert files the job it was given, less these (server.py).
+    not_in_a_patch = {"id", "state", "owner", "updated_by"}
+    job_keys = (_keys_read(scheduler.normalize_job, built=False) | _keys_read(server._job_snapshot)) - not_in_a_patch
+    assert {"name", "enabled", "schedule", "action", "policy"} <= job_keys, job_keys
+    policy_keys = _keys_read(scheduler._normalize_policy) | set(scheduler.DEFAULT_POLICY)
+    schedule_keys = _keys_read(scheduler._normalize_schedule, scheduler._schedule_of_kind, scheduler._with_until)
+    action_keys = _keys_read(scheduler._normalize_action, scheduler._normalize_pipeline_action)
+    schedule_kinds = _kinds_named(scheduler._schedule_of_kind)
+    action_kinds = _kinds_named(scheduler._normalize_action)
+    assert {"every", "daily", "weekly", "once"} <= schedule_kinds and {"message", "pipeline_start"} <= action_kinds
+    for key in policy_keys | schedule_keys | action_keys:
+        assert key in SAMPLE, f"give {key!r} a sample value (and wording, if it is new)"
+    policy = {k: SAMPLE[k] for k in policy_keys}
+    for schedule_kind in schedule_kinds:
+        for action_kind in action_kinds:
+            detail: dict[str, Any] = {}
+            for key in job_keys - {"schedule", "action", "policy"}:
+                assert key in SAMPLE, f"give job field {key!r} a sample value (and wording, if it is new)"
+                detail[key] = SAMPLE[key]
+            detail["schedule"] = {**{k: SAMPLE[k] for k in schedule_keys}, "kind": schedule_kind}
+            detail["action"] = {**{k: SAMPLE[k] for k in action_keys}, "kind": action_kind}
+            detail["policy"] = policy
+            assert change_gate_text.unworded(detail, "scheduler.update") == [], (schedule_kind, action_kind)
+            for lang in LANGS:
+                card = change_gate_text.card_text(_request("scheduler.update", {
+                    "id": "job-1", "label": "Nightly report", "detail": detail}), lang)
+                for hidden in ("/Users/me", "p-9", "cmd-1", "pl-1", "job-1", "Asia/Taipei", "{"):
+                    assert hidden not in card, (hidden, card)
+
+
+def test_a_schedule_change_to_its_policy_reads_as_the_panel_does() -> None:
+    detail = {"policy": {"catch_up": "once", "max_runs_per_day": None, "timeout_s": 1800, "heavy": False},
+              "schedule": {"kind": "every", "every_ms": 1_800_000, "until": None}}
+    request = _request("scheduler.update", {"id": "j", "label": "Nightly report", "detail": detail})
+    assert change_gate_text.card_text(request, "zh-TW").split("\n")[3:] == [
+        "  新的時間：每 30 分鐘", "  不設結束時間", "  每日上限：依設定", "  錯過時：補一次",
+        "  每次最長執行 30 分鐘", "  不標為重工作"]
+    assert change_gate_text.card_text(request, "en").split("\n")[3:] == [
+        "  New time: Every 30 min", "  No end time", "  Daily limit: as in Settings", "  If missed: Run once",
+        "  Each run may take up to 30 min", "  Not marked heavy"]
