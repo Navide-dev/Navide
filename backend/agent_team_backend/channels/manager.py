@@ -2599,10 +2599,12 @@ class ChannelManager:
         wake_pressed = msg.callback_data == WAKE_CALLBACK
         if msg.callback_data.startswith(notice_buttons.CALLBACK_PREFIX):
             self._not_to_pane(msg, "a notice button")
-            # The user in person only, as for every approval from a chat; anyone else's
-            # press does nothing.
+            # The user in person only, as for every approval from a chat; an allowed
+            # sender in a group is pointed at the direct chat, anyone else's press does nothing.
             if self.counts_as_user(msg):
                 await notice_buttons.press(self, msg)
+            elif not msg.is_direct and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
+                await notice_buttons.press_in_group(self, msg)
             return
         if msg.callback_data == RESOURCE_RECLAIM_CALLBACK:
             self._not_to_pane(msg, "a reclaim-idle-panes button")

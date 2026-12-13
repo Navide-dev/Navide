@@ -90,19 +90,51 @@ async def test_the_user_in_a_direct_chat_runs_the_buttons_action(dm: Env) -> Non
     calls: list[dict[str, Any]] = []
 
     @notice_buttons.action("zz")
-    async def _handler(manager, msg, args, lang) -> None:
+    async def _handler(manager, msg, args, lang) -> bool:
         calls.append(args)
         await manager._reply(msg, "done")
+        return True
 
     data = notice_buttons.REGISTRY.issue("zz", pane_id="p1")
     await press(dm, data)
-    await press(dm, data)  # a notice button can be pressed again
-    assert calls == [{"pane_id": "p1"}, {"pane_id": "p1"}]
+    assert calls == [{"pane_id": "p1"}]
     assert last(dm) == "done"
     assert dm.fake.delivered == []
 
 
-async def test_a_press_from_someone_not_allowlisted_or_in_a_group_does_nothing(dm: Env) -> None:
+async def test_the_same_button_pressed_twice_does_its_action_once(dm: Env) -> None:
+    calls: list[dict[str, Any]] = []
+
+    @notice_buttons.action("zz")
+    async def _handler(manager, msg, args, lang) -> bool:
+        calls.append(args)
+        await manager._reply(msg, "done")
+        return True
+
+    data = notice_buttons.REGISTRY.issue("zz", pane_id="p1")
+    await press(dm, data)
+    await press(dm, data)
+    assert calls == [{"pane_id": "p1"}]
+    assert last(dm) == notice_text.text("zh-TW", "expired")
+
+
+async def test_a_press_that_did_not_get_done_can_be_pressed_again(dm: Env) -> None:
+    calls: list[dict[str, Any]] = []
+
+    @notice_buttons.action("zz")
+    async def _handler(manager, msg, args, lang) -> bool:
+        calls.append(args)
+        await manager._reply(msg, "not yet")
+        return len(calls) == 2
+
+    data = notice_buttons.REGISTRY.issue("zz", pane_id="p1")
+    for _ in range(3):
+        await press(dm, data)
+    assert len(calls) == 2
+    assert last(dm) == notice_text.text("zh-TW", "expired")
+
+
+async def test_a_press_in_a_group_from_someone_not_allowlisted_does_nothing(dm: Env) -> None:
     calls: list[dict[str, Any]] = []
 
     @notice_buttons.action("zz")
@@ -111,10 +143,20 @@ async def test_a_press_from_someone_not_allowlisted_or_in_a_group_does_nothing(d
 
     data = notice_buttons.REGISTRY.issue("zz", pane_id="p1")
     sent = len(dm.tg.sent)
-    await press(dm, data, direct=False)  # the fixture's group topic
+    await press(dm, data, sender="999", direct=False)
     assert calls == []
     assert dm.fake.delivered == []
     assert len(dm.tg.sent) == sent
+
+
+async def test_a_schedule_card_pressed_in_a_group_points_to_the_private_chat(dm: Env, jobs) -> None:
+    await dm.m.notify_schedule_not_sent(name="每週快報", target_pane_id="gone-1", workspace="/ws", job_id="j1")
+    data = card(dm, last(dm))[0][1]
+    await press(dm, data, direct=False)  # the fixture's group topic, the user pressing
+    assert last(dm) == notice_text.text("zh-TW", "press_in_private")
+    assert jobs == [] and dm.fake.delivered == []
+    await press(dm, data)  # still works in the private chat
+    assert last(dm) == notice_text.text("zh-TW", "pick_title", name="每週快報")
 
 
 async def test_an_expired_button_says_so_and_sends_the_current_card_again(dm: Env) -> None:
@@ -246,15 +288,15 @@ async def test_a_pane_not_brought_back_can_be_rescued_or_reclaimed_from_the_chat
     rescue, reclaim = (data for _label, data in card(dm, text))
 
     window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "needsUser": ["login-expired"]}]}}
+    await press(dm, rescue)
+    assert "api" in last(dm) and labels(dm, last(dm))[1] == notice_text.text("zh-TW", "reclaim_button")
+
+    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
         {"paneId": "pane-dm", "ok": True, "rescued": True, "newPaneId": "pane-new"}]}}
     await press(dm, rescue)
     assert window["asked"][-1]["args"] == {"paneIds": ["pane-dm"], "trigger": "manual", "by": "chat:telegram"}
     assert last(dm) == notice_text.text("zh-TW", "rescue_ok", pane="api")
-
-    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
-        {"paneId": "pane-dm", "ok": False, "needsUser": ["login-expired"]}]}}
-    await press(dm, rescue)
-    assert "api" in last(dm) and labels(dm, last(dm))[1] == notice_text.text("zh-TW", "reclaim_button")
 
     window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": [], "refused": [
         {"paneId": "pane-dm", "reason": "not-idle"}]}}
@@ -279,7 +321,10 @@ def pipelines(monkeypatch):
     pipeline_notices._reset_for_tests()
     monkeypatch.setattr(app, "stages_store", SimpleNamespace(list_pipelines=lambda: [{"id": "pl-1", "name": "發版"}]),
                         raising=False)
-    yield
+    current = {"run": "runs/first/pipeline.log"}
+    monkeypatch.setattr(app, "project_store", SimpleNamespace(
+        peek=lambda ws: SimpleNamespace(log_file_name=current["run"])), raising=False)
+    yield current
     pipeline_notices._reset_for_tests()
 
 
@@ -299,14 +344,17 @@ async def test_a_stalled_run_can_continue_from_the_chat(dm: Env, window, pipelin
     assert text == notices.text("zh-TW", "pipeline_stalled", name="發版", step="測試")
     assert "到 Navide" not in text
     assert labels(dm, text) == [notice_text.text("zh-TW", "continue_button")]
+    window["answers"]["ui.pipeline.resume"] = {"ok": False, "error_code": "ui_action_failed"}
+    await press(dm, card(dm, text)[0][1])
+    assert last(dm) == notice_text.text("zh-TW", "pipeline_not_resumed", name="發版")
     window["answers"]["ui.pipeline.resume"] = {"ok": True, "result": {"state": "running"}}
     await press(dm, card(dm, text)[0][1])
     assert window["asked"][-1] == {"workspace_path": "/ws", "action": "ui.pipeline.resume", "args": {},
                                    "route_pane_id": "", "caller": "host"}
     assert last(dm) == notice_text.text("zh-TW", "pipeline_resumed", name="發版")
-    window["answers"]["ui.pipeline.resume"] = {"ok": False, "error_code": "ui_action_failed"}
-    await press(dm, card(dm, text)[0][1])
-    assert last(dm) == notice_text.text("zh-TW", "pipeline_not_resumed", name="發版")
+    asked = len(window["asked"])
+    await press(dm, card(dm, text)[0][1])  # pressed again: already done
+    assert len(window["asked"]) == asked and last(dm) == notice_text.text("zh-TW", "expired")
 
 
 async def test_a_gate_can_be_approved_or_sent_back_from_the_chat(dm: Env, window, pipelines) -> None:
@@ -333,13 +381,28 @@ async def test_a_gate_can_be_approved_or_sent_back_from_the_chat(dm: Env, window
     assert window["asked"][-1]["action"] == "ui.pipeline.gate_pass"
     assert window["asked"][-1]["args"] == {"nodeId": "g1"}
     assert last(dm) == notice_text.text("zh-TW", "gate_passed", gate="人工審核", name="發版")
-    window["answers"]["ui.pipeline.gate_reject"] = {"ok": True, "result": {"gateId": "g1"}}
-    await press(dm, back)
-    assert window["asked"][-1]["args"] == {"nodeId": "g1"}
-    assert last(dm) == notice_text.text("zh-TW", "gate_rejected", gate="人工審核", name="發版")
+    asked = len(window["asked"])
+    await press(dm, approve)  # pressed again: already done
+    assert len(window["asked"]) == asked and last(dm) == notice_text.text("zh-TW", "expired")
     window["answers"]["ui.pipeline.gate_reject"] = {"ok": False, "error_code": "ui_action_failed"}
     await press(dm, back)
     assert last(dm) == notice_text.text("zh-TW", "gate_gone", gate="人工審核")
+
+
+async def test_an_old_card_pressed_after_another_run_started_does_nothing(dm: Env, window, pipelines) -> None:
+    from agent_team_backend import pipeline_notices
+
+    await pipeline_notices.gate("/ws", "發版", "人工審核", "", "g1")
+    approve, back = (data for _label, data in card(dm, last(dm)))
+    await pipeline_notices.ended("/ws", "pl-1", "failed")
+    resume = card(dm, last(dm))[0][1]
+    pipelines["run"] = "runs/second/pipeline.log"  # a new run of the same workspace
+    window["answers"]["ui.pipeline.gate_pass"] = {"ok": True, "result": {"gateId": "g1"}}
+    window["answers"]["ui.pipeline.resume"] = {"ok": True, "result": {"state": "running"}}
+    for data in (approve, back, resume):
+        await press(dm, data)
+        assert last(dm) == notice_text.text("zh-TW", "card_run_ended")
+    assert window["asked"] == []
 
 
 async def test_a_run_that_ends_says_so_and_a_failed_one_can_continue(dm: Env, window, pipelines) -> None:

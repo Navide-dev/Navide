@@ -336,6 +336,10 @@ async def test_a_blocked_install_offers_to_give_up_and_retry_and_says_what_is_lo
     assert actions["asked"] == ["force-install"]
     assert _texts(env)[-1] == notices.text("zh-TW", "update_restarting", version="0.2.56")
     assert app_update._read()["report"]["from_version"] == "0.2.55"
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)  # already done
+    assert actions["asked"] == ["force-install"] and _texts(env)[-1] == notice_text.text("zh-TW", "expired")
     actions["answer"] = {"ok": False, "state": {"status": "installing"}}
-    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    await env.m.notify_update_blocked(["Plans — draft"])
+    (_label, again), = env.tg.buttons[_texts(env)[-1]]
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=again)
     assert "report" not in app_update._read()

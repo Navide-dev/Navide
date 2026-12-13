@@ -54,7 +54,7 @@ def reclaim_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> t
 
 
 @action("rc")
-async def _reconnect(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _reconnect(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """The same in-place reconnect Navide retries on its own (app._auto_reconnect_mcp)."""
     pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
     reply = await _ui(ws, "ui.pane.reconnectMcp", {"paneId": pane_id}, route_pane_id=pane_id)
@@ -64,7 +64,7 @@ async def _reconnect(manager: "ChannelManager", msg: "InboundMessage", args: dic
         return
     if result.get("sent") is True:
         await manager._reply(msg, notice_text.text(lang, "reconnect_sent", pane=pane))
-        return
+        return True
     reason = str(result.get("reason") or "")
     if reason in ("not-running", "not-open"):
         await manager._reply(msg, notice_text.text(lang, "reconnect_not_running", pane=pane),
@@ -88,16 +88,17 @@ def restart_tools_button(lang: str) -> tuple[str, str]:
 
 
 @action("mt", refresh=_refresh_endpoint)
-async def _restart_tools(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _restart_tools(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """The status bar's "Restart" of Navide's tool service (mcp_server.health.soft_restart)."""
     from ..mcp_server import health
 
     result = await health.soft_restart("chat")
     await manager._reply(msg, notice_text.text(lang, "restart_tools_ok" if result.get("ok") else "restart_tools_failed"))
+    return bool(result.get("ok"))
 
 
 @action("rs")
-async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """Bring the pane back the way Bring back in the window does (pane_rescue.request)."""
     from .. import pane_rescue
 
@@ -110,14 +111,14 @@ async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[s
     now = row["new_pane_id"] or pane_id
     if row["ok"] and not row["needs_user"] and not row["suggest_close"]:
         await manager._reply(msg, notice_text.text(lang, "rescue_ok", pane=pane))
-        return
+        return True
     why = quick_menu.rescue_problems_text(lang, row["needs_user"] or row["problems"]) or "-"
     await manager._reply(msg, notice_text.text(lang, "rescue_not_yet", pane=pane, why=why),
                          rescue_buttons(lang, now, ws, pane))
 
 
 @action("rk")
-async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """End the pane's CLI and keep it as a card to resume, as cli_reclaim_agent does
     (ui.pane.reclaim, the status bar's guards unchanged)."""
     pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
@@ -128,11 +129,11 @@ async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[
         return
     if pane_id in (payload.get("reclaimed") or []):
         await manager._reply(msg, notice_text.text(lang, "reclaim_ok", pane=pane))
-        return
+        return True
     refused = next((r for r in payload.get("refused") or [] if isinstance(r, dict) and r.get("paneId") == pane_id), {})
     if refused.get("reason") == "not-realized":
         await manager._reply(msg, notice_text.text(lang, "reclaim_already", pane=pane))
-        return
+        return True
     await manager._reply(msg, notice_text.text(lang, "reclaim_refused", pane=pane),
                          [reclaim_button(lang, pane_id, ws, pane)])
 
@@ -182,10 +183,12 @@ async def _refresh_offer(manager: "ChannelManager", msg: "InboundMessage", lang:
 
 
 @action("ud", refresh=_refresh_offer)
-async def _update_download(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _update_download(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """Download the offered update, as Settings → Updates' Download does."""
     if await _ask_update(manager, msg, lang, "download"):
         await manager._reply(msg, notice_text.text(lang, "download_started", version=args["version"]))
+        return True
+    return False
 
 
 def retry_button(lang: str) -> tuple[str, str]:
@@ -197,14 +200,16 @@ def force_install_button(lang: str) -> tuple[str, str]:
 
 
 @action("ur")
-async def _update_retry(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _update_retry(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """After an update error: download what was offered, or check again first."""
     if await _ask_update(manager, msg, lang, "retry"):
         await manager._reply(msg, notice_text.text(lang, "retry_started"))
+        return True
+    return False
 
 
 @action("uf")
-async def _update_force(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _update_force(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """Restart to update even though a plugin kept a window open last time; the card said
     what that costs. Reported after the restart like /update's install."""
     from .. import agent_messaging
@@ -216,55 +221,89 @@ async def _update_force(manager: "ChannelManager", msg: "InboundMessage", args: 
                                 [{"name": p.name, "workspace": p.workspace_path} for p in registered])
     if await _ask_update(manager, msg, lang, "force-install"):
         await manager._reply(msg, notices.text(lang, "update_restarting", version=str(state.get("availableVersion") or "")))
-    else:
-        app_update.forget_request()
+        return True
+    app_update.forget_request()
+    return False
 
 
 # ── 30: a pipeline run ────────────────────────────────────────────────────
 
 
+def _current_run(workspace_path: str) -> str:
+    """Which run the workspace is on: each start writes a new log, so its name tells
+    one run from the next ("" when the workspace has none)."""
+    from .. import app
+
+    try:
+        project = app.project_store.peek(workspace_path)
+    except Exception:  # noqa: BLE001 — no project to read: no run to tell apart
+        log.debug("notice buttons: reading %s's run failed", workspace_path, exc_info=True)
+        return ""
+    return str(getattr(project, "log_file_name", "") or "")
+
+
+async def _run_ended(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool:
+    """True, said, when the run the card was about is no longer the workspace's run."""
+    if _current_run(args["workspace_path"]) == args["run"]:
+        return False
+    await manager._reply(msg, notice_text.text(lang, "card_run_ended"))
+    return True
+
+
 def resume_button(lang: str, workspace_path: str, name: str) -> tuple[str, str]:
-    return button(lang, "continue_button", "pr", workspace_path=workspace_path, name=name)
+    return button(lang, "continue_button", "pr", workspace_path=workspace_path, name=name,
+                  run=_current_run(workspace_path))
 
 
 def gate_buttons(lang: str, workspace_path: str, name: str, gate: str, node_id: str) -> list[tuple[str, str]]:
-    args = {"workspace_path": workspace_path, "name": name, "gate": gate, "node_id": node_id}
+    args = {"workspace_path": workspace_path, "name": name, "gate": gate, "node_id": node_id,
+            "run": _current_run(workspace_path)}
     return [button(lang, "gate_pass_button", "gp", **args), button(lang, "gate_reject_button", "gj", **args)]
 
 
 @action("pr")
-async def _pipeline_resume(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
-    """Carry on from where the run stopped, as pipeline_resume does (ui.pipeline.resume)."""
+async def _pipeline_resume(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
+    """Carry on from where the run stopped, as pipeline_resume does (ui.pipeline.resume);
+    only the run the card was about."""
+    if await _run_ended(manager, msg, args, lang):
+        return True
     reply = await _ui(args["workspace_path"], "ui.pipeline.resume", {})
     if reply.get("ok"):
         await manager._reply(msg, notice_text.text(lang, "pipeline_resumed", name=args["name"]))
-    elif _unanswered(reply):
+        return True
+    if _unanswered(reply):
         await manager._reply(msg, notice_text.text(lang, "no_window"))
     else:
         await manager._reply(msg, notice_text.text(lang, "pipeline_not_resumed", name=args["name"]))
+    return False
 
 
-async def _gate(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str, op: str) -> None:
-    """Pass or send back the gate, as pipeline_gate does; only the gate the card named."""
+async def _gate(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str, op: str) -> bool:
+    """Pass or send back the gate, as pipeline_gate does; only the gate the card named,
+    in the run the card was about."""
+    if await _run_ended(manager, msg, args, lang):
+        return True
     ui_action = "ui.pipeline.gate_pass" if op == "pass" else "ui.pipeline.gate_reject"
     reply = await _ui(args["workspace_path"], ui_action, {"nodeId": args["node_id"]})
     if reply.get("ok"):
         key = "gate_passed" if op == "pass" else "gate_rejected"
         await manager._reply(msg, notice_text.text(lang, key, gate=args["gate"], name=args["name"]))
-    elif _unanswered(reply):
+        return True
+    if _unanswered(reply):
         await manager._reply(msg, notice_text.text(lang, "no_window"))
-    else:
-        await manager._reply(msg, notice_text.text(lang, "gate_gone", gate=args["gate"]))
+        return False
+    await manager._reply(msg, notice_text.text(lang, "gate_gone", gate=args["gate"]))
+    return True
 
 
 @action("gp")
-async def _gate_pass(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
-    await _gate(manager, msg, args, lang, "pass")
+async def _gate_pass(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
+    return await _gate(manager, msg, args, lang, "pass")
 
 
 @action("gj")
-async def _gate_reject(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
-    await _gate(manager, msg, args, lang, "reject")
+async def _gate_reject(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
+    return await _gate(manager, msg, args, lang, "reject")
 
 
 # ── 31: a scheduled job ───────────────────────────────────────────────────
@@ -289,7 +328,7 @@ async def _job(job_id: str) -> dict[str, Any] | None:
 
 
 @action("sp")
-async def _schedule_pick(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _schedule_pick(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """The panes the job could go to now, its own workspace's first: one button each."""
     from .. import agent_messaging
     from .notice_buttons import REGISTRY
@@ -311,7 +350,7 @@ async def _schedule_pick(manager: "ChannelManager", msg: "InboundMessage", args:
 
 
 @action("sx")
-async def _schedule_set_pane(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _schedule_set_pane(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """Point the job at the pane picked (SchedulerService.upsert, as the Schedule panel's
     Rebind does), and enable it again when the card was about a disabled job."""
     from .. import agent_messaging, scheduler
@@ -338,10 +377,11 @@ async def _schedule_set_pane(manager: "ChannelManager", msg: "InboundMessage", a
         return
     key = "picked_enabled" if args["enable"] else "picked"
     await manager._reply(msg, notice_text.text(lang, key, name=args["name"], pane=pane.name))
+    return True
 
 
 @action("se")
-async def _schedule_release(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _schedule_release(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """Lift a runaway hold now (SchedulerService.release_hold)."""
     from .. import scheduler
 
@@ -350,6 +390,7 @@ async def _schedule_release(manager: "ChannelManager", msg: "InboundMessage", ar
         await manager._reply(msg, notice_text.text(lang, "schedule_gone", name=args["name"]))
         return
     await manager._reply(msg, notice_text.text(lang, "reenabled", name=args["name"]))
+    return True
 
 
 # ── 32: a webhook paused for a flood ──────────────────────────────────────
@@ -360,7 +401,7 @@ def reopen_button(lang: str, trigger_id: str, name: str) -> tuple[str, str]:
 
 
 @action("wr")
-async def _webhook_reopen(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _webhook_reopen(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """Turn the trigger back on through the window switch's own checks (webhook_ws.set_trigger_enabled):
     a pipeline it may start. The press is the weak-key acknowledgement the
     card asked for. A check that fails says what is missing, with the button again."""
@@ -369,7 +410,7 @@ async def _webhook_reopen(manager: "ChannelManager", msg: "InboundMessage", args
     refused = await webhook_ws.set_trigger_enabled(args["trigger_id"], True, weak_key_acknowledged=True)
     if refused is None:
         await manager._reply(msg, notice_text.text(lang, "webhook_reopened", name=args["name"]))
-        return
+        return True
     code, _message, details = refused
     if code == "NOT_FOUND":
         await manager._reply(msg, notice_text.text(lang, "webhook_gone", name=args["name"]))
@@ -417,7 +458,7 @@ def resume_plugin_button(lang: str, plugin_id: str) -> tuple[str, str]:
 
 
 @action("pu")
-async def _plugin_resume(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _plugin_resume(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """Enable a plugin the user stopped: the Host's Extensions switch, the user's own."""
     from ..plugins import plugin_stop
 
@@ -427,6 +468,7 @@ async def _plugin_resume(manager: "ChannelManager", msg: "InboundMessage", args:
         await manager._reply(msg, notice_text.text(lang, "no_window"))
     elif answer.get("ok"):
         await manager._reply(msg, notice_text.text(lang, "plugin_resumed", id=plugin_id))
+        return True
     elif answer.get("error_code") == "NOT_INSTALLED":
         await manager._reply(msg, notice_text.text(lang, "plugin_not_installed", id=plugin_id))
     else:
@@ -435,7 +477,7 @@ async def _plugin_resume(manager: "ChannelManager", msg: "InboundMessage", args:
 
 
 @action("pd")
-async def _plugin_disable(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+async def _plugin_disable(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
     """Stop the plugin, as ``/plugins stop <id>`` does (the user's own, from the chat)."""
     from ..plugins import plugin_stop
 
@@ -446,7 +488,8 @@ async def _plugin_disable(manager: "ChannelManager", msg: "InboundMessage", args
     elif answer.get("ok"):
         key = "plugins_stopped" if answer.get("changed") is True else "plugins_already_stopped"
         await manager._reply(msg, quick_menu.text(lang, key, id=plugin_id), [resume_plugin_button(lang, plugin_id)])
-    elif answer.get("error_code") == "NOT_INSTALLED":
+        return True
+    if answer.get("error_code") == "NOT_INSTALLED":
         await manager._reply(msg, notice_text.text(lang, "plugin_not_installed", id=plugin_id))
     else:
         await manager._reply(msg, notice_text.text(lang, "plugin_disable_failed", id=plugin_id),

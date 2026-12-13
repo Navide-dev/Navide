@@ -7,9 +7,11 @@ standing for the action and its arguments, kept here in memory for TTL_S: Telegr
 allows 64 bytes of callback data, too few for pane and job ids.
 
 Who may press: the user in person (``ChannelManager.counts_as_user``), the same rule
-as every other approval from a chat. A press of a token that is gone (expired, or the
-backend restarted since) says so, and where the action alone tells which card it was,
-the current card is sent again with live buttons.
+as every other approval from a chat; an allowed sender pressing in a group is told to
+press it in the direct chat instead. A token works until its action is done: one press
+that did what it stands for spends it, so a second press cannot do it again. A press of
+a token that is gone (spent, expired, or the backend restarted since) says so, and where
+the action alone tells which card it was, the current card is sent again with live buttons.
 """
 
 from __future__ import annotations
@@ -35,7 +37,8 @@ TTL_S = 48 * 3600
 #: The most live tokens; the oldest go first past it.
 MAX_TOKENS = 4096
 
-Handler = Callable[["ChannelManager", "InboundMessage", dict[str, Any], str], Awaitable[None]]
+#: Returns True when the press did what the button stands for, which spends its token.
+Handler = Callable[["ChannelManager", "InboundMessage", dict[str, Any], str], Awaitable[bool | None]]
 Refresh = Callable[["ChannelManager", "InboundMessage", str], Awaitable[None]]
 
 
@@ -47,7 +50,7 @@ class Entry:
 
 
 class Registry:
-    """Token -> (action, args), for TTL_S. A token can be pressed more than once."""
+    """Token -> (action, args), for TTL_S or until its action is done."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
@@ -67,9 +70,22 @@ class Registry:
         action, _, token = data[len(CALLBACK_PREFIX):].partition(":")
         self._prune()
         entry = self._items.get(token)
-        if entry is None or entry.action != action:
+        if entry is None or entry.action != action or self._clock() - entry.at >= TTL_S:
             return action, None
         return action, entry
+
+    def take(self, data: str) -> tuple[str, Entry | None]:
+        """Like lookup, and the token is held out while its press runs: a second press
+        meanwhile finds it gone. ``give_back`` returns it when the action was not done."""
+        action, entry = self.lookup(data)
+        if entry is not None:
+            del self._items[data[len(CALLBACK_PREFIX):].partition(":")[2]]
+        return action, entry
+
+    def give_back(self, data: str, entry: Entry) -> None:
+        token = data[len(CALLBACK_PREFIX):].partition(":")[2]
+        if self._clock() - entry.at < TTL_S:
+            self._items[token] = entry
 
     def _prune(self) -> None:
         cutoff = self._clock() - TTL_S
@@ -107,10 +123,15 @@ def button(lang: str, key: str, code: str, **args: Any) -> tuple[str, str]:
     return notice_text.text(lang, key), REGISTRY.issue(code, **args)
 
 
+async def press_in_group(manager: "ChannelManager", msg: "InboundMessage") -> None:
+    """An allowed sender pressed a notice button in a group: only the direct chat acts."""
+    await manager._reply(msg, notice_text.text(await manager._lang(), "press_in_private"))
+
+
 async def press(manager: "ChannelManager", msg: "InboundMessage") -> None:
     """A notice button was pressed by the user in person: do what it stands for."""
     lang = await manager._lang()
-    code, entry = REGISTRY.lookup(msg.callback_data)
+    code, entry = REGISTRY.take(msg.callback_data)
     handler = ACTIONS.get(code)
     if entry is None or handler is None:
         await manager._reply(msg, notice_text.text(lang, "expired"))
@@ -121,8 +142,12 @@ async def press(manager: "ChannelManager", msg: "InboundMessage") -> None:
             except Exception as exc:  # noqa: BLE001 — the expired reply already went out
                 log.warning("channels: resending the %s card failed: %s", code, exc)
         return
+    done = False
     try:
-        await handler(manager, msg, entry.args, lang)
+        done = await handler(manager, msg, entry.args, lang) is True
     except Exception as exc:  # noqa: BLE001 — a press always gets an answer
         log.warning("channels: notice button %s failed: %s", code, exc)
         await manager._reply(msg, notice_text.text(lang, "failed"))
+    finally:
+        if not done:
+            REGISTRY.give_back(msg.callback_data, entry)
