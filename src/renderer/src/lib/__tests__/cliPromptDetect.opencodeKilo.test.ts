@@ -7,6 +7,8 @@
 // opencode fork, draws the same prompt. kilo-always-allow-confirm.txt is the
 // real confirmation kilo 7.4.22 asks next once "Allow always" is picked
 // (2026-12-14, the same way, cut to the left of its sidebar).
+// kilo-permission-narrow.txt is the same prompt in a 44-column pane, where
+// the hint beside the choices is cut to "enter conf".
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -113,5 +115,22 @@ describe('kilo: the "Always allow" confirmation', () => {
 
   it('does not read a reply naming its two choices as awaiting', () => {
     expect(matchAwaitingInput('kilo', '  ┃  △ Always allow asks again: Confirm   Cancel, and enter confirm takes it.')).toBe(false)
+  })
+})
+
+// A narrow pane cuts the hint under the choices ("enter conf"): the bordered
+// row of the three choices is what marks the prompt.
+describe('kilo: a permission prompt in a narrow pane', () => {
+  const narrow = fixture('kilo-permission-narrow.txt')
+
+  it('reads as awaiting, and allow / deny are answered as on a wide pane', () => {
+    expect(matchAwaitingInput('kilo', narrow)).toBe(true)
+    expect(resolve('kilo', { kind: 'permission', choice: 'allow' }, narrow)).toEqual({ ok: true, keys: '\r' })
+    expect(resolve('kilo', { kind: 'permission', choice: 'deny' }, narrow)).toEqual({ ok: true, keys: ESC })
+  })
+
+  it('does not read a reply listing the three choices on a line of its own as awaiting', () => {
+    expect(matchAwaitingInput('kilo', '  ┃  The choices are:\n  ┃  Allow once, Allow always, Reject\n  ┃')).toBe(false)
+    expect(matchAwaitingInput('kilo', '     Allow once   Allow always   Reject\n     were the three choices.')).toBe(false)
   })
 })

@@ -127,8 +127,8 @@ describe('vendor specific frontend session and prompt contracts', () => {
     // Their approval boxes; fixtures in src/renderer/src/lib/__tests__/fixtures/cli-prompts.
     ['copilot', 'Do you want to run this command?\n❯ 1. Yes\n  3. No, and tell Copilot what to do differently (Esc to stop)\n↑/↓ to navigate · enter to select · esc to cancel', false],
     ['qwen', "Allow execution of: 'touch'?\n› 1. Yes, allow once\n  4. No, suggest changes (esc)", false],
-    ['opencode', '△ Permission required\n   Allow once   Allow always   Reject   ⇆ select  enter confirm', true],
-    ['kilo', '△ Permission required\n   Allow once   Allow always   Reject   ⇆ select  enter confirm', true],
+    ['opencode', '  ┃  △ Permission required\n  ┃   Allow once   Allow always   Reject   ⇆ select  enter confirm', true],
+    ['kilo', '  ┃  △ Permission required\n  ┃   Allow once   Allow always   Reject   ⇆ select  enter confirm', true],
   ] as const)('recognizes %s awaiting input without treating completed prose as a live prompt', (key, screen, clearsOnMiss) => {
     expect(matchAwaitingInput(key, screen)).toBe(true)
     expect(matchAwaitingInput(key, 'Task completed.')).toBe(false)

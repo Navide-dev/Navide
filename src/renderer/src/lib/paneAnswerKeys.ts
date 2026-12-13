@@ -81,7 +81,7 @@ const CURSOR_MENU_VENDORS = new Set(['antigravity', 'copilot', 'qwen'])
 // text cursor ("Allow once   Allow always   Reject"): Enter takes the choice a
 // new prompt starts on, "Allow once"; Esc is its Reject.
 const CHOICE_ROW_VENDORS = new Set(['opencode', 'kilo'])
-const CHOICE_ROW = /Allow once Allow always Reject .{0,120}?enter confirm/
+const CHOICE_ROW = /┃ Allow once Allow always Reject (?:┃|ctrl\+f|⇆)/
 // Vendors whose approval is an unnumbered cliclack select ("● Allow", "○ Deny").
 const SELECT_VENDORS = new Set(['goose'])
 // Vendors whose "allow" is always permanent. Keep in sync with
