@@ -138,6 +138,12 @@ RUN_TICK_S = 0.5
 # 3912 such splits in local transcripts the text came 1.9 s later at the median, 26.6 s at p99
 # and 110 s at most. A turn end with no text waits this long for its text before saying so.
 EMPTY_TURN_GRACE_S = 120.0
+# A message for a pane whose window just disconnected waits this long for the window to come
+# back (its grace is agent_messaging.OFFLINE_GRACE_S, 90 s), checking every OFFLINE_POLL_S.
+OFFLINE_HOLD_S = 100.0
+OFFLINE_POLL_S = 1.0
+# Per pane, only a memory guard: the chat's rate cap (when set) is what limits a burst.
+OFFLINE_HOLD_MAX = 500
 # A CLI hook (Claude's Stop) reports a turn end before the conversation log is read, and
 # under load well before: its text comes from the log reader's turn end. Past this, the
 # status says the reply is being read; past EMPTY_TURN_GRACE_S the chat is told it will
@@ -565,6 +571,7 @@ class _Pending:
     # Two-way mirroring: what started the turn ("💬 alice" / "🖥 本機" / "🤖 pane"), the
     # child name when the pane rides its ancestor's chat, and how much of the run to show.
     source: str = ""
+    chat: bool = False  # a chat message started this run: a delegation does not relabel it
     child: str = ""
     quiet: bool = False  # no typing / status message (replies/minimal, or a child in the parent chat)
     silent: bool = False  # no result either (replies, or a child at minimal verbosity)
@@ -706,6 +713,9 @@ class ChannelManager:
         self._wake_limits = wake.WakeLimits(clock=clock)
         # location -> (kept at, message): what reached a pane that was not online, for its wake
         self._wake_kept: dict[str, list[tuple[float, InboundMessage]]] = {}
+        # Messages held, in order, for a pane whose window disconnected (see _hold_for_window).
+        self._offline_held: dict[str, list[tuple[InboundMessage, Binding, float]]] = {}  # + held at
+        self._offline_retried: set[str] = set()
         # pane_id -> (kept at, message, binding): what a chat sent while the pane waited on a
         # permission prompt, sent in once the prompt clears (channels.held)
         self._prompt_held: dict[str, list[tuple[float, InboundMessage, Binding]]] = {}
@@ -2004,6 +2014,8 @@ class ChannelManager:
     def _close_run(self, pane_id: str, pending: _Pending) -> None:
         """The turn ``pending`` waited on has ended: the run is over, whatever answers it."""
         self._pending.pop(pane_id, None)
+        if self._turn_source.get(pane_id) == pending.source:
+            del self._turn_source[pane_id]  # spent on this run: a later unclaimed turn is not its
         if pending.task:
             pending.task.cancel()
         self._retire_relay(pane_id, "relay_turn_ended")
@@ -2178,7 +2190,12 @@ class ChannelManager:
             if _chat_msg_bodies(text):
                 log.warning("channels: %s addressed a chat in an MSG block but is not connected to one", pane_id)
             return
-        pending = self._pending_for(pane_id, route, self._turn_source.pop(pane_id, "") or SRC_LOCAL)
+        source = self._turn_source.pop(pane_id, "") or SRC_LOCAL
+        armed = self._pending.get(pane_id)
+        if armed is not None and armed.chat and armed.loc == route.binding.location() \
+                and _chat_msg_bodies(text):
+            source = armed.source  # the running turn answered the chat's message (sent in mid-turn)
+        pending = self._pending_for(pane_id, route, source)
         if pending.silent and not _chat_msg_bodies(text):
             return  # an MSG block addressed to the chat is posted at any level
         self._spawn(self._send_reply(pending, text))
@@ -2195,7 +2212,7 @@ class ChannelManager:
 
     def _begin_run(self, pane_id: str, route: Any, source: str) -> None:
         """A local prompt or delegation started a turn: watch it like a chat message's."""
-        self._turn_source[pane_id] = source
+        self._note_source(pane_id, source)
         if pane_id in self._pending:
             return
         pending = self._pending_for(pane_id, route, source)
@@ -2204,6 +2221,9 @@ class ChannelManager:
         pending.task = self._spawn(self._while_running(pane_id, pending))
 
     def _note_source(self, pane_id: str, source: str) -> None:
+        pending = self._pending.get(pane_id)
+        if pending is not None and pending.chat:
+            return  # the chat's run keeps its label; a delegation meanwhile does not take it over
         self._turn_source[pane_id] = source
 
     async def _send_reply(self, pending: _Pending, text: str) -> None:
@@ -3704,6 +3724,55 @@ class ChannelManager:
             log.warning("channels: sending a report preview to %s failed: %s", loc.key(), redact.redact_text(str(exc)))
             return []
 
+    def _hold_for_window(self, msg: InboundMessage, binding: Binding, pane_id: str) -> bool:
+        """The pane is still there but its window disconnected (it may be reconnecting): keep
+        the message, in order, and send it in once the window is back. True when held."""
+        if msg.message_id in self._offline_retried \
+                or len(self._offline_held.get(pane_id, [])) >= OFFLINE_HOLD_MAX:
+            return False
+        if not self._offline_held.get(pane_id):
+            current = self._seams.resolve_pane(pane_id)
+            if not current or self._seams.pane_live(current):
+                return False
+        # else: messages are already waiting for this pane; this one goes in after them.
+        self._park(msg)  # its channel_inbound row stays: a restart replays it
+        held = self._offline_held.setdefault(pane_id, [])
+        held.append((msg, binding, self._clock()))
+        if len(held) == 1:
+            self._spawn(self._deliver_when_back(pane_id))
+        log.info("channels: %s -> pane %s: window offline; held until it reconnects", _loc_log(msg), pane_id)
+        return True
+
+    async def _deliver_when_back(self, pane_id: str) -> None:
+        back = ""
+        for _ in range(math.ceil(OFFLINE_HOLD_S / OFFLINE_POLL_S)):
+            await asyncio.sleep(OFFLINE_POLL_S)
+            current = self._seams.resolve_pane(pane_id)
+            if not current:
+                break  # forgotten: the window did not come back within its grace
+            if self._seams.pane_live(current):
+                back = current
+                break
+        # One at a time from the front, removed only once sent: while one is going in, the list
+        # is not empty, so a message arriving meanwhile lines up behind it (_deliver).
+        while self._offline_held.get(pane_id):
+            msg, binding, _held_at = self._offline_held[pane_id][0]
+            try:
+                if back:
+                    self._offline_retried.add(msg.message_id)
+                    await self._settle(msg, lambda m=msg, b=binding: self._deliver(m, b, back, fresh=False))
+                else:
+                    log.warning("channels: %s -> pane %s: window did not come back; the chat is told",
+                                _loc_log(msg), pane_id)
+                    await self._reply(msg, notices.text(await self._lang(), "deliver_offline"))
+                    await self._finish_inbound(msg.inbound_ids)
+            except Exception:  # noqa: BLE001 — one failure must not strand the ones behind it
+                log.exception("channels: %s -> pane %s: sending a held message failed", _loc_log(msg), pane_id)
+            finally:
+                self._offline_retried.discard(msg.message_id)
+                self._offline_held[pane_id].pop(0)
+        self._offline_held.pop(pane_id, None)
+
     def _quote_trusted(self, msg: InboundMessage) -> bool:
         """The replied-to message may be quoted into the pane (see ``_with_reply_quote``)."""
         author = msg.reply_to_sender_id
@@ -3730,11 +3799,17 @@ class ChannelManager:
         if fresh and await self._repeat_paused(msg, pane_id, now):
             return False
         cap = self.store.chat_rate_max()
-        if fresh and cap is not None and len(sends) >= cap:
-            wait = math.ceil(sends[0] + CHAT_RATE_WINDOW_S - now)
+        # Held for a reconnecting window, a message received within the window counts against
+        # its sender's rate until it goes in.
+        held_at = [at for m, _, at in self._offline_held.get(pane_id, [])
+                   if m.sender_id == msg.sender_id and now - at < CHAT_RATE_WINDOW_S]
+        if fresh and cap is not None and len(sends) + len(held_at) >= cap:
+            wait = math.ceil(min(sends + held_at) + CHAT_RATE_WINDOW_S - now)
             log.info("channels: %s -> pane %s: not delivered: rate limit", _loc_log(msg), pane_id)
             await self._reply(msg, notices.text(await self._lang(), "chat_rate", max=cap, wait=wait))
             return False
+        if self._offline_held.get(pane_id) and self._hold_for_window(msg, binding, pane_id):
+            return False  # messages held for this pane go in first, then this one
         state = self._seams.pane_state(pane_id)
         if state.get("display_status") == "stopped":
             # The chat's own next message is the user carrying on, as typing in the pane is;
@@ -3757,7 +3832,11 @@ class ChannelManager:
         if not result.get("ok"):
             log.warning("channels: %s -> pane %s: not delivered: %s", _loc_log(msg), pane_id,
                         result.get("error") or "unknown")
-            await self._reply(msg, notices.text(await self._lang(), "deliver_failed", error=result.get("error") or "unknown"))
+            if self._hold_for_window(msg, binding, pane_id):
+                return False
+            offline = bool(self._seams.resolve_pane(pane_id)) and not self._seams.pane_live(pane_id)
+            await self._reply(msg, notices.text(await self._lang(), "deliver_offline" if offline else "deliver_failed",
+                                                error=result.get("error") or "unknown"))
             return False
         sends.append(now)
         msg_key = str(result.get("msg_key") or "")
@@ -3770,7 +3849,9 @@ class ChannelManager:
             self._pending[pane_id] = pending
         # The chat's own message comes back as the pane's prompt and its result carries this source.
         self.mirror.echo.remember(pane_id, body)
-        pending.source = pending.source or source_chat(msg.sender_name, await self._lang())
+        # Whatever started the run before (a delegation, a local prompt), its reply is the chat's now.
+        pending.source = source_chat(msg.sender_name, await self._lang())
+        pending.chat = True
         pending.owner = pane_id
         if pane_id != binding.pane_id:
             route = self.mirror.route(pane_id)
@@ -5641,7 +5722,8 @@ class ChannelManager:
             route = self.mirror.route(pane_id)
             if route is None or route.binding.location() != pending.loc:
                 return
-            current = _Pending(loc=pending.loc, source=pending.source, child=pending.child, owner=pending.owner)
+            current = _Pending(loc=pending.loc, source=pending.source, chat=pending.chat, child=pending.child,
+                               owner=pending.owner)
             self._pending[pane_id] = current
         if current.armed_at is None:
             current.armed_at = self._clock()

@@ -311,6 +311,33 @@ async def test_delegation_is_deduplicated_and_skips_chat_and_failed_rows(env: En
     assert [t for t in env.tg.texts() if t.startswith("🤖")] == ["🤖 planner → main：same words"]
 
 
+async def test_chat_message_after_a_delegation_is_answered_under_the_chat_sender(env: Env) -> None:
+    # A delegation opened the run; the chat's message that followed is what the reply answers.
+    _use_directory(env, [_pane("pane-1", "main"), _pane("pane-9", "planner")])
+    env.m.mirror.on_message_rows([_row("u1", "planner", "main", "review done")])
+    await _until(lambda: "🤖 planner → main：review done" in env.tg.texts())
+    await env.inbound("which one is next?")
+    env.turn_complete("pane-1", "question 58")
+    await _until(lambda: _said(env, "question 58"))
+    reply = next(t for t in env.tg.texts() if "question 58" in t)
+    assert "💬 alice" in reply and "🤖 planner" not in reply
+
+
+async def test_turn_answering_the_chat_mid_turn_is_not_labelled_with_an_old_delegation(env: Env) -> None:
+    # The chat's message went in while a turn was running (sent in mid-turn); that turn
+    # answers it with an MSG block. An earlier delegation's label must not head it.
+    _use_directory(env, [_pane("pane-1", "main"), _pane("pane-9", "planner")])
+    env.m.mirror.on_message_rows([_row("u1", "planner", "main", "review done")])
+    await _until(lambda: "🤖 planner → main：review done" in env.tg.texts())
+    await env.inbound("is it b?")
+    env.m.on_pane_activity("pane-1", {
+        "event_type": "turn_complete", "ts_monotonic": 0.0,
+        "text": "---MSG-START--- to: telegram:alice\nconfirm: b?\n---MSG-END---"})
+    await _until(lambda: _said(env, "confirm: b?"))
+    reply = next(t for t in env.tg.texts() if "confirm: b?" in t)
+    assert "🤖 planner" not in reply and "💬 alice" in reply
+
+
 async def test_standard_verbosity_hides_delegation_text(env: Env) -> None:
     _set_verbosity(env, "standard")
     _use_directory(env, [_pane("pane-1", "main"), _pane("pane-9", "planner")])
