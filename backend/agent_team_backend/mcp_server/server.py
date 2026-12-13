@@ -5735,10 +5735,10 @@ async def cli_answer_prompt(
 
     sent_reply = await _ui_request(pane.workspace_path, "invoke", caller=_pane_caller(pane.pane_id),
                                    action="ui.pane.sendKeys",
-                                   # The window presses only while this same prompt is on screen: Guard
-                                   # screened it, and one that has replaced it since must not be answered.
+                                   # The window presses only while this same prompt (and box) is on screen:
+                                   # Guard screened it, and one that has replaced it since must not be answered.
                                    args={"paneId": pane.pane_id, "answer": payload,
-                                         "expected": {"prompt": prompt, "options": options}})
+                                         "expected": relay.expected_screen(request)})
     keys = sent_reply.get("result") if isinstance(sent_reply.get("result"), dict) else {}
     sent = bool(sent_reply.get("ok")) and keys.get("ok", True) is not False and bool(keys.get("sent"))
     _record_agent_answer(pane, who, what if sent else f"{what} (not sent)", decision, "allow" if sent else "error")

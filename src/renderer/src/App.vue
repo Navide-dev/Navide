@@ -65,7 +65,7 @@ import { acceptsRichTurns } from './lib/richTurns'
 import { revealPath } from './composables/hostShell'
 import { useSchedulerJobs } from './composables/useSchedulerJobs'
 import { agentVendorLabel, isAgentVendor } from './lib/agentIdentity'
-import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptText, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type PaneAnswer } from './lib/paneAnswerKeys'
+import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptText, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type ExpectedPrompt, type PaneAnswer } from './lib/paneAnswerKeys'
 import { claudeModelId, claudePickerLabel, liveModelCommand } from './lib/liveModelSwitch'
 import ResourceSummaryPanel, { type ResourceSummaryRow } from './components/ResourceSummaryPanel.vue'
 import ResourceManagerModal from './components/ResourceManagerModal.vue'
@@ -15668,7 +15668,7 @@ registerCommand('ui.pane.getStatus', (args) => {
 // keys only (lib/paneAnswerKeys). Refusals are results, not throws, so the
 // backend can relay the reason to the chat.
 registerCommand('ui.pane.sendKeys', async (args) => {
-  const a = (args ?? {}) as { paneId?: string; answer?: PaneAnswer; expected?: { prompt: string; options: string[] }; allowPermanent?: boolean }
+  const a = (args ?? {}) as { paneId?: string; answer?: PaneAnswer; expected?: ExpectedPrompt; allowPermanent?: boolean }
   if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.sendKeys', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw unknownPaneIdError('ui.pane.sendKeys', a.paneId)
@@ -15705,6 +15705,7 @@ registerCommand('ui.pane.sendKeys', async (args) => {
     screen: (ref.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? '',
     answer: a.answer,
     expected: a.expected,
+    commandScreen: a.expected?.command ? ((ref.readScreenTail?.(AWAITING_COMMAND_LINES) as string | undefined) ?? '') : undefined,
     navideDirs: (ref.navideDirs as unknown as string[] | undefined) ?? [],
     // Set by the chat relay only, for the user's own answer in a private chat.
     allowPermanent: a.allowPermanent === true,

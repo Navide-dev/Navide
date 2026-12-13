@@ -3392,7 +3392,7 @@ class ChannelManager:
                 and relay.same_options([str(o) for o in info.get("options") or []], request.options)):
             await self._relay_prompt_changed(msg, request)
             return
-        expected = {"prompt": request.prompt, "options": list(request.options)}
+        expected = relay.expected_screen(request)
         try:
             result = await self._seams.answer(request.pane_id, payload, expected)
         except Exception as exc:  # noqa: BLE001

@@ -569,6 +569,15 @@ def screened_text(request: RelayRequest) -> str:
     return f"{request.command}\n{request.prompt}"
 
 
+def expected_screen(request: RelayRequest) -> dict[str, Any]:
+    """What the window must still show before it presses the keys: the prompt
+    and menu, and the whole box Guard screened when it was read from its start."""
+    expected: dict[str, Any] = {"prompt": request.prompt, "options": list(request.options)}
+    if request.command:
+        expected.update(command=request.command, commandCut=request.cut)
+    return expected
+
+
 def risk_lines(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[str]:
     """The card's first lines: how risky Guard found it, whether the start of the
     command was cut off, whether the pane took in outside content. Only warnings:

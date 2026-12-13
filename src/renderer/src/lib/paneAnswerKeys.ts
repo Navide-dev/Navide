@@ -559,8 +559,22 @@ export function awaitingCommandText(agentKey: string | undefined, screen: string
 // compare: a re-rendered screen re-wraps the same prompt.
 const squash = (text: string) => text.split(/\s+/).filter(Boolean).join(' ')
 
-function samePrompt(expected: { prompt: string; options: string[] }, screen: string): boolean {
+/** What the caller checked before answering. `command` (with `commandCut`) is
+ *  the whole box read from its start (awaitingCommandText), when it was read. */
+export interface ExpectedPrompt {
+  prompt: string
+  options: string[]
+  command?: string
+  commandCut?: boolean
+}
+
+function samePrompt(expected: ExpectedPrompt, screen: string, agentKey: string, commandScreen: string): boolean {
   const options = parseMenuOptions(screen)
+  if (expected.command) {
+    // The prompt's last lines can stay the same while the command above them changed.
+    const box = awaitingCommandText(agentKey, commandScreen)
+    if (squash(box.text) !== squash(expected.command) || box.cut !== (expected.commandCut === true)) return false
+  }
   return (
     squash(expected.prompt) === squash(awaitingPromptText(screen)) &&
     expected.options.length === options.length &&
@@ -577,7 +591,10 @@ export function resolveAnswerKeys(input: {
   /** The prompt and menu the caller checked the answer against (the MCP
    *  path's Guard screen); when given, the keys go in only while the same
    *  prompt is still on screen, so a prompt that replaced it is never answered. */
-  expected?: { prompt: string; options: string[] }
+  expected?: ExpectedPrompt
+  /** The screen's last AWAITING_COMMAND_LINES lines, where `expected.command`
+   *  is looked for; `screen` when not given. */
+  commandScreen?: string
   /** Folders the spawn handed this pane itself (`navide_dirs`): the only ones
    *  Claude's "Adding a new directory" dialog may be accepted for from here. */
   navideDirs?: readonly string[]
@@ -587,7 +604,7 @@ export function resolveAnswerKeys(input: {
 }): AnswerKeys {
   const { agentKey, answer } = input
   if (input.displayStatus !== 'awaiting') return { ok: false, error: 'pane is not awaiting' }
-  if (input.expected && !samePrompt(input.expected, input.screen)) {
+  if (input.expected && !samePrompt(input.expected, input.screen, agentKey, input.commandScreen ?? input.screen)) {
     return { ok: false, error: 'the prompt on screen changed since it was checked', errorCode: 'prompt-changed' }
   }
   // A question answer only needs the menu on screen: claude's AskUserQuestion

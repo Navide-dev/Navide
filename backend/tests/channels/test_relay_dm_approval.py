@@ -219,3 +219,10 @@ def test_card_lines_keep_their_breaks_and_indentation() -> None:
     text = relay.prompt_text(req, "Bash command\n\n  npm test\n\nDo you want to proceed?", "en-US")
     assert "│   npm test" in text.splitlines()
 
+
+async def test_the_window_is_told_the_command_it_must_still_show(dm: Env) -> None:
+    command = "Bash command\n\n  npm test -- a\n\n" + NORMAL
+    rid = await _dm_request(dm, NORMAL, command=command)
+    await _dm_press(dm, f"nv1:{rid}:y")
+    assert dm.fake.expected[-1]["command"] == command
+    assert dm.fake.expected[-1]["commandCut"] is False

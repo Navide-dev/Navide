@@ -371,3 +371,13 @@ async def test_answer_prompt_asks_the_window_for_the_whole_box(monkeypatch) -> N
     monkeypatch.setattr(plan_mcp, "_ui_request", spy)
     await plan_mcp.cli_answer_prompt("worker", "deny", await _fingerprint(), _ctx())
     assert {"paneId": "pw", "withCommand": True} in asked
+
+
+async def test_the_window_is_told_the_command_guard_screened(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch)
+    window.status["awaitingCommand"] = "Bash command\n\n  npm test -- a\n\n" + NORMAL
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is True
+    assert window.sent[0]["expected"] == {"prompt": NORMAL, "options": MENU,
+                                          "command": window.status["awaitingCommand"], "commandCut": False}

@@ -446,3 +446,37 @@ describe('resolveAnswerKeys allowPermanent', () => {
     expect(resolveAnswerKeys({ ...base, agentKey: 'grok', screen, answer, allowPermanent: true })).toEqual({ ok: true, keys: 'y' })
   })
 })
+
+describe('resolveAnswerKeys with the command the caller checked', () => {
+  const rule = '─'.repeat(60)
+  // Long enough that the rule and the first command line are above the prompt's last 12 lines.
+  const steps = Array.from({ length: 15 }, (_, i) => `  echo step ${i} &&`)
+  const box = (command: string) => [rule, ' Bash command', `  ${command} &&`, ...steps, '  true', ' Do you want to proceed?', ...CLAUDE_PERMISSION.split('\n')].join('\n')
+  const checked = (screen: string) => {
+    const { text, cut } = awaitingCommandText('claude', screen)
+    return { prompt: awaitingPromptText(screen), options: parseMenuOptions(screen), command: text, commandCut: cut }
+  }
+  const press = (screen: string, expected: ReturnType<typeof checked>) =>
+    resolveAnswerKeys({
+      agentKey: 'claude', displayStatus: 'awaiting', awaitingKind: 'permission', screen, commandScreen: screen,
+      answer: { kind: 'permission', choice: 'allow' }, expected,
+    })
+
+  it('presses while the checked command is still in the box', () => {
+    expect(press(box('npm test'), checked(box('npm test')))).toEqual({ ok: true, keys: '1' })
+  })
+
+  it('refuses when only the command above the prompt changed', () => {
+    const before = box('npm test')
+    const after = box('rm -rf ~')
+    expect(awaitingPromptText(after)).toBe(awaitingPromptText(before))
+    expect(press(after, checked(before))).toMatchObject({ ok: false, errorCode: 'prompt-changed' })
+  })
+
+  it('refuses when the start of the checked box has scrolled off', () => {
+    const before = box('npm test')
+    expect(awaitingPromptText(before)).toBe(awaitingPromptText(before.split('\n').slice(1).join('\n')))
+    const after = before.split('\n').slice(1).join('\n')
+    expect(press(after, checked(before))).toMatchObject({ ok: false, errorCode: 'prompt-changed' })
+  })
+})
