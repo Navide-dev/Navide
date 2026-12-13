@@ -66,7 +66,10 @@ DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bin
                            # what cannot be undone about it. Block, unblock and
                            # "not now" go where they were asked, as other changes.
                            "device.approve_access", "device.confirm_pairing",
-                           "device.unpair", "device.rebuild_trust"})
+                           "device.unpair", "device.rebuild_trust",
+                           # The developer application carries the user's
+                           # legal name and contact email.
+                           "developer.apply"})
 #: Kinds only a press on their card carries out: a valid instruction still asks.
 BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
 #: Kinds under a trust area that are not the user's alone: taking a person off

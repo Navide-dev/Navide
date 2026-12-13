@@ -3505,6 +3505,24 @@ async def test_a_dm_only_card_with_no_direct_chat_stays_in_the_window(env: Env, 
     assert sent == [] and change_gate.requests.get(rid).status == "pending"
 
 
+async def test_a_developer_application_card_goes_to_a_direct_chat_never_a_group(env: Env, gate_reset) -> None:
+    # The application carries the user's legal name and email: a group never sees it.
+    _chat(env, "-100", "group", seen=9)
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env, kind="developer.apply", chat_ref=_at("-100"))
+    assert {chat for chat, _ in sent} == {"42"}
+
+
+async def test_a_developer_application_card_with_no_direct_chat_stays_in_the_window(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    _chat(env, "-100", "group", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    sent, _, rid = await _unasked(env, kind="developer.apply", chat_ref=_at("-100"))
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
 async def test_a_change_filed_with_no_receipt_through_run_reaches_the_users_direct_chat(env: Env, gate_reset) -> None:
     """A host's consent or any change an agent starts by itself goes through run()
     with no receipt and no chat: its card still reaches the user's direct chat."""
