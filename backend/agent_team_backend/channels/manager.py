@@ -5256,6 +5256,19 @@ class ChannelManager:
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a main-bot notice to %s failed: %s", b.platform, exc)
 
+    async def notify_webhook_paused(self, *, trigger_id: str, name: str, kind: str, count: int,
+                                    weak_key: bool) -> int:
+        """A webhook turned off for a flood of requests (webhook_service.pause_for_burst), to
+        the main bot's direct chats with Reopen; a GitHub trigger whose secret only file
+        permissions protect says so, and pressing Reopen is the acknowledgement."""
+        lang = await self._lang()
+        label = notice_text.text(lang, "webhook_kind_form") if kind == "form" else {"github": "GitHub"}.get(kind, "Webhook")
+        text = notices.text(lang, "webhook_burst_paused", name=name, kind=label, count=count)
+        if weak_key:
+            text += "\n" + notice_text.text(lang, "webhook_weak_key")
+        return await self._send_notice(self._main_bot_chats(), text,
+                                       [notice_actions.reopen_button(lang, trigger_id, name)], "a webhook notice")
+
     async def notify_shipped_digest(self, text: str, workspace: str = "") -> int:
         """A workspace's daily Shipped Log digest (already masked by the plugin), to
         the direct chats bound to that workspace's panes; without a workspace, the

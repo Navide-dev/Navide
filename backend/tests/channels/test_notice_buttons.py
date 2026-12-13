@@ -473,3 +473,48 @@ async def test_the_scheduler_tells_the_chats_when_it_turns_a_job_off_or_holds_it
         ("disabled", {"job_id": "j1", "name": "每週快報", "target_pane_id": "gone-1", "owner_pane_id": "", "count": 3}),
         ("runaway", {"job_id": "j1", "name": "每週快報", "target_pane_id": "gone-1", "owner_pane_id": "", "count": 10}),
     ]
+
+
+# ── 32: a webhook paused for a flood ──────────────────────────────────────
+
+
+@pytest.fixture
+def hooks(monkeypatch):
+    """webhook_ws.set_trigger_enabled's answers, and what it was asked."""
+    from agent_team_backend import webhook_ws
+
+    fake: dict[str, Any] = {"asked": [], "answer": None}
+
+    async def set_trigger_enabled(trigger_id, enabled, *, weak_key_acknowledged=False):
+        fake["asked"].append((trigger_id, enabled, weak_key_acknowledged))
+        return fake["answer"]
+
+    monkeypatch.setattr(webhook_ws, "set_trigger_enabled", set_trigger_enabled)
+    return fake
+
+
+async def test_a_webhook_paused_for_a_flood_can_be_reopened_from_the_chat(dm: Env, hooks) -> None:
+    await dm.m.notify_webhook_paused(trigger_id="t1", name="CI", kind="github", count=100, weak_key=True)
+    text = last(dm)
+    assert "CI" in text and "GitHub" in text and "100" in text and "設定 → Webhook" not in text
+    assert notice_text.text("zh-TW", "webhook_weak_key") in text
+    assert labels(dm, text) == [notice_text.text("zh-TW", "reopen_button")]
+    reopen = card(dm, text)[0][1]
+    hooks["answer"] = ("GUARD_OFF", "webhooks need Navide Guard on", {})
+    await press(dm, reopen)
+    assert last(dm) == notice_text.text("zh-TW", "webhook_guard_off")
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "reopen_button")]
+    hooks["answer"] = ("BINDING_REFUSED", "no-gate", {"reason": "no-gate"})
+    await press(dm, reopen)
+    assert last(dm) == notice_text.text("zh-TW", "webhook_no_gate")
+    hooks["answer"] = None
+    await press(dm, reopen)
+    assert hooks["asked"][-1] == ("t1", True, True)  # pressing Reopen is the weak-key acknowledgement
+    assert last(dm) == notice_text.text("zh-TW", "webhook_reopened", name="CI")
+
+
+async def test_a_form_webhook_card_names_its_kind_and_no_key_reminder(dm: Env, hooks) -> None:
+    await dm.m.notify_webhook_paused(trigger_id="t2", name="報名", kind="form", count=60, weak_key=False)
+    text = last(dm)
+    assert notice_text.text("zh-TW", "webhook_kind_form") in text
+    assert notice_text.text("zh-TW", "webhook_weak_key") not in text

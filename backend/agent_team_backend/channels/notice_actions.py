@@ -350,3 +350,32 @@ async def _schedule_release(manager: "ChannelManager", msg: "InboundMessage", ar
         await manager._reply(msg, notice_text.text(lang, "schedule_gone", name=args["name"]))
         return
     await manager._reply(msg, notice_text.text(lang, "reenabled", name=args["name"]))
+
+
+# ── 32: a webhook paused for a flood ──────────────────────────────────────
+
+
+def reopen_button(lang: str, trigger_id: str, name: str) -> tuple[str, str]:
+    return button(lang, "reopen_button", "wr", trigger_id=trigger_id, name=name)
+
+
+@action("wr")
+async def _webhook_reopen(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """Turn the trigger back on through the window switch's own checks (webhook_ws.set_trigger_enabled):
+    Navide Guard on and a pipeline it may start. The press is the weak-key acknowledgement the
+    card asked for. A check that fails says what is missing, with the button again."""
+    from .. import webhook_ws
+
+    refused = await webhook_ws.set_trigger_enabled(args["trigger_id"], True, weak_key_acknowledged=True)
+    if refused is None:
+        await manager._reply(msg, notice_text.text(lang, "webhook_reopened", name=args["name"]))
+        return
+    code, _message, details = refused
+    if code == "NOT_FOUND":
+        await manager._reply(msg, notice_text.text(lang, "webhook_gone", name=args["name"]))
+        return
+    reason = str(details.get("reason") or "")
+    key = ("webhook_guard_off" if code == "GUARD_OFF"
+           else f"webhook_{reason.replace('-', '_')}" if reason in ("pipeline-missing", "vendor-refused", "no-gate")
+           else "failed")
+    await manager._reply(msg, notice_text.text(lang, key), [reopen_button(lang, args["trigger_id"], args["name"])])
