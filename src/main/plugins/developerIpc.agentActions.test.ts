@@ -1,0 +1,97 @@
+// The change-gated developer actions an agent reaches through the developer
+// query (marketplace_developer_sign_in, _key_register, _member_add/_remove).
+import { describe, expect, it, vi } from 'vitest'
+import type { DeveloperAccount } from './developerAccount'
+import { createDeveloperQueryHandler } from './developerIpc'
+
+// Built at run time, so no scanner mistakes it for a real fingerprint.
+const FINGERPRINT = 'SHA256:' + 'k3y'.repeat(12)
+
+function fakeAccount(over: Record<string, unknown> = {}) {
+  const account = {
+    cloudAccount: vi.fn(async () => ({ memberId: 'm-1', name: 'Ann' })),
+    signIn: vi.fn(() => new Promise(() => undefined)), // never settles: the handler must not wait
+    registerKey: vi.fn(async () => ({ keyRegistered: true, keyFingerprint: FINGERPRINT, keyConflictFingerprint: null })),
+    addMember: vi.fn(async () => ({ status: 201, body: { your_role: 'owner', members: [{ member_id: 'cloud-ann', role: 'publisher' }] } })),
+    removeMember: vi.fn(async () => ({ status: 200, body: { your_role: 'owner', members: [] } })),
+    state: vi.fn(() => ({ signedIn: { account: true, publisher: true } })),
+    ...over,
+  }
+  return { account, handle: createDeveloperQueryHandler(account as unknown as DeveloperAccount) }
+}
+
+describe('developer actions through the developer query', () => {
+  it('starts a sign-in without waiting for it, and never through a browser', async () => {
+    const { account, handle } = fakeAccount()
+    const answer = await handle({ kind: 'developer-sign-in', scope: 'publish' })
+    expect(answer).toEqual({ ok: true, result: { kind: 'developer-sign-in', started: true } })
+    expect(account.signIn).toHaveBeenCalledWith('publish', { noBrowser: true })
+  })
+
+  it('asks for Navide Cloud on this computer first', async () => {
+    const { account, handle } = fakeAccount({ cloudAccount: vi.fn(async () => null) })
+    const answer = await handle({ kind: 'developer-sign-in', scope: 'account' })
+    expect(answer).toMatchObject({ ok: false, error_code: 'NOT_SIGNED_IN' })
+    expect(account.signIn).not.toHaveBeenCalled()
+    expect(await handle({ kind: 'developer-sign-in', scope: 'admin' })).toMatchObject({ error_code: 'BAD_REQUEST' })
+  })
+
+  it('answers a registered key without its fingerprint', async () => {
+    const { handle } = fakeAccount()
+    const answer = await handle({ kind: 'developer-key-register', replace: false })
+    expect(answer).toEqual({ ok: true, result: { kind: 'developer-key-register', registered: true, key_exists: false } })
+    expect(JSON.stringify(answer)).not.toContain('k3y')
+    const conflict = fakeAccount({
+      registerKey: vi.fn(async () => ({ keyRegistered: false, keyFingerprint: null, keyConflictFingerprint: FINGERPRINT })),
+    })
+    const kept = await conflict.handle({ kind: 'developer-key-register', replace: false })
+    expect(kept).toEqual({ ok: true, result: { kind: 'developer-key-register', registered: false, key_exists: true } })
+  })
+
+  it('adds and removes a member, and says in words why the Registry refused', async () => {
+    const { account, handle } = fakeAccount()
+    expect(await handle({ kind: 'developer-member-add', member_id: 'cloud-ann' })).toMatchObject({
+      ok: true, result: { kind: 'developer-member-add', members: { your_role: 'owner' } },
+    })
+    expect(account.addMember).toHaveBeenCalledWith('cloud-ann')
+    expect(await handle({ kind: 'developer-member-remove', member_id: 'a/b' })).toMatchObject({ error_code: 'BAD_REQUEST' })
+    const refused = fakeAccount({
+      removeMember: vi.fn(async () => ({ status: 403, body: { error: { code: 'OWNER_ONLY', message: 'only the namespace owner can change its members' } } })),
+    })
+    const answer = await refused.handle({ kind: 'developer-member-remove', member_id: 'cloud-ann' })
+    expect(answer).toEqual({
+      ok: false, error: 'the Navide Marketplace did not let this account remove members', error_code: 'REGISTRY_UNAVAILABLE',
+    })
+    expect(JSON.stringify(answer)).not.toContain('OWNER_ONLY')
+  })
+
+  it('reports a conflicting key without its fingerprint', async () => {
+    const { handle } = fakeAccount({
+      syncCloudAccount: vi.fn(async () => undefined),
+      state: vi.fn(() => ({
+        signedIn: { account: true, publisher: true }, cloudMemberId: 'm-1', publishAutoRenew: false, namespace: 'acme',
+        keyRegistered: false, keyFingerprint: FINGERPRINT, keyConflictFingerprint: FINGERPRINT,
+      })),
+      application: vi.fn(async () => ({ status: 200, body: { status: 'approved' } })),
+      members: vi.fn(async () => ({ status: 200, body: { your_role: 'owner', members: [] } })),
+    })
+    const answer = await handle({ kind: 'developer-status' })
+    expect(answer).toMatchObject({ ok: true, result: { key_registered: false, key_conflict: true } })
+    expect(JSON.stringify(answer)).not.toContain('k3y')
+  })
+
+  it('says too many tries, or the Registry\'s own reason, instead of "could not be reached"', async () => {
+    const busy = fakeAccount({ addMember: vi.fn(async () => ({ status: 429, body: {} })) })
+    expect(await busy.handle({ kind: 'developer-member-add', member_id: 'cloud-ann' }))
+      .toMatchObject({ ok: false, error: 'Too many tries. Try again in a bit.' })
+    const bad = fakeAccount({
+      removeMember: vi.fn(async () => ({ status: 400, body: { detail: { code: 'MEMBER_ID_INVALID', message: 'member id is too long' } } })),
+    })
+    expect(await bad.handle({ kind: 'developer-member-remove', member_id: 'cloud-ann' }))
+      .toMatchObject({ ok: false, error: 'the Navide Marketplace refused this request: member id is too long' })
+    const key = fakeAccount({ registerKey: vi.fn(async () => { throw new Error('the signing key was not registered (429): slow down') }) })
+    expect(await key.handle({ kind: 'developer-key-register', replace: false }))
+      .toMatchObject({ ok: false, error: 'Too many tries. Try again in a bit.' })
+  })
+})
+

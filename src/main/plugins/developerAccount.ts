@@ -233,11 +233,14 @@ export class DeveloperAccount {
 
   /** Sign in: through the Navide Cloud account when it can be used, else
    *  PKCE in the user's browser. One at a time. */
-  signIn(scope: DeveloperSignInScope): Promise<DeveloperPublicState> {
+  /** `options.noBrowser`: an agent's sign-in, carried out after the user said
+   *  yes on the change gate's card: a browser sign-in needs the user at this
+   *  computer, so it is never the fallback. */
+  signIn(scope: DeveloperSignInScope, options: { noBrowser?: boolean } = {}): Promise<DeveloperPublicState> {
     if (this.signingIn) return this.signingIn
     this.signingIn = this.runCloudSignIn(scope)
       .catch((error: unknown) => {
-        if (error instanceof CloudUnavailable) return this.runSignIn(scope)
+        if (error instanceof CloudUnavailable && !options.noBrowser) return this.runSignIn(scope)
         throw error
       })
       .finally(() => {

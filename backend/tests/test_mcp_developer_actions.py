@@ -1,0 +1,151 @@
+"""The gated Navide Marketplace developer actions (marketplace_forms.py):
+sign-in, the publishing key and publisher members.
+
+Each runs at once on the user's instruction, waits for their yes without
+one, and never reaches the Host when they say no. The key's fingerprint
+never leaves the Host: not in the answer, the card, the summary or the audit.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from agent_team_backend import change_gate, change_gate_text
+from agent_team_backend.mcp_server import marketplace_forms as forms
+from agent_team_backend.plugins import agent_tools_contract as contract
+from tests.gate_hooks_support import gate_hooks, receipt  # noqa: F401 — gate_hooks is a fixture
+from tests.test_mcp_marketplace_forms import caller, host, windows  # noqa: F401 — fixtures
+
+# Built at run time, so no scanner mistakes it for a real fingerprint.
+FINGERPRINT = "SHA256:" + "k3y" * 12
+MEMBERS = {"your_role": "owner", "items": [{"member_id": "cloud-ann", "role": "publisher", "added_at": None}]}
+
+
+def _answers(kind: str) -> dict[str, Any]:
+    return {
+        "developer-sign-in": {"ok": True, "result": {"kind": kind, "started": True}},
+        "developer-key-register": {"ok": True, "result": {"kind": kind, "registered": True, "key_exists": False,
+                                                          "fingerprint": FINGERPRINT}},
+        "developer-member-add": {"ok": True, "result": {"kind": kind, "members": MEMBERS}},
+        "developer-member-remove": {"ok": True, "result": {"kind": kind, "members": MEMBERS}},
+    }[kind]
+
+
+CASES = [
+    ("developer-sign-in", lambda **kw: forms.marketplace_developer_sign_in(None, "publish", **kw)),
+    ("developer-key-register", lambda **kw: forms.marketplace_developer_key_register(None, **kw)),
+    ("developer-member-add", lambda **kw: forms.marketplace_developer_member_add("cloud-ann", None, **kw)),
+    ("developer-member-remove", lambda **kw: forms.marketplace_developer_member_remove("cloud-ann", None, **kw)),
+]
+
+
+def _queries(host) -> list[dict[str, Any]]:
+    return [e["payload"]["query"] for e in host.events if e["type"] == contract.MARKETPLACE_DEVELOPER_REQUEST_EVENT]
+
+
+@pytest.mark.parametrize(("kind", "call"), CASES)
+async def test_the_users_instruction_runs_it_at_once(host, windows, caller, gate_hooks, kind, call) -> None:
+    host.answer = _answers(kind)
+    out = await call(user_instruction=receipt("p-7"))
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert [q["kind"] for q in _queries(host)] == [kind]
+    assert gate_hooks["announced"] == []
+
+
+@pytest.mark.parametrize(("kind", "call"), CASES)
+async def test_without_an_instruction_it_waits_for_the_users_yes(host, windows, caller, gate_hooks, kind, call) -> None:
+    host.answer = _answers(kind)
+    out = await call()
+    assert out["status"] == "pending_confirmation", out
+    assert _queries(host) == []
+    decided = await change_gate.decide(out["request_id"], True)
+    assert decided["ok"] is True, decided
+    assert [q["kind"] for q in _queries(host)] == [kind]
+
+
+@pytest.mark.parametrize(("kind", "call"), CASES)
+async def test_a_no_never_reaches_the_host(host, windows, caller, gate_hooks, kind, call) -> None:
+    host.answer = _answers(kind)
+    out = await call()
+    await change_gate.decide(out["request_id"], False)
+    assert _queries(host) == []
+
+
+async def test_sign_in_only_starts_and_names_its_scope(host, windows, caller, gate_hooks) -> None:
+    host.answer = _answers("developer-sign-in")
+    out = await forms.marketplace_developer_sign_in(None, "publish", user_instruction=receipt("p-7"))
+    assert out == {"ok": True, "started": True, "status": "executed"}
+    assert _queries(host) == [{"kind": "developer-sign-in", "scope": "publish"}]
+    assert (await forms.marketplace_developer_sign_in(None, "admin"))["error_code"] == "BAD_REQUEST"
+
+
+async def test_the_key_is_never_shown_anywhere(host, windows, caller, gate_hooks) -> None:
+    host.answer = _answers("developer-key-register")
+    out = await forms.marketplace_developer_key_register(None, user_instruction=receipt("p-7"))
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and "Developer page" in out["message"]
+    pending = await forms.marketplace_developer_key_register(None, replace=True)
+    [card] = gate_hooks["announced"]
+    shown = json.dumps([out, gate_hooks["summary"], card, change_gate.audit().recent(),
+                        change_gate_text.card_text(card, "zh-TW"), change_gate_text.card_text(card, "en-US")],
+                       ensure_ascii=False, default=str)
+    assert FINGERPRINT not in shown and "k3y" not in shown
+    assert pending["status"] == "pending_confirmation"
+
+
+async def test_an_existing_key_is_kept_unless_replaced(host, windows, caller, gate_hooks) -> None:
+    host.answer = {"ok": True, "result": {"kind": "developer-key-register", "registered": False, "key_exists": True}}
+    out = await forms.marketplace_developer_key_register(None, user_instruction=receipt("p-7"))
+    assert out["ok"] is False and "replace=true" in out["error"]
+    assert _queries(host) == [{"kind": "developer-key-register", "replace": False}]
+
+
+def test_the_key_card_says_what_the_key_can_do() -> None:
+    def card(key: str, lang: str) -> str:
+        return change_gate_text.card_text({"kind": "developer_key.register", "requester": {"pane_name": "lead"},
+                                           "items": [{"id": "developer/key", "label": "", "label_key": key}]}, lang)
+
+    assert card("developer_key_new", "zh-TW").split("\n") == [
+        "lead 想建立並登錄發布外掛用的金鑰，要執行嗎？", "• 新的金鑰", "這把金鑰能以你的名義發布外掛。"]
+    assert "• 取代目前的金鑰，舊金鑰會失效" in card("developer_key_replace", "zh-TW")
+    assert card("developer_key_new", "en-US").split("\n") == [
+        "lead wants to create and register a key for publishing plugins. Go ahead?", "• A new key",
+        "This key can publish plugins in your name."]
+
+
+async def test_member_cards_name_the_navide_cloud_account(host, windows, caller, gate_hooks) -> None:
+    await forms.marketplace_developer_member_add("cloud-‮ann", None)
+    await forms.marketplace_developer_member_remove("cloud-bob", None)
+    add, remove = gate_hooks["announced"]
+    assert change_gate_text.card_text(add, "zh-TW").split("\n") == [
+        "publisher 想新增發行者成員，要執行嗎？", "• Navide Cloud 帳號 cloud- ann",  # clean() turns the bidi control into a space
+        "對方可以用這個發行者身分發布外掛。"]
+    assert change_gate_text.card_text(remove, "en-US").split("\n") == [
+        "publisher wants to remove a publisher member. Go ahead?", "• Navide Cloud account cloud-bob",
+        "Once removed, their right to publish ends at once."]
+    assert (await forms.marketplace_developer_member_add("a/b", None))["error_code"] == "BAD_REQUEST"
+
+
+def test_removing_a_member_counts_as_a_deletion() -> None:
+    assert change_gate.is_delete_kind("developer_member.remove")
+    assert not change_gate.is_delete_kind("developer_member.add")
+    for kind in ("developer.sign_in", "developer_key.register", "developer_member.add", "developer_member.remove"):
+        assert not change_gate.is_trust_kind(kind), kind
+
+
+async def test_a_registry_refusal_reads_as_words(host, windows, caller, gate_hooks) -> None:
+    host.answer = {"ok": False, "error": "the Navide Marketplace did not let this account add members",
+                   "error_code": "REGISTRY_UNAVAILABLE"}
+    out = await forms.marketplace_developer_member_add("cloud-ann", None, user_instruction=receipt("p-7"))
+    assert out["ok"] is False and out["error"] == "the Navide Marketplace did not let this account add members"
+
+
+async def test_the_registrys_own_reason_is_cleaned(host, windows, caller, gate_hooks) -> None:
+    host.answer = {"ok": False, "error": "the Navide Marketplace refused this request: bad\u202e\nid",
+                   "error_code": "REGISTRY_UNAVAILABLE"}
+    out = await forms.marketplace_developer_member_add("cloud-ann", None, user_instruction=receipt("p-7"))
+    assert out["ok"] is False and "\u202e" not in out["error"] and "\n" not in out["error"]
+    assert out["error"].startswith("the Navide Marketplace refused this request: bad")

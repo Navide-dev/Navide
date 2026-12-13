@@ -52,7 +52,7 @@ _SECRET_TEXT = re.compile(
     r"\bnv[a-z]_[A-Za-z0-9_-]{8,}|-----BEGIN [A-Z ]*KEY-----[\s\S]*?(?:-----END [A-Z ]*KEY-----|\Z)"
 )
 #: A key whose normalised name contains one of these is dropped whatever its value.
-_SECRET_KEY_PARTS = ("token", "secret", "privatekey", "apikey", "password")
+_SECRET_KEY_PARTS = ("token", "secret", "privatekey", "apikey", "password", "fingerprint")
 _OPEN_NOTE = (
     "The form is open in Navide for the user to fill in. If the user wants to fill it in "
     "themselves, stop here and wait for them; nothing is sent until they press Submit."
@@ -254,13 +254,14 @@ async def marketplace_developer_status(ctx: Context) -> dict[str, Any]:
 
     Read-only. Returns {ok, signed_in: {account, publisher},
     via_navide_cloud, publish_auto_renew, namespace,
-    key_registered, application: {status, fields, field_sources, source,
+    key_registered, key_conflict (another key is registered; never its
+    fingerprint), application: {status, fields, field_sources, source,
     reason, submitted_at, decided_at} | null, members: {your_role, items:
     [{member_id, role, added_at}]} | null}. status is none, pending,
     approved, rejected or revoked; reason is the reviewer's when rejected or
     revoked. members lists who may publish under the signed-in namespace
-    (role owner or publisher; null without a publisher sign-in); only the
-    user changes it, in Settings > Navide Marketplace > Developer. Never
+    (role owner or publisher; null without a publisher sign-in); change it
+    with marketplace_developer_member_add or _remove. Never
     carries a token or key. The developer account is the user's one Navide
     Cloud account: Navide renews it in the background, so NOT_SIGNED_IN
     means the user has not signed in to Navide Cloud (the account button in
@@ -458,6 +459,155 @@ async def marketplace_publish_yank_fill(
     if error:
         return _marketplace_error("BAD_REQUEST", error)
     return await _file_form_draft(ctx, "plugin-yank", target, {}, reason)
+
+
+_MEMBER_ID = re.compile(r"[^\s/]{1,128}")
+
+
+async def _developer_action(query: dict[str, Any]) -> dict[str, Any]:
+    """One gated developer action, carried out by the Host: {ok, **result} or {ok: false, error}."""
+    from agent_team_backend.change_gate_text import clean
+
+    answer = await _developer_answer(query)
+    if answer.get("ok") is not True:
+        # The Registry's own words can reach the card and the chat: cleaned.
+        return {"ok": False, "error": clean(str(answer.get("error") or "failed"), 300)}
+    return answer
+
+
+@server.tool()
+async def marketplace_developer_sign_in(ctx: Context, scope: str = "account", user_instruction: str = "") -> dict[str, Any]:
+    """Sign the user in to the Navide Marketplace developer account, through
+    their Navide Cloud account on this computer.
+
+    `scope` "account" signs in the developer account; "publish" turns on the
+    rights to publish plugins, where the user picks the namespace in Navide.
+    It starts the sign-in and does not wait; check how it went with
+    marketplace_developer_status. When the user has not signed in to Navide
+    Cloud on this computer, the answer is NOT_SIGNED_IN: they do that once
+    in Navide, and after that this works from a chat too. Returns {ok,
+    status: "executed", started: true}. Signing out is not offered to agents: it ends the user's
+    publishing rights, which only they decide.
+
+    user_instruction: the receipt id of the user's instruction that asked
+    for this ("local" for what the user last typed into this pane). With a
+    valid one it runs at once; without one the user is asked to confirm in
+    Navide and the answer is {ok: true, status: "pending_confirmation",
+    request_id}: follow it with change_request_status.
+    """
+    from agent_team_backend.mcp_server.ui_parity_tools import _caller, _gated
+
+    caller, failure = _caller(ctx)
+    if failure:
+        return failure
+    if scope not in ("account", "publish"):
+        return _marketplace_error("BAD_REQUEST", "scope must be account or publish")
+
+    async def apply_one() -> dict[str, Any]:
+        return await _developer_action({"kind": "developer-sign-in", "scope": scope})
+
+    return await _gated(caller, "developer.sign_in", f"Sign in to the Navide Marketplace ({scope})",
+                        {"id": f"developer/sign-in/{scope}", "label_key": f"developer_{scope}"}, "",
+                        user_instruction, apply_one)
+
+
+@server.tool()
+async def marketplace_developer_key_register(ctx: Context, replace: bool = False,
+                                             user_instruction: str = "") -> dict[str, Any]:
+    """Create the key Navide signs published plugins with and register it
+    with the Navide Marketplace.
+
+    The key is made and kept on this computer; neither it nor anything
+    derived from it is ever part of an answer. Needs publishing rights
+    (marketplace_developer_sign_in with scope "publish"). When the publisher
+    already has a key, it is kept unless `replace` is true; replacing makes
+    the old key stop working. Returns {ok, status: "executed", message}.
+
+    user_instruction: the receipt id of the user's instruction that asked
+    for this ("local" for what the user last typed into this pane). With a
+    valid one it runs at once; without one the user is asked to confirm in
+    Navide and the answer is {ok: true, status: "pending_confirmation",
+    request_id}: follow it with change_request_status.
+    """
+    from agent_team_backend.mcp_server.ui_parity_tools import _caller, _gated
+
+    caller, failure = _caller(ctx)
+    if failure:
+        return failure
+
+    async def apply_one() -> dict[str, Any]:
+        out = await _developer_action({"kind": "developer-key-register", "replace": bool(replace)})
+        if out.get("ok") is not True:
+            return out
+        if out.get("key_exists"):
+            return {"ok": False, "error": "this publisher already has a key; to replace it, ask again with "
+                                          "replace=true (the old key stops working)"}
+        if out.get("registered") is not True:
+            return {"ok": False, "error": "the Navide Marketplace did not register the key; try again later"}
+        return {"ok": True, "message": "Created. The user can see it on the Developer page "
+                                       "(Settings > Navide Marketplace > Developer)."}
+
+    key = "developer_key_replace" if replace else "developer_key_new"
+    return await _gated(caller, "developer_key.register", "Register the key for publishing plugins",
+                        {"id": "developer/key", "label_key": key}, "", user_instruction, apply_one)
+
+
+async def _member_change(ctx: Context, member_id: str, adding: bool, user_instruction: str) -> dict[str, Any]:
+    from agent_team_backend.mcp_server.ui_parity_tools import _caller, _gated
+
+    caller, failure = _caller(ctx)
+    if failure:
+        return failure
+    member = str(member_id or "").strip()
+    if not _MEMBER_ID.fullmatch(member):
+        return _marketplace_error("BAD_REQUEST", "member_id must be a Navide Cloud account id")
+    kind = "developer_member.add" if adding else "developer_member.remove"
+
+    async def apply_one() -> dict[str, Any]:
+        out = await _developer_action({"kind": kind.replace("_member.", "-member-"), "member_id": member})
+        return {"ok": True, "members": out.get("members")} if out.get("ok") is True else out
+
+    return await _gated(caller, kind, f"{'Add' if adding else 'Remove'} publisher member {member}",
+                        {"id": f"developer/member/{member}", "label": member, "label_key": "cloud_account"}, "",
+                        user_instruction, apply_one)
+
+
+@server.tool()
+async def marketplace_developer_member_add(member_id: str, ctx: Context, user_instruction: str = "") -> dict[str, Any]:
+    """Let another Navide Cloud account publish plugins under the user's
+    publisher (namespace). `member_id` is that account's id, as the user sees
+    it on the Developer page. The Navide Marketplace decides whether the
+    signed-in account may add members; when it does not, the answer says so.
+    Returns {ok, status: "executed", members: {your_role, items}}.
+
+    user_instruction: the receipt id of the user's instruction that asked
+    for this ("local" for what the user last typed into this pane). With a
+    valid one it runs at once; without one the user is asked to confirm in
+    Navide and the answer is {ok: true, status: "pending_confirmation",
+    request_id}: follow it with change_request_status.
+    """
+    return await _member_change(ctx, member_id, True, user_instruction)
+
+
+@server.tool()
+async def marketplace_developer_member_remove(member_id: str, ctx: Context,
+                                              user_instruction: str = "") -> dict[str, Any]:
+    """Take a Navide Cloud account off the user's publisher; its right to
+    publish ends at once. `member_id` is as marketplace_developer_status
+    lists it. Counts toward the deletions one instruction may make. The
+    Navide Marketplace decides whether the signed-in account may remove
+    members; when it does not, the answer says so.
+    Returns {ok, status: "executed", members: {your_role, items}}.
+
+    user_instruction: the receipt id of the user's instruction that asked
+    for this ("local" for what the user last typed into this pane). With a
+    valid one it runs at once; without one the user is asked to confirm in
+    Navide and the answer is {ok: true, status: "pending_confirmation",
+    request_id}: follow it with change_request_status.
+    """
+    return await _member_change(ctx, member_id, False, user_instruction)
+
+
 
 
 async def _developer_answer(query: dict[str, Any]) -> dict[str, Any]:

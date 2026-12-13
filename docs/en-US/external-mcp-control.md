@@ -692,6 +692,23 @@ Errors are `{ok: false, error, error_code}` with `BAD_REQUEST`,
 result, disable and enable is recorded with the caller (pane name, external
 client or Navide Host) in the `plugin_agent_actions` table of navide.db.
 
+### Navide Marketplace developer account
+
+These change the user's developer account. Each goes through the change
+gate: with the user's instruction (`user_instruction`) it runs at once,
+otherwise the user confirms a card, in Navide or from a chat. They never
+return a token, the signing key or its fingerprint.
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `marketplace_developer_sign_in` | `scope="account"`, `user_instruction=""` | Signs the user in through their Navide Cloud account on this computer. `scope="publish"` turns on the rights to publish, where the user picks the namespace in Navide. Returns at once with `started: true`; `marketplace_developer_status` shows the outcome. `NOT_SIGNED_IN` when the user has not signed in to Navide Cloud on this computer, which they do once in Navide |
+| `marketplace_developer_key_register` | `replace=false`, `user_instruction=""` | Creates the key published plugins are signed with, kept on this computer, and registers it. An existing key is kept unless `replace=true`, which makes the old key stop working |
+| `marketplace_developer_member_add` | `member_id`, `user_instruction=""` | Lets another Navide Cloud account publish under the user's namespace. The Navide Marketplace decides whether the signed-in account may; a refusal comes back in words |
+| `marketplace_developer_member_remove` | `member_id`, `user_instruction=""` | Takes an account off the namespace; its right to publish ends at once. Counts toward the deletions one instruction may make |
+
+Signing out has no tool: it ends the user's publishing rights, which only
+they decide, in Settings → Navide Marketplace → Developer.
+
 ### Local Navide plugin packages: open, check, build, install from a file
 
 Each step has a tool, and opening and filling are separate (use either alone).
