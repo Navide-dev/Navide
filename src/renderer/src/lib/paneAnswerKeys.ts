@@ -44,6 +44,8 @@
 
 
 import { ADD_DIR_OPTIONS, decideStartupPrompt, readStartupPrompt, type StartupPrompt } from './startupPrompts'
+import { AGENT_SPECS } from '../platform/plugin-shell/agents'
+import type { OptionScope } from '../platform/plugin-shell/agents/types'
 export type PaneAnswer =
   | { kind: 'permission'; choice: 'allow' | 'deny' }
   | { kind: 'question'; option: number; text?: string }
@@ -94,6 +96,26 @@ const PERMANENT_ALLOW = new RegExp(
 /** True for an option that allows more than this one prompt. */
 export function isPermanentAllow(option: string): boolean {
   return PERMANENT_ALLOW.test(option)
+}
+
+/** The scope the vendor's spec gives each option (AgentSpec.optionScopes), row
+ *  for row; null for a row it gives none, and for every row when it has no
+ *  classifier or its answer does not line up with `options`. */
+export function optionScopesFor(agentKey: string | undefined, options: readonly string[]): (OptionScope | null)[] {
+  let scopes: unknown
+  try {
+    scopes = AGENT_SPECS.find((s) => s.agentKey === agentKey)?.optionScopes?.(options)
+  } catch {
+    scopes = undefined
+  }
+  if (!Array.isArray(scopes) || scopes.length !== options.length) return options.map(() => null)
+  return scopes.map((s) => (s === 'permanent' || s === 'once' ? s : null))
+}
+
+/** Whether a row allows more than this one prompt: the vendor's own scope
+ *  when it gives one, else the wording. */
+function permanentRow(scope: OptionScope | null | undefined, option: string): boolean {
+  return scope ? scope === 'permanent' : isPermanentAllow(option)
 }
 
 /** Numbered options at the bottom of the screen: the last run 1, 2, 3 … */
@@ -638,10 +660,11 @@ export function resolveAnswerKeys(input: {
   }
   const options = parseMenuOptions(input.screen)
   if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  const scopes = optionScopesFor(agentKey, options)
   if (answer.kind === 'permission') {
     if (answer.choice === 'allow') {
       if (!/^yes\b/i.test(options[0])) return { ok: false, error: 'the first option is not "Yes"' }
-      if (isPermanentAllow(options[0]) && !input.allowPermanent) return { ok: false, error: 'the first option allows permanently' }
+      if (permanentRow(scopes[0], options[0]) && !input.allowPermanent) return { ok: false, error: 'the first option allows permanently' }
       return { ok: true, keys: '1' }
     }
     if (!options.some((o) => /^no\b/i.test(o))) return { ok: false, error: 'the menu has no "No" option' }
@@ -651,7 +674,7 @@ export function resolveAnswerKeys(input: {
   if (!Number.isInteger(n) || n < 1 || n > 9 || n > options.length) {
     return { ok: false, error: `option ${n} is not on the menu (1–${options.length})` }
   }
-  if (isPermanentAllow(options[n - 1]) && !input.allowPermanent) return { ok: false, error: `option ${n} allows permanently` }
+  if (permanentRow(scopes[n - 1], options[n - 1]) && !input.allowPermanent) return { ok: false, error: `option ${n} allows permanently` }
   return { ok: true, keys: String(n) }
 }
 

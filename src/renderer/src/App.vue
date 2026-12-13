@@ -65,7 +65,7 @@ import { acceptsRichTurns } from './lib/richTurns'
 import { revealPath } from './composables/hostShell'
 import { useSchedulerJobs } from './composables/useSchedulerJobs'
 import { agentVendorLabel, isAgentVendor } from './lib/agentIdentity'
-import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptText, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type ExpectedPrompt, type PaneAnswer } from './lib/paneAnswerKeys'
+import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptText, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, optionScopesFor, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type ExpectedPrompt, type PaneAnswer } from './lib/paneAnswerKeys'
 import { claudeModelId, claudePickerLabel, liveModelCommand } from './lib/liveModelSwitch'
 import ResourceSummaryPanel, { type ResourceSummaryRow } from './components/ResourceSummaryPanel.vue'
 import ResourceManagerModal from './components/ResourceManagerModal.vue'
@@ -15657,10 +15657,13 @@ registerCommand('ui.pane.getStatus', (args) => {
   const command = !mismatch && (args as { withCommand?: boolean } | undefined)?.withCommand
     ? awaitingCommandText(paneScreenAgentKey(pane) ?? pane.agentKey, (ref?.readScreenTail?.(AWAITING_COMMAND_LINES) as string | undefined) ?? '')
     : null
+  // How long each row lasts, where the vendor says (AgentSpec.optionScopes); absent when it says nothing.
+  const scopes = mismatch ? [] : optionScopesFor(paneScreenAgentKey(pane) ?? pane.agentKey, options)
   return {
     ...reply,
     awaitingPrompt: awaitingPromptText(screen),
     ...(options.length ? { awaitingOptions: options } : {}),
+    ...(scopes.some((s) => s !== null) ? { awaitingOptionScopes: scopes } : {}),
     ...(command ? { awaitingCommand: command.text, ...(command.cut ? { awaitingCommandCut: true } : {}) } : {}),
   }
 })

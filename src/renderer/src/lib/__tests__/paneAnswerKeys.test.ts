@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { awaitingCommandText, awaitingPromptText, isPermanentAllow, parseMenuOptions, resolveAnswerKeys, stillOnMenu, writeAnswerSteps, type PaneAnswer } from '../paneAnswerKeys'
+import { afterEach, describe, expect, it } from 'vitest'
+import { AGENT_SPECS } from '../../platform/plugin-shell/agents'
+import { awaitingCommandText, awaitingPromptText, isPermanentAllow, optionScopesFor, parseMenuOptions, resolveAnswerKeys, stillOnMenu, writeAnswerSteps, type PaneAnswer } from '../paneAnswerKeys'
 
 const CLAUDE_PERMISSION = [
   'Do you want to make this edit to useTerminal.ts?',
@@ -478,5 +479,38 @@ describe('resolveAnswerKeys with the command the caller checked', () => {
     expect(awaitingPromptText(before)).toBe(awaitingPromptText(before.split('\n').slice(1).join('\n')))
     const after = before.split('\n').slice(1).join('\n')
     expect(press(after, checked(before))).toMatchObject({ ok: false, errorCode: 'prompt-changed' })
+  })
+})
+
+describe('optionScopesFor and the CLI\'s own scope for each row', () => {
+  const claude = AGENT_SPECS.find((s) => s.agentKey === 'claude')!
+  const saved = claude.optionScopes
+  afterEach(() => { claude.optionScopes = saved })
+  const base = { agentKey: 'claude', displayStatus: 'awaiting', awaitingKind: 'permission' as const, screen: CLAUDE_PERMISSION }
+
+  it('is null for every row when the spec says nothing', () => {
+    claude.optionScopes = undefined
+    expect(optionScopesFor('claude', ['Yes', 'No'])).toEqual([null, null])
+    expect(optionScopesFor('nobody', ['Yes'])).toEqual([null])
+  })
+
+  it('takes the spec\'s scopes, and none that do not line up or throw', () => {
+    claude.optionScopes = () => ['once', 'permanent']
+    expect(optionScopesFor('claude', ['Yes', 'Yes, always'])).toEqual(['once', 'permanent'])
+    expect(optionScopesFor('claude', ['Yes', 'Yes, always', 'No'])).toEqual([null, null, null])
+    claude.optionScopes = () => { throw new Error('boom') }
+    expect(optionScopesFor('claude', ['Yes'])).toEqual([null])
+  })
+
+  it('refuses a first row the spec marks permanent unless allowPermanent', () => {
+    claude.optionScopes = (options) => options.map((_, i) => (i === 0 ? 'permanent' : null))
+    const answer: PaneAnswer = { kind: 'permission', choice: 'allow' }
+    expect(resolveAnswerKeys({ ...base, answer }).ok).toBe(false)
+    expect(resolveAnswerKeys({ ...base, answer, allowPermanent: true })).toEqual({ ok: true, keys: '1' })
+  })
+
+  it('presses a row the spec marks once, whatever its wording', () => {
+    claude.optionScopes = (options) => options.map((_, i) => (i === 1 ? 'once' : null))
+    expect(resolveAnswerKeys({ ...base, answer: { kind: 'question', option: 2 } })).toEqual({ ok: true, keys: '2' })
   })
 })

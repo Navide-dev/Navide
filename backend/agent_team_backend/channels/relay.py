@@ -111,6 +111,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_auto_mode": "切換成自動模式",
         "scope_trust_folder": "信任這個資料夾（之後不再問）",
         "scope_always": "永遠允許",
+        "scope_always_row": "永遠允許：{option}",
     },
     "en-US": {
         "allow": "Allow", "deny": "Deny", "option": "Option {n}", "sep": ", ",
@@ -140,6 +141,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_auto_mode": "Switch to auto mode",
         "scope_trust_folder": "Trust this folder (won't ask again)",
         "scope_always": "Always allow",
+        "scope_always_row": "Always allow: {option}",
     },
     "ja-JP": {
         "allow": "許可", "deny": "拒否", "option": "選択肢 {n}", "sep": "、",
@@ -169,6 +171,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_auto_mode": "自動モードに切り替え",
         "scope_trust_folder": "このフォルダーを信頼（以後確認しない）",
         "scope_always": "常に許可",
+        "scope_always_row": "常に許可：{option}",
     },
     "zh-CN": {
         "allow": "允许", "deny": "拒绝", "option": "选项 {n}", "sep": "、",
@@ -198,6 +201,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_auto_mode": "切换为自动模式",
         "scope_trust_folder": "信任这个文件夹（之后不再询问）",
         "scope_always": "始终允许",
+        "scope_always_row": "始终允许：{option}",
     },
     "ko-KR": {
         "allow": "허용", "deny": "거부", "option": "옵션 {n}", "sep": ", ",
@@ -227,6 +231,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_auto_mode": "자동 모드로 전환",
         "scope_trust_folder": "이 폴더 신뢰(다시 묻지 않음)",
         "scope_always": "항상 허용",
+        "scope_always_row": "항상 허용: {option}",
     },
     "es-ES": {
         "allow": "Permitir", "deny": "Rechazar", "option": "Opción {n}", "sep": ", ",
@@ -256,6 +261,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_auto_mode": "Cambiar al modo automático",
         "scope_trust_folder": "Confiar en esta carpeta (no volverá a preguntar)",
         "scope_always": "Permitir siempre",
+        "scope_always_row": "Permitir siempre: {option}",
     },
     "fr-FR": {
         "allow": "Autoriser", "deny": "Refuser", "option": "Option {n}", "sep": ", ",
@@ -285,6 +291,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_auto_mode": "Passer en mode automatique",
         "scope_trust_folder": "Faire confiance à ce dossier (sans redemander)",
         "scope_always": "Toujours autoriser",
+        "scope_always_row": "Toujours autoriser : {option}",
     },
     "de-DE": {
         "allow": "Erlauben", "deny": "Ablehnen", "option": "Option {n}", "sep": ", ",
@@ -314,6 +321,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_auto_mode": "In den automatischen Modus wechseln",
         "scope_trust_folder": "Diesem Ordner vertrauen (nicht mehr fragen)",
         "scope_always": "Immer erlauben",
+        "scope_always_row": "Immer erlauben: {option}",
     },
     "pt-BR": {
         "allow": "Permitir", "deny": "Recusar", "option": "Opção {n}", "sep": ", ",
@@ -343,6 +351,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_auto_mode": "Mudar para o modo automático",
         "scope_trust_folder": "Confiar nesta pasta (não pergunta de novo)",
         "scope_always": "Sempre permitir",
+        "scope_always_row": "Sempre permitir: {option}",
     },
     "ru-RU": {
         "allow": "Разрешить", "deny": "Отклонить", "option": "Вариант {n}", "sep": ", ",
@@ -372,6 +381,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_auto_mode": "Перейти в автоматический режим",
         "scope_trust_folder": "Доверять этой папке (больше не спрашивать)",
         "scope_always": "Всегда разрешать",
+        "scope_always_row": "Всегда разрешать: {option}",
     },
     "vi-VN": {
         "allow": "Cho phép", "deny": "Từ chối", "option": "Lựa chọn {n}", "sep": ", ",
@@ -401,6 +411,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_auto_mode": "Chuyển sang chế độ tự động",
         "scope_trust_folder": "Tin cậy thư mục này (không hỏi lại)",
         "scope_always": "Luôn cho phép",
+        "scope_always_row": "Luôn cho phép: {option}",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"
@@ -449,6 +460,9 @@ class RelayRequest:
     level: str = "normal"
     top_rule: str = ""
     tainted: bool = False
+    # How long each option lasts, row for row, where the CLI's own spec says
+    # ("permanent" | "once" | None; empty: it says nothing). See option_scopes().
+    scopes: list[str | None] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -521,6 +535,23 @@ def is_free_text(option: str) -> bool:
     return bool(_FREE_TEXT_RE.match(_MULTI_SELECT_RE.sub("", option or "", count=1)))
 
 
+def option_scopes(raw: Any, options: list[str]) -> list[str | None]:
+    """The window's ``awaitingOptionScopes`` for ``options``: "permanent" (the row
+    lets later prompts through too), "once" (it does not) or None (not known: the
+    wording decides) per row. Anything that does not line up with the options
+    counts as said for none of them."""
+    if not isinstance(raw, list) or len(raw) != len(options):
+        return []
+    return [s if s in ("permanent", "once") else None for s in raw]
+
+
+def permanent_row(request: RelayRequest, n: int) -> bool:
+    """Option ``n`` (1-based) allows more than this one prompt: as the CLI's own
+    scope for it says, else as its wording reads."""
+    scope = request.scopes[n - 1] if 0 < n <= len(request.scopes) else None
+    return scope == "permanent" if scope else is_permanent_allow(request.options[n - 1])
+
+
 def refuses_permanent(request: RelayRequest, choice: str, *, permanent_ok: bool = False) -> bool:
     """``choice`` would press a permanent-allow option (``yes`` presses option 1),
     and ``permanent_ok`` (the user's own answer in a private chat) is not set."""
@@ -532,10 +563,9 @@ def presses_permanent(request: RelayRequest, choice: str) -> bool:
     if request.kind == "permission" and choice in ("y", "n"):
         return choice == "y" and (
             request.agent_key in PERMANENT_ALLOW_AGENTS
-            or (bool(request.options) and is_permanent_allow(request.options[0]))
+            or (bool(request.options) and permanent_row(request, 1))
         )
-    return any(is_permanent_allow(request.options[n - 1])
-               for n in choice_numbers(choice) if 1 <= n <= len(request.options))
+    return any(permanent_row(request, n) for n in choice_numbers(choice) if 1 <= n <= len(request.options))
 
 
 _DENY_OPTION_RE = re.compile(r"^\s*(no|deny|reject|decline|cancel|abort|拒絕|取消|否)\b", re.IGNORECASE)
@@ -635,7 +665,7 @@ def same_options(a: list[str], b: list[str]) -> bool:
 
 def _offered(request: RelayRequest) -> list[tuple[int, str]]:
     return [(i, opt) for i, opt in enumerate(request.options[:MAX_BUTTON_OPTIONS], 1)
-            if (request.direct or not is_permanent_allow(opt)) and (not request.multi or is_multi_select(opt))]
+            if (request.direct or not permanent_row(request, i)) and (not request.multi or is_multi_select(opt))]
 
 
 def permanent_rows(request: RelayRequest) -> list[tuple[int, str]]:
@@ -644,7 +674,7 @@ def permanent_rows(request: RelayRequest) -> list[tuple[int, str]]:
     if not request.direct or request.kind != "permission":
         return []
     return [(i, opt) for i, opt in enumerate(request.options[:MAX_BUTTON_OPTIONS], 1)
-            if i > 1 and is_permanent_allow(opt)]
+            if i > 1 and permanent_row(request, i)]
 
 
 # What a permanent-allow row lets through, read only from the CLI's own fixed wording
@@ -660,10 +690,14 @@ _SCOPES = (
 
 
 def scope_label(option: str, lang: str = DEFAULT_LANGUAGE) -> str:
-    """A permanent-allow row's button: what it lets through, in the chat's language."""
+    """A permanent-allow row's button: what it lets through, in the chat's language.
+    A row no template fits says "always" and then the row itself, so two such rows
+    (pi's "Trust" and "Trust parent folder (…)") stay told apart."""
+    from ..change_gate_text import clean
+
     row = " ".join((option or "").split())
-    key = next((k for pattern, k in _SCOPES if pattern.match(row)), "scope_always")
-    return text(lang, key)
+    key = next((k for pattern, k in _SCOPES if pattern.match(row)), "")
+    return text(lang, key) if key else text(lang, "scope_always_row", option=clean(row, None))
 
 
 def _free_text_option(request: RelayRequest) -> int:
@@ -815,6 +849,8 @@ def buttons_for(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tup
         rows = permanent_rows(request)
         if request.direct and request.agent_key in PERMANENT_ALLOW_AGENTS:
             allow = text(lang, "scope_trust_folder")  # its one "yes" trusts the folder for good
+        elif request.direct and request.options and permanent_row(request, 1):
+            allow = scope_label(request.options[0], lang)[:40]  # its "yes" lasts beyond this prompt
         else:
             allow = text(lang, "scope_once" if rows else "allow")
         return [(allow, f"{CALLBACK_PREFIX}{request.id}:y"),

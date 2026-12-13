@@ -4,6 +4,9 @@
  * vendor file never imports the assembler (no cycles).
  */
 
+/** What one prompt option grants — see AgentSpec.optionScopes. */
+export type OptionScope = 'permanent' | 'once'
+
 /** Lists one directory's entry names; null when it isn't listable. Supplied by
  *  the app so a spec can inspect the filesystem without owning an RPC client. */
 export type DirLister = (dir: string) => Promise<string[] | null>
@@ -120,6 +123,15 @@ export interface AgentSpec {
      *  output lands, and the hook's own release path still runs. */
     clearsOnMiss?: boolean
   }
+  /** How long each option of the prompt on screen lasts, row for row with
+   *  `options` (as the menu reader read them): 'permanent' — picking it lets
+   *  later prompts through too (a remembered allow: a session, a project,
+   *  always, a trusted folder); 'once' — it does not (a one-time allow, or any
+   *  refusal, a remembered one included); null — not known, and the wording
+   *  decides (lib/paneAnswerKeys isPermanentAllow, relay._PERMANENT_ALLOW_RE).
+   *  A permanent row is pressed only for the user's own answer in a private
+   *  chat; a group chat and an agent never get it. */
+  optionScopes?: (options: readonly string[]) => (OptionScope | null)[]
   /** This CLI's folder-trust prompt at launch, and the keys that accept it.
    *  Navide answers it for every pane it spawns, fresh or resumed, while the
    *  pane's first screen is up (lib/startupTrust.ts) — the same acceptance the

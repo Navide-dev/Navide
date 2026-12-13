@@ -5703,7 +5703,8 @@ async def cli_answer_prompt(
         id="", pane_id=pane.pane_id, kind="question" if choice.isdigit() else "permission",
         options=options, loc=relay.Location("mcp", "", ""), prompt=prompt, agent_key=pane.agent_key or "",
         # The whole permission box, read from its start, as the chat relay screens it.
-        command=str(screen.get("awaitingCommand") or ""), cut=bool(screen.get("awaitingCommandCut")))
+        command=str(screen.get("awaitingCommand") or ""), cut=bool(screen.get("awaitingCommandCut")),
+        scopes=relay.option_scopes(screen.get("awaitingOptionScopes"), options))
     if any(relay.is_multi_select(o) for o in options):
         return _answer_refusal(pane, "computer-only", relay.COMPUTER_ONLY)
     if relay.refuses_permanent(request, choice):

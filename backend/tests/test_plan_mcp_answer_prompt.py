@@ -381,3 +381,15 @@ async def test_the_window_is_told_the_command_guard_screened(monkeypatch) -> Non
     assert result["ok"] is True
     assert window.sent[0]["expected"] == {"prompt": NORMAL, "options": MENU,
                                           "command": window.status["awaitingCommand"], "commandCut": False}
+
+
+
+async def test_an_agent_cannot_press_a_row_the_cli_marks_permanent(monkeypatch) -> None:
+    _seed()
+    options = ["Yes", "Yes, keep going", "No"]
+    window = _window(monkeypatch, prompt="Trust this folder?", options=options, kind="question")
+    window.status["awaitingOptionScopes"] = ["once", "permanent", "once"]
+    refused = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
+    assert refused["ok"] is False and refused["error_code"] == "permanent-allow-refused"
+    allowed = await plan_mcp.cli_answer_prompt("worker", "1", await _fingerprint(), _ctx())
+    assert allowed["ok"] is True

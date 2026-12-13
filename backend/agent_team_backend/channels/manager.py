@@ -6451,6 +6451,7 @@ class ChannelManager:
         # The whole permission box, read from its start: the card shows it and Guard screens it.
         request.command = str(info.get("command") or "")
         request.cut = bool(info.get("command_cut"))
+        request.scopes = relay.option_scopes(info.get("option_scopes"), options)
         request.direct = self._kind_at(loc) == "direct"
         if kind == "permission":
             # An 允許 the guard is bound to refuse would only look like a dead button; a plugin

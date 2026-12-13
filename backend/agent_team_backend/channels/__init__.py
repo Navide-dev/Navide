@@ -167,6 +167,8 @@ def default_seams() -> Seams:
             "command": str(result.get("awaitingCommand") or ""),
             "command_cut": bool(result.get("awaitingCommandCut")),
             "options": [str(o) for o in options] if isinstance(options, list) else [],
+            # How long each option lasts, where the CLI's spec says (relay.option_scopes).
+            "option_scopes": result.get("awaitingOptionScopes"),
             # A window that does not report the vendor keeps the old behaviour.
             "answerable": not pane.agent_key or pane.agent_key in relay.ANSWERABLE_AGENTS,
             "agent": pane.agent_key or "",
