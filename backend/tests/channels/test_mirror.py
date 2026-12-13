@@ -63,7 +63,7 @@ def test_store_v4_gives_old_bindings_the_pre_mirror_replies_level(tmp_path) -> N
     with db.transaction() as cur:
         cur.execute("INSERT INTO channel_bindings VALUES ('p1','telegram','default','-1','5','t',9)")
     s = ChannelStore(db)
-    assert db.schema_version("channels") == 10
+    assert db.schema_version("channels") == 11
     assert s.bindings()[0].public() == {
         "pane_id": "p1", "platform": "telegram", "account": "default", "chat_id": "-1", "thread_id": "5",
         "title": "t", "verbosity": "replies", "parent_pane_id": "", "auto": False,
@@ -777,9 +777,38 @@ async def test_long_local_prompts_are_mirrored_whole_up_to_the_cap(env: Env) -> 
     long_prompt = "詳細" * 1000  # 2000 chars: past the 500-char naming cap
     env.m.mirror.on_local_prompt("pane-1", long_prompt)
     await _until(lambda: sum(t.count("詳細") for t in env.tg.texts()) == 1000)
-    assert not _said(env, "完整內容請在 Navide 查看")
-    env.m.mirror.on_local_prompt("pane-1", "x" * mirror_mod.LOCAL_PROMPT_MAX)
-    await _until(lambda: _said(env, "完整內容請在 Navide 查看"))
+    assert not _said(env, "完整內容在附件") and not _said(env, "已截斷")
+    # Without files on the platform a prompt past the cap is cut, and says so.
+    env.m.mirror.on_local_prompt("pane-1", "y" * (mirror_mod.LOCAL_PROMPT_MAX + 1))
+    await _until(lambda: _said(env, "已截斷"))
+    assert sum(t.count("y") for t in env.tg.texts()) == mirror_mod.LOCAL_PROMPT_MAX
+    assert not any("Navide" in t for t in env.tg.texts())
+
+
+async def test_a_prompt_past_the_cap_goes_whole_as_a_text_file(env: Env, monkeypatch) -> None:
+    files: list[tuple[str, bytes]] = []
+
+    async def send_file(loc, fh, filename, caption=None):
+        files.append((filename, fh.read()))
+        return ["f1"]
+
+    env.tg.send_file = send_file  # type: ignore[attr-defined]
+    secret = "sk-" + "a" * 40
+    monkeypatch.setattr(redact, "redact_text", lambda text: text.replace(secret, "[redacted]"))
+    prompt = "z" * 20000 + secret + "end"
+    env.m.mirror.on_local_prompt("pane-1", prompt)
+    await _until(lambda: files)
+    assert _said(env, "完整內容在附件") and not any("Navide" in t for t in env.tg.texts())
+    assert sum(t.count("z") for t in env.tg.texts()) == mirror_mod.PROMPT_HEAD_CHARS
+    name, data = files[0]
+    assert name == "prompt.txt"
+    assert data.decode() == "z" * 20000 + "[redacted]end"
+    # Past the file cap the text is cut and says so.
+    monkeypatch.setattr(mirror_mod, "PROMPT_FILE_MAX_BYTES", 30000)
+    env.m.mirror.on_local_prompt("pane-1", "w" * 40000)
+    await _until(lambda: len(files) == 2)
+    data = files[1][1].decode()
+    assert len(data.encode()) <= 30000 and data.endswith("已截斷）") and data.startswith("w" * 1000)
 
 
 # --- C1: telling children apart in a chat without topics -------------------------------
@@ -819,3 +848,29 @@ async def test_outbox_passes_a_reply_target_only_when_given() -> None:
     await box.submit("plain", "o")
     await box.submit("quoted", "o", reply_to="42")
     assert calls == [("plain", {}), ("quoted", {"reply_to": "42"})]
+
+
+async def test_a_huge_prompt_is_cut_before_it_is_redacted_off_the_event_loop(env: Env, monkeypatch) -> None:
+    import threading
+
+    files: list[bytes] = []
+
+    async def send_file(loc, fh, filename, caption=None):
+        files.append(fh.read())
+        return ["f1"]
+
+    env.tg.send_file = send_file  # type: ignore[attr-defined]
+    calls: list[tuple[int, bool]] = []
+    real = redact.redact_text
+
+    def spy(text: str) -> str:
+        calls.append((len(text), threading.current_thread() is threading.main_thread()))
+        return real(text)
+
+    monkeypatch.setattr(redact, "redact_text", spy)
+    monkeypatch.setattr(mirror_mod, "PROMPT_FILE_MAX_BYTES", 30000)
+    env.m.mirror.on_local_prompt("pane-1", "q" * 500_000)
+    await _until(lambda: files)
+    big = [c for c in calls if c[0] > mirror_mod.PROMPT_HEAD_CHARS * 2]
+    assert big and all(n <= 60000 and not on_loop for n, on_loop in big)
+    assert files[0].decode().endswith("已截斷）")

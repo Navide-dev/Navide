@@ -320,6 +320,18 @@ async def diagnostics_record(session: "Session", msg_id: str, msg_type: str, pay
         window=getattr(session, "window_id", "") or "",
     )
     await session.send_json(make_response(msg_id, msg_type, {"recorded": entry is not None}))
+    from .channels import get_manager as _channels_manager
+    from .channels.manager import APP_ERROR_CODES
+
+    manager = _channels_manager()
+    if payload["level"] == "error" and payload["code"] in APP_ERROR_CODES and manager is not None:
+        try:
+            report_key, locale = payload.get("reportKey"), payload.get("locale")
+            await manager.notify_app_error(payload["code"], payload["message"],
+                                           report_key=report_key if isinstance(report_key, str) else "",
+                                           locale=locale if isinstance(locale, str) else "")
+        except Exception as exc:  # noqa: BLE001 — the entry is recorded; only the chat notice is lost
+            log.warning("diagnostics: the chat notice for %s failed: %s", payload["code"], exc)
 
 
 @handler("agent.capability.result")

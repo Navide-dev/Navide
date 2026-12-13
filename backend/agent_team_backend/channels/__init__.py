@@ -68,7 +68,8 @@ def default_seams() -> Seams:
             from .. import user_commands
 
             chat_ref = {k: v for k, v in user_chat.items() if k != "text"}
-            receipt = user_commands.issue(target.pane_id, "telegram", str(user_chat.get("text") or text), chat_ref)
+            receipt = user_commands.issue(target.pane_id, str(user_chat.get("channel") or "telegram"),
+                                          str(user_chat.get("text") or text), chat_ref)
         # _dispatch_delivery marks the pane for Guard, linked to the msg_key it mints.
         try:
             msg_key = await mcp._dispatch_delivery(
@@ -232,6 +233,18 @@ def default_seams() -> Seams:
     def pane_workspace(pane_id: str) -> str:
         pane = agent_messaging.current(pane_id)
         return pane.workspace_path if pane is not None else ""
+
+    def pane_cwd(pane_id: str) -> str:
+        from .. import app as app_module
+
+        terminals = app_module._TERMINALS  # never started here: no terminals means no cwd
+        if terminals is None:
+            return ""
+        for session_id in terminals.live_session_ids_for_pane(pane_id):
+            session = terminals.get(session_id)
+            if session is not None and session.cwd:
+                return session.cwd
+        return ""
 
     def pane_directory() -> list[dict[str, Any]]:
         return [
@@ -494,7 +507,7 @@ def default_seams() -> Seams:
         deliver=deliver, await_verdict=await_verdict, interrupt=interrupt, pane_state=pane_state,
         handed_status=handed_status,
         awaiting_info=awaiting_info, answer=answer, limit_info=limit_info, cli_health=cli_health, resolve_pane=resolve_pane, broadcast=broadcast,
-        read_secret=read_secret, write_secret=write_secret, pane_workspace=pane_workspace,
+        read_secret=read_secret, write_secret=write_secret, pane_workspace=pane_workspace, pane_cwd=pane_cwd,
         pane_directory=pane_directory, inherit_taint=inherit_taint,
         ui_settings=ui_settings, pane_agent=pane_agent, agent_skills=agent_skills, cancel=cancel, resume=resume,
         agent_mcp=agent_mcp, navide_mcp=navide_mcp, navide_mcp_tools=navide_mcp_tools,

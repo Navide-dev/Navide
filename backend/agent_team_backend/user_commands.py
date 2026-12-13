@@ -30,7 +30,7 @@ from typing import Any
 
 RECEIPT_TTL_S = 30 * 60
 MAX_HOPS = 3
-SOURCES = ("telegram", "local")
+SOURCES = ("telegram", "discord", "slack", "local")
 #: Ids look like ``uc_<22 url-safe chars>``; anything else is not one of ours.
 _PREFIX = "uc_"
 

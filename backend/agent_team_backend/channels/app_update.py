@@ -1,11 +1,12 @@
-"""Restart-to-update from the main bot's direct chats.
+"""Restart-to-update from the user's direct messages.
 
 Main pushes the in-app updater's state on the Host socket (``app.update.state``) whenever
 it changes and when the session registers. Once an update is downloaded, the main bot's
 direct chats are told once per version, with a button. Pressing it, typing ``/update``, or
 replying with the approval word shortly after that notice asks main to run the same
 install the in-app "Restart to update" button runs (``app.update_install.request``).
-Only the main bot's direct chats can ask (manager._from_main_bot_chat); there is no MCP tool.
+Any allowed sender's direct message, through any bot, can ask (manager._from_allowed_dm);
+group chats cannot. There is no MCP tool.
 
 Before the install the request is remembered on disk with every pane registered then.
 After the relaunch each window reports, per workspace, which panes it brought back onto

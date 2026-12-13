@@ -16,7 +16,7 @@ from agent_team_backend.channels import app_update, notices
 from agent_team_backend.channels.base import Location
 from agent_team_backend.channels.manager import UPDATE_INSTALL_CALLBACK, _bot_key
 
-from .test_manager import Env, env, fast_timers  # noqa: F401 — pytest fixtures
+from .test_manager import Env, _second_bot, env, fast_timers  # noqa: F401 — pytest fixtures
 
 ME = "7"
 
@@ -104,6 +104,23 @@ async def test_only_the_owners_direct_chat_can_ask(env: Env, host: list[str]) ->
     await env.inbound("核准")
     assert host == []
     assert [d[1] for d in env.fake.delivered] == ["/update", "核准"]
+
+
+async def test_any_bots_direct_chat_with_an_allowed_sender_can_ask(env: Env, host: list[str]) -> None:
+    await _push(DOWNLOADED)
+    b = await _second_bot(env)
+    env.store.add_allow("telegram", ME, "me", 1, "bot-b1")
+    # A direct chat with another bot, never bound to a pane: still the user asking.
+    await env.inbound("/update", chat=ME, thread="", direct=True, account="bot-b1")
+    assert host == ["install"]
+    assert notices.text("zh-TW", "update_restarting", version="0.2.56") in b.texts()[-1]
+
+
+async def test_the_main_bots_unbound_direct_chat_can_press_the_button(env: Env, host: list[str]) -> None:
+    await _push(DOWNLOADED)
+    env.store.add_allow("telegram", "8", "bob", 1)
+    await env.inbound("", sender="8", chat="8", thread="", direct=True, callback=UPDATE_INSTALL_CALLBACK)
+    assert host == ["install"]
 
 
 async def test_the_button_restarts_from_the_owners_chat(env: Env, host: list[str]) -> None:
@@ -364,3 +381,13 @@ async def test_a_blocked_install_offers_to_give_up_and_retry_and_says_what_is_lo
     (_label, again), = env.tg.buttons[_texts(env)[-1]]
     await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=again)
     assert "report" not in app_update._read()
+
+
+async def test_an_imessage_direct_chat_cannot_ask_even_from_an_allowed_number(env: Env, host: list[str]) -> None:
+    # An SMS sender's number can be forged, so it is never taken as the user in person.
+    await _push(DOWNLOADED)
+    assert (await env.m.configure("imessage", {}, {"token": "im"}))["ok"]
+    env.store.add_allow("imessage", "+15550001", "me", 1)
+    await env.inbound("/update", platform="imessage", sender="+15550001", chat="+15550001", thread="",
+                      direct=True)
+    assert host == []

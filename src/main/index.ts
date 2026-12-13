@@ -842,7 +842,7 @@ async function createWindow(
     }
   })
   mainWindows.add(win)
-  watchRendererCrashes(win, { kind: params.detached_group ? 'detached-group' : 'main', log: warnMain, fault: recordRendererGone })
+  watchRendererCrashes(win, { kind: params.detached_group ? 'detached-group' : 'main', log: warnMain, fault: recordRendererGone, gaveUp: reportRendererGaveUp })
   // In-window plugin contributions attach as <webview> guests. Main overrides
   // their webPreferences here, so the tag the renderer wrote cannot widen what
   // a guest gets, and binds each guest to the identity reserved for it.
@@ -1019,7 +1019,7 @@ const requestTokenMonitor = createTokenMonitorWindowOpener({
   onWindowCreated: (win) => {
     navideAuxWindows.add(win)
     win.once('closed', () => navideAuxWindows.delete(win))
-    watchRendererCrashes(win, { kind: 'token-monitor', log: warnMain, fault: recordRendererGone })
+    watchRendererCrashes(win, { kind: 'token-monitor', log: warnMain, fault: recordRendererGone, gaveUp: reportRendererGaveUp })
     trackAuxWindow(win, { kind: 'token-monitor' })
   },
 })
@@ -3148,6 +3148,12 @@ function watchBackendCrash(b: BackendHandle): void {
 /** A renderer that died, for the on-disk error ledger the backend owns. */
 function recordRendererGone(line: string): void {
   recordMainFault('renderer.gone', line, backendDataDir(process.env))
+}
+
+/** A renderer crash loop main stopped reloading: an error diagnostic for the
+ *  backend, which tells the user's chat. Best effort, like the updater events. */
+function reportRendererGaveUp(line: string): void {
+  frontendPluginManager.sendAppUpdateEvent('diagnostics.record', { level: 'error', code: 'renderer.reload_limit', message: line })
 }
 
 setMainLedgerDataDir(backendDataDir(process.env))
@@ -5513,7 +5519,7 @@ async function openLegacyPlanWindow(workspacePath: string, relPath?: string): Pr
   planWindows.set(workspacePath, win)
   navideAuxWindows.add(win)
   win.once('closed', () => navideAuxWindows.delete(win))
-  watchRendererCrashes(win, { kind: 'plans', log: warnMain, fault: recordRendererGone })
+  watchRendererCrashes(win, { kind: 'plans', log: warnMain, fault: recordRendererGone, gaveUp: reportRendererGaveUp })
   // Restored as a plain Plans window: which of the two implementations serves
   // it next launch is decided then, by the router, exactly as it is here.
   trackAuxWindow(win, { kind: 'plans', workspace_path: workspacePath })

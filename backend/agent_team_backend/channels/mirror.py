@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import inspect
+import io
 import logging
 import re
 import time
@@ -42,7 +43,12 @@ log = logging.getLogger(__name__)
 # A turn typed at the computer; shown as chat_text "src_local" in the Navide language.
 SRC_LOCAL = "🖥 本機"
 ENVELOPE_PREFIX = "[Navide MSG]"
-LOCAL_PROMPT_MAX = 16000  # log_readers.base.FULL_PROMPT_MAX_CHARS: longer prompts arrive cut here
+#: A local prompt longer than this goes to the chat as its head plus the whole text as a
+#: .txt file (where the platform takes files); elsewhere it is cut here.
+LOCAL_PROMPT_MAX = 16000
+PROMPT_HEAD_CHARS = 1500
+#: The .txt carries at most this much (log_readers.base.MIRROR_PROMPT_MAX_CHARS feeds it).
+PROMPT_FILE_MAX_BYTES = 1_000_000
 OWNER_MAP_MAX = 500
 ECHO_TTL_S = 300.0
 ECHO_MARKER_CHARS = 40
@@ -69,7 +75,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ 已送出中斷（{name}）",
         "child_closed": "🔌 ↳ {child} 已關閉，話題已釋放",
         "routed": "✔ 已轉給 {child}",
-        "prompt_cut": "…\n（完整內容請在 Navide 查看）",
+        "prompt_cut": "…\n（完整內容在附件）",
+        "prompt_truncated": "…\n（已截斷）",
         "local_notice": "🖥 本機下了新指令",
         "you": "🖥 你：{text}",
         "images": "🖼 圖片 ×{n}",
@@ -91,7 +98,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Interrupt sent ({name})",
         "child_closed": "🔌 ↳ {child} closed; its topic is released",
         "routed": "✔ Forwarded to {child}",
-        "prompt_cut": "…\n(See the full text in Navide)",
+        "prompt_cut": "…\n(Full text attached)",
+        "prompt_truncated": "…\n(Cut short)",
         "local_notice": "🖥 A new prompt was typed at the computer",
         "you": "🖥 You: {text}",
         "images": "🖼 Images ×{n}",
@@ -113,7 +121,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ 中断を送りました（{name}）",
         "child_closed": "🔌 ↳ {child} が閉じられ、トピックを解放しました",
         "routed": "✔ {child} に転送しました",
-        "prompt_cut": "…\n（全文は Navide で確認してください）",
+        "prompt_cut": "…\n（全文は添付ファイルにあります）",
+        "prompt_truncated": "…\n（途中で省略しました）",
         "local_notice": "🖥 コンピューターで新しい指示が入力されました",
         "you": "🖥 あなた：{text}",
         "images": "🖼 画像 ×{n}",
@@ -135,7 +144,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ 已发送中断（{name}）",
         "child_closed": "🔌 ↳ {child} 已关闭，话题已释放",
         "routed": "✔ 已转给 {child}",
-        "prompt_cut": "…\n（完整内容请在 Navide 查看）",
+        "prompt_cut": "…\n（完整内容在附件）",
+        "prompt_truncated": "…\n（已截断）",
         "local_notice": "🖥 本机下了新指令",
         "you": "🖥 你：{text}",
         "images": "🖼 图片 ×{n}",
@@ -157,7 +167,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ 중단을 보냈어요 ({name})",
         "child_closed": "🔌 ↳ {child} 닫힘, 토픽을 해제했어요",
         "routed": "✔ {child}에 전달했어요",
-        "prompt_cut": "…\n(전체 내용은 Navide에서 확인하세요)",
+        "prompt_cut": "…\n(전체 내용은 첨부 파일에 있습니다)",
+        "prompt_truncated": "…\n(일부만 표시됨)",
         "local_notice": "🖥 컴퓨터에서 새 지시를 입력했어요",
         "you": "🖥 나: {text}",
         "images": "🖼 이미지 ×{n}",
@@ -179,7 +190,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Interrupción enviada ({name})",
         "child_closed": "🔌 ↳ {child} se cerró; su tema quedó libre",
         "routed": "✔ Reenviado a {child}",
-        "prompt_cut": "…\n(Consulta el texto completo en Navide)",
+        "prompt_cut": "…\n(Texto completo adjunto)",
+        "prompt_truncated": "…\n(Texto recortado)",
         "local_notice": "🖥 Se escribió una nueva instrucción en el ordenador",
         "you": "🖥 Tú: {text}",
         "images": "🖼 Imágenes ×{n}",
@@ -201,7 +213,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Interruption envoyée ({name})",
         "child_closed": "🔌 ↳ {child} est fermé\u00a0; son sujet est libéré",
         "routed": "✔ Transmis à {child}",
-        "prompt_cut": "…\n(Consultez le texte complet dans Navide)",
+        "prompt_cut": "…\n(Texte complet en pièce jointe)",
+        "prompt_truncated": "…\n(Texte tronqué)",
         "local_notice": "🖥 Une nouvelle instruction a été saisie sur l’ordinateur",
         "you": "🖥 Vous\u00a0: {text}",
         "images": "🖼 Images ×{n}",
@@ -223,7 +236,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Unterbrechung gesendet ({name})",
         "child_closed": "🔌 ↳ {child} wurde geschlossen; sein Thema ist freigegeben",
         "routed": "✔ An {child} weitergeleitet",
-        "prompt_cut": "…\n(Den vollständigen Text findest du in Navide)",
+        "prompt_cut": "…\n(Vollständiger Text im Anhang)",
+        "prompt_truncated": "…\n(Gekürzt)",
         "local_notice": "🖥 Am Computer wurde eine neue Anweisung eingegeben",
         "you": "🖥 Du: {text}",
         "images": "🖼 Bilder ×{n}",
@@ -245,7 +259,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Interrupção enviada ({name})",
         "child_closed": "🔌 ↳ {child} foi fechado; o tópico foi liberado",
         "routed": "✔ Encaminhado para {child}",
-        "prompt_cut": "…\n(Veja o texto completo no Navide)",
+        "prompt_cut": "…\n(Texto completo em anexo)",
+        "prompt_truncated": "…\n(Texto cortado)",
         "local_notice": "🖥 Uma nova instrução foi digitada no computador",
         "you": "🖥 Você: {text}",
         "images": "🖼 Imagens ×{n}",
@@ -267,7 +282,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Прерывание отправлено ({name})",
         "child_closed": "🔌 ↳ {child} закрыт; тема освобождена",
         "routed": "✔ Передано в {child}",
-        "prompt_cut": "…\n(Полный текст — в Navide)",
+        "prompt_cut": "…\n(Полный текст — во вложении)",
+        "prompt_truncated": "…\n(Текст обрезан)",
         "local_notice": "🖥 На компьютере введена новая команда",
         "you": "🖥 Вы: {text}",
         "images": "🖼 Изображения ×{n}",
@@ -289,7 +305,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "stopped": "⏹ Đã gửi lệnh ngắt ({name})",
         "child_closed": "🔌 ↳ {child} đã đóng; chủ đề đã được giải phóng",
         "routed": "✔ Đã chuyển cho {child}",
-        "prompt_cut": "…\n(Xem toàn bộ nội dung trong Navide)",
+        "prompt_cut": "…\n(Toàn bộ nội dung trong tệp đính kèm)",
+        "prompt_truncated": "…\n(Đã cắt bớt)",
         "local_notice": "🖥 Có lệnh mới được nhập trên máy tính",
         "you": "🖥 Bạn: {text}",
         "images": "🖼 Hình ảnh ×{n}",
@@ -782,11 +799,44 @@ class Mirror:
         self.m._begin_run(pane_id, route, SRC_LOCAL)
         lang = self.m.chat_lang  # sync path: the language last read, not a settings read on the loop
         if shows(verbosity, "full"):
-            more = chat_text(lang, "prompt_cut") if len(snippet) >= LOCAL_PROMPT_MAX else ""
-            said = chat_text(lang, "you", text=_image_label(snippet, lang) + more)
-            self.post(route.binding.location(), self.label(route, said), pane_id)
+            loc = route.binding.location()
+            if len(snippet) > LOCAL_PROMPT_MAX and self._takes_files(loc):
+                said = chat_text(lang, "you", text=_image_label(snippet[:PROMPT_HEAD_CHARS], lang)
+                                 + chat_text(lang, "prompt_cut"))
+                self.m._spawn(self._post_with_text_file(loc, self.label(route, said), snippet, pane_id, lang))
+                return
+            more = chat_text(lang, "prompt_truncated") if len(snippet) > LOCAL_PROMPT_MAX else ""
+            said = chat_text(lang, "you", text=_image_label(snippet[:LOCAL_PROMPT_MAX], lang) + more)
+            self.post(loc, self.label(route, said), pane_id)
         elif shows(verbosity, "standard"):
             self.post(route.binding.location(), self.label(route, chat_text(lang, "local_notice")), pane_id)
+
+    def _takes_files(self, loc: Location) -> bool:
+        adapter = self.m._adapters.get((loc.platform, loc.account))
+        return callable(getattr(adapter, "send_file", None))
+
+    async def _post_with_text_file(self, loc: Location, said: str, full: str, owner: str, lang: str,
+                                   filename: str = "prompt.txt") -> None:
+        """``said`` (the text's head) in the chat, then the whole text as a .txt,
+        redacted like every message and cut at PROMPT_FILE_MAX_BYTES (saying so)."""
+        try:
+            await self.send(loc, said, owner=owner)
+        except Exception as exc:  # noqa: BLE001 — the chat path logs its own failures
+            log.warning("channels: a long text's head was not sent: %s", exc)
+            return
+        adapter = self.m._adapters.get((loc.platform, loc.account))
+        limit = min(PROMPT_FILE_MAX_BYTES, int(getattr(adapter, "upload_max_bytes", 0) or PROMPT_FILE_MAX_BYTES))
+        # Only what can go out is redacted (twice the cap: a character is at least a byte, so a
+        # secret cut at that edge lies past the cap), and off the event loop.
+        cut = full[: 2 * limit]
+        data = (await asyncio.to_thread(lambda: redact.redact_text(self.m._for_chat(loc, cut)))).encode("utf-8")
+        if len(data) > limit or len(cut) < len(full):
+            note = ("\n\n" + chat_text(lang, "prompt_truncated").lstrip("…\n")).encode("utf-8")
+            data = data[:limit - len(note)].decode("utf-8", "ignore").encode("utf-8") + note
+        try:
+            await adapter.send_file(loc, io.BytesIO(data), filename)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("channels: a long text's %s was not sent: %s", filename, exc)
 
     def on_message_rows(self, rows: list[dict[str, Any]]) -> None:
         """Message-log rows a window appended: pane-to-pane messages (sync, cheap)."""

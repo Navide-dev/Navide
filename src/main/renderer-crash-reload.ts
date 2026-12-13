@@ -18,6 +18,9 @@ export interface RendererCrashWatchOptions {
   /** Told about a renderer that died (anything but a clean exit), for the
    *  on-disk error ledger. */
   fault?: (line: string) => void
+  /** Told once a crash finds the reload limit spent and the window is left as
+   *  it is, so the user hears of it away from the computer. */
+  gaveUp?: (line: string) => void
   now?: () => number
   /** At most this many automatic reloads inside `windowMs`. */
   maxReloads?: number
@@ -66,6 +69,7 @@ export function watchRendererCrashes(win: CrashWatchedWindow, opts: RendererCras
     while (reloadTimes.length && t - reloadTimes[0] >= windowMs) reloadTimes.shift()
     if (reloadTimes.length >= maxReloads) {
       opts.log(`${what}; reload limit reached (${maxReloads} in ${windowMs}ms), leaving window as is`)
+      opts.gaveUp?.(what)
       return
     }
     reloadTimes.push(t)

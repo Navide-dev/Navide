@@ -317,23 +317,26 @@ def test_the_resource_strings_exist_in_every_language(lang: str) -> None:
     assert "P" in quick_menu.text(lang, "app_unresponsive_reclaimable", panes="P")
 
 
-def test_the_reclaim_button_counts_only_from_the_main_bots_direct_chats() -> None:
+def test_the_reclaim_button_counts_from_any_allowed_senders_direct_message() -> None:
     from types import SimpleNamespace
 
     from agent_team_backend.channels import manager as manager_mod
-    from agent_team_backend.channels.base import Location
 
-    owner_loc = Location("telegram", manager_mod.DEFAULT_ACCOUNT, "100", "")
-    fake = SimpleNamespace(_main_bot_chats=lambda: [SimpleNamespace(location=lambda: owner_loc)])
+    allowed = {("telegram", "7", manager_mod.DEFAULT_ACCOUNT), ("telegram", "7", "client-bot")}
+    allowed.add(("imessage", "7", manager_mod.DEFAULT_ACCOUNT))
+    fake = SimpleNamespace(gate=SimpleNamespace(is_allowed=lambda p, s, a: (p, s, a) in allowed))
+    fake.counts_as_user = lambda m: manager_mod.ChannelManager.counts_as_user(fake, m)
 
-    def msg(account: str, chat: str) -> Any:
-        return SimpleNamespace(account=account,
-                               location_key=lambda: Location("telegram", account, chat, "").key())
+    def msg(account: str, sender: str, direct: bool = True, platform: str = "telegram") -> Any:
+        return SimpleNamespace(platform=platform, account=account, sender_id=sender, is_direct=direct)
 
-    check = manager_mod.ChannelManager._from_main_bot_chat
-    assert check(fake, msg(manager_mod.DEFAULT_ACCOUNT, "100")) is True
-    assert check(fake, msg(manager_mod.DEFAULT_ACCOUNT, "200")) is False  # another chat
-    assert check(fake, msg("client-bot", "100")) is False  # another bot
+    check = manager_mod.ChannelManager._from_allowed_dm
+    assert check(fake, msg(manager_mod.DEFAULT_ACCOUNT, "7")) is True
+    assert check(fake, msg("client-bot", "7")) is True  # another bot, still the user
+    assert check(fake, msg(manager_mod.DEFAULT_ACCOUNT, "8")) is False  # not on the list
+    assert check(fake, msg(manager_mod.DEFAULT_ACCOUNT, "7", direct=False)) is False  # a group
+    # An iMessage number can be forged: never the user in person, even when allowed.
+    assert check(fake, msg(manager_mod.DEFAULT_ACCOUNT, "7", platform="imessage")) is False
 
 
 def test_without_r2_no_pane_is_offered_for_reclaim() -> None:
