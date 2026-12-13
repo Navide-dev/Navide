@@ -1,4 +1,5 @@
 import { type AgentAccountSwitchAccounts } from './agentAccountSwitch'
+import type { UsageSnapshot } from '../composables/useUsage'
 import { emailLocalPart } from './accountLabel'
 
 /**
@@ -38,6 +39,39 @@ export interface ChannelAccountRow {
   active: boolean
   /** An API key the user lets agents use: billed per use, no quota reading. */
   apiKey: boolean
+  /** The windows the usage card shows, for the chat's per-account quota line ([] = no reading). */
+  windows: ChannelQuotaWindow[]
+}
+
+/** One quota window as the chat words it: remaining %, and when it resets. */
+export interface ChannelQuotaWindow {
+  kind: 'session' | 'weekly' | 'weekly-model'
+  remaining: number
+  resetsAt: string | null
+  /** weekly-model only: the model the window counts, as the usage card names it. */
+  label?: string
+}
+
+const QUOTA_KINDS = new Set(['session', 'weekly', 'weekly-model'])
+
+/** The five-hour, weekly and per-model weekly windows of a reading the badge would use
+ *  (status ok, reset not yet passed); [] when there is none. */
+export function channelQuotaWindows(snap: UsageSnapshot | undefined): ChannelQuotaWindow[] {
+  if (!snap || snap.status !== 'ok') return []
+  const out: ChannelQuotaWindow[] = []
+  for (const w of snap.windows) {
+    if (w.expired || !QUOTA_KINDS.has(w.kind)) continue
+    if (w.kind !== 'weekly-model' && out.some((o) => o.kind === w.kind)) continue
+    const remaining = Math.max(0, Math.min(100, 100 - w.usedPercent))
+    const kind = w.kind as ChannelQuotaWindow['kind']
+    if (kind !== 'weekly-model') {
+      out.push({ kind, remaining, resetsAt: w.resetsAt })
+      continue
+    }
+    const model = /^Weekly \((.+)\)$/.exec(w.label)
+    out.push({ kind, remaining, resetsAt: w.resetsAt, label: model ? model[1] : w.label })
+  }
+  return out
 }
 
 export interface ChannelAccountDeps {
@@ -49,8 +83,9 @@ export interface ChannelAccountDeps {
     /** The signed-in email, when the CLI reports one. */
     email: (agentKey: string, profileId: string | null) => string | null
   }
-  /** remainingPercent(accountUsageFor(...)) and its stale flag, as the badge reads them. */
-  usage: (agentKey: string, profileId: string | null) => { remaining: number | null; stale: boolean }
+  /** remainingPercent(accountUsageFor(...)) and its stale flag, as the badge reads them, and
+   *  channelQuotaWindows of the same reading. */
+  usage: (agentKey: string, profileId: string | null) => { remaining: number | null; stale: boolean; windows?: ChannelQuotaWindow[] }
   /** Panes running inside an account's own folder: a live switch does not move them. */
   fixedCount: () => number
   /** How the chat's bound pane runs, for its "switch only this pane" toggle (plan
@@ -68,7 +103,7 @@ export function channelAccountMenu(args: Record<string, unknown>, deps: ChannelA
   const ids = deps.accounts.orderedSlotIds(agentKey).filter((id) => id === null || !hidden.has(id))
   const rows: ChannelAccountRow[] = ids.map((id) => {
     const apiKey = id !== null && allowed.has(id)
-    const usage = apiKey ? { remaining: null, stale: false } : deps.usage(agentKey, id)
+    const usage = apiKey ? { remaining: null, stale: false, windows: [] } : deps.usage(agentKey, id)
     const alias = deps.accounts.aliasFor(agentKey, id)
     const email = deps.accounts.email(agentKey, id)
     const given = id === null ? '' : deps.accounts.findProfile(id)?.name ?? id
@@ -83,6 +118,7 @@ export function channelAccountMenu(args: Record<string, unknown>, deps: ChannelA
       signedOut: !apiKey && deps.accounts.signedOut(agentKey, id),
       active: id === active,
       apiKey,
+      windows: usage.windows ?? [],
     }
   })
   const pane = args.paneId && agentKey === PANE_SWITCH_AGENT ? deps.pane?.(String(args.paneId)) : undefined
