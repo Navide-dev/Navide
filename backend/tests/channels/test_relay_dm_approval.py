@@ -253,3 +253,35 @@ async def test_the_window_is_told_the_command_it_must_still_show(dm: Env) -> Non
     await _dm_press(dm, f"nv1:{rid}:y")
     assert dm.fake.expected[-1]["command"] == command
     assert dm.fake.expected[-1]["commandCut"] is False
+
+
+# --- a block rule of your own, tried on the commands in the box --------------------
+
+def _push_box(*command_lines: str) -> str:
+    body = "\n".join(f"   {line}" for line in command_lines)
+    return f"╭{'─' * 58}╮\n│ Bash command\n│\n{body}\n│   Push the branch\n│\n│ Do you want to proceed?\n" + \
+        "│ ❯ 1. Yes\n│   2. No (esc)\n╰" + "─" * 58 + "╯"
+
+
+async def test_a_glob_block_rule_matches_the_command_in_the_box(dm: Env, guard_store) -> None:
+    guard_store.rules_add("deny", "git push --force*", level="critical")
+    rid = await _dm_request(dm, NORMAL, command=_push_box("git push --force origin main"))
+    assert _card(dm, rid).splitlines()[0] == "‼️ 極高風險：符合你設定的禁止規則，已擋下"
+    await _dm_press(dm, f"nv1:{rid}:y")
+    assert dm.fake.answers == []
+
+
+@pytest.mark.parametrize("lines", [("git push --fo", "rce origin main"), ("git push", "--force origin main")])
+async def test_a_block_rule_matches_a_command_the_box_wrapped(dm: Env, guard_store, lines) -> None:
+    guard_store.rules_add("deny", "git push --force*", level="critical")
+    guard_store.rules_add("deny", "push --force origin", level="high")
+    rid = await _dm_request(dm, NORMAL, command=_push_box(*lines))
+    assert _card(dm, rid).splitlines()[0].endswith("符合你設定的禁止規則，已擋下")
+    await _dm_press(dm, f"nv1:{rid}:y")
+    assert dm.fake.answers == []
+
+
+def test_a_block_rule_does_not_match_a_different_command(guard_store) -> None:
+    guard_store.rules_add("deny", "git push --force*", level="critical")
+    decision = relay.screen_approval("pane-9", _push_box("git push origin main"), "/ws", source="relay_dm")
+    assert decision.action == "allow"

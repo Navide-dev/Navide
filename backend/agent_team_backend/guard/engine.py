@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 
 from . import policy, runtime
-from .classify import LEVEL_ORDER, classify
+from .classify import LEVEL_ORDER, classify, prompt_subjects
 from .taint import is_tainted
 
 log = logging.getLogger(__name__)
@@ -153,20 +153,25 @@ def _evaluate(*, pane_id, vendor, tool, tool_input, cwd, workspace, source, reco
     excerpt = excerpt_of(tool, tool_input)
     graded = policy.apply_overrides(verdict.level, verdict.rule_ids, overrides)
     subject, rules = _subject(tool_input) or excerpt, store.rules_list()
-    level, rule_ids = policy.apply_user_rules(graded, verdict.rule_ids, subject, rules)
+    # A prompt is a whole box: a deny pattern is tried on the commands in it.
+    deny_subjects = [subject, *prompt_subjects(subject)] if tool == "prompt" else None
+    level, rule_ids = policy.apply_user_rules(graded, verdict.rule_ids, subject, rules, deny_subjects)
     tainted = is_tainted(pane_id)
     raised = policy.effective_level(level, parseable=verdict.parseable, tainted=tainted)
     level, rule_ids = policy.apply_taint_allow(graded, level, raised, rule_ids, subject, rules, source)
     enforced = policy.enforced(store.enabled(), source)
     action = policy.decide(level, source, tainted=tainted) if enforced else "allow"
+    top = _top_rule(level, rule_ids, overrides, rules)
     if enforced and source == "relay_dm" and any(r.startswith("user-deny:") for r in rule_ids):
         # A private chat may allow any built-in level, but a block rule the user
-        # set is what they asked Guard to stop: it holds there too.
+        # set is what they asked Guard to stop: it holds there too, and the card
+        # names it as what blocked, even where a built-in rule matched as well.
         action = "deny"
+        top = next(r for r in rule_ids if r.startswith("user-deny:"))
     reason = _reason(action, level, _by_severity(verdict, overrides), source, tainted, verdict.parseable)
     if not enforced and level != "normal":
         reason = f"guard disabled; {reason}"
-    decision = Decision(action, level, rule_ids, reason, tainted, _top_rule(level, rule_ids, overrides, rules))
+    decision = Decision(action, level, rule_ids, reason, tainted, top)
     if not record:
         return decision
     # Bookkeeping must never overturn the decision: an audit write failing

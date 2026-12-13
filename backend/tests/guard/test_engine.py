@@ -337,3 +337,12 @@ def test_taint_list_names_the_current_pane_id():
     agent_messaging.register("new-id", "p", "/ws/alpha", agent_key="claude")
     agent_messaging.add_aliases("new-id", ["old-id"], "/ws/alpha")
     assert [r["pane_id"] for r in list_tainted()] == ["new-id"]
+
+
+def test_prompt_subjects_reads_each_command_and_its_wrapped_lines():
+    from agent_team_backend.guard.classify import prompt_subjects
+
+    box = "│ Bash command\n│\n│   git push --fo\n│   rce origin main\n│\n│ ❯ 1. Yes"
+    subjects = prompt_subjects(box)
+    assert "git push --force origin main" in subjects
+    assert "Bash command" in subjects and "Yes" in subjects

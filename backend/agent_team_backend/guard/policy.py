@@ -107,12 +107,20 @@ def pattern_matches(pattern: str, subject: str) -> bool:
     return pattern in subject
 
 
-def apply_user_rules(level: str, rule_ids: tuple[str, ...], subject: str, rules: list[dict]) -> tuple[str, tuple[str, ...]]:
+def apply_user_rules(
+    level: str, rule_ids: tuple[str, ...], subject: str, rules: list[dict],
+    deny_subjects: list[str] | None = None,
+) -> tuple[str, tuple[str, ...]]:
     """Deny patterns raise the level to theirs (critical or high; rows from
     before levels existed are critical) and are never undone by an allow;
     allow patterns lower high to normal (never critical — a critical action
-    always needs a human)."""
-    denies = [r for r in rules if r.get("kind") == "deny" and pattern_matches(r.get("pattern", ""), subject)]
+    always needs a human). ``deny_subjects``: the strings a deny pattern is
+    tried on when there are several (the commands in a permission prompt,
+    classify.prompt_subjects); one match is enough. An allow is only ever
+    matched against ``subject`` whole."""
+    tried = deny_subjects or [subject]
+    denies = [r for r in rules if r.get("kind") == "deny"
+              and any(pattern_matches(r.get("pattern", ""), s) for s in tried)]
     if denies:
         for r in denies:
             deny_level = r.get("level") if r.get("level") in ("critical", "high") else "critical"
