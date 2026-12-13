@@ -12,7 +12,7 @@ LIST_MAX = 30
 _VERBS = {
     "zh-TW": {
         "scheduler.remove": "已刪除排程", "scheduler.update": "已修改排程",
-        "scheduler.enable": "已啟用排程", "scheduler.disable": "已暫停排程",
+        "scheduler.enable": "已啟用排程", "scheduler.disable": "已停用排程",
         "scheduler.run_now": "已立即執行排程", "plan.approve": "已核准計畫",
         "share.extend": "已延長分享連結", "share.purge": "已撤銷分享連結",
         "account.rename": "已重新命名帳號", "account.reorder": "已調整帳號順序",
@@ -25,7 +25,7 @@ _VERBS = {
     },
     "en": {
         "scheduler.remove": "Deleted schedules", "scheduler.update": "Changed schedules",
-        "scheduler.enable": "Resumed schedules", "scheduler.disable": "Paused schedules",
+        "scheduler.enable": "Enabled schedules", "scheduler.disable": "Disabled schedules",
         "scheduler.run_now": "Ran schedules now", "plan.approve": "Approved plan",
         "share.extend": "Extended share links", "share.purge": "Revoked share links",
         "account.rename": "Renamed accounts", "account.reorder": "Reordered accounts",
@@ -233,9 +233,9 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "scheduler.update": {"zh-TW": ("修改", "個", "排程", "", ""),
                          "en": ("change", "a", "schedule", "schedules", "", "")},
     "scheduler.enable": {"zh-TW": ("啟用", "個", "排程", "", ""),
-                         "en": ("resume", "a", "schedule", "schedules", "", "")},
-    "scheduler.disable": {"zh-TW": ("暫停", "個", "排程", "", ""),
-                          "en": ("pause", "a", "schedule", "schedules", "", "")},
+                         "en": ("enable", "a", "schedule", "schedules", "", "")},
+    "scheduler.disable": {"zh-TW": ("停用", "個", "排程", "", ""),
+                          "en": ("disable", "a", "schedule", "schedules", "", "")},
     "scheduler.run_now": {"zh-TW": ("立即執行", "個", "排程", "", ""),
                           "en": ("run", "a", "schedule", "schedules", " now", "")},
 }

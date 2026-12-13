@@ -586,3 +586,16 @@ def test_a_one_off_schedule_reads_without_a_double_colon() -> None:
         line = change_gate_text.card_text(_request("scheduler.update", {"id": "j", "label": "J", "detail": detail}),
                                           lang).split("\n")[2]
         assert line.startswith(start) and line.count("：") <= 1, line
+
+
+def test_turning_a_schedule_off_reads_as_the_panel_toggle_does() -> None:
+    from agent_team_backend import change_gate_text as text
+
+    item = {"id": "job-1", "label": "Nightly report"}
+    for lang, word in (("zh-TW", "停用"), ("en", "isable")):
+        off = text.card_text({"kind": "scheduler.disable", "requester": {"pane_name": "lead"}, "items": [item]}, lang)
+        done = text.summary_text({"kind": "scheduler.disable", "items": [item]}, lang)
+        update = text.card_text({"kind": "scheduler.update", "requester": {"pane_name": "lead"},
+                                 "items": [{**item, "detail": {"enabled": False}}]}, lang)
+        for shown in (off, done, update):
+            assert word in shown and "暫停" not in shown and "ause" not in shown, (lang, shown)
