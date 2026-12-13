@@ -3740,7 +3740,8 @@ class ChannelManager:
                 await self.mirror.send(loc, text)
 
         if adapter is None or not callable(getattr(adapter, "send_file", None)):
-            await note(media.text(lang, "unsupported"))
+            # iMessage gives no delivery receipt for a file, so it sends none; say so by name.
+            await note(media.text(lang, "imessage_no_files" if loc.platform == "imessage" else "unsupported"))
             return
         # Where a pane's files usually come from; anything else is sent and logged.
         usual = [self._seams.pane_workspace(pending.owner), media.pane_dir(self._seams.media_root(), pending.owner)
