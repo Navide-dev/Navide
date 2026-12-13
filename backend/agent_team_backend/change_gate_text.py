@@ -89,16 +89,16 @@ _NOTES = {
         "en": "Once yanked, new installs can no longer get this version.",
     },
     "device.unpair": {
-        "zh-TW": "取消後，這台裝置要重新配對才能再連線；封鎖不受影響。",
-        "en": "Once unpaired, the device has to be paired again to connect; a block stays.",
+        "zh-TW": "取消後，這台裝置要重新配對才能再連線；封鎖不受影響。這些做了不能復原。",
+        "en": "Once unpaired, the device has to be paired again to connect; a block stays. This can't be undone.",
     },
     "device.defer": {
         "zh-TW": "這台裝置能使用的範圍不變，只是它下次連線前不會再問你。",
         "en": "What the device may reach does not change; you are not asked again until it gets in touch.",
     },
     "device.rebuild_trust": {
-        "zh-TW": "這台電腦上的配對會全部清除，每台裝置都要重新配對。",
-        "en": "Every pairing on this computer is cleared, and each device is paired again.",
+        "zh-TW": "這台電腦上的配對會全部清除，每台裝置都要重新配對。這些做了不能復原。",
+        "en": "Every pairing on this computer is cleared, and each device is paired again. This can't be undone.",
     },
     "account.sign_in": {
         "zh-TW": "允許後會在電腦上開啟登入分格，登入要在電腦的瀏覽器完成。",

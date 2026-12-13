@@ -111,3 +111,25 @@ async def test_only_a_pane_can_ask(env) -> None:
     host = _ctx({"client": "host", "t": plan_mcp_auth.internal_token()})
     assert (await device_tools.devices_block("dev-1", host))["error_code"] == "pane-caller-required"
     assert change_gate.requests.pending() == []
+
+
+def _said(text: str) -> str:
+    return user_commands.issue("pa", "telegram", text,
+                               {"channel": "telegram", "account": "default", "sender_id": "1", "chat_id": "1"})
+
+
+@pytest.mark.parametrize("call", [
+    lambda rid: device_tools.devices_unpair("dev-1", _ctx(PANE), user_instruction=rid),
+    lambda rid: device_tools.devices_rebuild_trust(_ctx(PANE), user_instruction=rid),
+])
+async def test_what_cannot_be_undone_is_asked_on_the_card_even_when_the_user_said_so(env, call) -> None:
+    out = await call(_said("取消配對 Studio Mac"))
+    assert out["status"] == "pending_confirmation" and env == []
+    [rec] = change_gate.requests.pending()
+    assert "這些做了不能復原。" in change_gate_text.card_text(rec.public(), "zh-TW")
+    assert "This can't be undone." in change_gate_text.card_text(rec.public(), "en")
+
+
+async def test_unblocking_on_the_users_own_instruction_runs_at_once(env) -> None:
+    out = await device_tools.devices_unblock("dev-1", _ctx(PANE), user_instruction=_said("解除封鎖 Studio Mac"))
+    assert out["status"] == "executed" and [name for name, _ in env] == ["unblock_device"]

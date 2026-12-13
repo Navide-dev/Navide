@@ -78,6 +78,9 @@ DELETE_VERBS = ("remove", "delete", "purge")
 #: Kinds whose summary goes to the chat before the change runs, not after:
 #: removing a bot can take the very chat the instruction came from with it,
 #: and removing a person can be removing the one who gave the instruction.
+#: Changes that cannot be undone: asked on the card even with the user's own
+#: instruction, so the person sees that before it happens.
+ALWAYS_ASK = ("device.unpair", "device.rebuild_trust")
 NOTICE_FIRST = ("channel_bot.remove", "pairing.remove")
 
 Apply = Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
@@ -367,7 +370,9 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         else:
             receipt = checked
     if receipt is not None:
-        if _cross_workspace(actor, workspace, targets) or (
+        if kind in ALWAYS_ASK:
+            why = "this cannot be undone, so it is asked on the card even with an instruction"
+        elif _cross_workspace(actor, workspace, targets) or (
             receipt.workspace and _normalize_ws(receipt.workspace) != _normalize_ws(str(actor.get("workspace") or ""))
         ):
             why = "the change reaches outside the workspace the instruction was given in"
