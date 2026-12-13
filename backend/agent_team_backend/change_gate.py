@@ -238,14 +238,6 @@ class Requests:
         self._audit_lapsed()
         return out
 
-    def every(self) -> list[_Request]:
-        """Every request still kept, decided ones included."""
-        with self._lock:
-            self._expire(time.time())
-            out = list(self._records.values())
-        self._audit_lapsed()
-        return out
-
     def claim(self, request_id: str) -> _Request | None:
         """Take a pending request for deciding; None when it is not pending.
         Claimed under the lock, so two clicks never both apply it."""
@@ -653,15 +645,11 @@ async def _post_card(rec: _Request) -> None:
         rec.button_tokens = {}
 
 
-async def resend_in_chat(here: Callable[[dict[str, Any]], bool]) -> int | None:
-    """The user asked, in a chat (``here`` tells its chat_ref), for its cards again: each request there
-    still waiting is sent again whole, with new buttons. The count sent; 0
-    when every card the chat had is decided or expired; None when it had
-    none (the reply is not about a card)."""
-    mine = [rec for rec in requests.every() if rec.chat_ref and here(rec.chat_ref)]
-    if not mine:
-        return None
-    waiting = [rec for rec in mine if rec.status == "pending"]
+async def resend_in_chat(here: Callable[[dict[str, Any]], bool]) -> int:
+    """The user asked, in a chat (``here`` tells its chat_ref), for its cards
+    again: each request there still waiting is sent again whole, with new
+    buttons. The count sent; 0 when none waits (the reply is not about a card)."""
+    waiting = [rec for rec in requests.pending() if rec.chat_ref and here(rec.chat_ref)]
     if post_request_to_chat is not None:
         for rec in waiting:
             await _post_card(rec)

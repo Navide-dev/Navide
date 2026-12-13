@@ -3137,16 +3137,18 @@ async def test_resend_sends_the_whole_card_again_and_spends_the_old_buttons(env:
         change_gate._reset_for_test()
 
 
-async def test_resend_after_the_change_was_decided_says_it_is_done(env: Env) -> None:
+async def test_resend_once_every_card_is_decided_goes_to_the_pane_as_usual(env: Env) -> None:
     from agent_team_backend import change_gate
 
     change_gate._reset_for_test()
     try:
+        _seen_dm(env, "7")
+        await env.m.bind("pane-2", "api-refactor", "telegram", "existing", "7", "")
         _, tokens, applied = await _post_card(env, _long_items(2))
         await _press(env, next(t for t, d in tokens if d == "reject"))
         before = len(env.tg.sent)
         await env.inbound("重送", direct=True, chat="7", thread="")
-        assert [text for _, text in env.tg.sent[before:]] == ["這項變更已經處理完了。"]
-        assert applied == []
+        await _until(lambda: any("重送" in d[1] for d in env.fake.delivered))
+        assert env.tg.sent[before:] == [] and applied == []
     finally:
         change_gate._reset_for_test()

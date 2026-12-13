@@ -4957,9 +4957,9 @@ class ChannelManager:
 
     async def _change_resend(self, msg: InboundMessage) -> bool:
         """"resend" from the user's own direct message, in a chat a change card
-        went to: each card there still waiting is sent again whole. False
-        leaves the message to the usual pipeline (anyone else, another text,
-        or a chat that had no card)."""
+        still waiting went to: each such card is sent again whole. False leaves
+        the message to the usual pipeline (anyone else, another text, or a chat
+        with no card waiting)."""
         from .. import change_gate, change_gate_text
 
         if msg.text.strip().casefold() not in change_gate_text.RESEND_WORDS or not self.counts_as_user(msg):
@@ -4970,12 +4970,7 @@ class ChannelManager:
                     str(ref.get("chat_id") or ""), str(ref.get("thread_id") or "")) == (
                 msg.platform, msg.account, msg.chat_id, msg.thread_id)
 
-        sent = await change_gate.resend_in_chat(here)
-        if sent is None:
-            return False
-        if sent == 0:
-            await self._reply(msg, change_gate_text.s("resend_done", await self._lang()))
-        return True
+        return await change_gate.resend_in_chat(here) > 0
 
     async def post_change_request(self, chat_ref: dict[str, Any], request: dict[str, Any]) -> bool:
         """Put an agent's change request in the chat the instruction came from,

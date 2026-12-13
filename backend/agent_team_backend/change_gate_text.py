@@ -112,7 +112,6 @@ _STRINGS = {
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
         "part": "（{i}/{n}）", "continued": "（接上則）",
         "resend_hint": "卡片沒送完整，回覆「重送」就會重新送一次。",
-        "resend_done": "這項變更已經處理完了。",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -122,7 +121,6 @@ _STRINGS = {
         "spent": "This button was already used or has expired.",
         "part": "({i}/{n}) ", "continued": "(continued)",
         "resend_hint": "The card was not sent in full. Reply \"resend\" to have it sent again.",
-        "resend_done": "This change has already been handled.",
     },
 }
 
