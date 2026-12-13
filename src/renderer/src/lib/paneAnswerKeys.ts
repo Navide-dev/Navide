@@ -538,7 +538,7 @@ function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, 
     return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
   }
   const follow = FOLLOW_UP_ROWS.find((f) => f.vendor === agentKey && f.row.test(options[n]))
-  if (follow) return { ...steps([String(n + 1), '\r']), checks: [null, { screen: follow.screen, gone: follow.gone }] }
+  if (follow) return steps([String(n + 1), '\r'], [null, { screen: follow.screen, gone: follow.gone }])
   return { ok: true, keys: String(n + 1) }
 }
 
@@ -572,10 +572,10 @@ function boldRowKeys(
   if (boldRow === n) return { ok: true, keys: '\r' }
   const arrows = moves(boldRow, n)
   const step = n > boldRow ? 1 : -1
-  return {
-    ...steps([...arrows, '\r']),
-    checks: [null, ...arrows.map((_, i) => ({ boldRow: boldRow + step * (i + 1) }))],
-  }
+  return steps(
+    [...arrows, '\r'],
+    [null, ...arrows.map((_, i) => ({ boldRow: boldRow + step * (i + 1) }))],
+  )
 }
 
 /** The one BOXED_ROW_VENDORS menu row drawn bold on screen, as an index into
@@ -1017,8 +1017,8 @@ export function modelSwitchDiagnostic(screen: string): Record<'lines' | 'selectM
   }
 }
 
-function steps(keys: string[]): AnswerKeys {
-  return { ok: true, keys: keys.join(''), steps: keys }
+function steps(keys: string[], checks?: (StepCheck | null)[]): AnswerKeys {
+  return { ok: true, keys: keys.join(''), steps: keys, ...(checks ? { checks } : {}) }
 }
 
 /** claude's "Other" row: move to it, type the text, Enter. */
