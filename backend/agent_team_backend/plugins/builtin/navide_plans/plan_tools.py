@@ -902,8 +902,11 @@ async def plan_update_stage(
     # Every MCP caller is an agent here, a host-token one included (a CLI
     # config without a pane id carries the host token).
     if stage not in PAST_APPROVAL:
+        # One entry into review is told once: setting in-review again while it is there is not
+        # a new one (deduplication by state, not a rate limit).
+        entering = stage == "in-review" and await asyncio.to_thread(_stage_of, workspace_path, rel_path) != "in-review"
         result = await update()
-        if stage == "in-review":
+        if entering:
             _tell_in_review(caller, workspace_path, rel_path, result)
         return result
     # Read where the change will be made (the Host's Plans backend, else the
@@ -927,6 +930,14 @@ async def plan_update_stage(
 PAST_APPROVAL = ("approved", "in-progress", "done")
 
 _REVIEW_NOTICES: set[asyncio.Task[None]] = set()
+
+
+def _stage_of(workspace_path: str, rel_path: str) -> str:
+    """The plan's stage now; "" if it cannot be read (then any move to review is told)."""
+    try:
+        return str((_read_plan_sync(workspace_path, rel_path).get("meta") or {}).get("stage") or "")
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _tell_in_review(caller: Caller, workspace_path: str, rel_path: str, result: Any) -> None:

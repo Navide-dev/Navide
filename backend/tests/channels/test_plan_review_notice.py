@@ -62,6 +62,7 @@ async def test_without_a_bound_direct_chat_the_main_bots_latest_one_hears(env: E
     bot = mgr_mod._bot_key(env.tg)  # noqa: SLF001
     env.store.remember_chat("telegram", bot, "7", "me", "direct", False, 1)
     env.store.remember_chat("telegram", bot, "8", "bob", "direct", False, 9)
+    env.store.add_allow("telegram", "8", "bob", 1)
     env.store.remember_chat("telegram", bot, "-100", "team", "group", True, 20)
     assert await env.m.notify_plan_in_review("pane-x", title="Beta", summary="", html=b"<h1>Beta</h1>",
                                              stem="beta") == 1
@@ -83,3 +84,41 @@ async def test_a_failed_pdf_still_sends_the_notice(env: Env, monkeypatch) -> Non
     monkeypatch.setattr(mgr_mod.pdf, "converted", converted)
     assert await env.m.notify_plan_in_review("", title="Beta", summary="s", html=b"<h1>Beta</h1>", stem="b") == 1
     assert "Beta" in env.tg.sent[-1][1]
+
+
+async def test_the_latest_direct_chat_must_still_be_allowed(env: Env, monkeypatch, tmp_path) -> None:
+    files = _pdfs(env, monkeypatch, tmp_path)
+    bot = mgr_mod._bot_key(env.tg)  # noqa: SLF001
+    env.store.remember_chat("telegram", bot, "7", "me", "direct", False, 1)
+    # Wrote last, but is not (or no longer) on the allowlist: it hears nothing.
+    env.store.remember_chat("telegram", bot, "9", "stranger", "direct", False, 30)
+    assert await env.m.notify_plan_in_review("pane-x", title="Beta", summary="", html=b"<h1>Beta</h1>",
+                                             stem="beta") == 1
+    assert env.tg.sent[-1][0].chat_id == "7" and [f[0] for f in files] == ["7"]
+    assert all(loc.chat_id != "9" for loc, _ in env.tg.sent)
+
+
+async def test_the_plan_is_redacted_before_it_becomes_a_pdf(env: Env, monkeypatch, tmp_path) -> None:
+    from agent_team_backend.channels import redact
+
+    secret = "sk-" + "planleak" + "4c1d9e"  # built at runtime: never a literal secret
+    redact.add_secret(secret)
+    seen: list[bytes] = []
+
+    async def send_file(loc, fh, filename, caption=None):
+        return ["f"]
+
+    env.tg.send_file = send_file  # type: ignore[attr-defined]
+    out = tmp_path / "out.pdf"
+    out.write_bytes(b"%PDF-1.7")
+
+    @contextlib.asynccontextmanager
+    async def converted(data, root, host, timeout, preview=False):
+        seen.append(data)
+        yield SimpleNamespace(path=out, size=out.stat().st_size, failure="", pages=1, preview=None)
+
+    monkeypatch.setattr(mgr_mod.pdf, "converted", converted)
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "7", "me", "direct", False, 1)  # noqa: SLF001
+    await env.m.notify_plan_in_review("", title="Beta", summary="", stem="beta",
+                                      html=f"<h1>Beta</h1><p>key {secret}</p>".encode())
+    assert seen and secret.encode() not in seen[0] and b"<h1>Beta</h1>" in seen[0]

@@ -5396,7 +5396,8 @@ class ChannelManager:
     def _user_dms_for(self, pane_id: str) -> list[Location]:
         """Where a notice an agent caused goes, by place, not by who the user is: the
         direct chats bound to ``pane_id`` or to the pane that opened it; failing that,
-        the main bot's direct chat a message last came in on. Groups never."""
+        the main bot's direct chat a message last came in on, if its sender is still on the
+        allowlist. Groups never."""
         parent = next((str(p.get("spawned_by") or "") for p in self._seams.pane_directory()
                        if str(p.get("pane_id") or "") == pane_id), "") if pane_id else ""
         want = {p for p in (pane_id, parent) if p}
@@ -5414,7 +5415,9 @@ class ChannelManager:
         for (platform, account), adapter in self._adapters.items():
             if account != DEFAULT_ACCOUNT:
                 continue
-            chat = next((c for c in self.store.chats(platform, _bot_key(adapter)) if c.get("kind") == "direct"), None)
+            # A direct chat's id is its sender's; one no longer allowed hears nothing.
+            chat = next((c for c in self.store.chats(platform, _bot_key(adapter)) if c.get("kind") == "direct"
+                         and self.gate.is_allowed(platform, str(c["chat_id"]), DEFAULT_ACCOUNT)), None)
             if chat is not None and (latest is None or int(chat.get("last_seen") or 0) > latest[0]):
                 latest = (int(chat.get("last_seen") or 0),
                           Location(platform, DEFAULT_ACCOUNT, str(chat["chat_id"]), "", str(chat.get("title") or "")))
@@ -5438,6 +5441,8 @@ class ChannelManager:
                   if callable(getattr(a := self._adapters.get((loc.platform, loc.account)), "send_file", None))]
         if not takers or not html:
             return sent
+        # Masked before it is rendered: a PDF cannot be redacted afterwards.
+        html = (await asyncio.to_thread(redact.redact_text, html.decode("utf-8", "replace"))).encode("utf-8")
         async with pdf.converted(html, self._seams.pdf_root(), self._seams.render_pdf, pdf.TIMEOUT_S) as result:
             if result.path is None:
                 log.info("channels: a plan in review went without its PDF: %s", result.failure)

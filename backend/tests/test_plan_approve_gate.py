@@ -181,3 +181,32 @@ async def test_an_agent_putting_a_plan_up_for_review_tells_the_user(env, monkeyp
     await plan_tools.plan_update_stage("beta.html", "draft", ctx=None, workspace_path=str(env["ws"]))
     await asyncio.sleep(0.1)
     assert len(told) == 1
+
+
+async def test_the_same_entry_into_review_is_told_once(env, monkeypatch) -> None:
+    import asyncio
+
+    import agent_team_backend.channels as channels_pkg
+
+    (env["ws"] / ".agent-team/plans/beta.html").write_text(_plan("draft"), encoding="utf-8")
+    told: list[str] = []
+
+    class Manager:
+        async def notify_plan_in_review(self, pane_id, *, title, summary, html, stem):
+            told.append(stem)
+            return 1
+
+    async def settle() -> None:
+        for _ in range(20):
+            await asyncio.sleep(0.02)
+
+    monkeypatch.setattr(channels_pkg, "get_manager", lambda: Manager())
+    for _ in range(3):  # an agent repeating itself: still the one entry into review
+        await plan_tools.plan_update_stage("beta.html", "in-review", ctx=None, workspace_path=str(env["ws"]))
+    await settle()
+    assert told == ["beta"]
+    # Back to draft and up for review again is a new entry.
+    await plan_tools.plan_update_stage("beta.html", "draft", ctx=None, workspace_path=str(env["ws"]))
+    await plan_tools.plan_update_stage("beta.html", "in-review", ctx=None, workspace_path=str(env["ws"]))
+    await settle()
+    assert told == ["beta", "beta"]
