@@ -59,6 +59,7 @@ _AREA_VERBS = {
     "pairing.approve": {"zh-TW": "已加入允許名單", "en": "Added to the allowed list"},
     "developer.sign_in": {"zh-TW": "已開始登入 Navide 市集", "en": "Started signing in to the Navide Marketplace"},
     "developer_key.register": {"zh-TW": "已登錄發布外掛用的金鑰", "en": "Registered the key for publishing plugins"},
+    "developer.apply": {"zh-TW": "已送出 Navide 市集開發者申請", "en": "Sent the Navide Marketplace developer application"},
     "developer_member.add": {"zh-TW": "已新增發行者成員", "en": "Added publisher member"},
     "developer_member.remove": {"zh-TW": "已移除發行者成員", "en": "Removed publisher member"},
     "plugin_version.yank": {"zh-TW": "已下架外掛版本", "en": "Yanked plugin version"},
@@ -74,6 +75,11 @@ _NOTES = {
     "developer.sign_in": {
         "zh-TW": "會用這台電腦上的 Navide Cloud 帳號完成登入。",
         "en": "Navide signs in with the Navide Cloud account on this computer.",
+    },
+    "developer.apply": {
+        "zh-TW": "這些資料會送到 Navide Cloud 的開發者審核。按「執行」即表示同意 Navide 市集開發者條款。",
+        "en": "These details go to Navide Cloud's developer review. "
+              "Going ahead agrees to the Navide Marketplace developer terms.",
     },
     "developer_key.register": {
         "zh-TW": "這把金鑰能以你的名義發布外掛。",
@@ -921,6 +927,9 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                        "en": ("remove", "a", "member", "members", " from the allowed list", "")},
     "developer.sign_in": {"zh-TW": ("開始登入", "", " Navide 市集", "", ""),
                           "en": ("start signing in to", "the", "Navide Marketplace", "", "", "")},
+    "developer.apply": {"zh-TW": ("送出", "", " Navide 市集開發者申請", "", ""),
+                        "en": ("submit", "a", "Navide Marketplace developer application",
+                               "Navide Marketplace developer applications", "", "")},
     "developer_key.register": {"zh-TW": ("建立並登錄", "", "發布外掛用的金鑰", "", ""),
                                "en": ("create and register", "a", "key for publishing plugins", "", "", "")},
     "developer_member.add": {"zh-TW": ("新增", "位", "發行者成員", "", ""),
@@ -1072,14 +1081,14 @@ _NAMES = {
               "outside": "外部工具", "unnamed": "（未命名）",
               "note_pos": "第 {n} 則留言", "todo_pos": "第 {n} 個待辦", "same_name": "有同名項目",
               "pane_hint": "分格「{name}」", "next_run_hint": "下次執行：{time}",
-              "developer_account": "開發者帳號", "developer_publish": "發布外掛的權限，命名空間 {id}",
+              "developer_account": "開發者帳號", "developer_application": "開發者申請", "developer_publish": "發布外掛的權限，命名空間 {id}",
               "developer_key_new": "新的金鑰", "developer_key_replace": "取代目前的金鑰，舊金鑰會失效",
               "cloud_account": "Navide Cloud 帳號 {id}"},
     "en": {"default_account": "Default account", "untitled_link": "Untitled share link",
            "outside": "An outside tool", "unnamed": "(untitled)",
            "note_pos": "note {n}", "todo_pos": "todo {n}", "same_name": "another has this name",
            "pane_hint": "pane \u201c{name}\u201d", "next_run_hint": "next run: {time}",
-           "developer_account": "Developer account", "developer_publish": "Rights to publish plugins, namespace {id}",
+           "developer_account": "Developer account", "developer_application": "Developer application", "developer_publish": "Rights to publish plugins, namespace {id}",
            "developer_key_new": "A new key", "developer_key_replace": "Replaces the current key; the old key stops working",
            "cloud_account": "Navide Cloud account {id}"},
 }
@@ -1237,12 +1246,52 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
         return [_BUILTIN_PLUGIN_NOTES[kind][code], *kept]
     if "capabilities" in detail:
         return capability_lines(detail, code, kind)
+    if set(detail) == {"application"} and isinstance(detail["application"], list):
+        return _application_lines(detail["application"], code)
     if set(detail) == {"text_lines"} and isinstance(detail["text_lines"], list):
         # What a native dialog showed, line by line, for a consent the Host asks.
         return [line for line in (clean(entry, None) for entry in detail["text_lines"]) if line]
     if set(detail) <= _WORDED_DETAIL:
         return []
     return _detail_lines(detail, code, kind)
+
+
+#: The developer application's fields on its card, in the Developer page's words.
+_APPLICATION_FIELDS = {
+    "zh-TW": {"applicant_type": "申請身分", "legal_name": "法定姓名", "display_name": "顯示名稱",
+              "contact_email": "聯絡 email", "country": "國家", "intended_namespace": "想使用的命名空間",
+              "description": "打算上架的內容", "organization_name": "組織名稱", "organization_id": "組織登記編號",
+              "website": "網站", "source_url": "作品或原始碼連結", "needs_native_backend": "需要原生後端",
+              "domain": "要驗證的網域"},
+    "en": {"applicant_type": "Applying as", "legal_name": "Legal name", "display_name": "Display name",
+           "contact_email": "Contact email", "country": "Country", "intended_namespace": "Namespace you want",
+           "description": "What you plan to publish", "organization_name": "Organization name",
+           "organization_id": "Organization registration number", "website": "Website",
+           "source_url": "Work or source code link", "needs_native_backend": "Needs a native backend",
+           "domain": "Domain to verify"},
+}
+_APPLICATION_VALUES = {"zh-TW": {"individual": "個人", "organization": "組織", True: "是", False: "否"},
+                       "en": {"individual": "Individual", "organization": "Organization", True: "Yes", False: "No"}}
+_APPLICATION_LINE = {"zh-TW": "{label}：{value}", "en": "{label}: {value}"}
+#: A field the agent wrote rather than the user, in the Developer form's words.
+_BY_AGENT = {"zh-TW": "（由 agent 填寫）", "en": " (Written by an agent)"}
+
+
+def _application_lines(entries: list[Any], code: str) -> list[str]:
+    """One line per field of a developer application: its label, its value
+    and, when the agent wrote it, that it did."""
+    lines = []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("field") not in _APPLICATION_FIELDS[code]:
+            continue
+        value = entry.get("value")
+        if isinstance(value, bool) or (entry["field"] == "applicant_type" and value in _APPLICATION_VALUES[code]):
+            shown = _APPLICATION_VALUES[code][value]
+        else:
+            shown = clean(value, None)
+        line = _APPLICATION_LINE[code].format(label=_APPLICATION_FIELDS[code][entry["field"]], value=shown)
+        lines.append(line + (_BY_AGENT[code] if entry.get("agent") is True else ""))
+    return lines
 
 
 def _name(item: dict[str, Any], code: str) -> str:

@@ -103,6 +103,14 @@ function yankRefusal(res: DeveloperCallResult & { ok: false }): string {
   return 'the Navide Marketplace could not be reached; try again later'
 }
 
+/** Why the Registry did not take an application, in words for the user (never its code). */
+function applicationRefusal(res: DeveloperCallResult & { ok: false }): string {
+  const shared = registryReason(res.status, res.message)
+  if (shared) return shared
+  if (res.status === 401) return 'the user has not signed in to the Navide Marketplace developer account yet'
+  return 'the Navide Marketplace could not be reached; try again later'
+}
+
 /** Why the Registry did not change a member, in words for the user (never its code). */
 function memberRefusal(res: DeveloperCallResult & { ok: false }, adding: boolean): string {
   const shared = registryReason(res.status, res.message)
@@ -319,6 +327,21 @@ export function createDeveloperQueryHandler(
       const res = callResult(await account.yank(namespace, name, version), (s) => s === 200)
       if (!res.ok) return { ok: false, error: yankRefusal(res), error_code: errorCodeFor(res) }
       return { ok: true, result: { kind: 'publish-yank', yanked: true } }
+    }
+    if (query.kind === 'developer-application-submit') {
+      // The user confirmed these fields on the change gate's card; who wrote
+      // each one is kept as the Registry spells it (field_sources).
+      const fields: Record<string, string | boolean> = {}
+      for (const [key, value] of Object.entries(asRecord(query.fields))) {
+        if (typeof value === 'string' || typeof value === 'boolean') fields[key] = value
+      }
+      const sources: Record<string, 'user' | 'agent-draft'> = {}
+      for (const [key, value] of Object.entries(asRecord(query.field_sources))) {
+        if (key in fields) sources[key] = value === 'agent-draft' ? 'agent-draft' : 'user'
+      }
+      const res = callResult(await account.submitApplication(fields, sources), (s) => s === 201)
+      if (!res.ok) return { ok: false, error: applicationRefusal(res), error_code: errorCodeFor(res) }
+      return { ok: true, result: { kind: 'developer-application-submit', submitted: true } }
     }
     if (query.kind === 'developer-member-add' || query.kind === 'developer-member-remove') {
       const adding = query.kind === 'developer-member-add'

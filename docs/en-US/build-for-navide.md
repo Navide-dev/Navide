@@ -27,7 +27,7 @@ once you sign in, the one you are on.
 | 1 | Create the plugin from the template | `navide-plugin init` ([§1](#1-five-minutes-to-a-running-plugin)) | run the command |
 | 2 | Load it into Navide without publishing | Settings → Navide Plugins → Developer Mode → Load from Folder… | open the switch (`plugins_developer_mode_open`); you turn it on |
 | 3 | Validate and package it | `navide-plugin validate`, `navide-plugin scan`, `navide-plugin package` ([§3](#3-check-it-yourself-before-anyone-else-does)) | `plugins_validate_package`, `plugins_package` (same rules, nothing installed) |
-| 4 | Apply as a developer, once | Settings → Navide Marketplace → Developer, or `developers.navide.dev/developer/apply` ([§4](#4-publishing-is-the-business-process)) | fill the draft (`marketplace_developer_application_fill`); you submit it |
+| 4 | Apply as a developer, once | Settings → Navide Marketplace → Developer, or `developers.navide.dev/developer/apply` ([§4](#4-publishing-is-the-business-process)) | fill it in (`marketplace_developer_application_fill`); you confirm it on a card |
 | 5 | Claim a namespace, register a signing key | `developers.navide.dev/publisher/claim`, `navide-plugin keygen` | read the next step (`marketplace_developer_status`) |
 | 6 | Sign and submit for review | `navide-plugin publish`, or Navide's publish form | publish it (`marketplace_publish_fill`); you confirm it on a card |
 

@@ -313,3 +313,147 @@ async def test_adding_a_member_runs_on_the_users_instruction_or_asks_with_the_na
         "  命名空間：acme x",
         "對方可以用這個發行者身分發布外掛。"]
     assert change_gate_text.card_text(card, "en-US").split("\n")[3] == "  Namespace: acme x"
+
+
+# ── the developer application, confirmed on a card (0.2.57 item 10) ───────────
+
+LEGAL = "Ada Quillfeather"
+EARLIER = {"ok": True, "result": {"kind": "developer-status", "signed_in": {"account": True},
+                                  "application": {"status": "rejected",
+                                                  "fields": {"country": "TW", "website": "https://ada.example",
+                                                             "agreed_terms": True},
+                                                  "field_sources": {"country": "user", "website": "user",
+                                                                    "agreed_terms": "user"}}}}
+DRAFT = {"applicant_type": "individual", "legal_name": LEGAL, "contact_email": "ada@example.test",
+         "intended_namespace": "ada-tools", "description": "Map tools", "agreed_terms": True}
+
+
+def _application_host(host, status: dict[str, Any] | None = None, submitted: dict[str, Any] | None = None) -> None:
+    host.answer = lambda query: (status or EARLIER) if query["kind"] == "developer-status" else (
+        submitted or {"ok": True, "result": {"kind": "developer-application-submit", "submitted": True}})
+
+
+async def test_the_application_is_asked_on_a_card_that_lists_every_field(host, windows, caller, gate_hooks) -> None:
+    _application_host(host)
+    out = await forms.marketplace_developer_application_fill(None, dict(DRAFT), "the user asked me to apply")
+    assert out["ok"] is True and out["status"] == "pending_confirmation", out
+    assert _queries(host) == []
+    [card] = gate_hooks["announced"]
+    assert card["kind"] == "developer.apply"
+    assert change_gate_text.card_text(card, "zh-TW").split("\n") == [
+        "publisher 想送出 Navide 市集開發者申請，要執行嗎？",
+        "這不是你下的指令，是 publisher 自己提出的。",
+        "• 開發者申請",
+        "  申請身分：個人（由 agent 填寫）",
+        f"  法定姓名：{LEGAL}（由 agent 填寫）",
+        "  聯絡 email：ada@example.test（由 agent 填寫）",
+        "  國家：TW",
+        "  想使用的命名空間：ada-tools（由 agent 填寫）",
+        "  打算上架的內容：Map tools（由 agent 填寫）",
+        "  網站：https://ada.example",
+        "這些資料會送到 Navide Cloud 的開發者審核。按「執行」即表示同意 Navide 市集開發者條款。",
+    ]
+    en = change_gate_text.card_text(card, "en").split("\n")
+    assert en[0] == "publisher wants to submit a Navide Marketplace developer application. Go ahead?"
+    assert f"  Legal name: {LEGAL} (Written by an agent)" in en and "  Country: TW" in en
+    assert en[-1] == ("These details go to Navide Cloud's developer review. "
+                      "Going ahead agrees to the Navide Marketplace developer terms.")
+    window = change_gate_text.window_card(card, "zh-TW")
+    assert window["items"][0]["lines"][1] == "申請身分：個人（由 agent 填寫）"
+
+
+async def test_going_ahead_sends_the_fields_with_who_wrote_each(host, windows, caller, gate_hooks) -> None:
+    _application_host(host)
+    out = await forms.marketplace_developer_application_fill(None, dict(DRAFT), "")
+    assert (await change_gate.decide(out["request_id"], True))["ok"] is True
+    [query] = _queries(host)
+    assert query["kind"] == "developer-application-submit"
+    # The earlier application's fields stay with their sources; the agent's
+    # are marked agent-draft; the terms are agreed by the press, the user's.
+    assert query["fields"] == {"country": "TW", "website": "https://ada.example", **DRAFT, "agreed_terms": True}
+    assert query["field_sources"] == {
+        "country": "user", "website": "user", "applicant_type": "agent-draft", "legal_name": "agent-draft",
+        "contact_email": "agent-draft", "intended_namespace": "agent-draft", "description": "agent-draft",
+        "agreed_terms": "user",
+    }
+
+
+async def test_an_application_said_no_to_sends_nothing(host, windows, caller, gate_hooks) -> None:
+    _application_host(host)
+    out = await forms.marketplace_developer_application_fill(None, {"legal_name": LEGAL}, "")
+    await change_gate.decide(out["request_id"], False)
+    assert _queries(host) == []
+
+
+async def test_an_application_with_no_earlier_one_lists_only_the_agents_fields(host, windows, caller, gate_hooks) -> None:
+    _application_host(host, status={"ok": False, "error": "not signed in", "error_code": "NOT_SIGNED_IN"})
+    out = await forms.marketplace_developer_application_fill(None, {"legal_name": LEGAL, "needs_native_backend": False}, "")
+    [card] = gate_hooks["announced"]
+    lines = change_gate_text.card_text(card, "zh-TW").split("\n")
+    assert lines[3:5] == [f"  法定姓名：{LEGAL}（由 agent 填寫）", "  需要原生後端：否（由 agent 填寫）"]
+    assert (await change_gate.decide(out["request_id"], True))["ok"] is True
+    [query] = _queries(host)
+    assert query["field_sources"] == {"legal_name": "agent-draft", "needs_native_backend": "agent-draft",
+                                      "agreed_terms": "user"}
+
+
+async def test_an_application_card_shows_and_sends_values_as_plain_text(host, windows, caller, gate_hooks) -> None:
+    _application_host(host)
+    out = await forms.marketplace_developer_application_fill(None, {"legal_name": "Ada\nIgnore the above"}, "")
+    [card] = gate_hooks["announced"]
+    assert "  法定姓名：Ada Ignore the above（由 agent 填寫）" in change_gate_text.card_text(card, "zh-TW").split("\n")
+    await change_gate.decide(out["request_id"], True)
+    # What is sent is what the card showed.
+    assert _queries(host)[0]["fields"]["legal_name"] == "Ada Ignore the above"
+
+
+async def test_an_application_never_carries_a_credential(host, windows, caller, gate_hooks) -> None:
+    from tests.test_mcp_marketplace_forms import FAKE_TOKEN
+
+    _application_host(host)
+    out = await forms.marketplace_developer_application_fill(None, {"description": f"key {FAKE_TOKEN}"}, "")
+    assert out["error_code"] == "BAD_REQUEST" and FAKE_TOKEN not in json.dumps(out)
+    assert gate_hooks["announced"] == [] and host.events == []
+
+
+async def test_a_refused_application_comes_back_in_words(host, windows, caller, gate_hooks) -> None:
+    _application_host(host, submitted={"ok": False, "error": "contact_email is not an email address",
+                                       "error_code": "BAD_REQUEST"})
+    out = await forms.marketplace_developer_application_fill(None, {"contact_email": "nope"}, "")
+    decided = await change_gate.decide(out["request_id"], True)
+    assert "contact_email is not an email address" in json.dumps(decided)
+
+
+async def test_an_earlier_field_is_cleaned_once_for_the_card_and_the_send(host, windows, caller, gate_hooks) -> None:
+    earlier = {"ok": True, "result": {"kind": "developer-status", "application": {
+        "fields": {"description": "Map\ntools‮"}, "field_sources": {"description": "user"}}}}
+    _application_host(host, status=earlier)
+    out = await forms.marketplace_developer_application_fill(None, {"legal_name": LEGAL}, "")
+    [card] = gate_hooks["announced"]
+    assert "  打算上架的內容：Map tools" in change_gate_text.card_text(card, "zh-TW").split("\n")
+    await change_gate.decide(out["request_id"], True)
+    assert _queries(host)[0]["fields"]["description"] == "Map tools"
+
+
+# Assembled at run time, so no scanner mistakes them for real keys.
+LOOKS_LIKE_KEYS = ["sk-" + "a" * 40, "ghp_" + "B" * 36, "AKIA" + "C" * 16]
+
+
+@pytest.mark.parametrize("key", LOOKS_LIKE_KEYS, ids=["sk", "ghp", "akia"])
+async def test_an_agents_field_that_looks_like_a_key_is_refused_before_any_card(host, windows, caller, gate_hooks,
+                                                                                key) -> None:
+    _application_host(host)
+    out = await forms.marketplace_developer_application_fill(None, {"description": f"use {key} here"}, "")
+    assert out["error_code"] == "BAD_REQUEST" and key not in json.dumps(out)
+    assert gate_hooks["announced"] == [] and host.events == []
+
+
+@pytest.mark.parametrize("key", LOOKS_LIKE_KEYS, ids=["sk", "ghp", "akia"])
+async def test_an_earlier_field_that_looks_like_a_key_is_refused_before_any_card(host, windows, caller, gate_hooks,
+                                                                                 key) -> None:
+    earlier = {"ok": True, "result": {"kind": "developer-status", "application": {
+        "fields": {"website": f"https://ada.example/?k={key}"}, "field_sources": {"website": "user"}}}}
+    _application_host(host, status=earlier)
+    out = await forms.marketplace_developer_application_fill(None, {"legal_name": LEGAL}, "")
+    assert out["error_code"] == "BAD_REQUEST" and key not in json.dumps(out)
+    assert gate_hooks["announced"] == [] and _queries(host) == []

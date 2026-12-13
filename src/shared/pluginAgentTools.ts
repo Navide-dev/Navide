@@ -889,6 +889,8 @@ export type MarketplaceDeveloperQuery =
   | { kind: 'developer-key-register'; replace: boolean }
   | { kind: 'developer-member-add'; member_id: string }
   | { kind: 'developer-member-remove'; member_id: string }
+  /** The application the user confirmed on its card; who wrote each field (field_sources). */
+  | { kind: 'developer-application-submit'; fields: Record<string, string | boolean>; field_sources: Record<string, FormFieldSource> }
   | { kind: 'publish-yank'; namespace: string; name: string; version: string }
 export const DEVELOPER_ERROR_CODES = ['NOT_SIGNED_IN', 'QUALIFICATION_REQUIRED'] as const
 /** Which side wrote a form field (the Registry's field_sources spelling). */

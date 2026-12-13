@@ -15,6 +15,7 @@ function fakeAccount(over: Record<string, unknown> = {}) {
     addMember: vi.fn(async () => ({ status: 201, body: { your_role: 'owner', members: [{ member_id: 'cloud-ann', role: 'publisher' }] } })),
     removeMember: vi.fn(async () => ({ status: 200, body: { your_role: 'owner', members: [] } })),
     yank: vi.fn(async () => ({ status: 200, body: {} })),
+    submitApplication: vi.fn(async () => ({ status: 201, body: { status: 'pending' } })),
     state: vi.fn(() => ({ signedIn: { account: true, publisher: true } })),
     ...over,
   }
@@ -103,6 +104,25 @@ describe('developer actions through the developer query', () => {
     const answer = await handle({ kind: 'developer-key-register', replace: false })
     expect(answer).toMatchObject({ ok: false, error: 'The Navide Marketplace did not accept this key.' })
     expect(JSON.stringify(answer)).not.toContain('r3j')
+  })
+
+  it('submits an application the user confirmed on its card, with who wrote each field', async () => {
+    const { account, handle } = fakeAccount()
+    const fields = { legal_name: 'Ada', country: 'TW', agreed_terms: true }
+    const sources = { legal_name: 'agent-draft', country: 'user', agreed_terms: 'user' }
+    expect(await handle({ kind: 'developer-application-submit', fields, field_sources: sources })).toEqual({
+      ok: true, result: { kind: 'developer-application-submit', submitted: true },
+    })
+    expect(account.submitApplication).toHaveBeenCalledWith(fields, sources)
+    // A source for a field not sent, or a value that is not text or a switch, goes nowhere.
+    await handle({ kind: 'developer-application-submit', fields: { legal_name: 'Ada', x: 3 },
+      field_sources: { legal_name: 'robot', country: 'agent-draft' } })
+    expect(account.submitApplication).toHaveBeenLastCalledWith({ legal_name: 'Ada' }, { legal_name: 'user' })
+    const refused = fakeAccount({
+      submitApplication: vi.fn(async () => ({ status: 400, body: { detail: { code: 'APPLICATION_INVALID', message: 'contact_email is not an email address' } } })),
+    })
+    expect(await refused.handle({ kind: 'developer-application-submit', fields: { contact_email: 'nope' }, field_sources: {} }))
+      .toMatchObject({ ok: false, error: 'the Navide Marketplace refused this request: contact_email is not an email address' })
   })
 
   it('yanks a version, and says in words why the Registry refused', async () => {
