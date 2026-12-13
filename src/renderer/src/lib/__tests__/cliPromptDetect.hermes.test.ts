@@ -4,13 +4,14 @@ import { matchAwaitingInput } from '../cliAwaitingInput'
 import { reclaimBlockedBy } from '../idleReclaim'
 import { fixture, NOW, quietPane, THRESHOLD } from './cliPromptDetect.helpers'
 
-// Hermes Agent's dangerous-command approval, composed from its source
-// (NousResearch/hermes-agent 8dda6c9f, 2026-12-13; not a signed-in capture):
-// the classic interface's panel (hermes_cli/cli_tui_mixin.py, titled
-// "⚠️  Dangerous Command", rows "❯ 1. Allow once" … "4. Deny") and the TUI's
-// (ui-tui/src/components/prompts.tsx, "▸ 1. Allow once" … "4. Deny").
-describe('hermes — dangerous-command approval (from source)', () => {
-  const classic = fixture('hermes-classic-approval.composed.txt')
+// Hermes Agent's dangerous-command approval. The classic panel is rendered
+// from a real v1.0.3 `hermes chat` pane against a loopback stand-in model (no
+// account, no provider call): "❯ 1. Allow once" … "4. Deny". The TUI box, the
+// once/deny form and the answered screen are composed from its source
+// (NousResearch/hermes-agent 8dda6c9f: ui-tui/src/components/prompts.tsx,
+// hermes_cli/cli_tui_mixin.py), not captured.
+describe('hermes — dangerous-command approval', () => {
+  const classic = fixture('hermes-1.0.3-classic-approval.txt')
   const tui = fixture('hermes-tui-approval.composed.txt')
   const smartDeny = fixture('hermes-classic-smart-deny.composed.txt')
   const answered = fixture('hermes-classic-answered.composed.txt')

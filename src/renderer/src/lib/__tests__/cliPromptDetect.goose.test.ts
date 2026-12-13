@@ -4,12 +4,12 @@ import { matchAwaitingInput } from '../cliAwaitingInput'
 import { reclaimBlockedBy } from '../idleReclaim'
 import { fixture, NOW, quietPane, THRESHOLD } from './cliPromptDetect.helpers'
 
-// goose's tool approval under GOOSE_MODE=approve, composed from the 1.63.0
-// binary's strings (rows Allow / Always Allow / Deny / Cancel; cliclack shows
-// the focused row's hint and turns ◆ into ◇ once answered). Not a capture: a
-// real prompt needs a model provider.
-describe('goose — tool approval (from its binary)', () => {
-  const box = fixture('goose-tool-approval.composed.txt')
+// goose's tool approval under GOOSE_MODE=approve, rendered from a real 1.63.0
+// pane against a loopback stand-in model (no account, no provider call): rows
+// Allow / Always Allow / Deny / Cancel, the focused row with its hint. The
+// answered screen is composed: cliclack turns ◆ into ◇ once answered.
+describe('goose — tool approval (1.63.0, local stand-in model)', () => {
+  const box = fixture('goose-1.63.0-tool-approval.txt')
   const answered = fixture('goose-tool-approval-answered.composed.txt')
 
   it('detects the approval select', () => {
