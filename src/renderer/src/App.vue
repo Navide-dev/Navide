@@ -5396,6 +5396,9 @@ function pollAwaitingPanes(): void {
       // - except while Navide is answering it itself.
       const boxOnScreen = accountDialogAwaiting({ boxMatched: matchAwaitingInput(screenKey, screen), dialogUp: !!pane.accountMismatch, selfAnswering: !!pane.accountMismatch && accountMismatchSelfAnswering(pane) })
         || updatePromptHolds(pane.id, screenKey)
+        // Codex's folder-trust dialog naming another folder: Navide leaves it
+        // to the user, so a chat or cli_get_status can see and answer it.
+        || (screenKey === 'codex' && /Trust this folder/.test(screen) && paneTrustPrompt(pane) === 'other-folder')
       // The safety net under a held permission wait (see holdOutlivedBox): the
       // box is no longer on screen, so nothing is left to hold for.
       const held = ref.awaitingHeld?.() as { since: number } | undefined

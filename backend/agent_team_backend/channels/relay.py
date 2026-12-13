@@ -103,6 +103,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_critical": "‼️ 極高風險：{what}",
         "risk_high": "⚠️ 高風險：{what}",
         "risk_unknown": "⚠️ 無法判斷完整風險",
+        "risk_codex_update": "⚠️ 會更新這台電腦上的 Codex",
         "risk_user_deny": "符合你設定的禁止規則",
         "risk_user_deny_blocked": "符合你設定的禁止規則，已擋下",
         "cut": "✂️ 指令太長，開頭看不到，以下是看得到的部分。",
@@ -134,6 +135,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_critical": "‼️ Critical risk: {what}",
         "risk_high": "⚠️ High risk: {what}",
         "risk_unknown": "⚠️ The full risk cannot be judged",
+        "risk_codex_update": "⚠️ Updates Codex on this computer",
         "risk_user_deny": "Matches a block rule you set",
         "risk_user_deny_blocked": "Matches a block rule you set and was blocked",
         "cut": "✂️ The start of this command is cut off; this is the part that shows.",
@@ -165,6 +167,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_critical": "‼️ 極めて高いリスク：{what}",
         "risk_high": "⚠️ 高リスク：{what}",
         "risk_unknown": "⚠️ リスクを完全には判断できません",
+        "risk_codex_update": "⚠️ このコンピューターの Codex を更新します",
         "risk_user_deny": "あなたが設定した禁止ルールに一致",
         "risk_user_deny_blocked": "あなたが設定した禁止ルールに一致したため、ブロックしました",
         "cut": "✂️ コマンドが長く、先頭が見えません。以下は見えている部分です。",
@@ -196,6 +199,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_critical": "‼️ 极高风险：{what}",
         "risk_high": "⚠️ 高风险：{what}",
         "risk_unknown": "⚠️ 无法判断完整风险",
+        "risk_codex_update": "⚠️ 会更新这台电脑上的 Codex",
         "risk_user_deny": "符合你设置的禁止规则",
         "risk_user_deny_blocked": "符合你设置的禁止规则，已拦下",
         "cut": "✂️ 命令太长，开头看不到，以下是看得到的部分。",
@@ -227,6 +231,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_critical": "‼️ 매우 높은 위험: {what}",
         "risk_high": "⚠️ 높은 위험: {what}",
         "risk_unknown": "⚠️ 전체 위험을 판단할 수 없어요",
+        "risk_codex_update": "⚠️ 이 컴퓨터의 Codex를 업데이트해요",
         "risk_user_deny": "직접 설정한 차단 규칙과 일치",
         "risk_user_deny_blocked": "직접 설정한 차단 규칙과 일치해 차단했습니다",
         "cut": "✂️ 명령이 길어 앞부분이 잘렸어요. 아래는 보이는 부분이에요.",
@@ -258,6 +263,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_critical": "‼️ Riesgo crítico: {what}",
         "risk_high": "⚠️ Riesgo alto: {what}",
         "risk_unknown": "⚠️ No se puede juzgar todo el riesgo",
+        "risk_codex_update": "⚠️ Actualiza Codex en este equipo",
         "risk_user_deny": "Coincide con una regla de bloqueo que configuraste",
         "risk_user_deny_blocked": "Coincide con una regla de bloqueo que configuraste y se bloqueó",
         "cut": "✂️ El comando es largo y su inicio no se ve; esta es la parte visible.",
@@ -289,6 +295,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_critical": "‼️ Risque critique\xa0: {what}",
         "risk_high": "⚠️ Risque élevé\xa0: {what}",
         "risk_unknown": "⚠️ Le risque complet ne peut pas être évalué",
+        "risk_codex_update": "⚠️ Met à jour Codex sur cet ordinateur",
         "risk_user_deny": "Correspond à une règle de blocage que vous avez définie",
         "risk_user_deny_blocked": "Correspond à une règle de blocage que vous avez définie ; bloqué",
         "cut": "✂️ Le début de cette commande est coupé\xa0; voici la partie visible.",
@@ -320,6 +327,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_critical": "‼️ Kritisches Risiko: {what}",
         "risk_high": "⚠️ Hohes Risiko: {what}",
         "risk_unknown": "⚠️ Das volle Risiko lässt sich nicht beurteilen",
+        "risk_codex_update": "⚠️ Aktualisiert Codex auf diesem Computer",
         "risk_user_deny": "Entspricht einer von dir festgelegten Sperrregel",
         "risk_user_deny_blocked": "Entspricht einer von dir festgelegten Sperrregel und wurde blockiert",
         "cut": "✂️ Der Anfang dieses Befehls ist abgeschnitten; das ist der sichtbare Teil.",
@@ -351,6 +359,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_critical": "‼️ Risco crítico: {what}",
         "risk_high": "⚠️ Risco alto: {what}",
         "risk_unknown": "⚠️ Não é possível avaliar todo o risco",
+        "risk_codex_update": "⚠️ Atualiza o Codex neste computador",
         "risk_user_deny": "Corresponde a uma regra de bloqueio que você definiu",
         "risk_user_deny_blocked": "Corresponde a uma regra de bloqueio que você definiu e foi bloqueado",
         "cut": "✂️ O início deste comando foi cortado; esta é a parte visível.",
@@ -382,6 +391,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_critical": "‼️ Критический риск: {what}",
         "risk_high": "⚠️ Высокий риск: {what}",
         "risk_unknown": "⚠️ Полностью оценить риск нельзя",
+        "risk_codex_update": "⚠️ Обновит Codex на этом компьютере",
         "risk_user_deny": "Совпадает с заданным вами правилом запрета",
         "risk_user_deny_blocked": "Совпадает с заданным вами правилом запрета, заблокировано",
         "cut": "✂️ Начало команды обрезано; ниже видимая часть.",
@@ -413,6 +423,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_critical": "‼️ Rủi ro cực cao: {what}",
         "risk_high": "⚠️ Rủi ro cao: {what}",
         "risk_unknown": "⚠️ Không thể đánh giá đầy đủ rủi ro",
+        "risk_codex_update": "⚠️ Sẽ cập nhật Codex trên máy tính này",
         "risk_user_deny": "Khớp với quy tắc chặn bạn đã đặt",
         "risk_user_deny_blocked": "Khớp với quy tắc chặn bạn đã đặt nên đã bị chặn",
         "cut": "✂️ Lệnh quá dài, không thấy phần đầu; dưới đây là phần nhìn thấy được.",
@@ -636,11 +647,19 @@ def expected_screen(request: RelayRequest) -> dict[str, Any]:
     return expected
 
 
+def codex_update(request: RelayRequest) -> bool:
+    """Codex's startup update menu: its "Update now" row installs a new Codex
+    on this computer (npm install -g), so the card says so first."""
+    return request.agent_key == "codex" and any(o.lower().startswith("update now") for o in request.options)
+
+
 def risk_lines(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[str]:
     """The card's first lines: how risky Guard found it, whether the start of the
     command was cut off, whether the pane took in outside content. Only warnings:
     none of them decides whether the chat may answer."""
     lines: list[str] = []
+    if codex_update(request):
+        lines.append(text(lang, "risk_codex_update"))
     if request.level in ("critical", "high"):
         what = rule_text(request.top_rule, lang)
         if request.top_rule.startswith("user-deny:") and request.local_only:
