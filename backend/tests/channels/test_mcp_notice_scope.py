@@ -28,7 +28,7 @@ def _binding(chat: str, pane_id: str, kind: str = "direct") -> Any:
 
 
 def _manager(bindings: list[Any], sent: list[tuple[str, str]]) -> Any:
-    async def send(location: Any, text: str) -> None:
+    async def send(location: Any, text: str, buttons: Any = None) -> None:
         sent.append((location.name, text))
 
     async def ui_settings() -> dict[str, Any]:
@@ -43,7 +43,7 @@ def _manager(bindings: list[Any], sent: list[tuple[str, str]]) -> Any:
         mirror=SimpleNamespace(send=send),
     )
     for name in ("notify_mcp_never_connected", "notify_mcp_disconnected", "_notify_mcp_connection",
-                 "_notify_pane_chats", "notify_routing_fallback"):
+                 "_notify_pane_chats", "_send_notice", "notify_routing_fallback"):
         setattr(fake, name, MethodType(getattr(ChannelManager, name), fake))
     return fake
 
