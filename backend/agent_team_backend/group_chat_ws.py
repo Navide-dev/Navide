@@ -2,9 +2,10 @@
 
 Creating, changing and deleting a group chat, and the user's own posts, are
 the user's to do in a Navide main window: those messages are refused from any
-other session (a plugin, editor or other WS client). Members speak through the
-``group_*`` MCP tools instead (mcp_server.server), which act as the calling
-pane only.
+other session (a plugin, editor or other WS client). An agent asks for the
+same changes through the ``group_chat_*`` MCP tools (mcp_server.gated_admin_tools),
+which the user confirms. Members speak through the ``group_*`` MCP tools
+(mcp_server.server), which act as the calling pane only.
 
 Events, sent to every main window:
 
