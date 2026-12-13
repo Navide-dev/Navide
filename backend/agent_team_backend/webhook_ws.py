@@ -39,13 +39,6 @@ _start_task: asyncio.Task[None] | None = None
 _reconcile_lock: tuple[asyncio.AbstractEventLoop, asyncio.Lock] | None = None
 
 
-def _guard_on() -> bool:
-    """Cached, for the listener's thread. Unknown counts as off."""
-    from .guard import runtime
-
-    return runtime.enabled_cached() is True
-
-
 def _service() -> webhook_service.WebhookService:
     service = webhook_service.current()
     if service is None:
@@ -55,13 +48,10 @@ def _service() -> webhook_service.WebhookService:
 
 async def startup() -> None:
     """Build the service (empty tables on a machine that never used this) and
-    bring the listener back if it was on. Reads the Guard switch once, so the
-    cached value the listener consults exists."""
+    bring the listener back if it was on."""
     from . import app
-    from .guard import runtime
 
     def build() -> webhook_service.WebhookService:
-        runtime.store().enabled()
         return webhook_service.WebhookService(
             store=webhook_triggers.WebhookStore(app.database),
             db=app.database,
@@ -211,7 +201,6 @@ async def _reconcile() -> None:
             accept=service.accept,
             on_audit=service.audit,
             loop=asyncio.get_running_loop(),
-            guard_enabled=_guard_on,
             on_burst=_paused_for_burst,
         )
         listener.update(snapshot)
@@ -264,7 +253,6 @@ async def _status() -> dict[str, Any]:
             {"attempt": _failed_starts, "max": len(RETRY_DELAYS_S) + 1, "next_at": int(_next_retry_at)}
             if _retry_task is not None else None
         ),
-        "guard_enabled": _guard_on(),
         "key_protection": webhook_keystore.protection(),
         "unattended_supported": guard_fail_closed.unattended_supported(),
         "triggers": await asyncio.to_thread(service.store.list),
@@ -280,9 +268,6 @@ async def webhook_settings_set(session: Any, msg_id: str, msg_type: str, payload
     from . import app
 
     enabled = payload.get("enabled") is True
-    if enabled and not _guard_on():
-        await session.send_json(make_error(msg_id, msg_type, "GUARD_OFF", "webhooks need Navide Guard on"))
-        return
     stored = await asyncio.to_thread(webhook_triggers.listener_settings, app.database)
     host = str(payload.get("public_host", stored["public_host"]) or "")
     try:
@@ -377,12 +362,10 @@ async def set_trigger_enabled(
     trigger_id: str, enabled: bool, *, weak_key_acknowledged: bool = False,
 ) -> tuple[str, str, dict[str, Any]] | None:
     """Turn a trigger on or off, the window's switch and a chat notice's Reopen alike.
-    Turning one on needs Navide Guard on and a pipeline it may start. None when done,
+    Turning one on needs a pipeline it may start. None when done,
     else (code, message, details) saying why not."""
     service = _service()
     if enabled:
-        if not _guard_on():
-            return "GUARD_OFF", "webhooks need Navide Guard on", {}
         trigger = next((t for t in await asyncio.to_thread(service.store.list) if t["id"] == trigger_id), None)
         if trigger is None:
             return "NOT_FOUND", "no such trigger", {}

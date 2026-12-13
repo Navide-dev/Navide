@@ -500,13 +500,10 @@ async def test_a_webhook_paused_for_a_flood_can_be_reopened_from_the_chat(dm: En
     assert notice_text.text("zh-TW", "webhook_weak_key") in text
     assert labels(dm, text) == [notice_text.text("zh-TW", "reopen_button")]
     reopen = card(dm, text)[0][1]
-    hooks["answer"] = ("GUARD_OFF", "webhooks need Navide Guard on", {})
-    await press(dm, reopen)
-    assert last(dm) == notice_text.text("zh-TW", "webhook_guard_off")
-    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "reopen_button")]
     hooks["answer"] = ("BINDING_REFUSED", "no-gate", {"reason": "no-gate"})
     await press(dm, reopen)
     assert last(dm) == notice_text.text("zh-TW", "webhook_no_gate")
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "reopen_button")]
     hooks["answer"] = None
     await press(dm, reopen)
     assert hooks["asked"][-1] == ("t1", True, True)  # pressing Reopen is the weak-key acknowledgement

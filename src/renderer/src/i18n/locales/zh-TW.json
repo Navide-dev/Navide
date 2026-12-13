@@ -12917,7 +12917,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "請先到「設定 → 安全性」開啟 Navide Guard。沒開就無法啟用 webhook，Guard 關閉時收到的請求一律拒絕。",
     "portTaken": "Navide 無法開始監聽：{error}。請釋放這個 port 後再開啟一次。Navide 不會換 port，因為呼叫端用的就是這個。",
     "enabled": {
       "title": "接受 webhook",
@@ -13027,7 +13026,6 @@
       "pipeline-missing": "這個觸發綁定的 Pipeline 已不存在。"
     },
     "error": {
-      "GUARD_OFF": "請先開啟 Navide Guard。",
       "KEY_UNAVAILABLE": "連不上系統的金鑰保護區，請解鎖後再試一次。",
       "UNATTENDED_UNSUPPORTED": "Windows 目前還不支援。",
       "NOT_FOUND": "這個觸發已不存在。",

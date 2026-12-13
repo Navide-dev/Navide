@@ -362,7 +362,7 @@ def reopen_button(lang: str, trigger_id: str, name: str) -> tuple[str, str]:
 @action("wr")
 async def _webhook_reopen(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
     """Turn the trigger back on through the window switch's own checks (webhook_ws.set_trigger_enabled):
-    Navide Guard on and a pipeline it may start. The press is the weak-key acknowledgement the
+    a pipeline it may start. The press is the weak-key acknowledgement the
     card asked for. A check that fails says what is missing, with the button again."""
     from .. import webhook_ws
 
@@ -375,7 +375,6 @@ async def _webhook_reopen(manager: "ChannelManager", msg: "InboundMessage", args
         await manager._reply(msg, notice_text.text(lang, "webhook_gone", name=args["name"]))
         return
     reason = str(details.get("reason") or "")
-    key = ("webhook_guard_off" if code == "GUARD_OFF"
-           else f"webhook_{reason.replace('-', '_')}" if reason in ("pipeline-missing", "vendor-refused", "no-gate")
+    key = (f"webhook_{reason.replace('-', '_')}" if reason in ("pipeline-missing", "vendor-refused", "no-gate")
            else "failed")
     await manager._reply(msg, notice_text.text(lang, key), [reopen_button(lang, args["trigger_id"], args["name"])])

@@ -12,7 +12,7 @@ const trigger = (over: Partial<WebhookTrigger> = {}): WebhookTrigger => ({
 
 const status = (over: Partial<WebhookStatus> = {}): WebhookStatus => ({
   settings: { enabled: true, port: 4000, public_host: '' }, listening: true, port: 4000, error: '',
-  guard_enabled: true, key_protection: 'keychain', unattended_supported: true, triggers: [trigger()], runs: [], ...over,
+  key_protection: 'keychain', unattended_supported: true, triggers: [trigger()], runs: [], ...over,
 })
 
 type Reply = { ok: boolean; payload?: unknown; error?: { code: string; message: string; details?: unknown } }
@@ -145,10 +145,11 @@ describe('WebhooksPane keys', () => {
     expect(wrapper.find(q('webhooks-state')).text()).toContain('webhooks.state.waiting')
   })
 
-  it('Guard off leaves both switches disabled and says so', async () => {
-    const { wrapper } = await mountPane(status({ guard_enabled: false }))
-    expect(wrapper.find('.settings-notice').text()).toContain('webhooks.guardOff')
-    expect(wrapper.find('.wh-head [role="switch"]').attributes('disabled')).toBeDefined()
+  it('Guard off leaves both switches usable, with no warning', async () => {
+    // A backend from before this change still says Guard is off; nothing reads it.
+    const { wrapper } = await mountPane({ ...status(), ...({ guard_enabled: false } as object) } as WebhookStatus)
+    expect(wrapper.find('.settings-notice').exists()).toBe(false)
+    for (const toggle of wrapper.findAll('[role="switch"]')) expect(toggle.attributes('disabled')).toBeUndefined()
   })
 })
 

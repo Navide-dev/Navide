@@ -12917,7 +12917,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "请先到“设置 → 安全”开启 Navide Guard。未开启时无法启用 Webhook，收到的请求也会被拒绝。",
     "portTaken": "无法开始监听：{error}。请释放这个端口后再开启一次。调用方用的就是这个端口，所以 Navide 不会换端口。",
     "enabled": {
       "title": "接受 Webhook",
@@ -13027,7 +13026,6 @@
       "pipeline-missing": "这个触发器绑定的 Pipeline 已不存在。"
     },
     "error": {
-      "GUARD_OFF": "请先开启 Navide Guard。",
       "KEY_UNAVAILABLE": "无法连接系统的密钥保护区，请解锁后重试。",
       "UNATTENDED_UNSUPPORTED": "Windows 暂不支持。",
       "NOT_FOUND": "这个触发器已不存在。",

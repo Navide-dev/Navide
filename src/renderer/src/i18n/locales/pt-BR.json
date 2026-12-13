@@ -12917,7 +12917,6 @@
   },
   "webhooks": {
     "nav": "Webhooks",
-    "guardOff": "Ative primeiro o Navide Guard em Configurações → Segurança. Sem ele, os webhooks ficam desligados e as solicitações recebidas são recusadas.",
     "portTaken": "O Navide não conseguiu escutar: {error}. Libere essa porta e ative de novo. O Navide não muda de porta, porque quem chama usa esta.",
     "enabled": {
       "title": "Aceitar webhooks",
@@ -13027,7 +13026,6 @@
       "pipeline-missing": "O pipeline deste gatilho não existe mais."
     },
     "error": {
-      "GUARD_OFF": "Ative primeiro o Navide Guard.",
       "KEY_UNAVAILABLE": "Não foi possível acessar o armazenamento de chaves do sistema. Desbloqueie e tente de novo.",
       "UNATTENDED_UNSUPPORTED": "Ainda não disponível no Windows.",
       "NOT_FOUND": "Este gatilho não existe mais.",

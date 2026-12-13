@@ -12917,7 +12917,6 @@
   },
   "webhooks": {
     "nav": "Webhooks",
-    "guardOff": "Activez d’abord Navide Guard dans Réglages → Sécurité. Sans lui, les webhooks restent désactivés et les requêtes reçues sont refusées.",
     "portTaken": "Navide n’a pas pu écouter : {error}. Libérez ce port, puis réactivez. Navide ne change pas de port, car vos appelants utilisent celui-ci.",
     "enabled": {
       "title": "Accepter les webhooks",
@@ -13027,7 +13026,6 @@
       "pipeline-missing": "La pipeline de ce déclencheur n’existe plus."
     },
     "error": {
-      "GUARD_OFF": "Activez d’abord Navide Guard.",
       "KEY_UNAVAILABLE": "Le stockage de clés du système est inaccessible. Déverrouillez-le et réessayez.",
       "UNATTENDED_UNSUPPORTED": "Pas encore disponible sous Windows.",
       "NOT_FOUND": "Ce déclencheur n’existe plus.",

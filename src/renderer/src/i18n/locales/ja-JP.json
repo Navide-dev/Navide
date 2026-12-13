@@ -12917,7 +12917,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "先に「設定 → セキュリティ」で Navide Guard をオンにしてください。オフの間は Webhook を有効にできず、届いたリクエストも拒否されます。",
     "portTaken": "待ち受けを開始できません：{error}。このポートを空けてから、もう一度オンにしてください。呼び出し側が使っているポートなので、Navide は別のポートに移りません。",
     "enabled": {
       "title": "Webhook を受け付ける",
@@ -13027,7 +13026,6 @@
       "pipeline-missing": "このトリガーの Pipeline はもうありません。"
     },
     "error": {
-      "GUARD_OFF": "先に Navide Guard をオンにしてください。",
       "KEY_UNAVAILABLE": "システムのキー保管場所に接続できません。ロックを解除してからもう一度お試しください。",
       "UNATTENDED_UNSUPPORTED": "Windows ではまだ使えません。",
       "NOT_FOUND": "このトリガーはもうありません。",

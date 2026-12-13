@@ -12917,7 +12917,6 @@
   },
   "webhooks": {
     "nav": "Webhooks",
-    "guardOff": "Activa primero Navide Guard en Ajustes → Seguridad. Sin él, los webhooks siguen desactivados y se rechazan las solicitudes que lleguen.",
     "portTaken": "Navide no pudo empezar a escuchar: {error}. Libera ese puerto y vuelve a activarlo. Navide no cambia de puerto porque tus llamadas usan este.",
     "enabled": {
       "title": "Aceptar webhooks",
@@ -13027,7 +13026,6 @@
       "pipeline-missing": "La pipeline de este disparador ya no existe."
     },
     "error": {
-      "GUARD_OFF": "Activa primero Navide Guard.",
       "KEY_UNAVAILABLE": "No se pudo acceder al almacén de claves del sistema. Desbloquéalo e inténtalo de nuevo.",
       "UNATTENDED_UNSUPPORTED": "Aún no disponible en Windows.",
       "NOT_FOUND": "Este disparador ya no existe.",

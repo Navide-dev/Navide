@@ -12917,7 +12917,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "Hãy bật Navide Guard trong Cài đặt → Bảo mật trước. Nếu không, webhook vẫn tắt và các yêu cầu đến sẽ bị từ chối.",
     "portTaken": "Navide không thể bắt đầu lắng nghe: {error}. Hãy giải phóng cổng này rồi bật lại. Navide không đổi cổng vì bên gọi đang dùng cổng này.",
     "enabled": {
       "title": "Nhận webhook",
@@ -13027,7 +13026,6 @@
       "pipeline-missing": "Pipeline của trigger này không còn tồn tại."
     },
     "error": {
-      "GUARD_OFF": "Hãy bật Navide Guard trước.",
       "KEY_UNAVAILABLE": "Không kết nối được kho khóa của hệ thống. Hãy mở khóa rồi thử lại.",
       "UNATTENDED_UNSUPPORTED": "Chưa có trên Windows.",
       "NOT_FOUND": "Trigger này không còn tồn tại.",

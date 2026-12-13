@@ -12917,7 +12917,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "먼저 설정 → 보안에서 Navide Guard를 켜세요. 꺼져 있으면 Webhook을 켤 수 없고 들어오는 요청도 거부됩니다.",
     "portTaken": "수신을 시작할 수 없습니다: {error}. 이 포트를 비운 뒤 다시 켜세요. 호출하는 쪽이 이 포트를 쓰므로 Navide는 다른 포트로 옮기지 않습니다.",
     "enabled": {
       "title": "Webhook 받기",
@@ -13027,7 +13026,6 @@
       "pipeline-missing": "이 트리거의 Pipeline이 더 이상 없습니다."
     },
     "error": {
-      "GUARD_OFF": "먼저 Navide Guard를 켜세요.",
       "KEY_UNAVAILABLE": "시스템 키 저장소에 연결할 수 없습니다. 잠금을 해제하고 다시 시도하세요.",
       "UNATTENDED_UNSUPPORTED": "Windows에서는 아직 지원하지 않습니다.",
       "NOT_FOUND": "이 트리거가 더 이상 없습니다.",

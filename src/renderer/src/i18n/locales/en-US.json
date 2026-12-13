@@ -12917,7 +12917,6 @@
   },
   "webhooks": {
     "nav": "Webhooks",
-    "guardOff": "Turn on Navide Guard in Settings → Security first. Webhooks stay off without it, and a request that arrives while it is off is refused.",
     "portTaken": "Navide could not start listening: {error}. Free that port, then turn this on again. Navide does not move to another port, because your callers use this one.",
     "enabled": {
       "title": "Accept webhooks",
@@ -13027,7 +13026,6 @@
       "pipeline-missing": "This trigger's pipeline no longer exists."
     },
     "error": {
-      "GUARD_OFF": "Turn on Navide Guard first.",
       "KEY_UNAVAILABLE": "The system's key store could not be reached. Unlock it and try again.",
       "UNATTENDED_UNSUPPORTED": "Not available on Windows yet.",
       "NOT_FOUND": "This trigger no longer exists.",

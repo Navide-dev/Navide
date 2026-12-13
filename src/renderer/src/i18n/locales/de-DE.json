@@ -12917,7 +12917,6 @@
   },
   "webhooks": {
     "nav": "Webhooks",
-    "guardOff": "Schalte zuerst Navide Guard unter Einstellungen → Sicherheit ein. Ohne Guard bleiben Webhooks aus, und eingehende Anfragen werden abgelehnt.",
     "portTaken": "Navide konnte nicht lauschen: {error}. Gib den Port frei und schalte dies erneut ein. Navide wechselt nicht den Port, weil deine Aufrufer genau diesen nutzen.",
     "enabled": {
       "title": "Webhooks annehmen",
@@ -13027,7 +13026,6 @@
       "pipeline-missing": "Die Pipeline dieses Triggers existiert nicht mehr."
     },
     "error": {
-      "GUARD_OFF": "Schalte zuerst Navide Guard ein.",
       "KEY_UNAVAILABLE": "Der Schlüsselspeicher des Systems ist nicht erreichbar. Entsperre ihn und versuche es erneut.",
       "UNATTENDED_UNSUPPORTED": "Unter Windows noch nicht verfügbar.",
       "NOT_FOUND": "Dieser Trigger existiert nicht mehr.",
