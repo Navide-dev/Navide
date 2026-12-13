@@ -799,3 +799,34 @@ def test_a_pairing_card_says_what_letting_someone_in_allows() -> None:
                "items": [{"id": "telegram/default/1", "label": "Ann Lee @ann_l", "detail": {"qualifier": "Navide bot"}}]}
     assert change_gate_text.card_text(request, "zh-TW").split("\n")[-1] == (
         "允許後，對方可以透過這個機器人，對你綁定的分格下指令。")
+
+
+#: A plugin card's warnings, and the line each one shows on both cards.
+_PLUGIN_WARNINGS = {
+    "revoked": ("plugin.install_file", {"capabilities": [], "path": "/w/x.vsix", "signature": "revoked"},
+                {"zh-TW": "⚠️ 這個發布者的簽章已被撤銷，無法確認來源",
+                 "en": "⚠️ This publisher's signature was revoked: where it comes from can't be confirmed"}),
+    "unsigned": ("plugin.install_file", {"capabilities": [], "path": "/w/x.vsix", "signature": "none"},
+                 {"zh-TW": "沒有簽章，無法確認是誰發布的", "en": "Not signed: who published it can't be confirmed"}),
+    "unlisted": ("plugin.install", {"capabilities": [], "unlisted": True},
+                 {"zh-TW": "拿不到這一版的權限清單", "en": "This version's permissions couldn't be listed"}),
+    "unlisted rollback": ("plugin.rollback", {"capabilities": [], "unlisted": True},
+                          {"zh-TW": "拿不到舊版的權限清單，無法比較差異",
+                           "en": "The older version's permissions couldn't be listed, so they can't be compared"}),
+    "widened": ("plugin.update", {"capabilities": [], "widened": True},
+                {"zh-TW": "⚠️ 實際的權限比剛才多，這是完整清單",
+                 "en": "⚠️ It asks for more than the last card listed. This is the full list"}),
+}
+
+
+@pytest.mark.parametrize("name", list(_PLUGIN_WARNINGS))
+def test_the_window_card_warns_as_the_chat_card_does(name: str) -> None:
+    kind, detail, said = _PLUGIN_WARNINGS[name]
+    request = {"kind": kind, "summary": "s", "requester": {"pane_name": "lead"},
+               "items": [{"id": "acme.todo", "label": "Todo 1.0.0", "detail": detail}]}
+    for lang in LANGS:
+        card = change_gate_text.window_card(request, lang)
+        chat = change_gate_text.card_text(request, lang)
+        assert said[lang] in [line.strip() for line in chat.split("\n")], (lang, chat)
+        assert said[lang] in [*card["lead"], *(line for item in card["items"] for line in item["lines"])], card
+        assert _as_chat(card, kind) == chat
