@@ -12182,7 +12182,7 @@
     },
     "autoPause": {
       "label": "Báo cho tôi khi plugin Navide hoạt động bất thường",
-      "thresholds": "R1 hơn {toolCallsPerMinute} lệnh gọi công cụ hoặc {capabilityCallsPerMinute} lệnh gọi capability mỗi phút · R2 một view kết nối tới máy chủ chưa khai báo hoặc bị từ chối · R3 {consecutiveFailures} lệnh gọi công cụ lỗi liên tiếp, hoặc backend khởi động lại {restartsInTenMinutes} lần trong 10 phút · R4 backend vượt ngưỡng tài nguyên · R5 hơn {notificationsPerMinute} thông báo mỗi phút. Chỉ báo cho bạn; plugin vẫn tiếp tục chạy. Cùng một quy tắc của cùng một plugin chỉ được báo tối đa một lần mỗi 10 phút.",
+      "thresholds": "R1 hơn {toolCallsPerMinute} lệnh gọi công cụ hoặc {capabilityCallsPerMinute} lệnh gọi capability mỗi phút · R2 một view kết nối tới máy chủ chưa khai báo hoặc bị từ chối · R3 {consecutiveFailures} lệnh gọi công cụ lỗi liên tiếp, hoặc backend khởi động lại {restartsInTenMinutes} lần trong 10 phút · R4 backend vượt ngưỡng tài nguyên · R5 hơn {notificationsPerMinute} thông báo mỗi phút. Chỉ báo cho bạn; plugin Navide vẫn tiếp tục chạy. Cùng một quy tắc của cùng một plugin Navide chỉ được báo tối đa một lần mỗi 10 phút.",
       "toast": "Plugin Navide {id} đang hoạt động bất thường: {reason}. Nó vẫn đang chạy; hãy xem trong Cài đặt → Plugin Navide và tắt nếu cần.",
       "badge": "Đã tạm dừng ({rule})",
       "because": "Tạm dừng theo quy tắc {rule}: {reason}"

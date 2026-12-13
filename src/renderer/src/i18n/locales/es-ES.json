@@ -12182,7 +12182,7 @@
     },
     "autoPause": {
       "label": "Avisarme cuando un plugin de Navide se comporte de forma inusual",
-      "thresholds": "R1 más de {toolCallsPerMinute} llamadas a herramientas o {capabilityCallsPerMinute} a capacidades por minuto · R2 una vista llega a un host no declarado o rechazado · R3 {consecutiveFailures} llamadas a herramientas fallidas seguidas, o {restartsInTenMinutes} reinicios del backend en 10 minutos · R4 un backend por encima de un umbral de recursos · R5 más de {notificationsPerMinute} notificaciones por minuto. Solo se avisa; el plugin sigue en marcha. La misma regla del mismo plugin se avisa como mucho una vez cada 10 minutos.",
+      "thresholds": "R1 más de {toolCallsPerMinute} llamadas a herramientas o {capabilityCallsPerMinute} a capacidades por minuto · R2 una vista llega a un host no declarado o rechazado · R3 {consecutiveFailures} llamadas a herramientas fallidas seguidas, o {restartsInTenMinutes} reinicios del backend en 10 minutos · R4 un backend por encima de un umbral de recursos · R5 más de {notificationsPerMinute} notificaciones por minuto. Solo se avisa; el complemento de Navide sigue en marcha. La misma regla del mismo complemento de Navide se avisa como mucho una vez cada 10 minutos.",
       "toast": "El plugin de Navide {id} se comporta de forma inusual: {reason}. Sigue en marcha; revísalo en Ajustes → Plugins de Navide y desactívalo si hace falta.",
       "badge": "En pausa ({rule})",
       "because": "En pausa por la regla {rule}: {reason}"
