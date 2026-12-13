@@ -1432,3 +1432,31 @@ async def test_an_update_of_a_marketplace_install_says_nothing_of_replacing(
     for lang in ("zh-TW", "en"):
         chat, window = _both_cards(card, lang)
         assert not any("取代" in line or "Replaces" in line for line in chat + window)
+
+
+# ── a window that finishes before the approval returns (review ④) ─────────
+
+
+@pytest.mark.parametrize(("status", "error", "first"), [
+    ("completed", None, "Installed plugin"), ("failed", "not-applied", "Could not install plugin"),
+])
+async def test_a_window_that_finishes_while_the_approval_is_decided_still_tells_the_chat(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path, status, error, first,
+) -> None:
+    from agent_team_backend import change_gate
+
+    decide = skills_approvals.decide_plugin
+
+    async def decide_and_finish(approval_id: str, approve: bool, **kwargs: Any) -> dict[str, Any]:
+        record = await decide(approval_id, approve, **kwargs)
+        if kwargs.get("auto"):
+            # The window carried it out before the approval came back.
+            await _window_finished(approval_id, status, error)
+        return record
+
+    monkeypatch.setattr(skills_approvals, "decide_plugin", decide_and_finish)
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    await change_gate.flush_all_summaries()
+    [(ref, text, _)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42" and text.split("\n")[0].startswith(first)
+    assert change_gate.deferred(f"{skills_approvals.PLUGIN_AREA}:{approval_id}") is None

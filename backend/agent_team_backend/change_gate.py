@@ -25,6 +25,7 @@ Telegram chat it was sent in, or a notice in the window.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import copy
 import json
 import logging
@@ -490,10 +491,27 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
         if entry and entry["task"] is not None:
             entry["task"].cancel()
         await flush_summary(key)
-    results = await apply(items)
+    instruction = _instruction(receipt, why)
+    # What a change handed elsewhere is summed up with: registered by
+    # defer() before apply hands it on, so an outcome that comes back
+    # before apply returns still finds it.
+    handing = {"entry": {"kind": kind, "actor": dict(actor), "receipt": receipt, "instruction": instruction,
+                         "request_id": request_id},
+               "items": {i["id"]: i for i in items}, "keys": set()}
+    token = _handing.set(handing)
+    try:
+        results = await apply(items)
+    except BaseException:
+        for key in handing["keys"]:
+            _deferred.pop(key, None)
+        raise
+    finally:
+        _handing.reset(token)
+    handed = {str(r["deferred"]) for r in results if r.get("ok") and r.get("deferred")}
+    for key in handing["keys"] - handed:
+        _deferred.pop(key, None)  # deferred, then not handed on after all
     by_id = {r.get("id"): r for r in results}
     labels = {i["id"]: i["label"] for i in items}
-    instruction = _instruction(receipt, why)
     done: list[dict[str, Any]] = []
     from .db_executor import run_in_db_thread
 
@@ -514,10 +532,8 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
         if res.get("deferred"):
             # Carried out elsewhere (a main window installs a plugin): the
             # chat hears how it went once that is known (finish_deferred).
-            _deferred[str(res["deferred"])] = {
-                "kind": kind, "actor": dict(actor), "receipt": receipt, "item": _shown(item),
-                "instruction": instruction, "request_id": request_id,
-            }
+            if str(res["deferred"]) not in handing["keys"]:
+                _deferred[str(res["deferred"])] = {**handing["entry"], "item": _shown(item)}
             continue
         done.append(_shown(item))
     if done and not first:
@@ -544,6 +560,22 @@ _pending_summaries: dict[str, dict[str, Any]] = {}
 #: Approved changes another part of Navide still carries out, by the key
 #: their apply answered with (``deferred``): summed up once it is done.
 _deferred: dict[str, dict[str, Any]] = {}
+
+
+#: The change an apply is carrying out right now (_carry_out), for defer().
+_handing: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("change_gate_handing", default=None)
+
+
+def defer(key: str, item_id: str) -> None:
+    """Called by an apply just before it hands item ``item_id`` on to be
+    carried out elsewhere under ``key`` (the ``deferred`` it answers with):
+    its outcome may come back (finish_deferred) before the apply returns."""
+    handing = _handing.get()
+    item = handing["items"].get(item_id) if handing is not None else None
+    if item is None:
+        return
+    _deferred[key] = {**handing["entry"], "item": _shown(item)}
+    handing["keys"].add(key)
 
 
 def deferred(key: str) -> dict[str, Any] | None:

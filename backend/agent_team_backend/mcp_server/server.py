@@ -12653,9 +12653,12 @@ async def _plugin_gate(
     async def approve(approval_id: str, how: str) -> dict[str, Any]:
         skills_approvals.registry.set_consent(approval_id, how)
         watch(approval_id, how)
+        key = f"{skills_approvals.PLUGIN_AREA}:{approval_id}"
+        # A main window may carry it out before decide_plugin returns.
+        change_gate.defer(key, plugin_id)
         final = await skills_approvals.decide_plugin(approval_id, True, auto=True)
         # A main window carries it out; the chat hears how it went then.
-        return {"id": plugin_id, "ok": True, "deferred": f"{skills_approvals.PLUGIN_AREA}:{approval_id}",
+        return {"id": plugin_id, "ok": True, "deferred": key,
                 "after": {"approval_id": approval_id, "status": final["status"]}}
 
     async def direct(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
