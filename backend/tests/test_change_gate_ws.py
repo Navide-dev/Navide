@@ -1,0 +1,180 @@
+"""The main window's change-gate messages: deciding a request (all or the
+ticked items) and the scheduler trash. Nothing but a main window may."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from agent_team_backend import app as app_module
+from agent_team_backend import change_gate, change_gate_ws
+from agent_team_backend import scheduler as sched_mod
+from agent_team_backend.db import Database
+from agent_team_backend.scheduler import SchedulerService
+from agent_team_backend.scheduler_store import SchedulerStore
+
+
+class _Bridge:
+    def has_window(self) -> bool:
+        return True
+
+    def still_queued(self, msg_key) -> bool:
+        return False
+
+    async def budget_limited(self, action) -> bool:
+        return False
+
+    async def deliver(self, action) -> dict:
+        return {"status": "ok", "msg_key": "k"}
+
+
+class _Session:
+    def __init__(self, main: bool) -> None:
+        self.main = main
+        self.sent: list[dict] = []
+
+    async def send_json(self, frame: dict) -> None:
+        self.sent.append(frame)
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch):
+    db = Database(tmp_path / "navide.db")
+    change_gate._reset_for_test()
+    change_gate._set_audit_for_test(change_gate.ChangeAudit(db))
+
+    async def broadcast(event: dict, *, exclude=None) -> None:
+        pass
+
+    monkeypatch.setattr(app_module, "broadcast", broadcast)
+    monkeypatch.setattr(app_module, "is_main_window", lambda s: getattr(s, "main", False))
+    service = SchedulerService(SchedulerStore(db), clock=lambda: 1_800_000_000.0, bridge=_Bridge())
+    monkeypatch.setattr(sched_mod, "_service", service)
+    yield SimpleNamespace(service=service, ws=str(tmp_path))
+    change_gate._reset_for_test()
+    change_gate._set_audit_for_test(None)
+    db.close()
+
+
+def _payload(session: _Session) -> dict[str, Any]:
+    return session.sent[-1]["payload"]
+
+
+async def test_only_a_main_window_decides(env) -> None:
+    async def apply(items):
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    d = await change_gate.authorize({"kind": "pane", "pane_id": "p", "workspace": env.ws}, "scheduler.remove", "",
+                                    [{"id": "a"}, {"id": "b"}], env.ws, apply=apply)
+    plugin = _Session(main=False)
+    await change_gate_ws.ws_request_decide(plugin, "1", "change_gate.request.decide",
+                                           {"request_id": d.request_id, "approve": True})
+    assert plugin.sent[-1].get("error") and change_gate.requests.get(d.request_id).status == "pending"
+    main = _Session(main=True)
+    await change_gate_ws.ws_request_list(main, "2", "change_gate.request.list", {})
+    assert [r["request_id"] for r in _payload(main)["requests"]] == [d.request_id]
+    await change_gate_ws.ws_request_decide(main, "3", "change_gate.request.decide",
+                                           {"request_id": d.request_id, "approve": True, "selected": ["b"]})
+    assert _payload(main)["status"] == "completed"
+    assert [r["id"] for r in _payload(main)["results"]] == ["b"]
+
+
+async def test_trash_lists_and_restores_for_a_day(env) -> None:
+    made = await env.service.upsert({
+        "name": "nightly", "schedule": {"kind": "every", "every_ms": 600_000},
+        "action": {"kind": "message", "workspace": env.ws, "pane_name": "x", "text": "go"},
+    })
+    job_id = made["job"]["id"]
+    assert (await env.service.remove(job_id, trash=True))["ok"]
+    main = _Session(main=True)
+    await change_gate_ws.ws_trash_list(main, "1", "scheduler.trash.list", {})
+    (row,) = _payload(main)["trash"]
+    assert row["job"]["name"] == "nightly" and row["restore_until"] == row["deleted_at"] + sched_mod.TRASH_KEEP_MS
+    await change_gate_ws.ws_trash_restore(main, "2", "scheduler.trash.restore", {"id": job_id})
+    assert _payload(main)["ok"] and (await env.service.store.get_job(job_id)) is not None
+    await change_gate_ws.ws_trash_restore(main, "3", "scheduler.trash.restore", {"id": job_id})
+    assert _payload(main)["ok"] is False
+
+
+async def test_trash_forgets_after_a_day(env, monkeypatch) -> None:
+    made = await env.service.upsert({
+        "name": "old", "schedule": {"kind": "every", "every_ms": 600_000},
+        "action": {"kind": "message", "workspace": env.ws, "pane_name": "x", "text": "go"},
+    })
+    await env.service.remove(made["job"]["id"], trash=True)
+    monkeypatch.setattr(env.service, "now_ms", lambda: 1_800_000_000_000 + sched_mod.TRASH_KEEP_MS + 1)
+    assert await env.service.trashed() == []
+    assert (await env.service.restore(made["job"]["id"]))["ok"] is False
+
+
+async def test_only_a_main_window_changes_jobs_and_its_delete_goes_to_the_trash(env) -> None:
+    """S2."""
+    from agent_team_backend import ws_handlers
+
+    made = await env.service.upsert({
+        "name": "kept", "schedule": {"kind": "every", "every_ms": 600_000},
+        "action": {"kind": "message", "workspace": env.ws, "pane_name": "x", "text": "go"},
+    })
+    job_id = made["job"]["id"]
+    plugin = _Session(main=False)
+    for handler, payload in ((ws_handlers.scheduler_remove, {"id": job_id}),
+                             (ws_handlers.scheduler_set_enabled, {"id": job_id, "enabled": False}),
+                             (ws_handlers.scheduler_run_now, {"id": job_id}),
+                             (ws_handlers.scheduler_adopt, {"id": job_id}),
+                             (ws_handlers.scheduler_upsert, {"job": {"id": job_id, "name": "x"}}),
+                             (ws_handlers.scheduler_settings_set, {"settings": {}})):
+        await handler(plugin, "1", "t", payload)
+        assert plugin.sent[-1].get("error"), handler
+    assert (await env.service.store.get_job(job_id))["enabled"] is True
+    main = _Session(main=True)
+    await ws_handlers.scheduler_remove(main, "2", "scheduler.remove", {"id": job_id})
+    assert _payload(main)["ok"] and [r["job"]["id"] for r in await env.service.trashed()] == [job_id]
+
+
+async def test_a_refused_restore_leaves_the_job_in_the_trash(env) -> None:
+    """S6."""
+    made = await env.service.upsert({
+        "name": "twin", "schedule": {"kind": "every", "every_ms": 600_000},
+        "action": {"kind": "message", "workspace": env.ws, "pane_name": "x", "text": "go"},
+    })
+    job = made["job"]
+    await env.service.remove(job["id"], trash=True)
+    # A job with the same id is back (put there directly): restoring must refuse.
+    await env.service.store.put_job((await env.service.store.list_trash(0))[0]["job"])
+    assert (await env.service.restore(job["id"]))["ok"] is False
+    assert [r["job"]["id"] for r in await env.service.trashed()] == [job["id"]]
+    assert (await env.service.restore(""))["ok"] is False
+
+
+async def test_every_outcome_is_audited_without_a_usable_id(env, monkeypatch) -> None:
+    """S4, S5."""
+    from agent_team_backend import user_commands
+
+    user_commands._reset_for_test()
+
+    async def apply(items):
+        return [{"id": i["id"], "ok": i["id"] != "bad", "error": "no"} for i in items]
+
+    actor = {"kind": "pane", "pane_id": "p", "workspace": env.ws}
+    rid = user_commands.issue("p", "telegram", "做", {"chat_id": "7"})
+    d1 = await change_gate.authorize(actor, "scheduler.remove", "", [{"id": "a"}], "/elsewhere", rid, apply=apply)
+    await change_gate.decide(d1.request_id, False)
+    d2 = await change_gate.authorize(actor, "scheduler.update", "", [{"id": "b"}, {"id": "bad"}, {"id": "c"}],
+                                     env.ws, apply=apply)
+    await change_gate.decide(d2.request_id, True, ["bad", "c"])
+    d3 = await change_gate.authorize(actor, "scheduler.update", "", [{"id": "d"}], env.ws, apply=apply)
+    await change_gate.authorize(actor, "pairing.approve", "", [{"id": "e"}], env.ws, apply=apply)
+    later = change_gate.time.time() + change_gate.REQUEST_TTL_S + 1
+    monkeypatch.setattr(change_gate.time, "time", lambda: later)
+    assert change_gate.requests.get(d3.request_id).status == "expired"
+    rows = {r["target_id"]: r for r in change_gate.audit().recent()}
+    assert {k: r["status"] for k, r in rows.items()} == {
+        "a": "rejected", "b": "rejected", "bad": "failed", "c": "confirmed", "d": "expired", "e": "refused"}
+    text = json.dumps(change_gate.audit().recent()) + json.dumps(change_gate.requests.get(d1.request_id).public())
+    assert rid not in text and rid[3:] not in text
+    assert rows["a"]["instruction"]["ref"] and rows["a"]["instruction"]["text"] == "做"
+    user_commands._reset_for_test()

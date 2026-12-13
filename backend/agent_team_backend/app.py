@@ -3944,6 +3944,10 @@ async def _start_log_watcher() -> None:
     await server_link.start()
     # Chat channels (Telegram, Discord, ...): adapters start in the background.
     await channels.start()
+    # The shared change gate posts its requests and summaries to the windows and chats.
+    from . import change_gate_ws
+
+    change_gate_ws.install()
     # An automatic quota switch is recorded and told to the chats (failover_notice).
     failover_notice.install()
     # The panes it moved are checked after it, and a stuck one rebuilt once.

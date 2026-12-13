@@ -912,8 +912,15 @@ backoff.
 it (`updated_by`). A job made in the Navide window belongs to the user; one
 made through these tools belongs to the calling agent. An agent may update,
 remove, pause/resume or `run_now` only its own jobs — anything else answers
-`{ok: false, code: "SCHEDULER_NOT_OWNER", owner, error}`; reading the list and
-run history is open to everyone. The Navide window acts as the user and may
+`{ok: false, code: "SCHEDULER_NOT_OWNER", owner, error}` — unless the user
+asked for it: a pane may change a job that is not its own (a closed pane's
+included) by passing `user_instruction` (see "Acting on the user's
+instruction" below), and without one the change becomes a request the user
+confirms. Navide's own system jobs are refused either way. A job changed this
+way still records the calling pane in `updated_by` (with `for_user: true`), so
+Guard treats what it sends as agent-written. A deleted job is kept in the
+Schedule panel's trash for 24 hours. Reading the list and run history is open
+to everyone. The Navide window acts as the user and may
 change any job. When the pane that created a job closes, the job keeps running
 but is the user's to change (`owner_gone: true`); a new pane with the same name
 does not inherit it, and the panel offers "Make it mine". Jobs saved before
@@ -943,6 +950,46 @@ list. Left out on an update, the stored end stays; `null` clears it. An
 agent saving a repeating job with no end gets `advisory` in the answer; the
 job is saved all the same. An agent's finished once job is deleted 30 days
 after it ran.
+
+### Acting on the user's instruction
+
+Some changes are the user's to make: changing or deleting a job that is not
+yours (above), and approving a plan — `plan_update_stage` from a stage before
+approval to `approved`, `in-progress` or `done`, or `plan_create` started at
+`approved` or `in-progress`. These tools take `user_instruction`. Pass the
+`receipt:` value from the message in which the user asked for the change (a
+chat message from the user carries one), or `"local"` for the line the user
+just typed into your own pane. With a usable instruction the change is made
+at once and answers `{ok: true, status: "executed", results}`; Navide records
+it, and tells the chat (or the window) what was done, once for a burst of
+calls. To pass an instruction on to another pane, send it with
+`cli_send(on_behalf_of=<receipt>)`; the recipient gets its own receipt, at
+most 3 hops from the user and never into another workspace.
+
+Without one — or when it cannot be used — the answer is
+`{ok: true, status: "pending_confirmation", request_id, reason}` and nothing
+changes yet: the user approves (all or some items) or declines in Navide or in
+the chat. Call `change_request_status(request_id, wait_s)` to learn which; do
+not repeat the change while it is pending. An instruction cannot be used when:
+
+- it is more than 30 minutes old, or was given to another pane;
+- **anything else has been put into your pane since** — another pane's message,
+  a scheduled message, a paste. An instruction counts only for the turn it
+  started. If the user's instruction was half carried out when a message
+  arrived, the remaining calls become requests: tell the user what is left, or
+  wait for `change_request_status`, rather than retrying;
+- it would delete more than 20 items, or reach into another workspace.
+
+Changes to what this machine trusts (pairing, devices, credentials, keys and
+similar) are refused even with an instruction: only the user makes them, in
+Navide.
+
+This gate covers the MCP tools only, not files changed directly: editing a
+plan file by hand, for example, does not go through it.
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `change_request_status` | `request_id`, `wait_s?` (0–60) | The state of a request you filed: `pending`, `completed` (with `results`), `rejected`, `expired` (after 15 minutes) or `failed`. Only the pane that filed it may ask |
 
 ### CLI permissions
 

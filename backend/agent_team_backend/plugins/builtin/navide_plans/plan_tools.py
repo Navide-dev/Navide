@@ -24,6 +24,7 @@ from typing import Any
 from agent_team_backend.fs_service import FsError, _resolve_safe, write_file
 from agent_team_backend.mcp_server.toolkit import (
     Caller,
+    caller_actor,
     caller_workspace,
     resolve_caller,
     workspace_mismatch_warning,
@@ -786,6 +787,7 @@ async def plan_create(
     stage: str = "draft",
     template: str = "",
     blocks: list[dict[str, Any]] | None = None,
+    user_instruction: str = "",
 ) -> dict[str, Any]:
     """Create a new plan document in the workspace's .agent-team/plans/ directory.
 
@@ -810,6 +812,11 @@ async def plan_create(
     means "blocked until the user approves it", which a report never is.
     Stages at or past the approval gate ("approved", "in-progress", "done")
     also stamp approvedAt, so no follow-up plan_update_stage call is needed.
+    Starting at "approved" or "in-progress" is approving the plan, which is
+    the user's call: pass
+    user_instruction as plan_update_stage describes, or the answer is
+    {ok: true, status: "pending_confirmation", request_id} and nothing is
+    written until the user confirms.
     Returns {rel_path, name, stage}, plus "warning" when workspace_path does
     not match any pane's workspace — the plan is on disk but Navide's plan
     view will not find it; re-create it under the warned-about workspace.
@@ -834,23 +841,30 @@ async def plan_create(
         arguments["template"] = template
     if blocks is not None:
         arguments["blocks"] = blocks
-    routed = await _host_agent_plan_call(caller, workspace_path, "plans.create", arguments)
-    if routed is not _NO_HOST_ROUTE:
-        return routed
-    if template or blocks is not None:
-        # The local fallback cannot render figures; never drop them silently.
-        raise FsError(BLOCKS_NEED_PLUGIN_MESSAGE, code="PLUGIN_TOOL_UNAVAILABLE")
-    result = await asyncio.to_thread(
-        _create_plan_sync, workspace_path, name, overview, todos, stage
-    )
-    warning = await asyncio.to_thread(workspace_mismatch_warning, workspace_path)
-    if warning:
-        result["warning"] = warning
-    return result
+
+    async def create() -> Any:
+        routed = await _host_agent_plan_call(caller, workspace_path, "plans.create", arguments)
+        if routed is not _NO_HOST_ROUTE:
+            return routed
+        if template or blocks is not None:
+            # The local fallback cannot render figures; never drop them silently.
+            raise FsError(BLOCKS_NEED_PLUGIN_MESSAGE, code="PLUGIN_TOOL_UNAVAILABLE")
+        result = await asyncio.to_thread(
+            _create_plan_sync, workspace_path, name, overview, todos, stage
+        )
+        warning = await asyncio.to_thread(workspace_mismatch_warning, workspace_path)
+        if warning:
+            result["warning"] = warning
+        return result
+
+    if (stage or "draft").strip() not in ("approved", "in-progress"):
+        return await create()  # "done" records finished work: nothing to approve
+    # Starting a plan already approved is approving it: the user's call.
+    return await _through_gate(caller, workspace_path, str(name), str(name), user_instruction, create)
 
 
 async def plan_update_stage(
-    rel_path: str, stage: str, ctx: Context, workspace_path: str = ""
+    rel_path: str, stage: str, ctx: Context, workspace_path: str = "", user_instruction: str = ""
 ) -> dict[str, Any]:
     """Set a plan's lifecycle stage (island + visible stage pill).
 
@@ -859,20 +873,81 @@ async def plan_update_stage(
     time (ISO-8601, Z suffix). Fails with a conflict error if the file changed
     on disk during the update. Returns {stage, approvedAt}.
 
+    APPROVING IS THE USER'S CALL. Moving a plan from before approval to
+    "approved", "in-progress" or "done" needs user_instruction: the
+    `receipt:` value of the message in which the user said to start or
+    approved the plan (or "local" for what the user typed into your pane).
+    With it the plan is approved at once. Without one the answer is {ok: true,
+    status: "pending_confirmation", request_id}: the user approves or turns it
+    down in Navide (or in the chat), and change_request_status tells you which;
+    until then the stage does not change. Other stages need nothing.
+
     workspace_path defaults to your own pane's workspace; pass it only to
     update another project's plan.
     """
     caller = resolve_caller(ctx)
     workspace_path = await caller_workspace(caller, workspace_path)
-    routed = await _host_agent_plan_call(
-        caller,
-        workspace_path,
-        "plans.update_stage",
-        {"rel_path": rel_path, "stage": stage},
+
+    async def update() -> Any:
+        routed = await _host_agent_plan_call(
+            caller,
+            workspace_path,
+            "plans.update_stage",
+            {"rel_path": rel_path, "stage": stage},
+        )
+        if routed is not _NO_HOST_ROUTE:
+            return routed
+        return await asyncio.to_thread(_update_stage_sync, workspace_path, rel_path, stage)
+
+    # Every MCP caller is an agent here, a host-token one included (a CLI
+    # config without a pane id carries the host token).
+    if stage not in PAST_APPROVAL:
+        return await update()
+    # Read where the change will be made (the Host's Plans backend, else the
+    # local one): its failure is the call's failure, with the Host's code.
+    plan = await _read_plan_via_host(caller, workspace_path, rel_path)
+    if plan is _NO_HOST_ROUTE:
+        plan = await asyncio.to_thread(_read_plan_sync, workspace_path, rel_path)
+    meta = plan.get("meta") or {}
+    current = meta.get("stage")
+    if current in ("approved", "in-progress") or (current == "done" and stage == "done"):
+        # Already approved: moving on needs nothing. A plan at "done" may be a
+        # report that was never approved, so reopening it is approving it.
+        return await update()
+    before = {"stage": meta.get("stage"), "approvedAt": meta.get("approvedAt")}
+    label = str(meta.get("name") or plan.get("rel_path") or rel_path)
+    return await _through_gate(caller, workspace_path, str(plan.get("rel_path") or rel_path), label,
+                               user_instruction, update, before)
+
+
+#: Stages a plan reaches only once the user approved it.
+PAST_APPROVAL = ("approved", "in-progress", "done")
+
+
+async def _through_gate(
+    caller: Caller, workspace_path: str, item_id: str, label: str, user_instruction: str, update: Any,
+    before: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    from agent_team_backend import change_gate
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        try:
+            after = await update()
+        except Exception as err:  # noqa: BLE001 — reported per item
+            return [{"id": items[0]["id"], "ok": False, "error": str(err)}]
+        return [{"id": items[0]["id"], "ok": True, "before": before, "after": after}]
+
+    actor = caller_actor(caller)
+    out = await change_gate.run(
+        actor, "plan.approve", "", [{"id": item_id, "label": label, "workspace": workspace_path}],
+        str(actor.get("workspace") or ""), user_instruction, apply,
     )
-    if routed is not _NO_HOST_ROUTE:
-        return routed
-    return await asyncio.to_thread(_update_stage_sync, workspace_path, rel_path, stage)
+    if out.get("status") == "executed":
+        result = out["results"][0]
+        if not result.get("ok"):
+            raise FsError(str(result.get("error") or "the plan could not be approved"))
+        return result["after"]
+    return out
 
 
 async def plan_update_todo(

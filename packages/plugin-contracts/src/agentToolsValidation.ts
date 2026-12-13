@@ -38,7 +38,7 @@ export function agentToolViewId(method: unknown): string | null {
 /** Prefixes no plugin may derive. `navide_` is reserved on top of the design list (impersonation), and so
  *  are the prefixes the built-in packages derive (`git_`, `plans_`, `miniide_`). */
 export const RESERVED_TOOL_PREFIXES = [
-  'channels_', 'cli_', 'commander_', 'credentials_', 'evolve_', 'git_', 'group_', 'marketplace_', 'mcp_', 'memory_', 'miniide_', 'navide_', 'pipeline_',
+  'change_', 'channels_', 'cli_', 'commander_', 'credentials_', 'evolve_', 'git_', 'group_', 'marketplace_', 'mcp_', 'memory_', 'miniide_', 'navide_', 'pipeline_',
   'plan_', 'plans_', 'plugins_', 'preview_', 'prompt_', 'role_', 'scheduler_', 'settings_', 'share_', 'ship_', 'skills_', 'stage_', 'ui_',
   'window_', 'workspace_',
 ] as const
@@ -54,7 +54,7 @@ export const CORE_TOOL_NAMES = [
   'cli_message_log', 'cli_multi_ask', 'cli_open_agent', 'cli_pending_incoming', 'cli_permission_settings', 'cli_place_pane',
   'cli_read_incoming', 'cli_read_log', 'cli_rebuild_pane', 'cli_reclaim_agent', 'cli_rename_pane', 'cli_rescue_pane', 'cli_rescue_scan', 'cli_send', 'cli_send_and_wait', 'cli_set_cli', 'cli_set_model', 'cli_token_stats',
   'cli_usage', 'cli_wait_idle', 'cli_whoami',
-  'channels_bind', 'channels_bindings', 'channels_bot_add_fill', 'channels_bot_add_open', 'channels_bot_remove_request',
+  'change_request_status', 'channels_bind', 'channels_bindings', 'channels_bot_add_fill', 'channels_bot_add_open', 'channels_bot_remove_request',
   'channels_bot_rename', 'channels_bot_set_enabled', 'channels_chats', 'channels_link_code', 'channels_managed_bot_create',
   'channels_pairing_approve_request', 'channels_pairing_reject', 'channels_pairing_requests', 'channels_request_status', 'channels_set_verbosity',
   'channels_status', 'channels_unbind',

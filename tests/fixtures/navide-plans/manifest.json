@@ -211,6 +211,11 @@
               ],
               "default": null,
               "title": "Blocks"
+            },
+            "user_instruction": {
+              "default": "",
+              "title": "User Instruction",
+              "type": "string"
             }
           },
           "required": [
@@ -241,6 +246,11 @@
             "workspace_path": {
               "default": "",
               "title": "Workspace Path",
+              "type": "string"
+            },
+            "user_instruction": {
+              "default": "",
+              "title": "User Instruction",
               "type": "string"
             }
           },

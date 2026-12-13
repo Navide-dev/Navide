@@ -17,6 +17,18 @@ from agent_team_backend.plugins.builtin.navide_plans import plan_tools
 _SAFE_RECOVERY = "legacy-safe-before-dispatch"
 
 
+def _approved_plan(workspace: Any) -> None:
+    """The plan these mutations act on, already approved: moving it to "done"
+    needs no confirmation (change_gate), so only the routing is under test."""
+    import json
+
+    plans = workspace / ".agent-team" / "plans"
+    plans.mkdir(parents=True, exist_ok=True)
+    meta = {"name": "Example", "stage": "in-progress", "overview": "", "todos": []}
+    (plans / "example.html").write_text(
+        f'<script type="application/json" id="plan-meta">\n{json.dumps(meta)}\n</script>\n', encoding="utf-8")
+
+
 def _host_context() -> Any:
     return SimpleNamespace(
         request_context=SimpleNamespace(
@@ -196,6 +208,7 @@ async def test_host_approved_pre_dispatch_recovery_runs_one_legacy_mutation(
         return {"stage": stage, "approvedAt": None}
 
     monkeypatch.setattr(plan_tools, "_update_stage_sync", legacy_update)
+    _approved_plan(tmp_path)  # read the same way: from the legacy backend after the Host's recovery
 
     result = await plan_tools.plan_update_stage(
         ".agent-team/plans/example.html",
@@ -272,7 +285,11 @@ async def test_a_read_that_times_out_twice_still_fails(monkeypatch: pytest.Monke
 
 @pytest.mark.asyncio
 async def test_a_mutation_is_never_retried_after_a_host_timeout(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
-    calls = _route_sequence(monkeypatch, [_HOST_TIMEOUT, {"ok": True, "result": {"stage": "done"}}])
+    # The first reply answers the read of the plan's current stage (approval
+    # is checked before a move to "done"); the mutation then times out.
+    approved = {"rel_path": ".agent-team/plans/example.html", "meta": {"stage": "in-progress"}, "html": ""}
+    calls = _route_sequence(monkeypatch, [{"ok": True, "result": approved}, _HOST_TIMEOUT,
+                                          {"ok": True, "result": {"stage": "done"}}])
 
     with pytest.raises(FsError) as raised:
         await plan_tools.plan_update_stage(
@@ -280,7 +297,7 @@ async def test_a_mutation_is_never_retried_after_a_host_timeout(monkeypatch: pyt
         )
 
     assert raised.value.code == "host_timeout"
-    assert calls == ["plans.update_stage"]
+    assert calls == ["plans.read", "plans.update_stage"]
 
 
 @pytest.mark.parametrize("caller,registered,expected", [
@@ -348,3 +365,25 @@ async def test_a_name_the_host_would_refuse_falls_back_to_the_pane_id(
         Caller(kind="pane", pane_id="p-1"), "/workspace", "plans.list", {},
     ) == {"ok": True}
     assert seen == ["p-1"]
+
+
+@pytest.mark.asyncio
+async def test_approval_is_checked_against_the_hosts_copy_of_the_plan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any,
+) -> None:
+    """The stage that decides whether a move needs the user is read where the
+    move would be made: the Host's Plans backend, not a local file."""
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    waiting = {"rel_path": ".agent-team/plans/example.html", "meta": {"name": "Example", "stage": "in-review"},
+               "html": ""}
+    calls = _route_sequence(monkeypatch, [{"ok": True, "result": waiting}])
+    try:
+        out = await plan_tools.plan_update_stage(
+            ".agent-team/plans/example.html", "done", _host_context(), workspace_path=str(tmp_path),
+        )
+    finally:
+        change_gate._reset_for_test()
+    assert out["status"] == "pending_confirmation"
+    assert calls == ["plans.read"]

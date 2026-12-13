@@ -786,6 +786,8 @@ async def test_tools_are_registered_without_a_ctx_argument() -> None:
         "to", "text", "wait_for_delivery_s", "pane_id", "reply_to", "kind", "open_target",
         # 0.2.39: a plain terminal pane takes the line without Enter (submit: false).
         "submit",
+        # 0.2.58: relay the user's instruction receipt to the recipient.
+        "on_behalf_of",
     }
     assert not (tools["cli_list_targets"].inputSchema.get("properties") or {})
     assert set((tools["cli_open_agent"].inputSchema.get("properties") or {})) == {

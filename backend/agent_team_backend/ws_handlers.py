@@ -11282,6 +11282,22 @@ def _inject_chunk_applied(session_id: str, inject_id: str, seq: int) -> bool:
     return (session_id, inject_id, seq) in _APPLIED_INJECT_CHUNKS
 
 
+#: (terminal session, inject_id) -> the text of that injection so far, so a
+#: receipt split across chunks is still recognised (user_commands.injected).
+_INJECTION_TEXT: dict[tuple[str, str], str] = {}
+_INJECTION_TEXT_MAX = 256
+_INJECTION_TEXT_CHARS = 65536
+
+
+def _injection_text(session_id: str, inject_id: str, data: str) -> str:
+    key = (session_id, inject_id)
+    text = (_INJECTION_TEXT.pop(key, "") + data)[-_INJECTION_TEXT_CHARS:]
+    _INJECTION_TEXT[key] = text
+    while len(_INJECTION_TEXT) > _INJECTION_TEXT_MAX:
+        del _INJECTION_TEXT[next(iter(_INJECTION_TEXT))]
+    return text
+
+
 def _remember_inject_chunk(session_id: str, inject_id: str, seq: int) -> None:
     _APPLIED_INJECT_CHUNKS[(session_id, inject_id, seq)] = None
     while len(_APPLIED_INJECT_CHUNKS) > _APPLIED_INJECT_MAX:
@@ -11336,12 +11352,32 @@ async def terminal_input(session: "Session", msg_id: str, msg_type: str, payload
     pending = session.terminals.write(session_id, payload["data"])
     if tag is not None:
         _remember_inject_chunk(session_id, *tag)
+    # Words written here that are not a main window's own keyboard (an
+    # injection, a paste, another session's write) are not the user's: no
+    # instruction the pane holds vouches any more. Keys and terminal reports
+    # alone (Enter, Ctrl-U, focus, mouse) put no words in front of the agent.
+    # A main window's tagged injection keeps a receipt it is typing in.
+    if payload["data"] and not (payload.get("human") is True and app.is_main_window(session)):
+        from . import user_commands
+
+        written_to = session.terminals.get(session_id)
+        if written_to is not None and written_to.pane_id and not user_commands.carries_no_words(payload["data"]):
+            if tag is not None and app.is_main_window(session):
+                user_commands.injected(written_to.pane_id, _injection_text(session_id, tag[0], payload["data"]))
+            else:
+                user_commands.forget_local(written_to.pane_id)
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "pending": pending}))
     # A keyboard frame (the renderer flags only those: not mouse/focus reports,
     # not paste or programmatic injection) is a human dev-time heartbeat for
     # the pane behind the PTY. human_input never raises.
     if payload.get("human") is True and payload["data"]:
         term = session.terminals.get(payload["terminal_session_id"])
+        if term is not None and term.pane_id and app.is_main_window(session):
+            # Only a main window's own keyboard: a line the user submits there
+            # is their instruction to this pane (user_commands, "local").
+            from . import user_commands
+
+            user_commands.note_typed(term.pane_id, payload["data"])
         if term is not None:
             workspace_path = str(term.metadata.get("workspace_path") or term.cwd)
             if await run_in_db_thread(app.dev_time_store.human_input, workspace_path, term.pane_id):
@@ -14975,6 +15011,10 @@ async def agent_msg_route(session: "Session", msg_id: str, msg_type: str, payloa
         f"message from {agent_messaging.readable_sender(from_pane_id, from_display)}",
         msg_key,
     )
+    # Another pane's words are going in: "local" no longer vouches (user_commands).
+    from . import user_commands
+
+    user_commands.forget_local(result.pane.pane_id)
     if payload.get("open_target") is True and not result.pane.realized:
         # An MSG block naming one reclaimed pane: open it the way cli_send does,
         # once the window holds the message (it moves to the opened pane).
@@ -15061,6 +15101,14 @@ async def agent_msg_push(
             make_error(msg_id, msg_type, "BAD_REQUEST", "agent_msg.push needs pane_id and text")
         )
         return
+    # Whatever is pushed is not the user typing: what the pane held no longer
+    # vouches, but for a receipt this envelope itself carries (a main window's).
+    from . import app as _app, user_commands
+
+    if _app.is_main_window(session):
+        user_commands.injected(pane_id, text)
+    else:
+        user_commands.forget_local(pane_id)
     push_id = str(payload.get("push_id") or "")
     key = (pane_id, push_id)
     pushed = _PUSHES.get(key) if push_id else None
@@ -15489,6 +15537,13 @@ def _scheduler_id(payload: dict) -> str | None:
     return job_id if isinstance(job_id, str) and job_id.strip() else None
 
 
+async def _scheduler_main_only(session: "Session", msg_id: str, msg_type: str) -> bool:
+    """Changing jobs is the user's, from a main window: no other session may."""
+    from . import change_gate_ws
+
+    return await change_gate_ws._main_only(session, msg_id, msg_type)
+
+
 async def _scheduler_bad_request(session: "Session", msg_id: str, msg_type: str, message: str) -> None:
     await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", message))
 
@@ -15516,6 +15571,9 @@ async def scheduler_settings_set(session: "Session", msg_id: str, msg_type: str,
     """Change any of the run counts: ``settings`` holds the keys that change."""
     from . import scheduler
 
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
+
     try:
         result = await scheduler.get_service().set_settings(payload.get("settings"))
     except scheduler.JobInvalid as err:
@@ -15529,6 +15587,9 @@ async def scheduler_upsert(session: "Session", msg_id: str, msg_type: str, paylo
     """Create (no id) or update (with id) a job; the definition is validated
     by the same function the MCP tool uses."""
     from . import scheduler
+
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
 
     job = payload.get("job")
     if not isinstance(job, dict):
@@ -15550,11 +15611,15 @@ async def scheduler_upsert(session: "Session", msg_id: str, msg_type: str, paylo
 async def scheduler_remove(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import scheduler
 
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
+
     job_id = _scheduler_id(payload)
     if job_id is None:
         await _scheduler_bad_request(session, msg_id, msg_type, "scheduler.remove needs an id")
         return
-    result = await scheduler.get_service().remove(job_id)
+    # Kept a day in the trash, as an agent's delete is: one wrong click undone.
+    result = await scheduler.get_service().remove(job_id, trash=True)
     await session.send_json(make_response(msg_id, msg_type, result))
     if result.get("ok"):
         await scheduler.broadcast_changed(exclude=session)
@@ -15563,6 +15628,9 @@ async def scheduler_remove(session: "Session", msg_id: str, msg_type: str, paylo
 @handler("scheduler.set_enabled")
 async def scheduler_set_enabled(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import scheduler
+
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
 
     job_id = _scheduler_id(payload)
     enabled = payload.get("enabled")
@@ -15583,6 +15651,9 @@ async def scheduler_adopt(session: "Session", msg_id: str, msg_type: str, payloa
     tool: it is how the user takes over a job no agent may change any more."""
     from . import scheduler
 
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
+
     job_id = _scheduler_id(payload)
     if job_id is None:
         await _scheduler_bad_request(session, msg_id, msg_type, "scheduler.adopt needs an id")
@@ -15598,6 +15669,9 @@ async def scheduler_run_now(session: "Session", msg_id: str, msg_type: str, payl
     """Start one run and answer at once; the run's own start and end reach
     every window (this one included) as scheduler.changed."""
     from . import scheduler
+
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
 
     job_id = _scheduler_id(payload)
     if job_id is None:
@@ -15844,6 +15918,14 @@ from . import settings_changes  # noqa: E402
 
 for _name, _settings_handler in settings_changes.HANDLERS.items():
     handler(_name)(_settings_handler)
+
+
+# ── Shared change gate (change_gate.request.*, scheduler.trash.*) ──────────
+# Main windows only: confirming an agent's change, and restoring a deleted job.
+from . import change_gate_ws  # noqa: E402
+
+for _name, _gate_handler in change_gate_ws.HANDLERS.items():
+    handler(_name)(_gate_handler)
 
 
 # ── Commanders (commander.*) ───────────────────────────────────────────────

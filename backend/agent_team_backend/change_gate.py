@@ -1,0 +1,612 @@
+"""One gate for changes an agent makes on the user's behalf.
+
+A change tool calls :func:`run` (or :func:`authorize`, when it applies the
+change itself). The gate decides:
+
+* ``refuse`` — the change touches who or what this machine trusts (pairing,
+  devices, credentials, passwords, keys, App Lock, yolo, sync, bot
+  credentials, Guard allow prefixes). Only the user changes those, in the
+  window; a receipt does not help.
+* ``execute`` — the agent passed ``user_instruction``, a receipt
+  (:mod:`user_commands`) for an instruction the user gave to this very pane,
+  still fresh, and the change stays inside the bounds a single instruction
+  may carry (at most ``DELETE_LIMIT`` deletions per instruction, nothing
+  outside the caller's workspace). The change runs at once.
+* ``request`` — anything else: no receipt, a receipt that does not hold, or a
+  change past the bounds. A confirmation request is filed; the user ticks
+  the items to apply in the window (or on Telegram) and the change runs for
+  those. The agent learns the outcome from ``change_request_status``.
+
+Every change carried out through the gate — executed or confirmed — writes
+one audit row per item (``change_audit``: instruction text, agent, before and
+after), and a summary goes back to where the instruction came from: the
+Telegram chat it was sent in, or a notice in the window.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import logging
+import secrets
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable
+
+from . import user_commands
+
+log = logging.getLogger(__name__)
+
+#: Deletions one instruction may carry before the user is asked anyway.
+DELETE_LIMIT = 20
+REQUEST_TTL_S = 15 * 60
+REQUEST_WAIT_MAX_S = 60
+#: How long executed items wait for more of the same instruction before one
+#: summary goes back (an agent deleting eight jobs makes eight calls).
+SUMMARY_SETTLE_S = 3.0
+AUDIT_KEEP = 5000
+REQUEST_EVENT = "change_gate.request.changed"
+EXECUTED_EVENT = "change_gate.executed"
+FINAL = ("completed", "failed", "rejected", "expired")
+_COMPONENT = "change_audit"
+
+#: Kind prefixes that are the user's alone. A kind is ``<area>.<verb>``;
+#: anything under these areas is refused before a receipt is even read.
+TRUST_KINDS = (
+    "pairing", "device", "credential", "password", "key", "app_lock", "yolo",
+    "sync", "bot_credential", "guard_allow",
+)
+#: Verbs that remove something; they count against DELETE_LIMIT.
+DELETE_VERBS = ("remove", "delete", "purge")
+
+Apply = Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
+
+
+def is_trust_kind(kind: str) -> bool:
+    area = str(kind or "").split(".", 1)[0]
+    return area in TRUST_KINDS
+
+
+def is_delete_kind(kind: str) -> bool:
+    return str(kind or "").rsplit(".", 1)[-1] in DELETE_VERBS
+
+
+# ── audit ───────────────────────────────────────────────────────────────────
+
+
+def _create_schema(cur: Any) -> None:
+    cur.execute(
+        "CREATE TABLE change_audit ("
+        " id TEXT PRIMARY KEY, ts REAL NOT NULL, kind TEXT NOT NULL, target_id TEXT NOT NULL,"
+        " label TEXT NOT NULL, before_json TEXT NOT NULL, after_json TEXT NOT NULL,"
+        " actor_json TEXT NOT NULL, instruction_json TEXT NOT NULL, status TEXT NOT NULL,"
+        " request_id TEXT)"
+    )
+    cur.execute("CREATE INDEX change_audit_ts ON change_audit (ts)")
+
+
+class ChangeAudit:
+    def __init__(self, db: Any) -> None:
+        self._db = db
+        db.migrate(_COMPONENT, 1, _create_schema)
+
+    def add(self, *, kind: str, target_id: str, label: str, before: Any, after: Any,
+            actor: dict[str, Any], instruction: dict[str, Any], status: str,
+            request_id: str | None = None) -> dict[str, Any]:
+        row = {
+            "id": uuid.uuid4().hex[:12], "ts": time.time(), "kind": kind, "target_id": target_id,
+            "label": label, "before": before, "after": after, "actor": dict(actor),
+            "instruction": dict(instruction), "status": status, "request_id": request_id,
+        }
+        with self._db.transaction() as cur:
+            cur.execute(
+                "INSERT INTO change_audit (id, ts, kind, target_id, label, before_json, after_json,"
+                " actor_json, instruction_json, status, request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (row["id"], row["ts"], kind, target_id, label, _dump(before), _dump(after),
+                 _dump(row["actor"]), _dump(row["instruction"]), status, request_id),
+            )
+            cur.execute(
+                "DELETE FROM change_audit WHERE id NOT IN"
+                " (SELECT id FROM change_audit ORDER BY ts DESC LIMIT ?)", (AUDIT_KEEP,),
+            )
+        return row
+
+    def recent(self, limit: int = 50, kind: str = "") -> list[dict[str, Any]]:
+        sql, args = "SELECT * FROM change_audit", ()
+        if kind:
+            sql, args = sql + " WHERE kind = ?", (kind,)
+        with self._db.transaction() as cur:
+            rows = cur.execute(sql + " ORDER BY ts DESC LIMIT ?", (*args, max(1, min(int(limit), 500)))).fetchall()
+        return [
+            {"id": r["id"], "ts": r["ts"], "kind": r["kind"], "target_id": r["target_id"],
+             "label": r["label"], "before": json.loads(r["before_json"]), "after": json.loads(r["after_json"]),
+             "actor": json.loads(r["actor_json"]), "instruction": json.loads(r["instruction_json"]),
+             "status": r["status"], "request_id": r["request_id"]}
+            for r in rows
+        ]
+
+
+def _dump(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
+_audit: ChangeAudit | None = None
+
+
+def audit() -> ChangeAudit:
+    global _audit
+    if _audit is None:
+        from . import app
+
+        _audit = ChangeAudit(app.database)
+    return _audit
+
+
+def _set_audit_for_test(value: ChangeAudit | None) -> None:
+    global _audit
+    _audit = value
+
+
+# ── requests ────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class _Request:
+    request_id: str
+    kind: str
+    summary: str
+    actor: dict[str, Any]
+    workspace: str
+    items: list[dict[str, Any]]
+    instruction: dict[str, Any]
+    why: str
+    apply: Apply | None
+    created_at: float
+    expires_at: float
+    status: str = "pending"
+    result: list[dict[str, Any]] | None = None
+    error: str | None = None
+    #: Single-use tokens for chat buttons: token -> decision ("approve"/"reject").
+    button_tokens: dict[str, str] = field(default_factory=dict)
+    #: The instruction behind it, if any (never shown: its id is usable).
+    receipt: Any = None
+
+    def public(self) -> dict[str, Any]:
+        return {
+            "request_id": self.request_id, "kind": self.kind, "summary": self.summary,
+            "requester": {k: self.actor.get(k, "") for k in ("kind", "pane_id", "pane_name", "workspace")},
+            "workspace": self.workspace, "items": copy.deepcopy(self.items),
+            "instruction": copy.deepcopy(self.instruction), "why": self.why,
+            "status": self.status, "result": copy.deepcopy(self.result), "error": self.error,
+            "created_at": self.created_at, "expires_at": self.expires_at,
+        }
+
+
+class Requests:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._records: dict[str, _Request] = {}
+        #: Requests that just expired, still to be written to the audit.
+        self._lapsed: list[_Request] = []
+
+    def _audit_lapsed(self) -> None:
+        with self._lock:
+            lapsed, self._lapsed = self._lapsed, []
+        for rec in lapsed:
+            _audit_items(rec, "expired")
+
+    def file(self, **fields: Any) -> _Request:
+        now = time.time()
+        rec = _Request(request_id=uuid.uuid4().hex, created_at=now, expires_at=now + REQUEST_TTL_S,
+                       **fields)
+        with self._lock:
+            self._expire(now)
+            self._records[rec.request_id] = rec
+        return rec
+
+    def get(self, request_id: str) -> _Request | None:
+        with self._lock:
+            self._expire(time.time())
+            rec = self._records.get(request_id)
+        self._audit_lapsed()
+        return rec
+
+    def pending(self) -> list[_Request]:
+        with self._lock:
+            self._expire(time.time())
+            out = [r for r in self._records.values() if r.status == "pending"]
+        self._audit_lapsed()
+        return out
+
+    def claim(self, request_id: str) -> _Request | None:
+        """Take a pending request for deciding; None when it is not pending.
+        Claimed under the lock, so two clicks never both apply it."""
+        with self._lock:
+            self._expire(time.time())
+            rec = self._records.get(request_id)
+            if rec is not None and rec.status == "pending":
+                rec.status = "deciding"
+                rec.button_tokens.clear()
+            else:
+                rec = None
+        self._audit_lapsed()
+        return rec
+
+    def _expire(self, now: float) -> None:
+        for rec in self._records.values():
+            if rec.status == "pending" and rec.expires_at <= now:
+                rec.status = "expired"
+                rec.button_tokens.clear()
+                self._lapsed.append(rec)
+        for rid in [i for i, r in self._records.items()
+                    if r.status in FINAL and r.expires_at + REQUEST_TTL_S <= now]:
+            del self._records[rid]
+
+    def _reset_for_test(self) -> None:
+        with self._lock:
+            self._records.clear()
+            self._lapsed.clear()
+
+
+requests = Requests()
+
+#: Deletions already carried out per instruction (root receipt id -> count).
+_deleted: dict[str, int] = {}
+_deleted_lock = threading.Lock()
+
+
+# ── hooks (set by the app; tests replace them) ─────────────────────────────
+
+#: async (request_public) -> None: show a request in every main window.
+announce_request: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+#: async (chat_ref, request_public) -> None: put the request with buttons in a chat.
+post_request_to_chat: Callable[[dict[str, Any], dict[str, Any]], Awaitable[None]] | None = None
+#: async (chat_ref, text, items) -> None: tell the chat an instruction was carried out.
+post_summary_to_chat: Callable[[dict[str, Any], str, list[dict[str, Any]]], Awaitable[None]] | None = None
+#: async (payload) -> None: tell the window an instruction was carried out.
+notify_window: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+
+
+# ── deciding ────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Decision:
+    decision: str  # "execute" | "request" | "refuse"
+    reason: str = ""
+    receipt: user_commands.Receipt | None = None
+    request_id: str = ""
+
+    def answer(self) -> dict[str, Any]:
+        """The MCP answer for a decision that did not execute."""
+        if self.decision == "refuse":
+            return {"ok": False, "code": "CHANGE_REFUSED", "error": self.reason}
+        return {"ok": True, "status": "pending_confirmation", "request_id": self.request_id,
+                "reason": self.reason,
+                "note": "The user confirms or turns this down in Navide; change_request_status "
+                        "(request_id, wait_s) tells you which."}
+
+
+def _instruction(receipt: user_commands.Receipt | None, why: str) -> dict[str, Any]:
+    if receipt is None:
+        return {"source": "agent", "why": why}
+    return {"source": receipt.source, **receipt.public()}
+
+
+def _normalize_ws(path: str) -> str:
+    try:
+        from . import agent_messaging
+
+        return agent_messaging._normalize_workspace(path)
+    except Exception:  # noqa: BLE001
+        return str(path or "").rstrip("/")
+
+
+def _cross_workspace(actor: dict[str, Any], workspace: str, targets: list[dict[str, Any]]) -> bool:
+    """Fails closed: an unknown workspace on either side counts as outside."""
+    own = _normalize_ws(str(actor.get("workspace") or ""))
+    if not own or not workspace:
+        return True
+    spaces = [workspace] + [str(t.get("workspace") or workspace) for t in targets]
+    return any(_normalize_ws(s) != own for s in spaces)
+
+
+async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
+                    workspace: str = "", user_instruction: str = "", *, apply: Apply | None = None,
+                    chat_ref: dict[str, Any] | None = None) -> Decision:
+    """Decide what happens to a change. On "request", the request is filed and
+    announced; ``apply`` runs later for the items the user ticks.
+
+    ``targets`` are ``{id, label, workspace?, before?, after?}``.
+    """
+    if is_trust_kind(kind):
+        why = "this changes what this machine trusts; only the user can change it, in Navide"
+        await _audit_refused(kind, actor, targets, why)
+        return Decision("refuse", why)
+    receipt: user_commands.Receipt | None = None
+    why = "no instruction from the user came with this change"
+    if user_instruction:
+        checked = user_commands.verify(user_instruction, str(actor.get("pane_id") or ""))
+        if isinstance(checked, user_commands.Refusal):
+            why = f"the instruction could not be used: {checked.detail}"
+        else:
+            receipt = checked
+    if receipt is not None:
+        if _cross_workspace(actor, workspace, targets) or (
+            receipt.workspace and _normalize_ws(receipt.workspace) != _normalize_ws(str(actor.get("workspace") or ""))
+        ):
+            why = "the change reaches outside the workspace the instruction was given in"
+        elif is_delete_kind(kind) and not _reserve_deletes(receipt.root_id, len(targets)):
+            why = f"one instruction may delete at most {DELETE_LIMIT} items without a confirmation"
+        else:
+            return Decision("execute", receipt=receipt)
+    rec = requests.file(
+        kind=kind, summary=summary[:500], actor=dict(actor), workspace=workspace,
+        items=[{**_item(t), "checked": True} for t in targets],
+        instruction=_instruction(receipt, why), why=why, apply=apply, receipt=receipt,
+    )
+    rec.button_tokens = {secrets.token_urlsafe(12): "approve", secrets.token_urlsafe(12): "reject"}
+    await _announce(rec)
+    ref = (receipt.chat_ref if receipt is not None else None) or chat_ref
+    if ref and ref.get("channel") and post_request_to_chat is not None:
+        try:
+            await post_request_to_chat(ref, {**rec.public(), "buttons": dict(rec.button_tokens)})
+        except Exception as err:  # noqa: BLE001 — the window still has it
+            log.warning("change_gate: could not post request to chat: %s", err)
+    return Decision("request", reason=why, receipt=receipt, request_id=rec.request_id)
+
+
+def _item(target: dict[str, Any]) -> dict[str, Any]:
+    """One item as a request shows it. ``detail`` is what would change (new
+    values), so the user confirms the change itself and not only its name."""
+    return {"id": str(target.get("id") or ""), "label": str(target.get("label") or target.get("id") or ""),
+            **({"workspace": target["workspace"]} if target.get("workspace") else {}),
+            **({"detail": copy.deepcopy(target["detail"])} if target.get("detail") else {})}
+
+
+def _reserve_deletes(root_id: str, n: int) -> bool:
+    """Take ``n`` deletions off the instruction's allowance, all or nothing.
+    Reserved before the change runs, so concurrent calls cannot both pass;
+    whatever then fails is given back (:func:`_release_deletes`)."""
+    with _deleted_lock:
+        used = _deleted.get(root_id, 0)
+        if used + n > DELETE_LIMIT:
+            return False
+        _deleted[root_id] = used + n
+        return True
+
+
+def _release_deletes(root_id: str, n: int) -> None:
+    if n <= 0:
+        return
+    with _deleted_lock:
+        _deleted[root_id] = max(0, _deleted.get(root_id, 0) - n)
+
+
+async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
+              workspace: str, user_instruction: str, apply: Apply) -> dict[str, Any]:
+    """Authorize, then carry the change out at once or file it for the user.
+
+    ``apply(items)`` performs the change for the given items and answers one
+    result per item: ``{id, ok, before?, after?, error?}``.
+    """
+    decision = await authorize(actor, kind, summary, targets, workspace, user_instruction, apply=apply)
+    if decision.decision != "execute":
+        return decision.answer()
+    results = await _carry_out(kind, actor, [_item(t) for t in targets], apply, decision.receipt, None)
+    return {"ok": all(r.get("ok") for r in results), "status": "executed", "results": results}
+
+
+async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any]], apply: Apply,
+                     receipt: user_commands.Receipt | None, request_id: str | None,
+                     why: str = "") -> list[dict[str, Any]]:
+    reserved = receipt is not None and request_id is None and is_delete_kind(kind)
+    try:
+        results = await apply(items)
+    except BaseException:
+        if reserved:
+            _release_deletes(receipt.root_id, len(items))
+        raise
+    by_id = {r.get("id"): r for r in results}
+    labels = {i["id"]: i["label"] for i in items}
+    instruction = _instruction(receipt, why)
+    done: list[dict[str, Any]] = []
+    from .db_executor import run_in_db_thread
+
+    for item in items:
+        res = by_id.get(item["id"]) or {"id": item["id"], "ok": False, "error": "not applied"}
+        if not res.get("ok"):
+            await run_in_db_thread(lambda item=item, res=res: audit().add(
+                kind=kind, target_id=item["id"], label=labels[item["id"]], before=res.get("before"),
+                after={"error": str(res.get("error") or "")}, actor=actor, instruction=instruction,
+                status="failed", request_id=request_id,
+            ))
+            continue
+        await run_in_db_thread(lambda item=item, res=res: audit().add(
+            kind=kind, target_id=item["id"], label=labels[item["id"]], before=res.get("before"),
+            after=res.get("after"), actor=actor, instruction=instruction,
+            status="confirmed" if request_id else "executed", request_id=request_id,
+        ))
+        done.append({"id": item["id"], "label": labels[item["id"]]})
+    if reserved:
+        _release_deletes(receipt.root_id, len(items) - len(done))
+    if done:
+        _queue_summary(kind, actor, receipt, done)
+    return results
+
+
+# ── summaries ───────────────────────────────────────────────────────────────
+
+_pending_summaries: dict[str, dict[str, Any]] = {}
+
+
+def _queue_summary(kind: str, actor: dict[str, Any], receipt: user_commands.Receipt | None,
+                   done: list[dict[str, Any]]) -> None:
+    key = f"{receipt.root_id if receipt else 'agent'}|{kind}|{actor.get('pane_id', '')}"
+    entry = _pending_summaries.get(key)
+    if entry is None:
+        entry = _pending_summaries[key] = {
+            "kind": kind, "actor": dict(actor), "items": [],
+            "chat_ref": dict(receipt.chat_ref) if receipt else {}, "task": None,
+            "instruction": receipt.text if receipt else "",
+            "source": receipt.source if receipt else "agent",
+        }
+    entry["items"].extend(done)
+    if entry["task"] is not None:
+        entry["task"].cancel()
+    entry["task"] = asyncio.get_running_loop().create_task(_flush_later(key))
+
+
+async def _flush_later(key: str) -> None:
+    try:
+        await asyncio.sleep(SUMMARY_SETTLE_S)
+    except asyncio.CancelledError:
+        return
+    await flush_summary(key)
+
+
+async def flush_summary(key: str) -> None:
+    entry = _pending_summaries.pop(key, None)
+    if entry is None:
+        return
+    payload = {"kind": entry["kind"], "items": entry["items"], "count": len(entry["items"]),
+               "pane_id": entry["actor"].get("pane_id", ""), "pane_name": entry["actor"].get("pane_name", ""),
+               "workspace": entry["actor"].get("workspace", ""),
+               "instruction": entry["instruction"], "source": entry["source"]}
+    try:
+        ref = entry["chat_ref"]
+        if ref.get("channel") and post_summary_to_chat is not None:
+            from .change_gate_text import summary_text
+
+            await post_summary_to_chat(ref, summary_text(payload, ref.get("lang", "")), entry["items"])
+        elif notify_window is not None:
+            await notify_window(payload)
+    except Exception as err:  # noqa: BLE001 — the change is done; only the notice failed
+        log.warning("change_gate: summary failed: %s", err)
+
+
+async def flush_all_summaries() -> None:
+    """Send every summary still settling (tests, shutdown)."""
+    for key in list(_pending_summaries):
+        entry = _pending_summaries.get(key)
+        if entry and entry["task"] is not None:
+            entry["task"].cancel()
+        await flush_summary(key)
+
+
+# ── the user's answer ───────────────────────────────────────────────────────
+
+
+async def decide(request_id: str, approve: bool, selected: list[str] | None = None) -> dict[str, Any]:
+    """The user approves (the ticked items, or all) or turns a request down."""
+    rec = requests.claim(request_id)
+    if rec is None:
+        known = requests.get(request_id)
+        if known is None:
+            return {"ok": False, "error_code": "unknown-request", "error": "no such request"}
+        return {"ok": False, "error_code": "not-pending", "error": f"the request is {known.status}"}
+    from .db_executor import run_in_db_thread
+
+    if not approve:
+        rec.status = "rejected"
+        await run_in_db_thread(_audit_items, rec, "rejected")
+        await _announce(rec)
+        return {"ok": True, "status": "rejected"}
+    chosen = rec.items if selected is None else [i for i in rec.items if i["id"] in set(selected)]
+    for item in rec.items:
+        item["checked"] = item in chosen
+    left_out = [i for i in rec.items if i not in chosen]
+    if left_out:
+        await run_in_db_thread(_audit_items, rec, "rejected", left_out)
+    if not chosen:
+        rec.status = "rejected"
+        await _announce(rec)
+        return {"ok": True, "status": "rejected"}
+    if rec.apply is None:
+        rec.status = "failed"
+        rec.error = "nothing can carry this change out any more"
+        await _announce(rec)
+        return {"ok": False, "error_code": "no-apply", "error": rec.error}
+    try:
+        results = await _carry_out(rec.kind, rec.actor, [dict(i) for i in chosen], rec.apply, rec.receipt,
+                                   rec.request_id, rec.why)
+    except Exception as err:  # noqa: BLE001
+        rec.status, rec.error = "failed", str(err)
+        await run_in_db_thread(_audit_items, rec, "failed", chosen)
+        await _announce(rec)
+        return {"ok": False, "error_code": "apply-failed", "error": str(err)}
+    rec.status, rec.result = "completed", results
+    await _announce(rec)
+    return {"ok": True, "status": "completed", "results": results}
+
+
+async def decide_by_button(token: str, presser_is_owner: bool) -> dict[str, Any]:
+    """A chat button press. The token is spent on first use; a press by anyone
+    but the bound owner does nothing."""
+    if not presser_is_owner:
+        return {"ok": False, "error_code": "not-owner", "error": "only the owner can answer this"}
+    for rec in requests.pending():
+        decision = rec.button_tokens.get(token)
+        if decision is not None:
+            return await decide(rec.request_id, decision == "approve")
+    return {"ok": False, "error_code": "spent", "error": "this button was already used or has expired"}
+
+
+async def wait(request_id: str, wait_s: float) -> dict[str, Any] | None:
+    deadline = time.monotonic() + max(0.0, min(float(wait_s or 0), REQUEST_WAIT_MAX_S))
+    while True:
+        rec = requests.get(request_id)
+        if rec is None or rec.status not in ("pending", "deciding") or time.monotonic() >= deadline:
+            return rec.public() if rec else None
+        await asyncio.sleep(0.25)
+
+
+def _audit_items(rec: _Request, status: str, items: list[dict[str, Any]] | None = None) -> None:
+    """Write what became of a request that changed nothing (rejected, expired,
+    failed): every outcome is on record, not only what was carried out."""
+    try:
+        for item in rec.items if items is None else items:
+            audit().add(kind=rec.kind, target_id=item["id"], label=item.get("label", ""), before=None,
+                        after=None, actor=rec.actor, instruction=rec.instruction, status=status,
+                        request_id=rec.request_id)
+    except Exception as err:  # noqa: BLE001 — the decision stands either way
+        log.warning("change_gate: could not audit %s request %s: %s", status, rec.request_id, err)
+
+
+async def _audit_refused(kind: str, actor: dict[str, Any], targets: list[dict[str, Any]], why: str) -> None:
+    from .db_executor import run_in_db_thread
+
+    def write() -> None:
+        try:
+            for t in targets:
+                item = _item(t)
+                audit().add(kind=kind, target_id=item["id"], label=item["label"], before=None, after=None,
+                            actor=actor, instruction={"source": "agent", "why": why}, status="refused")
+        except Exception as err:  # noqa: BLE001
+            log.warning("change_gate: could not audit a refusal: %s", err)
+
+    await run_in_db_thread(write)
+
+
+async def _announce(rec: _Request) -> None:
+    if announce_request is None:
+        return
+    try:
+        await announce_request(rec.public())
+    except Exception as err:  # noqa: BLE001
+        log.warning("change_gate: announce failed: %s", err)
+
+
+def _reset_for_test() -> None:
+    global announce_request, post_request_to_chat, post_summary_to_chat, notify_window
+    requests._reset_for_test()
+    with _deleted_lock:
+        _deleted.clear()
+    for entry in _pending_summaries.values():
+        if entry.get("task") is not None:
+            entry["task"].cancel()
+    _pending_summaries.clear()
+    announce_request = post_request_to_chat = post_summary_to_chat = notify_window = None
