@@ -959,8 +959,11 @@ approval to `approved`, `in-progress` or `done`, or `plan_create` started at
 `approved` or `in-progress`. These tools take `user_instruction`. Pass the
 `receipt:` value from the message in which the user asked for the change (a
 chat message from the user carries one), or `"local"` for the line the user
-just typed into your own pane. With a usable instruction the change is made
-at once and answers `{ok: true, status: "executed", results}`; Navide records
+just typed into your own pane. A direct message from anyone on the Telegram
+allowlist counts as the user's own instruction, which can be carried out at
+once or approved on a confirmation card; a message in a group does not.
+With a usable instruction the change is made at once and answers
+`{ok: true, status: "executed", results}`; Navide records
 it, and tells the chat (or the window) what was done, once for a burst of
 calls. To pass an instruction on to another pane, send it with
 `cli_send(on_behalf_of=<receipt>)`; the recipient gets its own receipt, at

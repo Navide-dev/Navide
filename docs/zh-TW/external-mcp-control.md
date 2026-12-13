@@ -755,7 +755,8 @@ agent 建的 once job 跑完 30 天後自動刪除。
 `plan_update_stage` 把核准前的計畫改成 `approved`、`in-progress` 或 `done`，或用 `plan_create`
 直接建立 `approved`、`in-progress` 的計畫。這些 Tool 都接受 `user_instruction`：填入使用者要求這項
 變更的那則訊息中的 `receipt:` 值（使用者從聊天傳來的訊息會附上），或填 `"local"`，代表使用者剛在
-你自己分格輸入的那一行。指令可用時，變更會立刻執行，回傳 `{ok: true, status: "executed", results}`；
+你自己分格輸入的那一行。TG 允許名單上任何人的私訊，都算使用者本人的指令，可以直接執行，也可以
+按確認卡；群組裡的訊息不算。指令可用時，變更會立刻執行，回傳 `{ok: true, status: "executed", results}`；
 Navide 會記錄下來，並告訴聊天（或視窗）做了什麼，連續多次呼叫只會合併成一則。要把指令轉交給其他
 分格，用 `cli_send(on_behalf_of=<receipt>)`；對方會拿到自己的 receipt，離使用者最多 3 手，而且不能
 轉到其他 Workspace。
