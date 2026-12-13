@@ -72,6 +72,7 @@ async def test_one_that_keeps_failing_is_dropped_and_the_user_told(env: Env, wal
     env.store.bind("pane-dm", Location("telegram", "default", "7", "", "me"), verbosity="replies")
     b = await _second_bot(env)
     loc = Location("telegram", "bot-b1", "-200", "", "team")
+    env.store.bind("pane-team", loc, verbosity="full")
     _fail_next(b, times=100)
     env.m.mirror.post(loc, "never arrives")
     await _until(lambda: env.store.outbound_count() == 1)
@@ -99,3 +100,58 @@ def test_the_delay_grows_and_is_capped() -> None:
     assert outbound.next_delay(1) == outbound.RETRY_BASE_S
     assert outbound.next_delay(2) == 2 * outbound.RETRY_BASE_S
     assert outbound.next_delay(20) == outbound.RETRY_CAP_S
+
+
+
+# --- sent again only where a new message would go (review A) ----------------------------
+
+
+async def test_a_kept_message_is_not_sent_once_its_place_is_unbound(env: Env, wall: Wall) -> None:
+    _fail_next(env.tg)
+    env.m.mirror.post(GROUP, "for the old binding")
+    await _until(lambda: env.store.outbound_count() == 1)
+    env.store.unbind("pane-1")
+    assert env.store.outbound_count() == 0  # unbinding forgets it
+    wall.t += outbound.RETRY_CAP_S
+    await env.m.outbound.run_due(everything=True)
+    assert "for the old binding" not in env.tg.texts()
+
+
+async def test_a_kept_message_is_dropped_when_the_binding_went_another_way(env: Env, wall: Wall) -> None:
+    _fail_next(env.tg)
+    env.m.mirror.post(GROUP, "for the old binding")
+    await _until(lambda: env.store.outbound_count() == 1)
+    with env.db.transaction() as cur:  # gone without unbind (a pane closed, a crash)
+        cur.execute("DELETE FROM channel_bindings WHERE pane_id = 'pane-1'")
+    await env.m.outbound.run_due(everything=True)
+    assert "for the old binding" not in env.tg.texts() and env.store.outbound_count() == 0
+
+
+async def test_a_kept_direct_message_is_dropped_once_its_sender_is_no_longer_allowed(env: Env, wall: Wall) -> None:
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "7", "me", "direct", False, 1)  # noqa: SLF001
+    env.store.bind("pane-dm", Location("telegram", "default", "7", "", "me"), verbosity="replies")
+    _fail_next(env.tg)
+    await env.m.notify_main_bot("pending_none")
+    assert env.store.outbound_count() == 1
+    env.store.remove_allow("telegram", "7")
+    before = len(env.tg.sent)
+    await env.m.outbound.run_due(everything=True)
+    assert len(env.tg.sent) == before and env.store.outbound_count() == 0
+
+
+async def test_pausing_a_commander_or_removing_a_bot_forgets_what_was_kept(env: Env, wall: Wall) -> None:
+    b = await _second_bot(env)
+    loc = Location("telegram", "bot-b1", "-200", "", "team")
+    env.store.bind("pane-team", loc, verbosity="full")
+    _fail_next(b)
+    env.m.mirror.post(loc, "for the second bot")
+    await _until(lambda: env.store.outbound_count() == 1)
+    env.store.remove_account("telegram", "bot-b1")
+    assert env.store.outbound_count() == 0
+    _fail_next(env.tg)
+    env.m.mirror.post(GROUP, "for a commander's chat")
+    await _until(lambda: env.store.outbound_count() == 1)
+    with env.db.transaction() as cur:
+        cur.execute("UPDATE channel_bindings SET commander_id = 'cmd-1' WHERE pane_id = 'pane-1'")
+    env.store.set_commander_paused("cmd-1", True)
+    assert env.store.outbound_count() == 0

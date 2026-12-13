@@ -196,6 +196,12 @@ def _v12(cur: sqlite3.Cursor) -> None:
     )
 
 
+def _drop_outbound_at(cur: sqlite3.Cursor, loc: Location) -> None:
+    """Forget the messages kept for ``loc`` (channels.outbound): it was unbound or paused."""
+    cur.execute("DELETE FROM channel_outbound WHERE platform = ? AND account = ? AND chat_id = ? AND thread_id = ?",
+                (loc.platform, loc.account, loc.chat_id, loc.thread_id))
+
+
 DEFAULT_ACCOUNT = "default"
 
 # "replies": only answers to turns the chat started (the pre-mirror behaviour).
@@ -410,13 +416,13 @@ class ChannelStore:
         """One bot goes: its row, bindings, polling offset, allowlist and pairing requests."""
         with self._db.transaction() as cur:
             for table in ("channel_accounts", "channel_bindings", "channel_offsets", "channel_allow",
-                          "channel_pairing_requests"):
+                          "channel_pairing_requests", "channel_outbound"):
                 cur.execute(f"DELETE FROM {table} WHERE platform = ? AND account = ?", (platform, account))
 
     def remove_platform(self, platform: str) -> None:
         with self._db.transaction() as cur:
             for table in ("channel_accounts", "channel_pairing_requests", "channel_allow",
-                          "channel_bindings", "channel_offsets", "channel_chats"):
+                          "channel_bindings", "channel_offsets", "channel_chats", "channel_outbound"):
                 cur.execute(f"DELETE FROM {table} WHERE platform = ?", (platform,))
 
     # --- seen chats -----------------------------------------------------------
@@ -568,6 +574,7 @@ class ChannelStore:
                 return None
             cur.execute("DELETE FROM channel_bindings WHERE pane_id = ?", (pane_id,))
             removed = self._binding(r)
+            _drop_outbound_at(cur, removed.location())
         _log_change("removed", removed.location(), pane_id, "")
         return removed
 
@@ -665,8 +672,14 @@ class ChannelStore:
         return True
 
     def set_commander_paused(self, commander_id: str, paused: bool) -> int:
-        return self._exec("UPDATE channel_bindings SET paused = ? WHERE commander_id = ?",
-                          (int(bool(paused)), commander_id))
+        with self._db.transaction() as cur:
+            if paused:  # what was kept for its chats is not sent once it resumes
+                for r in cur.execute("SELECT * FROM channel_bindings WHERE commander_id = ?",
+                                     (commander_id,)).fetchall():
+                    _drop_outbound_at(cur, self._binding(r).location())
+            cur.execute("UPDATE channel_bindings SET paused = ? WHERE commander_id = ?",
+                        (int(bool(paused)), commander_id))
+            return cur.rowcount
 
     # --- offsets (Telegram OffsetStore protocol) --------------------------------
 

@@ -37,6 +37,17 @@ def next_delay(tries: int) -> float:
     return min(RETRY_BASE_S * (2 ** max(0, tries - 1)), RETRY_CAP_S)
 
 
+def _direct_sender(loc: Location) -> str | None:
+    """The person a direct chat is with, where its id says (Telegram: the user's id;
+    DingTalk: "user:<id>"); None where the chat id is not the person's (Discord, Slack
+    and the rest: their direct chats are a channel of their own, checked by binding only)."""
+    if loc.platform == "telegram":
+        return loc.chat_id
+    if loc.platform == "dingtalk" and loc.chat_id.startswith("user:"):
+        return loc.chat_id[len("user:"):]
+    return None
+
+
 class OutboundRetry:
     def __init__(self, manager: "ChannelManager", wall: Callable[[], float] = time.time) -> None:
         self.m = manager
@@ -78,6 +89,10 @@ class OutboundRetry:
         lost: list[dict[str, Any]] = []
         for row in rows:
             loc = Location(row["platform"], row["account"], row["chat_id"], row["thread_id"])
+            if not self._still_wanted(loc):
+                # Unbound, paused or no longer allowed since it was kept: it goes nowhere.
+                await asyncio.to_thread(self.m.store.drop_outbound, row["id"])
+                continue
             box = self.m.mirror._outbox(loc)
             try:
                 if box is None:
@@ -100,6 +115,17 @@ class OutboundRetry:
         if lost:
             await self._tell_lost(lost)
         return sent
+
+    def _still_wanted(self, loc: Location) -> bool:
+        """What a new message there would need now: the place is still bound (and not
+        paused), and a direct chat's sender is still on the bot's allowlist."""
+        key = loc.key()
+        if not any(b.location().key() == key for b in self.m.store.bindings()):
+            return False
+        if self.m._kind_at(loc) != "direct":
+            return True
+        sender = _direct_sender(loc)
+        return sender is None or self.m.gate.is_allowed(loc.platform, sender, loc.account)
 
     async def _tell_lost(self, lost: list[dict[str, Any]]) -> None:
         from .. import error_ledger
