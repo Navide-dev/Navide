@@ -37,6 +37,10 @@
  * - droid: a boxed menu ("Yes, allow" / "Yes, and always allow …" / "No,
  *   cancel") with no numbers, no cursor mark and no character keys: Up once per
  *   row reaches the top, Down the row asked for, Enter; Esc cancels.
+ * - kimi: a numbered approval panel ("▶ 1. Approve once" … "3. Reject",
+ *   "4. Reject with feedback"): the digit, Esc for a refusal; "Approve for this
+ *   session" is a permanent allow. Its question dialog ("→ [1] …") is detected
+ *   but not answered from here.
  *
  * - claude's AskUserQuestion box also takes free text and multi-select answers
  *   (Claude Code 2.1.304's components): its "Other" row ("Type something.")
@@ -116,13 +120,17 @@ const ARROW_ROW_VENDORS = new Set(['cursor'])
 // selected one only in bold). Up once per row always reaches the top, as the
 // menu does not wrap, and Down from there reaches the row asked for.
 const BOXED_ROW_VENDORS = new Set(['droid'])
+// Vendors whose numbered menu takes the digits, with no "Yes"/"No" wording to
+// go by: "allow" is option 1 and a refusing option is answered with Esc, the
+// menu's own refusal (a digit there may open a box for a reason).
+const NUMBERED_MENU_VENDORS = new Set(['kimi'])
 
 const ESC = '\x1b'
 const UP = '\x1b[A'
 const DOWN = '\x1b[B'
 // A box frame ("│ ❯ 1. Yes … │", copilot and qwen) is not part of the row.
-const MENU_LINE = /^\s*(?:│\s*)?(?:[❯›>]\s*)?(\d)\.\s+(.+?)\s*(?:│\s*)?$/
-const CURSOR_LINE = /^\s*(?:│\s*)?[❯›>]/
+const MENU_LINE = /^\s*(?:│\s*)?(?:[❯›>▶]\s*)?(\d)\.\s+(.+?)\s*(?:│\s*)?$/
+const CURSOR_LINE = /^\s*(?:│\s*)?[❯›>▶]/
 const MENU_HEADING_LINES = 3
 // Keep in sync with _MULTI_SELECT_RE and _FREE_TEXT_RE in backend/agent_team_backend/channels/relay.py.
 const CHECKBOX = /^\s*(?:\[[^\]]?\]|[☐☑☒□■◻◼✓✔✗])/
@@ -253,6 +261,25 @@ const DENY_OPTION = /^(?:no|skip|abort|reject|deny|decline|cancel)\b/i
 function hintKey(option: string): string | null {
   const key = HINT.exec(option)?.[1].split(/\s+or\s+/)[0].trim().toLowerCase() ?? ''
   return HINT_KEYS[key] ?? (/^[a-z]$/.test(key) ? key : null)
+}
+
+/** A NUMBERED_MENU_VENDORS menu: the option's digit, or Esc for a refusal. */
+function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): AnswerKeys {
+  if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
+    return { ok: false, error: `unsupported for ${agentKey}` }
+  }
+  const options = parseMenuOptions(screen)
+  if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  if (answer.kind === 'permission' && answer.choice === 'deny') return { ok: true, keys: ESC }
+  const n = answer.kind === 'permission' ? 0 : answer.option - 1
+  if (!Number.isInteger(n) || n < 0 || n >= options.length || n > 8) {
+    return { ok: false, error: `option ${n + 1} is not on the menu (1–${options.length})` }
+  }
+  if (DENY_OPTION.test(options[n])) return { ok: true, keys: ESC }
+  if (allowsPermanently(agentKey, options, n)) {
+    return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
+  }
+  return { ok: true, keys: String(n + 1) }
 }
 
 /** A BOXED_ROW_VENDORS menu: Up to the top row, Down to the one asked for,
@@ -887,6 +914,7 @@ export function resolveAnswerKeys(input: {
   }
   if (HINTED_MENU_VENDORS.has(agentKey)) return hintedMenuKeys(agentKey, input.screen, answer)
   if (BOXED_ROW_VENDORS.has(agentKey)) return topDownKeys(agentKey, input.screen, answer)
+  if (NUMBERED_MENU_VENDORS.has(agentKey)) return numberedMenuKeys(agentKey, input.screen, answer)
   if (!MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     if (!TEXT_MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }

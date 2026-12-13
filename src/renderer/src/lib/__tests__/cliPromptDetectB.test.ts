@@ -150,3 +150,42 @@ describe('droid — approval box (droid 0.204.0, from its binary)', () => {
     expect(reclaimBlockedBy(quietPane('droid', box), THRESHOLD, NOW)).toBe('not-idle')
   })
 })
+
+describe('kimi — approval panel and question (kimi 0.39.0, from its binary)', () => {
+  const approval = fixture('kimi-0.39.0-approval.composed.txt')
+  const question = fixture('kimi-0.39.0-question.composed.txt')
+
+  it('detects the approval panel and the agent asking a question', () => {
+    expect(matchAwaitingInput('kimi', approval)).toBe(true)
+    expect(matchAwaitingInput('kimi', question)).toBe(true)
+  })
+
+  it('does not take the conversation without the panel for a prompt', () => {
+    expect(matchAwaitingInput('kimi', approval.slice(0, approval.indexOf('  ▶ 1.')))).toBe(false)
+    expect(matchAwaitingInput('kimi', '1. Approve once, then confirm.')).toBe(false)
+  })
+
+  it('reads the numbered menu', () => {
+    expect(parseMenuOptions(approval)).toEqual([
+      'Approve once',
+      'Approve for this session',
+      'Reject',
+      'Reject with feedback',
+    ])
+  })
+
+  it('answers from a chat with the option digits', () => {
+    expect(keys('kimi', approval, allow)).toEqual({ ok: true, keys: '1' })
+    expect(keys('kimi', approval, option(3))).toEqual({ ok: true, keys: '3' })
+    expect(keys('kimi', approval, deny)).toEqual({ ok: true, keys: '\x1b' })
+  })
+
+  it('never approves for the session from here', () => {
+    expect(keys('kimi', approval, option(2))).toMatchObject({ ok: false })
+  })
+
+  it('keeps a pane waiting on either from being reclaimed', () => {
+    expect(reclaimBlockedBy(quietPane('kimi', approval), THRESHOLD, NOW)).toBe('not-idle')
+    expect(reclaimBlockedBy(quietPane('kimi', question), THRESHOLD, NOW)).toBe('not-idle')
+  })
+})

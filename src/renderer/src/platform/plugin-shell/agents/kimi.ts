@@ -22,6 +22,32 @@ export const SPEC = {
   turnEndInferredFromSilence: true,
   needsSessionMarker: true,
   bracketedPaste: true,
+  // The two waits Kimi Code draws (kimi 0.39.0, read from the binary's
+  // approval-panel.ts and question-dialog.ts — not yet seen on a signed-in
+  // screen). Tool approval:
+  //   ▶ Run this command?        (Write this file? / Apply these edits? / Approve <tool>?)
+  //     $ echo navide-probe > navide-probe.txt
+  //     ▶ 1. Approve once
+  //       2. Approve for this session
+  //       3. Reject
+  //       4. Reject with feedback
+  //     ↑/↓ select · 1/2/3/4 choose · ↵ confirm
+  // and the agent's own question (AskUserQuestion), "→ [1] label" rows over
+  //   ↑↓ select  1-N / ↵ choose  ←/→/tab switch  esc cancel
+  // Each is anchored on its help line, which only the live panel draws.
+  awaitingInput: {
+    pattern: /\b1\. Approve once\b.{0,600}?↑\/↓ select · [\d/]+ choose · ↵ confirm|↑↓ select 1-\d+ \/ ↵ choose ←\/→\/tab switch esc cancel/,
+  },
+  // "Approve for this session" keeps approving for the rest of the session;
+  // the others allow this one or refuse.
+  optionScopes: (options) =>
+    options.map((o) =>
+      /^Approve for this session\b/.test(o)
+        ? 'permanent'
+        : /^(?:Approve once|Reject(?: with feedback)?)$/.test(o)
+          ? 'once'
+          : null,
+    ),
   supportsRebuild: true,
   hint: 'generalist',
   // Quota failover: kimi.py reports weekly always and a "Rate limit (5h)"
