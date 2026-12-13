@@ -447,14 +447,10 @@ function parseArrowMenu(screen: string): { options: string[]; cursor: number } {
   return options.length >= 2 && options.length <= 9 ? { options, cursor: at - start } : none
 }
 
-/** Whether option `n` (0-based) lets later prompts through too: the vendor's
- *  own reading of its menu where it has one, the wording otherwise. */
+/** Whether option `n` (0-based) lets later prompts through too: the CLI's
+ *  own marking or its wording, whichever says so (optionScopesFor). */
 function allowsPermanently(agentKey: string, options: readonly string[], n: number): boolean {
-  const scopes = AGENT_SPECS.find((s) => s.agentKey === agentKey)?.optionScopes?.(options)
-  const scope = scopes && scopes.length === options.length ? scopes[n] : null
-  // A CLI can mark a row permanent that its wording does not show, never the
-  // other way: a row reading as permanent stays so whatever it is marked.
-  return scope === 'permanent' || isPermanentAllow(options[n])
+  return permanentRow(optionScopesFor(agentKey, options)[n], options[n])
 }
 
 const HINT = /\(([^()]+)\)\s*$/
