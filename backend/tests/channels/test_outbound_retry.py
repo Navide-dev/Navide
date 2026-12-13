@@ -188,12 +188,40 @@ async def test_an_urgent_notice_is_given_up_after_an_hour_and_never_sent_late(en
     assert len(env.tg.sent) == before  # not sent late (and the main bot's own loss goes to the ledger)
 
 
-async def test_the_mcp_endpoint_notice_is_not_kept_for_its_restart_button(env: Env, wall: Wall) -> None:
-    # It carries Restart tools, and a message with buttons is never kept.
+async def test_the_mcp_endpoint_notice_is_kept_without_its_button(env: Env, wall: Wall) -> None:
+    # Only worth reading soon, so a failed one is sent again within the hour: as text that
+    # does not point at a button, never with its Restart tools button.
+    from agent_team_backend.channels import quick_menu
+
     _main_dm(env)
     _fail_next(env.tg)
     await env.m.notify_mcp_endpoint_down()
-    assert env.store.outbound_count() == 0
+    assert env.store.outbound_count() == 1
+    wall.t += 600
+    assert await env.m.outbound.run_due(everything=True) == 1
+    loc, text = env.tg.sent[-1]
+    assert text == quick_menu.text("zh-TW", "mcp_endpoint_down_late")
+    assert "按下方" not in text and not env.tg.buttons.get(text)
+
+
+async def test_the_mcp_endpoint_notice_kept_without_its_button_is_given_up_after_an_hour(
+    env: Env, wall: Wall,
+) -> None:
+    _main_dm(env)
+    _fail_next(env.tg)
+    await env.m.notify_mcp_endpoint_down()
+    before = len(env.tg.sent)
+    wall.t += 3600 + 1  # an hour (outbound.URGENT_FOR_S), written out
+    await env.m.outbound.run_due(everything=True)
+    assert env.store.outbound_count() == 0 and len(env.tg.sent) == before
+
+
+def test_every_language_says_the_late_mcp_notice_without_a_button() -> None:
+    from agent_team_backend.channels import quick_menu
+
+    for lang, strings in quick_menu.STRINGS.items():
+        late, now = strings.get("mcp_endpoint_down_late"), strings["mcp_endpoint_down"]
+        assert late and late != now, lang
 
 
 async def test_a_lapsed_sign_in_notice_is_given_up_after_an_hour_too(env: Env, wall: Wall) -> None:

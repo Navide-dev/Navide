@@ -5767,7 +5767,7 @@ class ChannelManager:
         lang = await self._lang()
         await self._send_notice(self._main_bot_chats(), quick_menu.text(lang, "mcp_endpoint_down"),
                                 [notice_actions.restart_tools_button(lang)], "an MCP endpoint notice",
-                                keep=outbound.URGENT_FOR_S)
+                                keep=outbound.URGENT_FOR_S, kept_text=quick_menu.text(lang, "mcp_endpoint_down_late"))
 
     async def notify_app_unresponsive(self, minutes: int) -> None:
         """The main bot's direct chat, in the user's language: the app's main
@@ -5998,9 +5998,11 @@ class ChannelManager:
         return await self._send_notice(chats, text, buttons, "a pane notice")
 
     async def _send_notice(self, chats: list[Binding], text: str, buttons: list[tuple[str, str]] | None,
-                           what: str, *, keep: float = outbound.RETRY_FOR_S) -> int:
+                           what: str, *, keep: float = outbound.RETRY_FOR_S, kept_text: str = "") -> int:
         """Send one notice (masked) to each of ``chats``, with ``buttons`` when given; one
         without buttons that does not go out is sent again for ``keep`` seconds (mirror.send).
+        One with buttons is never sent again as itself: given ``kept_text`` (its words without
+        pointing at a button), that is sent again instead, without the buttons.
         Returns how many it reached."""
         text = redact.redact_text(text)
         sent = 0
@@ -6013,6 +6015,9 @@ class ChannelManager:
                 sent += 1
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: %s to %s failed: %s", what, b.platform, exc)
+                if buttons and kept_text and keep > 0:
+                    loc = b.location()
+                    self.outbound.keep(loc, redact.redact_text(self._for_chat(loc, kept_text)), keep_for=keep)
         return sent
 
     async def notify_routing_fallback(self, pane: str, pane_id: str, workspace_path: str, parent_pane_id: str,
