@@ -2950,7 +2950,14 @@ async def test_only_an_allowed_senders_direct_message_counts_as_the_user(env: En
     assert env.m.counts_as_user(msg())
     assert not env.m.counts_as_user(msg(direct=False))
     assert not env.m.counts_as_user(msg(sender="99"))
-    assert not env.m.counts_as_user(msg(platform="discord"))
+    assert not env.m.counts_as_user(msg(platform="discord"))  # not on the Discord bot's list
+    env.store.add_allow("discord", "7", "alice", 1)
+    env.store.add_allow("slack", "7", "alice", 1)
+    env.store.add_allow("matrix", "7", "alice", 1)
+    assert env.m.counts_as_user(msg(platform="discord"))
+    assert env.m.counts_as_user(msg(platform="slack"))
+    assert not env.m.counts_as_user(msg(platform="discord", direct=False))
+    assert not env.m.counts_as_user(msg(platform="matrix"))  # no buttons to press there
     await env.inbound("hello from the group")
     assert env.fake.user_chats[-1] is None
 
@@ -2984,6 +2991,46 @@ async def test_a_change_card_is_answered_once_and_only_by_the_user(env: Env) -> 
         await env.inbound("", callback=approve, direct=True, chat="7", thread="")
         await env.inbound("", callback=reject, direct=True, chat="7", thread="")
         assert applied == ["j1"] and env.tg.sent[-1][1] == "這個按鈕已經用過或已過期。"
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_change_card_on_discord_is_answered_by_the_users_dm_and_explains_otherwise(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    assert (await env.m.configure("discord", {}, {"token": "tok-" + "D"}))["ok"]
+    d = env.adapters["discord"]
+    env.store.add_allow("discord", "7", "alice", 1)
+    applied: list[str] = []
+
+    async def apply(items):
+        applied.extend(i["id"] for i in items)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    ref = {"channel": "discord", "account": "default", "chat_id": "900", "lang": "zh-TW"}
+    change_gate.post_request_to_chat = env.m.post_change_request
+    try:
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.remove", "", [{"id": "j1", "label": "nightly"}], "/w",
+                                    apply=apply, chat_ref=ref)
+        await change_gate.cards_sent()
+        card = d.sent[-1][1]
+        (_, approve), _ = d.buttons[card]
+        # Someone not on the list, in a direct message: told why, nothing applied.
+        await env.inbound("", callback=approve, direct=True, chat="901", thread="", sender="99",
+                          platform="discord")
+        assert applied == [] and "允許名單" in d.sent[-1][1]
+        # Someone not on the list, in a group: told why too.
+        await env.inbound("", callback=approve, direct=False, chat="-5", thread="", sender="98",
+                          platform="discord")
+        assert applied == [] and "允許名單" in d.sent[-1][1]
+        # The user, in a group: told to press it in a direct message.
+        await env.inbound("", callback=approve, direct=False, chat="-5", thread="", platform="discord")
+        assert applied == [] and "私訊" in d.sent[-1][1]
+        # The user, in a direct message: done.
+        await env.inbound("", callback=approve, direct=True, chat="900", thread="", platform="discord")
+        assert applied == ["j1"] and d.sent[-1][1] == "已執行。"
     finally:
         change_gate._reset_for_test()
 

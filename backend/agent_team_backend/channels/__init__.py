@@ -68,7 +68,8 @@ def default_seams() -> Seams:
             from .. import user_commands
 
             chat_ref = {k: v for k, v in user_chat.items() if k != "text"}
-            receipt = user_commands.issue(target.pane_id, "telegram", str(user_chat.get("text") or text), chat_ref)
+            receipt = user_commands.issue(target.pane_id, str(user_chat.get("channel") or "telegram"),
+                                          str(user_chat.get("text") or text), chat_ref)
         # _dispatch_delivery marks the pane for Guard, linked to the msg_key it mints.
         try:
             msg_key = await mcp._dispatch_delivery(

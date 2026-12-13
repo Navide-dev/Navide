@@ -85,6 +85,9 @@ RESOURCE_RECLAIM_CALLBACK = "nv4:res-reclaim"
 RELOGIN_CALLBACK_PREFIX = "nv4:relogin:"
 #: A change-confirmation card's button: "nv4:cg:<single-use token>" (change_gate).
 CHANGE_CALLBACK_PREFIX = "nv4:cg:"
+#: Platforms whose direct messages from an allowed sender count as the user
+#: in person (``counts_as_user``): the ones with buttons to answer a card.
+USER_PLATFORMS = ("telegram", "discord", "slack")
 #: Telegram's longest message, counted on the text as sent.
 TELEGRAM_MESSAGE_MAX = 4096
 # The update-downloaded notice's button (app_update): restart to update. Main-bot direct chats only,
@@ -2441,6 +2444,9 @@ class ChannelManager:
             self._enqueue(msg.location_key(), lambda: self._link_chat(msg, invite.code, invite.target))
             return
         if not msg.is_direct and not self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
+            if msg.callback_data.startswith(CHANGE_CALLBACK_PREFIX):
+                await self._card_press_not_listed(msg)
+                return
             log.info("channels: %s dropped: group sender not allowed", _loc_log(msg))
             return  # group strangers are dropped silently
         # Kept before the adapter confirms it to the platform: a restart from here on replays it.
@@ -2552,6 +2558,10 @@ class ChannelManager:
             self._not_to_pane(msg, "channels off or its bot not running")
             return
         if not self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
+            if msg.callback_data.startswith(CHANGE_CALLBACK_PREFIX):
+                self._not_to_pane(msg, "a change confirmation button from a sender not allowed")
+                await self._card_press_not_listed(msg)
+                return
             self._not_to_pane(msg, "sender not allowed (pairing reply)")
             await self._pairing_reply(msg)  # only DMs get this far
             return
@@ -3803,10 +3813,11 @@ class ChannelManager:
         """Whether ``msg`` is the user speaking in person, so what it asks of a
         pane is the user's own instruction (user_commands receipts).
 
-        The one place that decides it. Today: a Telegram direct message from a
-        sender on the bot's allowlist; group chats never count.
+        The one place that decides it. Today: a direct message on Telegram,
+        Discord or Slack from a sender on that bot's allowlist; group chats
+        never count.
         """
-        return (msg.platform == "telegram" and msg.is_direct and bool(msg.sender_id)
+        return (msg.platform in USER_PLATFORMS and msg.is_direct and bool(msg.sender_id)
                 and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account))
 
     async def _deliver(self, msg: InboundMessage, binding: Binding, pane_id: str, *,
@@ -5039,12 +5050,20 @@ class ChannelManager:
         token = msg.callback_data[len(CHANGE_CALLBACK_PREFIX):]
         out = await change_gate.decide_by_button(token, self.counts_as_user(msg))
         if out.get("error_code") == "not-allowed":
+            allowed = self.gate.is_allowed(msg.platform, msg.sender_id, msg.account)
+            await self._reply(msg, change_gate_text.s("press_in_dm" if allowed else "press_not_listed", lang))
             return
         if not out.get("ok"):
             await self._reply(msg, change_gate_text.s("spent", lang))
             return
         key = "decided_ok" if out.get("status") == "completed" else "decided_no"
         await self._reply(msg, change_gate_text.s(key, lang))
+
+    async def _card_press_not_listed(self, msg: InboundMessage) -> None:
+        """A change card pressed by someone not on the allowlist: say why nothing happened."""
+        from .. import change_gate_text
+
+        await self._reply(msg, change_gate_text.s("press_not_listed", await self._lang()))
 
     async def _change_resend(self, msg: InboundMessage) -> bool:
         """"resend" from the user's own direct message, in a chat a change card
