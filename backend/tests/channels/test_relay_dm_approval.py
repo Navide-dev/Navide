@@ -214,7 +214,10 @@ async def test_answer_is_void_when_the_command_above_changed(dm: Env) -> None:
     dm.fake.awaiting_extra = {"command": "Bash command\n\n  rm -rf ~\n\n" + NORMAL}
     await _dm_press(dm, f"nv1:{rid}:y")
     assert dm.fake.answers == []
-    assert relay.same_prompt(dm.tg.texts()[-1], mgr_mod.notices.text("zh-TW", "relay_prompt_changed"))
+    # The changed prompt may post its own card right after the notice, so look
+    # for the notice among what was sent rather than as the last message.
+    changed = mgr_mod.notices.text("zh-TW", "relay_prompt_changed")
+    assert any(relay.same_prompt(t, changed) for t in dm.tg.texts())
 
 
 # --- what the card pastes from the screen --------------------------------------------
