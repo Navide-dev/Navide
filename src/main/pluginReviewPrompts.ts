@@ -104,7 +104,7 @@ const STRINGS: HostStringTable<Strings> = {
     warnedSummary: (count) => count === 1
       ? '1 line may hold a secret and is not shown here.'
       : `${count} lines may hold a secret and are not shown here.`,
-    warnedLine: (line, category) => `Line ${line} may hold a secret (${category}), so it isn't shown here; Allow publishes it as it is.`,
+    warnedLine: (line, category) => `Line ${line}: possible ${category}`,
   },
   'zh-TW': {
     publishTitle: '發佈到 Navide Cloud',
@@ -132,7 +132,7 @@ const STRINGS: HostStringTable<Strings> = {
     flaggedLines: '標出的幾行：',
     contentToPublish: '要發佈的內容：',
     warnedSummary: (count) => `有 ${count} 行可能含機密，沒有顯示在這裡。`,
-    warnedLine: (line, category) => `第 ${line} 行可能含機密（${category}），這裡不顯示原文；按「允許」會照原樣發佈這一行。`,
+    warnedLine: (line, category) => `第 ${line} 行：疑似 ${category}`,
   },
   'ja-JP': {
     publishTitle: 'Navide Cloud に公開',
@@ -160,7 +160,7 @@ const STRINGS: HostStringTable<Strings> = {
     flaggedLines: '示された行：',
     contentToPublish: '公開される内容：',
     warnedSummary: (count) => `機密を含む可能性がある ${count} 行は、ここには表示していません。`,
-    warnedLine: (line, category) => `${line} 行目は機密を含む可能性があるため（${category}）、ここには表示しません。「許可」するとこの行はそのまま公開されます。`,
+    warnedLine: (line, category) => `${line} 行目：${category} の疑い`,
   },
 }
 

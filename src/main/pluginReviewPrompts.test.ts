@@ -74,7 +74,7 @@ describe('sharePublishCardLines (T4)', () => {
 
   it('carries what is published and each flagged line; neither a masked nor a warned line\'s text shows', () => {
     const lines = sharePublishCardLines('en-US', prompt, source)
-    const warnedLine = 'Line 3 may hold a secret (maybe), so it isn\'t shown here; Allow publishes it as it is.'
+    const warnedLine = 'Line 3: possible maybe'
     expect(lines[0]).toBe('1 line may hold a secret and is not shown here.')
     expect(lines).toContain(warnedLine)
     expect(lines).toContain('L2 (api-key): [redacted]')
@@ -84,7 +84,7 @@ describe('sharePublishCardLines (T4)', () => {
     expect(body).toEqual(['first', '[redacted]', warnedLine, 'last'])
     expect(lines.join('\n')).not.toContain('Open document first')
     expect(sharePublishCardLines('zh-TW', prompt, source)).toContain(
-      '第 3 行可能含機密（maybe），這裡不顯示原文；按「允許」會照原樣發佈這一行。',
+      '第 3 行：疑似 maybe',
     )
   })
 
@@ -96,6 +96,10 @@ describe('sharePublishCardLines (T4)', () => {
     }, `intro\napi = ${fake}\nend`)
     expect(lines.join('\n')).not.toContain(fake)
     expect(lines[0]).toBe('有 1 行可能含機密，沒有顯示在這裡。')
+    expect(lines).toContain('第 2 行：疑似 high-entropy')
+    expect(sharePublishCardLines('ja-JP', {
+      ...prompt, findings: [{ line: 2, category: 'high-entropy', action: 'warned' }],
+    }, `intro\napi = ${fake}\nend`)).toContain('2 行目：high-entropy の疑い')
   })
 
   it('says what the dialog said when the document cannot be read', () => {
