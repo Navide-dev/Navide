@@ -92,11 +92,10 @@ export type PaneAnswer =
   | { kind: 'question'; option: number; text?: string }
   | { kind: 'multi'; options: number[]; text?: string }
 
-/** What a step needs on screen before it goes in, besides the same menu:
- *  `boldRow`, the boxed menu row drawn bold (droid's cursor). */
-export interface StepCheck {
-  boldRow: number
-}
+/** What a step needs on screen before it goes in: `boldRow`, the boxed menu
+ *  row drawn bold (droid's cursor), besides the same menu; or `screen`, the
+ *  screen a row opened (matched with whitespace collapsed), in its place. */
+export type StepCheck = { boldRow: number } | { screen: RegExp }
 
 export type AnswerKeys =
   /** `selected`: for opencode/kilo's choice row, the highlighted choice
@@ -490,8 +489,19 @@ function arrowMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): An
   return steps([...moves(cursor, n), '\r'])
 }
 
+// NUMBERED_MENU_VENDORS rows whose digit opens a screen of their own that
+// Enter then confirms, with no text typed (read from each CLI's source): kimi
+// 0.39.0's "Reject with feedback" opens a feedback line (Enter rejects);
+// mcode 0.4.12's "Deny and guide MCode" opens "× Deny action" (Enter denies).
+// Enter goes in only once that screen is up.
+const FOLLOW_UP_ROWS: { vendor: string; row: RegExp; screen: RegExp }[] = [
+  { vendor: 'kimi', row: /^Reject with feedback$/, screen: /▶ \d\. Reject with feedback\b.{0,400}?Type feedback · ↵ submit/ },
+  { vendor: 'mcode', row: /^Deny and guide MCode$/, screen: /× Deny action\b.{0,1200}?Enter deny · Esc go back/ },
+]
+
 /** A NUMBERED_MENU_VENDORS menu: a question's option is its digit, whatever
- *  it says; a permission refusal is Esc, the menu's own refusal. */
+ *  it says (and Enter once the screen a FOLLOW_UP_ROWS row opens is up); a
+ *  permission refusal is Esc, the menu's own refusal. */
 function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): AnswerKeys {
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     return { ok: false, error: `unsupported for ${agentKey}` }
@@ -509,6 +519,8 @@ function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer):
   if (allowsPermanently(agentKey, options, n)) {
     return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
   }
+  const follow = FOLLOW_UP_ROWS.find((f) => f.vendor === agentKey && f.row.test(options[n]))
+  if (follow) return { ...steps([String(n + 1), '\r']), checks: [null, { screen: follow.screen }] }
   return { ok: true, keys: String(n + 1) }
 }
 
@@ -722,6 +734,9 @@ export function stillOnMenu(before: string, displayStatus: string | undefined, s
   )
 }
 
+// How many more step gaps a `screen` check waits for that screen to come up.
+const SCREEN_CHECK_TRIES = 25
+
 /** Writes an answer's steps in order, `gapMs` apart. Every step after the first
  *  (each typed text and each Enter included) goes in only while `stillOnMenu`
  *  holds for the screen `read` returns then; otherwise it stops with
@@ -751,10 +766,20 @@ export async function writeAnswerSteps<R extends { ok: boolean }>(opts: {
     if (!resp.ok) break
     await new Promise((resolve) => setTimeout(resolve, opts.gapMs))
     const { displayStatus, screen } = opts.read()
-    if (!stillOn(opts.menu, displayStatus, screen)) return 'prompt-changed'
     if (opts.checkStep && !opts.checkStep(i + 1)) return 'prompt-changed'
     const check = opts.checks?.[i + 1]
-    if (check && opts.readBoldRow?.() !== check.boldRow) return 'prompt-changed'
+    if (check && 'screen' in check) {
+      // The screen a row opens may take a few redraws to come up.
+      let seen = check.screen.test(screen.replace(/\s+/g, ' '))
+      for (let t = 0; !seen && t < SCREEN_CHECK_TRIES; t++) {
+        await new Promise((resolve) => setTimeout(resolve, opts.gapMs))
+        seen = check.screen.test(opts.read().screen.replace(/\s+/g, ' '))
+      }
+      if (!seen) return 'prompt-changed'
+    } else {
+      if (!stillOn(opts.menu, displayStatus, screen)) return 'prompt-changed'
+      if (check && opts.readBoldRow?.() !== check.boldRow) return 'prompt-changed'
+    }
     resp = await opts.write(data)
   }
   return resp

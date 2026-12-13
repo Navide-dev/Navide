@@ -307,6 +307,55 @@ describe('kimi — question dialog answered from a chat (kimi 0.39.0, from its b
   })
 })
 
+// A digit confirms its row at once in kimi's approval panel and question
+// dialog and in mcode's approval and Ask boxes (each CLI's source), except the
+// rows that open a screen of their own: kimi's "Reject with feedback" and
+// mcode's "Deny and guide MCode" take Enter there, pressed only once that
+// screen is up (composed from the source; neither CLI ran on a real pane).
+describe('rows that open a screen of their own take Enter once it is up', () => {
+  const approval = fixture('kimi-0.39.0-approval.composed.txt')
+  const feedback = approval
+    .replace('  ▶ 1. Approve once', '    1. Approve once')
+    .replace('    4. Reject with feedback', '  ▶ 4. Reject with feedback  █')
+    .replace('  ↑/↓ select · 1/2/3/4 choose · ↵ confirm', '  Type feedback · ↵ submit.')
+  const box = fixture('mcode-0.4.12-approval.composed.txt')
+  const denyScreen = `${box.slice(0, box.indexOf('╭'))}╭─ × Deny action ─────────────────────────────── Bash ─╮
+│ Add guidance for MCode, or leave this blank.          │
+│ █                                                     │
+├───────────────────────────────────────────────────────┤
+│ Enter deny · Esc go back                              │
+╰───────────────────────────────────────────────────────╯
+`
+  const run = (menu: string, keysOut: ReturnType<typeof keys>, now: string) =>
+    keysOut.ok
+      ? writeAnswerSteps({
+          steps: keysOut.steps ?? [keysOut.keys],
+          checks: keysOut.checks,
+          menu,
+          read: () => ({ displayStatus: 'awaiting', screen: now }),
+          write: async () => ({ ok: true }),
+          gapMs: 0,
+        })
+      : Promise.resolve('refused')
+
+  it('presses the digit, then Enter on the screen it opened', () => {
+    expect(keys('kimi', approval, option(4))).toMatchObject({ ok: true, keys: '4\r', steps: ['4', '\r'] })
+    expect(keys('mcode', box, option(3))).toMatchObject({ ok: true, keys: '3\r', steps: ['3', '\r'] })
+  })
+
+  it('presses Enter only once that screen is up', async () => {
+    expect(await run(approval, keys('kimi', approval, option(4)), feedback)).toEqual({ ok: true })
+    expect(await run(approval, keys('kimi', approval, option(4)), approval)).toBe('prompt-changed')
+    expect(await run(box, keys('mcode', box, option(3)), denyScreen)).toEqual({ ok: true })
+    expect(await run(box, keys('mcode', box, option(3)), box)).toBe('prompt-changed')
+  })
+
+  it('keeps a pane on that screen waiting, so it is not reclaimed', () => {
+    expect(matchAwaitingInput('kimi', feedback)).toBe(true)
+    expect(matchAwaitingInput('mcode', denyScreen)).toBe(true)
+  })
+})
+
 describe('muse — approval box (muse 1.4.28, captured from a real pane)', () => {
   const box = fixture('muse-1.4.28-approval.txt')
 

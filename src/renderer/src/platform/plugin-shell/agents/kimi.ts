@@ -44,12 +44,14 @@ export const SPEC = {
   // A multi-select page draws "[✓] label" / "[ ] label" over "↵ toggle", typing
   // into "Other" puts "type answer  ↵ save" under it, and the Submit tab's
   // "→ [1] Submit" / "[2] Cancel" sit over "1/2 choose  ↵ confirm".
+  // "4. Reject with feedback" opens a feedback line on its row, the help line
+  // then "Type feedback · ↵ submit.": still a wait, answered by Enter.
   // The approval panel is anchored on its "▶" cursor row and its help line,
   // the question on its frame, a row of the page and the page's help line:
   // prose quoting the options draws neither cursor nor frame.
   awaitingInput: {
     pattern:
-      /(?:▶ 1\. Approve once\b|\b1\. Approve once\b.{0,300}?▶ \d\. ).{0,600}?↑\/↓ select · [\d/]+ choose · ↵ confirm|─ question .{0,3000}?(?:→ \[\d\] .{0,1500}?↑↓ select 1(?:-\d+)? \/ ↵ choose|\[[✓ ]\] .{0,1500}?↑↓ select 1(?:-\d+)? \/ ↵ toggle|\[(?:\d|[✓ ])\] Other: .{0,1500}?type answer ↵ save|→ \[\d\] (?:Submit|Cancel)\b.{0,200}?↑↓ select 1\/2 choose ↵ confirm)/,
+      /▶ \d\. Reject with feedback\b.{0,400}?Type feedback · ↵ submit|(?:▶ 1\. Approve once\b|\b1\. Approve once\b.{0,300}?▶ \d\. ).{0,600}?↑\/↓ select · [\d/]+ choose · ↵ confirm|─ question .{0,3000}?(?:→ \[\d\] .{0,1500}?↑↓ select 1(?:-\d+)? \/ ↵ choose|\[[✓ ]\] .{0,1500}?↑↓ select 1(?:-\d+)? \/ ↵ toggle|\[(?:\d|[✓ ])\] Other: .{0,1500}?type answer ↵ save|→ \[\d\] (?:Submit|Cancel)\b.{0,200}?↑↓ select 1\/2 choose ↵ confirm)/,
   },
   // "Approve for this session" keeps approving for the rest of the session;
   // the others allow this one or refuse.
