@@ -1,0 +1,139 @@
+"""Consents the Electron Host asks for on the change gate's card.
+
+A plugin that wants to do something only the user may allow (change files in
+a workspace, start its backend for the first time, send text to a pane...)
+used to wait on a native dialog on this computer. The Host now asks here
+instead: the request becomes a change gate request, so the user answers it on
+the desktop card or in a chat, whichever comes first. The Host carries the
+change out itself once told it was allowed; the gate only records the answer.
+
+No answer in ``ASK_TTL_S`` is a refusal, and so is a backend the Host cannot
+reach (the Host decides that side). Only the Host's own authenticated
+session may ask: neither a plugin nor a window reaches this.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any, Awaitable, Callable
+
+from . import change_gate
+from .ipc import make_error, make_event, make_response
+
+log = logging.getLogger(__name__)
+
+#: How long a plugin waits for the user before the answer is "no". Shorter
+#: than the gate's own expiry: a plugin (or the agent behind it) is blocked
+#: on the answer, not coming back for it later.
+ASK_TTL_S = 5 * 60
+ASK_EVENT = "change_gate.host.ask"
+DECIDED_EVENT = "change_gate.host.decided"
+#: The kinds the Host may ask for. Each one has its card wording in
+#: change_gate_text.
+KINDS: frozenset[str] = frozenset()
+ITEMS_MAX = 50
+POLL_S = 0.25
+
+#: request id -> the task waiting for its outcome.
+_watchers: dict[str, asyncio.Task[None]] = {}
+
+
+def _lines(value: Any) -> list[str]:
+    """Every line, none dropped: what the user approves is all of it."""
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for entry in value:
+        if isinstance(entry, str):
+            out.extend(entry.split("\n"))
+    return out
+
+
+def _targets(payload: dict[str, Any]) -> list[dict[str, Any]] | None:
+    raw = payload.get("items")
+    if not isinstance(raw, list) or not raw or len(raw) > ITEMS_MAX:
+        return None
+    targets = []
+    for n, entry in enumerate(raw):
+        if not isinstance(entry, dict) or not isinstance(entry.get("label"), str):
+            return None
+        target: dict[str, Any] = {"id": str(entry.get("id") or n), "label": entry["label"]}
+        lines = _lines(entry.get("lines"))
+        if lines:
+            target["detail"] = {"text_lines": lines}
+        targets.append(target)
+    return targets
+
+
+async def ask(payload: dict[str, Any]) -> dict[str, Any]:
+    """File the Host's consent request: ``{ok, request_id}``. :func:`watch`
+    then tells whoever asked what the user answered."""
+    kind = str(payload.get("kind") or "")
+    plugin = payload.get("plugin") if isinstance(payload.get("plugin"), dict) else {}
+    name = str(plugin.get("name") or plugin.get("id") or "")
+    targets = _targets(payload)
+    if kind not in KINDS or not name or targets is None:
+        return {"ok": False, "error_code": "bad-request", "error": "unknown kind or malformed request"}
+    workspace = str(payload.get("workspace") or "")
+    actor = {"kind": "plugin", "plugin_id": str(plugin.get("id") or ""), "pane_id": str(payload.get("pane_id") or ""),
+             "pane_name": name, "workspace": workspace}
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        # The Host carries it out once told: nothing to do here.
+        return [{"id": item["id"], "ok": True} for item in items]
+
+    decision = await change_gate.authorize(actor, kind, name, targets, workspace, "", apply=apply,
+                                           ttl_s=ASK_TTL_S)
+    if decision.decision != "request":
+        return {"ok": False, "error_code": "refused", "error": decision.reason}
+    return {"ok": True, "request_id": decision.request_id}
+
+
+def watch(request_id: str, tell: Callable[[str, str], Awaitable[None]]) -> None:
+    """Run ``tell(request_id, answer)`` once the request is answered or lapses:
+    ``answer`` is "allow", "deny" (the user said no) or "none" (no answer)."""
+    _watchers[request_id] = asyncio.get_running_loop().create_task(_watch(request_id, tell))
+
+
+_ANSWERS = {"completed": "allow", "rejected": "deny"}
+
+
+async def _watch(request_id: str, tell: Callable[[str, str], Awaitable[None]]) -> None:
+    answer = "none"
+    try:
+        while True:
+            rec = change_gate.requests.get(request_id)
+            if rec is None or rec.status in change_gate.FINAL:
+                answer = _ANSWERS.get(rec.status, "none") if rec is not None else "none"
+                break
+            await asyncio.sleep(POLL_S)
+    finally:
+        _watchers.pop(request_id, None)
+        try:
+            await tell(request_id, answer)
+        except Exception as err:  # noqa: BLE001 — the Host's own timer answers "no"
+            log.warning("host_consent: could not tell the Host about %s: %s", request_id, err)
+
+
+async def ws_ask(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """{kind, plugin: {id, name}, workspace?, pane_id?, items: [{id, label, lines?}]}
+    -> {ok, request_id}; the answer follows as ``change_gate.host.decided``
+    {request_id, answer: "allow" | "deny" | "none"} on the same session."""
+    if not getattr(session, "host_authenticated", False):
+        await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only the Navide Host can ask this"))
+        return
+
+    async def tell(request_id: str, answer: str) -> None:
+        await session.send_json(make_event(DECIDED_EVENT, {"request_id": request_id, "answer": answer}))
+
+    result = await ask(payload if isinstance(payload, dict) else {})
+    await session.send_json(make_response(msg_id, msg_type, result))
+    if result.get("ok"):
+        watch(str(result["request_id"]), tell)
+
+
+def _reset_for_test() -> None:
+    for task in list(_watchers.values()):
+        task.cancel()
+    _watchers.clear()

@@ -1,0 +1,145 @@
+"""The Host's consents on the change gate's card: only the Host may ask, the
+answer comes back on its session, and no answer in time is a "no"."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+from agent_team_backend import change_gate, change_gate_text, change_gate_ws, host_consent
+from agent_team_backend.db import Database
+
+KIND = "plugin.test_consent"
+
+
+class _Session:
+    def __init__(self, *, host: bool = False, main: bool = False) -> None:
+        self.host_authenticated = host
+        self.navide_window = main
+        self.ui_bus_ready = main
+        self.sent: list[dict] = []
+
+    async def send_json(self, frame: dict) -> None:
+        self.sent.append(frame)
+
+    def decided(self) -> list[dict]:
+        return [f["payload"] for f in self.sent if f.get("type") == host_consent.DECIDED_EVENT]
+
+    def response(self) -> dict:
+        return next(f for f in self.sent if f.get("id") == "m1")
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    db = Database(tmp_path / "navide.db")
+    change_gate._reset_for_test()
+    host_consent._reset_for_test()
+    change_gate._set_audit_for_test(change_gate.ChangeAudit(db))
+    monkeypatch.setattr(host_consent, "KINDS", frozenset({KIND}))
+    monkeypatch.setattr(host_consent, "POLL_S", 0.01)
+    announced: list[dict[str, Any]] = []
+
+    async def announce(req: dict) -> None:
+        announced.append(req)
+
+    change_gate.announce_request = announce
+    yield announced
+    host_consent._reset_for_test()
+    change_gate._reset_for_test()
+    change_gate._set_audit_for_test(None)
+    db.close()
+
+
+def _payload(**over: Any) -> dict[str, Any]:
+    return {"kind": KIND, "plugin": {"id": "acme.tool", "name": "Acme Tool"}, "workspace": "/ws",
+            "items": [{"id": "w", "label": "/ws", "lines": ["Change files here?\nSecond‮line"]}], **over}
+
+
+async def _ask(session: _Session, payload: dict[str, Any]) -> dict:
+    await host_consent.ws_ask(session, "m1", host_consent.ASK_EVENT, payload)
+    return session.response()
+
+
+async def _decided(session: _Session) -> list[dict]:
+    for _ in range(200):
+        if session.decided():
+            break
+        await asyncio.sleep(0.01)
+    return session.decided()
+
+
+def test_the_handler_is_registered() -> None:
+    assert change_gate_ws.HANDLERS[host_consent.ASK_EVENT] is host_consent.ws_ask
+
+
+@pytest.mark.parametrize("session", [_Session(), _Session(main=True)], ids=["plugin", "main-window"])
+async def test_only_the_host_session_may_ask(env, session) -> None:
+    frame = await _ask(session, _payload())
+    assert frame["error"]["code"] == "FORBIDDEN"
+    assert change_gate.requests.pending() == []
+    assert env == []
+
+
+async def test_an_unknown_kind_or_a_malformed_request_is_refused(env) -> None:
+    for payload in (_payload(kind="plugin.other"), _payload(items=[]), _payload(plugin={}),
+                    _payload(items=[{"id": "x"}])):
+        session = _Session(host=True)
+        frame = await _ask(session, payload)
+        assert frame["payload"]["ok"] is False
+    assert change_gate.requests.pending() == []
+
+
+async def test_allow_on_the_card_answers_yes(env) -> None:
+    session = _Session(host=True)
+    frame = await _ask(session, _payload())
+    rid = frame["payload"]["request_id"]
+    rec = change_gate.requests.get(rid)
+    assert rec.kind == KIND and rec.actor["pane_name"] == "Acme Tool"
+    assert rec.expires_at - rec.created_at == pytest.approx(host_consent.ASK_TTL_S)
+    assert env and env[0]["request_id"] == rid
+    assert (await change_gate.decide(rid, True))["status"] == "completed"
+    assert await _decided(session) == [{"request_id": rid, "answer": "allow"}]
+
+
+async def test_dont_on_the_card_answers_no(env) -> None:
+    session = _Session(host=True)
+    rid = (await _ask(session, _payload()))["payload"]["request_id"]
+    await change_gate.decide(rid, False)
+    assert await _decided(session) == [{"request_id": rid, "answer": "deny"}]
+
+
+async def test_no_answer_in_time_is_a_no(env, monkeypatch) -> None:
+    monkeypatch.setattr(host_consent, "ASK_TTL_S", 0.05)
+    session = _Session(host=True)
+    rid = (await _ask(session, _payload()))["payload"]["request_id"]
+    assert await _decided(session) == [{"request_id": rid, "answer": "none"}]
+    assert change_gate.requests.get(rid).status == "expired"
+
+
+async def test_the_answer_follows_the_reply(env) -> None:
+    session = _Session(host=True)
+    await _ask(session, _payload())
+    assert session.sent[0].get("id") == "m1"
+
+
+def test_the_card_shows_the_dialog_lines_cleaned(env) -> None:
+    request = {"kind": KIND, "requester": {"pane_name": "Acme​Tool"},
+               "items": [{"id": "w", "label": "/ws", "detail": {"text_lines": ["Change files here?", "Second‮line", ""]}}]}
+    text = change_gate_text.card_text(request, "en")
+    assert "Change files here?" in text and "Second line" in text
+    assert "‮" not in text and "​" not in text
+
+
+def test_the_ask_wait_is_its_own_setting() -> None:
+    assert host_consent.ASK_TTL_S == 5 * 60
+    assert host_consent.ASK_TTL_S != change_gate.REQUEST_TTL_S
+
+
+async def test_every_line_reaches_the_card(env) -> None:
+    session = _Session(host=True)
+    lines = [f"line {n}" for n in range(1000)]
+    rid = (await _ask(session, _payload(items=[{"id": "t", "label": "x", "lines": lines}])))["payload"]["request_id"]
+    text = change_gate_text.card_text(change_gate.requests.get(rid).public(), "en")
+    assert "line 0" in text and "line 999" in text

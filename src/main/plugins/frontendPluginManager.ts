@@ -30,6 +30,7 @@ import { composePluginFrameQuery } from './pluginContributionQuery'
 import { systemFrameUnlessMac } from '../window-controls'
 import { createHash, randomUUID } from 'node:crypto'
 import { CHANNEL_BRIDGE_INITIATOR, CHANNEL_BRIDGE_REQUEST, ChannelBridge } from './channelBridge'
+import { HOST_CONSENT_DECIDED, HostConsentCards, type HostConsentAnswer, type HostConsentRequest } from './hostConsentCard'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -1838,6 +1839,9 @@ export class FrontendPluginManager {
   /** Main-process-only bearer used to authenticate this Host WS session. */
   private backendHostToken: string | null = null
   private hostSessionRegistered = false
+  private readonly consentCards = new HostConsentCards(
+    () => (this.wsClient && this.hostSessionRegistered ? this.wsClient : null),
+  )
   /** The `plans_backend_v2` feature the current registration advertised. */
   private hostSessionPlansBackendV2: boolean | null = null
   /** The `disabled_plugins` feature the current registration advertised. */
@@ -3579,6 +3583,7 @@ export class FrontendPluginManager {
     this.hostRegistrationTask = null
     this.backendHostToken = token
     this.hostSessionRegistered = false
+    this.consentCards.dropAll()
     const client = this.wsClient
     const url = this.backendWsUrl
     if (token && client && url && client.isHealthyFor(url)) {
@@ -7091,11 +7096,13 @@ export class FrontendPluginManager {
       }
       this.hostRegistrationTask = null
       this.hostSessionRegistered = false
+      this.consentCards.dropAll()
       client.reset('backend changed')
       client.connect(url)
     } else if (client) {
       this.hostRegistrationTask = null
       this.hostSessionRegistered = false
+      this.consentCards.dropAll()
       client.reset('backend stopped')
       client.markErrored()
       // reset()/markErrored() deliberately emit no status transition, so tell
@@ -10954,6 +10961,7 @@ export class FrontendPluginManager {
         onStatus: (s) => {
           if (s !== 'connected') {
             this.hostSessionRegistered = false
+            this.consentCards.dropAll()
             // Pieces belong to the session that sent them.
             for (const held of this.agentRequestPieces.values()) clearTimeout(held.idle)
             this.agentRequestPieces.clear()
@@ -11016,6 +11024,9 @@ export class FrontendPluginManager {
         // Only the backend this Host authenticated to may drive a plugin's chat platform.
         if (this.wsClient !== client || !this.hostSessionRegistered) return
         void this.channelBridge.handleRequest(payload)
+      })
+      client.on(HOST_CONSENT_DECIDED, (payload) => {
+        if (this.wsClient === client) this.consentCards.decided(payload)
       })
       client.on(PDF_RENDER_REQUEST, (payload) => {
         // Only the live client answers: a replaced one's backend is gone.
@@ -11443,6 +11454,13 @@ export class FrontendPluginManager {
     const response = await client.send(PLUGIN_ACTIVITY_OVERVIEW_MESSAGE, { plugin_ids: pluginIds }, 15_000)
     if (!response.ok) throw new Error(response.error?.message ?? 'the backend did not answer the activity overview')
     return response.payload
+  }
+
+  /** Ask the user, on the desktop card and in a chat, for a consent a native
+   *  dialog used to ask for: true allowed, false the user said no, null no
+   *  answer (never to be remembered as the user's "no"). */
+  askConsentCard(request: HostConsentRequest): Promise<HostConsentAnswer> {
+    return this.consentCards.ask(request)
   }
 
   /** 0.2.43 #2b: the Navide Cloud account the backend's server link is signed

@@ -642,6 +642,9 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
         return [_NAMESPACE_LINE[code].format(ns=clean(detail["namespace"]))]
     if "capabilities" in detail:
         return capability_lines(detail, code)
+    if set(detail) == {"text_lines"} and isinstance(detail["text_lines"], list):
+        # What a native dialog showed, line by line, for a consent the Host asks.
+        return [line for line in (clean(entry, None) for entry in detail["text_lines"]) if line]
     if set(detail) <= _WORDED_DETAIL:
         return []
     return _detail_lines(detail, code, kind)

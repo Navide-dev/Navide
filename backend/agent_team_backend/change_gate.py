@@ -215,10 +215,10 @@ class Requests:
         for rec in lapsed:
             _audit_items(rec, "expired")
 
-    def file(self, **fields: Any) -> _Request:
+    def file(self, ttl_s: float | None = None, **fields: Any) -> _Request:
         now = time.time()
-        rec = _Request(request_id=uuid.uuid4().hex, created_at=now, expires_at=now + REQUEST_TTL_S,
-                       **fields)
+        ttl = REQUEST_TTL_S if ttl_s is None else ttl_s
+        rec = _Request(request_id=uuid.uuid4().hex, created_at=now, expires_at=now + ttl, **fields)
         with self._lock:
             self._expire(now)
             self._records[rec.request_id] = rec
@@ -335,9 +335,11 @@ def _cross_workspace(actor: dict[str, Any], workspace: str, targets: list[dict[s
 async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
                     workspace: str = "", user_instruction: str = "", *, apply: Apply | None = None,
                     chat_ref: dict[str, Any] | None = None, window: bool = True,
-                    on_reject: Callable[[], Awaitable[None]] | None = None) -> Decision:
+                    on_reject: Callable[[], Awaitable[None]] | None = None,
+                    ttl_s: float | None = None) -> Decision:
     """Decide what happens to a change. On "request", the request is filed and
-    announced; ``apply`` runs later for the items the user ticks.
+    announced; ``apply`` runs later for the items the user ticks. ``ttl_s``
+    is how long it waits for the user before it lapses (None: REQUEST_TTL_S).
 
     ``targets`` are ``{id, label, workspace?, before?, after?}``.
     """
@@ -366,7 +368,7 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         kind=kind, summary=summary[:500], actor=dict(actor), workspace=workspace,
         items=[{**_item(t), "checked": True} for t in targets],
         instruction=_instruction(receipt, why), why=why, apply=apply, receipt=receipt,
-        window=window, on_reject=on_reject,
+        window=window, on_reject=on_reject, ttl_s=ttl_s,
     )
     _expiry_timers[rec.request_id] = asyncio.get_running_loop().create_task(_expire_at(rec))
     await _announce(rec)
