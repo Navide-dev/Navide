@@ -128,10 +128,20 @@ class TestRespond:
     def test_an_unknown_pane_is_a_denial(self) -> None:
         assert denied(json.dumps(self.call(pane="")))
 
-    def test_guard_switched_off_is_a_denial(self, monkeypatch) -> None:
+    def test_guard_switched_off_lets_the_call_through(self, monkeypatch) -> None:
         from agent_team_backend.guard import engine
 
+        def never(*_: Any, **__: Any) -> None:
+            raise AssertionError("nothing to decide with Guard off")
+
         monkeypatch.setattr(engine, "switched_off", lambda: True)
+        monkeypatch.setattr(guard_hooks, "decide", never)
+        assert self.call() == {}
+
+    def test_guard_on_still_refuses_what_it_refuses(self, monkeypatch) -> None:
+        self.decided(monkeypatch, SimpleNamespace(action="deny", rule_ids=("r",), reason="why"))
+        assert denied(json.dumps(self.call()))
+        monkeypatch.setattr(guard_hooks, "decide", lambda *a, **k: None)
         assert denied(json.dumps(self.call()))
 
     def test_a_real_evaluate_failure_arrives_as_guard_error(self, monkeypatch) -> None:

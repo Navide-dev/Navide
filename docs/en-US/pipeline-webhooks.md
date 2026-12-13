@@ -129,8 +129,9 @@ means:
   run stops after the trigger's wait (30 minutes by default). Commands Guard does
   not recognise go through, so it cannot stop an agent that writes a script and
   then runs it.
-- If Guard's hook cannot answer, the call is refused, and so is every call while
-  Guard is off. If the hook process itself is killed or hangs, the call goes
+- If Guard's hook cannot answer, the call is refused. While Guard is off, a run
+  that needs no approval goes through no check at all: its calls run as in any
+  other pane. If the hook process itself is killed or hangs, the call goes
   through. This guards against hook failures, not against an agent working
   around them: an agent can change its own pane's environment.
 

@@ -53,6 +53,12 @@ describe('WebhooksPane disclosures', () => {
     expect(sent.find((m) => m.type === 'webhook.trigger.set_unattended')?.payload).toEqual({ id: 't1', unattended: true })
   })
 
+  it('says beside the unattended switch that with Guard off its work goes unchecked', async () => {
+    const { wrapper } = await mountPane(status())
+    const row = wrapper.find('.wh-more-body')
+    expect(row.find(q('webhooks-unattended-guard-off')).text()).toBe('webhooks.unattended.guardOff')
+  })
+
   it('turning it off needs no tick', async () => {
     const { wrapper, sent } = await mountPane(status({ triggers: [trigger({ unattended: true })] }))
     await wrapper.find('.wh-more-body [role="switch"]').trigger('click')

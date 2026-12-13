@@ -13009,7 +13009,8 @@
       "external": "Il traite du contenu externe, et ce contenu peut tenter de l’orienter.",
       "scripts": "Guard ne refuse pas tout de suite une commande qu’il classe critique. La commande attend une approbation que personne ne donne, elle ne s’exécute donc pas, et l’exécution s’arrête après le délai d’attente de ce déclencheur (30 minutes par défaut). Les commandes que Guard ne reconnaît pas passent, y compris un script que l’agent écrit puis exécute.",
       "hook": "Si le hook de Guard ne peut pas répondre, l’appel est refusé. Si le processus du hook est lui-même tué ou bloqué, l’appel passe.",
-      "tick": "Je comprends que l’agent traite du contenu externe sans confirmation."
+      "tick": "Je comprends que l’agent traite du contenu externe sans confirmation.",
+      "guardOff": "Quand Guard est désactivé, le travail lancé par un webhook ne passe par aucune vérification"
     },
     "weakKey": {
       "title": "Sous Linux, ce secret est moins protégé",

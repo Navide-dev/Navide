@@ -490,6 +490,7 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
                 />
               </template>
             </SettingRow>
+            <p class="wh-hint" data-testid="webhooks-unattended-guard-off">{{ t('webhooks.unattended.guardOff') }}</p>
             <div v-if="confirming?.id === trigger.id" class="wh-disclose" data-testid="webhooks-disclose">
               <template v-if="confirming.what === 'unattended'">
                 <strong>{{ t('webhooks.unattended.confirmTitle') }}</strong>
