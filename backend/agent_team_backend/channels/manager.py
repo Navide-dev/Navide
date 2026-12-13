@@ -5377,6 +5377,37 @@ class ChannelManager:
             log.warning("channels: a share-link notice to %s failed: %s", loc.platform,
                         share_cmds.mask_links(str(exc)))
 
+    async def find_change_chat(self, actor: dict[str, Any]) -> dict[str, Any] | None:
+        """Where the card of a request no chat asked for goes: a direct chat bound
+        to the pane that asked, else to the pane above it (and up), else the main
+        bot's direct chat that last had a message in. Groups never; None: only the
+        window shows it. An outside tool has no pane: the main bot's straight away."""
+        direct = [b for b in self.store.bindings() if self._chat_kind(b) == "direct"]
+        directory = {str(p.get("pane_id") or ""): p for p in self._seams.pane_directory()}
+        cur = str(actor.get("pane_id") or "") if actor.get("kind") == "pane" else ""
+        seen: set[str] = set()
+        while cur and cur not in seen:
+            seen.add(cur)
+            mine = next((b for b in direct if self._seams.resolve_pane(b.pane_id) == cur), None)
+            if mine is not None:
+                return self._chat_ref(mine)
+            cur = str((directory.get(cur) or {}).get("spawned_by") or "")
+        main = self._main_bot_chats()
+        if not main:
+            return None
+
+        def recency(b: Binding) -> int:
+            """Lower is more recent: store.chats lists the latest message in first."""
+            adapter = self._adapters.get((b.platform, b.account))
+            ids = [c["chat_id"] for c in self.store.chats(b.platform, _bot_key(adapter))] if adapter else []
+            return ids.index(b.chat_id) if b.chat_id in ids else len(ids)
+
+        return self._chat_ref(min(main, key=recency))
+
+    @staticmethod
+    def _chat_ref(b: Binding) -> dict[str, Any]:
+        return {"channel": b.platform, "account": b.account, "chat_id": b.chat_id, "thread_id": b.thread_id}
+
     def _main_bot_chats(self) -> list[Binding]:
         """Where a notice about no one pane goes: the direct chats of the main bot
         (account "default") only, never every bot. Each bot is bound to one project,

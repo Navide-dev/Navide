@@ -186,6 +186,8 @@ _STRINGS = {
     "zh-TW": {
         "fallback": "已完成變更", "count": "（{n} 項）", "more": "另外 {n} 項", "by": " · {pane}",
         "restore": "刪除的排程 24 小時內可以在排程面板的「已刪除」分頁復原。",
+        "unasked": "這不是你下的指令，是 {pane} 自己提出的。",
+        "unasked_outside": "這不是你下的指令，是外部工具自己提出的。",
         "card_title": "{pane} 想做這項變更，要執行嗎？", "approve": "執行", "reject": "不要",
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
         "press_in_dm": "這張卡片要在和機器人的私訊裡按。",
@@ -196,6 +198,8 @@ _STRINGS = {
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
         "restore": "Deleted schedules can be restored from the Deleted tab of the Schedule panel for 24 hours.",
+        "unasked": "You didn't ask for this \u2014 {pane} did.",
+        "unasked_outside": "You didn't ask for this \u2014 an outside tool did.",
         "card_title": "{pane} wants to make this change. Go ahead?", "approve": "Go ahead",
         "reject": "Don't", "decided_ok": "Done.", "decided_no": "Cancelled.",
         "spent": "This button was already used or has expired.",
@@ -386,12 +390,19 @@ def _card_head(request: dict[str, Any], code: str) -> tuple[str, list[str], list
     groups = _groups(items, lambda item: _way_kind(kind, item))
     if kind not in _ASKS and not any(k in _ASKS for k, _ in groups):
         # A kind with no wording here yet: the generic question and its summary.
-        return kind, [s("card_title", code, pane=pane or _NAMES[code]["outside"]),
-                      clean(request.get("summary") or "")], [("", items)]
+        return kind, _unasked([s("card_title", code, pane=pane or _NAMES[code]["outside"]),
+                               clean(request.get("summary") or "")], request, pane, code), [("", items)]
     (first, n), *others = [(k, len(g)) for k, g in groups] or [(kind, 0)]
     # An account order names its CLI on the first line (the item's label).
     of = clean(items[0].get("label") or "") if kind in _NO_ITEM_NAME and items else ""
-    return kind, [ask_line(first, n, pane, code, others, of=of)], groups
+    return kind, _unasked([ask_line(first, n, pane, code, others, of=of)], request, pane, code), groups
+
+
+def _unasked(head: list[str], request: dict[str, Any], pane: str, code: str) -> list[str]:
+    """Under the question: no instruction of the user's is behind it."""
+    if request.get("unasked"):
+        head.insert(1, clean(s("unasked", code, pane=pane), None) if pane else s("unasked_outside", code))
+    return head
 
 
 def _item_lines(kind: str, item: dict[str, Any], code: str) -> list[str]:

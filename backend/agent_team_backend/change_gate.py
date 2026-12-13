@@ -198,6 +198,8 @@ class _Request:
     receipt: Any = None
     #: The chat its card went to, if any: where "resend" sends it again.
     chat_ref: dict[str, Any] | None = None
+    #: Neither an instruction nor a chat asked for it: the agent did by itself.
+    unasked: bool = False
     #: False for a request that mirrors one an older registry shows in the window
     #: itself (gate_bridge): it only carries the chat buttons, so it is neither
     #: announced to the window nor listed there.
@@ -212,7 +214,7 @@ class _Request:
             "workspace": self.workspace, "items": copy.deepcopy(self.items),
             "instruction": copy.deepcopy(self.instruction), "why": self.why,
             "status": self.status, "result": copy.deepcopy(self.result), "error": self.error,
-            "created_at": self.created_at, "expires_at": self.expires_at,
+            "created_at": self.created_at, "expires_at": self.expires_at, "unasked": self.unasked,
         }
 
 
@@ -300,6 +302,9 @@ post_request_to_chat: Callable[[dict[str, Any], dict[str, Any]], Awaitable[bool 
 post_summary_to_chat: Callable[[dict[str, Any], str, list[dict[str, Any]]], Awaitable[None]] | None = None
 #: async (payload) -> None: tell the window an instruction was carried out.
 notify_window: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+#: async (actor) -> chat_ref or None: the user's direct chat for a request no
+#: chat asked for (the pane's own, a parent's, else the main bot's latest).
+find_user_chat: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None
 
 
 # ── deciding ────────────────────────────────────────────────────────────────
@@ -385,10 +390,16 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         items=[{**_item(t), "checked": True} for t in targets],
         instruction=_instruction(receipt, why), why=why, apply=apply, receipt=receipt,
         window=window, on_reject=on_reject, ttl_s=ttl_s,
+        unasked=receipt is None and not chat_ref,
     )
     _expiry_timers[rec.request_id] = asyncio.get_running_loop().create_task(_expire_at(rec))
     await _announce(rec)
     ref = (receipt.chat_ref if receipt is not None else None) or chat_ref
+    if not ref and rec.unasked and find_user_chat is not None:
+        try:
+            ref = await find_user_chat(dict(actor))
+        except Exception as err:  # noqa: BLE001 — the window still has it
+            log.warning("change_gate: could not find a chat for a request: %s", err)
     if ref and ref.get("channel") and post_request_to_chat is not None:
         rec.chat_ref = dict(ref)
         _send_card(rec)
@@ -793,7 +804,7 @@ async def _expire_at(rec: _Request) -> None:
 
 
 def _reset_for_test() -> None:
-    global announce_request, post_request_to_chat, post_summary_to_chat, notify_window
+    global announce_request, post_request_to_chat, post_summary_to_chat, notify_window, find_user_chat
     for task in [*_expiry_timers.values(), *_card_sends.values()]:
         task.cancel()
     _expiry_timers.clear()
@@ -805,4 +816,4 @@ def _reset_for_test() -> None:
         if entry.get("task") is not None:
             entry["task"].cancel()
     _pending_summaries.clear()
-    announce_request = post_request_to_chat = post_summary_to_chat = notify_window = None
+    announce_request = post_request_to_chat = post_summary_to_chat = notify_window = find_user_chat = None

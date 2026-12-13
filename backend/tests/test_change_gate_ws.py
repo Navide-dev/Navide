@@ -229,7 +229,9 @@ async def test_a_window_gets_each_request_with_its_card_in_both_languages(env, m
     announced = [e["payload"] for e in sent if e.get("type") == change_gate.REQUEST_EVENT][-1]
     for request in (listed, announced):
         assert request["request_id"] == d.request_id
-        assert request["card"]["zh-TW"] == {"title": "lead 想刪除排程，要執行嗎？", "lines": [],
+        # No instruction came with it: the window says so, as the chat card does.
+        assert request["card"]["zh-TW"] == {"title": "lead 想刪除排程，要執行嗎？",
+                                            "lines": ["這不是你下的指令，是 lead 自己提出的。"],
                                             "items": [{"id": "a", "lines": ["Nightly"]}], "notes": [], "lead": []}
         assert request["card"]["en"]["title"] == "lead wants to delete a schedule. Go ahead?"
     # Audit and chat read the request without it.

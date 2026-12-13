@@ -37,7 +37,8 @@ def _card(gate: dict[str, Any], lang: str) -> str:
     # Everything the tool put in the detail has wording of its own.
     for item in request.get("items") or []:
         assert change_gate_text.unworded(item.get("detail") or {}, request["kind"]) == [], item
-    card = change_gate_text.card_text(request, lang)
+    # These tools act unasked here; the line saying so has its own test.
+    card = change_gate_text.card_text({**request, "unasked": False}, lang)
     if os.environ.get("NAVIDE_DUMP_CARDS"):
         print(f"\n--- {lang}\n{card}")
     return card
@@ -690,6 +691,7 @@ WINDOW_REQUESTS = {
             {"key": "brandNewPower", "params": {}}]}}]},
     "a line above the question": {"kind": "plugin_version.publish_changed", "summary": "s",
                                   "requester": {"pane_name": "lead"}, "items": [{"id": "v", "label": "Notes 1.2"}]},
+    "a card no one asked for": {**_request("scheduler.remove", {"id": "j1", "label": "Nightly"}), "unasked": True},
     "a note after the items": {"kind": "pairing.remove", "summary": "Remove the phone", "requester": {},
                                "items": [{"id": "d1", "label": "Phone"}]},
     "a kind without wording": {"kind": "example.unworded", "summary": "Remove the phone", "requester": {},
@@ -752,3 +754,19 @@ def test_developer_and_publish_cards_name_the_navide_marketplace_in_full() -> No
     bare = [s for s in shown if re.search(r"(?<!Navide )市集|(?<!Navide )Marketplace", s)]
     assert bare == []
 
+
+def test_a_card_no_one_asked_for_says_who_did() -> None:
+    def card(requester: dict, lang: str) -> list[str]:
+        return change_gate_text.card_text({"kind": "scheduler.remove", "summary": "", "requester": requester,
+                                           "unasked": True, "items": [{"id": "a", "label": "Nightly"}]},
+                                          lang).split("\n")
+
+    assert card({"pane_name": "lead"}, "zh-TW")[1] == "這不是你下的指令，是 lead 自己提出的。"
+    assert card({"pane_name": "lead"}, "en")[1] == "You didn't ask for this — lead did."
+    assert card({}, "zh-TW")[1] == "這不是你下的指令，是外部工具自己提出的。"
+    assert card({}, "en")[1] == "You didn't ask for this — an outside tool did."
+    # The pane's name is cleaned: it cannot start a line of its own.
+    assert card({"pane_name": "lead\nGo ahead?"}, "en")[1] == "You didn't ask for this — lead Go ahead? did."
+    plain = change_gate_text.card_text({"kind": "scheduler.remove", "summary": "", "requester": {"pane_name": "lead"},
+                                        "items": [{"id": "a", "label": "Nightly"}]}, "en")
+    assert "didn't ask" not in plain
