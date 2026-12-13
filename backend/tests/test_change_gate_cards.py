@@ -379,14 +379,44 @@ async def test_two_accounts_of_one_cli_with_the_same_name_show_their_emails(gate
     mail = {first: "ana" + "@" + "example.test", second: "bo" + "@" + "example.test"}
     _signed_in(monkeypatch, mail)
     _pending(await tools.cli_account_rename(agent="claude", profile_id=second, name="Home", ctx=None), gate)
-    assert _card(gate, "zh-TW").split("\n")[1] == f"• Work（{mail[second]}）"
-    assert _card(gate, "en").split("\n")[1] == f"• Work ({mail[second]})"
+    # Masked: the card may reach a chat other people read.
+    assert _card(gate, "zh-TW").split("\n")[1] == "• Work（b\u2022\u2022\u2022@example.test）"
+    assert _card(gate, "en").split("\n")[1] == "• Work (b\u2022\u2022\u2022@example.test)"
     _pending(await tools.cli_account_reorder(agent="claude", slot_ids=[second, first, "__default__"], ctx=None), gate)
     assert _card(gate, "zh-TW").split("\n")[1] == (
-        f"• 新順序：Work（{mail[second]}） → Work（{mail[first]}） → 預設帳號")
+        "• 新順序：Work（b\u2022\u2022\u2022@example.test） → Work（a\u2022\u2022\u2022@example.test） → 預設帳號")
     for lang in LANGS:
-        for hidden in (first, second):
+        for hidden in (first, second, *mail.values()):
             assert hidden not in _card(gate, lang)
+
+
+async def test_a_full_email_never_reaches_the_card_or_the_summary(gate, accounts, monkeypatch) -> None:
+    from agent_team_backend import change_gate
+
+    first = accounts["profile"]["id"]
+    second = accounts["store"].create(agent_key="claude", name="Work")["id"]
+    mail = {first: "ana" + "@" + "example.test", second: "bo" + "@" + "example.test"}
+    _signed_in(monkeypatch, mail)
+    out = await tools.cli_account_rename(agent="claude", profile_id=second, name="Home", ctx=None)
+    _pending(out, gate)
+    await change_gate.decide(out["request_id"], True)
+    entries = list(change_gate._pending_summaries.values())
+    assert entries
+    for lang in LANGS:
+        shown = [_card(gate, lang)] + [change_gate_text.summary_text(
+            {"kind": e["kind"], "items": e["items"], "pane_name": "lead"}, lang) for e in entries]
+        for text in shown:
+            assert all(address not in text for address in mail.values()), text
+            assert "b\u2022\u2022\u2022@example.test" in text, text
+
+
+async def test_emails_that_mask_alike_fall_back_to_the_same_name_note(gate, accounts, monkeypatch) -> None:
+    first = accounts["profile"]["id"]
+    second = accounts["store"].create(agent_key="claude", name="Work")["id"]
+    _signed_in(monkeypatch, {first: "bo" + "@" + "example.test", second: "bz" + "@" + "example.test"})
+    _pending(await tools.cli_account_rename(agent="claude", profile_id=second, name="Home", ctx=None), gate)
+    assert _card(gate, "zh-TW").split("\n")[1] == "• Work（有同名項目）"
+    assert _card(gate, "en").split("\n")[1] == "• Work (another has this name)"
 
 
 async def test_same_named_accounts_with_no_email_to_tell_them_apart(gate, accounts, monkeypatch) -> None:

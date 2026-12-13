@@ -327,10 +327,20 @@ async def _same_cli_hints(doc: dict[str, Any], agent: str, slot_ids: list[str]) 
 
     def email(pid: str) -> str:
         value = (rows.get(pid) or {}).get("email")
-        return value.strip() if isinstance(value, str) else ""
+        return _masked_email(value.strip()) if isinstance(value, str) else ""
 
+    # Masked before it leaves here: the card may reach a chat others read.
     return {pid: email(pid) if email(pid) and all(email(o) != email(pid) for o in others) else {"same_name": True}
             for pid, others in twins.items()}
+
+
+def _masked_email(address: str) -> str:
+    """b•••@example.test: the first character before the @ and the domain;
+    "" when it is not an address."""
+    local, at, domain = address.partition("@")
+    if not at or not local or not domain:
+        return ""
+    return f"{local[0]}\u2022\u2022\u2022@{domain}"
 
 
 def _account_item(item_id: str, profile_id: str, name: str | None) -> dict[str, Any]:
