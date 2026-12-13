@@ -8751,7 +8751,8 @@
     "region-unavailable": "{title} no disponible",
     "view-mode-persona": "Persona — cada panel es una persona en una oficina; su postura muestra lo que hace",
     "plugin-backend-crash-loop": "El plugin de Navide «{name}» sigue fallando. Navide lo sigue reiniciando.",
-    "all-types": "todos los tipos"
+    "all-types": "todos los tipos",
+    "confirm-title": "Confirmar"
   },
   "layout": {
     "expand": "Desplegar panel",

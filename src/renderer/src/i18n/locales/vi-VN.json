@@ -8751,7 +8751,8 @@
     "region-unavailable": "{title} không khả dụng",
     "view-mode-persona": "Nhân vật — mỗi ô là một người trong văn phòng; tư thế cho biết ô đang làm gì",
     "plugin-backend-crash-loop": "Plugin Navide “{name}” liên tục bị lỗi. Navide vẫn tiếp tục khởi động lại nó.",
-    "all-types": "mọi loại"
+    "all-types": "mọi loại",
+    "confirm-title": "Xác nhận"
   },
   "layout": {
     "expand": "Mở rộng bảng",

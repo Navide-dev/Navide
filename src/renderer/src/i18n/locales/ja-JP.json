@@ -8751,7 +8751,8 @@
     "region-unavailable": "{title} は利用できません",
     "view-mode-persona": "ペルソナ — 各ペインがオフィスの人物になり、動作で状態がわかります",
     "plugin-backend-crash-loop": "Navide プラグイン「{name}」がクラッシュを繰り返しています。Navide は再起動を続けます。",
-    "all-types": "全種類"
+    "all-types": "全種類",
+    "confirm-title": "確認"
   },
   "layout": {
     "expand": "パネルを展開",

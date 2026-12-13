@@ -8751,7 +8751,8 @@
     "region-unavailable": "{title} 无法使用",
     "view-mode-persona": "拟人 — 每个分格是办公室里的一个小人，看动作就知道它在做什么",
     "plugin-backend-crash-loop": "Navide 插件“{name}”一直崩溃，Navide 会继续重新启动它。",
-    "all-types": "所有类型"
+    "all-types": "所有类型",
+    "confirm-title": "确认"
   },
   "layout": {
     "expand": "展开面板",

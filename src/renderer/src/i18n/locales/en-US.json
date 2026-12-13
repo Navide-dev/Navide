@@ -8751,7 +8751,8 @@
     "region-unavailable": "{title} unavailable",
     "view-mode-persona": "Persona — each pane is a person in an office; their pose shows what it is doing",
     "plugin-backend-crash-loop": "The Navide plugin “{name}” keeps crashing. Navide keeps restarting it.",
-    "all-types": "all types"
+    "all-types": "all types",
+    "confirm-title": "Confirm"
   },
   "layout": {
     "expand": "Expand Panel",

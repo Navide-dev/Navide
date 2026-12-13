@@ -8751,7 +8751,8 @@
     "region-unavailable": "{title}: недоступно",
     "view-mode-persona": "Персонажи — каждая панель — человек в офисе; по позе видно, что она делает",
     "plugin-backend-crash-loop": "Плагин Navide «{name}» продолжает падать. Navide продолжает его перезапускать.",
-    "all-types": "все типы"
+    "all-types": "все типы",
+    "confirm-title": "Подтверждение"
   },
   "layout": {
     "expand": "Развернуть панель",
