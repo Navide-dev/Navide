@@ -4,16 +4,19 @@ conversation already open in another window. Fake adapter, seams and window."""
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 from typing import Any
 
 import pytest
 
 import agent_team_backend.channels as channels_pkg
+from agent_team_backend import change_gate, change_gate_text
+from agent_team_backend.channels import manager as mgr_mod
 from agent_team_backend.channels import wake
 
 from .test_manager import Env, _until, env, fast_timers  # noqa: F401 — fixtures
-from .test_wake import _Entry, _press_wake, _wakeable, _zh, seam  # noqa: F401
+from .test_wake import _Entry, _Record, _key, _pane_default, _pane_on, _press_wake, _wakeable, _zh, seam  # noqa: F401
 
 
 class Wakes:
@@ -182,3 +185,66 @@ async def test_the_seam_leaves_the_question_alone_when_not_asked(seam) -> None:
     seam.registry["old-1"] = _Entry(pane_id="old-1", realized=False)
     assert (await channels_pkg.wake_pane("old-1", "/ws", "sess-1", restore="page"))["ok"]
     assert [e for e in seam.broadcasts if e["type"] == channels_pkg.RESTORE_ANSWER_EVENT] == []
+
+
+# ── paid API key and a conversation open elsewhere ───────────────────────────
+
+
+async def test_the_wake_button_says_it_uses_the_paid_api_key(env: Env) -> None:
+    _install(env, windows_open=lambda: True, wake_paid=lambda ws, sid: True)
+    await env.inbound("hello")
+    notice = _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+    assert env.tg.buttons[notice][0] == (wake.text("zh-TW", "button_paid"), mgr_mod.WAKE_CALLBACK)
+
+
+async def test_the_wake_button_is_plain_without_a_key(env: Env) -> None:
+    _install(env, windows_open=lambda: True, wake_paid=lambda ws, sid: False)
+    await env.inbound("hello")
+    notice = _zh("offline_wake", minutes=int(wake.STASH_TTL_S // 60))
+    assert env.tg.buttons[notice] == mgr_mod.WAKE_BUTTONS
+
+
+def test_the_paid_seam_reads_the_pane_s_account(seam) -> None:
+    assert channels_pkg.wake_paid("/ws", "sess-1") is False
+    key = _key()
+    _pane_on(seam, key)
+    _pane_default(key)
+    assert channels_pkg.wake_paid("/ws", "sess-1") is True
+    assert channels_pkg.wake_paid("/ws", "other-session") is False
+
+
+@pytest.fixture
+def gate(env: Env):
+    change_gate._reset_for_test()
+    change_gate.post_request_to_chat = env.m.post_change_request
+    yield
+    change_gate._reset_for_test()
+
+
+async def test_a_conversation_open_in_another_window_asks_on_a_card(env: Env, gate: None) -> None:
+    w = _install(env, windows_open=lambda: True)
+    # The open pane drives another chat, so the chat cannot just follow it there.
+    env.store.bind("other-1", mgr_mod.Location("telegram", "default", "-100", "60", "x"), verbosity="full")
+    w.results = [{"ok": False, "code": "session-open-elsewhere", "started": False,
+                  "open_pane_id": "other-1", "open_pane_name": "Other"}]
+    await _press_wake(env)
+    await change_gate.cards_sent()
+    card = next(t for _, t in reversed(env.tg.sent) if t in env.tg.buttons
+                and env.tg.buttons[t][0][1].startswith("nv4:cg:"))
+    assert card.split("\n")[0] == change_gate_text.ask_line("pane.wake_elsewhere", 1, "api", "zh-TW")
+    assert change_gate_text._NOTES["pane.wake_elsewhere"]["zh-TW"] in card
+    # The card goes to the person's own direct chat; a press there counts.
+    loc = next(l for l, t in env.tg.sent if t == card)
+    assert (loc.chat_id, loc.thread_id) == ("7", "")
+    await env.inbound("", callback=env.tg.buttons[card][0][1], direct=True, chat="7", thread="")
+    assert w.calls[-1] == {"pane": "pane-1", "elsewhere": True}
+
+
+async def test_the_seam_wakes_past_another_open_pane_when_told_to(seam) -> None:
+    seam.records.append(_Record(pane_id="live-2", agent="claude", session_id="sess-1",
+                                spawn_status="spawned", custom_name="api", auto_name=""))
+    seam.registry["old-1"] = _Entry(pane_id="old-1", realized=False)
+    seam.registry["live-2"] = _Entry(pane_id="live-2", realized=True)
+    assert (await channels_pkg.wake_pane("old-1", "/ws", "sess-1"))["code"] == "session-open-elsewhere"
+    assert await channels_pkg.wake_pane("old-1", "/ws", "sess-1", elsewhere=True) == {
+        "ok": True, "pane_id": "new-1"}

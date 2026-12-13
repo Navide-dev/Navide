@@ -446,6 +446,9 @@ class Seams:
     # workspace_path -> asks the app to open a window onto it and waits for one to connect;
     # False when none came
     open_window: Callable[[str], Awaitable[bool]] = lambda _ws: _no_window_opened()
+    # (workspace_path, session_id) -> whether waking that conversation runs on an API key
+    # billed by use. Blocking
+    wake_paid: Callable[[str, str], bool] = lambda _ws, _sid: False
     # pane_id -> whether it runs in a connected window: False for a restore placeholder
     # not yet opened, or a pane whose window closed (still registered, waiting out its grace)
     pane_live: Callable[[str], bool] = lambda _pane_id: True
@@ -2913,6 +2916,10 @@ class ChannelManager:
             # seen online since), or no conversation and no CLI to start a new one in.
             await self._reply(msg, wake.text(lang, "offline"), buttons=offer, typed_hint=hint)
             return
+        if offer == wake_buttons(lang) and await asyncio.to_thread(
+                self._seams.wake_paid, binding.workspace_path, binding.session_id):
+            # The wake button says it spends the paid API key.
+            offer = [(wake.text(lang, "button_paid"), WAKE_CALLBACK), *offer[1:]]
         command = quick_menu.strip_mention(msg.text, self._identity(msg))
         word = _command_word(command)
         fresh = word in _words(msg.platform, FRESH_WORDS)
@@ -2942,7 +2949,7 @@ class ChannelManager:
                           buttons=offer, typed_hint=hint)
 
     async def _wake(self, msg: InboundMessage, binding: Binding, lang: str, *, fresh: bool = False,
-                    restore: str = "") -> None:
+                    restore: str = "", elsewhere: bool = False) -> None:
         """Wake the binding's pane back onto its conversation, or (``fresh``) open a new
         conversation in the same CLI and workspace, and drive that pane from the chat.
         ``restore``: the restore scope picked on the chat's card (resume setting "ask")."""
@@ -2957,6 +2964,8 @@ class ChannelManager:
             await self._reply(msg, wake.text(lang, "waking"))
             try:
                 extra: dict[str, Any] = {"restore": restore} if restore else {}
+                if elsewhere:
+                    extra["elsewhere"] = True
                 result = (await self._seams.wake_fresh(binding.pane_id, binding.workspace_path, binding.agent,
                                                        self._binding_name(binding), **extra) if fresh else
                           await self._seams.wake(binding.pane_id, binding.workspace_path, binding.session_id,
@@ -2976,6 +2985,10 @@ class ChannelManager:
             await self._changed()
             await self._reply(msg, wake.text(lang, "moved_to_open", name=str(result.get("open_pane_name") or open_pane)))
             await self._deliver_kept(msg, self._binding_for(msg) or binding, open_pane, lang)
+            return
+        if result.get("code") == "session-open-elsewhere" and open_pane and not elsewhere \
+                and await self._ask_wake_elsewhere(msg, binding, lang):
+            await self._reply(msg, wake.text(lang, "elsewhere_confirm"))
             return
         if result.get("code") == "ask-refused" and not restore and await self._ask_wake_scope(msg, lang):
             return
@@ -3036,6 +3049,26 @@ class ChannelManager:
             return False
         self._wake_scopes[token] = (loc.key(), msg)
         return True
+
+    async def _ask_wake_elsewhere(self, msg: InboundMessage, binding: Binding, lang: str) -> bool:
+        """The conversation is open in another pane that another chat drives: a card asks
+        whether to wake it here anyway; approving wakes it past the other pane."""
+        from .. import change_gate
+
+        async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            current = self._binding_for(msg) or binding
+            await self._wake(msg, current, lang, elsewhere=True)
+            return [{"id": i["id"], "ok": True} for i in items]
+
+        name = self._binding_name(binding)
+        loc = self._card_location(msg)
+        decision = await change_gate.authorize(
+            {"kind": "channel", "pane_id": binding.pane_id, "pane_name": name,
+             "workspace": binding.workspace_path},
+            "pane.wake_elsewhere", "", [{"id": binding.pane_id, "label": name}], apply=apply, window=False,
+            chat_ref={"channel": loc.platform, "account": loc.account, "chat_id": loc.chat_id,
+                      "thread_id": loc.thread_id, "lang": lang})
+        return decision.decision == "request"
 
     async def _wake_scope_press(self, msg: InboundMessage) -> None:
         """A press on the restore-scope card: the user's own, in the chat it was sent to, once.

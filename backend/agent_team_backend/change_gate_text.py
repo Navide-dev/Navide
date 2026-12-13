@@ -154,6 +154,10 @@ _NOTES = {
         "zh-TW": "允許後，對方可以透過這個機器人，對你綁定的分格下指令。",
         "en": "Once allowed, they can give commands through this bot to the panes you bind.",
     },
+    "pane.wake_elsewhere": {
+        "zh-TW": "這段對話已經在另一個視窗開著，喚醒後兩邊會接著同一段對話。",
+        "en": "This conversation is already open in another window; once woken, both continue the same conversation.",
+    },
     "pane.new_conversation": {
         "zh-TW": "會開新對話，原本的對話脈絡不會帶過去。",
         "en": "This starts a new conversation; the current conversation's context is not carried over.",
@@ -710,6 +714,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                     "en": ("revoke", "a", "share link", "share links", "", "")},
     "account.rename": {"zh-TW": ("重新命名", "個", "帳號", "", ""),
                        "en": ("rename", "an", "account", "accounts", "", "")},
+    "pane.wake_elsewhere": {"zh-TW": ("喚醒", "", "這個分格", "", ""),
+                            "en": ("wake", "this", "pane", "", "", "")},
     "pane.new_conversation": {"zh-TW": ("改用", "", "新對話接續，帳號切換到下面這個", "", ""),
                               "en": ("continue in", "a", "new conversation on the account below", "", "", "")},
     "account.switch": {"zh-TW": ("切換到", "", "下面這個帳號", "", ""),

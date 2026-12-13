@@ -567,7 +567,8 @@ def default_seams() -> Seams:
         pane_directory=pane_directory, inherit_taint=inherit_taint,
         ui_settings=ui_settings, pane_agent=pane_agent, agent_skills=agent_skills, cancel=cancel, resume=resume,
         agent_mcp=agent_mcp, navide_mcp=navide_mcp, navide_mcp_tools=navide_mcp_tools,
-        wake_target=wake_target, windows_open=windows_open, open_window=open_window, pane_live=pane_live, pane_placeholder=pane_placeholder, wake=wake, wake_fresh=wake_fresh,
+        wake_target=wake_target, windows_open=windows_open, open_window=open_window, wake_paid=wake_paid,
+        pane_live=pane_live, pane_placeholder=pane_placeholder, wake=wake, wake_fresh=wake_fresh,
         turn_text=turn_text,
         hook_turn_msgs=hook_turn_msgs,
         is_login_pane=login_panes.is_login_pane, pane_model=pane_model, set_model=set_model, list_models=list_models,
@@ -782,9 +783,21 @@ async def _answer_restore(workspace_path: str, restore: str) -> None:
         "workspace_path": workspace_path, "selection": restore}))
 
 
-async def wake_pane(pane_id: str, workspace_path: str, session_id: str, *, restore: str = "") -> dict[str, Any]:
+def wake_paid(workspace_path: str, session_id: str) -> bool:
+    """Whether waking this conversation runs it on an API key billed by use. Blocking."""
+    from .. import api_key_accounts
+
+    record = _wake_record(workspace_path, session_id)
+    if record is None:
+        return False
+    return api_key_accounts.wake_verdict(str(record.agent), getattr(record, "profile_id", "") or "") == "key"
+
+
+async def wake_pane(pane_id: str, workspace_path: str, session_id: str, *, restore: str = "",
+                    elsewhere: bool = False) -> dict[str, Any]:
     """The chat's wake (see _wake_pane), with one log line per outcome. ``restore``: the
-    restore scope the user picked in the chat, for the resume setting "ask every time"."""
+    restore scope the user picked in the chat, for the resume setting "ask every time".
+    ``elsewhere``: the user confirmed waking it although it is open in another pane."""
     successor = await asyncio.to_thread(_successor_chain_end, workspace_path, pane_id)
     if successor is not None:
         # Taken over: the old conversation is never reopened. The successor is woken (or
@@ -802,7 +815,7 @@ async def wake_pane(pane_id: str, workspace_path: str, session_id: str, *, resto
         log.info("channels: wake of %s resumes its latest conversation %s, not %s",
                  pane_id, latest, session_id)
         session_id = latest
-    result = await _wake_pane(pane_id, workspace_path, session_id, restore=restore)
+    result = await _wake_pane(pane_id, workspace_path, session_id, restore=restore, elsewhere=elsewhere)
     log.info("channels: wake of %s in %s: %s", pane_id, workspace_path,
              "ok" if result.get("ok") else result.get("code") or "?")
     return result
@@ -928,7 +941,8 @@ async def _open_onto_session(record: Any, workspace_path: str, session_id: str) 
     return {"ok": True, "pane_id": new_pane_id}
 
 
-async def _wake_pane(pane_id: str, workspace_path: str, session_id: str, *, restore: str = "") -> dict[str, Any]:
+async def _wake_pane(pane_id: str, workspace_path: str, session_id: str, *, restore: str = "",
+                     elsewhere: bool = False) -> dict[str, Any]:
     """Bring a pane that is not online back onto its own conversation (the chat's wake).
 
     Refused before anything opens, with ``started`` False: no Navide window, no record of
@@ -969,9 +983,10 @@ async def _wake_pane(pane_id: str, workspace_path: str, session_id: str, *, rest
         # Opening the window would put the restore question on the user's screen from a chat:
         # the chat asks it instead, and wakes again with the answer.
         return {"ok": False, "code": "ask-refused", "started": False}
-    elsewhere = await asyncio.to_thread(_session_open_elsewhere, pane_id, workspace_path, session_id)
-    if elsewhere is not None:
-        return _open_elsewhere(elsewhere, False)
+    # The user may confirm waking it although another pane has it open (``elsewhere``).
+    other = elsewhere or await asyncio.to_thread(_session_open_elsewhere, pane_id, workspace_path, session_id)
+    if other is not None and other is not True:
+        return _open_elsewhere(other, False)
     wait_s = WAKE_HELD_GRACE_S
     if not await mcp._probe_window(workspace_path, mcp._WINDOW_PROBE_TIMEOUT_S):
         opened = await mcp.workspace_open(workspace_path, _host_ctx())
@@ -992,15 +1007,15 @@ async def _wake_pane(pane_id: str, workspace_path: str, session_id: str, *, rest
         # pipeline run holding the restore), the pane left its layout, or only the entry its
         # closed window left behind remains. Asked again first,
         # in case the conversation came back in a pane under another record meanwhile.
-        elsewhere = await asyncio.to_thread(_session_open_elsewhere, pane_id, workspace_path, session_id)
-        if elsewhere is not None:
-            return _open_elsewhere(elsewhere, True)
+        other = elsewhere or await asyncio.to_thread(_session_open_elsewhere, pane_id, workspace_path, session_id)
+        if other is not None and other is not True:
+            return _open_elsewhere(other, True)
         result = await _open_onto_session(record, workspace_path, session_id)
         return {**result, **billed} if result["ok"] else result
     # The window's own restore may have brought the conversation back in another pane.
-    elsewhere = await asyncio.to_thread(_session_open_elsewhere, entry.pane_id, workspace_path, session_id)
-    if elsewhere is not None:
-        return _open_elsewhere(elsewhere, True)
+    other = elsewhere or await asyncio.to_thread(_session_open_elsewhere, entry.pane_id, workspace_path, session_id)
+    if other is not None and other is not True:
+        return _open_elsewhere(other, True)
     # Asked even when it is already open: the window's own restore may have opened it fresh,
     # and only the window knows which session it launched.
     opened = await mcp._open_placeholder(entry, require_resume=True)
