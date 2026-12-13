@@ -10829,11 +10829,61 @@ async def _gated_job_change(
             await _announce_scheduler()
         return out
 
+    hint = await _job_hint(service, job, target_ws)
     return await change_gate.run(
-        actor, kind, "", [{"id": job_id, "label": job.get("name") or job_id, "workspace": target_ws,
-                           **({"detail": detail} if detail else {})}],
+        actor, kind, "", [{"id": job_id, "label": job.get("name") or "",
+                           **({} if job.get("name") else {"label_key": "unnamed"}), "workspace": target_ws,
+                           **({"hint": hint} if hint else {}), **({"detail": detail} if detail else {})}],
         str(actor.get("workspace") or ""), user_instruction, apply,
     )
+
+
+#: How many jobs a card looks through for a same-named one, and how long.
+_JOB_HINT_SCAN_MAX = 500
+_JOB_HINT_TIMEOUT_S = 2.0
+
+
+async def _job_hint(service: Any, job: dict[str, Any], workspace: str) -> Any:
+    """What tells a job apart from a same-named one aimed at the same
+    workspace, as the Schedule panel shows it: the target pane when that
+    differs, else the next run time; ``{"same_name": True}`` when neither
+    does. Never an id. None when no other job has its name or the jobs
+    cannot be read in time (the card then shows the plain name)."""
+    import asyncio
+
+    from agent_team_backend import agent_messaging
+    from agent_team_backend.change_gate_text import clean
+
+    name = clean(job.get("name") or "")
+    if not name:
+        return None
+    try:
+        jobs = await asyncio.wait_for(service.store.list_jobs(), _JOB_HINT_TIMEOUT_S)
+    except Exception:  # noqa: BLE001 - display-only
+        return None
+
+    def ws(j: dict[str, Any]) -> str:
+        target = (j.get("action") or {}).get("workspace") or (j.get("owner") or {}).get("workspace") or ""
+        return agent_messaging._normalize_workspace(str(target))
+
+    mine = agent_messaging._normalize_workspace(workspace)
+    twins = [j for j in jobs[:_JOB_HINT_SCAN_MAX] if isinstance(j, dict) and j.get("id") != job.get("id")
+             and clean(j.get("name") or "") == name and ws(j) == mine]
+    if not twins:
+        return None
+
+    def pane(j: dict[str, Any]) -> str:
+        return clean((j.get("action") or {}).get("pane_name") or "")
+
+    def next_run(j: dict[str, Any]) -> Any:
+        value = (j.get("state") or {}).get("next_run_at")
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    if pane(job) and all(pane(t) != pane(job) for t in twins):
+        return {"pane": pane(job)}
+    if next_run(job) is not None and all(next_run(t) != next_run(job) for t in twins):
+        return {"next_run": next_run(job)}
+    return {"same_name": True}
 
 
 _CROSS_WORKSPACE = "SCHEDULER_CROSS_WORKSPACE"

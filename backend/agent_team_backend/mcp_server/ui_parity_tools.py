@@ -396,7 +396,7 @@ async def cli_account_reorder(agent: str, slot_ids: list[str], ctx: Context, use
               **_hinted(hints.get(i))}
              for i in slot_ids]
     return await _gated(caller, "account.reorder", f"Reorder {agent} accounts: {', '.join(slot_ids) or 'by quota'}",
-                        {"id": f"{agent}/order", "label": "", "label_key": "account_order",
+                        {"id": f"{agent}/order", "label": _CLI_LABELS.get(agent, agent),
                          "detail": {"new_order": order}}, "",
                         user_instruction, apply_one)
 

@@ -98,7 +98,9 @@ def card_text(request: dict[str, Any], lang: str = "") -> str:
         groups = [("", items)]
     else:
         (first, n), *others = [(k, len(g)) for k, g in groups] or [(kind, 0)]
-        lines = [ask_line(first, n, pane, code, others)]
+        # An account order names its CLI on the first line (the item's label).
+        of = clean(items[0].get("label") or "") if kind in _NO_ITEM_NAME and items else ""
+        lines = [ask_line(first, n, pane, code, others, of=of)]
     shown = 0
     for way, group in groups:
         if len(groups) > 1:
@@ -123,7 +125,7 @@ def card_text(request: dict[str, Any], lang: str = "") -> str:
 
 
 def ask_line(kind: str, count: int, pane: str = "", lang: str = "",
-             also: list[tuple[str, int]] | tuple[tuple[str, int], ...] = ()) -> str:
+             also: list[tuple[str, int]] | tuple[tuple[str, int], ...] = (), of: str = "") -> str:
     """A confirmation card's first line: who asks to do what, to how many.
 
     ``kind`` is a change gate kind (pin and archive also have their way back:
@@ -131,15 +133,17 @@ def ask_line(kind: str, count: int, pane: str = "", lang: str = "",
     covers: one is named without a count, more are counted ("lead wants to
     delete 8 schedules. Go ahead?"). ``also`` adds more (kind, count) parts
     to the same question, each counted ("pin 2 plans and unpin 1 plan").
-    An empty ``pane`` is an outside tool. A kind without wording gets the
-    generic question."""
+    An empty ``pane`` is an outside tool. ``of`` is whose items they are,
+    for a kind that says so (an account order names its CLI: "reorder the
+    Claude Code accounts"). A kind without wording gets the generic
+    question."""
     code = _lang(lang)
     subject = clean(pane) or _NAMES[code]["outside"]
     parts = [(kind, count), *also]
     if any(k not in _ASKS for k, _ in parts):
         return s("card_title", code, pane=subject)
     counted = len(parts) > 1
-    phrases = [_ask_phrase(k, n, code, counted) for k, n in parts]
+    phrases = [_ask_phrase(k, n, code, counted, clean(of)) for k, n in parts]
     if code == "zh-TW":
         # A space only after a Latin name ("lead 想"), none after Chinese ("規劃想").
         gap = " " if subject[-1].isascii() and subject[-1].isalnum() else ""
@@ -148,9 +152,15 @@ def ask_line(kind: str, count: int, pane: str = "", lang: str = "",
     return f"{subject} wants to {joined}. Go ahead?"
 
 
-def _ask_phrase(kind: str, n: int, code: str, counted: bool) -> str:
+def _ask_phrase(kind: str, n: int, code: str, counted: bool, of: str = "") -> str:
     zh_verb, measure, zh_noun, zh_tail, _zh_sub = _ASKS[kind]["zh-TW"]
     en_verb, article, one, many, en_tail, _en_sub = _ASKS[kind]["en"]
+    if of and of[0].isascii() and of[0].isalnum():
+        zh_of = f" {of}" + (" 的" if of[-1].isascii() and of[-1].isalnum() else "的")
+    else:
+        zh_of = f"{of}的" if of else ""
+    zh_noun = zh_noun.format(of=zh_of)
+    one = one.format(of=f"{of} " if of else "")
     countable = bool(measure) and (n > 1 or counted)
     if code == "zh-TW":
         return f"{zh_verb} {n} {measure}{zh_noun}{zh_tail}" if countable else f"{zh_verb}{zh_noun}{zh_tail}"
@@ -205,8 +215,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                     "en": ("revoke", "a", "share link", "share links", "", "")},
     "account.rename": {"zh-TW": ("重新命名", "個", "帳號", "", ""),
                        "en": ("rename", "an", "account", "accounts", "", "")},
-    "account.reorder": {"zh-TW": ("調整", "", "帳號的順序", "", ""),
-                        "en": ("change", "the", "order of the accounts", "", "", "")},
+    "account.reorder": {"zh-TW": ("調整", "", "{of}帳號順序", "", ""),
+                        "en": ("reorder", "the", "{of}accounts", "", "", "")},
     "workspace.rename": {"zh-TW": ("修改", "個", "工作區的名稱", "", ""),
                          "en": ("rename", "the", "workspace", "workspaces", "", "")},
     "pane.reorder": {"zh-TW": ("移動", "個", "分格", "", ""), "en": ("move", "a", "pane", "panes", "", "")},
@@ -248,11 +258,13 @@ _VERBS_WAY = {
 #: Names Navide gives what has none of its own (an item's ``label_key``).
 _NAMES = {
     "zh-TW": {"default_account": "預設帳號", "untitled_link": "未命名的分享連結",
-              "account_order": "帳號順序", "outside": "外部工具", "unnamed": "（未命名）",
-              "note_pos": "第 {n} 則留言", "todo_pos": "第 {n} 個待辦", "same_name": "有同名項目"},
+              "outside": "外部工具", "unnamed": "（未命名）",
+              "note_pos": "第 {n} 則留言", "todo_pos": "第 {n} 個待辦", "same_name": "有同名項目",
+              "pane_hint": "分格「{name}」", "next_run_hint": "下次執行：{time}"},
     "en": {"default_account": "Default account", "untitled_link": "Untitled share link",
-           "account_order": "Account order", "outside": "An outside tool", "unnamed": "(untitled)",
-           "note_pos": "note {n}", "todo_pos": "todo {n}", "same_name": "another has this name"},
+           "outside": "An outside tool", "unnamed": "(untitled)",
+           "note_pos": "note {n}", "todo_pos": "todo {n}", "same_name": "another has this name",
+           "pane_hint": "pane \u201c{name}\u201d", "next_run_hint": "next run: {time}"},
 }
 _DETAIL = {
     "zh-TW": {
@@ -304,18 +316,24 @@ NAME_MAX = 80
 _BIDI = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
 
 
+#: Letters that draw as nothing (Hangul and Braille fillers): spaces on a card.
+_FILLERS = frozenset("\u115f\u1160\u2800\u3164\uffa0")
+
+
 def clean(text: Any, limit: int = NAME_MAX) -> str:
     """A name or value from an agent, a plugin or the user, safe on one card
-    line: control characters, line and paragraph breaks and bidi overrides
-    become spaces, runs of space collapse, a Markdown link cannot form (chat
+    line: control and format characters (zero-width ones and bidi overrides
+    among them), line and paragraph breaks and blank-looking fillers become
+    spaces, runs of space collapse, a Markdown link cannot form (chat
     text is rendered as Markdown), and it is cut to ``limit`` characters."""
     out = []
     for ch in str(text if text is not None else ""):
-        if unicodedata.category(ch) in ("Cc", "Zl", "Zp") or ord(ch) in _BIDI:
+        if unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") or ord(ch) in _BIDI or ch in _FILLERS:
             out.append(" ")
         else:
             out.append(ch)
-    flat = " ".join("".join(out).split()).replace("](", "]\u200b(")
+    # A visible space, not an invisible one: "](" never reaches the chat.
+    flat = " ".join("".join(out).split()).replace("](", "] (")
     return flat if len(flat) <= limit else flat[: limit - 1] + "\u2026"
 
 
@@ -339,6 +357,11 @@ def _hint(hint: Any, code: str) -> str:
     if isinstance(hint, dict) and hint.get("same_name") is True:
         # Same name and nothing the list shows tells them apart.
         return _NAMES[code]["same_name"]
+    if isinstance(hint, dict) and isinstance(hint.get("pane"), str) and clean(hint["pane"]):
+        return _NAMES[code]["pane_hint"].format(name=clean(hint["pane"]))
+    if isinstance(hint, dict) and "next_run" in hint:
+        when = _time(hint["next_run"]) if _is_ms(hint["next_run"]) else ""
+        return _NAMES[code]["next_run_hint"].format(time=when) if when else ""
     if isinstance(hint, dict):
         n, of = hint.get("pos"), hint.get("of")
         if isinstance(n, int) and not isinstance(n, bool) and f"{of}_pos" in _NAMES[code]:

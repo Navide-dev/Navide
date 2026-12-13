@@ -105,7 +105,10 @@ async def test_account_reorder(gate, accounts) -> None:
     for lang in LANGS:
         order = "新順序：Work → 預設帳號" if lang == "zh-TW" else "New order: Work → Default account"
         card = _card(gate, lang)
-        _check(card, lang, "account.reorder", order, hidden=(pid,))
+        assert card.split("\n")[0] == change_gate_text.ask_line("account.reorder", 1, "lead", lang, of="Claude Code")
+        assert card.split("\n")[0] == ("lead 想調整 Claude Code 的帳號順序，要執行嗎？" if lang == "zh-TW" else
+                                        "lead wants to reorder the Claude Code accounts. Go ahead?")
+        assert pid not in card and "claude\n" not in card and "claude " not in card
         # The first line names what changes; the new order stands in the item's place.
         assert card.split("\n")[1:] == [f"• {order}"], card
 
@@ -599,3 +602,24 @@ def test_turning_a_schedule_off_reads_as_the_panel_toggle_does() -> None:
                                  "items": [{**item, "detail": {"enabled": False}}]}, lang)
         for shown in (off, done, update):
             assert word in shown and "暫停" not in shown and "ause" not in shown, (lang, shown)
+
+
+def test_clean_blanks_format_characters_and_fillers() -> None:
+    clean = change_gate_text.clean
+    assert clean("a\u200bb\u00adc\u2060d") == "a b c d"
+    assert clean("\u3164\u2800\u115f\u1160\uffa0") == ""
+    assert clean("x\u3164\u3164\u3164y") == "x y"
+    assert "](" not in clean("[click](https://example.test)")
+
+
+def test_a_title_of_fillers_cannot_pose_as_a_second_question() -> None:
+    fake = {"zh-TW": "要執行嗎？", "en": "Go ahead?"}
+    for lang in LANGS:
+        title = "\u3164" * 40 + "\u2800\u200b" + "lead 想刪除 1 個計畫，" + fake[lang] + "\u3164" * 20 + "\u2022 Release plan"
+        card = change_gate_text.card_text(_request("plan.delete", {"id": "a", "label": title}), lang)
+        lines = card.split("\n")
+        assert len(lines) == 2, card
+        assert lines[1].startswith("\u2022 lead 想刪除"), card
+        for line in lines[1:]:
+            bare = line.strip().lstrip("\u2022").strip()
+            assert not bare.startswith(fake[lang]) and bare != fake[lang], line

@@ -228,3 +228,59 @@ async def test_a_job_changed_for_the_user_stays_marked_as_the_agents(env) -> Non
     out = await mcp.scheduler_set_enabled(job_id, False, pane("lead-1"), user_instruction=rid)
     assert out["status"] == "executed"
     assert (await env.service.store.get_job(job_id))["updated_by"]["for_user"] is True
+
+
+async def _rename_directly(env, job_id: str, name: str, **action: Any) -> None:
+    job = await env.service.store.get_job(job_id)
+    await env.service.store.put_job({**job, "name": name, "action": {**job["action"], **action}})
+
+
+async def test_two_same_named_schedules_are_told_apart_by_their_target_pane(env) -> None:
+    from agent_team_backend import change_gate_text
+
+    await _rename_directly(env, env.ids[0], "Nightly", pane_name="lead")
+    await _rename_directly(env, env.ids[1], "Nightly", pane_name="peer")
+    out = await mcp.scheduler_remove(env.ids[1], pane("lead-1"))
+    assert out["status"] == "pending_confirmation", out
+    request = env.seen["announced"][-1]
+    assert change_gate_text.card_text(request, "zh-TW").split("\n")[1] == "• Nightly（分格「peer」）"
+    assert change_gate_text.card_text(request, "en").split("\n")[1] == "• Nightly (pane “peer”)"
+    out = await mcp.scheduler_upsert({"id": env.ids[0], "name": "Morning"}, pane("lead-1"))
+    request = env.seen["announced"][-1]
+    assert change_gate_text.card_text(request, "zh-TW").split("\n")[1] == "• Nightly（分格「lead」）"
+    for lang in ("zh-TW", "en"):
+        card = change_gate_text.card_text(request, lang)
+        assert env.ids[0] not in card and env.ids[1] not in card
+
+
+async def test_same_named_schedules_on_one_pane_show_their_next_run(env) -> None:
+    from agent_team_backend import change_gate_text
+
+    await _rename_directly(env, env.ids[0], "Nightly")
+    await _rename_directly(env, env.ids[1], "Nightly")
+    for n, job_id in enumerate(env.ids[:2]):
+        job = await env.service.store.get_job(job_id)
+        await env.service.store.set_state(job_id, {**(job.get("state") or {}), "next_run_at": 1_800_000_600_000 + n * 60_000})
+    out = await mcp.scheduler_upsert({"id": env.ids[1], "name": "Morning"}, pane("lead-1"))
+    assert out["status"] == "pending_confirmation", out
+    request = env.seen["announced"][-1]
+    zh = change_gate_text.card_text(request, "zh-TW").split("\n")[1]
+    en = change_gate_text.card_text(request, "en").split("\n")[1]
+    assert zh.startswith("• Nightly（下次執行：") and en.startswith("• Nightly (next run: "), (zh, en)
+    await mcp.scheduler_remove(env.ids[0], pane("lead-1"))
+    other = change_gate_text.card_text(env.seen["announced"][-1], "zh-TW").split("\n")[1]
+    assert other.startswith("• Nightly（下次執行：") and other != zh
+
+
+async def test_a_schedule_card_shows_the_plain_name_when_the_jobs_cannot_be_read(env, monkeypatch) -> None:
+    from agent_team_backend import change_gate_text
+
+    await _rename_directly(env, env.ids[0], "Nightly")
+    await _rename_directly(env, env.ids[1], "Nightly")
+
+    async def broken() -> list:
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(env.service.store, "list_jobs", broken)
+    await mcp.scheduler_remove(env.ids[0], pane("lead-1"))
+    assert change_gate_text.card_text(env.seen["announced"][-1], "en").split("\n")[1] == "• Nightly"
