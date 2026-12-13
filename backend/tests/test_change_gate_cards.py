@@ -671,6 +671,7 @@ def _as_chat(card: dict[str, Any], kind: str) -> str:
             continue
         lines.append(f"• {item['lines'][0]}")
         lines.extend("  " + line for line in item["lines"][1:])
+    lines.extend(card["notes"])
     return "\n".join(line for line in lines if line)
 
 
@@ -683,7 +684,9 @@ WINDOW_REQUESTS = {
                               {"id": "b", "label": "Beta", "detail": {"pinned": False}}),
     "account order": _request("account.reorder", {"id": "claude", "label": "Claude Code", "detail": {
         "new_order": [{"label": "Work"}, {"label_key": "default_account"}]}}),
-    "a kind without wording": {"kind": "pairing.remove", "summary": "Remove the phone", "requester": {},
+    "a note after the items": {"kind": "pairing.remove", "summary": "Remove the phone", "requester": {},
+                               "items": [{"id": "d1", "label": "Phone"}]},
+    "a kind without wording": {"kind": "example.unworded", "summary": "Remove the phone", "requester": {},
                                "items": [{"id": "d1", "label": "Phone"}]},
 }
 
@@ -713,3 +716,9 @@ def test_the_window_card_of_an_unworded_kind_keeps_its_summary_and_names_an_outs
     assert card["title"] == "外部工具 想做這項變更，要執行嗎？"
     assert card["lines"] == ["Remove the phone"]
     assert card["items"] == [{"id": "d1", "lines": ["Phone"]}]
+    assert card["notes"] == []
+
+
+def test_the_window_card_ends_with_the_chat_cards_note() -> None:
+    card = change_gate_text.window_card(WINDOW_REQUESTS["a note after the items"], "en")
+    assert card["notes"] == [change_gate_text.card_text(WINDOW_REQUESTS["a note after the items"], "en").splitlines()[-1]]
