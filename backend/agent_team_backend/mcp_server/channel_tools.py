@@ -21,6 +21,7 @@ Registered on the core server by the import at the end of server.py.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import time
 from typing import Any
@@ -609,6 +610,10 @@ async def channels_allow_remove(platform: str, sender_id: str, ctx: Context, acc
         checked = user_commands.verify(user_instruction, str(actor.get("pane_id") or ""))
         refused = None if isinstance(checked, user_commands.Refusal) else speaker_refusal(checked, items)
         if refused is not None:
+            # Audited like any refusal, the sender by a hash only (S4).
+            ref = hashlib.sha256(f"{platform}/{bot}/{sender_id}".encode()).hexdigest()[:16]
+            await change_gate._audit_refused(  # noqa: SLF001
+                "pairing.remove", actor, [{"id": f"{platform}/{bot}/{ref}", "label": label}], "speaker_self")
             return refused
     answer = await change_gate.run(
         actor, "pairing.remove", "", items, core._caller_workspace(caller), user_instruction, apply,

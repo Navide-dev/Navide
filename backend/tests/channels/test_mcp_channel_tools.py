@@ -698,3 +698,18 @@ def test_the_refusal_is_worded_for_the_user() -> None:
 
     assert change_gate_text.speaker_refusal_text("zh-TW") == "不能移除正在跟你對話的這個帳號。"
     assert change_gate_text.speaker_refusal_text("en-US") == "You can't remove the account you're talking from."
+
+
+async def test_a_speaker_refusal_is_audited_without_the_sender_id(acting, gate_hooks) -> None:
+    from agent_team_backend import change_gate
+
+    sender = "70" + "4219"  # built at run time, so the check below cannot match this source line
+    env, _, _ = acting
+    env.store.add_allow("telegram", sender, "carol", 0)
+    out = await channel_tools.channels_allow_remove("telegram", sender, None,
+                                                    user_instruction=_speaker_receipt("p-41", sender))
+    assert out["code"] == "CHANGE_REFUSED", out
+    rows = [r for r in change_gate.audit().recent() if r["kind"] == "pairing.remove"]
+    assert [r["status"] for r in rows] == ["refused"]
+    assert "speaker_self" in json.dumps(rows[0], ensure_ascii=False, default=str)
+    assert sender not in json.dumps(rows, ensure_ascii=False, default=str)
