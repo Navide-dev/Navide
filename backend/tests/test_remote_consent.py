@@ -56,8 +56,8 @@ async def test_a_knock_files_one_card_naming_the_device_pane_and_how_to_block(en
     text = change_gate_text.card_text(rec.public(), "zh-TW")
     assert text.split("\n")[0] == "Studio Mac 想操作分格，要執行嗎？"
     assert "lead" in text and "工作區：/ws" in text and "來自其他組織：Acme (Kim)" in text
-    assert "要封鎖這台裝置，回覆「封鎖 Studio Mac」。" in text and "裝置 ID：dev-1" in text
-    assert "reply “block Studio Mac”" in change_gate_text.card_text(rec.public(), "en")
+    assert "要封鎖這台裝置，回覆「封鎖 dev-1」。" in text and "裝置 ID：dev-1" in text
+    assert "reply “block dev-1”" in change_gate_text.card_text(rec.public(), "en")
 
 
 async def test_allow_writes_the_same_rule_as_the_window(env) -> None:
@@ -113,8 +113,11 @@ def pairing(env, monkeypatch):
         answers.append((device_id, accept))
         return {"ok": True, "payload": {"state": "confirmed" if accept else "rejected"}}
 
+    row = dict(ROW, expiresAt=time.time() + 120)
     monkeypatch.setattr(server_link, "confirm_pairing", confirm)
-    return answers, dict(ROW, expiresAt=time.time() + 120)
+    # The exchange on the line is the one the card shows.
+    monkeypatch.setattr(server_link, "pairing_row", lambda device_id: dict(row, state="awaiting-local"))
+    return answers, row
 
 
 async def test_a_pairing_card_shows_the_six_digits_and_lasts_as_long_as_the_exchange(pairing) -> None:

@@ -19,6 +19,7 @@ answer lets the exchange time out, which pairs nothing.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any
@@ -34,6 +35,8 @@ PAIRING_KIND = "device.confirm_pairing"
 _knock_requests: dict[str, str] = {}
 #: device id -> the gate request showing its pairing.
 _pairing_requests: dict[str, str] = {}
+#: device id -> the (digits, fingerprint) its card shows.
+_pairing_shown: dict[str, tuple[str, str]] = {}
 
 
 class _Answer:
@@ -60,8 +63,9 @@ async def on_knock(knock: dict[str, Any], org: dict[str, str] | None = None) -> 
     device = str(knock.get("deviceName") or "") or str(knock.get("deviceId") or "")[:12]
     workspace = str(knock.get("workspace") or "")
     # The name is what the device calls itself; its id is what it cannot change.
-    detail: dict[str, Any] = {"remote_workspace": workspace, "device_ref": str(knock.get("deviceId") or ""),
-                              "block_hint": device}
+    device_ref = str(knock.get("deviceId") or "")
+    detail: dict[str, Any] = {"remote_workspace": workspace, "device_ref": device_ref,
+                              "block_hint": device_ref or device}
     if org:
         detail["remote_org"] = f"{org.get('orgName', '')} ({org.get('ownerName', '')})"
     target = {"id": key, "label": str(knock.get("paneName") or ""), "detail": detail}
@@ -104,13 +108,19 @@ async def knock_settled(key: str, status: str) -> None:
 async def on_pairing(row: dict[str, Any]) -> None:
     """File a card for a pairing waiting on this side, once. Never raises."""
     device_id = str(row.get("deviceId") or "")
-    if not device_id or _pending(device_id, _pairing_requests):
+    if not device_id:
         return
+    shown = (str(row.get("code") or ""), str(row.get("fingerprint") or ""))
+    if _pending(device_id, _pairing_requests):
+        if _pairing_shown.get(device_id) == shown:
+            return
+        # A different exchange for the same device: the card waiting shows
+        # digits and a key that are no longer the ones on the line.
+        await pairing_settled(device_id, "expired")
     device = str(row.get("deviceName") or "") or device_id[:12]
-    # The name is what the device calls itself; the digits and the key's
-    # fingerprint are what it cannot choose.
-    detail: dict[str, Any] = {"pair_code": str(row.get("code") or ""),
-                              "fingerprint": str(row.get("fingerprint") or "")}
+    # The name is what the device calls itself; the id, the digits and the
+    # key's fingerprint are what it cannot choose.
+    detail: dict[str, Any] = {"pair_code": shown[0], "fingerprint": shown[1], "device_ref": device_id}
     if isinstance(row.get("org"), dict):
         detail["remote_org"] = f"{row['org'].get('orgName', '')} ({row['org'].get('ownerName', '')})"
     target = {"id": device_id, "label": device, "detail": detail}
@@ -120,6 +130,16 @@ async def on_pairing(row: dict[str, Any]) -> None:
         from . import server_link
 
         _pairing_requests.pop(device_id, None)
+        _pairing_shown.pop(device_id, None)
+        live = server_link.pairing_row(device_id)
+        if live is None or (str(live.get("code") or ""), str(live.get("fingerprint") or "")) != shown:
+            # Allow was pressed on what this card showed. The exchange on the
+            # line now is another one (or none): confirming it would pair a key
+            # the person never saw. Its own card asks about it instead.
+            if live is not None and live.get("state") == "awaiting-local":
+                asyncio.get_running_loop().create_task(on_pairing(live))
+            return [{"id": item["id"], "ok": False, "error": "the pairing changed; answer its new card"}
+                    for item in items]
         reply = await server_link.confirm_pairing(device_id, accept=True) or {}
         error = reply.get("error") if isinstance(reply.get("error"), dict) else None
         return [{"id": item["id"], "ok": reply.get("ok") is True,
@@ -129,6 +149,7 @@ async def on_pairing(row: dict[str, Any]) -> None:
         from . import server_link
 
         _pairing_requests.pop(device_id, None)
+        _pairing_shown.pop(device_id, None)
         await server_link.confirm_pairing(device_id, accept=False)
 
     ttl = max(1.0, float(row.get("expiresAt") or 0) - time.time())
@@ -140,15 +161,30 @@ async def on_pairing(row: dict[str, Any]) -> None:
         return
     if decision.request_id:
         _pairing_requests[device_id] = decision.request_id
+        _pairing_shown[device_id] = shown
 
 
 async def pairing_settled(device_id: str, status: str) -> None:
     """The pairing was answered elsewhere: its card stops taking answers."""
+    _pairing_shown.pop(device_id, None)
     rid = _pairing_requests.pop(device_id, "")
     if rid:
         await change_gate.settle(rid, status)
 
 
+def pairing_ended(device_id: str) -> None:
+    """The exchange is gone (revoked, refused, timed out): so is its card."""
+    _pairing_shown.pop(device_id, None)
+    rid = _pairing_requests.pop(device_id, "")
+    if not rid:
+        return
+    try:
+        asyncio.get_running_loop().create_task(change_gate.settle(rid, "expired"))
+    except RuntimeError:  # no loop: nothing could have answered the card either
+        pass
+
+
 def _reset_for_test() -> None:
     _knock_requests.clear()
     _pairing_requests.clear()
+    _pairing_shown.clear()

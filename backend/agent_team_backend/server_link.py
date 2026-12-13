@@ -2921,7 +2921,11 @@ class ServerLink:
 
     def _cancel_exchange(self, device_id: str) -> Any:
         """End a pairing exchange, and forget which grant it began through."""
+        from . import remote_consent
+
         self._pairing_grants.pop(device_id, None)
+        # Its card ends with it: an answer there must not reach a later exchange.
+        remote_consent.pairing_ended(device_id)
         return device_pairing.cancel(device_id)
 
     def _note_pairing_grant(self, device_id: str) -> None:
@@ -5734,6 +5738,13 @@ async def offer_sync_key_to_peers() -> dict[str, Any]:
 async def start_pairing(device_id: str) -> dict[str, Any] | None:
     """Ask another device to pair, or None with no server configured."""
     return None if _link is None else await _link.start_pairing(device_id)
+
+
+def pairing_row(device_id: str) -> dict[str, Any] | None:
+    """The exchange in flight with *device_id*, as the account view draws it."""
+    if _link is None:
+        return None
+    return next((r for r in _link.pairing_rows() if r["deviceId"] == device_id), None)
 
 
 async def confirm_pairing(device_id: str, *, accept: bool) -> dict[str, Any] | None:
