@@ -332,6 +332,15 @@ async def test_a_plugin_name_is_cleaned_and_falls_back_to_its_short_id(host, gat
     assert "• devtool 0.0.1" in change_gate_text.card_text(gate["seen"]["announced"][-1], "en")
 
 
+async def test_the_reload_card_calls_the_backend_a_background_program(host, gate) -> None:
+    await tools.plugins_dev_reload(plugin_id=DEV, ctx=None)
+    request = gate["seen"]["announced"][-1]
+    zh, en = (change_gate_text.card_text(request, lang) for lang in ("zh-TW", "en"))
+    assert "權限或背景程式有變動時不會載入，要你在 Navide 重新同意。" in zh and "後端" not in zh
+    assert "If its permissions or background program changed it is not loaded; you consent again in Navide." in en
+    assert "backend" not in en
+
+
 async def test_an_unknown_plugin_is_refused_before_anyone_is_asked(host, gate) -> None:
     out = await tools.plugins_restart(plugin_id="acme.gone", ctx=None, user_instruction=_receipt())
     assert out["error_code"] == "NOT_INSTALLED" and gate["seen"]["announced"] == []
