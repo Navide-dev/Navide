@@ -471,6 +471,9 @@ def default_seams() -> Seams:
         pane = agent_messaging.current(pane_id)
         if pane is None:
             return {"status": "pane-gone"}
+        if scope == "pane" and pane.agent_key != "claude":
+            # Only claude panes can be moved one at a time, whatever the menu offered.
+            return {"status": "unsupported"}
         request = getattr(mcp, "request_account_switch", None)
         if request is None:
             return {"status": "unavailable"}

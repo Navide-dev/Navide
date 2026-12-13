@@ -68,3 +68,16 @@ def test_the_audit_record_says_the_scope(monkeypatch: pytest.MonkeyPatch) -> Non
         "account switched by telegram:alice via chat (switched): account __default__ -> p-work, scope all",
     ]
     assert all(r["pane_id"] == "pane-1" and r["source"] == "channel" and r["tool"] == "account_switch" for r in rows)
+
+
+@pytest.mark.asyncio
+async def test_only_this_pane_is_refused_for_a_cli_other_than_claude(
+        window: dict[str, Any], audits: list[tuple[str, str, str, str]]) -> None:
+    from agent_team_backend import agent_messaging
+
+    agent_messaging.register("pane-2", "codex", "/ws/alpha", agent_key="codex")
+    window["answers"]["ui.accounts.switch"] = {"ok": True, "result": {"status": "switched-pane"}}
+    answer = await channels.default_seams().switch_account(
+        "pane-2", "p-work", "__default__", "telegram:alice", scope="pane")
+    assert answer["status"] == "unsupported"
+    assert window["calls"] == []
