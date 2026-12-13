@@ -503,3 +503,10 @@ async def test_with_guard_off_the_typed_text_goes_through(monkeypatch, _clean) -
     assert result["ok"] is True
     assert window.sent[0]["answer"] == {"kind": "question", "option": 3, "text": "rm -rf ~"}
 
+
+async def test_text_longer_than_2000_is_refused_before_any_key(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="x" * 2001)
+    assert result["error_code"] == "invalid-answer" and "2000" in result["error"] and window.sent == []
+

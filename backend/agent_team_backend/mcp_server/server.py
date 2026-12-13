@@ -5569,6 +5569,10 @@ def _caller_label(caller: _Caller) -> str:
     return caller.kind
 
 
+#: The most text cli_answer_prompt types into a free-text row.
+ANSWER_TEXT_MAX = 2000
+
+
 def _record_agent_answer(pane: Any, who: str, what: str, decision: Any, action: str) -> None:
     """Write an agent's answer into the pane's Navide Guard audit trail — who
     answered, what it pressed, and Guard's verdict — so it can be traced back
@@ -5682,6 +5686,8 @@ async def cli_answer_prompt(
     typed = relay.answer_text(text or "")
     if text and not typed:
         return _answer_refusal(pane, "invalid-answer", "text is empty once control characters are dropped")
+    if len(typed) > ANSWER_TEXT_MAX:
+        return _answer_refusal(pane, "invalid-answer", f"text is longer than {ANSWER_TEXT_MAX} characters")
     if word == "submit":
         choice = ",".join(str(n) for n in picks) if picks and all(1 <= n <= 9 for n in picks) else ""
         if not choice:
