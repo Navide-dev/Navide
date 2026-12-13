@@ -1,4 +1,5 @@
 import { computed, reactive, watch, type Ref } from 'vue'
+import { i18n, useNotify } from '@navide/plugin-ui/foundation'
 import type { useBackend } from './useBackend'
 
 /**
@@ -11,6 +12,20 @@ import type { useBackend } from './useBackend'
  */
 
 export const CHANGE_REQUEST_EVENT = 'change_gate.request.changed'
+/** A change carried out on the user's instruction (backend change_gate.flush_summary). */
+export const CHANGE_EXECUTED_EVENT = 'change_gate.executed'
+/** How long the notice that a change was carried out stays on screen. */
+export const EXECUTED_NOTICE_MS = 8_000
+
+/** The executed summary as a window receives it (backend change_gate_ws.with_text). */
+export interface ChangeExecuted {
+  kind?: string
+  pane_id?: string
+  /** The chat summary's own words, in both languages it has. */
+  text?: { 'zh-TW'?: string; en?: string }
+  /** A change the user must not miss: its notice stays until dismissed. */
+  disclose?: boolean
+}
 
 /** The card in the chat card's own words (backend change_gate_text.window_card). */
 export interface ChangeCardItem {
@@ -231,6 +246,17 @@ export function useChangeRequests(
     const request = raw as ChangeRequest | null
     if (request && typeof request.request_id === 'string') upsert(request)
   })
+  const notify = useNotify()
+  const offExecuted = backend.on(CHANGE_EXECUTED_EVENT, (raw) => {
+    const done = raw as ChangeExecuted | null
+    const text = done?.text?.[String(i18n.global.locale.value).startsWith('zh') ? 'zh-TW' : 'en'] ?? done?.text?.en
+    if (!text) return
+    notify.toast(text, {
+      type: 'success',
+      key: `gate-done:${done?.pane_id ?? ''}:${done?.kind ?? ''}`,
+      duration: done?.disclose === true ? 0 : EXECUTED_NOTICE_MS,
+    })
+  })
   const stopWatch = watch(
     () => backend.status.value,
     (status, previous) => {
@@ -241,6 +267,7 @@ export function useChangeRequests(
 
   function dispose(): void {
     offChanged()
+    offExecuted()
     stopWatch()
     for (const id of [...timers.keys()]) clearTimer(id)
   }

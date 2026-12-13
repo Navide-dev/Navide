@@ -30,7 +30,7 @@ def install() -> None:
             await manager.post_change_summary(chat_ref, text, items)
 
     async def window(payload: dict[str, Any]) -> None:
-        await app.broadcast_main_windows(make_event(change_gate.EXECUTED_EVENT, payload))
+        await app.broadcast_main_windows(make_event(change_gate.EXECUTED_EVENT, with_text(payload)))
 
     change_gate.announce_request = announce
     change_gate.post_request_to_chat = to_chat
@@ -48,6 +48,13 @@ def with_card(request: dict[str, Any]) -> dict[str, Any]:
     chat card's own words, in both languages that card has."""
     card = {lang: change_gate_text.window_card(request, lang) for lang in ("zh-TW", "en")}
     return {**request, "card": card}
+
+
+def with_text(payload: dict[str, Any]) -> dict[str, Any]:
+    """A summary as a window receives it: in the chat summary's own words, in
+    both languages, and whether its notice stays until dismissed."""
+    text = {lang: change_gate_text.summary_text(payload, lang) for lang in ("zh-TW", "en")}
+    return {**payload, "text": text, "disclose": payload.get("disclose") is True}
 
 
 async def _main_only(session: Any, msg_id: str, msg_type: str) -> bool:
