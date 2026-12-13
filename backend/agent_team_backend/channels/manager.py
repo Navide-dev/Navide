@@ -85,6 +85,8 @@ RESOURCE_RECLAIM_CALLBACK = "nv4:res-reclaim"
 RELOGIN_CALLBACK_PREFIX = "nv4:relogin:"
 #: A change-confirmation card's button: "nv4:cg:<single-use token>" (change_gate).
 CHANGE_CALLBACK_PREFIX = "nv4:cg:"
+#: Telegram's longest message, counted on the text as sent.
+TELEGRAM_MESSAGE_MAX = 4096
 # The update-downloaded notice's button (app_update): restart to update. Owner chats only,
 # like the reclaim button; /update is its typed form.
 UPDATE_INSTALL_CALLBACK = "nv4:update"
@@ -4950,23 +4952,61 @@ class ChannelManager:
         key = "decided_ok" if out.get("status") == "completed" else "decided_no"
         await self._reply(msg, change_gate_text.s(key, lang))
 
-    async def post_change_request(self, chat_ref: dict[str, Any], request: dict[str, Any]) -> None:
+    async def post_change_request(self, chat_ref: dict[str, Any], request: dict[str, Any]) -> bool:
         """Put an agent's change request in the chat the instruction came from,
-        with one Approve and one Decline button (each usable once)."""
+        with one Approve and one Decline button (each usable once) under its
+        last message. False when the buttons were not shown: the card was too
+        long for the chat, or sending it failed (the window still has it)."""
         from .. import change_gate_text
 
         lang = str(chat_ref.get("lang") or await self._lang())
         buttons = sorted(request.get("buttons", {}).items(), key=lambda kv: kv[1] != "approve")
         rows = [(change_gate_text.s("approve" if d == "approve" else "reject", lang), CHANGE_CALLBACK_PREFIX + t)
                 for t, d in buttons]
-        await self._post_to_chat(chat_ref, change_gate_text.card_text(request, lang), rows)
+        try:
+            parts = change_gate_text.card_parts(request, lang, *self._one_message(chat_ref))
+            if not parts:
+                n = len(request.get("items") or [])
+                await self._post_to_chat(chat_ref, change_gate_text.s("too_long", lang, n=n), None)
+                return False
+            for part in parts[:-1]:
+                await self._post_to_chat(chat_ref, part, None, plain=True)
+            await self._post_to_chat(chat_ref, parts[-1], rows, plain=True)
+            return True
+        except Exception as exc:  # noqa: BLE001 — say so in the chat, then leave it to the window
+            log.warning("channels: change card not sent in full: %s", exc)
+            with contextlib.suppress(Exception):
+                await self._post_to_chat(chat_ref, change_gate_text.s("not_shown", lang), None)
+            return False
+
+    def _one_message(self, chat_ref: dict[str, Any]) -> tuple[Callable[[str], bool], Callable[[str], str]]:
+        """Whether a text goes to the chat as one message, counted as it is
+        sent, and a line as the chat may see it: masked before a card is cut
+        into messages."""
+        platform, account = str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT)
+        loc = Location(platform, account, str(chat_ref.get("chat_id") or ""), str(chat_ref.get("thread_id") or ""))
+
+        def shown(line: str) -> str:
+            return redact.redact_text(self._for_chat(loc, line))
+
+        adapter = self._adapters.get((platform, account))
+        if adapter is None:
+            return (lambda text: True), shown
+        limit = adapter.capabilities.text_limit
+
+        def fits(text: str) -> bool:
+            # Sent as plain text; Telegram counts a message in UTF-16 units.
+            return len(text) <= limit and (
+                platform != "telegram" or len(text.encode("utf-16-le")) // 2 <= TELEGRAM_MESSAGE_MAX)
+
+        return fits, shown
 
     async def post_change_summary(self, chat_ref: dict[str, Any], text: str, items: list[dict[str, Any]]) -> None:
         """Tell the chat an instruction it gave was carried out."""
         await self._post_to_chat(chat_ref, text, None)
 
     async def _post_to_chat(self, chat_ref: dict[str, Any], text: str,
-                            buttons: list[tuple[str, str]] | None) -> None:
+                            buttons: list[tuple[str, str]] | None, *, plain: bool = False) -> None:
         platform, account = str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT)
         adapter = self._adapters.get((platform, account))
         if adapter is None:
@@ -4974,7 +5014,7 @@ class ChannelManager:
         if buttons and not adapter.capabilities.buttons:
             buttons = None  # the card is still in the window
         loc = Location(platform, account, str(chat_ref.get("chat_id") or ""), str(chat_ref.get("thread_id") or ""))
-        await self.mirror.send(loc, text, buttons=buttons)
+        await self.mirror.send(loc, text, buttons=buttons, plain=plain)
 
     async def _share_press(self, msg: InboundMessage) -> bool:
         """A revoke button; False leaves the press to be dropped as before."""

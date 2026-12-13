@@ -301,6 +301,15 @@ async def test_send_html_falls_back_to_plain_on_parse_error(api: FakeBotApi) -> 
     assert "parse_mode" not in second and second["text"] == "**bold** <x>"
 
 
+async def test_send_text_plain_shows_markup_characters_as_they_are(api: FakeBotApi) -> None:
+    ad = _adapter(api)
+    await ad.send_text(Location("telegram", "default", "42"), "**bold** _x_ `y` <z>",
+                       buttons=[("Go", "nv4:cg:t")], plain=True)
+    (sent,) = api.calls_of("sendMessage")
+    assert "parse_mode" not in sent and sent["text"] == "**bold** _x_ `y` <z>"
+    assert sent["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "nv4:cg:t"
+
+
 async def test_long_text_is_chunked_at_4000(api: FakeBotApi) -> None:
     ad = _adapter(api)
     ids = await ad.send_text(Location("telegram", "default", "42"), ("word " * 2000).strip())

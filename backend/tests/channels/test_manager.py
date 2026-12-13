@@ -54,6 +54,8 @@ class FakeAdapter:
         self.menus: list[tuple[Location, str, list]] = []
         self.menu_edits: list[tuple[str, str, list]] = []
         self.button_edits: list[tuple[str, list]] = []
+        self.plain: set[str] = set()  # texts sent without markup
+        self.fail_sends_after: int | None = None  # fail the send after this many were sent
 
     async def start(self, emit) -> None:
         self.emit = emit
@@ -64,8 +66,13 @@ class FakeAdapter:
         self.status.lifecycle = "stopped"
         self.status.connected = False
 
-    async def send_text(self, loc: Location, text: str, *, buttons=None) -> list[str]:
+    async def send_text(self, loc: Location, text: str, *, buttons=None, plain=False) -> list[str]:
+        if self.fail_sends_after is not None and len(self.sent) >= self.fail_sends_after:
+            self.fail_sends_after = None
+            raise RuntimeError("send failed")
         self.sent.append((loc, text))
+        if plain:
+            self.plain.add(text)
         if buttons:
             self.buttons[text] = buttons
         return [str(len(self.sent))]
@@ -2973,5 +2980,98 @@ async def test_a_change_card_is_answered_once_and_only_by_the_user(env: Env) -> 
         await env.inbound("", callback=approve, direct=True, chat="7", thread="")
         await env.inbound("", callback=reject, direct=True, chat="7", thread="")
         assert applied == ["j1"] and env.tg.sent[-1][1] == "這個按鈕已經用過或已過期。"
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_long_change_card_goes_in_parts_with_the_buttons_on_the_last(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    applied: list[str] = []
+
+    async def apply(items):
+        applied.extend(i["id"] for i in items)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    prompt = ("Run <step> & check " * 50).strip()
+    items = [{"id": f"j{i}", "label": f"Job {i}", "detail": {"action": {
+        "kind": "message", "workspace": "/w", "pane_id": "p", "pane_name": "worker", "text": prompt}}}
+        for i in range(8)]
+    ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+    change_gate.post_request_to_chat = env.m.post_change_request
+    try:
+        before = len(env.tg.sent)
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.update", "", items, "/w", apply=apply, chat_ref=ref)
+        cards = [text for _, text in env.tg.sent[before:]]
+        assert len(cards) > 1
+        for i, card in enumerate(cards, 1):
+            assert card.startswith(f"（{i}/{len(cards)}）")
+            assert card.count(prompt) == card.count("\u2022 Job ")
+        assert sum(card.count(prompt) for card in cards) == 8
+        assert [card in env.tg.buttons for card in cards] == [False] * (len(cards) - 1) + [True]
+        (_, approve), _ = env.tg.buttons[cards[-1]]
+        await env.inbound("", callback=approve, direct=True, chat="7", thread="")
+        assert applied == [f"j{i}" for i in range(8)] and env.tg.sent[-1][1] == "已執行。"
+        # Sent as plain text: what shows is what is applied.
+        assert all(card in env.tg.plain for card in cards)
+        # The parts before the last stay as they were sent.
+        assert env.tg.edits == []
+    finally:
+        change_gate._reset_for_test()
+
+
+async def _post_card(env: Env, items: list[dict]) -> tuple[list[str], list[tuple[str, str]], list[str]]:
+    """Post a change request with ``items`` to chat 7: what was sent, the buttons, what was applied."""
+    from agent_team_backend import change_gate
+
+    applied: list[str] = []
+
+    async def apply(chosen):
+        applied.extend(i["id"] for i in chosen)
+        return [{"id": i["id"], "ok": True} for i in chosen]
+
+    ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+    change_gate.post_request_to_chat = env.m.post_change_request
+    before = len(env.tg.sent)
+    await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                "scheduler.update", "", items, "/w", apply=apply, chat_ref=ref)
+    sent = [text for _, text in env.tg.sent[before:]]
+    rec = change_gate.requests.pending()[-1]
+    return sent, list(rec.button_tokens.items()), applied
+
+
+def _long_items(n: int) -> list[dict]:
+    prompt = ("Run step and check " * 150).strip()
+    return [{"id": f"j{i}", "label": f"Job {i}", "detail": {"action": {
+        "kind": "message", "workspace": "/w", "pane_id": "p", "pane_name": "worker", "text": prompt}}}
+        for i in range(n)]
+
+
+async def test_a_change_card_past_eight_messages_is_left_to_the_window(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        sent, tokens, _ = await _post_card(env, _long_items(30))
+        assert sent == ["這項變更有 30 項、內容很長，請到 Navide 視窗確認。"]
+        assert env.tg.buttons == {} and tokens == []
+        # Still waiting, to be decided in the window.
+        assert change_gate.requests.pending()[-1].status == "pending"
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_change_card_that_fails_halfway_leaves_no_button(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        env.tg.fail_sends_after = len(env.tg.sent) + 1
+        sent, tokens, applied = await _post_card(env, _long_items(4))
+        assert sent[-1] == "這項變更沒能完整顯示，請到 Navide 視窗確認。"
+        assert env.tg.buttons == {} and tokens == [] and applied == []
+        assert change_gate.requests.pending()[-1].status == "pending"
     finally:
         change_gate._reset_for_test()

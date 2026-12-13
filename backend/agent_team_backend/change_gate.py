@@ -277,8 +277,9 @@ _deleted_lock = threading.Lock()
 
 #: async (request_public) -> None: show a request in every main window.
 announce_request: Callable[[dict[str, Any]], Awaitable[None]] | None = None
-#: async (chat_ref, request_public) -> None: put the request with buttons in a chat.
-post_request_to_chat: Callable[[dict[str, Any], dict[str, Any]], Awaitable[None]] | None = None
+#: async (chat_ref, request_public) -> False when its buttons were not shown: put
+#: the request with buttons in a chat.
+post_request_to_chat: Callable[[dict[str, Any], dict[str, Any]], Awaitable[bool | None]] | None = None
 #: async (chat_ref, text, items) -> None: tell the chat an instruction was carried out.
 post_summary_to_chat: Callable[[dict[str, Any], str, list[dict[str, Any]]], Awaitable[None]] | None = None
 #: async (payload) -> None: tell the window an instruction was carried out.
@@ -371,9 +372,13 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     ref = (receipt.chat_ref if receipt is not None else None) or chat_ref
     if ref and ref.get("channel") and post_request_to_chat is not None:
         try:
-            await post_request_to_chat(ref, {**rec.public(), "buttons": dict(rec.button_tokens)})
+            shown = await post_request_to_chat(ref, {**rec.public(), "buttons": dict(rec.button_tokens)})
         except Exception as err:  # noqa: BLE001 — the window still has it
             log.warning("change_gate: could not post request to chat: %s", err)
+            shown = False
+        if shown is False:
+            # No button in the chat may answer it: the window decides.
+            rec.button_tokens = {}
     return Decision("request", reason=why, receipt=receipt, request_id=rec.request_id)
 
 

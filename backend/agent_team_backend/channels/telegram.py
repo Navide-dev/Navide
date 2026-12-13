@@ -776,8 +776,9 @@ class TelegramAdapter:
 
     async def send_text(
         self, loc: Location, text: str, *, buttons: list[tuple[str, str]] | None = None,
-        reply_to: str = "",
+        reply_to: str = "", plain: bool = False,
     ) -> list[str]:
+        """``plain``: no parse_mode, so the text shows exactly as given."""
         ids: list[str] = []
         chunks = chunk_text(text, self.capabilities.text_limit) or [text or "…"]
         for i, chunk in enumerate(chunks):
@@ -787,7 +788,10 @@ class TelegramAdapter:
                 params["reply_parameters"] = {"message_id": int(reply_to), "allow_sending_without_reply": True}
             if buttons and i == len(chunks) - 1:
                 params["reply_markup"] = self._keyboard(self._button_rows(buttons))
-            result = await self._send_rich("sendMessage", params, chunk)
+            if plain:
+                result = await self._send_call("sendMessage", {**params, "text": chunk})
+            else:
+                result = await self._send_rich("sendMessage", params, chunk)
             ids.append(str(result.get("message_id", "")))
         return ids
 
