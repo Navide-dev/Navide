@@ -30352,9 +30352,11 @@ const onScreenPaneIds = computed<Set<string>>(() => {
 })
 
 // Changes an agent asked to make wait for the user on top of its pane while
-// that pane is on screen here as a terminal pane, and in the bell otherwise.
+// that pane is on screen here as a terminal pane, and in the bell otherwise
+// (fullscreen hides the panes it does not show with floatPaneStyle).
 const changeCardPaneIds = computed<Set<string>>(
-  () => new Set(panes.value.filter((p) => p.realized && onScreenPaneIds.value.has(p.id) && !acp.owns(p.id)).map((p) => p.id))
+  () => new Set(panes.value.filter((p) => p.realized && onScreenPaneIds.value.has(p.id) && !acp.owns(p.id)
+    && floatPaneStyle(p.id).display !== 'none').map((p) => p.id))
 )
 const changeRequests = useChangeRequests(backend, changeCardPaneIds)
 onUnmounted(() => changeRequests.dispose())
