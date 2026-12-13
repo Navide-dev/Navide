@@ -1678,7 +1678,7 @@ onMounted(() => {
           @click.stop="switchCli()"
           @dblclick.stop
         />
-        <RichModelChip v-if="agentKey" in-title-bar @click.stop @dblclick.stop />
+        <RichModelChip v-if="agentKey && switchCli" in-title-bar @click.stop @dblclick.stop />
         <ApiKeyPaneChip v-if="agentKey" :cli-profiles="cliProfiles" :profile-id="profileId" />
         <span
           v-if="accountFollow === 'fixed'"

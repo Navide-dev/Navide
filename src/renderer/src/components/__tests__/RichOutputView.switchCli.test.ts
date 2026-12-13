@@ -2,17 +2,25 @@
 // "Switch CLI" under the Formatted view's input, beside the model chip: shown
 // only for a pane that can switch, and a click reaches the window's dialog.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { ref } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 import RichOutputView from '../RichOutputView.vue'
 import { paneInputKey, type PaneInputBridge } from '../../composables/usePaneInputBridge'
+import { paneSendKey } from '../../composables/usePaneSend'
 
 let wrapper: VueWrapper | undefined
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
 })
+
+const send = vi.fn(async (type: string) => ({
+  id: '1', type, ok: true, error: null, timestamp: '',
+  payload: type === 'pane.model_options'
+    ? { agent_key: 'claude', model: '', effort: '', supports_model: true, efforts: [], models: [{ id: 'opus', label: 'Opus' }], listed: true }
+    : { ok: true },
+}))
 
 function view(canSwitchCli: boolean | undefined) {
   const b = {
@@ -40,7 +48,7 @@ function view(canSwitchCli: boolean | undefined) {
   } satisfies PaneInputBridge
   wrapper = mount(RichOutputView, {
     props: { turns: [] },
-    global: { plugins: [i18n], provide: { [paneInputKey as symbol]: b } },
+    global: { plugins: [i18n], provide: { [paneInputKey as symbol]: b, [paneSendKey as symbol]: send } },
     attachTo: document.body,
   })
   return { w: wrapper, b }
@@ -67,5 +75,12 @@ describe('RichOutputView – Switch CLI chip', () => {
     await chip(w).trigger('click')
     expect(b.switchCli).toHaveBeenCalledTimes(1)
     expect(b.focusTerminal).not.toHaveBeenCalled()
+  })
+
+  it('leaves the model chip under the input as it was, on a pane that cannot switch CLIs', async () => {
+    const { w } = view(undefined)
+    await flushPromises()
+    expect(w.find('[data-testid="rich-model-chip"]').exists()).toBe(true)
+    expect(chip(w).exists()).toBe(false)
   })
 })

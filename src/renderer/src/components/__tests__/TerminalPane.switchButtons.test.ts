@@ -122,6 +122,14 @@ describe('TerminalPane – Switch model chip', () => {
     expect(order.indexOf(cli) + 1).toBe(order.indexOf(wrapper.find('[data-testid="pane-model"]').element))
   })
 
+  it('is absent on a pane that cannot switch CLIs, such as a sign-in pane', async () => {
+    // App.vue gives a sign-in pane no switchCli (paneCanSwitchCli), and its
+    // input is refused, so a model switch there could only fail.
+    wrapper = mountPane({ switchCli: undefined })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="pane-model-chip"]').exists()).toBe(false)
+  })
+
   it('is absent where the CLI cannot switch models', async () => {
     wrapper = mountPane({ switchCli: vi.fn() }, { ...CLAUDE, supports_model: false, model: 'opus' })
     await flushPromises()
