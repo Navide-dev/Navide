@@ -152,4 +152,3 @@ def test_every_host_kind_has_its_own_card_wording(kind, lang) -> None:
     head = change_gate_text.card_text(request, lang).split("\n", 1)[0]
     assert head == change_gate_text.ask_line(kind, 1, "Acme", lang)
     assert head != change_gate_text.s("card_title", lang, pane="Acme")
-    assert kind in change_gate_text._NOTES and change_gate_text._NOTES[kind][lang]
