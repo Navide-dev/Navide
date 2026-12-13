@@ -44,10 +44,12 @@ def _card(gate: dict[str, Any], lang: str) -> str:
 
 
 def _check(card: str, lang: str, kind: str, *shown: str, hidden: tuple[str, ...] = (),
-           heading: str = "") -> None:
+           count: int = 1) -> None:
+    """The first line asks for ``kind`` (one item, uncounted, by default);
+    the item list starts right under it."""
     lines = card.split("\n")
-    assert lines[0] == change_gate_text.s("card_title", lang, pane="lead"), card
-    assert lines[1] == (heading or change_gate_text._ASK[change_gate_text._lang(lang)][kind]), card
+    assert lines[0] == change_gate_text.ask_line(kind, count, "lead", lang), card
+    assert lines[1].startswith("\u2022 "), card
     for text in shown:
         assert text in card, (text, card)
     for text in ("{", "__default__", "p-1", "p-2", *hidden):
@@ -71,14 +73,15 @@ async def test_share_extend(gate, titled_links) -> None:
         card = _card(gate, lang)
         days = "延長 3 天" if lang == "zh-TW" else "Extend by 3 days"
         _check(card, lang, "share.extend", "Release plan", days, hidden=(LINK_ID, "\x07", "]("))
-        assert len(card.split("\n")) == 4, card
+        assert len(card.split("\n")) == 3, card
 
 
 async def test_share_purge(gate, titled_links) -> None:
     _pending(await tools.share_revoke_all(ctx=None), gate)
     for lang in LANGS:
         untitled = "未命名的分享連結" if lang == "zh-TW" else "Untitled share link"
-        _check(_card(gate, lang), lang, "share.purge", "Release plan", untitled, hidden=(LINK_ID, "cd" * 16))
+        _check(_card(gate, lang), lang, "share.purge", "Release plan", untitled, hidden=(LINK_ID, "cd" * 16),
+               count=2)
 
 
 async def test_account_rename(gate, accounts) -> None:
@@ -103,8 +106,8 @@ async def test_account_reorder(gate, accounts) -> None:
         order = "新順序：Work → 預設帳號" if lang == "zh-TW" else "New order: Work → Default account"
         card = _card(gate, lang)
         _check(card, lang, "account.reorder", order, hidden=(pid,))
-        # The heading names what changes; the new order stands in the item's place.
-        assert card.split("\n")[2:] == [f"• {order}"], card
+        # The first line names what changes; the new order stands in the item's place.
+        assert card.split("\n")[1:] == [f"• {order}"], card
 
 
 async def test_workspace_rename(gate, workspace) -> None:
@@ -165,8 +168,8 @@ def plan_file(plugin, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     monkeypatch.setattr(plan_tools, "_read_plan_sync", lambda workspace, rel: {"rel_path": rel, "meta": meta})
 
 
-#: Pin and archive say which way they go in the heading, with no detail line.
-HEADINGS = {"plan.pin": ("釘選計畫", "Pin a plan"), "plan.archive": ("取消封存計畫", "Unarchive a plan")}
+#: Pin and archive say which way they go in the first line, with no detail line.
+ASKED_AS = {"plan.archive": "plan.unarchive"}
 PLAN_CASES = [
     ("plan.pin", "plan_set_pinned", {"pinned": True}, ("", "")),
     ("plan.delete", "plan_delete", {}, ("", "")),
@@ -185,12 +188,11 @@ PLAN_CASES = [
 @pytest.mark.parametrize(("kind", "tool", "args", "detail"), PLAN_CASES)
 async def test_plan_changes(gate, plan_file, kind, tool, args, detail) -> None:
     _pending(await getattr(plan_tools, tool)(rel_path=PLAN, ctx=None, **args), gate)
-    for n, (lang, shown) in enumerate(zip(LANGS, detail)):
+    for lang, shown in zip(LANGS, detail):
         card = _card(gate, lang)
-        heading = HEADINGS[kind][n] if kind in HEADINGS else ""
-        _check(card, lang, kind, "• Release plan [Go ahead]", shown, heading=heading,
+        _check(card, lang, ASKED_AS.get(kind, kind), "• Release plan [Go ahead]", shown,
                hidden=("_1a2b3c", "n1", "t1", "\x07", "]("))
-        assert len(card.split("\n")) == (4 if shown else 3), card
+        assert len(card.split("\n")) == (3 if shown else 2), card
 
 
 async def test_a_plan_that_cannot_be_read_is_named_by_its_file(gate, plugin, monkeypatch) -> None:  # noqa: F811
@@ -240,10 +242,10 @@ def test_a_schedule_change_reads_as_the_schedule_panel_does() -> None:
               "policy": {"max_runs_per_day": 2}}
     request = _request("scheduler.update", {"id": "job-1", "label": "Nightly report", "detail": detail})
     expected = {
-        "zh-TW": ["修改排程", "• Nightly report", "  新名稱：Nightly", "  新的動作：傳送指令給分格「worker」",
+        "zh-TW": ["• Nightly report", "  新名稱：Nightly", "  新的動作：傳送指令給分格「worker」",
                   "  新的指令內容：Write the weekly report", "  新的時間：每週一、週三 09:00（UTC+08:00）", "  停用",
                   "  每日上限：2 次"],
-        "en": ["Change a schedule", "• Nightly report", "  New name: Nightly",
+        "en": ["• Nightly report", "  New name: Nightly",
                "  New action: Send an instruction to pane \u201cworker\u201d", "  New instruction: Write the weekly report",
                "  New time: Every Mon, Wed at 09:00 (UTC+08:00)", "  Disable", "  Daily limit: 2 runs"],
     }
@@ -279,10 +281,10 @@ def test_pin_and_unpin_in_one_card_are_two_groups() -> None:
     request = _request("plan.pin", {"id": "a", "label": "Alpha", "detail": {"pinned": True}},
                        {"id": "b", "label": "Beta", "detail": {"pinned": False}},
                        {"id": "c", "label": "Gamma", "detail": {"pinned": True}})
-    assert change_gate_text.card_text(request, "zh-TW").split("\n")[1:] == [
-        "釘選計畫", "• Alpha", "• Gamma", "取消釘選計畫", "• Beta"]
-    assert change_gate_text.card_text(request, "en").split("\n")[1:] == [
-        "Pin a plan", "• Alpha", "• Gamma", "Unpin a plan", "• Beta"]
+    assert change_gate_text.card_text(request, "zh-TW").split("\n") == [
+        "lead 想釘選 2 個計畫、取消釘選 1 個計畫，要執行嗎？", "釘選：", "• Alpha", "• Gamma", "取消釘選：", "• Beta"]
+    assert change_gate_text.card_text(request, "en").split("\n") == [
+        "lead wants to pin 2 plans and unpin 1 plan. Go ahead?", "Pin:", "• Alpha", "• Gamma", "Unpin:", "• Beta"]
     summary = change_gate_text.summary_text({"kind": "plan.archive", "pane_name": "lead", "items": [
         {"id": "a", "label": "Alpha", "detail": {"archived": True}},
         {"id": "b", "label": "Beta", "detail": {"archived": False}}]}, "zh-TW")
@@ -312,27 +314,27 @@ def two_beta_plans(plugin, tmp_path, monkeypatch: pytest.MonkeyPatch):  # noqa: 
 
 async def test_deleting_one_of_two_same_named_plans_names_its_file(gate, two_beta_plans) -> None:
     _pending(await plan_tools.plan_delete(rel_path="beta-notes_1a2b3c.html", ctx=None), gate)
-    assert _card(gate, "zh-TW").split("\n")[2] == "• beta（beta-notes.html）"
-    assert _card(gate, "en").split("\n")[2] == "• beta (beta-notes.html)"
+    assert _card(gate, "zh-TW").split("\n")[1] == "• beta（beta-notes.html）"
+    assert _card(gate, "en").split("\n")[1] == "• beta (beta-notes.html)"
 
 
 async def test_same_named_plans_with_the_same_file_name_show_when_each_changed(gate, two_beta_plans) -> None:
     (two_beta_plans / "beta-draft_4d5e6f.html").rename(two_beta_plans / "beta-notes_4d5e6f.html")
     _pending(await plan_tools.plan_delete(rel_path="beta-notes_1a2b3c.html", ctx=None), gate)
-    item = _card(gate, "zh-TW").split("\n")[2]
+    item = _card(gate, "zh-TW").split("\n")[1]
     assert item.startswith("• beta（20") and "_1a2b3c" not in item and "4d5e6f" not in item, item
 
 
 async def test_deleting_one_of_two_same_review_notes_names_its_place(gate, two_beta_plans) -> None:
     _pending(await plan_tools.plan_delete_note(rel_path="beta-notes_1a2b3c.html", note_id="n2", ctx=None), gate)
-    assert _card(gate, "zh-TW").split("\n")[3] == "  內容：Check（第 2 則留言）"
-    assert _card(gate, "en").split("\n")[3] == "  Text: Check (note 2)"
+    assert _card(gate, "zh-TW").split("\n")[2] == "  內容：Check（第 2 則留言）"
+    assert _card(gate, "en").split("\n")[2] == "  Text: Check (note 2)"
 
 
 async def test_deleting_one_of_two_same_todos_names_its_place(gate, two_beta_plans) -> None:
     _pending(await plan_tools.plan_delete_todo(rel_path="beta-notes_1a2b3c.html", todo_id="t1", ctx=None), gate)
-    assert _card(gate, "zh-TW").split("\n")[3] == "  內容：Ship（第 1 項待辦）"
-    assert _card(gate, "en").split("\n")[3] == "  Text: Ship (todo 1)"
+    assert _card(gate, "zh-TW").split("\n")[2] == "  內容：Ship（第 1 個待辦）"
+    assert _card(gate, "en").split("\n")[2] == "  Text: Ship (todo 1)"
 
 
 @pytest.fixture
@@ -350,21 +352,22 @@ def same_named_links(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_revoking_same_named_links_shows_when_each_was_made(gate, same_named_links) -> None:
     _pending(await tools.share_revoke_all(ctx=None), gate)
     lines = _card(gate, "zh-TW").split("\n")
-    assert lines[2].startswith("• Report（2026-12-0") and lines[3].startswith("• Report（2026-12-0"), lines
-    assert lines[2] != lines[3] and lines[4] == "• Other", lines
+    assert lines[0] == "lead 想撤銷 3 個分享連結，要執行嗎？", lines
+    assert lines[1].startswith("• Report（2026-12-0") and lines[2].startswith("• Report（2026-12-0"), lines
+    assert lines[1] != lines[2] and lines[3] == "• Other", lines
     assert all(i not in "\n".join(lines) for i in (LINK_ID, "cd" * 16))
 
 
 async def test_extending_one_of_two_same_named_links_shows_when_it_was_made(gate, same_named_links) -> None:
     _pending(await tools.share_extend(link_id="cd" * 16, ctx=None, ttl_days=3), gate)
-    assert _card(gate, "en").split("\n")[2].startswith("• Report (2026-12-0")
+    assert _card(gate, "en").split("\n")[1].startswith("• Report (2026-12-0")
 
 
 async def test_an_account_named_like_one_of_another_cli_shows_its_cli(gate, accounts) -> None:
     app.cli_profiles_store.set_default_name("codex", "Work")
     pid = accounts["profile"]["id"]
     _pending(await tools.cli_account_rename(agent="claude", profile_id=pid, name="Home", ctx=None), gate)
-    assert _card(gate, "zh-TW").split("\n")[2] == "• Work（Claude Code）"
+    assert _card(gate, "zh-TW").split("\n")[1] == "• Work（Claude Code）"
 
 
 async def test_a_plugin_named_like_another_shows_its_publisher(gate, monkeypatch) -> None:
@@ -372,7 +375,7 @@ async def test_a_plugin_named_like_another_shows_its_publisher(gate, monkeypatch
                                 "type": "boolean", "publisher": "Acme Inc.", "nameShared": True})
     _pending(await tools.plugins_settings_set(namespace="acme", name="notes", key="autosave", value=True,
                                               ctx=None), gate)
-    assert _card(gate, "en").split("\n")[2] == "• Notes · Autosave (Acme Inc. · acme)"
+    assert _card(gate, "en").split("\n")[1] == "• Notes · Autosave (Acme Inc. · acme)"
 
 
 async def test_same_named_plugins_by_the_same_publisher_differ_by_namespace(gate, monkeypatch) -> None:
@@ -383,7 +386,7 @@ async def test_same_named_plugins_by_the_same_publisher_differ_by_namespace(gate
                                     "nameShared": True})
         _pending(await tools.plugins_settings_set(namespace=namespace, name="notes", key="autosave", value=True,
                                                   ctx=None), gate)
-        cards.append(_card(gate, "zh-TW").split("\n")[2])
+        cards.append(_card(gate, "zh-TW").split("\n")[1])
     assert cards == ["• Notes · Autosave（Acme Inc. · acme）", "• Notes · Autosave（Acme Inc. · acmelabs）"]
 
 
@@ -392,7 +395,7 @@ async def test_a_same_named_plugin_without_a_publisher_shows_its_namespace(gate,
                                 "type": "boolean", "publisher": "", "nameShared": True})
     _pending(await tools.plugins_settings_set(namespace="acme", name="notes", key="autosave", value=True,
                                               ctx=None), gate)
-    assert _card(gate, "en").split("\n")[2] == "• Notes · Autosave (acme)"
+    assert _card(gate, "en").split("\n")[1] == "• Notes · Autosave (acme)"
 
 
 # ── every part of a schedule change has wording of its own ─────────────────
@@ -476,9 +479,65 @@ def test_a_schedule_change_to_its_policy_reads_as_the_panel_does() -> None:
     detail = {"policy": {"catch_up": "once", "max_runs_per_day": None, "timeout_s": 1800, "heavy": False},
               "schedule": {"kind": "every", "every_ms": 1_800_000, "until": None}}
     request = _request("scheduler.update", {"id": "j", "label": "Nightly report", "detail": detail})
-    assert change_gate_text.card_text(request, "zh-TW").split("\n")[3:] == [
+    assert change_gate_text.card_text(request, "zh-TW").split("\n")[2:] == [
         "  新的時間：每 30 分鐘", "  不設結束時間", "  每日上限：依設定", "  錯過時：補一次",
         "  每次最長執行 30 分鐘", "  不標為重工作"]
-    assert change_gate_text.card_text(request, "en").split("\n")[3:] == [
+    assert change_gate_text.card_text(request, "en").split("\n")[2:] == [
         "  New time: Every 30 min", "  No end time", "  Daily limit: as in Settings", "  If missed: Run once",
         "  Each run may take up to 30 min", "  Not marked heavy"]
+
+
+# ── the first line: who asks to do what, to how many ────────────────────────
+
+
+ALL_KINDS = sorted(change_gate_text._ASKS)
+
+
+@pytest.mark.parametrize("kind", ALL_KINDS)
+def test_the_first_line_names_the_action_and_counts_more_than_one(kind: str) -> None:
+    one = {lang: change_gate_text.ask_line(kind, 1, "lead", lang) for lang in LANGS}
+    many = {lang: change_gate_text.ask_line(kind, 8, "lead", lang) for lang in LANGS}
+    outside = {lang: change_gate_text.ask_line(kind, 1, "", lang) for lang in LANGS}
+    assert one["zh-TW"].startswith("lead 想") and one["zh-TW"].endswith("，要執行嗎？")
+    assert one["en"].startswith("lead wants to ") and one["en"].endswith(". Go ahead?")
+    assert "想做這項變更" not in one["zh-TW"] and "this change" not in one["en"]
+    assert not any(ch.isdigit() for ch in one["zh-TW"] + one["en"]), one
+    if change_gate_text._ASKS[kind]["zh-TW"][1]:
+        assert " 8 " in many["zh-TW"] and " 8 " in many["en"], many
+        assert many["en"] != one["en"]
+    else:
+        # An account order is one change, whatever it ranks.
+        assert many == one
+    assert outside["zh-TW"].startswith("外部工具 想") and outside["en"].startswith("An outside tool wants to ")
+
+
+def test_eight_deleted_schedules_are_counted_on_the_first_line() -> None:
+    request = _request("scheduler.remove", *({"id": f"j{i}", "label": f"Job {i}"} for i in range(8)))
+    assert change_gate_text.card_text(request, "zh-TW").split("\n")[0] == "lead 想刪除 8 個排程，要執行嗎？"
+    assert change_gate_text.card_text(request, "en").split("\n")[0] == "lead wants to delete 8 schedules. Go ahead?"
+    assert len(change_gate_text.card_text(request, "en").split("\n")) == 9
+
+
+def test_every_gate_kind_has_a_first_line_of_its_own() -> None:
+    from agent_team_backend import change_gate
+
+    kinds = {"scheduler.remove", "scheduler.update", "scheduler.enable", "scheduler.disable", "scheduler.run_now",
+             "plan.approve", "share.extend", "share.purge", "account.rename", "account.reorder", "workspace.rename",
+             "pane.reorder", "plugin.setting", "plan.pin", "plan.delete", "plan.archive", "plan.rename",
+             "plan_note.edit", "plan_note.delete", "plan_todo.edit", "plan_todo.delete"}
+    assert kinds <= set(change_gate_text._ASKS), kinds - set(change_gate_text._ASKS)
+    assert change_gate.is_delete_kind("plan.delete")
+
+
+def test_a_kind_without_wording_keeps_the_generic_question() -> None:
+    request = _request("something.else", {"id": "x", "label": "X"})
+    assert change_gate_text.card_text(request, "zh-TW").split("\n")[:2] == [
+        "lead 想做這項變更，要執行嗎？", "internal summary"]
+
+
+def test_a_one_off_schedule_reads_without_a_double_colon() -> None:
+    detail = {"schedule": {"kind": "once", "at_ms": 1_897_000_000_000}}
+    for lang, start in (("zh-TW", "  新的時間：只跑一次，"), ("en", "  New time: Once, at ")):
+        line = change_gate_text.card_text(_request("scheduler.update", {"id": "j", "label": "J", "detail": detail}),
+                                          lang).split("\n")[2]
+        assert line.startswith(start) and line.count("：") <= 1, line

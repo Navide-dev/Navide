@@ -90,19 +90,28 @@ def card_text(request: dict[str, Any], lang: str = "") -> str:
     code = _lang(lang)
     kind = str(request.get("kind") or "")
     pane = clean((request.get("requester") or {}).get("pane_name") or "")
-    lines = [s("card_title", code, pane=pane or _NAMES[code]["outside"])]
     items = request.get("items") or []
-    summary = clean(request.get("summary") or "")
-    groups = _groups(items[:LIST_MAX], lambda item: _heading(kind, item, code) or summary)
-    if not groups:
-        lines.append(_ASK[code].get(kind) or summary)
-    for heading, group in groups:
-        lines.append(heading)
+    groups = _groups(items, lambda item: _way_kind(kind, item))
+    if kind not in _ASKS and not any(k in _ASKS for k, _ in groups):
+        # A kind with no wording here yet: the generic question and its summary.
+        lines = [s("card_title", code, pane=pane or _NAMES[code]["outside"]), clean(request.get("summary") or "")]
+        groups = [("", items)]
+    else:
+        (first, n), *others = [(k, len(g)) for k, g in groups] or [(kind, 0)]
+        lines = [ask_line(first, n, pane, code, others)]
+    shown = 0
+    for way, group in groups:
+        if len(groups) > 1:
+            # Two ways in one card (pin and unpin): each under its own sub-line.
+            lines.append(_ASKS[way][code][-1])
         for item in group:
+            if shown >= LIST_MAX:
+                break
+            shown += 1
             detail = item.get("detail")
             details = _detail_lines(detail, code, kind) if isinstance(detail, dict) else []
             if kind in _NO_ITEM_NAME:
-                # The heading already says what the item is; the new value
+                # The first line already says what the item is; the new value
                 # stands in the item's place.
                 lines.extend(f"\u2022 {line}" for line in details)
                 continue
@@ -113,12 +122,47 @@ def card_text(request: dict[str, Any], lang: str = "") -> str:
     return "\n".join(line for line in lines if line)
 
 
-#: Kinds whose single item is named by the heading itself (an account order).
+def ask_line(kind: str, count: int, pane: str = "", lang: str = "",
+             also: list[tuple[str, int]] | tuple[tuple[str, int], ...] = ()) -> str:
+    """A confirmation card's first line: who asks to do what, to how many.
+
+    ``kind`` is a change gate kind (pin and archive also have their way back:
+    ``plan.unpin``, ``plan.unarchive``) and ``count`` how many items it
+    covers: one is named without a count, more are counted ("lead wants to
+    delete 8 schedules. Go ahead?"). ``also`` adds more (kind, count) parts
+    to the same question, each counted ("pin 2 plans and unpin 1 plan").
+    An empty ``pane`` is an outside tool. A kind without wording gets the
+    generic question."""
+    code = _lang(lang)
+    subject = clean(pane) or _NAMES[code]["outside"]
+    parts = [(kind, count), *also]
+    if any(k not in _ASKS for k, _ in parts):
+        return s("card_title", code, pane=subject)
+    counted = len(parts) > 1
+    phrases = [_ask_phrase(k, n, code, counted) for k, n in parts]
+    if code == "zh-TW":
+        return f"{subject} 想{'、'.join(phrases)}，要執行嗎？"
+    joined = phrases[0] if len(phrases) == 1 else ", ".join(phrases[:-1]) + " and " + phrases[-1]
+    return f"{subject} wants to {joined}. Go ahead?"
+
+
+def _ask_phrase(kind: str, n: int, code: str, counted: bool) -> str:
+    zh_verb, measure, zh_noun, zh_tail, _zh_sub = _ASKS[kind]["zh-TW"]
+    en_verb, article, one, many, en_tail, _en_sub = _ASKS[kind]["en"]
+    countable = bool(measure) and (n > 1 or counted)
+    if code == "zh-TW":
+        return f"{zh_verb} {n} {measure}{zh_noun}{zh_tail}" if countable else f"{zh_verb}{zh_noun}{zh_tail}"
+    if countable:
+        return f"{en_verb} {n} {one if n == 1 else many}{en_tail}"
+    return f"{en_verb} {article} {one}{en_tail}"
+
+
+#: Kinds whose single item is named by the first line itself (an account order).
 _NO_ITEM_NAME = frozenset({"account.reorder"})
 
 
 def _groups(items: list[dict[str, Any]], key: Any) -> list[tuple[str, list[dict[str, Any]]]]:
-    """Items under their heading, in the order the headings first appear."""
+    """Items under their key, in the order the keys first appear."""
     out: dict[str, list[dict[str, Any]]] = {}
     for item in items:
         out.setdefault(key(item), []).append(item)
@@ -133,11 +177,11 @@ def _direction(kind: str, item: dict[str, Any]) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
-def _heading(kind: str, item: dict[str, Any], code: str) -> str:
-    way = _direction(kind, item)
-    if way is not None:
-        return _ASK_WAY[code][(kind, way)]
-    return _ASK[code].get(kind, "")
+def _way_kind(kind: str, item: dict[str, Any]) -> str:
+    """The kind an item asks for, with its way back for an unpin or unarchive."""
+    if _direction(kind, item) is False:
+        return {"plan.pin": "plan.unpin", "plan.archive": "plan.unarchive"}[kind]
+    return kind
 
 
 def _verb(kind: str, item: dict[str, Any], code: str) -> str:
@@ -147,35 +191,51 @@ def _verb(kind: str, item: dict[str, Any], code: str) -> str:
     return _VERBS[code].get(kind) or _STRINGS[code]["fallback"]
 
 
-#: What the card asks, per kind: the change in the user's words.
-_ASK = {
-    "zh-TW": {
-        "share.extend": "延長分享連結的期限", "share.purge": "撤銷分享連結",
-        "account.rename": "重新命名帳號", "account.reorder": "調整帳號順序",
-        "workspace.rename": "修改工作區名稱", "pane.reorder": "移動分格",
-        "plugin.setting": "修改外掛設定", "plan.pin": "變更計畫釘選",
-        "plan.delete": "刪除計畫", "plan.archive": "變更計畫封存",
-        "plan.rename": "重新命名計畫", "plan_note.edit": "修改審查留言",
-        "plan_note.delete": "刪除審查留言", "plan_todo.edit": "修改待辦",
-        "plan_todo.delete": "刪除待辦", "scheduler.update": "修改排程",
-    },
-    "en": {
-        "share.extend": "Extend share links", "share.purge": "Revoke share links",
-        "account.rename": "Rename an account", "account.reorder": "Reorder accounts",
-        "workspace.rename": "Rename the workspace", "pane.reorder": "Move a pane",
-        "plugin.setting": "Change a plugin setting", "plan.pin": "Pin or unpin a plan",
-        "plan.delete": "Delete plans", "plan.archive": "Archive or unarchive a plan",
-        "plan.rename": "Rename a plan", "plan_note.edit": "Edit a review note",
-        "plan_note.delete": "Delete a review note", "plan_todo.edit": "Edit a todo",
-        "plan_todo.delete": "Delete a todo", "scheduler.update": "Change a schedule",
-    },
-}
-#: Pin and archive name the way they go.
-_ASK_WAY = {
-    "zh-TW": {("plan.pin", True): "釘選計畫", ("plan.pin", False): "取消釘選計畫",
-              ("plan.archive", True): "封存計畫", ("plan.archive", False): "取消封存計畫"},
-    "en": {("plan.pin", True): "Pin a plan", ("plan.pin", False): "Unpin a plan",
-           ("plan.archive", True): "Archive a plan", ("plan.archive", False): "Unarchive a plan"},
+#: What a card asks, per kind, for ask_line. zh-TW: (verb, measure word,
+#: noun, tail, sub-line); en: (verb, article, singular, plural, tail,
+#: sub-line). The sub-line heads this kind's items when a card holds two
+#: ways (pin and unpin). An empty measure word is a change that is never
+#: counted (an account order).
+_ASKS: dict[str, dict[str, tuple[str, ...]]] = {
+    "share.extend": {"zh-TW": ("延長", "個", "分享連結", "的期限", ""),
+                     "en": ("extend", "a", "share link", "share links", "", "")},
+    "share.purge": {"zh-TW": ("撤銷", "個", "分享連結", "", ""),
+                    "en": ("revoke", "a", "share link", "share links", "", "")},
+    "account.rename": {"zh-TW": ("重新命名", "個", "帳號", "", ""),
+                       "en": ("rename", "an", "account", "accounts", "", "")},
+    "account.reorder": {"zh-TW": ("調整", "", "帳號的順序", "", ""),
+                        "en": ("change", "the", "order of the accounts", "", "", "")},
+    "workspace.rename": {"zh-TW": ("修改", "個", "工作區的名稱", "", ""),
+                         "en": ("rename", "the", "workspace", "workspaces", "", "")},
+    "pane.reorder": {"zh-TW": ("移動", "個", "分格", "", ""), "en": ("move", "a", "pane", "panes", "", "")},
+    "plugin.setting": {"zh-TW": ("修改", "個", "外掛設定", "", ""),
+                       "en": ("change", "a", "plugin setting", "plugin settings", "", "")},
+    "plan.pin": {"zh-TW": ("釘選", "個", "計畫", "", "釘選："), "en": ("pin", "a", "plan", "plans", "", "Pin:")},
+    "plan.unpin": {"zh-TW": ("取消釘選", "個", "計畫", "", "取消釘選："),
+                   "en": ("unpin", "a", "plan", "plans", "", "Unpin:")},
+    "plan.archive": {"zh-TW": ("封存", "個", "計畫", "", "封存："),
+                     "en": ("archive", "a", "plan", "plans", "", "Archive:")},
+    "plan.unarchive": {"zh-TW": ("取消封存", "個", "計畫", "", "取消封存："),
+                       "en": ("unarchive", "a", "plan", "plans", "", "Unarchive:")},
+    "plan.delete": {"zh-TW": ("刪除", "個", "計畫", "", ""), "en": ("delete", "a", "plan", "plans", "", "")},
+    "plan.rename": {"zh-TW": ("重新命名", "個", "計畫", "", ""), "en": ("rename", "a", "plan", "plans", "", "")},
+    "plan.approve": {"zh-TW": ("核准", "個", "計畫", "", ""), "en": ("approve", "a", "plan", "plans", "", "")},
+    "plan_note.edit": {"zh-TW": ("修改", "則", "審查留言", "", ""),
+                       "en": ("edit", "a", "review note", "review notes", "", "")},
+    "plan_note.delete": {"zh-TW": ("刪除", "則", "審查留言", "", ""),
+                         "en": ("delete", "a", "review note", "review notes", "", "")},
+    "plan_todo.edit": {"zh-TW": ("修改", "個", "待辦", "", ""), "en": ("edit", "a", "todo", "todos", "", "")},
+    "plan_todo.delete": {"zh-TW": ("刪除", "個", "待辦", "", ""), "en": ("delete", "a", "todo", "todos", "", "")},
+    "scheduler.remove": {"zh-TW": ("刪除", "個", "排程", "", ""),
+                         "en": ("delete", "a", "schedule", "schedules", "", "")},
+    "scheduler.update": {"zh-TW": ("修改", "個", "排程", "", ""),
+                         "en": ("change", "a", "schedule", "schedules", "", "")},
+    "scheduler.enable": {"zh-TW": ("啟用", "個", "排程", "", ""),
+                         "en": ("resume", "a", "schedule", "schedules", "", "")},
+    "scheduler.disable": {"zh-TW": ("暫停", "個", "排程", "", ""),
+                          "en": ("pause", "a", "schedule", "schedules", "", "")},
+    "scheduler.run_now": {"zh-TW": ("立即執行", "個", "排程", "", ""),
+                          "en": ("run", "a", "schedule", "schedules", " now", "")},
 }
 _VERBS_WAY = {
     "zh-TW": {("plan.pin", True): "已釘選計畫", ("plan.pin", False): "已取消釘選計畫",
@@ -187,7 +247,7 @@ _VERBS_WAY = {
 _NAMES = {
     "zh-TW": {"default_account": "預設帳號", "untitled_link": "未命名的分享連結",
               "account_order": "帳號順序", "outside": "外部工具", "unnamed": "（未命名）",
-              "note_pos": "第 {n} 則留言", "todo_pos": "第 {n} 項待辦"},
+              "note_pos": "第 {n} 則留言", "todo_pos": "第 {n} 個待辦"},
     "en": {"default_account": "Default account", "untitled_link": "Untitled share link",
            "account_order": "Account order", "outside": "An outside tool", "unnamed": "(untitled)",
            "note_pos": "note {n}", "todo_pos": "todo {n}"},
@@ -204,7 +264,7 @@ _DETAIL = {
         "action_text": "新的指令內容：{v}", "when": "新的時間：{v}", "until": "結束時間：{v}",
         "enable": "啟用", "disable": "停用", "max_runs": "每日上限：{v} 次",
         "every_minutes": "每 {n} 分鐘", "every_hours": "每 {n} 小時", "daily_at": "每天 {time}",
-        "weekly_at": "每{days} {time}", "day_separator": "、", "once_at": "一次：{time}",
+        "weekly_at": "每{days} {time}", "day_separator": "、", "once_at": "只跑一次，{time}",
         "days_of_week": ("週一", "週二", "週三", "週四", "週五", "週六", "週日"),
         "action_commander": "新的動作：傳送指令給指揮", "action_evolve": "新的動作：自我優化",
         "action_ship_digest": "新的動作：上線紀錄摘要", "action_task": "新的任務：{v}",
@@ -224,7 +284,7 @@ _DETAIL = {
         "action_text": "New instruction: {v}", "when": "New time: {v}", "until": "End time: {v}",
         "enable": "Enable", "disable": "Disable", "max_runs": "Daily limit: {v} runs",
         "every_minutes": "Every {n} min", "every_hours": "Every {n} h", "daily_at": "Daily at {time}",
-        "weekly_at": "Every {days} at {time}", "day_separator": ", ", "once_at": "Once: {time}",
+        "weekly_at": "Every {days} at {time}", "day_separator": ", ", "once_at": "Once, at {time}",
         "days_of_week": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
         "action_commander": "New action: Send an instruction to the commander",
         "action_evolve": "New action: Self-evolution", "action_ship_digest": "New action: Shipped Log digest",
