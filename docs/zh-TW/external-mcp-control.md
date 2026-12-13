@@ -811,8 +811,11 @@ Navide 裡操作。
 `marketplace_request_status`、`settings_request_status`）也照常可用。指令來自聊天時，使用者也可以
 直接在那個聊天裡核准或拒絕。
 
-- **外掛**：指令等於使用者的核准，由 Navide 主視窗執行變更。安裝、更新、從檔案安裝時，安裝對話框
-  （簽章與權限）仍然要有人在桌面確認；主視窗沒開時回傳 `error_code: "no-main-window"`。執行後的回傳
+- **外掛**：指令或在聊天卡片上按「執行」，等於使用者核准這項變更以及卡片上列出的權限，由 Navide
+  主視窗執行，不再跳安裝對話框。簽章照樣驗證：驗證不過的套件不會安裝。簽章已撤銷、沒有簽章、拿不到
+  權限清單時，只在卡片上提醒，不會拒絕。驗證後實際的權限比卡片列的多時，不會安裝，改在聊天重發一張
+  列出完整清單的新卡（`marketplace_request_status` 會回 `superseded_by`）；使用者親口下指令安裝的，
+  裝完會告訴聊天實際拿到哪些權限。完成或失敗都會回報到那個聊天。主視窗沒開時回傳 `error_code: "no-main-window"`。執行後的回傳
   多一個 `approval_id`，用 `marketplace_request_status` 追蹤。
 - `plugins_request_remove(delete_data)`：`false`（預設）保留外掛的資料，`true` 一併刪除。帶指令或在
   聊天裡核准時，Navide 不會再問資料要不要留；外掛的金鑰一律保留。

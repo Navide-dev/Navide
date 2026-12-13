@@ -401,8 +401,9 @@ async def _publish_card(caller: Any, path: str, target: str, reason: str, user_i
 
     why = f": {reason}" if reason else ""
     # No disclosure (an older manifest): the card says so rather than list nothing.
-    detail = _core._plugin_gate_detail({"manifest": inspected.get("disclosure")}) or {
-        "capabilities": [{"key": "noDisclosure", "params": {}}]}
+    detail = _core._plugin_gate_detail({"manifest": inspected.get("disclosure")})
+    if not detail or detail.get("unlisted"):
+        detail = {"capabilities": [{"key": "noDisclosure", "params": {}}]}
     item = {"id": f"{plugin_id}@{version}", "label": f"{plugin_id} {version} · {query['target']}", "detail": detail}
     return await _gated(caller, kind, f"Publish {plugin_id} {version}{why}"[:500], item, "", user_instruction,
                         apply_one)

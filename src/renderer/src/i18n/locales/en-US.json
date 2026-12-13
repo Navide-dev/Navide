@@ -9653,6 +9653,9 @@
         "version-gone": "the kept version is no longer the one you approved",
         "incomplete": "the request is missing details it needs",
         "download-failed": "the download failed, try again later",
+        "signature": "its signature or contents didn’t verify",
+        "signature-revoked": "this file’s signature was revoked",
+        "disclosure-changed": "it asks for more than the card listed; a new card was sent",
         "unknown": "something went wrong, so it wasn’t finished"
       }
     }

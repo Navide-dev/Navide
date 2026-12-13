@@ -220,6 +220,44 @@ describe('an auto request (approved by the user\'s own instruction or in a chat)
     expect(result).toEqual({ status: 'completed', error: null })
   })
 
+  it('installs and updates with no install dialog: the approved card was the consent', async () => {
+    const d = { ...deps([{ id: 'nerdtechnic.devmap', packageVersion: '0.3.0' }]), installApproved: vi.fn(async () => null) }
+    for (const kind of ['plugin-install', 'plugin-update'] as const) {
+      const result = await applyApprovedRequest({ ...record(kind, '0.3.0'), auto: true }, d)
+      expect(result).toEqual({ status: 'completed', error: null })
+    }
+    expect(d.installApproved).toHaveBeenCalledTimes(2)
+    expect(d.installApproved).toHaveBeenCalledWith('nerdtechnic', 'devmap', '0.3.0', null, 'instruction')
+    expect(d.install).not.toHaveBeenCalled()
+  })
+
+  it('installs an approved file from its staged copy with no dialog, bound to the card\'s digest', async () => {
+    const d = { ...deps([{ id: 'nerdtechnic.devmap', packageVersion: '0.3.0' }]), installStagedApproved: vi.fn(async () => null) }
+    const file = record('plugin-install-file', '0.3.0')
+    const manifest = { plugin: { id: 'nerdtechnic.devmap', version: '0.3.0' } } as never
+    await applyApprovedRequest({ ...file, auto: true, consent: 'card', card: { manifest }, target: { ...file.target, stagingId: 's-1', digest: 'abc' } }, d)
+    expect(d.installStagedApproved).toHaveBeenCalledWith('s-1', 'abc', manifest, 'card')
+    expect(d.installStaged).not.toHaveBeenCalled()
+  })
+
+  it('reports what the verified package discloses, and hands back the full list when a card listed less', async () => {
+    const verified = { plugin: { id: 'nerdtechnic.devmap', version: '0.3.0' } } as never
+    const done = { ...deps([{ id: 'nerdtechnic.devmap', packageVersion: '0.3.0' }]), installApproved: vi.fn(async () => verified) }
+    await applyApprovedRequest({ ...record('plugin-install', '0.3.0'), auto: true }, done)
+    expect(done.finish).toHaveBeenCalledWith('a-plugin-install', { status: 'completed', error: null, disclosure: verified })
+    const widened = Object.assign(new Error('disclosure-changed'), { verified })
+    const again = { ...deps([]), installApproved: vi.fn(async () => { throw widened }) }
+    await applyApprovedRequest({ ...record('plugin-install', '0.3.0'), auto: true, consent: 'card' }, again)
+    expect(again.finish).toHaveBeenCalledWith('a-plugin-install', { status: 'failed', error: 'disclosure-changed', disclosure: verified })
+  })
+
+  it('finishes failed with the reason when the package does not verify', async () => {
+    const d = { ...deps([]), installApproved: vi.fn(async () => { throw new Error("Error invoking remote method 'plugins:prepareInstall': PluginVerifyError: bad") }) }
+    const result = await applyApprovedRequest({ ...record('plugin-install', '0.3.0'), auto: true }, d)
+    expect(result.status).toBe('failed')
+    expect(autoFailureReason(result.error ?? '')).toBe('signature')
+  })
+
   it('asks as before when the request was approved in this window', async () => {
     const d = { ...deps([]), removeAnswered: vi.fn(async () => undefined) }
     const approvedHere = { ...record('plugin-remove', null), target: { ...record('plugin-remove', null).target, deleteData: false } }
@@ -245,6 +283,11 @@ describe('the notice after an auto request', () => {
     ['download failed: HTTP 503', 'download-failed'],
     ['TypeError: fetch failed', 'download-failed'],
     ['PLUGIN_SIGNATURE_INVALID', 'unknown'],
+    ["Error invoking remote method 'plugins:prepareInstall': PluginVerifyError: package digest x", 'signature'],
+    ['RegistryTrustError: REGISTRY_SIGNATURE_INVALID', 'signature'],
+    ['the file is not the one the request showed', 'signature'],
+    ['signature-revoked', 'signature-revoked'],
+    ['disclosure-changed', 'disclosure-changed'],
   ]
 
   it.each(ERRORS)('reads %j as %s', (error, reason) => {

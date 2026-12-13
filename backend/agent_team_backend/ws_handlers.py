@@ -5059,8 +5059,9 @@ async def plugins_agent_request_claim(session: "Session", msg_id: str, msg_type:
     """A main window takes an approved ``auto`` plugin request to carry out.
 
     The user already approved it (their own instruction to an agent, or a
-    press in a chat), so no confirmation is asked here; the Host's own install
-    dialogs still show, and the window reports with plugins.agent_request.finish.
+    press in a chat, on a card that listed the package's permissions), so no
+    confirmation is asked here and the window installs it with no dialog;
+    it reports with plugins.agent_request.finish.
     """
     from . import app
     from .skills_approvals import SkillApprovalError, registry
@@ -5093,7 +5094,11 @@ async def plugins_agent_request_finish(session: "Session", msg_id: str, msg_type
     approval_id = str(payload.get("approval_id") or "")
     status = payload.get("status")
     error = payload.get("error")
-    if status not in {"completed", "failed"} or (error is not None and not isinstance(error, str)):
+    # What the verified package discloses, for an `auto` request (optional).
+    disclosure = payload.get("disclosure")
+    if status not in {"completed", "failed"} or (error is not None and not isinstance(error, str)) or (
+        disclosure is not None and not isinstance(disclosure, dict)
+    ):
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "status must be completed or failed"))
         return
     if not await _confirmed(
@@ -5112,7 +5117,7 @@ async def plugins_agent_request_finish(session: "Session", msg_id: str, msg_type
     from . import gate_bridge
     from .skills_approvals import PLUGIN_AREA
 
-    await gate_bridge.finished(PLUGIN_AREA, approval_id, approval["status"], approval["error"])
+    await gate_bridge.finished(PLUGIN_AREA, approval_id, approval["status"], approval["error"], disclosure)
     _audit_user_decision(
         approval, f"finish-late-{status}" if late else f"finish-{status}",
         "" if status == "completed" else ("INTERRUPTED" if error == "interrupted" else "ACTION_FAILED"),

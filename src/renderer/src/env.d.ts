@@ -569,7 +569,7 @@ declare global {
         }) => Promise<PreparedInstallSummary>
         commitInstall: (
           id: string,
-          approval?: { publisherConfirmed?: boolean; riskConfirmed?: boolean; replaceConfirmed?: boolean; reattachBackendData?: boolean }
+          approval?: { publisherConfirmed?: boolean; riskConfirmed?: boolean; replaceConfirmed?: boolean; reattachBackendData?: boolean; publisherTrustOnce?: boolean }
         ) => Promise<{ id: string; requires: string[]; restartRequired: boolean; activatedVersion?: string; activationError?: string }>
         installFromFile?: () => Promise<PreparedInstallSummary | null>
         commitLocalInstall?: (

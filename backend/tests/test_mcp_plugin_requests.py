@@ -1033,16 +1033,16 @@ async def _pressed_install(gate_hooks, monkeypatch, tmp_path) -> str:
     move_pane("p-41", "dev", tmp_path / "elsewhere")
     out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0", "why", user_instruction=rid)
     await change_gate.cards_sent()
-    await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     return out["approval_id"]
 
 
-async def _window_finished(approval_id: str, status: str, error: str | None = None) -> None:
+async def _window_finished(approval_id: str, status: str, error: str | None = None, disclosure: Any = None) -> None:
     """What plugins.agent_request.finish does once the window reports."""
     from agent_team_backend import gate_bridge
 
     record = skills_approvals.registry.finish_plugin(approval_id, status, error=error)
-    await gate_bridge.finished(skills_approvals.PLUGIN_AREA, approval_id, record["status"], record["error"])
+    await gate_bridge.finished(skills_approvals.PLUGIN_AREA, approval_id, record["status"], record["error"], disclosure)
 
 
 async def test_a_chat_approved_install_is_summed_up_only_once_the_window_installed_it(
@@ -1071,7 +1071,7 @@ async def test_a_chat_approved_install_that_failed_tells_the_chat_why_in_plain_w
     [(ref, text, _)] = gate_hooks["summary"]
     assert ref["chat_id"] == "42"
     assert text.split("\n")[0] == "Could not install plugin"
-    assert text.split("\n")[-1] == "Reason: the download failed; please try again later"
+    assert text.split("\n")[-1] == "Reason: the download failed, try again later"
     assert "ENOTFOUND" not in text
     assert ("plugin.install", "failed") in {(r["kind"], r["status"]) for r in change_gate.audit().recent()}
     # Told once: a late second report finds nothing left to tell.
@@ -1098,3 +1098,61 @@ async def test_a_request_approved_in_the_window_tells_no_chat_how_it_went(
     await _window_finished(out["approval_id"], "failed", "not-applied")
     await change_gate.flush_all_summaries()
     assert gate_hooks["summary"] == []
+
+
+
+#: What the verified package discloses: one permission more than CARD listed.
+NETWORK = {"key": "network", "params": {"hosts": ["api.devmap.test"]}}
+VERIFIED = {"plugin": {"id": "nerdtechnic.devmap", "version": "0.2.0"},
+            "summary": {"clauses": [NETWORK]}, "risk": {"level": "medium"}}
+
+
+async def test_a_card_that_listed_less_than_the_package_asks_for_is_sent_again_in_full(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    assert skills_approvals.registry.get(approval_id)["consent"] == "card"
+    await _window_finished(approval_id, "failed", "disclosure-changed", VERIFIED)
+    await change_gate.flush_all_summaries()
+    assert gate_hooks["summary"] == []  # not a failure: asked again
+    await change_gate.cards_sent()
+    assert len(gate_hooks["chat"]) == 2
+    await change_gate.cards_sent()
+    ref, again = gate_hooks["chat"][-1]
+    assert ref["chat_id"] == "42" and again["kind"] == "plugin.install"
+    detail = again["items"][0]["detail"]
+    assert detail["capabilities"] == [NETWORK] and detail["added"] == [NETWORK] and detail["widened"] is True
+    lines = change_gate_text.card_text(again, "zh-TW").split("\n")
+    assert lines[0] == "\u26a0\ufe0f 實際的權限比剛才多，這是完整清單"
+    assert any(line.endswith("（新增）") for line in lines)
+    status = await mcp.marketplace_request_status(None, approval_id)
+    assert status["error"] == "disclosure-changed" and status["superseded_by"]
+    assert "a new confirmation card was sent" in status["note"]
+    fresh = skills_approvals.registry.get(status["superseded_by"])
+    assert fresh["status"] == "pending" and fresh["card"]["manifest"] == VERIFIED
+    # Pressing the new card approves the new request, with the full list as its card.
+    await change_gate.cards_sent()
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    record = skills_approvals.registry.get(fresh["approval_id"])
+    assert record["status"] == "applying" and record["auto"] is True and record["consent"] == "card"
+
+
+async def test_an_install_in_the_users_own_words_lists_what_it_was_given(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0", "why",
+                                                user_instruction=receipt("p-41"))
+    assert out["status"] == "executed", out
+    assert skills_approvals.registry.get(out["approval_id"])["consent"] == "instruction"
+    # Installed as asked, even though it asks for more than the listing said.
+    await _window_finished(out["approval_id"], "completed", None, VERIFIED)
+    await change_gate.flush_all_summaries()
+    [(_, text, _)] = gate_hooks["summary"]
+    lines = text.split("\n")
+    assert lines[0].startswith("Installed plugin")
+    assert any("api.devmap.test" in line and line.endswith(" (new)") for line in lines), text

@@ -343,13 +343,35 @@ async def test_a_fill_the_gate_asks_about_shows_its_permissions_and_path_in_the_
     assert card["kind"] == "plugin.install_file"
     assert card["items"][0]["label"].startswith("Todo Scout ")  # the manifest's own name, cleaned
     detail = card["items"][0]["detail"]
-    assert detail == {"capabilities": CLAUSES, "risk": "medium", "path": "/work/todo-scout.vsix"}
+    assert detail == {"capabilities": CLAUSES, "risk": "medium", "path": "/work/todo-scout.vsix", "signature": "none"}
     pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     assert pressed["status"] == "completed", pressed
     record = skills_approvals.registry.get(out["approval_id"])
     assert record["status"] == "applying" and record["auto"] is True
 
 
+@pytest.mark.asyncio
+async def test_a_revoked_file_still_goes_ahead_with_a_warning_at_the_top_of_its_card(
+    caller, host, broadcasts, audit, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.reports["localStage"] = _report(stagingId=STAGING, signature="revoked")
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await tools.plugins_install_file_fill(None, "/work/todo-scout.vsix", user_instruction=rid)
+    assert out["ok"] is True and out["status"] == "pending", out
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    lines = change_gate_text.card_text(card, "zh-TW").split("\n")
+    assert lines[0] == "\u26a0\ufe0f 這個發布者的簽章已被撤銷，無法確認來源"
+    executed = await tools.plugins_install_file_fill(None, "/work/todo-scout.vsix",
+                                                     user_instruction=receipt("p-41", "local"))
+    assert executed["status"] == "executed", executed
+
+
 def test_the_detail_of_a_file_without_a_disclosure_still_names_its_path() -> None:
-    assert mcp._plugin_gate_detail(None, "/work/x.vsix") == {"capabilities": [], "path": "/work/x.vsix"}
-    assert mcp._plugin_gate_detail(None) is None
+    assert mcp._plugin_gate_detail(None, "/work/x.vsix") == {"capabilities": [], "unlisted": True,
+                                                              "path": "/work/x.vsix"}
+    assert mcp._plugin_gate_detail(None) == {"capabilities": [], "unlisted": True}

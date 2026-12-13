@@ -27,6 +27,9 @@ from . import change_gate
 
 #: ``<area>:<area request id>`` -> the gate request mirroring it.
 _links: dict[str, str] = {}
+#: ``<area>:<area request id>`` -> what the area does with the outcome first
+#: (``(status, error, detail) -> handled``); True: nothing more is told.
+_on_finish: dict[str, Callable[[str, str | None, Any], Awaitable[bool]]] = {}
 _lock = threading.Lock()
 
 
@@ -75,14 +78,16 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
                 workspace: str, user_instruction: str, *, area: str,
                 direct: change_gate.Apply,
                 via_area: Callable[[str, list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]],
-                reject_area: Callable[[str], Awaitable[None]]) -> Routed | None:
+                reject_area: Callable[[str], Awaitable[None]],
+                chat_ref: dict[str, Any] | None = None) -> Routed | None:
     """Put one change through the gate. None: carry on as before.
 
     ``direct(items)`` carries the change out with no request of the area's
     own; ``via_area(area_id, items)`` approves the area's request (the user
     pressed approve in a chat); ``reject_area(area_id)`` turns it down.
+    ``chat_ref`` asks that chat even with no instruction (a card sent again).
     """
-    if not user_instruction or change_gate.is_trust_kind(kind):
+    if (not user_instruction and not chat_ref) or change_gate.is_trust_kind(kind):
         return None
     routed = Routed(area=area)
 
@@ -103,7 +108,7 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
             await reject_area(area_id)
 
     answer = await change_gate.run(actor, kind, summary, targets, workspace, user_instruction, apply,
-                                   window=False, on_reject=on_reject)
+                                   window=False, on_reject=on_reject, chat_ref=chat_ref)
     if answer.get("status") != "pending_confirmation":
         routed.answer = answer
         return routed
@@ -120,12 +125,25 @@ async def settled(area: str, area_id: str, status: str, error: str | None = None
         await change_gate.settle(gate_id, status, error)
 
 
-async def finished(area: str, area_id: str, status: str, error: str | None = None) -> None:
+def on_finish(area: str, area_id: str, hook: Callable[[str, str | None, Any], Awaitable[bool]]) -> None:
+    """Run ``hook(status, error, detail)`` when the area reports how the
+    change went, before the chat is told; True: the hook took it over."""
+    with _lock:
+        _on_finish[f"{area}:{area_id}"] = hook
+
+
+async def finished(area: str, area_id: str, status: str, error: str | None = None, detail: Any = None) -> None:
     """The area carried out a change the gate approved (``completed`` or
     ``failed``): the chat it came from hears how it went."""
-    await change_gate.finish_deferred(f"{area}:{area_id}", status, error)
+    key = f"{area}:{area_id}"
+    with _lock:
+        hook = _on_finish.pop(key, None)
+    if hook is not None and await hook(status, error, detail):
+        return
+    await change_gate.finish_deferred(key, status, error)
 
 
 def _reset_for_test() -> None:
     with _lock:
         _links.clear()
+        _on_finish.clear()

@@ -215,7 +215,8 @@ def test_a_plugin_s_listed_values_cannot_forge_a_line_on_the_card() -> None:
 
 
 def test_a_permission_the_card_has_no_words_for_still_shows() -> None:
-    other = {"zh-TW": "其他權限：請到 Navide 查看", "en": "Other permissions: see Navide"}
+    other = {"zh-TW": "其他權限：另有 2 項無法辨識，按「執行」也會一併同意",
+             "en": "Other permissions: 2 more that can't be shown here; going ahead agrees to them too"}
     for lang in LANGS:
         request = _plugin_request({"key": "files", "params": {"access": "read"}},
                                   {"key": "brandNewPower", "params": {"secret_key_name": "x"}},
@@ -223,3 +224,28 @@ def test_a_permission_the_card_has_no_words_for_still_shows() -> None:
         lines = change_gate_text.card_text(request, lang).split("\n")
         assert sum(other[lang] in line for line in lines) == 1
         assert not any("brandNewPower" in line or "anotherOne" in line for line in lines)
+
+
+def test_a_file_card_says_when_nobody_can_be_confirmed_as_its_publisher() -> None:
+    unsigned = {"zh-TW": "沒有簽章，無法確認是誰發布的", "en": "Not signed: who published it can't be confirmed"}
+    for lang in LANGS:
+        for state, shown in (("none", True), ("unverifiable", True), ("verified", False)):
+            request = {"kind": "plugin.install_file", "summary": "s", "requester": {"pane_name": "lead"},
+                       "items": [{"id": "x", "label": "Notes",
+                                  "detail": {"capabilities": [], "path": "/w/x.vsix", "signature": state}}]}
+            assert (unsigned[lang] in change_gate_text.card_text(request, lang)) is shown
+
+
+def test_an_install_card_says_going_ahead_is_the_consent() -> None:
+    lines = change_gate_text.card_text(_plugin_request(), "zh-TW").split("\n")
+    assert lines[-1] == "按「執行」就等於同意上面列出的權限，簽章驗證通過後就會安裝。"
+    assert not any("Navide" in line for line in lines)
+
+
+def test_a_version_with_no_listed_permissions_says_so_and_still_asks() -> None:
+    for lang, line in (("zh-TW", "拿不到這一版的權限清單"), ("en", "This version's permissions couldn't be listed")):
+        request = {"kind": "plugin.install", "summary": "s", "requester": {"pane_name": "lead"},
+                   "items": [{"id": "x", "label": "Notes", "detail": {"capabilities": [], "unlisted": True}}]}
+        lines = change_gate_text.card_text(request, lang).split("\n")
+        assert lines[0] == change_gate_text.ask_line("plugin.install", 1, "lead", lang)
+        assert "  " + line in lines

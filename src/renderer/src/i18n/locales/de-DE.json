@@ -9653,6 +9653,9 @@
         "version-gone": "die aufbewahrte Version ist nicht mehr die, der du zugestimmt hast",
         "incomplete": "der Anfrage fehlen nötige Angaben",
         "download-failed": "der Download ist fehlgeschlagen, versuche es später noch einmal",
+        "signature": "die Signatur oder der Inhalt konnte nicht bestätigt werden",
+        "signature-revoked": "die Signatur dieser Datei wurde widerrufen",
+        "disclosure-changed": "es verlangt mehr Berechtigungen, als die Karte nannte; eine neue Karte wurde gesendet",
         "unknown": "etwas ist schiefgelaufen, es wurde nicht abgeschlossen"
       }
     }

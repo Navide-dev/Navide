@@ -289,6 +289,9 @@ def test_each_converged_kind_has_its_first_line(kind, zh1, zh3, en1, en3) -> Non
     ("consent-required: going back to a kept file version needs ...", "consent-required"),
     ("the version kept for rollback is 1.0.0, not the approved 0.9.0", "version-gone"),
     ("fetch failed", "download-failed"), ("SIGNATURE_INVALID: ‮anything", "unknown"),
+    ("Error invoking remote method 'plugins:prepareInstall': PluginVerifyError: package digest x", "signature"),
+    ("Error invoking remote method 'plugins:prepareInstall': RegistryTrustError: bad", "signature"),
+    ("signature-revoked", "signature-revoked"),
 ])
 def test_a_plugin_failure_reads_as_the_windows_own_reason(error: str, reason: str) -> None:
     assert change_gate_text.failure_reason(error) == reason
@@ -299,3 +302,13 @@ def test_a_done_plugin_summary_drops_the_note_that_only_held_before() -> None:
     for lang in ("zh-TW", "en"):
         text = change_gate_text.summary_text({"kind": "plugin.install", "items": [item]}, lang)
         assert text.split("\n") == [change_gate_text._VERBS[lang]["plugin.install"], "• Notes"]
+
+
+def test_a_plugin_failure_reason_reads_as_the_windows_own_notice() -> None:
+    import json
+    from pathlib import Path
+
+    locales = Path(__file__).resolve().parents[2] / "src/renderer/src/i18n/locales"
+    for code, file in (("zh-TW", "zh-TW.json"), ("en", "en-US.json")):
+        shown = json.loads((locales / file).read_text(encoding="utf-8"))["plugin-request"]["auto"]["reason"]
+        assert change_gate_text._FAILURE_REASONS[code] == shown

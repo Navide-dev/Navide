@@ -173,17 +173,17 @@ _NOTES = {
         "en": "Once it is removed, every chat with this bot is disconnected and gets no more messages.",
     },
     "plugin.install": {
-        "zh-TW": "要在 Navide 確認簽章和權限後才會裝好。",
-        "en": "It is installed once you confirm its signature and permissions in Navide.",
+        "zh-TW": "按「執行」就等於同意上面列出的權限，簽章驗證通過後就會安裝。",
+        "en": "Going ahead agrees to the permissions above; it is installed once its signature checks out.",
     },
     "plugin.update": {
-        "zh-TW": "要在 Navide 確認簽章和權限後才會更新。",
-        "en": "It is updated once you confirm its signature and permissions in Navide.",
+        "zh-TW": "按「執行」就等於同意上面列出的權限，簽章驗證通過後就會更新。",
+        "en": "Going ahead agrees to the permissions above; it is updated once its signature checks out.",
     },
     "plugin.install_file": {
-        "zh-TW": "本機檔案，沒有經過市集審查。要在 Navide 確認權限後才會裝好。",
-        "en": "A local file, not reviewed by the Marketplace. It is installed once you confirm its "
-              "permissions in Navide.",
+        "zh-TW": "本機檔案，沒有經過市集審查。按「執行」就等於同意上面列出的權限，接著就會安裝。",
+        "en": "A local file, not reviewed by the Marketplace. Going ahead agrees to the permissions above "
+              "and installs it.",
     },
 }
 
@@ -206,14 +206,21 @@ _FAILURE_REASONS = {
         "cancelled": "你在 Navide 取消了", "interrupted": "Navide 在完成前關閉了",
         "consent-required": "要退回的舊版需要你在 Navide 重新同意",
         "version-gone": "保留的舊版已經不是你同意的那一版", "incomplete": "請求缺少必要的資料",
-        "download-failed": "下載失敗，請稍後再試", "unknown": "發生問題，沒有完成",
+        "download-failed": "下載失敗，請稍後再試", "signature": "簽章或內容驗證沒有通過",
+        "signature-revoked": "這個檔案的簽章已被撤銷", "disclosure-changed": "實際的權限比卡片上多，已重新送出確認卡",
+        "unknown": "發生問題，沒有完成",
     },
     "en": {
-        "cancelled": "you cancelled it in Navide", "interrupted": "Navide closed before it finished",
-        "consent-required": "the older version needs your consent again in Navide",
-        "version-gone": "the kept older version is no longer the one you agreed to",
-        "incomplete": "the request is missing something it needs",
-        "download-failed": "the download failed; please try again later", "unknown": "something went wrong",
+        "cancelled": "you cancelled it in Navide",
+        "interrupted": "Navide closed before it finished",
+        "consent-required": "going back to that version needs your consent again in Navide",
+        "version-gone": "the kept version is no longer the one you approved",
+        "incomplete": "the request is missing details it needs",
+        "download-failed": "the download failed, try again later",
+        "signature": "its signature or contents didn’t verify",
+        "signature-revoked": "this file’s signature was revoked",
+        "disclosure-changed": "it asks for more than the card listed; a new card was sent",
+        "unknown": "something went wrong, so it wasn’t finished",
     },
 }
 
@@ -443,6 +450,9 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
             lines.append(f"\u2022 {_name(item, code)}")
             lines.extend(_gave_lines(item, code))
             lines.extend(_masked_lines(item, code))
+            if isinstance(item.get("granted"), dict):
+                # Approved in the user's own words, never on a card: what it was given.
+                lines.extend(CONTINUED_INDENT + line for line in capability_lines(item["granted"], code))
     if not lines:
         lines.append((_VERBS[code].get(kind) or _STRINGS[code]["fallback"])
                      + (s("by", code, pane=pane) if pane else ""))
@@ -480,7 +490,9 @@ def failure_reason(error: str) -> str:
     other text (a Host or network message) is never shown as is."""
     known = {"not-applied": "cancelled", "interrupted": "interrupted",
              "the request names no staged package": "incomplete",
-             "the request names no version": "incomplete"}
+             "the request names no version": "incomplete",
+             "the file is not the one the request showed": "signature", "signature-revoked": "signature-revoked",
+             "disclosure-changed": "disclosure-changed"}
     error = str(error or "")
     if error in known:
         return known[error]
@@ -490,6 +502,8 @@ def failure_reason(error: str) -> str:
         return "version-gone"
     if re.search(r"download failed|fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT", error, re.I):
         return "download-failed"
+    if re.search(r"PluginVerifyError|RegistryTrustError", error):
+        return "signature"
     return "unknown"
 
 
@@ -582,11 +596,17 @@ _LEADS = {
 }
 
 
+def _card_lead(kind: str, request: dict[str, Any], code: str) -> list[str]:
+    """What comes above a card's question: a warning first, above everything
+    else on the card, then the line of a card that takes another's place."""
+    return card_warnings(request.get("items") or [], code) + ([_LEADS[kind][code]] if kind in _LEADS else [])
+
+
 def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
     """The card's lines: its heading, then one block per item, every item and
     every value in full."""
     kind, head, groups = _card_head(request, code)
-    blocks = [[_LEADS[kind][code]] + head] if kind in _LEADS else [head]
+    blocks = [_card_lead(kind, request, code) + head]
     for way, group in groups:
         # Two ways in one card (pin and unpin): each under its own sub-line.
         sub = [_ASKS[way][code][-1]] if len(groups) > 1 else []
@@ -621,7 +641,7 @@ def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
             if len(groups) > 1:
                 entry["group"] = _ASKS[way][code][-1]
             items.append(entry)
-    return {"lead": [_LEADS[kind][code]] if kind in _LEADS else [],
+    return {"lead": _card_lead(kind, request, code),
             "title": head[0], "lines": [line for line in head[1:] if line], "items": items,
             "notes": _closing(request, kind, code)}
 
@@ -1705,7 +1725,8 @@ _LOCAL_PATH = {"zh-TW": "檔案：{path}", "en": "File: {path}"}
 
 
 #: Every permission the card has no words for, on one line.
-_OTHER_CAPS = {"zh-TW": "其他權限：請到 Navide 查看", "en": "Other permissions: see Navide"}
+_OTHER_CAPS = {"zh-TW": "其他權限：另有 {n} 項無法辨識，按「執行」也會一併同意",
+               "en": "Other permissions: {n} more that can't be shown here; going ahead agrees to them too"}
 #: A developer folder's reload that loads a changed permission set.
 _NEW_PERMISSIONS = {"zh-TW": "這次重新載入會給它新的權限。", "en": "This reload gives it new permissions."}
 #: The same, said after an instruction of the user's carried it out.
@@ -1715,6 +1736,29 @@ _UNTRUSTED_FOLDER = {"zh-TW": "這個資料夾是其他程式加進來的，Navi
                      "en": "Another program added this folder; Navide has not trusted it yet."}
 #: Which developer folder a reload loads.
 _FOLDER = {"zh-TW": "資料夾：{path}", "en": "Folder: {path}"}
+#: A local file with no signature Navide can check.
+_UNSIGNED = {"zh-TW": "沒有簽章，無法確認是誰發布的", "en": "Not signed: who published it can't be confirmed"}
+#: A version the Marketplace lists no permissions for.
+_UNLISTED = {"zh-TW": "拿不到這一版的權限清單", "en": "This version's permissions couldn't be listed"}
+#: What heads the card, above everything else: going ahead still goes ahead.
+_WARNINGS = {
+    "widened": {"zh-TW": "\u26a0\ufe0f 實際的權限比剛才多，這是完整清單",
+                "en": "\u26a0\ufe0f It asks for more than the last card listed. This is the full list"},
+    "revoked": {"zh-TW": "\u26a0\ufe0f 這個發布者的簽章已被撤銷，無法確認來源",
+                "en": "\u26a0\ufe0f This publisher's signature was revoked: where it comes from can't be confirmed"},
+}
+
+
+def card_warnings(items: list[dict[str, Any]], lang: str = "") -> list[str]:
+    """The lines a card shows first, once each, for what its items carry."""
+    code = _lang(lang)
+    details = [i["detail"] for i in items if isinstance(i.get("detail"), dict)]
+    found = {str(d.get("signature")) for d in details} | {"widened" for d in details if d.get("widened")}
+    return [_WARNINGS[w][code] for w in _WARNINGS if w in found]
+
+
+#: A permission the listing (the card the user saw first) did not name.
+_ADDED = {"zh-TW": "（新增）", "en": " (new)"}
 
 
 def capability_lines(detail: dict[str, Any], lang: str = "") -> list[str]:
@@ -1727,26 +1771,32 @@ def capability_lines(detail: dict[str, Any], lang: str = "") -> list[str]:
         lines.append(_FOLDER[code].format(path=clean(detail["folder"], None)))
     if detail.get("path"):
         lines.append(_LOCAL_PATH[code].format(path=clean(detail["path"], None)))
+    if detail.get("signature") in ("none", "unverifiable"):
+        lines.append(_UNSIGNED[code])
+    if detail.get("unlisted"):
+        lines.append(_UNLISTED[code])
     level = str(detail.get("risk") or "")
     if level in _RISK[code]:
         lines.append(_RISK[code]["label"].format(level=_RISK[code][level]))
-    other = False
+    other = 0
+    added = [c for c in detail.get("added") or [] if isinstance(c, dict)]
     for clause in detail.get("capabilities") or []:
+        new = _ADDED[code] if clause in added else ""
         key = str(clause.get("key") or "")
         params = dict(clause.get("params") or {})
         if key in ("files", "shell"):
             key = f"{key}.{params.get('access') or params.get('mode') or ''}"
         text = _CAPS[code].get(key)
         if text is None:
-            # No words for it here: still on the card, without its name.
-            other = True
+            # No words for it here: still on the card, counted, without its name.
+            other += 1
             continue
         # Values from the manifest, safe on one card line.
         shown = {k: clean(", ".join(map(str, v)) if isinstance(v, list) else v, None) for k, v in params.items()}
         try:
-            lines.append("· " + text.format(**shown))
+            lines.append("· " + text.format(**shown) + new)
         except (KeyError, IndexError):
-            lines.append("· " + text.split("{")[0].rstrip("：: "))
+            lines.append("· " + text.split("{")[0].rstrip("：: ") + new)
     if other:
-        lines.append("· " + _OTHER_CAPS[code])
+        lines.append("· " + _OTHER_CAPS[code].format(n=other))
     return lines

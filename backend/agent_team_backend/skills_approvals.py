@@ -384,6 +384,22 @@ class ApprovalRegistry:
             if record is not None:
                 record.update(status=status, result=copy.deepcopy(result), error=error)
 
+    def set_consent(self, approval_id: str, how: str) -> None:
+        """How the user approved a plugin request (``card``: on a chat card
+        that listed its permissions; ``instruction``: their own words): the
+        window needs it when the package turns out to ask for more."""
+        with self._lock:
+            record = self._records.get(approval_id)
+            if record is not None and record["kind"] in PLUGIN_KINDS:
+                record["consent"] = how
+
+    def supersede(self, approval_id: str, by: str) -> None:
+        """A failed request whose card was sent again as ``by``."""
+        with self._lock:
+            record = self._records.get(approval_id)
+            if record is not None and record["kind"] in PLUGIN_KINDS:
+                record["superseded_by"] = by
+
     def set_applying_by(self, approval_id: str, window_id: str) -> None:
         with self._lock:
             if window_id:

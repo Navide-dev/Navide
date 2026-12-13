@@ -21,7 +21,9 @@ import { useNotify } from '@navide/plugin-ui/foundation'
 import type { useBackend } from '../composables/useBackend'
 import { usePluginAgentRequests } from '../composables/usePluginAgentRequests'
 import { usePluginInventory } from '../composables/usePluginInventory'
-import { askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow } from '../composables/usePluginInstallFlow'
+import {
+  askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow, type ApprovedConsent,
+} from '../composables/usePluginInstallFlow'
 import {
   applyApprovedRequest,
   autoFailureReason,
@@ -218,6 +220,22 @@ function applyDeps(forRecord?: PluginAgentRequest): PluginRequestApplyDeps {
       await installSettled()
       if (flow.error.value) throw new Error(flow.error.value)
     },
+    // An `auto` request: approving its card was the consent to what it
+    // listed; the signatures are still verified when the package is prepared.
+    installApproved(
+      namespace: string, name: string, version: string, approved: ManifestDisclosure | null, consent: ApprovedConsent,
+    ): Promise<ManifestDisclosure | null> {
+      return flow.installApproved(namespace, name, version, approved, consent)
+    },
+    installStagedApproved(
+      stagingId: string, digest: string | null, approved: ManifestDisclosure | null, consent: ApprovedConsent,
+    ): Promise<ManifestDisclosure | null> {
+      const requester = (forRecord ?? current.value)?.requester
+      return flow.installAgentFileApproved(stagingId, digest, approved, consent, requester ? {
+        callerKind: requester.callerKind ?? 'unknown',
+        ...(requester.paneName ? { paneName: requester.paneName } : {}),
+      } : undefined)
+    },
     async rollback(pluginId: string): Promise<void> {
       const row = (await plugins().listInstalled()).find((p) => p.id === pluginId)
       // L4 (review r2): going back to a kept file version is the renewed
@@ -336,8 +354,9 @@ async function decide(approve: boolean): Promise<void> {
 
 /** Carry out the approved `auto` requests (the user's own instruction to an
  *  agent, or approved in a chat) no other main window is carrying out: the
- *  same flows as approving here, without asking again whether to; the Host's
- *  own install dialog still shows. One at a time. */
+ *  same flows as approving here, without asking again; an install or update
+ *  shows no install dialog either (the approved card listed its permissions).
+ *  One at a time. */
 let autoRunning = false
 let autoAgain = false
 async function runAuto(): Promise<void> {

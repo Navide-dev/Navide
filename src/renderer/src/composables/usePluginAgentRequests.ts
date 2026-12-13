@@ -45,7 +45,10 @@ export function usePluginAgentRequests(backend: Pick<ReturnType<typeof useBacken
     const confirmation = await window.agentTeam?.trustConfirm(PLUGIN_APPROVAL_FINISH_ACTION, '', `${approvalId}:${result.status}`)
     const res = await backend.send<{ approval?: FinishedRecord }>(
       PLUGIN_APPROVAL_FINISH_ACTION,
-      { approval_id: approvalId, status: result.status, error: result.error, confirmation },
+      {
+        approval_id: approvalId, status: result.status, error: result.error, confirmation,
+        ...(result.disclosure ? { disclosure: result.disclosure } : {}),
+      },
     )
     if (!res.ok) throw new Error(res.error?.message ?? 'the request could not be finished')
     return res.payload?.approval ?? null

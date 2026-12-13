@@ -465,14 +465,15 @@ AUDIT_ONLY_BEFORE = frozenset({"plugin.setting"})
 
 async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
               workspace: str, user_instruction: str, apply: Apply, *, window: bool = True,
-              on_reject: Callable[[], Awaitable[None]] | None = None, ask_why: str = "") -> dict[str, Any]:
+              on_reject: Callable[[], Awaitable[None]] | None = None, ask_why: str = "",
+              chat_ref: dict[str, Any] | None = None) -> dict[str, Any]:
     """Authorize, then carry the change out at once or file it for the user.
 
     ``apply(items)`` performs the change for the given items and answers one
     result per item: ``{id, ok, before?, after?, error?}``.
     """
     decision = await authorize(actor, kind, summary, targets, workspace, user_instruction, apply=apply,
-                               window=window, on_reject=on_reject, ask_why=ask_why)
+                               window=window, on_reject=on_reject, ask_why=ask_why, chat_ref=chat_ref)
     if decision.decision != "execute":
         return decision.answer()
     results = await _carry_out(kind, actor, [_item(t) for t in targets], apply, decision.receipt, None)
@@ -545,13 +546,19 @@ _pending_summaries: dict[str, dict[str, Any]] = {}
 _deferred: dict[str, dict[str, Any]] = {}
 
 
+def deferred(key: str) -> dict[str, Any] | None:
+    """A deferred change still waiting for its outcome: ``kind``, ``item``,
+    ``receipt`` (None for one approved on a card with no usable instruction)."""
+    return _deferred.get(key)
+
+
 async def finish_deferred(key: str, status: str, error: str | None = None) -> None:
     """A deferred change is done (``completed``) or could not be (``failed``):
     the summary goes out as for any other change, a failure is told to the
     chat the instruction or the press came from, and to the audit."""
     entry = _deferred.pop(key, None)
-    if entry is None:
-        return
+    if entry is None or status == "superseded":
+        return  # superseded: a new request carries it on
     if status == "completed":
         _queue_summary(entry["kind"], entry["actor"], entry["receipt"], [entry["item"]])
         return

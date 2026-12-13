@@ -9653,6 +9653,9 @@
         "version-gone": "phiên bản được giữ không còn là phiên bản bạn đã duyệt",
         "incomplete": "yêu cầu thiếu thông tin cần thiết",
         "download-failed": "tải xuống thất bại, hãy thử lại sau",
+        "signature": "không xác minh được chữ ký hoặc nội dung",
+        "signature-revoked": "chữ ký của tệp này đã bị thu hồi",
+        "disclosure-changed": "yêu cầu nhiều quyền hơn thẻ đã liệt kê; đã gửi thẻ mới",
         "unknown": "đã xảy ra lỗi nên chưa hoàn tất"
       }
     }

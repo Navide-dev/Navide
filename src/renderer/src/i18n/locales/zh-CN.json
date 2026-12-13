@@ -9653,6 +9653,9 @@
         "version-gone": "保留的旧版已经不是你同意的那一版",
         "incomplete": "请求缺少必要的信息",
         "download-failed": "下载失败，请稍后再试",
+        "signature": "签名或内容验证没有通过",
+        "signature-revoked": "这个文件的签名已被撤销",
+        "disclosure-changed": "实际的权限比卡片上多，已重新发送确认卡",
         "unknown": "出现问题，没有完成"
       }
     }
