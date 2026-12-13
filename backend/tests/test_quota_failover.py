@@ -2892,3 +2892,45 @@ async def test_a_manual_switch_back_onto_the_exhausted_account_leaves_the_incide
     incident, _ = await h.service.report(h.report_payload("codex", "pane-1"))
     await h.service.on_manual_switch("codex", None)
     assert incident.open and incident.state == "notify-stopped"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("answer", "expected"), [("confirm", "preparing"), ("cancel", "cancelled")])
+async def test_a_switch_waiting_for_its_new_conversation_tells_the_confirmation_listeners(
+        h: Harness, monkeypatch: pytest.MonkeyPatch, answer: str, expected: str) -> None:
+    real = qf.capability
+
+    def lossy(agent_key: str) -> dict[str, Any]:
+        cap = real(agent_key)
+        if agent_key == "codex":
+            cap["resume"] = "lossy"
+        return cap
+
+    monkeypatch.setattr(qf, "capability", lossy)
+    seen: list[dict[str, Any]] = []
+
+    async def listener(event: dict[str, Any]) -> None:
+        seen.append(event)
+
+    remove = qf.add_confirmation_listener(listener)
+    try:
+        h.vault.slot_secrets[("codex", "__default__")] = "secret"
+        b = h.profile("codex", "B")
+        s = h.session()
+        h.pane(s, "t1", "codex", "pane-1", pin="__default__", auth_scope="codex")
+        tx = await h.service.begin_switch({
+            "agent_key": "codex", "to_slot_id": b, "expected_current_slot_id": "__default__",
+            "expected_epoch": 0, "idempotency_key": "m", "automatic": False,
+        })
+        await asyncio.sleep(0)
+        assert [(e["transactionId"], e["state"], e["toSlotId"], e["paneIds"]) for e in seen] == [
+            (tx.id, "awaiting-confirmation", b, ["pane-1"])]
+        if answer == "confirm":
+            await h.service.confirm(tx.id)
+        else:
+            await h.service.cancel(tx.id)
+        await asyncio.sleep(0)
+        assert (seen[-1]["transactionId"], seen[-1]["state"]) == (tx.id, expected)
+        assert len(seen) == 2
+    finally:
+        remove()

@@ -6311,6 +6311,45 @@ class ChannelManager:
                 told += 1
         return told
 
+    async def ask_new_conversation(self, *, agent_key: str, pane_ids: list[str], to_label: str,
+                                   confirm: Callable[[], Awaitable[None]],
+                                   cancel: Callable[[], Awaitable[None]]) -> list[str]:
+        """A switch onto ``agent_key`` cannot resume its panes' conversations and waits
+        for the user: one confirmation card per bound direct chat of those panes.
+        Approve runs ``confirm``, turning it down runs ``cancel``; the window asks the
+        same question and the first answer wins. Returns the request ids filed."""
+        from .. import change_gate
+
+        lang = await self._lang()
+        named = {pid for pid in pane_ids if pid}
+        filed: list[str] = []
+        seen: set[str] = set()
+        for b in self.store.bindings():
+            loc = b.location()
+            if loc.key() in seen or self._chat_kind(b) != "direct":
+                continue
+            bound = self._seams.resolve_pane(b.pane_id)
+            if not ((bound and bound in named) or b.pane_id in named):
+                continue
+            seen.add(loc.key())
+            if (loc.platform, loc.account) not in self._adapters:
+                continue
+
+            async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                await confirm()
+                return [{"id": i["id"], "ok": True} for i in items]
+
+            decision = await change_gate.authorize(
+                {"kind": "channel", "pane_id": b.pane_id, "pane_name": self._pane_name(b.pane_id),
+                 "workspace": self._seams.pane_workspace(b.pane_id), "agent_key": agent_key},
+                "pane.new_conversation", "", [{"id": b.pane_id, "label": account_menu.mask_email(to_label)}],
+                apply=apply, on_reject=cancel, window=False,
+                chat_ref={"channel": loc.platform, "account": loc.account, "chat_id": loc.chat_id,
+                          "thread_id": loc.thread_id, "lang": lang})
+            if decision.decision == "request" and decision.request_id:
+                filed.append(decision.request_id)
+        return filed
+
     async def notify_share_created(self, link: dict[str, Any]) -> None:
         chat_id = str(link.get("chatId") or "")
         targets = self._share_targets(str(link.get("paneId") or ""), chat_id)

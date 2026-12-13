@@ -245,6 +245,9 @@ export interface QuotaFailoverHooks {
   openNewConversation(pane: PrepareEventPane, ev: CommitEvent): Promise<RestartOutcome>
   /** The user's explicit consent for a switch that cannot resume. */
   confirmNewConversation(tx: FailoverTransaction): Promise<boolean>
+  /** The same question was answered elsewhere (a chat card): close the dialog
+   *  confirmNewConversation opened for `txId`, if it is still on screen. */
+  dismissNewConversation?(txId: string): void
   /** The user vouching that an unverifiable live-credential change is still
    *  the current account (a token refresh), for a MANUAL switch only. */
   confirmLiveIsCurrent(agentKey: string, currentSlotId: string, targetSlotId: string): Promise<boolean>
@@ -418,8 +421,20 @@ async function send<T>(type: string, payload: Record<string, unknown>): Promise<
   }
 }
 
+/** The switch whose new-conversation dialog is on screen, if any. */
+let askingNewConversation: string | null = null
+
 function applyState(next: FailoverState): void {
   state.value = next
+  if (askingNewConversation !== null) {
+    const asked = [...next.transactions, ...(next.recentTransactions ?? [])].find((t) => t.id === askingNewConversation)
+    if (asked && asked.state !== 'awaiting-confirmation') {
+      // Answered from a chat: the first answer won, the dialog has nothing left to ask.
+      const txId = askingNewConversation
+      askingNewConversation = null
+      hooks?.dismissNewConversation?.(txId)
+    }
+  }
   for (const inc of [...next.incidents, ...(next.recentIncidents ?? [])]) knownIncidents.set(inc.id, inc)
   for (const tx of [...next.transactions, ...(next.recentTransactions ?? [])]) knownTransactions.set(tx.id, tx)
   for (const tx of next.transactions) {
@@ -897,7 +912,10 @@ async function actOn(action: QuotaAnnouncementAction): Promise<void> {
   knownTransactions.set(transaction.id, transaction)
   refreshNotices()
   if (transaction.state === 'awaiting-confirmation') {
+    askingNewConversation = transaction.id
     const ok = await h.confirmNewConversation(transaction)
+    if (askingNewConversation !== transaction.id) return
+    askingNewConversation = null
     const verb = ok ? 'quota_failover.confirm' : 'quota_failover.cancel'
     const answer = await send<{ transaction: FailoverTransaction }>(verb, { transaction_id: transaction.id })
     if (answer.ok) {
@@ -991,6 +1009,7 @@ function __resetQuotaFailoverForTest(): void {
   for (const off of offs.splice(0)) off()
   backend = null
   hooks = null
+  askingNewConversation = null
   state.value = null
   knownIncidents.clear()
   knownTransactions.clear()

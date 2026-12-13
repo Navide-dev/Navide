@@ -154,6 +154,10 @@ _NOTES = {
         "zh-TW": "允許後，對方可以透過這個機器人，對你綁定的分格下指令。",
         "en": "Once allowed, they can give commands through this bot to the panes you bind.",
     },
+    "pane.new_conversation": {
+        "zh-TW": "會開新對話，原本的對話脈絡不會帶過去。",
+        "en": "This starts a new conversation; the current conversation's context is not carried over.",
+    },
     "account.switch": {
         "zh-TW": "這台電腦上的登入在上次儲存後變過，Navide 無法確認是不是同一個帳號。確定沒有改登入其他帳號再執行。",
         "en": "The sign-in on this computer changed since it was last saved, and Navide cannot tell whether it is "
@@ -706,6 +710,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                     "en": ("revoke", "a", "share link", "share links", "", "")},
     "account.rename": {"zh-TW": ("重新命名", "個", "帳號", "", ""),
                        "en": ("rename", "an", "account", "accounts", "", "")},
+    "pane.new_conversation": {"zh-TW": ("改用", "", "新對話接續，帳號切換到下面這個", "", ""),
+                              "en": ("continue in", "a", "new conversation on the account below", "", "", "")},
     "account.switch": {"zh-TW": ("切換到", "", "下面這個帳號", "", ""),
                        "en": ("switch to", "the", "account below", "", "", "")},
     "account.reorder": {"zh-TW": ("調整", "", "{of}帳號順序", "", ""),

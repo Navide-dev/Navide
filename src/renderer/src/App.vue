@@ -14300,14 +14300,17 @@ function verifiedHotSwitchedPanes(agentKey: string, proofs: HotSwitchedPane[] | 
     paneRefs[proof.paneId]?.sessionId === proof.termId)
 }
 
+// The switch whose new-conversation dialog is on screen, if any.
+let newConversationDialog: string | null = null
 quotaFailover.initQuotaFailover(backend, {
   ownsPane: (paneId) => panes.value.some((p) => p.id === paneId && p.realized),
   paneReadiness: quotaPaneReadiness,
   onTransactionClosed: forgetFailoverInterrupted,
   restartPane: quotaRestartPane,
   openNewConversation: quotaOpenNewConversation,
-  confirmNewConversation: (tx) =>
-    notifyRestore.confirm(
+  confirmNewConversation: (tx) => {
+    newConversationDialog = tx.id
+    return notifyRestore.confirm(
       i18n.global.t('announce.quota.confirm-new-conversation-body', {
         agent: agentSpecs.find((s) => s.agentKey === tx.agentKey)?.label ?? tx.agentKey,
         target: accountLabel(cliProfilesApi, tx.agentKey, tx.toSlotId === '__default__' ? null : tx.toSlotId, i18n.global.t),
@@ -14317,7 +14320,14 @@ quotaFailover.initQuotaFailover(backend, {
         confirmText: i18n.global.t('announce.quota.confirm-new-conversation-confirm'),
         cancelText: i18n.global.t('announce.quota.confirm-new-conversation-cancel'),
       },
-    ),
+    ).finally(() => {
+      if (newConversationDialog === tx.id) newConversationDialog = null
+    })
+  },
+  // Answered from a chat card: the first answer won, so this dialog closes unanswered.
+  dismissNewConversation: (txId) => {
+    if (newConversationDialog === txId) notifyRestore.resolveDialog(false)
+  },
   confirmLiveIsCurrent: (agentKey, currentSlotId, targetSlotId) => {
     const agent = agentSpecs.find((s) => s.agentKey === agentKey)?.label ?? agentKey
     const label = (slotId: string): string =>
