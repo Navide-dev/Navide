@@ -100,6 +100,14 @@ _NOTES = {
         "zh-TW": "取消後，這台裝置要重新配對才能再連線；封鎖不受影響。這些做了不能復原。",
         "en": "Once unpaired, the device has to be paired again to connect; a block stays. This can't be undone.",
     },
+    "device.block": {
+        "zh-TW": "封鎖後，這台裝置的所有要求都會被拒絕，等待中的要求也會清掉。",
+        "en": "Once blocked, everything it asks is refused and its waiting requests are cleared.",
+    },
+    "device.unblock": {
+        "zh-TW": "解除封鎖不會給它任何權限，它的要求照規則判斷，預設拒絕。",
+        "en": "Unblocking grants nothing: what it asks goes by the rules, which refuse by default.",
+    },
     "device.defer": {
         "zh-TW": "這台裝置能使用的範圍不變，只是它下次連線前不會再問你。",
         "en": "What the device may reach does not change; you are not asked again until it gets in touch.",

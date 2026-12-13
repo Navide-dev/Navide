@@ -145,3 +145,26 @@ async def test_the_tools_say_what_cannot_be_undone_is_always_asked() -> None:
         assert "always asked" not in described[name], name
     core = " ".join(plan_mcp.CORE_INSTRUCTIONS.split())
     assert "devices_unpair and devices_rebuild_trust cannot be undone, so they always ask on the card" in core
+
+
+@pytest.mark.parametrize("tool, verb, note", [
+    ("devices_block", "已封鎖裝置", "封鎖後，這台裝置的所有要求都會被拒絕，等待中的要求也會清掉。"),
+    ("devices_unblock", "已解除封鎖裝置", "解除封鎖不會給它任何權限，它的要求照規則判斷，預設拒絕。"),
+    ("devices_defer", "已暫不處理裝置", "這台裝置能使用的範圍不變，只是它下次連線前不會再問你。"),
+])
+async def test_a_change_run_on_the_users_instruction_tells_the_chat_what_it_did(
+    env, monkeypatch, tool: str, verb: str, note: str,
+) -> None:
+    told: list[str] = []
+
+    async def summary(ref: dict, text: str, items: list) -> None:
+        told.append(text)
+
+    monkeypatch.setattr(change_gate, "post_summary_to_chat", summary)
+    rid = user_commands.issue("pa", "telegram", "處理 Studio Mac", {"channel": "telegram", "account": "default",
+                                                                 "sender_id": "1", "chat_id": "1", "lang": "zh-TW"})
+    out = await getattr(device_tools, tool)("dev-1", _ctx(PANE), user_instruction=rid)
+    assert out["status"] == "executed", out
+    await change_gate.flush_all_summaries()
+    [text] = told
+    assert text.startswith(verb) and "Studio Mac" in text and text.endswith(note), text
