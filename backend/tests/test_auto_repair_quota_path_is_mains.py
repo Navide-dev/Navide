@@ -156,12 +156,20 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: like a busy one (_park_busy, asked again by _recommit) instead of cancelling
 #: it ("new-pane-during-prepare"). Detection, ranking, the budget and the swap
 #: are unchanged.
+#: Both modules were updated deliberately for Antigravity quotas read through
+#: `agy usage --json`, which are per model group ("-model" kinds).
+#: quota_failover: _ledger_vetoes skips open cycles of a "-model" window, as
+#: _binding_windows already does for readings, so one spent model group no
+#: longer excludes the account from the candidates. This also applies to
+#: claude's weekly-model. usage_service: only the docstring and comments about
+#: the antigravity fetcher changed. Detection, the ranking order, the budget
+#: and the swap are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
-        "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
+        "0a728e201564e5e2992514084973b6788e1b132a5fb1184f26feb8733828b366", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "5cb7ae772839b71c0de23581ef94ad0fb2672029fb474a19befaafe02f10f786", frozenset(),
+        "5bef7e94e137342a744b5b1d5a6a167be41855043d149a2e5f4dc6304174fb62", frozenset(),
     ),
 }
 

@@ -158,7 +158,7 @@ def _period_of(ts: float, granularity: str) -> str:
 #: when a snapshot happens to hold a single row: a count-based rule would
 #: rename the key when a row appears or disappears (Claude's promotional
 #: "Fable only" week) and split one window into two cycles.
-LABELLED_KINDS = frozenset({"weekly-model"})
+LABELLED_KINDS = frozenset({"weekly-model", "session-model"})
 
 
 def window_kinds_of(snapshot: dict) -> list[tuple[dict, str]]:

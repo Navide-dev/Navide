@@ -1996,7 +1996,13 @@ class QuotaFailoverService:
                 cycles = ledger.cycles(agent_key, slot_id, now=self._now())
             except Exception:  # noqa: BLE001 — bookkeeping cannot block a candidate list
                 continue
-            if any(not c.get("closed") and c.get("exhausted_at") for c in cycles):
+            # The ledger keys a window "kind:label". A "-model" one is a single
+            # model group's quota, which `_binding_windows` does not count either.
+            if any(
+                not c.get("closed") and c.get("exhausted_at")
+                and not str(c.get("window_kind") or "").split(":", 1)[0].endswith("-model")
+                for c in cycles
+            ):
                 out.add(slot_id)
         return out
 
