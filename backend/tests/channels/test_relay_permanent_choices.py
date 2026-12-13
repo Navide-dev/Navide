@@ -167,3 +167,35 @@ def test_a_first_row_that_lasts_is_named_for_its_scope_in_a_private_chat() -> No
                                  loc=Location("telegram", "default", "7"), agent_key="claude", direct=True,
                                  scopes=["permanent", "once"])
     assert relay.buttons_for(request, "zh-TW")[0] == ("永遠允許：Yes", "nv1:ab12:y")
+
+
+# --- only a sender who counts as the user in person (counts_as_user) ---------------
+
+
+async def test_an_imessage_private_chat_never_presses_them(env: Env) -> None:
+    """iMessage takes SMS too, whose sender number can be forged: a sender on its
+    list is not the user in person (counts_as_user), so no "don't ask again"."""
+    import time
+
+    from .test_manager import _relay_id, _relay_posted
+
+    assert (await env.m.configure("imessage", {}, {"token": "tok-I"}))["ok"]
+    im = env.adapters["imessage"]
+    sms = "+1555" + "0100"
+    env.store.add_allow("imessage", sms, "carol", 1)
+    env.store.unbind("pane-1")
+    env.store.bind("pane-1", Location("imessage", "default", sms, ""), verbosity="full")
+    env.store.remember_chat("imessage", mgr_mod._bot_key(im), sms, "carol", "direct", False, int(time.time()))
+    env.fake.prompt = NORMAL
+    env.fake.kind = "permission"
+    env.fake.options = []
+    env.fake.awaiting_extra = {"options": CLAUDE_MENU, "agent": "claude"}
+    await env.inbound("go", platform="imessage", sender=sms, chat=sms, thread="", direct=True)
+    env.fake.verdicts["k1"] = {"status": "delivered"}
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await _until(lambda: env.m.relay._by_id)
+    rid = _relay_id(env)
+    await _until(lambda: any(rid in t for t in im.texts()) and _relay_posted(env))
+    await env.inbound(f"2 {rid}", platform="imessage", sender=sms, chat=sms, thread="", direct=True)
+    assert env.fake.answers == []
+    assert im.texts()[-1] == mgr_mod.MSG_RELAY_PERMANENT

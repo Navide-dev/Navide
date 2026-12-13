@@ -3459,11 +3459,11 @@ class ChannelManager:
         await self._reply(msg, notices.text(await self._lang(), "relay_prompt_changed"))
 
     def _direct_answer(self, msg: InboundMessage, request: relay.RelayRequest) -> bool:
-        """The answer comes from an allowlisted sender in the private chat the
-        request went to: the user's own answer, which the chat relay lets through
-        where a group chat's would need the computer."""
-        return (request.direct and msg.is_direct and bool(msg.sender_id)
-                and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account))
+        """The answer comes from the user in person (counts_as_user) in the
+        private chat the request went to: the user's own answer, which the chat
+        relay lets through where a group chat's would need the computer. A
+        platform whose sender can be forged (iMessage takes SMS) never counts."""
+        return request.direct and self.counts_as_user(msg)
 
     def _guard_vetoes(self, request: relay.RelayRequest, *, record: bool = True, direct: bool = False,
                       typed: str = "") -> bool:
