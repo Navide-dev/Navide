@@ -26,6 +26,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "reclaim_ok": "✅ 已回收分格「{pane}」，卡片和對話都保留，之後點一下就能接回。",
         "reclaim_already": "分格「{pane}」已經回收了。",
         "reclaim_refused": "分格「{pane}」現在不能回收：它可能還在執行、正顯示在畫面上，或還有沒送出的文字或排隊的訊息。等它空下來再按一次。",
+        "update_offer": "⬆️ Navide 有新版 {version}，還沒下載。按下方「下載」開始下載，下載好會再通知你。",
+        "download_button": "⬇️ 下載",
+        "download_started": "⬇️ 開始下載 {version}，下載好會通知你。",
     },
     "en-US": {
         "expired": "⚠️ This button has expired",
@@ -47,6 +50,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "reclaim_ok": "✅ Pane \"{pane}\" was reclaimed. Its card and conversation are kept; one tap brings it back.",
         "reclaim_already": "Pane \"{pane}\" is already reclaimed.",
         "reclaim_refused": "Pane \"{pane}\" cannot be reclaimed right now: it may still be working, be on screen, or have unsent text or queued messages. Press again once it is idle.",
+        "update_offer": "⬆️ Navide {version} is available but not downloaded yet. Press Download below to start; you'll be told when it's ready.",
+        "download_button": "⬇️ Download",
+        "download_started": "⬇️ Downloading {version}. You'll be told when it's ready.",
     },
     "ja-JP": {
         "expired": "⚠️ このボタンは期限切れです",
@@ -68,6 +74,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "reclaim_ok": "✅ ペイン「{pane}」を回収しました。カードと会話は残り、タップ一つで復帰できます。",
         "reclaim_already": "ペイン「{pane}」はすでに回収されています。",
         "reclaim_refused": "ペイン「{pane}」は今は回収できません。作業中、画面に表示中、または未送信の入力や待機中のメッセージがある可能性があります。空いたらもう一度押してください。",
+        "update_offer": "⬆️ Navide {version} が公開されていますが、まだダウンロードされていません。下の「ダウンロード」を押すと始まり、終わったらお知らせします。",
+        "download_button": "⬇️ ダウンロード",
+        "download_started": "⬇️ {version} をダウンロードしています。終わったらお知らせします。",
     },
     "zh-CN": {
         "expired": "⚠️ 这个按钮已失效",
@@ -89,6 +98,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "reclaim_ok": "✅ 已回收分格“{pane}”，卡片和对话都保留，之后点一下就能接回。",
         "reclaim_already": "分格“{pane}”已经回收了。",
         "reclaim_refused": "分格“{pane}”现在不能回收：它可能还在运行、正显示在屏幕上，或还有没发出的文字或排队的消息。等它空下来再点一次。",
+        "update_offer": "⬆️ Navide 有新版 {version}，还没下载。点下方“下载”开始下载，下载好会再通知你。",
+        "download_button": "⬇️ 下载",
+        "download_started": "⬇️ 开始下载 {version}，下载好会通知你。",
     },
     "ko-KR": {
         "expired": "⚠️ 이 버튼은 만료되었습니다",
@@ -110,6 +122,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "reclaim_ok": "✅ 창 \"{pane}\"을(를) 회수했습니다. 카드와 대화는 남아 있어 한 번 누르면 되살릴 수 있습니다.",
         "reclaim_already": "창 \"{pane}\"은(는) 이미 회수되었습니다.",
         "reclaim_refused": "창 \"{pane}\"은(는) 지금 회수할 수 없습니다. 아직 작업 중이거나, 화면에 표시 중이거나, 보내지 않은 입력이나 대기 중인 메시지가 있을 수 있습니다. 한가해지면 다시 누르세요.",
+        "update_offer": "⬆️ Navide {version}이(가) 나왔지만 아직 다운로드하지 않았습니다. 아래 \"다운로드\"를 누르면 시작하고, 끝나면 알려 드립니다.",
+        "download_button": "⬇️ 다운로드",
+        "download_started": "⬇️ {version}을(를) 다운로드하고 있습니다. 끝나면 알려 드립니다.",
     },
     "es-ES": {
         "expired": "⚠️ Este botón ha caducado",
@@ -131,6 +146,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "reclaim_ok": "✅ Se liberó el panel «{pane}». Su tarjeta y su conversación se conservan; un toque lo recupera.",
         "reclaim_already": "El panel «{pane}» ya está liberado.",
         "reclaim_refused": "El panel «{pane}» no se puede liberar ahora: puede que siga trabajando, esté en pantalla o tenga texto sin enviar o mensajes en cola. Vuelve a pulsar cuando esté libre.",
+        "update_offer": "⬆️ Navide {version} está disponible pero aún no se ha descargado. Pulsa Descargar abajo para empezar; te avisaremos cuando esté listo.",
+        "download_button": "⬇️ Descargar",
+        "download_started": "⬇️ Descargando {version}. Te avisaremos cuando esté listo.",
     },
     "fr-FR": {
         "expired": "⚠️ Ce bouton a expiré",
@@ -152,6 +170,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "reclaim_ok": "✅ Le panneau «\u00a0{pane}\u00a0» a été libéré. Sa carte et sa conversation sont gardées, un appui le relance.",
         "reclaim_already": "Le panneau «\u00a0{pane}\u00a0» est déjà libéré.",
         "reclaim_refused": "Le panneau «\u00a0{pane}\u00a0» ne peut pas être libéré pour l’instant. Il travaille peut-être encore, est à l’écran, ou a du texte non envoyé ou des messages en attente. Réessayez quand il sera libre.",
+        "update_offer": "⬆️ Navide {version} est disponible mais pas encore téléchargé. Appuyez sur Télécharger ci-dessous pour commencer. Vous serez prévenu quand ce sera prêt.",
+        "download_button": "⬇️ Télécharger",
+        "download_started": "⬇️ Téléchargement de {version} en cours. Vous serez prévenu quand ce sera prêt.",
     },
     "de-DE": {
         "expired": "⚠️ Diese Schaltfläche ist abgelaufen",
@@ -173,6 +194,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "reclaim_ok": "✅ Der Bereich „{pane}“ wurde freigegeben. Karte und Unterhaltung bleiben; ein Tippen holt ihn zurück.",
         "reclaim_already": "Der Bereich „{pane}“ ist bereits freigegeben.",
         "reclaim_refused": "Der Bereich „{pane}“ kann gerade nicht freigegeben werden: Er arbeitet vielleicht noch, ist auf dem Bildschirm oder hat ungesendeten Text oder wartende Nachrichten. Tippe erneut, wenn er frei ist.",
+        "update_offer": "⬆️ Navide {version} ist verfügbar, aber noch nicht heruntergeladen. Tippe unten auf „Herunterladen“, um zu beginnen; du bekommst Bescheid, wenn es fertig ist.",
+        "download_button": "⬇️ Herunterladen",
+        "download_started": "⬇️ {version} wird heruntergeladen. Du bekommst Bescheid, wenn es fertig ist.",
     },
     "pt-BR": {
         "expired": "⚠️ Este botão expirou",
@@ -194,6 +218,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "reclaim_ok": "✅ O painel \"{pane}\" foi liberado. O cartão e a conversa ficam; um toque o recupera.",
         "reclaim_already": "O painel \"{pane}\" já está liberado.",
         "reclaim_refused": "O painel \"{pane}\" não pode ser liberado agora: ele pode estar trabalhando, na tela ou com texto não enviado ou mensagens na fila. Toque de novo quando ele estiver livre.",
+        "update_offer": "⬆️ O Navide {version} está disponível, mas ainda não foi baixado. Toque em Baixar abaixo para começar; você será avisado quando estiver pronto.",
+        "download_button": "⬇️ Baixar",
+        "download_started": "⬇️ Baixando {version}. Você será avisado quando estiver pronto.",
     },
     "ru-RU": {
         "expired": "⚠️ Срок действия этой кнопки истёк",
@@ -215,6 +242,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "reclaim_ok": "✅ Панель «{pane}» освобождена. Карточка и разговор сохранены, одно нажатие вернёт её.",
         "reclaim_already": "Панель «{pane}» уже освобождена.",
         "reclaim_refused": "Панель «{pane}» сейчас нельзя освободить: возможно, она ещё работает, открыта на экране или в ней есть неотправленный текст или сообщения в очереди. Нажмите ещё раз, когда она освободится.",
+        "update_offer": "⬆️ Доступна версия Navide {version}, но она ещё не загружена. Нажмите «Загрузить» ниже, чтобы начать; мы сообщим, когда всё будет готово.",
+        "download_button": "⬇️ Загрузить",
+        "download_started": "⬇️ Загружается {version}. Мы сообщим, когда всё будет готово.",
     },
     "vi-VN": {
         "expired": "⚠️ Nút này đã hết hạn",
@@ -236,6 +266,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "reclaim_ok": "✅ Đã thu hồi khung \"{pane}\". Thẻ và cuộc trò chuyện vẫn được giữ, bấm một lần là khôi phục.",
         "reclaim_already": "Khung \"{pane}\" đã được thu hồi rồi.",
         "reclaim_refused": "Khung \"{pane}\" chưa thể thu hồi lúc này: có thể nó vẫn đang chạy, đang hiển thị trên màn hình, hoặc còn văn bản chưa gửi hay tin nhắn đang chờ. Hãy bấm lại khi khung rảnh.",
+        "update_offer": "⬆️ Đã có Navide {version} nhưng chưa được tải về. Bấm Tải về bên dưới để bắt đầu; bạn sẽ được báo khi xong.",
+        "download_button": "⬇️ Tải về",
+        "download_started": "⬇️ Đang tải {version}. Bạn sẽ được báo khi xong.",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"

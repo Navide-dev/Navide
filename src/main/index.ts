@@ -142,7 +142,7 @@ import { registerStorageIpc } from './storage-ipc'
 import { interfaceScalePolicy, lockPageZoom } from './web-contents-zoom'
 import { createUiZoomStore, initialUiScaleFrom, type UiZoomStore } from './ui-zoom-store'
 import { installContextMenu, registerTerminalContextMenu } from './context-menu'
-import { getUpdaterState, holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, installUpdate, onUpdaterStateChanged, releaseQuitInstallForSwitch, updateStagedForQuit } from './updater'
+import { downloadUpdate, getUpdaterState, holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, installUpdate, onUpdaterStateChanged, releaseQuitInstallForSwitch, updateStagedForQuit } from './updater'
 import { APP_UPDATE_INSTALL_ABANDONED, APP_UPDATE_STATE, appUpdateStatePayload } from './app-update-host'
 import { clearUpdateRestart, markUpdateRestart, readPreviousRun, takeUpdateRestart, updatedWithoutNote } from './update-restart'
 import { registerVersionSwitchIpc } from './version-switch/ipc'
@@ -7056,7 +7056,7 @@ app.whenReady().then(async () => {
     },
   })
   // Restart to update from the owner's chat: the backend hears every state change.
-  frontendPluginManager.setAppUpdateHost({ getState: getUpdaterState, install: installUpdate })
+  frontendPluginManager.setAppUpdateHost({ getState: getUpdaterState, install: installUpdate, download: downloadUpdate })
   onUpdaterStateChanged((state) => frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(state)))
   // Install another version / reattach data: both quit so a post-quit script
   // can replace the app or move data, and the user already agreed to that.

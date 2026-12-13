@@ -135,3 +135,53 @@ async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[
         return
     await manager._reply(msg, notice_text.text(lang, "reclaim_refused", pane=pane),
                          [reclaim_button(lang, pane_id, ws, pane)])
+
+
+# ── 28/29: an app update ──────────────────────────────────────────────────
+
+#: Where an update stands, as /update answers it (ChannelManager._update_install).
+_UPDATE_STATUS_KEYS = {"checking": "update_checking", "available": "update_available",
+                       "downloading": "update_downloading", "downloaded": "update_ready",
+                       "installing": "update_installing", "error": "update_error",
+                       "unsupported": "update_unsupported"}
+
+
+def download_button(lang: str, version: str) -> tuple[str, str]:
+    return button(lang, "download_button", "ud", version=version)
+
+
+async def _ask_update(manager: "ChannelManager", msg: "InboundMessage", lang: str, what: str) -> bool:
+    """Ask the Host for ``what``; True when it started. Otherwise says where the update
+    stands, with the button that state offers."""
+    from . import app_update, notices
+
+    result = await app_update.request_action(what)
+    if result.get("ok"):
+        return True
+    if result.get("error") == "no-host":
+        await manager._reply(msg, notices.text(lang, "update_no_app"))
+        return False
+    state = result.get("state") if isinstance(result.get("state"), dict) else {}
+    status = str(state.get("status") or "")
+    version = str(state.get("availableVersion") or state.get("currentVersion") or "")
+    buttons = [download_button(lang, version)] if status == "available" else None
+    await manager._reply(msg, notices.text(lang, _UPDATE_STATUS_KEYS.get(status, "update_none"), version=version),
+                         buttons)
+    return False
+
+
+async def _refresh_offer(manager: "ChannelManager", msg: "InboundMessage", lang: str) -> None:
+    from . import app_update
+
+    state = app_update.current_state() or {}
+    if state.get("status") == "available" and state.get("availableVersion"):
+        version = str(state["availableVersion"])
+        await manager._reply(msg, notice_text.text(lang, "update_offer", version=version),
+                             [download_button(lang, version)])
+
+
+@action("ud", refresh=_refresh_offer)
+async def _update_download(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """Download the offered update, as Settings → Updates' Download does."""
+    if await _ask_update(manager, msg, lang, "download"):
+        await manager._reply(msg, notice_text.text(lang, "download_started", version=args["version"]))

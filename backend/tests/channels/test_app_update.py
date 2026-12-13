@@ -257,3 +257,51 @@ def test_every_language_has_the_update_texts() -> None:
     for lang, strings in notices.STRINGS.items():
         assert all(strings.get(k) for k in keys), lang
     assert set(app_update.APPROVE_WORDS) == set(notices.STRINGS)
+
+
+# ── notice buttons: download, retry, give up and retry ────────────────────
+
+
+@pytest.fixture
+def actions(monkeypatch) -> dict[str, Any]:
+    """The Host's answers to a notice button's ask (app.update_action.request)."""
+    fake: dict[str, Any] = {"asked": [], "answer": {"ok": True}}
+
+    async def request_action(action: str) -> dict[str, Any]:
+        fake["asked"].append(action)
+        return fake["answer"]
+
+    monkeypatch.setattr(app_update, "request_action", request_action)
+    return fake
+
+
+AVAILABLE = {"status": "available", "currentVersion": "0.2.55", "availableVersion": "0.3.0", "severity": "minor"}
+
+
+async def test_a_minor_update_is_offered_once_with_a_download_button(env: Env, host: list[str], actions) -> None:
+    from agent_team_backend.channels import notice_text
+
+    await _push(AVAILABLE)
+    await _push(AVAILABLE)
+    await _push({**AVAILABLE, "availableVersion": "0.2.56", "severity": "patch"})
+    offer = notice_text.text("zh-TW", "update_offer", version="0.3.0")
+    assert _texts(env) == [offer]
+    (label, data), = env.tg.buttons[offer]
+    assert label == notice_text.text("zh-TW", "download_button")
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert actions["asked"] == ["download"]
+    assert _texts(env)[-1] == notice_text.text("zh-TW", "download_started", version="0.3.0")
+
+
+async def test_a_download_the_host_cannot_start_says_where_the_update_stands(env: Env, host: list[str], actions) -> None:
+    from agent_team_backend.channels import notice_text
+
+    await _push(AVAILABLE)
+    data = env.tg.buttons[_texts(env)[-1]][0][1]
+    actions["answer"] = {"ok": False, "state": {"status": "downloading", "availableVersion": "0.3.0"}}
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert _texts(env)[-1] == notices.text("zh-TW", "update_downloading", version="0.3.0")
+    actions["answer"] = {"ok": False, "error": "no-host"}
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert _texts(env)[-1] == notices.text("zh-TW", "update_no_app")
+    assert notice_text.text("zh-TW", "expired") not in _texts(env)

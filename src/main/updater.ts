@@ -121,6 +121,12 @@ export function installUpdate(): UpdateActionResult {
   return result
 }
 
+/** Download the update offered, as the Settings button does. */
+export function downloadUpdate(): Promise<UpdateActionResult> {
+  if (!service) return Promise.resolve({ ok: false, state: { status: 'unsupported', currentVersion: app.getVersion() }, error: 'Updates are not ready.' })
+  return service.download()
+}
+
 function publishState(state: UpdateState): void {
   // An install that leaves 'installing' without the app going down (install
   // timeout, quitAndInstall error) must hand back whatever the host waived

@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notice_actions, notice_buttons, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
+from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from .mirror import (
@@ -5484,6 +5484,13 @@ class ChannelManager:
                                        buttons=buttons)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an update notice to %s failed: %s", b.platform, exc)
+
+    async def notify_update_available(self, version: str) -> None:
+        """The main bot's direct chats: a minor or major update is out but not downloaded
+        (only patch releases download on their own), with a Download button."""
+        lang = await self._lang()
+        await self._send_notice(self._main_bot_chats(), notice_text.text(lang, "update_offer", version=version),
+                                [notice_actions.download_button(lang, version)], "an update offer")
 
     async def notify_update_done(self, version: str, back: int, total: int,
                                  problems: list[tuple[str, str, str]]) -> None:

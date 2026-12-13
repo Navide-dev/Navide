@@ -22,7 +22,7 @@ import type { PluginCommandEntry, PluginCommandRunResult, PluginCommandTarget, P
 import { recordMainFault } from '../error-ledger'
 import { PDF_RENDER_REQUEST, handlePdfRenderRequest } from '../channel-pdf'
 import { PROXY_RESOLVE_REQUEST, handleProxyResolveRequest } from '../channel-proxy'
-import { APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateInstallRequest } from '../app-update-host'
+import { APP_UPDATE_ACTION_REQUEST, APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateActionRequest, handleAppUpdateInstallRequest, type AppUpdateActions } from '../app-update-host'
 import type { UpdateActionResult, UpdateState } from '../../shared/updater'
 import { validateSupportedLocale, type SupportedLocale } from '../hostLocale'
 import { webPolicyDeniedMessage } from '../browserAgentStrings'
@@ -3605,10 +3605,10 @@ export class FrontendPluginManager {
     this.plansBackendFailureHandler = handler
   }
 
-  private appUpdateHost: { getState: () => UpdateState | null; install: () => UpdateActionResult } | null = null
+  private appUpdateHost: ({ getState: () => UpdateState | null; install: () => UpdateActionResult } & AppUpdateActions) | null = null
 
   /** The updater, for restart to update from the owner's chat (app-update-host.ts). */
-  setAppUpdateHost(host: { getState: () => UpdateState | null; install: () => UpdateActionResult } | null): void {
+  setAppUpdateHost(host: ({ getState: () => UpdateState | null; install: () => UpdateActionResult } & AppUpdateActions) | null): void {
     this.appUpdateHost = host
   }
 
@@ -11030,6 +11030,12 @@ export class FrontendPluginManager {
         const host = this.appUpdateHost
         if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
         void handleAppUpdateInstallRequest(client, payload, host.getState, host.install)
+      })
+      client.on(APP_UPDATE_ACTION_REQUEST, (payload) => {
+        // The same rule: only the backend this Host authenticated to.
+        const host = this.appUpdateHost
+        if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
+        void handleAppUpdateActionRequest(client, payload, host.getState, host)
       })
       client.connect(this.backendWsUrl)
     }

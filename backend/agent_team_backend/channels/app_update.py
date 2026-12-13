@@ -40,6 +40,8 @@ REQUEST_TYPE = "app.update_install.request"
 RESULT_TYPE = "app.update_install.result"
 ABANDONED_TYPE = "app.update_install.abandoned"
 OUTCOME_TYPE = "app.update_restart.outcome"
+#: A notice button's ask (notice_actions): download, retry, or install past a plugin.
+ACTION_TYPE = "app.update_action.request"
 
 #: How long the Host gets to accept an install request.
 ANSWER_TIMEOUT_S = 10.0
@@ -187,12 +189,21 @@ def forget_request() -> None:
 async def request_install() -> dict[str, Any]:
     """Ask the Host to restart to update. ``{"ok": bool, "state": {...}?}``;
     ``error: "no-host"`` when no Host is connected or it did not answer."""
+    return await _ask(REQUEST_TYPE, {})
+
+
+async def request_action(action: str) -> dict[str, Any]:
+    """Ask the Host to ``download`` the update offered, as request_install answers."""
+    return await _ask(ACTION_TYPE, {"action": action})
+
+
+async def _ask(event_type: str, extra: dict[str, Any]) -> dict[str, Any]:
     from .. import app
 
     request_id = f"update:{secrets.token_hex(16)}"
     future = _pending.register(request_id)
     try:
-        if not await app.unicast_host(make_event(REQUEST_TYPE, {"request_id": request_id})):
+        if not await app.unicast_host(make_event(event_type, {"request_id": request_id, **extra})):
             return {"ok": False, "error": "no-host"}
         answer = await _pending.wait(request_id, future, timeout=ANSWER_TIMEOUT_S)
     finally:
@@ -225,6 +236,14 @@ async def _on_state(state: dict[str, Any]) -> None:
             report["relaunched_version"] = current
             _write(data)
             _arm_finalize(report)
+    if status == "available" and state.get("severity") in ("minor", "major"):
+        # Only patch releases download on their own: offer the others once per version.
+        offered = str(state.get("availableVersion") or "")
+        if offered and data.get("offered_version") != offered:
+            data["offered_version"] = offered
+            _write(data)
+            if manager is not None:
+                await manager.notify_update_available(offered)
     if status != "downloaded":
         _notified_at = None
         return
