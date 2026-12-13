@@ -682,7 +682,7 @@ export function resolveAnswerKeys(input: {
   if (SELECT_VENDORS.has(agentKey)) {
     if (answer.kind === 'permission') return selectKeys(input.screen, answer.choice)
     if (answer.kind !== 'question' || answer.text !== undefined) return { ok: false, error: `unsupported for ${agentKey}` }
-    return selectRowKeys(input.screen, answer.option)
+    return selectRowKeys(input.screen, answer.option, input.allowPermanent === true)
   }
   if (CHOICE_ROW_VENDORS.has(agentKey)) {
     if (answer.kind !== 'permission') return { ok: false, error: `unsupported for ${agentKey}` }
@@ -813,15 +813,16 @@ export function stillOnSelect(before: string, screen: string): boolean {
 /** goose's tool-approval select: "allow" goes to the one-time "Allow" row,
  *  "deny" to "Deny"; "Always Allow" is never pressed. */
 /** An option number on goose's select: move to that row and press Enter. A
- *  row that lasts (Always Allow) is refused here. */
-function selectRowKeys(screen: string, option: number): AnswerKeys {
+ *  row that lasts (Always Allow) only with `allowPermanent`. */
+function selectRowKeys(screen: string, option: number, allowPermanent: boolean): AnswerKeys {
   const { rows, raw, cursor } = readSelect(screen)
   if (!rows.length) return { ok: false, error: 'no approval select on screen' }
   if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
   if (!Number.isInteger(option) || option < 1 || option > rows.length) {
     return { ok: false, error: `option ${option} is not on the menu (1–${rows.length})` }
   }
-  if (isPermanentAllow(raw[option - 1])) return { ok: false, error: `option ${option} allows permanently` }
+  const scope = optionScopesFor('goose', rows)[option - 1]
+  if (permanentRow(scope, raw[option - 1]) && !allowPermanent) return { ok: false, error: `option ${option} allows permanently` }
   return steps([...moves(cursor, option - 1), '\r'])
 }
 

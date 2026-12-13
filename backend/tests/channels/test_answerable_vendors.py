@@ -45,3 +45,26 @@ def test_other_menus_keep_the_yes_rule() -> None:
     assert relay.prompt_kind("claude", ["Yes", "No"]) == "permission"
     assert relay.prompt_kind("claude", ["Allow lint", "Skip"]) == "question"
     assert relay.prompt_kind("goose", ["Anthropic", "OpenAI"]) == "question"
+
+
+def _goose_request(direct: bool) -> relay.RelayRequest:
+    request = relay.RelayRequest(
+        id="g1", pane_id="p", kind="permission", options=list(GOOSE_ROWS),
+        loc=relay.Location("telegram", "bot", "chat"), prompt="Do you allow this tool call?", agent_key="goose",
+        scopes=relay.option_scopes(["once", "permanent", "once", "once"], GOOSE_ROWS))
+    request.direct = direct
+    return request
+
+
+def test_goose_always_allow_is_a_button_in_a_private_chat_only() -> None:
+    private = [data for _, data in relay.buttons_for(_goose_request(direct=True))]
+    group = [data for _, data in relay.buttons_for(_goose_request(direct=False))]
+    assert private == [f"{relay.CALLBACK_PREFIX}g1:{c}" for c in ("y", "2", "n")]
+    assert not any(d.endswith(":2") for d in group)
+
+
+def test_goose_always_allow_is_refused_unless_permanent_is_ok() -> None:
+    request = _goose_request(direct=False)
+    assert relay.refuses_permanent(request, "2")
+    assert not relay.refuses_permanent(request, "2", permanent_ok=True)
+    assert not relay.refuses_permanent(request, "y")

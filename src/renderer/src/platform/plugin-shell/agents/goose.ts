@@ -29,5 +29,8 @@ export const SPEC = {
   awaitingInput: {
     pattern: /◆\s+(?:Goose would like to call the above tool, do you allow|Do you allow this tool call)\?\s*│\s*[●○] /,
   },
+  // Always Allow approves this tool for good; Allow, Deny and Cancel are for this call.
+  optionScopes: (options) =>
+    options.map((o) => (/^always allow\b/i.test(o) ? 'permanent' : /^(?:allow|deny|cancel)\b/i.test(o) ? 'once' : null)),
   hint: 'generalist'
 } as const satisfies AgentSpec
