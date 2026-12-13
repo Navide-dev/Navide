@@ -132,15 +132,18 @@ def on_finish(area: str, area_id: str, hook: Callable[[str, str | None, Any], Aw
         _on_finish[f"{area}:{area_id}"] = hook
 
 
-async def finished(area: str, area_id: str, status: str, error: str | None = None, detail: Any = None) -> None:
+async def finished(area: str, area_id: str, status: str, error: str | None = None, detail: Any = None, *,
+                   recovered: bool = False, late: bool = False) -> None:
     """The area carried out a change the gate approved (``completed`` or
-    ``failed``): the chat it came from hears how it went."""
+    ``failed``): the chat it came from hears how it went. ``recovered``:
+    another window settled it, and the one carrying it out may still
+    report; ``late``: that report (change_gate.finish_deferred)."""
     key = f"{area}:{area_id}"
     with _lock:
         hook = _on_finish.pop(key, None)
     if hook is not None and await hook(status, error, detail):
         return
-    await change_gate.finish_deferred(key, status, error)
+    await change_gate.finish_deferred(key, status, error, recovered=recovered, late=late)
 
 
 def _reset_for_test() -> None:

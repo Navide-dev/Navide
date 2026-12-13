@@ -466,6 +466,12 @@ class ApprovalRegistry:
                 self._settled_from[approval_id] = holder
             return copy.deepcopy(record)
 
+    def awaits_late_finish(self, approval_id: str) -> bool:
+        """Another window settled this request: the one that was carrying it
+        out may still report what it did (finish_plugin, ``finished_late``)."""
+        with self._lock:
+            return approval_id in self._settled_from
+
     def _reset_for_test(self) -> None:
         with self._lock:
             self._records.clear()

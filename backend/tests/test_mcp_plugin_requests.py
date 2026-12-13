@@ -1460,3 +1460,49 @@ async def test_a_window_that_finishes_while_the_approval_is_decided_still_tells_
     [(ref, text, _)] = gate_hooks["summary"]
     assert ref["chat_id"] == "42" and text.split("\n")[0].startswith(first)
     assert change_gate.deferred(f"{skills_approvals.PLUGIN_AREA}:{approval_id}") is None
+
+
+# ── recovery told the chat one thing, the window did another (review ⑤) ────
+
+
+@pytest.mark.parametrize(("settled", "real", "error", "told", "corrected"), [
+    ("failed", "completed", None, "Could not install plugin",
+     "Correction: Installed plugin\n• devmap 0.2.0"),
+    ("completed", "failed", "download failed", "Installed plugin",
+     "Correction: Could not install plugin\n• devmap 0.2.0\nReason: the download failed, try again later"),
+])
+async def test_a_chat_told_of_a_recovered_request_is_corrected_when_the_window_reports_late(
+    host, broadcasts, audit, caller, confirmable, gate_hooks, monkeypatch, tmp_path,
+    settled, real, error, told, corrected,
+) -> None:
+    from agent_team_backend import change_gate
+
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    window_a, window_b = _main_window("win-a-00000001"), _main_window("win-b-00000002")
+    skills_approvals.registry.claim_auto(approval_id, "win-a-00000001", {"win-a-00000001"})
+    # Window B started while A was still installing it, and settled it.
+    await _finish_in(window_b, approval_id, settled, "interrupted" if settled == "failed" else None)
+    await change_gate.flush_all_summaries()
+    [(_, first, _)] = gate_hooks["summary"]
+    assert first.split("\n")[0].startswith(told)  # "Installed plugin · dev"
+    late = await _finish_in(window_a, approval_id, real, error)
+    assert late["payload"]["approval"]["finished_late"] is True
+    await change_gate.flush_all_summaries()
+    assert [text for _, text, _ in gate_hooks["summary"]] == [first, corrected]
+    # Once only, and never for an outcome that only says the same again.
+    await _window_finished_late(approval_id)
+    assert len(gate_hooks["summary"]) == 2
+
+
+async def test_a_late_report_that_says_what_recovery_said_tells_the_chat_nothing_more(
+    host, broadcasts, audit, caller, confirmable, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    window_a, window_b = _main_window("win-a-00000001"), _main_window("win-b-00000002")
+    skills_approvals.registry.claim_auto(approval_id, "win-a-00000001", {"win-a-00000001"})
+    await _finish_in(window_b, approval_id, "failed", "interrupted")
+    await _finish_in(window_a, approval_id, "failed", "download failed")
+    await change_gate.flush_all_summaries()
+    assert len(gate_hooks["summary"]) == 1

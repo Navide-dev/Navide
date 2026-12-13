@@ -584,13 +584,28 @@ def deferred(key: str) -> dict[str, Any] | None:
     return _deferred.get(key)
 
 
-async def finish_deferred(key: str, status: str, error: str | None = None) -> None:
+#: Deferred changes another window settled for the one carrying them out
+#: (recovery), by key: what the chat was told, until that window reports.
+_recovered: dict[str, dict[str, Any]] = {}
+
+
+async def finish_deferred(key: str, status: str, error: str | None = None, *,
+                          recovered: bool = False, late: bool = False) -> None:
     """A deferred change is done (``completed``) or could not be (``failed``):
     the summary goes out as for any other change, a failure is told to the
-    chat the instruction or the press came from, and to the audit."""
+    chat the instruction or the press came from, and to the audit.
+
+    ``recovered``: another window settled it while the one carrying it out
+    may still report; ``late``: that report, which corrects the chat when
+    it went the other way."""
+    if late:
+        await _correct(key, status, error)
+        return
     entry = _deferred.pop(key, None)
     if entry is None or status == "superseded":
         return  # superseded: a new request carries it on
+    if recovered:
+        _recovered[key] = {**entry, "told": status}
     if status == "completed":
         _queue_summary(entry["kind"], entry["actor"], entry["receipt"], [entry["item"]])
         return
@@ -613,6 +628,34 @@ async def finish_deferred(key: str, status: str, error: str | None = None) -> No
                                    [item])
     except Exception as err:  # noqa: BLE001 — only the notice failed
         log.warning("change_gate: failure notice failed: %s", err)
+
+
+async def _correct(key: str, status: str, error: str | None) -> None:
+    """The window that carried a recovered change out reports how it really
+    went: a chat told otherwise hears it, once."""
+    entry = _recovered.pop(key, None)
+    if entry is None or entry["told"] == status:
+        return
+    item = entry["item"]
+    if status == "failed":
+        from .db_executor import run_in_db_thread
+
+        await run_in_db_thread(lambda: audit().add(
+            kind=entry["kind"], target_id=item["id"], label=item["label"], before=None,
+            after={"error": str(error or "")}, actor=entry["actor"], instruction=entry["instruction"],
+            status="failed", request_id=entry["request_id"],
+        ))
+    receipt = entry["receipt"]
+    ref = dict(receipt.chat_ref) if receipt else {}
+    if not ref.get("channel") or post_summary_to_chat is None:
+        return  # the window says so itself
+    from .change_gate_text import correction_text
+
+    try:
+        await post_summary_to_chat(ref, correction_text(entry["kind"], item, status, str(error or ""),
+                                                        ref.get("lang", "")), [item])
+    except Exception as err:  # noqa: BLE001 — only the notice failed
+        log.warning("change_gate: correction failed: %s", err)
 
 
 def _queue_summary(kind: str, actor: dict[str, Any], receipt: user_commands.Receipt | None,
@@ -906,6 +949,7 @@ def _reset_for_test() -> None:
     _card_sends.clear()
     requests._reset_for_test()
     _deferred.clear()
+    _recovered.clear()
     for entry in _pending_summaries.values():
         if entry.get("task") is not None:
             entry["task"].cancel()

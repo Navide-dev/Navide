@@ -526,6 +526,19 @@ def failure_text(kind: str, item: dict[str, Any], error: str, lang: str = "") ->
     return f"{head}\n\u2022 {_name(item, code)}\n{why}"
 
 
+#: Before what the chat is told again when the first word on a change was wrong.
+_CORRECTION = {"zh-TW": "更正：", "en": "Correction: "}
+
+
+def correction_text(kind: str, item: dict[str, Any], status: str, error: str = "", lang: str = "") -> str:
+    """What the chat is told when a change it heard the outcome of turned out
+    otherwise (``status``: completed or failed)."""
+    code = _lang(lang)
+    body = (summary_text({"kind": kind, "items": [item]}, code) if status == "completed"
+            else failure_text(kind, item, error, code))
+    return _CORRECTION[code] + body
+
+
 def card_text(request: dict[str, Any], lang: str = "") -> str:
     return "\n".join(line for block in _card_blocks(request, _lang(lang)) for line in block)
 
