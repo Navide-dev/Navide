@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 import secrets
 import time
+import unicodedata
 from dataclasses import dataclass
 
 from .base import is_shared_sender
@@ -48,10 +49,18 @@ class PairingOutcome:
 
 def person_label(name: str, username: str = "", display: str = "") -> str:
     """A person as a pairing card names them: their name and @username where the
-    platform has both (Telegram), else what it calls them; never their id."""
+    platform has both (Telegram), else what it calls them; never their id. A
+    name the person chose loses its "@": only the platform's username is shown
+    as one, so "Neil @neil_real" cannot pass for someone else's handle."""
     handle = f"@{username}" if username else ""
-    shown = display or (name if name != username else "")
-    return " ".join(part for part in (shown, handle) if part) or name
+    shown = _no_at(display or (name if name != username else ""))
+    return " ".join(part for part in (shown, handle) if part) or _no_at(name)
+
+
+def _no_at(text: str) -> str:
+    """``text`` with no at sign, its look-alikes (fullwidth, small) folded to one
+    first; the card cleans control and format characters when it draws it."""
+    return unicodedata.normalize("NFKC", text).replace("@", "").strip()
 
 
 class SenderGate:

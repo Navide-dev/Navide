@@ -263,3 +263,16 @@ def test_a_pairing_card_names_the_sender_by_name_and_username_never_the_id(store
     gate.approve("telegram", req.code)
     gate.request_pairing("discord", "89", "Cy", "89")
     assert ("telegram", req.code) not in gate._names
+
+
+def test_a_self_chosen_name_cannot_pass_for_a_username() -> None:
+    from agent_team_backend.channels.pairing import person_label
+
+    # Only the platform's own username is shown as @handle; a display name or a
+    # first name the person typed loses its "@", so it cannot fake one.
+    assert "@" not in person_label("Neil @neil_real", "", "")
+    assert "@" not in person_label("x", "", "Neil @neil_real")
+    for lookalike in ("\uff20", "\ufe6b"):  # fullwidth and small at signs
+        assert not {"@", lookalike} & set(person_label("x", "", f"Neil {lookalike}neil_real"))
+    label = person_label("x", "ann_l", "Neil @neil_real")
+    assert label.endswith(" @ann_l") and label.count("@") == 1, label
