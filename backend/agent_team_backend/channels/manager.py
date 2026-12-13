@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
+from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notice_buttons, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from .mirror import (
@@ -2597,6 +2597,13 @@ class ChannelManager:
             msg = dataclasses.replace(msg, text=text, callback_data="", attachments=[],
                                       reply_to_text="", reply_to_sender_id="", reply_to_self=False)
         wake_pressed = msg.callback_data == WAKE_CALLBACK
+        if msg.callback_data.startswith(notice_buttons.CALLBACK_PREFIX):
+            self._not_to_pane(msg, "a notice button")
+            # The user in person only, as for every approval from a chat; anyone else's
+            # press does nothing.
+            if self.counts_as_user(msg):
+                await notice_buttons.press(self, msg)
+            return
         if msg.callback_data == RESOURCE_RECLAIM_CALLBACK:
             self._not_to_pane(msg, "a reclaim-idle-panes button")
             # The notice goes to the main bot's direct chats only (_main_bot_chats): a press from
@@ -5580,9 +5587,12 @@ class ChannelManager:
         await self._notify_pane_chats(quick_menu.text(lang, key, pane=pane), pane_id, workspace_path,
                                       parent_pane_id)
 
-    async def _notify_pane_chats(self, text: str, pane_id: str, workspace_path: str, parent_pane_id: str) -> None:
+    async def _notify_pane_chats(self, text: str, pane_id: str, workspace_path: str, parent_pane_id: str,
+                                 buttons: list[tuple[str, str]] | None = None) -> int:
+        """Returns how many chats it reached."""
         parent = self._seams.resolve_pane(parent_pane_id) if parent_pane_id else ""
         seen: set[str] = set()
+        chats: list[Binding] = []
         for b in self.store.bindings():
             chat = b.location().key()
             if chat in seen or self._chat_kind(b) != "direct":
@@ -5592,10 +5602,25 @@ class ChannelManager:
                                  or (workspace_path and self._seams.pane_workspace(bound) == workspace_path)):
                 continue
             seen.add(chat)
+            chats.append(b)
+        return await self._send_notice(chats, text, buttons, "a pane notice")
+
+    async def _send_notice(self, chats: list[Binding], text: str, buttons: list[tuple[str, str]] | None,
+                           what: str) -> int:
+        """Send one notice (masked) to each of ``chats``, with ``buttons`` when given.
+        Returns how many it reached."""
+        text = redact.redact_text(text)
+        sent = 0
+        for b in chats:
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
+                if buttons:
+                    await self.mirror.send(b.location(), text, buttons=buttons)
+                else:
+                    await self.mirror.send(b.location(), text)
+                sent += 1
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
-                log.warning("channels: a pane notice to %s failed: %s", b.platform, exc)
+                log.warning("channels: %s to %s failed: %s", what, b.platform, exc)
+        return sent
 
     async def notify_routing_fallback(self, pane: str, pane_id: str, workspace_path: str, parent_pane_id: str,
                                       *, category: str, used: str, skipped: list[dict]) -> None:
