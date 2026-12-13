@@ -675,7 +675,10 @@ const richScreenRecord = createRichScreenRecord({
 // which outlives a reload and is what ui_diagnostics returns as `persisted`.
 setDiagnosticSink((entry) => {
   backend
-    .send('diagnostics.record', { level: entry.level, code: entry.code, message: entry.message, paneId: entry.paneId })
+    .send('diagnostics.record', {
+      level: entry.level, code: entry.code, message: entry.message, paneId: entry.paneId,
+      reportKey: entry.reportKey, locale: entry.locale
+    })
     .catch(() => { /* best effort: the ring buffer still has it */ })
 })
 reportErrorToasts()

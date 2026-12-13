@@ -19,4 +19,15 @@ describe('reportErrorToasts', () => {
     expect(sunk).toEqual([`error:${TOAST_ERROR_CODE}:Plans: Could not save`])
     expect(readDiagnostics().at(-1)?.code).toBe(TOAST_ERROR_CODE)
   })
+
+  it('carries the i18n key and the language of a toast that names one, and nothing for one that does not', () => {
+    const sunk: Array<Record<string, unknown>> = []
+    setDiagnosticSink((e) => sunk.push({ ...e }))
+    reportErrorToasts()
+    const n = useNotify()
+    n.toast('Failed to delete beta', { type: 'error', report: { key: 'pane.plans.delete-item-failed' } })
+    n.toast('connect ECONNREFUSED 127.0.0.1:8765', { type: 'error' })
+    expect(sunk[0]).toMatchObject({ reportKey: 'pane.plans.delete-item-failed', locale: expect.any(String) })
+    expect(sunk[1]).not.toHaveProperty('reportKey')
+  })
 })

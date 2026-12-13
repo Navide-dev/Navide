@@ -144,11 +144,11 @@ async def test_an_error_toast_and_a_reload_loop_reach_the_chat(ledger, monkeypat
     from agent_team_backend import app
     import agent_team_backend.channels as channels_pkg
 
-    told: list[tuple[str, str]] = []
+    told: list[tuple] = []
 
     class Manager:
-        async def notify_app_error(self, code: str, message: str) -> bool:
-            told.append((code, message))
+        async def notify_app_error(self, code: str, message: str, *, report_key: str = "", locale: str = "") -> bool:
+            told.append((code, message, report_key, locale))
             return True
 
     monkeypatch.setattr(channels_pkg, "get_manager", lambda: Manager())
@@ -157,7 +157,12 @@ async def test_an_error_toast_and_a_reload_loop_reach_the_chat(ledger, monkeypat
                                        ("warn", "toast.error"), ("error", "window.error"))):
         await app.handle_message(session, {"id": str(i), "type": "diagnostics.record", "payload": {
             "level": level, "code": code, "message": f"m{i}"}})
-    assert told == [("toast.error", "m0"), ("renderer.reload_limit", "m1")]
+    assert told == [("toast.error", "m0", "", ""), ("renderer.reload_limit", "m1", "", "")]
+    # A toast's i18n key and language go along, so only a known one is told in its own words.
+    await app.handle_message(session, {"id": "k", "type": "diagnostics.record", "payload": {
+        "level": "error", "code": "toast.error", "message": "Failed to delete beta",
+        "reportKey": "pane.plans.delete-item-failed", "locale": "en-US"}})
+    assert told[-1] == ("toast.error", "Failed to delete beta", "pane.plans.delete-item-failed", "en-US")
 
 
 async def test_a_window_entry_names_its_window(ledger) -> None:

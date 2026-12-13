@@ -23,15 +23,18 @@ async def clocked(tmp_path):
     e.db.close()
 
 
+KEY = {"report_key": "pane.plans.delete-item-failed", "locale": "zh-TW"}
+
+
 async def test_an_error_is_told_once_per_ten_minutes(clocked: Env) -> None:
     env = clocked
-    assert await env.m.notify_app_error("toast.error", "Could not save the plan")
+    assert await env.m.notify_app_error("toast.error", "Could not save the plan", **KEY)
     loc, text = env.tg.sent[-1]
     assert loc.chat_id == "7" and "Could not save the plan" in text and "錯誤" in text
-    assert not await env.m.notify_app_error("toast.error", "Could not save the plan")
-    assert await env.m.notify_app_error("toast.error", "Another one")
+    assert not await env.m.notify_app_error("toast.error", "Could not save the plan", **KEY)
+    assert await env.m.notify_app_error("toast.error", "Another one", **KEY)
     env.clock_.t += mgr_mod.APP_ERROR_REPEAT_S + 1
-    assert await env.m.notify_app_error("toast.error", "Could not save the plan")
+    assert await env.m.notify_app_error("toast.error", "Could not save the plan", **KEY)
     assert sum("Could not save the plan" in t for _, t in env.tg.sent) == 2
 
 
@@ -44,26 +47,72 @@ async def test_a_window_left_crashed_says_to_reopen(clocked: Env) -> None:
 
 async def test_a_toast_is_cleaned_before_it_reaches_the_chat(clocked: Env) -> None:
     env = clocked
-    assert await env.m.notify_app_error("toast.error", "Could not\nsave‮ the [plan](https://x.test)")
+    assert await env.m.notify_app_error("toast.error", "Could not\nsave\u202e the [plan](https://x.test)", **KEY)
     text = env.tg.sent[-1][1]
-    assert "\n" not in text.split("：", 1)[-1] and "‮" not in text and "](" not in text
+    assert "\n" not in text.split("：", 1)[-1] and "\u202e" not in text and "](" not in text
 
 
-@pytest.mark.parametrize("raw", [
-    "TypeError: Cannot read properties of undefined (reading 'id')",
-    "Request failed: HTTP 500 at /api/plans/save",
-    "ENOENT: no such file or directory, open '/Users/me/.agent-team/plans/x.html'",
-])
-async def test_a_developers_toast_is_told_in_plain_words_and_only_logged(clocked: Env, raw: str, caplog) -> None:
+#: What reviewers saw reach the chat as itself: nothing in a toast without a known key does.
+LEAKED = [
+    "connect ECONNREFUSED 127.0.0.1:8765",
+    "ETIMEDOUT",
+    "EACCES: permission denied",
+    "spawn EPERM",
+    "SQLITE_BUSY: database is locked",
+    "Failed to fetch",
+    "fetch failed",
+    "ws closed 1006",
+    "ui.pane.reconnectMcp timed out",
+    "mcp_manager.reload: timeout",
+    "pipeline_start failed: PipelineAlreadyRunning",
+    "unknown-pane-id",
+    "ok=false error_code=NOT_FOUND",
+    "agentTeam.yolo is locked",
+    "runs/…/pipeline.log not found",
+    "No such file or directory: 'runs/x/pipeline.log'",
+]
+
+
+@pytest.mark.parametrize("raw", LEAKED)
+async def test_a_toast_without_a_known_key_is_told_in_plain_words_and_only_logged(clocked: Env, raw: str,
+                                                                                caplog) -> None:
     import logging
 
     env = clocked
     with caplog.at_level(logging.INFO, logger="agent_team_backend.channels.manager"):
         assert await env.m.notify_app_error("toast.error", raw)
     text = env.tg.sent[-1][1]
-    assert "Navide" in text and "錯誤" in text and raw not in text
-    assert not any(word in text for word in ("Error", "HTTP", "ENOENT", "/Users", "undefined"))
+    assert text == "⚠️ Navide 出現一個錯誤，剛才的動作可能沒有完成"
     assert raw in caplog.text
+
+
+@pytest.mark.parametrize("raw", LEAKED[:3])
+async def test_an_unknown_key_or_another_language_is_plain_words_too(clocked: Env, raw: str) -> None:
+    env = clocked
+    await env.m.notify_app_error("toast.error", raw, report_key="no.such.key", locale="zh-TW")
+    assert raw not in env.tg.sent[-1][1]
+    await env.m.notify_app_error("toast.error", raw + " again", report_key=KEY["report_key"], locale="en-US")
+    assert raw not in env.tg.sent[-1][1]
+
+
+#: Ordinary words a known toast carries: sent as they are, never mistaken for internals.
+KEPT = [
+    "上傳 450 個檔案時有 3 個失敗",
+    "已刪除 404 號工單的附件",
+    "Retry in 500 ms",
+    "專案 [草稿] 無法開啟",
+    "<notes.md>",
+    "/Users/me/Projects/客戶 A/報告",
+    "外掛「Error Lens」",
+    "分格「Build-Error-Fix」",
+]
+
+
+@pytest.mark.parametrize("words", KEPT)
+async def test_a_known_toast_reaches_the_chat_in_its_own_words(clocked: Env, words: str) -> None:
+    env = clocked
+    assert await env.m.notify_app_error("toast.error", words, **KEY)
+    assert env.tg.sent[-1][1] == f"⚠️ Navide 出現錯誤：{words}"
 
 
 async def test_a_pairing_requests_name_is_cleaned_in_the_global_pending(clocked: Env) -> None:

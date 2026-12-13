@@ -378,7 +378,9 @@ function onOutputLost(): void {
 }
 
 function onOpenFileFailure(filepath: string): void {
-  notifyToast(i18n.global.t('pane.terminal.open-file-failed', { file: filepath }), { type: 'error' })
+  notifyToast(i18n.global.t('pane.terminal.open-file-failed', { file: filepath }), {
+    type: 'error', report: { key: 'pane.terminal.open-file-failed' }
+  })
 }
 
 function onUnofficialCli(): void {

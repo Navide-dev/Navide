@@ -18,6 +18,9 @@ export interface DiagnosticEntry {
   code: string
   message: string
   paneId?: string
+  /** An error toast's i18n key and the language it was shown in (errorToastLedger). */
+  reportKey?: string
+  locale?: string
 }
 
 export interface RecordDiagnosticInput {
@@ -25,6 +28,8 @@ export interface RecordDiagnosticInput {
   code: string
   message: string
   paneId?: string
+  reportKey?: string
+  locale?: string
 }
 
 export interface ReadDiagnosticsOptions {
@@ -61,7 +66,8 @@ export function recordDiagnostic(entry: RecordDiagnosticInput): DiagnosticEntry 
     level: entry.level,
     code: entry.code,
     message: entry.message,
-    ...(entry.paneId !== undefined ? { paneId: entry.paneId } : {})
+    ...(entry.paneId !== undefined ? { paneId: entry.paneId } : {}),
+    ...(entry.reportKey !== undefined ? { reportKey: entry.reportKey, locale: entry.locale } : {})
   }
   buffer.push(recorded)
   if (buffer.length > MAX_ENTRIES) buffer.shift()

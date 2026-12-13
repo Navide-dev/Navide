@@ -93,10 +93,14 @@ APP_ERROR_CODES = ("toast.error", "renderer.reload_limit")
 APP_RELOAD_GAVE_UP = "renderer.reload_limit"
 APP_ERROR_REPEAT_S = 600.0
 APP_ERROR_TEXT_MAX = 300
-#: A toast that reads as a developer's text: told in plain words, never as itself.
-_TECHNICAL_RE = re.compile(
-    r"\b\w*(?:Error|Exception)\b|Traceback|\bat \S+:\d+|https?://|\bHTTP \d{3}\b|\b[45]\d\d\b|"
-    r"[{}<>\[\]`]|(?:^|\s)(?:/[\w.-]+){2,}|[A-Za-z]:\\|\w+\(\)|\b(?:undefined|null|NaN)\b|errno|ENO[A-Z]+")
+#: The error toasts that may reach the chat in their own words: each names the i18n key its
+#: text came from (the renderer's errorToastLedger), and the text is user-facing by design,
+#: its fields names, counts or paths. Any other toast is told as app_error_unclear.
+APP_TOAST_KEYS = frozenset({
+    "pane.plans.delete-item-failed",
+    "pane.plans.archive-item-failed",
+    "pane.terminal.open-file-failed",
+})
 #: Telegram's longest message, counted on the text as sent.
 TELEGRAM_MESSAGE_MAX = 4096
 # The update-downloaded notice's button (app_update): restart to update. Main-bot direct chats only,
@@ -5490,18 +5494,19 @@ class ChannelManager:
                     log.warning("channels: a plan PDF to %s failed: %s", loc.platform, exc)
         return sent
 
-    async def notify_app_error(self, code: str, message: str) -> bool:
+    async def notify_app_error(self, code: str, message: str, *, report_key: str = "", locale: str = "") -> bool:
         """An error the app showed (an error toast) or a window main stopped reloading, to
         the main bot's direct chats; the same error at most once per APP_ERROR_REPEAT_S."""
-        # What the chat shows is the toast's own words, cleaned; a technical one (an exception,
-        # a path, a status code, code) is told in plain words instead. The original goes to
-        # the log only.
+        # The chat sees a toast's own words (cleaned) only when it is one of APP_TOAST_KEYS and
+        # was shown in the chat's language; any other is told in plain words. The original
+        # goes to the log only.
         from ..change_gate_text import clean
 
         shown = clean(redact.redact_text(message), APP_ERROR_TEXT_MAX)
         if code != APP_RELOAD_GAVE_UP:
-            log.info("channels: app error %s: %s", code, redact.redact_text(message[:2000]))
-        plain = bool(shown) and not _TECHNICAL_RE.search(shown)
+            log.info("channels: app error %s (%s): %s", code, report_key or "no key",
+                     redact.redact_text(message[:2000]))
+        plain = bool(shown) and report_key in APP_TOAST_KEYS and locale == await self._lang()
         key = (code, shown if plain else "")
         now = self._clock()
         self._app_errors = {k: t for k, t in self._app_errors.items() if now - t < APP_ERROR_REPEAT_S}

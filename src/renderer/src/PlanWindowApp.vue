@@ -67,7 +67,10 @@ const backend = useBackend()
 // (see App.vue): a plan that could not be read is otherwise invisible.
 setDiagnosticSink((entry) => {
   backend
-    .send('diagnostics.record', { level: entry.level, code: entry.code, message: entry.message, paneId: entry.paneId })
+    .send('diagnostics.record', {
+      level: entry.level, code: entry.code, message: entry.message, paneId: entry.paneId,
+      reportKey: entry.reportKey, locale: entry.locale
+    })
     .catch(() => { /* best effort: the ring buffer still has it */ })
 })
 reportErrorToasts()
