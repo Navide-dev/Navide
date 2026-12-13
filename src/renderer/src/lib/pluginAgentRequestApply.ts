@@ -42,6 +42,8 @@ export interface PluginRequestRecord {
     digest?: string | null
     /** plugin-remove: whether the plugin's own data goes too, as the agent asked. */
     deleteData?: boolean
+    /** The plugin's display name, when the user's own instruction came with the request. */
+    displayName?: string
   }
 }
 
@@ -182,4 +184,35 @@ export async function recoverApplyingRequests(
     settled.push({ approvalId: record.approval_id, ...result })
   }
   return settled
+}
+
+/** Why an `auto` request did not finish, as the notice words it: each error
+ *  this path can finish with maps to a reason the user can read, and any
+ *  other text (a Host or network message) to the generic one, never shown
+ *  as is. Keys are under `plugin-request.auto.reason`. */
+export const AUTO_FAILURE_REASONS = [
+  'cancelled', 'interrupted', 'consent-required', 'version-gone', 'incomplete', 'download-failed', 'unknown',
+] as const
+export type AutoFailureReason = (typeof AUTO_FAILURE_REASONS)[number]
+
+/** Every error text this file finishes a request with, by the reason it reads as. */
+export const AUTO_FAILURE_ERRORS: Readonly<Record<string, AutoFailureReason>> = {
+  'not-applied': 'cancelled',
+  interrupted: 'interrupted',
+  'the request names no staged package': 'incomplete',
+  'the request names no version': 'incomplete',
+}
+
+export function autoFailureReason(error: string): AutoFailureReason {
+  const known = AUTO_FAILURE_ERRORS[error]
+  if (known) return known
+  if (error === ROLLBACK_CONSENT_REQUIRED_TEXT) return 'consent-required'
+  if (error.startsWith('the version kept for rollback is ')) return 'version-gone'
+  if (/download failed|fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT/i.test(error)) return 'download-failed'
+  return 'unknown'
+}
+
+/** The notice key for a request kind (`plugin-install` → `install`). */
+export function autoNoticeKind(kind: PluginRequestKind): string {
+  return kind.replace(/^plugin-/, '')
 }

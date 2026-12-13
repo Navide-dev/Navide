@@ -12442,6 +12442,12 @@ async def _plugin_shown(caller: _Caller, plugin_id: str, version: str | None,
     return (f"{name} {version}" if version else name), qualifier
 
 
+def _label_name(label: str, version: str | None) -> str:
+    """The display name in a _plugin_shown label, without its version: what
+    the window's notice names the plugin by once it carried the request out."""
+    return label[: -len(version) - 1] if version and label.endswith(f" {version}") else label
+
+
 def _plugin_gate_detail(card: Any, path: str = "") -> dict[str, Any] | None:
     """What a chat card discloses of a package: its permissions, as the
     install card lists them, and for a local file its path."""
@@ -12598,6 +12604,8 @@ async def _file_plugin_request(
         )
 
     label, qualifier = await _plugin_shown(caller, plugin_id, target["version"]) if user_instruction else ("", "")
+    if label:
+        target["displayName"] = _label_name(label, target["version"])
     routed, executed = await _plugin_gate(
         caller, kind, plugin_id, label, user_instruction, file_record, _plugin_gate_detail(card), delete_data,
         qualifier,
@@ -12985,6 +12993,8 @@ async def _file_enable_request(
         )
 
     label, qualifier = await _plugin_shown(caller, plugin_id, version) if user_instruction else ("", "")
+    if label:
+        target["displayName"] = _label_name(label, version)
     routed, executed = await _plugin_gate(caller, "plugin-enable", plugin_id, label, user_instruction, file_record,
                                           qualifier=qualifier)
     if executed is not None:

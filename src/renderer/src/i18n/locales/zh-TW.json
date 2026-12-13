@@ -9623,7 +9623,36 @@
     "failed": "沒有完成：{error}",
     "not-appliable": "這個版本的 Navide 還不能執行這種請求；你可以拒絕它。",
     "clear-secrets-note": "這會刪除 Navide 外掛 {plugin} 在這台裝置上加密保存的 API 金鑰與 token，無法復原，之後 {plugin} 會再請你輸入。",
-    "unavailable": "這個視窗無法執行 Navide 外掛的操作。"
+    "unavailable": "這個視窗無法執行 Navide 外掛的操作。",
+    "auto": {
+      "done": {
+        "install": "已安裝 Navide 外掛「{plugin}」",
+        "update": "已更新 Navide 外掛「{plugin}」",
+        "rollback": "已將 Navide 外掛「{plugin}」退回舊版",
+        "remove": "已移除 Navide 外掛「{plugin}」",
+        "enable": "已啟用 Navide 外掛「{plugin}」",
+        "install-file": "已從本機檔案安裝 Navide 外掛「{plugin}」",
+        "clear-secrets": "已刪除 Navide 外掛「{plugin}」保存的金鑰"
+      },
+      "failed": {
+        "install": "沒能安裝 Navide 外掛「{plugin}」：{reason}",
+        "update": "沒能更新 Navide 外掛「{plugin}」：{reason}",
+        "rollback": "沒能將 Navide 外掛「{plugin}」退回舊版：{reason}",
+        "remove": "沒能移除 Navide 外掛「{plugin}」：{reason}",
+        "enable": "沒能啟用 Navide 外掛「{plugin}」：{reason}",
+        "install-file": "沒能從本機檔案安裝 Navide 外掛「{plugin}」：{reason}",
+        "clear-secrets": "沒能刪除 Navide 外掛「{plugin}」保存的金鑰：{reason}"
+      },
+      "reason": {
+        "cancelled": "你在 Navide 取消了",
+        "interrupted": "Navide 在完成前關閉了",
+        "consent-required": "要退回的舊版需要你在 Navide 重新同意",
+        "version-gone": "保留的舊版已經不是你同意的那一版",
+        "incomplete": "請求缺少必要的資料",
+        "download-failed": "下載失敗，請稍後再試",
+        "unknown": "發生問題，沒有完成"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "技能安裝請求",

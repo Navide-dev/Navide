@@ -9623,7 +9623,36 @@
     "failed": "완료되지 않음: {error}",
     "not-appliable": "이 버전의 Navide는 아직 이런 종류의 요청을 처리할 수 없어요. 거부해도 돼요.",
     "clear-secrets-note": "Navide 플러그인 {plugin}이(가) 이 기기에 암호화해 보관하는 API 키와 토큰을 삭제합니다. 되돌릴 수 없으며 {plugin}이(가) 다시 입력을 요청합니다.",
-    "unavailable": "이 창에서는 Navide 플러그인 작업을 사용할 수 없어요."
+    "unavailable": "이 창에서는 Navide 플러그인 작업을 사용할 수 없어요.",
+    "auto": {
+      "done": {
+        "install": "Navide 플러그인 “{plugin}”을(를) 설치했습니다",
+        "update": "Navide 플러그인 “{plugin}”을(를) 업데이트했습니다",
+        "rollback": "Navide 플러그인 “{plugin}”을(를) 이전 버전으로 되돌렸습니다",
+        "remove": "Navide 플러그인 “{plugin}”을(를) 제거했습니다",
+        "enable": "Navide 플러그인 “{plugin}”을(를) 켰습니다",
+        "install-file": "Navide 플러그인 “{plugin}”을(를) 로컬 파일에서 설치했습니다",
+        "clear-secrets": "Navide 플러그인 “{plugin}”이(가) 저장한 키를 삭제했습니다"
+      },
+      "failed": {
+        "install": "Navide 플러그인 “{plugin}”을(를) 설치하지 못했습니다: {reason}",
+        "update": "Navide 플러그인 “{plugin}”을(를) 업데이트하지 못했습니다: {reason}",
+        "rollback": "Navide 플러그인 “{plugin}”을(를) 이전 버전으로 되돌리지 못했습니다: {reason}",
+        "remove": "Navide 플러그인 “{plugin}”을(를) 제거하지 못했습니다: {reason}",
+        "enable": "Navide 플러그인 “{plugin}”을(를) 켜지 못했습니다: {reason}",
+        "install-file": "Navide 플러그인 “{plugin}”을(를) 로컬 파일에서 설치하지 못했습니다: {reason}",
+        "clear-secrets": "Navide 플러그인 “{plugin}”이(가) 저장한 키를 삭제하지 못했습니다: {reason}"
+      },
+      "reason": {
+        "cancelled": "Navide에서 취소했습니다",
+        "interrupted": "완료되기 전에 Navide가 닫혔습니다",
+        "consent-required": "그 버전으로 되돌리려면 Navide에서 다시 동의해야 합니다",
+        "version-gone": "보관된 버전이 더 이상 승인한 버전이 아닙니다",
+        "incomplete": "요청에 필요한 정보가 없습니다",
+        "download-failed": "다운로드에 실패했습니다. 잠시 후 다시 시도하세요",
+        "unknown": "문제가 생겨 완료하지 못했습니다"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "스킬 설치 요청",

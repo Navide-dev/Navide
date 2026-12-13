@@ -9623,7 +9623,36 @@
     "failed": "Nicht erledigt: {error}",
     "not-appliable": "Diese Version von Navide kann diese Art von Anfrage noch nicht ausführen; Sie können sie ablehnen.",
     "clear-secrets-note": "Damit werden die API-Schlüssel und Tokens gelöscht, die das Navide-Plug-in {plugin} verschlüsselt auf diesem Gerät speichert. Das lässt sich nicht rückgängig machen, und {plugin} fragt erneut danach.",
-    "unavailable": "Navide-Plug-in-Aktionen sind in diesem Fenster nicht verfügbar."
+    "unavailable": "Navide-Plug-in-Aktionen sind in diesem Fenster nicht verfügbar.",
+    "auto": {
+      "done": {
+        "install": "Navide-Plug-in „{plugin}“ installiert",
+        "update": "Navide-Plug-in „{plugin}“ aktualisiert",
+        "rollback": "Navide-Plug-in „{plugin}“ auf die vorige Version zurückgesetzt",
+        "remove": "Navide-Plug-in „{plugin}“ entfernt",
+        "enable": "Navide-Plug-in „{plugin}“ eingeschaltet",
+        "install-file": "Navide-Plug-in „{plugin}“ aus einer lokalen Datei installiert",
+        "clear-secrets": "Die Schlüssel des Navide-Plug-ins „{plugin}“ gelöscht"
+      },
+      "failed": {
+        "install": "Navide-Plug-in „{plugin}“ konnte nicht installiert werden: {reason}",
+        "update": "Navide-Plug-in „{plugin}“ konnte nicht aktualisiert werden: {reason}",
+        "rollback": "Navide-Plug-in „{plugin}“ konnte nicht zurückgesetzt werden: {reason}",
+        "remove": "Navide-Plug-in „{plugin}“ konnte nicht entfernt werden: {reason}",
+        "enable": "Navide-Plug-in „{plugin}“ konnte nicht eingeschaltet werden: {reason}",
+        "install-file": "Navide-Plug-in „{plugin}“ konnte nicht aus einer lokalen Datei installiert werden: {reason}",
+        "clear-secrets": "Die Schlüssel des Navide-Plug-ins „{plugin}“ konnten nicht gelöscht werden: {reason}"
+      },
+      "reason": {
+        "cancelled": "du hast es in Navide abgebrochen",
+        "interrupted": "Navide wurde geschlossen, bevor es fertig war",
+        "consent-required": "für diese Version braucht es erneut deine Zustimmung in Navide",
+        "version-gone": "die aufbewahrte Version ist nicht mehr die, der du zugestimmt hast",
+        "incomplete": "der Anfrage fehlen nötige Angaben",
+        "download-failed": "der Download ist fehlgeschlagen, versuche es später noch einmal",
+        "unknown": "etwas ist schiefgelaufen, es wurde nicht abgeschlossen"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "Skill-Installationsanfrage",

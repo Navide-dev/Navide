@@ -9623,7 +9623,36 @@
     "failed": "Chưa xong: {error}",
     "not-appliable": "Phiên bản Navide này chưa thực hiện được loại yêu cầu này; bạn có thể từ chối nó.",
     "clear-secrets-note": "Thao tác này xóa khóa API và token mà plugin Navide {plugin} lưu ở dạng mã hóa trên thiết bị này. Không thể hoàn tác, và {plugin} sẽ hỏi lại chúng.",
-    "unavailable": "Các thao tác plugin Navide không có trong cửa sổ này."
+    "unavailable": "Các thao tác plugin Navide không có trong cửa sổ này.",
+    "auto": {
+      "done": {
+        "install": "Đã cài plugin Navide “{plugin}”",
+        "update": "Đã cập nhật plugin Navide “{plugin}”",
+        "rollback": "Đã đưa plugin Navide “{plugin}” về phiên bản trước",
+        "remove": "Đã gỡ plugin Navide “{plugin}”",
+        "enable": "Đã bật plugin Navide “{plugin}”",
+        "install-file": "Đã cài plugin Navide “{plugin}” từ tệp cục bộ",
+        "clear-secrets": "Đã xóa các khóa plugin Navide “{plugin}” lưu"
+      },
+      "failed": {
+        "install": "Không cài được plugin Navide “{plugin}”: {reason}",
+        "update": "Không cập nhật được plugin Navide “{plugin}”: {reason}",
+        "rollback": "Không đưa được plugin Navide “{plugin}” về phiên bản trước: {reason}",
+        "remove": "Không gỡ được plugin Navide “{plugin}”: {reason}",
+        "enable": "Không bật được plugin Navide “{plugin}”: {reason}",
+        "install-file": "Không cài được plugin Navide “{plugin}” từ tệp cục bộ: {reason}",
+        "clear-secrets": "Không xóa được các khóa plugin Navide “{plugin}” lưu: {reason}"
+      },
+      "reason": {
+        "cancelled": "bạn đã hủy trong Navide",
+        "interrupted": "Navide đã đóng trước khi xong",
+        "consent-required": "quay về phiên bản đó cần bạn đồng ý lại trong Navide",
+        "version-gone": "phiên bản được giữ không còn là phiên bản bạn đã duyệt",
+        "incomplete": "yêu cầu thiếu thông tin cần thiết",
+        "download-failed": "tải xuống thất bại, hãy thử lại sau",
+        "unknown": "đã xảy ra lỗi nên chưa hoàn tất"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "Yêu cầu cài skill",

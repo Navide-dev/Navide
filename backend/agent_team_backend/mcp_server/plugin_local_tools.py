@@ -305,6 +305,8 @@ async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "", u
     own = {"name": raw["name"]} if isinstance(raw.get("name"), str) else {}
     label, qualifier = (await core._plugin_shown(caller, plugin_id, version, listing=own)  # noqa: SLF001
                         if user_instruction else ("", ""))
+    if label:
+        target["displayName"] = core._label_name(label, version)  # noqa: SLF001
     routed, executed = await core._plugin_gate(  # noqa: SLF001
         caller, "plugin-install-file", plugin_id, label, user_instruction, file_record,
         core._plugin_gate_detail(card, target["path"]), qualifier=qualifier,  # noqa: SLF001

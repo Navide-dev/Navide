@@ -24,6 +24,8 @@ import { usePluginInventory } from '../composables/usePluginInventory'
 import { askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow } from '../composables/usePluginInstallFlow'
 import {
   applyApprovedRequest,
+  autoFailureReason,
+  autoNoticeKind,
   isAppliableKind,
   type FinishStatus,
   type PluginRequestApplyDeps,
@@ -349,13 +351,18 @@ async function runAuto(): Promise<void> {
       autoAgain = false
       for (const record of await requests.claimAuto()) {
         drop(record.approval_id)
-        const shown = `${record.target.namespace}.${record.target.name}`
+        // The display name (the backend cleaned it), never the id.
+        const plugin = record.target.displayName || record.target.name
+        const kind = autoNoticeKind(record.kind)
+        const failed = (error: string) => notify.toast(t(`plugin-request.auto.failed.${kind}`, {
+          plugin, reason: t(`plugin-request.auto.reason.${autoFailureReason(error)}`),
+        }), { type: 'error' })
         try {
           const result = await applyApprovedRequest(record, applyDeps(record as unknown as PluginAgentRequest))
-          if (result.status === 'completed') notify.toast(t('plugin-request.completed', { plugin: shown }), { type: 'success' })
-          else notify.toast(t('plugin-request.failed', { error: result.error }), { type: 'error' })
+          if (result.status === 'completed') notify.toast(t(`plugin-request.auto.done.${kind}`, { plugin }), { type: 'success' })
+          else failed(result.error)
         } catch (err) {
-          notify.toast(t('plugin-request.failed', { error: ipcErrorMessage(err) }), { type: 'error' })
+          failed(ipcErrorMessage(err))
         }
       }
     } while (autoAgain)
