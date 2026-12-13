@@ -596,11 +596,17 @@ def item_text(item: dict[str, Any], lang: str = "") -> str:
     return told(name, [clean(detail.get("qualifier") or "")] + same)
 
 
+#: The namespace a publisher member would publish under.
+_NAMESPACE_LINE = {"zh-TW": "命名空間：{ns}", "en": "Namespace: {ns}"}
+
+
 def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
     """The lines under an item: a plugin's disclosure, or what would change
     (nothing more when the item's own line already words it)."""
     if not isinstance(detail, dict):
         return []
+    if set(detail) == {"namespace"}:
+        return [_NAMESPACE_LINE[code].format(ns=clean(detail["namespace"]))]
     if "capabilities" in detail:
         return capability_lines(detail, code)
     if set(detail) <= _WORDED_DETAIL:

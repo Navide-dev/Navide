@@ -46,7 +46,10 @@ CASES = [
 
 
 def _queries(host) -> list[dict[str, Any]]:
-    return [e["payload"]["query"] for e in host.events if e["type"] == contract.MARKETPLACE_DEVELOPER_REQUEST_EVENT]
+    """The developer queries that change something: the status read a member card
+    makes for its namespace is left out."""
+    return [e["payload"]["query"] for e in host.events if e["type"] == contract.MARKETPLACE_DEVELOPER_REQUEST_EVENT
+            and e["payload"]["query"]["kind"] != "developer-status"]
 
 
 @pytest.mark.parametrize(("kind", "call"), CASES)
@@ -276,3 +279,25 @@ async def test_a_package_without_a_permission_list_says_so_on_the_card(host, win
     [card] = gate_hooks["announced"]
     assert change_gate_text.card_text(card, "zh-TW").split("\n")[1:3] == [
         "\u2022 nerdtechnic.devmap 0.3.0 · darwin-arm64", "  · 這個套件沒有權限說明，無法列出它能做什麼"]
+
+
+async def test_adding_a_member_runs_on_the_users_instruction_or_asks_with_the_namespace(
+        host, windows, caller, gate_hooks) -> None:
+    def answer(query: dict[str, Any]) -> dict[str, Any]:
+        if query["kind"] == "developer-status":
+            return {"ok": True, "result": {"kind": "developer-status", "namespace": "acme\u202e\nx"}}
+        return _answers(query["kind"])
+
+    host.answer = answer
+    # User question 72 (b): their instruction adds the member at once, no card and no extra step.
+    out = await forms.marketplace_developer_member_add("cloud-ann", None, user_instruction=receipt("p-7"))
+    assert (out["ok"], out["status"]) == (True, "executed")
+    assert gate_hooks["announced"] == []
+    # Without one, the card names the account and the namespace, both cleaned.
+    out = await forms.marketplace_developer_member_add("cloud-\u202eann", None)
+    assert out["status"] == "pending_confirmation"
+    [card] = gate_hooks["announced"]
+    assert change_gate_text.card_text(card, "zh-TW").split("\n") == [
+        "publisher 想新增發行者成員，要執行嗎？", "\u2022 Navide Cloud 帳號 cloud- ann", "  命名空間：acme x",
+        "對方可以用這個發行者身分發布外掛。"]
+    assert change_gate_text.card_text(card, "en-US").split("\n")[2] == "  Namespace: acme x"
