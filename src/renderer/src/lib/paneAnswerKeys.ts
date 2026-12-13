@@ -34,6 +34,9 @@
  *   naming its own key ("Run (once) (y)", "Skip & tell the agent what to do
  *   instead (esc or n)"). The key named is pressed; allowlisting (tab) and
  *   "Run Everything" (shift+tab) are permanent allows.
+ * - droid: a boxed menu ("Yes, allow" / "Yes, and always allow …" / "No,
+ *   cancel") with no numbers, no cursor mark and no character keys: Up once per
+ *   row reaches the top, Down the row asked for, Enter; Esc cancels.
  *
  * - claude's AskUserQuestion box also takes free text and multi-select answers
  *   (Claude Code 2.1.304's components): its "Other" row ("Type something.")
@@ -109,6 +112,10 @@ const PERMANENT_ALLOW_VENDORS = new Set(['grok'])
 const HINTED_MENU_VENDORS = new Set(['cursor'])
 // Vendors whose menu draws no numbers and marks the selected row with "→".
 const ARROW_ROW_VENDORS = new Set(['cursor'])
+// Vendors whose menu sits in a box and marks no row at all (droid draws the
+// selected one only in bold). Up once per row always reaches the top, as the
+// menu does not wrap, and Down from there reaches the row asked for.
+const BOXED_ROW_VENDORS = new Set(['droid'])
 
 const ESC = '\x1b'
 const UP = '\x1b[A'
@@ -176,7 +183,34 @@ export function parseMenuOptions(screen: string): string[] {
   const select = readSelect(screen).rows
   if (select.length) return select
   // Claude's "Adding a new directory" dialog draws its two options unnumbered.
-  return readStartupPrompt('claude', screen)?.options ?? parseArrowMenu(screen).options
+  const startup = readStartupPrompt('claude', screen)?.options
+  if (startup) return startup
+  const arrow = parseArrowMenu(screen).options
+  return arrow.length ? arrow : parseBoxedMenu(screen)
+}
+
+/** Whether one of `vendors`' prompts is on screen. */
+const vendorPromptOnScreen = (vendors: Set<string>, screen: string): boolean => {
+  const flat = screen.replace(/\s+/g, ' ')
+  return AGENT_SPECS.some((s) => vendors.has(s.agentKey) && !!s.awaitingInput?.pattern.test(flat))
+}
+
+/** The rows of the last box drawn above a BOXED_ROW_VENDORS menu's help line
+ *  ("↑↓ navigate · Enter select"), a row wrapped onto the next one rejoined. */
+function parseBoxedMenu(screen: string): string[] {
+  if (!vendorPromptOnScreen(BOXED_ROW_VENDORS, screen)) return []
+  const lines = screen.split('\n')
+  let at = lines.length - 1
+  while (at >= 0 && !/↑↓ navigate · Enter select/.test(lines[at])) at--
+  while (at >= 0 && !lines[at].trimStart().startsWith('╰')) at--
+  const options: string[] = []
+  for (let i = at - 1; i >= 0 && lines[i].trimStart().startsWith('│'); i--) {
+    const row = lines[i].trim().replace(/^│|│$/g, '').trim()
+    if (!row) continue
+    if (!/^[A-Z]/.test(row) && options.length) options[0] = `${row} ${options[0]}`
+    else options.unshift(row)
+  }
+  return options.length >= 2 && options.length <= 9 ? options : []
 }
 
 const ARROW_ROW = /^( *)→ (\S.*?)\s*$/
@@ -187,8 +221,7 @@ const ARROW_ROW = /^( *)→ (\S.*?)\s*$/
  *  ordinary output is never taken for a menu. */
 function parseArrowMenu(screen: string): { options: string[]; cursor: number } {
   const none = { options: [], cursor: -1 }
-  const flat = screen.replace(/\s+/g, ' ')
-  if (!AGENT_SPECS.some((s) => ARROW_ROW_VENDORS.has(s.agentKey) && s.awaitingInput?.pattern.test(flat))) return none
+  if (!vendorPromptOnScreen(ARROW_ROW_VENDORS, screen)) return none
   const lines = screen.split('\n')
   let at = lines.length - 1
   while (at >= 0 && !ARROW_ROW.test(lines[at])) at--
@@ -220,6 +253,25 @@ const DENY_OPTION = /^(?:no|skip|abort|reject|deny|decline|cancel)\b/i
 function hintKey(option: string): string | null {
   const key = HINT.exec(option)?.[1].split(/\s+or\s+/)[0].trim().toLowerCase() ?? ''
   return HINT_KEYS[key] ?? (/^[a-z]$/.test(key) ? key : null)
+}
+
+/** A BOXED_ROW_VENDORS menu: Up to the top row, Down to the one asked for,
+ *  Enter; "deny" is Esc, the menu's own cancel. */
+function topDownKeys(agentKey: string, screen: string, answer: PaneAnswer): AnswerKeys {
+  if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
+    return { ok: false, error: `unsupported for ${agentKey}` }
+  }
+  const options = parseMenuOptions(screen)
+  if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  if (answer.kind === 'permission' && answer.choice === 'deny') return { ok: true, keys: ESC }
+  const n = answer.kind === 'permission' ? 0 : answer.option - 1
+  if (!Number.isInteger(n) || n < 0 || n >= options.length) {
+    return { ok: false, error: `option ${n + 1} is not on the menu (1–${options.length})` }
+  }
+  if (allowsPermanently(agentKey, options, n)) {
+    return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
+  }
+  return steps([...moves(options.length, 0), ...moves(0, n), '\r'])
 }
 
 /** A HINTED_MENU_VENDORS menu: "allow" is the first option, "deny" the first
@@ -834,6 +886,7 @@ export function resolveAnswerKeys(input: {
     return cursorMenuKeys(input.screen, answer)
   }
   if (HINTED_MENU_VENDORS.has(agentKey)) return hintedMenuKeys(agentKey, input.screen, answer)
+  if (BOXED_ROW_VENDORS.has(agentKey)) return topDownKeys(agentKey, input.screen, answer)
   if (!MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     if (!TEXT_MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }

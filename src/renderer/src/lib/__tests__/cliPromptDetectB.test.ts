@@ -104,3 +104,49 @@ describe('cursor — approval menu (cursor-agent 2026.08.25, from its bundle)', 
     expect(reclaimBlockedBy(quietPane('cursor', shell), THRESHOLD, NOW)).toBe('not-idle')
   })
 })
+
+describe('droid — approval box (droid 0.204.0, from its binary)', () => {
+  const box = fixture('droid-0.204.0-approval.composed.txt')
+
+  it('detects the approval box', () => {
+    expect(matchAwaitingInput('droid', box)).toBe(true)
+  })
+
+  it('does not take the conversation without the box for a prompt', () => {
+    expect(matchAwaitingInput('droid', box.slice(0, box.indexOf('╭')))).toBe(false)
+    expect(matchAwaitingInput('droid', 'Yes, allow it. No, cancel the rest.')).toBe(false)
+  })
+
+  it('reads the boxed menu', () => {
+    expect(parseMenuOptions(box)).toEqual([
+      'Yes, allow',
+      'Yes, and always allow low impact commands (file edits and read-only commands)',
+      'No, cancel',
+    ])
+  })
+
+  // The box marks the selected row only in bold, so the cursor cannot be read:
+  // Up as many times as there are rows always reaches the top (the menu does
+  // not wrap), and Down from there reaches the row asked for.
+  it('answers from a chat by moving from the top row, whatever is selected', () => {
+    expect(keys('droid', box, allow)).toEqual({
+      ok: true,
+      keys: '\x1b[A\x1b[A\x1b[A\r',
+      steps: ['\x1b[A', '\x1b[A', '\x1b[A', '\r'],
+    })
+    expect(keys('droid', box, option(3))).toEqual({
+      ok: true,
+      keys: '\x1b[A\x1b[A\x1b[A\x1b[B\x1b[B\r',
+      steps: ['\x1b[A', '\x1b[A', '\x1b[A', '\x1b[B', '\x1b[B', '\r'],
+    })
+    expect(keys('droid', box, deny)).toEqual({ ok: true, keys: '\x1b' })
+  })
+
+  it('never raises the autonomy level from here', () => {
+    expect(keys('droid', box, option(2))).toMatchObject({ ok: false })
+  })
+
+  it('keeps a pane waiting on it from being reclaimed', () => {
+    expect(reclaimBlockedBy(quietPane('droid', box), THRESHOLD, NOW)).toBe('not-idle')
+  })
+})

@@ -45,16 +45,17 @@ _BARE_ANSWER_RE = re.compile(rf"^\s*({_CHOICE})(?:\s+(.+?))?\s*$", re.IGNORECASE
 
 # Vendors whose prompts Navide can answer with keys. Keep in sync with MENU_VENDORS,
 # LINE_PROMPT_VENDORS, HOTKEY_VENDORS, CURSOR_MENU_VENDORS, CHOICE_ROW_VENDORS,
-# SELECT_VENDORS and HINTED_MENU_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
+# SELECT_VENDORS, HINTED_MENU_VENDORS and BOXED_ROW_VENDORS in
+# src/renderer/src/lib/paneAnswerKeys.ts.
 ANSWERABLE_AGENTS = frozenset({
-    "claude", "codex", "aider", "grok", "antigravity", "goose", "copilot", "qwen", "opencode", "kilo",
-    "cursor",
+    "claude", "codex", "aider", "grok", "antigravity", "goose", "copilot", "qwen", "opencode",
+    "kilo", "cursor", "droid",
 })
 
 # Vendors that ask only through a menu, so a screen with no menu on it holds
-# nothing to answer. Keep in sync with MENU_VENDORS, CURSOR_MENU_VENDORS and
-# HINTED_MENU_VENDORS in paneAnswerKeys.ts.
-MENU_AGENTS = frozenset({"claude", "codex", "antigravity", "copilot", "qwen", "cursor"})
+# nothing to answer. Keep in sync with MENU_VENDORS, CURSOR_MENU_VENDORS,
+# HINTED_MENU_VENDORS and BOXED_ROW_VENDORS in paneAnswerKeys.ts.
+MENU_AGENTS = frozenset({"claude", "codex", "antigravity", "copilot", "qwen", "cursor", "droid"})
 
 # Vendors whose multi-select menus and free-text rows Navide can fill in.
 # Keep in sync with TEXT_MENU_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.

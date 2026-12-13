@@ -1,0 +1,10 @@
+> run the shell command: echo navide-probe > navide-probe.txt
+
+  Command to approve · low risk
+  ↳ echo navide-probe > navide-probe.txt
+╭──────────────────────────────────────────────────────────────────────────────────╮
+│  Yes, allow                                                                      │
+│  Yes, and always allow low impact commands (file edits and read-only commands)  │
+│  No, cancel                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────╯
+  ↑↓ navigate · Enter select · Esc cancel · Alt/Option+E to inspect approval details
