@@ -32,6 +32,9 @@ from .skills_store import SkillsStoreError, SkillValidationError
 MAX_FINISHED = 32
 # A delivery request has no preview to expire with; it lasts as long as one would.
 DELIVERY_APPROVAL_TTL_S = 15 * 60
+#: The names gate_bridge links this registry's skill and plugin requests under.
+AREA = "skills"
+PLUGIN_AREA = "plugins"
 TERMINAL = frozenset({"installed", "rejected", "failed", "expired"})
 PLUGIN_KINDS = frozenset(APPROVAL_KINDS) - {"skill"} - frozenset(FORM_APPROVAL_KINDS)
 _REQUESTER_KEYS = frozenset({"paneId", "paneName", "workspace", "callerKind"})
@@ -349,10 +352,13 @@ class ApprovalRegistry:
             return [copy.deepcopy(r) for r in self._records.values()
                     if r["kind"] != "skill" and r["status"] in {"pending", "applying"}]
 
-    def claim(self, approval_id: str, status: str, *, plugin: bool = False) -> dict[str, Any]:
+    def claim(self, approval_id: str, status: str, *, plugin: bool = False, auto: bool = False) -> dict[str, Any]:
         """Move a pending request to `status`; any other state is refused.
 
         A skill decision never reaches a plugin request and the other way round.
+        ``auto`` marks a plugin request the user's own instruction (or a press
+        in a chat) approved, under the same lock: a request the window took
+        first is never marked.
         """
         prefix = "PLUGIN" if plugin else "SKILL"
         with self._lock:
@@ -365,6 +371,8 @@ class ApprovalRegistry:
                     f"{prefix}_APPROVAL_NOT_PENDING", f"approval request is already {record['status']}"
                 )
             record["status"] = status
+            if auto and plugin and record["kind"] in PLUGIN_KINDS:
+                record["auto"] = True
             return copy.deepcopy(record)
 
     def finish(self, approval_id: str, status: str, *, result: Any = None, error: str | None = None) -> None:
@@ -380,6 +388,19 @@ class ApprovalRegistry:
         with self._lock:
             if window_id:
                 self._applying_by[approval_id] = window_id
+
+    def claim_auto(self, approval_id: str, window_id: str, live: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
+        """One main window takes an approved ``auto`` request to carry out;
+        the first to ask gets it. One whose window went away (not in ``live``)
+        can be taken again."""
+        with self._lock:
+            record = self._records.get(approval_id)
+            holder = self._applying_by.get(approval_id)
+            if (record is None or record["kind"] not in PLUGIN_KINDS or not record.get("auto")
+                    or record["status"] != "applying" or (holder and holder in live) or not window_id):
+                raise SkillApprovalError("PLUGIN_APPROVAL_NOT_CLAIMABLE", "this request is not waiting for a window")
+            self._applying_by[approval_id] = window_id
+            return copy.deepcopy(record)
 
     def applying_by(self, approval_id: str) -> str:
         """The page-load id of the main window carrying out an approved request, or ""."""
@@ -455,45 +476,61 @@ async def decide(approval_id: str, approve: bool, installer: Any) -> dict[str, A
     A delivery request is applied with the revision the agent saw, so a change
     made since then fails instead of overwriting it.
     """
-    from . import app, skills_events
+    from . import app, gate_bridge
     from .ipc import make_event
 
     record = registry.claim(approval_id, "installing" if approve else "rejected")
-    if approve and record.get("action") == "delivery":
-        try:
+    if approve:
+        status, result, error = await carry_out(record, installer)
+        registry.finish(approval_id, status, result=result, error=error)
+        if status == "installed":
+            await announce_done(record, result)
+    final = registry.get(approval_id) or record
+    await app.broadcast(make_event(
+        "skills.install_approval_resolved",
+        {"approval_id": approval_id, "status": final["status"], "error": final["error"]},
+    ))
+    await gate_bridge.settled(AREA, approval_id, "completed" if final["status"] == "installed" else final["status"],
+                              final["error"])
+    return public(final)
+
+
+async def carry_out(record: dict[str, Any], installer: Any) -> tuple[str, Any, str | None]:
+    """Install a skill or change its delivery as ``record`` describes (an
+    approved request, or the same fields for the user's own instruction):
+    ``(status, result, error)``, status "installed" or "failed"."""
+    from . import app
+
+    try:
+        if record.get("action") == "delivery":
             result = await asyncio.to_thread(
                 app.skills_store.set_delivery,
                 name="" if record["real_path"] else record["name"], real_path=record["real_path"],
                 targets=record["targets"], expected_revision=record["expected_revision"],
                 enabled=record["enabled"],
             )
-        except Exception as err:  # noqa: BLE001 - never leave a claimed request stuck in "installing"
-            registry.finish(approval_id, "failed", error=str(err))
         else:
-            registry.finish(approval_id, "installed", result=result)
-            if result["changed"]:
-                await skills_events.notify_skills_changed(result["name"], "delivery_changed")
-    elif approve:
-        try:
             result = await asyncio.to_thread(
                 installer.install, record["preview_id"], record["expected_digest"],
                 owner_key=record["owner"], targets=record["targets"], consent=True,
             )
-        except Exception as err:  # noqa: BLE001 - never leave a claimed request stuck in "installing"
-            registry.finish(approval_id, "failed", error=str(err))
-        else:
-            registry.finish(approval_id, "installed", result=result)
-            if result.get("changed", True):
-                await skills_events.notify_skills_changed(result["name"], "installed")
-    final = registry.get(approval_id) or record
-    await app.broadcast(make_event(
-        "skills.install_approval_resolved",
-        {"approval_id": approval_id, "status": final["status"], "error": final["error"]},
-    ))
-    return public(final)
+    except Exception as err:  # noqa: BLE001 - never leave a claimed request stuck in "installing"
+        return "failed", None, str(err)
+    return "installed", result, None
 
 
-async def decide_plugin(approval_id: str, approve: bool, *, window_id: str = "") -> dict[str, Any]:
+async def announce_done(record: dict[str, Any], result: dict[str, Any]) -> None:
+    """Tell open Skills views about a change :func:`carry_out` made."""
+    from . import skills_events
+
+    if record.get("action") == "delivery":
+        if result["changed"]:
+            await skills_events.notify_skills_changed(result["name"], "delivery_changed")
+    elif result.get("changed", True):
+        await skills_events.notify_skills_changed(result["name"], "installed")
+
+
+async def decide_plugin(approval_id: str, approve: bool, *, window_id: str = "", auto: bool = False) -> dict[str, Any]:
     """Apply the user's decision on an agent's plugin request.
 
     Approval moves it to `applying`. The main window then runs prepareInstall ->
@@ -505,7 +542,9 @@ async def decide_plugin(approval_id: str, approve: bool, *, window_id: str = "")
     from . import app
     from .ipc import make_event
 
-    final = registry.claim(approval_id, "applying" if approve else "rejected", plugin=True)
+    from . import gate_bridge
+
+    final = registry.claim(approval_id, "applying" if approve else "rejected", plugin=True, auto=auto and approve)
     if approve:
         # Recovery after a reload leaves alone what a still-open window is applying.
         registry.set_applying_by(approval_id, window_id)
@@ -513,4 +552,6 @@ async def decide_plugin(approval_id: str, approve: bool, *, window_id: str = "")
         "plugins.agent_request_resolved",
         {"approval_id": approval_id, "status": final["status"], "error": final["error"]},
     ))
+    # Approving is the user's confirmation; the window carries it out after.
+    await gate_bridge.settled(PLUGIN_AREA, approval_id, "completed" if approve else "rejected")
     return final

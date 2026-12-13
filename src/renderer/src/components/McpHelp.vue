@@ -30,6 +30,13 @@ const planTools = [
   'plan_set_block',
   'plan_remove_block',
   'plan_check_blocks',
+  'plan_delete',
+  'plan_set_archived',
+  'plan_rename',
+  'plan_edit_note',
+  'plan_delete_note',
+  'plan_edit_todo',
+  'plan_delete_todo',
 ] as const
 
 const cliTools = [

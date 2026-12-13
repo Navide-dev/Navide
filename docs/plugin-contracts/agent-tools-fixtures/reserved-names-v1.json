@@ -1,6 +1,7 @@
 {
   "$comment": "Pinned by docs/en-US/plugin-agent-tools-contract.md section 2.3. coreToolNames is the tools/list of the core navide MCP server on origin/main 72c4c2e33 (mcp_server/server.py plus the plan, skills and ship log tools the built-in plugins install). backend/tests/test_plugin_agent_tools_contract.py fails when a live core tool is neither listed here nor under a reserved prefix.",
   "reservedPrefixes": [
+    "change_",
     "channels_",
     "cli_",
     "commander_",
@@ -31,6 +32,8 @@
     "workspace_"
   ],
   "coreToolNames": [
+    "cli_account_rename",
+    "cli_account_reorder",
     "cli_account_sign_in",
     "cli_account_switch",
     "cli_accounts_list",
@@ -56,6 +59,7 @@
     "cli_rebuild_pane",
     "cli_reclaim_agent",
     "cli_rename_pane",
+    "cli_reorder_pane",
     "cli_rescue_pane",
     "cli_rescue_scan",
     "cli_send",
@@ -66,6 +70,9 @@
     "cli_usage",
     "cli_wait_idle",
     "cli_whoami",
+    "change_request_status",
+    "channels_allow_remove",
+    "channels_allowed",
     "channels_bind",
     "channels_bindings",
     "channels_bot_add_fill",
@@ -104,6 +111,10 @@
     "marketplace_detail",
     "marketplace_developer_application_fill",
     "marketplace_developer_application_open",
+    "marketplace_developer_key_register",
+    "marketplace_developer_member_add",
+    "marketplace_developer_member_remove",
+    "marketplace_developer_sign_in",
     "marketplace_developer_status",
     "marketplace_open",
     "marketplace_publish_fill",
@@ -137,10 +148,18 @@
     "plan_add_todo",
     "plan_check_blocks",
     "plan_create",
+    "plan_delete",
+    "plan_delete_note",
+    "plan_delete_todo",
+    "plan_edit_note",
+    "plan_edit_todo",
     "plan_list",
     "plan_read",
     "plan_remove_block",
+    "plan_rename",
+    "plan_set_archived",
     "plan_set_block",
+    "plan_set_pinned",
     "plan_update_stage",
     "plan_update_todo",
     "plugins_developer_backend_call",
@@ -153,6 +172,7 @@
     "plugins_list_installed",
     "plugins_package",
     "plugins_request_remove",
+    "plugins_settings_set",
     "plugins_validate_package",
     "preview_clear",
     "preview_list",
@@ -172,8 +192,10 @@
     "settings_reset",
     "settings_set",
     "share_create",
+    "share_extend",
     "share_list",
     "share_revoke",
+    "share_revoke_all",
     "ship_log_config_list",
     "ship_log_config_register",
     "ship_log_record",
@@ -197,6 +219,7 @@
     "workspace_close",
     "workspace_list",
     "workspace_open",
+    "workspace_set_display_name",
     "workspace_switch"
   ],
   "firstPartyCoreToolNames": {
@@ -210,7 +233,14 @@
       "plan_add_todo",
       "plan_set_block",
       "plan_remove_block",
-      "plan_check_blocks"
+      "plan_check_blocks",
+      "plan_delete",
+      "plan_set_archived",
+      "plan_rename",
+      "plan_edit_note",
+      "plan_delete_note",
+      "plan_edit_todo",
+      "plan_delete_todo"
     ]
   }
 }

@@ -276,7 +276,7 @@ def test_the_notice_names_the_disk_and_the_growing_folders() -> None:
         return {prompt_skills.LANGUAGE_KEY: "zh-TW"}
 
     owner = SimpleNamespace(location=lambda: "owner-chat", platform="telegram")
-    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _owner_chats=lambda: [owner], _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings))
+    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _main_bot_chats=lambda: [owner], _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings))
     asyncio.run(manager_mod.ChannelManager.notify_disk_low(
         fake,
         {"path": "/Users/me/work", "free_bytes": 3 * GB, "total_bytes": 500 * GB, "threshold_bytes": 10 * GB},

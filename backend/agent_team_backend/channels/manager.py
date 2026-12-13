@@ -83,7 +83,11 @@ RESOURCE_RECLAIM_CALLBACK = "nv4:res-reclaim"
 # A CLI account's sign-in notice's button (identity_notice): ask the Navide window to open that
 # account's sign-in. Pressed only; "<prefix><agent>:<profile id>".
 RELOGIN_CALLBACK_PREFIX = "nv4:relogin:"
-# The update-downloaded notice's button (app_update): restart to update. Owner chats only,
+#: A change-confirmation card's button: "nv4:cg:<single-use token>" (change_gate).
+CHANGE_CALLBACK_PREFIX = "nv4:cg:"
+#: Telegram's longest message, counted on the text as sent.
+TELEGRAM_MESSAGE_MAX = 4096
+# The update-downloaded notice's button (app_update): restart to update. Main-bot direct chats only,
 # like the reclaim button; /update is its typed form.
 UPDATE_INSTALL_CALLBACK = "nv4:update"
 UPDATE_WORDS = {"/update"}
@@ -2574,6 +2578,13 @@ class ChannelManager:
             self._not_to_pane(msg, "an account menu button")
             await self._account_press(msg)
             return
+        if msg.callback_data.startswith(CHANGE_CALLBACK_PREFIX):
+            self._not_to_pane(msg, "a change confirmation button")
+            await self._change_press(msg)
+            return
+        if not msg.callback_data and await self._change_resend(msg):
+            self._not_to_pane(msg, "a request to resend a change card")
+            return
         if msg.callback_data.startswith(share_cmds.CALLBACK_PREFIX) and await self._share_press(msg):
             self._not_to_pane(msg, "a share button")
             return
@@ -2588,21 +2599,21 @@ class ChannelManager:
         wake_pressed = msg.callback_data == WAKE_CALLBACK
         if msg.callback_data == RESOURCE_RECLAIM_CALLBACK:
             self._not_to_pane(msg, "a reclaim-idle-panes button")
-            # The notice goes to the main bot's direct chats only (_owner_chats): a press from
+            # The notice goes to the main bot's direct chats only (_main_bot_chats): a press from
             # anywhere else is not one of ours and reclaims nothing.
-            if self._from_owner_chat(msg):
+            if self._from_main_bot_chat(msg):
                 await self._resource_reclaim_press(msg)
             return
         if msg.callback_data.startswith(RELOGIN_CALLBACK_PREFIX):
             self._not_to_pane(msg, "a sign-in-again button")
             # Sent to the main bot's direct chats only, like the reclaim button.
-            if self._from_owner_chat(msg):
+            if self._from_main_bot_chat(msg):
                 await self._relogin_press(msg, msg.callback_data[len(RELOGIN_CALLBACK_PREFIX):])
             return
         if msg.callback_data == UPDATE_INSTALL_CALLBACK:
             self._not_to_pane(msg, "an update-now button")
             # Sent to the main bot's direct chats only, like the reclaim button.
-            if self._from_owner_chat(msg):
+            if self._from_main_bot_chat(msg):
                 await self._update_install(msg)
             return
         if msg.callback_data == UNLINK_KEEP_CALLBACK:
@@ -2649,7 +2660,7 @@ class ChannelManager:
         if plugin_cmd is not None and await self._plugin_command(msg, *plugin_cmd):
             self._not_to_pane(msg, "a plugin command")
             return
-        if not msg.callback_data and self._from_owner_chat(msg) and (
+        if not msg.callback_data and self._from_main_bot_chat(msg) and (
                 _command_word(msg.text) in UPDATE_WORDS
                 or app_update.is_approval(msg.text, await self._lang())):
             self._not_to_pane(msg, "a restart-to-update request")
@@ -3779,6 +3790,16 @@ class ChannelManager:
         return msg.reply_to_self or (bool(author) and (
             author == msg.sender_id or self.gate.is_allowed(msg.platform, author, msg.account)))
 
+    def counts_as_user(self, msg: InboundMessage) -> bool:
+        """Whether ``msg`` is the user speaking in person, so what it asks of a
+        pane is the user's own instruction (user_commands receipts).
+
+        The one place that decides it. Today: a Telegram direct message from a
+        sender on the bot's allowlist; group chats never count.
+        """
+        return (msg.platform == "telegram" and msg.is_direct and bool(msg.sender_id)
+                and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account))
+
     async def _deliver(self, msg: InboundMessage, binding: Binding, pane_id: str, *,
                        held_since: float | None = None, past_login: bool = False, fresh: bool = True) -> bool:
         """True when the text went to the pane; every refusal has already been replied to.
@@ -3825,8 +3846,13 @@ class ChannelManager:
         body = _with_reply_quote(dataclasses.replace(msg, text=text), self._quote_trusted(msg),
                                  self.mirror.reports.get(msg))
         try:
+            user_chat = ({"channel": msg.platform, "account": msg.account, "chat_id": msg.chat_id,
+                          "thread_id": msg.thread_id, "sender_id": msg.sender_id, "text": msg.text,
+                          "lang": await self._lang()}
+                         if self.counts_as_user(msg) else None)
             result = await self._seams.deliver(pane_id, body, f"{msg.platform}:{msg.sender_name}",
-                                               **({"msg_key": reuse} if reuse else {}))
+                                               **({"msg_key": reuse} if reuse else {}),
+                                               **({"user_chat": user_chat} if user_chat else {}))
         except Exception as exc:  # noqa: BLE001
             result = {"ok": False, "error": str(exc)}
         if not result.get("ok"):
@@ -4994,6 +5020,107 @@ class ChannelManager:
                 lang, "revoked", title=share_cmds.title(lang, link), short=share_cmds.short(link))))
         return outcome != "unavailable"
 
+    async def _change_press(self, msg: InboundMessage) -> None:
+        """Approve or turn down an agent's change from its card. The token is
+        spent on the first press; a press by anyone not on the allowlist does nothing."""
+        from .. import change_gate, change_gate_text
+
+        lang = await self._lang()
+        token = msg.callback_data[len(CHANGE_CALLBACK_PREFIX):]
+        out = await change_gate.decide_by_button(token, self.counts_as_user(msg))
+        if out.get("error_code") == "not-allowed":
+            return
+        if not out.get("ok"):
+            await self._reply(msg, change_gate_text.s("spent", lang))
+            return
+        key = "decided_ok" if out.get("status") == "completed" else "decided_no"
+        await self._reply(msg, change_gate_text.s(key, lang))
+
+    async def _change_resend(self, msg: InboundMessage) -> bool:
+        """"resend" from the user's own direct message, in a chat a change card
+        still waiting went to: each such card is sent again whole. False leaves
+        the message to the usual pipeline (anyone else, another text, or a chat
+        with no card waiting)."""
+        from .. import change_gate, change_gate_text
+
+        if msg.text.strip().casefold() not in change_gate_text.RESEND_WORDS or not self.counts_as_user(msg):
+            return False
+
+        def here(ref: dict[str, Any]) -> bool:
+            return (str(ref.get("channel") or ""), str(ref.get("account") or DEFAULT_ACCOUNT),
+                    str(ref.get("chat_id") or ""), str(ref.get("thread_id") or "")) == (
+                msg.platform, msg.account, msg.chat_id, msg.thread_id)
+
+        return await change_gate.resend_in_chat(here) > 0
+
+    async def post_change_request(self, chat_ref: dict[str, Any], request: dict[str, Any]) -> bool:
+        """Put an agent's change request in the chat the instruction came from,
+        every part of it however long, with one Approve and one Decline button
+        (each usable once) under its last message. A message that fails is
+        tried once more; if it fails again the chat is told to reply "resend"
+        and the buttons stay usable. False when nothing reached the chat."""
+        from .. import change_gate_text
+
+        lang = str(chat_ref.get("lang") or await self._lang())
+        buttons = sorted(request.get("buttons", {}).items(), key=lambda kv: kv[1] != "approve")
+        rows = [(change_gate_text.s("approve" if d == "approve" else "reject", lang), CHANGE_CALLBACK_PREFIX + t)
+                for t, d in buttons]
+        try:
+            parts = change_gate_text.card_parts(request, lang, *self._one_message(chat_ref))
+            for i, part in enumerate(parts):
+                last = rows if i == len(parts) - 1 else None
+                try:
+                    await self._post_to_chat(chat_ref, part, last, plain=True)
+                except Exception as exc:  # noqa: BLE001 — once more before giving up
+                    log.warning("channels: a change card message failed, trying again: %s", exc)
+                    await self._post_to_chat(chat_ref, part, last, plain=True)
+            return True
+        except Exception as exc:  # noqa: BLE001 — tell the chat how to have it again
+            log.warning("channels: change card not sent in full: %s", exc)
+            try:
+                await self._post_to_chat(chat_ref, change_gate_text.s("resend_hint", lang), None)
+            except Exception as hint_exc:  # noqa: BLE001
+                log.warning("channels: telling the chat to resend failed: %s", hint_exc)
+                return False
+            return True
+
+    def _one_message(self, chat_ref: dict[str, Any]) -> tuple[Callable[[str], bool], Callable[[str], str]]:
+        """Whether a text goes to the chat as one message, counted as it is
+        sent, and a line as the chat may see it: masked before a card is cut
+        into messages."""
+        platform, account = str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT)
+        loc = Location(platform, account, str(chat_ref.get("chat_id") or ""), str(chat_ref.get("thread_id") or ""))
+
+        def shown(line: str) -> str:
+            return redact.redact_text(self._for_chat(loc, line))
+
+        adapter = self._adapters.get((platform, account))
+        if adapter is None:
+            return (lambda text: True), shown
+        limit = adapter.capabilities.text_limit
+
+        def fits(text: str) -> bool:
+            # Sent as plain text; Telegram counts a message in UTF-16 units.
+            return len(text) <= limit and (
+                platform != "telegram" or len(text.encode("utf-16-le")) // 2 <= TELEGRAM_MESSAGE_MAX)
+
+        return fits, shown
+
+    async def post_change_summary(self, chat_ref: dict[str, Any], text: str, items: list[dict[str, Any]]) -> None:
+        """Tell the chat an instruction it gave was carried out."""
+        await self._post_to_chat(chat_ref, text, None)
+
+    async def _post_to_chat(self, chat_ref: dict[str, Any], text: str,
+                            buttons: list[tuple[str, str]] | None, *, plain: bool = False) -> None:
+        platform, account = str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT)
+        adapter = self._adapters.get((platform, account))
+        if adapter is None:
+            return
+        if buttons and not adapter.capabilities.buttons:
+            buttons = None  # the card is still in the window
+        loc = Location(platform, account, str(chat_ref.get("chat_id") or ""), str(chat_ref.get("thread_id") or ""))
+        await self.mirror.send(loc, text, buttons=buttons, plain=plain)
+
     async def _share_press(self, msg: InboundMessage) -> bool:
         """A revoke button; False leaves the press to be dropped as before."""
         from .. import share_links
@@ -5070,7 +5197,7 @@ class ChannelManager:
             log.warning("channels: a share-link notice to %s failed: %s", loc.platform,
                         share_cmds.mask_links(str(exc)))
 
-    def _owner_chats(self) -> list[Binding]:
+    def _main_bot_chats(self) -> list[Binding]:
         """Where a notice about no one pane goes: the direct chats of the main bot
         (account "default") only, never every bot. Each bot is bound to one project,
         some to a client's, and a direct chat is not always the user's (2026-11-25: a
@@ -5104,30 +5231,30 @@ class ChannelManager:
         """Plan P5: the main bot's direct chat, in the user's language."""
         lang = await self._lang()
         text = quick_menu.text(lang, "plugins_auto_paused", id=plugin_id, reason=quick_menu.text(lang, f"plugins_rule_{rule}"))
-        for b in self._owner_chats():
+        for b in self._main_bot_chats():
             try:
                 await self.mirror.send(b.location(), redact.redact_text(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an automatic pause notice to %s failed: %s", b.platform, exc)
 
-    async def notify_owner(self, key: str, **fields: Any) -> None:
+    async def notify_main_bot(self, key: str, **fields: Any) -> None:
         """A notice (channels.notices `key`) about nothing pane-bound, such as a
         webhook paused for a flood, to the main bot's direct chats in the
         user's language."""
         lang = await self._lang()
         text = notices.text(lang, key, **fields)
-        for b in self._owner_chats():
+        for b in self._main_bot_chats():
             try:
                 await self.mirror.send(b.location(), redact.redact_text(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
-                log.warning("channels: an owner notice to %s failed: %s", b.platform, exc)
+                log.warning("channels: a main-bot notice to %s failed: %s", b.platform, exc)
 
     async def notify_shipped_digest(self, text: str, workspace: str = "") -> int:
         """A workspace's daily Shipped Log digest (already masked by the plugin), to
         the direct chats bound to that workspace's panes; without a workspace, the
         main bot's. Returns how many chats it reached."""
         sent = 0
-        for b in self._workspace_chats(workspace) if workspace else self._owner_chats():
+        for b in self._workspace_chats(workspace) if workspace else self._main_bot_chats():
             try:
                 await self.mirror.send(b.location(), redact.redact_text(text))
                 sent += 1
@@ -5141,7 +5268,7 @@ class ChannelManager:
         the user's language: to the direct chats bound to that workspace's panes;
         without a workspace, the main bot's. Returns how many chats it reached."""
         sent = 0
-        for b in self._workspace_chats(workspace) if workspace else self._owner_chats():
+        for b in self._workspace_chats(workspace) if workspace else self._main_bot_chats():
             try:
                 await self.mirror.send(b.location(), redact.redact_text(text))
                 sent += 1
@@ -5163,7 +5290,7 @@ class ChannelManager:
         chats = [b for b in self.store.bindings()
                  if b.pane_id in panes or (self._seams.resolve_pane(b.pane_id) or "") in panes]
         if not owner_pane_id:
-            chats += self._owner_chats()
+            chats += self._main_bot_chats()
         seen: set[str] = set()
         sent = 0
         for b in chats:
@@ -5207,7 +5334,7 @@ class ChannelManager:
         account just switched in cannot sign in (account_switch_verify)."""
         lang = await self._lang()
         text = quick_menu.text(lang, "account_needs_login", account=account)
-        for b in self._owner_chats():
+        for b in self._main_bot_chats():
             try:
                 await self.mirror.send(b.location(), redact.redact_text(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
@@ -5242,7 +5369,7 @@ class ChannelManager:
             data = f"{RELOGIN_CALLBACK_PREFIX}{relogin[0]}:{relogin[1]}"
             if len(data.encode("utf-8")) <= 64:  # Telegram's callback_data limit
                 buttons = [(quick_menu.text(lang, "identity_relogin_button"), data)]
-        for b in self._owner_chats():
+        for b in self._main_bot_chats():
             try:
                 if buttons:
                     await self.mirror.send(b.location(), redact.redact_text(text), buttons=buttons)
@@ -5254,10 +5381,10 @@ class ChannelManager:
     async def notify_mcp_endpoint_down(self) -> None:
         """The main bot's direct chat, in the user's language: Navide's own MCP
         endpoint stopped answering and the automatic MCP restart did not bring it
-        back (mcp_server.health). A notice about no one pane: _owner_chats."""
+        back (mcp_server.health). A notice about no one pane: _main_bot_chats."""
         lang = await self._lang()
         text = quick_menu.text(lang, "mcp_endpoint_down")
-        for b in self._owner_chats():
+        for b in self._main_bot_chats():
             try:
                 await self.mirror.send(b.location(), redact.redact_text(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
@@ -5266,13 +5393,13 @@ class ChannelManager:
     async def notify_app_unresponsive(self, minutes: int) -> None:
         """The main bot's direct chat, in the user's language: the app's main
         process stopped beating, most likely suspended by macOS (app_heartbeat).
-        A notice about no one pane: _owner_chats."""
+        A notice about no one pane: _main_bot_chats."""
         lang = await self._lang()
         text = quick_menu.text(lang, "app_unresponsive", minutes=minutes)
         panes = await self._reclaimable_lines()
         if panes:
             text += "\n\n" + quick_menu.text(lang, "app_unresponsive_reclaimable", panes=panes)
-        for b in self._owner_chats():
+        for b in self._main_bot_chats():
             try:
                 await self.mirror.send(b.location(), redact.redact_text(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
@@ -5292,7 +5419,7 @@ class ChannelManager:
     async def notify_resource_critical(self, sample: dict[str, Any], panes: list[dict[str, Any]]) -> None:
         """The main bot's direct chats, in the user's language: the machine is about to run
         out of memory (resource_monitor, S5). The heaviest panes, and a button that reclaims
-        the idle ones only when pressed. A notice about no one pane: _owner_chats."""
+        the idle ones only when pressed. A notice about no one pane: _main_bot_chats."""
         lang = await self._lang()
         text = quick_menu.text(
             lang, "resource_critical",
@@ -5302,7 +5429,7 @@ class ChannelManager:
             panes=_pane_lines(panes) or "-",
         )
         buttons = [(quick_menu.text(lang, "resource_reclaim_button"), RESOURCE_RECLAIM_CALLBACK)]
-        for b in self._owner_chats():
+        for b in self._main_bot_chats():
             try:
                 await self.mirror.send(b.location(), redact.redact_text(text), buttons=buttons)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
@@ -5311,7 +5438,7 @@ class ChannelManager:
     async def notify_disk_low(self, disk: dict[str, Any], folders: list[dict[str, Any]]) -> None:
         """The main bot's direct chats, in the user's language: a disk Navide works on is
         running out of space (disk_monitor), with the temp folders that grew the most.
-        Advisory: nothing is deleted. A notice about no one pane: _owner_chats."""
+        Advisory: nothing is deleted. A notice about no one pane: _main_bot_chats."""
         lang = await self._lang()
         text = quick_menu.text(
             lang, "disk_low", path=disk.get("path") or "-", free=_size(disk.get("free_bytes")),
@@ -5320,16 +5447,16 @@ class ChannelManager:
         if folders:
             lines = "\n".join(f"• {f.get('path') or f.get('name')} +{_size(f.get('grew'))}" for f in folders)
             text += "\n" + quick_menu.text(lang, "disk_low_growth", folders=lines)
-        for b in self._owner_chats():
+        for b in self._main_bot_chats():
             try:
                 await self.mirror.send(b.location(), redact.redact_text(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a low-disk notice to %s failed: %s", b.platform, exc)
 
-    def _from_owner_chat(self, msg: InboundMessage) -> bool:
-        """Whether ``msg`` came from one of the main bot's direct chats (_owner_chats)."""
+    def _from_main_bot_chat(self, msg: InboundMessage) -> bool:
+        """Whether ``msg`` came from one of the main bot's direct chats (_main_bot_chats)."""
         return msg.account == DEFAULT_ACCOUNT and msg.location_key() in {
-            b.location().key() for b in self._owner_chats()
+            b.location().key() for b in self._main_bot_chats()
         }
 
     async def _relogin_press(self, msg: InboundMessage, target: str) -> None:
@@ -5345,10 +5472,10 @@ class ChannelManager:
 
     async def notify_update_ready(self, version: str) -> None:
         """The main bot's direct chats: an update is downloaded, with a button that
-        restarts to install it (app_update). A notice about no one pane: _owner_chats."""
+        restarts to install it (app_update). A notice about no one pane: _main_bot_chats."""
         lang = await self._lang()
         buttons = [(notices.text(lang, "update_install_button"), UPDATE_INSTALL_CALLBACK)]
-        for b in self._owner_chats():
+        for b in self._main_bot_chats():
             try:
                 await self.mirror.send(b.location(), notices.text(lang, "update_ready", version=version),
                                        buttons=buttons)
@@ -5369,7 +5496,7 @@ class ChannelManager:
                 why = f"{why} ({detail})"
             lines.append(notices.text(lang, "update_pane_problem", name=name, reason=why))
         text = redact.redact_text("\n".join(lines))
-        for b in self._owner_chats():
+        for b in self._main_bot_chats():
             try:
                 await self.mirror.send(b.location(), text)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
@@ -5377,7 +5504,7 @@ class ChannelManager:
 
     async def notify_update_blocked(self, windows: list[str]) -> None:
         """The install asked for from a chat did not take the app down."""
-        await self.notify_owner("update_blocked", windows=", ".join(windows) or "Navide")
+        await self.notify_main_bot("update_blocked", windows=", ".join(windows) or "Navide")
 
     async def _update_install(self, msg: InboundMessage) -> None:
         """Restart to update when an update is downloaded; otherwise say where it stands."""

@@ -1511,6 +1511,9 @@ function acceptRemoteMessage(args: {
   /** A person's own message (a chat channel): queued in the user lane, ahead
    *  of every agent message — see enqueueUserLane. */
   userInput?: boolean
+  /** A user-command receipt for this message (the user's own words from a
+   *  chat): shown in the envelope for the agent to pass back. */
+  receipt?: string
 }): boolean {
   if (!deps) return false
   const localName = nameByPane.get(args.targetPaneId)
@@ -1595,6 +1598,7 @@ function acceptRemoteMessage(args: {
           correlationId: args.msgKey,
           external: args.external,
           noReplyRoute: args.noReplyRoute,
+          ...(args.receipt ? { receipt: args.receipt } : {}),
         }),
   )
   if (toTerminal && args.prefill) prefills.add(msg.id)

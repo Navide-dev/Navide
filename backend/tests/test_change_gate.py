@@ -1,0 +1,369 @@
+"""User-command receipts and the shared change gate (plan mcp-agent_fb0090 P1)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from agent_team_backend import agent_messaging, change_gate, user_commands
+from agent_team_backend.db import Database
+
+
+@pytest.fixture
+def gate(tmp_path, monkeypatch):
+    db = Database(tmp_path / "navide.db")
+    change_gate._reset_for_test()
+    user_commands._reset_for_test()
+    change_gate._set_audit_for_test(change_gate.ChangeAudit(db))
+    agent_messaging._reset_for_test()
+    agent_messaging.register("p-1", "lead", str(tmp_path / "ws"), agent_key="claude")
+    agent_messaging.register("p-2", "worker", str(tmp_path / "ws"), agent_key="claude")
+    agent_messaging.register("p-3", "helper", str(tmp_path / "ws"), agent_key="claude")
+    agent_messaging.register("p-4", "far", str(tmp_path / "ws"), agent_key="claude")
+    agent_messaging.register("p-5", "farther", str(tmp_path / "ws"), agent_key="claude")
+    seen: dict[str, list[Any]] = {"announced": [], "chat": [], "summary": [], "window": []}
+
+    async def announce(req: dict) -> None:
+        seen["announced"].append(req)
+
+    async def to_chat(ref: dict, req: dict) -> None:
+        seen["chat"].append((ref, req))
+
+    async def summary(ref: dict, text: str, items: list) -> None:
+        seen["summary"].append((ref, text, items))
+
+    async def window(payload: dict) -> None:
+        seen["window"].append(payload)
+
+    change_gate.announce_request = announce
+    change_gate.post_request_to_chat = to_chat
+    change_gate.post_summary_to_chat = summary
+    change_gate.notify_window = window
+    yield {"seen": seen, "ws": str(tmp_path / "ws"), "db": db}
+    change_gate._reset_for_test()
+    change_gate._set_audit_for_test(None)
+    user_commands._reset_for_test()
+    agent_messaging._reset_for_test()
+
+
+def _actor(pane: str, ws: str) -> dict[str, Any]:
+    return {"kind": "pane", "pane_id": pane, "pane_name": pane, "workspace": ws}
+
+
+def _applier(log: list):
+    async def apply(items: list[dict]) -> list[dict]:
+        log.extend(i["id"] for i in items)
+        return [{"id": i["id"], "ok": True, "before": {"x": 1}, "after": None} for i in items]
+    return apply
+
+
+TG = {"channel": "telegram", "chat_id": "42", "lang": "zh-TW"}
+
+
+# ── receipts ────────────────────────────────────────────────────────────────
+
+
+def test_receipt_verifies_only_for_its_pane() -> None:
+    rid = user_commands.issue("p-1", "telegram", "刪掉", TG)
+    assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Receipt)
+    wrong = user_commands.verify(rid, "p-2")
+    assert isinstance(wrong, user_commands.Refusal) and wrong.reason == user_commands.WRONG_PANE
+
+
+def test_forged_and_unknown_receipts_are_refused() -> None:
+    for fake in ("", "nope", "uc_" + "A" * 22):
+        out = user_commands.verify(fake, "p-1")
+        assert isinstance(out, user_commands.Refusal) and out.reason == user_commands.UNKNOWN
+
+
+def test_receipt_expires_after_thirty_minutes(monkeypatch) -> None:
+    now = [1000.0]
+    monkeypatch.setattr(user_commands, "_now", lambda: now[0])
+    rid = user_commands.issue("p-1", "local", "go")
+    now[0] += user_commands.RECEIPT_TTL_S + 1
+    out = user_commands.verify(rid, "p-1")
+    assert isinstance(out, user_commands.Refusal) and out.reason in (user_commands.EXPIRED, user_commands.UNKNOWN)
+
+
+def test_relay_allows_three_hops_then_refuses() -> None:
+    rid = user_commands.issue("p-1", "telegram", "核准", TG)
+    hop1 = user_commands.relay(rid, "p-1", "p-2")
+    hop2 = user_commands.relay(hop1.receipt_id, "p-2", "p-3")
+    hop3 = user_commands.relay(hop2.receipt_id, "p-3", "p-4")
+    assert hop3.hops == 3 and hop3.chain == ("p-1", "p-2", "p-3", "p-4") and hop3.root_id == rid
+    assert isinstance(user_commands.verify(hop3.receipt_id, "p-4"), user_commands.Receipt)
+    hop4 = user_commands.relay(hop3.receipt_id, "p-4", "p-5")
+    assert isinstance(hop4, user_commands.Refusal) and hop4.reason == user_commands.TOO_MANY_HOPS
+
+
+def test_relay_needs_the_sender_to_hold_the_receipt() -> None:
+    rid = user_commands.issue("p-1", "telegram", "核准", TG)
+    out = user_commands.relay(rid, "p-2", "p-3")
+    assert isinstance(out, user_commands.Refusal) and out.reason == user_commands.WRONG_PANE
+
+
+def test_relayed_receipt_expires_with_its_root(monkeypatch) -> None:
+    now = [1000.0]
+    monkeypatch.setattr(user_commands, "_now", lambda: now[0])
+    rid = user_commands.issue("p-1", "telegram", "核准", TG)
+    now[0] += 20 * 60
+    hop = user_commands.relay(rid, "p-1", "p-2")
+    now[0] += 11 * 60
+    assert isinstance(user_commands.verify(hop.receipt_id, "p-2"), user_commands.Refusal)
+
+
+# ── the gate ────────────────────────────────────────────────────────────────
+
+
+async def test_valid_receipt_executes_and_audits(gate) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "telegram", "把重複的排程刪掉", TG)
+    targets = [{"id": f"j{i}", "label": f"job {i}"} for i in range(8)]
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "delete 8 jobs",
+                                targets, gate["ws"], rid, _applier(applied))
+    assert out["status"] == "executed" and applied == [t["id"] for t in targets]
+    rows = change_gate.audit().recent()
+    assert len(rows) == 8 and all(r["instruction"]["text"] == "把重複的排程刪掉" for r in rows)
+    assert gate["seen"]["announced"] == []
+    await change_gate.flush_all_summaries()
+    (ref, text, items), = gate["seen"]["summary"]
+    assert ref == TG and len(items) == 8 and all(f"job {i}" in text for i in range(8))
+
+
+@pytest.mark.parametrize("case", ["forged", "other-pane", "expired", "none"])
+async def test_receipts_that_do_not_hold_become_requests(gate, monkeypatch, case) -> None:
+    applied: list = []
+    rid = ""
+    if case == "forged":
+        rid = "uc_forgedforgedforgedforged"
+    elif case == "other-pane":
+        rid = user_commands.issue("p-2", "telegram", "刪掉", TG)
+    elif case == "expired":
+        now = [1000.0]
+        monkeypatch.setattr(user_commands, "_now", lambda: now[0])
+        rid = user_commands.issue("p-1", "telegram", "刪掉", TG)
+        now[0] += user_commands.RECEIPT_TTL_S + 5
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "delete",
+                                [{"id": "j1", "label": "job 1"}], gate["ws"], rid, _applier(applied))
+    assert out["status"] == "pending_confirmation" and out["request_id"]
+    assert applied == [] and change_gate.audit().recent() == []
+    assert gate["seen"]["announced"][-1]["status"] == "pending"
+
+
+@pytest.mark.parametrize("kind", ["pairing.approve", "device.unpair", "credential.update", "password.set",
+                                  "key.rotate", "app_lock.disable", "yolo.enable", "sync.enable",
+                                  "bot_credential.set", "guard_allow.add"])
+async def test_trust_kinds_are_refused_even_with_a_receipt(gate, kind) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "local", "do it")
+    out = await change_gate.run(_actor("p-1", gate["ws"]), kind, "x", [{"id": "t"}], gate["ws"], rid,
+                                _applier(applied))
+    assert out["ok"] is False and out["code"] == "CHANGE_REFUSED" and applied == []
+    assert gate["seen"]["announced"] == []
+
+
+async def test_more_than_twenty_deletions_per_instruction_asks(gate) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "telegram", "全部刪掉", TG)
+    first = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                  [{"id": f"a{i}"} for i in range(20)], gate["ws"], rid, _applier(applied))
+    assert first["status"] == "executed"
+    more = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                 [{"id": "a20"}], gate["ws"], rid, _applier(applied))
+    assert more["status"] == "pending_confirmation" and len(applied) == 20
+    # The card goes to the chat the instruction came from.
+    await change_gate.cards_sent()  # the card goes out in the background
+    assert gate["seen"]["chat"][-1][0] == TG
+
+
+async def test_cross_workspace_change_asks(gate) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "local", "改")
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.update", "x",
+                                [{"id": "j", "workspace": "/elsewhere"}], gate["ws"], rid, _applier(applied))
+    assert out["status"] == "pending_confirmation" and applied == []
+
+
+async def test_user_ticks_items_and_only_those_apply(gate) -> None:
+    applied: list = []
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                [{"id": "a"}, {"id": "b"}, {"id": "c"}], gate["ws"], "", _applier(applied))
+    done = await change_gate.decide(out["request_id"], True, ["a", "c"])
+    assert done["status"] == "completed" and applied == ["a", "c"]
+    assert {r["target_id"]: r["status"] for r in change_gate.audit().recent()} == {
+        "a": "confirmed", "b": "rejected", "c": "confirmed"}
+    again = await change_gate.decide(out["request_id"], True)
+    assert again["ok"] is False and again["error_code"] == "not-pending"
+
+
+async def test_rejected_request_changes_nothing(gate) -> None:
+    applied: list = []
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "plan.approve", "x", [{"id": "plan"}],
+                                gate["ws"], "", _applier(applied))
+    assert (await change_gate.decide(out["request_id"], False))["status"] == "rejected"
+    assert applied == [] and (await change_gate.wait(out["request_id"], 0))["status"] == "rejected"
+
+
+async def test_chat_button_is_single_use_and_allowlist_only(gate) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "telegram", "刪", TG)
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, _applier(applied))
+    await change_gate.cards_sent()  # the card goes out in the background
+    buttons = gate["seen"]["chat"][-1][1]["buttons"]
+    approve = next(t for t, d in buttons.items() if d == "approve")
+    stranger = await change_gate.decide_by_button(approve, presser_is_allowed=False)
+    assert stranger["error_code"] == "not-allowed" and applied == []
+    first = await change_gate.decide_by_button(approve, presser_is_allowed=True)
+    assert first["status"] == "completed" and len(applied) == 21
+    second = await change_gate.decide_by_button(approve, presser_is_allowed=True)
+    assert second["error_code"] == "spent" and len(applied) == 21
+    assert out["status"] == "pending_confirmation"
+
+
+async def test_summary_without_a_chat_goes_to_the_window(gate) -> None:
+    rid = user_commands.issue("p-1", "local", "暫停它")
+    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.disable", "x", [{"id": "j", "label": "nightly"}],
+                          gate["ws"], rid, _applier([]))
+    await change_gate.flush_all_summaries()
+    note = gate["seen"]["window"][-1]
+    assert note["items"] == [{"id": "j", "label": "nightly"}]
+    assert note["instruction"] == "暫停它" and note["source"] == "local"
+
+
+def test_local_means_the_last_line_typed_into_this_pane() -> None:
+    user_commands.issue_local("p-1", "刪掉那些排程")
+    got = user_commands.verify("local", "p-1")
+    assert isinstance(got, user_commands.Receipt) and got.text == "刪掉那些排程" and got.source == "local"
+    assert isinstance(user_commands.verify("local", "p-2"), user_commands.Refusal)
+
+
+def test_anything_put_into_the_pane_voids_local() -> None:
+    user_commands.issue_local("p-1", "刪掉")
+    user_commands.forget_local("p-1")
+    assert isinstance(user_commands.verify("local", "p-1"), user_commands.Refusal)
+
+
+async def test_unknown_workspace_asks_instead_of_executing(gate) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "local", "改")
+    out = await change_gate.run({"kind": "pane", "pane_id": "p-1"}, "scheduler.update", "x",
+                                [{"id": "j"}], gate["ws"], rid, _applier(applied))
+    assert out["status"] == "pending_confirmation" and applied == []
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.update", "x", [{"id": "j"}], "", rid,
+                                _applier(applied))
+    assert out["status"] == "pending_confirmation" and applied == []
+
+
+async def test_failed_items_give_their_deletion_allowance_back(gate) -> None:
+    rid = user_commands.issue("p-1", "telegram", "刪", TG)
+
+    async def half(items: list[dict]) -> list[dict]:
+        return [{"id": i["id"], "ok": n % 2 == 0} for n, i in enumerate(items)]
+
+    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                          [{"id": f"a{i}"} for i in range(20)], gate["ws"], rid, half)
+    again = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                  [{"id": f"b{i}"} for i in range(10)], gate["ws"], rid, _applier([]))
+    assert again["status"] == "executed"
+
+
+# ── requests mirrored from an older registry (gate_bridge, P5) ─────────────
+
+
+async def test_a_mirrored_request_is_not_shown_in_the_window(gate) -> None:
+    rid = user_commands.issue("p-1", "telegram", "刪", TG)
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, _applier([]), window=False)
+    assert out["status"] == "pending_confirmation"
+    await change_gate.cards_sent()  # the card goes out in the background
+    assert gate["seen"]["announced"] == [] and len(gate["seen"]["chat"]) == 1
+    from agent_team_backend import change_gate_ws
+
+    sent: list = []
+
+    class _Session:
+        async def send_json(self, msg: dict) -> None:
+            sent.append(msg)
+
+    import agent_team_backend.app as app_module
+
+    orig = app_module.is_main_window
+    app_module.is_main_window = lambda s: True
+    try:
+        await change_gate_ws.ws_request_list(_Session(), "m1", "change_gate.request.list", {})
+    finally:
+        app_module.is_main_window = orig
+    assert sent[-1]["payload"]["requests"] == []
+
+
+async def test_settle_ends_a_pending_request_and_spends_its_buttons(gate) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "telegram", "刪", TG)
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, _applier(applied), window=False)
+    await change_gate.cards_sent()  # the card goes out in the background
+    buttons = gate["seen"]["chat"][-1][1]["buttons"]
+    assert await change_gate.settle(out["request_id"], "completed") is True
+    assert await change_gate.settle(out["request_id"], "rejected") is False
+    approve = next(t for t, d in buttons.items() if d == "approve")
+    assert (await change_gate.decide_by_button(approve, presser_is_allowed=True))["error_code"] == "spent"
+    assert applied == [] and change_gate.requests.get(out["request_id"]).status == "completed"
+    assert {r["status"] for r in change_gate.audit().recent()} == {"confirmed"}
+
+
+async def test_turning_a_request_down_runs_on_reject(gate) -> None:
+    called: list = []
+
+    async def on_reject() -> None:
+        called.append(True)
+
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.update", "x", [{"id": "j"}], gate["ws"], "",
+                                _applier([]), window=False, on_reject=on_reject)
+    assert (await change_gate.decide(out["request_id"], False))["status"] == "rejected" and called == [True]
+
+
+async def test_a_notice_first_kind_tells_the_chat_before_it_runs(gate) -> None:
+    order: list = []
+    rid = user_commands.issue("p-1", "telegram", "把這個 bot 刪掉", TG)
+
+    async def summary(ref: dict, text: str, items: list) -> None:
+        order.append(("summary", text))
+
+    async def apply(items: list[dict]) -> list[dict]:
+        order.append(("apply", items[0]["id"]))
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    change_gate.post_summary_to_chat = summary
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "channel_bot.remove", "",
+                                [{"id": "telegram/default", "label": "Helper (telegram)"}], gate["ws"], rid, apply)
+    await change_gate.flush_all_summaries()
+    assert out["status"] == "executed"
+    assert [step for step, _ in order] == ["summary", "apply"]
+    assert "Helper (telegram)" in order[0][1] and "斷線" in order[0][1]
+
+
+async def test_a_pending_route_approved_before_its_area_request_never_runs_directly(gate) -> None:
+    from agent_team_backend import gate_bridge
+
+    gate_bridge._reset_for_test()
+    direct: list = []
+    via: list = []
+
+    async def via_area(area_id: str, items: list[dict]) -> list[dict]:
+        via.append(area_id)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    async def reject_area(area_id: str) -> None:
+        return None
+
+    rid = user_commands.issue("p-1", "telegram", "刪", TG)
+    routed = await gate_bridge.route(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                     [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, area="plugins",
+                                     direct=_applier(direct), via_area=via_area, reject_area=reject_area)
+    assert routed is not None and routed.answer is None and routed.gate_id
+    # Approved in the chat before the area filed (or after it failed to file) its own request.
+    out = await change_gate.decide(routed.gate_id, True)
+    assert direct == [] and via == []
+    assert out["ok"] is False or not all(r.get("ok") for r in out.get("results") or [{}])

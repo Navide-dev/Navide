@@ -581,6 +581,8 @@ CLI が既に何を渡されているのか、このプロジェクトが既に�
 | `channels_managed_bot_create` | `manager_account=""`、`username=""`、`name=""` | Bot Management Mode で誰かがリンク済みの Telegram bot から新しい bot を作る：`{ok, id, url, expires_at, note}`。その人が `url` で作成を押すと、Navide が Telegram から新しい bot の認証情報を自分で取得して追加する。誰も認証情報に触れない。`result` は `{account, name, link}` |
 | `channels_pairing_approve_request` | `platform`、`code`、`bind_pane=""`、`bind_pane_id=""`、`reason=""` | 人を通す依頼。ペインを指定すれば、同じ操作でその人のチャットをそのペインに紐付ける。`result` は `{sender_id, binding?, bind_error?}` |
 | `channels_bot_remove_request` | `platform`、`account`、`reason=""` | bot 削除の依頼（保存された認証情報、通された人、紐付けも一緒に消える） |
+| `channels_allowed` | `platform=""` | 各 bot にコマンドを出せる人：`{ok, entries: [{platform, account, sender_id, sender_name, added_at, source, shared}]}` |
+| `channels_allow_remove` | `platform`、`sender_id`、`account=""`、`user_instruction=""` | bot の許可リストから人を外し、その人は bot にコマンドを出せなくなります。ユーザーの指示があればすぐ実行し、先にチャットへ知らせます。指示を出したチャットのアカウント自身は外せません（`CHANGE_REFUSED`、誰も外しません）。指示がなければユーザーが確認します（`change_request_status`）。1 つの指示で削除できる上限に数えます。人を通すのは引き続きユーザーだけです |
 | `channels_request_status` | `id`、`wait_s=0` | 依頼の状況：`{ok, id, kind, status, result, error, reason, target, created_at, expires_at}`。status は `pending`、`applying`、`completed`、`failed`、`rejected`（ユーザーが断った）、`expired`。ユーザー待ちのリンクコードには `pairing_code` が付く。`wait_s`（最大 60）で決着まで待つ。読めるのは依頼したペインだけで、バックエンドを再起動するとすべての依頼は消える（`unknown-request`） |
 
 変更や依頼を行う tool はすべて CLI ペインの呼び出し元が必要（`pane-caller-required`）。記録にどのペインかを残すため。`channels_unbind` と `channels_set_verbosity` は呼び出し元のワークスペースのペインであることも必要（`cross-workspace`）。依頼にはメインウィンドウが開いている必要がある（`no-main-window`）。すべての変更と依頼は呼び出し元とともにエージェント操作記録（`agent-window-actions.jsonl`）に残る。変更があるとすべてのメインウィンドウにどのペインが行ったかのトーストが出て、Channels ページの「エージェントからのリクエスト」に未決の依頼が承認・拒否ボタン付きで並ぶ（bot 追加はフォームを開く）。決定はメインウィンドウ自身の接続からしか受け付けず、エージェントはその接続を持たない。チャンネルゲートウェイが拒否したときは `{ok: false, error, error_code: "channels-refused"}`、プラットフォームや bot id の形式が不正なら `bad-request`。
@@ -621,6 +623,21 @@ Navide プラグインの変更を依頼する、またはプラグインを無�
 | `plugins_disable_all` | — | 実行中のサードパーティ Navide プラグインをすべてすぐに停止します（0.2.40）。先にサードパーティのネイティブバックエンドとサードパーティのエージェントツールのスイッチをオフにし、`plugins_disable` と同じように 1 つずつ無効にして、それぞれユーザーに知らせます。組み込みの Navide プラグインには触れません。再開はできず、「すべて再開」はユーザーが設定で行います。`{ok: true, stopped, failed}`（プラグイン id）を返します |
 
 エラーは `{ok: false, error, error_code}` で、`BAD_REQUEST`、`BUILTIN_PLUGIN`、`NOT_INSTALLED`、`NOT_FOUND`、`ACTION_FAILED`、`REGISTRY_UNAVAILABLE`、`HOST_UNAVAILABLE` のいずれかです。依頼、判断、結果、無効化、有効化はすべて、呼び出し元（pane 名、外部クライアント、Navide Host）とともに navide.db の `plugin_agent_actions` テーブルに記録されます。
+
+### Navide マーケットプレイスの開発者アカウント
+
+ユーザーの開発者アカウントを変更するツールで、すべて変更ゲートを通ります。ユーザーの指示（`user_instruction`）があればすぐ実行し、なければユーザーが Navide またはチャットでカードを確認します。トークン、署名鍵、そのフィンガープリントは返しません。
+
+| ツール | パラメータ | 動作 |
+|---|---|---|
+| `marketplace_developer_sign_in` | `scope="account"`、`namespace=""`、`user_instruction=""` | このコンピュータの Navide Cloud アカウントでサインインします。`scope="publish"` は `namespace`（この場合は必須）での公開権限をオンにし、カードに名前空間を示します。すぐに `started: true` を返し、結果は `marketplace_developer_status` で確認します。このコンピュータで Navide Cloud にサインインしていなければ `NOT_SIGNED_IN` を返すので、Navide で一度サインインしてもらいます |
+| `marketplace_developer_key_register` | `replace=false`、`user_instruction=""` | 公開するプラグインに署名する鍵を作り（このコンピュータにだけ保存）、登録します。既存の鍵は `replace=true` でない限り残し、置き換えると古い鍵は使えなくなります |
+| `marketplace_developer_member_add` | `member_id`、`user_instruction=""` | 別の Navide Cloud アカウントがユーザーの名前空間で公開できるようにします。許可するかは Navide マーケットプレイスが決め、拒否された場合は理由を文章で返します |
+| `marketplace_developer_member_remove` | `member_id`、`user_instruction=""` | アカウントを名前空間から外し、その公開権限はすぐに失効します。1 つの指示で削除できる上限に数えます |
+| `marketplace_publish_fill` | `path`、`target=""`、`reason=""`、`user_instruction=""` | `.vsix` パッケージを審査に出します。カードにはプラグイン、バージョン、権限を示し、確認後に Navide はパッケージがカードに示したものと同じかを確かめてから、このコンピュータで署名してアップロードします。このコンピュータの Registry に設定している場合はすぐに公開します |
+| `marketplace_publish_yank_fill` | `namespace`、`name`、`version`、`reason=""`、`user_instruction=""` | ユーザーが公開したバージョンを取り下げ、新しいインストールでは取得できなくなります。カードにはプラグインとバージョンを示し、拒否された場合は理由を文章で返します |
+
+サインアウトのツールはありません。サインアウトはユーザーの公開権限を終わらせるもので、ユーザー自身が「設定 → Navide マーケットプレイス → 開発者」で決めます。
 
 ### ローカルの Navide プラグインパッケージ：開く、確認する、パッケージ化する、ファイルからインストールする
 
@@ -798,8 +815,13 @@ job はすぐにパネルにも表示されます —— 変更のたびに `sch
 **所有権。** 各 job には作成者（`owner`）と最終変更者（`updated_by`）が記録されます。Navide の
 ウィンドウで作った job はユーザーのもの、これらの Tool で作った job は呼び出した agent のもの
 です。agent が更新・削除・一時停止／再開・`run_now` できるのは自分の job だけで、それ以外は
-`{ok: false, code: "SCHEDULER_NOT_OWNER", owner, error}` を返します。一覧と実行履歴は誰でも
-読めます。Navide のウィンドウはユーザーとして動作し、どの job でも変更できます。job を作成した
+`{ok: false, code: "SCHEDULER_NOT_OWNER", owner, error}` を返します。例外はユーザーが求めた
+場合です。Pane が `user_instruction` を渡せば（下の「ユーザーの指示による変更」を参照）、自分のもの
+でない job（閉じた Pane の job を含む）も変更できます。渡さなければ、その変更はユーザーが確認する
+リクエストになります。Navide 自身のシステム job はどちらでも拒否されます。こうして変更した job の
+`updated_by` には呼び出した Pane が（`for_user: true` 付きで）記録されるので、Guard はその送信内容を
+agent が書いたものとして扱います。削除した job はスケジュールパネルのごみ箱に 24 時間残ります。
+一覧と実行履歴は誰でも読めます。Navide のウィンドウはユーザーとして動作し、どの job でも変更できます。job を作成した
 Pane が閉じられると、job は動き続けますがユーザーの管理になり（`owner_gone: true`）、同名の新しい
 Pane は引き継ぎません。パネルには「自分のものにする」が表示されます。作成者の記録が始まる前から
 ある job はユーザーのものです。Pane が対象にできるのは自分の Workspace の Pane だけです
@@ -825,6 +847,70 @@ job をまたいだ 1 日の合計はありません。1 つの job の問題で
 （理由 `ended`）、一覧には残ります。更新時に省略すると既存の終了日時を保持し、`null` で消去します。
 agent が終了日時のない繰り返し job を保存すると、応答に `advisory` が付きます（job は作成されます）。
 agent の once job は実行から 30 日後に削除されます。
+
+### ユーザーの指示による変更
+
+ユーザーが決めるべき変更があります。自分のものでない job の変更・削除（上記）と、計画の承認です。
+承認とは、`plan_update_stage` で承認前の計画を `approved`・`in-progress`・`done` にすること、または
+`plan_create` で `approved`・`in-progress` から始めることです。これらの Tool は `user_instruction` を
+受け取ります。ユーザーがその変更を求めたメッセージの `receipt:` の値（ユーザーからのチャットの
+メッセージに付いています）か、自分の Pane にユーザーが直前に入力した行を表す `"local"` を渡します。
+Telegram の許可リストにいる人からの個別メッセージは、誰からでもユーザー本人の指示として扱われ、
+すぐ実行することも確認カードで承認することもできます。グループのメッセージは対象外です。
+使える指示があれば変更はすぐ実行され、`{ok: true, status: "executed", results}` を返します。Navide は
+これを記録し、何をしたかをチャット（またはウィンドウ）に伝えます。続けて呼んだ分は 1 通にまとまり
+ます。指示を別の Pane に引き継ぐには `cli_send(on_behalf_of=<receipt>)` で送ります。受け取った Pane
+には専用の receipt が渡ります。ユーザーから最大 3 手までで、別の Workspace には引き継げません。
+
+指示がない、または使えない場合は `{ok: true, status: "pending_confirmation", request_id, reason}` を
+返し、まだ何も変わりません。ユーザーが Navide かチャットで承認（全部または一部の項目）するか断ります。
+結果は `change_request_status(request_id, wait_s)` で確認してください。待っている間に同じ変更を
+繰り返さないでください。指示が使えないのは次の場合です。
+
+- 30 分より前のもの、または別の Pane に出された指示；
+- **その後に自分の Pane へほかの何かが入った場合**——別の Pane のメッセージ、スケジュールの
+  メッセージ、貼り付けなど。指示はそれで始まったターンの間だけ有効です。ユーザーの指示を途中まで
+  実行したところでメッセージが届いたら、残りの呼び出しはリクエストになります。再試行せず、残りを
+  ユーザーに伝えるか、`change_request_status` の結果を待ってください；
+- 20 項目を超えて削除する、または別の Workspace に及ぶ場合。
+
+このマシンが何を信頼するかを変える操作（ペアリング、デバイス、認証情報、鍵など）は、指示があっても
+拒否されます。ユーザーが Navide で行うものです。
+
+このゲートが対象にするのは MCP の Tool だけで、ファイルの直接変更は対象外です。たとえば計画ファイルを
+直接編集しても、ゲートは通りません。
+
+| Tool | パラメータ | 内容 |
+|---|---|---|
+| `change_request_status` | `request_id`、`wait_s?`（0–60） | 自分が出したリクエストの状態：`pending`、`completed`（`results` 付き）、`rejected`、`expired`（15 分後）、`failed`。照会できるのはリクエストを出した Pane だけです |
+
+#### もともとユーザーに確認していたリクエスト
+
+メインウィンドウにリクエストを出す Tool も `user_instruction` を受け取ります：
+`channels_bot_remove_request`、`channels_bind`（別の Workspace の Pane を、すでに許可された人のチャット
+に結び付ける場合）、`skills_install`、`skills_set_delivery`（配信先を広げる変更）、
+`marketplace_request_install`、`marketplace_request_update`、`marketplace_request_rollback`、
+`plugins_request_remove`、`plugins_enable`（ユーザーが無効にしたプラグイン）、`plugins_install_file_fill`、
+`settings_set` と `settings_reset`（tier b）。使える指示があれば変更はすぐ実行され、
+`{ok: true, status: "executed", results}` を返します。そうでなければ各 Tool はこれまでどおりの応答
+（それぞれのリクエスト id と状態）を返し、リクエストもこれまでどおり Navide に表示され、対応する状態
+確認の Tool（`channels_request_status`、`skills_install_status`、`marketplace_request_status`、
+`settings_request_status`）も使えます。指示がチャットから来た場合は、そのチャットでも承認・拒否できます。
+
+- **プラグイン**：指示はユーザーの承認として扱われ、Navide のメインウィンドウが変更を実行します。
+  インストール・更新・ファイルからのインストールでは、インストールダイアログ（署名と権限）の確認に
+  デスクトップの誰かが必要です。メインウィンドウが開いていなければ `error_code: "no-main-window"` を
+  返します。実行時の応答には `approval_id` が加わります。`marketplace_request_status` で追ってください。
+- `plugins_request_remove(delete_data)`：`false`（既定）はプラグインのデータを残し、`true` は削除します。
+  指示がある場合やチャットで承認された場合、Navide はデータについて改めて尋ねません。プラグインの
+  シークレットは常に残ります。
+- ボットの削除では、実行の前にチャットへ知らせます。そのチャットはボットと一緒に切れることがあるため
+  です。
+- 何を渡してもメインウィンドウでユーザーだけが決めるもの：人の受け入れ
+  （`channels_pairing_approve_request`）、ボットの追加、誰も許可されていないチャットやグループへの
+  結び付け、プラグインのシークレットの削除（`plugins_disable(clear_secrets)`）、tier c の設定、Guard を
+  オフにすること。フォームの Tool（開発者申請・公開・取り下げ・Testplace 招待の `*_fill`）は、引き続き
+  ユーザーが送信を押すのを待ちます。
 
 ### CLI の権限
 
@@ -877,6 +963,35 @@ agent の once job は実行から 30 日後に削除されます。
 - **tier c** — 信頼、ペアリング、鍵、権限のバイパス（yolo、CLI ごとの上書き、信頼済みの SSH ホストとコンテナ、デバイス、認証情報、App Lock）。どのツールも変更できず、値も一切返しません。yolo を切るには `cli_permission_settings` に `yolo=false` を渡します。それ以外は `ui_invoke` の `ui.settings.open` でユーザーのためにページを開いてください。
 
 `safer` を持つ設定は方向で階層が決まります。安全側への変更（上限を下げる、保存期間を延ばす、Guard をオンにする）は tier a としてすぐ反映し、逆方向はユーザーの確認が必要です。変更できるのは CLI ペインだけで（それ以外は `pane-caller-required`）、記録にそのペインが残ります。依頼はメモリ上にあり、バックエンドを再起動すると消えます。これらのツールが扱うのはこのマシンの設定だけです。
+
+### ウィンドウですでにできる変更
+
+これらのツールは、ユーザーが Navide のウィンドウですでに行える変更を行う。どれも省略可能な `user_instruction` を取り、同じ変更ゲートを通る：
+
+- **有効な `user_instruction` がある**（ユーザー本人があなたの Pane に出した指示に付く受領 id：許可されたチャットからの Telegram メッセージ、またはユーザーがその Pane に最後に入力した内容を指す `"local"`）：すぐに実行する。指示の原文とともに記録され、指示の出どころに要約が返る。
+- **ない**、または成り立たない（別の Pane のもの、30 分より古い、3 回を超えて転送された）：まずユーザーに確認する。応答は `{ok: true, status: "pending_confirmation", request_id}` で、Navide（と連携した Telegram チャット）に確認カードが出る。ユーザーの判断は `change_request_status(request_id, wait_s)` でわかる。1 つの指示で 20 件を超えて削除する場合や、Pane のワークスペース外に及ぶ場合も、先に確認する。
+
+実行された変更は `{ok: true, status: "executed", ...}` に、下表のフィールドを付けて応答する。
+
+| ツール | パラメータ | 内容 |
+|---|---|---|
+| `share_extend` | `link_id`, `ttl_days=7`, `user_instruction` | 共有リンク 1 つを今から `ttl_days` 日（1〜30）開けるようにする（Navide Cloud が必要） |
+| `share_revoke_all` | `user_instruction` | このアカウントの共有リンクをすべて取り消す（Navide Cloud が必要） |
+| `cli_account_rename` | `agent`, `profile_id`, `name`, `user_instruction` | CLI アカウント 1 つの名前を変える。`"__default__"` は組み込みの Default、`""` で名前を消す。`name` を返す |
+| `cli_account_reorder` | `agent`, `slot_ids`, `user_instruction` | 自動切り替えでアカウントを試す順番。`[]` で残りクォータ順に戻す。`slotOrder` を返す |
+| `workspace_set_display_name` | `display_name`, `workspace_path=""`, `user_instruction` | ワークスペースの表示名。`""` でフォルダ名に戻す。フォルダ自体の名前は変えない |
+| `cli_reorder_pane` | `target` または `pane_id`, `before`, `user_instruction` | Pane 1 つを `before` の Pane の位置へ移す（同じワークスペースとタブ）。サイドバーでのドラッグと同じ |
+| `plugins_settings_set` | `namespace`, `name`, `key`, `value`, `user_instruction` | インストール済みプラグインが宣言した設定 1 つを、設定フォームと同じ方法で書く。プラグインのシークレットは設定ではなく、ここからは触れない |
+| `plan_delete` | `rel_path`, `workspace_path=""`, `user_instruction` | プランを削除する（システムのゴミ箱へ移る） |
+| `plan_set_archived` | `rel_path`, `archived`, `workspace_path=""`, `user_instruction` | プランをアーカイブする、または戻す |
+| `plan_rename` | `rel_path`, `new_name`, `workspace_path=""`, `user_instruction` | プランのファイル名を変える。`new_name` は `release-notes_3fa2c1.html` のような形 |
+| `plan_set_pinned` | `rel_path`, `pinned`, `workspace_path=""`, `user_instruction` | プランをプラン一覧の先頭にピン留めする、または外す。ピンはこのマシンにだけ残り、開いているプラン一覧にはすぐ反映される |
+| `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | ユーザーが書いたレビューノートの本文を変える |
+| `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | レビューノートを 1 つ削除する |
+| `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | Todo 1 つの本文を変える（状態は引き続き `plan_update_todo`） |
+| `plan_delete_todo` | `rel_path`, `todo_id`, `workspace_path=""`, `user_instruction` | Todo を 1 つ削除する |
+
+ここの `plan_*` ツールは Plans プラグイン 1.4.0 以降が実行する。古いプラグインでは `PLUGIN_UPDATE_REQUIRED` を返し、何も変えない。このマシンが何を信頼するかに関わる変更（ペアリング、デバイス、認証情報、鍵、App Lock、同期、Guard の許可プレフィックス）は、指示があっても拒否される：ユーザー本人がウィンドウで行う。
 
 ## Resources
 

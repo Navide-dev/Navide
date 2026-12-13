@@ -613,6 +613,8 @@ opens it with that bot selected.
 | `channels_managed_bot_create` | `manager_account=""`, `username=""`, `name=""` | A Telegram bot in Bot Management Mode, with someone linked to it, makes a new bot: `{ok, id, url, expires_at, note}`. When that person presses Create at `url`, Navide fetches the new bot's credential from Telegram and adds it; nobody handles the credential. `result` `{account, name, link}` |
 | `channels_pairing_approve_request` | `platform`, `code`, `bind_pane=""`, `bind_pane_id=""`, `reason=""` | A request to let a person in, and with a pane named, to bind their chat to it in the same press. `result` `{sender_id, binding?, bind_error?}` |
 | `channels_bot_remove_request` | `platform`, `account`, `reason=""` | A request to remove a bot (its stored credential, the people let in and its bindings go with it) |
+| `channels_allowed` | `platform=""` | The people let in to give each bot commands: `{ok, entries: [{platform, account, sender_id, sender_name, added_at, source, shared}]}` |
+| `channels_allow_remove` | `platform`, `sender_id`, `account=""`, `user_instruction=""` | Takes someone off a bot's allowed list, so they can no longer give it commands. With the user's instruction it is done at once, and the chat is told first; the chat account the instruction came from cannot remove itself (`CHANGE_REFUSED`, nobody is removed); without one the user confirms it (`change_request_status`). Counts toward the deletions one instruction may make. Letting someone in stays the user's alone |
 | `channels_request_status` | `id`, `wait_s=0` | Where a request stands: `{ok, id, kind, status, result, error, reason, target, created_at, expires_at}`, status `pending`, `applying`, `completed`, `failed`, `rejected` (the user said no) or `expired`; a link code still waiting on the user adds `pairing_code`. `wait_s` (at most 60) waits for it to settle. Only the pane that made a request can read it, and a backend restart forgets every request (`unknown-request`) |
 
 Every tool that changes something or files a request needs a CLI pane caller
@@ -689,6 +691,25 @@ Errors are `{ok: false, error, error_code}` with `BAD_REQUEST`,
 `REGISTRY_UNAVAILABLE` or `HOST_UNAVAILABLE`. Every request, decision,
 result, disable and enable is recorded with the caller (pane name, external
 client or Navide Host) in the `plugin_agent_actions` table of navide.db.
+
+### Navide Marketplace developer account
+
+These change the user's developer account. Each goes through the change
+gate: with the user's instruction (`user_instruction`) it runs at once,
+otherwise the user confirms a card, in Navide or from a chat. They never
+return a token, the signing key or its fingerprint.
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `marketplace_developer_sign_in` | `scope="account"`, `namespace=""`, `user_instruction=""` | Signs the user in through their Navide Cloud account on this computer. `scope="publish"` turns on the rights to publish under `namespace` (required then), which the card names. Returns at once with `started: true`; `marketplace_developer_status` shows the outcome. `NOT_SIGNED_IN` when the user has not signed in to Navide Cloud on this computer, which they do once in Navide |
+| `marketplace_developer_key_register` | `replace=false`, `user_instruction=""` | Creates the key published plugins are signed with, kept on this computer, and registers it. An existing key is kept unless `replace=true`, which makes the old key stop working |
+| `marketplace_developer_member_add` | `member_id`, `user_instruction=""` | Lets another Navide Cloud account publish under the user's namespace. The Navide Marketplace decides whether the signed-in account may; a refusal comes back in words |
+| `marketplace_developer_member_remove` | `member_id`, `user_instruction=""` | Takes an account off the namespace; its right to publish ends at once. Counts toward the deletions one instruction may make |
+| `marketplace_publish_fill` | `path`, `target=""`, `reason=""`, `user_instruction=""` | Publishes a `.vsix` package for review. The card names the plugin, its version and its permissions; once confirmed, Navide checks the package is still the one shown, signs it on this computer and uploads it. A Registry on this computer publishes at once |
+| `marketplace_publish_yank_fill` | `namespace`, `name`, `version`, `reason=""`, `user_instruction=""` | Yanks one of the user's published versions: new installs can no longer get it. The card names the plugin and version. A refusal comes back in words |
+
+Signing out has no tool: it ends the user's publishing rights, which only
+they decide, in Settings → Navide Marketplace → Developer.
 
 ### Local Navide plugin packages: open, check, build, install from a file
 
@@ -912,8 +933,15 @@ backoff.
 it (`updated_by`). A job made in the Navide window belongs to the user; one
 made through these tools belongs to the calling agent. An agent may update,
 remove, pause/resume or `run_now` only its own jobs — anything else answers
-`{ok: false, code: "SCHEDULER_NOT_OWNER", owner, error}`; reading the list and
-run history is open to everyone. The Navide window acts as the user and may
+`{ok: false, code: "SCHEDULER_NOT_OWNER", owner, error}` — unless the user
+asked for it: a pane may change a job that is not its own (a closed pane's
+included) by passing `user_instruction` (see "Acting on the user's
+instruction" below), and without one the change becomes a request the user
+confirms. Navide's own system jobs are refused either way. A job changed this
+way still records the calling pane in `updated_by` (with `for_user: true`), so
+Guard treats what it sends as agent-written. A deleted job is kept in the
+Schedule panel's trash for 24 hours. Reading the list and run history is open
+to everyone. The Navide window acts as the user and may
 change any job. When the pane that created a job closes, the job keeps running
 but is the user's to change (`owner_gone: true`); a new pane with the same name
 does not inherit it, and the panel offers "Make it mine". Jobs saved before
@@ -943,6 +971,83 @@ list. Left out on an update, the stored end stays; `null` clears it. An
 agent saving a repeating job with no end gets `advisory` in the answer; the
 job is saved all the same. An agent's finished once job is deleted 30 days
 after it ran.
+
+### Acting on the user's instruction
+
+Some changes are the user's to make: changing or deleting a job that is not
+yours (above), and approving a plan — `plan_update_stage` from a stage before
+approval to `approved`, `in-progress` or `done`, or `plan_create` started at
+`approved` or `in-progress`. These tools take `user_instruction`. Pass the
+`receipt:` value from the message in which the user asked for the change (a
+chat message from the user carries one), or `"local"` for the line the user
+just typed into your own pane. A direct message from anyone on the Telegram
+allowlist counts as the user's own instruction, which can be carried out at
+once or approved on a confirmation card; a message in a group does not.
+With a usable instruction the change is made at once and answers
+`{ok: true, status: "executed", results}`; Navide records
+it, and tells the chat (or the window) what was done, once for a burst of
+calls. To pass an instruction on to another pane, send it with
+`cli_send(on_behalf_of=<receipt>)`; the recipient gets its own receipt, at
+most 3 hops from the user and never into another workspace.
+
+Without one — or when it cannot be used — the answer is
+`{ok: true, status: "pending_confirmation", request_id, reason}` and nothing
+changes yet: the user approves (all or some items) or declines in Navide or in
+the chat. Call `change_request_status(request_id, wait_s)` to learn which; do
+not repeat the change while it is pending. An instruction cannot be used when:
+
+- it is more than 30 minutes old, or was given to another pane;
+- **anything else has been put into your pane since** — another pane's message,
+  a scheduled message, a paste. An instruction counts only for the turn it
+  started. If the user's instruction was half carried out when a message
+  arrived, the remaining calls become requests: tell the user what is left, or
+  wait for `change_request_status`, rather than retrying;
+- it would delete more than 20 items, or reach into another workspace.
+
+Changes to what this machine trusts (pairing, devices, credentials, keys and
+similar) are refused even with an instruction: only the user makes them, in
+Navide.
+
+This gate covers the MCP tools only, not files changed directly: editing a
+plan file by hand, for example, does not go through it.
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `change_request_status` | `request_id`, `wait_s?` (0–60) | The state of a request you filed: `pending`, `completed` (with `results`), `rejected`, `expired` (after 15 minutes) or `failed`. Only the pane that filed it may ask |
+
+#### Requests that already asked the user
+
+The tools that file a request for the main window take `user_instruction`
+too: `channels_bot_remove_request`, `channels_bind` (another workspace's pane
+on a chat someone was let in from), `skills_install`, `skills_set_delivery`
+(a widening change), `marketplace_request_install`, `marketplace_request_update`,
+`marketplace_request_rollback`, `plugins_request_remove`, `plugins_enable` (a
+plugin the user disabled), `plugins_install_file_fill`, `settings_set` and
+`settings_reset` (tier b). With a usable instruction the change is made at
+once: `{ok: true, status: "executed", results}`. Otherwise each tool answers
+as it always did (its own request id and status), the request shows in Navide
+as before, and the matching status tool (`channels_request_status`,
+`skills_install_status`, `marketplace_request_status`,
+`settings_request_status`) follows it. When the instruction came from a chat,
+the request can also be approved or declined in that chat.
+
+- **Plugins**: an instruction stands for the user's approval, and a Navide
+  main window carries the change out. Its install dialog (signature and
+  permissions) for an install, an update or a file still waits for someone at
+  the desktop to confirm; with no main window open the answer is
+  `error_code: "no-main-window"`. The executed answer adds `approval_id`:
+  follow it with `marketplace_request_status`.
+- `plugins_request_remove(delete_data)`: `false` (the default) keeps the
+  plugin's data, `true` deletes it. With an instruction, or approved in a chat,
+  Navide does not ask about the data again; the plugin's secrets always stay.
+- Removing a bot tells the chat before it runs, since that chat may go with
+  the bot.
+- Main-window only, whatever you pass: letting a person in
+  (`channels_pairing_approve_request`), adding a bot, binding a chat nobody was
+  let in from or a group chat, deleting a plugin's secrets
+  (`plugins_disable(clear_secrets)`), the tier c settings, and turning Guard
+  off. The form tools (`*_fill` for the developer application, publishing,
+  yanking and Testplace invites) still wait for the user to press Submit.
 
 ### CLI permissions
 
@@ -1016,6 +1121,52 @@ change the other way needs the user. A change is made by a CLI pane
 (`pane-caller-required` otherwise), so the record can name it. Requests live in
 memory: a backend restart forgets them. These tools reach this machine's
 settings only.
+
+### Changes the window already offers
+
+These tools make a change the user can already make in Navide's window.
+Every one takes an optional `user_instruction` and goes through one change
+gate:
+
+- **With a valid `user_instruction`** — the receipt id that came with the
+  user's own instruction to your pane (a Telegram message from an allowed
+  chat, or `"local"` for what the user last typed into the pane) — the change
+  runs at once. It is recorded with the instruction's text, and a summary goes
+  back to where the instruction came from.
+- **Without one**, or with one that does not hold (another pane's, older than
+  30 minutes, relayed more than 3 times), the user is asked first: the answer
+  is `{ok: true, status: "pending_confirmation", request_id}`, a confirmation
+  card appears in Navide (and in the bound Telegram chat), and
+  `change_request_status(request_id, wait_s)` tells you what the user decided.
+  One instruction that deletes more than 20 items, or reaches outside your
+  pane's workspace, is also confirmed first.
+
+A change that executed answers `{ok: true, status: "executed", ...}` with the
+fields listed below.
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `share_extend` | `link_id`, `ttl_days=7`, `user_instruction` | Keep one share link opening for `ttl_days` (1 to 30) from now (requires Navide Cloud) |
+| `share_revoke_all` | `user_instruction` | Revoke every share link of this account (requires Navide Cloud) |
+| `cli_account_rename` | `agent`, `profile_id`, `name`, `user_instruction` | Rename one CLI account; `"__default__"` is the built-in Default; `""` clears the name. Answers `name` |
+| `cli_account_reorder` | `agent`, `slot_ids`, `user_instruction` | The order automatic switching tries one CLI's accounts in; `[]` goes back to ranking by remaining quota. Answers `slotOrder` |
+| `workspace_set_display_name` | `display_name`, `workspace_path=""`, `user_instruction` | The name a workspace is shown under; `""` goes back to the folder name. The folder is not renamed |
+| `cli_reorder_pane` | `target` or `pane_id`, `before`, `user_instruction` | Move one pane to the place of pane `before` (same workspace and tab), as dragging it in the sidebar does |
+| `plugins_settings_set` | `namespace`, `name`, `key`, `value`, `user_instruction` | One declared setting of an installed plugin, as its settings form writes it. A plugin's secrets are not settings and are not reachable here |
+| `plan_delete` | `rel_path`, `workspace_path=""`, `user_instruction` | Delete a plan (it goes to the system Trash) |
+| `plan_set_archived` | `rel_path`, `archived`, `workspace_path=""`, `user_instruction` | Archive a plan, or bring it back |
+| `plan_rename` | `rel_path`, `new_name`, `workspace_path=""`, `user_instruction` | Rename a plan's file; `new_name` looks like `release-notes_3fa2c1.html` |
+| `plan_set_pinned` | `rel_path`, `pinned`, `workspace_path=""`, `user_instruction` | Pin a plan to the top of the Plans list, or unpin it. Pins stay on this machine; an open Plans list shows the change at once |
+| `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | Change the text of a review note the user wrote |
+| `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | Delete one review note |
+| `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | Change the text of one todo (its status stays `plan_update_todo`'s) |
+| `plan_delete_todo` | `rel_path`, `todo_id`, `workspace_path=""`, `user_instruction` | Delete one todo |
+
+The `plan_*` tools here are carried out by the Plans plugin 1.4.0 or later;
+with an older one they answer `PLUGIN_UPDATE_REQUIRED` and change nothing.
+Changes to what this machine trusts (pairing, devices, credentials, keys,
+App Lock, sync, Guard allow prefixes) are refused even with an instruction:
+only the user makes them, in the window.
 
 ## Resources
 

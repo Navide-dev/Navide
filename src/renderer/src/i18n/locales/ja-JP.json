@@ -5329,7 +5329,14 @@
             "plan_add_todo": "既存のプランにタスクを追加します",
             "plan_set_block": "id を指定して図（グラフ・フロー・タイムラインなど）を追加または置き換え",
             "plan_remove_block": "id を指定して図を削除",
-            "plan_check_blocks": "書き込まずに図のデータを検証"
+            "plan_check_blocks": "書き込まずに図のデータを検証",
+            "plan_delete": "プランを削除します",
+            "plan_set_archived": "プランをアーカイブ、またはアーカイブから戻します",
+            "plan_rename": "プランの名前を変更します",
+            "plan_edit_note": "レビューコメントを編集します",
+            "plan_delete_note": "レビューコメントを削除します（誰のコメントでも可）",
+            "plan_edit_todo": "タスクの内容を編集します",
+            "plan_delete_todo": "タスクを削除します"
           },
           "note1": "プランは、これらのツールでエージェントが書く HTML 文書です。ユーザーは Navide のプランビューで読み、承認します。エージェントがコードを書き始めるのは、「承認済み」に進んでからです。",
           "h2": "ワークスペース、パイプラインの制御と設定",
@@ -9616,7 +9623,36 @@
     "failed": "完了しませんでした：{error}",
     "not-appliable": "このバージョンの Navide ではまだこの種類のリクエストを実行できません。拒否はできます。",
     "clear-secrets-note": "Navide プラグイン {plugin} がこのデバイスに暗号化して保存している API キーとトークンを削除します。元に戻せません。{plugin} は再び入力を求めます。",
-    "unavailable": "このウィンドウでは Navide プラグインの操作を実行できません。"
+    "unavailable": "このウィンドウでは Navide プラグインの操作を実行できません。",
+    "auto": {
+      "done": {
+        "install": "Navide プラグイン「{plugin}」をインストールしました",
+        "update": "Navide プラグイン「{plugin}」を更新しました",
+        "rollback": "Navide プラグイン「{plugin}」を以前のバージョンに戻しました",
+        "remove": "Navide プラグイン「{plugin}」を削除しました",
+        "enable": "Navide プラグイン「{plugin}」を有効にしました",
+        "install-file": "Navide プラグイン「{plugin}」をローカルファイルからインストールしました",
+        "clear-secrets": "Navide プラグイン「{plugin}」が保存したキーを削除しました"
+      },
+      "failed": {
+        "install": "Navide プラグイン「{plugin}」をインストールできませんでした：{reason}",
+        "update": "Navide プラグイン「{plugin}」を更新できませんでした：{reason}",
+        "rollback": "Navide プラグイン「{plugin}」を以前のバージョンに戻せませんでした：{reason}",
+        "remove": "Navide プラグイン「{plugin}」を削除できませんでした：{reason}",
+        "enable": "Navide プラグイン「{plugin}」を有効にできませんでした：{reason}",
+        "install-file": "Navide プラグイン「{plugin}」をローカルファイルからインストールできませんでした：{reason}",
+        "clear-secrets": "Navide プラグイン「{plugin}」が保存したキーを削除できませんでした：{reason}"
+      },
+      "reason": {
+        "cancelled": "Navide でキャンセルされました",
+        "interrupted": "完了する前に Navide が閉じられました",
+        "consent-required": "そのバージョンに戻すには Navide でもう一度同意が必要です",
+        "version-gone": "保持されているバージョンが承認したものではなくなりました",
+        "incomplete": "リクエストに必要な情報がありません",
+        "download-failed": "ダウンロードに失敗しました。しばらくしてからもう一度お試しください",
+        "unknown": "問題が発生し、完了しませんでした"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "スキルのインストール要求",

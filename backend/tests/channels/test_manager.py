@@ -54,6 +54,9 @@ class FakeAdapter:
         self.menus: list[tuple[Location, str, list]] = []
         self.menu_edits: list[tuple[str, str, list]] = []
         self.button_edits: list[tuple[str, list]] = []
+        self.plain: set[str] = set()  # texts sent without markup
+        self.fail_sends_after: int | None = None  # fail the send after this many were sent
+        self.fail_times = 1  # ... this many tries in a row
 
     async def start(self, emit) -> None:
         self.emit = emit
@@ -64,8 +67,15 @@ class FakeAdapter:
         self.status.lifecycle = "stopped"
         self.status.connected = False
 
-    async def send_text(self, loc: Location, text: str, *, buttons=None) -> list[str]:
+    async def send_text(self, loc: Location, text: str, *, buttons=None, plain=False) -> list[str]:
+        if self.fail_sends_after is not None and len(self.sent) >= self.fail_sends_after:
+            self.fail_times -= 1
+            if self.fail_times <= 0:
+                self.fail_sends_after, self.fail_times = None, 1
+            raise RuntimeError("send failed")
         self.sent.append((loc, text))
+        if plain:
+            self.plain.add(text)
         if buttons:
             self.buttons[text] = buttons
         return [str(len(self.sent))]
@@ -138,10 +148,13 @@ class FakeSeams:
         self.window_keys: set[str] = set()  # msg_keys the window already took
         self.handed: dict[str, str] = {}  # msg_key -> status in the persisted message log
         self.reused: list[str] = []  # the msg_key each deliver was asked to reuse ("" none)
+        self.user_chats: list[dict[str, Any] | None] = []  # user_chat each deliver got
         self._n = 0
 
-    async def deliver(self, pane_id: str, text: str, from_display: str, msg_key: str = "") -> dict[str, Any]:
+    async def deliver(self, pane_id: str, text: str, from_display: str, msg_key: str = "",
+                      user_chat: dict[str, Any] | None = None) -> dict[str, Any]:
         self.reused.append(msg_key)
+        self.user_chats.append(user_chat)
         if msg_key and msg_key in self.window_keys:
             # A window that outlived the backend already holds this key: it does not take it twice.
             return {"ok": True, "msg_key": msg_key, "pane_id": pane_id}
@@ -1685,11 +1698,11 @@ async def test_stuck_seam_does_not_block_other_chats(env: Env, stuck: str) -> No
     seen: list[str] = []  # texts that reached the deliver seam, stuck or not
     real_deliver = env.fake.deliver
 
-    async def deliver(pane_id, text, from_display):
+    async def deliver(pane_id, text, from_display, **kw):
         seen.append(text)
         if stuck == "deliver":
             return await gate.block()
-        return await real_deliver(pane_id, text, from_display)
+        return await real_deliver(pane_id, text, from_display, **kw)
 
     env.m._seams.deliver = deliver
     env.store.bind("pane-2", Location("telegram", "default", "-200", "", "other"))
@@ -2926,3 +2939,262 @@ async def test_a_stop_hook_brings_the_turns_earlier_msg_blocks(env: Env) -> None
     _log_end(env, "standing by")  # the log's copy of the same turn comes later
     await asyncio.sleep(0.3)
     assert sum("back online" in t for t in env.tg.texts()) == 1
+
+
+async def test_only_an_allowed_senders_direct_message_counts_as_the_user(env: Env) -> None:
+    def msg(sender: str = "7", direct: bool = True, platform: str = "telegram") -> InboundMessage:
+        return InboundMessage(platform=platform, account="default", chat_id=sender, thread_id="",
+                              sender_id=sender, sender_name="alice", text="刪掉", message_id="m",
+                              is_direct=direct, ts=time.time())
+
+    assert env.m.counts_as_user(msg())
+    assert not env.m.counts_as_user(msg(direct=False))
+    assert not env.m.counts_as_user(msg(sender="99"))
+    assert not env.m.counts_as_user(msg(platform="discord"))
+    await env.inbound("hello from the group")
+    assert env.fake.user_chats[-1] is None
+
+
+async def test_a_change_card_is_answered_once_and_only_by_the_user(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    applied: list[str] = []
+
+    async def apply(items):
+        applied.extend(i["id"] for i in items)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+    change_gate.post_request_to_chat = env.m.post_change_request
+    try:
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.remove", "", [{"id": "j1", "label": "nightly"}], "/w",
+                                    apply=apply, chat_ref=ref)
+        await change_gate.cards_sent()
+        loc, card = env.tg.sent[-1]
+        assert loc.chat_id == "7" and "nightly" in card and "lead" in card
+        (approve_label, approve), (_, reject) = env.tg.buttons[card]
+        assert approve_label == "執行" and approve.startswith("nv4:cg:") and len(approve.encode()) <= 64
+        # A group press does not count, even from an allowed sender.
+        await env.inbound("", callback=approve, direct=False)
+        assert applied == []
+        await env.inbound("", callback=approve, direct=True, chat="7", thread="")
+        assert applied == ["j1"] and env.tg.sent[-1][1] == "已執行。"
+        await env.inbound("", callback=approve, direct=True, chat="7", thread="")
+        await env.inbound("", callback=reject, direct=True, chat="7", thread="")
+        assert applied == ["j1"] and env.tg.sent[-1][1] == "這個按鈕已經用過或已過期。"
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_long_change_card_goes_in_parts_with_the_buttons_on_the_last(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    applied: list[str] = []
+
+    async def apply(items):
+        applied.extend(i["id"] for i in items)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    prompt = ("Run <step> & check " * 50).strip()
+    items = [{"id": f"j{i}", "label": f"Job {i}", "detail": {"action": {
+        "kind": "message", "workspace": "/w", "pane_id": "p", "pane_name": "worker", "text": prompt}}}
+        for i in range(8)]
+    ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+    change_gate.post_request_to_chat = env.m.post_change_request
+    try:
+        before = len(env.tg.sent)
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.update", "", items, "/w", apply=apply, chat_ref=ref)
+        await change_gate.cards_sent()
+        cards = [text for _, text in env.tg.sent[before:]]
+        assert len(cards) > 1
+        for i, card in enumerate(cards, 1):
+            assert card.startswith(f"（{i}/{len(cards)}）")
+            assert card.count(prompt) == card.count("\u2022 Job ")
+        assert sum(card.count(prompt) for card in cards) == 8
+        assert [card in env.tg.buttons for card in cards] == [False] * (len(cards) - 1) + [True]
+        (_, approve), _ = env.tg.buttons[cards[-1]]
+        await env.inbound("", callback=approve, direct=True, chat="7", thread="")
+        assert applied == [f"j{i}" for i in range(8)] and env.tg.sent[-1][1] == "已執行。"
+        # Sent as plain text: what shows is what is applied.
+        assert all(card in env.tg.plain for card in cards)
+        # The parts before the last stay as they were sent.
+        assert env.tg.edits == []
+    finally:
+        change_gate._reset_for_test()
+
+
+async def _post_card(env: Env, items: list[dict]) -> tuple[list[str], list[tuple[str, str]], list[str]]:
+    """Post a change request with ``items`` to chat 7: what was sent, the buttons, what was applied."""
+    from agent_team_backend import change_gate
+
+    applied: list[str] = []
+
+    async def apply(chosen):
+        applied.extend(i["id"] for i in chosen)
+        return [{"id": i["id"], "ok": True} for i in chosen]
+
+    ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+    change_gate.post_request_to_chat = env.m.post_change_request
+    before = len(env.tg.sent)
+    await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                "scheduler.update", "", items, "/w", apply=apply, chat_ref=ref)
+    await change_gate.cards_sent()
+    sent = [text for _, text in env.tg.sent[before:]]
+    rec = change_gate.requests.pending()[-1]
+    return sent, list(rec.button_tokens.items()), applied
+
+
+def _long_items(n: int) -> list[dict]:
+    prompt = ("Run step and check " * 150).strip()
+    return [{"id": f"j{i}", "label": f"Job {i}", "detail": {"action": {
+        "kind": "message", "workspace": "/w", "pane_id": "p", "pane_name": "worker", "text": prompt}}}
+        for i in range(n)]
+
+
+def _card_messages(sent: list[str]) -> list[str]:
+    """The messages of one card in ``sent``: the numbered run that ends with its buttons."""
+    return [text for text in sent if text.startswith("（")]
+
+
+async def _press(env: Env, token: str) -> None:
+    await env.inbound("", callback="nv4:cg:" + token, direct=True, chat="7", thread="")
+
+
+async def test_a_change_card_of_thirty_items_is_sent_whole_with_the_buttons_on_the_last(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        sent, tokens, applied = await _post_card(env, _long_items(30))
+        assert len(sent) > change_gate_text_parts_old_cap() and sent == _card_messages(sent)
+        assert all(text.startswith(f"（{i}/{len(sent)}）") for i, text in enumerate(sent, 1))
+        assert sum(text.count("\u2022 Job ") for text in sent) == 30
+        assert [text in env.tg.buttons for text in sent] == [False] * (len(sent) - 1) + [True]
+        approve = next(t for t, d in tokens if d == "approve")
+        await _press(env, approve)
+        assert applied == [f"j{i}" for i in range(30)]
+    finally:
+        change_gate._reset_for_test()
+
+
+def change_gate_text_parts_old_cap() -> int:
+    return 8  # the cap there was: a card is never cut short of the chat any more
+
+
+async def test_a_message_that_fails_is_tried_again(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        env.tg.fail_sends_after = len(env.tg.sent) + 1
+        sent, tokens, _ = await _post_card(env, _long_items(4))
+        assert sent == _card_messages(sent) and len(sent) > 1
+        assert sent[-1] in env.tg.buttons and len(tokens) == 2
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_card_that_still_fails_says_how_to_resend_and_keeps_its_buttons(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        env.tg.fail_sends_after, env.tg.fail_times = len(env.tg.sent) + 1, 2
+        sent, tokens, applied = await _post_card(env, _long_items(4))
+        assert sent[-1] == "卡片沒送完整，回覆「重送」就會重新送一次。"
+        assert len(tokens) == 2
+        await _press(env, next(t for t, d in tokens if d == "approve"))
+        assert applied == [f"j{i}" for i in range(4)]
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_resend_sends_the_whole_card_again_and_spends_the_old_buttons(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        env.tg.fail_sends_after, env.tg.fail_times = len(env.tg.sent) + 1, 2
+        _, old, applied = await _post_card(env, _long_items(4))
+        # Only the user's own direct message resends: not a group, not a stranger.
+        before = len(env.tg.sent)
+        await env.inbound("重送", direct=False, chat="7", thread="")
+        await env.inbound("重送", sender="99", direct=True, chat="99", thread="")
+        assert not _card_messages([text for _, text in env.tg.sent[before:]])
+        await env.inbound("重送", direct=True, chat="7", thread="")
+        await change_gate.cards_sent()
+        again = _card_messages([text for _, text in env.tg.sent[before:]])
+        assert len(again) > 1 and all(text.startswith(f"（{i}/{len(again)}）") for i, text in enumerate(again, 1))
+        assert sum(text.count("\u2022 Job ") for text in again) == 4
+        assert again[-1] in env.tg.buttons
+        new = list(change_gate.requests.pending()[-1].button_tokens.items())
+        assert new and not set(dict(new)) & set(dict(old))
+        await _press(env, next(t for t, d in old if d == "approve"))
+        assert applied == [] and env.tg.sent[-1][1] == "這個按鈕已經用過或已過期。"
+        await _press(env, next(t for t, d in new if d == "approve"))
+        assert applied == [f"j{i}" for i in range(4)]
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_resend_once_every_card_is_decided_goes_to_the_pane_as_usual(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        _seen_dm(env, "7")
+        await env.m.bind("pane-2", "api-refactor", "telegram", "existing", "7", "")
+        _, tokens, applied = await _post_card(env, _long_items(2))
+        await _press(env, next(t for t, d in tokens if d == "reject"))
+        before = len(env.tg.sent)
+        await env.inbound("重送", direct=True, chat="7", thread="")
+        await change_gate.cards_sent()
+        await _until(lambda: any("重送" in d[1] for d in env.fake.delivered))
+        assert env.tg.sent[before:] == [] and applied == []
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_card_of_many_messages_does_not_hold_up_the_request(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    gate = asyncio.Event()
+    real = env.tg.send_text
+
+    async def slow(loc, text, **kw):
+        await gate.wait()
+        return await real(loc, text, **kw)
+
+    env.tg.send_text = slow  # type: ignore[method-assign]
+    try:
+        ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+        change_gate.post_request_to_chat = env.m.post_change_request
+        before = len(env.tg.sent)
+        d = await asyncio.wait_for(change_gate.authorize(
+            {"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+            "scheduler.update", "", _long_items(30), "/w", chat_ref=ref), 2)
+        assert d.answer()["status"] == "pending_confirmation" and env.tg.sent[before:] == []
+        gate.set()
+        await change_gate.cards_sent()
+        sent = [text for _, text in env.tg.sent[before:]]
+        assert len(sent) > 8 and sent[-1] in env.tg.buttons
+    finally:
+        change_gate._reset_for_test()
+
+
+async def test_a_card_that_fails_in_the_background_still_says_how_to_resend(env: Env, caplog) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        env.tg.fail_sends_after, env.tg.fail_times = len(env.tg.sent) + 1, 2
+        sent, tokens, _ = await _post_card(env, _long_items(4))
+        assert sent[-1] == "卡片沒送完整，回覆「重送」就會重新送一次。" and len(tokens) == 2
+        assert "change card not sent in full" in caplog.text
+    finally:
+        change_gate._reset_for_test()

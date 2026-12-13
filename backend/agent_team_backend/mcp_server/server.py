@@ -34,6 +34,7 @@ import os
 import re
 import secrets
 import time
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -2836,9 +2837,14 @@ async def _dispatch_delivery(
     entry: Any, text: str, *, caller: "_Caller", me: str, cross_workspace: bool,
     reply_to: str = "", kind: str = "", from_display: str = "",
     origin: str = "", taint_detail: str = "", taint_source: str = "agent",
-    prefill: bool = False, msg_key: str = "",
+    prefill: bool = False, msg_key: str = "", receipt: str = "",
 ) -> str:
     """Hand one message to the windows and record it; returns its msg_key.
+
+    ``receipt`` is a user-command receipt (:mod:`user_commands`) issued to the
+    target for this message; it rides the payload so the envelope shows it.
+    Any message but an ack voids the target's "local" receipt: the agent's
+    next turn may be acting on this message rather than on what the user typed.
 
     ``msg_key`` reuses a key the message was handed over under before (a chat message
     replayed after a backend restart): a window that already took that key does not
@@ -2882,6 +2888,10 @@ async def _dispatch_delivery(
     # receiving window can report back before this call resumes, and a report
     # for a key not yet recorded is dropped (the send would stay "queued").
     _record_message_sent(msg_key, entry.qualified_name, me or caller.kind, text)
+    if kind != "ack":
+        from agent_team_backend import user_commands
+
+        user_commands.forget_local(entry.pane_id, keep=receipt)
     await app.broadcast(
         make_event(
             "agent_msg.deliver",
@@ -2917,6 +2927,8 @@ async def _dispatch_delivery(
                 # Only for a terminal prefill (cli_send submit: false): typed
                 # without Enter. Absent otherwise.
                 **({"submit": False} if prefill else {}),
+                # A user-command receipt for this message; absent otherwise.
+                **({"receipt": receipt} if receipt else {}),
             },
         )
     )
@@ -2934,8 +2946,18 @@ async def cli_send(
     kind: str = "message",
     open_target: bool = True,
     submit: bool = True,
+    on_behalf_of: str = "",
 ) -> dict[str, Any]:
     """Send an instruction to another CLI pane, in this or another workspace.
+
+    `on_behalf_of` passes on an instruction the user gave you in person: the
+    `receipt:` value from the message that carried it (or "local" for what the
+    user typed into your pane). The recipient's envelope then shows a receipt
+    of its own, which lets it make the change the user asked for without a
+    confirmation. An instruction may be passed on at most 3 times and expires
+    30 minutes after the user gave it; a receipt that does not hold still sends
+    the message, without one, and the answer says why under `receipt_refused`.
+    Single-target sends on this machine only.
 
     `to` is a pane name for a pane in your own workspace, or `<folder>/<pane>`
     for one in another workspace window — cli_list_targets shows both forms. A
@@ -3159,6 +3181,7 @@ async def cli_send(
         kind=kind,
         open_target=open_target,
         submit=submit,
+        on_behalf_of=on_behalf_of,
     )
 
 
@@ -3174,6 +3197,7 @@ async def _send(
     open_target: bool = False,
     taint_detail: str = "",
     submit: bool = True,
+    on_behalf_of: str = "",
 ) -> dict[str, Any]:
     """cli_send once its caller is resolved.
 
@@ -3342,6 +3366,16 @@ async def _send(
             )
         if refused:
             return refused
+    receipt = ""
+    receipt_refused = ""
+    if on_behalf_of and send_kind != "ack":
+        from agent_team_backend import user_commands
+
+        relayed = user_commands.relay(on_behalf_of, me, target.pane_id)
+        if isinstance(relayed, user_commands.Receipt):
+            receipt = relayed.receipt_id
+        else:
+            receipt_refused = relayed.detail
     msg_key = await _dispatch_delivery(
         target,
         text,
@@ -3352,6 +3386,7 @@ async def _send(
         kind=send_kind,
         taint_detail=taint_detail,
         prefill=not submit,
+        receipt=receipt,
     )
     answer: dict[str, Any] = {
         "ok": True,
@@ -3359,6 +3394,8 @@ async def _send(
         "cross_workspace": result.cross_workspace,
         "msg_key": msg_key,
     }
+    if receipt_refused:
+        answer["receipt_refused"] = receipt_refused
     if not submit:
         answer["submit"] = False
         if guard_refused:
@@ -10750,6 +10787,106 @@ def _scheduler_actor(caller: _Caller) -> dict[str, Any]:
     }
 
 
+def _job_snapshot(job: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What an audit row keeps of a job: its definition, not its run state."""
+    if job is None:
+        return None
+    return {k: job.get(k) for k in ("id", "name", "enabled", "schedule", "action", "policy", "owner")}
+
+
+async def _gated_job_change(
+    caller: _Caller, job_id: str, kind: str, user_instruction: str,
+    do: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]],
+    detail: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run ``do(actor)`` as the calling agent; a job that is not the agent's
+    (and not Navide's) goes through the change gate instead, where the user's
+    instruction or confirmation lets ``do`` run on the user's behalf."""
+    from agent_team_backend import change_gate, scheduler
+
+    actor = _scheduler_actor(caller)
+    result = await do(actor)
+    if result.get("code") != scheduler.NOT_OWNER or caller.kind != "pane":
+        return result
+    service = _scheduler_service()
+    job = await service.store.get_job(job_id)
+    if job is None or scheduler.is_system(job.get("owner")):
+        return result
+    action = job.get("action") or {}
+    target_ws = str(action.get("workspace") or (job.get("owner") or {}).get("workspace") or "")
+    # Still the agent (Guard marks what it wrote), let through for the user.
+    on_behalf = {**actor, "for_user": True}
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for item in items:
+            before = _job_snapshot(await service.store.get_job(item["id"]))
+            res = await do(on_behalf)
+            after = res.get("job")
+            out.append({"id": item["id"], "ok": bool(res.get("ok")), "before": before,
+                        "after": _job_snapshot(after) if isinstance(after, dict) else None,
+                        **({"error": res.get("error")} if not res.get("ok") else {})})
+        if any(r["ok"] for r in out):
+            await _announce_scheduler()
+        return out
+
+    hint = await _job_hint(service, job, target_ws)
+    return await change_gate.run(
+        actor, kind, "", [{"id": job_id, "label": job.get("name") or "",
+                           **({} if job.get("name") else {"label_key": "unnamed"}), "workspace": target_ws,
+                           **({"hint": hint} if hint else {}), **({"detail": detail} if detail else {})}],
+        str(actor.get("workspace") or ""), user_instruction, apply,
+    )
+
+
+#: How many jobs a card looks through for a same-named one, and how long.
+_JOB_HINT_SCAN_MAX = 500
+_JOB_HINT_TIMEOUT_S = 2.0
+
+
+async def _job_hint(service: Any, job: dict[str, Any], workspace: str) -> Any:
+    """What tells a job apart from a same-named one aimed at the same
+    workspace, as the Schedule panel shows it: the target pane when that
+    differs, else the next run time; ``{"same_name": True}`` when neither
+    does. Never an id. None when no other job has its name or the jobs
+    cannot be read in time (the card then shows the plain name)."""
+    import asyncio
+
+    from agent_team_backend import agent_messaging
+    from agent_team_backend.change_gate_text import clean
+
+    name = clean(job.get("name") or "")
+    if not name:
+        return None
+    try:
+        jobs = await asyncio.wait_for(service.store.list_jobs(), _JOB_HINT_TIMEOUT_S)
+    except Exception:  # noqa: BLE001 - display-only
+        return None
+
+    def ws(j: dict[str, Any]) -> str:
+        target = (j.get("action") or {}).get("workspace") or (j.get("owner") or {}).get("workspace") or ""
+        return agent_messaging._normalize_workspace(str(target))
+
+    mine = agent_messaging._normalize_workspace(workspace)
+    twins = [j for j in jobs[:_JOB_HINT_SCAN_MAX] if isinstance(j, dict) and j.get("id") != job.get("id")
+             and clean(j.get("name") or "") == name and ws(j) == mine]
+    if not twins:
+        return None
+
+    def pane(j: dict[str, Any]) -> str:
+        return clean((j.get("action") or {}).get("pane_name") or "")
+
+    def next_run(j: dict[str, Any]) -> Any:
+        value = (j.get("state") or {}).get("next_run_at")
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    if pane(job) and all(pane(t) != pane(job) for t in twins):
+        return {"pane": pane(job)}
+    if next_run(job) is not None and all(next_run(t) != next_run(job) for t in twins):
+        return {"next_run": next_run(job)}
+    return {"same_name": True}
+
+
 _CROSS_WORKSPACE = "SCHEDULER_CROSS_WORKSPACE"
 
 #: What a pane caller still sees of a job in another workspace's state: timing
@@ -10926,7 +11063,7 @@ async def scheduler_list(
 
 
 @server.tool()
-async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
+async def scheduler_upsert(job: dict[str, Any], ctx: Context, user_instruction: str = "") -> dict[str, Any]:
     """Create a scheduled job, or update one (pass its `id`). Returns {ok, job},
     plus `advisory` when your repeating job has no end (it is saved anyway).
 
@@ -11044,6 +11181,15 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
         and runs once memory recovers; run_now never waits. Off by default.
       state — owned by Navide (next_run_at, running_at, last_status, last_error,
         consecutive_errors, backoff_until, ...); anything sent there is ignored.
+
+    USER INSTRUCTION. When the user asked for this in person, pass
+    user_instruction: the `receipt:` value of the message that carried it, or
+    "local" for what the user typed into your pane. A job that is not yours
+    (another agent's, a closed pane's, the user's) is then changed for the user
+    at once. Without one — or past 20 deletions per instruction, or outside your
+    workspace — the answer is {ok: true, status: "pending_confirmation",
+    request_id}: the user confirms in Navide, and change_request_status tells
+    you the outcome. Navide's own jobs stay refused either way.
     """
     from agent_team_backend import agent_messaging
     from agent_team_backend.scheduler import JobInvalid
@@ -11075,54 +11221,91 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
                 "error": f'a pane may only schedule panes in its own workspace ("{own}"), '
                 f'not "{target}" — ask the user, or a pane in that workspace, to schedule it',
             }
-    try:
-        result = await _scheduler_service().upsert(job, _scheduler_actor(caller))
-    except JobInvalid as err:
-        return {"ok": False, "error": str(err), **({"error_code": err.code} if err.code else {})}
-    if result.get("ok"):
+    async def do(actor: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return await _scheduler_service().upsert(job, actor)
+        except JobInvalid as err:
+            return {"ok": False, "error": str(err), **({"error_code": err.code} if err.code else {})}
+
+    job_id = str(job.get("id") or "")
+    if not job_id:
+        result = await do(_scheduler_actor(caller))
+    else:
+        changes = {k: v for k, v in job.items() if k not in ("id", "state", "owner", "updated_by")}
+        result = await _gated_job_change(caller, job_id, "scheduler.update", user_instruction, do, changes)
+    if result.get("ok") and result.get("job") is not None:
         await _announce_scheduler()
     return result
 
 
 @server.tool()
-async def scheduler_remove(id: str, ctx: Context) -> dict[str, Any]:
+async def scheduler_remove(id: str, ctx: Context, user_instruction: str = "") -> dict[str, Any]:
     """Delete a scheduled job and its run history. Returns {ok} or {ok: false, error}.
 
-    Only a job you created (see scheduler_upsert, OWNERSHIP).
+    Your own jobs (see scheduler_upsert, OWNERSHIP), or another's with the
+    user's instruction. The user can restore a deleted job for 24 hours.
+
+    USER INSTRUCTION. When the user asked for this in person, pass
+    user_instruction: the `receipt:` value of the message that carried it, or
+    "local" for what the user typed into your pane. A job that is not yours
+    (another agent's, a closed pane's, the user's) is then changed for the user
+    at once. Without one — or past 20 deletions per instruction, or outside your
+    workspace — the answer is {ok: true, status: "pending_confirmation",
+    request_id}: the user confirms in Navide, and change_request_status tells
+    you the outcome. Navide's own jobs stay refused either way.
     """
     try:
         caller = _resolve_caller(ctx)
     except CallerUnknown as err:
         return {"ok": False, "error": str(err)}
-    result = await _scheduler_service().remove(str(id or ""), _scheduler_actor(caller))
-    if result.get("ok"):
+    job_id = str(id or "")
+
+    async def do(actor: dict[str, Any]) -> dict[str, Any]:
+        return await _scheduler_service().remove(job_id, actor, trash=True)
+
+    result = await _gated_job_change(caller, job_id, "scheduler.remove", user_instruction, do)
+    if result.get("ok") and "status" not in result:
         await _announce_scheduler()
     return result
 
 
 @server.tool()
-async def scheduler_set_enabled(id: str, enabled: bool, ctx: Context) -> dict[str, Any]:
+async def scheduler_set_enabled(id: str, enabled: bool, ctx: Context, user_instruction: str = "") -> dict[str, Any]:
     """Pause (enabled=false) or resume a scheduled job. Returns {ok}.
 
     Resuming never fires a slot that passed while the job was paused; it waits
     for the next one. Resuming a once job whose moment has passed answers
-    {ok: false, error} — set a new time with scheduler_upsert instead. Only a
-    job you created (see scheduler_upsert, OWNERSHIP).
+    {ok: false, error} — set a new time with scheduler_upsert instead. Your own
+    jobs (see scheduler_upsert, OWNERSHIP), or another's with the user's
+    instruction.
+
+    USER INSTRUCTION. When the user asked for this in person, pass
+    user_instruction: the `receipt:` value of the message that carried it, or
+    "local" for what the user typed into your pane. A job that is not yours
+    (another agent's, a closed pane's, the user's) is then changed for the user
+    at once. Without one — or past 20 deletions per instruction, or outside your
+    workspace — the answer is {ok: true, status: "pending_confirmation",
+    request_id}: the user confirms in Navide, and change_request_status tells
+    you the outcome. Navide's own jobs stay refused either way.
     """
     try:
         caller = _resolve_caller(ctx)
     except CallerUnknown as err:
         return {"ok": False, "error": str(err)}
-    result = await _scheduler_service().set_enabled(
-        str(id or ""), bool(enabled), _scheduler_actor(caller)
-    )
-    if result.get("ok"):
+    job_id = str(id or "")
+
+    async def do(actor: dict[str, Any]) -> dict[str, Any]:
+        return await _scheduler_service().set_enabled(job_id, bool(enabled), actor)
+
+    kind = "scheduler.enable" if enabled else "scheduler.disable"
+    result = await _gated_job_change(caller, job_id, kind, user_instruction, do)
+    if result.get("ok") and "status" not in result:
         await _announce_scheduler()
     return result
 
 
 @server.tool()
-async def scheduler_run_now(id: str, ctx: Context) -> dict[str, Any]:
+async def scheduler_run_now(id: str, ctx: Context, user_instruction: str = "") -> dict[str, Any]:
     """Run a job once, right now, outside its timetable. Returns {ok, enqueued}.
 
     Answers as soon as the run has started, not when it ends — read
@@ -11131,13 +11314,27 @@ async def scheduler_run_now(id: str, ctx: Context) -> dict[str, Any]:
     The run does not move the job's next scheduled slot. Only a job you created
     (see scheduler_upsert, OWNERSHIP). A pipeline_start job whose workspace no
     window holds is refused before anything runs, with error_code "no_window":
-    open the workspace first.
+    open the workspace first. Another's job runs with the user's instruction.
+
+    USER INSTRUCTION. When the user asked for this in person, pass
+    user_instruction: the `receipt:` value of the message that carried it, or
+    "local" for what the user typed into your pane. A job that is not yours
+    (another agent's, a closed pane's, the user's) is then changed for the user
+    at once. Without one — or past 20 deletions per instruction, or outside your
+    workspace — the answer is {ok: true, status: "pending_confirmation",
+    request_id}: the user confirms in Navide, and change_request_status tells
+    you the outcome. Navide's own jobs stay refused either way.
     """
     try:
         caller = _resolve_caller(ctx)
     except CallerUnknown as err:
         return {"ok": False, "error": str(err)}
-    return await _scheduler_service().run_now(str(id or ""), _scheduler_actor(caller))
+    job_id = str(id or "")
+
+    async def do(actor: dict[str, Any]) -> dict[str, Any]:
+        return await _scheduler_service().run_now(job_id, actor)
+
+    return await _gated_job_change(caller, job_id, "scheduler.run_now", user_instruction, do)
 
 
 @server.tool()
@@ -12022,8 +12219,8 @@ async def plugins_list_installed(ctx: Context) -> dict[str, Any]:
         "kind": "installed",
         "items": [
             _mq_known_keys_only(item) if _mq_first_party(item) else _fence_untrusted(item, _mq_label(item), fenced)
-            for item in items
-            if isinstance(item, dict)
+            # The manifest's own name is for approval cards, not this answer.
+            for item in ({k: v for k, v in raw.items() if k != "name"} for raw in items if isinstance(raw, dict))
         ],
     }
     if fenced[0]:
@@ -12191,8 +12388,161 @@ async def _registry_card(
     return (card if isinstance(card, dict) else None), None
 
 
+#: Plugin request kinds -> the change gate's kinds (a remove that deletes the
+#: plugin's data is "plugin.purge").
+_PLUGIN_GATE_KINDS = {
+    "plugin-install": "plugin.install", "plugin-update": "plugin.update", "plugin-rollback": "plugin.rollback",
+    "plugin-remove": "plugin.remove", "plugin-enable": "plugin.enable", "plugin-install-file": "plugin.install_file",
+}
+
+
+#: The longest plugin name a card shows (a manifest's name is at most 80).
+def _fold_name(value: Any) -> str:
+    """A name as same-name checks compare it: cleaned, NFKC, case-folded."""
+    from agent_team_backend.change_gate_text import clean
+
+    return unicodedata.normalize("NFKC", clean(value) if isinstance(value, str) else "").casefold()
+
+
+async def _plugin_shown(caller: _Caller, plugin_id: str, version: str | None,
+                        listing: dict[str, Any] | None = None) -> tuple[str, str]:
+    """(label, qualifier) for a plugin on a card: its display name and version,
+    and "publisher · namespace" when another installed plugin goes by the same name.
+    ``listing`` is the Registry's item when the caller already has it."""
+    if listing is None:
+        try:  # the name, whatever version the Registry lists (a local file's may be none)
+            answer = await request_host_marketplace_query({"kind": "detail", "id": plugin_id}, caller=caller)
+        except Exception:  # noqa: BLE001 — a card without the display name still works
+            answer = {}
+        result = answer.get("result") if isinstance(answer, dict) else None
+        listing = result.get("item") if isinstance(result, dict) and isinstance(result.get("item"), dict) else {}
+    from agent_team_backend.change_gate_text import clean
+
+    namespace, _, short = plugin_id.partition(".")
+    raw = listing.get("name")
+    name = clean(raw) if isinstance(raw, str) else ""
+    name = name or short
+    publisher = listing.get("publisher") if isinstance(listing.get("publisher"), dict) else {}
+    qualifier = ""
+    try:
+        answer = await request_host_marketplace_query({"kind": "installed"}, caller=caller)
+        result = answer.get("result") if isinstance(answer, dict) else None
+        items = result.get("items") if isinstance(result, dict) else None
+        # Same-named: the same short id, or the same display name once folded
+        # (NFKC, case-insensitive), so "Ｎｏｔｅｓ" cannot pass for "notes".
+        folded = _fold_name(name)
+        if any(isinstance(i, dict) and i.get("id") != plugin_id
+               and (str(i.get("id") or "").partition(".")[2] == short or _fold_name(i.get("name")) == folded)
+               for i in items or []):
+            # The namespace is the Registry's to give, so it cannot be borrowed
+            # the way a publisher name (the manifest's own text) can.
+            qualifier = f"{publisher['name']} · {namespace}" if publisher.get("name") else namespace
+    except Exception:  # noqa: BLE001
+        pass
+    return (f"{name} {version}" if version else name), qualifier
+
+
+def _label_name(label: str, version: str | None) -> str:
+    """The display name in a _plugin_shown label, without its version: what
+    the window's notice names the plugin by once it carried the request out."""
+    return label[: -len(version) - 1] if version and label.endswith(f" {version}") else label
+
+
+def _plugin_gate_detail(card: Any, path: str = "") -> dict[str, Any] | None:
+    """What a chat card discloses of a package: its permissions, as the
+    install card lists them, and for a local file its path."""
+    manifest = card.get("manifest") if isinstance(card, dict) else None
+    if not isinstance(manifest, dict):
+        return {"capabilities": [], "path": path} if path else None
+    summary = manifest.get("summary") if isinstance(manifest.get("summary"), dict) else {}
+    risk = manifest.get("risk") if isinstance(manifest.get("risk"), dict) else {}
+    clauses = [c for c in summary.get("clauses") or [] if isinstance(c, dict)]
+    return {"capabilities": clauses, "risk": risk.get("level"), **({"path": path} if path else {})}
+
+
+async def _plugin_gate(
+    caller: _Caller, kind: str, plugin_id: str, label: str, user_instruction: str,
+    file_record: Callable[[], dict[str, Any]], detail: dict[str, Any] | None = None, delete_data: bool = False,
+    qualifier: str = "",
+) -> tuple[Any, dict[str, Any] | None]:
+    """Put a plugin request through the change gate (gate_bridge).
+
+    ``(routed, answer)``: ``answer`` set means the agent is answered with it
+    (the user's own instruction approved it: a main window now carries it
+    out, as if the user had pressed approve). Otherwise the caller files the
+    request as before and links it to ``routed`` (None without an instruction).
+    """
+    from agent_team_backend import app, gate_bridge, skills_approvals
+
+    gate_kind = "plugin.purge" if kind == "plugin-remove" and delete_data else _PLUGIN_GATE_KINDS[kind]
+    if qualifier:
+        detail = {**(detail or {}), "qualifier": qualifier}
+
+    async def approve(approval_id: str) -> dict[str, Any]:
+        final = await skills_approvals.decide_plugin(approval_id, True, auto=True)
+        return {"id": plugin_id, "ok": True, "after": {"approval_id": approval_id, "status": final["status"]}}
+
+    async def direct(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not app.has_main_window():
+            return [{"id": plugin_id, "ok": False, "error_code": "no-main-window",
+                     "error": "no Navide main window is open to carry it out"}]
+        try:
+            record = file_record()
+        except skills_approvals.SkillApprovalError as err:
+            return [{"id": plugin_id, "ok": False, "error_code": err.code, "error": str(err)}]
+        return [await approve(record["approval_id"])]
+
+    async def via_area(approval_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not app.has_main_window():
+            return [{"id": plugin_id, "ok": False, "error": "no Navide main window is open to carry it out"}]
+        try:
+            return [await approve(approval_id)]
+        except skills_approvals.SkillApprovalError as err:
+            return [{"id": plugin_id, "ok": False, "error": str(err)}]
+
+    async def reject_area(approval_id: str) -> None:
+        try:
+            await skills_approvals.decide_plugin(approval_id, False)
+        except skills_approvals.SkillApprovalError:
+            pass
+
+    actor = _scheduler_actor(caller)
+    routed = await gate_bridge.route(
+        actor, gate_kind, "", [{"id": plugin_id, "label": label, **({"detail": detail} if detail else {})}],
+        str(actor.get("workspace") or ""), user_instruction, area=skills_approvals.PLUGIN_AREA,
+        direct=direct, via_area=via_area, reject_area=reject_area,
+    )
+    if routed is None or routed.answer is None:
+        return routed, None
+    answer = dict(routed.answer)
+    first = (answer.get("results") or [{}])[0]
+    if first.get("ok"):
+        answer["approval_id"] = first["after"]["approval_id"]
+        answer["note"] = ("Approved by the user's instruction; a Navide main window carries it out. "
+                          "Poll marketplace_request_status.")
+    elif first.get("error_code"):
+        # Nothing was carried out (no main window, or the request was refused).
+        answer.pop("status", None)
+        answer.update(error_code=first["error_code"], error=first.get("error"))
+    return routed, answer
+
+
+async def _filed(routed: Any, file_record: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """File the request as before; tie it to the gate's when there is one."""
+    try:
+        record = file_record()
+    except Exception as err:
+        if routed is not None:
+            await routed.abandon(str(err))
+        raise
+    if routed is not None:
+        routed.link(record["approval_id"])
+    return record
+
+
 async def _file_plugin_request(
     ctx: Context, kind: str, namespace: Any, name: Any, version: Any, reason: Any,
+    user_instruction: str = "", delete_data: bool = False,
 ) -> dict[str, Any]:
     """Resolve the target from the Host, file the request, tell the windows."""
     from agent_team_backend import app, skills_approvals
@@ -12245,11 +12595,28 @@ async def _file_plugin_request(
     target = {
         "id": plugin_id, "namespace": namespace, "name": name,
         "version": version if kind != "plugin-remove" else None, "fromVersion": from_version,
+        **({"deleteData": delete_data} if kind == "plugin-remove" else {}),
     }
-    try:
-        record = skills_approvals.registry.request_plugin(
+
+    def file_record() -> dict[str, Any]:
+        return skills_approvals.registry.request_plugin(
             kind=kind, requester=requester, reason=reason, target=target, card=card, diff=None,
         )
+
+    label, qualifier = await _plugin_shown(caller, plugin_id, target["version"]) if user_instruction else ("", "")
+    if label:
+        target["displayName"] = _label_name(label, target["version"])
+    routed, executed = await _plugin_gate(
+        caller, kind, plugin_id, label, user_instruction, file_record, _plugin_gate_detail(card), delete_data,
+        qualifier,
+    )
+    if executed is not None:
+        _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=target["version"] or "",
+                            action=action, outcome="allowed" if executed.get("ok") else "denied",
+                            approval_id=str(executed.get("approval_id") or ""))
+        return executed
+    try:
+        record = await _filed(routed, file_record)
     except skills_approvals.SkillApprovalError as err:
         return refuse(err.code, str(err))
     _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=target["version"] or "",
@@ -12335,7 +12702,7 @@ async def _unchanged_update(
 
 @server.tool()
 async def marketplace_request_install(
-    ctx: Context, namespace: str, name: str, version: str, reason: str = "",
+    ctx: Context, namespace: str, name: str, version: str, reason: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
     """Ask the user to install a Navide plugin from the Navide Marketplace.
 
@@ -12348,13 +12715,19 @@ async def marketplace_request_install(
 
     Returns {ok, approval_id, status: "pending", expires_at, note}; requests
     expire after 15 minutes. Follow it with marketplace_request_status.
+
+    `user_instruction`: the receipt of the user's own instruction to do this
+    (see change_request_status). A valid one counts as the user's approval:
+    {ok, status: "executed", results, approval_id, note}, and a Navide main
+    window carries it out; follow it with marketplace_request_status. Navide still shows its install dialog
+    (signature and permissions) for the user to confirm.
     """
-    return await _file_plugin_request(ctx, "plugin-install", namespace, name, version, reason)
+    return await _file_plugin_request(ctx, "plugin-install", namespace, name, version, reason, user_instruction)
 
 
 @server.tool()
 async def marketplace_request_update(
-    ctx: Context, namespace: str, name: str, version: str, reason: str = "",
+    ctx: Context, namespace: str, name: str, version: str, reason: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
     """Update an installed Navide plugin to a newer version, or ask the user to.
 
@@ -12368,13 +12741,19 @@ async def marketplace_request_update(
     files a request for the user's decision in Navide instead, like
     marketplace_request_install: {ok, approval_id, status: "pending",
     expires_at, note}.
+
+    `user_instruction`: the receipt of the user's own instruction to do this
+    (see change_request_status). A valid one counts as the user's approval:
+    {ok, status: "executed", results, approval_id, note}, and a Navide main
+    window carries it out; follow it with marketplace_request_status. Navide still shows its install dialog
+    (signature and permissions) for the user to confirm.
     """
-    return await _file_plugin_request(ctx, "plugin-update", namespace, name, version, reason)
+    return await _file_plugin_request(ctx, "plugin-update", namespace, name, version, reason, user_instruction)
 
 
 @server.tool()
 async def marketplace_request_rollback(
-    ctx: Context, namespace: str, name: str, version: str, reason: str = "",
+    ctx: Context, namespace: str, name: str, version: str, reason: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
     """Ask the user to roll an installed Navide plugin back to an older version.
 
@@ -12383,12 +12762,20 @@ async def marketplace_request_rollback(
     than the installed one and listed in the Navide Marketplace.
 
     Returns {ok, approval_id, status: "pending", expires_at, note}.
+
+    `user_instruction`: the receipt of the user's own instruction to do this
+    (see change_request_status). A valid one counts as the user's approval:
+    {ok, status: "executed", results, approval_id, note}, and a Navide main
+    window carries it out; follow it with marketplace_request_status.
     """
-    return await _file_plugin_request(ctx, "plugin-rollback", namespace, name, version, reason)
+    return await _file_plugin_request(ctx, "plugin-rollback", namespace, name, version, reason, user_instruction)
 
 
 @server.tool()
-async def plugins_request_remove(ctx: Context, namespace: str, name: str, reason: str = "") -> dict[str, Any]:
+async def plugins_request_remove(
+    ctx: Context, namespace: str, name: str, reason: str = "", user_instruction: str = "",
+    delete_data: bool = False,
+) -> dict[str, Any]:
     """Ask the user to remove an installed Navide plugin.
 
     Files a request for the user's decision in Navide and removes nothing by
@@ -12396,8 +12783,17 @@ async def plugins_request_remove(ctx: Context, namespace: str, name: str, reason
     removed.
 
     Returns {ok, approval_id, status: "pending", expires_at, note}.
+
+    `user_instruction`: the receipt of the user's own instruction to do this
+    (see change_request_status). A valid one counts as the user's approval:
+    {ok, status: "executed", results, approval_id, note}, and a Navide main
+    window carries it out; follow it with marketplace_request_status. `delete_data`
+    (default false: keep it) says whether the plugin's data goes too; it is
+    what the user approves, so Navide does not ask about the data again.
+    Approved in the main window instead, the user chooses there.
     """
-    return await _file_plugin_request(ctx, "plugin-remove", namespace, name, None, reason)
+    return await _file_plugin_request(ctx, "plugin-remove", namespace, name, None, reason, user_instruction,
+                                      delete_data is True)
 
 
 @server.tool()
@@ -12456,6 +12852,7 @@ async def marketplace_request_status(ctx: Context, approval_id: str, wait_s: int
 
 async def _plugin_agent_action(
     ctx: Context, action: str, namespace: Any, name: Any, *, clear_secrets: bool = False,
+    user_instruction: str = "",
 ) -> dict[str, Any]:
     """Ask the Host to disable or enable one installed Marketplace package."""
     from agent_team_backend import app
@@ -12512,7 +12909,8 @@ async def _plugin_agent_action(
     code = result.get("error_code")
     code = code if code in contract.PLUGIN_AGENT_ACTION_ERROR_CODES else "ACTION_FAILED"
     if code == "APPROVAL_REQUIRED" and action == "enable" and isinstance(result.get("pluginVersion"), str):
-        return await _file_enable_request(caller, requester, plugin_id, str(namespace), str(name), result)
+        return await _file_enable_request(caller, requester, plugin_id, str(namespace), str(name), result,
+                                          user_instruction)
     # A failure may quote a package: it gets Navide's own words. A refusal is
     # passed on only when it is one of the Host's fixed sentences; any other
     # text reaches the agent fenced, and the reader is tainted.
@@ -12565,6 +12963,7 @@ async def _file_clear_secrets_request(
 
 async def _file_enable_request(
     caller: _Caller, requester: dict[str, Any], plugin_id: str, namespace: str, name: str, result: dict[str, Any],
+    user_instruction: str = "",
 ) -> dict[str, Any]:
     """The user disabled this package (B2-c option B): file a plugin-enable
     request for the user's decision instead of enabling it."""
@@ -12586,11 +12985,25 @@ async def _file_enable_request(
     # The disclosure card of the installed version, when the Registry lists it.
     card, _ = await _registry_card(caller, plugin_id, version)
     target = {"id": plugin_id, "namespace": namespace, "name": name, "version": version, "fromVersion": None}
-    try:
-        record = skills_approvals.registry.request_plugin(
+
+    def file_record() -> dict[str, Any]:
+        return skills_approvals.registry.request_plugin(
             kind="plugin-enable", requester=requester, reason="", target=target, card=card, diff=None,
             disabled=disabled_by,
         )
+
+    label, qualifier = await _plugin_shown(caller, plugin_id, version) if user_instruction else ("", "")
+    if label:
+        target["displayName"] = _label_name(label, version)
+    routed, executed = await _plugin_gate(caller, "plugin-enable", plugin_id, label, user_instruction, file_record,
+                                          qualifier=qualifier)
+    if executed is not None:
+        _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=version, action="request-enable",
+                            outcome="allowed" if executed.get("ok") else "denied",
+                            approval_id=str(executed.get("approval_id") or ""))
+        return executed
+    try:
+        record = await _filed(routed, file_record)
     except skills_approvals.SkillApprovalError as err:
         _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=version, action="request-enable",
                             outcome="denied", error_code=err.code)
@@ -12640,7 +13053,7 @@ async def plugins_disable(ctx: Context, namespace: str, name: str, clear_secrets
 
 
 @server.tool()
-async def plugins_enable(ctx: Context, namespace: str, name: str) -> dict[str, Any]:
+async def plugins_enable(ctx: Context, namespace: str, name: str, user_instruction: str = "") -> dict[str, Any]:
     """Enable a disabled Navide plugin from the Navide Marketplace again.
 
     A plugin an agent disabled (plugins_disable) comes back at once, under the
@@ -12653,8 +13066,13 @@ async def plugins_enable(ctx: Context, namespace: str, name: str) -> dict[str, A
 
     Returns {ok, pluginId, pluginVersion, disabled: false, changed} or {ok:
     false, error, error_code}; `changed` is false when it was already enabled.
+
+    `user_instruction`: the receipt of the user's own instruction to enable
+    it (see change_request_status). For a plugin the user disabled, a valid
+    one counts as the user's approval: {ok, status: "executed", results,
+    approval_id, note}, and a Navide main window enables it.
     """
-    return await _plugin_agent_action(ctx, "enable", namespace, name)
+    return await _plugin_agent_action(ctx, "enable", namespace, name, user_instruction=user_instruction)
 
 
 @server.tool()
@@ -13758,3 +14176,8 @@ from . import pane_rebuild_tool as _pane_rebuild_tool  # noqa: E402,F401
 from . import pane_rescue_tool as _pane_rescue_tool  # noqa: E402,F401
 # Registered after the rescue tools (0.2.55): switching a running pane to another CLI.
 from . import pane_cli_tool as _pane_cli_tool  # noqa: E402,F401
+# Registered after them (0.2.58): change_request_status for the shared change gate.
+from . import change_tools as _change_tools  # noqa: E402,F401
+# Registered last (0.2.58, plan mcp-agent_fb0090 P3): changes the window
+# already offers, through the change gate.
+from . import ui_parity_tools as _ui_parity_tools  # noqa: E402,F401

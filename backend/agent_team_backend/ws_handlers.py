@@ -5056,6 +5056,29 @@ async def plugins_agent_requests_list(session: "Session", msg_id: str, msg_type:
     await session.send_json(make_response(msg_id, msg_type, {"requests": requests, "applyingInLiveWindow": in_live_window}))
 
 
+@handler("plugins.agent_request.claim")
+async def plugins_agent_request_claim(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """A main window takes an approved ``auto`` plugin request to carry out.
+
+    The user already approved it (their own instruction to an agent, or a
+    press in a chat), so no confirmation is asked here; the Host's own install
+    dialogs still show, and the window reports with plugins.agent_request.finish.
+    """
+    from . import app
+    from .skills_approvals import SkillApprovalError, registry
+
+    if not app.is_main_window(session):
+        await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only a Navide main window may carry out plugin requests"))
+        return
+    approval_id = str(payload.get("approval_id") or "")
+    try:
+        approval = registry.claim_auto(approval_id, session.window_id, set(app.live_main_window_ids()))
+    except SkillApprovalError as err:
+        await session.send_json(make_error(msg_id, msg_type, err.code, str(err), {"approval_id": approval_id}))
+        return
+    await session.send_json(make_response(msg_id, msg_type, {"approval": approval}))
+
+
 @handler("plugins.agent_request.finish")
 async def plugins_agent_request_finish(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """The window carried out an approved plugin request: applying -> completed | failed.
@@ -11282,6 +11305,22 @@ def _inject_chunk_applied(session_id: str, inject_id: str, seq: int) -> bool:
     return (session_id, inject_id, seq) in _APPLIED_INJECT_CHUNKS
 
 
+#: (terminal session, inject_id) -> the text of that injection so far, so a
+#: receipt split across chunks is still recognised (user_commands.injected).
+_INJECTION_TEXT: dict[tuple[str, str], str] = {}
+_INJECTION_TEXT_MAX = 256
+_INJECTION_TEXT_CHARS = 65536
+
+
+def _injection_text(session_id: str, inject_id: str, data: str) -> str:
+    key = (session_id, inject_id)
+    text = (_INJECTION_TEXT.pop(key, "") + data)[-_INJECTION_TEXT_CHARS:]
+    _INJECTION_TEXT[key] = text
+    while len(_INJECTION_TEXT) > _INJECTION_TEXT_MAX:
+        del _INJECTION_TEXT[next(iter(_INJECTION_TEXT))]
+    return text
+
+
 def _remember_inject_chunk(session_id: str, inject_id: str, seq: int) -> None:
     _APPLIED_INJECT_CHUNKS[(session_id, inject_id, seq)] = None
     while len(_APPLIED_INJECT_CHUNKS) > _APPLIED_INJECT_MAX:
@@ -11336,12 +11375,33 @@ async def terminal_input(session: "Session", msg_id: str, msg_type: str, payload
     pending = session.terminals.write(session_id, payload["data"])
     if tag is not None:
         _remember_inject_chunk(session_id, *tag)
+    # Words written here that are not a main window's own keyboard (an
+    # injection, a paste, another session's write) are not the user's: no
+    # instruction the pane holds vouches any more. Keys and terminal reports
+    # alone (Enter, Ctrl-U, focus, mouse) put no words in front of the agent.
+    # A main window's tagged injection keeps a receipt it is typing in.
+    if payload["data"] and not (payload.get("human") is True and app.is_main_window(session)):
+        from . import user_commands
+
+        written_to = session.terminals.get(session_id)
+        if written_to is not None and written_to.pane_id and not user_commands.carries_no_words(payload["data"]):
+            if tag is not None and app.is_main_window(session):
+                user_commands.injected(written_to.pane_id, _injection_text(session_id, tag[0], payload["data"]),
+                                       tag[0])
+            else:
+                user_commands.forget_local(written_to.pane_id)
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "pending": pending}))
     # A keyboard frame (the renderer flags only those: not mouse/focus reports,
     # not paste or programmatic injection) is a human dev-time heartbeat for
     # the pane behind the PTY. human_input never raises.
     if payload.get("human") is True and payload["data"]:
         term = session.terminals.get(payload["terminal_session_id"])
+        if term is not None and term.pane_id and app.is_main_window(session):
+            # Only a main window's own keyboard: a line the user submits there
+            # is their instruction to this pane (user_commands, "local").
+            from . import user_commands
+
+            user_commands.note_typed(term.pane_id, payload["data"])
         if term is not None:
             workspace_path = str(term.metadata.get("workspace_path") or term.cwd)
             if await run_in_db_thread(app.dev_time_store.human_input, workspace_path, term.pane_id):
@@ -12484,6 +12544,44 @@ async def _outlive_requester(work: Awaitable[Any]) -> Any:
     return await asyncio.shield(task)
 
 
+async def set_workspace_display_name(ws_raw: str, display_name: str, *, exclude: Any = None) -> Any:
+    """Persist a workspace alias and tell every window (project.set_display_name,
+    workspace_set_display_name). The project, or None when it was not written."""
+    from . import app
+
+    # Same reason as set_ui_state: the read-modify-write plus save is
+    # blocking, and the store's save lock serializes offloaded callers.
+    def _persist():
+        proj = app.project_store.set_display_name(ws_raw, display_name)
+        if proj is not None:
+            app.recent_workspaces_store.set_name(ws_raw, display_name)
+        return proj
+
+    project = await asyncio.to_thread(_persist)
+    if project is None:
+        return None
+    # Peer windows adopt the new name live (sidebar, title bar).
+    await app.broadcast(
+        make_event(
+            "project.ui_state_changed",
+            {
+                "workspace_path": project.workspace_path,
+                "display_name": display_name,
+            },
+        ),
+        exclude=exclude,
+    )
+    # And the Welcome recent list re-reads the mirror.
+    recent = await asyncio.to_thread(app.recent_workspaces_store.list)
+    await app.broadcast(
+        make_event(
+            "workspace.recent_changed",
+            {"recent": recent, "reason": "display_name"},
+        )
+    )
+    return project
+
+
 @handler("project.set_display_name")
 async def project_set_display_name(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """Persist a user-set display name for the workspace itself.
@@ -12509,8 +12607,6 @@ async def project_set_display_name(session: "Session", msg_id: str, msg_type: st
     therefore reports whether the name was really persisted: there is no path
     that answers a rename with a success the user did not get.
     """
-    from . import app
-
     ws_raw = payload.get("workspace_path", "") or ""
     display_name = (payload.get("display_name", "") or "").strip()
     if not ws_raw.strip():
@@ -12521,42 +12617,9 @@ async def project_set_display_name(session: "Session", msg_id: str, msg_type: st
         )
         return
 
-    # Same reason as set_ui_state: the read-modify-write plus save is
-    # blocking, and the store's save lock serializes offloaded callers.
-    def _persist():
-        proj = app.project_store.set_display_name(ws_raw, display_name)
-        if proj is not None:
-            app.recent_workspaces_store.set_name(ws_raw, display_name)
-        return proj
-
-    async def _persist_and_announce() -> Any:
-        project = await asyncio.to_thread(_persist)
-        if project is None:
-            return None
-        # Peer windows adopt the new name live (sidebar, title bar).
-        await app.broadcast(
-            make_event(
-                "project.ui_state_changed",
-                {
-                    "workspace_path": project.workspace_path,
-                    "display_name": display_name,
-                },
-            ),
-            exclude=session,
-        )
-        # And the Welcome recent list re-reads the mirror.
-        recent = await asyncio.to_thread(app.recent_workspaces_store.list)
-        await app.broadcast(
-            make_event(
-                "workspace.recent_changed",
-                {"recent": recent, "reason": "display_name"},
-            )
-        )
-        return project
-
     # A rename that was written reaches the other windows even when the
     # requester hangs up while it is being written.
-    project = await _outlive_requester(_persist_and_announce())
+    project = await _outlive_requester(set_workspace_display_name(ws_raw, display_name, exclude=session))
     if project is None:
         await session.send_json(
             make_response(
@@ -14975,6 +15038,10 @@ async def agent_msg_route(session: "Session", msg_id: str, msg_type: str, payloa
         f"message from {agent_messaging.readable_sender(from_pane_id, from_display)}",
         msg_key,
     )
+    # Another pane's words are going in: "local" no longer vouches (user_commands).
+    from . import user_commands
+
+    user_commands.forget_local(result.pane.pane_id)
     if payload.get("open_target") is True and not result.pane.realized:
         # An MSG block naming one reclaimed pane: open it the way cli_send does,
         # once the window holds the message (it moves to the opened pane).
@@ -15061,6 +15128,14 @@ async def agent_msg_push(
             make_error(msg_id, msg_type, "BAD_REQUEST", "agent_msg.push needs pane_id and text")
         )
         return
+    # Whatever is pushed is not the user typing: what the pane held no longer
+    # vouches, but for a receipt this envelope itself carries (a main window's).
+    from . import app as _app, user_commands
+
+    if _app.is_main_window(session):
+        user_commands.injected(pane_id, text, f"push:{payload.get('push_id') or time.monotonic_ns()}")
+    else:
+        user_commands.forget_local(pane_id)
     push_id = str(payload.get("push_id") or "")
     key = (pane_id, push_id)
     pushed = _PUSHES.get(key) if push_id else None
@@ -15489,6 +15564,13 @@ def _scheduler_id(payload: dict) -> str | None:
     return job_id if isinstance(job_id, str) and job_id.strip() else None
 
 
+async def _scheduler_main_only(session: "Session", msg_id: str, msg_type: str) -> bool:
+    """Changing jobs is the user's, from a main window: no other session may."""
+    from . import change_gate_ws
+
+    return await change_gate_ws._main_only(session, msg_id, msg_type)
+
+
 async def _scheduler_bad_request(session: "Session", msg_id: str, msg_type: str, message: str) -> None:
     await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", message))
 
@@ -15516,6 +15598,9 @@ async def scheduler_settings_set(session: "Session", msg_id: str, msg_type: str,
     """Change any of the run counts: ``settings`` holds the keys that change."""
     from . import scheduler
 
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
+
     try:
         result = await scheduler.get_service().set_settings(payload.get("settings"))
     except scheduler.JobInvalid as err:
@@ -15529,6 +15614,9 @@ async def scheduler_upsert(session: "Session", msg_id: str, msg_type: str, paylo
     """Create (no id) or update (with id) a job; the definition is validated
     by the same function the MCP tool uses."""
     from . import scheduler
+
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
 
     job = payload.get("job")
     if not isinstance(job, dict):
@@ -15550,11 +15638,15 @@ async def scheduler_upsert(session: "Session", msg_id: str, msg_type: str, paylo
 async def scheduler_remove(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import scheduler
 
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
+
     job_id = _scheduler_id(payload)
     if job_id is None:
         await _scheduler_bad_request(session, msg_id, msg_type, "scheduler.remove needs an id")
         return
-    result = await scheduler.get_service().remove(job_id)
+    # Kept a day in the trash, as an agent's delete is: one wrong click undone.
+    result = await scheduler.get_service().remove(job_id, trash=True)
     await session.send_json(make_response(msg_id, msg_type, result))
     if result.get("ok"):
         await scheduler.broadcast_changed(exclude=session)
@@ -15563,6 +15655,9 @@ async def scheduler_remove(session: "Session", msg_id: str, msg_type: str, paylo
 @handler("scheduler.set_enabled")
 async def scheduler_set_enabled(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import scheduler
+
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
 
     job_id = _scheduler_id(payload)
     enabled = payload.get("enabled")
@@ -15583,6 +15678,9 @@ async def scheduler_adopt(session: "Session", msg_id: str, msg_type: str, payloa
     tool: it is how the user takes over a job no agent may change any more."""
     from . import scheduler
 
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
+
     job_id = _scheduler_id(payload)
     if job_id is None:
         await _scheduler_bad_request(session, msg_id, msg_type, "scheduler.adopt needs an id")
@@ -15598,6 +15696,9 @@ async def scheduler_run_now(session: "Session", msg_id: str, msg_type: str, payl
     """Start one run and answer at once; the run's own start and end reach
     every window (this one included) as scheduler.changed."""
     from . import scheduler
+
+    if not await _scheduler_main_only(session, msg_id, msg_type):
+        return
 
     job_id = _scheduler_id(payload)
     if job_id is None:
@@ -15846,6 +15947,14 @@ for _name, _settings_handler in settings_changes.HANDLERS.items():
     handler(_name)(_settings_handler)
 
 
+# ── Shared change gate (change_gate.request.*, scheduler.trash.*) ──────────
+# Main windows only: confirming an agent's change, and restoring a deleted job.
+from . import change_gate_ws  # noqa: E402
+
+for _name, _gate_handler in change_gate_ws.HANDLERS.items():
+    handler(_name)(_gate_handler)
+
+
 # ── Commanders (commander.*) ───────────────────────────────────────────────
 from . import commander_ws  # noqa: E402
 
@@ -15931,7 +16040,7 @@ from .channels import proxy as channels_proxy  # noqa: E402
 
 handler(channels_proxy.RESULT_TYPE)(channels_proxy.handle_result)
 
-# Restart to update from the owner's chat (channels/app_update.py): the Host's updater
+# Restart to update from the main bot's direct chats (channels/app_update.py): the Host's updater
 # state, its answer to an install request, and an install that did not go through.
 from .channels import app_update as channels_app_update  # noqa: E402
 

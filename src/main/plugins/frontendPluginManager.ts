@@ -14371,6 +14371,33 @@ export class FrontendPluginManager {
     )
   }
 
+  /** The names the confirmation card of an agent's setting change shows:
+   *  the package's display name ('' when it has none) and the declared
+   *  setting's title and type; the manifest's publisher ('' when it names
+   *  none) and whether another installed package goes by the same display
+   *  name, so the card can tell the two apart. Never reads the value. */
+  describePluginSetting(pluginId: string, key: string): {
+    pluginName: string
+    settingTitle: string
+    type: PluginManifestV2Setting['type']
+    publisher: string
+    nameShared: boolean
+  } | null {
+    const setting = this.pluginSettingsTarget(pluginId)?.settings.find((candidate) => candidate.key === key)
+    if (!setting) return null
+    const descriptor = this.descriptors.get(pluginId)
+    const pluginName = descriptor?.displayName ?? ''
+    // Compared as a person reads them: case, full-width and compatibility
+    // characters do not make another plugin's name a different one.
+    const folded = (name: string | undefined): string => (name ?? '').normalize('NFKC').toLowerCase().trim()
+    const nameShared = folded(pluginName) !== '' && [...this.descriptors.values()]
+      .some((other) => other.id !== pluginId && folded(other.displayName) === folded(pluginName))
+    return {
+      pluginName, settingTitle: setting.title, type: setting.type,
+      publisher: descriptor?.publisher ?? '', nameShared,
+    }
+  }
+
   /** One package's declared settings with the values in its own storage
    *  (scope `plugin`, key `settings.<key>`); a key never written reads as its
    *  default. Null when the package declares none or has no active snapshot. */
@@ -14398,8 +14425,14 @@ export class FrontendPluginManager {
 
   /** Write one setting the user changed into the package's own storage and
    *  tell its live views (`ui.pluginStorageChanged`). Refuses a key the
-   *  package does not declare or a value its declaration does not allow. */
-  async writePluginSetting(pluginId: string, key: string, value: unknown): Promise<boolean> {
+   *  package does not declare or a value its declaration does not allow.
+   *  `initiator` is who changed it: the user, or the agent that asked. */
+  async writePluginSetting(
+    pluginId: string,
+    key: string,
+    value: unknown,
+    initiator: AuthenticatedInitiator = HOST_USER_INITIATOR,
+  ): Promise<boolean> {
     const target = this.pluginSettingsTarget(pluginId)
     const setting = target?.settings.find((candidate) => candidate.key === key)
     if (!target || !setting || !this.publicStorageHandler || !pluginSettingAccepts(setting, value)) return false
@@ -14410,7 +14443,7 @@ export class FrontendPluginManager {
       args: { scope: 'plugin', key: storageKey, value },
       partition,
       snapshot: target.snapshot,
-      initiator: HOST_USER_INITIATOR,
+      initiator,
     })
     const payload = { scope: 'plugin' as const, key: storageKey, value: value as JsonValue, deleted: false }
     for (const receiver of this.running.values()) {
@@ -14426,6 +14459,32 @@ export class FrontendPluginManager {
       }
     }
     return true
+  }
+
+  /** Tell the live views of one plugin version bound to `workspaceId` that
+   *  the Host wrote a key of their workspace storage themselves
+   *  (`ui.pluginStorageChanged`), as writePluginSetting does for settings. */
+  notifyWorkspaceStorageChanged(
+    pluginId: string,
+    packageVersion: string,
+    workspaceId: string,
+    key: string,
+    value: JsonValue,
+  ): void {
+    const payload = { scope: 'workspace' as const, key, value, deleted: false }
+    for (const receiver of this.running.values()) {
+      const context = receiver.capabilityContext
+      const binding = context?.runtimeBinding
+      if (
+        !context || !binding || binding.pluginId !== pluginId ||
+        binding.packageVersion !== packageVersion ||
+        context.storageSnapshotTier !== 'active' ||
+        binding.workspaceId !== workspaceId
+      ) continue
+      if (this.isPublicEventAllowedForInstance(receiver, 'ui.pluginStorageChanged', payload, binding)) {
+        this.emitToInstance(receiver.instanceId, 'ui.pluginStorageChanged', payload)
+      }
+    }
   }
 
   private pluginSettingsTarget(pluginId: string): {

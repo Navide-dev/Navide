@@ -270,12 +270,18 @@ async def test_plan_update_stage_updates_island_and_pill(workspace: Path) -> Non
 
 
 async def test_plan_update_stage_approved_sets_approved_at(workspace: Path) -> None:
-    result = await _call(
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    asked = await _call(
         "plan_update_stage",
         {"workspace_path": str(workspace), "rel_path": "beta.html", "stage": "approved"},
     )
-    assert not result.isError
-    data = result.structuredContent
+    # 0.2.58: approving is the user's call (change_gate); here the user says yes.
+    assert not asked.isError and asked.structuredContent["status"] == "pending_confirmation"
+    decided = await change_gate.decide(asked.structuredContent["request_id"], True)
+    change_gate._reset_for_test()
+    data = decided["results"][0]["after"]
     assert data["stage"] == "approved"
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", data["approvedAt"])
     meta = parse_plan_meta((_plans_dir(workspace) / "beta.html").read_text(encoding="utf-8"))

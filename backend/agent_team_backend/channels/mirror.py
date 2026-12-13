@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import logging
 import re
 import time
@@ -530,6 +531,8 @@ class _Item:
     # Set when a caller awaits the send (it needs the message ids, or the error):
     # such an item is sent on its own, never merged with its neighbours.
     future: "asyncio.Future[list[str]] | None" = None
+    # Sent as it is, no markup (where the adapter can).
+    plain: bool = False
 
 
 class Outbox:
@@ -572,11 +575,11 @@ class Outbox:
         self._kick()
 
     async def submit(self, text: str, owner: str = "", buttons: list[tuple[str, str]] | None = None,
-                     reply_to: str = "") -> list[str]:
+                     reply_to: str = "", plain: bool = False) -> list[str]:
         """Queue behind everything already waiting for this chat and wait for the send:
         the message ids on success, the adapter's exception on failure."""
         future: asyncio.Future[list[str]] = asyncio.get_running_loop().create_future()
-        self._items.append(_Item(text, owner, buttons, reply_to, future))
+        self._items.append(_Item(text, owner, buttons, reply_to, future, plain))
         self._kick()
         return await future
 
@@ -607,7 +610,9 @@ class Outbox:
                 text += "\n\n" + self._items.popleft().text
                 self.merged += 1
             try:
-                if first.reply_to:
+                if first.plain:
+                    ids = await self._send(text, first.buttons, plain=True)
+                elif first.reply_to:
                     ids = await self._send(text, first.buttons, reply_to=first.reply_to)
                 else:
                     ids = await self._send(text, first.buttons)
@@ -722,10 +727,13 @@ class Mirror:
         if box is None:
             key = loc.key()
 
-            async def send(text: str, buttons: list[tuple[str, str]] | None, reply_to: str = "") -> list[str]:
+            async def send(text: str, buttons: list[tuple[str, str]] | None, reply_to: str = "",
+                           plain: bool = False) -> list[str]:
                 live = self.m._adapters.get((loc.platform, loc.account))
                 if live is None:
                     raise RuntimeError(f"{loc.platform} is not connected")
+                if plain and "plain" in inspect.signature(live.send_text).parameters:
+                    return await live.send_text(loc, text, buttons=buttons or None, plain=True)
                 if reply_to and getattr(live.capabilities, "reply_to", False):
                     return await live.send_text(loc, text, buttons=buttons or None, reply_to=reply_to)
                 return await live.send_text(loc, text, buttons=buttons or None)
@@ -748,14 +756,15 @@ class Mirror:
         box.post("", owner, chunks=chunk_for(loc.platform, redact.redact_text(text)))
 
     async def send(self, loc: Location, text: str, *, owner: str = "",
-                   buttons: list[tuple[str, str]] | None = None, reply_to: str = "") -> list[str]:
+                   buttons: list[tuple[str, str]] | None = None, reply_to: str = "",
+                   plain: bool = False) -> list[str]:
         """Like ``post`` but awaited, for callers that need the message ids or the error.
         Goes through the same per-location queue, so it stays in order with mirrored messages.
         ``reply_to`` quotes that message where the platform can; elsewhere it is ignored."""
         box = self._outbox(loc)
         if box is None:
             raise RuntimeError(f"{loc.platform} is not connected")
-        return await box.submit(redact.redact_text(self.m._for_chat(loc, text)), owner, buttons, reply_to)
+        return await box.submit(redact.redact_text(self.m._for_chat(loc, text)), owner, buttons, reply_to, plain)
 
     def label(self, route: Route, text: str) -> str:
         return f"{child_tag(route.child)} {text}" if route.child else text

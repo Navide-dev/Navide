@@ -36,6 +36,8 @@ export interface LocalPackageReport {
   risk: DisclosureRiskLevel | null
   /** The shared static scan, or null when no scanner is available. */
   scan: ScanReport | null
+  /** The manifest's own name (a v2 manifest's `name`), for an approval card. */
+  name?: string
 }
 
 export interface LocalPackageToolDeps {
@@ -90,6 +92,8 @@ async function report(
       valid: true,
       id: pkg.id,
       version: pkg.version,
+      ...(typeof (pkg.manifest as { name?: unknown }).name === 'string'
+        ? { name: (pkg.manifest as { name: string }).name } : {}),
       target: target ?? pkg.localTarget ?? null,
       signature: pkg.localSignature?.state ?? 'none',
       disclosure,

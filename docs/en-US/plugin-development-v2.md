@@ -1799,9 +1799,10 @@ qualification lapses. Versions a member published before it was removed (or
 lost its qualification) stay in the namespace, and the owner decides whether
 to yank them. The namespace still has one signing key, the owner's:
 a publisher signs with it (one key per member is not in 0.2.40). In Navide the
-owner manages members in Settings → Navide Marketplace → Developer; that is the
-only place, by the user's own action. An agent reads the members through
-`marketplace_developer_status` and cannot change them. Finer roles (maintainer,
+owner manages members in Settings → Navide Marketplace → Developer. An agent
+reads the members through `marketplace_developer_status`, and adds or removes
+one with `marketplace_developer_member_add` / `_remove` only with the user's
+instruction or their yes on the confirmation card. Finer roles (maintainer,
 contributor) are not in 0.2.40.
 
 Views activate when the Host opens their contribution. There is no top-level

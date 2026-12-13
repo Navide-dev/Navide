@@ -183,6 +183,12 @@ describe('answerMarketplaceQuery: installed', () => {
     })
   })
 
+  it("carries each package's own name, for the backend's approval cards", async () => {
+    const src = sources({ installed: vi.fn(() => [{ id: 'acme.notes', name: 'Notes', packageVersion: '1.0.0' }]) })
+    const answer = await answerMarketplaceQuery({ kind: 'installed' }, src)
+    expect(answer.ok && answer.result.kind === 'installed' && answer.result.items[0]).toMatchObject({ id: 'acme.notes', name: 'Notes' })
+  })
+
   it('refuses an installed query with fields', async () => {
     expect(await answerMarketplaceQuery({ kind: 'installed', id: 'x' }, sources())).toEqual(
       expect.objectContaining({ ok: false, error_code: 'BAD_REQUEST' }),

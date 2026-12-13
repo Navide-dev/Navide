@@ -46,6 +46,10 @@ FORM_TOOLS = [
     "marketplace_publish_status",
     "marketplace_publish_yank_open",
     "marketplace_publish_yank_fill",
+    "marketplace_developer_sign_in",
+    "marketplace_developer_key_register",
+    "marketplace_developer_member_add",
+    "marketplace_developer_member_remove",
 ]
 #: Core tools registered after those: plan mcp-navide-0-2-27 W5's Testplace invitations (testplace_tools.py).
 TESTPLACE_TOOLS = ["marketplace_testplace_invite_open", "marketplace_testplace_invite_fill"]
@@ -80,6 +84,8 @@ CHANNEL_TOOLS = [
     "channels_managed_bot_create",
     "channels_pairing_approve_request",
     "channels_bot_remove_request",
+    "channels_allowed",
+    "channels_allow_remove",
     "channels_request_status",
 ]
 #: Core tools registered after those: 0.2.40's pane rename
@@ -106,7 +112,13 @@ REBUILD_TOOLS = ["cli_rebuild_pane"]
 RESCUE_TOOLS = ["cli_rescue_scan", "cli_rescue_pane"]
 #: Registered after it: 0.2.55's cli_set_cli (mcp_server/pane_cli_tool.py).
 SET_CLI_TOOLS = ["cli_set_cli"]
+#: Registered last: 0.2.58's changes the window already offers, through the
+#: change gate (mcp_server/ui_parity_tools.py).
+UI_PARITY_TOOLS = ["share_extend", "share_revoke_all", "cli_account_rename", "cli_account_reorder",
+                   "workspace_set_display_name", "cli_reorder_pane", "plugins_settings_set"]
 SETTINGS_TOOLS = ["settings_list", "settings_get", "settings_set", "settings_reset", "settings_request_status"]
+#: Registered after them: 0.2.58's change_request_status (mcp_server/change_tools.py).
+CHANGE_GATE_TOOLS = ["change_request_status"]
 #: Tools the built-in Navide plugins install at startup (navide.plans, navide.skills,
 #: navide.shipped-log).
 PLUGIN_PREFIXES = ("plan_", "skills_", "ship_log_")
@@ -127,7 +139,7 @@ def test_the_existing_tools_are_exactly_mains_and_the_share_tools_come_after() -
     # onto the same server; those are left out by their known prefixes, and
     # anything else that is not main's must make this fail.
     tools = [t for t in _tools() if t["name"] in core or not t["name"].startswith(PLUGIN_PREFIXES)]
-    added = SHARE_TOOLS + MARKETPLACE_TOOLS + MARKETPLACE_REQUEST_TOOLS + ACCOUNT_TOOLS + FORM_TOOLS + TESTPLACE_TOOLS + LOCAL_PACKAGE_TOOLS + WINDOW_TOOLS + EVOLVE_RETRO_TOOLS + CHANNEL_TOOLS + RENAME_TOOLS + DEVELOPER_BACKEND_TOOLS + SET_MODEL_TOOLS + COMMANDER_TOOLS + GROUP_CHAT_TOOLS + ARENA_TOOLS + SETTINGS_TOOLS + REBUILD_TOOLS + RESCUE_TOOLS + SET_CLI_TOOLS
+    added = SHARE_TOOLS + MARKETPLACE_TOOLS + MARKETPLACE_REQUEST_TOOLS + ACCOUNT_TOOLS + FORM_TOOLS + TESTPLACE_TOOLS + LOCAL_PACKAGE_TOOLS + WINDOW_TOOLS + EVOLVE_RETRO_TOOLS + CHANNEL_TOOLS + RENAME_TOOLS + DEVELOPER_BACKEND_TOOLS + SET_MODEL_TOOLS + COMMANDER_TOOLS + GROUP_CHAT_TOOLS + ARENA_TOOLS + SETTINGS_TOOLS + REBUILD_TOOLS + RESCUE_TOOLS + SET_CLI_TOOLS + CHANGE_GATE_TOOLS + UI_PARITY_TOOLS
     existing = [t for t in tools if t["name"] not in added]
     assert json.loads(json.dumps(existing, sort_keys=True)) == baseline
     assert [t["name"] for t in tools[-len(added):]] == added

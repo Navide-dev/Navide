@@ -15143,14 +15143,14 @@ registerCommand('ui.pane.autoReclaim', async (args) => {
 // not undo a group move that already landed, and the answer says which half
 // was applied. Same write paths as dragging a pane in the sidebar.
 registerCommand('ui.pane.place', async (args) => {
-  const a = (args as { paneId?: string; runGroupId?: string; spawnedBy?: string } | undefined) ?? {}
+  const a = (args as { paneId?: string; runGroupId?: string; spawnedBy?: string; before?: string } | undefined) ?? {}
   if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.place', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw unknownPaneIdError('ui.pane.place', a.paneId)
-  if (a.runGroupId === undefined && a.spawnedBy === undefined) {
-    throw new Error('ui.pane.place: pass runGroupId and/or spawnedBy — nothing to change')
+  if (a.runGroupId === undefined && a.spawnedBy === undefined && a.before === undefined) {
+    throw new Error('ui.pane.place: pass runGroupId, spawnedBy and/or before — nothing to change')
   }
-  const applied: { runGroupId?: string; spawnedBy?: string } = {}
+  const applied: { runGroupId?: string; spawnedBy?: string; before?: string } = {}
   if (a.runGroupId !== undefined) {
     const targetGroupId = a.runGroupId
     // Against the PANE's workspace, not the viewed one: a pane held in a
@@ -15176,6 +15176,18 @@ registerCommand('ui.pane.place', async (args) => {
   if (a.spawnedBy !== undefined) {
     await reparentPane(a.paneId, a.spawnedBy)
     applied.spawnedBy = a.spawnedBy
+  }
+  // The drag reorder's slot rule (reorderPane) for this one pane only — an
+  // MCP caller named one pane, so the sidebar multi-selection does not travel.
+  if (a.before !== undefined) {
+    if (!reorderScopeAllows([a.paneId], a.before, panes.value)) {
+      throw new Error(`ui.pane.place: "${a.before}" is not a pane in the same workspace and tab`)
+    }
+    if (reorderBatchByIds(panes.value, [a.paneId], a.before)) {
+      syncViews()
+      await persistPaneOrder(pane.workspacePath)
+    }
+    applied.before = a.before
   }
   return {
     paneId: a.paneId,
@@ -22187,6 +22199,8 @@ backend.on('agent_msg.deliver', (raw) => {
     origin?: string
     // false only for a terminal prefill (cli_send submit: false).
     submit?: boolean
+    // A user-command receipt the backend issued to the target for this message.
+    receipt?: string
   }
   if (!ev?.msg_key || !ev.target_pane_id || !ev.content) return
   if (ev.from_pane_id) {
@@ -22244,6 +22258,7 @@ backend.on('agent_msg.deliver', (raw) => {
     // An MCP caller with no pane: a MSG reply to it would bounce (hasReplyRoute).
     noReplyRoute: !hasReplyRoute(ev),
     ...(ev.submit === false ? { prefill: true } : {}),
+    ...(ev.receipt ? { receipt: ev.receipt } : {}),
   })
   if (!accepted) return
   // Say where the instruction came from — another machine, a chat channel or

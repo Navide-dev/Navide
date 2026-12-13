@@ -37,6 +37,8 @@ DECIDED_KINDS = ("bot-add", "pairing-approve", "bot-remove", "bind")
 FOLLOWED_KINDS = ("managed-create", "link")
 TTL_S = 15 * 60
 CHANGED_EVENT = "channels.agent_request.changed"
+#: The name gate_bridge links this registry's requests under.
+AREA = "channels"
 #: Statuses past which a request does not move again.
 FINAL = ("completed", "failed", "rejected", "expired")
 
@@ -139,10 +141,12 @@ def public(record: dict[str, Any]) -> dict[str, Any]:
 async def announce(record: dict[str, Any] | None) -> None:
     if record is None:
         return
-    from .. import app
+    from .. import app, gate_bridge
     from ..ipc import make_event
 
     await app.broadcast_main_windows(make_event(CHANGED_EVENT, public(record)))
+    if record["status"] in FINAL:
+        await gate_bridge.settled(AREA, record["id"], record["status"], record.get("error"))
 
 
 async def decide(manager: Any, request_id: str, approve: bool) -> dict[str, Any]:
@@ -210,6 +214,15 @@ async def _apply(manager: Any, record: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "sender_id": approved.get("sender_id"),
                 "bind_error": str(bound.get("error") or "the chat could not be bound")}
     return {"ok": True, "sender_id": approved.get("sender_id"), "binding": bound.get("binding")}
+
+
+async def carry_out(manager: Any, kind: str, target: dict[str, Any]) -> dict[str, Any]:
+    """Run what a request of ``kind`` asks, with no request filed: the user's
+    own instruction asked for it (gate_bridge)."""
+    try:
+        return await _apply(manager, {"kind": kind, "target": target})
+    except ValueError as err:
+        return {"ok": False, "error": str(err)}
 
 
 def _result_of(outcome: dict[str, Any]) -> dict[str, Any]:

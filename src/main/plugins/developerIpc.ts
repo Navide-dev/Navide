@@ -73,6 +73,48 @@ function errorCodeFor(res: DeveloperCallResult & { ok: false }): string {
   return 'REGISTRY_UNAVAILABLE'
 }
 
+/** A refusal any Registry call can give: too many tries, or a request it
+ *  refused with its own short reason. null for any other answer. */
+function registryReason(status: number, message: string | undefined): string | null {
+  if (status === 429) return 'Too many tries. Try again in a bit.'
+  if (status !== 400) return null
+  const why = (message ?? '').trim().slice(0, 200)
+  return why ? `the Navide Marketplace refused this request: ${why}` : 'the Navide Marketplace refused this request'
+}
+
+/** Why the Registry did not take a version, in words for the user (never its code). */
+function publishRefusal(res: DeveloperCallResult & { ok: false }): string {
+  const shared = registryReason(res.status, res.message)
+  if (shared) return shared
+  if (res.status === 401) return 'the user has not turned on publishing rights in Navide yet'
+  if (res.status === 403) return 'the Navide Marketplace did not let this account publish that plugin'
+  if (res.status === 409) return 'that version is already published; raise the version and package it again'
+  return 'the Navide Marketplace could not be reached; try again later'
+}
+
+/** Why the Registry did not yank a version, in words for the user (never its code). */
+function yankRefusal(res: DeveloperCallResult & { ok: false }): string {
+  const shared = registryReason(res.status, res.message)
+  if (shared) return shared
+  if (res.status === 401) return 'the user has not turned on publishing rights in Navide yet'
+  if (res.status === 403) return 'the Navide Marketplace did not let this account yank that plugin'
+  if (res.status === 404) return 'the Navide Marketplace does not list that plugin version'
+  if (res.status === 409) return 'that version is already yanked'
+  return 'the Navide Marketplace could not be reached; try again later'
+}
+
+/** Why the Registry did not change a member, in words for the user (never its code). */
+function memberRefusal(res: DeveloperCallResult & { ok: false }, adding: boolean): string {
+  const shared = registryReason(res.status, res.message)
+  if (shared) return shared
+  if (res.status === 401) return 'the user has not turned on publishing rights in Navide yet'
+  if (res.status === 403) return `the Navide Marketplace did not let this account ${adding ? 'add' : 'remove'} members`
+  if (res.code === 'QUALIFICATION_REQUIRED') return 'that Navide Cloud account is not an approved developer yet'
+  if (res.status === 404) return 'that Navide Cloud account is not a member of this publisher'
+  if (res.status === 409) return 'the Navide Marketplace did not accept that Navide Cloud account'
+  return 'the Navide Marketplace could not be reached; try again later'
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}
 }
@@ -152,13 +194,51 @@ export type PublishFromPath = (path: string, target: string) => Promise<
   { staged: StagedPackage; result: DeveloperCallResult & { digest?: string } }
 >
 
+/** An agent's publish from a confirmation card: read the package for the
+ *  card, then publish it only if it is still the package the card showed. */
+export interface PublishForAgent {
+  inspect(path: string): StagedPackage
+  /** null when the package is no longer the one the card showed. */
+  publishChecked(path: string, target: string, digest: string): Promise<Awaited<ReturnType<PublishFromPath>> | null>
+}
+
 export function createDeveloperQueryHandler(
   account: DeveloperAccount,
   publishFromPath?: PublishFromPath,
   registryUrl?: () => string,
+  publishForAgent?: PublishForAgent,
 ): (query: unknown) => Promise<DeveloperQueryAnswer> {
   return async (raw) => {
     const query = asRecord(raw) as Partial<MarketplaceDeveloperQuery> & Record<string, unknown>
+    if (query.kind === 'publish-inspect' || query.kind === 'publish-checked') {
+      if (!publishForAgent) return { ok: false, error: 'publishing is not available', error_code: 'UNAVAILABLE' }
+      const path = typeof query.path === 'string' ? query.path : ''
+      const target = typeof query.target === 'string' ? query.target : ''
+      if (target && !TARGET.test(target)) {
+        return { ok: false, error: 'target must be a platform target such as darwin-arm64', error_code: 'BAD_REQUEST' }
+      }
+      try {
+        if (query.kind === 'publish-inspect') {
+          const staged = publishForAgent.inspect(path)
+          return {
+            ok: true,
+            result: {
+              kind: 'publish-inspect', id: staged.id, version: staged.version, digest: staged.digest,
+              target: target || staged.defaultTarget, disclosure: staged.disclosure,
+            },
+          }
+        }
+        const digest = typeof query.digest === 'string' ? query.digest : ''
+        const checked = await publishForAgent.publishChecked(path, target, digest)
+        if (!checked) return { ok: true, result: { kind: 'publish-checked', published: false, changed: true } }
+        const { staged, result } = checked
+        if (!result.ok) return { ok: false, error: publishRefusal(result), error_code: errorCodeFor(result) }
+        return { ok: true, result: { kind: 'publish-checked', published: true, id: staged.id, version: staged.version } }
+      } catch (error) {
+        const text = redactDeveloperSecrets(error instanceof Error ? error.message : String(error))
+        return { ok: false, error: text, error_code: 'BAD_REQUEST' }
+      }
+    }
     if (query.kind === 'publish-direct') {
       // Only the Host decides whether the Registry is this computer's; the agent cannot say so.
       const url = registryUrl?.() ?? ''
@@ -186,6 +266,69 @@ export function createDeveloperQueryHandler(
           },
         }
       }
+    }
+    if (query.kind === 'developer-sign-in') {
+      const scope = query.scope === 'publish' ? 'publish' : query.scope === 'account' ? 'account' : null
+      if (!scope) return { ok: false, error: 'scope must be account or publish', error_code: 'BAD_REQUEST' }
+      const namespace = typeof query.namespace === 'string' ? query.namespace : ''
+      if (scope === 'publish' && !NAME_PART.test(namespace)) {
+        return { ok: false, error: 'name the namespace to publish under', error_code: 'BAD_REQUEST' }
+      }
+      // Only through Navide Cloud: a browser sign-in needs the user at this computer.
+      if (!(await account.cloudAccount())) {
+        return {
+          ok: false,
+          error: 'the user must first sign in to Navide Cloud in Navide on this computer; after that this can be finished from a chat',
+          error_code: 'NOT_SIGNED_IN',
+        }
+      }
+      // Started, not awaited (the user already said yes on the card); the
+      // status tool shows the outcome.
+      void account.signIn(scope, { namespace: scope === 'publish' ? namespace : undefined }).catch(() => undefined)
+      return { ok: true, result: { kind: 'developer-sign-in', started: true } }
+    }
+    if (query.kind === 'developer-key-register') {
+      try {
+        const state = await account.registerKey({ replace: query.replace === true })
+        // Never the fingerprint or the key: only whether it is registered.
+        return {
+          ok: true,
+          result: { kind: 'developer-key-register', registered: state.keyRegistered,
+            key_exists: !state.keyRegistered && state.keyConflictFingerprint !== null },
+        }
+      } catch (error) {
+        const text = error instanceof Error ? error.message : String(error)
+        const status = Number(/\((\d{3})\b/.exec(text)?.[1] ?? 0)
+        // The Registry's words about a key can carry its fingerprint: never repeated.
+        if (status === 400) {
+          return { ok: false, error: 'The Navide Marketplace did not accept this key.', error_code: 'REGISTRY_UNAVAILABLE' }
+        }
+        const shared = registryReason(status, '')
+        if (shared) return { ok: false, error: shared, error_code: 'REGISTRY_UNAVAILABLE' }
+        return /\(401\b/.test(text)
+          ? { ok: false, error: 'the user has not turned on publishing rights in Navide yet', error_code: 'NOT_SIGNED_IN' }
+          : { ok: false, error: 'the Navide Marketplace did not register the key; try again later', error_code: 'REGISTRY_UNAVAILABLE' }
+      }
+    }
+    if (query.kind === 'publish-yank') {
+      const { namespace, name, version } = query
+      if (typeof namespace !== 'string' || !NAME_PART.test(namespace) || typeof name !== 'string' ||
+        !NAME_PART.test(name) || typeof version !== 'string' || !SEMVER.test(version)) {
+        return { ok: false, error: 'a yank needs a Navide plugin id and a version', error_code: 'BAD_REQUEST' }
+      }
+      const res = callResult(await account.yank(namespace, name, version), (s) => s === 200)
+      if (!res.ok) return { ok: false, error: yankRefusal(res), error_code: errorCodeFor(res) }
+      return { ok: true, result: { kind: 'publish-yank', yanked: true } }
+    }
+    if (query.kind === 'developer-member-add' || query.kind === 'developer-member-remove') {
+      const adding = query.kind === 'developer-member-add'
+      const id = typeof query.member_id === 'string' ? query.member_id.trim() : ''
+      if (!MEMBER_ID.test(id)) return { ok: false, error: 'give a Navide Cloud account id', error_code: 'BAD_REQUEST' }
+      const res = adding
+        ? callResult(await account.addMember(id), (s) => s === 201)
+        : callResult(await account.removeMember(id), (s) => s === 200)
+      if (!res.ok) return { ok: false, error: memberRefusal(res, adding), error_code: errorCodeFor(res) }
+      return { ok: true, result: { kind: query.kind, members: membersView(res.body) } }
     }
     if (query.kind === 'developer-status') {
       // 0.2.51: the developer account follows Navide Cloud, so bring it up to
@@ -225,7 +368,8 @@ export function createDeveloperQueryHandler(
           publish_auto_renew: state.publishAutoRenew,
           namespace: state.namespace,
           key_registered: state.keyRegistered,
-          key_conflict_fingerprint: state.keyConflictFingerprint,
+          // Whether another key is registered; never its fingerprint.
+          key_conflict: state.keyConflictFingerprint !== null,
           application: applicationView(res.body),
           members: membersRes?.ok ? membersView(membersRes.body) : null,
         },
@@ -248,6 +392,7 @@ export function createDeveloperQueryHandler(
 export function registerDeveloperIpc(deps: DeveloperIpcDeps): {
   stages: PackageStagingStore<StagedPackage>
   publishFromPath: PublishFromPath
+  publishForAgent: PublishForAgent
 } {
   const { account } = deps
   const stages = new PackageStagingStore<StagedPackage>(deps.stagingRoot, STAGE_TTL_MS, 'PUBLISH_STAGE_EXPIRED')
@@ -295,8 +440,10 @@ export function registerDeveloperIpc(deps: DeveloperIpcDeps): {
     const res = callResult(await account.members(), (s) => s === 200)
     return res.ok ? { ...res, body: membersView(res.body) } : res
   })
-  // Adding or removing a member is the user's own action in the main window
-  // (authorize above); no agent tool reaches these.
+  // Adding or removing a member here is the user's own action in the main
+  // window. An agent reaches the same Registry calls only through the change
+  // gate (developer-member-add/-remove above): the user's instruction or their
+  // yes on its card.
   const memberId = (raw: unknown): string => {
     const id = asRecord(raw).memberId
     if (typeof id !== 'string' || !MEMBER_ID.test(id.trim())) throw new Error('give a Navide Cloud account id')
@@ -372,5 +519,20 @@ export function registerDeveloperIpc(deps: DeveloperIpcDeps): {
     const staged = stagePath(path)
     return { staged: view(staged), result: await publishStaged(staged.stageId, target) }
   }
-  return { stages, publishFromPath }
+  const publishForAgent: PublishForAgent = {
+    inspect(path) {
+      const staged = stagePath(path)
+      stages.discard(staged.stageId)
+      return view(staged)
+    },
+    async publishChecked(path, target, digest) {
+      const staged = stagePath(path)
+      if (staged.digest !== digest) {
+        stages.discard(staged.stageId)
+        return null
+      }
+      return { staged: view(staged), result: await publishStaged(staged.stageId, target) }
+    },
+  }
+  return { stages, publishFromPath, publishForAgent }
 }

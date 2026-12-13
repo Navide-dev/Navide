@@ -78,7 +78,7 @@ async def test_a_stalled_run_is_told_to_the_main_bots_chats(monkeypatch):
             sent.append(message)
 
     class Manager:
-        async def notify_owner(self, key, **fields):
+        async def notify_main_bot(self, key, **fields):
             told.append((key, fields))
 
     monkeypatch.setattr(channels, "get_manager", lambda: Manager())

@@ -24,6 +24,8 @@ import { usePluginInventory } from '../composables/usePluginInventory'
 import { askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow } from '../composables/usePluginInstallFlow'
 import {
   applyApprovedRequest,
+  autoFailureReason,
+  autoNoticeKind,
   isAppliableKind,
   type FinishStatus,
   type PluginRequestApplyDeps,
@@ -193,7 +195,7 @@ function installSettled(): Promise<void> {
   })
 }
 
-function applyDeps(): PluginRequestApplyDeps {
+function applyDeps(forRecord?: PluginAgentRequest): PluginRequestApplyDeps {
   const plugins = () => {
     const api = window.agentTeam?.plugins
     if (!api) throw new Error(t('plugin-request.unavailable'))
@@ -208,7 +210,7 @@ function applyDeps(): PluginRequestApplyDeps {
     // W1 (S2): the copy the Host staged when the agent asked, through the same
     // consent dialog as the user's own "Install from file".
     async installStaged(stagingId: string, digest: string | null): Promise<void> {
-      const requester = current.value?.requester
+      const requester = (forRecord ?? current.value)?.requester
       await flow.prepareAgentFile(stagingId, digest, requesterText.value, requester ? {
         callerKind: requester.callerKind ?? 'unknown',
         ...(requester.paneName ? { paneName: requester.paneName } : {}),
@@ -249,6 +251,12 @@ function applyDeps(): PluginRequestApplyDeps {
       const answer = await askUninstall(t, notify, pluginId)
       if (!answer) return  // cancelled: nothing removed, the request finishes not-applied
       await removeWithAnswer(plugins(), pluginId, answer)
+      await inventory.refresh()
+    },
+    // An `auto` request: the user already said whether the data goes; its
+    // secrets stay (deleting those is only ever the user's own choice).
+    async removeAnswered(pluginId: string, deleteData: boolean): Promise<void> {
+      await removeWithAnswer(plugins(), pluginId, { nativeBackendData: deleteData ? 'delete' : 'keep', secrets: 'keep' })
       await inventory.refresh()
     },
     // Used for a plugin-enable request (the user's own Disabled switch).
@@ -326,6 +334,43 @@ async function decide(approve: boolean): Promise<void> {
   }
 }
 
+/** Carry out the approved `auto` requests (the user's own instruction to an
+ *  agent, or approved in a chat) no other main window is carrying out: the
+ *  same flows as approving here, without asking again whether to; the Host's
+ *  own install dialog still shows. One at a time. */
+let autoRunning = false
+let autoAgain = false
+async function runAuto(): Promise<void> {
+  if (autoRunning) {
+    autoAgain = true
+    return
+  }
+  autoRunning = true
+  try {
+    do {
+      autoAgain = false
+      for (const record of await requests.claimAuto()) {
+        drop(record.approval_id)
+        // The display name (the backend cleaned it), never the id.
+        const plugin = record.target.displayName || record.target.name
+        const kind = autoNoticeKind(record.kind)
+        const failed = (error: string) => notify.toast(t(`plugin-request.auto.failed.${kind}`, {
+          plugin, reason: t(`plugin-request.auto.reason.${autoFailureReason(error)}`),
+        }), { type: 'error' })
+        try {
+          const result = await applyApprovedRequest(record, applyDeps(record as unknown as PluginAgentRequest))
+          if (result.status === 'completed') notify.toast(t(`plugin-request.auto.done.${kind}`, { plugin }), { type: 'success' })
+          else failed(result.error)
+        } catch (err) {
+          failed(ipcErrorMessage(err))
+        }
+      }
+    } while (autoAgain)
+  } finally {
+    autoRunning = false
+  }
+}
+
 const offs: (() => void)[] = []
 let clock: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
@@ -341,17 +386,23 @@ onMounted(() => {
     }
     // The request this window is carrying out stays until its own result shows,
     // and a shown failed result stays until dismissed; any other request goes.
+    if (status === 'applying' && approvalId !== busyId.value) void runAuto()
     if (approvalId === busyId.value) return
     if (outcome.value !== null && approvalId === current.value?.approval_id) return
     drop(approvalId)
   }))
   void refresh()
+  void runAuto()
 })
 onBeforeUnmount(() => {
   offs.forEach((off) => off())
   clearInterval(clock)
 })
-watch(() => props.backend.status.value, (status) => { if (status === 'connected') void refresh() })
+watch(() => props.backend.status.value, (status) => {
+  if (status !== 'connected') return
+  void refresh()
+  void runAuto()
+})
 </script>
 
 <template>

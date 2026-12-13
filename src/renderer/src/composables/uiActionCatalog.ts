@@ -50,7 +50,7 @@ export const UI_ACTION_SPECS: Readonly<Record<string, UiActionSpec>> = {
   'ui.pane.listModels': { args: '{paneId}', summary: "List the models an idle claude pane's /model picker offers (opens the picker, then closes it)" },
   'ui.pane.moveToWindow': { args: '{paneId, to}', summary: 'Move a pane to another window', dedicatedTool: 'window_move_pane' },
   'ui.pane.open': { args: '{paneId}', summary: 'Open a restore placeholder and wait for it' },
-  'ui.pane.place': { args: '{paneId, runGroupId?, spawnedBy?}', summary: 'Move a pane to a tab group or under another pane' },
+  'ui.pane.place': { args: '{paneId, runGroupId?, spawnedBy?, before?}', summary: 'Move a pane to a tab group, under another pane, or to another pane\'s place in the order' },
   'ui.pane.rebuild': { args: '{paneId | paneIds, filter?: {status, workspacePath?}, force?}', summary: 'Rebuild panes around a resumed CLI, without taking focus', dedicatedTool: 'cli_rebuild_pane' },
   'ui.pane.reclaim': { args: '{paneId} (one id or an array)', summary: "Free finished panes' resources, keeping each as a resumable card", humanOnly: 'force is true' },
   'ui.pane.reconnectMcp': { args: '{paneId}', summary: "Type /mcp reconnect navide into an idle claude pane whose Navide tools dropped (in place, never a rebuild)" },

@@ -86,6 +86,8 @@ export interface MarketplaceQuerySources {
   detail(namespace: string, name: string): Promise<Record<string, unknown>>
   installed(): Array<{
     id: string
+    /** The manifest's own name (package-chosen text). */
+    name?: string
     packageVersion?: string
     disabled?: boolean
     hasBackend?: boolean
@@ -593,6 +595,7 @@ export async function answerMarketplaceQuery(
       agentTools: [],
       ...(summary.source ? { source: summary.source } : {}),
       ...(summary.signatureRevoked ? { signatureRevoked: true } : {}),
+      ...(summary.name ? { name: summary.name } : {}),
     }))
     return { ok: true, result: { kind: 'installed', items } }
   }

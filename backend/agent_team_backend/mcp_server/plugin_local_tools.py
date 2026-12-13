@@ -228,7 +228,7 @@ async def plugins_package(ctx: Context, dir: str, target: str = "", out: str = "
 
 
 @core.server.tool()
-async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "") -> dict[str, Any]:
+async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "", user_instruction: str = "") -> dict[str, Any]:
     """Ask the user to install a Navide plugin from a .vsix file (or, with Developer Mode on, a folder).
 
     Call this when the user wants you to do it; you do not need to call
@@ -245,6 +245,11 @@ async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "") -
     digest, note}, or {ok: false, error_code: PACKAGE_INVALID, errors, ...}
     when a local install would refuse the package. Requests expire after 15
     minutes. Follow it with marketplace_request_status.
+
+    `user_instruction`: the receipt of the user's own instruction to install
+    this file (see change_request_status). A valid one counts as the user's
+    approval of this request: {ok, status: "executed", results, approval_id,
+    note}; Navide still shows its install dialog for the user to confirm.
     """
     from agent_team_backend import app, skills_approvals
     from agent_team_backend.ipc import make_event
@@ -289,10 +294,32 @@ async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "") -
     }
     card = {"manifest": raw["disclosure"], "scan": raw.get("scan"), "registry": None} \
         if isinstance(raw.get("disclosure"), dict) else None
-    try:
-        record = skills_approvals.registry.request_plugin(
+    def file_record() -> dict[str, Any]:
+        return skills_approvals.registry.request_plugin(
             kind="plugin-install-file", requester=requester, reason=reason, target=target, card=card, diff=None,
         )
+
+    # A local file's id is the manifest's own claim: never borrow the name the
+    # Registry lists for it. The card shows the manifest's own name, beside the
+    # file's path and the note that the Marketplace did not review it.
+    own = {"name": raw["name"]} if isinstance(raw.get("name"), str) else {}
+    label, qualifier = (await core._plugin_shown(caller, plugin_id, version, listing=own)  # noqa: SLF001
+                        if user_instruction else ("", ""))
+    if label:
+        target["displayName"] = core._label_name(label, version)  # noqa: SLF001
+    routed, executed = await core._plugin_gate(  # noqa: SLF001
+        caller, "plugin-install-file", plugin_id, label, user_instruction, file_record,
+        core._plugin_gate_detail(card, target["path"]), qualifier=qualifier,  # noqa: SLF001
+    )
+    if executed is not None:
+        core._audit_agent_action(  # noqa: SLF001
+            caller, requester, plugin_id=plugin_id, plugin_version=version, action="request-install-file",
+            outcome="allowed" if executed.get("ok") else "denied", approval_id=str(executed.get("approval_id") or ""),
+        )
+        return {**executed, "id": shown["id"], "version": shown["version"], "digest": shown["digest"],
+                "reviewedByNavide": False}
+    try:
+        record = await core._filed(routed, file_record)  # noqa: SLF001
     except skills_approvals.SkillApprovalError as err:
         return refuse(err.code, str(err), plugin_id)
     core._audit_agent_action(  # noqa: SLF001

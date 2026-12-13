@@ -28,6 +28,9 @@ export interface PluginRequestRecord {
   approval_id: string
   kind: PluginRequestKind
   status: string
+  /** Approved by the user's own instruction to an agent, or in a chat: a main
+   *  window claims it and carries it out without asking again. */
+  auto?: boolean
   target: {
     id: string
     namespace: string
@@ -37,6 +40,10 @@ export interface PluginRequestRecord {
     /** plugin-install-file: the Host's staged copy and the digest the card shows. */
     stagingId?: string
     digest?: string | null
+    /** plugin-remove: whether the plugin's own data goes too, as the agent asked. */
+    deleteData?: boolean
+    /** The plugin's display name, when the user's own instruction came with the request. */
+    displayName?: string
   }
 }
 
@@ -62,6 +69,8 @@ export interface PluginRequestApplyDeps {
   rollback(pluginId: string): Promise<void>
   /** The Extensions remove flow (it asks whether to keep native backend data). */
   remove(pluginId: string): Promise<void>
+  /** Remove with the data answer already given (an `auto` request): no dialog. */
+  removeAnswered?(pluginId: string, deleteData: boolean): Promise<void>
   /** The Extensions Enable switch (the user's own action: plugins.setDisabled(id, false)). */
   enable(pluginId: string): Promise<void>
   /** Delete the package's own secrets (plugins:clearSecrets); the Host tells the user. */
@@ -125,7 +134,11 @@ export async function applyApprovedRequest(record: PluginRequestRecord, deps: Pl
   const { id, namespace, name, version } = record.target
   let failure: string | null = null
   try {
-    if (record.kind === 'plugin-remove') await deps.remove(id)
+    if (record.kind === 'plugin-remove') {
+      const deleteData = record.target.deleteData
+      if (record.auto && typeof deleteData === 'boolean' && deps.removeAnswered) await deps.removeAnswered(id, deleteData)
+      else await deps.remove(id)
+    }
     else if (record.kind === 'plugin-enable') await deps.enable(id)
     else if (record.kind === 'plugin-clear-secrets') await deps.clearSecrets(id)
     else if (record.kind === 'plugin-rollback') failure = await rollbackToApproved(id, version, deps)
@@ -171,4 +184,35 @@ export async function recoverApplyingRequests(
     settled.push({ approvalId: record.approval_id, ...result })
   }
   return settled
+}
+
+/** Why an `auto` request did not finish, as the notice words it: each error
+ *  this path can finish with maps to a reason the user can read, and any
+ *  other text (a Host or network message) to the generic one, never shown
+ *  as is. Keys are under `plugin-request.auto.reason`. */
+export const AUTO_FAILURE_REASONS = [
+  'cancelled', 'interrupted', 'consent-required', 'version-gone', 'incomplete', 'download-failed', 'unknown',
+] as const
+export type AutoFailureReason = (typeof AUTO_FAILURE_REASONS)[number]
+
+/** Every error text this file finishes a request with, by the reason it reads as. */
+export const AUTO_FAILURE_ERRORS: Readonly<Record<string, AutoFailureReason>> = {
+  'not-applied': 'cancelled',
+  interrupted: 'interrupted',
+  'the request names no staged package': 'incomplete',
+  'the request names no version': 'incomplete',
+}
+
+export function autoFailureReason(error: string): AutoFailureReason {
+  const known = AUTO_FAILURE_ERRORS[error]
+  if (known) return known
+  if (error === ROLLBACK_CONSENT_REQUIRED_TEXT) return 'consent-required'
+  if (error.startsWith('the version kept for rollback is ')) return 'version-gone'
+  if (/download failed|fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT/i.test(error)) return 'download-failed'
+  return 'unknown'
+}
+
+/** The notice key for a request kind (`plugin-install` → `install`). */
+export function autoNoticeKind(kind: PluginRequestKind): string {
+  return kind.replace(/^plugin-/, '')
 }

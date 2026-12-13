@@ -5329,7 +5329,14 @@
             "plan_add_todo": "Ajouter une tâche à un plan existant",
             "plan_set_block": "Ajouter ou remplacer une figure (graphique, flux, chronologie…) par id",
             "plan_remove_block": "Retirer une figure par id",
-            "plan_check_blocks": "Vérifier les données des figures sans écrire"
+            "plan_check_blocks": "Vérifier les données des figures sans écrire",
+            "plan_delete": "Supprimer un plan",
+            "plan_set_archived": "Archiver ou désarchiver un plan",
+            "plan_rename": "Renommer un plan",
+            "plan_edit_note": "Modifier une note de relecture",
+            "plan_delete_note": "Supprimer une note de relecture (quel que soit son auteur)",
+            "plan_edit_todo": "Modifier le texte d’une tâche",
+            "plan_delete_todo": "Supprimer une tâche"
           },
           "note1": "Les plans sont du HTML que l’agent écrit avec ces outils ; vous les lisez et les approuvez dans la vue Plans de Navide. L’agent ne commence à écrire du code qu’une fois la phase passée à « Approuvé ».",
           "h2": "Espace de travail, orchestration des pipelines et paramètres",
@@ -9616,7 +9623,36 @@
     "failed": "Non effectué : {error}",
     "not-appliable": "Cette version de Navide ne peut pas encore traiter ce type de demande ; vous pouvez la refuser.",
     "clear-secrets-note": "Cela supprime les clés d’API et les jetons que le plugin Navide {plugin} conserve chiffrés sur cet appareil. C’est irréversible, et {plugin} les redemandera.",
-    "unavailable": "Les actions sur les plugins Navide ne sont pas disponibles dans cette fenêtre."
+    "unavailable": "Les actions sur les plugins Navide ne sont pas disponibles dans cette fenêtre.",
+    "auto": {
+      "done": {
+        "install": "Plugin Navide « {plugin} » installé",
+        "update": "Plugin Navide « {plugin} » mis à jour",
+        "rollback": "Plugin Navide « {plugin} » remis à la version précédente",
+        "remove": "Plugin Navide « {plugin} » supprimé",
+        "enable": "Plugin Navide « {plugin} » activé",
+        "install-file": "Plugin Navide « {plugin} » installé depuis un fichier local",
+        "clear-secrets": "Clés enregistrées par le plugin Navide « {plugin} » supprimées"
+      },
+      "failed": {
+        "install": "Impossible d’installer le plugin Navide « {plugin} » : {reason}",
+        "update": "Impossible de mettre à jour le plugin Navide « {plugin} » : {reason}",
+        "rollback": "Impossible de remettre le plugin Navide « {plugin} » à la version précédente : {reason}",
+        "remove": "Impossible de supprimer le plugin Navide « {plugin} » : {reason}",
+        "enable": "Impossible d’activer le plugin Navide « {plugin} » : {reason}",
+        "install-file": "Impossible d’installer le plugin Navide « {plugin} » depuis un fichier local : {reason}",
+        "clear-secrets": "Impossible de supprimer les clés enregistrées par le plugin Navide « {plugin} » : {reason}"
+      },
+      "reason": {
+        "cancelled": "vous l’avez annulé dans Navide",
+        "interrupted": "Navide s’est fermé avant la fin",
+        "consent-required": "revenir à cette version demande à nouveau votre accord dans Navide",
+        "version-gone": "la version conservée n’est plus celle que vous avez approuvée",
+        "incomplete": "il manque des informations nécessaires à la demande",
+        "download-failed": "le téléchargement a échoué, réessayez plus tard",
+        "unknown": "un problème est survenu, l’opération n’a pas abouti"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "Demande d’installation de skill",

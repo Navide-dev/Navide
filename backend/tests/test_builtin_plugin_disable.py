@@ -27,7 +27,8 @@ from agent_team_backend.plugins.activation_catalog import (
 from agent_team_backend.plugins.builtin.navide_plans import plan_tools
 from agent_team_backend.plugins.host import PluginHost
 
-PLAN_TOOL_NAMES = [tool.__name__ for tool in plan_tools.PLAN_TOOLS]
+#: plan_set_pinned (0.2.58) is a core tool, not the plugin's, but is hidden with them.
+PLAN_TOOL_NAMES = [tool.__name__ for tool in plan_tools.PLAN_TOOLS] + ["plan_set_pinned"]
 
 
 class FakeWebSocket:

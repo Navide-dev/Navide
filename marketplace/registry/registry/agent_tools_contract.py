@@ -50,13 +50,15 @@ def agent_tool_view_id(method: Any) -> str | None:
 #: Prefixes no plugin may derive. ``navide_`` is reserved on top of the design list (impersonation), and so
 #: are the prefixes the built-in packages derive (``git_``, ``plans_``, ``miniide_``).
 RESERVED_TOOL_PREFIXES = (
-    "channels_", "cli_", "commander_", "credentials_", "evolve_", "git_", "group_", "marketplace_", "mcp_", "memory_", "miniide_", "navide_", "pipeline_",
+    "change_", "channels_", "cli_", "commander_", "credentials_", "evolve_", "git_", "group_", "marketplace_", "mcp_", "memory_", "miniide_", "navide_", "pipeline_",
     "plan_", "plans_", "plugins_", "preview_", "prompt_", "role_", "scheduler_", "settings_", "share_", "ship_", "skills_", "stage_", "ui_",
     "window_", "workspace_",
 )
 
 #: tools/list of the core navide MCP server on origin/main 72c4c2e33, pinned.
 CORE_TOOL_NAMES = (
+    "cli_account_rename",
+    "cli_account_reorder",
     "cli_account_sign_in",
     "cli_account_switch",
     "cli_accounts_list",
@@ -64,9 +66,9 @@ CORE_TOOL_NAMES = (
     "cli_failover_state",
     "cli_get_status", "cli_inbox_summary", "cli_interrupt", "cli_list_sessions", "cli_list_targets",
     "cli_message_log", "cli_multi_ask", "cli_open_agent", "cli_pending_incoming", "cli_permission_settings", "cli_place_pane",
-    "cli_read_incoming", "cli_read_log", "cli_rebuild_pane", "cli_reclaim_agent", "cli_rename_pane", "cli_rescue_pane", "cli_rescue_scan", "cli_send", "cli_send_and_wait", "cli_set_cli", "cli_set_model", "cli_token_stats",
+    "cli_read_incoming", "cli_read_log", "cli_rebuild_pane", "cli_reclaim_agent", "cli_rename_pane", "cli_reorder_pane", "cli_rescue_pane", "cli_rescue_scan", "cli_send", "cli_send_and_wait", "cli_set_cli", "cli_set_model", "cli_token_stats",
     "cli_usage", "cli_wait_idle", "cli_whoami",
-    "channels_bind", "channels_bindings", "channels_bot_add_fill", "channels_bot_add_open", "channels_bot_remove_request",
+    "change_request_status", "channels_allow_remove", "channels_allowed", "channels_bind", "channels_bindings", "channels_bot_add_fill", "channels_bot_add_open", "channels_bot_remove_request",
     "channels_bot_rename", "channels_bot_set_enabled", "channels_chats", "channels_link_code", "channels_managed_bot_create",
     "channels_pairing_approve_request", "channels_pairing_reject", "channels_pairing_requests", "channels_request_status", "channels_set_verbosity",
     "channels_status", "channels_unbind",
@@ -76,6 +78,8 @@ CORE_TOOL_NAMES = (
     "group_moderate_next", "group_moderate_start", "group_pass", "group_read", "group_say", "group_summary",
     "marketplace_detail",
     "marketplace_developer_application_fill", "marketplace_developer_application_open",
+    "marketplace_developer_key_register", "marketplace_developer_member_add",
+    "marketplace_developer_member_remove", "marketplace_developer_sign_in",
     "marketplace_developer_status", "marketplace_open", "marketplace_publish_fill", "marketplace_publish_open",
     "marketplace_publish_status", "marketplace_publish_yank_fill", "marketplace_publish_yank_open",
     "marketplace_request_install", "marketplace_request_rollback",
@@ -84,7 +88,7 @@ CORE_TOOL_NAMES = (
     "pipeline_abort", "pipeline_define", "pipeline_gate", "pipeline_graph", "pipeline_import_n8n",
     "pipeline_list", "pipeline_next", "pipeline_reset", "pipeline_restart", "pipeline_restart_from",
     "pipeline_resume", "pipeline_start", "pipeline_status", "plan_add_note", "plan_add_todo",
-    "plan_check_blocks", "plan_create", "plan_list", "plan_read", "plan_remove_block", "plan_set_block",
+    "plan_check_blocks", "plan_create", "plan_delete", "plan_delete_note", "plan_delete_todo", "plan_edit_note", "plan_edit_todo", "plan_list", "plan_read", "plan_remove_block", "plan_rename", "plan_set_archived", "plan_set_block", "plan_set_pinned",
     "plan_update_stage", "plan_update_todo",
     "plugins_developer_backend_call", "plugins_developer_mode_open",
     "plugins_disable", "plugins_disable_all", "plugins_enable",
@@ -92,15 +96,16 @@ CORE_TOOL_NAMES = (
     "plugins_list_installed",
     "plugins_package",
     "plugins_request_remove",
+    "plugins_settings_set",
     "plugins_validate_package",
     "preview_clear", "preview_list",
     "preview_record", "preview_show", "prompt_list", "role_define", "scheduler_list", "scheduler_remove",
-    "scheduler_run_now", "scheduler_runs", "scheduler_set_enabled", "scheduler_upsert", "settings_get", "settings_list", "settings_request_status", "settings_reset", "settings_set", "share_create",
-    "share_list", "share_revoke", "ship_log_config_list", "ship_log_config_register", "ship_log_record", "ship_log_report", "skills_inspect", "skills_install", "skills_install_status", "skills_list",
+    "scheduler_run_now", "scheduler_runs", "scheduler_set_enabled", "scheduler_upsert", "settings_get", "settings_list", "settings_request_status", "settings_reset", "settings_set", "share_create", "share_extend",
+    "share_list", "share_revoke", "share_revoke_all", "ship_log_config_list", "ship_log_config_register", "ship_log_record", "ship_log_report", "skills_inspect", "skills_install", "skills_install_status", "skills_list",
     "skills_prepare_install", "skills_set_delivery", "stage_define", "ui_diagnostics", "ui_invoke", "ui_invoke_result",
     "ui_list_actions", "ui_snapshot", "window_close", "window_focus", "window_list", "window_move_pane",
     "workspace_close", "workspace_list",
-    "workspace_open", "workspace_switch",
+    "workspace_open", "workspace_set_display_name", "workspace_switch",
 )
 
 
@@ -142,6 +147,13 @@ FIRST_PARTY_CORE_TOOL_NAMES: dict[str, tuple[str, ...]] = {
         "plan_set_block",
         "plan_remove_block",
         "plan_check_blocks",
+        "plan_delete",
+        "plan_set_archived",
+        "plan_rename",
+        "plan_edit_note",
+        "plan_delete_note",
+        "plan_edit_todo",
+        "plan_delete_todo",
     ),
 }
 
@@ -740,6 +752,9 @@ PLUGIN_APPROVAL_TTL_S = 15 * 60
 PLUGIN_APPROVAL_FINISH_ACTION = "plugins.agent_request.finish"
 #: Window -> backend: the plugin requests the registry holds (pending and applying).
 PLUGIN_APPROVAL_LIST_MESSAGE = "plugins.agent_requests.list"
+#: Window -> backend: take an approved ``auto`` request (the user's own
+#: instruction, or a press in a chat) to carry out; one main window gets it.
+PLUGIN_APPROVAL_CLAIM_MESSAGE = "plugins.agent_request.claim"
 #: Backend -> windows: a plugin request was filed, or a pending one was asked for again.
 PLUGIN_APPROVAL_REQUEST_EVENT = "plugins.agent_request"
 #: Backend -> windows: a plugin request was decided, finished or expired.
@@ -815,7 +830,11 @@ PLUGIN_STOP_REQUEST_EVENT = "plugins.stop.request"
 PLUGIN_STOP_RESULT_MESSAGE = "plugins.stop.result"
 PLUGIN_AGENT_ACTION_RESULT_MESSAGE = "plugins.agent_action.result"
 #: ``update``: marketplace_request_update when the disclosure is unchanged (O1).
-PLUGIN_AGENT_ACTION_KINDS = ("disable", "enable", "update")
+#: ``setting``: plugins_settings_set, after the backend's change gate (0.2.58).
+#: ``planPin``: plan_set_pinned, one plan's pin in the Plans list (0.2.58).
+#: ``settingInfo``: read-only, the names plugins_settings_set's confirmation
+#: card shows (package name, setting title and type), never the value (0.2.58).
+PLUGIN_AGENT_ACTION_KINDS = ("disable", "enable", "update", "setting", "planPin", "settingInfo")
 #: ``APPROVAL_REQUIRED``: plugins_enable of a package the user disabled (B2-c option B).
 PLUGIN_AGENT_ACTION_ERROR_CODES = (
     "BAD_REQUEST", "NOT_INSTALLED", "BUILTIN_PLUGIN", "ACTION_FAILED", "HOST_UNAVAILABLE", "APPROVAL_REQUIRED",
@@ -824,10 +843,17 @@ PLUGIN_AGENT_ACTION_ERROR_CODES = (
 
 class PluginAgentActionRequest(TypedDict):
     request_id: str
-    action: Literal["disable", "enable", "update"]
+    action: Literal["disable", "enable", "update", "setting", "planPin", "settingInfo"]
     plugin_id: str
     #: ``update`` only: the version to update to.
     version: NotRequired[str]
+    #: ``setting``: the declared setting and its new value; ``settingInfo``: the setting.
+    key: NotRequired[str]
+    value: NotRequired[bool | str | int | float]
+    #: ``planPin`` only: the workspace, the plan and whether it is pinned.
+    workspace_path: NotRequired[str]
+    rel_path: NotRequired[str]
+    pinned: NotRequired[bool]
     requester: PluginApprovalRequester
 
 

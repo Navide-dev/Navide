@@ -5329,7 +5329,14 @@
             "plan_add_todo": "Add a todo to an existing plan",
             "plan_set_block": "Add or replace one figure (chart, flow, timeline…) by id",
             "plan_remove_block": "Remove one figure by id",
-            "plan_check_blocks": "Check figure data without writing"
+            "plan_check_blocks": "Check figure data without writing",
+            "plan_delete": "Delete a plan",
+            "plan_set_archived": "Archive or unarchive a plan",
+            "plan_rename": "Rename a plan",
+            "plan_edit_note": "Edit a review note",
+            "plan_delete_note": "Delete a review note (anyone's)",
+            "plan_edit_todo": "Edit what a todo says",
+            "plan_delete_todo": "Delete a todo"
           },
           "note1": "Plans are HTML the agent writes with these tools; you read and approve them in Navide's Plans view. The agent only starts writing code once the stage has advanced to \"Approved\".",
           "h2": "Workspace, pipeline orchestration and settings",
@@ -9616,7 +9623,36 @@
     "failed": "Not done: {error}",
     "not-appliable": "This version of Navide cannot carry out this kind of request yet; you can reject it.",
     "clear-secrets-note": "This deletes the API keys and tokens the Navide plugin {plugin} keeps encrypted on this device. It cannot be undone, and {plugin} will ask for them again.",
-    "unavailable": "Navide plugin actions are not available in this window."
+    "unavailable": "Navide plugin actions are not available in this window.",
+    "auto": {
+      "done": {
+        "install": "Installed Navide plugin “{plugin}”",
+        "update": "Updated Navide plugin “{plugin}”",
+        "rollback": "Rolled Navide plugin “{plugin}” back",
+        "remove": "Removed Navide plugin “{plugin}”",
+        "enable": "Turned on Navide plugin “{plugin}”",
+        "install-file": "Installed Navide plugin “{plugin}” from a local file",
+        "clear-secrets": "Deleted the keys Navide plugin “{plugin}” kept"
+      },
+      "failed": {
+        "install": "Couldn’t install Navide plugin “{plugin}”: {reason}",
+        "update": "Couldn’t update Navide plugin “{plugin}”: {reason}",
+        "rollback": "Couldn’t roll Navide plugin “{plugin}” back: {reason}",
+        "remove": "Couldn’t remove Navide plugin “{plugin}”: {reason}",
+        "enable": "Couldn’t turn on Navide plugin “{plugin}”: {reason}",
+        "install-file": "Couldn’t install Navide plugin “{plugin}” from a local file: {reason}",
+        "clear-secrets": "Couldn’t delete the keys Navide plugin “{plugin}” kept: {reason}"
+      },
+      "reason": {
+        "cancelled": "you cancelled it in Navide",
+        "interrupted": "Navide closed before it finished",
+        "consent-required": "going back to that version needs your consent again in Navide",
+        "version-gone": "the kept version is no longer the one you approved",
+        "incomplete": "the request is missing details it needs",
+        "download-failed": "the download failed, try again later",
+        "unknown": "something went wrong, so it wasn’t finished"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "Skill install request",

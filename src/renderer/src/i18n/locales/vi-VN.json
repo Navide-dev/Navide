@@ -5329,7 +5329,14 @@
             "plan_add_todo": "Thêm việc cần làm vào Plan có sẵn",
             "plan_set_block": "Thêm hoặc thay một hình (biểu đồ, lưu đồ, dòng thời gian…) theo id",
             "plan_remove_block": "Xóa một hình theo id",
-            "plan_check_blocks": "Kiểm tra dữ liệu hình mà không ghi"
+            "plan_check_blocks": "Kiểm tra dữ liệu hình mà không ghi",
+            "plan_delete": "Xóa một Plan",
+            "plan_set_archived": "Lưu trữ hoặc bỏ lưu trữ một Plan",
+            "plan_rename": "Đổi tên một Plan",
+            "plan_edit_note": "Sửa một ghi chú đánh giá",
+            "plan_delete_note": "Xóa một ghi chú đánh giá (của bất kỳ ai)",
+            "plan_edit_todo": "Sửa nội dung một việc cần làm",
+            "plan_delete_todo": "Xóa một việc cần làm"
           },
           "note1": "Plan là HTML mà agent viết bằng các công cụ này; bạn đọc và duyệt chúng trong chế độ xem Plans của Navide. Agent chỉ bắt đầu viết code khi giai đoạn đã chuyển sang “Đã duyệt”.",
           "h2": "Workspace, điều phối pipeline và cài đặt",
@@ -9616,7 +9623,36 @@
     "failed": "Chưa xong: {error}",
     "not-appliable": "Phiên bản Navide này chưa thực hiện được loại yêu cầu này; bạn có thể từ chối nó.",
     "clear-secrets-note": "Thao tác này xóa khóa API và token mà plugin Navide {plugin} lưu ở dạng mã hóa trên thiết bị này. Không thể hoàn tác, và {plugin} sẽ hỏi lại chúng.",
-    "unavailable": "Các thao tác plugin Navide không có trong cửa sổ này."
+    "unavailable": "Các thao tác plugin Navide không có trong cửa sổ này.",
+    "auto": {
+      "done": {
+        "install": "Đã cài plugin Navide “{plugin}”",
+        "update": "Đã cập nhật plugin Navide “{plugin}”",
+        "rollback": "Đã đưa plugin Navide “{plugin}” về phiên bản trước",
+        "remove": "Đã gỡ plugin Navide “{plugin}”",
+        "enable": "Đã bật plugin Navide “{plugin}”",
+        "install-file": "Đã cài plugin Navide “{plugin}” từ tệp cục bộ",
+        "clear-secrets": "Đã xóa các khóa plugin Navide “{plugin}” lưu"
+      },
+      "failed": {
+        "install": "Không cài được plugin Navide “{plugin}”: {reason}",
+        "update": "Không cập nhật được plugin Navide “{plugin}”: {reason}",
+        "rollback": "Không đưa được plugin Navide “{plugin}” về phiên bản trước: {reason}",
+        "remove": "Không gỡ được plugin Navide “{plugin}”: {reason}",
+        "enable": "Không bật được plugin Navide “{plugin}”: {reason}",
+        "install-file": "Không cài được plugin Navide “{plugin}” từ tệp cục bộ: {reason}",
+        "clear-secrets": "Không xóa được các khóa plugin Navide “{plugin}” lưu: {reason}"
+      },
+      "reason": {
+        "cancelled": "bạn đã hủy trong Navide",
+        "interrupted": "Navide đã đóng trước khi xong",
+        "consent-required": "quay về phiên bản đó cần bạn đồng ý lại trong Navide",
+        "version-gone": "phiên bản được giữ không còn là phiên bản bạn đã duyệt",
+        "incomplete": "yêu cầu thiếu thông tin cần thiết",
+        "download-failed": "tải xuống thất bại, hãy thử lại sau",
+        "unknown": "đã xảy ra lỗi nên chưa hoàn tất"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "Yêu cầu cài skill",

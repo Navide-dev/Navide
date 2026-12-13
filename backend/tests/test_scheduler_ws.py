@@ -58,6 +58,8 @@ def wired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     bridge = _Bridge()
     service = SchedulerService(SchedulerStore(db), clock=lambda: 1_800_000_000.0, bridge=bridge)
     monkeypatch.setattr(sched_mod, "_service", service)
+    # These are a main window's own requests; other sessions are refused.
+    monkeypatch.setattr(app_module, "is_main_window", lambda session: True)
     yield {"service": service, "events": events, "bridge": bridge}
     db.close()
 

@@ -529,4 +529,68 @@ describe('PluginAgentRequestDialog (B2)', () => {
     expect(plugins.prepareInstall).not.toHaveBeenCalled()
     expect(mock.sent.find((s) => s.type === 'plugins.agent_request.finish')!.payload).toMatchObject({ status: 'completed' })
   })
+
+  it('carries out an auto request it claims, with the remove answer given and no card', async () => {
+    const auto = request({
+      approval_id: 'auto1', kind: 'plugin-remove', status: 'applying',
+      target: { id: 'acme.indexer', namespace: 'acme', name: 'indexer', version: null, fromVersion: '1.2.0', deleteData: true },
+    } as never)
+    ;(auto as unknown as { auto: boolean }).auto = true
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [auto], applyingInLiveWindow: [] })
+    mock.setResponse('plugins.agent_request.claim', { approval: auto })
+    mock.setResponse('plugins.agent_request.finish', { approval: { ...auto, status: 'completed' } })
+    wrapper = await open(mock)
+    await flushPromises()
+    expect(mock.sent.map((s) => s.type)).toContain('plugins.agent_request.claim')
+    expect(plugins.nativeBackendData).not.toHaveBeenCalled()
+    expect(plugins.remove).toHaveBeenCalledTimes(1)
+    const finish = mock.sent.find((s) => s.type === 'plugins.agent_request.finish')
+    expect((finish?.payload as { status: string }).status).toBe('completed')
+    expect(wrapper.find('[data-testid="plugin-request-dialog"]').exists()).toBe(false)
+  })
+
+  it('names the plugin by its display name in the notice once an auto request is done', async () => {
+    const notify = useNotify()
+    const auto = request({
+      approval_id: 'auto2', kind: 'plugin-remove', status: 'applying',
+      target: { id: 'acme.indexer', namespace: 'acme', name: 'indexer', version: null, fromVersion: '1.2.0',
+                deleteData: false, displayName: 'Plan Board' },
+    } as never)
+    ;(auto as unknown as { auto: boolean }).auto = true
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [auto], applyingInLiveWindow: [] })
+    mock.setResponse('plugins.agent_request.claim', { approval: auto })
+    mock.setResponse('plugins.agent_request.finish', { approval: { ...auto, status: 'completed' } })
+    for (const shown of [...notify.toasts.value]) notify.dismissToast(shown.id)
+    wrapper = await open(mock)
+    await flushPromises()
+    const messages = notify.toasts.value.map((toast) => toast.message)
+    expect(messages).toEqual([i18n.global.t('plugin-request.auto.done.remove', { plugin: 'Plan Board' })])
+    expect(messages.join(' ')).not.toContain('acme.indexer')
+  })
+
+  it('says why an auto request did not finish, never the internal code', async () => {
+    const notify = useNotify()
+    plugins.listInstalled.mockResolvedValue([{ id: 'acme.indexer', packageVersion: '1.2.0', disabled: true }])
+    plugins.setDisabled.mockResolvedValue(undefined)
+    const auto = request({
+      approval_id: 'auto3', kind: 'plugin-enable', status: 'applying',
+      target: { id: 'acme.indexer', namespace: 'acme', name: 'indexer', version: '1.2.0', fromVersion: null,
+                displayName: 'Plan Board' },
+    } as never)
+    ;(auto as unknown as { auto: boolean }).auto = true
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [auto], applyingInLiveWindow: [] })
+    mock.setResponse('plugins.agent_request.claim', { approval: auto })
+    mock.setResponse('plugins.agent_request.finish', { approval: { ...auto, status: 'failed' } })
+    for (const shown of [...notify.toasts.value]) notify.dismissToast(shown.id)
+    wrapper = await open(mock)
+    await flushPromises()
+    const messages = notify.toasts.value.map((toast) => toast.message)
+    expect(messages).toContain(i18n.global.t('plugin-request.auto.failed.enable', {
+      plugin: 'Plan Board', reason: i18n.global.t('plugin-request.auto.reason.cancelled'),
+    }))
+    expect(messages.join(' ')).not.toContain('not-applied')
+  })
 })

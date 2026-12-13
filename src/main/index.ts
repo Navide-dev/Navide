@@ -124,8 +124,10 @@ import { GitStorageLifecycleSelector } from './plugins/gitStorageLifecycle'
 import { PlansStorageLifecycleSelector } from './plugins/plansStorageLifecycle'
 import { resolvePlansRootPath } from './plugins/plansRoot'
 import {
+  PLANS_PINNED_KEY,
   projectLegacyPlansPreferences,
   runPlansLegacyRecovery,
+  setPlansPinned,
 } from './plugins/plansStorageMigration'
 import { createPlansStorageMigrationGate, type PlansStorageAvailability } from './plugins/plansStorageMigrationGate'
 import { repairPlansStorageRecord, type PlansStorageRepairResult } from './plugins/plansStorageRepair'
@@ -2441,6 +2443,7 @@ const pluginTrustRefresh = registerPluginIpc(
     resolveContributionIcon: contributionIcon,
     onActivationChange: applyPluginActivationChange,
     onPluginAgentAction: (notice) => pluginAgentActionRelay.notify(notice),
+    setPlanPinned: (workspacePath, relPath, pinned) => setPlanPinnedForAgent(workspacePath, relPath, pinned),
     // Plan P5: the anomaly rules run every 30 s; R4 reads the watchdog's
     // notices, and the main windows hear each automatic pause.
     autoPauseIntervalMs: 30_000,
@@ -2839,6 +2842,7 @@ frontendPluginManager.setDeveloperQueryHandler(createDeveloperQueryHandler(
   developerIpc.publishFromPath,
   // O3: only a Registry on this computer publishes without the user's Submit.
   () => resolveConfiguredMarketplace().registryUrl,
+  developerIpc.publishForAgent,
 ))
 /** The Host side of a built-in's Disabled switch: drain and close it, or bring
  *  it back. Used by the Extensions switch and by a store change the switch did
@@ -3763,6 +3767,34 @@ async function projectPlansLegacyPreferences(
   return result.completed
     ? { ok: true }
     : { ok: false, error: 'Plans preferences could not be migrated.' }
+}
+
+/**
+ * plan_set_pinned (after the backend's change gate): pin or unpin one plan in
+ * the workspace partition the Plans view reads, then tell that workspace's
+ * open Plans views so the star follows at once. Null while Plans v2 storage
+ * is not ready.
+ */
+async function setPlanPinnedForAgent(
+  workspacePath: string,
+  relPath: string,
+  pinned: boolean,
+): Promise<{ before: string[]; after: string[] } | null> {
+  const descriptor = frontendPluginManager.getDescriptor('navide.plans')
+  const packageVersion = descriptor?.packageVersion
+  // The same partition as projectPlansLegacyPreferences: the registered
+  // workspace as-is, which is what the v2 view's runtimeBinding hashes.
+  const workspaceId = frontendPluginManager.workspaceIdForPath(workspacePath)
+  if (descriptor?.capabilityPolicy?.kind !== 'manifest-v2' || !packageVersion || !workspaceId) return null
+  if ((await migratePlansStorageState()).status !== 'ready') return null
+  const { before, after, written } = await setPlansPinned(pluginStorageStore, {
+    packageVersion,
+    workspaceId,
+    relPath,
+    pinned,
+  })
+  frontendPluginManager.notifyWorkspaceStorageChanged('navide.plans', packageVersion, workspaceId, PLANS_PINNED_KEY, written)
+  return { before, after }
 }
 
 async function prepareCatalogContribution(contributionKey: string): Promise<boolean> {

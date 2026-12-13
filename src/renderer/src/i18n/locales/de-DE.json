@@ -5329,7 +5329,14 @@
             "plan_add_todo": "Einem bestehenden Plan ein Todo hinzufügen",
             "plan_set_block": "Eine Abbildung (Diagramm, Ablauf, Zeitleiste …) per ID hinzufügen oder ersetzen",
             "plan_remove_block": "Eine Abbildung per ID entfernen",
-            "plan_check_blocks": "Abbildungsdaten prüfen, ohne zu schreiben"
+            "plan_check_blocks": "Abbildungsdaten prüfen, ohne zu schreiben",
+            "plan_delete": "Einen Plan löschen",
+            "plan_set_archived": "Einen Plan archivieren oder wiederherstellen",
+            "plan_rename": "Einen Plan umbenennen",
+            "plan_edit_note": "Eine Review-Notiz bearbeiten",
+            "plan_delete_note": "Eine Review-Notiz löschen (egal von wem)",
+            "plan_edit_todo": "Den Text eines Todos bearbeiten",
+            "plan_delete_todo": "Ein Todo löschen"
           },
           "note1": "Pläne sind HTML, das der Agent mit diesen Tools schreibt; Sie lesen und genehmigen sie in der Plans-Ansicht von Navide. Der Agent beginnt erst mit dem Schreiben von Code, wenn die Phase auf „Genehmigt“ weitergeschaltet wurde.",
           "h2": "Arbeitsbereich, Pipeline-Steuerung und Einstellungen",
@@ -9616,7 +9623,36 @@
     "failed": "Nicht erledigt: {error}",
     "not-appliable": "Diese Version von Navide kann diese Art von Anfrage noch nicht ausführen; Sie können sie ablehnen.",
     "clear-secrets-note": "Damit werden die API-Schlüssel und Tokens gelöscht, die das Navide-Plug-in {plugin} verschlüsselt auf diesem Gerät speichert. Das lässt sich nicht rückgängig machen, und {plugin} fragt erneut danach.",
-    "unavailable": "Navide-Plug-in-Aktionen sind in diesem Fenster nicht verfügbar."
+    "unavailable": "Navide-Plug-in-Aktionen sind in diesem Fenster nicht verfügbar.",
+    "auto": {
+      "done": {
+        "install": "Navide-Plug-in „{plugin}“ installiert",
+        "update": "Navide-Plug-in „{plugin}“ aktualisiert",
+        "rollback": "Navide-Plug-in „{plugin}“ auf die vorige Version zurückgesetzt",
+        "remove": "Navide-Plug-in „{plugin}“ entfernt",
+        "enable": "Navide-Plug-in „{plugin}“ eingeschaltet",
+        "install-file": "Navide-Plug-in „{plugin}“ aus einer lokalen Datei installiert",
+        "clear-secrets": "Die Schlüssel des Navide-Plug-ins „{plugin}“ gelöscht"
+      },
+      "failed": {
+        "install": "Navide-Plug-in „{plugin}“ konnte nicht installiert werden: {reason}",
+        "update": "Navide-Plug-in „{plugin}“ konnte nicht aktualisiert werden: {reason}",
+        "rollback": "Navide-Plug-in „{plugin}“ konnte nicht zurückgesetzt werden: {reason}",
+        "remove": "Navide-Plug-in „{plugin}“ konnte nicht entfernt werden: {reason}",
+        "enable": "Navide-Plug-in „{plugin}“ konnte nicht eingeschaltet werden: {reason}",
+        "install-file": "Navide-Plug-in „{plugin}“ konnte nicht aus einer lokalen Datei installiert werden: {reason}",
+        "clear-secrets": "Die Schlüssel des Navide-Plug-ins „{plugin}“ konnten nicht gelöscht werden: {reason}"
+      },
+      "reason": {
+        "cancelled": "du hast es in Navide abgebrochen",
+        "interrupted": "Navide wurde geschlossen, bevor es fertig war",
+        "consent-required": "für diese Version braucht es erneut deine Zustimmung in Navide",
+        "version-gone": "die aufbewahrte Version ist nicht mehr die, der du zugestimmt hast",
+        "incomplete": "der Anfrage fehlen nötige Angaben",
+        "download-failed": "der Download ist fehlgeschlagen, versuche es später noch einmal",
+        "unknown": "etwas ist schiefgelaufen, es wurde nicht abgeschlossen"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "Skill-Installationsanfrage",

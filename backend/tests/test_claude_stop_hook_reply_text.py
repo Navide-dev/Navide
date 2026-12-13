@@ -231,3 +231,50 @@ def test_a_stop_hook_never_reads_back_past_the_previous_turns_end(tmp_path: Path
         encoding="utf-8",
     )
     assert earlier_turn_msgs(path, "next answer") == ""
+
+
+def _held_across_a_delivery(path: Path, last: str = "") -> None:
+    """An MSG block, then a message a Stop hook handed over before the turn's end."""
+    path.write_text(
+        _prompt("are you back?")
+        + _line("tool_use", {"type": "text", "text": _EARLY_MSG})
+        + _hook_delivery("[Navide MSG] another pane's message")
+        + (last or _line("end_turn", {"type": "text", "text": "both handled"})),
+        encoding="utf-8",
+    )
+
+
+def test_a_block_held_when_a_stop_hook_hands_over_a_message_rides_on_the_next_turn_end(tmp_path: Path) -> None:
+    """2026-12-13: a <task-notification> written before the turn's end record dropped the
+    MSG block held for the chat, which then never reached Telegram."""
+    path = tmp_path / "s.jsonl"
+    _held_across_a_delivery(path)
+    ends = [e for e in ClaudeLogReader().parse_activity(path, set()) if e.event_type == "turn_complete"]
+    assert [(e.text, e.turn_msgs) for e in ends] == [("both handled", _EARLY_MSG)]
+
+
+def test_a_stop_hook_reads_a_held_block_back_across_a_handed_over_message(tmp_path: Path) -> None:
+    from agent_team_backend.cli_vendors.claude import earlier_turn_msgs
+
+    path = tmp_path / "s.jsonl"
+    _held_across_a_delivery(path)
+    assert earlier_turn_msgs(path, "both handled") == _EARLY_MSG
+
+
+def test_a_wordless_turn_end_before_a_handed_over_message_keeps_its_blocks_to_itself(tmp_path: Path) -> None:
+    """No turn-end records between them: the wordless end already carried its block, so
+    the next turn neither carries it again nor reads it back."""
+    from agent_team_backend.cli_vendors.claude import earlier_turn_msgs
+
+    path = tmp_path / "s.jsonl"
+    path.write_text(
+        _prompt("are you back?")
+        + _line("tool_use", {"type": "text", "text": _EARLY_MSG})
+        + _line("end_turn", {"type": "thinking", "thinking": "..."})
+        + _hook_delivery("[Navide MSG] the next message")
+        + _line("end_turn", {"type": "text", "text": "next answer"}),
+        encoding="utf-8",
+    )
+    ends = [e for e in ClaudeLogReader().parse_activity(path, set()) if e.event_type == "turn_complete"]
+    assert [(e.text, e.turn_msgs) for e in ends] == [("", _EARLY_MSG), ("next answer", "")]
+    assert earlier_turn_msgs(path, "next answer") == ""

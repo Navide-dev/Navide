@@ -156,7 +156,7 @@ served by one of its views ([2.9](#29-view-served-tools-contributesagenttools)).
 
 A derived prefix in this list is refused (`AGENT_TOOL_PREFIX_RESERVED`):
 
-`channels_` `cli_` `commander_` `credentials_` `evolve_` `git_` `group_`
+`change_` `channels_` `cli_` `commander_` `credentials_` `evolve_` `git_` `group_`
 `marketplace_` `mcp_` `memory_` `miniide_` `navide_` `pipeline_` `plan_` `plans_` `plugins_`
 `preview_` `prompt_` `role_` `scheduler_` `settings_` `share_` `ship_` `skills_` `stage_` `ui_`
 `window_` `workspace_`
@@ -167,6 +167,9 @@ tool cannot read as first-party.
 
 `commander_` holds the core `commander_*` tools (0.2.51: read-only commander
 views and a commander's own memory note).
+
+`change_` holds the core `change_*` tools (0.2.58: `change_request_status`,
+where a change waiting for the user's confirmation stands).
 
 `settings_` holds the core `settings_*` tools (0.2.54: reading Navide's
 settings and changing them for the user).
@@ -179,7 +182,7 @@ group chats it belongs to).
 built-in backend plugin until 0.2.53).
 
 Every core tool name is also refused (`AGENT_TOOL_NAME_RESERVED`). The list is
-pinned in `agent-tools-fixtures/reserved-names-v1.json` (`coreToolNames`, 80
+pinned in `agent-tools-fixtures/reserved-names-v1.json` (`coreToolNames`, 182
 names: `mcp_server/server.py` plus the plan and skills tools the built-in
 packages install). `test_every_live_core_tool_is_reserved` fails when a core
 tool exists that is neither listed nor under a reserved prefix; adding a core

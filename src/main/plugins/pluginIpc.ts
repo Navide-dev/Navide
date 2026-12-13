@@ -113,7 +113,7 @@ import type {
   PluginPackageRestartTransaction,
 } from './frontendPluginManager'
 import { BUILTIN_PLUGIN_NAMES, isReservedPluginId } from './frontendPluginManager'
-import { answerPluginAgentAction, type PluginAgentActionNotice, type PluginAgentRequester } from './pluginAgentAction'
+import { agentInitiatorFor, answerPluginAgentAction, type PluginAgentActionNotice, type PluginAgentRequester } from './pluginAgentAction'
 import { refreshBundledOfficialPlugins, type BundledRefreshOutcome } from './bundledOfficialRefresh'
 import type { ContributionIcon } from './pluginContributionIcon'
 import type { BackendCallConcurrency, BackendResourceUsage } from './pluginBackendHost'
@@ -747,6 +747,9 @@ export interface PluginIpcOptions {
   /** An agent disabled or enabled an installed Marketplace package (B2-c):
    *  tell the user who, with a one-click undo. */
   onPluginAgentAction?: (notice: PluginAgentActionNotice) => void
+  /** plan_set_pinned: pin or unpin one plan of a workspace in the Plans
+   *  storage; null while that storage is unavailable. */
+  setPlanPinned?: (workspacePath: string, relPath: string, pinned: boolean) => Promise<{ before: string[]; after: string[] } | null>
   /** Decision d5: the one-time dialog about a local install whose `.vsix`
    *  Navide blocked since; resolves to the user's choice. Absent, nobody is
    *  asked and only the list labels it. */
@@ -1624,8 +1627,11 @@ export function registerPluginIpc(
     async (event, args: { id?: unknown } | null) => {
       assertAuthorized(event)
       const id = assertPluginRemovalTarget(pluginsRoot, args?.id)
-      // Built-ins are never removed any more, so there is nothing to restore.
-      if (isReservedPluginId(id)) throw new Error(`first-party plugin ${id} cannot be removed or restored`)
+      // Built-ins are never removed any more; only the Host's factory packages
+      // (the Git recovery panel's reinstall) are restored from their bundled bytes.
+      if (isReservedPluginId(id) && !options.factoryPackageIds?.includes(id)) {
+        throw new Error(`first-party plugin ${id} cannot be removed or restored`)
+      }
       if (!options.restoreFactoryPackage) throw new Error('factory package restore is unavailable')
       await options.restoreFactoryPackage(id)
       return { ok: true }
@@ -1917,9 +1923,12 @@ export function registerPluginIpc(
     answerMarketplaceQuery(query, {
       search: (text, searchOptions) => marketplaceSearch(text, undefined, searchOptions),
       detail: (namespace, name) => marketplaceDetail({ namespace, name }),
-      installed: () =>
-        listInstalledSummaries().map((summary) => ({
+      installed: () => {
+        // The manifest's own name, for telling same-named plugins apart on a card.
+        const names = new Map(manager.listDescriptors().map((d) => [d.id, d.displayName]))
+        return listInstalledSummaries().map((summary) => ({
           id: summary.id,
+          ...(typeof names.get(summary.id) === 'string' ? { name: names.get(summary.id) as string } : {}),
           packageVersion: summary.packageVersion,
           disabled: summary.disabled,
           hasBackend: manager.installedPackageHasBackend(summary.id),
@@ -1927,7 +1936,8 @@ export function registerPluginIpc(
             ? { source: summary.localSignature === 'verified' ? 'local-signed' : summary.source }
             : {}),
           ...(summary.localSignature === 'revoked' ? { signatureRevoked: true } : {}),
-        })),
+        }))
+      },
       // W1 (S1, S1b): plugins_validate_package and plugins_package. The same
       // checks a local install applies, with the lists refreshed first.
       localValidate: async (path) => {
@@ -1989,7 +1999,7 @@ export function registerPluginIpc(
       assertFolderIdFree(described.pluginId, path)
       const disclosure = described.summary.disclosure as ManifestDisclosure
       return {
-        ...base, valid: true, id: described.pluginId, version: String(described.summary.version),
+        ...base, valid: true, id: described.pluginId, name: described.name, version: String(described.summary.version),
         disclosure, risk: cardRiskLevel(disclosure, null),
       }
     } catch (error) {
@@ -3380,6 +3390,7 @@ export function registerPluginIpc(
   /** What the consent dialog shows for a developer folder, from its manifest. */
   const describeFolder = (dir: string): {
     pluginId: string
+    name: string
     permissionsDigest: string
     summary: Record<string, unknown>
   } => {
@@ -3405,6 +3416,7 @@ export function registerPluginIpc(
     const permissionsDigest = developerPermissionsDigest(manifest)
     return {
       pluginId: manifest.id,
+      name: manifest.name,
       permissionsDigest,
       summary: {
         id: manifest.id,
@@ -5956,6 +5968,14 @@ export function registerPluginIpc(
         return result
       },
       notify: (notice) => options.onPluginAgentAction?.(notice),
+      readSetting: async (pluginId, key) => {
+        const current = await manager.readPluginSettings(pluginId)
+        return current && current.settings.some((setting) => setting.key === key) ? current.values[key] : undefined
+      },
+      writeSetting: (pluginId, key, value, requester) =>
+        manager.writePluginSetting(pluginId, key, value, agentInitiatorFor(requester)),
+      describeSetting: (pluginId, key) => manager.describePluginSetting(pluginId, key),
+      setPlanPinned: options.setPlanPinned,
       isDisabled: (pluginId) => disabledPlugins.has(pluginId),
       disableSource: (pluginId) => disableSources.get(pluginId),
       now: () => Date.now(),

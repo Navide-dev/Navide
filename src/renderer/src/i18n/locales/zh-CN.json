@@ -5329,7 +5329,14 @@
             "plan_add_todo": "在既有计划里添加一项待办",
             "plan_set_block": "按 id 新增或替换一张图（图表、流程、时间轴…）",
             "plan_remove_block": "按 id 移除一张图",
-            "plan_check_blocks": "只校验图的数据，不写入"
+            "plan_check_blocks": "只校验图的数据，不写入",
+            "plan_delete": "删除一份计划",
+            "plan_set_archived": "归档或取消归档一份计划",
+            "plan_rename": "重命名一份计划",
+            "plan_edit_note": "修改一条审查留言",
+            "plan_delete_note": "删除一条审查留言（任何人留的都可以）",
+            "plan_edit_todo": "修改一项待办的内容",
+            "plan_delete_todo": "删除一项待办"
           },
           "note1": "计划是 agent 用这些工具写出来的 HTML，你在 Navide 的“计划”视图里阅读与核准。agent 只有在阶段推进到“已核准”之后才会开始写程序。",
           "h2": "工作区、Pipeline 编排与设置",
@@ -9616,7 +9623,36 @@
     "failed": "没有完成：{error}",
     "not-appliable": "这个版本的 Navide 还不能运行这种请求；你可以拒绝它。",
     "clear-secrets-note": "这会删除 Navide 插件 {plugin} 在这台设备上加密保存的 API 密钥与 token，无法恢复，之后 {plugin} 会再请你输入。",
-    "unavailable": "这个窗口无法运行 Navide 插件的操作。"
+    "unavailable": "这个窗口无法运行 Navide 插件的操作。",
+    "auto": {
+      "done": {
+        "install": "已安装 Navide 插件「{plugin}」",
+        "update": "已更新 Navide 插件「{plugin}」",
+        "rollback": "已将 Navide 插件「{plugin}」退回旧版",
+        "remove": "已移除 Navide 插件「{plugin}」",
+        "enable": "已启用 Navide 插件「{plugin}」",
+        "install-file": "已从本地文件安装 Navide 插件「{plugin}」",
+        "clear-secrets": "已删除 Navide 插件「{plugin}」保存的密钥"
+      },
+      "failed": {
+        "install": "未能安装 Navide 插件「{plugin}」：{reason}",
+        "update": "未能更新 Navide 插件「{plugin}」：{reason}",
+        "rollback": "未能将 Navide 插件「{plugin}」退回旧版：{reason}",
+        "remove": "未能移除 Navide 插件「{plugin}」：{reason}",
+        "enable": "未能启用 Navide 插件「{plugin}」：{reason}",
+        "install-file": "未能从本地文件安装 Navide 插件「{plugin}」：{reason}",
+        "clear-secrets": "未能删除 Navide 插件「{plugin}」保存的密钥：{reason}"
+      },
+      "reason": {
+        "cancelled": "你在 Navide 中取消了",
+        "interrupted": "Navide 在完成前关闭了",
+        "consent-required": "要退回的旧版需要你在 Navide 中重新同意",
+        "version-gone": "保留的旧版已经不是你同意的那一版",
+        "incomplete": "请求缺少必要的信息",
+        "download-failed": "下载失败，请稍后再试",
+        "unknown": "出现问题，没有完成"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "技能安装请求",
