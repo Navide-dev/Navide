@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
+from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from .mirror import (
@@ -2597,6 +2597,15 @@ class ChannelManager:
             msg = dataclasses.replace(msg, text=text, callback_data="", attachments=[],
                                       reply_to_text="", reply_to_sender_id="", reply_to_self=False)
         wake_pressed = msg.callback_data == WAKE_CALLBACK
+        if msg.callback_data.startswith(notice_buttons.CALLBACK_PREFIX):
+            self._not_to_pane(msg, "a notice button")
+            # The user in person only, as for every approval from a chat; an allowed
+            # sender in a group is pointed at the direct chat, anyone else's press does nothing.
+            if self.counts_as_user(msg):
+                await notice_buttons.press(self, msg)
+            elif not msg.is_direct and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
+                await notice_buttons.press_in_group(self, msg)
+            return
         if msg.callback_data == RESOURCE_RECLAIM_CALLBACK:
             self._not_to_pane(msg, "a reclaim-idle-panes button")
             # The notice goes to the main bot's direct chats only (_main_bot_chats): a press from
@@ -4942,7 +4951,7 @@ class ChannelManager:
     async def _plugin_command(self, msg: InboundMessage, command: str, arg: str) -> bool:
         """``/plugins status`` or ``/plugins stop <id>`` (plan P2); False leaves the
         message to the usual pipeline. Only a bound chat, like ``/shares``: the
-        sender is already one the user approved. It can stop a plugin, never start one."""
+        sender is already one the user approved. A stop's reply offers Resume."""
         from ..plugins import plugin_stop
 
         if self._binding_for(msg) is None:
@@ -4972,7 +4981,8 @@ class ChannelManager:
                 await self._reply(msg, quick_menu.text(lang, "plugins_unavailable"))
         elif answer.get("ok") is True:
             key = "plugins_stopped" if answer.get("changed") is True else "plugins_already_stopped"
-            await self._reply(msg, redact.redact_text(quick_menu.text(lang, key, id=arg)))
+            await self._reply(msg, redact.redact_text(quick_menu.text(lang, key, id=arg)),
+                              [notice_actions.resume_plugin_button(lang, arg)])
         elif answer.get("error_code") == "NOT_INSTALLED":
             await self._reply(msg, redact.redact_text(quick_menu.text(lang, "plugins_stop_none", id=arg)))
         else:
@@ -5227,15 +5237,19 @@ class ChannelManager:
                 out.append(b)
         return out
 
-    async def notify_plugin_paused(self, plugin_id: str, rule: str) -> None:
-        """Plan P5: the main bot's direct chat, in the user's language."""
+    async def notify_plugin_paused(self, plugin_id: str, rule: str, value: float, threshold: float,
+                                   detail: str) -> None:
+        """Plan P5: a plugin tripped an anomaly rule and keeps running. The main bot's
+        direct chat hears which rule, the number against its threshold, and gets
+        Disable this plugin."""
+        from ..change_gate_text import clean
+
         lang = await self._lang()
-        text = quick_menu.text(lang, "plugins_auto_paused", id=plugin_id, reason=quick_menu.text(lang, f"plugins_rule_{rule}"))
-        for b in self._main_bot_chats():
-            try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
-            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
-                log.warning("channels: an automatic pause notice to %s failed: %s", b.platform, exc)
+        text = quick_menu.text(lang, "plugins_auto_paused", id=clean(plugin_id),
+                               reason=quick_menu.text(lang, f"plugins_rule_{rule}"))
+        text += "\n" + notice_actions.pause_measure(lang, rule, value, threshold, detail)
+        await self._send_notice(self._main_bot_chats(), text, [notice_actions.disable_plugin_button(lang, plugin_id)],
+                                "a plugin anomaly notice")
 
     async def notify_main_bot(self, key: str, **fields: Any) -> None:
         """A notice (channels.notices `key`) about nothing pane-bound, such as a
@@ -5248,6 +5262,21 @@ class ChannelManager:
                 await self.mirror.send(b.location(), redact.redact_text(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a main-bot notice to %s failed: %s", b.platform, exc)
+
+    async def notify_webhook_paused(self, *, trigger_id: str, name: str, kind: str, count: int,
+                                    weak_key: bool) -> int:
+        """A webhook turned off for a flood of requests (webhook_service.pause_for_burst), to
+        the main bot's direct chats with Reopen; a GitHub trigger whose secret only file
+        permissions protect says so, and pressing Reopen is the acknowledgement."""
+        from ..change_gate_text import clean
+
+        lang, name = await self._lang(), clean(name)
+        label = notice_text.text(lang, "webhook_kind_form") if kind == "form" else {"github": "GitHub"}.get(kind, "Webhook")
+        text = notices.text(lang, "webhook_burst_paused", name=name, kind=label, count=count)
+        if weak_key:
+            text += "\n" + notice_text.text(lang, "webhook_weak_key")
+        return await self._send_notice(self._main_bot_chats(), text,
+                                       [notice_actions.reopen_button(lang, trigger_id, name)], "a webhook notice")
 
     async def notify_shipped_digest(self, text: str, workspace: str = "") -> int:
         """A workspace's daily Shipped Log digest (already masked by the plugin), to
@@ -5277,35 +5306,68 @@ class ChannelManager:
         return sent
 
     async def notify_schedule_not_sent(self, *, name: str, target_pane_id: str, workspace: str,
-                                       wake_code: str = "", owner_pane_id: str = "") -> int:
+                                       wake_code: str = "", owner_pane_id: str = "", job_id: str = "") -> int:
         """A scheduled message that did not reach its pane (scheduler.LiveBridge.notify_not_sent),
         in the user's language: to the chats bound to the target pane (a parked binding still
         names it) and to the owner's — its pane's chats, or the main bot's direct chats when
         the user owns the job. Returns how many chats it reached."""
-        lang = await self._lang()
+        from ..change_gate_text import clean
+
+        lang, name = await self._lang(), clean(name)
         reason = (notices.text(lang, "schedule_reason_wake", code=wake_code) if wake_code
                   else notices.text(lang, "schedule_reason_gone"))
         text = notices.text(lang, "schedule_not_sent", name=name, reason=reason)
+        buttons = [notice_actions.pick_pane_button(lang, job_id, name, enable=False)] if job_id else None
+        sent = await self._send_notice(self._schedule_chats(target_pane_id, owner_pane_id), text, buttons,
+                                       "a schedule not-sent notice")
+        log.info("channels: schedule %r not sent to %s (%s); told %d chat(s) of %s",
+                 name, target_pane_id, wake_code or "gone", sent, workspace)
+        return sent
+
+    def _schedule_chats(self, target_pane_id: str, owner_pane_id: str) -> list[Binding]:
+        """The chats a scheduled job's news reaches: those bound to its target pane (a parked
+        binding still names it) and its owner's (its pane's chats, or the main bot's direct
+        chats when the user owns the job), each once."""
         panes = {p for p in (target_pane_id, owner_pane_id) if p}
         chats = [b for b in self.store.bindings()
                  if b.pane_id in panes or (self._seams.resolve_pane(b.pane_id) or "") in panes]
         if not owner_pane_id:
             chats += self._main_bot_chats()
         seen: set[str] = set()
-        sent = 0
+        out: list[Binding] = []
         for b in chats:
             chat = b.location().key()
-            if chat in seen:
-                continue
-            seen.add(chat)
-            try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
-                sent += 1
-            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
-                log.warning("channels: a schedule not-sent notice to %s failed: %s", b.platform, exc)
-        log.info("channels: schedule %r not sent to %s (%s); told %d chat(s) of %s",
-                 name, target_pane_id, wake_code or "gone", sent, workspace)
-        return sent
+            if chat not in seen:
+                seen.add(chat)
+                out.append(b)
+        return out
+
+    async def notify_schedule_disabled(self, *, job_id: str, name: str, target_pane_id: str,
+                                       owner_pane_id: str, count: int) -> int:
+        """A scheduled job turned off because its target pane stayed gone: Choose pane and
+        re-enable (scheduler.LiveBridge.notify_disabled)."""
+        from ..change_gate_text import clean
+
+        lang, name = await self._lang(), clean(name)
+        return await self._send_notice(
+            self._schedule_chats(target_pane_id, owner_pane_id),
+            notice_text.text(lang, "schedule_disabled", name=name, count=count),
+            [notice_actions.pick_pane_button(lang, job_id, name, enable=True)], "a schedule disabled notice",
+        )
+
+    async def notify_schedule_runaway(self, *, job_id: str, name: str, target_pane_id: str,
+                                      owner_pane_id: str, count: int) -> int:
+        """A scheduled job held for starting far more often than its schedule: Re-enable."""
+        from .. import scheduler
+        from ..change_gate_text import clean
+
+        lang, name = await self._lang(), clean(name)
+        return await self._send_notice(
+            self._schedule_chats(target_pane_id, owner_pane_id),
+            notice_text.text(lang, "schedule_runaway", name=name, count=count,
+                             minutes=scheduler.RUNAWAY_WINDOW_MS // 60_000, hold=scheduler.RUNAWAY_BACKOFF_MS // 60_000),
+            [notice_actions.release_hold_button(lang, job_id, name)], "a schedule runaway notice",
+        )
 
     async def notify_cli_switch_failed(self, pane_id: str, code: str, *, restored: bool, current: str) -> int:
         """A pane's own queued CLI switch (cli_set_cli on itself) did not happen: the chats
@@ -5383,12 +5445,8 @@ class ChannelManager:
         endpoint stopped answering and the automatic MCP restart did not bring it
         back (mcp_server.health). A notice about no one pane: _main_bot_chats."""
         lang = await self._lang()
-        text = quick_menu.text(lang, "mcp_endpoint_down")
-        for b in self._main_bot_chats():
-            try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
-            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
-                log.warning("channels: an MCP endpoint notice to %s failed: %s", b.platform, exc)
+        await self._send_notice(self._main_bot_chats(), quick_menu.text(lang, "mcp_endpoint_down"),
+                                [notice_actions.restart_tools_button(lang)], "an MCP endpoint notice")
 
     async def notify_app_unresponsive(self, minutes: int) -> None:
         """The main bot's direct chat, in the user's language: the app's main
@@ -5482,6 +5540,13 @@ class ChannelManager:
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an update notice to %s failed: %s", b.platform, exc)
 
+    async def notify_update_available(self, version: str) -> None:
+        """The main bot's direct chats: a minor or major update is out but not downloaded
+        (only patch releases download on their own), with a Download button."""
+        lang = await self._lang()
+        await self._send_notice(self._main_bot_chats(), notice_text.text(lang, "update_offer", version=version),
+                                [notice_actions.download_button(lang, version)], "an update offer")
+
     async def notify_update_done(self, version: str, back: int, total: int,
                                  problems: list[tuple[str, str, str]]) -> None:
         """After an update restart asked for from a chat: the new version, how many of
@@ -5503,8 +5568,14 @@ class ChannelManager:
                 log.warning("channels: an update report to %s failed: %s", b.platform, exc)
 
     async def notify_update_blocked(self, windows: list[str]) -> None:
-        """The install asked for from a chat did not take the app down."""
-        await self.notify_main_bot("update_blocked", windows=", ".join(windows) or "Navide")
+        """The install asked for from a chat did not take the app down: Give up and retry
+        installs anyway, and the card says unsaved plugin work in those windows is lost."""
+        from ..change_gate_text import clean
+
+        lang = await self._lang()
+        await self._send_notice(self._main_bot_chats(),
+                                notices.text(lang, "update_blocked", windows=", ".join(clean(w) for w in windows) or "Navide"),
+                                [notice_actions.force_install_button(lang)], "an update notice")
 
     async def _update_install(self, msg: InboundMessage) -> None:
         """Restart to update when an update is downloaded; otherwise say where it stands."""
@@ -5522,7 +5593,8 @@ class ChannelManager:
             key = {"checking": "update_checking", "available": "update_available",
                    "downloading": "update_downloading", "installing": "update_installing",
                    "error": "update_error", "unsupported": "update_unsupported"}.get(str(status), "update_none")
-            await self._reply(msg, notices.text(lang, key, version=available or current))
+            await self._reply(msg, notices.text(lang, key, version=available or current),
+                              [notice_actions.retry_button(lang)] if status == "error" else None)
             return
         registered = agent_messaging.list_panes()
         busy = [p.qualified_name or p.name for p in registered if p.busy]
@@ -5539,8 +5611,10 @@ class ChannelManager:
             await self._reply(msg, notices.text(lang, "update_no_app"))
             return
         after = result.get("state") if isinstance(result.get("state"), dict) else {}
-        key = "update_installing" if after.get("status") == "installing" else "update_error"
-        await self._reply(msg, notices.text(lang, key))
+        if after.get("status") == "installing":
+            await self._reply(msg, notices.text(lang, "update_installing"))
+        else:
+            await self._reply(msg, notices.text(lang, "update_error"), [notice_actions.retry_button(lang)])
 
     async def _resource_reclaim_press(self, msg: InboundMessage) -> None:
         from .. import resource_monitor
@@ -5576,13 +5650,19 @@ class ChannelManager:
         # A pane-level event: only chats bound to that pane, to a pane of its workspace or
         # to its direct parent (2026-11-23: one stuck pane told every client's bot). None
         # of them, no chat notice; the window still badges and toasts the pane.
-        lang = await self._lang()
-        await self._notify_pane_chats(quick_menu.text(lang, key, pane=pane), pane_id, workspace_path,
-                                      parent_pane_id)
+        from ..change_gate_text import clean
 
-    async def _notify_pane_chats(self, text: str, pane_id: str, workspace_path: str, parent_pane_id: str) -> None:
+        lang, pane = await self._lang(), clean(pane)
+        buttons = [notice_actions.reconnect_button(lang, pane_id, workspace_path, pane)] if pane_id else None
+        await self._notify_pane_chats(quick_menu.text(lang, key, pane=pane), pane_id, workspace_path,
+                                      parent_pane_id, buttons)
+
+    async def _notify_pane_chats(self, text: str, pane_id: str, workspace_path: str, parent_pane_id: str,
+                                 buttons: list[tuple[str, str]] | None = None) -> int:
+        """Returns how many chats it reached."""
         parent = self._seams.resolve_pane(parent_pane_id) if parent_pane_id else ""
         seen: set[str] = set()
+        chats: list[Binding] = []
         for b in self.store.bindings():
             chat = b.location().key()
             if chat in seen or self._chat_kind(b) != "direct":
@@ -5592,10 +5672,25 @@ class ChannelManager:
                                  or (workspace_path and self._seams.pane_workspace(bound) == workspace_path)):
                 continue
             seen.add(chat)
+            chats.append(b)
+        return await self._send_notice(chats, text, buttons, "a pane notice")
+
+    async def _send_notice(self, chats: list[Binding], text: str, buttons: list[tuple[str, str]] | None,
+                           what: str) -> int:
+        """Send one notice (masked) to each of ``chats``, with ``buttons`` when given.
+        Returns how many it reached."""
+        text = redact.redact_text(text)
+        sent = 0
+        for b in chats:
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
+                if buttons:
+                    await self.mirror.send(b.location(), text, buttons=buttons)
+                else:
+                    await self.mirror.send(b.location(), text)
+                sent += 1
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
-                log.warning("channels: a pane notice to %s failed: %s", b.platform, exc)
+                log.warning("channels: %s to %s failed: %s", what, b.platform, exc)
+        return sent
 
     async def notify_routing_fallback(self, pane: str, pane_id: str, workspace_path: str, parent_pane_id: str,
                                       *, category: str, used: str, skipped: list[dict]) -> None:

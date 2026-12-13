@@ -22,7 +22,7 @@ import type { PluginCommandEntry, PluginCommandRunResult, PluginCommandTarget, P
 import { recordMainFault } from '../error-ledger'
 import { PDF_RENDER_REQUEST, handlePdfRenderRequest } from '../channel-pdf'
 import { PROXY_RESOLVE_REQUEST, handleProxyResolveRequest } from '../channel-proxy'
-import { APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateInstallRequest } from '../app-update-host'
+import { APP_UPDATE_ACTION_REQUEST, APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateActionRequest, handleAppUpdateInstallRequest, type AppUpdateActions } from '../app-update-host'
 import type { UpdateActionResult, UpdateState } from '../../shared/updater'
 import { validateSupportedLocale, type SupportedLocale } from '../hostLocale'
 import { webPolicyDeniedMessage } from '../browserAgentStrings'
@@ -3334,7 +3334,7 @@ export class FrontendPluginManager {
     this.agentNotifyLimitHandler = handler
   }
 
-  /** Plan P5: tell the backend a plugin was paused on an anomaly rule, over
+  /** Plan P5: tell the backend a plugin tripped an anomaly rule, over
    *  this Host's authenticated session (recorded in Activity, told to the
    *  bound chats). Never throws and never waits. */
   reportPluginAutoPause(payload: {
@@ -3342,13 +3342,13 @@ export class FrontendPluginManager {
   }): void {
     const client = this.wsClient
     if (!client || !this.hostSessionRegistered) {
-      console.warn(`[plugins] automatic pause of ${payload.plugin_id} not recorded: Navide Host session is not ready`)
+      console.warn(`[plugins] anomaly notice for ${payload.plugin_id} not recorded: Navide Host session is not ready`)
       return
     }
     void client.send(PLUGIN_AUTO_PAUSED_MESSAGE, payload, 10_000).then((response) => {
-      if (!response.ok) console.warn(`[plugins] automatic pause of ${payload.plugin_id} not recorded: ${response.error?.message ?? 'refused'}`)
+      if (!response.ok) console.warn(`[plugins] anomaly notice for ${payload.plugin_id} not recorded: ${response.error?.message ?? 'refused'}`)
     }).catch((error: unknown) => {
-      console.warn(`[plugins] automatic pause of ${payload.plugin_id} not recorded: ${error instanceof Error ? error.message : String(error)}`)
+      console.warn(`[plugins] anomaly notice for ${payload.plugin_id} not recorded: ${error instanceof Error ? error.message : String(error)}`)
     })
   }
 
@@ -3613,10 +3613,10 @@ export class FrontendPluginManager {
     this.plansBackendFailureHandler = handler
   }
 
-  private appUpdateHost: { getState: () => UpdateState | null; install: () => UpdateActionResult } | null = null
+  private appUpdateHost: ({ getState: () => UpdateState | null; install: () => UpdateActionResult } & AppUpdateActions) | null = null
 
   /** The updater, for restart to update from the owner's chat (app-update-host.ts). */
-  setAppUpdateHost(host: { getState: () => UpdateState | null; install: () => UpdateActionResult } | null): void {
+  setAppUpdateHost(host: ({ getState: () => UpdateState | null; install: () => UpdateActionResult } & AppUpdateActions) | null): void {
     this.appUpdateHost = host
   }
 
@@ -11047,6 +11047,12 @@ export class FrontendPluginManager {
         const host = this.appUpdateHost
         if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
         void handleAppUpdateInstallRequest(client, payload, host.getState, host.install)
+      })
+      client.on(APP_UPDATE_ACTION_REQUEST, (payload) => {
+        // The same rule: only the backend this Host authenticated to.
+        const host = this.appUpdateHost
+        if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
+        void handleAppUpdateActionRequest(client, payload, host.getState, host)
       })
       client.connect(this.backendWsUrl)
     }

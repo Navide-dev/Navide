@@ -71,21 +71,6 @@ def rescue_order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda r: 0 if r["commander"] else 1 if r["chat_bound"] else 2)
 
 
-def _result_row(raw: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "pane_id": str(raw.get("paneId") or ""),
-        "ok": bool(raw.get("ok")),
-        "rescued": bool(raw.get("rescued")),
-        "new_pane_id": str(raw.get("newPaneId") or "") or None,
-        "done": list(raw.get("done") or []),
-        "problems": list(raw.get("problems") or []),
-        "needs_user": list(raw.get("needsUser") or []),
-        "suggest_close": bool(raw.get("suggestClose")),
-        "missed_sent": int(raw.get("missedSent") or 0),
-        "reason": str(raw.get("reason") or "") or None,
-    }
-
-
 def _audit(pane_id: str, vendor: str, who: str, row: dict[str, Any]) -> None:
     """Record an agent's rescue in the pane's Navide Guard audit trail: it may
     have answered a prompt or restarted the CLI."""
@@ -184,7 +169,7 @@ async def cli_rescue_pane(
     needs_user, suggest_close, missed_sent, reason}. `ok` is true when every
     fix the pane needed went through (or nothing was wrong).
     """
-    from agent_team_backend import message_routing
+    from agent_team_backend import message_routing, pane_rescue
 
     try:
         caller = core._resolve_caller(ctx)
@@ -207,18 +192,9 @@ async def cli_rescue_pane(
             "self-rescue", "that is your own pane — it is running, and this call is coming from it.",
             target=pane.qualified_name,
         )
-    reply = await core._ui_request(
-        pane.workspace_path, "invoke", caller=caller, route_pane_id=pane.pane_id,
-        action="ui.pane.rescue", args={"paneIds": [pane.pane_id], "trigger": "agent", "by": who},
-    )
-    if not reply.get("ok"):
-        return _refusal(
-            str(reply.get("error_code") or "ui_action_failed"),
-            str(reply.get("error") or "the window owning this pane did not answer"),
-            target=pane.qualified_name,
-        )
-    rows = [r for r in (reply.get("result") or {}).get("results") or [] if isinstance(r, dict)]
-    row = next((_result_row(r) for r in rows if r.get("paneId") == pane.pane_id), None) or _result_row(
-        {"paneId": pane.pane_id, "reason": "no-answer"})
+    answer = await pane_rescue.request(pane.pane_id, pane.workspace_path, trigger="agent", by=who, caller=caller)
+    if not answer["ok"]:
+        return _refusal(answer["error_code"], answer["error"], target=pane.qualified_name)
+    row = answer["row"]
     await core.run_in_db_thread(_audit, pane.pane_id, pane.agent_key or "", who, row)
     return {"target": pane.qualified_name, **row}

@@ -879,8 +879,10 @@ function requestingAgent(value: unknown): DisablingAgent | null {
   return { callerKind: record.callerKind, paneId: record.paneId, paneName: record.paneName }
 }
 
-/** Plan P5: present while the user has turned automatic pauses off. */
+/** Plan P5: present while the user has turned the anomaly notices off. */
 export const AUTO_PAUSE_OFF_FILE = '.navide-plugins-auto-pause-off'
+/** The same plugin and anomaly rule are told at most this often. */
+export const ANOMALY_NOTICE_INTERVAL_MS = 10 * 60_000
 
 export function registerPluginIpc(
   manager: FrontendPluginManager,
@@ -1210,7 +1212,7 @@ export function registerPluginIpc(
   const disableSources = new PluginDisableSourceStore(pluginsRoot)
   // Plan P3: the global stop in effect, kept across restarts.
   const globalStops = new PluginGlobalStopStore(pluginsRoot)
-  // Plan P5: automatic pauses are on unless the user turned them off.
+  // Plan P5: the anomaly notices are on unless the user turned them off.
   const autoPauseOff = join(pluginsRoot, AUTO_PAUSE_OFF_FILE)
   const autoPauseOn = (): boolean => !existsSync(autoPauseOff)
   // Plan P4: the user's per-plugin "Notify agent panes" switch, off by default.
@@ -5684,8 +5686,6 @@ export function registerPluginIpc(
     // P3: a global stop stamps each plugin's record with its own time, which
     // is how Resume all tells its stops from any later disable.
     at = Date.now(),
-    // P5: the anomaly rule an automatic pause names.
-    rule?: PluginAutoPauseRule,
   ): Promise<{ id: string; disabled: true; changed: boolean; summary: PluginStopSummary }> => {
     if (!stoppableId(id)) {
       throw new Error(`the bundled Navide plugin ${id} is turned off with its own Disabled switch`)
@@ -5696,7 +5696,7 @@ export function registerPluginIpc(
     // otherwise the agent could enable what the user meant to stop. A package
     // the user already disabled keeps its first record.
     const takesOver = !result.changed && who.by === 'user' && disableSources.get(id).by !== 'user'
-    if (result.changed || takesOver) recordDisableSource(id, true, { ...who, at, stop: { at, via, summary, ...(rule ? { rule } : {}) } })
+    if (result.changed || takesOver) recordDisableSource(id, true, { ...who, at, stop: { at, via, summary } })
     return { id: result.id, disabled: true, changed: result.changed, summary }
   }
 
@@ -5804,28 +5804,25 @@ export function registerPluginIpc(
   })
 
   // Plan P5: the anomaly rules (section 4.2), with the fixed thresholds of
-  // 0.2.40. An automatic pause is a P2 stop (`via: 'auto'`, the rule kept in
-  // its record, the user's own so an agent cannot enable it again), recorded
-  // in Activity with the number that tripped it, and told to the main windows
-  // and the bound chats. Nothing pauses while a global stop is in effect or
-  // while the user has turned automatic pauses off; R1 to R3 read only what
-  // happened since the previous check, so old records never pause a plugin.
-  const pausing = new Set<string>()
+  // 0.2.40. A rule that trips only tells the user (2026-12-13, the user's
+  // decision): it is recorded in Activity with the number that tripped it and
+  // told to the main windows and the bound chats, whose notice offers to
+  // disable the plugin; the plugin keeps running. The same plugin and rule are
+  // told at most once per ANOMALY_NOTICE_INTERVAL_MS. Nothing is told while a
+  // global stop is in effect or while the user has turned these notices off;
+  // R1 to R3 read only what happened since the previous check.
+  const lastAnomalyNotice = new Map<string, number>()
   const autoPause = async (id: string, rule: PluginAutoPauseRule, value: number, threshold: number, detail: string): Promise<void> => {
-    if (!autoPauseOn() || globalStops.get() || pausing.has(id)) return
+    if (!autoPauseOn() || globalStops.get()) return
     const row = stoppableRows().find((entry) => entry.id === id && entry.disabled === false)
     if (!row) return
-    pausing.add(id)
-    try {
-      const result = await stopPlugin(id, 'auto', { by: 'user', agent: null }, Date.now(), rule)
-      if (!result.changed) return
-      manager.reportPluginAutoPause?.({ plugin_id: id, plugin_version: row.packageVersion ?? '', rule, value, threshold, detail })
-      options.onPluginAutoPaused?.({ pluginId: id, rule, value, threshold, detail })
-    } catch (error) {
-      console.warn(`[plugins] automatic pause of ${id} (${rule}) failed: ${errorText(error)}`)
-    } finally {
-      pausing.delete(id)
-    }
+    const key = `${id}\u0000${rule}`
+    const now = Date.now()
+    const last = lastAnomalyNotice.get(key)
+    if (last !== undefined && now - last < ANOMALY_NOTICE_INTERVAL_MS) return
+    lastAnomalyNotice.set(key, now)
+    manager.reportPluginAutoPause?.({ plugin_id: id, plugin_version: row.packageVersion ?? '', rule, value, threshold, detail })
+    options.onPluginAutoPaused?.({ pluginId: id, rule, value, threshold, detail })
   }
   manager.setAgentNotifyLimitHandler?.((pluginId) => {
     void autoPause(pluginId, 'R5', PLUGIN_AUTO_PAUSE_THRESHOLDS.notificationsPerMinute + 1,
@@ -5902,9 +5899,9 @@ export function registerPluginIpc(
     if (globalStops.get() || row.disabled === true) return 'plugin-stopped'
     return 'ok'
   })
-  // A chat command (`/plugins status`, `/plugins stop <id>`), relayed by the
-  // backend over the Host session. It can stop, never start: enabling stays
-  // in this window.
+  // A chat command (`/plugins status`, `/plugins stop <id>`) or a chat
+  // notice's Resume button, relayed by the backend over the Host session.
+  // Every one is the user's own, like the switches in this window.
   manager.setPluginStopHandler?.(async (request) => {
     const record = typeof request === 'object' && request !== null && !Array.isArray(request)
       ? request as Record<string, unknown>
@@ -5937,13 +5934,19 @@ export function registerPluginIpc(
       }
     }
     const id = record.plugin_id
-    if (record.action !== 'stop' || typeof id !== 'string' || Object.keys(record).length !== 2) {
+    if ((record.action !== 'stop' && record.action !== 'resume') || typeof id !== 'string' || Object.keys(record).length !== 2) {
       return { ok: false, error: 'plugin stop request is malformed', error_code: 'BAD_REQUEST' }
     }
     if (!stoppable.some((row) => row.id === id)) {
       return { ok: false, error: `${id} is not an installed third-party Navide plugin`, error_code: 'NOT_INSTALLED' }
     }
     try {
+      if (record.action === 'resume') {
+        // The Extensions page's own switch, recorded the same way.
+        const result = await setInstalledPackageDisabled(id, false)
+        if (result.changed) recordDisableSource(id, false, { by: 'user', at: Date.now(), agent: null })
+        return { ok: true, pluginId: id, changed: result.changed }
+      }
       const result = await stopPlugin(id, 'telegram', { by: 'user', agent: null })
       return { ok: true, pluginId: id, changed: result.changed }
     } catch (error) {

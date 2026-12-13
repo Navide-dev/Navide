@@ -140,8 +140,9 @@ import { registerStorageIpc } from './storage-ipc'
 import { interfaceScalePolicy, lockPageZoom } from './web-contents-zoom'
 import { createUiZoomStore, initialUiScaleFrom, type UiZoomStore } from './ui-zoom-store'
 import { installContextMenu, registerTerminalContextMenu } from './context-menu'
-import { getUpdaterState, holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, installUpdate, onUpdaterStateChanged, releaseQuitInstallForSwitch, updateStagedForQuit } from './updater'
+import { downloadUpdate, getUpdaterState, holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, installUpdate, onUpdaterStateChanged, releaseQuitInstallForSwitch, retryUpdate, updateStagedForQuit } from './updater'
 import { APP_UPDATE_INSTALL_ABANDONED, APP_UPDATE_STATE, appUpdateStatePayload } from './app-update-host'
+import type { UpdateActionResult } from '../shared/updater'
 import { clearUpdateRestart, markUpdateRestart, readPreviousRun, takeUpdateRestart, updatedWithoutNote } from './update-restart'
 import { registerVersionSwitchIpc } from './version-switch/ipc'
 import { withDeadline } from './deadline'
@@ -760,6 +761,8 @@ const windowCloseCoordinator = createWindowCloseCoordinator({
   logForcedQuitIgnored: (_window, cause) => {
     warnMain(`[main] forced quit: a plugin window did not prepare (${cause}); quitting anyway`)
   },
+  // The chat's "Give up and retry" on a blocked update: no plugin can keep a window open.
+  isCloseForced: () => quitForced,
   prepareWindowClose: (window, reason) => frontendPluginManager.prepareWindowClose(window, reason),
   commitWindowClose: (id) => frontendPluginManager.commitWindowClose(id),
   cancelWindowClose: (id) => frontendPluginManager.cancelWindowClose(id),
@@ -6997,7 +7000,7 @@ app.whenReady().then(async () => {
     // quitAndInstall's before-quit marked the windows prepared; the app is
     // still running, so un-mark that too or windows stop ending their panels.
     onInstallAbandoned: () => {
-      warnMain('[main] update install abandoned; the app keeps running'); quitConfirmed = false; dockQuitInProgress = false; quittingWindowsPrepared = false; windowRegistry.clearCleanExit()
+      warnMain('[main] update install abandoned; the app keeps running'); quitConfirmed = false; dockQuitInProgress = false; quittingWindowsPrepared = false; quitForced = false; windowRegistry.clearCleanExit()
       clearUpdateRestart(app.getPath('userData'))
       // Tell the owner's chat which windows kept the app open, if it asked for the install.
       const windows = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).map((w) => w.getTitle())
@@ -7005,7 +7008,10 @@ app.whenReady().then(async () => {
     },
   })
   // Restart to update from the owner's chat: the backend hears every state change.
-  frontendPluginManager.setAppUpdateHost({ getState: getUpdaterState, install: installUpdate })
+  frontendPluginManager.setAppUpdateHost({
+    getState: getUpdaterState, install: installUpdate, download: downloadUpdate, retry: retryUpdate,
+    forceInstall: forceInstallUpdate,
+  })
   onUpdaterStateChanged((state) => frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(state)))
   // Install another version / reattach data: both quit so a post-quit script
   // can replace the app or move data, and the user already agreed to that.
@@ -7383,6 +7389,16 @@ async function askQuitConfirm(win: BrowserWindow | undefined): Promise<boolean> 
     }
   }
   return true
+}
+
+// Install the downloaded update even though a plugin kept a window from closing
+// last time (the chat's "Give up and retry", which says unsaved plugin work is
+// lost). Plugins get the same bounded chance to save as a forced quit.
+function forceInstallUpdate(): UpdateActionResult {
+  quitForced = true
+  const result = installUpdate()
+  if (!result.ok) quitForced = false
+  return result
 }
 
 // SIGTERM (a logout or shutdown, `kill`, a supervisor stopping the app) is a

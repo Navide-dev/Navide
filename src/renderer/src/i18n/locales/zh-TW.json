@@ -12128,7 +12128,7 @@
       }
     },
     "autoPauses": {
-      "heading": "自動暫停紀錄",
+      "heading": "異常通知紀錄",
       "item": "{date} {rule}（{reason}）：{value}，門檻 {threshold} · {detail} · {version}"
     }
   },
@@ -12181,9 +12181,9 @@
       "R5": "通知分格過於頻繁"
     },
     "autoPause": {
-      "label": "Navide 外掛行為異常時自動暫停",
-      "thresholds": "R1 每分鐘超過 {toolCallsPerMinute} 次工具呼叫或 {capabilityCallsPerMinute} 次能力呼叫 · R2 視圖連到未宣告或被拒絕的主機 · R3 連續 {consecutiveFailures} 次工具呼叫失敗，或 10 分鐘內後端重啟 {restartsInTenMinutes} 次 · R4 後端超過資源門檻 · R5 每分鐘超過 {notificationsPerMinute} 則通知。暫停就是停止；要恢復請在這裡重新啟用 Navide 外掛。",
-      "toast": "Navide 自動暫停了 Navide 外掛 {id}：{reason}。請到 設定 → Navide 外掛 查看。",
+      "label": "Navide 外掛行為異常時通知我",
+      "thresholds": "R1 每分鐘超過 {toolCallsPerMinute} 次工具呼叫或 {capabilityCallsPerMinute} 次能力呼叫 · R2 視圖連到未宣告或被拒絕的主機 · R3 連續 {consecutiveFailures} 次工具呼叫失敗，或 10 分鐘內後端重啟 {restartsInTenMinutes} 次 · R4 後端超過資源門檻 · R5 每分鐘超過 {notificationsPerMinute} 則通知。只會通知，外掛會繼續執行；同一個外掛的同一條規則 10 分鐘內只通知一次。",
+      "toast": "Navide 外掛 {id} 行為異常：{reason}。它仍在執行；請到 設定 → Navide 外掛 查看，必要時停用。",
       "badge": "已暫停（{rule}）",
       "because": "因規則 {rule} 暫停：{reason}"
     },
@@ -12918,7 +12918,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "請先到「設定 → 安全性」開啟 Navide Guard。沒開就無法啟用 webhook，Guard 關閉時收到的請求一律拒絕。",
     "portTaken": "Navide 無法開始監聽：{error}。請釋放這個 port 後再開啟一次。Navide 不會換 port，因為呼叫端用的就是這個。",
     "enabled": {
       "title": "接受 webhook",
@@ -13011,7 +13010,8 @@
       "external": "它處理的是外部內容，這些內容可能試圖操控它。",
       "scripts": "Guard 不會立刻拒絕判定為「嚴重」的指令。指令會等人核准，沒有人回應就不會執行，這次執行會在這個觸發的等待時間（預設 30 分鐘）後中止。Guard 認不出的指令會直接執行，agent 先寫腳本再執行也一樣。",
       "hook": "Guard 的 hook 無法回應時會拒絕這次呼叫；但 hook 程序本身被殺掉或卡住時，呼叫會直接放行。",
-      "tick": "我了解 agent 會在沒有確認的情況下處理外部內容。"
+      "tick": "我了解 agent 會在沒有確認的情況下處理外部內容。",
+      "guardOff": "Guard 關閉時，Webhook 觸發的工作不會經過任何檢查"
     },
     "weakKey": {
       "title": "在 Linux 上，這個 secret 的保護較弱",
@@ -13028,7 +13028,6 @@
       "pipeline-missing": "這個觸發綁定的 Pipeline 已不存在。"
     },
     "error": {
-      "GUARD_OFF": "請先開啟 Navide Guard。",
       "KEY_UNAVAILABLE": "連不上系統的金鑰保護區，請解鎖後再試一次。",
       "UNATTENDED_UNSUPPORTED": "Windows 目前還不支援。",
       "NOT_FOUND": "這個觸發已不存在。",

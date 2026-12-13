@@ -7,8 +7,6 @@ a trigger is enabled.
 
 ## What you need
 
-- **Navide Guard on.** Webhooks refuse to turn on without it, and a request that
-  arrives while Guard is off gets `503`.
 - **Navide open, with a window on the workspace.** Without one a request gets
   `503`; Navide does not open a window for it.
 - **A pipeline whose steps all use Claude Code,** sub-pipelines included. Other
@@ -47,7 +45,7 @@ Bodies are limited to 64 KiB of JSON, plain text or urlencoded data.
 | `409` | A run is already going in the workspace, or the pipeline is no longer allowed. Nothing is queued. |
 | `413`, `415`, `400` | Too large, wrong type, or not what it says. |
 | `429` | Over the limit. The defaults are 30 a minute and no daily limit; either can be any number or no limit. |
-| `503` | Guard off, App Lock on, no window on the workspace, or the trigger was paused. |
+| `503` | App Lock on, no window on the workspace, or the trigger was paused. |
 
 A trigger that gets 100 or more requests carrying its key, signature or form
 token within a minute (or twice its per-minute limit, when that is higher) is
@@ -131,9 +129,10 @@ means:
   run stops after the trigger's wait (30 minutes by default). Commands Guard does
   not recognise go through, so it cannot stop an agent that writes a script and
   then runs it.
-- If Guard's hook cannot answer, the call is refused. If the hook process itself
-  is killed or hangs, the call goes through. This guards against hook failures,
-  not against an agent working around them: an agent can change its own pane's
-  environment.
+- If Guard's hook cannot answer, the call is refused. While Guard is off, a run
+  that needs no approval goes through no check at all: its calls run as in any
+  other pane. If the hook process itself is killed or hangs, the call goes
+  through. This guards against hook failures, not against an agent working
+  around them: an agent can change its own pane's environment.
 
 Panes an agent opens from such a run do not get the bypass.

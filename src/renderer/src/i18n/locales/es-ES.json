@@ -12128,7 +12128,7 @@
       }
     },
     "autoPauses": {
-      "heading": "Pausas automáticas",
+      "heading": "Avisos de comportamiento inusual",
       "item": "{date} {rule} ({reason}): {value}, umbral {threshold} · {detail} · {version}"
     }
   },
@@ -12181,9 +12181,9 @@
       "R5": "demasiadas notificaciones a paneles de agente"
     },
     "autoPause": {
-      "label": "Pausar por su cuenta un plugin de Navide cuando se comporte de forma inusual",
-      "thresholds": "R1 más de {toolCallsPerMinute} llamadas a herramientas o {capabilityCallsPerMinute} a capacidades por minuto · R2 una vista llega a un host no declarado o rechazado · R3 {consecutiveFailures} llamadas a herramientas fallidas seguidas, o {restartsInTenMinutes} reinicios del backend en 10 minutos · R4 un backend por encima de un umbral de recursos · R5 más de {notificationsPerMinute} notificaciones por minuto. Una pausa es una detención; vuelve a activar el plugin de Navide aquí.",
-      "toast": "Navide pausó el plugin de Navide {id}: {reason}. Revísalo en Ajustes → Plugins de Navide.",
+      "label": "Avisarme cuando un plugin de Navide se comporte de forma inusual",
+      "thresholds": "R1 más de {toolCallsPerMinute} llamadas a herramientas o {capabilityCallsPerMinute} a capacidades por minuto · R2 una vista llega a un host no declarado o rechazado · R3 {consecutiveFailures} llamadas a herramientas fallidas seguidas, o {restartsInTenMinutes} reinicios del backend en 10 minutos · R4 un backend por encima de un umbral de recursos · R5 más de {notificationsPerMinute} notificaciones por minuto. Solo se avisa; el plugin sigue en marcha. La misma regla del mismo plugin se avisa como mucho una vez cada 10 minutos.",
+      "toast": "El plugin de Navide {id} se comporta de forma inusual: {reason}. Sigue en marcha; revísalo en Ajustes → Plugins de Navide y desactívalo si hace falta.",
       "badge": "En pausa ({rule})",
       "because": "En pausa por la regla {rule}: {reason}"
     },
@@ -12918,7 +12918,6 @@
   },
   "webhooks": {
     "nav": "Webhooks",
-    "guardOff": "Activa primero Navide Guard en Ajustes → Seguridad. Sin él, los webhooks siguen desactivados y se rechazan las solicitudes que lleguen.",
     "portTaken": "Navide no pudo empezar a escuchar: {error}. Libera ese puerto y vuelve a activarlo. Navide no cambia de puerto porque tus llamadas usan este.",
     "enabled": {
       "title": "Aceptar webhooks",
@@ -13011,7 +13010,8 @@
       "external": "Trabaja con contenido externo, y ese contenido puede intentar dirigirlo.",
       "scripts": "Guard no rechaza al momento un comando que califica como crítico. El comando espera una aprobación que nadie da, así que no se ejecuta, y la ejecución se detiene tras la espera de este disparador (30 minutos de forma predeterminada). Los comandos que Guard no reconoce pasan, incluido un script que el agente escribe y luego ejecuta.",
       "hook": "Si el hook de Guard no puede responder, la llamada se rechaza. Si el propio proceso del hook muere o se cuelga, la llamada pasa.",
-      "tick": "Entiendo que el agente trabaja sin confirmación con contenido externo."
+      "tick": "Entiendo que el agente trabaja sin confirmación con contenido externo.",
+      "guardOff": "Con Guard desactivado, el trabajo que inicia un webhook no pasa ninguna comprobación"
     },
     "weakKey": {
       "title": "En Linux este secreto tiene menos protección",
@@ -13028,7 +13028,6 @@
       "pipeline-missing": "La pipeline de este disparador ya no existe."
     },
     "error": {
-      "GUARD_OFF": "Activa primero Navide Guard.",
       "KEY_UNAVAILABLE": "No se pudo acceder al almacén de claves del sistema. Desbloquéalo e inténtalo de nuevo.",
       "UNATTENDED_UNSUPPORTED": "Aún no disponible en Windows.",
       "NOT_FOUND": "Este disparador ya no existe.",

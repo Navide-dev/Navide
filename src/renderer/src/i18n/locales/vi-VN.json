@@ -12128,7 +12128,7 @@
       }
     },
     "autoPauses": {
-      "heading": "Các lần tự tạm dừng",
+      "heading": "Thông báo hoạt động bất thường",
       "item": "{date} {rule} ({reason}): {value}, ngưỡng {threshold} · {detail} · {version}"
     }
   },
@@ -12181,9 +12181,9 @@
       "R5": "thông báo cho khung agent quá nhiều"
     },
     "autoPause": {
-      "label": "Tự tạm dừng plugin Navide khi nó hoạt động bất thường",
-      "thresholds": "R1 hơn {toolCallsPerMinute} lệnh gọi công cụ hoặc {capabilityCallsPerMinute} lệnh gọi capability mỗi phút · R2 một view kết nối tới máy chủ chưa khai báo hoặc bị từ chối · R3 {consecutiveFailures} lệnh gọi công cụ lỗi liên tiếp, hoặc backend khởi động lại {restartsInTenMinutes} lần trong 10 phút · R4 backend vượt ngưỡng tài nguyên · R5 hơn {notificationsPerMinute} thông báo mỗi phút. Tạm dừng cũng là dừng; bật lại plugin Navide tại đây.",
-      "toast": "Navide đã tạm dừng plugin Navide {id}: {reason}. Xem trong Cài đặt → Plugin Navide.",
+      "label": "Báo cho tôi khi plugin Navide hoạt động bất thường",
+      "thresholds": "R1 hơn {toolCallsPerMinute} lệnh gọi công cụ hoặc {capabilityCallsPerMinute} lệnh gọi capability mỗi phút · R2 một view kết nối tới máy chủ chưa khai báo hoặc bị từ chối · R3 {consecutiveFailures} lệnh gọi công cụ lỗi liên tiếp, hoặc backend khởi động lại {restartsInTenMinutes} lần trong 10 phút · R4 backend vượt ngưỡng tài nguyên · R5 hơn {notificationsPerMinute} thông báo mỗi phút. Chỉ báo cho bạn; plugin vẫn tiếp tục chạy. Cùng một quy tắc của cùng một plugin chỉ được báo tối đa một lần mỗi 10 phút.",
+      "toast": "Plugin Navide {id} đang hoạt động bất thường: {reason}. Nó vẫn đang chạy; hãy xem trong Cài đặt → Plugin Navide và tắt nếu cần.",
       "badge": "Đã tạm dừng ({rule})",
       "because": "Tạm dừng theo quy tắc {rule}: {reason}"
     },
@@ -12918,7 +12918,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "Hãy bật Navide Guard trong Cài đặt → Bảo mật trước. Nếu không, webhook vẫn tắt và các yêu cầu đến sẽ bị từ chối.",
     "portTaken": "Navide không thể bắt đầu lắng nghe: {error}. Hãy giải phóng cổng này rồi bật lại. Navide không đổi cổng vì bên gọi đang dùng cổng này.",
     "enabled": {
       "title": "Nhận webhook",
@@ -13011,7 +13010,8 @@
       "external": "Nó làm việc với nội dung bên ngoài, và nội dung đó có thể tìm cách điều khiển nó.",
       "scripts": "Guard không từ chối ngay một lệnh mà nó xếp mức Nghiêm trọng. Lệnh sẽ chờ phê duyệt mà không ai đưa ra, nên không chạy, và cả lượt chạy dừng sau thời gian chờ của trình kích hoạt này (mặc định 30 phút). Lệnh Guard không nhận ra vẫn được cho qua, kể cả script do agent viết rồi chạy.",
       "hook": "Nếu hook của Guard không trả lời được, lệnh gọi bị từ chối. Nếu chính tiến trình hook bị kill hoặc treo, lệnh gọi sẽ được cho qua.",
-      "tick": "Tôi hiểu agent xử lý nội dung bên ngoài mà không cần xác nhận."
+      "tick": "Tôi hiểu agent xử lý nội dung bên ngoài mà không cần xác nhận.",
+      "guardOff": "Khi Guard tắt, công việc do webhook khởi chạy sẽ không qua bất kỳ bước kiểm tra nào"
     },
     "weakKey": {
       "title": "Trên Linux, secret này được bảo vệ yếu hơn",
@@ -13028,7 +13028,6 @@
       "pipeline-missing": "Pipeline của trigger này không còn tồn tại."
     },
     "error": {
-      "GUARD_OFF": "Hãy bật Navide Guard trước.",
       "KEY_UNAVAILABLE": "Không kết nối được kho khóa của hệ thống. Hãy mở khóa rồi thử lại.",
       "UNATTENDED_UNSUPPORTED": "Chưa có trên Windows.",
       "NOT_FOUND": "Trigger này không còn tồn tại.",

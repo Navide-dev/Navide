@@ -12128,7 +12128,7 @@
       }
     },
     "autoPauses": {
-      "heading": "自動一時停止の記録",
+      "heading": "異常のお知らせの記録",
       "item": "{date} {rule}（{reason}）：{value}、しきい値 {threshold} · {detail} · {version}"
     }
   },
@@ -12181,9 +12181,9 @@
       "R5": "エージェントへの通知が多すぎる"
     },
     "autoPause": {
-      "label": "Navide プラグインの動きがおかしいときに自動で一時停止する",
-      "thresholds": "R1 1 分間にツール呼び出し {toolCallsPerMinute} 回または機能呼び出し {capabilityCallsPerMinute} 回を超える · R2 ビューが未宣言または拒否されたホストに接続 · R3 ツール呼び出しが {consecutiveFailures} 回連続で失敗、または 10 分間にバックエンドが {restartsInTenMinutes} 回再起動 · R4 バックエンドがリソースのしきい値を超える · R5 1 分間に {notificationsPerMinute} 件を超える通知。一時停止は停止と同じです。ここで Navide プラグインを再び有効にします。",
-      "toast": "Navide が Navide プラグイン {id} を一時停止しました：{reason}。設定 → Navide プラグイン で確認してください。",
+      "label": "Navide プラグインの動きがおかしいときに知らせる",
+      "thresholds": "R1 1 分間にツール呼び出し {toolCallsPerMinute} 回または機能呼び出し {capabilityCallsPerMinute} 回を超える · R2 ビューが未宣言または拒否されたホストに接続 · R3 ツール呼び出しが {consecutiveFailures} 回連続で失敗、または 10 分間にバックエンドが {restartsInTenMinutes} 回再起動 · R4 バックエンドがリソースのしきい値を超える · R5 1 分間に {notificationsPerMinute} 件を超える通知。知らせるだけで、プラグインは動き続けます。同じプラグインの同じルールは 10 分に 1 回まで知らせます。",
+      "toast": "Navide プラグイン {id} の動きがおかしいです：{reason}。動作は続いています。設定 → Navide プラグイン で確認し、必要なら無効にしてください。",
       "badge": "一時停止（{rule}）",
       "because": "ルール {rule} で一時停止：{reason}"
     },
@@ -12918,7 +12918,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "先に「設定 → セキュリティ」で Navide Guard をオンにしてください。オフの間は Webhook を有効にできず、届いたリクエストも拒否されます。",
     "portTaken": "待ち受けを開始できません：{error}。このポートを空けてから、もう一度オンにしてください。呼び出し側が使っているポートなので、Navide は別のポートに移りません。",
     "enabled": {
       "title": "Webhook を受け付ける",
@@ -13011,7 +13010,8 @@
       "external": "エージェントは外部の内容を扱い、その内容がエージェントを操ろうとする場合があります。",
       "scripts": "Guard は「重大」と判定したコマンドをすぐには拒否しません。コマンドは承認を待ち、誰も応答しないので実行されず、実行全体はこのトリガーの待ち時間（既定 30 分）が過ぎると停止します。Guard が認識できないコマンドはそのまま実行されます。エージェントがスクリプトを書いてから実行する場合も同じです。",
       "hook": "Guard のフックが応答できないときは呼び出しを拒否します。ただし、フックのプロセス自体が強制終了されたり固まったりすると、呼び出しは通ります。",
-      "tick": "エージェントが確認なしで外部の内容を処理することを理解しました。"
+      "tick": "エージェントが確認なしで外部の内容を処理することを理解しました。",
+      "guardOff": "Guard がオフのとき、Webhook で始まった作業はどのチェックも受けません"
     },
     "weakKey": {
       "title": "Linux ではこのシークレットの保護が弱くなります",
@@ -13028,7 +13028,6 @@
       "pipeline-missing": "このトリガーの Pipeline はもうありません。"
     },
     "error": {
-      "GUARD_OFF": "先に Navide Guard をオンにしてください。",
       "KEY_UNAVAILABLE": "システムのキー保管場所に接続できません。ロックを解除してからもう一度お試しください。",
       "UNATTENDED_UNSUPPORTED": "Windows ではまだ使えません。",
       "NOT_FOUND": "このトリガーはもうありません。",

@@ -12128,7 +12128,7 @@
       }
     },
     "autoPauses": {
-      "heading": "Automatic pauses",
+      "heading": "Unusual-behavior notices",
       "item": "{date} {rule} ({reason}): {value}, threshold {threshold} · {detail} · {version}"
     }
   },
@@ -12181,9 +12181,9 @@
       "R5": "too many notifications to agent panes"
     },
     "autoPause": {
-      "label": "Pause a Navide plugin on its own when it behaves unusually",
-      "thresholds": "R1 more than {toolCallsPerMinute} tool calls or {capabilityCallsPerMinute} capability calls a minute · R2 a view reaching an undeclared or refused host · R3 {consecutiveFailures} failed tool calls in a row, or {restartsInTenMinutes} backend restarts in 10 minutes · R4 a backend over a resource threshold · R5 more than {notificationsPerMinute} notifications a minute. A pause is a stop; enable the Navide plugin again here.",
-      "toast": "Navide paused the Navide plugin {id}: {reason}. Check it in Settings → Navide Plugins.",
+      "label": "Tell me when a Navide plugin behaves unusually",
+      "thresholds": "R1 more than {toolCallsPerMinute} tool calls or {capabilityCallsPerMinute} capability calls a minute · R2 a view reaching an undeclared or refused host · R3 {consecutiveFailures} failed tool calls in a row, or {restartsInTenMinutes} backend restarts in 10 minutes · R4 a backend over a resource threshold · R5 more than {notificationsPerMinute} notifications a minute. You are only told; the plugin keeps running. The same rule for the same plugin is told at most once every 10 minutes.",
+      "toast": "The Navide plugin {id} is behaving unusually: {reason}. It is still running; check it in Settings → Navide Plugins and disable it if needed.",
       "badge": "Paused ({rule})",
       "because": "Paused on rule {rule}: {reason}"
     },
@@ -12918,7 +12918,6 @@
   },
   "webhooks": {
     "nav": "Webhooks",
-    "guardOff": "Turn on Navide Guard in Settings → Security first. Webhooks stay off without it, and a request that arrives while it is off is refused.",
     "portTaken": "Navide could not start listening: {error}. Free that port, then turn this on again. Navide does not move to another port, because your callers use this one.",
     "enabled": {
       "title": "Accept webhooks",
@@ -13011,7 +13010,8 @@
       "external": "It works on external content, and that content can try to steer it.",
       "scripts": "Guard does not refuse a command it rates Critical at once. The command waits for an approval nobody gives, so it does not run, and the run stops after this trigger's wait (30 minutes by default). Commands Guard does not recognise go through, including a script the agent writes and then runs.",
       "hook": "If Guard's hook cannot answer, the call is refused. If the hook process itself is killed or hangs, the call goes through.",
-      "tick": "I understand the agent runs without confirmation on content from outside."
+      "tick": "I understand the agent runs without confirmation on content from outside.",
+      "guardOff": "While Guard is off, work a webhook starts goes through no checks"
     },
     "weakKey": {
       "title": "On Linux this secret has weaker protection",
@@ -13028,7 +13028,6 @@
       "pipeline-missing": "This trigger's pipeline no longer exists."
     },
     "error": {
-      "GUARD_OFF": "Turn on Navide Guard first.",
       "KEY_UNAVAILABLE": "The system's key store could not be reached. Unlock it and try again.",
       "UNATTENDED_UNSUPPORTED": "Not available on Windows yet.",
       "NOT_FOUND": "This trigger no longer exists.",

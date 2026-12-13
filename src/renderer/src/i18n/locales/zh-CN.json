@@ -12128,7 +12128,7 @@
       }
     },
     "autoPauses": {
-      "heading": "自动暂停记录",
+      "heading": "异常通知记录",
       "item": "{date} {rule}（{reason}）：{value}，阈值 {threshold} · {detail} · {version}"
     }
   },
@@ -12181,9 +12181,9 @@
       "R5": "通知分格过于频繁"
     },
     "autoPause": {
-      "label": "Navide 插件行为异常时自动暂停",
-      "thresholds": "R1 每分钟超过 {toolCallsPerMinute} 次工具调用或 {capabilityCallsPerMinute} 次能力调用 · R2 视图连到未声明或被拒绝的主机 · R3 连续 {consecutiveFailures} 次工具调用失败，或 10 分钟内后端重启 {restartsInTenMinutes} 次 · R4 后端超过资源阈值 · R5 每分钟超过 {notificationsPerMinute} 条通知。暂停就是停止；要恢复请在这里重新启用 Navide 插件。",
-      "toast": "Navide 自动暂停了 Navide 插件 {id}：{reason}。请到 设置 → Navide 插件 查看。",
+      "label": "Navide 插件行为异常时通知我",
+      "thresholds": "R1 每分钟超过 {toolCallsPerMinute} 次工具调用或 {capabilityCallsPerMinute} 次能力调用 · R2 视图连到未声明或被拒绝的主机 · R3 连续 {consecutiveFailures} 次工具调用失败，或 10 分钟内后端重启 {restartsInTenMinutes} 次 · R4 后端超过资源阈值 · R5 每分钟超过 {notificationsPerMinute} 条通知。只会通知，插件会继续运行；同一个插件的同一条规则 10 分钟内只通知一次。",
+      "toast": "Navide 插件 {id} 行为异常：{reason}。它仍在运行；请到 设置 → Navide 插件 查看，必要时停用。",
       "badge": "已暂停（{rule}）",
       "because": "因规则 {rule} 暂停：{reason}"
     },
@@ -12918,7 +12918,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "请先到“设置 → 安全”开启 Navide Guard。未开启时无法启用 Webhook，收到的请求也会被拒绝。",
     "portTaken": "无法开始监听：{error}。请释放这个端口后再开启一次。调用方用的就是这个端口，所以 Navide 不会换端口。",
     "enabled": {
       "title": "接受 Webhook",
@@ -13011,7 +13010,8 @@
       "external": "它处理的是外部内容，这些内容可能试图操控它。",
       "scripts": "Guard 不会立即拒绝判定为“严重”的命令。命令会等待批准，没有人响应就不会执行，这次运行会在这个触发器的等待时间（默认 30 分钟）后中止。Guard 认不出的命令会直接执行，智能体先写脚本再执行也一样。",
       "hook": "Guard 的 hook 无法响应时会拒绝这次调用；但 hook 进程本身被杀掉或卡住时，调用会直接放行。",
-      "tick": "我了解智能体会在没有确认的情况下处理外部内容。"
+      "tick": "我了解智能体会在没有确认的情况下处理外部内容。",
+      "guardOff": "Guard 关闭时，Webhook 触发的工作不会经过任何检查"
     },
     "weakKey": {
       "title": "在 Linux 上，这个 secret 的保护较弱",
@@ -13028,7 +13028,6 @@
       "pipeline-missing": "这个触发器绑定的 Pipeline 已不存在。"
     },
     "error": {
-      "GUARD_OFF": "请先开启 Navide Guard。",
       "KEY_UNAVAILABLE": "无法连接系统的密钥保护区，请解锁后重试。",
       "UNATTENDED_UNSUPPORTED": "Windows 暂不支持。",
       "NOT_FOUND": "这个触发器已不存在。",

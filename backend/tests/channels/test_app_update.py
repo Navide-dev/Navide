@@ -257,3 +257,110 @@ def test_every_language_has_the_update_texts() -> None:
     for lang, strings in notices.STRINGS.items():
         assert all(strings.get(k) for k in keys), lang
     assert set(app_update.APPROVE_WORDS) == set(notices.STRINGS)
+
+
+# ── notice buttons: download, retry, give up and retry ────────────────────
+
+
+@pytest.fixture
+def actions(monkeypatch) -> dict[str, Any]:
+    """The Host's answers to a notice button's ask (app.update_action.request)."""
+    fake: dict[str, Any] = {"asked": [], "answer": {"ok": True}}
+
+    async def request_action(action: str) -> dict[str, Any]:
+        fake["asked"].append(action)
+        return fake["answer"]
+
+    monkeypatch.setattr(app_update, "request_action", request_action)
+    return fake
+
+
+AVAILABLE = {"status": "available", "currentVersion": "0.2.55", "availableVersion": "0.3.0", "severity": "minor"}
+
+
+async def test_a_minor_update_is_offered_once_with_a_download_button(env: Env, host: list[str], actions) -> None:
+    from agent_team_backend.channels import notice_text
+
+    await _push(AVAILABLE)
+    await _push(AVAILABLE)
+    await _push({**AVAILABLE, "availableVersion": "0.2.56", "severity": "patch"})
+    offer = notice_text.text("zh-TW", "update_offer", version="0.3.0")
+    assert _texts(env) == [offer]
+    assert "0.3.0" in offer and "現在可用的版本" in offer  # the button downloads what is out when pressed
+    (label, data), = env.tg.buttons[offer]
+    assert label == notice_text.text("zh-TW", "download_button")
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert actions["asked"] == ["download"]
+    assert _texts(env)[-1] == notice_text.text("zh-TW", "download_started", version="0.3.0")
+
+
+async def test_a_download_the_host_cannot_start_says_where_the_update_stands(env: Env, host: list[str], actions) -> None:
+    from agent_team_backend.channels import notice_text
+
+    await _push(AVAILABLE)
+    data = env.tg.buttons[_texts(env)[-1]][0][1]
+    actions["answer"] = {"ok": False, "state": {"status": "downloading", "availableVersion": "0.3.0"}}
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert _texts(env)[-1] == notices.text("zh-TW", "update_downloading", version="0.3.0")
+    actions["answer"] = {"ok": False, "error": "no-host"}
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert _texts(env)[-1] == notices.text("zh-TW", "update_no_app")
+    assert notice_text.text("zh-TW", "expired") not in _texts(env)
+
+
+async def test_an_available_update_with_a_download_button_says_to_press_it(env: Env, host: list[str], actions) -> None:
+    from agent_team_backend.channels import notice_text
+
+    await _push(AVAILABLE)
+    data = env.tg.buttons[_texts(env)[-1]][0][1]
+    actions["answer"] = {"ok": False, "state": {"status": "available", "availableVersion": "0.3.1"}}
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    text = _texts(env)[-1]
+    assert [label for label, _ in env.tg.buttons[text]] == [notice_text.text("zh-TW", "download_button")]
+    assert "0.3.1" in text and "按下方按鈕下載" in text and "設定 → 更新" not in text
+
+
+async def test_update_without_a_button_keeps_pointing_at_settings(env: Env, host: list[str]) -> None:
+    await _push(AVAILABLE)
+    await env.inbound("/update", chat=ME, thread="", direct=True)
+    text = _texts(env)[-1]
+    assert text == notices.text("zh-TW", "update_available", version="0.3.0")
+    assert "設定 → 更新" in text and not env.tg.buttons.get(text)
+
+
+async def test_an_update_error_offers_retry(env: Env, host: list[str], actions) -> None:
+    from agent_team_backend.channels import notice_text
+
+    app_update._state = {"status": "error", "currentVersion": "0.2.55"}
+    await env.inbound("/update", chat=ME, thread="", direct=True)
+    error = notices.text("zh-TW", "update_error")
+    assert _texts(env)[-1] == error
+    (label, data), = env.tg.buttons[error]
+    assert label == notice_text.text("zh-TW", "retry_button")
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert actions["asked"] == ["retry"]
+    assert _texts(env)[-1] == notice_text.text("zh-TW", "retry_started")
+
+
+async def test_a_blocked_install_offers_to_give_up_and_retry_and_says_what_is_lost(
+    env: Env, host: list[str], actions,
+) -> None:
+    from agent_team_backend.channels import notice_text
+
+    app_update._state = dict(DOWNLOADED)
+    await env.m.notify_update_blocked(["Plans — draft"])
+    text = _texts(env)[-1]
+    assert "Plans — draft" in text and "遺失" in text
+    (label, data), = env.tg.buttons[text]
+    assert label == notice_text.text("zh-TW", "force_button")
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert actions["asked"] == ["force-install"]
+    assert _texts(env)[-1] == notices.text("zh-TW", "update_restarting", version="0.2.56")
+    assert app_update._read()["report"]["from_version"] == "0.2.55"
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)  # already done
+    assert actions["asked"] == ["force-install"] and _texts(env)[-1] == notice_text.text("zh-TW", "expired")
+    actions["answer"] = {"ok": False, "state": {"status": "installing"}}
+    await env.m.notify_update_blocked(["Plans — draft"])
+    (_label, again), = env.tg.buttons[_texts(env)[-1]]
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=again)
+    assert "report" not in app_update._read()

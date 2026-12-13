@@ -117,7 +117,6 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => clearInterval(poll))
 
-const guardOff = computed(() => status.value?.guard_enabled === false)
 const triggers = computed(() => status.value?.triggers ?? [])
 const needsWorkspace = computed(() => !props.workspacePath)
 const hasPublicHost = computed(() => !!status.value?.settings.public_host)
@@ -293,7 +292,6 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
 
 <template>
   <div class="webhooks" data-testid="webhooks-pane">
-    <SettingsNotice v-if="guardOff" tone="danger" :message="t('webhooks.guardOff')" />
     <SettingsNotice v-if="status?.error" tone="danger" :message="t('webhooks.portTaken', { error: status.error })" />
     <SettingsNotice v-if="actionError" tone="danger" :message="actionError" />
 
@@ -302,7 +300,7 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
         <template #control>
           <ToggleSwitch
             :model-value="status?.settings.enabled === true"
-            :disabled="busy || guardOff"
+            :disabled="busy"
             :aria-label="t('webhooks.enabled.title')"
             @update:model-value="setListener"
           />
@@ -469,7 +467,7 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
           </div>
           <ToggleSwitch
             :model-value="trigger.enabled"
-            :disabled="busy || guardOff"
+            :disabled="busy"
             :aria-label="t('webhooks.enable', { name: trigger.name })"
             @update:model-value="(on: boolean) => setEnabled(trigger, on)"
           />
@@ -492,6 +490,7 @@ const hasAddress = computed(() => !!status.value && (hasPublicHost.value || !!(s
                 />
               </template>
             </SettingRow>
+            <p class="wh-hint" data-testid="webhooks-unattended-guard-off">{{ t('webhooks.unattended.guardOff') }}</p>
             <div v-if="confirming?.id === trigger.id" class="wh-disclose" data-testid="webhooks-disclose">
               <template v-if="confirming.what === 'unattended'">
                 <strong>{{ t('webhooks.unattended.confirmTitle') }}</strong>

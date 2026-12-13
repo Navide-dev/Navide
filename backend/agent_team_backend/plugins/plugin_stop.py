@@ -1,11 +1,11 @@
-"""A chat command asks the Host to list or stop third-party Navide plugins (plan P2).
+"""A chat asks the Host to list, stop or resume third-party Navide plugins (plan P2).
 
-``/plugins status`` and ``/plugins stop <id>`` in a bound chat reach the Host
-as ``plugins.stop.request`` over its authenticated session; the Host answers
-with ``plugins.stop.result``. A stop is the user's own (the chat is theirs):
-it is the Host's Disabled switch plus a record of where it came from and what
-the plugin was doing, and enabling again stays in the Navide window. Nothing
-here can start a plugin.
+``/plugins status`` and ``/plugins stop <id>`` in a bound chat, and the Resume
+button on a chat stop's reply, reach the Host as ``plugins.stop.request``
+over its authenticated session; the Host answers with ``plugins.stop.result``.
+Each is the user's own (the chat is theirs): a stop is the Host's Disabled
+switch plus a record of where it came from and what the plugin was doing, a
+resume is that switch turned back off.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ _pending: PendingRegistry[dict[str, Any]] = PendingRegistry()
 async def ask_host(
     action: str, plugin_id: str | None = None, *, requester: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """The Host's answer to ``status``, ``stop`` or ``stop-all``, or None when no
+    """The Host's answer to ``status``, ``stop``, ``resume`` or ``stop-all``, or None when no
     Host answered in time. ``requester`` (``stop-all`` from MCP only) names the
     agent; without it the stop is the user's own."""
     from .. import app

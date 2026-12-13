@@ -12128,7 +12128,7 @@
       }
     },
     "autoPauses": {
-      "heading": "Pauses automatiques",
+      "heading": "Alertes de comportement inhabituel",
       "item": "{date} {rule} ({reason}) : {value}, seuil {threshold} · {detail} · {version}"
     }
   },
@@ -12181,9 +12181,9 @@
       "R5": "trop de notifications aux volets d’agent"
     },
     "autoPause": {
-      "label": "Mettre en pause de lui-même un plugin Navide au comportement inhabituel",
-      "thresholds": "R1 plus de {toolCallsPerMinute} appels d’outils ou {capabilityCallsPerMinute} appels de capacités par minute · R2 une vue joint un hôte non déclaré ou refusé · R3 {consecutiveFailures} appels d’outils échoués à la suite, ou {restartsInTenMinutes} redémarrages du backend en 10 minutes · R4 un backend au-dessus d’un seuil de ressources · R5 plus de {notificationsPerMinute} notifications par minute. Une pause est un arrêt ; réactivez le plugin Navide ici.",
-      "toast": "Navide a mis en pause le plugin Navide {id} : {reason}. Vérifiez-le dans Réglages → Plugins Navide.",
+      "label": "Me prévenir quand un plugin Navide a un comportement inhabituel",
+      "thresholds": "R1 plus de {toolCallsPerMinute} appels d’outils ou {capabilityCallsPerMinute} appels de capacités par minute · R2 une vue joint un hôte non déclaré ou refusé · R3 {consecutiveFailures} appels d’outils échoués à la suite, ou {restartsInTenMinutes} redémarrages du backend en 10 minutes · R4 un backend au-dessus d’un seuil de ressources · R5 plus de {notificationsPerMinute} notifications par minute. Vous êtes seulement prévenu, le plugin continue de tourner. La même règle pour le même plugin n’est signalée qu’une fois toutes les 10 minutes au plus.",
+      "toast": "Le plugin Navide {id} a un comportement inhabituel : {reason}. Il tourne toujours. Vérifiez-le dans Réglages → Plugins Navide et désactivez-le si besoin.",
       "badge": "En pause ({rule})",
       "because": "En pause selon la règle {rule} : {reason}"
     },
@@ -12918,7 +12918,6 @@
   },
   "webhooks": {
     "nav": "Webhooks",
-    "guardOff": "Activez d’abord Navide Guard dans Réglages → Sécurité. Sans lui, les webhooks restent désactivés et les requêtes reçues sont refusées.",
     "portTaken": "Navide n’a pas pu écouter : {error}. Libérez ce port, puis réactivez. Navide ne change pas de port, car vos appelants utilisent celui-ci.",
     "enabled": {
       "title": "Accepter les webhooks",
@@ -13011,7 +13010,8 @@
       "external": "Il traite du contenu externe, et ce contenu peut tenter de l’orienter.",
       "scripts": "Guard ne refuse pas tout de suite une commande qu’il classe critique. La commande attend une approbation que personne ne donne, elle ne s’exécute donc pas, et l’exécution s’arrête après le délai d’attente de ce déclencheur (30 minutes par défaut). Les commandes que Guard ne reconnaît pas passent, y compris un script que l’agent écrit puis exécute.",
       "hook": "Si le hook de Guard ne peut pas répondre, l’appel est refusé. Si le processus du hook est lui-même tué ou bloqué, l’appel passe.",
-      "tick": "Je comprends que l’agent traite du contenu externe sans confirmation."
+      "tick": "Je comprends que l’agent traite du contenu externe sans confirmation.",
+      "guardOff": "Quand Guard est désactivé, le travail lancé par un webhook ne passe par aucune vérification"
     },
     "weakKey": {
       "title": "Sous Linux, ce secret est moins protégé",
@@ -13028,7 +13028,6 @@
       "pipeline-missing": "La pipeline de ce déclencheur n’existe plus."
     },
     "error": {
-      "GUARD_OFF": "Activez d’abord Navide Guard.",
       "KEY_UNAVAILABLE": "Le stockage de clés du système est inaccessible. Déverrouillez-le et réessayez.",
       "UNATTENDED_UNSUPPORTED": "Pas encore disponible sous Windows.",
       "NOT_FOUND": "Ce déclencheur n’existe plus.",

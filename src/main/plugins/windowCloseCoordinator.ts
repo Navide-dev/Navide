@@ -13,6 +13,10 @@ export interface WindowCloseHost {
   /** Report a participant that did not prepare for a forced quit. The quit goes
    *  ahead anyway, so this is a log line, never a question for the user. */
   logForcedQuitIgnored?(window: BrowserWindow, cause: string): void
+  /** True while the user has chosen to close past a participant's veto (an
+   *  update install they forced from the chat): a native close then prepares
+   *  as a forced quit does and always goes ahead. */
+  isCloseForced?(): boolean
   prepareWindowClose(hostWindow: BrowserWindow, reason: NativeWindowCloseReason): Promise<WindowCloseOutcome>
   commitWindowClose(id: string): void
   cancelWindowClose(id: string): void
@@ -64,6 +68,10 @@ export function createWindowCloseCoordinator(host: WindowCloseHost): WindowClose
         return
       }
       event.preventDefault()
+      if (host.isCloseForced?.()) {
+        void prepareForForcedQuit([window], FORCED_QUIT_PREPARE_MS)
+        return
+      }
       closing.add(window.id)
       void (async () => {
         try {

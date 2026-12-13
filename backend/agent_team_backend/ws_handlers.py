@@ -45,6 +45,7 @@ from . import (
     pane_policy,
     pane_succession,
     pipeline_liveness,
+    pipeline_notices,
     quota_failover,
     remote_roster,
     server_link,
@@ -13606,6 +13607,7 @@ async def pipeline_complete(session: "Session", msg_id: str, msg_type: str, payl
     asyncio.create_task(
         app.broadcast_tokens_changed(project.workspace_path)
     )
+    asyncio.create_task(pipeline_notices.ended(project.workspace_path, project.pipeline_id, "completed"))
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
@@ -13637,6 +13639,10 @@ async def pipeline_abort(session: "Session", msg_id: str, msg_type: str, payload
     asyncio.create_task(
         app.broadcast_tokens_changed(project.workspace_path)
     )
+    if payload.get("chat_notice") is not False:  # a stalled run's pause has its own notice
+        asyncio.create_task(pipeline_notices.ended(
+            project.workspace_path, project.pipeline_id, "failed" if reason == "failed" else "aborted",
+        ))
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
@@ -14874,7 +14880,8 @@ async def plugins_auto_paused(session: "Session", msg_id: str, msg_type: str, pa
         plugin_id=payload["plugin_id"], plugin_version=payload["plugin_version"], rule=payload["rule"],
         value=payload["value"], threshold=payload["threshold"], detail=payload["detail"],
     )
-    await plugin_cmds.notify_auto_paused(payload["plugin_id"], payload["rule"])
+    await plugin_cmds.notify_auto_paused(payload["plugin_id"], payload["rule"], payload["value"], payload["threshold"],
+                                         payload["detail"])
     await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
 
 

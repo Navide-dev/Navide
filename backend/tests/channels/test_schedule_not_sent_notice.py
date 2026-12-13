@@ -26,7 +26,7 @@ def _binding(chat: str, pane_id: str) -> Any:
 
 
 def _manager(bindings: list[Any], main_bot_chats: list[Any], sent: list[tuple[str, str]]) -> Any:
-    async def send(location: Any, text: str) -> None:
+    async def send(location: Any, text: str, buttons: Any = None) -> None:
         sent.append((location.name, text))
 
     async def ui_settings() -> dict[str, Any]:
@@ -40,6 +40,8 @@ def _manager(bindings: list[Any], main_bot_chats: list[Any], sent: list[tuple[st
         mirror=SimpleNamespace(send=send),
     )
     fake.notify_schedule_not_sent = MethodType(ChannelManager.notify_schedule_not_sent, fake)
+    fake._schedule_chats = MethodType(ChannelManager._schedule_chats, fake)
+    fake._send_notice = MethodType(ChannelManager._send_notice, fake)
     return fake
 
 

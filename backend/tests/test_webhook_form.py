@@ -97,10 +97,9 @@ class TestSubmission:
 @pytest.fixture
 async def server():
     host = Host()
-    guard = {"on": True}
     listener = webhook_listener.WebhookListener(
         port=0, public_host="form.example.com", accept=host.accept, on_audit=host.audit.extend,
-        loop=asyncio.get_running_loop(), guard_enabled=lambda: guard["on"],
+        loop=asyncio.get_running_loop(),
     )
     trigger = {
         "id": "c" * 32, "kind": "form", "name": "<b>Ask</b>", "form_fields": FIELDS, "form_public": False,
@@ -128,7 +127,7 @@ async def server():
             headers["Origin"] = origin or f"http://{here}"
         return await asyncio.to_thread(request, "POST", body=urlencode({"_csrf": csrf, **values}).encode(), headers=headers)
 
-    yield SimpleNamespace(host=host, trigger=trigger, guard=guard, listener=listener, post=post, get=lambda **k: asyncio.to_thread(request, "GET", **k))
+    yield SimpleNamespace(host=host, trigger=trigger, listener=listener, post=post, get=lambda **k: asyncio.to_thread(request, "GET", **k))
     await asyncio.to_thread(listener.stop)
 
 
@@ -189,9 +188,11 @@ class TestListener:
         status, page, _ = await server.post({"f0": ""})
         assert status == 400 and "Name is required" in page and server.host.calls == []
 
-    async def test_guard_off(self, server) -> None:
-        server.guard["on"] = False
-        assert (await server.post({"f0": "Ann"}, csrf="1.2"))[0] == 503
+    async def test_a_response_is_taken_while_guard_is_off(self, server, monkeypatch) -> None:
+        from agent_team_backend.guard import runtime
+
+        monkeypatch.setattr(runtime, "enabled_cached", lambda: False)
+        assert (await server.post({"f0": "Ann"}))[0] == 200
 
     async def test_a_refused_run_says_only_that(self, server) -> None:
         server.host.answer = (409, 0, "run-active")
