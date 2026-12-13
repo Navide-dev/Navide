@@ -30,6 +30,10 @@
  *   ("● Allow (Allow the tool call once)", "○ Always Allow", "○ Deny",
  *   "○ Cancel"). The
  *   arrows move ● and Enter picks; "allow" is the one-time row only.
+ * - cursor: an unnumbered approval menu, "→" on the selected row, each option
+ *   naming its own key ("Run (once) (y)", "Skip & tell the agent what to do
+ *   instead (esc or n)"). The key named is pressed; allowlisting (tab) and
+ *   "Run Everything" (shift+tab) are permanent allows.
  *
  * - claude's AskUserQuestion box also takes free text and multi-select answers
  *   (Claude Code 2.1.304's components): its "Other" row ("Type something.")
@@ -100,6 +104,11 @@ const SELECT_VENDORS = new Set(['goose'])
 // Vendors whose "allow" is always permanent. Keep in sync with
 // PERMANENT_ALLOW_AGENTS in backend/agent_team_backend/channels/relay.py.
 const PERMANENT_ALLOW_VENDORS = new Set(['grok'])
+// Vendors whose menu names each option's own key after its label ("Run (once)
+// (y)", "Skip … (esc or n)"): an answer presses that key, never a guessed digit.
+const HINTED_MENU_VENDORS = new Set(['cursor'])
+// Vendors whose menu draws no numbers and marks the selected row with "→".
+const ARROW_ROW_VENDORS = new Set(['cursor'])
 
 const ESC = '\x1b'
 const UP = '\x1b[A'
@@ -167,7 +176,77 @@ export function parseMenuOptions(screen: string): string[] {
   const select = readSelect(screen).rows
   if (select.length) return select
   // Claude's "Adding a new directory" dialog draws its two options unnumbered.
-  return readStartupPrompt('claude', screen)?.options ?? []
+  return readStartupPrompt('claude', screen)?.options ?? parseArrowMenu(screen).options
+}
+
+const ARROW_ROW = /^( *)→ (\S.*?)\s*$/
+
+/** An unnumbered menu with "→" on the selected row and the other rows indented
+ *  under its label: the last such run on screen, and the cursor's row in it.
+ *  Read only while an ARROW_ROW_VENDORS prompt is on screen, so an arrow in
+ *  ordinary output is never taken for a menu. */
+function parseArrowMenu(screen: string): { options: string[]; cursor: number } {
+  const none = { options: [], cursor: -1 }
+  const flat = screen.replace(/\s+/g, ' ')
+  if (!AGENT_SPECS.some((s) => ARROW_ROW_VENDORS.has(s.agentKey) && s.awaitingInput?.pattern.test(flat))) return none
+  const lines = screen.split('\n')
+  let at = lines.length - 1
+  while (at >= 0 && !ARROW_ROW.test(lines[at])) at--
+  if (at < 0) return none
+  const m = ARROW_ROW.exec(lines[at])!
+  const pad = ' '.repeat(m[1].length + 2)
+  const isRow = (line: string | undefined) => !!line && line.startsWith(pad) && /\S/.test(line[pad.length] ?? '')
+  let start = at
+  while (isRow(lines[start - 1])) start--
+  let end = at
+  while (isRow(lines[end + 1])) end++
+  const options = lines.slice(start, end + 1).map((l, i) => (start + i === at ? m[2] : l.trim()))
+  return options.length >= 2 && options.length <= 9 ? { options, cursor: at - start } : none
+}
+
+/** Whether option `n` (0-based) lets later prompts through too: the vendor's
+ *  own reading of its menu where it has one, the wording otherwise. */
+function allowsPermanently(agentKey: string, options: readonly string[], n: number): boolean {
+  const scopes = AGENT_SPECS.find((s) => s.agentKey === agentKey)?.optionScopes?.(options)
+  const scope = scopes && scopes.length === options.length ? scopes[n] : null
+  return scope ? scope === 'permanent' : isPermanentAllow(options[n])
+}
+
+const HINT = /\(([^()]+)\)\s*$/
+const HINT_KEYS: Record<string, string> = { esc: '\x1b', tab: '\t', 'shift+tab': '\x1b[Z' }
+const DENY_OPTION = /^(?:no|skip|abort|reject|deny|decline|cancel)\b/i
+
+/** The key an option names after its label ("(y)", "(esc or n)": the first). */
+function hintKey(option: string): string | null {
+  const key = HINT.exec(option)?.[1].split(/\s+or\s+/)[0].trim().toLowerCase() ?? ''
+  return HINT_KEYS[key] ?? (/^[a-z]$/.test(key) ? key : null)
+}
+
+/** A HINTED_MENU_VENDORS menu: "allow" is the first option, "deny" the first
+ *  that refuses, and each answer presses the key its option names. */
+function hintedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): AnswerKeys {
+  if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
+    return { ok: false, error: `unsupported for ${agentKey}` }
+  }
+  const options = parseMenuOptions(screen)
+  if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  const press = (n: number): AnswerKeys => {
+    if (allowsPermanently(agentKey, options, n)) {
+      return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
+    }
+    const key = hintKey(options[n])
+    return key ? { ok: true, keys: key } : { ok: false, error: `option ${n + 1} names no key` }
+  }
+  if (answer.kind === 'permission') {
+    if (answer.choice === 'allow') return press(0)
+    const deny = options.findIndex((o) => DENY_OPTION.test(o))
+    return deny < 0 ? { ok: false, error: 'the menu has no "No" option' } : press(deny)
+  }
+  const n = answer.option
+  if (!Number.isInteger(n) || n < 1 || n > options.length) {
+    return { ok: false, error: `option ${n} is not on the menu (1–${options.length})` }
+  }
+  return press(n - 1)
 }
 
 /** The last numbered run and the index of the row the cursor is on (-1: none). */
@@ -754,6 +833,7 @@ export function resolveAnswerKeys(input: {
     }
     return cursorMenuKeys(input.screen, answer)
   }
+  if (HINTED_MENU_VENDORS.has(agentKey)) return hintedMenuKeys(agentKey, input.screen, answer)
   if (!MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     if (!TEXT_MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }

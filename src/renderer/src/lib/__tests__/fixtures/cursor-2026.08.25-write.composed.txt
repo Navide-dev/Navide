@@ -1,0 +1,9 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────
+ {{HOME}}/Desktop/project/navide-probe.txt
+ + navide-probe
+
+ Write to this file?
+  → Proceed (y)
+    Reject & propose changes (esc or n or p)
+    Add Write({{HOME}}/Desktop/pro) to allowlist? (tab)
+    Run Everything (shift+tab)
