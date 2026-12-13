@@ -12,12 +12,17 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from agent_team_backend import agent_messaging, native_skills, skills_approvals, skills_events
+from agent_team_backend import (
+    agent_messaging,
+    native_skills,
+    skills_approvals,
+    skills_events,
+)
 from agent_team_backend import app as backend_app
 from agent_team_backend.mcp_server import auth, wiring
 from agent_team_backend.skills import skills_tools
 from agent_team_backend.skills_store import SkillsStore
-from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt  # noqa: F401 — gate_hooks is a fixture
+from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt, where  # noqa: F401 — gate_hooks is a fixture
 
 
 def _ctx(pane_id: str = "pa", *, token: str | None = None, client: str = "") -> Any:
@@ -416,7 +421,7 @@ async def test_a_telegram_install_the_gate_asks_about_is_confirmed_by_its_chat_b
     await change_gate.cards_sent()  # the card goes out in the background
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["kind"] == "skill.install" and card["items"][0]["id"] == "installed"
-    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     assert pressed["ok"] is True and pressed["status"] == "completed", pressed
     status = await skills_tools.skills_install_status(out["approval_id"], _ctx())
     assert status["status"] == "installed" and set(status) == STATUS_KEYS

@@ -28,7 +28,7 @@ from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.plugins import agent_tools_contract as contract
 from agent_team_backend.plugins.audit_log import PluginAuditLog
 from agent_team_backend.plugins.external_content import EXTERNAL_CONTENT_END
-from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt  # noqa: F401 — gate_hooks is a fixture
+from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt, where  # noqa: F401 — gate_hooks is a fixture
 
 REQUEST_TOOLS = [
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -545,7 +545,8 @@ async def test_finish_needs_the_window_confirmation_and_an_applying_request(
 
 
 async def test_the_action_result_comes_only_from_the_authenticated_host() -> None:
-    from tests.test_settings_ws_integration import _request as ws_request, _session
+    from tests.test_settings_ws_integration import _request as ws_request
+    from tests.test_settings_ws_integration import _session
 
     session = _session()
     refused = await ws_request(session, contract.PLUGIN_AGENT_ACTION_RESULT_MESSAGE, {"request_id": "pa:1", "ok": True})
@@ -555,7 +556,8 @@ async def test_the_action_result_comes_only_from_the_authenticated_host() -> Non
 async def test_the_list_is_for_main_windows_and_names_what_a_live_window_is_applying(
     host, broadcasts, audit, caller, confirmable, monkeypatch,
 ) -> None:
-    from tests.test_settings_ws_integration import _request as ws_request, _session
+    from tests.test_settings_ws_integration import _request as ws_request
+    from tests.test_settings_ws_integration import _session
 
     first = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0")
     second = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.3.0")
@@ -580,7 +582,8 @@ async def test_the_list_is_for_main_windows_and_names_what_a_live_window_is_appl
 
 
 async def test_ui_invoke_ready_records_a_well_formed_window_id() -> None:
-    from tests.test_settings_ws_integration import _request as ws_request, _session
+    from tests.test_settings_ws_integration import _request as ws_request
+    from tests.test_settings_ws_integration import _session
 
     session = _session()
     await ws_request(session, "ui.invoke.ready", {"window_id": "0f3c2a9e-1b2c-4d5e-8f90-123456789abc"})
@@ -913,7 +916,7 @@ async def test_a_telegram_install_the_gate_asks_about_is_confirmed_by_its_chat_b
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["kind"] == "plugin.install"
     assert card["items"][0]["id"] == "nerdtechnic.devmap"
-    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     assert pressed["ok"] is True and pressed["status"] == "completed", pressed
     record = skills_approvals.registry.get(out["approval_id"])
     assert record["status"] == "applying" and record["auto"] is True
@@ -934,7 +937,7 @@ async def test_a_chat_press_racing_the_windows_own_approval_never_marks_it_auto(
     # has not heard yet when the chat button is pressed.
     skills_approvals.registry.claim(out["approval_id"], "applying", plugin=True)
     await change_gate.cards_sent()  # the card goes out in the background
-    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     record = skills_approvals.registry.get(out["approval_id"])
     assert record["status"] == "applying" and not record.get("auto")
 
@@ -950,8 +953,13 @@ async def test_remove_on_the_users_instruction_names_whether_the_data_goes(
     kwargs = {"delete_data": True} if delete_data else {}
     out = await mcp.plugins_request_remove(None, "nerdtechnic", "devmap", user_instruction=receipt("p-41", "local"),
                                            **kwargs)
-    assert out["status"] == "executed", out
+    # A removed plugin is gone for good: asked even on the user's instruction.
+    assert out["status"] == "pending", out
     assert skills_approvals.registry.get(out["approval_id"])["target"]["deleteData"] is delete_data
+    [asked] = change_gate.requests.pending()
+    assert asked.kind == gate_kind
+    done = await change_gate.decide(asked.request_id, True)
+    assert done["status"] == "completed", done
     [row] = change_gate.audit().recent()
     assert row["kind"] == gate_kind and row["target_id"] == "nerdtechnic.devmap"
 

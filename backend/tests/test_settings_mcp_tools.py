@@ -22,7 +22,7 @@ from agent_team_backend.guard.store import GuardStore
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.mcp_server import settings_tools as tools
 from agent_team_backend.ui_settings import UiSettingsStore
-from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt  # noqa: F401 — gate_hooks is a fixture
+from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt, where  # noqa: F401 — gate_hooks is a fixture
 
 STUCK = "agentTeam.resources.stuckChildTimeout"
 RECLAIM = "agentTeam.resources.autoReclaim"
@@ -363,7 +363,7 @@ async def test_a_telegram_instruction_the_gate_asks_about_is_confirmed_by_its_ch
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["kind"] == "setting.set" and card["items"][0]["id"] == RECLAIM
     assert gate_hooks["announced"] == []  # the window shows the settings request, not the gate's
-    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     assert pressed["ok"] is True and pressed["status"] == "completed", pressed
     assert env.ui.get()[RECLAIM] is False
     status = await tools.settings_request_status(out["approval_id"], None)
@@ -404,7 +404,7 @@ async def test_deciding_in_the_window_spends_the_chat_buttons(env: Env, gate_hoo
     assert change_gate.requests.pending() == []
     assert change_gate.requests.get(gate_request.request_id).status == ("completed" if approve else "rejected")
     for decision in ("approve", "reject"):
-        pressed = await change_gate.decide_by_button(button(gate_hooks, decision), presser_is_allowed=True)
+        pressed = await change_gate.decide_by_button(button(gate_hooks, decision), presser_is_allowed=True, pressed_in=where(gate_hooks))
         assert pressed["error_code"] == "spent"
     assert (env.ui.get().get(RECLAIM) is False) is approve
 
@@ -434,7 +434,7 @@ async def test_a_chat_card_is_confirmed_without_a_main_window(env: Env, gate_hoo
     await change_gate.cards_sent()  # the card goes out in the background
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["items"][0]["id"] == RECLAIM
-    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     await change_gate.flush_all_summaries()
     assert pressed["ok"] is True and pressed["status"] == "completed", pressed
     assert env.ui.get()[RECLAIM] is False

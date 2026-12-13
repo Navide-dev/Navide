@@ -59,6 +59,11 @@ _AREA_VERBS = {
     "plugin_version.publish": {"zh-TW": "已送出外掛版本審查", "en": "Sent plugin version for review"},
     "plugin_version.publish_changed": {"zh-TW": "已送出外掛版本審查", "en": "Sent plugin version for review"},
 }
+#: Deletions there is no getting back: every card for one says so.
+UNDOABLE_DELETES = frozenset({
+    "channel_bot.remove", "pairing.remove", "developer_member.remove", "plugin.remove", "plugin.purge",
+    "share.purge", "plan.delete", "plan_note.delete", "plan_todo.delete",
+})
 _NOTES = {
     "developer.sign_in": {
         "zh-TW": "會用這台電腦上的 Navide Cloud 帳號完成登入。",
@@ -186,21 +191,31 @@ _STRINGS = {
     "zh-TW": {
         "fallback": "已完成變更", "count": "（{n} 項）", "more": "另外 {n} 項", "by": " · {pane}",
         "restore": "刪除的排程 24 小時內可以在排程面板的「已刪除」分頁復原。",
+        "unasked": "這不是你下的指令，是 {pane} 自己提出的。",
+        "unasked_outside": "這不是你下的指令，是外部工具自己提出的。",
+        "button_only": "這項只能由你親手確認。",
+        "undoable": "這些刪了不能復原。",
         "card_title": "{pane} 想做這項變更，要執行嗎？", "approve": "執行", "reject": "不要",
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
         "press_in_dm": "這張卡片要在和機器人的私訊裡按。",
         "press_not_listed": "只有允許名單上的人可以按這張卡片。",
+        "wrong_chat": "這張卡片不在這個聊天。",
         "part": "（{i}/{n}）", "continued": "（接上則）",
         "resend_hint": "卡片沒送完整，回覆「重送」就會重新送一次。",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
         "restore": "Deleted schedules can be restored from the Deleted tab of the Schedule panel for 24 hours.",
+        "unasked": "You didn't ask for this \u2014 {pane} did.",
+        "unasked_outside": "You didn't ask for this \u2014 an outside tool did.",
+        "button_only": "Only you can confirm this, by tapping.",
+        "undoable": "These can't be undone once deleted.",
         "card_title": "{pane} wants to make this change. Go ahead?", "approve": "Go ahead",
         "reject": "Don't", "decided_ok": "Done.", "decided_no": "Cancelled.",
         "spent": "This button was already used or has expired.",
         "press_in_dm": "Press this card in your direct messages with the bot.",
         "press_not_listed": "Only people on the allowed list can press this card.",
+        "wrong_chat": "This card isn't in this chat.",
         "part": "({i}/{n}) ", "continued": "(continued)",
         "resend_hint": "The card was not sent in full. Reply \"resend\" to have it sent again.",
     },
@@ -351,8 +366,7 @@ def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
                 block = [f"\u2022 {said[0]}"] + ["  " + line for line in said[1:]]
             blocks.append(sub + block)
             sub = []
-    if kind in _NOTES:
-        blocks.append([_NOTES[kind][code]])
+    blocks.extend([note] for note in _closing(request, kind, code))
     return [b for b in ([line for line in block if line] for block in blocks) if b]
 
 
@@ -375,7 +389,15 @@ def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
             items.append(entry)
     return {"lead": [_LEADS[kind][code]] if kind in _LEADS else [],
             "title": head[0], "lines": [line for line in head[1:] if line], "items": items,
-            "notes": [_NOTES[kind][code]] if kind in _NOTES else []}
+            "notes": _closing(request, kind, code)}
+
+
+def _closing(request: dict[str, Any], kind: str, code: str) -> list[str]:
+    """The lines after a card's items: its kind's note, that the deletion cannot
+    be undone, and that only a press confirms it."""
+    return ([_NOTES[kind][code]] if kind in _NOTES else []) + (
+        [s("undoable", code)] if kind in UNDOABLE_DELETES else []) + (
+        [s("button_only", code)] if request.get("button_only") else [])
 
 
 def _card_head(request: dict[str, Any], code: str) -> tuple[str, list[str], list[tuple[str, list[dict[str, Any]]]]]:
@@ -386,12 +408,19 @@ def _card_head(request: dict[str, Any], code: str) -> tuple[str, list[str], list
     groups = _groups(items, lambda item: _way_kind(kind, item))
     if kind not in _ASKS and not any(k in _ASKS for k, _ in groups):
         # A kind with no wording here yet: the generic question and its summary.
-        return kind, [s("card_title", code, pane=pane or _NAMES[code]["outside"]),
-                      clean(request.get("summary") or "")], [("", items)]
+        return kind, _unasked([s("card_title", code, pane=pane or _NAMES[code]["outside"]),
+                               clean(request.get("summary") or "")], request, pane, code), [("", items)]
     (first, n), *others = [(k, len(g)) for k, g in groups] or [(kind, 0)]
     # An account order names its CLI on the first line (the item's label).
     of = clean(items[0].get("label") or "") if kind in _NO_ITEM_NAME and items else ""
-    return kind, [ask_line(first, n, pane, code, others, of=of)], groups
+    return kind, _unasked([ask_line(first, n, pane, code, others, of=of)], request, pane, code), groups
+
+
+def _unasked(head: list[str], request: dict[str, Any], pane: str, code: str) -> list[str]:
+    """Under the question: no instruction of the user's is behind it."""
+    if request.get("unasked"):
+        head.insert(1, clean(s("unasked", code, pane=pane), None) if pane else s("unasked_outside", code))
+    return head
 
 
 def _item_lines(kind: str, item: dict[str, Any], code: str) -> list[str]:

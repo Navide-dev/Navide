@@ -51,11 +51,22 @@ def plugin(gate, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, A
     return calls
 
 
-@pytest.mark.parametrize(("tool", "args", "kind", "method", "sent"), CASES)
+#: A deleted plan, note or todo cannot be brought back: asked even with a receipt.
+UNDOABLE = [case for case in CASES if case[2].endswith(".delete")]
+
+
+@pytest.mark.parametrize(("tool", "args", "kind", "method", "sent"), [c for c in CASES if c not in UNDOABLE])
 async def test_with_a_receipt_the_plugin_is_called_at_once(gate, plugin, tool, args, kind, method, sent) -> None:  # noqa: F811
     out = await getattr(plan_tools, tool)(ctx=None, user_instruction=_receipt(), **args)
     _executed(out, kind)
     assert plugin == [(method, sent)]
+
+
+@pytest.mark.parametrize(("tool", "args", "kind", "method", "sent"), UNDOABLE)
+async def test_a_delete_with_a_receipt_still_asks(gate, plugin, tool, args, kind, method, sent) -> None:  # noqa: F811
+    out = await getattr(plan_tools, tool)(ctx=None, user_instruction=_receipt(), **args)
+    _pending(out, gate)
+    assert plugin == []
 
 
 @pytest.mark.parametrize(("tool", "args", "kind", "method", "sent"), CASES)
@@ -67,11 +78,12 @@ async def test_without_a_receipt_the_plugin_is_not_called(gate, plugin, tool, ar
 
 async def test_a_plugin_without_the_method_asks_for_an_update(gate, plugin, monkeypatch) -> None:  # noqa: F811
     async def not_allowlisted(*_a: Any) -> Any:
-        raise FsError("Plans agent method is not allowlisted: plans.delete", code="CAPABILITY_DENIED")
+        raise FsError("Plans agent method is not allowlisted: plans.rename", code="CAPABILITY_DENIED")
 
     monkeypatch.setattr(plan_tools, "_host_agent_plan_call", not_allowlisted)
     with pytest.raises(FsError) as raised:
-        await plan_tools.plan_delete(rel_path=PLAN, ctx=None, user_instruction=_receipt())
+        await plan_tools.plan_rename(rel_path=PLAN, new_name="beta-notes_4d5e6f.html", ctx=None,
+                                     user_instruction=_receipt())
     assert raised.value.code == "PLUGIN_UPDATE_REQUIRED"
     assert [row["status"] for row in change_gate.audit().recent()] == ["failed"]
 

@@ -5120,15 +5120,20 @@ class ChannelManager:
 
     async def _change_press(self, msg: InboundMessage) -> None:
         """Approve or turn down an agent's change from its card. The token is
-        spent on the first press; a press by anyone not on the allowlist does nothing."""
+        spent on the first press; a press by anyone not on the allowlist does nothing,
+        and one in any chat but the card's own answers nothing."""
         from .. import change_gate, change_gate_text
 
         lang = await self._lang()
         token = msg.callback_data[len(CHANGE_CALLBACK_PREFIX):]
-        out = await change_gate.decide_by_button(token, self.counts_as_user(msg))
+        here = {"channel": msg.platform, "account": msg.account, "chat_id": msg.chat_id, "thread_id": msg.thread_id}
+        out = await change_gate.decide_by_button(token, self.counts_as_user(msg), pressed_in=here)
         if out.get("error_code") == "not-allowed":
             allowed = self.gate.is_allowed(msg.platform, msg.sender_id, msg.account)
             await self._reply(msg, change_gate_text.s("press_in_dm" if allowed else "press_not_listed", lang))
+            return
+        if out.get("error_code") == "wrong-chat":
+            await self._reply(msg, change_gate_text.s("wrong_chat", lang))
             return
         if not out.get("ok"):
             await self._reply(msg, change_gate_text.s("spent", lang))
@@ -5376,6 +5381,52 @@ class ChannelManager:
         except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
             log.warning("channels: a share-link notice to %s failed: %s", loc.platform,
                         share_cmds.mask_links(str(exc)))
+
+    async def find_change_chat(self, actor: dict[str, Any],
+                               prefer: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """Where the card of a request no chat asked for goes: ``prefer`` (the chat
+        the instruction came from), else a chat bound to the pane that asked, else
+        to the pane above it (and up), else the main bot's chat that last had a
+        message in. Each is taken only as a card chat (:meth:`_card_chat`), and a
+        pane's (or the one above's) only on the main bot: a client's bot is not the
+        user's. None: only the window shows it. An outside tool has no pane: the
+        main bot's straight away."""
+        if prefer and prefer.get("channel"):
+            at = Location(str(prefer["channel"]), str(prefer.get("account") or DEFAULT_ACCOUNT),
+                          str(prefer.get("chat_id") or ""), str(prefer.get("thread_id") or ""))
+            if self._card_chat(at):
+                return dict(prefer)
+        mains = [b for b in self._main_bot_chats() if self._card_chat(b.location())]
+        directory = {str(p.get("pane_id") or ""): p for p in self._seams.pane_directory()}
+        cur = str(actor.get("pane_id") or "") if actor.get("kind") == "pane" else ""
+        seen: set[str] = set()
+        while cur and cur not in seen:
+            seen.add(cur)
+            mine = next((b for b in mains if self._seams.resolve_pane(b.pane_id) == cur), None)
+            if mine is not None:
+                return self._chat_ref(mine)
+            cur = str((directory.get(cur) or {}).get("spawned_by") or "")
+        if not mains:
+            return None
+
+        def recency(b: Binding) -> int:
+            """Lower is more recent: store.chats lists the latest message in first."""
+            adapter = self._adapters.get((b.platform, b.account))
+            ids = [c["chat_id"] for c in self.store.chats(b.platform, _bot_key(adapter))] if adapter else []
+            return ids.index(b.chat_id) if b.chat_id in ids else len(ids)
+
+        return self._chat_ref(min(mains, key=recency))
+
+    def _card_chat(self, loc: Location) -> bool:
+        """Whether a change card may go to ``loc``: a direct chat, of someone on the
+        bot's allowed list, on a platform whose card buttons can be pressed."""
+        adapter = self._adapters.get((loc.platform, loc.account))
+        return (adapter is not None and adapter.capabilities.buttons and self._kind_at(loc) == "direct"
+                and self.gate.is_allowed(loc.platform, loc.chat_id, loc.account))
+
+    @staticmethod
+    def _chat_ref(b: Binding) -> dict[str, Any]:
+        return {"channel": b.platform, "account": b.account, "chat_id": b.chat_id, "thread_id": b.thread_id}
 
     def _main_bot_chats(self) -> list[Binding]:
         """Where a notice about no one pane goes: the direct chats of the main bot

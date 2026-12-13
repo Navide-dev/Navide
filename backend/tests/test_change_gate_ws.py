@@ -167,7 +167,7 @@ async def test_every_outcome_is_audited_without_a_usable_id(env, monkeypatch) ->
                                      env.ws, apply=apply)
     await change_gate.decide(d2.request_id, True, ["bad", "c"])
     d3 = await change_gate.authorize(actor, "scheduler.update", "", [{"id": "d"}], env.ws, apply=apply)
-    await change_gate.authorize(actor, "pairing.approve", "", [{"id": "e"}], env.ws, apply=apply)
+    await change_gate.authorize(actor, "credential.update", "", [{"id": "e"}], env.ws, apply=apply)
     later = change_gate.time.time() + change_gate.REQUEST_TTL_S + 1
     monkeypatch.setattr(change_gate.time, "time", lambda: later)
     assert change_gate.requests.get(d3.request_id).status == "expired"
@@ -229,7 +229,9 @@ async def test_a_window_gets_each_request_with_its_card_in_both_languages(env, m
     announced = [e["payload"] for e in sent if e.get("type") == change_gate.REQUEST_EVENT][-1]
     for request in (listed, announced):
         assert request["request_id"] == d.request_id
-        assert request["card"]["zh-TW"] == {"title": "lead 想刪除排程，要執行嗎？", "lines": [],
+        # No instruction came with it: the window says so, as the chat card does.
+        assert request["card"]["zh-TW"] == {"title": "lead 想刪除排程，要執行嗎？",
+                                            "lines": ["這不是你下的指令，是 lead 自己提出的。"],
                                             "items": [{"id": "a", "lines": ["Nightly"]}], "notes": [], "lead": []}
         assert request["card"]["en"]["title"] == "lead wants to delete a schedule. Go ahead?"
     # Audit and chat read the request without it.

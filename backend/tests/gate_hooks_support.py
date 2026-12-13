@@ -64,6 +64,11 @@ def move_pane(pane_id: str, name: str, workspace: Path, agent_key: str = "claude
     agent_messaging.register(pane_id, name, str(workspace), agent_key=agent_key)
 
 
+def where(seen: dict[str, list[Any]], index: int = -1) -> dict[str, Any]:
+    """The chat a chat card went to (where its buttons are pressed)."""
+    return seen["chat"][index][0]
+
+
 def button(seen: dict[str, list[Any]], decision: str = "approve", index: int = -1) -> str:
     """The token of a chat card's ``decision`` button."""
     buttons = seen["chat"][index][1]["buttons"]

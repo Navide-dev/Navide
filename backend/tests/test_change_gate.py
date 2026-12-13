@@ -131,6 +131,51 @@ async def test_valid_receipt_executes_and_audits(gate) -> None:
     assert ref == TG and len(items) == 8 and all(f"job {i}" in text for i in range(8))
 
 
+async def test_one_instruction_deletes_any_number_of_schedules(gate) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "telegram", "把重複的排程都刪掉", TG)
+    targets = [{"id": f"j{i}", "label": f"job {i}"} for i in range(30)]
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "delete 30 jobs",
+                                targets[:25], gate["ws"], rid, _applier(applied))
+    assert out["status"] == "executed", out
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "delete 5 more",
+                                targets[25:], gate["ws"], rid, _applier(applied))
+    assert out["status"] == "executed" and applied == [t["id"] for t in targets], out
+    assert gate["seen"]["announced"] == []
+
+
+UNDOABLE_DELETES = ["channel_bot.remove", "pairing.remove", "developer_member.remove", "plugin.remove",
+                    "plugin.purge", "share.purge", "plan.delete", "plan_note.delete", "plan_todo.delete"]
+
+
+@pytest.mark.parametrize("kind", UNDOABLE_DELETES)
+async def test_a_delete_that_cannot_be_undone_asks_even_with_a_receipt(gate, kind) -> None:
+    from agent_team_backend import change_gate_text
+
+    applied: list = []
+    rid = user_commands.issue("p-1", "telegram", "刪掉", TG)
+    out = await change_gate.run(_actor("p-1", gate["ws"]), kind, "x", [{"id": "t1", "label": "thing one"}],
+                                gate["ws"], rid, _applier(applied))
+    assert out["status"] == "pending_confirmation" and applied == [], out
+    await change_gate.cards_sent()
+    (ref, req), = gate["seen"]["chat"]
+    assert ref["chat_id"] == "42"
+    zh, en = change_gate_text.card_text(req, "zh-TW"), change_gate_text.card_text(req, "en")
+    assert "這些刪了不能復原。" in zh and "thing one" in zh
+    assert "These can't be undone once deleted." in en
+    assert "這些刪了不能復原。" in change_gate_text.window_card(req, "zh-TW")["notes"]
+
+
+async def test_a_schedule_delete_tells_it_can_be_restored_not_that_it_cannot(gate) -> None:
+    from agent_team_backend import change_gate_text
+
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                [{"id": "j1", "label": "job 1"}], gate["ws"], "", _applier([]))
+    assert out["status"] == "pending_confirmation"
+    text = change_gate_text.card_text(gate["seen"]["announced"][-1], "zh-TW")
+    assert "不能復原" not in text
+
+
 @pytest.mark.parametrize("case", ["forged", "other-pane", "expired", "none"])
 async def test_receipts_that_do_not_hold_become_requests(gate, monkeypatch, case) -> None:
     applied: list = []
@@ -151,7 +196,7 @@ async def test_receipts_that_do_not_hold_become_requests(gate, monkeypatch, case
     assert gate["seen"]["announced"][-1]["status"] == "pending"
 
 
-@pytest.mark.parametrize("kind", ["pairing.approve", "device.trust", "credential.update", "password.set",
+@pytest.mark.parametrize("kind", ["pairing.allow", "device.trust", "credential.update", "password.set",
                                   "key.rotate", "app_lock.disable", "yolo.enable", "sync.enable",
                                   "bot_credential.set", "guard_allow.add"])
 async def test_trust_kinds_are_refused_even_with_a_receipt(gate, kind) -> None:
@@ -161,20 +206,6 @@ async def test_trust_kinds_are_refused_even_with_a_receipt(gate, kind) -> None:
                                 _applier(applied))
     assert out["ok"] is False and out["code"] == "CHANGE_REFUSED" and applied == []
     assert gate["seen"]["announced"] == []
-
-
-async def test_more_than_twenty_deletions_per_instruction_asks(gate) -> None:
-    applied: list = []
-    rid = user_commands.issue("p-1", "telegram", "全部刪掉", TG)
-    first = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
-                                  [{"id": f"a{i}"} for i in range(20)], gate["ws"], rid, _applier(applied))
-    assert first["status"] == "executed"
-    more = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
-                                 [{"id": "a20"}], gate["ws"], rid, _applier(applied))
-    assert more["status"] == "pending_confirmation" and len(applied) == 20
-    # The card goes to the chat the instruction came from.
-    await change_gate.cards_sent()  # the card goes out in the background
-    assert gate["seen"]["chat"][-1][0] == TG
 
 
 async def test_cross_workspace_change_asks(gate) -> None:
@@ -208,16 +239,16 @@ async def test_rejected_request_changes_nothing(gate) -> None:
 async def test_chat_button_is_single_use_and_allowlist_only(gate) -> None:
     applied: list = []
     rid = user_commands.issue("p-1", "telegram", "刪", TG)
-    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "plan.delete", "x",
                                 [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, _applier(applied))
     await change_gate.cards_sent()  # the card goes out in the background
     buttons = gate["seen"]["chat"][-1][1]["buttons"]
     approve = next(t for t, d in buttons.items() if d == "approve")
-    stranger = await change_gate.decide_by_button(approve, presser_is_allowed=False)
+    stranger = await change_gate.decide_by_button(approve, presser_is_allowed=False, pressed_in=TG)
     assert stranger["error_code"] == "not-allowed" and applied == []
-    first = await change_gate.decide_by_button(approve, presser_is_allowed=True)
+    first = await change_gate.decide_by_button(approve, presser_is_allowed=True, pressed_in=TG)
     assert first["status"] == "completed" and len(applied) == 21
-    second = await change_gate.decide_by_button(approve, presser_is_allowed=True)
+    second = await change_gate.decide_by_button(approve, presser_is_allowed=True, pressed_in=TG)
     assert second["error_code"] == "spent" and len(applied) == 21
     assert out["status"] == "pending_confirmation"
 
@@ -256,25 +287,12 @@ async def test_unknown_workspace_asks_instead_of_executing(gate) -> None:
     assert out["status"] == "pending_confirmation" and applied == []
 
 
-async def test_failed_items_give_their_deletion_allowance_back(gate) -> None:
-    rid = user_commands.issue("p-1", "telegram", "刪", TG)
-
-    async def half(items: list[dict]) -> list[dict]:
-        return [{"id": i["id"], "ok": n % 2 == 0} for n, i in enumerate(items)]
-
-    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
-                          [{"id": f"a{i}"} for i in range(20)], gate["ws"], rid, half)
-    again = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
-                                  [{"id": f"b{i}"} for i in range(10)], gate["ws"], rid, _applier([]))
-    assert again["status"] == "executed"
-
-
 # ── requests mirrored from an older registry (gate_bridge, P5) ─────────────
 
 
 async def test_a_mirrored_request_is_not_shown_in_the_window(gate) -> None:
     rid = user_commands.issue("p-1", "telegram", "刪", TG)
-    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "plan.delete", "x",
                                 [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, _applier([]), window=False)
     assert out["status"] == "pending_confirmation"
     await change_gate.cards_sent()  # the card goes out in the background
@@ -301,14 +319,14 @@ async def test_a_mirrored_request_is_not_shown_in_the_window(gate) -> None:
 async def test_settle_ends_a_pending_request_and_spends_its_buttons(gate) -> None:
     applied: list = []
     rid = user_commands.issue("p-1", "telegram", "刪", TG)
-    out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "plan.delete", "x",
                                 [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, _applier(applied), window=False)
     await change_gate.cards_sent()  # the card goes out in the background
     buttons = gate["seen"]["chat"][-1][1]["buttons"]
     assert await change_gate.settle(out["request_id"], "completed") is True
     assert await change_gate.settle(out["request_id"], "rejected") is False
     approve = next(t for t, d in buttons.items() if d == "approve")
-    assert (await change_gate.decide_by_button(approve, presser_is_allowed=True))["error_code"] == "spent"
+    assert (await change_gate.decide_by_button(approve, presser_is_allowed=True, pressed_in=TG))["error_code"] == "spent"
     assert applied == [] and change_gate.requests.get(out["request_id"]).status == "completed"
     assert {r["status"] for r in change_gate.audit().recent()} == {"confirmed"}
 
@@ -338,8 +356,10 @@ async def test_a_notice_first_kind_tells_the_chat_before_it_runs(gate) -> None:
     change_gate.post_summary_to_chat = summary
     out = await change_gate.run(_actor("p-1", gate["ws"]), "channel_bot.remove", "",
                                 [{"id": "telegram/default", "label": "Helper (telegram)"}], gate["ws"], rid, apply)
+    # It cannot be undone, so it is asked even with the instruction; once allowed, the chat hears first.
+    assert out["status"] == "pending_confirmation" and order == []
+    assert (await change_gate.decide(out["request_id"], True))["status"] == "completed"
     await change_gate.flush_all_summaries()
-    assert out["status"] == "executed"
     assert [step for step, _ in order] == ["summary", "apply"]
     assert "Helper (telegram)" in order[0][1] and "斷線" in order[0][1]
 
@@ -359,7 +379,7 @@ async def test_a_pending_route_approved_before_its_area_request_never_runs_direc
         return None
 
     rid = user_commands.issue("p-1", "telegram", "刪", TG)
-    routed = await gate_bridge.route(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+    routed = await gate_bridge.route(_actor("p-1", gate["ws"]), "plan.delete", "x",
                                      [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, area="plugins",
                                      direct=_applier(direct), via_area=via_area, reject_area=reject_area)
     assert routed is not None and routed.answer is None and routed.gate_id
@@ -379,3 +399,48 @@ async def test_a_card_decided_before_it_goes_out_is_not_sent(gate) -> None:
     assert change_gate.requests.claim(d.request_id) is not None
     await change_gate.cards_sent()
     assert gate["seen"]["chat"] == []
+
+
+# ── changes only a press on the card carries out ───────────────────────────
+
+
+async def test_a_button_only_change_asks_even_with_a_valid_instruction(gate) -> None:
+    for kind in ("pairing.approve", "channel.bind_group", "channel.bind_new_chat"):
+        applied: list[str] = []
+
+        async def apply(items, applied=applied):
+            applied.extend(i["id"] for i in items)
+            return [{"id": i["id"], "ok": True} for i in items]
+
+        rid = user_commands.issue("p1", "telegram", "let them in", TG)
+        d = await change_gate.authorize(_actor("p1", gate["ws"]), kind, "", [{"id": "a"}], gate["ws"], rid,
+                                        apply=apply)
+        assert d.decision == "request", kind
+        assert applied == [] and change_gate.requests.get(d.request_id).status == "pending"
+        assert change_gate.requests.get(d.request_id).public()["button_only"] is True
+
+
+async def test_the_other_trust_changes_are_still_refused(gate) -> None:
+    for kind in ("pairing.allow", "credential.set", "password.set", "key.rotate", "app_lock.set",
+                 "bot_credential.set"):
+        rid = user_commands.issue("p1", "telegram", "do it", TG)
+        d = await change_gate.authorize(_actor("p1", gate["ws"]), kind, "", [{"id": "a"}], gate["ws"], rid)
+        assert d.decision == "refuse", kind
+
+
+async def test_a_button_answers_only_from_the_chat_its_card_went_to(gate) -> None:
+    async def apply(items):
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    d = await change_gate.authorize(_actor("p1", gate["ws"]), "scheduler.remove", "", [{"id": "j1"}], gate["ws"],
+                                    apply=apply, chat_ref=TG)
+    await change_gate.cards_sent()
+    token = next(t for t, v in change_gate.requests.get(d.request_id).button_tokens.items() if v == "approve")
+    elsewhere = {**TG, "chat_id": "43"}
+    out = await change_gate.decide_by_button(token, presser_is_allowed=True, pressed_in=elsewhere)
+    assert out["error_code"] == "wrong-chat" and change_gate.requests.get(d.request_id).status == "pending"
+    # A press from no chat at all answers no card either.
+    out = await change_gate.decide_by_button(token, presser_is_allowed=True, pressed_in=None)
+    assert out["error_code"] == "wrong-chat"
+    out = await change_gate.decide_by_button(token, presser_is_allowed=True, pressed_in=TG)
+    assert out["ok"] and out["status"] == "completed"

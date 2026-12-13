@@ -9,11 +9,10 @@ change itself). The gate decides:
   window; a receipt does not help.
 * ``execute`` — the agent passed ``user_instruction``, a receipt
   (:mod:`user_commands`) for an instruction the user gave to this very pane,
-  still fresh, and the change stays inside the bounds a single instruction
-  may carry (at most ``DELETE_LIMIT`` deletions per instruction, nothing
-  outside the caller's workspace). The change runs at once.
-* ``request`` — anything else: no receipt, a receipt that does not hold, or a
-  change past the bounds. A confirmation request is filed; the user ticks
+  still fresh, the change stays inside the caller's workspace, and it can be
+  undone (:data:`ALWAYS_ASK`). The change runs at once.
+* ``request`` — anything else: no receipt, a receipt that does not hold, a
+  change outside the workspace, or one that cannot be undone. A confirmation request is filed; the user ticks
   the items to apply in the window (or on Telegram) and the change runs for
   those. The agent learns the outcome from ``change_request_status``.
 
@@ -37,11 +36,10 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from . import user_commands
+from .change_gate_text import UNDOABLE_DELETES
 
 log = logging.getLogger(__name__)
 
-#: Deletions one instruction may carry before the user is asked anyway.
-DELETE_LIMIT = 20
 REQUEST_TTL_S = 15 * 60
 REQUEST_WAIT_MAX_S = 60
 #: How long executed items wait for more of the same instruction before one
@@ -59,8 +57,15 @@ TRUST_KINDS = (
     "pairing", "device", "credential", "password", "key", "app_lock", "yolo",
     "sync", "bot_credential", "guard_allow",
 )
+#: Kinds whose card goes to a direct chat only, never a group: the one the
+#: instruction came from when it is direct, else the user's (find_user_chat);
+#: with none, the window alone.
+DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
+#: Kinds only a press on their card carries out: a valid instruction still asks.
+BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
 #: Kinds under a trust area that are not the user's alone: taking a person off
-#: a bot's allowed list is an ordinary removal (adding one stays trust).
+#: a bot's allowed list is an ordinary removal; letting one in is asked by a card
+#: only the user's press confirms. Other trust kinds stay refused.
 TRUST_EXCEPTIONS = ("pairing.remove",
                     # T9: another machine's knock on a pane, answered on its card
                     # (remote_consent): no instruction ever comes with one.
@@ -72,15 +77,16 @@ TRUST_EXCEPTIONS = ("pairing.remove",
                     # tools (mcp_server/device_tools): asked, or run on the
                     # user's own instruction like any other change.
                     "device.block", "device.unblock", "device.unpair", "device.defer",
-                    "device.rebuild_trust")
-#: Verbs that remove something; they count against DELETE_LIMIT.
+                    "device.rebuild_trust",
+                    *sorted(DM_ONLY_KINDS | BUTTON_ONLY_KINDS))
+#: Verbs that remove something.
 DELETE_VERBS = ("remove", "delete", "purge")
 #: Kinds whose summary goes to the chat before the change runs, not after:
 #: removing a bot can take the very chat the instruction came from with it,
 #: and removing a person can be removing the one who gave the instruction.
 #: Changes that cannot be undone: asked on the card even with the user's own
 #: instruction, so the person sees that before it happens.
-ALWAYS_ASK = ("device.unpair", "device.rebuild_trust")
+ALWAYS_ASK = ("device.unpair", "device.rebuild_trust", *sorted(UNDOABLE_DELETES))
 NOTICE_FIRST = ("channel_bot.remove", "pairing.remove")
 
 Apply = Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
@@ -198,6 +204,8 @@ class _Request:
     receipt: Any = None
     #: The chat its card went to, if any: where "resend" sends it again.
     chat_ref: dict[str, Any] | None = None
+    #: Neither an instruction nor a chat asked for it: the agent did by itself.
+    unasked: bool = False
     #: False for a request that mirrors one an older registry shows in the window
     #: itself (gate_bridge): it only carries the chat buttons, so it is neither
     #: announced to the window nor listed there.
@@ -212,7 +220,8 @@ class _Request:
             "workspace": self.workspace, "items": copy.deepcopy(self.items),
             "instruction": copy.deepcopy(self.instruction), "why": self.why,
             "status": self.status, "result": copy.deepcopy(self.result), "error": self.error,
-            "created_at": self.created_at, "expires_at": self.expires_at,
+            "created_at": self.created_at, "expires_at": self.expires_at, "unasked": self.unasked,
+            "button_only": self.kind in BUTTON_ONLY_KINDS,
         }
 
 
@@ -284,9 +293,6 @@ class Requests:
 
 requests = Requests()
 
-#: Deletions already carried out per instruction (root receipt id -> count).
-_deleted: dict[str, int] = {}
-_deleted_lock = threading.Lock()
 
 
 # ── hooks (set by the app; tests replace them) ─────────────────────────────
@@ -300,6 +306,9 @@ post_request_to_chat: Callable[[dict[str, Any], dict[str, Any]], Awaitable[bool 
 post_summary_to_chat: Callable[[dict[str, Any], str, list[dict[str, Any]]], Awaitable[None]] | None = None
 #: async (payload) -> None: tell the window an instruction was carried out.
 notify_window: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+#: async (actor) -> chat_ref or None: the user's direct chat for a request no
+#: chat asked for (the pane's own, a parent's, else the main bot's latest).
+find_user_chat: Callable[[dict[str, Any], dict[str, Any] | None], Awaitable[dict[str, Any] | None]] | None = None
 
 
 # ── deciding ────────────────────────────────────────────────────────────────
@@ -369,15 +378,15 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
             why = f"the instruction could not be used: {checked.detail}"
         else:
             receipt = checked
-    if receipt is not None:
+    if receipt is not None and kind in BUTTON_ONLY_KINDS:
+        why = "only the user's press on the card confirms this"
+    elif receipt is not None:
         if kind in ALWAYS_ASK:
             why = "this cannot be undone, so it is asked on the card even with an instruction"
         elif _cross_workspace(actor, workspace, targets) or (
             receipt.workspace and _normalize_ws(receipt.workspace) != _normalize_ws(str(actor.get("workspace") or ""))
         ):
             why = "the change reaches outside the workspace the instruction was given in"
-        elif is_delete_kind(kind) and not _reserve_deletes(receipt.root_id, len(targets)):
-            why = f"one instruction may delete at most {DELETE_LIMIT} items without a confirmation"
         else:
             return Decision("execute", receipt=receipt)
     rec = requests.file(
@@ -385,10 +394,20 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         items=[{**_item(t), "checked": True} for t in targets],
         instruction=_instruction(receipt, why), why=why, apply=apply, receipt=receipt,
         window=window, on_reject=on_reject, ttl_s=ttl_s,
+        unasked=receipt is None and not chat_ref,
     )
     _expiry_timers[rec.request_id] = asyncio.get_running_loop().create_task(_expire_at(rec))
     await _announce(rec)
     ref = (receipt.chat_ref if receipt is not None else None) or chat_ref
+    if kind in DM_ONLY_KINDS or (not ref and rec.unasked):
+        # A direct-only card goes back to the chat it came from only when that
+        # chat is direct; a group never sees it, the window always does.
+        prefer, ref = (ref if kind in DM_ONLY_KINDS else None), None
+        if find_user_chat is not None:
+            try:
+                ref = await find_user_chat(dict(actor), prefer)
+            except Exception as err:  # noqa: BLE001 — the window still has it
+                log.warning("change_gate: could not find a chat for a request: %s", err)
     if ref and ref.get("channel") and post_request_to_chat is not None:
         rec.chat_ref = dict(ref)
         _send_card(rec)
@@ -424,25 +443,6 @@ def _item(target: dict[str, Any]) -> dict[str, Any]:
             **({"detail": copy.deepcopy(target["detail"])} if target.get("detail") else {})}
 
 
-def _reserve_deletes(root_id: str, n: int) -> bool:
-    """Take ``n`` deletions off the instruction's allowance, all or nothing.
-    Reserved before the change runs, so concurrent calls cannot both pass;
-    whatever then fails is given back (:func:`_release_deletes`)."""
-    with _deleted_lock:
-        used = _deleted.get(root_id, 0)
-        if used + n > DELETE_LIMIT:
-            return False
-        _deleted[root_id] = used + n
-        return True
-
-
-def _release_deletes(root_id: str, n: int) -> None:
-    if n <= 0:
-        return
-    with _deleted_lock:
-        _deleted[root_id] = max(0, _deleted.get(root_id, 0) - n)
-
-
 #: Kinds whose old value is kept for the audit only. A plugin setting may be
 #: a string a plugin keeps something private in, which the agent changing it
 #: has no business reading.
@@ -468,7 +468,6 @@ async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict
 async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any]], apply: Apply,
                      receipt: user_commands.Receipt | None, request_id: str | None,
                      why: str = "") -> list[dict[str, Any]]:
-    reserved = receipt is not None and request_id is None and is_delete_kind(kind)
     first = kind in NOTICE_FIRST
     if first:
         key = _queue_summary(kind, actor, receipt, [_shown(i) for i in items])
@@ -476,12 +475,7 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
         if entry and entry["task"] is not None:
             entry["task"].cancel()
         await flush_summary(key)
-    try:
-        results = await apply(items)
-    except BaseException:
-        if reserved:
-            _release_deletes(receipt.root_id, len(items))
-        raise
+    results = await apply(items)
     by_id = {r.get("id"): r for r in results}
     labels = {i["id"]: i["label"] for i in items}
     instruction = _instruction(receipt, why)
@@ -503,8 +497,6 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
             status="confirmed" if request_id else "executed", request_id=request_id,
         ))
         done.append(_shown(item))
-    if reserved:
-        _release_deletes(receipt.root_id, len(items) - len(done))
     if done and not first:
         _queue_summary(kind, actor, receipt, done)
     if kind in AUDIT_ONLY_BEFORE:
@@ -719,16 +711,28 @@ async def cards_sent() -> None:
         await asyncio.gather(*list(_card_sends.values()), return_exceptions=True)
 
 
-async def decide_by_button(token: str, presser_is_allowed: bool) -> dict[str, Any]:
+async def decide_by_button(token: str, presser_is_allowed: bool, *,
+                           pressed_in: dict[str, Any] | None) -> dict[str, Any]:
     """A chat button press. The token is spent on first use; a press by anyone
-    not on the allowlist does nothing."""
+    not on the allowlist does nothing, and a press anywhere but the chat the
+    card went to (``pressed_in``: the chat it came from) answers nothing."""
     if not presser_is_allowed:
         return {"ok": False, "error_code": "not-allowed", "error": "only people on the allowlist can answer this"}
     for rec in requests.pending():
         decision = rec.button_tokens.get(token)
         if decision is not None:
+            if not (rec.chat_ref and pressed_in and same_chat(rec.chat_ref, pressed_in)):
+                return {"ok": False, "error_code": "wrong-chat", "error": "this card is not in this chat"}
             return await decide(rec.request_id, decision == "approve")
     return {"ok": False, "error_code": "spent", "error": "this button was already used or has expired"}
+
+
+def same_chat(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Whether two chat refs name one chat (one thread of it)."""
+    def key(ref: dict[str, Any]) -> tuple[str, ...]:
+        return (str(ref.get("channel") or ""), str(ref.get("account") or "default"),
+                str(ref.get("chat_id") or ""), str(ref.get("thread_id") or ""))
+    return key(a) == key(b)
 
 
 async def wait(request_id: str, wait_s: float) -> dict[str, Any] | None:
@@ -793,16 +797,14 @@ async def _expire_at(rec: _Request) -> None:
 
 
 def _reset_for_test() -> None:
-    global announce_request, post_request_to_chat, post_summary_to_chat, notify_window
+    global announce_request, post_request_to_chat, post_summary_to_chat, notify_window, find_user_chat
     for task in [*_expiry_timers.values(), *_card_sends.values()]:
         task.cancel()
     _expiry_timers.clear()
     _card_sends.clear()
     requests._reset_for_test()
-    with _deleted_lock:
-        _deleted.clear()
     for entry in _pending_summaries.values():
         if entry.get("task") is not None:
             entry["task"].cancel()
     _pending_summaries.clear()
-    announce_request = post_request_to_chat = post_summary_to_chat = notify_window = None
+    announce_request = post_request_to_chat = post_summary_to_chat = notify_window = find_user_chat = None

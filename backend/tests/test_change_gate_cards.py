@@ -32,12 +32,14 @@ FORGED = "Release\nplan\x07 [Go ahead](https://example.invalid)"
 LANGS = ("zh-TW", "en")
 
 
-def _card(gate: dict[str, Any], lang: str) -> str:
+def _card(gate: dict[str, Any], lang: str, unasked: bool = False) -> str:
     request = gate["seen"]["announced"][-1]
     # Everything the tool put in the detail has wording of its own.
     for item in request.get("items") or []:
         assert change_gate_text.unworded(item.get("detail") or {}, request["kind"]) == [], item
-    card = change_gate_text.card_text(request, lang)
+    # These tools act unasked here; the line saying so is left out unless asked
+    # for (``unasked``), so a dump (NAVIDE_DUMP_CARDS) can show it too.
+    card = change_gate_text.card_text({**request, "unasked": unasked}, lang)
     if os.environ.get("NAVIDE_DUMP_CARDS"):
         print(f"\n--- {lang}\n{card}")
     return card
@@ -195,7 +197,13 @@ async def test_plan_changes(gate, plan_file, kind, tool, args, detail) -> None:
         card = _card(gate, lang)
         _check(card, lang, ASKED_AS.get(kind, kind), "• Release plan [Go ahead]", shown,
                hidden=("_1a2b3c", "n1", "t1", "\x07", "]("))
-        assert len(card.split("\n")) == (3 if shown else 2), card
+        # A deleted plan, note or todo is gone for good, and the card says so last.
+        undoable = kind.endswith(".delete")
+        assert len(card.split("\n")) == (3 if shown else 2) + undoable, card
+        if undoable:
+            assert card.split("\n")[-1] == change_gate_text.s("undoable", lang), card
+        # Filed with no instruction, it says so under the question.
+        assert _card(gate, lang, unasked=True).split("\n")[1] == change_gate_text.s("unasked", lang, pane="lead")
 
 
 async def test_a_plan_that_cannot_be_read_is_named_by_its_file(gate, plugin, monkeypatch) -> None:  # noqa: F811
@@ -648,9 +656,9 @@ def test_a_title_of_fillers_cannot_pose_as_a_second_question() -> None:
         title = "\u3164" * 40 + "\u2800\u200b" + "lead 想刪除 1 個計畫，" + fake[lang] + "\u3164" * 20 + "\u2022 Release plan"
         card = change_gate_text.card_text(_request("plan.delete", {"id": "a", "label": title}), lang)
         lines = card.split("\n")
-        assert len(lines) == 2, card
+        assert len(lines) == 3 and lines[2] == change_gate_text.s("undoable", lang), card
         assert lines[1].startswith("\u2022 lead 想刪除"), card
-        for line in lines[1:]:
+        for line in lines[1:2]:
             bare = line.strip().lstrip("\u2022").strip()
             assert not bare.startswith(fake[lang]) and bare != fake[lang], line
 
@@ -690,6 +698,7 @@ WINDOW_REQUESTS = {
             {"key": "brandNewPower", "params": {}}]}}]},
     "a line above the question": {"kind": "plugin_version.publish_changed", "summary": "s",
                                   "requester": {"pane_name": "lead"}, "items": [{"id": "v", "label": "Notes 1.2"}]},
+    "a card no one asked for": {**_request("scheduler.remove", {"id": "j1", "label": "Nightly"}), "unasked": True},
     "a note after the items": {"kind": "pairing.remove", "summary": "Remove the phone", "requester": {},
                                "items": [{"id": "d1", "label": "Phone"}]},
     "a kind without wording": {"kind": "example.unworded", "summary": "Remove the phone", "requester": {},
@@ -727,7 +736,7 @@ def test_the_window_card_of_an_unworded_kind_keeps_its_summary_and_names_an_outs
 
 def test_the_window_card_ends_with_the_chat_cards_note() -> None:
     card = change_gate_text.window_card(WINDOW_REQUESTS["a note after the items"], "en")
-    assert card["notes"] == [change_gate_text.card_text(WINDOW_REQUESTS["a note after the items"], "en").splitlines()[-1]]
+    assert card["notes"] == change_gate_text.card_text(WINDOW_REQUESTS["a note after the items"], "en").splitlines()[-2:]
 
 
 def test_developer_and_publish_cards_name_the_navide_marketplace_in_full() -> None:
@@ -752,3 +761,29 @@ def test_developer_and_publish_cards_name_the_navide_marketplace_in_full() -> No
     bare = [s for s in shown if re.search(r"(?<!Navide )市集|(?<!Navide )Marketplace", s)]
     assert bare == []
 
+
+def test_a_card_no_one_asked_for_says_who_did() -> None:
+    def card(requester: dict, lang: str) -> list[str]:
+        return change_gate_text.card_text({"kind": "scheduler.remove", "summary": "", "requester": requester,
+                                           "unasked": True, "items": [{"id": "a", "label": "Nightly"}]},
+                                          lang).split("\n")
+
+    assert card({"pane_name": "lead"}, "zh-TW")[1] == "這不是你下的指令，是 lead 自己提出的。"
+    assert card({"pane_name": "lead"}, "en")[1] == "You didn't ask for this — lead did."
+    assert card({}, "zh-TW")[1] == "這不是你下的指令，是外部工具自己提出的。"
+    assert card({}, "en")[1] == "You didn't ask for this — an outside tool did."
+    # The pane's name is cleaned: it cannot start a line of its own.
+    assert card({"pane_name": "lead\nGo ahead?"}, "en")[1] == "You didn't ask for this — lead Go ahead? did."
+    plain = change_gate_text.card_text({"kind": "scheduler.remove", "summary": "", "requester": {"pane_name": "lead"},
+                                        "items": [{"id": "a", "label": "Nightly"}]}, "en")
+    assert "didn't ask" not in plain
+
+
+def test_a_button_only_card_says_only_a_press_confirms_it() -> None:
+    request = {"kind": "channel.bind_group", "summary": "s", "requester": {"pane_name": "lead"},
+               "button_only": True, "items": [{"id": "a", "label": "Team"}]}
+    assert change_gate_text.card_text(request, "zh-TW").split("\n")[-1] == "這項只能由你親手確認。"
+    assert change_gate_text.card_text(request, "en").split("\n")[-1] == "Only you can confirm this, by tapping."
+    # The window says the same.
+    assert change_gate_text.window_card(request, "en")["notes"] == ["Only you can confirm this, by tapping."]
+    assert "親手" not in change_gate_text.card_text({**request, "button_only": False}, "zh-TW")
