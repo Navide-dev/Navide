@@ -153,7 +153,7 @@ async def test_member_cards_name_the_navide_cloud_account(host, windows, caller,
         "對方可以用這個發行者身分發布外掛。"]
     assert change_gate_text.card_text(remove, "en-US").split("\n") == [
         "publisher wants to remove a publisher member. Go ahead?", "You didn't ask for this \u2014 publisher did.", "• Navide Cloud account cloud-bob",
-        "Once removed, their right to publish ends at once.", "These can't be undone once deleted."]
+        "Once removed, their right to publish ends at once.", "Once deleted, this can't be undone."]
     assert (await forms.marketplace_developer_member_add("a/b", None))["error_code"] == "BAD_REQUEST"
 
 

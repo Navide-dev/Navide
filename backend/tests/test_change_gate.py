@@ -144,13 +144,15 @@ async def test_one_instruction_deletes_any_number_of_schedules(gate) -> None:
     assert gate["seen"]["announced"] == []
 
 
-UNDOABLE_DELETES = ["channel_bot.remove", "pairing.remove", "developer_member.remove", "plugin.remove",
+IRREVERSIBLE_DELETES = ["channel_bot.remove", "pairing.remove", "developer_member.remove", "plugin.remove",
                     "plugin.purge", "share.purge", "plan.delete", "plan_note.delete", "plan_todo.delete"]
 
 
-@pytest.mark.parametrize("kind", UNDOABLE_DELETES)
+@pytest.mark.parametrize("kind", IRREVERSIBLE_DELETES)
 async def test_a_delete_that_cannot_be_undone_asks_even_with_a_receipt(gate, kind) -> None:
     from agent_team_backend import change_gate_text
+
+    assert kind in change_gate_text.IRREVERSIBLE_DELETES
 
     applied: list = []
     rid = user_commands.issue("p-1", "telegram", "刪掉", TG)
@@ -161,9 +163,9 @@ async def test_a_delete_that_cannot_be_undone_asks_even_with_a_receipt(gate, kin
     (ref, req), = gate["seen"]["chat"]
     assert ref["chat_id"] == "42"
     zh, en = change_gate_text.card_text(req, "zh-TW"), change_gate_text.card_text(req, "en")
-    assert "這些刪了不能復原。" in zh and "thing one" in zh
-    assert "These can't be undone once deleted." in en
-    assert "這些刪了不能復原。" in change_gate_text.window_card(req, "zh-TW")["notes"]
+    assert "刪了就不能復原。" in zh and "thing one" in zh
+    assert "Once deleted, this can't be undone." in en
+    assert "刪了就不能復原。" in change_gate_text.window_card(req, "zh-TW")["notes"]
 
 
 async def test_a_schedule_delete_tells_it_can_be_restored_not_that_it_cannot(gate) -> None:
