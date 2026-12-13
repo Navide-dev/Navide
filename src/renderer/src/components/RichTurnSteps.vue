@@ -277,8 +277,6 @@ function toggle(set: Set<string>, key: string): void {
 .rich-steps-more:hover { border-color: var(--accent-focus); color: var(--text-primary); }
 .rich-step-words {
   margin: 8px 0;
-  padding-left: 12px;
-  border-left: 2px solid var(--border-muted);
   color: var(--text-secondary);
   font-size: var(--font-md);
 }
@@ -303,25 +301,37 @@ function toggle(set: Set<string>, key: string): void {
 }
 .rich-step-dim { color: var(--text-secondary); }
 .rich-tool {
+  position: relative;
   margin: 8px 0;
   border: 1px solid var(--border-muted);
-  border-left: 2px solid var(--border-default);
   border-radius: var(--radius-md);
   background: var(--bg-base);
   overflow: hidden;
 }
+/* The state bar: a straight 3px strip the rounded corners clip, rather than a
+   left border that bends around them. */
+.rich-tool::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: 3px;
+  background: var(--border-default);
+  pointer-events: none;
+}
+.rich-tool.is-running::before { background: var(--accent-fg); }
+.rich-tool.is-error::before { background: var(--danger-fg); }
 .rich-tool.is-running {
-  border-left-color: var(--accent-fg);
   background-image: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--accent-fg) 6%, transparent) 50%, transparent 100%);
   background-size: 200% 100%;
   animation: rich-tool-sweep 1.8s linear infinite;
 }
 @keyframes rich-tool-sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .rich-tool.is-running { animation: none; } }
-.rich-tool.is-error {
-  border-color: var(--danger-muted);
-  border-left-color: var(--danger-fg);
-  background: var(--danger-subtle);
+.rich-tool.is-error .rich-tool-result-head {
+  background: color-mix(in srgb, var(--danger-fg) 6%, transparent);
 }
 .rich-tool-head,
 .rich-tool-result-head {

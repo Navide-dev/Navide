@@ -2824,6 +2824,10 @@ onMounted(() => {
 .pane.pane-folded .header-main > .header-more { order: 49; }
 .pane.pane-folded .header-main > .role-chip,
 .pane.pane-folded .header-main > :deep(.ps-anchor) { order: 60; }
+/* A long name ends in an ellipsis so the status, the view switch and "⋯" stay
+   on the first row. A zero basis keeps the title from claiming a row of its
+   own; max-content stops it at its text, so the auto-name mark stays right after it. */
+.pane.pane-folded .header-main > .title { flex: 1 1 0; max-width: max-content; }
 .more-menu {
   position: fixed;
   z-index: var(--z-popover);
