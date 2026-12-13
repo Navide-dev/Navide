@@ -265,3 +265,88 @@ async def _gate_pass(manager: "ChannelManager", msg: "InboundMessage", args: dic
 @action("gj")
 async def _gate_reject(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
     await _gate(manager, msg, args, lang, "reject")
+
+
+# ── 31: a scheduled job ───────────────────────────────────────────────────
+
+#: The most panes one picker lists.
+MAX_PICK = 8
+
+
+def pick_pane_button(lang: str, job_id: str, name: str, *, enable: bool) -> tuple[str, str]:
+    return button(lang, "pick_enable_button" if enable else "pick_pane_button", "sp",
+                  job_id=job_id, name=name, enable=enable)
+
+
+def release_hold_button(lang: str, job_id: str, name: str) -> tuple[str, str]:
+    return button(lang, "reenable_button", "se", job_id=job_id, name=name)
+
+
+async def _job(job_id: str) -> dict[str, Any] | None:
+    from .. import scheduler
+
+    return await scheduler.get_service().store.get_job(job_id)
+
+
+@action("sp")
+async def _schedule_pick(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """The panes the job could go to now, its own workspace's first: one button each."""
+    from .. import agent_messaging
+    from .notice_buttons import REGISTRY
+
+    job = await _job(args["job_id"])
+    action_ = (job or {}).get("action") or {}
+    if job is None or action_.get("kind") != "message":
+        await manager._reply(msg, notice_text.text(lang, "schedule_gone", name=args["name"]))
+        return
+    target, workspace = str(action_.get("pane_id") or ""), str(action_.get("workspace") or "")
+    panes = [p for p in agent_messaging.list_panes() if p.pane_id != target]
+    panes.sort(key=lambda p: (p.workspace_path != workspace, p.name))
+    if not panes:
+        await manager._reply(msg, notice_text.text(lang, "pick_none"))
+        return
+    buttons = [(p.name, REGISTRY.issue("sx", job_id=args["job_id"], name=args["name"], pane_id=p.pane_id,
+                                        pane=p.name, enable=args["enable"])) for p in panes[:MAX_PICK]]
+    await manager._reply(msg, notice_text.text(lang, "pick_title", name=args["name"]), buttons)
+
+
+@action("sx")
+async def _schedule_set_pane(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """Point the job at the pane picked (SchedulerService.upsert, as the Schedule panel's
+    Rebind does), and enable it again when the card was about a disabled job."""
+    from .. import agent_messaging, scheduler
+
+    job = await _job(args["job_id"])
+    action_ = (job or {}).get("action") or {}
+    pane = agent_messaging.current(args["pane_id"])
+    if job is None or action_.get("kind") != "message":
+        await manager._reply(msg, notice_text.text(lang, "schedule_gone", name=args["name"]))
+        return
+    if pane is None:
+        await manager._reply(msg, notice_text.text(lang, "pick_pane_gone", pane=args["pane"]),
+                             [pick_pane_button(lang, args["job_id"], args["name"], enable=args["enable"])])
+        return
+    service = scheduler.get_service()
+    answer = await service.upsert({"id": args["job_id"], "action": {
+        "kind": "message", "workspace": pane.workspace_path, "pane_id": pane.pane_id, "pane_name": pane.name,
+        "text": action_.get("text") or "",
+    }}, scheduler.USER)
+    if answer.get("ok") and args["enable"]:
+        answer = await service.set_enabled(args["job_id"], True, scheduler.USER)
+    if not answer.get("ok"):
+        await manager._reply(msg, notice_text.text(lang, "schedule_not_changed", name=args["name"]))
+        return
+    key = "picked_enabled" if args["enable"] else "picked"
+    await manager._reply(msg, notice_text.text(lang, key, name=args["name"], pane=pane.name))
+
+
+@action("se")
+async def _schedule_release(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """Lift a runaway hold now (SchedulerService.release_hold)."""
+    from .. import scheduler
+
+    answer = await scheduler.get_service().release_hold(args["job_id"], scheduler.USER)
+    if not answer.get("ok"):
+        await manager._reply(msg, notice_text.text(lang, "schedule_gone", name=args["name"]))
+        return
+    await manager._reply(msg, notice_text.text(lang, "reenabled", name=args["name"]))

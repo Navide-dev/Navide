@@ -5284,7 +5284,7 @@ class ChannelManager:
         return sent
 
     async def notify_schedule_not_sent(self, *, name: str, target_pane_id: str, workspace: str,
-                                       wake_code: str = "", owner_pane_id: str = "") -> int:
+                                       wake_code: str = "", owner_pane_id: str = "", job_id: str = "") -> int:
         """A scheduled message that did not reach its pane (scheduler.LiveBridge.notify_not_sent),
         in the user's language: to the chats bound to the target pane (a parked binding still
         names it) and to the owner's — its pane's chats, or the main bot's direct chats when
@@ -5293,26 +5293,54 @@ class ChannelManager:
         reason = (notices.text(lang, "schedule_reason_wake", code=wake_code) if wake_code
                   else notices.text(lang, "schedule_reason_gone"))
         text = notices.text(lang, "schedule_not_sent", name=name, reason=reason)
+        buttons = [notice_actions.pick_pane_button(lang, job_id, name, enable=False)] if job_id else None
+        sent = await self._send_notice(self._schedule_chats(target_pane_id, owner_pane_id), text, buttons,
+                                       "a schedule not-sent notice")
+        log.info("channels: schedule %r not sent to %s (%s); told %d chat(s) of %s",
+                 name, target_pane_id, wake_code or "gone", sent, workspace)
+        return sent
+
+    def _schedule_chats(self, target_pane_id: str, owner_pane_id: str) -> list[Binding]:
+        """The chats a scheduled job's news reaches: those bound to its target pane (a parked
+        binding still names it) and its owner's (its pane's chats, or the main bot's direct
+        chats when the user owns the job), each once."""
         panes = {p for p in (target_pane_id, owner_pane_id) if p}
         chats = [b for b in self.store.bindings()
                  if b.pane_id in panes or (self._seams.resolve_pane(b.pane_id) or "") in panes]
         if not owner_pane_id:
             chats += self._main_bot_chats()
         seen: set[str] = set()
-        sent = 0
+        out: list[Binding] = []
         for b in chats:
             chat = b.location().key()
-            if chat in seen:
-                continue
-            seen.add(chat)
-            try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
-                sent += 1
-            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
-                log.warning("channels: a schedule not-sent notice to %s failed: %s", b.platform, exc)
-        log.info("channels: schedule %r not sent to %s (%s); told %d chat(s) of %s",
-                 name, target_pane_id, wake_code or "gone", sent, workspace)
-        return sent
+            if chat not in seen:
+                seen.add(chat)
+                out.append(b)
+        return out
+
+    async def notify_schedule_disabled(self, *, job_id: str, name: str, target_pane_id: str,
+                                       owner_pane_id: str, count: int) -> int:
+        """A scheduled job turned off because its target pane stayed gone: Choose pane and
+        re-enable (scheduler.LiveBridge.notify_disabled)."""
+        lang = await self._lang()
+        return await self._send_notice(
+            self._schedule_chats(target_pane_id, owner_pane_id),
+            notice_text.text(lang, "schedule_disabled", name=name, count=count),
+            [notice_actions.pick_pane_button(lang, job_id, name, enable=True)], "a schedule disabled notice",
+        )
+
+    async def notify_schedule_runaway(self, *, job_id: str, name: str, target_pane_id: str,
+                                      owner_pane_id: str, count: int) -> int:
+        """A scheduled job held for starting far more often than its schedule: Re-enable."""
+        from .. import scheduler
+
+        lang = await self._lang()
+        return await self._send_notice(
+            self._schedule_chats(target_pane_id, owner_pane_id),
+            notice_text.text(lang, "schedule_runaway", name=name, count=count,
+                             minutes=scheduler.RUNAWAY_WINDOW_MS // 60_000, hold=scheduler.RUNAWAY_BACKOFF_MS // 60_000),
+            [notice_actions.release_hold_button(lang, job_id, name)], "a schedule runaway notice",
+        )
 
     async def notify_cli_switch_failed(self, pane_id: str, code: str, *, restored: bool, current: str) -> int:
         """A pane's own queued CLI switch (cli_set_cli on itself) did not happen: the chats

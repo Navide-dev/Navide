@@ -371,3 +371,105 @@ async def test_a_run_started_by_a_pane_is_told_to_that_panes_chats(dm: Env, pipe
     sent = len(dm.tg.sent)
     await pipeline_notices.ended("/other", "pl-1", "aborted")  # started at the computer: the main bot
     assert reached == ["pane-dm"] and len(dm.tg.sent) == sent + 1
+
+
+# ── 31: a scheduled job ───────────────────────────────────────────────────
+
+
+@pytest.fixture
+def jobs(monkeypatch):
+    """A fake scheduler service and the panes a job could go to."""
+    from types import SimpleNamespace
+
+    from agent_team_backend import agent_messaging, scheduler
+
+    calls: list[tuple[str, Any]] = []
+    store = {"j1": {"id": "j1", "name": "每週快報", "enabled": False,
+                    "action": {"kind": "message", "workspace": "/ws", "pane_id": "gone-1", "text": "寫快報"}}}
+
+    async def get_job(job_id):
+        return store.get(job_id)
+
+    async def upsert(spec, actor):
+        calls.append(("upsert", spec))
+        return {"ok": True}
+
+    async def set_enabled(job_id, enabled, actor):
+        calls.append(("set_enabled", (job_id, enabled)))
+        return {"ok": True}
+
+    async def release_hold(job_id, actor):
+        calls.append(("release_hold", job_id))
+        return {"ok": True, "released": True}
+
+    service = SimpleNamespace(store=SimpleNamespace(get_job=get_job), upsert=upsert, set_enabled=set_enabled,
+                              release_hold=release_hold)
+    monkeypatch.setattr(scheduler, "get_service", lambda: service)
+    panes = [SimpleNamespace(pane_id="p-docs", name="docs", workspace_path="/other"),
+             SimpleNamespace(pane_id="p-api", name="api", workspace_path="/ws")]
+    monkeypatch.setattr(agent_messaging, "list_panes", lambda workspace_path=None: panes)
+    monkeypatch.setattr(agent_messaging, "current", lambda pane_id: next((p for p in panes if p.pane_id == pane_id), None))
+    return calls
+
+
+async def test_a_job_not_sent_can_be_pointed_at_another_pane(dm: Env, jobs) -> None:
+    from agent_team_backend.channels import notices
+
+    await dm.m.notify_schedule_not_sent(name="每週快報", target_pane_id="gone-1", workspace="/ws", job_id="j1")
+    text = last(dm)
+    assert "通知中心" not in text and "排程面板" not in text
+    assert labels(dm, text) == [notice_text.text("zh-TW", "pick_pane_button")]
+    await press(dm, card(dm, text)[0][1])
+    assert last(dm) == notice_text.text("zh-TW", "pick_title", name="每週快報")
+    assert labels(dm, last(dm)) == ["api", "docs"]  # its own workspace's panes first
+    await press(dm, card(dm, last(dm))[0][1])
+    assert jobs == [("upsert", {"id": "j1", "action": {"kind": "message", "workspace": "/ws", "pane_id": "p-api",
+                                                       "pane_name": "api", "text": "寫快報"}})]
+    assert last(dm) == notice_text.text("zh-TW", "picked", name="每週快報", pane="api")
+    assert notices.text("zh-TW", "schedule_reason_gone") in text
+
+
+async def test_a_job_turned_off_for_a_missing_pane_is_repointed_and_enabled(dm: Env, jobs) -> None:
+    await dm.m.notify_schedule_disabled(job_id="j1", name="每週快報", target_pane_id="gone-1", owner_pane_id="",
+                                        count=3)
+    text = last(dm)
+    assert text == notice_text.text("zh-TW", "schedule_disabled", name="每週快報", count=3)
+    await press(dm, card(dm, text)[0][1])
+    await press(dm, card(dm, last(dm))[1][1])  # docs
+    assert [c[0] for c in jobs] == ["upsert", "set_enabled"]
+    assert jobs[1] == ("set_enabled", ("j1", True))
+    assert last(dm) == notice_text.text("zh-TW", "picked_enabled", name="每週快報", pane="docs")
+
+
+async def test_a_held_runaway_job_can_be_re_enabled(dm: Env, jobs) -> None:
+    await dm.m.notify_schedule_runaway(job_id="j1", name="每週快報", target_pane_id="gone-1", owner_pane_id="",
+                                       count=10)
+    text = last(dm)
+    assert text == notice_text.text("zh-TW", "schedule_runaway", name="每週快報", count=10, minutes=10, hold=30)
+    assert labels(dm, text) == [notice_text.text("zh-TW", "reenable_button")]
+    await press(dm, card(dm, text)[0][1])
+    assert jobs == [("release_hold", "j1")]
+    assert last(dm) == notice_text.text("zh-TW", "reenabled", name="每週快報")
+
+
+async def test_the_scheduler_tells_the_chats_when_it_turns_a_job_off_or_holds_it(dm: Env, monkeypatch) -> None:
+    from agent_team_backend import scheduler
+
+    told: list[tuple[str, dict[str, Any]]] = []
+
+    async def disabled(**kw):
+        told.append(("disabled", kw))
+
+    async def runaway(**kw):
+        told.append(("runaway", kw))
+
+    monkeypatch.setattr(dm.m, "notify_schedule_disabled", disabled)
+    monkeypatch.setattr(dm.m, "notify_schedule_runaway", runaway)
+    job = {"id": "j1", "name": "每週快報", "owner": {"kind": "user"}, "action": {"pane_id": "gone-1"},
+           "state": {"consecutive_target_gone": 3}}
+    await scheduler._chat_notice("notify_schedule_disabled", job, count=3)
+    await scheduler._chat_notice("notify_schedule_runaway", job, count=10)
+    assert told == [
+        ("disabled", {"job_id": "j1", "name": "每週快報", "target_pane_id": "gone-1", "owner_pane_id": "", "count": 3}),
+        ("runaway", {"job_id": "j1", "name": "每週快報", "target_pane_id": "gone-1", "owner_pane_id": "", "count": 10}),
+    ]

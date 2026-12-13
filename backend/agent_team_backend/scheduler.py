@@ -977,6 +977,7 @@ class LiveBridge:
         if manager is not None:
             owner = job.get("owner") or USER
             await manager.notify_schedule_not_sent(
+                job_id=str(notice["id"] or ""),
                 name=str(notice["name"]), target_pane_id=str(notice["pane_id"]),
                 workspace=str(notice["workspace"]), wake_code=str(notice["wake_code"]),
                 owner_pane_id=str(owner.get("pane_id") or "") if owner.get("kind") == "pane" else "",
@@ -1040,6 +1041,7 @@ class LiveBridge:
         name = job.get("name") or job.get("id")
         target = (job.get("action") or {}).get("pane_id") or ""
         count = (job.get("state") or {}).get("consecutive_target_gone") or TARGET_GONE_DISABLE_AFTER
+        await _chat_notice("notify_schedule_disabled", job, count=int(count))
         pane = _owner_pane(owner) if owner.get("kind") == "pane" else None
         if pane is not None:
             text = (
@@ -1081,6 +1083,7 @@ class LiveBridge:
         from .mcp_server import server as mcp
 
         owner = job.get("owner") or USER
+        await _chat_notice("notify_schedule_runaway", job, count=used)
         pane = _owner_pane(owner) if owner.get("kind") == "pane" else None
         if pane is None:
             return
@@ -1094,6 +1097,26 @@ class LiveBridge:
         answer = await mcp._send(mcp._Caller(kind="host"), "", text, pane_id=pane, open_target=False)
         if not answer.get("ok"):
             log.warning("scheduler: could not tell owner pane %s: %s", pane, answer.get("error"))
+
+
+async def _chat_notice(method: str, job: dict[str, Any], **fields: Any) -> None:
+    """The same chats a not-sent notice reaches hear ``job``'s news, with its buttons
+    (channels manager ``method``). Never raises: the job is held or disabled either way."""
+    from .channels import get_manager
+
+    manager = get_manager()
+    if manager is None:
+        return
+    owner = job.get("owner") or USER
+    action = job.get("action") or {}
+    try:
+        await getattr(manager, method)(
+            job_id=str(job.get("id") or ""), name=str(job.get("name") or job.get("id") or ""),
+            target_pane_id=str(action.get("pane_id") or ""),
+            owner_pane_id=str(owner.get("pane_id") or "") if owner.get("kind") == "pane" else "", **fields,
+        )
+    except Exception as err:  # noqa: BLE001
+        log.warning("scheduler: the chat notice %s failed: %s", method, err)
 
 
 # ── commanders (0.2.51) ────────────────────────────────────────────────────
@@ -1648,8 +1671,10 @@ class SchedulerService:
         return None
 
     async def _runaway_starts(self, job: dict[str, Any], now: int) -> int | None:
-        """The job's starts in the window when they make it a runaway, else None."""
-        used = await self.store.count_dispatched_since(job["id"], now - RUNAWAY_WINDOW_MS)
+        """The job's starts in the window when they make it a runaway, else None.
+        Starts before the user lifted a hold (release_hold) no longer count."""
+        since = max(now - RUNAWAY_WINDOW_MS, int(job["state"].get("runaway_released_at") or -1) + 1)
+        used = await self.store.count_dispatched_since(job["id"], since)
         return used if used >= runaway_bound(job["schedule"]) else None
 
     async def _hold_runaway(self, job_id: str, now: int, used: int) -> None:
@@ -2146,6 +2171,25 @@ class SchedulerService:
             )
         self.wake()
         return {"ok": True}
+
+    async def release_hold(self, job_id: str, actor: dict[str, Any] = USER) -> dict[str, Any]:
+        """Let a job held as a runaway run on its schedule again now, instead of after
+        RUNAWAY_BACKOFF_MS (the chat notice's Re-enable). Nothing is started here."""
+        async with self._lock:
+            job = await self.store.get_job(job_id)
+            if job is None:
+                return {"ok": False, "error": f'unknown job id "{job_id}"'}
+            if not may_change(actor, job):
+                return _not_owner(job)
+            state = job["state"]
+            if state.get("last_skip_reason") != SKIP_RUNAWAY or state.get("backoff_until") is None:
+                return {"ok": True, "released": False}
+            state["backoff_until"] = None
+            state["runaway_released_at"] = self.now_ms()
+            await self.store.set_state(job_id, state)
+        self.wake()
+        await self._changed()
+        return {"ok": True, "released": True}
 
     async def run_now(self, job_id: str, actor: dict[str, Any] = USER) -> dict[str, Any]:
         """Start one run immediately, outside the schedule; answers before it ends.

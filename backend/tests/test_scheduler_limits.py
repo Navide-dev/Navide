@@ -620,3 +620,21 @@ async def test_v3_database_drops_the_old_default_cap(tmp_path: Path) -> None:
     assert (await store.get_job("a"))["policy"] == {"catch_up": "once", "timeout_s": 1800}
     assert (await store.get_job("b"))["policy"]["max_runs_per_day"] == 5
     db.close()
+
+
+async def test_the_user_may_lift_a_runaway_hold_from_its_chat_notice(env) -> None:
+    me = agent(env, "a")
+    loop = (await env.service.upsert(job(env), me))["job"]
+    assert await env.service.release_hold(loop["id"]) == {"ok": True, "released": False}
+    for _ in range(11):
+        await env.service.run_now(loop["id"], me)
+        await settle(env)
+    assert (await env.service.store.get_job(loop["id"]))["state"]["last_skip_reason"] == "runaway"
+    assert (await env.service.release_hold(loop["id"], agent(env, "b")))["ok"] is False
+    assert await env.service.release_hold(loop["id"]) == {"ok": True, "released": True}
+    assert (await env.service.store.get_job(loop["id"]))["state"]["backoff_until"] is None
+    # It runs on its schedule again now, not after the hold.
+    env.clock.advance_ms(10 * MINUTE)
+    await env.service.tick()
+    await settle(env)
+    assert (await env.service.runs(loop["id"]))["runs"][0]["status"] == "ok"
