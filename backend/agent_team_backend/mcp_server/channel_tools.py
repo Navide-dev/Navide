@@ -494,6 +494,17 @@ async def _bind_card(caller: Any, kind: str, target: dict[str, Any], label: str,
     return {**decision.answer(), "why": why}
 
 
+async def pairing_decided(platform: str, code: str, approved: bool) -> None:
+    """A pairing request decided in Settings, not on its card: the card stops
+    answering, and a later ask files a new one. The card's own press reaches here
+    too, when the card is no longer pending, so settling it does nothing."""
+    from agent_team_backend import change_gate
+
+    asked = _PAIRING_CARDS.pop((platform, code), None)
+    if asked:
+        await change_gate.settle(asked, "completed" if approved else "rejected")
+
+
 #: (platform, code) -> the change gate request asking the user about that pairing request.
 _PAIRING_CARDS: dict[tuple[str, str], str] = {}
 

@@ -11,6 +11,8 @@ from __future__ import annotations
 import dataclasses
 import time
 
+import pytest
+
 from agent_team_backend import change_gate, change_gate_text
 from agent_team_backend.channels.base import InboundMessage
 from agent_team_backend.mcp_server import channel_tools
@@ -201,3 +203,20 @@ def test_a_pairing_notice_says_it_was_sent_for_approval_not_where_to_press() -> 
                 assert word not in line, (lang, key, word, line)
             if lang.startswith("zh"):
                 assert "在 " not in line, (lang, key, line)  # no space left where a platform name was
+
+
+@pytest.mark.parametrize("approved", [True, False], ids=["approved", "rejected"])
+async def test_deciding_in_settings_closes_the_card(acting, gate_hooks, approved: bool) -> None:  # noqa: F811
+    env, _, _ = acting
+    if hasattr(channel_tools, "pairing_decided"):  # wired by channels.setup in the app
+        env.m._seams = dataclasses.replace(env.m._seams, pairing_decided=channel_tools.pairing_decided)
+    req = env.m.gate.request_pairing("telegram", "70417", "ann_l", "70417").request
+    out = await channel_tools.channels_pairing_approve_request("telegram", req.code, None)
+    if approved:
+        await env.m.pairing_approve("telegram", req.code)
+    else:
+        await env.m.pairing_reject("telegram", req.code)
+    # Its buttons stop working, and a later ask files a new card rather than this one.
+    assert change_gate.requests.get(out["request_id"]).status == ("completed" if approved else "rejected")
+    assert ("telegram", req.code) not in channel_tools._PAIRING_CARDS
+    assert env.m.gate.is_allowed("telegram", "70417", "default") is approved
