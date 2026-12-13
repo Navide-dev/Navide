@@ -511,6 +511,49 @@ export function awaitingPromptText(screen: string): string {
   return text.length > 800 ? text.slice(-800) : text
 }
 
+/** Screen lines read for awaitingCommandText: enough for a long command's box. */
+export const AWAITING_COMMAND_LINES = 200
+const COMMAND_MAX = 8000
+// Where a menu vendor's permission box starts: a rule drawn across the pane from
+// its first column (Claude Code), or Codex's question above the command. A rule
+// inside the box (a command that prints one) is indented, so it is never a start.
+const BOX_RULE = /^[╭┌]?[─━═]{15,}[╮┐]?$/
+const BOX_QUESTION = /^\s*Would you like to (?:run|make|grant)\b/
+
+/** The permission box at the bottom of the screen, read from its start, for the
+ *  chat card and the Guard check on a chat approval: from the nearest box rule
+ *  (or Codex's question) above the menu to the end of the screen. `cut` when no
+ *  start is within `screen` (the start scrolled off) or the box is too long to
+ *  send; the text is then the part that shows. Other vendors draw no box: their
+ *  prompt reads as awaitingPromptText does. */
+export function awaitingCommandText(agentKey: string | undefined, screen: string): { text: string; cut: boolean } {
+  if (!MENU_VENDORS.has(agentKey ?? '')) return { text: awaitingPromptText(screen), cut: false }
+  const lines = screen.split('\n').map((l) => l.trimEnd())
+  let menu = lines.length
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = MENU_LINE.exec(lines[i])
+    if (m && m[1] === '1') {
+      menu = i
+      break
+    }
+  }
+  const widest = Math.max(0, ...lines.map((l) => l.length))
+  let start = -1
+  for (let i = Math.min(menu, lines.length) - 1; i >= 0; i--) {
+    if (BOX_RULE.test(lines[i]) && lines[i].length >= widest * 0.8) {
+      start = i + 1
+      break
+    }
+    if (BOX_QUESTION.test(lines[i])) {
+      start = i
+      break
+    }
+  }
+  const text = lines.slice(Math.max(start, 0)).filter((l) => l.trim()).join('\n').replace(AUTO_ANSWER_COUNTDOWN, '$1')
+  if (text.length > COMMAND_MAX) return { text: text.slice(-COMMAND_MAX), cut: true }
+  return { text, cut: start < 0 }
+}
+
 // Equal up to whitespace, as relay.same_prompt and the MCP prompt fingerprint
 // compare: a re-rendered screen re-wraps the same prompt.
 const squash = (text: string) => text.split(/\s+/).filter(Boolean).join(' ')

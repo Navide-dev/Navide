@@ -3348,7 +3348,7 @@
           "title": "Seguridad: Navide Guard y protección de comandos del terminal",
           "p1": "Ajustes ▸ {nav} gestiona dos barreras. Ambas son <strong>código fijo, nunca una AI</strong>.",
           "h1": "Navide Guard",
-          "p2": "Guard clasifica cada acción arriesgada de una CLI como {critical}, {high} o normal y la gestiona según <strong>de dónde venga la solicitud</strong>: de ti en este ordenador, de una aplicación de chat, de otro pane o dispositivo, o de un pane que ha recibido contenido externo. La tabla de decisiones de arriba es fija; las solicitudes aprobadas desde un chat se rechazan a partir de {high}.",
+          "p2": "Guard clasifica cada acción arriesgada de una CLI como {critical}, {high} o normal y la gestiona según <strong>de dónde venga la solicitud</strong>: de ti en este ordenador, de una aplicación de chat, de otro pane o dispositivo, o de un pane que ha recibido contenido externo. La tabla de decisiones de arriba es fija; una solicitud aprobada en un chat privado puede permitirse en cualquier nivel, y una aprobada en un chat de grupo se rechaza a partir de {high}.",
           "items": {
             "builtin": "<strong>{builtin}</strong>: cada regla se puede poner en {critical}, {high} u «{off}». Subir el nivel tiene efecto inmediato; bajarlo o desactivarlo requiere confirmación, y diez reglas mínimas (leer, enviar o subir por una tubería credenciales, el llavero, descargar y ejecutar, borrar la raíz o la carpeta personal, formatear, escrituras directas en disco, escribir en el almacén de plugins de Navide) no pueden bajar de {high}.",
             "branches": "<strong>{branches}</strong>: hacer push forzado o eliminar estas ramas es {critical}; la comprobación de push forzado de la protección de comandos del terminal usa la misma lista. Quitar una rama requiere confirmación.",
@@ -4869,7 +4869,7 @@
             "bare": "Las solicitudes de permiso y las preguntas se publican en el chat de una en una. Si solo hay una abierta, un simple <code>1</code>–<code>9</code>, <code>yes</code> o <code>no</code> la responde; si hay varias, añade el id después de la respuesta (por ejemplo, <code>yes &lt;id&gt;</code>). Cualquier otro texto recibe una pista inmediata en lugar de quedarse esperando en una cola.",
             "which": "Solo Claude Code, Codex, Aider y Grok Build se pueden responder desde el chat; con otras CLI, con selección múltiple o con preguntas de texto libre se te pide que respondas en el ordenador, en lugar de mostrar botones que no hacen nada.",
             "never": "Las opciones permanentes como «no volver a preguntar», «permitir siempre» o «permitir en esta session» <strong>nunca se pulsan desde un chat</strong>.",
-            "guard": "Las solicitudes aprobadas desde un chat siguen pasando por Navide Guard: se rechaza todo lo clasificado como crítico o alto, y también lo que Guard no puede evaluar; al chat se le indica que la acción debe confirmarse en el ordenador."
+            "guard": "Las solicitudes aprobadas desde un chat siguen pasando por Navide Guard. En un chat privado se puede permitir cualquier nivel, y la tarjeta indica primero lo arriesgada que es la acción, si el inicio del comando está recortado y si el pane ha leído contenido externo. En un chat de grupo, todo lo clasificado como crítico o alto, o lo que Guard no puede evaluar, debe confirmarse en el ordenador. Con Guard desactivado, un chat privado puede permitir cualquier cosa."
           },
           "h4": "El monitor de la barra de título",
           "p4": "El botón «{monitor}» de la barra de título lleva un punto de estado: rojo cuando un bot está bloqueado, amarillo mientras uno se reconecta, verde cuando todo va bien y sin punto cuando no hay ningún bot activado. Abre una lista de todos los panes vinculados a un chat, desde la que puedes saltar al pane o desconectarlo; los temas hijos automáticos se agrupan bajo su vinculación principal.",
@@ -11017,7 +11017,7 @@
     "unavailable": "Navide Guard aún no está disponible en este backend. Reinicia Navide después de actualizar.",
     "enabled": {
       "title": "Navide Guard",
-      "desc": "Detiene o pregunta antes de las acciones peligrosas de la CLI, con reglas fijas (nunca una AI) que miran lo arriesgada que es cada una y quién la pidió. Aunque esto esté desactivado, las aprobaciones de riesgo alto desde un canal de chat siguen rechazándose, y la protección de comandos del terminal y la comprobación de respuestas a solicitudes mediante MCP siguen activas."
+      "desc": "Detiene o pregunta antes de las acciones peligrosas de la CLI, con reglas fijas (nunca una AI) que miran lo arriesgada que es cada una y quién la pidió. Aunque esto esté desactivado, las aprobaciones de riesgo alto desde un chat de grupo siguen rechazándose, y la protección de comandos del terminal y la comprobación de respuestas a solicitudes mediante MCP siguen activas."
     },
     "counts": {
       "critical": "Críticas {n}",
@@ -11032,7 +11032,8 @@
       "levels": "Crítica: eliminar fuera del área de trabajo o de la carpeta personal, comandos de disco o del sistema, sudo, curl {'|'} sh, tocar credenciales, push forzado a main, desmantelar infraestructura en la nube. Alta: rm -rf dentro del área de trabajo, git push / reset --hard, publicar paquetes, editar la CI o los hooks de git.",
       "row": {
         "local": "Tú, en este ordenador",
-        "relay": "Aprobada desde una app de chat",
+        "relay_dm": "Aprobada en un chat privado",
+        "relay": "Aprobada en un chat de grupo",
         "remote": "Dispositivo remoto, otro pane u otro agent",
         "tainted": "Pane con influencia externa"
       }
@@ -11052,6 +11053,8 @@
     "source": {
       "local": "Local",
       "relay": "App de chat",
+      "relay_dm": "Chat privado",
+      "mcp_answer": "Agente que responde a una solicitud",
       "remote": "Remoto",
       "agent": "Otro agent",
       "plugin": "Herramienta de complemento de Navide"
@@ -11065,7 +11068,7 @@
     },
     "builtin": {
       "title": "Reglas integradas",
-      "hint": "Cómo clasifica Guard cada patrón que reconoce. Subir un nivel se aplica al momento; bajarlo o desactivarlo requiere confirmación. Las reglas marcadas como mínimo de seguridad bajan como mucho a Alta. La tabla de arriba (qué se pregunta, qué se deniega) no cambia.",
+      "hint": "Cómo clasifica Guard cada patrón que reconoce. Subir un nivel se aplica al momento; bajarlo o desactivarlo requiere confirmación. Las reglas marcadas como mínimo de seguridad bajan como mucho a Alta. La tabla de arriba (qué se pregunta, qué se deniega) no cambia. El nivel decide qué pregunta Guard; en un chat privado puedes permitir cualquier nivel.",
       "group": {
         "critical": "Críticas de forma predeterminada",
         "high": "Altas de forma predeterminada",

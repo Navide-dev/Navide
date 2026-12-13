@@ -1,0 +1,190 @@
+"""A permission prompt answered in a private chat: an allowlisted sender may
+allow it at any Guard level after seeing the whole command, and
+the card only warns (a pane that took in outside content, a command whose start did
+not fit on screen). A group chat keeps its row, Guard switch or not.
+The card leads with the risk."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from agent_team_backend.channels import manager as mgr_mod
+from agent_team_backend.channels import relay
+from agent_team_backend.channels.base import InboundMessage, Location
+from agent_team_backend.db import Database
+from agent_team_backend.guard import policy, runtime
+from agent_team_backend.guard.store import GuardStore
+
+from .test_manager import _MIDS, Env, _relay_id, _relay_posted, _until, env, fast_timers  # noqa: F401
+from .test_relay_guard import CRITICAL, HIGH, NORMAL, _request
+
+DM = Location("telegram", "default", "7", "")
+
+
+@pytest.fixture(autouse=True)
+def guard_store(tmp_path):
+    store = GuardStore(Database(tmp_path / "guard.db"))
+    runtime.set_store_for_test(store)
+    yield store
+    runtime.set_store_for_test(None)
+
+
+@pytest.fixture
+async def dm(env: Env) -> Env:
+    """pane-1 bound to alice's private chat, which the bot has seen as direct."""
+    env.store.unbind("pane-1")
+    env.store.bind("pane-1", DM, verbosity="full")
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "7", "alice", "direct", False, int(time.time()))
+    return env
+
+
+async def _dm_request(env: Env, prompt: str, **extra) -> str:
+    env.fake.prompt = prompt
+    env.fake.kind = "permission"
+    env.fake.options = []
+    env.fake.awaiting_extra = extra
+    await env.inbound("go", chat="7", thread="", direct=True)
+    env.fake.verdicts["k1"] = {"status": "delivered"}
+    env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}
+    await _until(lambda: env.m.relay._by_id)
+    rid = _relay_id(env)
+    await _until(lambda: any(rid in t for t in env.tg.texts()) and _relay_posted(env))
+    return rid
+
+
+async def _dm_press(env: Env, data: str, *, sender: str = "7") -> None:
+    await env.m.handle_inbound(InboundMessage(
+        platform="telegram", account="default", chat_id="7", thread_id="", sender_id=sender,
+        sender_name="alice", text="", message_id=f"cb:{next(_MIDS)}", is_direct=True,
+        ts=time.time(), callback_data=data))
+    await env.m.wait_idle()
+
+
+def _card(env: Env, rid: str) -> str:
+    return next(t for t in env.tg.texts() if rid in t)
+
+
+# --- policy ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("level", ["critical", "high", "normal"])
+def test_private_chat_row_allows_every_level(level) -> None:
+    assert policy.decide(level, "relay_dm", tainted=False) == "allow"
+
+
+@pytest.mark.parametrize("level", ["critical", "high", "normal"])
+def test_private_chat_on_a_tainted_pane_is_allowed_too(level) -> None:
+    assert policy.decide(level, "relay_dm", tainted=True) == "allow"
+
+
+def test_group_chat_row_is_unchanged() -> None:
+    assert [policy.decide(lv, "relay", tainted=False) for lv in ("critical", "high", "normal")] == \
+        ["deny", "deny", "allow"]
+
+
+def test_guard_switched_off_allows_a_private_chat_only() -> None:
+    assert not policy.enforced(False, "relay_dm")
+    assert policy.enforced(False, "relay")
+
+
+def test_an_agent_answering_through_mcp_is_still_checked_with_guard_off() -> None:
+    assert policy.enforced(False, "mcp_answer")
+    assert [policy.decide(lv, "mcp_answer", tainted=False) for lv in ("critical", "high", "normal")] == \
+        ["deny", "deny", "allow"]
+
+
+def test_screening_in_a_private_chat_uses_the_private_row(guard_store) -> None:
+    decision = relay.screen_approval("pane-9", CRITICAL, "/ws", source="relay_dm")
+    assert decision.action == "allow" and decision.level == "critical"
+    assert relay.screen_approval("pane-9", CRITICAL, "/ws").action == "deny"
+
+
+# --- the chat ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("prompt", [CRITICAL, HIGH])
+async def test_private_chat_allows_a_dangerous_prompt(dm: Env, guard_store, prompt) -> None:
+    rid = await _dm_request(dm, prompt)
+    assert any(label == relay.text("zh-TW", "allow") for label, _ in dm.tg.buttons[_card(dm, rid)])
+    await _dm_press(dm, f"nv1:{rid}:y")
+    assert dm.fake.answers == [("pane-1", {"kind": "permission", "choice": "allow"})]
+    entry = guard_store.audit_list()[0]
+    assert entry["source"] == "relay_dm" and entry["action"] == "allow" and entry["level"] != "normal"
+
+
+async def test_group_chat_still_refuses_a_high_prompt(env: Env, guard_store) -> None:
+    rid = await _request(env, HIGH)
+    await env.inbound(f"yes {rid}")
+    assert env.fake.answers == []
+    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_NEEDS_LOCAL
+
+
+async def test_private_chat_on_a_tainted_pane_allows_and_says_so(dm: Env, guard_store, monkeypatch) -> None:
+    monkeypatch.setattr("agent_team_backend.guard.engine.is_tainted", lambda pane_id: True)
+    rid = await _dm_request(dm, HIGH)
+    assert "🌐 這個分格讀過外部內容" in _card(dm, rid).splitlines()
+    await _dm_press(dm, f"nv1:{rid}:y")
+    assert dm.fake.answers == [("pane-1", {"kind": "permission", "choice": "allow"})]
+
+
+async def test_group_chat_still_refuses_with_guard_switched_off(env: Env, guard_store) -> None:
+    guard_store.set_enabled(False)
+    rid = await _request(env, CRITICAL)
+    await env.inbound(f"yes {rid}")
+    assert env.fake.answers == []
+    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_NEEDS_LOCAL
+
+
+async def test_private_chat_allows_with_guard_switched_off(dm: Env, guard_store) -> None:
+    guard_store.set_enabled(False)
+    rid = await _dm_request(dm, CRITICAL)
+    await _dm_press(dm, f"nv1:{rid}:y")
+    assert dm.fake.answers == [("pane-1", {"kind": "permission", "choice": "allow"})]
+
+
+async def test_card_leads_with_a_critical_risk(dm: Env) -> None:
+    rid = await _dm_request(dm, CRITICAL)
+    first = _card(dm, rid).splitlines()[0]
+    assert first.startswith("‼️ 極高風險：") and "家目錄" in first
+
+
+async def test_card_names_a_high_risk(dm: Env) -> None:
+    rid = await _dm_request(dm, HIGH)
+    assert _card(dm, rid).splitlines()[0].startswith("⚠️ 高風險：")
+
+
+async def test_card_of_a_normal_prompt_has_no_risk_line(dm: Env) -> None:
+    rid = await _dm_request(dm, NORMAL)
+    assert not _card(dm, rid).startswith(("‼️", "⚠️"))
+
+
+async def test_card_names_a_block_rule_of_your_own(dm: Env, guard_store) -> None:
+    guard_store.rules_add("deny", "npm test", level="critical")
+    rid = await _dm_request(dm, NORMAL)
+    assert _card(dm, rid).splitlines()[0] == "‼️ 極高風險：符合你設定的禁止規則"
+
+
+async def test_guard_screens_the_whole_command_the_card_shows(dm: Env) -> None:
+    # The prompt's last lines read harmless; the command above them is not.
+    rid = await _dm_request(dm, NORMAL, command=CRITICAL)
+    card = _card(dm, rid)
+    assert card.splitlines()[0].startswith("‼️ 極高風險：") and "rm -rf ~" in card
+
+
+async def test_a_cut_command_says_so_and_can_still_be_allowed(dm: Env, guard_store) -> None:
+    rid = await _dm_request(dm, NORMAL, command=NORMAL, command_cut=True)
+    lines = _card(dm, rid).splitlines()
+    assert lines[0] == "⚠️ 無法判斷完整風險"
+    assert lines[1] == "✂️ 指令太長，開頭看不到，以下是看得到的部分。"
+    await _dm_press(dm, f"nv1:{rid}:y")
+    assert dm.fake.answers == [("pane-1", {"kind": "permission", "choice": "allow"})]
+
+
+async def test_answer_is_void_when_the_command_above_changed(dm: Env) -> None:
+    rid = await _dm_request(dm, NORMAL, command="Bash command\n\n  npm test -- a\n\n" + NORMAL)
+    dm.fake.awaiting_extra = {"command": "Bash command\n\n  rm -rf ~\n\n" + NORMAL}
+    await _dm_press(dm, f"nv1:{rid}:y")
+    assert dm.fake.answers == []
+    assert relay.same_prompt(dm.tg.texts()[-1], mgr_mod.notices.text("zh-TW", "relay_prompt_changed"))

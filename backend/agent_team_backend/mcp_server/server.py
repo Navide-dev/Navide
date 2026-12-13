@@ -5719,7 +5719,7 @@ async def cli_answer_prompt(
 
     decision = None
     if not relay.is_deny(request, payload):
-        decision = relay.screen_approval(pane.pane_id, prompt, pane.workspace_path)
+        decision = relay.screen_approval(pane.pane_id, prompt, pane.workspace_path, source="mcp_answer")
         if decision.action != "allow":
             _record_agent_answer(pane, who, f"{what} (refused by Navide Guard)", decision, "deny")
             return _answer_refusal(

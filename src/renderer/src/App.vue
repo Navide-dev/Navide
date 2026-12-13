@@ -65,7 +65,7 @@ import { acceptsRichTurns } from './lib/richTurns'
 import { revealPath } from './composables/hostShell'
 import { useSchedulerJobs } from './composables/useSchedulerJobs'
 import { agentVendorLabel, isAgentVendor } from './lib/agentIdentity'
-import { awaitingPromptText, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type PaneAnswer } from './lib/paneAnswerKeys'
+import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptText, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type PaneAnswer } from './lib/paneAnswerKeys'
 import { claudeModelId, claudePickerLabel, liveModelCommand } from './lib/liveModelSwitch'
 import ResourceSummaryPanel, { type ResourceSummaryRow } from './components/ResourceSummaryPanel.vue'
 import ResourceManagerModal from './components/ResourceManagerModal.vue'
@@ -15653,7 +15653,16 @@ registerCommand('ui.pane.getStatus', (args) => {
   // Claude Code's account dialog marks its rows with no numbers.
   const mismatch = readAccountMismatch(paneScreenAgentKey(pane) ?? pane.agentKey, screen)
   const options = mismatch ? mismatch.options : parseMenuOptions(screen)
-  return { ...reply, awaitingPrompt: awaitingPromptText(screen), ...(options.length ? { awaitingOptions: options } : {}) }
+  // The chat relay asks for the whole permission box too (the card shows it, Guard screens it).
+  const command = !mismatch && (args as { withCommand?: boolean } | undefined)?.withCommand
+    ? awaitingCommandText(paneScreenAgentKey(pane) ?? pane.agentKey, (ref?.readScreenTail?.(AWAITING_COMMAND_LINES) as string | undefined) ?? '')
+    : null
+  return {
+    ...reply,
+    awaitingPrompt: awaitingPromptText(screen),
+    ...(options.length ? { awaitingOptions: options } : {}),
+    ...(command ? { awaitingCommand: command.text, ...(command.cut ? { awaitingCommandCut: true } : {}) } : {}),
+  }
 })
 // Chat-channel permission relay: answer an awaiting pane with the vendor's own
 // keys only (lib/paneAnswerKeys). Refusals are results, not throws, so the

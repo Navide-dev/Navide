@@ -82,11 +82,14 @@ def test_disabled_allows_everything_but_still_audits(guard_store):
 
 
 @pytest.mark.parametrize("level", ["critical", "high"])
-def test_disabled_guard_still_refuses_chat_approvals(guard_store, level):
+def test_disabled_guard_allows_a_private_chat_only(guard_store, level):
     guard_store.set_enabled(False)
-    d = run(CMD[level], source="relay")
-    assert d.action == "deny" and not d.reason.startswith("guard disabled")
-    assert run(CMD["normal"], source="relay").action == "allow"
+    d = run(CMD[level], source="relay_dm")
+    assert d.action == "allow" and d.reason.startswith("guard disabled")
+    for source in ("relay", "mcp_answer"):
+        d = run(CMD[level], source=source)
+        assert d.action == "deny" and not d.reason.startswith("guard disabled")
+        assert run(CMD["normal"], source=source).action == "allow"
 
 
 def test_audit_records_non_normal_only_and_redacts(guard_store):

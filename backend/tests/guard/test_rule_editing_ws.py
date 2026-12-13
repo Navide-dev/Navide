@@ -152,9 +152,10 @@ async def test_relay_and_taint_rows_ignore_overrides(guard_store):
     assert run(cmd, pane="p9").action == "ask"
     # An unanalyzable command on a tainted pane stays high whatever its rule says.
     assert run('eval "$X"', pane="p9").level == "high"
-    # The switch never turns the relay row off.
+    # The switch never turns the group-chat or agent-answer rows off.
     guard_store.set_enabled(False)
     assert run(cmd, source="relay").action == "deny"
+    assert run(cmd, source="mcp_answer").action == "deny"
 
 
 async def test_an_allow_never_exempts_critical_even_after_tightening(guard_store):

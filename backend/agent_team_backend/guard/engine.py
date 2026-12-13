@@ -32,6 +32,9 @@ class Decision:
     rule_ids: tuple[str, ...]
     reason: str
     tainted: bool
+    # The rule the level comes from: the most severe one the verdict reported
+    # ("user-deny:<id>" for the user's own deny pattern); "" when none did.
+    top_rule: str = ""
 
 
 _SECRET_PATTERNS = [
@@ -88,7 +91,7 @@ def _reason(action: str, level: str, reasons: tuple[str, ...], source: str, tain
     what = "; ".join(reasons[:3]) or f"{level} risk"
     if action == "allow":
         return what if level != "normal" else "no dangerous pattern"
-    if source == "relay":
+    if source in ("relay", "mcp_answer"):
         return f"{what} — needs confirmation at the computer, not from chat"
     if tainted:
         why = "this pane received external content"
@@ -107,12 +110,14 @@ def evaluate(
         return _evaluate(pane_id=pane_id, vendor=vendor, tool=tool, tool_input=tool_input,
                          cwd=cwd, workspace=workspace, source=source, record=record)
     except Exception as err:  # noqa: BLE001
-        # Fail mode (Phase 0 decision): relay denies, everything else allows
-        # with a visible warning so a guard bug never wedges every CLI.
+        # Fail mode (Phase 0 decision): a group-chat or agent answer denies,
+        # everything else allows with a visible warning so a guard bug never
+        # wedges every CLI (a private chat allows whatever the level anyway).
         log.warning("guard: evaluate failed (%s): %s", source, err, exc_info=True)
-        action = "deny" if source == "relay" else "allow"
+        closed = source in ("relay", "mcp_answer")
+        action = "deny" if closed else "allow"
         reason = f"Navide Guard error, {'denied' if action == 'deny' else 'allowed'}: {err}"
-        if record and (source == "relay" or not switched_off()):
+        if record and (closed or not switched_off()):
             _emit_failure(pane_id, reason, action="deny" if action == "deny" else "error")
         return Decision(action, "normal", ("guard-error",), reason, False)
 
@@ -156,7 +161,7 @@ def _evaluate(*, pane_id, vendor, tool, tool_input, cwd, workspace, source, reco
     reason = _reason(action, level, _by_severity(verdict, overrides), source, tainted, verdict.parseable)
     if not enforced and level != "normal":
         reason = f"guard disabled; {reason}"
-    decision = Decision(action, level, rule_ids, reason, tainted)
+    decision = Decision(action, level, rule_ids, reason, tainted, _top_rule(level, rule_ids, overrides, rules))
     if not record:
         return decision
     # Bookkeeping must never overturn the decision: an audit write failing
@@ -180,6 +185,20 @@ def _evaluate(*, pane_id, vendor, tool, tool_input, cwd, workspace, source, reco
         except Exception:  # noqa: BLE001
             log.warning("guard: decision event failed; decision %s stands", action, exc_info=True)
     return decision
+
+
+def _top_rule(level: str, rule_ids: tuple[str, ...], overrides: dict[str, str], rules: list[dict]) -> str:
+    """The first reported rule whose own level is the verdict's (a user deny
+    pattern counts at its level), else the first rule; "" for a normal verdict."""
+    if level == "normal" or not rule_ids:
+        return ""
+    levels = {f"user-deny:{r.get('id')}": r.get("level") if r.get("level") in ("critical", "high") else "critical"
+              for r in rules if r.get("kind") == "deny"}
+    for rule_id in rule_ids:
+        own = levels.get(rule_id) or policy.rule_level(rule_id, overrides, level)[1]
+        if own == level:
+            return rule_id
+    return rule_ids[0]
 
 
 def _subject(tool_input: dict) -> str:

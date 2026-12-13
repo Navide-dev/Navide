@@ -57,9 +57,10 @@ async function run(op: () => Promise<{ ok: boolean; error?: string }>): Promise<
 
 // ── Policy matrix: mirrors the backend policy table (GUARD-CONTRACT.md). ─────
 const LEVELS: GuardLevel[] = ['critical', 'high', 'normal']
-type PolicyRow = 'local' | 'relay' | 'remote' | 'tainted'
+type PolicyRow = 'local' | 'relay_dm' | 'relay' | 'remote' | 'tainted'
 const POLICY: Record<PolicyRow, Record<GuardLevel, GuardAction | 'allow-audit'>> = {
   local: { critical: 'ask', high: 'allow-audit', normal: 'allow' },
+  relay_dm: { critical: 'allow-audit', high: 'allow-audit', normal: 'allow' },
   relay: { critical: 'deny', high: 'deny', normal: 'allow' },
   remote: { critical: 'ask', high: 'allow-audit', normal: 'allow' },
   tainted: { critical: 'ask', high: 'ask', normal: 'allow' },

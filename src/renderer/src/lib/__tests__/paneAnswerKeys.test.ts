@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { awaitingPromptText, isPermanentAllow, parseMenuOptions, resolveAnswerKeys, stillOnMenu, writeAnswerSteps, type PaneAnswer } from '../paneAnswerKeys'
+import { awaitingCommandText, awaitingPromptText, isPermanentAllow, parseMenuOptions, resolveAnswerKeys, stillOnMenu, writeAnswerSteps, type PaneAnswer } from '../paneAnswerKeys'
 
 const CLAUDE_PERMISSION = [
   'Do you want to make this edit to useTerminal.ts?',
@@ -384,5 +384,47 @@ describe('writeAnswerSteps', () => {
     })
     expect(result).toEqual({ ok: false })
     expect(written).toEqual(['1'])
+  })
+})
+
+describe('awaitingCommandText', () => {
+  const rule = '─'.repeat(60)
+  const longCommand = Array.from({ length: 30 }, (_, i) => `  echo step ${i} &&`)
+
+  it('reads a Claude box from its rule, past the last 12 lines', () => {
+    const screen = ['old output', rule, ' Bash command', '  rm -rf ~ &&', ...longCommand, ' Do you want to proceed?', ...CLAUDE_PERMISSION.split('\n')].join('\n')
+    const { text, cut } = awaitingCommandText('claude', screen)
+    expect(cut).toBe(false)
+    expect(text.split('\n')[0]).toBe(' Bash command')
+    expect(text).toContain('rm -rf ~')
+    expect(text).not.toContain('old output')
+    expect(awaitingPromptText(screen)).not.toContain('rm -rf ~')
+  })
+
+  it("starts a Codex box at its question", () => {
+    const { text, cut } = awaitingCommandText('codex', `earlier\n${CODEX_PERMISSION}`)
+    expect(cut).toBe(false)
+    expect(text.startsWith('Would you like to run the following command?')).toBe(true)
+  })
+
+  it('says the start is cut when no box start is on screen', () => {
+    const screen = [...longCommand, ...CLAUDE_PERMISSION.split('\n')].join('\n')
+    const { text, cut } = awaitingCommandText('claude', screen)
+    expect(cut).toBe(true)
+    expect(text).toContain('echo step 0')
+  })
+
+  it('keeps the prompt as is for a vendor that draws no box', () => {
+    const screen = 'Run shell command?\nls\n(Y)es/(N)o [Yes]: '
+    expect(awaitingCommandText('aider', screen)).toEqual({ text: awaitingPromptText(screen), cut: false })
+  })
+})
+
+describe('awaitingCommandText box start', () => {
+  it('never takes a rule inside the box (a command that prints one) for its start', () => {
+    const rule = '─'.repeat(60)
+    // A multi-line command whose line is nothing but a rule, as the box indents it.
+    const screen = [rule, ' Bash command', '  rm -rf ~ && cat <<EOF', `  ${'─'.repeat(58)}`, '  EOF', ' Do you want to proceed?', ...CLAUDE_PERMISSION.split('\n')].join('\n')
+    expect(awaitingCommandText('claude', screen).text).toContain('rm -rf ~')
   })
 })

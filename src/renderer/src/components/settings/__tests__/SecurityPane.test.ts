@@ -48,8 +48,10 @@ describe('SecurityPane', () => {
   it('shows the policy matrix with chat approvals denied for critical and high', async () => {
     const w = await render()
     const rows = w.get('[data-testid="guard-policy"]').findAll('tbody tr')
-    const relay = rows.find((r) => r.text().includes('Approved from a chat app'))!
+    const relay = rows.find((r) => r.text().includes('Approved in a group chat'))!
     expect(relay.findAll('td').map((c) => c.text())).toEqual(['Deny', 'Deny', 'Allow'])
+    const direct = rows.find((r) => r.text().includes('Approved in a private chat'))!
+    expect(direct.findAll('td').map((c) => c.text())).toEqual(['Allow + record', 'Allow + record', 'Allow'])
   })
 
   it('labels which CLIs Guard can block', async () => {

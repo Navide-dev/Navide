@@ -64,6 +64,12 @@ def test_evaluate_error_is_not_announced_while_switched_off(guard_store, events,
     assert events == []
 
 
+def test_agent_answer_error_is_announced_whatever_the_switch(guard_store, events, monkeypatch):
+    guard_store.set_enabled(False)
+    assert _broken_evaluate(monkeypatch, "mcp_answer").action == "deny"
+    assert [(t, p["action"]) for t, p in events] == [("guard.decision", "deny")]
+
+
 def test_relay_error_is_announced_whatever_the_switch(guard_store, events, monkeypatch):
     guard_store.set_enabled(False)
     assert _broken_evaluate(monkeypatch, "relay").action == "deny"

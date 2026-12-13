@@ -94,6 +94,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "；自由輸入：回覆 {free} {id} <你的文字>",
         "hint_no_computer": "回覆 no {id}（允許請在電腦前操作）",
         "submit": "送出",
+        "risk_critical": "‼️ 極高風險：{what}",
+        "risk_high": "⚠️ 高風險：{what}",
+        "risk_unknown": "⚠️ 無法判斷完整風險",
+        "risk_user_deny": "符合你設定的禁止規則",
+        "cut": "✂️ 指令太長，開頭看不到，以下是看得到的部分。",
+        "tainted": "🌐 這個分格讀過外部內容",
     },
     "en-US": {
         "allow": "Allow", "deny": "Deny", "option": "Option {n}", "sep": ", ",
@@ -109,6 +115,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; free text: reply {free} {id} <your text>",
         "hint_no_computer": "Reply no {id} (to allow, use the computer)",
         "submit": "Submit",
+        "risk_critical": "‼️ Critical risk: {what}",
+        "risk_high": "⚠️ High risk: {what}",
+        "risk_unknown": "⚠️ The full risk cannot be judged",
+        "risk_user_deny": "Matches a block rule you set",
+        "cut": "✂️ The start of this command is cut off; this is the part that shows.",
+        "tainted": "🌐 This pane has read outside content",
     },
     "ja-JP": {
         "allow": "許可", "deny": "拒否", "option": "選択肢 {n}", "sep": "、",
@@ -124,6 +136,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "。自由入力：返信 {free} {id} <テキスト>",
         "hint_no_computer": "返信 no {id}（許可はコンピューターの前で行ってください）",
         "submit": "送信",
+        "risk_critical": "‼️ 極めて高いリスク：{what}",
+        "risk_high": "⚠️ 高リスク：{what}",
+        "risk_unknown": "⚠️ リスクを完全には判断できません",
+        "risk_user_deny": "あなたが設定した禁止ルールに一致",
+        "cut": "✂️ コマンドが長く、先頭が見えません。以下は見えている部分です。",
+        "tainted": "🌐 この pane は外部の内容を読み込んでいます",
     },
     "zh-CN": {
         "allow": "允许", "deny": "拒绝", "option": "选项 {n}", "sep": "、",
@@ -139,6 +157,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "；自由输入：回复 {free} {id} <你的文字>",
         "hint_no_computer": "回复 no {id}（允许请在电脑前操作）",
         "submit": "发送",
+        "risk_critical": "‼️ 极高风险：{what}",
+        "risk_high": "⚠️ 高风险：{what}",
+        "risk_unknown": "⚠️ 无法判断完整风险",
+        "risk_user_deny": "符合你设置的禁止规则",
+        "cut": "✂️ 命令太长，开头看不到，以下是看得到的部分。",
+        "tainted": "🌐 这个分格读过外部内容",
     },
     "ko-KR": {
         "allow": "허용", "deny": "거부", "option": "옵션 {n}", "sep": ", ",
@@ -154,6 +178,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; 직접 입력: 답장 {free} {id} <내용>",
         "hint_no_computer": "답장 no {id} (허용은 컴퓨터 앞에서 하세요)",
         "submit": "보내기",
+        "risk_critical": "‼️ 매우 높은 위험: {what}",
+        "risk_high": "⚠️ 높은 위험: {what}",
+        "risk_unknown": "⚠️ 전체 위험을 판단할 수 없어요",
+        "risk_user_deny": "직접 설정한 차단 규칙과 일치",
+        "cut": "✂️ 명령이 길어 앞부분이 잘렸어요. 아래는 보이는 부분이에요.",
+        "tainted": "🌐 이 패널은 외부 콘텐츠를 읽었어요",
     },
     "es-ES": {
         "allow": "Permitir", "deny": "Rechazar", "option": "Opción {n}", "sep": ", ",
@@ -169,6 +199,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; texto libre: responde {free} {id} <tu texto>",
         "hint_no_computer": "Responde no {id} (para permitirlo, usa el ordenador)",
         "submit": "Enviar",
+        "risk_critical": "‼️ Riesgo crítico: {what}",
+        "risk_high": "⚠️ Riesgo alto: {what}",
+        "risk_unknown": "⚠️ No se puede juzgar todo el riesgo",
+        "risk_user_deny": "Coincide con una regla de bloqueo que configuraste",
+        "cut": "✂️ El comando es largo y su inicio no se ve; esta es la parte visible.",
+        "tainted": "🌐 Este panel ha leído contenido externo",
     },
     "fr-FR": {
         "allow": "Autoriser", "deny": "Refuser", "option": "Option {n}", "sep": ", ",
@@ -184,6 +220,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "\u00a0; texte libre\u00a0: répondez {free} {id} <votre texte>",
         "hint_no_computer": "Répondez no {id} (pour autoriser, utilisez l’ordinateur)",
         "submit": "Envoyer",
+        "risk_critical": "‼️ Risque critique\xa0: {what}",
+        "risk_high": "⚠️ Risque élevé\xa0: {what}",
+        "risk_unknown": "⚠️ Le risque complet ne peut pas être évalué",
+        "risk_user_deny": "Correspond à une règle de blocage que vous avez définie",
+        "cut": "✂️ Le début de cette commande est coupé\xa0; voici la partie visible.",
+        "tainted": "🌐 Ce volet a lu du contenu externe",
     },
     "de-DE": {
         "allow": "Erlauben", "deny": "Ablehnen", "option": "Option {n}", "sep": ", ",
@@ -199,6 +241,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; Freitext: antworte {free} {id} <dein Text>",
         "hint_no_computer": "Antworte no {id} (zum Erlauben den Computer verwenden)",
         "submit": "Senden",
+        "risk_critical": "‼️ Kritisches Risiko: {what}",
+        "risk_high": "⚠️ Hohes Risiko: {what}",
+        "risk_unknown": "⚠️ Das volle Risiko lässt sich nicht beurteilen",
+        "risk_user_deny": "Entspricht einer von dir festgelegten Sperrregel",
+        "cut": "✂️ Der Anfang dieses Befehls ist abgeschnitten; das ist der sichtbare Teil.",
+        "tainted": "🌐 Dieser Bereich hat externe Inhalte gelesen",
     },
     "pt-BR": {
         "allow": "Permitir", "deny": "Recusar", "option": "Opção {n}", "sep": ", ",
@@ -214,6 +262,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; texto livre: responda {free} {id} <seu texto>",
         "hint_no_computer": "Responda no {id} (para permitir, use o computador)",
         "submit": "Enviar",
+        "risk_critical": "‼️ Risco crítico: {what}",
+        "risk_high": "⚠️ Risco alto: {what}",
+        "risk_unknown": "⚠️ Não é possível avaliar todo o risco",
+        "risk_user_deny": "Corresponde a uma regra de bloqueio que você definiu",
+        "cut": "✂️ O início deste comando foi cortado; esta é a parte visível.",
+        "tainted": "🌐 Este painel leu conteúdo externo",
     },
     "ru-RU": {
         "allow": "Разрешить", "deny": "Отклонить", "option": "Вариант {n}", "sep": ", ",
@@ -229,6 +283,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; свободный ввод: ответьте {free} {id} <ваш текст>",
         "hint_no_computer": "Ответьте no {id} (чтобы разрешить, используйте компьютер)",
         "submit": "Отправить",
+        "risk_critical": "‼️ Критический риск: {what}",
+        "risk_high": "⚠️ Высокий риск: {what}",
+        "risk_unknown": "⚠️ Полностью оценить риск нельзя",
+        "risk_user_deny": "Совпадает с заданным вами правилом запрета",
+        "cut": "✂️ Начало команды обрезано; ниже видимая часть.",
+        "tainted": "🌐 Эта панель читала внешнее содержимое",
     },
     "vi-VN": {
         "allow": "Cho phép", "deny": "Từ chối", "option": "Lựa chọn {n}", "sep": ", ",
@@ -244,6 +304,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; nhập tự do: trả lời {free} {id} <nội dung>",
         "hint_no_computer": "Trả lời no {id} (muốn cho phép hãy dùng máy tính)",
         "submit": "Gửi",
+        "risk_critical": "‼️ Rủi ro cực cao: {what}",
+        "risk_high": "⚠️ Rủi ro cao: {what}",
+        "risk_unknown": "⚠️ Không thể đánh giá đầy đủ rủi ro",
+        "risk_user_deny": "Khớp với quy tắc chặn bạn đã đặt",
+        "cut": "✂️ Lệnh quá dài, không thấy phần đầu; dưới đây là phần nhìn thấy được.",
+        "tainted": "🌐 Ô này đã đọc nội dung bên ngoài",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"
@@ -281,8 +347,17 @@ class RelayRequest:
     ticked: set[int] = field(default_factory=set)
     # Navide Guard would refuse a chat approval of this prompt: only deny is offered.
     local_only: bool = False
-    # Sent to a private chat: an allowlisted sender there answers it as the user.
+    # The whole permission box as the card shows it and Guard screens it ("" = the
+    # prompt), and whether its start was cut off the screen.
+    command: str = ""
+    cut: bool = False
+    # Sent to a private chat: an allowlisted sender there may allow it at any level.
     direct: bool = False
+    # What Guard read in it, for the card's first lines: level ("unknown" when it
+    # could not see all of it), the rule the level comes from, outside content.
+    level: str = "normal"
+    top_rule: str = ""
+    tainted: bool = False
 
 
 @dataclass(frozen=True)
@@ -377,21 +452,66 @@ def is_deny(request: RelayRequest, answer: dict[str, Any]) -> bool:
     return 1 <= n <= len(request.options) and bool(_DENY_OPTION_RE.match(request.options[n - 1]))
 
 
-def screen_approval(pane_id: str, prompt: str, workspace: str, *, record: bool = True) -> Any:
-    """Navide Guard on an approval made away from the computer (chat, or an
-    agent through MCP): the guard Decision, whose action is "allow" only when
-    the prompt may be approved remotely. High/critical, unscreenable or empty
-    prompts need someone at the computer. Deterministic, never an LLM.
-    ``record=False`` previews it (which buttons to offer) without auditing it."""
+def screen_approval(pane_id: str, prompt: str, workspace: str, *, record: bool = True,
+                    source: str = "relay") -> Any:
+    """Navide Guard on an approval made away from the computer: the guard
+    Decision, whose action is "allow" only when the prompt may be approved from
+    there. ``source`` is "relay_dm" (a private chat: any level, the card warns),
+    "relay" (a group chat) or "mcp_answer" (an agent through MCP), where
+    high/critical, unscreenable or empty prompts need someone at the computer.
+    Deterministic, never an LLM. ``record=False`` previews it (which buttons to
+    offer) without auditing it."""
     from .. import guard
 
     if not prompt.strip():
-        # Nothing to screen: a remote approval fails closed.
-        return guard.Decision("deny", "normal", (), "no prompt on screen to screen", False)
+        # Nothing to screen: a group or agent approval fails closed; a private chat's card says so.
+        action = "allow" if source == "relay_dm" else "deny"
+        return guard.Decision(action, "normal", (), "no prompt on screen to screen", False)
     return guard.evaluate(
         pane_id=pane_id, vendor="", tool="prompt", tool_input={"text": prompt},
-        cwd=workspace, workspace=workspace, source="relay", record=record,
+        cwd=workspace, workspace=workspace, source=source, record=record,
     )
+
+
+def screened_text(request: RelayRequest) -> str:
+    """What Guard screens: the whole box, plus the prompt's lines if the box
+    somehow lacks them, so the check never sees less than before."""
+    if not request.command:
+        return request.prompt
+    if " ".join(request.prompt.split()) in " ".join(request.command.split()):
+        return request.command
+    return f"{request.command}\n{request.prompt}"
+
+
+def risk_lines(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[str]:
+    """The card's first lines: how risky Guard found it, whether the start of the
+    command was cut off, whether the pane took in outside content. Only warnings:
+    none of them decides whether the chat may answer."""
+    lines: list[str] = []
+    if request.level in ("critical", "high"):
+        line = text(lang, f"risk_{request.level}", what=rule_text(request.top_rule, lang))
+        lines.append(line.rstrip("：: \u00a0") if not request.top_rule else line)
+    elif request.level == "unknown":
+        lines.append(text(lang, "risk_unknown"))
+    if request.cut:
+        lines.append(text(lang, "cut"))
+    if request.tainted:
+        lines.append(text(lang, "tainted"))
+    return lines
+
+
+def rule_text(rule_id: str, lang: str = DEFAULT_LANGUAGE) -> str:
+    """What a Guard rule catches, in plain words; "" for no rule."""
+    if not rule_id:
+        return ""
+    if rule_id.startswith("user-deny:"):
+        return text(lang, "risk_user_deny")
+    from ..guard.builtin_rules import RULES_BY_ID
+    from .guard_rule_text import RULE_TEXT
+
+    words = RULE_TEXT.get(rule_id, {})
+    rule = RULES_BY_ID.get(rule_id)
+    return words.get(lang) or words.get("en-US") or (rule.description if rule else "")
 
 
 def same_prompt(a: str, b: str) -> bool:
@@ -460,7 +580,7 @@ def invalid_reply(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
 
 
 def prompt_text(request: RelayRequest, prompt: str, lang: str = DEFAULT_LANGUAGE) -> str:
-    lines = [text(lang, "prompt_head", kind=request.kind)]
+    lines = [*risk_lines(request, lang), text(lang, "prompt_head", kind=request.kind)]
     if prompt.strip():
         lines.append(prompt.strip())
     if request.kind == "question":

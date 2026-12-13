@@ -3348,7 +3348,7 @@
           "title": "Sicherheit: Navide Guard und Befehlsschutz im Terminal",
           "p1": "Einstellungen ▸ {nav} verwaltet zwei Schranken. Beide sind <strong>fester Code, niemals eine AI</strong>.",
           "h1": "Navide Guard",
-          "p2": "Guard stuft jede riskante CLI-Aktion als {critical}, {high} oder normal ein und behandelt sie dann danach, <strong>woher die Anfrage kam</strong>: von Ihnen an diesem Computer, aus einer Chat-App, von einem anderen Bereich oder Gerät oder von einem Bereich, der Inhalte von außen aufgenommen hat. Die Entscheidungstabelle oben ist fest; aus einem Chat genehmigte Anfragen werden ab {high} abgelehnt.",
+          "p2": "Guard stuft jede riskante CLI-Aktion als {critical}, {high} oder normal ein und behandelt sie dann danach, <strong>woher die Anfrage kam</strong>: von Ihnen an diesem Computer, aus einer Chat-App, von einem anderen Bereich oder Gerät oder von einem Bereich, der Inhalte von außen aufgenommen hat. Die Entscheidungstabelle oben ist fest; eine in einem privaten Chat genehmigte Anfrage kann auf jeder Stufe erlaubt werden, eine in einem Gruppenchat genehmigte wird ab {high} abgelehnt.",
           "items": {
             "builtin": "<strong>{builtin}</strong>: Jede Regel lässt sich auf {critical}, {high} oder „{off}“ setzen. Eine Erhöhung wirkt sofort; Senken oder Ausschalten erfordert eine Bestätigung, und zehn Mindestregeln (Anmeldeinformationen lesen, senden oder per Pipe hochladen, Schlüsselbund, Herunterladen und Ausführen, Löschen von Stamm- oder Home-Verzeichnis, Formatieren, direkte Schreibzugriffe auf Datenträger, Schreiben in den Navide-Plug-in-Speicher) können nicht unter {high} gesenkt werden.",
             "branches": "<strong>{branches}</strong>: Force-Push oder Löschen dieser Branches ist {critical}; die Force-Push-Prüfung des Befehlsschutzes im Terminal verwendet dieselbe Liste. Das Entfernen eines Branches erfordert eine Bestätigung.",
@@ -4869,7 +4869,7 @@
             "bare": "Berechtigungsabfragen und Fragen werden einzeln im Chat gepostet. Ist nur eine offen, beantwortet ein einfaches <code>1</code>–<code>9</code>, <code>yes</code> oder <code>no</code> sie; sind mehrere offen, hängen Sie die ID an die Antwort an (zum Beispiel <code>yes &lt;id&gt;</code>). Jeder andere Text erhält sofort einen Hinweis, statt in einer Warteschlange zu warten.",
             "which": "Nur Claude Code, Codex, Aider und Grok Build lassen sich aus dem Chat beantworten; bei anderen CLIs, Mehrfachauswahl und Freitextfragen werden Sie gebeten, am Computer zu antworten, statt wirkungslose Schaltflächen anzuzeigen.",
             "never": "Dauerhafte Entscheidungen wie „nicht mehr fragen“, „immer erlauben“ oder „für diese Session erlauben“ werden <strong>nie aus einem Chat ausgelöst</strong>.",
-            "guard": "Aus einem Chat genehmigte Anfragen durchlaufen trotzdem Navide Guard: Alles, was als kritisch oder hoch eingestuft wird, wird abgelehnt, ebenso alles, was Guard nicht beurteilen kann; der Chat erfährt, dass die Aktion am Computer bestätigt werden muss."
+            "guard": "Aus einem Chat genehmigte Anfragen durchlaufen trotzdem Navide Guard. In einem privaten Chat kann jede Stufe erlaubt werden, und die Karte nennt vorher, wie riskant die Aktion ist, ob der Anfang des Befehls abgeschnitten ist und ob der Bereich Inhalte von außen gelesen hat. In einem Gruppenchat muss alles, was als kritisch oder hoch eingestuft wird oder was Guard nicht beurteilen kann, am Computer bestätigt werden. Ist Guard ausgeschaltet, kann ein privater Chat alles erlauben."
           },
           "h4": "Der Monitor in der Titelleiste",
           "p4": "Die Schaltfläche „{monitor}“ in der Titelleiste trägt einen Statuspunkt: rot, wenn ein Bot blockiert ist, gelb, während einer neu verbindet, grün, wenn alles in Ordnung ist, und kein Punkt, wenn kein Bot aktiviert ist. Sie öffnet eine Liste aller an einen Chat gebundenen Bereiche, in der Sie zum Bereich springen oder ihn trennen können; automatische untergeordnete Themen sind unter ihrer übergeordneten Bindung gruppiert.",
@@ -11017,7 +11017,7 @@
     "unavailable": "Navide Guard ist über dieses Backend noch nicht verfügbar. Starten Sie Navide nach dem Update neu.",
     "enabled": {
       "title": "Navide Guard",
-      "desc": "Stoppt gefährliche CLI-Aktionen oder fragt vorher nach – nach festen Regeln (nie einer AI), die beurteilen, wie riskant eine Aktion ist und wer sie angefordert hat. Auch wenn dies aus ist, bleiben Genehmigungen mit hohem Risiko aus einem Chat-Kanal abgelehnt, und der Schutz vor Terminalbefehlen sowie die Prüfung von Antworten auf Abfragen über MCP arbeiten weiter."
+      "desc": "Stoppt gefährliche CLI-Aktionen oder fragt vorher nach – nach festen Regeln (nie einer AI), die beurteilen, wie riskant eine Aktion ist und wer sie angefordert hat. Auch wenn dies aus ist, bleiben Genehmigungen mit hohem Risiko aus einem Gruppenchat abgelehnt, und der Schutz vor Terminalbefehlen sowie die Prüfung von Antworten auf Abfragen über MCP arbeiten weiter."
     },
     "counts": {
       "critical": "Kritisch {n}",
@@ -11032,7 +11032,8 @@
       "levels": "Kritisch: Löschen außerhalb des Arbeitsbereichs oder Benutzerordners, Datenträger-/Systembefehle, sudo, curl {'|'} sh, Zugriff auf Anmeldeinformationen, Force-Push auf main, Abbau von Cloud-Ressourcen. Hoch: rm -rf im Arbeitsbereich, git push / reset --hard, Veröffentlichen von Paketen, Bearbeiten von CI oder Git-Hooks.",
       "row": {
         "local": "Sie, an diesem Computer",
-        "relay": "Aus einer Chat-App genehmigt",
+        "relay_dm": "In einem privaten Chat genehmigt",
+        "relay": "In einem Gruppenchat genehmigt",
         "remote": "Entferntes Gerät, anderer Bereich oder anderer Agent",
         "tainted": "Bereich mit externem Einfluss"
       }
@@ -11052,6 +11053,8 @@
     "source": {
       "local": "Lokal",
       "relay": "Chat-App",
+      "relay_dm": "Privater Chat",
+      "mcp_answer": "Agent beantwortet eine Abfrage",
       "remote": "Entfernt",
       "agent": "Anderer Agent",
       "plugin": "Navide-Plug-in-Tool"
@@ -11065,7 +11068,7 @@
     },
     "builtin": {
       "title": "Integrierte Regeln",
-      "hint": "Wie Guard jedes erkannte Muster einstuft. Das Anheben einer Stufe gilt sofort; das Absenken oder Ausschalten erfordert eine Bestätigung. Als Sicherheitsuntergrenze markierte Regeln lassen sich höchstens auf „Hoch“ senken. Die Tabelle oben (was nachfragt, was abgelehnt wird) bleibt fest.",
+      "hint": "Wie Guard jedes erkannte Muster einstuft. Das Anheben einer Stufe gilt sofort; das Absenken oder Ausschalten erfordert eine Bestätigung. Als Sicherheitsuntergrenze markierte Regeln lassen sich höchstens auf „Hoch“ senken. Die Tabelle oben (was nachfragt, was abgelehnt wird) bleibt fest. Die Stufe bestimmt, wonach Guard fragt; in einem privaten Chat können Sie jede Stufe erlauben.",
       "group": {
         "critical": "Standardmäßig kritisch",
         "high": "Standardmäßig hoch",

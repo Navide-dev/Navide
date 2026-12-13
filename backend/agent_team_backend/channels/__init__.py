@@ -150,7 +150,7 @@ def default_seams() -> Seams:
             return {}
         reply = await mcp._ui_request(
             pane.workspace_path, "invoke", caller=mcp._pane_caller(pane.pane_id),
-            action="ui.pane.getStatus", args={"paneId": pane.pane_id},
+            action="ui.pane.getStatus", args={"paneId": pane.pane_id, "withCommand": True},
         )
         result = reply.get("result") or {}
         kind = str(result.get("awaitingKind") or "")
@@ -163,6 +163,9 @@ def default_seams() -> Seams:
         return {
             "kind": kind,
             "prompt": str(result.get("awaitingPrompt") or ""),
+            # The whole permission box from its start, and whether that start was off screen.
+            "command": str(result.get("awaitingCommand") or ""),
+            "command_cut": bool(result.get("awaitingCommandCut")),
             "options": [str(o) for o in options] if isinstance(options, list) else [],
             # A window that does not report the vendor keeps the old behaviour.
             "answerable": not pane.agent_key or pane.agent_key in relay.ANSWERABLE_AGENTS,

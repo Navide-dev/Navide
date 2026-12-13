@@ -3348,7 +3348,7 @@
           "title": "Sécurité : Navide Guard et protection des commandes du terminal",
           "p1": "Paramètres ▸ {nav} gère deux garde-fous. Tous deux sont <strong>du code fixe, jamais une IA</strong>.",
           "h1": "Navide Guard",
-          "p2": "Guard classe chaque action risquée d’une CLI en {critical}, {high} ou normale, puis la traite selon <strong>l’origine de la demande</strong> : vous à cet ordinateur, une application de messagerie, un autre pane ou appareil, ou un pane qui a reçu du contenu extérieur. Le tableau de décision du haut est fixe ; les demandes approuvées depuis une messagerie sont refusées à partir de {high}.",
+          "p2": "Guard classe chaque action risquée d’une CLI en {critical}, {high} ou normale, puis la traite selon <strong>l’origine de la demande</strong> : vous à cet ordinateur, une application de messagerie, un autre pane ou appareil, ou un pane qui a reçu du contenu extérieur. Le tableau de décision du haut est fixe ; une demande approuvée dans une discussion privée peut être autorisée à tous les niveaux, et une demande approuvée dans une discussion de groupe est refusée à partir de {high}.",
           "items": {
             "builtin": "<strong>{builtin}</strong> : chaque règle peut être réglée sur {critical}, {high} ou « {off} ». Un relèvement prend effet immédiatement ; un abaissement ou une désactivation demande une confirmation, et dix règles plancher (lire, envoyer ou téléverser via un pipe des identifiants, trousseau, télécharger puis exécuter, supprimer la racine ou le dossier personnel, formater, écrire directement sur un disque, écrire dans le magasin des plugins Navide) ne peuvent pas descendre sous {high}.",
             "branches": "<strong>{branches}</strong> : forcer un push sur ces branches ou les supprimer est {critical} ; la vérification des push forcés de la protection des commandes du terminal utilise la même liste. Retirer une branche demande une confirmation.",
@@ -4869,7 +4869,7 @@
             "bare": "Les demandes d’autorisation et les questions sont publiées dans le chat une par une. Quand une seule est ouverte, un simple <code>1</code>–<code>9</code>, <code>yes</code> ou <code>no</code> y répond ; quand plusieurs sont ouvertes, ajoutez l’identifiant après la réponse (par exemple <code>yes &lt;id&gt;</code>). Tout autre texte reçoit immédiatement une indication au lieu d’attendre dans une file.",
             "which": "Seuls Claude Code, Codex, Aider et Grok Build peuvent recevoir une réponse depuis le chat ; pour les autres CLI, les questions à choix multiples et les questions à texte libre, il vous est demandé de répondre sur l’ordinateur au lieu d’afficher des boutons sans effet.",
             "never": "Les choix permanents comme « ne plus demander », « toujours autoriser » ou « autoriser pour cette session » ne sont <strong>jamais actionnés depuis un chat</strong>.",
-            "guard": "Les demandes approuvées depuis un chat passent toujours par Navide Guard : tout ce qui est classé critique ou élevé est refusé, de même que tout ce que Guard ne peut pas évaluer ; le chat est informé que l’action doit être confirmée sur l’ordinateur."
+            "guard": "Les demandes approuvées depuis un chat passent toujours par Navide Guard. Dans une discussion privée, tous les niveaux peuvent être autorisés, et la carte indique d’abord le niveau de risque, si le début de la commande est tronqué et si le pane a lu du contenu extérieur. Dans une discussion de groupe, tout ce qui est classé critique ou élevé, ou que Guard ne peut pas évaluer, doit être confirmé sur l’ordinateur. Lorsque Guard est désactivé, une discussion privée peut tout autoriser."
           },
           "h4": "Le moniteur de la barre de titre",
           "p4": "Le bouton « {monitor} » de la barre de titre porte une pastille d’état : rouge quand un bot est bloqué, jaune pendant qu’un bot se reconnecte, verte quand tout va bien, et aucune pastille quand aucun bot n’est activé. Il ouvre la liste de tous les panes liés à un chat, d’où vous pouvez aller au pane ou le déconnecter ; les sujets enfants automatiques sont regroupés sous leur liaison parente.",
@@ -11017,7 +11017,7 @@
     "unavailable": "Navide Guard n’est pas encore disponible avec ce backend. Redémarrez Navide après la mise à jour.",
     "enabled": {
       "title": "Navide Guard",
-      "desc": "Arrête les actions dangereuses d’une CLI ou demande avant, selon des règles fixes (jamais une IA) qui jugent leur risque et l’origine de la demande. Même désactivé, les approbations à haut risque depuis un canal de chat restent refusées, et la protection des commandes du terminal ainsi que la vérification des réponses aux demandes via MCP continuent de fonctionner."
+      "desc": "Arrête les actions dangereuses d’une CLI ou demande avant, selon des règles fixes (jamais une IA) qui jugent leur risque et l’origine de la demande. Même désactivé, les approbations à haut risque depuis une discussion de groupe restent refusées, et la protection des commandes du terminal ainsi que la vérification des réponses aux demandes via MCP continuent de fonctionner."
     },
     "counts": {
       "critical": "Critique {n}",
@@ -11032,7 +11032,8 @@
       "levels": "Critique : suppression hors de l’espace de travail ou du dossier personnel, commandes disque/système, sudo, curl {'|'} sh, accès aux identifiants, force-push sur main, destruction de ressources cloud. Élevé : rm -rf dans l’espace de travail, git push / reset --hard, publication de paquets, modification de la CI ou des hooks git.",
       "row": {
         "local": "Vous, sur cet ordinateur",
-        "relay": "Approuvé depuis une application de chat",
+        "relay_dm": "Approuvé dans une discussion privée",
+        "relay": "Approuvé dans une discussion de groupe",
         "remote": "Appareil distant, autre pane ou agent",
         "tainted": "Pane sous influence externe"
       }
@@ -11052,6 +11053,8 @@
     "source": {
       "local": "Local",
       "relay": "Application de chat",
+      "relay_dm": "Discussion privée",
+      "mcp_answer": "Agent qui répond à une demande",
       "remote": "Distant",
       "agent": "Autre agent",
       "plugin": "Outil de plugin Navide"
@@ -11065,7 +11068,7 @@
     },
     "builtin": {
       "title": "Règles intégrées",
-      "hint": "Comment Guard évalue chaque motif qu’il reconnaît. Relever un niveau s’applique immédiatement ; l’abaisser ou le désactiver demande une confirmation. Les règles marquées comme plancher de sécurité descendent au plus à Élevé. Le tableau ci-dessus (ce qui demande, ce qui est refusé) reste fixe.",
+      "hint": "Comment Guard évalue chaque motif qu’il reconnaît. Relever un niveau s’applique immédiatement ; l’abaisser ou le désactiver demande une confirmation. Les règles marquées comme plancher de sécurité descendent au plus à Élevé. Le tableau ci-dessus (ce qui demande, ce qui est refusé) reste fixe. Le niveau détermine ce sur quoi Guard demande ; dans une discussion privée, vous pouvez autoriser n’importe quel niveau.",
       "group": {
         "critical": "Critique par défaut",
         "high": "Élevé par défaut",

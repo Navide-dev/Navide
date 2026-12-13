@@ -3,18 +3,23 @@
 Pure and deterministic; the matrix is the approved plan's decision table
 (Phase 0 decisions recorded in GUARD-CONTRACT.md):
 
-| source \\ level           | critical | high             | normal |
-|--------------------------|----------|------------------|--------|
-| local                    | ask      | allow (+audit)   | allow  |
-| relay (chat approval)    | deny     | deny (need local)| allow  |
-| remote / agent           | ask      | allow (+audit)   | allow  |
-| tainted pane, any source | ask      | ask              | allow  |
+| source \\ level                  | critical       | high             | normal |
+|---------------------------------|----------------|------------------|--------|
+| local                           | ask            | allow (+audit)   | allow  |
+| relay_dm (private chat)         | allow (+audit) | allow (+audit)   | allow  |
+| relay (group chat)              | deny           | deny (need local)| allow  |
+| mcp_answer (agent, via MCP)     | deny           | deny (need local)| allow  |
+| remote / agent                  | ask            | allow (+audit)   | allow  |
+| tainted pane, other sources     | ask            | ask              | allow  |
 
-Relay wins over taint: a chat approval can never become "ask", because the
-person answering is not at the computer. The relay row also holds while the
-Guard switch is off (see enforced()). Unparseable commands count as
-"high" on a tainted pane; only a whole-command glob allow lowers that
-(apply_taint_allow).
+A private-chat approval is the user's own answer to a prompt that is already
+asking: whether to ask at all is Guard's settings' call, and the risk, a taint
+or a command cut off on screen are only shown on the chat's card. The chat
+rows win over taint: a chat approval can never become "ask", because the person
+answering is not at the computer. Guard switched off allows a private chat; a group
+chat and an agent answering a prompt through MCP stay checked (see enforced()). Unparseable
+commands count as "high" on a tainted pane; only a whole-command glob allow
+lowers that (apply_taint_allow).
 
 The matrix is fixed. What the user edits is the level going into it: a
 level per built-in rule (apply_overrides; FLOOR_RULES never below high) and
@@ -28,9 +33,14 @@ import fnmatch
 from .builtin_rules import FLOOR_RULES, RULES_BY_ID
 from .classify import LEVEL_ORDER, single_command
 
+#: Sources whose answer is given away from the computer: never turned into "ask".
+REMOTE_ANSWER_SOURCES = frozenset({"relay_dm", "relay", "mcp_answer"})
+
 _MATRIX = {
     "local": {"critical": "ask", "high": "allow", "normal": "allow"},
+    "relay_dm": {"critical": "allow", "high": "allow", "normal": "allow"},
     "relay": {"critical": "deny", "high": "deny", "normal": "allow"},
+    "mcp_answer": {"critical": "deny", "high": "deny", "normal": "allow"},
     "remote": {"critical": "ask", "high": "allow", "normal": "allow"},
     "agent": {"critical": "ask", "high": "allow", "normal": "allow"},
 }
@@ -44,15 +54,15 @@ def effective_level(level: str, *, parseable: bool, tainted: bool) -> str:
 
 def enforced(enabled: bool, source: str) -> bool:
     """Whether the matrix applies. The Guard switch turns it off everywhere
-    except the chat relay: approving a high/critical action from chat always
-    needs someone at the computer, whatever the switch says."""
-    return enabled or source == "relay"
+    except for a group chat and an agent answering a prompt through MCP:
+    neither is the user's own answer, whatever the switch says."""
+    return enabled or source in ("relay", "mcp_answer")
 
 
 def decide(level: str, source: str, *, tainted: bool) -> str:
     row = _MATRIX.get(source, _MATRIX["agent"])
     action = row[level]
-    if source != "relay" and tainted and level in ("high", "critical"):
+    if source not in REMOTE_ANSWER_SOURCES and tainted and level in ("high", "critical"):
         return "ask"
     return action
 
@@ -124,8 +134,8 @@ def apply_taint_allow(
     (classify.single_command). A substring pattern never does, so text slipped
     into a command cannot release what Guard could not analyse; a command
     graded high, or one a deny matched, is never released here; a chat
-    approval (relay) stays denied."""
-    if source == "relay" or after == before or before != graded or not single_command(subject):
+    approval (relay, mcp_answer) stays as its row says."""
+    if source in REMOTE_ANSWER_SOURCES or after == before or before != graded or not single_command(subject):
         return after, rule_ids
     for r in rules:
         pattern = (r.get("pattern") or "").strip()
