@@ -1959,7 +1959,7 @@
         },
         "intro": {
           "title": "讓 Navide 更合你用，每個 Navide 外掛都經過驗證。",
-          "signed": "Registry 簽章套件",
+          "signed": "每個版本都有簽章",
           "permissions": "安裝前揭露權限",
           "inApp": "每次安裝都在 Navide 內確認"
         },
@@ -12090,9 +12090,8 @@
     },
     "monitor": {
       "headless": "隱藏 view 背景執行中（{count}）",
-      "title": "Activity 總覽",
-      "intro": "所有已安裝的 Navide 外掛列在同一張表，每幾秒更新一次。只是紀錄，這裡不會改變 Navide 外掛能做什麼。點開任一列可看完整 Activity。",
-      "empty": "尚未安裝任何 Navide 外掛。",
+      "title": "活動總覽",
+      "intro": "已安裝的 Navide 外掛最近做了什麼。點任一列看完整紀錄。",
       "open": "顯示 {id} 的 Activity",
       "builtin": "內建",
       "noHosts": "無",
@@ -12127,7 +12126,7 @@
     "failed": "無法停止 {id}：{error}",
     "column": "停止",
     "via": {
-      "settings": "設定的 Activity 總覽",
+      "settings": "設定的活動總覽",
       "status-bar": "狀態列",
       "telegram": "聊天室指令",
       "mcp": "agent（plugins_disable）",
@@ -12177,7 +12176,7 @@
       "label": "Navide 外掛 {running}",
       "title": "Navide 外掛：立即停止其中一個",
       "heading": "第三方 Navide 外掛",
-      "openSettings": "開啟 Activity 總覽",
+      "openSettings": "開啟活動總覽",
       "allStopped": "Navide 外掛已全部停止",
       "allStoppedTitle": "所有第三方 Navide 外掛都已停止；請到設定恢復",
       "resumeInSettings": "所有第三方 Navide 外掛都已停止。請到設定按「全部恢復」。"

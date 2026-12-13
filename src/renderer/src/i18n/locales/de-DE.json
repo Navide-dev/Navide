@@ -1959,7 +1959,7 @@
         },
         "intro": {
           "title": "Mach Navide zu deinem, mit verifizierten Navide-Plug-ins.",
-          "signed": "Von der Registry signierte Pakete",
+          "signed": "Jede Version ist signiert",
           "permissions": "Berechtigungen vor der Installation sichtbar",
           "inApp": "Jede Installation wird in Navide bestätigt"
         },
@@ -12090,9 +12090,8 @@
     },
     "monitor": {
       "headless": "Versteckte Ansicht läuft im Hintergrund ({count})",
-      "title": "Activity-Übersicht",
-      "intro": "Alle installierten Navide-Plugins in einer Tabelle, alle paar Sekunden aktualisiert. Nur Aufzeichnungen; hier ändert sich nichts daran, was ein Navide-Plugin darf. Öffnen Sie eine Zeile für die vollständige Activity.",
-      "empty": "Es sind keine Navide-Plugins installiert.",
+      "title": "Aktivitätsübersicht",
+      "intro": "Was Ihre installierten Navide-Plugins zuletzt getan haben. Klicken Sie auf eine Zeile für die vollständige Aufzeichnung.",
       "open": "Activity von {id} anzeigen",
       "builtin": "integriert",
       "noHosts": "Keine",
@@ -12127,7 +12126,7 @@
     "failed": "{id} konnte nicht gestoppt werden: {error}",
     "column": "Stoppen",
     "via": {
-      "settings": "die Activity-Übersicht der Einstellungen",
+      "settings": "die Aktivitätsübersicht der Einstellungen",
       "status-bar": "die Statusleiste",
       "telegram": "ein Chat-Befehl",
       "mcp": "ein Agent (plugins_disable)",
@@ -12177,7 +12176,7 @@
       "label": "Navide-Plugins {running}",
       "title": "Navide-Plugins: eines sofort stoppen",
       "heading": "Navide-Plugins von Drittanbietern",
-      "openSettings": "Activity-Übersicht öffnen",
+      "openSettings": "Aktivitätsübersicht öffnen",
       "allStopped": "Navide-Plugins gestoppt",
       "allStoppedTitle": "Alle Navide-Plugins von Drittanbietern sind gestoppt; setzen Sie sie in den Einstellungen fort",
       "resumeInSettings": "Alle Navide-Plugins von Drittanbietern sind gestoppt. Setzen Sie sie mit „Alle fortsetzen“ in den Einstellungen fort."

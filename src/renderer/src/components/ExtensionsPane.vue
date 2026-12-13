@@ -2457,4 +2457,25 @@ watch(installed, () => {
   max-width: 72ch;
   line-height: var(--lh-base);
 }
+/* Empty state: the same look as the Navide Marketplace's empty views. */
+.ext-inventory-empty {
+  border-style: solid;
+  border-color: var(--border-muted);
+  border-radius: var(--radius-tile);
+  background: var(--bg-subtle);
+  padding: var(--space-6);
+}
+.ext-inventory-empty :deep(.settings-empty-icon) {
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--brand-indigo) 12%, var(--bg-base));
+  color: var(--brand-indigo);
+}
+.ext-inventory-empty :deep(.settings-empty-icon svg) {
+  width: 16px;
+  height: 16px;
+}
 </style>

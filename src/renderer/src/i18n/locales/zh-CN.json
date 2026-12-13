@@ -1959,7 +1959,7 @@
         },
         "intro": {
           "title": "让 Navide 更合你用，每个 Navide 插件都经过验证。",
-          "signed": "Registry 签名包",
+          "signed": "每个版本都有签名",
           "permissions": "安装前披露权限",
           "inApp": "每次安装都在 Navide 内确认"
         },
@@ -12090,9 +12090,8 @@
     },
     "monitor": {
       "headless": "隐藏 view 后台运行中（{count}）",
-      "title": "Activity 总览",
-      "intro": "所有已安装的 Navide 插件列在同一张表中，每几秒刷新一次。仅为记录，这里不会改变 Navide 插件能做什么。展开任一行可查看完整 Activity。",
-      "empty": "尚未安装任何 Navide 插件。",
+      "title": "活动总览",
+      "intro": "已安装的 Navide 插件最近做了什么。点任一行查看完整记录。",
       "open": "显示 {id} 的 Activity",
       "builtin": "内置",
       "noHosts": "无",
@@ -12127,7 +12126,7 @@
     "failed": "无法停止 {id}：{error}",
     "column": "停止",
     "via": {
-      "settings": "设置的 Activity 总览",
+      "settings": "设置的活动总览",
       "status-bar": "状态栏",
       "telegram": "聊天室指令",
       "mcp": "agent（plugins_disable）",
@@ -12177,7 +12176,7 @@
       "label": "Navide 插件 {running}",
       "title": "Navide 插件：立即停止其中一个",
       "heading": "第三方 Navide 插件",
-      "openSettings": "打开 Activity 总览",
+      "openSettings": "打开活动总览",
       "allStopped": "Navide 插件已全部停止",
       "allStoppedTitle": "所有第三方 Navide 插件都已停止；请到设置恢复",
       "resumeInSettings": "所有第三方 Navide 插件都已停止。请到设置按“全部恢复”。"

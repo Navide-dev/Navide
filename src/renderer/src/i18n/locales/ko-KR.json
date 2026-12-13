@@ -1959,7 +1959,7 @@
         },
         "intro": {
           "title": "검증된 Navide 플러그인으로 Navide를 내 방식대로.",
-          "signed": "Registry 서명 패키지",
+          "signed": "모든 버전에 서명",
           "permissions": "설치 전 권한 공개",
           "inApp": "모든 설치는 Navide에서 확인"
         },
@@ -12090,9 +12090,8 @@
     },
     "monitor": {
       "headless": "숨겨진 뷰 백그라운드 실행 중 ({count})",
-      "title": "Activity 개요",
-      "intro": "설치된 모든 Navide 플러그인을 한 표에 보여 주며 몇 초마다 새로 고칩니다. 기록일 뿐이며 여기서 Navide 플러그인이 할 수 있는 일은 바뀌지 않습니다. 행을 열면 전체 Activity를 볼 수 있습니다.",
-      "empty": "설치된 Navide 플러그인이 없습니다.",
+      "title": "활동 개요",
+      "intro": "설치된 Navide 플러그인이 최근에 한 일입니다. 행을 클릭하면 전체 기록을 볼 수 있습니다.",
       "open": "{id}의 Activity 보기",
       "builtin": "기본 제공",
       "noHosts": "없음",
@@ -12127,7 +12126,7 @@
     "failed": "{id}을(를) 중지할 수 없습니다: {error}",
     "column": "중지",
     "via": {
-      "settings": "설정의 Activity 개요",
+      "settings": "설정의 활동 개요",
       "status-bar": "상태 표시줄",
       "telegram": "채팅 명령",
       "mcp": "에이전트(plugins_disable)",
@@ -12177,7 +12176,7 @@
       "label": "Navide 플러그인 {running}",
       "title": "Navide 플러그인: 하나를 바로 중지",
       "heading": "서드파티 Navide 플러그인",
-      "openSettings": "Activity 개요 열기",
+      "openSettings": "활동 개요 열기",
       "allStopped": "Navide 플러그인 모두 중지됨",
       "allStoppedTitle": "서드파티 Navide 플러그인이 모두 중지되었습니다. 설정에서 다시 시작하세요",
       "resumeInSettings": "서드파티 Navide 플러그인이 모두 중지되었습니다. 설정의 \"모두 다시 시작\"으로 다시 켜세요."

@@ -1959,7 +1959,7 @@
         },
         "intro": {
           "title": "Make Navide yours, one verified Navide plugin at a time.",
-          "signed": "Registry-signed packages",
+          "signed": "Every version is signed",
           "permissions": "Permissions shown before install",
           "inApp": "Every install is confirmed in Navide"
         },
@@ -12091,8 +12091,7 @@
     "monitor": {
       "headless": "Hidden view running ({count})",
       "title": "Activity monitor",
-      "intro": "Every installed Navide plugin on one table, refreshed every few seconds. Records only; nothing here changes what a Navide plugin may do. Open a row for its full activity.",
-      "empty": "No Navide plugins are installed.",
+      "intro": "What your installed Navide plugins did recently. Click any row for the full record.",
       "open": "Show the activity of {id}",
       "builtin": "built-in",
       "noHosts": "None",
