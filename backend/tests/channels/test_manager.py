@@ -1019,7 +1019,7 @@ async def test_binding_a_stranger_dm_says_its_sender_must_be_approved_first(env:
     assert any(b.pane_id == "pane-2" and b.chat_id == "42" for b in env.store.bindings())  # the bind stands
     text = await _bound_text(env, env.tg)
     assert text == mgr_mod.MSG_BOUND_NEEDS_APPROVAL.format(name="api-refactor", how=mgr_mod.MSG_APPROVE_SEND_FIRST)
-    assert "Settings → Channels" in text
+    assert "私訊" in text and "Telegram" not in text  # the card is in the user's direct messages, on any platform
     assert not env.m.gate.is_allowed("telegram", "42")  # telling the truth admits nobody
 
 

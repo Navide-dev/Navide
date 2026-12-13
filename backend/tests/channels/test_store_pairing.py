@@ -10,6 +10,7 @@ from agent_team_backend.channels.pairing import (
     MAX_PENDING,
     SenderGate,
     new_code,
+    person_label,
 )
 from agent_team_backend.channels.store import ChannelStore, PairingRequest
 from agent_team_backend.db import Database
@@ -247,3 +248,18 @@ def test_v7_keeps_v6_allowlist_rows_with_no_source(tmp_path) -> None:
                                          "sender_name": "alice", "added_at": 3, "source": None}]
     assert s.is_allowed("telegram", "7")
     db.close()
+
+
+def test_a_pairing_card_names_the_sender_by_name_and_username_never_the_id(store) -> None:
+    gate = SenderGate(store, now=Clock())
+    req = gate.request_pairing("telegram", "70417", "ann_l", "70417", username="ann_l", display="Ann Lee").request
+    assert gate.label(req) == "Ann Lee @ann_l"
+    assert "70417" not in gate.label(req)
+    # No display name: the handle alone; a platform without the split: its name.
+    assert person_label("ann_l", "ann_l") == "@ann_l"
+    plain = gate.request_pairing("discord", "88", "Bo", "88").request
+    assert gate.label(plain) == "Bo"
+    # Settled: the name it was asked under goes with it.
+    gate.approve("telegram", req.code)
+    gate.request_pairing("discord", "89", "Cy", "89")
+    assert ("telegram", req.code) not in gate._names

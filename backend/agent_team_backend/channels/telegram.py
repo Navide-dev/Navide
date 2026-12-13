@@ -775,6 +775,8 @@ class TelegramAdapter:
             reply_to_text=reply_quote[0], reply_to_sender=reply_quote[1],
             reply_to_sender_id=reply_quote[2], reply_to_self=reply_quote[3],
             attachments=attachments or [], unsupported_kind=unsupported_kind,
+            sender_username=str(sender.get("username") or ""),
+            sender_display=" ".join(str(p) for p in (sender.get("first_name"), sender.get("last_name")) if p),
         ))
 
     def _remember_chat(self, chat: dict[str, Any]) -> None:

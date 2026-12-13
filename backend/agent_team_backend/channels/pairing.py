@@ -46,10 +46,26 @@ class PairingOutcome:
     full: bool = False  # True: the bot already has MAX_PENDING pending codes
 
 
+def person_label(name: str, username: str = "", display: str = "") -> str:
+    """A person as a pairing card names them: their name and @username where the
+    platform has both (Telegram), else what it calls them; never their id."""
+    handle = f"@{username}" if username else ""
+    shown = display or (name if name != username else "")
+    return " ".join(part for part in (shown, handle) if part) or name
+
+
 class SenderGate:
     def __init__(self, store: ChannelStore, *, now=time.time) -> None:
         self._store = store
         self._now = now
+        # (platform, code) -> (username, display) for a pending request: what its card
+        # names the sender by. Kept only in memory; a code lives an hour at most.
+        self._names: dict[tuple[str, str], tuple[str, str]] = {}
+
+    def label(self, req: PairingRequest) -> str:
+        """How a pairing card names the sender of ``req``."""
+        username, display = self._names.get((req.platform, req.code), ("", ""))
+        return person_label(req.sender_name, username, display)
 
     def is_allowed(self, platform: str, sender_id: str, account: str = DEFAULT_ACCOUNT) -> bool:
         # A shared id stays refused even if an older row allows it.
@@ -64,7 +80,7 @@ class SenderGate:
         self._store.delete_pairing_older_than(self._now() - CODE_TTL_S)
 
     def request_pairing(self, platform: str, sender_id: str, sender_name: str, chat_id: str,
-                        account: str = DEFAULT_ACCOUNT) -> PairingOutcome:
+                        account: str = DEFAULT_ACCOUNT, username: str = "", display: str = "") -> PairingOutcome:
         if not sender_id or is_shared_sender(platform, sender_id):
             return PairingOutcome(None, created=False)  # no one to approve: no code
         self.prune()
@@ -80,6 +96,10 @@ class SenderGate:
             code = new_code()
         req = PairingRequest(platform, code, sender_id, sender_name, chat_id, int(self._now()), account)
         self._store.add_pairing(req)
+        live = {(r.platform, r.code) for r in self._store.list_pairing(None)}
+        self._names = {k: v for k, v in self._names.items() if k in live}
+        if username or display:
+            self._names[(platform, code)] = (username, display)
         return PairingOutcome(req, created=True)
 
     def approve(self, platform: str, code: str, source: str = "pairing") -> PairingRequest | None:
