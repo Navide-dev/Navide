@@ -12182,7 +12182,7 @@
     },
     "autoPause": {
       "label": "Tell me when a Navide plugin behaves unusually",
-      "thresholds": "R1 more than {toolCallsPerMinute} tool calls or {capabilityCallsPerMinute} capability calls a minute · R2 a view reaching an undeclared or refused host · R3 {consecutiveFailures} failed tool calls in a row, or {restartsInTenMinutes} backend restarts in 10 minutes · R4 a backend over a resource threshold · R5 more than {notificationsPerMinute} notifications a minute. You are only told; the plugin keeps running. The same rule for the same plugin is told at most once every 10 minutes.",
+      "thresholds": "R1 more than {toolCallsPerMinute} tool calls or {capabilityCallsPerMinute} capability calls a minute · R2 a view reaching an undeclared or refused host · R3 {consecutiveFailures} failed tool calls in a row, or {restartsInTenMinutes} backend restarts in 10 minutes · R4 a backend over a resource threshold · R5 more than {notificationsPerMinute} notifications a minute. You are only told; the Navide plugin keeps running. The same rule for the same Navide plugin is told at most once every 10 minutes.",
       "toast": "The Navide plugin {id} is behaving unusually: {reason}. It is still running; check it in Settings → Navide Plugins and disable it if needed.",
       "badge": "Paused ({rule})",
       "because": "Paused on rule {rule}: {reason}"

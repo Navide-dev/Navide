@@ -12182,7 +12182,7 @@
     },
     "autoPause": {
       "label": "Navide プラグインの動きがおかしいときに知らせる",
-      "thresholds": "R1 1 分間にツール呼び出し {toolCallsPerMinute} 回または機能呼び出し {capabilityCallsPerMinute} 回を超える · R2 ビューが未宣言または拒否されたホストに接続 · R3 ツール呼び出しが {consecutiveFailures} 回連続で失敗、または 10 分間にバックエンドが {restartsInTenMinutes} 回再起動 · R4 バックエンドがリソースのしきい値を超える · R5 1 分間に {notificationsPerMinute} 件を超える通知。知らせるだけで、プラグインは動き続けます。同じプラグインの同じルールは 10 分に 1 回まで知らせます。",
+      "thresholds": "R1 1 分間にツール呼び出し {toolCallsPerMinute} 回または機能呼び出し {capabilityCallsPerMinute} 回を超える · R2 ビューが未宣言または拒否されたホストに接続 · R3 ツール呼び出しが {consecutiveFailures} 回連続で失敗、または 10 分間にバックエンドが {restartsInTenMinutes} 回再起動 · R4 バックエンドがリソースのしきい値を超える · R5 1 分間に {notificationsPerMinute} 件を超える通知。知らせるだけで、Navide プラグインは動き続けます。同じ Navide プラグインの同じルールは 10 分に 1 回まで知らせます。",
       "toast": "Navide プラグイン {id} の動きがおかしいです：{reason}。動作は続いています。設定 → Navide プラグイン で確認し、必要なら無効にしてください。",
       "badge": "一時停止（{rule}）",
       "because": "ルール {rule} で一時停止：{reason}"

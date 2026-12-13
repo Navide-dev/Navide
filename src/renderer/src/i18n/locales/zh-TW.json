@@ -12182,7 +12182,7 @@
     },
     "autoPause": {
       "label": "Navide 外掛行為異常時通知我",
-      "thresholds": "R1 每分鐘超過 {toolCallsPerMinute} 次工具呼叫或 {capabilityCallsPerMinute} 次能力呼叫 · R2 視圖連到未宣告或被拒絕的主機 · R3 連續 {consecutiveFailures} 次工具呼叫失敗，或 10 分鐘內後端重啟 {restartsInTenMinutes} 次 · R4 後端超過資源門檻 · R5 每分鐘超過 {notificationsPerMinute} 則通知。只會通知，外掛會繼續執行；同一個外掛的同一條規則 10 分鐘內只通知一次。",
+      "thresholds": "R1 每分鐘超過 {toolCallsPerMinute} 次工具呼叫或 {capabilityCallsPerMinute} 次能力呼叫 · R2 視圖連到未宣告或被拒絕的主機 · R3 連續 {consecutiveFailures} 次工具呼叫失敗，或 10 分鐘內後端重啟 {restartsInTenMinutes} 次 · R4 後端超過資源門檻 · R5 每分鐘超過 {notificationsPerMinute} 則通知。只會通知，Navide 外掛會繼續執行；同一個 Navide 外掛的同一條規則 10 分鐘內只通知一次。",
       "toast": "Navide 外掛 {id} 行為異常：{reason}。它仍在執行；請到 設定 → Navide 外掛 查看，必要時停用。",
       "badge": "已暫停（{rule}）",
       "because": "因規則 {rule} 暫停：{reason}"

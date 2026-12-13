@@ -252,10 +252,10 @@ async def test_only_the_host_session_may_push(env: Env, host: list[str]) -> None
 
 
 def test_every_language_has_the_update_texts() -> None:
-    keys = [k for k in notices.STRINGS["zh-TW"] if k.startswith("update_")]
-    assert len(keys) == 20
+    keys = {k for strings in notices.STRINGS.values() for k in strings if k.startswith("update_")}
+    assert keys  # not vacuous
     for lang, strings in notices.STRINGS.items():
-        assert all(strings.get(k) for k in keys), lang
+        assert all(strings.get(k) for k in keys), (lang, sorted(k for k in keys if not strings.get(k)))
     assert set(app_update.APPROVE_WORDS) == set(notices.STRINGS)
 
 

@@ -12182,7 +12182,7 @@
     },
     "autoPause": {
       "label": "Navide 插件行为异常时通知我",
-      "thresholds": "R1 每分钟超过 {toolCallsPerMinute} 次工具调用或 {capabilityCallsPerMinute} 次能力调用 · R2 视图连到未声明或被拒绝的主机 · R3 连续 {consecutiveFailures} 次工具调用失败，或 10 分钟内后端重启 {restartsInTenMinutes} 次 · R4 后端超过资源阈值 · R5 每分钟超过 {notificationsPerMinute} 条通知。只会通知，插件会继续运行；同一个插件的同一条规则 10 分钟内只通知一次。",
+      "thresholds": "R1 每分钟超过 {toolCallsPerMinute} 次工具调用或 {capabilityCallsPerMinute} 次能力调用 · R2 视图连到未声明或被拒绝的主机 · R3 连续 {consecutiveFailures} 次工具调用失败，或 10 分钟内后端重启 {restartsInTenMinutes} 次 · R4 后端超过资源阈值 · R5 每分钟超过 {notificationsPerMinute} 条通知。只会通知，Navide 插件会继续运行；同一个 Navide 插件的同一条规则 10 分钟内只通知一次。",
       "toast": "Navide 插件 {id} 行为异常：{reason}。它仍在运行；请到 设置 → Navide 插件 查看，必要时停用。",
       "badge": "已暂停（{rule}）",
       "because": "因规则 {rule} 暂停：{reason}"

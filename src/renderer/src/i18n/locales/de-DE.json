@@ -12182,7 +12182,7 @@
     },
     "autoPause": {
       "label": "Mich benachrichtigen, wenn sich ein Navide-Plugin ungewöhnlich verhält",
-      "thresholds": "R1 mehr als {toolCallsPerMinute} Tool-Aufrufe oder {capabilityCallsPerMinute} Capability-Aufrufe pro Minute · R2 eine Ansicht erreicht einen nicht deklarierten oder abgelehnten Host · R3 {consecutiveFailures} fehlgeschlagene Tool-Aufrufe in Folge oder {restartsInTenMinutes} Backend-Neustarts in 10 Minuten · R4 ein Backend über einem Ressourcen-Schwellenwert · R5 mehr als {notificationsPerMinute} Benachrichtigungen pro Minute. Sie werden nur benachrichtigt; das Plugin läuft weiter. Dieselbe Regel für dasselbe Plugin wird höchstens alle 10 Minuten einmal gemeldet.",
+      "thresholds": "R1 mehr als {toolCallsPerMinute} Tool-Aufrufe oder {capabilityCallsPerMinute} Capability-Aufrufe pro Minute · R2 eine Ansicht erreicht einen nicht deklarierten oder abgelehnten Host · R3 {consecutiveFailures} fehlgeschlagene Tool-Aufrufe in Folge oder {restartsInTenMinutes} Backend-Neustarts in 10 Minuten · R4 ein Backend über einem Ressourcen-Schwellenwert · R5 mehr als {notificationsPerMinute} Benachrichtigungen pro Minute. Sie werden nur benachrichtigt; das Navide-Plug-in läuft weiter. Dieselbe Regel für dasselbe Navide-Plug-in wird höchstens alle 10 Minuten einmal gemeldet.",
       "toast": "Das Navide-Plugin {id} verhält sich ungewöhnlich: {reason}. Es läuft weiter; prüfen Sie es unter Einstellungen → Navide-Plugins und schalten Sie es bei Bedarf aus.",
       "badge": "Pausiert ({rule})",
       "because": "Pausiert nach Regel {rule}: {reason}"
