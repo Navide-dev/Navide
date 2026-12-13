@@ -398,6 +398,7 @@ async def test_deciding_in_the_window_spends_the_chat_buttons(env: Env, gate_hoo
     move_pane("p-41", "lead", tmp_path / "elsewhere")
     out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
     [gate_request] = change_gate.requests.pending()
+    await change_gate.cards_sent()  # the card is in the chat before the window decides
     decided = await changes.decide(out["approval_id"], approve)
     assert decided["status"] == ("completed" if approve else "rejected")
     assert change_gate.requests.pending() == []
