@@ -218,3 +218,50 @@ async def _update_force(manager: "ChannelManager", msg: "InboundMessage", args: 
         await manager._reply(msg, notices.text(lang, "update_restarting", version=str(state.get("availableVersion") or "")))
     else:
         app_update.forget_request()
+
+
+# ── 30: a pipeline run ────────────────────────────────────────────────────
+
+
+def resume_button(lang: str, workspace_path: str, name: str) -> tuple[str, str]:
+    return button(lang, "continue_button", "pr", workspace_path=workspace_path, name=name)
+
+
+def gate_buttons(lang: str, workspace_path: str, name: str, gate: str, node_id: str) -> list[tuple[str, str]]:
+    args = {"workspace_path": workspace_path, "name": name, "gate": gate, "node_id": node_id}
+    return [button(lang, "gate_pass_button", "gp", **args), button(lang, "gate_reject_button", "gj", **args)]
+
+
+@action("pr")
+async def _pipeline_resume(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """Carry on from where the run stopped, as pipeline_resume does (ui.pipeline.resume)."""
+    reply = await _ui(args["workspace_path"], "ui.pipeline.resume", {})
+    if reply.get("ok"):
+        await manager._reply(msg, notice_text.text(lang, "pipeline_resumed", name=args["name"]))
+    elif _unanswered(reply):
+        await manager._reply(msg, notice_text.text(lang, "no_window"))
+    else:
+        await manager._reply(msg, notice_text.text(lang, "pipeline_not_resumed", name=args["name"]))
+
+
+async def _gate(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str, op: str) -> None:
+    """Pass or send back the gate, as pipeline_gate does; only the gate the card named."""
+    ui_action = "ui.pipeline.gate_pass" if op == "pass" else "ui.pipeline.gate_reject"
+    reply = await _ui(args["workspace_path"], ui_action, {"nodeId": args["node_id"]})
+    if reply.get("ok"):
+        key = "gate_passed" if op == "pass" else "gate_rejected"
+        await manager._reply(msg, notice_text.text(lang, key, gate=args["gate"], name=args["name"]))
+    elif _unanswered(reply):
+        await manager._reply(msg, notice_text.text(lang, "no_window"))
+    else:
+        await manager._reply(msg, notice_text.text(lang, "gate_gone", gate=args["gate"]))
+
+
+@action("gp")
+async def _gate_pass(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    await _gate(manager, msg, args, lang, "pass")
+
+
+@action("gj")
+async def _gate_reject(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    await _gate(manager, msg, args, lang, "reject")

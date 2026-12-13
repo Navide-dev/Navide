@@ -68,8 +68,8 @@ def test_bad_values_are_refused_and_nothing_changes(db, bad):
     assert pl.read(db) == pg.DEFAULT_LIMITS
 
 
-async def test_a_stalled_run_is_told_to_the_main_bots_chats(monkeypatch):
-    from agent_team_backend import channels
+async def test_a_stalled_run_is_told_to_the_chats(monkeypatch):
+    from agent_team_backend import pipeline_notices
 
     sent, told = [], []
 
@@ -77,11 +77,11 @@ async def test_a_stalled_run_is_told_to_the_main_bots_chats(monkeypatch):
         async def send_json(self, message):
             sent.append(message)
 
-    class Manager:
-        async def notify_main_bot(self, key, **fields):
-            told.append((key, fields))
+    async def stalled(workspace, name, step):
+        told.append((workspace, name, step))
 
-    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
-    await pl.stalled_notice(Session(), "m1", "pipeline.stalled_notice", {"name": "Build", "step": "review"})
-    assert told == [("pipeline_stalled", {"name": "Build", "step": "review"})]
+    monkeypatch.setattr(pipeline_notices, "stalled", stalled)
+    await pl.stalled_notice(Session(), "m1", "pipeline.stalled_notice",
+                            {"name": "Build", "step": "review", "workspace_path": "/ws"})
+    assert told == [("/ws", "Build", "review")]
     assert sent[0]["payload"] == {"ok": True}

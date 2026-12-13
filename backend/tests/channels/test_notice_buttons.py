@@ -265,3 +265,109 @@ async def test_a_pane_not_brought_back_can_be_rescued_or_reclaimed_from_the_chat
     window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
     await press(dm, reclaim)
     assert last(dm) == notice_text.text("zh-TW", "reclaim_ok", pane="api")
+
+
+# ── 30: a pipeline run ────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def pipelines(monkeypatch):
+    from types import SimpleNamespace
+
+    from agent_team_backend import app, pipeline_notices
+
+    pipeline_notices._reset_for_tests()
+    monkeypatch.setattr(app, "stages_store", SimpleNamespace(list_pipelines=lambda: [{"id": "pl-1", "name": "發版"}]),
+                        raising=False)
+    yield
+    pipeline_notices._reset_for_tests()
+
+
+async def test_a_stalled_run_can_continue_from_the_chat(dm: Env, window, pipelines) -> None:
+    from agent_team_backend import pipeline_limits
+    from agent_team_backend.channels import notices
+
+    sent: list[dict[str, Any]] = []
+
+    class Session:
+        async def send_json(self, frame: dict[str, Any]) -> None:
+            sent.append(frame)
+
+    await pipeline_limits.stalled_notice(Session(), "m1", "pipeline.stalled_notice",
+                                         {"name": "發版", "step": "測試", "workspace_path": "/ws"})
+    text = last(dm)
+    assert text == notices.text("zh-TW", "pipeline_stalled", name="發版", step="測試")
+    assert "到 Navide" not in text
+    assert labels(dm, text) == [notice_text.text("zh-TW", "continue_button")]
+    window["answers"]["ui.pipeline.resume"] = {"ok": True, "result": {"state": "running"}}
+    await press(dm, card(dm, text)[0][1])
+    assert window["asked"][-1] == {"workspace_path": "/ws", "action": "ui.pipeline.resume", "args": {},
+                                   "route_pane_id": "", "caller": "host"}
+    assert last(dm) == notice_text.text("zh-TW", "pipeline_resumed", name="發版")
+    window["answers"]["ui.pipeline.resume"] = {"ok": False, "error_code": "ui_action_failed"}
+    await press(dm, card(dm, text)[0][1])
+    assert last(dm) == notice_text.text("zh-TW", "pipeline_not_resumed", name="發版")
+
+
+async def test_a_gate_can_be_approved_or_sent_back_from_the_chat(dm: Env, window, pipelines) -> None:
+    from agent_team_backend import pipeline_limits, pipeline_notices
+
+    sent: list[dict[str, Any]] = []
+
+    class Session:
+        async def send_json(self, frame: dict[str, Any]) -> None:
+            sent.append(frame)
+
+    await pipeline_limits.gate_notice(Session(), "m0", "pipeline.gate_notice", {"workspace_path": "/ws"})
+    assert sent[-1]["ok"] is False
+    pipeline_notices.note_starter("/ws", "pane-dm")
+    await pipeline_limits.gate_notice(Session(), "m1", "pipeline.gate_notice", {
+        "workspace_path": "/ws", "node_id": "g1", "label": "人工審核", "prompt": "看一下報告", "name": "發版"})
+    text = last(dm)
+    assert "人工審核" in text and "看一下報告" in text and notice_text.text("zh-TW", "pipeline_gate_cost") in text
+    assert labels(dm, text) == [notice_text.text("zh-TW", "gate_pass_button"),
+                                notice_text.text("zh-TW", "gate_reject_button")]
+    approve, back = (data for _label, data in card(dm, text))
+    window["answers"]["ui.pipeline.gate_pass"] = {"ok": True, "result": {"gateId": "g1"}}
+    await press(dm, approve)
+    assert window["asked"][-1]["action"] == "ui.pipeline.gate_pass"
+    assert window["asked"][-1]["args"] == {"nodeId": "g1"}
+    assert last(dm) == notice_text.text("zh-TW", "gate_passed", gate="人工審核", name="發版")
+    window["answers"]["ui.pipeline.gate_reject"] = {"ok": True, "result": {"gateId": "g1"}}
+    await press(dm, back)
+    assert window["asked"][-1]["args"] == {"nodeId": "g1"}
+    assert last(dm) == notice_text.text("zh-TW", "gate_rejected", gate="人工審核", name="發版")
+    window["answers"]["ui.pipeline.gate_reject"] = {"ok": False, "error_code": "ui_action_failed"}
+    await press(dm, back)
+    assert last(dm) == notice_text.text("zh-TW", "gate_gone", gate="人工審核")
+
+
+async def test_a_run_that_ends_says_so_and_a_failed_one_can_continue(dm: Env, window, pipelines) -> None:
+    from agent_team_backend import pipeline_notices
+
+    await pipeline_notices.ended("/ws", "pl-1", "completed")
+    assert last(dm) == notice_text.text("zh-TW", "pipeline_completed", name="發版")
+    assert labels(dm, last(dm)) == []
+    await pipeline_notices.ended("/ws", "pl-1", "aborted")
+    assert last(dm) == notice_text.text("zh-TW", "pipeline_aborted", name="發版")
+    await pipeline_notices.ended("/ws", "pl-1", "failed")
+    assert last(dm) == notice_text.text("zh-TW", "pipeline_failed", name="發版")
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "continue_button")]
+
+
+async def test_a_run_started_by_a_pane_is_told_to_that_panes_chats(dm: Env, pipelines, monkeypatch) -> None:
+    from agent_team_backend import pipeline_notices
+
+    reached: list[str] = []
+
+    async def pane_chats(text, pane_id, workspace_path, parent_pane_id, buttons=None) -> int:
+        reached.append(pane_id)
+        return 1
+
+    monkeypatch.setattr(dm.m, "_notify_pane_chats", pane_chats)
+    pipeline_notices.note_starter("/ws", "pane-dm")
+    await pipeline_notices.ended("/ws", "pl-1", "aborted")
+    assert reached == ["pane-dm"]
+    sent = len(dm.tg.sent)
+    await pipeline_notices.ended("/other", "pl-1", "aborted")  # started at the computer: the main bot
+    assert reached == ["pane-dm"] and len(dm.tg.sent) == sent + 1

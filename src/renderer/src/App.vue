@@ -721,7 +721,15 @@ const pipelineDag = usePipelineDag({
   },
   log: (line) => pipelineLog(line),
   workspacePath: () => pipeline.workspacePath,
-  onGate: (gate) => notifyRestore.toast(i18n.global.t('pipelineEditor.controlPane.gate-toast', { name: gate.label }), { type: 'info' }),
+  onGate: (gate) => {
+    notifyRestore.toast(i18n.global.t('pipelineEditor.controlPane.gate-toast', { name: gate.label }), { type: 'info' })
+    // The chats get the same gate, with Approve and Send back.
+    const id = runPipelineId.value || pipelinesApi.activePipelineId.value
+    void sendQuiet('pipeline.gate_notice', {
+      workspace_path: pipeline.workspacePath, node_id: gate.gateId, label: gate.label, prompt: gate.prompt,
+      name: pipelinesApi.pipelines.value.find((p) => p.id === id)?.name || id || '?',
+    })
+  },
 })
 const analyzerApi = useAnalyzer(backend)
 const { recent: recentWorkspaces, touch: touchRecentWorkspace } = useRecentWorkspaces(backend)
@@ -20783,7 +20791,7 @@ function tearDownPipelineOrchestration(): void {
   stageStallPrompt.value = null
 }
 
-async function onPipelineAbort(reason: PipelineAbortReason = 'user'): Promise<void> {
+async function onPipelineAbort(reason: PipelineAbortReason = 'user', chatNotice = true): Promise<void> {
   if (pipeline.state !== 'running') return
   pipelineLog(pipelineAbortLogLine(reason))
   tearDownPipelineOrchestration()
@@ -20793,7 +20801,8 @@ async function onPipelineAbort(reason: PipelineAbortReason = 'user'): Promise<vo
   // resumed later via the Resume banner. (Reset is the destructive one.)
   const resp = await sendQuiet<ProjectPayload>('pipeline.abort', {
     workspace_path: pipeline.workspacePath,
-    reason
+    reason,
+    ...(chatNotice ? {} : { chat_notice: false })
   })
   applyProjectPaths(resp ?? undefined)
   // Refresh existingProject so the Resume banner appears immediately in the
@@ -20809,10 +20818,11 @@ async function pauseStalledRun(step: string, why: string): Promise<void> {
   const id = runPipelineId.value || pipelinesApi.activePipelineId.value
   const name = pipelinesApi.pipelines.value.find((p) => p.id === id)?.name || id || '?'
   pipelineLog(`⏸ ${why} — no progress, pipeline paused`)
-  await onPipelineAbort()
+  const workspacePath = pipeline.workspacePath
+  await onPipelineAbort('user', false)
   notifyRestore.toast(i18n.global.t('pipelineErrors.run.stalled', { name, step }), { type: 'error' })
   announcements.notePipelineStalled({ id, name, step })
-  void sendQuiet('pipeline.stalled_notice', { name, step })
+  void sendQuiet('pipeline.stalled_notice', { name, step, workspace_path: workspacePath })
 }
 
 /** Panes whose last pipeline kickoff was held in their input box, unsent

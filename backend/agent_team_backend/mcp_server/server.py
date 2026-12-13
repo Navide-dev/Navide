@@ -9702,6 +9702,11 @@ async def _start_pipeline_run(
             # Adopted by the run if it started; a leftover arming must not
             # taint the next run someone starts at the computer.
             guard_taint.disarm_pipeline_run(workspace_path)
+    if result.get("ok") and caller.kind == "pane":
+        # The run's notices go to this pane's chats (pipeline_notices).
+        from .. import pipeline_notices
+
+        pipeline_notices.note_starter(workspace_path, caller.pane_id)
     return result
 
 
