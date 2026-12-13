@@ -8,7 +8,10 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 COOLDOWN_S = 300.0  # between two wakes of one binding
-FAILED_COOLDOWN_S = 30.0  # after a wake that opened something but did not bring the pane back
+FAILED_COOLDOWN_S = 30.0
+# How long the restore-scope card answers: the window holds a chat's answer this long
+# (restoreScopeAnswers.ts RESTORE_ANSWER_TTL_MS).
+SCOPE_CARD_TTL_S = 120.0  # after a wake that opened something but did not bring the pane back
 STASH_TTL_S = 1800.0  # a kept message older than this is not delivered by a later wake
 PREVIEW_CHARS = 40  # of a message the chat is told was not sent
 

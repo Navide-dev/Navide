@@ -793,7 +793,7 @@ class ChannelManager:
         # location -> (kept at, message): what reached a pane that was not online, for its wake
         self._wake_kept: dict[str, list[tuple[float, InboundMessage]]] = {}
         # Open restore-scope cards: token -> (the card's chat, the wake it answers).
-        self._wake_scopes: dict[str, tuple[str, InboundMessage]] = {}
+        self._wake_scopes: dict[str, tuple[str, InboundMessage, float]] = {}
         # Messages held, in order, for a pane whose window disconnected (see _hold_for_window).
         self._offline_held: dict[str, list[tuple[InboundMessage, Binding, float]]] = {}  # + held at
         self._offline_retried: set[str] = set()
@@ -3056,7 +3056,7 @@ class ChannelManager:
                    for c in (*WAKE_SCOPE_CHOICES, "cancel")]
         if not await self._notice(adapter, loc, wake.text(lang, "ask_scope"), buttons=buttons):
             return False
-        self._wake_scopes[token] = (loc.key(), msg)
+        self._wake_scopes[token] = (loc.key(), msg, self._clock())
         return True
 
     async def _ask_wake_elsewhere(self, msg: InboundMessage, binding: Binding, lang: str) -> bool:
@@ -3088,6 +3088,9 @@ class ChannelManager:
             return
         del self._wake_scopes[token]
         lang = await self._lang()
+        if self._clock() - pending[2] > wake.SCOPE_CARD_TTL_S:
+            await self._reply(msg, notices.text(lang, "relay_expired"))
+            return
         if choice not in WAKE_SCOPE_CHOICES:
             await self._reply(msg, wake.text(lang, "scope_cancelled"))
             return

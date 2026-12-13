@@ -15,7 +15,7 @@ from agent_team_backend import change_gate, change_gate_text
 from agent_team_backend.channels import manager as mgr_mod
 from agent_team_backend.channels import wake
 
-from .test_manager import Env, _until, env, fast_timers  # noqa: F401 — fixtures
+from .test_manager import Env, _until, clocked, env, fast_timers  # noqa: F401 — fixtures
 from .test_wake import _Entry, _Record, _key, _pane_default, _pane_on, _press_wake, _wakeable, _zh, seam  # noqa: F401
 
 
@@ -208,6 +208,20 @@ async def test_cancel_and_presses_from_others_wake_nothing(env: Env) -> None:
     await env.inbound("", callback=page, direct=True, chat="7", thread="")  # the card answered once
     assert len(w.calls) == 1 and w.fresh_calls == []
     assert env.tg.texts()[-1] == wake.text("zh-TW", "scope_cancelled")
+
+
+async def test_a_scope_card_pressed_after_the_hold_expired_wakes_nothing(clocked) -> None:
+    from agent_team_backend.channels import notices
+
+    env, clock = clocked
+    w = _install(env, windows_open=lambda: True)
+    w.results = [{"ok": False, "code": "ask-refused", "started": False}]
+    await _press_wake(env)
+    page = next(d for _, d in _scope_buttons(env) if d.endswith(":page"))
+    clock.t += 2 * 60 + 1  # the window holds a chat's restore answer for two minutes
+    await env.inbound("", callback=page, direct=True, chat="7", thread="")
+    assert len(w.calls) == 1
+    assert env.tg.texts()[-1] == notices.text("zh-TW", "relay_expired")
 
 
 async def test_the_seam_answers_the_restore_question_for_the_window(seam) -> None:
