@@ -23,9 +23,10 @@ export const SPEC = {
   // commands in …", "No, deny", answered by number key; the row shape
   // ("❭ 1 …", no dot) is the sign-in picker's, the one list a signed-out
   // install shows. Anchored on the numbered row under the cursor only, so a
-  // reply listing the options is not a wait.
+  // reply listing the options is not a wait; "❭ 1 Yes," and "❯ 1. Yes" both
+  // count, since the signed-in list may number its rows either way.
   awaitingInput: {
-    pattern: /[❭❯] \d (?:Yes|No), /,
+    pattern: /[❭❯] \d\.? (?:Yes|No)\b/,
   },
   hint: 'generalist',
 } as const satisfies AgentSpec
