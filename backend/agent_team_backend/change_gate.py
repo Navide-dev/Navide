@@ -61,7 +61,13 @@ TRUST_KINDS = (
 )
 #: Kinds under a trust area that are not the user's alone: taking a person off
 #: a bot's allowed list is an ordinary removal (adding one stays trust).
-TRUST_EXCEPTIONS = ("pairing.remove",)
+TRUST_EXCEPTIONS = ("pairing.remove",
+                    # T9: another machine's knock on a pane, answered on its card
+                    # (remote_consent): no instruction ever comes with one.
+                    "device.approve_access",
+                    # T9: the six digits of a pairing, compared on its card; Allow
+                    # is the window's "the digits match".
+                    "device.confirm_pairing")
 #: Verbs that remove something; they count against DELETE_LIMIT.
 DELETE_VERBS = ("remove", "delete", "purge")
 #: Kinds whose summary goes to the chat before the change runs, not after:

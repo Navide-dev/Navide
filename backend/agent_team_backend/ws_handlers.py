@@ -6380,6 +6380,13 @@ async def p2p_access_requests_approve(
     key = str(payload.get("key") or "")
     if not await _confirmed(session, msg_id, msg_type, payload, subject=key):
         return
+    await approve_access_request(session, msg_id, msg_type, key)
+
+
+async def approve_access_request(session: "Session", msg_id: str, msg_type: str, key: str) -> None:
+    """Write the allow rule for one knock and answer ``session``: the window's
+    approve once its confirmation checked out, or the user's Allow on the
+    knock's confirmation card (remote_consent)."""
     request = next((r for r in server_link.access_requests() if r["key"] == key), None)
     if request is None:
         await session.send_json(
@@ -6430,6 +6437,9 @@ async def p2p_access_requests_approve(
         return
     server_link.forget_access_request(key)
     await _announce_requests()
+    from . import remote_consent
+
+    await remote_consent.knock_settled(key, "completed")
     await session.send_json(make_response(msg_id, msg_type, await _policy_payload()))
 
 
@@ -6439,9 +6449,13 @@ async def p2p_access_requests_dismiss(
 ) -> None:
     """Clear a knock without granting anything. The sender is told nothing —
     dismissing is not a decision about them, it is one about this list."""
-    forgotten = server_link.forget_access_request(str(payload.get("key") or ""))
+    key = str(payload.get("key") or "")
+    forgotten = server_link.forget_access_request(key)
     if forgotten:
         await _announce_requests()
+    from . import remote_consent
+
+    await remote_consent.knock_settled(key, "rejected")
     await session.send_json(make_response(msg_id, msg_type, {"forgotten": forgotten}))
 
 
@@ -6581,6 +6595,9 @@ async def p2p_pair_confirm(session: "Session", msg_id: str, msg_type: str, paylo
         return
     if not await _confirmed(session, msg_id, msg_type, payload, device_id=device_id):
         return
+    from . import remote_consent
+
+    await remote_consent.pairing_settled(device_id, "completed" if payload.get("accept") else "rejected")
     reply = await server_link.confirm_pairing(device_id, accept=bool(payload.get("accept")))
     if reply is None:
         await session.send_json(

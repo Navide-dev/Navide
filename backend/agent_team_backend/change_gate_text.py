@@ -28,6 +28,8 @@ _AREA_VERBS = {
     "plugin.enable": {"zh-TW": "已同意啟用外掛", "en": "Approved turning plugin on"},
     "plugin.install_file": {"zh-TW": "已同意從本機檔案安裝外掛", "en": "Approved installing plugin from a local file"},
     "plugin.workspace_write": {"zh-TW": "已允許外掛修改工作區的檔案", "en": "Allowed plugin to change files in a workspace"},
+    "device.approve_access": {"zh-TW": "已允許其他裝置操作分格", "en": "Allowed another device to operate a pane"},
+    "device.confirm_pairing": {"zh-TW": "已確認配對", "en": "Confirmed a pairing"},
     "plugin.agent_write": {"zh-TW": "已允許 agent 使用會修改檔案的工具", "en": "Allowed agents to use a tool that changes files"},
     "plugin.backend_run": {"zh-TW": "已允許外掛執行背景程式", "en": "Allowed plugin to run its backend"},
     "plugin.web_port": {"zh-TW": "已允許外掛操作網頁", "en": "Allowed plugin to operate web pages"},
@@ -540,6 +542,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                         "en": ("operate", "signed-in", "web pages", "web pages", "", "")},
     "plugin.backend_run": {"zh-TW": ("執行", "個", "外掛背景程式", "", ""),
                            "en": ("run", "its", "backend", "backends", "", "")},
+    "device.approve_access": {"zh-TW": ("操作", "個", "分格", "", ""), "en": ("operate", "a", "pane", "panes", "", "")},
+    "device.confirm_pairing": {"zh-TW": ("配對", "台", "裝置", "", ""), "en": ("pair with", "a", "device", "devices", "", "")},
     "plugin.workspace_write": {"zh-TW": ("修改", "個", "工作區裡的檔案", "", ""),
                                "en": ("change files in", "a", "workspace", "workspaces", "", "")},
     "plugin.agent_write": {"zh-TW": ("讓 agent 使用", "個", "會修改檔案的工具", "", ""),
@@ -604,6 +608,10 @@ _DETAIL = {
         "max_runs_default": "每日上限：依設定", "timeout": "每次最長執行 {v} 分鐘",
         "heavy_on": "標為重工作", "heavy_off": "不標為重工作", "until_clear": "不設結束時間",
         "anchor": "從 {time} 起算",
+        "remote_workspace": "工作區：{v}", "remote_org": "來自其他組織：{v}",
+        "block_hint": "要封鎖這台裝置，回覆「封鎖 {v}」。",
+        "pair_code": "配對碼：{v}（兩台裝置顯示的數字相同才允許）",
+        "fingerprint": "金鑰指紋：{v}", "device_ref": "裝置 ID：{v}",
     },
     "en": {
         "new_name": "New name: {v}", "clear_name": "Clear the name", "new_value": "New value: {v}", "on": "On",
@@ -625,6 +633,10 @@ _DETAIL = {
         "max_runs_default": "Daily limit: as in Settings", "timeout": "Each run may take up to {v} min",
         "heavy_on": "Marked heavy", "heavy_off": "Not marked heavy", "until_clear": "No end time",
         "anchor": "Counting from {time}",
+        "remote_workspace": "Workspace: {v}", "remote_org": "From another organization: {v}",
+        "block_hint": "To block this device, reply \u201cblock {v}\u201d.",
+        "pair_code": "Pairing code: {v} (allow only if both devices show the same digits)",
+        "fingerprint": "Key fingerprint: {v}", "device_ref": "Device ID: {v}",
     },
 }
 
@@ -830,6 +842,9 @@ def _worded(detail: dict[str, Any], code: str, kind: str) -> tuple[list[str], di
         lines.append(d["days"].format(v=rest.pop("days")))
     if "place_of" in rest:
         lines.append(d["place_of"].format(v=clean(rest.pop("place_of"))))
+    for said in ("pair_code", "fingerprint", "device_ref", "remote_workspace", "remote_org", "block_hint"):
+        if rest.get(said):
+            lines.append(d[said].format(v=clean(rest.pop(said), None)))
     # The heading says which way a pin or archive goes.
     for said in ("pinned", "archived"):
         if isinstance(rest.get(said), bool):

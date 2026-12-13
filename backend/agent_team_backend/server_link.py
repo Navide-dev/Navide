@@ -4302,6 +4302,9 @@ class ServerLink:
                 device_pairing.note_peer_confirmed(device_id)
                 await self._finish_pairing(device_id, member_id=member_id)
             elif kind == device_pairing.PAIR_REJECT:
+                from . import remote_consent
+
+                await remote_consent.pairing_settled(device_id, "rejected")
                 if self._cancel_exchange(device_id) is not None:
                     await asyncio.to_thread(
                         trust_store.note_pairing, device_id, kind="refused", device_name=name
@@ -4339,6 +4342,14 @@ class ServerLink:
             await self._ack(msg_key, "rejected", reason="pairing-refused")
             return
 
+        if kind in (device_pairing.PAIR_REQUEST, device_pairing.PAIR_RESPONSE):
+            # T9: the six digits are this side's to compare now; the user can
+            # answer on the confirmation card too.
+            row = next((r for r in self.pairing_rows() if r["deviceId"] == device_id), None)
+            if row is not None and row["state"] == device_pairing.STATE_AWAITING_LOCAL:
+                from . import remote_consent
+
+                await remote_consent.on_pairing(row)
         await self._announce_trust_notices()
         await self._ack(msg_key, "delivered")
 
@@ -4784,7 +4795,7 @@ class ServerLink:
             if trust_ring != device_trust.RING_BLOCKED:
                 # A knock worth showing someone. Blocked senders are left out
                 # on purpose — see AccessRequests.
-                self._access_requests.record(
+                knock = self._access_requests.record(
                     member_id=sender_member,
                     device_id=sender_device,
                     device_name=self._device_name_for(sender_device),
@@ -4793,6 +4804,10 @@ class ServerLink:
                     grant_id=str((held or {}).get("grantId") or ""),
                 )
                 await self._announce_access_requests()
+                # T9: the user can answer it on the confirmation card too.
+                from . import remote_consent
+
+                await remote_consent.on_knock(knock, self._org_label(sender_device))
             # One wire reason for both, deliberately: telling a sender that it
             # is blocked rather than merely unauthorized hands it an oracle,
             # which is the same reason authorization runs before resolution
