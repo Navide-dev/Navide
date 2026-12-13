@@ -308,20 +308,27 @@ interface QuestionTabs {
 }
 
 const QUESTION_HINT = /^\s*(?:↑↓ select\s+1(?:-\d)?\s+\/\s+↵ (choose|toggle)|type answer\s+↵ save|↑↓ select\s+1\/2 choose\s+↵ confirm)\b/
+// kimi's approval panel: its "▶ n." cursor row or its help line.
+const APPROVAL_PANEL_LINE = /^\s*▶ \d\. |↑\/↓ select · [\d/]+ choose · ↵ confirm/
 const QUESTION_ROW = /^\s*(?:→\s+)?\[(\d)\]\s+(\S.*?)\s*$/
 const QUESTION_BOX = /^\s*(\[[✓ ]\])\s+(\S.*?)\s*$/
 
 /** The last page of a QUESTION_TAB_VENDORS question dialog on screen: the
  *  " question" line under a rule, the tab bar, the question, the rows down to
- *  the page's help line. Null for anything else. */
+ *  the page's help line and the rule closing it. Null for anything else, and
+ *  when an approval panel is drawn below it. */
 function parseQuestionTabs(screen: string): QuestionTabs | null {
   if (!vendorPromptOnScreen(QUESTION_TAB_VENDORS, screen)) return null
   const lines = screen.split('\n')
   let hint = lines.length - 1
   while (hint >= 0 && !QUESTION_HINT.test(lines[hint])) hint--
+  if (hint < 0 || !/^─+$/.test(lines[hint + 1]?.trim() ?? '')) return null
+  // A page left higher up is not the prompt when kimi's approval panel is
+  // drawn under it: the lowest prompt on screen is the live one.
+  if (lines.slice(hint + 1).some((l) => APPROVAL_PANEL_LINE.test(l))) return null
   let top = hint
   while (top > 0 && !(lines[top].trim() === 'question' && /^─+$/.test(lines[top - 1].trim()))) top--
-  if (hint < 0 || top <= 0) return null
+  if (top <= 0) return null
   const body = lines.slice(top + 1, hint).filter((l) => l.trim())
   const [tabs, question] = [body[0], body[1]]
   if (!tabs || !question) return null

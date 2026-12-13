@@ -260,6 +260,14 @@ describe('kimi — question dialog answered from a chat (kimi 0.39.0, from its b
     }
   })
 
+  it('answers the approval panel drawn under a question page left higher up', () => {
+    const approval = fixture('kimi-0.39.0-approval.composed.txt')
+    const both = `${first}\n${approval}`
+    expect(parseMenuOptions(both)).toEqual(['Approve once', 'Approve for this session', 'Reject', 'Reject with feedback'])
+    expect(keys('kimi', both, text(3, 'docs/probe.txt'))).toMatchObject({ ok: false })
+    expect(stillOnMenu(first, 'awaiting', `${first}\n${approval}`)).toBe(false)
+  })
+
   it('does not take a reply quoting a question page for one', () => {
     expect(matchAwaitingInput('kimi', 'Kimi shows [ ] Lint [✓] Unit tests [ ] Other ↑↓ select 1-3 / ↵ toggle ←/→/tab switch esc cancel')).toBe(false)
     expect(matchAwaitingInput('kimi', 'Then → [1] Submit [2] Cancel ↑↓ select 1/2 choose ↵ confirm ←/→/tab switch esc cancel')).toBe(false)
