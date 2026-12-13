@@ -8751,7 +8751,8 @@
     "region-unavailable": "{title}을(를) 사용할 수 없어요",
     "view-mode-persona": "페르소나 — 각 창이 사무실의 사람이 되어 동작으로 상태를 보여 줍니다",
     "plugin-backend-crash-loop": "Navide 플러그인 “{name}”이(가) 계속 중단돼요. Navide가 계속 다시 시작해요.",
-    "all-types": "모든 유형"
+    "all-types": "모든 유형",
+    "confirm-title": "확인"
   },
   "layout": {
     "expand": "패널 펼치기",
@@ -14200,6 +14201,7 @@
     "just-now": "방금",
     "minutes-ago": "{n}분 전",
     "error-failed": "실행하지 못했습니다.",
-    "error-send": "보내지 못했습니다. 다시 시도하세요."
+    "error-send": "보내지 못했습니다. 다시 시도하세요.",
+    "open-document": "문서 열기"
   }
 }

@@ -8751,7 +8751,8 @@
     "region-unavailable": "{title} 無法使用",
     "view-mode-persona": "擬人 — 每個分格是辦公室裡的一個小人，看動作就知道它在做什麼",
     "plugin-backend-crash-loop": "Navide 外掛「{name}」一直當掉，Navide 會繼續重新啟動它。",
-    "all-types": "所有類型"
+    "all-types": "所有類型",
+    "confirm-title": "確認"
   },
   "layout": {
     "expand": "展開面板",
@@ -14200,6 +14201,7 @@
     "just-now": "剛剛",
     "minutes-ago": "{n} 分鐘前",
     "error-failed": "沒有執行成功。",
-    "error-send": "沒有送出，請再試一次。"
+    "error-send": "沒有送出，請再試一次。",
+    "open-document": "開啟文件"
   }
 }

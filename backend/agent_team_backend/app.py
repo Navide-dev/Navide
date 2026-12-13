@@ -5024,6 +5024,9 @@ async def ws(websocket: WebSocket) -> None:
         session.dead = True
         _SESSIONS.discard(session)
         await nudge_plugin_request_recovery(session)
+        from . import host_consent
+
+        await host_consent.drop_owner(session)
         await _kill_onboarding_runs(session)
         # Release PTY ownership so their output is dropped until reattached.
         orphaned = [tid for tid, owner in _PTY_OWNERS.items() if owner is session]

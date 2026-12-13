@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
+import { useLocalizedConfirm } from '../composables/useLocalizedConfirm'
 import type { useBackend } from '../composables/useBackend'
 import ToggleSwitch from './settings/ToggleSwitch.vue'
 import SettingsEmptyState from './settings/SettingsEmptyState.vue'
@@ -105,6 +106,8 @@ interface ResponseLike {
 
 const props = defineProps<{ backend: Backend }>()
 const { t } = useI18n()
+// window.confirm froze the whole window, a chat's key presses included (T26).
+const confirm = useLocalizedConfirm()
 
 const skills = ref<SkillSummary[]>([])
 const nativeSkills = ref<NativeSkill[]>([])
@@ -390,8 +393,8 @@ async function selectSkill(name: string, external = false): Promise<void> {
  * The text names the exact directory and what will land there; declining
  * writes nothing. Consent is recorded server-side and never asked again.
  */
-function askWriteConsent(root: string): boolean {
-  return window.confirm(t('settings.skills.consent-body', { root }))
+function askWriteConsent(root: string): Promise<boolean> {
+  return confirm(t('settings.skills.consent-body', { root }))
 }
 
 async function createSkill(): Promise<void> {
@@ -402,7 +405,7 @@ async function createSkill(): Promise<void> {
   try {
     let consent = writeConsented.value
     if (!consent) {
-      consent = askWriteConsent(rootPath.value)
+      consent = await askWriteConsent(rootPath.value)
       if (!consent) return
     }
     let resp = await props.backend.send<{ ok?: boolean; error?: string }>('skills.create', {
@@ -414,7 +417,7 @@ async function createSkill(): Promise<void> {
     // (e.g. state file reset), ask now rather than fail.
     if (!resp.ok && resp.error?.code === 'SKILL_CONSENT_REQUIRED') {
       const root = (resp.error.details as { root?: string } | undefined)?.root ?? rootPath.value
-      if (!askWriteConsent(root)) return
+      if (!(await askWriteConsent(root))) return
       resp = await props.backend.send<{ ok?: boolean; error?: string }>('skills.create', {
         name,
         description: newDescription.value.trim(),
@@ -529,7 +532,7 @@ async function setEnabled(skill: SkillSummary, enabled: boolean): Promise<void> 
 async function deleteSkill(): Promise<void> {
   if (!draft.value || busy.value) return
   const name = draft.value.name
-  if (!window.confirm(t('settings.skills.delete-confirm', { name }))) return
+  if (!(await confirm(t('settings.skills.delete-confirm', { name })))) return
   mutating.value = true
   error.value = ''
   try {
@@ -795,7 +798,7 @@ async function setRow(row: MatrixRow, all: boolean): Promise<void> {
  */
 async function migrateNative(skill: NativeSkill): Promise<void> {
   if (busy.value || !skill.valid) return
-  const ok = window.confirm(
+  const ok = await confirm(
     t('settings.skills.migrate-body', { name: skill.name, from: skill.path, root: rootPath.value, agent: skill.source })
   )
   if (!ok) return
@@ -821,7 +824,7 @@ async function migrateNative(skill: NativeSkill): Promise<void> {
 /** Undo a migration: the skill goes back where it came from, the link goes away. */
 async function restoreNative(skill: SkillSummary): Promise<void> {
   if (busy.value || !skill.migratedFrom) return
-  const ok = window.confirm(t('settings.skills.restore-body', { name: skill.name, to: skill.migratedFrom }))
+  const ok = await confirm(t('settings.skills.restore-body', { name: skill.name, to: skill.migratedFrom }))
   if (!ok) return
   mutating.value = true
   error.value = ''

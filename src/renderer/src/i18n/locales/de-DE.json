@@ -8751,7 +8751,8 @@
     "region-unavailable": "{title} nicht verfügbar",
     "view-mode-persona": "Persona — jeder Bereich ist eine Person im Büro; ihre Haltung zeigt, was er tut",
     "plugin-backend-crash-loop": "Das Navide-Plugin „{name}“ stürzt immer wieder ab. Navide startet es weiter neu.",
-    "all-types": "alle Typen"
+    "all-types": "alle Typen",
+    "confirm-title": "Bestätigen"
   },
   "layout": {
     "expand": "Panel aufklappen",
@@ -14200,6 +14201,7 @@
     "just-now": "Gerade eben",
     "minutes-ago": "vor {n} Min.",
     "error-failed": "Die Änderung wurde nicht ausgeführt.",
-    "error-send": "Senden fehlgeschlagen. Bitte erneut versuchen."
+    "error-send": "Senden fehlgeschlagen. Bitte erneut versuchen.",
+    "open-document": "Dokument öffnen"
   }
 }

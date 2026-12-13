@@ -3,6 +3,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, w
 import { terminalFontSize, useTerminal, type ClipboardFailureReason } from '@navide/terminal'
 import { agentProfileFor, REMOTE_AGENT_KEY } from '@navide/plugin-shell'
 import { useNotify, useTheme } from '@navide/plugin-ui/foundation'
+import { useLocalizedConfirm } from '../composables/useLocalizedConfirm'
 import type { TerminalDockPort } from '@navide/terminal'
 import type { useCliProfiles } from '../composables/useCliProfiles'
 import { extractDropPaths, escapeDraggedPath, stabilizeDroppedPaths } from '../lib/drop'
@@ -339,6 +340,7 @@ function onTitleKeydown(e: KeyboardEvent): void {
 }
 
 const { toast: notifyToast } = useNotify()
+const notifyConfirm = useLocalizedConfirm()
 
 // How urgent each clipboard failure is. "Try again in a moment" is not the same
 // news as "this pane is dead" or "the copy you think you made did not happen".
@@ -1302,8 +1304,9 @@ function onLoopBadgeClick(e: MouseEvent): void {
 }
 
 /** The quota badge can be wrong (or already moot) — let the user drop it. */
-function onUsageLimitBadgeClick(): void {
-  if (!window.confirm(i18n.global.t('pane.terminal.usage-limit-dismiss-confirm'))) return
+// window.confirm froze the whole window, a chat's key presses included (T26).
+async function onUsageLimitBadgeClick(): Promise<void> {
+  if (!(await notifyConfirm(i18n.global.t('pane.terminal.usage-limit-dismiss-confirm')))) return
   emit('usage-limit-dismiss')
 }
 

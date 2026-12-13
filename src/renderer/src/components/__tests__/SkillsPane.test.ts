@@ -4,6 +4,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { ref } from 'vue'
 import { i18n } from '@navide/plugin-ui/foundation'
 import SkillsPane from '../SkillsPane.vue'
+import { answerConfirms } from './notifyConfirm'
 
 const skill = {
   name: 'review-code',
@@ -599,7 +600,7 @@ describe('SkillsPane', () => {
   })
 
   it('updates enabled state only after success and moves deletions to Trash', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    answerConfirms(true)
     const { backend, send } = mockBackend()
     wrapper = mount(SkillsPane, { props: { backend }, global: { plugins: [i18n] } })
     await flushPromises()
@@ -920,21 +921,21 @@ describe('SkillsPane write consent', () => {
   }
 
   it('asks once, names the exact folder, and sends consent only after yes', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = answerConfirms(true)
     const { send } = await startCreate(false)
 
     await wrapper!.find('.skills-create').trigger('submit')
     await flushPromises()
 
-    expect(confirm).toHaveBeenCalledTimes(1)
-    expect(confirm.mock.calls[0][0]).toContain('/Users/x/.agents/skills')
+    expect(confirm.calls).toHaveLength(1)
+    expect(confirm.calls[0]).toContain('/Users/x/.agents/skills')
     expect(send).toHaveBeenCalledWith('skills.create', {
       name: 'fresh', description: '', consent: true,
     })
   })
 
   it('writes nothing when the user declines', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    answerConfirms(false)
     const { send } = await startCreate(false)
 
     await wrapper!.find('.skills-create').trigger('submit')
@@ -944,20 +945,20 @@ describe('SkillsPane write consent', () => {
   })
 
   it('does not ask again once consent is on record', async () => {
-    const confirm = vi.spyOn(window, 'confirm')
+    const confirm = answerConfirms(false)
     const { send } = await startCreate(true)
 
     await wrapper!.find('.skills-create').trigger('submit')
     await flushPromises()
 
-    expect(confirm).not.toHaveBeenCalled()
+    expect(confirm.calls).toHaveLength(0)
     expect(send).toHaveBeenCalledWith('skills.create', {
       name: 'fresh', description: '', consent: true,
     })
   })
 
   it('re-asks when the backend still wants consent, then retries', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = answerConfirms(true)
     const mocked = mockBackend({
       'skills.list': {
         ok: true,
@@ -982,7 +983,7 @@ describe('SkillsPane write consent', () => {
     await wrapper.find('.skills-create').trigger('submit')
     await flushPromises()
 
-    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(confirm.calls).toHaveLength(1)
     const creates = mocked.send.mock.calls.filter((c) => c[0] === 'skills.create')
     expect(creates).toHaveLength(2)
     expect(creates[1][1]).toMatchObject({ consent: true })
@@ -1024,12 +1025,12 @@ describe('SkillsPane migrate and restore', () => {
   }
 
   it('migrates only after a confirm that names source, destination and undo', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = answerConfirms(true)
     const { send } = await openList({ native: [nativeSkill] })
 
     await clickMigrate()
 
-    const text = confirm.mock.calls[0][0] as string
+    const text = confirm.calls[0] as string
     expect(text).toContain('/Users/x/.copilot/skills/bug-buster')   // from
     expect(text).toContain('/Users/x/.agents/skills')               // to
     expect(text).toContain('copilot keeps reading it')              // link stays
@@ -1041,7 +1042,7 @@ describe('SkillsPane migrate and restore', () => {
   })
 
   it('does nothing when the migrate confirm is declined', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    answerConfirms(false)
     const { send } = await openList({ native: [nativeSkill] })
 
     await clickMigrate()
@@ -1058,7 +1059,7 @@ describe('SkillsPane migrate and restore', () => {
   })
 
   it('shows restore only for a migrated skill and confirms the destination', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = answerConfirms(true)
     const migrated = { ...skill, migrated_from: '/Users/x/.copilot/skills/review-code' }
     const { send } = await openList(
       { skills: [migrated] },
@@ -1071,7 +1072,7 @@ describe('SkillsPane migrate and restore', () => {
     await restore!.trigger('click')
     await flushPromises()
 
-    expect(confirm.mock.calls[0][0]).toContain('/Users/x/.copilot/skills/review-code')
+    expect(confirm.calls[0]).toContain('/Users/x/.copilot/skills/review-code')
     expect(send).toHaveBeenCalledWith('skills.restore_native', { name: 'review-code' })
   })
 

@@ -8751,7 +8751,8 @@
     "region-unavailable": "{title} indisponible",
     "view-mode-persona": "Persona — chaque volet est une personne dans un bureau ; sa posture montre ce qu'il fait",
     "plugin-backend-crash-loop": "Le plugin Navide « {name} » plante sans cesse. Navide continue de le redémarrer.",
-    "all-types": "tous les types"
+    "all-types": "tous les types",
+    "confirm-title": "Confirmer"
   },
   "layout": {
     "expand": "Développer le panneau",
@@ -14200,6 +14201,7 @@
     "just-now": "À l’instant",
     "minutes-ago": "il y a {n} min",
     "error-failed": "La modification n’a pas abouti.",
-    "error-send": "Envoi impossible. Réessayez."
+    "error-send": "Envoi impossible. Réessayez.",
+    "open-document": "Ouvrir le document"
   }
 }

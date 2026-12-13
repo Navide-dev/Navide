@@ -19,6 +19,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
+import { useLocalizedConfirm } from '../composables/useLocalizedConfirm'
 import type { useBackend } from '../composables/useBackend'
 import { formatBytes } from '../lib/formatBytes'
 import PathText from './settings/PathText.vue'
@@ -64,6 +65,8 @@ const props = defineProps<{
   workspacePath?: string
 }>()
 const { t } = useI18n()
+// window.confirm froze the whole window, a chat's key presses included (T26).
+const confirm = useLocalizedConfirm()
 
 const files = ref<MemoryFile[]>([])
 const agents = ref<AgentTarget[]>([])
@@ -273,13 +276,13 @@ const createdLabel = computed(() =>
 )
 
 /** True when nothing unsaved would be lost, or the user agreed to lose it. */
-function confirmDiscard(): boolean {
+async function confirmDiscard(): Promise<boolean> {
   if (!selectedFile.value || !dirty.value) return true
-  return window.confirm(t('settings.memory.discard-confirm', { name: selectedFile.value.relative }))
+  return confirm(t('settings.memory.discard-confirm', { name: selectedFile.value.relative }))
 }
 
 async function openFile(file: MemoryFile): Promise<void> {
-  if (!confirmDiscard()) return
+  if (!(await confirmDiscard())) return
   await loadFile(file)
 }
 
@@ -357,7 +360,7 @@ async function save(): Promise<void> {
  *  it replaces as the new previous version, so this is undone the same way. */
 async function restorePrevious(): Promise<void> {
   const file = selectedFile.value
-  if (!file || !confirmDiscard()) return
+  if (!file || !(await confirmDiscard())) return
   error.value = ''
   conflict.value = false
   busy.value = true
@@ -391,7 +394,7 @@ async function restorePrevious(): Promise<void> {
  *  after the user has seen the difference and asked again. */
 async function undoCreate(acceptChanged = false): Promise<void> {
   const file = selectedFile.value
-  if (!file || !confirmDiscard()) return
+  if (!file || !(await confirmDiscard())) return
   error.value = ''
   const trash = window.agentTeam?.trashCreatedMemoryFile
   if (!trash) {
@@ -432,8 +435,8 @@ function closeEditor(): void {
 }
 
 /** Cancel and ✕: close, but never drop a draft without asking. */
-function requestClose(): void {
-  if (confirmDiscard()) closeEditor()
+async function requestClose(): Promise<void> {
+  if (await confirmDiscard()) closeEditor()
 }
 
 /** Re-read the open file, throwing the draft away. Only ever user-initiated. */

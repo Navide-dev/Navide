@@ -14697,8 +14697,11 @@ registerCommand('workbench.action.openSettingsChannels', () => openSettingsAt('c
 registerCommand('workbench.action.openPipelineManager', () => { openPipelineManager() })
 registerCommand('workbench.action.openDebug', () => { openDebugModal() })
 registerCommand('workbench.action.closeModal', () => {
+  // A confirmation on screen takes Esc first, as Cancel, the way window.confirm
+  // did before these questions moved into the window's own dialog (T26).
+  if (notifyRestore.dialog.value) notifyRestore.resolveDialog(false)
   // A tour sits above everything, Settings included: Esc leaves the tour only.
-  if (activeTourVersion.value) endTour(false)
+  else if (activeTourVersion.value) endTour(false)
   else if (previewLogOpen.value) previewLogOpen.value = false
   else if (cliInstallRequest.value) closeCliInstall()
   else if (reconnectPickerOpen.value) reconnectPickerOpen.value = false

@@ -271,6 +271,36 @@ async def test_preview_reports_what_would_be_published_without_reaching_the_serv
     assert server.calls == []
 
 
+async def test_preview_with_text_sends_the_masked_text_its_checksum_is_of(home, server) -> None:
+    import hashlib
+
+    session = FakeSession()
+    path = _plan(home, f"<p>{GHP}</p>")
+    await ws_handlers.share_preview(session, "1", "share.preview", {"path": str(path), "withText": True})
+    body = session.reply["payload"]
+    assert GHP not in body["text"] and "[redacted]" in body["text"]
+    assert hashlib.sha256(body["text"].encode("utf-8")).hexdigest() == body["sha256"]
+    plain = FakeSession()
+    await ws_handlers.share_preview(plain, "1", "share.preview", {"path": str(path)})
+    assert "text" not in plain.reply["payload"]
+
+
+async def test_preview_leaves_the_text_out_when_masking_joined_lines(home, server, monkeypatch) -> None:
+    from agent_team_backend import share_scan
+
+    real_scan = share_scan.scan
+
+    def joining(text: str, *, kind: str) -> share_scan.ScanResult:
+        out = real_scan(text, kind=kind)
+        return share_scan.ScanResult(out.text.replace("\n", " ", 1), out.findings)
+
+    monkeypatch.setattr(share_scan, "scan", joining)
+    session = FakeSession()
+    path = _plan(home, "<p>a</p>\n<p>b</p>")
+    await ws_handlers.share_preview(session, "1", "share.preview", {"path": str(path), "withText": True})
+    assert "text" not in session.reply["payload"]
+
+
 async def test_preview_says_why_a_path_is_refused(home, server) -> None:
     session = FakeSession()
     await ws_handlers.share_preview(session, "1", "share.preview", {"path": str(home / "nope.html")})

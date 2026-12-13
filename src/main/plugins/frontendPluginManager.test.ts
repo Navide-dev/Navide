@@ -14105,6 +14105,8 @@ describe('first-party Git private bridge', () => {
       pluginName: 'Acme Share', packageVersion: '0.1.0', fileName: 'feature.html', title: 'Feature',
       findings: [{ line: 3, category: 'heuristic', action: 'warned' }],
       document: { workspacePath, relPath: '.agent-team/plans/feature.html' },
+      // T4: no text in the preview reply, so the card says what the dialog said.
+      content: null,
     })
     // The dialog names the day the link would expire, from the backend's ttl.
     const expires = Date.parse(String((shown as unknown as { expiresAt: string }).expiresAt))
@@ -14113,7 +14115,7 @@ describe('first-party Git private bridge', () => {
     const doc = resolve(workspacePath, '.agent-team', 'plans', 'feature.html')
     expect(sent).toEqual([
       { type: 'share.caps', payload: {} },
-      { type: 'share.preview', payload: { path: doc, kind: 'plan' } },
+      { type: 'share.preview', payload: { path: doc, kind: 'plan', withText: true } },
       // Recorded as the package's publish, so the Share list can tell.
       { type: 'share.create', payload: { path: doc, kind: 'plan', expectSha256: 'a'.repeat(64), createdByPlugin: PLANS_PLUGIN_ID } },
     ])

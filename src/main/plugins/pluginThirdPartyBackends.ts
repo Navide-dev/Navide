@@ -1146,11 +1146,12 @@ export interface ThirdPartyBackendControllerOptions {
   /** Ask the user to run a backend that changed since its consent. Absent =
    *  never prompt (deny). A package without any consent is not asked: its
    *  install disclosed the backend. */
-  promptConsent?: (prompt: NativeBackendConsentPrompt) => Promise<boolean>
-  /** Ask the user to allow file changes in one workspace. Absent = deny. */
-  promptWorkspaceWrite?: (prompt: NativeBackendWritePrompt) => Promise<boolean>
+  promptConsent?: (prompt: NativeBackendConsentPrompt) => Promise<boolean | null>
+  /** Ask the user to allow file changes in one workspace. Absent = deny;
+   *  null = no answer, which is not remembered as a "no". */
+  promptWorkspaceWrite?: (prompt: NativeBackendWritePrompt) => Promise<boolean | null>
   /** G8: the separate question about the `web` Bridge port. */
-  promptWebPort?: (prompt: NativeBackendWebPortPrompt) => Promise<boolean>
+  promptWebPort?: (prompt: NativeBackendWebPortPrompt) => Promise<boolean | null>
   /** Host filesystem service port (the same service Plans uses). */
   filesystemPort?: () => PlansFilesystemPort | undefined
   /** Host shell broker port (the same broker a view's shell.run uses). */
@@ -1183,8 +1184,9 @@ export interface ThirdPartyBackendControllerOptions {
   stdoutPendingBytes?: (pluginId: string, instanceId: string) => number
   /** A consent was granted from the first-use dialog (the agent-tool catalog follows it). */
   onConsentGranted?: (pluginId: string) => void
-  /** DB3: ask before an agent's first write-risk tool call in a workspace. Absent = deny. */
-  promptAgentToolWrite?: (prompt: AgentToolWritePrompt) => Promise<boolean>
+  /** DB3: ask before an agent's first write-risk tool call in a workspace.
+   *  Absent = deny; null = no answer, which is not remembered as a "no". */
+  promptAgentToolWrite?: (prompt: AgentToolWritePrompt) => Promise<boolean | null>
   /** The agent-tool call an agent initiator id belongs to, while it runs; the
    * bridge lets an agent write only inside a call made through a write tool. */
   agentToolCall?: (initiatorId: string) => { pluginId: string; risk: 'read' | 'write'; workspaceRoot: string } | undefined
@@ -1366,7 +1368,7 @@ export class ThirdPartyBackendController {
   /** Per-session "not now" answers: no prompt again for the same identity. */
   private readonly declinedConsent = new Set<string>()
   private readonly declinedWrite = new Set<string>()
-  private readonly pendingPrompts = new Map<string, Promise<boolean>>()
+  private readonly pendingPrompts = new Map<string, Promise<boolean | null>>()
   private readonly failures = new Map<string, number[]>()
   private readonly tripped = new Set<string>()
   private readonly lastViolation = new Map<string, ResourceViolation>()
@@ -1545,8 +1547,9 @@ export class ThirdPartyBackendController {
       this.pendingPrompts.set(identity, pending)
       void pending.finally(() => this.pendingPrompts.delete(identity))
     }
-    if (!(await pending)) {
-      this.declinedWrite.add(identity)
+    const answer = await pending
+    if (answer !== true) {
+      if (answer === false) this.declinedWrite.add(identity)
       return false
     }
     // The consent may have changed while the dialog was open.
@@ -1710,15 +1713,17 @@ export class ThirdPartyBackendController {
         ...(spec.thirdParty.sandboxRequest ? { sandboxRequest: spec.thirdParty.sandboxRequest } : {}),
         update: consent !== undefined,
       }).then((allowed) => {
-        // Only the user's answer is saved, never a dialog that failed.
-        if (!allowed) this.saveDecline(spec, digest)
+        // Only the user's answer is saved, never a dialog that failed or a
+        // card nobody answered (null).
+        if (allowed === false) this.saveDecline(spec, digest)
         return allowed
       }, () => false)
       this.pendingPrompts.set(identity, pending)
       void pending.finally(() => this.pendingPrompts.delete(identity))
     }
-    if (!(await pending)) {
-      this.declinedConsent.add(identity)
+    const answer = await pending
+    if (answer !== true) {
+      if (answer === false) this.declinedConsent.add(identity)
       throw unavailable('the user did not allow the native backend', 'needs-consent')
     }
     // The 0.2.53 dialog states the web line (nativeBackendConsentText).
@@ -2017,14 +2022,15 @@ export class ThirdPartyBackendController {
         packageVersion: spec.packageVersion,
         upload: spec.thirdParty.system.includes('fs'),
       }).then((answer) => {
-        // Only the user's answer is saved, never a dialog that failed.
-        this.store.setWebPort(spec.pluginId, answer)
+        // Only the user's answer is saved, never a dialog that failed or a
+        // card nobody answered (null).
+        if (answer !== null) this.store.setWebPort(spec.pluginId, answer)
         return answer
       }, () => false)
       this.pendingPrompts.set(key, pending)
       void pending.finally(() => this.pendingPrompts.delete(key))
     }
-    return pending
+    return (await pending) === true
   }
 
   /** G8 M1: the pane a third-party `web` call is made for. Its workspace is
@@ -2093,8 +2099,9 @@ export class ThirdPartyBackendController {
       this.pendingPrompts.set(`write\n${identity}`, pending)
       void pending.finally(() => this.pendingPrompts.delete(`write\n${identity}`))
     }
-    if (!(await pending)) {
-      this.declinedWrite.add(identity)
+    const answer = await pending
+    if (answer !== true) {
+      if (answer === false) this.declinedWrite.add(identity)
       return false
     }
     this.store.setWorkspaceWrite(spec.pluginId, workspacePath, true)

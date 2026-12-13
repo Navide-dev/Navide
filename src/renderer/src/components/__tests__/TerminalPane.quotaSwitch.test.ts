@@ -4,6 +4,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import type { Ref } from 'vue'
 import TerminalPane from '../TerminalPane.vue'
 import { createTerminalDockStub } from '../../ports/__tests__/terminalDock.stub'
+import { answerConfirms } from './notifyConfirm'
 
 // The follow-switch flag's quota button (agentTeam.accounts.followSwitch):
 // shown only when App.vue offers it, emitting quota-switch-account. With the
@@ -72,11 +73,11 @@ describe('TerminalPane – quota switch-account button', () => {
   })
 
   it('emits quota-switch-account without dismissing the badge', async () => {
-    const confirm = vi.spyOn(window, 'confirm')
+    const confirm = answerConfirms(false)
     wrapper = mountPane({ usageLimitHit: true, usageLimitUntil: null, quotaSwitchOffered: true })
     await wrapper.find('[data-testid="usage-limit-switch"]').trigger('click')
     expect(wrapper.emitted('quota-switch-account')).toHaveLength(1)
     expect(wrapper.emitted('usage-limit-dismiss')).toBeUndefined()
-    expect(confirm).not.toHaveBeenCalled()
+    expect(confirm.calls).toHaveLength(0)
   })
 })

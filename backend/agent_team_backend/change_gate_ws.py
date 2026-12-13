@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import change_gate, change_gate_text
+from . import change_gate, change_gate_text, host_consent
 from .ipc import make_error, make_event, make_response
 
 
@@ -95,6 +95,8 @@ async def ws_trash_restore(session: Any, msg_id: str, msg_type: str, payload: di
 
 
 HANDLERS = {
+    host_consent.ASK_EVENT: host_consent.ws_ask,
+    host_consent.WITHDRAW: host_consent.ws_withdraw,
     "change_gate.request.list": ws_request_list,
     "change_gate.request.decide": ws_request_decide,
     "scheduler.trash.list": ws_trash_list,

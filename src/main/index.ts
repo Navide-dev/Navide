@@ -4,7 +4,7 @@ import { createGuestAttachHooks, type MutableWebPreferences } from './plugins/pl
 import { guardLastWindowClose } from './last-window-close'
 import { join, dirname, basename, isAbsolute, relative, sep } from 'node:path'
 import { writeFile, readFile, mkdir } from 'node:fs/promises'
-import { chmodSync, readFileSync, statSync, existsSync, realpathSync } from 'node:fs'
+import { readFileSync, statSync, existsSync, realpathSync } from 'node:fs'
 import { release as osRelease, tmpdir, totalmem } from 'node:os'
 import { spawn } from 'node:child_process'
 import {
@@ -79,12 +79,10 @@ import { BuiltinRemovedEarlierStore, migrateBuiltinRemovalsToDisabled, PluginDis
 import { createBuiltinSwitchReconciler } from './plugins/builtinSwitchReconciler'
 import { BUILTIN_PLUGIN_NAMES, builtinPluginDisabledMessage } from './plugins/frontendPluginManager'
 import { builtinPluginDisabledDialog } from './builtinPluginStrings'
-import { webAgentWritePrompt } from './browserAgentStrings'
 import {
   keybindingProposalPromptText,
   shareChatPromptText,
-  shareNeedsWarnedConfirmation,
-  sharePublishPromptText,
+  sharePublishCardLines,
   type PromptText,
 } from './pluginReviewPrompts'
 import { writeKeybindingsFileAtomic } from './keybindingsFile'
@@ -92,7 +90,7 @@ import { loadPluginDir, type PluginActivationCatalogEntry } from './plugins/inst
 import { verifyInstalledBackendSpawnTrust } from './plugins/pluginBackendSpawnTrust'
 import { localTakedownDecision } from './plugins/pluginLocalTrust'
 import { agentApprovalSourceNote, installedPackageSource, nativeBackendConsentDialog } from './plugins/pluginLocalInstall'
-import { pluginUserConsentText } from './plugins/pluginUserConsent'
+import { pluginUserConsentCard } from './plugins/pluginUserConsent'
 import { digestBlockDialogText, type DigestBlockChoice, type DigestBlockPrompt } from './plugins/pluginDigestBlock'
 import { aiCliDispatchDialogText } from './plugins/aiCliDispatch'
 import { revealUnsafeLineText } from '../shared/pluginAgentTools'
@@ -715,37 +713,19 @@ frontendPluginManager.setGitAccountHandlers({
 })
 
 // G5/G6: a third-party plugin's Git account add, bind and first use, and its
-// issue hand-off to an agent pane, ask the user first. The dialog names the
-// account by label, host and user name; the token never reaches it.
-frontendPluginManager.setPluginConsentPrompter(async (request, hostWindow) => {
-  const { title, message, detail, buttons, fullText } = pluginUserConsentText(request, currentUiLocale())
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true,
-  }
-  for (;;) {
-    const result = hostWindow && !hostWindow.isDestroyed()
-      ? await dialog.showMessageBox(hostWindow, options)
-      : await dialog.showMessageBox(options)
-    // "View full text" opens every character the agent would receive as a
-    // read-only file, then asks again; nothing is sent until Allow.
-    if (result.response === 2 && fullText !== undefined) {
-      await openReadOnlyConsentText(fullText)
-      continue
-    }
-    return result.response === 1
-  }
+// issue hand-off to an agent pane, ask the user first. The card names the
+// account by label, host and user name; the token never reaches it. T4: asked
+// on the confirmation card (desktop and chat), the issue text in full.
+frontendPluginManager.setPluginConsentPrompter(async (request) => {
+  const card = pluginUserConsentCard(request, currentUiLocale())
+  const answer = await frontendPluginManager.askConsentCard({
+    kind: card.kind,
+    plugin: { id: request.pluginId, name: request.pluginName },
+    ...('workspacePath' in request ? { workspace: request.workspacePath } : {}),
+    items: [{ id: request.kind, label: card.label, lines: card.lines }],
+  })
+  return answer === true
 })
-
-async function openReadOnlyConsentText(text: string): Promise<void> {
-  try {
-    const artifact = await writeTempTextArtifact(tmpdir(), 'navide-plugin-request.txt', text)
-    chmodSync(artifact.path, 0o444)
-    const error = await shell.openPath(artifact.path)
-    if (error) warnMain(`[plugins] opening the request text failed: ${error}`)
-  } catch (error) {
-    warnMain(`[plugins] opening the request text failed: ${String(error)}`)
-  }
-}
 
 // Native close/reload/quit preparation for windows that host a receiver. The
 // coordinator only commits once every participant accepted, so a refusal keeps
@@ -1595,27 +1575,20 @@ function nativeBackendDialogParent(): BrowserWindow | null {
   return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
 }
 
-async function promptNativeBackendConsent(prompt: NativeBackendConsentPrompt): Promise<boolean> {
+function promptNativeBackendConsent(prompt: NativeBackendConsentPrompt): Promise<boolean | null> {
   // Plan B D-g: in the user's language, with the methods it serves. Card K3:
   // an unreviewed package's source leads the text (nativeBackendConsentDialog).
-  const { title, message, detail, buttons } = nativeBackendConsentDialog(
+  // T4: asked on the confirmation card, the dialog's disclosure line by line.
+  const { detail } = nativeBackendConsentDialog(
     prompt,
     currentUiLocale(),
     installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === prompt.pluginId)),
   )
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title,
-    message,
-    detail,
-    buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.backend_run',
+    plugin: { id: prompt.pluginId, name: prompt.name },
+    items: [{ id: prompt.pluginId, label: `${prompt.name} ${prompt.packageVersion}`, lines: detail.split('\n') }],
+  })
 }
 
 // Decision d5: a local install whose `.vsix` Navide blocked since, told once.
@@ -1638,93 +1611,56 @@ async function promptDigestBlock(prompt: DigestBlockPrompt): Promise<DigestBlock
 
 // G8 (ii): a package allowed before 0.2.53 that declares `web` is asked
 // about the web port alone; "Don't allow" leaves its backend running.
-async function promptNativeBackendWebPort(prompt: NativeBackendWebPortPrompt): Promise<boolean> {
-  const { title, message, detail, buttons } = nativeBackendWebPortText(prompt, currentUiLocale())
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title,
-    message,
-    detail,
-    buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+// T4: asked on the confirmation card, the dialog's detail line by line.
+function promptNativeBackendWebPort(prompt: NativeBackendWebPortPrompt): Promise<boolean | null> {
+  const { detail } = nativeBackendWebPortText(prompt, currentUiLocale())
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.web_port',
+    plugin: { id: prompt.pluginId, name: prompt.name },
+    items: [{ id: prompt.pluginId, label: `${prompt.name} ${prompt.packageVersion}`, lines: detail.split('\n') }],
+  })
 }
 
-async function promptNativeBackendWorkspaceWrite(prompt: NativeBackendWritePrompt): Promise<boolean> {
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title: 'Allow file changes',
-    message: `Allow ${prompt.name} to change files in this workspace?`,
-    detail: `${prompt.workspacePath}\n\nYou can revoke this in Settings → Navide Plugins.`,
-    buttons: ['Don\'t allow', 'Allow'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+// T4: asked on the confirmation card (desktop and chat), not a native dialog.
+function promptNativeBackendWorkspaceWrite(prompt: NativeBackendWritePrompt): Promise<boolean | null> {
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.workspace_write',
+    plugin: { id: prompt.pluginId, name: prompt.name },
+    workspace: prompt.workspacePath,
+    items: [{ id: 'workspace', label: prompt.workspacePath }],
+  })
 }
 
 // DB3: an agent asked for a write-risk tool. Its own question, naming the
 // agent and the tool, separate from the view's "allow file changes".
-async function promptAgentToolWorkspaceWrite(prompt: AgentToolWritePrompt): Promise<boolean> {
+async function promptAgentToolWorkspaceWrite(prompt: AgentToolWritePrompt): Promise<boolean | null> {
   // Navide Browser's write tools drive web pages; asking about files would mislead.
   if (prompt.pluginId === 'navide.browser') return promptWebAgentToolWrite(prompt)
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title: 'Agent wants to change files',
-    message: [
-      // Card K3: the source first, then package text with nothing hidden in it.
-      agentApprovalSourceNote(
-        installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === prompt.pluginId)),
-      ),
-      `An agent asked to use "${revealUnsafeLineText(prompt.tool.title)}" (${revealUnsafeLineText(prompt.tool.name)}) of ${revealUnsafeLineText(prompt.name)} ${revealUnsafeLineText(prompt.packageVersion)}, which changes files. Allow agents to do this in this workspace?`,
-    ].filter(Boolean).join('\n'),
-    detail: [
-      // Card K3: an unreviewed package's tool says where it came from.
-      agentApprovalSourceNote(
-        installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === prompt.pluginId)),
-      ),
-      prompt.workspacePath,
-      'The agent, not you, started this. You are asked again after an update or a new permission.',
-    ].filter(Boolean).join('\n\n'),
-    buttons: ['Don\'t allow', 'Allow'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+  // T4: the card names the tool, its version and the workspace; card K3's
+  // source line comes first for an unreviewed package.
+  const source = agentApprovalSourceNote(
+    installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === prompt.pluginId)),
+  )
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.agent_write',
+    plugin: { id: prompt.pluginId, name: `${prompt.name} ${prompt.packageVersion}` },
+    workspace: prompt.workspacePath,
+    items: [{
+      id: prompt.tool.name,
+      label: `${prompt.tool.title} (${prompt.tool.name})`,
+      lines: [source, prompt.workspacePath].filter(Boolean),
+    }],
+  })
 }
 
-async function promptWebAgentToolWrite(prompt: AgentToolWritePrompt): Promise<boolean> {
-  const tool = `"${revealUnsafeLineText(prompt.tool.title)}" (${revealUnsafeLineText(prompt.tool.name)})`
-  const text = webAgentWritePrompt(
-    currentUiLocale(),
-    tool,
-    revealUnsafeLineText(prompt.name),
-    revealUnsafeLineText(prompt.packageVersion),
-  )
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title: text.title,
-    message: text.message,
-    detail: [prompt.workspacePath, text.origin].join('\n\n'),
-    buttons: text.buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+// T4: asked on the confirmation card, naming the tool and the workspace.
+function promptWebAgentToolWrite(prompt: AgentToolWritePrompt): Promise<boolean | null> {
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.browser_write',
+    plugin: { id: prompt.pluginId, name: `${prompt.name} ${prompt.packageVersion}` },
+    workspace: prompt.workspacePath,
+    items: [{ id: prompt.tool.name, label: `${prompt.tool.title} (${prompt.tool.name})`, lines: [prompt.workspacePath] }],
+  })
 }
 
 // Installed package backends from the previous session: first-party ones
@@ -4167,72 +4103,79 @@ frontendPluginManager.setOpenPlansWindowHandler((workspacePath, relPath) =>
 
 // A third-party package's share and keybinding writes, asked of the user each
 // time (API 1.5.0). Package text is shown with nothing hidden in it, after
-// where the package came from (card K3).
+// where the package came from (card K3). T4: asked on the confirmation card
+// (desktop and chat), not a native dialog.
 async function askThirdPartyReview(
   pluginId: string,
-  text: PromptText,
-): Promise<{ confirmed: boolean; checked: boolean; open: boolean }> {
+  pluginName: string,
+  kind: string,
+  label: string,
+  lines: string[],
+  document?: { workspacePath: string; relPath: string },
+): Promise<boolean> {
   const source = agentApprovalSourceNote(
     installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === pluginId)),
   )
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title: text.title,
-    message: text.message,
-    detail: [source, text.detail].filter(Boolean).join('\n\n'),
-    buttons: text.openLabel ? [...text.buttons, text.openLabel] : text.buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    ...(text.checkboxLabel ? { checkboxLabel: text.checkboxLabel, checkboxChecked: false } : {}),
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return {
-    confirmed: result.response === 1,
-    checked: result.checkboxChecked === true,
-    open: text.openLabel !== undefined && result.response === 2,
-  }
+  const answer = await frontendPluginManager.askConsentCard({
+    kind,
+    plugin: { id: pluginId, name: pluginName },
+    items: [{ id: kind, label, lines: source ? [source, ...lines] : lines, ...(document ? { document } : {}) }],
+  })
+  return answer === true
+}
+
+function promptLines(text: PromptText): string[] {
+  return [text.message, ...text.detail.split('\n')]
 }
 
 frontendPluginManager.setThirdPartyReviewHost({
   confirmSharePublish: async (prompt) => {
-    const text = sharePublishPromptText(currentUiLocale(), {
+    const shown = {
       ...prompt,
       pluginName: revealUnsafeLineText(prompt.pluginName),
       packageVersion: revealUnsafeLineText(prompt.packageVersion),
       fileName: revealUnsafeLineText(prompt.fileName),
       title: revealUnsafeLineText(prompt.title),
-    })
-    let answer = await askThirdPartyReview(prompt.pluginId, text)
-    // Open document first: the Plans window shows it, then the same question
-    // comes back. The scan and the checksum are the ones already taken, so a
-    // change made meanwhile is still refused at publish.
-    while (answer.open) {
-      await openPlanWindow(prompt.document.workspacePath, prompt.document.relPath)
-      answer = await askThirdPartyReview(prompt.pluginId, text)
     }
-    if (!answer.confirmed) return 'cancel'
-    return shareNeedsWarnedConfirmation(prompt.findings) && !answer.checked ? 'unconfirmed' : 'publish'
+    // The card carries what is published (the masked text the preview's
+    // checksum is of, so a change made meanwhile is refused at publish) and
+    // each flagged line, so Allow is the "I checked the flagged lines" the
+    // dialog's checkbox asked for. The desktop card can open the document
+    // first, as the dialog's "Open document first" did.
+    const lines = sharePublishCardLines(currentUiLocale(), shown, prompt.content ?? null)
+    const allowed = await askThirdPartyReview(
+      prompt.pluginId, prompt.pluginName, 'plugin.share_publish', `${shown.title} (${shown.fileName})`, lines,
+      prompt.document,
+    )
+    return allowed ? 'publish' : 'cancel'
   },
-  confirmShareChat: async (prompt) => (await askThirdPartyReview(prompt.pluginId, shareChatPromptText(currentUiLocale(), {
-    pluginName: revealUnsafeLineText(prompt.pluginName),
-    title: revealUnsafeLineText(prompt.title),
-    chat: prompt.chat
-      ? { name: revealUnsafeLineText(prompt.chat.name), platform: revealUnsafeLineText(prompt.chat.platform) }
-      : null,
-  }))).confirmed,
+  confirmShareChat: async (prompt) => {
+    const text = shareChatPromptText(currentUiLocale(), {
+      pluginName: revealUnsafeLineText(prompt.pluginName),
+      title: revealUnsafeLineText(prompt.title),
+      chat: prompt.chat
+        ? { name: revealUnsafeLineText(prompt.chat.name), platform: revealUnsafeLineText(prompt.chat.platform) }
+        : null,
+    })
+    return askThirdPartyReview(prompt.pluginId, prompt.pluginName, 'plugin.share_chat', prompt.title, promptLines(text))
+  },
   readKeybindings: () => readKeybindingsFile(),
   writeKeybindings: (content) => writeKeybindingsFile(content),
-  confirmKeybindings: async (prompt) => (await askThirdPartyReview(prompt.pluginId, keybindingProposalPromptText(currentUiLocale(), {
-    pluginName: revealUnsafeLineText(prompt.pluginName),
-    packageVersion: revealUnsafeLineText(prompt.packageVersion),
-    additions: prompt.additions.map((addition) => ({
-      key: addition.key,
-      command: revealUnsafeLineText(addition.command),
-      title: revealUnsafeLineText(addition.title),
-    })),
-  }))).confirmed,
+  confirmKeybindings: async (prompt) => {
+    const text = keybindingProposalPromptText(currentUiLocale(), {
+      pluginName: revealUnsafeLineText(prompt.pluginName),
+      packageVersion: revealUnsafeLineText(prompt.packageVersion),
+      additions: prompt.additions.map((addition) => ({
+        key: addition.key,
+        command: revealUnsafeLineText(addition.command),
+        title: revealUnsafeLineText(addition.title),
+      })),
+    })
+    return askThirdPartyReview(
+      prompt.pluginId, prompt.pluginName, 'plugin.keybindings', `${prompt.pluginName} ${prompt.packageVersion}`,
+      promptLines(text),
+    )
+  },
 })
 
 // Manifest v2 plans are executed by the Host-owned adapters. In particular,
@@ -5711,23 +5654,29 @@ const pendingAiCliDispatches = new Map<string, { senderId: number; settle: (outc
 // Shared with the package's share and keybinding questions: declining one
 // cools all of them down for that package.
 const aiCliDispatchDialogGate = frontendPluginManager.pluginDialogGate
-frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, pane, parent, canDispatch }) => {
+frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, pane, canDispatch }) => {
   const profile = (AI_CLI_PROFILES as Record<string, { label?: string }>)[agentKey]
-  const { title, message, detail, buttons } = aiCliDispatchDialogText(
+  const { message, detail } = aiCliDispatchDialogText(
     { pluginName: pluginId, agentLabel: profile?.label ?? agentKey, text: prompt, ...(pane ? { paneName: pane.name } : {}) },
     currentUiLocale(),
   )
-  const options: Electron.MessageBoxOptions = { type: 'question', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true }
-  // One dialog per package at a time; a request while one is open, or just
-  // after the user cancelled one, is declined without a dialog.
+  // One question per package at a time; a request while one is open, or just
+  // after the user cancelled one, is declined without asking.
   if (!aiCliDispatchDialogGate.begin(pluginId)) return null
-  let response = 0
+  // T4: asked on the confirmation card (desktop and chat), the text in full.
+  let allowed = false
   try {
-    response = (parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)).response
+    allowed = (await frontendPluginManager.askConsentCard({
+      kind: 'plugin.send_to_pane',
+      plugin: { id: pluginId, name: pluginId },
+      workspace: workspacePath,
+      ...(pane ? { paneId: pane.paneId } : {}),
+      items: [{ id: pane?.paneId ?? agentKey, label: pane?.name ?? profile?.label ?? agentKey, lines: [message, ...detail.split('\n')] }],
+    })) === true
   } finally {
-    aiCliDispatchDialogGate.end(pluginId, response !== 1)
+    aiCliDispatchDialogGate.end(pluginId, !allowed)
   }
-  if (response !== 1) return null
+  if (!allowed) return null
   // The package may have been disabled or its grant changed while the dialog was open.
   if (!canDispatch()) return { ok: false, reason: 'unavailable' }
   const win = findMainWindowForWorkspace(workspacePath)

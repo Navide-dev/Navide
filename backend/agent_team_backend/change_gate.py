@@ -61,12 +61,26 @@ TRUST_KINDS = (
 )
 #: Kinds under a trust area that are not the user's alone: taking a person off
 #: a bot's allowed list is an ordinary removal (adding one stays trust).
-TRUST_EXCEPTIONS = ("pairing.remove",)
+TRUST_EXCEPTIONS = ("pairing.remove",
+                    # T9: another machine's knock on a pane, answered on its card
+                    # (remote_consent): no instruction ever comes with one.
+                    "device.approve_access",
+                    # T9: the six digits of a pairing, compared on its card; Allow
+                    # is the window's "the digits match".
+                    "device.confirm_pairing",
+                    # T9: the account window's buttons on another machine, as
+                    # tools (mcp_server/device_tools): asked, or run on the
+                    # user's own instruction like any other change.
+                    "device.block", "device.unblock", "device.unpair", "device.defer",
+                    "device.rebuild_trust")
 #: Verbs that remove something; they count against DELETE_LIMIT.
 DELETE_VERBS = ("remove", "delete", "purge")
 #: Kinds whose summary goes to the chat before the change runs, not after:
 #: removing a bot can take the very chat the instruction came from with it,
 #: and removing a person can be removing the one who gave the instruction.
+#: Changes that cannot be undone: asked on the card even with the user's own
+#: instruction, so the person sees that before it happens.
+ALWAYS_ASK = ("device.unpair", "device.rebuild_trust")
 NOTICE_FIRST = ("channel_bot.remove", "pairing.remove")
 
 Apply = Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
@@ -215,10 +229,10 @@ class Requests:
         for rec in lapsed:
             _audit_items(rec, "expired")
 
-    def file(self, **fields: Any) -> _Request:
+    def file(self, ttl_s: float | None = None, **fields: Any) -> _Request:
         now = time.time()
-        rec = _Request(request_id=uuid.uuid4().hex, created_at=now, expires_at=now + REQUEST_TTL_S,
-                       **fields)
+        ttl = REQUEST_TTL_S if ttl_s is None else ttl_s
+        rec = _Request(request_id=uuid.uuid4().hex, created_at=now, expires_at=now + ttl, **fields)
         with self._lock:
             self._expire(now)
             self._records[rec.request_id] = rec
@@ -335,9 +349,11 @@ def _cross_workspace(actor: dict[str, Any], workspace: str, targets: list[dict[s
 async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
                     workspace: str = "", user_instruction: str = "", *, apply: Apply | None = None,
                     chat_ref: dict[str, Any] | None = None, window: bool = True,
-                    on_reject: Callable[[], Awaitable[None]] | None = None) -> Decision:
+                    on_reject: Callable[[], Awaitable[None]] | None = None,
+                    ttl_s: float | None = None) -> Decision:
     """Decide what happens to a change. On "request", the request is filed and
-    announced; ``apply`` runs later for the items the user ticks.
+    announced; ``apply`` runs later for the items the user ticks. ``ttl_s``
+    is how long it waits for the user before it lapses (None: REQUEST_TTL_S).
 
     ``targets`` are ``{id, label, workspace?, before?, after?}``.
     """
@@ -354,7 +370,9 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         else:
             receipt = checked
     if receipt is not None:
-        if _cross_workspace(actor, workspace, targets) or (
+        if kind in ALWAYS_ASK:
+            why = "this cannot be undone, so it is asked on the card even with an instruction"
+        elif _cross_workspace(actor, workspace, targets) or (
             receipt.workspace and _normalize_ws(receipt.workspace) != _normalize_ws(str(actor.get("workspace") or ""))
         ):
             why = "the change reaches outside the workspace the instruction was given in"
@@ -366,7 +384,7 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         kind=kind, summary=summary[:500], actor=dict(actor), workspace=workspace,
         items=[{**_item(t), "checked": True} for t in targets],
         instruction=_instruction(receipt, why), why=why, apply=apply, receipt=receipt,
-        window=window, on_reject=on_reject,
+        window=window, on_reject=on_reject, ttl_s=ttl_s,
     )
     _expiry_timers[rec.request_id] = asyncio.get_running_loop().create_task(_expire_at(rec))
     await _announce(rec)

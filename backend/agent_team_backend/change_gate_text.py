@@ -27,6 +27,28 @@ _AREA_VERBS = {
     "plugin.purge": {"zh-TW": "已同意移除外掛，並刪除資料", "en": "Approved removing plugin and deleting its data"},
     "plugin.enable": {"zh-TW": "已同意啟用外掛", "en": "Approved turning plugin on"},
     "plugin.install_file": {"zh-TW": "已同意從本機檔案安裝外掛", "en": "Approved installing plugin from a local file"},
+    "plugin.workspace_write": {"zh-TW": "已允許外掛修改工作區的檔案", "en": "Allowed plugin to change files in a workspace"},
+    "device.approve_access": {"zh-TW": "已允許其他裝置操作分格", "en": "Allowed another device to operate a pane"},
+    "device.confirm_pairing": {"zh-TW": "已確認配對", "en": "Confirmed a pairing"},
+    "device.block": {"zh-TW": "已封鎖裝置", "en": "Blocked device"},
+    "device.unblock": {"zh-TW": "已解除封鎖裝置", "en": "Unblocked device"},
+    "device.unpair": {"zh-TW": "已取消配對裝置", "en": "Unpaired device"},
+    "device.defer": {"zh-TW": "已暫不處理裝置", "en": "Set device aside"},
+    "device.rebuild_trust": {"zh-TW": "已重建信任紀錄", "en": "Rebuilt the trust record"},
+    "account.sign_in": {"zh-TW": "已開啟帳號登入", "en": "Opened an account sign-in"},
+    "plugin.agent_write": {"zh-TW": "已允許 agent 使用會修改檔案的工具", "en": "Allowed agents to use a tool that changes files"},
+    "plugin.backend_run": {"zh-TW": "已允許外掛執行背景程式", "en": "Allowed plugin to run its backend"},
+    "plugin.web_port": {"zh-TW": "已允許外掛操作網頁", "en": "Allowed plugin to operate web pages"},
+    "plugin.browser_write": {"zh-TW": "已允許 agent 使用會操作網頁的工具", "en": "Allowed agents to use a tool that operates web pages"},
+    "plugin.git_account_add": {"zh-TW": "已允許外掛新增 Git 帳號", "en": "Allowed plugin to add a Git account"},
+    "plugin.git_account_bind": {"zh-TW": "已允許外掛綁定 Git 帳號", "en": "Allowed plugin to bind a Git account"},
+    "plugin.git_account_use": {"zh-TW": "已允許外掛使用 Git 帳號", "en": "Allowed plugin to use a Git account"},
+    "plugin.issue_dispatch": {"zh-TW": "已允許外掛把 issue 交給 agent", "en": "Allowed plugin to hand an issue to an agent"},
+    "plugin.issue_spawn": {"zh-TW": "已允許外掛為 issue 開新的 agent 分格", "en": "Allowed plugin to open an agent pane for an issue"},
+    "plugin.share_publish": {"zh-TW": "已允許外掛發佈文件到 Navide Cloud", "en": "Allowed plugin to publish a document to Navide Cloud"},
+    "plugin.share_chat": {"zh-TW": "已允許外掛把連結貼到聊天", "en": "Allowed plugin to post a link to a chat"},
+    "plugin.keybindings": {"zh-TW": "已允許外掛新增快捷鍵", "en": "Allowed plugin to add shortcuts"},
+    "plugin.send_to_pane": {"zh-TW": "已允許外掛把文字送進分格", "en": "Allowed plugin to send text to a pane"},
     "setting.set": {"zh-TW": "已修改設定", "en": "Changed setting"},
     "pairing.remove": {"zh-TW": "即將從允許名單移除", "en": "Removing from the allowed list"},
     "developer.sign_in": {"zh-TW": "已開始登入 Navide 市集", "en": "Started signing in to the Navide Marketplace"},
@@ -65,6 +87,47 @@ _NOTES = {
     "plugin_version.yank": {
         "zh-TW": "下架後，新的安裝都拿不到這個版本。",
         "en": "Once yanked, new installs can no longer get this version.",
+    },
+    "device.unpair": {
+        "zh-TW": "取消後，這台裝置要重新配對才能再連線；封鎖不受影響。這些做了不能復原。",
+        "en": "Once unpaired, the device has to be paired again to connect; a block stays. This can't be undone.",
+    },
+    "device.defer": {
+        "zh-TW": "這台裝置能使用的範圍不變，只是它下次連線前不會再問你。",
+        "en": "What the device may reach does not change; you are not asked again until it gets in touch.",
+    },
+    "device.rebuild_trust": {
+        "zh-TW": "這台電腦上的配對會全部清除，每台裝置都要重新配對。這些做了不能復原。",
+        "en": "Every pairing on this computer is cleared, and each device is paired again. This can't be undone.",
+    },
+    "account.sign_in": {
+        "zh-TW": "允許後會在電腦上開啟登入分格，登入要在電腦的瀏覽器完成。",
+        "en": "Allow opens a sign-in pane on the computer; you finish signing in in its browser.",
+    },
+    "plugin.browser_write": {
+        "zh-TW": "這是 agent 自己提出的，不是你下的指令。這個工具會操作網頁（點擊、輸入、送出）。允許後，"
+                 "這個版本在這個工作區不會再問；外掛更新或要求新權限時會再問。可以在設定裡收回。",
+        "en": "An agent asked for this, not you. This tool operates web pages (clicks, types, submits). Once "
+              "allowed, this version is not asked again for this workspace; you are asked again after an update "
+              "or a new permission. You can take it back in Settings.",
+    },
+    "plugin.web_port": {
+        "zh-TW": "你的回答會記下來，之後不會再問；可以在設定裡更改。",
+        "en": "Your answer is kept and not asked again; you can change it in Settings.",
+    },
+    "plugin.backend_run": {
+        "zh-TW": "按「不要」之後這個版本不會再問；要改可以到設定裡允許。",
+        "en": "Once you say no, this version is not asked again; you can allow it in Settings.",
+    },
+    "plugin.workspace_write": {
+        "zh-TW": "允許後，這個外掛在這個工作區改檔案不會再問。可以在設定裡收回。",
+        "en": "Once allowed, it is not asked again for this workspace. You can take it back in Settings.",
+    },
+    "plugin.agent_write": {
+        "zh-TW": "這是 agent 自己提出的，不是你下的指令。允許後，這個版本在這個工作區不會再問；"
+                 "外掛更新或要求新權限時會再問。可以在設定裡收回。",
+        "en": "An agent asked for this, not you. Once allowed, this version is not asked again for this "
+              "workspace; you are asked again after an update or a new permission. You can take it back in Settings.",
     },
     "pairing.remove": {
         "zh-TW": "移除後，這個人無法再透過機器人下指令。",
@@ -476,6 +539,44 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "plugin.install_file": {"zh-TW": ("從本機檔案安裝", "個", "外掛", "", ""),
                             "en": ("install", "a", "plugin", "plugins", " from a local file", "")},
     "setting.set": {"zh-TW": ("修改", "項", "設定", "", ""), "en": ("change", "a", "setting", "settings", "", "")},
+    "plugin.git_account_add": {"zh-TW": ("新增", "個", " Git 帳號", "", ""),
+                               "en": ("add", "a", "Git account", "Git accounts", "", "")},
+    "plugin.git_account_bind": {"zh-TW": ("綁定", "個", " Git 帳號", "到工作區", ""),
+                                "en": ("bind", "a", "Git account", "Git accounts", " to a workspace", "")},
+    "plugin.git_account_use": {"zh-TW": ("使用", "個", " Git 帳號", "", ""),
+                               "en": ("use", "a", "Git account", "Git accounts", "", "")},
+    "plugin.issue_dispatch": {"zh-TW": ("把", "個", " issue ", "交給 agent 分格", ""),
+                              "en": ("hand", "an", "issue", "issues", " to an agent pane", "")},
+    "plugin.issue_spawn": {"zh-TW": ("為", "個", " issue ", "開新的 agent 分格", ""),
+                           "en": ("open an agent pane for", "an", "issue", "issues", "", "")},
+    "plugin.send_to_pane": {"zh-TW": ("把文字送進", "個", "分格", "", ""),
+                            "en": ("send text to", "a", "pane", "panes", "", "")},
+    "plugin.share_publish": {"zh-TW": ("發佈", "份", "文件", "到 Navide Cloud", ""),
+                             "en": ("publish", "a", "document", "documents", " to Navide Cloud", "")},
+    "plugin.share_chat": {"zh-TW": ("把", "個", "連結", "貼到聊天", ""),
+                          "en": ("post", "a", "link", "links", " to a chat", "")},
+    "plugin.keybindings": {"zh-TW": ("新增", "組", "快捷鍵", "", ""),
+                           "en": ("add", "new", "shortcuts", "shortcuts", "", "")},
+    "plugin.browser_write": {"zh-TW": ("讓 agent 使用", "個", "會操作網頁的工具", "", ""),
+                             "en": ("let agents use", "a", "tool that operates web pages",
+                                    "tools that operate web pages", "", "")},
+    "plugin.web_port": {"zh-TW": ("操作", "個", "網頁", "", ""),
+                        "en": ("operate", "signed-in", "web pages", "web pages", "", "")},
+    "plugin.backend_run": {"zh-TW": ("執行", "個", "外掛背景程式", "", ""),
+                           "en": ("run", "its", "backend", "backends", "", "")},
+    "device.approve_access": {"zh-TW": ("操作", "個", "分格", "", ""), "en": ("operate", "a", "pane", "panes", "", "")},
+    "device.confirm_pairing": {"zh-TW": ("配對", "台", "裝置", "", ""), "en": ("pair with", "a", "device", "devices", "", "")},
+    "device.block": {"zh-TW": ("封鎖", "台", "裝置", "", ""), "en": ("block", "a", "device", "devices", "", "")},
+    "device.unblock": {"zh-TW": ("解除封鎖", "台", "裝置", "", ""), "en": ("unblock", "a", "device", "devices", "", "")},
+    "device.unpair": {"zh-TW": ("取消配對", "台", "裝置", "", ""), "en": ("unpair", "a", "device", "devices", "", "")},
+    "device.defer": {"zh-TW": ("暫不處理", "台", "裝置", "", ""), "en": ("set aside", "a", "device", "devices", "", "")},
+    "device.rebuild_trust": {"zh-TW": ("重建", "份", "信任紀錄", "", ""),
+                             "en": ("rebuild", "the", "trust record", "trust records", "", "")},
+    "account.sign_in": {"zh-TW": ("登入", "個", "帳號", "", ""), "en": ("sign in", "an", "account", "accounts", "", "")},
+    "plugin.workspace_write": {"zh-TW": ("修改", "個", "工作區裡的檔案", "", ""),
+                               "en": ("change files in", "a", "workspace", "workspaces", "", "")},
+    "plugin.agent_write": {"zh-TW": ("讓 agent 使用", "個", "會修改檔案的工具", "", ""),
+                           "en": ("let agents use", "a", "tool that changes files", "tools that change files", "", "")},
     "pairing.remove": {"zh-TW": ("從允許名單移除", "個", "成員", "", ""),
                        "en": ("remove", "a", "member", "members", " from the allowed list", "")},
     "developer.sign_in": {"zh-TW": ("開始登入", "", " Navide 市集", "", ""),
@@ -536,6 +637,10 @@ _DETAIL = {
         "max_runs_default": "每日上限：依設定", "timeout": "每次最長執行 {v} 分鐘",
         "heavy_on": "標為重工作", "heavy_off": "不標為重工作", "until_clear": "不設結束時間",
         "anchor": "從 {time} 起算",
+        "remote_workspace": "工作區：{v}", "remote_org": "來自其他組織：{v}",
+        "block_hint": "要封鎖這台裝置，回覆「封鎖 {v}」。",
+        "pair_code": "配對碼：{v}（兩台裝置顯示的數字相同才允許）",
+        "fingerprint": "金鑰指紋：{v}", "device_ref": "裝置 ID：{v}",
     },
     "en": {
         "new_name": "New name: {v}", "clear_name": "Clear the name", "new_value": "New value: {v}", "on": "On",
@@ -557,6 +662,10 @@ _DETAIL = {
         "max_runs_default": "Daily limit: as in Settings", "timeout": "Each run may take up to {v} min",
         "heavy_on": "Marked heavy", "heavy_off": "Not marked heavy", "until_clear": "No end time",
         "anchor": "Counting from {time}",
+        "remote_workspace": "Workspace: {v}", "remote_org": "From another organization: {v}",
+        "block_hint": "To block this device, reply \u201cblock {v}\u201d.",
+        "pair_code": "Pairing code: {v} (allow only if both devices show the same digits)",
+        "fingerprint": "Key fingerprint: {v}", "device_ref": "Device ID: {v}",
     },
 }
 
@@ -638,10 +747,15 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
     (nothing more when the item's own line already words it)."""
     if not isinstance(detail, dict):
         return []
+    # The desktop card's "Open document" button, never a line of the card.
+    detail = {k: v for k, v in detail.items() if k != "open_document"}
     if set(detail) == {"namespace"}:
         return [_NAMESPACE_LINE[code].format(ns=clean(detail["namespace"]))]
     if "capabilities" in detail:
         return capability_lines(detail, code)
+    if set(detail) == {"text_lines"} and isinstance(detail["text_lines"], list):
+        # What a native dialog showed, line by line, for a consent the Host asks.
+        return [line for line in (clean(entry, None) for entry in detail["text_lines"]) if line]
     if set(detail) <= _WORDED_DETAIL:
         return []
     return _detail_lines(detail, code, kind)
@@ -741,6 +855,8 @@ def _worded(detail: dict[str, Any], code: str, kind: str) -> tuple[list[str], di
     rest = dict(detail)
     if kind == "scheduler.update":
         lines.extend(_schedule_lines(rest, code))
+    # The desktop card's "Open document" button, never a line of the card.
+    rest.pop("open_document", None)
     if "new_name" in rest:
         name = clean(rest.pop("new_name"), None)
         lines.append(d["new_name"].format(v=name) if name else d["clear_name"])
@@ -759,6 +875,9 @@ def _worded(detail: dict[str, Any], code: str, kind: str) -> tuple[list[str], di
         lines.append(d["days"].format(v=rest.pop("days")))
     if "place_of" in rest:
         lines.append(d["place_of"].format(v=clean(rest.pop("place_of"))))
+    for said in ("pair_code", "fingerprint", "device_ref", "remote_workspace", "remote_org", "block_hint"):
+        if rest.get(said):
+            lines.append(d[said].format(v=clean(rest.pop(said), None)))
     # The heading says which way a pin or archive goes.
     for said in ("pinned", "archived"):
         if isinstance(rest.get(said), bool):

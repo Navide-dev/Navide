@@ -63,6 +63,15 @@ describe('Main-window modals: ⌘W / Escape closability', () => {
     for (const idx of rest) expect(body.indexOf('endTour(false)')).toBeLessThan(idx)
   })
 
+  it('a confirmation on screen is cancelled before any modal closes', () => {
+    // Settings asks its questions in the window's dialog; Esc must answer
+    // Cancel there, not close Settings under a still-open question.
+    const body = closeModalBody()
+    const first = body.indexOf('notifyRestore.resolveDialog(false)')
+    expect(first).toBeGreaterThan(-1)
+    for (const [, branch] of MODALS) expect(first).toBeLessThan(body.indexOf(branch))
+  })
+
   it('the log preview closes before every modal under it', () => {
     const body = closeModalBody()
     const rest = MODALS.slice(2).map(([, b]) => body.indexOf(b))

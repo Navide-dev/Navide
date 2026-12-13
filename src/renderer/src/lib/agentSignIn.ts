@@ -169,7 +169,13 @@ const CONFIRM_REFUSALS: Record<Exclude<AgentSignInConfirmAnswer, 'confirmed'>, {
 /** MCP cli_account_sign_in in the main window: refuse what planAgentSignIn
  *  refuses, ask the user, and open the sign-in pane in the caller's own
  *  workspace only on their yes — checked again after they answer, since the
- *  window or the accounts may have changed while they were asked. */
+ *  window or the accounts may have changed while they were asked.
+ *
+ *  T12: the backend now asks on the change gate's card. `check: true` only
+ *  checks (status "ok" and the account's label, opening nothing), and
+ *  `confirmed: true` is the card's Allow, so the dialog is skipped. The UI
+ *  action bus never passes either from an agent: ui_invoke refuses this
+ *  action (_UI_INVOKE_WITHDRAWN_ACTIONS). */
 export async function runAgentSignIn(
   args: Record<string, unknown>,
   callerPaneId: string,
@@ -196,8 +202,9 @@ export async function runAgentSignIn(
   if (!caller || caller.workspacePath !== workspace) {
     return { status: 'wrong-workspace', message: "the sign-in pane opens in the caller's workspace, which this window is not showing" }
   }
+  if (args.check === true) return { status: 'ok', accountLabel: deps.accountLabel(agentKey, profileId) }
 
-  const answer = await deps.confirm({
+  const answer = args.confirmed === true ? 'confirmed' : await deps.confirm({
     ...request,
     accountLabel: deps.accountLabel(agentKey, profileId),
     callerPaneId,

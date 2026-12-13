@@ -292,6 +292,17 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('admission', () => {
     expect(deny).toHaveBeenCalledTimes(1)
   })
 
+  it('T4: no answer on the card is not saved as "not now": the next start asks again', async () => {
+    const noAnswer = vi.fn(async (): Promise<boolean | null> => null)
+    const { instance } = controller({ promptConsent: noAnswer })
+    await instance.admit(writePackage({}, 'binary-v1'))
+    const changed = writePackage({}, 'binary-v2')
+    expect((await refusal(instance.admit(changed))).message).toBe('the user did not allow the native backend')
+    expect(store.record('acme.indexer').consentDeclined).toBeUndefined()
+    await refusal(instance.admit(changed))
+    expect(noAnswer).toHaveBeenCalledTimes(2)
+  })
+
   it('asks again, instead of counting the install, once a consent was taken away; uninstall resets that', async () => {
     const { instance } = controller({ promptConsent: deny })
     const spec = writePackage()
@@ -1112,7 +1123,7 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
   // G8 (i): a consent from before 0.2.53 never disclosed web; it stays valid
   // for the backend, and the web port waits for its own answer.
   describe('web port consent of a package allowed before 0.2.53', () => {
-    async function upgraded(promptWebPort: (prompt: unknown) => Promise<boolean>) {
+    async function upgraded(promptWebPort: (prompt: unknown) => Promise<boolean | null>) {
       const dispatch = vi.fn(async () => ({ spaces: [] }))
       const promptConsent = vi.fn(async () => true)
       const { instance } = controller({ promptConsent, promptWebPort, webPort: () => ({ dispatch }) })
@@ -1138,6 +1149,18 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
       await admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root))
       expect(promptWebPort).toHaveBeenCalledTimes(1)
       expect((await instance.status(spec)).webPort).toEqual({ allowed: true })
+    })
+
+    it('T4: no answer on the card closes the port this time only and saves nothing', async () => {
+      const promptWebPort = vi.fn(async (): Promise<boolean | null> => null)
+      const { instance, spec, admission, dispatch } = await upgraded(promptWebPort)
+      await expect(admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root)))
+        .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      expect(dispatch).not.toHaveBeenCalled()
+      expect((await instance.status(spec)).webPort).toEqual({ allowed: null })
+      promptWebPort.mockResolvedValue(true)
+      await expect(admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root))).resolves.toEqual({ spaces: [] })
+      expect(promptWebPort).toHaveBeenCalledTimes(2)
     })
 
     it('refusing closes the web port only: the backend keeps running and Settings reopens it', async () => {
@@ -1260,6 +1283,18 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
     const other = join(root, 'other')
     await expect(admission.bridgeDispatcher.dispatch(request('filesystem', 'write_file'), context(other))).resolves.toEqual({ ok: true })
     expect(promptWorkspaceWrite).toHaveBeenCalledTimes(3)
+  })
+
+  it('T4: no answer on the card is a "no" this time only, asked again next time', async () => {
+    const promptWorkspaceWrite = vi.fn(async (): Promise<boolean | null> => null)
+    const { instance } = controller({ promptConsent: allow, filesystemPort: fsPort, promptWorkspaceWrite })
+    const admission = await instance.admit(writePackage({ system: ['fs'] }), root)
+    await expect(admission.bridgeDispatcher.dispatch(request('filesystem', 'write_file'), context(root)))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    expect(store.allowsWorkspaceWrite('acme.indexer', root)).toBe(false)
+    promptWorkspaceWrite.mockResolvedValue(true)
+    await expect(admission.bridgeDispatcher.dispatch(request('filesystem', 'write_file'), context(root))).resolves.toEqual({ ok: true })
+    expect(promptWorkspaceWrite).toHaveBeenCalledTimes(2)
   })
 
   const shellRequest = (args: unknown) => ({
@@ -1728,6 +1763,18 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('agent-tool consent and first-write confi
     await expect(instance.confirmAgentToolWrite(spec, '/w2', tool)).resolves.toBe(false)
     await expect(instance.confirmAgentToolWrite(spec, '/w2', tool)).resolves.toBe(false)
     expect(promptAgentToolWrite).toHaveBeenCalledTimes(3)
+  })
+
+  it('T4: an agent tool write with no answer on the card is asked again next time', async () => {
+    const spec = writePackage({ system: ['fs'] })
+    const promptAgentToolWrite = vi.fn(async (): Promise<boolean | null> => null)
+    const { instance } = controller({ promptAgentToolWrite })
+    const tool = { name: 'indexer_search', title: 'Search' }
+    await instance.allow(spec)
+    await expect(instance.confirmAgentToolWrite(spec, '/w1', tool)).resolves.toBe(false)
+    promptAgentToolWrite.mockResolvedValue(true)
+    await expect(instance.confirmAgentToolWrite(spec, '/w1', tool)).resolves.toBe(true)
+    expect(promptAgentToolWrite).toHaveBeenCalledTimes(2)
   })
 
   it('counts agent tools as consented only when the consent covers their current set and their DB1 time is recorded', async () => {

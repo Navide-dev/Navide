@@ -179,11 +179,13 @@ server = NavideMCP(
         "nothing to reach, which covers an unlinked machine and a linked one "
         "whose other machines simply have no pane open; cli_whoami's `cloud` "
         "key is what tells those two apart, so read it before telling the "
-        "user anything about why. Linking itself — signing in, pairing a "
-        "device, trusting or blocking one — moves trust state and is on no "
-        "tool by design: it is the user's to do in Navide's account window, "
-        "and saying so is the answer, not hunting for a tool that would do "
-        "it for them.\n"
+        "user anything about why. Signing in and pairing a device are on no "
+        "tool by design: they are the user's to do in Navide's account "
+        "window, and saying so is the answer. Blocking, unblocking, "
+        "unpairing or setting aside another machine, and rebuilding the "
+        "trust record, are devices_block, devices_unblock, devices_unpair, "
+        "devices_defer and devices_rebuild_trust: the user confirms each on "
+        "a card unless you pass the receipt of their own instruction.\n"
         "\n"
         "Your own Navide connection versus your window: two different links, "
         "so say which one you mean. If the navide tools disappear or fail with "
@@ -879,10 +881,12 @@ async def cli_list_targets(ctx: Context) -> dict[str, Any]:
     That key being absent covers two situations that are not the same: this
     machine has no server link at all, or it has one and no other machine has a
     pane open. cli_whoami's `cloud` key tells them apart, and only the first is
-    something the user can go do anything about. Linking itself — signing in,
-    pairing a device, trusting or blocking one — moves trust state and is on no
-    tool by design: it is the user's to do in Navide's account window, so say
-    that rather than looking for a tool that would do it for them.
+    something the user can go do anything about. Signing in and pairing a device
+    are on no tool by design: they are the user's to do in Navide's account
+    window, so say that rather than looking for a tool that would do it for
+    them. Blocking, unblocking, unpairing or setting aside another machine are
+    devices_block, devices_unblock, devices_unpair and devices_defer, which the
+    user confirms on a card.
     """
     from agent_team_backend import agent_messaging, remote_roster
 
@@ -982,9 +986,10 @@ async def cli_whoami(ctx: Context) -> dict[str, Any]:
     key is ABSENT when no link is configured. Read it when cli_list_targets
     came back with no `remote_targets`: that absence means "no server" and "a
     server, but no pane open on any other machine" alike, and this is what
-    tells the two apart. Nothing here is a control: signing in, pairing a
-    device, trusting or blocking one all move trust state, so they are the
-    user's to do in Navide's account window and are deliberately on no tool.
+    tells the two apart. Nothing here is a control: signing in and pairing a
+    device are the user's to do in Navide's account window and are
+    deliberately on no tool; blocking or unpairing another machine is
+    devices_block / devices_unpair, which the user confirms on a card.
 
     `commander` says where you stand with a commander (a named, long-lived
     agent identity the user set up in the window; see commander_list):
@@ -13374,10 +13379,10 @@ async def cli_account_sign_in(
 
     It is the same sign-in Settings → Accounts starts: Navide opens a sign-in
     pane running the CLI's own login command in your window, in your own
-    workspace. Your window first asks the user, naming which agent asked and
-    showing your `reason` (required; cut at 300 characters); nothing opens
-    until they agree, and a no or no answer in time is a refusal. If this
-    call is cancelled or times out, the window closes the question unanswered. You never
+    workspace. The user is asked on a confirmation card (in Navide or their
+    chat), naming which agent asked and showing your `reason` (required; cut
+    at 300 characters); nothing opens until they allow it, and a no or no
+    answer within 15 minutes opens nothing. You never
     see the login: no token, code or URL comes back,
     and what the sign-in pane prints cannot be read by any pane (cli_read_log
     refuses it, cli_get_status leaves its text out).
@@ -13394,15 +13399,16 @@ async def cli_account_sign_in(
 
     Only a CLI pane can call it, and only for the project its window shows.
 
-    Returns {ok: true, status: "started", agent, profile_id, mode,
-    login_pane_id} once the sign-in pane is up; whether the user then signed
-    in is not known here. Otherwise {ok: false, error, error_code}:
-    "pane-only", "bad-request", "reason-required", "needs-user",
-    "unknown-profile", "unsupported", "no-workspace", "wrong-workspace",
-    "declined" (the user said no), "confirm-timeout" (the user did not answer
-    in time), "busy" (another agent's sign-in is waiting for the user),
-    "workspace-changed" (the window left your workspace while the user was
-    asked), "spawn-failed" or "window-unavailable".
+    Returns {ok: true, status: "pending_confirmation", request_id, agent,
+    profile_id, mode}: change_request_status(request_id, wait_s) tells you how
+    it ended; once allowed, its result carries the sign-in pane's
+    login_pane_id, and whether the user then signed in is not known here.
+    A sign-in the window would refuse is refused at once, before the user is
+    asked: {ok: false, error, error_code}: "pane-only", "bad-request",
+    "reason-required", "needs-user", "unknown-profile", "unsupported",
+    "no-workspace", "wrong-workspace" or "window-unavailable". What the
+    window answers when the user allows it ("workspace-changed",
+    "spawn-failed", ...) is the request's error.
     """
     try:
         caller = _resolve_caller(ctx)
@@ -13440,47 +13446,59 @@ async def cli_account_sign_in(
     from agent_team_backend import agent_messaging
 
     pane = agent_messaging.get(caller.pane_id)
-    # The window asks the user before it opens anything (review #433 LOW-3).
-    # The answer is due within this action's slow wait; the user's yes must
-    # come one ordinary action's wait before that, so the window can still
-    # open the pane while this tool is waiting. Epoch ms, one machine's clock.
-    confirm_by = int((time.time() + _UI_INVOKE_SLOW_TIMEOUT_S - _UI_INVOKE_TIMEOUT_S) * 1000)
-    answer = await _ui_request(
-        pane.workspace_path if pane else "",
-        "invoke",
-        caller=caller,
-        action="ui.accounts.signIn",
-        args={
-            "agentKey": agent, "profileId": profile_id, "mode": mode, "reason": reason,
-            "reasonTruncated": reason_truncated, "confirmBy": confirm_by,
-        },
+    workspace = pane.workspace_path if pane else ""
+    sign_in = {"agentKey": agent, "profileId": profile_id, "mode": mode, "reason": reason,
+               "reasonTruncated": reason_truncated}
+
+    async def window(**extra: Any) -> tuple[str, dict[str, Any]]:
+        # The window's answer is due within this action's slow wait. Epoch ms,
+        # one machine's clock.
+        confirm_by = int((time.time() + _UI_INVOKE_SLOW_TIMEOUT_S - _UI_INVOKE_TIMEOUT_S) * 1000)
+        answer = await _ui_request(workspace, "invoke", caller=caller, action="ui.accounts.signIn",
+                                   args={**sign_in, "confirmBy": confirm_by, **extra})
+        result = answer.get("result") if isinstance(answer.get("result"), dict) else {}
+        status = str(result.get("status") or "") if answer.get("ok") else ""
+        _log.info(
+            "cli_account_sign_in from pane %s: agent=%s profile=%s mode=%s %s -> %s",
+            caller.pane_id, agent, profile_id, mode, ",".join(extra), status or "window-unavailable",
+        )
+        return status, result
+
+    def refusal(status: str, result: dict[str, Any]) -> dict[str, Any]:
+        if not status:
+            return {"ok": False, "error": "the Navide window did not answer", "error_code": "window-unavailable"}
+        return {"ok": False, "error": str(result.get("message") or "the window refused the sign-in"),
+                "error_code": status}
+
+    # T12: what the window would refuse is refused now, before the user is
+    # asked; then the user answers on the confirmation card (desktop or chat),
+    # and their Allow opens the sign-in pane, the dialog skipped.
+    status, result = await window(check=True)
+    if status != "ok":
+        return refusal(status, result)
+    from agent_team_backend import change_gate
+    from agent_team_backend.change_gate_text import clean
+
+    label = clean(str(result.get("accountLabel") or "")) or profile_id
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        status, result = await window(confirmed=True)
+        done = status == "started"
+        error = None if done else refusal(status, result)["error"]
+        return [{"id": item["id"], "ok": done, **({"error": error} if error else {}),
+                 **({"after": {"login_pane_id": str(result.get("loginPaneId") or "")}} if done else {})}
+                for item in items]
+
+    actor = {"kind": "pane", "pane_id": caller.pane_id, "pane_name": pane.name if pane else "",
+             "workspace": workspace}
+    detail = {"text_lines": [reason]}
+    decision = await change_gate.authorize(
+        actor, "account.sign_in", label, [{"id": profile_id, "label": label, "detail": detail}],
+        workspace, "", apply=apply,
     )
-    result = answer.get("result") if isinstance(answer.get("result"), dict) else {}
-    status = str(result.get("status") or "") if answer.get("ok") else ""
-    _log.info(
-        "cli_account_sign_in from pane %s: agent=%s profile=%s mode=%s -> %s",
-        caller.pane_id, agent, profile_id, mode, status or "window-unavailable",
-    )
-    if not answer.get("ok"):
-        return {
-            "ok": False,
-            "error": "the Navide window did not answer",
-            "error_code": "window-unavailable",
-        }
-    if status != "started":
-        return {
-            "ok": False,
-            "error": str(result.get("message") or "the window refused the sign-in"),
-            "error_code": status or "refused",
-        }
-    return {
-        "ok": True,
-        "status": "started",
-        "agent": agent,
-        "profile_id": profile_id,
-        "mode": mode,
-        "login_pane_id": str(result.get("loginPaneId") or ""),
-    }
+    if decision.decision == "refuse":
+        return decision.answer()
+    return {**decision.answer(), "agent": agent, "profile_id": profile_id, "mode": mode}
 
 
 # ── CLI account switch (plan mcp_614482 P3) ─────────────────────────────────
@@ -14181,3 +14199,6 @@ from . import change_tools as _change_tools  # noqa: E402,F401
 # Registered last (0.2.58, plan mcp-agent_fb0090 P3): changes the window
 # already offers, through the change gate.
 from . import ui_parity_tools as _ui_parity_tools  # noqa: E402,F401
+# Registered after those (0.2.57 T9): the account window's trust actions on
+# other machines, through the change gate.
+from . import device_tools as _device_tools  # noqa: E402,F401
