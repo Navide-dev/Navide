@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import io
 import json
 import logging
 import math
@@ -5514,8 +5515,7 @@ class ChannelManager:
         if not out.get("ok"):
             await self._reply(msg, change_gate_text.s("spent", lang))
             return
-        key = "decided_ok" if out.get("status") == "completed" else "decided_no"
-        await self._reply(msg, change_gate_text.s(key, lang))
+        await self._reply(msg, change_gate_text.result_text(out, lang))
 
     async def _diff_command(self, msg: InboundMessage, binding: Binding, pane_id: str) -> None:
         """/diff: the uncommitted changes (staged, then not) in the folder the pane runs in,
@@ -5827,6 +5827,41 @@ class ChannelManager:
                 seen.add(key)
                 out.append(b)
         return out
+
+    def main_bot_chat_ref(self) -> dict[str, Any] | None:
+        """Where a card about no one pane goes (a record another device synced
+        in): the main bot's first direct chat, as a change gate ``chat_ref``.
+        None: there is none, and the card is in the window only."""
+        for b in self._main_bot_chats():
+            return {"channel": b.platform, "account": b.account, "chat_id": b.chat_id,
+                    "thread_id": b.thread_id}
+        return None
+
+    def _chat_adapter(self, chat_ref: dict[str, Any]) -> Any:
+        return self._adapters.get((str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT)))
+
+    def takes_files(self, chat_ref: dict[str, Any]) -> bool:
+        """Whether the chat a change gate ``chat_ref`` names can be sent a file."""
+        return callable(getattr(self._chat_adapter(chat_ref), "send_file", None))
+
+    async def post_text_file(self, chat_ref: dict[str, Any], text: str, filename: str) -> bool:
+        """``text`` to the chat as a .txt file, redacted like every message and cut
+        to the platform's upload limit. False when it was not sent."""
+        adapter = self._chat_adapter(chat_ref)
+        if not callable(getattr(adapter, "send_file", None)):
+            return False
+        loc = Location(str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT),
+                       str(chat_ref.get("chat_id") or ""), str(chat_ref.get("thread_id") or ""))
+        data = redact.redact_text(self._for_chat(loc, text)).encode("utf-8")
+        limit = int(getattr(adapter, "upload_max_bytes", 0) or 0)
+        if limit and len(data) > limit:
+            data = data[:limit].decode("utf-8", "ignore").encode("utf-8")
+        try:
+            await adapter.send_file(loc, io.BytesIO(data), filename)
+        except Exception as exc:  # noqa: BLE001 — the card is in the chat either way
+            log.warning("channels: a card's .txt was not sent: %s", exc)
+            return False
+        return True
 
     def _workspace_chats(self, workspace: str) -> list[Binding]:
         """The direct chats bound to a pane of ``workspace``, once each."""

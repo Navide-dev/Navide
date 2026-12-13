@@ -82,6 +82,27 @@ KIND_DELETE = "delete"
 #: Scopes sync no longer offers (user decision 2026-10-09: memory). Their
 #: holds are not listed and never land; their code stays.
 RETIRED_SCOPES = frozenset({"memory"})
+#: Told of every hold that starts waiting (``"held"``) and every one that
+#: stops (``"approved"``, ``"rejected"``, ``"dropped"``): ``(event, scope,
+#: item_id)``, on whatever thread made the change (sync_approval_cards puts
+#: a confirmation card in front of the user for each).
+listeners: list[Callable[[str, str, str], None]] = []
+
+
+def _tell(event: str, scope: str, item_id: str) -> None:
+    for listener in list(listeners):
+        try:
+            listener(event, scope, item_id)
+        except Exception as err:  # noqa: BLE001 - a card is a notice; the hold stands either way
+            log.warning("a sync approval listener failed for %s/%s: %s", scope, item_id, err)
+
+
+def _changed_keys(local: Any, payload: Any) -> list[str]:
+    """The top-level fields *payload* changes from *local* (names only, never
+    values: an env value may be a secret)."""
+    if not isinstance(local, dict) or not isinstance(payload, dict):
+        return []
+    return sorted(str(k) for k in set(local) | set(payload) if local.get(k) != payload.get(k))
 #: The inventory status of a retired scope asked for by name.
 INVENTORY_RETIRED = "retired"
 
@@ -361,6 +382,10 @@ def hold(
                 "kind": kind,
                 "summary": _seal_summary(scope, item_id, summary),
                 "at": int(time.time()),
+                # The device it came from, and which fields it changes here:
+                # what its confirmation card names.
+                "device": sync_engine.SOURCE_DEVICE.get(),
+                "changed": _changed_keys(local, payload),
             }
             _write_index(index)
             _prune_held_files(scope, index)
@@ -368,6 +393,7 @@ def hold(
             log.warning("synced %s/%s could not be held for approval: %s", scope, item_id, err)
             return False
     log.info("synced %s/%s is waiting for approval (%s)", scope, item_id, kind)
+    _tell("held", scope, item_id)
     return True
 
 
@@ -499,10 +525,13 @@ def held_payload(scope: str, item_id: str) -> Any | None:
 def drop(scope: str, item_id: str) -> None:
     with _lock:
         index = _index()
-        if index.get(scope, {}).pop(item_id, None) is not None:
+        dropped = index.get(scope, {}).pop(item_id, None) is not None
+        if dropped:
             _write_index(index)
         _stash_path(scope, item_id).unlink(missing_ok=True)
         _prune_held_files(scope, index)
+    if dropped:
+        _tell("dropped", scope, item_id)
 
 
 def _prune_held_files(scope: str, index: dict[str, dict[str, dict[str, Any]]]) -> None:
@@ -604,6 +633,8 @@ def set_status(scope: str, item_id: str, status: str, *, token: str = "") -> Non
         else:
             record.pop("token", None)
         _write_index(index)
+    if status in (APPROVED, REJECTED):
+        _tell(status, scope, item_id)
 
 
 def _row(scope: str, item_id: str, record: dict[str, Any], *, brief: bool) -> dict[str, Any]:
