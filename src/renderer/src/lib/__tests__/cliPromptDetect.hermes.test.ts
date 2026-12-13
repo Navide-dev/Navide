@@ -33,3 +33,13 @@ describe('hermes — dangerous-command approval', () => {
     expect(reclaimBlockedBy(quietPane('hermes', answered), THRESHOLD, NOW)).not.toBe('not-idle')
   })
 })
+
+// A reply that talks about the panel is not the panel: without a cursor row
+// and the panel's title or hint line, nothing is waiting.
+describe('hermes — menu text in an ordinary reply', () => {
+  it('is not an approval', () => {
+    const reply = '☤ Hermes The approval panel offers 1. Allow once, 2. Allow for this session, '
+      + '3. Add to permanent allowlist and 4. Deny. ❯ 1. Allow once is the default. ❯'
+    expect(matchAwaitingInput('hermes', reply)).toBe(false)
+  })
+})

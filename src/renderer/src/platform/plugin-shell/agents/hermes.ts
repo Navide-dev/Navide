@@ -44,9 +44,13 @@ export const SPEC = {
   // (cli_tui_mixin.py) numbers its rows "❯ 1. Allow once" … "4. Deny", the
   // TUI box (ui-tui prompts.tsx) "▸ 1. Allow once" … "4. Deny"; a smart-deny
   // override offers "1. Allow once" and "2. Deny" only. Both close when
-  // answered, leaving "→ allowed once" or nothing.
+  // answered, leaving "→ allowed once" or nothing. A row under the cursor
+  // counts only with the panel's hint line after it ("↑/↓ to select, Enter to
+  // confirm", seen on a real v1.0.3 pane; the TUI's "↑/↓ select · Enter
+  // confirm") or its "Dangerous Command" title before it, so a reply quoting
+  // the rows is not a wait. English strings only: hermes localises them.
   awaitingInput: {
-    pattern: /\b1\. Allow once\b.{0,600}?\b\d\. Deny\b/,
+    pattern: /[❯▸] \d\. (?:Allow|Add to|Always|Deny|No, and)\b.{0,800}?↑\/↓ (?:to select, Enter to confirm|select · Enter confirm)|Dangerous Command.{0,800}?[❯▸] \d\. (?:Allow|Add to|Always|Deny|No, and)\b/,
   },
   hint: 'generalist',
   kind: 'agent',
