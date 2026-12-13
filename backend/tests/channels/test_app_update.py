@@ -286,6 +286,7 @@ async def test_a_minor_update_is_offered_once_with_a_download_button(env: Env, h
     await _push({**AVAILABLE, "availableVersion": "0.2.56", "severity": "patch"})
     offer = notice_text.text("zh-TW", "update_offer", version="0.3.0")
     assert _texts(env) == [offer]
+    assert "0.3.0" in offer and "現在可用的版本" in offer  # the button downloads what is out when pressed
     (label, data), = env.tg.buttons[offer]
     assert label == notice_text.text("zh-TW", "download_button")
     await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
