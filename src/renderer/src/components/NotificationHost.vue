@@ -171,24 +171,70 @@ watch(dialog, async (d) => {
   pointer-events: none;
 }
 .toast {
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
   pointer-events: auto;
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 240px;
-  max-width: 420px;
-  padding: 10px 14px;
+  align-items: center;
+  gap: 10px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  padding: 10px 12px 10px 14px;
   background: var(--bg-elevated);
   border: 1px solid var(--border-default);
-  border-left: 4px solid var(--text-secondary);
-  border-radius: var(--radius-md);
+  border-radius: 10px;
   color: var(--text-bright);
   font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
-  font-size: var(--font-sm);
-  line-height: 1.45;
+  font-size: 13px;
+  line-height: 1.5;
   box-shadow: var(--shadow-popover);
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease, max-height 0.2s ease, opacity 0.2s ease;
+}
+/* Type bar: a 3px strip inside the left edge. */
+.toast::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--text-secondary);
+}
+/* More than three: the older ones fold into thin edges above the newest
+   three, and the whole stack opens while the pointer is over it. */
+.toast-stack > .toast:nth-last-child(n + 4) {
+  max-height: 6px;
+  padding: 0;
+  margin: 0 10px -2px;
+  width: 340px;
+  border-radius: 6px 6px 0 0;
+  opacity: 0.9;
+  pointer-events: none;
+}
+.toast-stack > .toast:nth-last-child(n + 5) {
+  margin: 0 20px -2px;
+  width: 320px;
+}
+.toast-stack > .toast:nth-last-child(n + 4)::before,
+.toast-stack > .toast:nth-last-child(n + 4) > * {
+  display: none;
+}
+.toast-stack:hover > .toast:nth-last-child(n + 4) {
+  max-height: 240px;
+  padding: 10px 12px 10px 14px;
+  margin: 0;
+  width: 360px;
+  border-radius: 10px;
+  opacity: 1;
+  pointer-events: auto;
+}
+.toast-stack:hover > .toast:nth-last-child(n + 4)::before {
+  display: block;
+}
+.toast-stack:hover > .toast:nth-last-child(n + 4) > * {
+  display: revert;
 }
 .toast:hover {
   background: var(--bg-elevated);
@@ -196,26 +242,36 @@ watch(dialog, async (d) => {
   border-right-color: var(--border-strong);
   border-bottom-color: var(--border-strong);
 }
-.toast.success {
-  border-left-color: var(--success-fg);
+.toast.success::before {
+  background: var(--success-fg);
 }
-.toast.error {
-  border-left-color: var(--danger-fg);
+.toast.error::before {
+  background: var(--danger-fg);
 }
-.toast.info {
-  border-left-color: var(--accent-fg);
+.toast.info::before {
+  background: var(--accent-fg);
 }
 .toast-icon {
   flex-shrink: 0;
-  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
 }
 .toast.success .toast-icon {
+  background: var(--success-subtle);
   color: var(--success-fg);
 }
 .toast.error .toast-icon {
+  background: var(--danger-subtle);
   color: var(--danger-fg);
 }
 .toast.info .toast-icon {
+  background: var(--accent-subtle);
   color: var(--accent-fg);
 }
 /* The buttons sit side by side: beside the message on a plain toast, on
@@ -224,26 +280,37 @@ watch(dialog, async (d) => {
   flex: none;
   display: flex;
   gap: 6px;
-  margin-left: 8px;
+  margin-left: auto;
 }
 .toast.titled .toast-actions {
-  align-self: flex-end;
+  align-self: flex-start;
   margin-left: 0;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 .toast-action {
   flex: none;
-  padding: 2px 8px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text-bright);
   font: inherit;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+}
+/* The first button is the main action. */
+.toast-action:first-child {
+  background: var(--accent-emphasis);
+  border-color: var(--accent-emphasis);
+  color: var(--text-on-emphasis);
 }
 
 .toast-msg {
   flex: 1;
+  color: var(--text-primary);
   word-break: break-word;
   white-space: pre-wrap;
 }
@@ -253,17 +320,44 @@ watch(dialog, async (d) => {
    error. */
 .toast.titled {
   flex-direction: column;
+  align-items: stretch;
   gap: 2px;
+  padding-left: 42px;
 }
 .toast-band {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  color: var(--text-bright);
 }
 .toast-row {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+}
+.toast.titled .toast-msg {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+/* A plain titled toast: its icon sits on the title line. */
+.toast.titled .toast-icon {
+  position: absolute;
+  left: 14px;
+  top: 11px;
+}
+/* A variant's band already leads with its glyph: show it once. */
+.toast.titled:is(.external, .channel, .security, .workspace) {
+  padding-left: 14px;
+}
+.toast.titled:is(.external, .channel, .security, .workspace) .toast-row .toast-icon {
+  display: none;
+}
+.toast.external::before,
+.toast.channel::before,
+.toast.security::before {
+  display: none;
+}
+.toast.external .toast-icon {
+  background: transparent;
 }
 .toast.external,
 .toast.external:hover {
@@ -285,8 +379,9 @@ watch(dialog, async (d) => {
   overflow: hidden;
 }
 .toast.channel .toast-band {
-  margin: 0 -14px;
-  padding: 5px 14px;
+  margin: 0 -12px 0 -14px;
+  padding: 6px 14px;
+  font-size: 12px;
   background: var(--toast-channel-accent);
   color: var(--toast-channel-fg);
   font-weight: 700;
@@ -299,8 +394,15 @@ watch(dialog, async (d) => {
 }
 .toast.security,
 .toast.security:hover {
-  background: var(--toast-security-bg);
+  background: var(--bg-elevated);
   border: 2px solid var(--toast-security-border);
+}
+.toast.security .toast-icon {
+  background: var(--danger-subtle);
+}
+.toast.security .toast-action:first-child {
+  background: var(--danger-emphasis);
+  border-color: var(--danger-emphasis);
 }
 .toast.security .toast-icon {
   color: var(--toast-security-border);
@@ -312,7 +414,9 @@ watch(dialog, async (d) => {
 .toast.workspace,
 .toast.workspace:hover {
   background: var(--toast-workspace-bg);
-  border-left-color: var(--toast-workspace-accent);
+}
+.toast.workspace::before {
+  background: var(--toast-workspace-accent);
 }
 .toast.workspace .toast-icon,
 .toast.workspace .toast-band {
@@ -339,8 +443,8 @@ watch(dialog, async (d) => {
   position: fixed;
   inset: 0;
   background: var(--modal-backdrop);
-  backdrop-filter: blur(var(--modal-backdrop-blur));
-  -webkit-backdrop-filter: blur(var(--modal-backdrop-blur));
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -365,17 +469,18 @@ watch(dialog, async (d) => {
   overflow: hidden;
   animation: nv-dialog-in var(--motion-base) var(--ease-out);
 }
-.card::before {
+/* The top hairline marks a destructive confirm only. */
+.card.danger::before {
   content: '';
   flex: none;
   height: 3px;
-  background: var(--accent-fg);
+  background: var(--danger-fg);
 }
 header {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 18px 20px 6px;
+  padding: 20px 24px 4px;
 }
 /* The tone dot becomes the icon tile the other dialogs use. */
 .dot {
@@ -395,8 +500,8 @@ header {
   content: 'i';
 }
 .card.confirm .dot {
-  background: var(--attention-subtle);
-  color: var(--attention-fg);
+  background: var(--accent-subtle);
+  color: var(--accent-fg);
 }
 .card.confirm .dot::after {
   content: '?';
@@ -408,7 +513,7 @@ header strong {
 .body {
   flex: 1;
   overflow-y: auto;
-  padding: 4px 20px 18px 64px;
+  padding: 4px 24px 20px 68px;
 }
 .body pre {
   margin: 0;
@@ -454,9 +559,18 @@ footer {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 20px;
+  padding: 12px 24px 16px;
   border-top: 1px solid var(--border-muted);
-  background: var(--bg-subtle);
+  background: var(--bg-elevated);
+}
+footer button {
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  font-size: 13px;
+  font-weight: 500;
 }
 button {
   border: 1px solid var(--border-default);
