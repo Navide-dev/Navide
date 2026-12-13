@@ -5329,7 +5329,14 @@
             "plan_add_todo": "在既有计划里添加一项待办",
             "plan_set_block": "按 id 新增或替换一张图（图表、流程、时间轴…）",
             "plan_remove_block": "按 id 移除一张图",
-            "plan_check_blocks": "只校验图的数据，不写入"
+            "plan_check_blocks": "只校验图的数据，不写入",
+            "plan_delete": "删除一份计划；不是你要求的会先问你",
+            "plan_set_archived": "归档或取消归档一份计划；不是你要求的会先问你",
+            "plan_rename": "重命名一份计划；不是你要求的会先问你",
+            "plan_edit_note": "修改一条审查留言；不是你要求的会先问你",
+            "plan_delete_note": "删除一条审查留言（任何人留的都可以）；不是你要求的会先问你",
+            "plan_edit_todo": "修改一项待办的内容；不是你要求的会先问你",
+            "plan_delete_todo": "删除一项待办；不是你要求的会先问你"
           },
           "note1": "计划是 agent 用这些工具写出来的 HTML，你在 Navide 的“计划”视图里阅读与核准。agent 只有在阶段推进到“已核准”之后才会开始写程序。",
           "h2": "工作区、Pipeline 编排与设置",

@@ -5329,7 +5329,14 @@
             "plan_add_todo": "Añadir una tarea a un plan existente",
             "plan_set_block": "Añadir o reemplazar una figura (gráfico, flujo, cronología…) por id",
             "plan_remove_block": "Quitar una figura por id",
-            "plan_check_blocks": "Validar los datos de las figuras sin escribir"
+            "plan_check_blocks": "Validar los datos de las figuras sin escribir",
+            "plan_delete": "Eliminar un plan; te pregunta antes si no lo pediste tú",
+            "plan_set_archived": "Archivar o desarchivar un plan; te pregunta antes si no lo pediste tú",
+            "plan_rename": "Cambiar el nombre de un plan; te pregunta antes si no lo pediste tú",
+            "plan_edit_note": "Editar una nota de revisión; te pregunta antes si no lo pediste tú",
+            "plan_delete_note": "Eliminar una nota de revisión (de cualquier autor); te pregunta antes si no lo pediste tú",
+            "plan_edit_todo": "Editar el texto de una tarea; te pregunta antes si no lo pediste tú",
+            "plan_delete_todo": "Eliminar una tarea; te pregunta antes si no lo pediste tú"
           },
           "note1": "Los planes son HTML que el agent escribe con estas herramientas; tú los lees y apruebas en la vista Plans de Navide. El agent solo empieza a escribir código cuando la fase ha avanzado a «Aprobado».",
           "h2": "Área de trabajo, orquestación de pipelines y ajustes",
