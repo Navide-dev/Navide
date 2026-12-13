@@ -216,6 +216,10 @@ async def test_a_switch_that_starts_new_conversations_is_asked_in_the_chats(wire
         async def cancel(self, tx_id: str, reason: str = "user-cancelled") -> None:
             answered.append(("cancel", tx_id))
 
+        async def cancel_confirmation(self, tx_id: str) -> None:
+            # Only while still asked: a reject after another side said yes is refused.
+            answered.append(("cancel_confirmation", tx_id))
+
     monkeypatch.setattr(app, "quota_failover", Engine(), raising=False)
     settled: list[tuple[str, str]] = []
 
@@ -230,7 +234,7 @@ async def test_a_switch_that_starts_new_conversations_is_asked_in_the_chats(wire
     assert (kw["agent_key"], kw["pane_ids"], kw["to_label"]) == ("codex", ["pane-1"], "Work")
     await kw["confirm"]()
     await kw["cancel"]()
-    assert answered == [("confirm", "tx1"), ("cancel", "tx1")]
+    assert answered == [("confirm", "tx1"), ("cancel_confirmation", "tx1")]
     # Answered in the window: the chat cards stop asking.
     await failover_notice.on_confirmation(_event(agentKey="codex", state="preparing", automatic=False))
     assert settled == [("req-1", "completed"), ("req-2", "completed")]

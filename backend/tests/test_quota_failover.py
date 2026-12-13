@@ -2934,3 +2934,58 @@ async def test_a_switch_waiting_for_its_new_conversation_tells_the_confirmation_
         assert len(seen) == 2
     finally:
         remove()
+
+
+@pytest.mark.asyncio
+async def test_a_late_no_to_the_new_conversation_question_does_not_undo_a_confirmed_switch(
+        h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = qf.capability
+
+    def lossy(agent_key: str) -> dict[str, Any]:
+        cap = real(agent_key)
+        if agent_key == "codex":
+            cap["resume"] = "lossy"
+        return cap
+
+    monkeypatch.setattr(qf, "capability", lossy)
+    h.vault.slot_secrets[("codex", "__default__")] = "secret"
+    b = h.profile("codex", "B")
+    s = h.session()
+    h.pane(s, "t1", "codex", "pane-1", pin="__default__", auth_scope="codex")
+    tx = await h.service.begin_switch({
+        "agent_key": "codex", "to_slot_id": b, "expected_current_slot_id": "__default__",
+        "expected_epoch": 0, "idempotency_key": "m", "automatic": False,
+    })
+    # One side said yes (a chat card); the window's late "Cancel" arrives after.
+    await h.service.confirm(tx.id)
+    got = await _call(s, "quota_failover.cancel_confirmation", {"transaction_id": tx.id})
+    assert not got["ok"] and got["error"]["code"] == "BAD_STATE"
+    with pytest.raises(qf.FailoverRefused) as err:
+        await h.service.cancel_confirmation(tx.id)
+    assert err.value.code == "BAD_STATE"
+    assert tx.state == "preparing" and tx.confirmation == "confirmed"
+
+
+@pytest.mark.asyncio
+async def test_no_to_the_new_conversation_question_cancels_while_it_is_still_asked(
+        h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = qf.capability
+
+    def lossy(agent_key: str) -> dict[str, Any]:
+        cap = real(agent_key)
+        if agent_key == "codex":
+            cap["resume"] = "lossy"
+        return cap
+
+    monkeypatch.setattr(qf, "capability", lossy)
+    h.vault.slot_secrets[("codex", "__default__")] = "secret"
+    b = h.profile("codex", "B")
+    s = h.session()
+    h.pane(s, "t1", "codex", "pane-1", pin="__default__", auth_scope="codex")
+    tx = await h.service.begin_switch({
+        "agent_key": "codex", "to_slot_id": b, "expected_current_slot_id": "__default__",
+        "expected_epoch": 0, "idempotency_key": "m", "automatic": False,
+    })
+    got = await _call(s, "quota_failover.cancel_confirmation", {"transaction_id": tx.id})
+    assert got["ok"] and got["payload"]["transaction"]["state"] == "cancelled"
+    assert h.vault.switch_calls == []

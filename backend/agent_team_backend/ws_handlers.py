@@ -4473,6 +4473,18 @@ async def quota_failover_cancel(session: "Session", msg_id: str, msg_type: str, 
     )
 
 
+@handler("quota_failover.cancel_confirmation")
+async def quota_failover_cancel_confirmation(session: "Session", msg_id: str, msg_type: str,
+                                             payload: dict) -> None:
+    from . import app
+
+    tx_id = str(payload.get("transaction_id") or "")
+    await _failover_call(
+        session, msg_id, msg_type, lambda: app.quota_failover.cancel_confirmation(tx_id),
+        shape=lambda tx: {"transaction": tx.to_dict()},
+    )
+
+
 # ── Agent session / orphans (agent.*) ───────────────────────────────────────
 @handler("agent.session_exists")
 async def agent_session_exists(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:

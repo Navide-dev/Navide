@@ -2605,6 +2605,17 @@ class QuotaFailoverService:
         await self._broadcast_changed()
         return tx
 
+    async def cancel_confirmation(self, transaction_id: str) -> Transaction:
+        """A "no" to the new-conversation question. It cancels only while the question is
+        still open: once another side (the window's dialog or a chat card) said yes, a late
+        no is refused instead of undoing a switch already under way."""
+        tx = self.transactions.get(transaction_id)
+        if tx is None:
+            raise FailoverRefused("NOT_FOUND", "unknown transaction")
+        if tx.state != "awaiting-confirmation":
+            raise FailoverRefused("BAD_STATE", f"transaction is {tx.state}, not awaiting confirmation")
+        return await self.cancel(transaction_id)
+
     def _withdraw(self, tx: Transaction, reason: str, now: float) -> None:
         """Cancel an un-committed transaction AND settle its incident: an
         incident left in waiting-safe / switching with no open transaction

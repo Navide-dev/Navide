@@ -158,7 +158,7 @@ async def on_confirmation(event: dict[str, Any]) -> None:
         await app.quota_failover.confirm(tx_id)
 
     async def cancel() -> None:
-        await app.quota_failover.cancel(tx_id)
+        await app.quota_failover.cancel_confirmation(tx_id)
 
     ids = await manager.ask_new_conversation(agent_key=agent_key, pane_ids=list(event.get("paneIds") or []),
                                              to_label=to_label, confirm=confirm, cancel=cancel)

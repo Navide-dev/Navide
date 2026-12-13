@@ -916,7 +916,8 @@ async function actOn(action: QuotaAnnouncementAction): Promise<void> {
     const ok = await h.confirmNewConversation(transaction)
     if (askingNewConversation !== transaction.id) return
     askingNewConversation = null
-    const verb = ok ? 'quota_failover.confirm' : 'quota_failover.cancel'
+    // A no cancels only while still asked: a chat that already said yes keeps the switch.
+    const verb = ok ? 'quota_failover.confirm' : 'quota_failover.cancel_confirmation'
     const answer = await send<{ transaction: FailoverTransaction }>(verb, { transaction_id: transaction.id })
     if (answer.ok) {
       knownTransactions.set(answer.payload.transaction.id, answer.payload.transaction)
