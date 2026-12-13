@@ -97,7 +97,7 @@ const MENU_HEADING_LINES = 3
 // Keep in sync with _MULTI_SELECT_RE and _FREE_TEXT_RE in backend/agent_team_backend/channels/relay.py.
 const CHECKBOX = /^\s*(?:\[[^\]]?\]|[☐☑☒□■◻◼✓✔✗])/
 const CHECKED = /^\s*(?:\[[^\s\]]\]|[☑☒■◼✓✔✗])/
-const FREE_TEXT = /^\s*(?:type something|type here|something else|other\b|自行輸入|自由輸入|其他)/i
+const FREE_TEXT = /^\s*(?:type something|type here|something else|other\b|write-in\b|自行輸入|自由輸入|其他)/i
 // Keep in sync with _PERMANENT_ALLOW_RE in backend/agent_team_backend/channels/relay.py.
 const PERMANENT_ALLOW = new RegExp(
   [
@@ -510,6 +510,20 @@ function freeTextKeys(screen: string, option: number, text: string): AnswerKeys 
   return steps([...moves(cursor, option - 1), typed, '\r'])
 }
 
+/** agy's "Write-in..." row: move to it, Enter opens its text box, type the
+ *  text, Enter submits it. */
+function writeInKeys(screen: string, option: number, text: string): AnswerKeys {
+  const { options, cursor } = parseMenu(screen)
+  if (!Number.isInteger(option) || option < 1 || option > options.length) {
+    return { ok: false, error: `option ${option} is not on the menu (1–${options.length})` }
+  }
+  if (!WRITE_IN.test(options[option - 1])) return { ok: false, error: `option ${option} takes no text` }
+  const typed = typedText(text)
+  if (!typed) return { ok: false, error: 'the text is empty' }
+  if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
+  return steps([...moves(cursor, option - 1), '\r', typed, '\r'])
+}
+
 /** claude's multi-select menu: toggle the boxes that differ, type the "Other"
  *  text if any, then Down past the last row to Submit / Next and Enter. */
 function multiSelectKeys(screen: string, picked: number[], text: string | undefined): AnswerKeys {
@@ -690,6 +704,9 @@ export function resolveAnswerKeys(input: {
     return { ok: true, keys: answer.choice === 'allow' ? '\r' : ESC }
   }
   if (CURSOR_MENU_VENDORS.has(agentKey)) {
+    if (agentKey === 'antigravity' && answer.kind === 'question' && answer.text !== undefined) {
+      return writeInKeys(input.screen, answer.option, answer.text)
+    }
     if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
       return { ok: false, error: `unsupported for ${agentKey}` }
     }
@@ -748,7 +765,7 @@ function cursorMenuKeys(screen: string, answer: PaneAnswer & { kind: 'permission
   if (!Number.isInteger(option) || option < 1 || option > options.length) {
     return { ok: false, error: `option ${option} is not on the menu (1–${options.length})` }
   }
-  if (WRITE_IN.test(options[option - 1])) return { ok: false, error: `option ${option} takes text; answer it at the computer` }
+  if (WRITE_IN.test(options[option - 1])) return { ok: false, error: `option ${option} takes text: answer it with the text` }
   if (isPermanentAllow(options[option - 1])) return { ok: false, error: `option ${option} allows permanently` }
   if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
   return steps([...moves(cursor, option - 1), '\r'])

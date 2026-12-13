@@ -6680,15 +6680,18 @@ class ChannelManager:
     def _relay_expired(self, request: relay.RelayRequest) -> None:
         """A request the TTL removed: its chat prompt says so and drops its buttons."""
         if request.message_id:
-            self._spawn(self._settle_prompt(request, "relay_expired"))
+            note, fields = relay.expired_note(request)
+            self._spawn(self._settle_prompt(request, note, fields=fields))
 
-    async def _settle_prompt(self, request: relay.RelayRequest, note: str, answer: dict[str, Any] | None = None) -> None:
-        """Append notices key ``note`` (with ``answer`` described after it) to the prompt."""
+    async def _settle_prompt(self, request: relay.RelayRequest, note: str, answer: dict[str, Any] | None = None,
+                             fields: dict[str, Any] | None = None) -> None:
+        """Append notices key ``note`` (filled with ``fields``, ``answer`` described
+        after it) to the prompt."""
         adapter = self._adapters.get((request.loc.platform, request.loc.account))
         if not request.message_id or adapter is None or not adapter.capabilities.edit:
             return
         lang = await self._lang()
-        note = notices.text(lang, note) + (relay.describe_answer(answer, lang) if answer is not None else "")
+        note = notices.text(lang, note, **(fields or {})) + (relay.describe_answer(answer, lang) if answer is not None else "")
         for message_id, message_text in [(request.message_id, request.message_text), *request.held]:
             text = f"{message_text}\n\n{note}" if message_text else note
             try:

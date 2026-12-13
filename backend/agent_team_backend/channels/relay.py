@@ -121,6 +121,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "信任這個資料夾（之後不再問）",
         "scope_always": "永遠允許",
         "scope_always_row": "永遠允許：{option}",
+        "question_step": "第 {n}／{m} 題",
     },
     "en-US": {
         "allow": "Allow", "deny": "Deny", "option": "Option {n}", "sep": ", ",
@@ -153,6 +154,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Trust this folder (won't ask again)",
         "scope_always": "Always allow",
         "scope_always_row": "Always allow: {option}",
+        "question_step": "Question {n} of {m}",
     },
     "ja-JP": {
         "allow": "許可", "deny": "拒否", "option": "選択肢 {n}", "sep": "、",
@@ -185,6 +187,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "このフォルダーを信頼（以後確認しない）",
         "scope_always": "常に許可",
         "scope_always_row": "常に許可：{option}",
+        "question_step": "{m} 問中 {n} 問目",
     },
     "zh-CN": {
         "allow": "允许", "deny": "拒绝", "option": "选项 {n}", "sep": "、",
@@ -217,6 +220,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "信任这个文件夹（之后不再询问）",
         "scope_always": "始终允许",
         "scope_always_row": "始终允许：{option}",
+        "question_step": "第 {n}／{m} 题",
     },
     "ko-KR": {
         "allow": "허용", "deny": "거부", "option": "옵션 {n}", "sep": ", ",
@@ -249,6 +253,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "이 폴더 신뢰(다시 묻지 않음)",
         "scope_always": "항상 허용",
         "scope_always_row": "항상 허용: {option}",
+        "question_step": "{m}문항 중 {n}번째",
     },
     "es-ES": {
         "allow": "Permitir", "deny": "Rechazar", "option": "Opción {n}", "sep": ", ",
@@ -281,6 +286,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Confiar en esta carpeta (no volverá a preguntar)",
         "scope_always": "Permitir siempre",
         "scope_always_row": "Permitir siempre: {option}",
+        "question_step": "Pregunta {n} de {m}",
     },
     "fr-FR": {
         "allow": "Autoriser", "deny": "Refuser", "option": "Option {n}", "sep": ", ",
@@ -313,6 +319,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Faire confiance à ce dossier (sans redemander)",
         "scope_always": "Toujours autoriser",
         "scope_always_row": "Toujours autoriser : {option}",
+        "question_step": "Question {n} sur {m}",
     },
     "de-DE": {
         "allow": "Erlauben", "deny": "Ablehnen", "option": "Option {n}", "sep": ", ",
@@ -345,6 +352,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Diesem Ordner vertrauen (nicht mehr fragen)",
         "scope_always": "Immer erlauben",
         "scope_always_row": "Immer erlauben: {option}",
+        "question_step": "Frage {n} von {m}",
     },
     "pt-BR": {
         "allow": "Permitir", "deny": "Recusar", "option": "Opção {n}", "sep": ", ",
@@ -377,6 +385,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Confiar nesta pasta (não pergunta de novo)",
         "scope_always": "Sempre permitir",
         "scope_always_row": "Sempre permitir: {option}",
+        "question_step": "Pergunta {n} de {m}",
     },
     "ru-RU": {
         "allow": "Разрешить", "deny": "Отклонить", "option": "Вариант {n}", "sep": ", ",
@@ -409,6 +418,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Доверять этой папке (больше не спрашивать)",
         "scope_always": "Всегда разрешать",
         "scope_always_row": "Всегда разрешать: {option}",
+        "question_step": "Вопрос {n} из {m}",
     },
     "vi-VN": {
         "allow": "Cho phép", "deny": "Từ chối", "option": "Lựa chọn {n}", "sep": ", ",
@@ -441,6 +451,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Tin cậy thư mục này (không hỏi lại)",
         "scope_always": "Luôn cho phép",
         "scope_always_row": "Luôn cho phép: {option}",
+        "question_step": "Câu {n}/{m}",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"
@@ -835,8 +846,33 @@ def screen_lines(pasted: str) -> list[str]:
     return out
 
 
+# agy's ask_question numbers its questions ("Question 1/2: …") and shows one at a time.
+_QUESTION_STEP_RE = re.compile(r"\bQuestion (\d+)/(\d+):")
+
+
+def question_step(prompt: str) -> tuple[int, int] | None:
+    """Where ``prompt`` is in a questionnaire of several questions: (n, m), the
+    last "Question n/m:" on it; None for a single question or none."""
+    found = _QUESTION_STEP_RE.findall(prompt or "")
+    if not found:
+        return None
+    n, m = (int(x) for x in found[-1])
+    return (n, m) if m > 1 and 1 <= n <= m else None
+
+
+def expired_note(request: RelayRequest) -> tuple[str, dict[str, Any]]:
+    """The notices key (and its fields) an expired prompt is settled with. agy
+    hands a questionnaire to the agent only after its last question, so one that
+    expired part way was not sent: it says where it stopped."""
+    step = question_step(request.prompt)
+    return ("relay_questionnaire_stopped", {"n": step[0]}) if step else ("relay_expired", {})
+
+
 def prompt_text(request: RelayRequest, prompt: str, lang: str = DEFAULT_LANGUAGE) -> str:
     lines = [*risk_lines(request, lang), text(lang, "prompt_head", kind=request.kind)]
+    step = question_step(request.prompt)
+    if step:
+        lines.append(text(lang, "question_step", n=step[0], m=step[1]))
     if prompt.strip():
         lines.extend(screen_lines(prompt))
     if request.kind == "question":
