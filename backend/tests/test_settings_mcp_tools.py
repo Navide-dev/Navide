@@ -146,6 +146,9 @@ async def test_a_change_needs_a_pane_and_a_reason(env: Env) -> None:
 async def test_b_tier_change_is_a_draft_until_a_main_window_confirms(env: Env) -> None:
     out = await tools.settings_set(RECLAIM, False, "the user wants panes kept", None)
     assert out["status"] == "needs-user" and out["approval_id"]
+    # No chat card: the agent is told the card is in Navide, not where to send the user.
+    assert "main window" not in out["note"] and "Navide" in out["note"], out["note"]
+    assert out["note"].startswith(changes.CARD_IN_NAVIDE_NOTE)
     assert RECLAIM not in env.ui.get()
     assert _types(env.events) == [changes.REQUEST_EVENT]
     status = await tools.settings_request_status(out["approval_id"], None)
@@ -424,6 +427,8 @@ async def test_a_chat_card_is_confirmed_without_a_main_window(env: Env, gate_hoo
     move_pane("p-41", "lead", tmp_path / "elsewhere")
     out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
     assert set(out) == NEEDS_USER_KEYS and out["status"] == "needs-user", out
+    assert "main window" not in out["note"] and "Telegram" in out["note"], out["note"]
+    assert out["note"].startswith(changes.CARD_IN_CHAT_NOTE)
     assert RECLAIM not in env.ui.get()
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["items"][0]["id"] == RECLAIM

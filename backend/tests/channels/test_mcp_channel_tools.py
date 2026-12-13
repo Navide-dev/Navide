@@ -517,6 +517,9 @@ async def test_a_chat_card_is_confirmed_without_a_main_window(acting, gate_hooks
     out = await channel_tools.channels_bind("telegram", "7", None, pane_id="p-50", reason="ops",
                                             user_instruction=receipt("p-41"))
     assert set(out) == PENDING_KEYS and out["status"] == "pending", out
+    # The agent is told where the card went, never sent to a main window.
+    assert "main window" not in out["note"] and "Telegram" in out["note"], out["note"]
+    assert out["note"] == channel_tools._REQUEST_NOTE_CHAT
     assert env.store.bindings() == []
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["kind"] == "channel.bind"
@@ -549,6 +552,9 @@ async def test_a_bind_that_lets_someone_in_stays_the_main_windows_whatever_the_i
                                             user_instruction=receipt("p-41"))
     assert set(out) == PENDING_KEYS and out["status"] == "pending", out
     assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+    # No chat card: the agent is told the card is in Navide.
+    assert "main window" not in out["note"] and "Navide" in out["note"], out["note"]
+    assert out["note"] == channel_tools._REQUEST_NOTE
     assert agent_requests.registry.get(out["id"])["status"] == "pending"
 
 

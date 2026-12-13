@@ -254,7 +254,7 @@ server = NavideMCP(
         "read the bots, chats, bindings and pairing requests and make the "
         "changes within your reach; what only the user can grant — letting a "
         "person in, adding or removing a bot, a bind outside your reach — they "
-        "file as a request the user decides in the main window "
+        "file as a request the user decides on a confirmation card "
         "(channels_request_status follows it). A bot's credential never goes "
         "through a tool: if the user pastes one to you, ask them to paste it "
         "into the form channels_bot_add_open or channels_bot_add_fill opens."

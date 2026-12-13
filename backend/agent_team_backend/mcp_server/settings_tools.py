@@ -70,7 +70,7 @@ async def settings_list(ctx: Context, category: str = "", tier: str = "", query:
 
     Tier a settings only affect the user's own experience: settings_set
     changes them at once. Tier b ones (other panes, cost, security) need the
-    user's confirmation in the Navide main window. Tier c ones (trust,
+    user's confirmation on a confirmation card. Tier c ones (trust,
     pairing, keys, the permission bypass) are the user's alone: no value is
     shown and no tool changes them. A setting with `safer` is tiered by
     direction: a change toward the safer end (a lower cap, Guard on) is
@@ -129,8 +129,8 @@ async def settings_set(key: str, value: int | bool | str | None, reason: str, ct
       window shows the change with an undo button. Returns {ok, status:
       "applied", previous, value, change_id}; settings_reset with change_id
       undoes it.
-    - Tier b: nothing changes yet. The main window shows the draft and the
-      user confirms or turns it down. Returns {ok, status: "needs-user",
+    - Tier b: nothing changes yet. The user gets a confirmation card and
+      confirms or turns it down. Returns {ok, status: "needs-user",
       approval_id, expires_at}; follow it with settings_request_status.
     - Tier c: {ok: false, error_code: "settings_human_only", settings_path};
       open that page for the user with ui_invoke ui.settings.open.
