@@ -12544,6 +12544,26 @@ def _plugin_gate_detail(card: Any, path: str = "") -> dict[str, Any] | None:
     return {"capabilities": clauses, "risk": risk.get("level"), **({"path": path} if path else {})}
 
 
+#: Installed sources that came from a local file (the Host's ``source``).
+_LOCAL_SOURCES = frozenset({"local-unsigned", "local-signed"})
+
+
+def _replaced(installed: dict[str, Any] | None, *, local_only: bool) -> dict[str, Any]:
+    """``{"replaces": ...}`` for a card when the change puts a package from
+    another source in place of the installed one, as the window then does
+    without asking (replacesAnother in usePluginInstallFlow.ts): a
+    Marketplace version over a local file (``local_only``), or a local file
+    over any install. Empty otherwise."""
+    if installed is None:
+        return {}
+    local = installed.get("source") in _LOCAL_SOURCES
+    if local_only and not local:
+        return {}
+    name = installed.get("name") if isinstance(installed.get("name"), str) else ""
+    return {"replaces": {"name": name or str(installed.get("id") or ""), "version": installed.get("version"),
+                         "source": "local" if local else "marketplace"}}
+
+
 def _clause_key(clause: Any) -> str:
     return json.dumps(clause, sort_keys=True, ensure_ascii=False)
 
@@ -12613,7 +12633,8 @@ async def _plugin_gate(
             fresh = {**(card if isinstance(card, dict) else {}), "manifest": verified}
             again = {**(_plugin_gate_detail(fresh) or {}), "widened": True, "added": added,
                      **({"path": detail["path"]} if detail and detail.get("path") else {}),
-                     **({"signature": detail["signature"]} if detail and detail.get("signature") else {})}
+                     **({"signature": detail["signature"]} if detail and detail.get("signature") else {}),
+                     **({"replaces": detail["replaces"]} if detail and detail.get("replaces") else {})}
             routed, _ = await _plugin_gate(
                 caller, kind, plugin_id, label, "", lambda: refile(fresh), again, delete_data, qualifier,
                 card=fresh, refile=refile, chat_ref=ref,
@@ -12772,6 +12793,8 @@ async def _file_plugin_request(
     if label:
         target["displayName"] = _label_name(label, target["version"])
     detail = _plugin_gate_detail(card) if kind != "plugin-remove" else None
+    if kind == "plugin-update" and detail is not None:
+        detail = {**detail, **_replaced(installed, local_only=True)}
     if kind == "plugin-rollback" and user_instruction and detail is not None:
         detail = {**detail, **await _rollback_changes(caller, plugin_id, from_version, card),
                   **({"delisted": True} if delisted else {})}

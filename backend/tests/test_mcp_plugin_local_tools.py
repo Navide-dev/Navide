@@ -375,3 +375,50 @@ def test_the_detail_of_a_file_without_a_disclosure_still_names_its_path() -> Non
     assert mcp._plugin_gate_detail(None, "/work/x.vsix") == {"capabilities": [], "unlisted": True,
                                                               "path": "/work/x.vsix"}
     assert mcp._plugin_gate_detail(None) == {"capabilities": [], "unlisted": True}
+
+
+# ── the card says when the file replaces an installed plugin ────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("source", "zh", "en"), [
+    ("marketplace", "會取代目前安裝的 Todo（來源：市集）", "Replaces the installed Todo (from the Navide Marketplace)"),
+    ("local-unsigned", "會取代目前安裝的 Todo（來源：本機檔案）", "Replaces the installed Todo (from a local file)"),
+    ("local-signed", "會取代目前安裝的 Todo（來源：本機檔案）", "Replaces the installed Todo (from a local file)"),
+])
+async def test_a_file_card_says_which_installed_plugin_it_replaces(
+    caller, host, broadcasts, audit, gate_hooks, monkeypatch, tmp_path, source, zh, en,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.installed = [{"id": "acme.todo", "version": "0.9.0", "enabled": True, "quarantined": False,
+                       "hasBackend": False, "agentTools": [], "source": source, "name": "Todo"}]
+    host.reports["localStage"] = _report(stagingId=STAGING)
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await tools.plugins_install_file_fill(None, "/work/todo-scout.vsix", user_instruction=rid)
+    assert out["status"] == "pending", out
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    for lang, line in (("zh-TW", zh), ("en", en)):
+        chat = [x.strip() for x in change_gate_text.card_text(card, lang).split("\n")]
+        window = [x for item in change_gate_text.window_card(card, lang)["items"] for x in item["lines"]]
+        assert line in chat and line in window
+
+
+@pytest.mark.asyncio
+async def test_a_file_card_for_a_plugin_not_installed_replaces_nothing(
+    caller, host, broadcasts, audit, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.reports["localStage"] = _report(stagingId=STAGING)
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    await tools.plugins_install_file_fill(None, "/work/todo-scout.vsix", user_instruction=rid)
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    assert "replaces" not in card["items"][0]["detail"]
+    assert "取代" not in change_gate_text.card_text(card, "zh-TW")

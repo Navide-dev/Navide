@@ -1379,3 +1379,56 @@ async def test_a_rollback_whose_permissions_cannot_be_compared_says_so_and_still
     await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     [record] = skills_approvals.registry.plugin_requests()
     assert record["kind"] == "plugin-rollback" and record["status"] == "applying" and record["auto"] is True
+
+
+# ── a card says when it replaces an install from another source ─────────────
+
+
+def _both_cards(card: dict[str, Any], lang: str) -> tuple[list[str], list[str]]:
+    """(the chat card's lines, unindented; the window card's item lines)."""
+    from agent_team_backend import change_gate_text
+
+    window = change_gate_text.window_card(card, lang)
+    return ([line.strip() for line in change_gate_text.card_text(card, lang).split("\n")],
+            [line for item in window["items"] for line in item["lines"]])
+
+
+@pytest.mark.parametrize("source", ["local-unsigned", "local-signed"])
+async def test_an_update_card_says_it_replaces_a_local_file_install(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path, source,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True, "name": "DevMap",
+                       "source": source}]
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.marketplace_request_update(None, "nerdtechnic", "devmap", "0.3.0", "why", user_instruction=rid)
+    assert out["status"] == "pending", out
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    for lang, line in (("zh-TW", "會取代目前安裝的 DevMap（來源：本機檔案）"),
+                       ("en", "Replaces the installed DevMap (from a local file)")):
+        chat, window = _both_cards(card, lang)
+        assert line in chat and line in window
+
+
+@pytest.mark.parametrize("source", ["marketplace", None])
+async def test_an_update_of_a_marketplace_install_says_nothing_of_replacing(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path, source,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True, "name": "DevMap",
+                       **({"source": source} if source else {})}]
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    await mcp.marketplace_request_update(None, "nerdtechnic", "devmap", "0.3.0", "why", user_instruction=rid)
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    assert "replaces" not in card["items"][0]["detail"]
+    for lang in ("zh-TW", "en"):
+        chat, window = _both_cards(card, lang)
+        assert not any("取代" in line or "Replaces" in line for line in chat + window)

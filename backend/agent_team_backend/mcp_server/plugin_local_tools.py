@@ -316,7 +316,8 @@ async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "", u
         target["displayName"] = core._label_name(label, version)  # noqa: SLF001
     routed, executed = await core._plugin_gate(  # noqa: SLF001
         caller, "plugin-install-file", plugin_id, label, user_instruction, file_record,
-        {**(core._plugin_gate_detail(card, target["path"]) or {}), "signature": shown["signature"]},  # noqa: SLF001
+        {**(core._plugin_gate_detail(card, target["path"]) or {}), "signature": shown["signature"],  # noqa: SLF001
+         **core._replaced(installed, local_only=False)},  # noqa: SLF001
         qualifier=qualifier, card=card, refile=file_with,
     )
     if executed is not None:

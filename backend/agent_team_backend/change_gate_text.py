@@ -1761,6 +1761,10 @@ _FOLDER = {"zh-TW": "資料夾：{path}", "en": "Folder: {path}"}
 _UNSIGNED = {"zh-TW": "沒有簽章，無法確認是誰發布的", "en": "Not signed: who published it can't be confirmed"}
 #: A version the Marketplace lists no permissions for.
 _UNLISTED = {"zh-TW": "拿不到這一版的權限清單", "en": "This version's permissions couldn't be listed"}
+#: The installed plugin of the same id the change puts another package in place of.
+_REPLACES = {"zh-TW": "會取代目前安裝的 {name}（來源：{source}）", "en": "Replaces the installed {name} (from {source})"}
+_REPLACED_SOURCE = {"zh-TW": {"local": "本機檔案", "marketplace": "市集"},
+                    "en": {"local": "a local file", "marketplace": "the Navide Marketplace"}}
 #: What heads the card, above everything else: going ahead still goes ahead.
 _WARNINGS = {
     "widened": {"zh-TW": "\u26a0\ufe0f 實際的權限比剛才多，這是完整清單",
@@ -1822,6 +1826,10 @@ def capability_lines(detail: dict[str, Any], lang: str = "", kind: str = "") -> 
         lines.append(_FOLDER[code].format(path=clean(detail["folder"], None)))
     if detail.get("path"):
         lines.append(_LOCAL_PATH[code].format(path=clean(detail["path"], None)))
+    replaces = detail.get("replaces") if isinstance(detail.get("replaces"), dict) else {}
+    if replaces.get("source") in _REPLACED_SOURCE[code]:
+        lines.append(_REPLACES[code].format(name=clean(replaces.get("name") or ""),
+                                            source=_REPLACED_SOURCE[code][replaces["source"]]))
     if detail.get("signature") in ("none", "unverifiable"):
         lines.append(_UNSIGNED[code])
     if rollback and detail.get("delisted"):
