@@ -94,8 +94,10 @@ export type PaneAnswer =
 
 /** What a step needs on screen before it goes in: `boldRow`, the boxed menu
  *  row drawn bold (droid's cursor), besides the same menu; or `screen`, the
- *  screen a row opened (matched with whitespace collapsed), in its place. */
-export type StepCheck = { boldRow: number } | { screen: RegExp }
+ *  screen a row opened, in its place: matched (whitespace collapsed) on the
+ *  last SCREEN_CHECK_LINES lines, with the menu it came from (`gone`) no
+ *  longer there. */
+export type StepCheck = { boldRow: number } | { screen: RegExp; gone: RegExp }
 
 export type AnswerKeys =
   /** `selected`: for opencode/kilo's choice row, the highlighted choice
@@ -490,9 +492,19 @@ function arrowMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): An
 // 0.39.0's "Reject with feedback" opens a feedback line (Enter rejects);
 // mcode 0.4.12's "Deny and guide MCode" opens "× Deny action" (Enter denies).
 // Enter goes in only once that screen is up.
-const FOLLOW_UP_ROWS: { vendor: string; row: RegExp; screen: RegExp }[] = [
-  { vendor: 'kimi', row: /^Reject with feedback$/, screen: /▶ \d\. Reject with feedback\b.{0,400}?Type feedback · ↵ submit/ },
-  { vendor: 'mcode', row: /^Deny and guide MCode$/, screen: /× Deny action\b.{0,1200}?Enter deny · Esc go back/ },
+const FOLLOW_UP_ROWS: { vendor: string; row: RegExp; screen: RegExp; gone: RegExp }[] = [
+  {
+    vendor: 'kimi',
+    row: /^Reject with feedback$/,
+    screen: /▶ \d\. Reject with feedback\b.{0,400}?Type feedback · ↵ submit/,
+    gone: /↑\/↓ select · [\d/]+ choose · ↵ confirm/,
+  },
+  {
+    vendor: 'mcode',
+    row: /^Deny and guide MCode$/,
+    screen: /╭─ × Deny action\b.{0,1200}?Enter deny · Esc go back/,
+    gone: /◆ Approval required|↑\/↓ choose · Enter confirm/,
+  },
 ]
 
 /** A NUMBERED_MENU_VENDORS menu: a question's option is its digit, whatever
@@ -516,7 +528,7 @@ function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer):
     return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
   }
   const follow = FOLLOW_UP_ROWS.find((f) => f.vendor === agentKey && f.row.test(options[n]))
-  if (follow) return { ...steps([String(n + 1), '\r']), checks: [null, { screen: follow.screen }] }
+  if (follow) return { ...steps([String(n + 1), '\r']), checks: [null, { screen: follow.screen, gone: follow.gone }] }
   return { ok: true, keys: String(n + 1) }
 }
 
@@ -730,8 +742,10 @@ export function stillOnMenu(before: string, displayStatus: string | undefined, s
   )
 }
 
-// How many more step gaps a `screen` check waits for that screen to come up.
+// How many more step gaps a `screen` check waits for that screen to come up,
+// and how many lines at the bottom it reads.
 const SCREEN_CHECK_TRIES = 25
+const SCREEN_CHECK_LINES = 14
 
 /** Writes an answer's steps in order, `gapMs` apart. Every step after the first
  *  (each typed text and each Enter included) goes in only while `stillOnMenu`
@@ -765,11 +779,16 @@ export async function writeAnswerSteps<R extends { ok: boolean }>(opts: {
     if (opts.checkStep && !opts.checkStep(i + 1)) return 'prompt-changed'
     const check = opts.checks?.[i + 1]
     if (check && 'screen' in check) {
-      // The screen a row opens may take a few redraws to come up.
-      let seen = check.screen.test(screen.replace(/\s+/g, ' '))
+      // The screen a row opens may take a few redraws to come up; it is the
+      // bottom of the screen, and the menu it came from is gone.
+      const up = (text: string) => {
+        const tail = text.split('\n').slice(-SCREEN_CHECK_LINES).join(' ').replace(/\s+/g, ' ')
+        return check.screen.test(tail) && !check.gone.test(tail)
+      }
+      let seen = up(screen)
       for (let t = 0; !seen && t < SCREEN_CHECK_TRIES; t++) {
         await new Promise((resolve) => setTimeout(resolve, opts.gapMs))
-        seen = check.screen.test(opts.read().screen.replace(/\s+/g, ' '))
+        seen = up(opts.read().screen)
       }
       if (!seen) return 'prompt-changed'
     } else {

@@ -350,6 +350,11 @@ describe('rows that open a screen of their own take Enter once it is up', () => 
     expect(await run(box, keys('mcode', box, option(3)), box)).toBe('prompt-changed')
   })
 
+  it('does not take that screen left higher up, under a new box, for the one it opened', async () => {
+    expect(await run(box, keys('mcode', box, option(3)), `${denyScreen}\n${box}`)).toBe('prompt-changed')
+    expect(await run(approval, keys('kimi', approval, option(4)), `${feedback}\n${approval}`)).toBe('prompt-changed')
+  })
+
   it('keeps a pane on that screen waiting, so it is not reclaimed', () => {
     expect(matchAwaitingInput('kimi', feedback)).toBe(true)
     expect(matchAwaitingInput('mcode', denyScreen)).toBe(true)
