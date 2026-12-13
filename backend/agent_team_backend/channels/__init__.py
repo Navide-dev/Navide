@@ -32,9 +32,38 @@ WAKE_PANE_POLL_S = 0.5
 # to a record that exists.
 WAKE_SUCCESSOR_WAIT_S = 5.0
 WAKE_SUCCESSOR_POLL_S = 0.1
+# A wake from a chat with no Navide window open asks the app (main, on the Host socket) to
+# open one onto the workspace, and waits this long for it to connect.
+WINDOW_OPEN_REQUEST = "app.window_open.request"
+WINDOW_OPEN_WAIT_S = 30.0
+WINDOW_OPEN_POLL_S = 0.5
 
 _manager: ChannelManager | None = None
 _start_task: asyncio.Task[None] | None = None
+
+
+async def open_window(workspace_path: str) -> bool:
+    """Ask the app to open a Navide window onto ``workspace_path`` and wait for a window to
+    connect. False when no app is connected to ask, or no window came in time."""
+    from .. import app
+    from ..ipc import make_event
+
+    if app.live_main_window_ids():
+        return True
+    try:
+        sent = await app.unicast_host(make_event(WINDOW_OPEN_REQUEST, {"workspace_path": workspace_path}))
+    except Exception as exc:  # noqa: BLE001 — answered as no window
+        log.warning("channels: asking the app for a window failed: %s", exc)
+        return False
+    if not sent:
+        return False
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + WINDOW_OPEN_WAIT_S
+    while loop.time() < deadline:
+        await asyncio.sleep(WINDOW_OPEN_POLL_S)
+        if app.live_main_window_ids():
+            return True
+    return False
 
 
 def get_manager() -> ChannelManager | None:
@@ -534,7 +563,7 @@ def default_seams() -> Seams:
         pane_directory=pane_directory, inherit_taint=inherit_taint,
         ui_settings=ui_settings, pane_agent=pane_agent, agent_skills=agent_skills, cancel=cancel, resume=resume,
         agent_mcp=agent_mcp, navide_mcp=navide_mcp, navide_mcp_tools=navide_mcp_tools,
-        wake_target=wake_target, windows_open=windows_open, pane_live=pane_live, pane_placeholder=pane_placeholder, wake=wake, wake_fresh=wake_fresh,
+        wake_target=wake_target, windows_open=windows_open, open_window=open_window, pane_live=pane_live, pane_placeholder=pane_placeholder, wake=wake, wake_fresh=wake_fresh,
         turn_text=turn_text,
         hook_turn_msgs=hook_turn_msgs,
         is_login_pane=login_panes.is_login_pane, pane_model=pane_model, set_model=set_model, list_models=list_models,

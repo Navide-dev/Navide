@@ -439,6 +439,9 @@ class Seams:
     wake_target: Callable[[str], dict[str, str]] = lambda _pane_id: {}
     # () -> whether any Navide window is connected
     windows_open: Callable[[], bool] = lambda: True
+    # workspace_path -> asks the app to open a window onto it and waits for one to connect;
+    # False when none came
+    open_window: Callable[[str], Awaitable[bool]] = lambda _ws: _no_window_opened()
     # pane_id -> whether it runs in a connected window: False for a restore placeholder
     # not yet opened, or a pane whose window closed (still registered, waiting out its grace)
     pane_live: Callable[[str], bool] = lambda _pane_id: True
@@ -542,6 +545,10 @@ async def _no_tools() -> list[str] | None:
 
 async def _no_wake() -> dict[str, Any]:
     return {"ok": False, "code": "no-window", "started": False}
+
+
+async def _no_window_opened() -> bool:
+    return False
 
 
 async def _no_resume() -> dict[str, Any]:
@@ -2896,13 +2903,16 @@ class ChannelManager:
             # seen online since), or no conversation and no CLI to start a new one in.
             await self._reply(msg, wake.text(lang, "offline"), buttons=offer, typed_hint=hint)
             return
-        if not self._seams.windows_open():
-            await self._reply(msg, wake.text(lang, "no_window"), buttons=unlink_buttons(lang), typed_hint=hint)
-            return
         command = quick_menu.strip_mention(msg.text, self._identity(msg))
         word = _command_word(command)
         fresh = word in _words(msg.platform, FRESH_WORDS)
-        if fresh or word in _wake_words(msg.platform):
+        waking = fresh or word in _wake_words(msg.platform)
+        if not self._seams.windows_open() and not (
+                waking and await self._seams.open_window(binding.workspace_path) and self._seams.windows_open()):
+            # A wake asks the app for a window first; anything else is only told.
+            await self._reply(msg, wake.text(lang, "no_window"), buttons=unlink_buttons(lang), typed_hint=hint)
+            return
+        if waking:
             if not fresh and not binding.session_id:
                 # No conversation to resume: only a new one can be started.
                 await self._reply(msg, wake.text(lang, "fresh_only", name=self._binding_name(binding)),
