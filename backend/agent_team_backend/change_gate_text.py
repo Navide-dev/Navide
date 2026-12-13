@@ -36,8 +36,8 @@ _AREA_VERBS = {
 }
 _NOTES = {
     "developer.sign_in": {
-        "zh-TW": "登入要由你在 Navide 或瀏覽器裡完成。",
-        "en": "You finish signing in yourself, in Navide or your browser.",
+        "zh-TW": "會用這台電腦上的 Navide Cloud 帳號完成登入。",
+        "en": "Navide signs in with the Navide Cloud account on this computer.",
     },
     "developer_key.register": {
         "zh-TW": "這把金鑰能以你的名義發布外掛。",

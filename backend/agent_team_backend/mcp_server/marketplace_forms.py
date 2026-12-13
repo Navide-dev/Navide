@@ -473,14 +473,16 @@ async def _developer_action(query: dict[str, Any]) -> dict[str, Any]:
 
 @server.tool()
 async def marketplace_developer_sign_in(ctx: Context, scope: str = "account", user_instruction: str = "") -> dict[str, Any]:
-    """Start the user's sign-in to the Navide Marketplace developer account.
+    """Sign the user in to the Navide Marketplace developer account, through
+    their Navide Cloud account on this computer.
 
     `scope` "account" signs in the developer account; "publish" turns on the
     rights to publish plugins, where the user picks the namespace in Navide.
-    It only starts the sign-in and does not wait: the user finishes it in
-    Navide or their browser. Check how it went with
-    marketplace_developer_status. Returns {ok, status: "executed", started:
-    true}. Signing out is not offered to agents: it ends the user's
+    It starts the sign-in and does not wait; check how it went with
+    marketplace_developer_status. When the user has not signed in to Navide
+    Cloud on this computer, the answer is NOT_SIGNED_IN: they do that once
+    in Navide, and after that this works from a chat too. Returns {ok,
+    status: "executed", started: true}. Signing out is not offered to agents: it ends the user's
     publishing rights, which only they decide.
 
     user_instruction: the receipt id of the user's instruction that asked

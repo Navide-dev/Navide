@@ -200,9 +200,16 @@ export function createDeveloperQueryHandler(
     if (query.kind === 'developer-sign-in') {
       const scope = query.scope === 'publish' ? 'publish' : query.scope === 'account' ? 'account' : null
       if (!scope) return { ok: false, error: 'scope must be account or publish', error_code: 'BAD_REQUEST' }
-      // Started, not awaited: the user finishes it in Navide or the browser,
-      // which can take minutes; the status tool shows the outcome.
-      void account.signIn(scope).catch(() => undefined)
+      // Only through Navide Cloud: a browser sign-in needs the user at this computer.
+      if (!(await account.cloudAccount())) {
+        return {
+          ok: false,
+          error: 'the user must first sign in to Navide Cloud in Navide on this computer; after that this can be finished from a chat',
+          error_code: 'NOT_SIGNED_IN',
+        }
+      }
+      // Started, not awaited; the status tool shows the outcome.
+      void account.signIn(scope, { noBrowser: true }).catch(() => undefined)
       return { ok: true, result: { kind: 'developer-sign-in', started: true } }
     }
     if (query.kind === 'developer-key-register') {
