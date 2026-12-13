@@ -335,3 +335,39 @@ async def test_the_raw_key_channel_stays_human_only() -> None:
         "/ws/alpha", "ui.pane.sendKeys", _ctx(), args={"paneId": "pw", "answer": {"kind": "permission", "choice": "allow"}},
     )
     assert result["error_code"] == "ui_human_only"
+
+
+async def test_guard_screens_the_whole_box_above_a_harmless_tail(monkeypatch) -> None:
+    # The prompt's last lines read harmless; the command above them, in the same box, is not.
+    _seed()
+    window = _window(monkeypatch)
+    window.status["awaitingCommand"] = CRITICAL
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is False and result["error_code"] == "guard-veto"
+    assert window.sent == []
+
+
+async def test_a_box_whose_start_is_off_screen_needs_the_user(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch)
+    window.status.update({"awaitingCommand": NORMAL, "awaitingCommandCut": True})
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is False and result["error_code"] == "guard-veto"
+    assert window.sent == []
+    deny = await plan_mcp.cli_answer_prompt("worker", "deny", await _fingerprint(), _ctx())
+    assert deny["ok"] is True
+
+
+async def test_answer_prompt_asks_the_window_for_the_whole_box(monkeypatch) -> None:
+    _seed()
+    asked: list[dict[str, Any]] = []
+    window = _window(monkeypatch)
+
+    async def spy(workspace_path: str, op: str, **kwargs: Any) -> dict[str, Any]:
+        if kwargs.get("action") == "ui.pane.getStatus":
+            asked.append(kwargs["args"])
+        return await window(workspace_path, op, **kwargs)
+
+    monkeypatch.setattr(plan_mcp, "_ui_request", spy)
+    await plan_mcp.cli_answer_prompt("worker", "deny", await _fingerprint(), _ctx())
+    assert {"paneId": "pw", "withCommand": True} in asked

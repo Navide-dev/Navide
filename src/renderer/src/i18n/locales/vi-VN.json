@@ -11053,6 +11053,7 @@
     "source": {
       "local": "Cục bộ",
       "relay": "Ứng dụng trò chuyện",
+      "relay_group": "Nhóm trò chuyện",
       "relay_dm": "Trò chuyện riêng",
       "mcp_answer": "Agent trả lời lời nhắc thay bạn",
       "remote": "Từ xa",

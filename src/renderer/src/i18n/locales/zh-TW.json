@@ -11053,6 +11053,7 @@
     "source": {
       "local": "本機",
       "relay": "聊天室",
+      "relay_group": "群組聊天室",
       "relay_dm": "私訊",
       "mcp_answer": "agent 代答提示",
       "remote": "遠端",

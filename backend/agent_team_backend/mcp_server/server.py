@@ -5681,7 +5681,7 @@ async def cli_answer_prompt(
             f"{', '.join(sorted(relay.ANSWERABLE_AGENTS))} can be answered. Answer it at the computer.")
 
     reply = await _ui_request(pane.workspace_path, "invoke", caller=_pane_caller(pane.pane_id),
-                              action="ui.pane.getStatus", args={"paneId": pane.pane_id})
+                              action="ui.pane.getStatus", args={"paneId": pane.pane_id, "withCommand": True})
     if not reply.get("ok") or not isinstance(reply.get("result"), dict):
         return _answer_refusal(pane, str(reply.get("error_code") or "ui_action_failed"),
                                str(reply.get("error") or "the window owning this pane did not answer"))
@@ -5701,7 +5701,9 @@ async def cli_answer_prompt(
 
     request = relay.RelayRequest(
         id="", pane_id=pane.pane_id, kind="question" if choice.isdigit() else "permission",
-        options=options, loc=relay.Location("mcp", "", ""), prompt=prompt, agent_key=pane.agent_key or "")
+        options=options, loc=relay.Location("mcp", "", ""), prompt=prompt, agent_key=pane.agent_key or "",
+        # The whole permission box, read from its start, as the chat relay screens it.
+        command=str(screen.get("awaitingCommand") or ""), cut=bool(screen.get("awaitingCommandCut")))
     if any(relay.is_multi_select(o) for o in options):
         return _answer_refusal(pane, "computer-only", relay.COMPUTER_ONLY)
     if relay.refuses_permanent(request, choice):
@@ -5719,7 +5721,12 @@ async def cli_answer_prompt(
 
     decision = None
     if not relay.is_deny(request, payload):
-        decision = relay.screen_approval(pane.pane_id, prompt, pane.workspace_path, source="mcp_answer")
+        if request.cut:
+            # Guard cannot see the start of the command: an agent's approval needs the user.
+            return _answer_refusal(pane, "guard-veto",
+                                   "Navide Guard: the start of this command is off screen; approving it needs the user")
+        decision = relay.screen_approval(pane.pane_id, relay.screened_text(request), pane.workspace_path,
+                                         source="mcp_answer")
         if decision.action != "allow":
             _record_agent_answer(pane, who, f"{what} (refused by Navide Guard)", decision, "deny")
             return _answer_refusal(

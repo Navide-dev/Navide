@@ -54,6 +54,13 @@ describe('SecurityPane', () => {
     expect(direct.findAll('td').map((c) => c.text())).toEqual(['Allow + record', 'Allow + record', 'Allow'])
   })
 
+  it('names a group-chat approval as such, and a chat taint as any chat', async () => {
+    const w = await render()
+    const metas = w.findAll('.gd-item-meta').map((m) => m.text())
+    expect(metas.some((m) => m.startsWith('Chat app ·'))).toBe(true)
+    expect(metas.some((m) => m.includes('Critical · Group chat ·'))).toBe(true)
+  })
+
   it('labels which CLIs Guard can block', async () => {
     const w = await render()
     const row = (k: string) => w.get(`[data-testid="guard-vendor-row"][data-vendor="${k}"]`).text()

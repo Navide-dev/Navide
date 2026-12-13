@@ -11053,6 +11053,7 @@
     "source": {
       "local": "Local",
       "relay": "Application de chat",
+      "relay_group": "Discussion de groupe",
       "relay_dm": "Discussion privée",
       "mcp_answer": "Agent qui répond à une demande",
       "remote": "Distant",
