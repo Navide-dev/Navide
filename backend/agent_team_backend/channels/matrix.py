@@ -21,18 +21,20 @@ auto-joined (sender gating still happens in the manager). Not verified against a
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
+import mimetypes
 import random
 import secrets
 import time
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, BinaryIO, Callable
 from urllib.parse import quote
 
 import httpx
 
-from . import proxy
+from . import media, proxy
 from .adapter_runtime import ReceiveLoop, error_text, send_request
 from .base import (
     STALL_WATCHDOG_S,
@@ -48,9 +50,14 @@ from .base import (
 )
 from .text import TEXT_LIMITS, chunk_text
 
+if TYPE_CHECKING:
+    from .report import Caption
+
 log = logging.getLogger(__name__)
 
 SYNC_TIMEOUT_MS = 30000
+# Synapse's default max_upload_size; a homeserver that allows less refuses with 413.
+UPLOAD_MAX_BYTES = 50 * 1024 * 1024
 # Only timeline messages are needed; keep the initial sync small.
 SYNC_FILTER = json.dumps({
     "presence": {"types": []},
@@ -92,6 +99,7 @@ class MatrixAdapter:
     ) -> None:
         self._hs = homeserver.strip().rstrip("/")
         self._token = access_token.strip()
+        self.upload_max_bytes = UPLOAD_MAX_BYTES
         self.account = account
         self.status = AdapterStatus()
         self._emit: Emit | None = None
@@ -256,6 +264,33 @@ class MatrixAdapter:
                     "is_falling_back": True, "m.in_reply_to": {"event_id": loc.thread_id},
                 }
             ids.append(await self._send_event(loc.chat_id, content))
+        return ids
+
+    async def send_file(self, loc: Location, fh: BinaryIO, filename: str,
+                        caption: Caption | None = None) -> list[str]:
+        """Upload to media/v3/upload, then post an m.image, m.video or m.file event for it
+        (in the location's thread); the report card follows as text."""
+        content = await asyncio.to_thread(fh.read)
+        mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        try:
+            resp = await send_request(self._http(), "POST", f"{self._hs}/_matrix/media/v3/upload",
+                                      params={"filename": filename}, content=content,
+                                      headers={"Content-Type": mime})
+        except ChannelAuthError as exc:
+            raise ChannelSendError(str(exc)) from exc
+        if resp.status_code != 200 or not resp.json().get("content_uri"):
+            raise ChannelSendError(error_text(resp))
+        msgtype = {"image": "m.image", "video": "m.video"}.get(media.outbound_kind(filename), "m.file")
+        event: dict[str, Any] = {"msgtype": msgtype, "body": filename, "url": str(resp.json()["content_uri"]),
+                                 "info": {"mimetype": mime, "size": len(content)}}
+        if loc.thread_id:
+            event["m.relates_to"] = {
+                "rel_type": "m.thread", "event_id": loc.thread_id,
+                "is_falling_back": True, "m.in_reply_to": {"event_id": loc.thread_id},
+            }
+        ids = [await self._send_event(loc.chat_id, event)]
+        if caption is not None:
+            ids += await self.send_text(loc, caption.plain())
         return ids
 
     async def edit_text(self, loc: Location, message_id: str, text: str) -> None:

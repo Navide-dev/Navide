@@ -145,3 +145,56 @@ async def test_dingtalk_refused_upload_is_a_send_error() -> None:
     with pytest.raises(ChannelSendError, match="40004"):
         await _dingtalk(api).send_file(Location("dingtalk", "default", "cidGroup"), io.BytesIO(b"x"), "a.bin")
     assert api.to("/robot/groupMessages/send") == []
+
+
+# --- Matrix ------------------------------------------------------------------------
+
+
+def _matrix(api: Api):
+    from agent_team_backend.channels.matrix import MatrixAdapter
+
+    ad = MatrixAdapter("https://hs.test", "tok" + "en")
+    ad._client = api.client("https://hs.test/_matrix/client/v3")
+    return ad
+
+
+def _matrix_api() -> Api:
+    sent = iter(range(1, 100))
+    return Api({
+        "/_matrix/media/v3/upload": ok({"content_uri": "mxc://hs.test/abc"}),
+        "": lambda r: httpx.Response(200, json={"event_id": f"$e{next(sent)}"}),
+    })
+
+
+async def test_matrix_uploads_then_posts_an_image_event_in_the_thread() -> None:
+    api = _matrix_api()
+    ids = await _matrix(api).send_file(Location("matrix", "default", "!room:hs", "$root"), io.BytesIO(b"PNG"),
+                                       "chart.png", CARD)
+    up = api.to("/_matrix/media/v3/upload")[0]
+    assert up.url.params["filename"] == "chart.png" and up.headers["content-type"] == "image/png"
+    assert up.content == b"PNG"
+    events = [json.loads(r.content) for r in api.requests if "/send/m.room.message/" in r.url.path]
+    assert events[0]["msgtype"] == "m.image" and events[0]["url"] == "mxc://hs.test/abc"
+    assert events[0]["info"] == {"mimetype": "image/png", "size": 3}
+    assert events[0]["m.relates_to"]["event_id"] == "$root"
+    assert events[1]["msgtype"] == "m.text" and ids == ["$e1", "$e2"]
+
+
+async def test_matrix_sends_a_video_and_a_plain_file_by_kind() -> None:
+    api = _matrix_api()
+    ad = _matrix(api)
+    await ad.send_file(Location("matrix", "default", "!room:hs"), io.BytesIO(b"v"), "demo.mp4")
+    await ad.send_file(Location("matrix", "default", "!room:hs"), io.BytesIO(b"%PDF-"), "report.pdf")
+    events = [json.loads(r.content) for r in api.requests if "/send/m.room.message/" in r.url.path]
+    assert [e["msgtype"] for e in events] == ["m.video", "m.file"]
+    assert "m.relates_to" not in events[1]
+
+
+async def test_matrix_refused_upload_is_a_send_error() -> None:
+    import pytest
+
+    from agent_team_backend.channels.base import ChannelSendError
+
+    api = Api({"/_matrix/media/v3/upload": lambda r: httpx.Response(413, json={"errcode": "M_TOO_LARGE"})})
+    with pytest.raises(ChannelSendError):
+        await _matrix(api).send_file(Location("matrix", "default", "!room:hs"), io.BytesIO(b"x"), "a.bin")
