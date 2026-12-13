@@ -5965,6 +5965,7 @@ export function registerPluginIpc(
       },
       writeSetting: (pluginId, key, value, requester) =>
         manager.writePluginSetting(pluginId, key, value, agentInitiatorFor(requester)),
+      describeSetting: (pluginId, key) => manager.describePluginSetting(pluginId, key),
       setPlanPinned: options.setPlanPinned,
       isDisabled: (pluginId) => disabledPlugins.has(pluginId),
       disableSource: (pluginId) => disableSources.get(pluginId),

@@ -349,6 +349,37 @@ describe('plugins_settings_set: one declared setting (0.2.58)', () => {
   })
 })
 
+describe('settingInfo: the names on a setting change card (0.2.58)', () => {
+  const info = { ...request, action: 'settingInfo', key: 'endpoint' }
+
+  it('accepts exactly request_id, action, plugin_id, requester and key', () => {
+    expect(parsePluginAgentActionRequest(info)).toEqual({
+      action: 'settingInfo', pluginId: 'nerdtechnic.devmap', requester, key: 'endpoint',
+    })
+    const { key: _key, ...noKey } = info
+    for (const bad of [noKey, { ...info, key: '' }, { ...info, value: 'x' }]) {
+      expect(parsePluginAgentActionRequest(bad)).toBeNull()
+    }
+  })
+
+  it('answers the names and type only, never the current value, for any package', async () => {
+    const current = ['current', 'value', String(Date.now())].join('-')
+    const d = deps({
+      readSetting: vi.fn(async () => current),
+      describeSetting: vi.fn(() => ({ pluginName: 'Plans', settingTitle: 'Endpoint', type: 'string' as const })),
+    })
+    const answer = await answerPluginAgentAction({ ...info, plugin_id: 'navide.plans' }, d)
+    expect(answer).toEqual({ ok: true, settingInfo: true, pluginName: 'Plans', settingTitle: 'Endpoint', type: 'string' })
+    expect(JSON.stringify(answer)).not.toContain(current)
+    expect(d.readSetting).not.toHaveBeenCalled()
+  })
+
+  it('answers NOT_INSTALLED for a setting the package does not declare', async () => {
+    const d = deps({ describeSetting: () => null })
+    await expect(answerPluginAgentAction(info, d)).resolves.toMatchObject({ ok: false, error_code: 'NOT_INSTALLED' })
+  })
+})
+
 describe('plan_set_pinned: one plan pin of the Plans list (0.2.58)', () => {
   const pin = {
     request_id: 'pa:2', action: 'planPin', plugin_id: 'navide.plans', requester,

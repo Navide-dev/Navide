@@ -16,7 +16,7 @@ export type PluginAgentRequester = PluginApprovalRequest['requester']
 /** What the user is told after an agent disabled, enabled or updated a package. */
 export interface PluginAgentActionNotice {
   /** A setting or a plan pin is reported by the change gate's own summary, never here. */
-  action: Exclude<PluginAgentActionKind, 'setting' | 'planPin'>
+  action: Exclude<PluginAgentActionKind, 'setting' | 'planPin' | 'settingInfo'>
   pluginId: string
   pluginVersion: string
   /** `update` only: the version it was updated from, which the downgrade restores. */
@@ -92,6 +92,14 @@ export interface PluginAgentActionDeps {
   /** plugins_settings_set: the same write as the user's settings form;
    *  false for a value the declaration does not allow. */
   writeSetting?(pluginId: string, key: string, value: unknown, requester: PluginAgentRequester): Promise<boolean>
+  /** plugins_settings_set's confirmation card: the package's display name
+   *  and the declared setting's title and type, or null when it declares no
+   *  such setting. Never the value. */
+  describeSetting?(pluginId: string, key: string): {
+    pluginName: string
+    settingTitle: string
+    type: 'boolean' | 'string' | 'number' | 'enum'
+  } | null
   /** plan_set_pinned: pin or unpin one plan of a workspace in the Plans
    *  storage; null while that storage is unavailable. */
   setPlanPinned?(workspacePath: string, relPath: string, pinned: boolean): Promise<{ before: string[]; after: string[] } | null>
@@ -158,17 +166,22 @@ export function parsePluginAgentActionRequest(
     ? ['version']
     : record.action === 'setting'
       ? ['key', 'value']
-      : record.action === 'planPin' ? ['workspace_path', 'rel_path', 'pinned'] : []
+      : record.action === 'settingInfo'
+        ? ['key']
+        : record.action === 'planPin' ? ['workspace_path', 'rel_path', 'pinned'] : []
   const expected = ['request_id', 'action', 'plugin_id', 'requester', ...extra]
   if (keys.length !== expected.length || !expected.every((key) => keys.includes(key))) {
     return null
   }
   const { action, plugin_id: pluginId, version, key, value: settingValue } = record
-  if (action !== 'disable' && action !== 'enable' && action !== 'update' && action !== 'setting' && action !== 'planPin') return null
+  if (
+    action !== 'disable' && action !== 'enable' && action !== 'update' && action !== 'setting'
+    && action !== 'planPin' && action !== 'settingInfo'
+  ) return null
   if (typeof pluginId !== 'string' || !isValidManifestV2PluginId(pluginId)) return null
   if (action === 'update' && (typeof version !== 'string' || compareSemver(version, version) === null)) return null
+  if ((action === 'setting' || action === 'settingInfo') && (typeof key !== 'string' || !key)) return null
   if (action === 'setting') {
-    if (typeof key !== 'string' || !key) return null
     if (typeof settingValue !== 'boolean' && typeof settingValue !== 'string' && typeof settingValue !== 'number') return null
   }
   if (action === 'planPin') {
@@ -188,6 +201,7 @@ export function parsePluginAgentActionRequest(
   if (action === 'setting') {
     return { action, pluginId, requester, key: key as string, value: settingValue as boolean | string | number }
   }
+  if (action === 'settingInfo') return { action, pluginId, requester, key: key as string }
   return action === 'update' ? { action, pluginId, requester, version: version as string } : { action, pluginId, requester }
 }
 
@@ -263,6 +277,14 @@ async function answerAgentSetting(
   return { ok: true, setting: true, pluginId, key, before, value: value as boolean | string | number }
 }
 
+/** plugins_settings_set's card: names and type of one declared setting,
+ *  never its value. */
+function answerAgentSettingInfo(pluginId: string, key: string, deps: PluginAgentActionDeps): PluginAgentActionAnswer {
+  const info = deps.describeSetting?.(pluginId, key) ?? null
+  if (!info) return { ok: false, error: `${pluginId} has no setting ${key}`, error_code: 'NOT_INSTALLED' }
+  return { ok: true, settingInfo: true, pluginName: info.pluginName, settingTitle: info.settingTitle, type: info.type }
+}
+
 /** plan_set_pinned: one plan's pin in a workspace's Plans list, the same
  *  write as the list's own star. */
 async function answerAgentPlanPin(
@@ -299,6 +321,8 @@ export async function answerPluginAgentAction(
   // A setting is the user's settings form, for any installed package that
   // declares it, bundled ones included; the backend's change gate decided.
   if (action === 'setting') return answerAgentSetting(pluginId, request.key ?? '', request.value, requester, deps)
+  // The names the confirmation card shows, read before the gate asks.
+  if (action === 'settingInfo') return answerAgentSettingInfo(pluginId, request.key ?? '', deps)
   // A pin is the Plans list's own star, for the bundled Plans plugin; the
   // backend's change gate decided.
   if (action === 'planPin') {

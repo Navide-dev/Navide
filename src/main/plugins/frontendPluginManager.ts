@@ -14371,6 +14371,19 @@ export class FrontendPluginManager {
     )
   }
 
+  /** The names the confirmation card of an agent's setting change shows:
+   *  the package's display name ('' when it has none) and the declared
+   *  setting's title and type. Never reads the value. */
+  describePluginSetting(pluginId: string, key: string): {
+    pluginName: string
+    settingTitle: string
+    type: PluginManifestV2Setting['type']
+  } | null {
+    const setting = this.pluginSettingsTarget(pluginId)?.settings.find((candidate) => candidate.key === key)
+    if (!setting) return null
+    return { pluginName: this.descriptors.get(pluginId)?.displayName ?? '', settingTitle: setting.title, type: setting.type }
+  }
+
   /** One package's declared settings with the values in its own storage
    *  (scope `plugin`, key `settings.<key>`); a key never written reads as its
    *  default. Null when the package declares none or has no active snapshot. */

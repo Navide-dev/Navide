@@ -49,3 +49,23 @@ describe('writePluginSetting: who the storage write is attributed to', () => {
     expect(executions.map((e) => e.initiator)).toEqual([agent])
   })
 })
+
+describe('describePluginSetting: the names on an agent setting change card', () => {
+  it('names the package and the setting and never reads or returns the value', async () => {
+    const secretish = ['stored', 'value', String(Date.now())].join('-')
+    const storage = vi.fn(async () => ({ value: secretish }))
+    const fake = {
+      pluginSettingsTarget: () => ({
+        settings: [{ key: 'endpoint', type: 'string', title: 'Endpoint', default: secretish }],
+        snapshot: { pluginId: 'acme.notes', tier: 'active', packageVersion: '1.0.0' },
+      }),
+      descriptors: new Map([['acme.notes', { displayName: 'Acme Notes' }]]),
+      publicStorageHandler: storage,
+    }
+    const info = FrontendPluginManager.prototype.describePluginSetting.call(fake as never, 'acme.notes', 'endpoint')
+    expect(info).toEqual({ pluginName: 'Acme Notes', settingTitle: 'Endpoint', type: 'string' })
+    expect(JSON.stringify(info)).not.toContain(secretish)
+    expect(storage).not.toHaveBeenCalled()
+    expect(FrontendPluginManager.prototype.describePluginSetting.call(fake as never, 'acme.notes', 'nope')).toBeNull()
+  })
+})

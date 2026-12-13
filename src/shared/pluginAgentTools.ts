@@ -948,8 +948,10 @@ export const PLUGIN_AGENT_ACTION_RESULT_MESSAGE = 'plugins.agent_action.result'
  *  `setting`: plugins_settings_set, one declared setting of a package, after
  *  the backend's change gate let it through.
  *  `planPin`: plan_set_pinned, one plan's pin in the Plans list of a
- *  workspace, after the backend's change gate let it through. */
-export type PluginAgentActionKind = 'disable' | 'enable' | 'update' | 'setting' | 'planPin'
+ *  workspace, after the backend's change gate let it through.
+ *  `settingInfo`: what the confirmation card of plugins_settings_set names,
+ *  read-only: the package's name, the setting's title and type, never its value. */
+export type PluginAgentActionKind = 'disable' | 'enable' | 'update' | 'setting' | 'planPin' | 'settingInfo'
 export type PluginAgentActionErrorCode =
   | 'BAD_REQUEST' | 'NOT_INSTALLED' | 'BUILTIN_PLUGIN' | 'ACTION_FAILED' | 'HOST_UNAVAILABLE' | 'APPROVAL_REQUIRED'
 
@@ -966,7 +968,7 @@ export interface PluginAgentActionRequest {
   plugin_id: string
   /** `update` only: the version to update to. */
   version?: string
-  /** `setting` only: the declared setting and its new value. */
+  /** `setting` only: the declared setting and its new value; `settingInfo`: the setting. */
   key?: string
   value?: boolean | string | number
   /** `planPin` only: the workspace, the plan and whether it is pinned. */
@@ -992,4 +994,7 @@ export type PluginAgentActionAnswer =
   | { ok: true; setting: true; pluginId: string; key: string; before: boolean | string | number | null; value: boolean | string | number }
   /** planPin: written; the workspace's pinned plans before and after. */
   | { ok: true; planPin: true; relPath: string; pinned: boolean; before: string[]; after: string[] }
+  /** settingInfo: names only, never the setting's value. `pluginName` is ''
+   *  when the package has no display name. */
+  | { ok: true; settingInfo: true; pluginName: string; settingTitle: string; type: 'boolean' | 'string' | 'number' | 'enum' }
 export const PLUGIN_APPROVAL_TTL_MS = 15 * 60_000

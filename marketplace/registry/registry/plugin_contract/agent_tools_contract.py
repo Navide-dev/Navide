@@ -827,7 +827,9 @@ PLUGIN_AGENT_ACTION_RESULT_MESSAGE = "plugins.agent_action.result"
 #: ``update``: marketplace_request_update when the disclosure is unchanged (O1).
 #: ``setting``: plugins_settings_set, after the backend's change gate (0.2.58).
 #: ``planPin``: plan_set_pinned, one plan's pin in the Plans list (0.2.58).
-PLUGIN_AGENT_ACTION_KINDS = ("disable", "enable", "update", "setting", "planPin")
+#: ``settingInfo``: read-only, the names plugins_settings_set's confirmation
+#: card shows (package name, setting title and type), never the value (0.2.58).
+PLUGIN_AGENT_ACTION_KINDS = ("disable", "enable", "update", "setting", "planPin", "settingInfo")
 #: ``APPROVAL_REQUIRED``: plugins_enable of a package the user disabled (B2-c option B).
 PLUGIN_AGENT_ACTION_ERROR_CODES = (
     "BAD_REQUEST", "NOT_INSTALLED", "BUILTIN_PLUGIN", "ACTION_FAILED", "HOST_UNAVAILABLE", "APPROVAL_REQUIRED",
@@ -836,11 +838,11 @@ PLUGIN_AGENT_ACTION_ERROR_CODES = (
 
 class PluginAgentActionRequest(TypedDict):
     request_id: str
-    action: Literal["disable", "enable", "update", "setting", "planPin"]
+    action: Literal["disable", "enable", "update", "setting", "planPin", "settingInfo"]
     plugin_id: str
     #: ``update`` only: the version to update to.
     version: NotRequired[str]
-    #: ``setting`` only: the declared setting and its new value.
+    #: ``setting``: the declared setting and its new value; ``settingInfo``: the setting.
     key: NotRequired[str]
     value: NotRequired[bool | str | int | float]
     #: ``planPin`` only: the workspace, the plan and whether it is pinned.
