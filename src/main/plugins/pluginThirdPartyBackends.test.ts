@@ -292,6 +292,17 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('admission', () => {
     expect(deny).toHaveBeenCalledTimes(1)
   })
 
+  it('T4: no answer on the card is not saved as "not now": the next start asks again', async () => {
+    const noAnswer = vi.fn(async (): Promise<boolean | null> => null)
+    const { instance } = controller({ promptConsent: noAnswer })
+    await instance.admit(writePackage({}, 'binary-v1'))
+    const changed = writePackage({}, 'binary-v2')
+    expect((await refusal(instance.admit(changed))).message).toBe('the user did not allow the native backend')
+    expect(store.record('acme.indexer').consentDeclined).toBeUndefined()
+    await refusal(instance.admit(changed))
+    expect(noAnswer).toHaveBeenCalledTimes(2)
+  })
+
   it('asks again, instead of counting the install, once a consent was taken away; uninstall resets that', async () => {
     const { instance } = controller({ promptConsent: deny })
     const spec = writePackage()

@@ -108,7 +108,7 @@ describe('install-from-file entry points', () => {
     expect(installedPackageSource(undefined)).toBeUndefined()
     // Both main-process dialogs read the source through it, not the bare `source` field.
     const main = read('src/main/index.ts')
-    for (const name of ['async function promptNativeBackendConsent', 'async function promptAgentToolWorkspaceWrite']) {
+    for (const name of ['function promptNativeBackendConsent(', 'async function promptAgentToolWorkspaceWrite']) {
       const body = main.slice(main.indexOf(name))
       const fn = body.slice(0, body.indexOf('\n}\n'))
       expect(fn, name).toContain('installedPackageSource(')
@@ -118,7 +118,7 @@ describe('install-from-file entry points', () => {
 
   it('puts the local source first in the native backend consent detail (MED-2)', () => {
     const main = read('src/main/index.ts')
-    const prompt = main.slice(main.indexOf('async function promptNativeBackendConsent'))
+    const prompt = main.slice(main.indexOf('function promptNativeBackendConsent('))
     const body = prompt.slice(0, prompt.indexOf('\n}\n'))
     expect(body).toContain('nativeBackendConsentDialog(')
     expect(body).not.toContain('nativeBackendConsentText(')

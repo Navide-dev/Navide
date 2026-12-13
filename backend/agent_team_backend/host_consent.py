@@ -32,7 +32,7 @@ DECIDED_EVENT = "change_gate.host.decided"
 #: The kinds the Host may ask for. Each one has its card wording in
 #: change_gate_text.
 KINDS: frozenset[str] = frozenset({
-    "plugin.workspace_write", "plugin.agent_write",
+    "plugin.workspace_write", "plugin.agent_write", "plugin.backend_run",
 })
 ITEMS_MAX = 50
 POLL_S = 0.25

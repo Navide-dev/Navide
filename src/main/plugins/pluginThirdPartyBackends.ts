@@ -1146,7 +1146,7 @@ export interface ThirdPartyBackendControllerOptions {
   /** Ask the user to run a backend that changed since its consent. Absent =
    *  never prompt (deny). A package without any consent is not asked: its
    *  install disclosed the backend. */
-  promptConsent?: (prompt: NativeBackendConsentPrompt) => Promise<boolean>
+  promptConsent?: (prompt: NativeBackendConsentPrompt) => Promise<boolean | null>
   /** Ask the user to allow file changes in one workspace. Absent = deny;
    *  null = no answer, which is not remembered as a "no". */
   promptWorkspaceWrite?: (prompt: NativeBackendWritePrompt) => Promise<boolean | null>
@@ -1713,15 +1713,17 @@ export class ThirdPartyBackendController {
         ...(spec.thirdParty.sandboxRequest ? { sandboxRequest: spec.thirdParty.sandboxRequest } : {}),
         update: consent !== undefined,
       }).then((allowed) => {
-        // Only the user's answer is saved, never a dialog that failed.
-        if (!allowed) this.saveDecline(spec, digest)
+        // Only the user's answer is saved, never a dialog that failed or a
+        // card nobody answered (null).
+        if (allowed === false) this.saveDecline(spec, digest)
         return allowed
       }, () => false)
       this.pendingPrompts.set(identity, pending)
       void pending.finally(() => this.pendingPrompts.delete(identity))
     }
-    if (!(await pending)) {
-      this.declinedConsent.add(identity)
+    const answer = await pending
+    if (answer !== true) {
+      if (answer === false) this.declinedConsent.add(identity)
       throw unavailable('the user did not allow the native backend', 'needs-consent')
     }
     // The 0.2.53 dialog states the web line (nativeBackendConsentText).

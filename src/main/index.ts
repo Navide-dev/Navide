@@ -1595,27 +1595,20 @@ function nativeBackendDialogParent(): BrowserWindow | null {
   return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
 }
 
-async function promptNativeBackendConsent(prompt: NativeBackendConsentPrompt): Promise<boolean> {
+function promptNativeBackendConsent(prompt: NativeBackendConsentPrompt): Promise<boolean | null> {
   // Plan B D-g: in the user's language, with the methods it serves. Card K3:
   // an unreviewed package's source leads the text (nativeBackendConsentDialog).
-  const { title, message, detail, buttons } = nativeBackendConsentDialog(
+  // T4: asked on the confirmation card, the dialog's disclosure line by line.
+  const { detail } = nativeBackendConsentDialog(
     prompt,
     currentUiLocale(),
     installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === prompt.pluginId)),
   )
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title,
-    message,
-    detail,
-    buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.backend_run',
+    plugin: { id: prompt.pluginId, name: prompt.name },
+    items: [{ id: prompt.pluginId, label: `${prompt.name} ${prompt.packageVersion}`, lines: detail.split('\n') }],
+  })
 }
 
 // Decision d5: a local install whose `.vsix` Navide blocked since, told once.

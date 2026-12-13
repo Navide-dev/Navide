@@ -29,6 +29,7 @@ _AREA_VERBS = {
     "plugin.install_file": {"zh-TW": "已同意從本機檔案安裝外掛", "en": "Approved installing plugin from a local file"},
     "plugin.workspace_write": {"zh-TW": "已允許外掛修改工作區的檔案", "en": "Allowed plugin to change files in a workspace"},
     "plugin.agent_write": {"zh-TW": "已允許 agent 使用會修改檔案的工具", "en": "Allowed agents to use a tool that changes files"},
+    "plugin.backend_run": {"zh-TW": "已允許外掛執行背景程式", "en": "Allowed plugin to run its backend"},
     "setting.set": {"zh-TW": "已修改設定", "en": "Changed setting"},
     "pairing.remove": {"zh-TW": "即將從允許名單移除", "en": "Removing from the allowed list"},
     "developer.sign_in": {"zh-TW": "已開始登入 Navide 市集", "en": "Started signing in to the Navide Marketplace"},
@@ -67,6 +68,10 @@ _NOTES = {
     "plugin_version.yank": {
         "zh-TW": "下架後，新的安裝都拿不到這個版本。",
         "en": "Once yanked, new installs can no longer get this version.",
+    },
+    "plugin.backend_run": {
+        "zh-TW": "按「不要」之後這個版本不會再問；要改可以到設定裡允許。",
+        "en": "Once you say no, this version is not asked again; you can allow it in Settings.",
     },
     "plugin.workspace_write": {
         "zh-TW": "允許後，這個外掛在這個工作區改檔案不會再問。可以在設定裡收回。",
@@ -488,6 +493,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "plugin.install_file": {"zh-TW": ("從本機檔案安裝", "個", "外掛", "", ""),
                             "en": ("install", "a", "plugin", "plugins", " from a local file", "")},
     "setting.set": {"zh-TW": ("修改", "項", "設定", "", ""), "en": ("change", "a", "setting", "settings", "", "")},
+    "plugin.backend_run": {"zh-TW": ("執行", "個", "外掛背景程式", "", ""),
+                           "en": ("run", "its", "backend", "backends", "", "")},
     "plugin.workspace_write": {"zh-TW": ("修改", "個", "工作區裡的檔案", "", ""),
                                "en": ("change files in", "a", "workspace", "workspaces", "", "")},
     "plugin.agent_write": {"zh-TW": ("讓 agent 使用", "個", "會修改檔案的工具", "", ""),
