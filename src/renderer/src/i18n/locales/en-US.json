@@ -9581,6 +9581,18 @@
     "dont-ask": "Stop asking about {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "It asks for more than the last card listed. This is the full list",
+      "revoked": "This publisher's signature was revoked: where it comes from can't be confirmed",
+      "unsigned": "Not signed: who published it can't be confirmed",
+      "unlisted": "This version's permissions couldn't be listed",
+      "unlisted-rollback": "The older version's permissions couldn't be listed, so they can't be compared"
+    },
+    "replaces": {
+      "local": "Replaces the installed {name} (from a local file)",
+      "marketplace": "Replaces the installed {name} (from the Navide Marketplace)",
+      "staged": "Replaces the local-file version {version} waiting for a restart"
+    },
     "file": {
       "path": "File",
       "folder": "Folder",

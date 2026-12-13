@@ -165,6 +165,56 @@ describe('PluginAgentRequestDialog (B2)', () => {
     expect(wrapper.find('[data-testid="ext-trust-agent-request"]').exists()).toBe(false)
   })
 
+  it.each([
+    ['widened', 'plugin-install', 'plugin-request.warning.widened'],
+    ['revoked', 'plugin-install-file', 'plugin-request.warning.revoked'],
+    ['unsigned', 'plugin-install-file', 'plugin-request.warning.unsigned'],
+    ['unlisted', 'plugin-install', 'plugin-request.warning.unlisted'],
+    ['unlisted', 'plugin-rollback', 'plugin-request.warning.unlisted-rollback'],
+  ] as const)('shows the %s warning the chat card shows (%s)', async (key, kind, message) => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', {
+      requests: [request({ kind: kind as PluginAgentRequest['kind'], notices: { warnings: [key] } })],
+    })
+    wrapper = await open(mock)
+    const line = wrapper.find(`[data-testid="plugin-request-notices"] [data-notice="${key}"]`)
+    expect(i18n.global.te(message)).toBe(true)
+    expect(line.text()).toBe(i18n.global.t(message))
+  })
+
+  it.each<[NonNullable<NonNullable<PluginAgentRequest['notices']>['replaces']>, string, string]>([
+    [{ name: 'Indexer', version: '1.0.0', source: 'local' as const }, 'plugin-request.replaces.local', 'Indexer'],
+    [{ name: 'Indexer', version: '1.0.0', source: 'marketplace' as const }, 'plugin-request.replaces.marketplace', 'Indexer'],
+    [{ version: '1.1.0', source: 'staged' as const }, 'plugin-request.replaces.staged', '1.1.0'],
+  ])('says which install it replaces (%o)', async (replaces, message, named) => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [request({ notices: { replaces } })] })
+    wrapper = await open(mock)
+    const line = wrapper.find('[data-testid="plugin-request-notices"] [data-notice="replaces"]')
+    expect(line.text()).toBe(i18n.global.t(message, { name: replaces.name ?? '', version: replaces.version }))
+    expect(line.text()).toContain(named)
+  })
+
+  it('shows no notices for a request with nothing to warn of', async () => {
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [request()] })
+    wrapper = await open(mock)
+    expect(wrapper.find('[data-testid="plugin-request-notices"]').exists()).toBe(false)
+  })
+
+  it('still installs on approval alone with no second dialog when it warns', async () => {
+    const warned = request({ notices: { warnings: ['unlisted'], replaces: { name: 'Indexer', version: '1.0.0', source: 'local' } } })
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [warned] })
+    mock.setResponse('plugins.agent_request.decide', { approval: { ...warned, status: 'applying' } })
+    mock.setResponse('plugins.agent_request.finish', { approval: { ...warned, status: 'completed' } })
+    wrapper = await open(mock)
+    await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'PluginTrustDialog' }).exists()).toBe(false)
+    expect(plugins.commitInstall).toHaveBeenCalledTimes(1)
+  })
+
   it('W1: a file request discloses a local file as its source, never the Navide Marketplace', async () => {
     const file = (card: PluginAgentRequest['card']) => request({
       kind: 'plugin-install-file' as PluginAgentRequest['kind'],

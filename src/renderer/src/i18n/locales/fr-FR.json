@@ -9581,6 +9581,18 @@
     "dont-ask": "Ne plus me proposer {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "Il demande plus que ce que la carte précédente indiquait. Voici la liste complète",
+      "revoked": "La signature de cet éditeur a été révoquée : sa provenance ne peut pas être confirmée",
+      "unsigned": "Non signé : impossible de confirmer qui l’a publié",
+      "unlisted": "Les autorisations de cette version n’ont pas pu être obtenues",
+      "unlisted-rollback": "Les autorisations de l’ancienne version n’ont pas pu être obtenues, la comparaison est donc impossible"
+    },
+    "replaces": {
+      "local": "Remplace {name} installé (depuis un fichier local)",
+      "marketplace": "Remplace {name} installé (depuis la Navide Marketplace)",
+      "staged": "Remplace la version {version} issue d’un fichier local qui attend un redémarrage"
+    },
     "file": {
       "path": "Fichier",
       "folder": "Dossier",

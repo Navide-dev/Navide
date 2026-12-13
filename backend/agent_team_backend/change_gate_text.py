@@ -1780,6 +1780,9 @@ _UNLISTED = {"zh-TW": "拿不到這一版的權限清單", "en": "This version's
 _REPLACES = {"zh-TW": "會取代目前安裝的 {name}（來源：{source}）", "en": "Replaces the installed {name} (from {source})"}
 _REPLACED_SOURCE = {"zh-TW": {"local": "本機檔案", "marketplace": "市集"},
                     "en": {"local": "a local file", "marketplace": "the Navide Marketplace"}}
+#: A local-file version installed but waiting for a restart, which the change takes the place of.
+_REPLACES_STAGED = {"zh-TW": "會取代等待重新啟動才生效的本機檔案版本 {version}",
+                    "en": "Replaces the local-file version {version} waiting for a restart"}
 #: What heads the card, above everything else: going ahead still goes ahead.
 _WARNINGS = {
     "widened": {"zh-TW": "\u26a0\ufe0f 實際的權限比剛才多，這是完整清單",
@@ -1787,6 +1790,18 @@ _WARNINGS = {
     "revoked": {"zh-TW": "\u26a0\ufe0f 這個發布者的簽章已被撤銷，無法確認來源",
                 "en": "\u26a0\ufe0f This publisher's signature was revoked: where it comes from can't be confirmed"},
 }
+
+
+def warning_keys(detail: dict[str, Any]) -> list[str]:
+    """The warnings a plugin card shows for an item's ``detail``, by key: what
+    heads the card (widened, revoked), then the unsigned and unlisted lines.
+    The window's request dialog words them from these."""
+    keys = [w for w in _WARNINGS if (detail.get("widened") if w == "widened" else detail.get("signature") == w)]
+    if detail.get("signature") in ("none", "unverifiable"):
+        keys.append("unsigned")
+    if detail.get("unlisted"):
+        keys.append("unlisted")
+    return keys
 
 
 def card_warnings(items: list[dict[str, Any]], lang: str = "") -> list[str]:
@@ -1842,7 +1857,9 @@ def capability_lines(detail: dict[str, Any], lang: str = "", kind: str = "") -> 
     if detail.get("path"):
         lines.append(_LOCAL_PATH[code].format(path=clean(detail["path"], None)))
     replaces = detail.get("replaces") if isinstance(detail.get("replaces"), dict) else {}
-    if replaces.get("source") in _REPLACED_SOURCE[code]:
+    if replaces.get("source") == "staged":
+        lines.append(_REPLACES_STAGED[code].format(version=clean(replaces.get("version") or "")))
+    elif replaces.get("source") in _REPLACED_SOURCE[code]:
         lines.append(_REPLACES[code].format(name=clean(replaces.get("name") or ""),
                                             source=_REPLACED_SOURCE[code][replaces["source"]]))
     if detail.get("signature") in ("none", "unverifiable"):

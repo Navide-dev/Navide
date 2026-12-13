@@ -1310,6 +1310,8 @@ async def test_a_card_that_listed_less_than_the_package_asks_for_is_sent_again_i
     assert "a new confirmation card was sent" in status["note"]
     fresh = skills_approvals.registry.get(status["superseded_by"])
     assert fresh["status"] == "pending" and fresh["card"]["manifest"] == VERIFIED
+    # The window's dialog for the new request warns as the new card does.
+    assert fresh["notices"] == {"warnings": ["widened"]}
     # Pressing the new card approves the new request, with the full list as its card.
     await change_gate.cards_sent()
     await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
@@ -1551,3 +1553,63 @@ async def test_a_finish_whose_chat_notice_fails_still_finishes_the_request(
     assert done["payload"]["approval"]["status"] == "completed", done
     assert broadcasts[-1]["payload"] == {"approval_id": out["approval_id"], "status": "completed", "error": None}
     assert [r["action"] for r in _actions(audit)][-1] == "finish-completed"
+
+
+# ── the window's request dialog says what the chat card says (notices) ─────
+
+
+async def test_an_update_request_record_names_the_local_file_install_it_replaces(
+    host, broadcasts, audit, caller,
+) -> None:
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True, "name": "DevMap",
+                       "source": "local-unsigned"}]
+    out = await mcp.marketplace_request_update(None, "nerdtechnic", "devmap", "0.3.0", "why")
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["notices"] == {"replaces": {"name": "DevMap", "version": "0.2.0", "source": "local"}}
+    # Not for the agent: its status answer has no notices.
+    status = await mcp.marketplace_request_status(None, out["approval_id"])
+    assert "notices" not in status
+
+
+async def test_a_request_with_nothing_to_warn_of_has_no_notices(host, broadcasts, audit, caller) -> None:
+    host.cards = {"0.2.0": {"manifest": {"plugin": {"id": "nerdtechnic.devmap"}, "summary": {"clauses": []}},
+                            "registry": {}}}
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0")
+    assert "notices" not in skills_approvals.registry.get(out["approval_id"])
+
+
+async def test_a_version_with_no_permission_list_is_warned_of_in_the_dialog_too(
+    host, broadcasts, audit, caller,
+) -> None:
+    host.cards = {"0.2.0": {"registry": {}}}
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0")
+    assert skills_approvals.registry.get(out["approval_id"])["notices"] == {"warnings": ["unlisted"]}
+
+
+async def test_an_update_over_a_local_file_version_waiting_for_a_restart_says_so(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True, "name": "DevMap",
+                       "source": "marketplace", "stagedLocalVersion": "0.2.5"}]
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.marketplace_request_update(None, "nerdtechnic", "devmap", "0.3.0", "why", user_instruction=rid)
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    for lang, line in (("zh-TW", "會取代等待重新啟動才生效的本機檔案版本 0.2.5"),
+                       ("en", "Replaces the local-file version 0.2.5 waiting for a restart")):
+        chat, window = _both_cards(card, lang)
+        assert line in chat and line in window
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["notices"] == {"replaces": {"version": "0.2.5", "source": "staged"}}
+
+
+async def test_the_staged_version_stays_out_of_the_agents_installed_list(host, broadcasts, audit, caller) -> None:
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True, "quarantined": False,
+                       "hasBackend": False, "agentTools": [], "source": "marketplace",
+                       "stagedLocalVersion": "0.2.5"}]
+    out = await mcp.plugins_list_installed(None)
+    assert all("stagedLocalVersion" not in item for item in out["items"])

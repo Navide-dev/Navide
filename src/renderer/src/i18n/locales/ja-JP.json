@@ -9581,6 +9581,18 @@
     "dont-ask": "{label} について今後確認しない"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "前のカードより多くの権限を求めています。これが全一覧です",
+      "revoked": "この発行者の署名は取り消されています。出所を確認できません",
+      "unsigned": "署名がありません。誰が公開したか確認できません",
+      "unlisted": "このバージョンの権限一覧を取得できませんでした",
+      "unlisted-rollback": "以前のバージョンの権限一覧を取得できなかったため、比較できません"
+    },
+    "replaces": {
+      "local": "インストール済みの {name} を置き換えます（入手元: ローカルファイル）",
+      "marketplace": "インストール済みの {name} を置き換えます（入手元: Navide Marketplace）",
+      "staged": "再起動待ちのローカルファイル版 {version} を置き換えます"
+    },
     "file": {
       "path": "ファイル",
       "folder": "フォルダー",

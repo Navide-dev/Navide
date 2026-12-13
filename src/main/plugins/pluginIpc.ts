@@ -1938,6 +1938,11 @@ export function registerPluginIpc(
             ? { source: summary.localSignature === 'verified' ? 'local-signed' : summary.source }
             : {}),
           ...(summary.localSignature === 'revoked' ? { signatureRevoked: true } : {}),
+          // A local file version waiting for a restart, which a Marketplace
+          // update replaces (stagedLocalCandidate): for the approval card.
+          ...(summary.source !== 'local-unsigned' && stagedLocalCandidate(summary.id)
+            ? { stagedLocalVersion: lifecycleSelector.read(summary.id)?.candidate?.packageVersion ?? '' }
+            : {}),
         }))
       },
       // W1 (S1, S1b): plugins_validate_package and plugins_package. The same

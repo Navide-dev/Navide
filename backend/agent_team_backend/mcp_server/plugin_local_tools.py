@@ -300,10 +300,13 @@ async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "", u
     }
     card = {"manifest": raw["disclosure"], "scan": raw.get("scan"), "registry": None} \
         if isinstance(raw.get("disclosure"), dict) else None
-    def file_with(shown_card: Any) -> dict[str, Any]:
+    detail = {**(core._plugin_gate_detail(card, target["path"]) or {}), "signature": shown["signature"],  # noqa: SLF001
+              **core._replaced(installed, local_only=False)}  # noqa: SLF001
+
+    def file_with(shown_card: Any, shown_detail: Any = None) -> dict[str, Any]:
         return skills_approvals.registry.request_plugin(
             kind="plugin-install-file", requester=requester, reason=reason, target=target, card=shown_card,
-            diff=None,
+            diff=None, notices=core._record_notices(detail if shown_detail is None else shown_detail),  # noqa: SLF001
         )
 
     def file_record() -> dict[str, Any]:
@@ -318,9 +321,7 @@ async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "", u
     if label:
         target["displayName"] = core._label_name(label, version)  # noqa: SLF001
     routed, executed = await core._plugin_gate(  # noqa: SLF001
-        caller, "plugin-install-file", plugin_id, label, user_instruction, file_record,
-        {**(core._plugin_gate_detail(card, target["path"]) or {}), "signature": shown["signature"],  # noqa: SLF001
-         **core._replaced(installed, local_only=False)},  # noqa: SLF001
+        caller, "plugin-install-file", plugin_id, label, user_instruction, file_record, detail,
         qualifier=qualifier, card=card, refile=file_with,
     )
     if executed is not None:

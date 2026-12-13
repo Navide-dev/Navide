@@ -12552,16 +12552,36 @@ def _replaced(installed: dict[str, Any] | None, *, local_only: bool) -> dict[str
     """``{"replaces": ...}`` for a card when the change puts a package from
     another source in place of the installed one, as the window then does
     without asking (replacesAnother in usePluginInstallFlow.ts): a
-    Marketplace version over a local file (``local_only``), or a local file
-    over any install. Empty otherwise."""
+    Marketplace version over a local file (``local_only``) or over a local
+    file version waiting for a restart (the Host's ``stagedLocalVersion``,
+    stagedLocalCandidate in pluginIpc.ts), or a local file over any install.
+    Empty otherwise."""
     if installed is None:
         return {}
     local = installed.get("source") in _LOCAL_SOURCES
+    staged = installed.get("stagedLocalVersion")
+    if local_only and not local and isinstance(staged, str):
+        return {"replaces": {"version": staged, "source": "staged"}}
     if local_only and not local:
         return {}
     name = installed.get("name") if isinstance(installed.get("name"), str) else ""
     return {"replaces": {"name": name or str(installed.get("id") or ""), "version": installed.get("version"),
                          "source": "local" if local else "marketplace"}}
+
+
+def _record_notices(detail: Any) -> dict[str, Any] | None:
+    """What the window's request dialog says of a request besides its card:
+    the same warnings and replace line the chat card shows for ``detail``."""
+    from agent_team_backend.change_gate_text import warning_keys
+
+    if not isinstance(detail, dict):
+        return None
+    notices: dict[str, Any] = {}
+    if warnings := warning_keys(detail):
+        notices["warnings"] = warnings
+    if isinstance(detail.get("replaces"), dict):
+        notices["replaces"] = dict(detail["replaces"])
+    return notices or None
 
 
 def _clause_key(clause: Any) -> str:
@@ -12590,7 +12610,7 @@ async def _rollback_changes(caller: _Caller, plugin_id: str, from_version: str, 
 async def _plugin_gate(
     caller: _Caller, kind: str, plugin_id: str, label: str, user_instruction: str,
     file_record: Callable[[], dict[str, Any]], detail: dict[str, Any] | None = None, delete_data: bool = False,
-    qualifier: str = "", *, card: Any = None, refile: Callable[[Any], dict[str, Any]] | None = None,
+    qualifier: str = "", *, card: Any = None, refile: Callable[[Any, Any], dict[str, Any]] | None = None,
     chat_ref: dict[str, Any] | None = None,
 ) -> tuple[Any, dict[str, Any] | None]:
     """Put a plugin request through the change gate (gate_bridge).
@@ -12600,8 +12620,8 @@ async def _plugin_gate(
     out, as if the user had pressed approve). Otherwise the caller files the
     request as before and links it to ``routed`` (None without an instruction).
 
-    ``card`` is the listing card the request showed and ``refile(card)``
-    files the same request with another card: when the verified package
+    ``card`` is the listing card the request showed and ``refile(card,
+    detail)`` files the same request with another card and its detail: when the verified package
     asks for more than a chat card listed, the chat gets a new card with
     the full list (``chat_ref``: that chat), and the first request ends.
     """
@@ -12636,11 +12656,11 @@ async def _plugin_gate(
                      **({"signature": detail["signature"]} if detail and detail.get("signature") else {}),
                      **({"replaces": detail["replaces"]} if detail and detail.get("replaces") else {})}
             routed, _ = await _plugin_gate(
-                caller, kind, plugin_id, label, "", lambda: refile(fresh), again, delete_data, qualifier,
+                caller, kind, plugin_id, label, "", lambda: refile(fresh, again), again, delete_data, qualifier,
                 card=fresh, refile=refile, chat_ref=ref,
             )
             try:
-                record = await _filed(routed, lambda: refile(fresh))
+                record = await _filed(routed, lambda: refile(fresh, again))
             except skills_approvals.SkillApprovalError:
                 return False
             await app.broadcast_main_windows(make_event(contract.PLUGIN_APPROVAL_REQUEST_EVENT, record))
@@ -12784,9 +12804,10 @@ async def _file_plugin_request(
         **({"deleteData": delete_data} if kind == "plugin-remove" else {}),
     }
 
-    def file_with(shown: Any) -> dict[str, Any]:
+    def file_with(shown: Any, shown_detail: Any = None) -> dict[str, Any]:
         return skills_approvals.registry.request_plugin(
             kind=kind, requester=requester, reason=reason, target=target, card=shown, diff=None,
+            notices=_record_notices(detail if shown_detail is None else shown_detail),
         )
 
     def file_record() -> dict[str, Any]:

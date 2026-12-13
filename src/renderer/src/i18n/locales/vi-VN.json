@@ -9581,6 +9581,18 @@
     "dont-ask": "Đừng hỏi về {label} nữa"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "Yêu cầu nhiều hơn thẻ trước đã liệt kê. Đây là danh sách đầy đủ",
+      "revoked": "Chữ ký của nhà phát hành này đã bị thu hồi: không xác nhận được nguồn gốc",
+      "unsigned": "Không có chữ ký: không xác nhận được ai đã phát hành",
+      "unlisted": "Không lấy được danh sách quyền của phiên bản này",
+      "unlisted-rollback": "Không lấy được danh sách quyền của phiên bản cũ nên không thể so sánh"
+    },
+    "replaces": {
+      "local": "Sẽ thay thế {name} đang cài đặt (từ tệp cục bộ)",
+      "marketplace": "Sẽ thay thế {name} đang cài đặt (từ Navide Marketplace)",
+      "staged": "Sẽ thay thế phiên bản {version} từ tệp cục bộ đang chờ khởi động lại"
+    },
     "file": {
       "path": "Tệp",
       "folder": "Thư mục",

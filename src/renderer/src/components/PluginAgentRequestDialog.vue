@@ -137,6 +137,33 @@ const disabledAtText = computed(() => {
 const expiresText = computed(() =>
   current.value ? new Date(current.value.expires_at * 1000).toLocaleTimeString() : '',
 )
+/** The warnings and the replace line the chat card shows for this request,
+ *  in the same words (the backend's notices). */
+const noticeLines = computed(() => {
+  const r = current.value
+  const notices = r?.notices
+  if (!r || !notices) return []
+  const lines: Array<{ key: string; text: string; strong: boolean }> = (notices.warnings ?? []).map((key) => ({
+    key,
+    text: t(key === 'unlisted' && r.kind === 'plugin-rollback'
+      ? 'plugin-request.warning.unlisted-rollback'
+      : `plugin-request.warning.${key}`),
+    strong: key === 'widened' || key === 'revoked',
+  }))
+  const replaces = notices.replaces
+  if (replaces) {
+    lines.push({
+      key: 'replaces',
+      text: t(`plugin-request.replaces.${replaces.source}`, {
+        name: revealInvisibleText(replaces.name ?? ''),
+        version: replaces.version ?? '',
+      }),
+      strong: false,
+    })
+  }
+  return lines
+})
+
 // Agent-written text is shown as plain text, with invisible characters spelled out.
 const reasonText = computed(() => (current.value?.reason ? revealInvisibleText(current.value.reason) : ''))
 
@@ -482,6 +509,14 @@ watch(() => props.backend.status.value, (status) => {
           </template>
           <dt>{{ $t('plugin-request.expires') }}</dt><dd>{{ expiresText }}</dd>
         </dl>
+        <ul v-if="noticeLines.length" class="pr-notices" role="note" data-testid="plugin-request-notices">
+          <li
+            v-for="line in noticeLines"
+            :key="line.key"
+            :class="{ 'pr-notice-strong': line.strong }"
+            :data-notice="line.key"
+          >{{ line.text }}</li>
+        </ul>
         <p v-if="current.kind === 'plugin-clear-secrets'" class="pr-note pr-unreviewed" role="note" data-testid="plugin-request-clear-secrets">
           {{ $t('plugin-request.clear-secrets-note', { plugin: label }) }}
         </p>
@@ -603,6 +638,9 @@ h1 { margin: 6px 0 0; color: var(--text-bright); font-size: 20px; overflow-wrap:
 .pr-reason p { margin: 0; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-section { margin: 0 0 14px; }
 .pr-note { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.pr-notices { margin: 0 0 14px; padding: 8px 12px 8px 28px; border-radius: 8px; background: var(--bg-subtle); color: var(--text-primary); font-size: 12px; line-height: 1.5; }
+.pr-notices li { overflow-wrap: anywhere; }
+.pr-notice-strong { color: var(--danger-fg); font-weight: 600; }
 .pr-unreviewed { margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; background: var(--bg-subtle); color: var(--danger-fg); }
 .pr-error {
   margin: 8px 0 0; padding: 10px 12px; max-height: 120px; overflow: auto;

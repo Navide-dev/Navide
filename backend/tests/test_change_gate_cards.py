@@ -830,3 +830,12 @@ def test_the_window_card_warns_as_the_chat_card_does(name: str) -> None:
         assert said[lang] in [line.strip() for line in chat.split("\n")], (lang, chat)
         assert said[lang] in [*card["lead"], *(line for item in card["items"] for line in item["lines"])], card
         assert _as_chat(card, kind) == chat
+
+
+@pytest.mark.parametrize("name", list(_PLUGIN_WARNINGS))
+def test_the_dialogs_warning_keys_name_what_the_card_warns_of(name: str) -> None:
+    kind, detail, _ = _PLUGIN_WARNINGS[name]
+    expected = {"revoked": ["revoked"], "unsigned": ["unsigned"], "unlisted": ["unlisted"],
+                "unlisted rollback": ["unlisted"], "widened": ["widened"]}[name]
+    assert change_gate_text.warning_keys(detail) == expected
+    assert change_gate_text.warning_keys({"capabilities": [], "signature": "verified"}) == []

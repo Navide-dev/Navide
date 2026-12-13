@@ -9581,6 +9581,18 @@
     "dont-ask": "不要再询问 {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "实际的权限比刚才多，这是完整清单",
+      "revoked": "这个发布者的签名已被撤销，无法确认来源",
+      "unsigned": "没有签名，无法确认是谁发布的",
+      "unlisted": "拿不到这一版的权限清单",
+      "unlisted-rollback": "拿不到旧版的权限清单，无法比较差异"
+    },
+    "replaces": {
+      "local": "会取代目前安装的 {name}（来源：本机文件）",
+      "marketplace": "会取代目前安装的 {name}（来源：Navide Marketplace）",
+      "staged": "会取代等待重新启动才生效的本机文件版本 {version}"
+    },
     "file": {
       "path": "文件",
       "folder": "文件夹",

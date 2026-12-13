@@ -9581,6 +9581,18 @@
     "dont-ask": "No volver a preguntar por {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "Pide más de lo que indicaba la tarjeta anterior. Esta es la lista completa",
+      "revoked": "La firma de este editor fue revocada: no se puede confirmar su procedencia",
+      "unsigned": "Sin firma: no se puede confirmar quién lo publicó",
+      "unlisted": "No se pudieron obtener los permisos de esta versión",
+      "unlisted-rollback": "No se pudieron obtener los permisos de la versión anterior, así que no se pueden comparar"
+    },
+    "replaces": {
+      "local": "Sustituye al {name} instalado (de un archivo local)",
+      "marketplace": "Sustituye al {name} instalado (del Navide Marketplace)",
+      "staged": "Sustituye la versión {version} de archivo local que espera un reinicio"
+    },
     "file": {
       "path": "Archivo",
       "folder": "Carpeta",

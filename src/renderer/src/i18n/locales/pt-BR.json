@@ -9581,6 +9581,18 @@
     "dont-ask": "Parar de perguntar sobre {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "Pede mais do que o cartão anterior listava. Esta é a lista completa",
+      "revoked": "A assinatura deste editor foi revogada: não é possível confirmar a origem",
+      "unsigned": "Sem assinatura: não é possível confirmar quem o publicou",
+      "unlisted": "Não foi possível obter as permissões desta versão",
+      "unlisted-rollback": "Não foi possível obter as permissões da versão anterior, então não dá para comparar"
+    },
+    "replaces": {
+      "local": "Substitui o {name} instalado (de um arquivo local)",
+      "marketplace": "Substitui o {name} instalado (do Navide Marketplace)",
+      "staged": "Substitui a versão {version} de arquivo local que aguarda uma reinicialização"
+    },
     "file": {
       "path": "Arquivo",
       "folder": "Pasta",

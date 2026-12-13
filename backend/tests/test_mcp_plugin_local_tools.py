@@ -424,3 +424,18 @@ async def test_a_file_card_for_a_plugin_not_installed_replaces_nothing(
     [(_, card)] = gate_hooks["chat"]
     assert "replaces" not in card["items"][0]["detail"]
     assert "取代" not in change_gate_text.card_text(card, "zh-TW")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("signature", "warnings"), [("revoked", ["revoked"]), ("none", ["unsigned"]),
+                                                     ("unverifiable", ["unsigned"]), ("verified", None)])
+async def test_a_file_request_record_carries_the_cards_warnings_for_the_window(
+    caller, host, broadcasts, audit, signature, warnings,
+) -> None:
+    host.installed = [{"id": "acme.todo", "version": "0.9.0", "enabled": True, "quarantined": False,
+                       "hasBackend": False, "agentTools": [], "source": "marketplace", "name": "Todo"}]
+    host.reports["localStage"] = _report(stagingId=STAGING, signature=signature)
+    out = await tools.plugins_install_file_fill(None, "/work/todo-scout.vsix")
+    notices = skills_approvals.registry.get(out["approval_id"])["notices"]
+    assert notices.get("warnings") == warnings
+    assert notices["replaces"] == {"name": "Todo", "version": "0.9.0", "source": "marketplace"}

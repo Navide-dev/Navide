@@ -226,8 +226,12 @@ class ApprovalRegistry:
         card: dict[str, Any] | None,
         diff: dict[str, Any] | None,
         disabled: dict[str, Any] | None = None,
+        notices: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """File an agent's plugin request; the same `owner` key returns the pending one."""
+        """File an agent's plugin request; the same `owner` key returns the pending one.
+
+        ``notices``: what the window's dialog says besides the card, as the
+        chat card does (``warnings`` keys, ``replaces``); absent when none."""
         if kind not in PLUGIN_KINDS:
             raise SkillApprovalError("BAD_REQUEST", f"unknown plugin request kind: {kind!r}")
         from .app import DISABLEABLE_BUILTIN_PLUGINS
@@ -277,6 +281,7 @@ class ApprovalRegistry:
                 "diff": copy.deepcopy(diff),
                 # plugin-enable: who disabled the package; null for every other kind.
                 "disabled": _disabled_by(disabled) if kind == "plugin-enable" else None,
+                **({"notices": copy.deepcopy(notices)} if notices else {}),
                 "status": "pending",
                 "error": None,
                 "created_at": created_at,

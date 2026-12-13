@@ -9581,6 +9581,18 @@
     "dont-ask": "{label}에 대해 다시 묻지 않기"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "이전 카드보다 더 많은 권한을 요청해요. 전체 목록입니다",
+      "revoked": "이 게시자의 서명이 취소되어 출처를 확인할 수 없어요",
+      "unsigned": "서명이 없어 누가 게시했는지 확인할 수 없어요",
+      "unlisted": "이 버전의 권한 목록을 가져오지 못했어요",
+      "unlisted-rollback": "이전 버전의 권한 목록을 가져오지 못해 비교할 수 없어요"
+    },
+    "replaces": {
+      "local": "설치된 {name}을(를) 대체해요 (출처: 로컬 파일)",
+      "marketplace": "설치된 {name}을(를) 대체해요 (출처: Navide 마켓플레이스)",
+      "staged": "다시 시작을 기다리는 로컬 파일 버전 {version}을(를) 대체해요"
+    },
     "file": {
       "path": "파일",
       "folder": "폴더",
