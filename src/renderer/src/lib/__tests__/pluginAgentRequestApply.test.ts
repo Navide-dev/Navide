@@ -1,6 +1,11 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import {
   applyApprovedRequest,
+  AUTO_FAILURE_ERRORS,
+  AUTO_FAILURE_REASONS,
+  autoFailureReason,
   recoverApplyingRequests,
   recoveryResult,
   type InstalledPackage,
@@ -221,5 +226,51 @@ describe('an auto request (approved by the user\'s own instruction or in a chat)
     await applyApprovedRequest(approvedHere, d)
     expect(d.remove).toHaveBeenCalledWith('nerdtechnic.devmap')
     expect(d.removeAnswered).not.toHaveBeenCalled()
+  })
+})
+
+describe('the notice after an auto request', () => {
+  const LOCALES = fileURLToPath(new URL('../../i18n/locales', import.meta.url))
+  const source = readFileSync(fileURLToPath(new URL('../pluginAgentRequestApply.ts', import.meta.url)), 'utf8')
+
+  /** Every error this path finishes a request with, and one of each shape a
+   *  thrown error can take. */
+  const ERRORS: Array<[string, string]> = [
+    ['not-applied', 'cancelled'],
+    ['interrupted', 'interrupted'],
+    ['the request names no staged package', 'incomplete'],
+    ['the request names no version', 'incomplete'],
+    [ROLLBACK_CONSENT_REQUIRED_TEXT, 'consent-required'],
+    ['the version kept for rollback is none, not the approved 1.0.0', 'version-gone'],
+    ['download failed: HTTP 503', 'download-failed'],
+    ['TypeError: fetch failed', 'download-failed'],
+    ['PLUGIN_SIGNATURE_INVALID', 'unknown'],
+  ]
+
+  it.each(ERRORS)('reads %j as %s', (error, reason) => {
+    expect(autoFailureReason(error)).toBe(reason)
+  })
+
+  it('maps every error literal the file finishes with', () => {
+    const literals = [...source.matchAll(/(?:failure = |error: )'([^']+)'/g)].map((m) => m[1])
+    expect(literals.length).toBeGreaterThan(0)
+    for (const error of literals) expect(autoFailureReason(error), error).not.toBe('unknown')
+  })
+
+  it('has every reason and every kind worded in each locale, with no internal code', () => {
+    const kinds = [...new Set([...source.matchAll(/'plugin-([a-z-]+)'/g)].map((m) => m[1]))]
+    for (const file of readdirSync(LOCALES).filter((f) => f.endsWith('.json'))) {
+      const auto = JSON.parse(readFileSync(`${LOCALES}/${file}`, 'utf8'))['plugin-request'].auto
+      for (const reason of AUTO_FAILURE_REASONS) {
+        expect(auto.reason[reason], `${file} ${reason}`).toBeTruthy()
+        for (const code of [...Object.keys(AUTO_FAILURE_ERRORS), ...AUTO_FAILURE_REASONS].filter((c) => c.includes('-'))) {
+          expect(auto.reason[reason], `${file} ${reason}`).not.toContain(code)
+        }
+      }
+      for (const kind of kinds) {
+        expect(auto.done[kind], `${file} done.${kind}`).toContain('{plugin}')
+        expect(auto.failed[kind], `${file} failed.${kind}`).toContain('{reason}')
+      }
+    }
   })
 })

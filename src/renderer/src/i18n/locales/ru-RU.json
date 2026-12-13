@@ -9616,7 +9616,36 @@
     "failed": "Не выполнено: {error}",
     "not-appliable": "Эта версия Navide пока не умеет выполнять такие запросы; его можно отклонить.",
     "clear-secrets-note": "Будут удалены API-ключи и токены, которые плагин Navide {plugin} хранит в зашифрованном виде на этом устройстве. Это нельзя отменить, и {plugin} снова запросит их.",
-    "unavailable": "В этом окне действия с плагинами Navide недоступны."
+    "unavailable": "В этом окне действия с плагинами Navide недоступны.",
+    "auto": {
+      "done": {
+        "install": "Плагин Navide «{plugin}» установлен",
+        "update": "Плагин Navide «{plugin}» обновлён",
+        "rollback": "Плагин Navide «{plugin}» возвращён к предыдущей версии",
+        "remove": "Плагин Navide «{plugin}» удалён",
+        "enable": "Плагин Navide «{plugin}» включён",
+        "install-file": "Плагин Navide «{plugin}» установлен из локального файла",
+        "clear-secrets": "Ключи, сохранённые плагином Navide «{plugin}», удалены"
+      },
+      "failed": {
+        "install": "Не удалось установить плагин Navide «{plugin}»: {reason}",
+        "update": "Не удалось обновить плагин Navide «{plugin}»: {reason}",
+        "rollback": "Не удалось вернуть плагин Navide «{plugin}» к предыдущей версии: {reason}",
+        "remove": "Не удалось удалить плагин Navide «{plugin}»: {reason}",
+        "enable": "Не удалось включить плагин Navide «{plugin}»: {reason}",
+        "install-file": "Не удалось установить плагин Navide «{plugin}» из локального файла: {reason}",
+        "clear-secrets": "Не удалось удалить ключи, сохранённые плагином Navide «{plugin}»: {reason}"
+      },
+      "reason": {
+        "cancelled": "вы отменили это в Navide",
+        "interrupted": "Navide закрылся до завершения",
+        "consent-required": "для возврата к этой версии нужно снова дать согласие в Navide",
+        "version-gone": "сохранённая версия больше не та, которую вы одобрили",
+        "incomplete": "в запросе не хватает нужных данных",
+        "download-failed": "загрузка не удалась, повторите попытку позже",
+        "unknown": "что-то пошло не так, действие не завершено"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "Запрос на установку навыка",
