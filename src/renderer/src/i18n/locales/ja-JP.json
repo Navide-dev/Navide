@@ -42,7 +42,7 @@
     "project-plugins": "提案された Navide プラグイン",
     "project-layout": "レイアウト: {mode}",
     "project-apply": "適用",
-    "project-open-plugin": "Navide Marketplace で開く",
+    "project-open-plugin": "Navide マーケットプレイスで開く",
     "project-accept": "承認",
     "project-revoke": "適用を停止",
     "project-refused": "実行できません",
@@ -5422,7 +5422,7 @@
             "preview_clear": "変更記録を空にします。プレビューパネルに表示される行を、ファイル監視やユーザー自身の記録も含めて削除し、元には戻せません。指定時点より古いものだけを消すこともできます"
           },
           "note9": "<strong>デバイス間で使えるツールは 4 つだけです</strong>。送信、送信して待機、状態の取得、アイドル待機です。会話記録の読み取り、割り込みキーの送信、ペインを閉じる操作は、そのペインがあるマシンで実行する必要があり、リモートでは拒否されます。リモートペインには<strong>ローカル ID もない</strong>ため、3 要素の名前だけが識別手段です。状態は相手のウィンドウが Navide Cloud に最後に送った情報で、リアルタイムに近いものの完全な即時情報ではありません。利用枠のスナップショットもありません。このマシンのキャッシュはこのマシンのログイン情報に対応し、別の場所で動くペインには適さないためです。",
-          "note10": "ここには載せていませんが、次のツールも同梱されています：チャットチャンネル（<code>channels_*</code>）、Navide Marketplace と Navide プラグインの管理（<code>marketplace_*</code>、<code>plugins_*</code>）、ウィンドウ（<code>window_*</code>、<code>workspace_close</code>）、共有リンク（<code>share_*</code>）、<code>evolve_report</code> / <code>evolve_retro</code>、<code>pipeline_import_n8n</code>。各ツールの役割は agent のツール一覧にある説明に書かれています。"
+          "note10": "ここには載せていませんが、次のツールも同梱されています：チャットチャンネル（<code>channels_*</code>）、Navide マーケットプレイスと Navide プラグインの管理（<code>marketplace_*</code>、<code>plugins_*</code>）、ウィンドウ（<code>window_*</code>、<code>workspace_close</code>）、共有リンク（<code>share_*</code>）、<code>evolve_report</code> / <code>evolve_retro</code>、<code>pipeline_import_n8n</code>。各ツールの役割は agent のツール一覧にある説明に書かれています。"
         },
         "s2": {
           "title": "方向 2：Navide が外部 MCP を利用",
@@ -12516,7 +12516,7 @@
       "back": "{version} に戻す"
     },
     "source": {
-      "marketplace": "Navide Marketplace",
+      "marketplace": "Navide マーケットプレイス",
       "local": "ローカルファイル"
     }
   },
