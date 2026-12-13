@@ -38,10 +38,12 @@ export const SPEC = {
   // "Always allow …", "Deny …", the cursor row led by "→ ". Answered, the
   // overlay closes and the log keeps "plugin approval: allowed once". Only a
   // row under the cursor counts, so neither that log line nor a reply naming
-  // the choices is a wait. The description is not required: a narrow pane may
-  // cut it, and a missed approval would let a message's Enter answer it.
+  // the choices is a wait, and only with the "plugin approval:" header before
+  // it or its description beside it, so an arrow in prose is not the cursor.
+  // Either one alone will do: a narrow pane may cut the description, and a
+  // missed approval would let a message's Enter answer it.
   awaitingInput: {
-    pattern: /→ (?:Allow once|Always allow|Deny)\b/,
+    pattern: /plugin approval: .{0,600}?→ (?:Allow once|Always allow|Deny)\b|→ (?:Allow once Approve this change|Always allow Approve matching future changes|Deny Do not apply this change)\b/,
   },
   hint: 'generalist',
   kind: 'agent',

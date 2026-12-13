@@ -31,6 +31,11 @@ describe('openclaw — plugin approval (from its build)', () => {
 // Only a select row under the cursor is the overlay. A reply naming the
 // choices, even right after an answered approval's log line, is not.
 describe('openclaw — menu text in an ordinary reply', () => {
+  it('does not take an arrow in prose for the cursor', () => {
+    expect(matchAwaitingInput('openclaw', ' assistant\n   If the command looks risky → Deny it.')).toBe(false)
+    expect(matchAwaitingInput('openclaw', ' assistant\n   request → Allow once → done')).toBe(false)
+  })
+
   it('still sees the overlay when a narrow pane cuts the descriptions', () => {
     expect(matchAwaitingInput('openclaw', 'plugin approval: Rewrite branch history\n→ Allow once\n  Always allow\n  Deny')).toBe(true)
   })
