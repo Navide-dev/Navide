@@ -175,7 +175,7 @@ async def test_the_manager_sends_each_direct_chat_of_the_workspace_once() -> Non
 
     sent: list[str] = []
 
-    async def send(location: Any, text: str) -> None:
+    async def send(location: Any, text: str, **_: Any) -> None:
         if location.name == "broken":
             raise RuntimeError("down")
         sent.append(location.name)

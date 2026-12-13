@@ -1,0 +1,101 @@
+"""Messages a chat did not take are kept on disk and sent again (channels.outbound):
+backed off, picked up after a restart, dropped after 10 tries or 24 hours with the main
+bot's direct chats told how many."""
+
+from __future__ import annotations
+
+import pytest
+
+from agent_team_backend import error_ledger
+from agent_team_backend.channels import manager as mgr_mod
+from agent_team_backend.channels import outbound
+from agent_team_backend.channels.base import Location
+from agent_team_backend.channels.store import ChannelStore
+
+from .test_manager import Env, _second_bot, _until, env, fast_timers  # noqa: F401 — pytest fixtures
+
+GROUP = Location("telegram", "default", "-100", "50", "api")
+
+
+class Wall:
+    def __init__(self) -> None:
+        self.t = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+@pytest.fixture
+def wall(env: Env) -> Wall:
+    w = Wall()
+    env.m.outbound._wall = w  # noqa: SLF001
+    return w
+
+
+def _fail_next(adapter, times: int = 1) -> None:
+    adapter.fail_sends_after = len(adapter.sent)
+    adapter.fail_times = times
+
+
+async def test_a_mirrored_message_that_failed_is_kept_and_sent_again(env: Env, wall: Wall) -> None:
+    _fail_next(env.tg)
+    env.m.mirror.post(GROUP, "turn result")
+    await _until(lambda: env.store.outbound_count() == 1)
+    assert "turn result" not in env.tg.texts()
+    assert await env.m.outbound.run_due() == 0  # not due yet
+    wall.t += outbound.next_delay(1)
+    assert await env.m.outbound.run_due() == 1
+    assert env.tg.texts()[-1] == "turn result" and env.store.outbound_count() == 0
+
+
+async def test_a_kept_message_survives_a_restart(env: Env, wall: Wall) -> None:
+    _fail_next(env.tg)
+    env.m.mirror.post(GROUP, "before the restart")
+    await _until(lambda: env.store.outbound_count() == 1)
+    again = ChannelStore(env.db)
+    assert again.due_outbound(wall.t + 3600, 10)[0]["text"] == "before the restart"
+
+
+async def test_a_notice_that_failed_is_kept(env: Env, wall: Wall) -> None:
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "7", "me", "direct", False, 1)  # noqa: SLF001
+    env.store.bind("pane-dm", Location("telegram", "default", "7", "", "me"), verbosity="replies")
+    _fail_next(env.tg)
+    await env.m.notify_main_bot("pending_none")
+    assert env.store.outbound_count() == 1
+    wall.t += outbound.next_delay(1)
+    await env.m.outbound.run_due()
+    assert env.tg.sent[-1][0].chat_id == "7" and env.store.outbound_count() == 0
+
+
+async def test_one_that_keeps_failing_is_dropped_and_the_user_told(env: Env, wall: Wall) -> None:
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "7", "me", "direct", False, 1)  # noqa: SLF001
+    env.store.bind("pane-dm", Location("telegram", "default", "7", "", "me"), verbosity="replies")
+    b = await _second_bot(env)
+    loc = Location("telegram", "bot-b1", "-200", "", "team")
+    _fail_next(b, times=100)
+    env.m.mirror.post(loc, "never arrives")
+    await _until(lambda: env.store.outbound_count() == 1)
+    for _ in range(outbound.RETRY_MAX_TRIES):
+        wall.t += outbound.RETRY_CAP_S
+        await env.m.outbound.run_due()
+    assert env.store.outbound_count() == 0
+    assert "1 則訊息一直送不到" in env.tg.sent[-1][1] and env.tg.sent[-1][0].chat_id == "7"
+
+
+async def test_the_main_bots_own_lost_messages_go_to_the_error_ledger(env: Env, wall: Wall, monkeypatch) -> None:
+    recorded: list[tuple] = []
+    monkeypatch.setattr(error_ledger, "record", lambda *a, **k: recorded.append(a))
+    _fail_next(env.tg, times=100)
+    env.m.mirror.post(GROUP, "never arrives")
+    await _until(lambda: env.store.outbound_count() == 1)
+    before = len(env.tg.sent)
+    wall.t += outbound.RETRY_FOR_S  # a day later: dropped on the next failure
+    await env.m.outbound.run_due()
+    assert env.store.outbound_count() == 0 and len(env.tg.sent) == before
+    assert recorded and recorded[0][2] == "channels.outbound_lost"
+
+
+def test_the_delay_grows_and_is_capped() -> None:
+    assert outbound.next_delay(1) == outbound.RETRY_BASE_S
+    assert outbound.next_delay(2) == 2 * outbound.RETRY_BASE_S
+    assert outbound.next_delay(20) == outbound.RETRY_CAP_S

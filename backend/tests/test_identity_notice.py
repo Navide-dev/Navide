@@ -215,7 +215,7 @@ def test_the_manager_pushes_to_the_main_bot_direct_chats_only(monkeypatch):
     sent: list[tuple[Any, str]] = []
     owner = SimpleNamespace(location=lambda: "owner-chat", platform="telegram")
 
-    async def send(loc: Any, text: str) -> None:
+    async def send(loc: Any, text: str, **_: Any) -> None:
         sent.append((loc, text))
 
     async def ui_settings() -> dict[str, Any]:
