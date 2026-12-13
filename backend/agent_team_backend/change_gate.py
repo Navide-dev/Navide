@@ -182,6 +182,8 @@ class _Request:
     button_tokens: dict[str, str] = field(default_factory=dict)
     #: The instruction behind it, if any (never shown: its id is usable).
     receipt: Any = None
+    #: The chat its card went to, if any: where "resend" sends it again.
+    chat_ref: dict[str, Any] | None = None
     #: False for a request that mirrors one an older registry shows in the window
     #: itself (gate_bridge): it only carries the chat buttons, so it is neither
     #: announced to the window nor listed there.
@@ -366,19 +368,12 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         instruction=_instruction(receipt, why), why=why, apply=apply, receipt=receipt,
         window=window, on_reject=on_reject,
     )
-    rec.button_tokens = {secrets.token_urlsafe(12): "approve", secrets.token_urlsafe(12): "reject"}
     _expiry_timers[rec.request_id] = asyncio.get_running_loop().create_task(_expire_at(rec))
     await _announce(rec)
     ref = (receipt.chat_ref if receipt is not None else None) or chat_ref
     if ref and ref.get("channel") and post_request_to_chat is not None:
-        try:
-            shown = await post_request_to_chat(ref, {**rec.public(), "buttons": dict(rec.button_tokens)})
-        except Exception as err:  # noqa: BLE001 — the window still has it
-            log.warning("change_gate: could not post request to chat: %s", err)
-            shown = False
-        if shown is False:
-            # No button in the chat may answer it: the window decides.
-            rec.button_tokens = {}
+        rec.chat_ref = dict(ref)
+        _send_card(rec)
     return Decision("request", reason=why, receipt=receipt, request_id=rec.request_id)
 
 
@@ -636,6 +631,60 @@ async def settle(request_id: str, status: str, error: str | None = None) -> bool
     return True
 
 
+async def _post_card(rec: _Request) -> None:
+    """Send ``rec``'s card to its chat with a new pair of buttons; any pair
+    sent before no longer answers it."""
+    rec.button_tokens = {secrets.token_urlsafe(12): "approve", secrets.token_urlsafe(12): "reject"}
+    try:
+        shown = await post_request_to_chat(rec.chat_ref, {**rec.public(), "buttons": dict(rec.button_tokens)})
+    except Exception as err:  # noqa: BLE001 — the window still has it
+        log.warning("change_gate: could not post request to chat: %s", err)
+        shown = False
+    if shown is False:
+        # Nothing reached the chat: no button there may answer it.
+        rec.button_tokens = {}
+
+
+async def resend_in_chat(here: Callable[[dict[str, Any]], bool]) -> int:
+    """The user asked, in a chat (``here`` tells its chat_ref), for its cards
+    again: each request there still waiting is sent again whole, with new
+    buttons. The count sent; 0 when none waits (the reply is not about a card)."""
+    waiting = [rec for rec in requests.pending() if rec.chat_ref and here(rec.chat_ref)]
+    if post_request_to_chat is not None:
+        for rec in waiting:
+            _send_card(rec)
+    return len(waiting)
+
+
+def _send_card(rec: _Request) -> None:
+    """Send ``rec``'s card in the background: a card of many messages takes a
+    while, and the agent's call or the chat must not wait on it. A card sent
+    again for the same request goes after the one still on its way."""
+    before = _card_sends.get(rec.request_id)
+
+    async def run() -> None:
+        if before is not None:
+            await asyncio.wait({before})  # its own failure is logged by its own callback
+        await _post_card(rec)
+
+    task = asyncio.get_running_loop().create_task(run())
+    _card_sends[rec.request_id] = task
+
+    def done(t: asyncio.Task[None]) -> None:
+        if _card_sends.get(rec.request_id) is t:
+            del _card_sends[rec.request_id]
+        if not t.cancelled() and t.exception() is not None:
+            log.warning("change_gate: sending the card of %s failed: %s", rec.request_id, t.exception())
+
+    task.add_done_callback(done)
+
+
+async def cards_sent() -> None:
+    """Wait for every card on its way to a chat (tests)."""
+    while _card_sends:
+        await asyncio.gather(*list(_card_sends.values()), return_exceptions=True)
+
+
 async def decide_by_button(token: str, presser_is_allowed: bool) -> dict[str, Any]:
     """A chat button press. The token is spent on first use; a press by anyone
     not on the allowlist does nothing."""
@@ -695,6 +744,8 @@ async def _announce(rec: _Request) -> None:
 
 #: request id -> the task that writes its expiry to the audit when it lapses.
 _expiry_timers: dict[str, asyncio.Task[None]] = {}
+#: Cards on their way to a chat, by request id (_send_card).
+_card_sends: dict[str, asyncio.Task[None]] = {}
 
 
 async def _expire_at(rec: _Request) -> None:
@@ -709,9 +760,10 @@ async def _expire_at(rec: _Request) -> None:
 
 def _reset_for_test() -> None:
     global announce_request, post_request_to_chat, post_summary_to_chat, notify_window
-    for task in list(_expiry_timers.values()):
+    for task in [*_expiry_timers.values(), *_card_sends.values()]:
         task.cancel()
     _expiry_timers.clear()
+    _card_sends.clear()
     requests._reset_for_test()
     with _deleted_lock:
         _deleted.clear()

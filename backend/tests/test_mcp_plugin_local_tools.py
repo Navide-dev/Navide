@@ -338,6 +338,7 @@ async def test_a_fill_the_gate_asks_about_shows_its_permissions_and_path_in_the_
     move_pane("p-41", "dev", tmp_path / "elsewhere")
     out = await tools.plugins_install_file_fill(None, "/work/todo-scout.vsix", user_instruction=rid)
     assert out["ok"] is True and out["status"] == "pending", out
+    await change_gate.cards_sent()  # the card goes out in the background
     [(_, card)] = gate_hooks["chat"]
     assert card["kind"] == "plugin.install_file"
     assert card["items"][0]["label"].startswith("Todo Scout ")  # the manifest's own name, cleaned

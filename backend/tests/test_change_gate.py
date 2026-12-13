@@ -173,6 +173,7 @@ async def test_more_than_twenty_deletions_per_instruction_asks(gate) -> None:
                                  [{"id": "a20"}], gate["ws"], rid, _applier(applied))
     assert more["status"] == "pending_confirmation" and len(applied) == 20
     # The card goes to the chat the instruction came from.
+    await change_gate.cards_sent()  # the card goes out in the background
     assert gate["seen"]["chat"][-1][0] == TG
 
 
@@ -209,6 +210,7 @@ async def test_chat_button_is_single_use_and_allowlist_only(gate) -> None:
     rid = user_commands.issue("p-1", "telegram", "刪", TG)
     out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
                                 [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, _applier(applied))
+    await change_gate.cards_sent()  # the card goes out in the background
     buttons = gate["seen"]["chat"][-1][1]["buttons"]
     approve = next(t for t, d in buttons.items() if d == "approve")
     stranger = await change_gate.decide_by_button(approve, presser_is_allowed=False)
@@ -275,6 +277,7 @@ async def test_a_mirrored_request_is_not_shown_in_the_window(gate) -> None:
     out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
                                 [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, _applier([]), window=False)
     assert out["status"] == "pending_confirmation"
+    await change_gate.cards_sent()  # the card goes out in the background
     assert gate["seen"]["announced"] == [] and len(gate["seen"]["chat"]) == 1
     from agent_team_backend import change_gate_ws
 
@@ -300,6 +303,7 @@ async def test_settle_ends_a_pending_request_and_spends_its_buttons(gate) -> Non
     rid = user_commands.issue("p-1", "telegram", "刪", TG)
     out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
                                 [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, _applier(applied), window=False)
+    await change_gate.cards_sent()  # the card goes out in the background
     buttons = gate["seen"]["chat"][-1][1]["buttons"]
     assert await change_gate.settle(out["request_id"], "completed") is True
     assert await change_gate.settle(out["request_id"], "rejected") is False

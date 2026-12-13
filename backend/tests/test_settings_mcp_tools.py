@@ -356,6 +356,7 @@ async def test_a_telegram_instruction_the_gate_asks_about_is_confirmed_by_its_ch
     assert set(out) == NEEDS_USER_KEYS and out["status"] == "needs-user", out
     assert RECLAIM not in env.ui.get()
     assert _types(env.events) == [changes.REQUEST_EVENT]
+    await change_gate.cards_sent()  # the card goes out in the background
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["kind"] == "setting.set" and card["items"][0]["id"] == RECLAIM
     assert gate_hooks["announced"] == []  # the window shows the settings request, not the gate's

@@ -2562,6 +2562,9 @@ class ChannelManager:
             self._not_to_pane(msg, "a change confirmation button")
             await self._change_press(msg)
             return
+        if not msg.callback_data and await self._change_resend(msg):
+            self._not_to_pane(msg, "a request to resend a change card")
+            return
         if msg.callback_data.startswith(share_cmds.CALLBACK_PREFIX) and await self._share_press(msg):
             self._not_to_pane(msg, "a share button")
             return
@@ -4952,11 +4955,29 @@ class ChannelManager:
         key = "decided_ok" if out.get("status") == "completed" else "decided_no"
         await self._reply(msg, change_gate_text.s(key, lang))
 
+    async def _change_resend(self, msg: InboundMessage) -> bool:
+        """"resend" from the user's own direct message, in a chat a change card
+        still waiting went to: each such card is sent again whole. False leaves
+        the message to the usual pipeline (anyone else, another text, or a chat
+        with no card waiting)."""
+        from .. import change_gate, change_gate_text
+
+        if msg.text.strip().casefold() not in change_gate_text.RESEND_WORDS or not self.counts_as_user(msg):
+            return False
+
+        def here(ref: dict[str, Any]) -> bool:
+            return (str(ref.get("channel") or ""), str(ref.get("account") or DEFAULT_ACCOUNT),
+                    str(ref.get("chat_id") or ""), str(ref.get("thread_id") or "")) == (
+                msg.platform, msg.account, msg.chat_id, msg.thread_id)
+
+        return await change_gate.resend_in_chat(here) > 0
+
     async def post_change_request(self, chat_ref: dict[str, Any], request: dict[str, Any]) -> bool:
         """Put an agent's change request in the chat the instruction came from,
-        with one Approve and one Decline button (each usable once) under its
-        last message. False when the buttons were not shown: the card was too
-        long for the chat, or sending it failed (the window still has it)."""
+        every part of it however long, with one Approve and one Decline button
+        (each usable once) under its last message. A message that fails is
+        tried once more; if it fails again the chat is told to reply "resend"
+        and the buttons stay usable. False when nothing reached the chat."""
         from .. import change_gate_text
 
         lang = str(chat_ref.get("lang") or await self._lang())
@@ -4965,19 +4986,22 @@ class ChannelManager:
                 for t, d in buttons]
         try:
             parts = change_gate_text.card_parts(request, lang, *self._one_message(chat_ref))
-            if not parts:
-                n = len(request.get("items") or [])
-                await self._post_to_chat(chat_ref, change_gate_text.s("too_long", lang, n=n), None)
-                return False
-            for part in parts[:-1]:
-                await self._post_to_chat(chat_ref, part, None, plain=True)
-            await self._post_to_chat(chat_ref, parts[-1], rows, plain=True)
+            for i, part in enumerate(parts):
+                last = rows if i == len(parts) - 1 else None
+                try:
+                    await self._post_to_chat(chat_ref, part, last, plain=True)
+                except Exception as exc:  # noqa: BLE001 — once more before giving up
+                    log.warning("channels: a change card message failed, trying again: %s", exc)
+                    await self._post_to_chat(chat_ref, part, last, plain=True)
             return True
-        except Exception as exc:  # noqa: BLE001 — say so in the chat, then leave it to the window
+        except Exception as exc:  # noqa: BLE001 — tell the chat how to have it again
             log.warning("channels: change card not sent in full: %s", exc)
-            with contextlib.suppress(Exception):
-                await self._post_to_chat(chat_ref, change_gate_text.s("not_shown", lang), None)
-            return False
+            try:
+                await self._post_to_chat(chat_ref, change_gate_text.s("resend_hint", lang), None)
+            except Exception as hint_exc:  # noqa: BLE001
+                log.warning("channels: telling the chat to resend failed: %s", hint_exc)
+                return False
+            return True
 
     def _one_message(self, chat_ref: dict[str, Any]) -> tuple[Callable[[str], bool], Callable[[str], str]]:
         """Whether a text goes to the chat as one message, counted as it is

@@ -909,6 +909,7 @@ async def test_a_telegram_install_the_gate_asks_about_is_confirmed_by_its_chat_b
     assert set(out) == PENDING_KEYS and out["status"] == "pending", out
     record = skills_approvals.registry.get(out["approval_id"])
     assert record["status"] == "pending" and not record.get("auto")
+    await change_gate.cards_sent()  # the card goes out in the background
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["kind"] == "plugin.install"
     assert card["items"][0]["id"] == "nerdtechnic.devmap"
@@ -932,6 +933,7 @@ async def test_a_chat_press_racing_the_windows_own_approval_never_marks_it_auto(
     # The window approved it in its own dialog and is carrying it out; the gate
     # has not heard yet when the chat button is pressed.
     skills_approvals.registry.claim(out["approval_id"], "applying", plugin=True)
+    await change_gate.cards_sent()  # the card goes out in the background
     await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
     record = skills_approvals.registry.get(out["approval_id"])
     assert record["status"] == "applying" and not record.get("auto")
@@ -963,6 +965,9 @@ async def test_a_purge_the_gate_asks_about_carries_its_kind_to_the_chat(
     out = await mcp.plugins_request_remove(None, "nerdtechnic", "devmap", user_instruction=rid, delete_data=True)
     assert set(out) == PENDING_KEYS and out["status"] == "pending", out
     assert skills_approvals.registry.get(out["approval_id"])["target"]["deleteData"] is True
+    from agent_team_backend import change_gate
+
+    await change_gate.cards_sent()  # the card goes out in the background
     [(_, card)] = gate_hooks["chat"]
     assert card["kind"] == "plugin.purge"
 

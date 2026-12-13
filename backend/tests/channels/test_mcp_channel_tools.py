@@ -480,6 +480,7 @@ async def test_binding_another_workspaces_pane_to_a_let_in_dm_can_be_confirmed_i
     assert set(out) == PENDING_KEYS and out["status"] == "pending", out
     assert out["why"] == "The pane is in another workspace."
     assert env.store.bindings() == [] and bound == []
+    await change_gate.cards_sent()  # the card goes out in the background
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["kind"] == "channel.bind"
     assert card["items"][0]["id"] == "telegram/default/7" and "far" in card["items"][0]["label"]
@@ -520,6 +521,9 @@ async def test_the_status_of_a_request_filed_with_an_instruction_keeps_its_keys(
     await agent_requests.decide(env.m, plain["id"], False)
     gated = await channel_tools.channels_bind("telegram", "7", None, pane_id="p-50",
                                               user_instruction=receipt("p-41"))
+    from agent_team_backend import change_gate
+
+    await change_gate.cards_sent()  # the card goes out in the background
     assert len(gate_hooks["chat"]) == 1
     plain_status = await channel_tools.channels_request_status(plain["id"], None)
     gated_status = await channel_tools.channels_request_status(gated["id"], None)

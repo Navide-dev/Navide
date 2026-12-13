@@ -8,8 +8,8 @@ from typing import Any, Callable
 
 #: How many item names a summary lists before it says "and N more".
 LIST_MAX = 30
-#: The most messages one card is sent in; a longer card is decided in the window.
-PARTS_MAX = 8
+#: What the user replies, in the chat a card went to, to have it sent again.
+RESEND_WORDS = frozenset({"重送", "resend"})
 #: What a cut line goes on with: indented as a detail line is.
 CONTINUED_INDENT = "  "
 
@@ -126,8 +126,7 @@ _STRINGS = {
         "card_title": "{pane} 想做這項變更，要執行嗎？", "approve": "執行", "reject": "不要",
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
         "part": "（{i}/{n}）", "continued": "（接上則）",
-        "too_long": "這項變更有 {n} 項、內容很長，請到 Navide 視窗確認。",
-        "not_shown": "這項變更沒能完整顯示，請到 Navide 視窗確認。",
+        "resend_hint": "卡片沒送完整，回覆「重送」就會重新送一次。",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -136,8 +135,7 @@ _STRINGS = {
         "reject": "Don't", "decided_ok": "Done.", "decided_no": "Cancelled.",
         "spent": "This button was already used or has expired.",
         "part": "({i}/{n}) ", "continued": "(continued)",
-        "too_long": "This change has {n} items and is too long to show here. Please confirm it in the Navide window.",
-        "not_shown": "This change could not be shown in full. Please confirm it in the Navide window.",
+        "resend_hint": "The card was not sent in full. Reply \"resend\" to have it sent again.",
     },
 }
 
@@ -192,13 +190,13 @@ def card_text(request: dict[str, Any], lang: str = "") -> str:
 
 
 def card_parts(request: dict[str, Any], lang: str = "", fits: Callable[[str], bool] | None = None,
-               shown: Callable[[str], str] | None = None, most: int = PARTS_MAX) -> list[str]:
+               shown: Callable[[str], str] | None = None) -> list[str]:
     """The card as the messages it is sent in: one while ``fits`` (whether a
     message goes out as it is) allows, else whole items to a message, numbered,
     and an item cut between its lines only when it alone does not fit.
     ``shown`` makes each line what the chat may see (secrets masked) before
     anything is cut: a cut never splits a secret the mask would have caught.
-    More than ``most`` messages: [] (the card is not sent; the window has it)."""
+    However long the card, every part of it is sent."""
     code = _lang(lang)
     blocks = _card_blocks(request, code)
     if shown is not None:
@@ -208,19 +206,16 @@ def card_parts(request: dict[str, Any], lang: str = "", fits: Callable[[str], bo
         return [whole]
     n = 1
     while True:
-        parts = _pack(blocks, code, fits, s("part", code, i=n, n=n), most)
-        if parts is None:
-            return []
+        parts = _pack(blocks, code, fits, s("part", code, i=n, n=n))
         if len(str(len(parts))) == len(str(n)):
             break
         n = len(parts)
     return [s("part", code, i=i, n=len(parts)) + "\n".join(lines) for i, lines in enumerate(parts, 1)]
 
 
-def _pack(blocks: list[list[str]], code: str, fits: Callable[[str], bool], mark: str,
-          most: int) -> list[list[str]] | None:
+def _pack(blocks: list[list[str]], code: str, fits: Callable[[str], bool], mark: str) -> list[list[str]]:
     """``blocks`` packed into messages that fit with a number as wide as
-    ``mark`` in front; None past ``most`` messages."""
+    ``mark`` in front."""
     cont = s("continued", code)
 
     def ok(lines: list[str]) -> bool:
@@ -229,8 +224,6 @@ def _pack(blocks: list[list[str]], code: str, fits: Callable[[str], bool], mark:
     parts: list[list[str]] = []
     cur: list[str] = []
     for block in blocks:
-        if len(parts) >= most:
-            return None
         if ok(cur + block):
             cur += block
             continue
@@ -257,13 +250,11 @@ def _pack(blocks: list[list[str]], code: str, fits: Callable[[str], bool], mark:
                 lo = max(lo, len(CONTINUED_INDENT) + 1)
                 parts.append(cur + [line[:lo]])
                 cur, line = [cont], CONTINUED_INDENT + line[lo:]
-                if len(parts) >= most:
-                    return None
             cur.append(line)
             started = True
     if cur:
         parts.append(cur)
-    return None if len(parts) > most else parts
+    return parts
 
 
 #: A line above a card's question, for a card that takes another's place.
