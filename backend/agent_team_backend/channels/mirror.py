@@ -815,13 +815,14 @@ class Mirror:
         adapter = self.m._adapters.get((loc.platform, loc.account))
         return callable(getattr(adapter, "send_file", None))
 
-    async def _post_with_text_file(self, loc: Location, said: str, full: str, owner: str, lang: str) -> None:
-        """``said`` (the prompt's head) in the chat, then the whole prompt as a .txt,
+    async def _post_with_text_file(self, loc: Location, said: str, full: str, owner: str, lang: str,
+                                   filename: str = "prompt.txt") -> None:
+        """``said`` (the text's head) in the chat, then the whole text as a .txt,
         redacted like every message and cut at PROMPT_FILE_MAX_BYTES (saying so)."""
         try:
             await self.send(loc, said, owner=owner)
         except Exception as exc:  # noqa: BLE001 — the chat path logs its own failures
-            log.warning("channels: a long prompt's head was not sent: %s", exc)
+            log.warning("channels: a long text's head was not sent: %s", exc)
             return
         data = redact.redact_text(self.m._for_chat(loc, full)).encode("utf-8")
         adapter = self.m._adapters.get((loc.platform, loc.account))
@@ -830,9 +831,9 @@ class Mirror:
             note = ("\n\n" + chat_text(lang, "prompt_truncated").lstrip("…\n")).encode("utf-8")
             data = data[:limit - len(note)].decode("utf-8", "ignore").encode("utf-8") + note
         try:
-            await adapter.send_file(loc, io.BytesIO(data), "prompt.txt")
+            await adapter.send_file(loc, io.BytesIO(data), filename)
         except Exception as exc:  # noqa: BLE001
-            log.warning("channels: a long prompt's .txt was not sent: %s", exc)
+            log.warning("channels: a long text's %s was not sent: %s", filename, exc)
 
     def on_message_rows(self, rows: list[dict[str, Any]]) -> None:
         """Message-log rows a window appended: pane-to-pane messages (sync, cheap)."""

@@ -234,6 +234,18 @@ def default_seams() -> Seams:
         pane = agent_messaging.current(pane_id)
         return pane.workspace_path if pane is not None else ""
 
+    def pane_cwd(pane_id: str) -> str:
+        from .. import app as app_module
+
+        terminals = app_module._TERMINALS  # never started here: no terminals means no cwd
+        if terminals is None:
+            return ""
+        for session_id in terminals.live_session_ids_for_pane(pane_id):
+            session = terminals.get(session_id)
+            if session is not None and session.cwd:
+                return session.cwd
+        return ""
+
     def pane_directory() -> list[dict[str, Any]]:
         return [
             {"pane_id": p.pane_id, "name": p.name, "qualified_name": p.qualified_name,
@@ -495,7 +507,7 @@ def default_seams() -> Seams:
         deliver=deliver, await_verdict=await_verdict, interrupt=interrupt, pane_state=pane_state,
         handed_status=handed_status,
         awaiting_info=awaiting_info, answer=answer, limit_info=limit_info, cli_health=cli_health, resolve_pane=resolve_pane, broadcast=broadcast,
-        read_secret=read_secret, write_secret=write_secret, pane_workspace=pane_workspace,
+        read_secret=read_secret, write_secret=write_secret, pane_workspace=pane_workspace, pane_cwd=pane_cwd,
         pane_directory=pane_directory, inherit_taint=inherit_taint,
         ui_settings=ui_settings, pane_agent=pane_agent, agent_skills=agent_skills, cancel=cancel, resume=resume,
         agent_mcp=agent_mcp, navide_mcp=navide_mcp, navide_mcp_tools=navide_mcp_tools,

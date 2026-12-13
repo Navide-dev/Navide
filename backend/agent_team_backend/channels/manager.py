@@ -39,7 +39,7 @@ from . import account_menu, app_update, cli_menu, held, inbound, media, model_me
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from .mirror import (
-    SRC_LOCAL, Mirror, normalize_verbosity, result_text, source_chat, status_word,
+    SRC_LOCAL, Mirror, chat_text, normalize_verbosity, result_text, source_chat, status_word,
 )
 from .base import (RETRY_AFTER_CAP_S, ChannelAdapter, ChannelSendError, InboundMessage, Location, MediaTooLarge,
                    is_shared_sender)
@@ -104,6 +104,9 @@ QUEUE_SWITCH_CALLBACK = "nv4:qswitch"
 STATUS_CALLBACK = "nv4:status"
 QUEUE_SWITCH_WORDS = {"/switch_send"}
 VERBOSITY_WORDS = {"/verbosity"}
+DIFF_WORDS = {"/diff"}
+#: /diff posts at most this much as text; past it, its head and the whole diff as diff.txt.
+DIFF_TEXT_MAX = 3500
 #: The /verbosity menu's buttons: "nv4:verb:<level>", typed as "/verbosity <level>".
 VERBOSITY_CALLBACK_PREFIX = "nv4:verb:"
 # Typed bare on Mattermost, as MATTERMOST_WAKE_WORD is.
@@ -359,6 +362,8 @@ class Seams:
     write_secret: Callable[[str, str | None], Awaitable[None]]
     # pane_id -> its workspace path ("" if unknown); scopes Navide Guard's paths
     pane_workspace: Callable[[str], str] = lambda _pane_id: ""
+    # pane_id -> the folder the pane's CLI runs in (its terminal's cwd: a worktree, say); "" unknown
+    pane_cwd: Callable[[str], str] = lambda _pane_id: ""
     # () -> every mirrored pane as {pane_id, name, qualified_name, spawned_by, display_status};
     # lineage for two-way mirroring, straight from the messaging registry (no I/O)
     pane_directory: Callable[[], list[dict[str, Any]]] = lambda: []
@@ -2766,6 +2771,10 @@ class ChannelManager:
             self._not_to_pane(msg, "a switch-and-send")
             await self._switch_and_send(msg, pane_id)
             return
+        if _command_word(command) in DIFF_WORDS:
+            self._not_to_pane(msg, "a diff command")
+            await self._diff_command(msg, binding, pane_id)
+            return
         word, _, arg = command.strip().partition(" ")
         if _command_word(word) in VERBOSITY_WORDS:
             self._not_to_pane(msg, "a verbosity command")
@@ -5094,6 +5103,36 @@ class ChannelManager:
             return
         key = "decided_ok" if out.get("status") == "completed" else "decided_no"
         await self._reply(msg, change_gate_text.s(key, lang))
+
+    async def _diff_command(self, msg: InboundMessage, binding: Binding, pane_id: str) -> None:
+        """/diff: the uncommitted changes (staged, then not) in the folder the pane runs in,
+        redacted; a long one as its head plus diff.txt where the chat takes files."""
+        from .. import git_service
+
+        lang = await self._lang()
+        names = {str(p.get("pane_id")): str(p.get("name") or "") for p in self._seams.pane_directory()}
+        name = names.get(pane_id) or binding.title or pane_id
+        folder = self._seams.pane_cwd(pane_id) or self._seams.pane_workspace(pane_id)
+        parts = [await git_service.diff_all(folder, staged) for staged in (True, False)] if folder else []
+        if not parts or not all(p.get("ok") for p in parts):
+            await self._reply(msg, notices.text(lang, "diff_unavailable", name=name))
+            return
+        diff = "".join(str(p.get("diff") or "") for p in parts).strip("\n")
+        if not diff:
+            await self._reply(msg, notices.text(lang, "diff_none", name=name))
+            return
+        files = len({line for line in diff.splitlines() if line.startswith("diff --git ")})
+        head = notices.text(lang, "diff_head", name=name, files=files)
+        loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
+        if len(diff) <= DIFF_TEXT_MAX:
+            await self.mirror.send(loc, f"{head}\n{diff}", plain=True)
+        elif self.mirror._takes_files(loc):
+            await self.mirror._post_with_text_file(loc, f"{head}\n{diff[:DIFF_TEXT_MAX]}" + chat_text(lang, "prompt_cut"),
+                                                   diff, "", lang, "diff.txt")
+        else:
+            await self.mirror.send(loc, f"{head}\n{diff[:DIFF_TEXT_MAX * 4]}"
+                                   + (chat_text(lang, "prompt_truncated") if len(diff) > DIFF_TEXT_MAX * 4 else ""),
+                                   plain=True)
 
     async def _verbosity_command(self, msg: InboundMessage, binding: Binding, pane_id: str, arg: str) -> None:
         """/verbosity: how much of the pane this chat receives (the same setting as
