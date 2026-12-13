@@ -46,7 +46,7 @@ from .base import (RETRY_AFTER_CAP_S, ChannelAdapter, ChannelSendError, InboundM
 from .pairing import LinkInvites, SenderGate, normalize_code, parse_link_code
 from .registry import PLATFORMS, all_platforms, is_plugin_platform, load_module, plugin_platform
 from .store import DEFAULT_ACCOUNT, DEFAULT_VERBOSITY, VERBOSITIES, Binding, ChannelStore
-from .text import chunk_for, msg_blocks, strip_msg_markers
+from .text import chunk_for, markdown_to_telegram_html, msg_blocks, strip_msg_markers
 
 log = logging.getLogger(__name__)
 
@@ -85,6 +85,8 @@ RESOURCE_RECLAIM_CALLBACK = "nv4:res-reclaim"
 RELOGIN_CALLBACK_PREFIX = "nv4:relogin:"
 #: A change-confirmation card's button: "nv4:cg:<single-use token>" (change_gate).
 CHANGE_CALLBACK_PREFIX = "nv4:cg:"
+#: Telegram's longest message, counted on the text as sent.
+TELEGRAM_MESSAGE_MAX = 4096
 # The update-downloaded notice's button (app_update): restart to update. Owner chats only,
 # like the reclaim button; /update is its typed form.
 UPDATE_INSTALL_CALLBACK = "nv4:update"
@@ -4959,7 +4961,27 @@ class ChannelManager:
         buttons = sorted(request.get("buttons", {}).items(), key=lambda kv: kv[1] != "approve")
         rows = [(change_gate_text.s("approve" if d == "approve" else "reject", lang), CHANGE_CALLBACK_PREFIX + t)
                 for t, d in buttons]
-        await self._post_to_chat(chat_ref, change_gate_text.card_text(request, lang), rows)
+        parts = change_gate_text.card_parts(request, lang, self._fits_one_message(chat_ref))
+        for part in parts[:-1]:
+            await self._post_to_chat(chat_ref, part, None)
+        await self._post_to_chat(chat_ref, parts[-1], rows)
+
+    def _fits_one_message(self, chat_ref: dict[str, Any]) -> Callable[[str], bool]:
+        """Whether a text goes to the chat as one message, counted as it is
+        sent: redacted, and on Telegram as the HTML it is rendered to."""
+        platform, account = str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT)
+        adapter = self._adapters.get((platform, account))
+        if adapter is None:
+            return lambda text: True
+        loc = Location(platform, account, str(chat_ref.get("chat_id") or ""), str(chat_ref.get("thread_id") or ""))
+        limit = adapter.capabilities.text_limit
+
+        def fits(text: str) -> bool:
+            sent = redact.redact_text(self._for_chat(loc, text))
+            return len(sent) <= limit and (
+                platform != "telegram" or len(markdown_to_telegram_html(sent)) <= TELEGRAM_MESSAGE_MAX)
+
+        return fits
 
     async def post_change_summary(self, chat_ref: dict[str, Any], text: str, items: list[dict[str, Any]]) -> None:
         """Tell the chat an instruction it gave was carried out."""

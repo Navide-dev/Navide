@@ -2975,3 +2975,39 @@ async def test_a_change_card_is_answered_once_and_only_by_the_user(env: Env) -> 
         assert applied == ["j1"] and env.tg.sent[-1][1] == "這個按鈕已經用過或已過期。"
     finally:
         change_gate._reset_for_test()
+
+
+async def test_a_long_change_card_goes_in_parts_with_the_buttons_on_the_last(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    applied: list[str] = []
+
+    async def apply(items):
+        applied.extend(i["id"] for i in items)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    prompt = ("Run <step> & check " * 50).strip()
+    items = [{"id": f"j{i}", "label": f"Job {i}", "detail": {"action": {
+        "kind": "message", "workspace": "/w", "pane_id": "p", "pane_name": "worker", "text": prompt}}}
+        for i in range(8)]
+    ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+    change_gate.post_request_to_chat = env.m.post_change_request
+    try:
+        before = len(env.tg.sent)
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.update", "", items, "/w", apply=apply, chat_ref=ref)
+        cards = [text for _, text in env.tg.sent[before:]]
+        assert len(cards) > 1
+        for i, card in enumerate(cards, 1):
+            assert card.startswith(f"（{i}/{len(cards)}）")
+            assert card.count(prompt) == card.count("\u2022 Job ")
+        assert sum(card.count(prompt) for card in cards) == 8
+        assert [card in env.tg.buttons for card in cards] == [False] * (len(cards) - 1) + [True]
+        (_, approve), _ = env.tg.buttons[cards[-1]]
+        await env.inbound("", callback=approve, direct=True, chat="7", thread="")
+        assert applied == [f"j{i}" for i in range(8)] and env.tg.sent[-1][1] == "已執行。"
+        # The parts before the last stay as they were sent.
+        assert env.tg.edits == []
+    finally:
+        change_gate._reset_for_test()

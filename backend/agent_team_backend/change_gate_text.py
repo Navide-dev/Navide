@@ -4,7 +4,7 @@ carried out and the confirmation card. Only what the user needs to read."""
 from __future__ import annotations
 
 import unicodedata
-from typing import Any
+from typing import Any, Callable
 
 #: How many item names a summary lists before it says "and N more".
 LIST_MAX = 30
@@ -86,6 +86,7 @@ _STRINGS = {
         "restore": "刪除的排程 24 小時內可以在排程面板復原。",
         "card_title": "{pane} 想做這項變更，要執行嗎？", "approve": "執行", "reject": "不要",
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
+        "part": "（{i}/{n}）", "continued": "（接上則）",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -93,6 +94,7 @@ _STRINGS = {
         "card_title": "{pane} wants to make this change. Go ahead?", "approve": "Go ahead",
         "reject": "Don't", "decided_ok": "Done.", "decided_no": "Cancelled.",
         "spent": "This button was already used or has expired.",
+        "part": "({i}/{n}) ", "continued": "(continued)",
     },
 }
 
@@ -132,42 +134,90 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
 
 
 def card_text(request: dict[str, Any], lang: str = "") -> str:
+    return "\n".join(line for block in _card_blocks(request, _lang(lang)) for line in block)
+
+
+def card_parts(request: dict[str, Any], lang: str = "", fits: Callable[[str], bool] | None = None) -> list[str]:
+    """The card as the messages it is sent in: one while ``fits`` (whether a
+    message goes out as it is) allows, else whole items to a message, numbered,
+    and an item cut between its lines only when it alone does not fit."""
     code = _lang(lang)
+    blocks = _card_blocks(request, code)
+    whole = "\n".join(line for block in blocks for line in block)
+    if fits is None or fits(whole):
+        return [whole]
+    widest = s("part", code, i=99, n=99)
+    cont = s("continued", code)
+
+    def ok(lines: list[str]) -> bool:
+        return fits(widest + "\n".join(lines))
+
+    parts: list[list[str]] = []
+    cur: list[str] = []
+    for block in blocks:
+        if ok(cur + block):
+            cur += block
+            continue
+        if ok(block):
+            parts.append(cur)
+            cur = list(block)
+            continue
+        # Too long for any one message: it starts here, cut between lines.
+        started = False
+        for line in block:
+            while not ok(cur + [line]):
+                if cur and cur != [cont]:
+                    parts.append(cur)
+                    cur = [cont] if started else []
+                    continue
+                # The line alone is too long: as much of it as fits.
+                lo, hi = 1, len(line) - 1
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    lo, hi = (mid, hi) if ok(cur + [line[:mid]]) else (lo, mid - 1)
+                parts.append(cur + [line[:lo]])
+                cur, line = [cont], line[lo:]
+            cur.append(line)
+            started = True
+    if cur:
+        parts.append(cur)
+    n = len(parts)
+    return [s("part", code, i=i, n=n) + "\n".join(lines) for i, lines in enumerate(parts, 1)]
+
+
+def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
+    """The card's lines: its heading, then one block per item, every item and
+    every value in full."""
     kind = str(request.get("kind") or "")
     pane = clean((request.get("requester") or {}).get("pane_name") or "")
     items = request.get("items") or []
     groups = _groups(items, lambda item: _way_kind(kind, item))
     if kind not in _ASKS and not any(k in _ASKS for k, _ in groups):
         # A kind with no wording here yet: the generic question and its summary.
-        lines = [s("card_title", code, pane=pane or _NAMES[code]["outside"]), clean(request.get("summary") or "")]
+        head = [s("card_title", code, pane=pane or _NAMES[code]["outside"]), clean(request.get("summary") or "")]
         groups = [("", items)]
     else:
         (first, n), *others = [(k, len(g)) for k, g in groups] or [(kind, 0)]
         # An account order names its CLI on the first line (the item's label).
         of = clean(items[0].get("label") or "") if kind in _NO_ITEM_NAME and items else ""
-        lines = [ask_line(first, n, pane, code, others, of=of)]
-    shown = 0
+        head = [ask_line(first, n, pane, code, others, of=of)]
+    blocks = [head]
     for way, group in groups:
-        if len(groups) > 1:
-            # Two ways in one card (pin and unpin): each under its own sub-line.
-            lines.append(_ASKS[way][code][-1])
+        # Two ways in one card (pin and unpin): each under its own sub-line.
+        sub = [_ASKS[way][code][-1]] if len(groups) > 1 else []
         for item in group:
-            if shown >= LIST_MAX:
-                break
-            shown += 1
             details = _item_detail_lines(item.get("detail"), code, kind)
             if kind in _NO_ITEM_NAME:
                 # The first line already says what the item is; the new value
                 # stands in the item's place.
-                lines.extend(f"\u2022 {line}" for line in details)
-                continue
-            lines.append(f"\u2022 {_name(item, code)}")
-            lines.extend("  " + line for line in details)
-    if len(items) > LIST_MAX:
-        lines.append("\u2022 " + s("more", code, n=len(items) - LIST_MAX))
+                block = [f"\u2022 {line}" for line in details]
+            else:
+                block = [f"\u2022 {_name(item, code)}"] + ["  " + line for line in details]
+            blocks.append(sub + block)
+            sub = []
     if kind in _NOTES:
-        lines.append(_NOTES[kind][code])
-    return "\n".join(line for line in lines if line)
+        blocks.append([_NOTES[kind][code]])
+    return [b for b in ([line for line in block if line] for block in blocks) if b]
 
 
 def ask_line(kind: str, count: int, pane: str = "", lang: str = "",
@@ -376,7 +426,6 @@ _DETAIL = {
     },
 }
 
-DETAIL_MAX = 300
 NAME_MAX = 80
 #: Bidirectional overrides and isolates: they can reorder what a card shows.
 _BIDI = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
@@ -386,12 +435,12 @@ _BIDI = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
 _FILLERS = frozenset("\u115f\u1160\u2800\u3164\uffa0")
 
 
-def clean(text: Any, limit: int = NAME_MAX) -> str:
+def clean(text: Any, limit: int | None = NAME_MAX) -> str:
     """A name or value from an agent, a plugin or the user, safe on one card
     line: control and format characters (zero-width ones and bidi overrides
     among them), line and paragraph breaks and blank-looking fillers become
     spaces, runs of space collapse, a Markdown link cannot form (chat
-    text is rendered as Markdown), and it is cut to ``limit`` characters."""
+    text is rendered as Markdown), and it is cut to ``limit`` characters (None: kept whole)."""
     out = []
     for ch in str(text if text is not None else ""):
         if unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") or ord(ch) in _BIDI or ch in _FILLERS:
@@ -400,7 +449,7 @@ def clean(text: Any, limit: int = NAME_MAX) -> str:
             out.append(ch)
     # A visible space, not an invisible one: "](" never reaches the chat.
     flat = " ".join("".join(out).split()).replace("](", "] (")
-    return flat if len(flat) <= limit else flat[: limit - 1] + "\u2026"
+    return flat if limit is None or len(flat) <= limit else flat[: limit - 1] + "\u2026"
 
 
 #: Detail keys item_text words itself: a setting change, a chat, what tells
@@ -499,7 +548,7 @@ def _value(value: Any, code: str) -> str:
         key = value.get("label_key")
         name = _NAMES[code].get(key, "") if isinstance(key, str) else clean(value.get("label") or "")
         return _with_hint(name, value.get("hint"), code) if name else ""
-    return clean(value, DETAIL_MAX)
+    return clean(value, None)
 
 
 def _leaves(value: Any, code: str) -> list[str]:
@@ -512,7 +561,7 @@ def _leaves(value: Any, code: str) -> list[str]:
         return []
     if isinstance(value, bool):
         return [_DETAIL[code]["on" if value else "off"]]
-    return [clean(value, DETAIL_MAX)]
+    return [clean(value, None)]
 
 
 def _detail_lines(detail: dict[str, Any], code: str, kind: str = "") -> list[str]:
@@ -522,7 +571,7 @@ def _detail_lines(detail: dict[str, Any], code: str, kind: str = "") -> list[str
     lines, rest = _worded(detail, code, kind)
     leaves = _leaves(rest, code)
     if leaves:
-        lines.append(clean(" \u00b7 ".join(leaves), DETAIL_MAX))
+        lines.append(clean(" \u00b7 ".join(leaves), None))
     return lines
 
 
@@ -547,19 +596,19 @@ def _worded(detail: dict[str, Any], code: str, kind: str) -> tuple[list[str], di
     if kind == "scheduler.update":
         lines.extend(_schedule_lines(rest, code))
     if "new_name" in rest:
-        name = clean(rest.pop("new_name"), DETAIL_MAX)
+        name = clean(rest.pop("new_name"), None)
         lines.append(d["new_name"].format(v=name) if name else d["clear_name"])
     if "new_value" in rest:
         lines.append(d["new_value"].format(v=_value(rest.pop("new_value"), code)))
     if "new_text" in rest:
-        lines.append(d["new_text"].format(v=clean(rest.pop("new_text"), DETAIL_MAX)))
+        lines.append(d["new_text"].format(v=clean(rest.pop("new_text"), None)))
     if "current_text" in rest:
-        text = clean(rest.pop("current_text"), DETAIL_MAX)
+        text = clean(rest.pop("current_text"), None)
         lines.append(d["current_text"].format(v=_with_hint(text, rest.pop("current_hint", None), code)))
     if "new_order" in rest:
         order = [name for name in (_value(v, code) for v in rest.pop("new_order") or []) if name]
         text = " \u2192 ".join(order)
-        lines.append(d["new_order"].format(v=clean(text, DETAIL_MAX)) if order else d["by_quota"])
+        lines.append(d["new_order"].format(v=clean(text, None)) if order else d["by_quota"])
     if isinstance(rest.get("days"), int) and not isinstance(rest.get("days"), bool):
         lines.append(d["days"].format(v=rest.pop("days")))
     if "place_of" in rest:
@@ -585,7 +634,7 @@ def _schedule_lines(rest: dict[str, Any], code: str) -> list[str]:
     d = _DETAIL[code]
     lines: list[str] = []
     if "name" in rest:
-        name = clean(rest.pop("name"), DETAIL_MAX)
+        name = clean(rest.pop("name"), None)
         lines.append(d["new_name"].format(v=name) if name else d["clear_name"])
     action = rest.get("action")
     if isinstance(action, dict):
@@ -656,11 +705,11 @@ def _action_lines(action: dict[str, Any], code: str) -> list[str] | None:
             head = d["action_commander"]
         else:
             head = d["action_message_any"]
-        return [head] + ([d["action_text"].format(v=clean(action["text"], DETAIL_MAX))] if "text" in action else [])
+        return [head] + ([d["action_text"].format(v=clean(action["text"], None))] if "text" in action else [])
     if what == "pipeline_start":
         pipeline = clean(action.get("pipeline_name") or "")
         head = d["action_pipeline"].format(v=pipeline) if pipeline else d["action_pipeline_any"]
-        return [head] + ([d["action_task"].format(v=clean(action["task"], DETAIL_MAX))] if "task" in action else [])
+        return [head] + ([d["action_task"].format(v=clean(action["task"], None))] if "task" in action else [])
     if what in ("evolve", "ship_digest"):
         return [d["action_" + what]]
     return None
@@ -796,7 +845,7 @@ def capability_lines(detail: dict[str, Any], lang: str = "") -> list[str]:
     code = _lang(lang)
     lines: list[str] = []
     if detail.get("path"):
-        lines.append(_LOCAL_PATH[code].format(path=clean(detail["path"], DETAIL_MAX)))
+        lines.append(_LOCAL_PATH[code].format(path=clean(detail["path"], None)))
     level = str(detail.get("risk") or "")
     if level in _RISK[code]:
         lines.append(_RISK[code]["label"].format(level=_RISK[code][level]))
