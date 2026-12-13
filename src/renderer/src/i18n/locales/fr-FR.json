@@ -14177,5 +14177,15 @@
     "reason-fresh": "sa conversation n’a pas pu être rouverte",
     "reason-failed-detail": "démarrage impossible : {detail}",
     "reason-failed": "démarrage impossible"
+  },
+  "change-card": {
+    "approve-count": "Exécuter ({n})",
+    "reject": "Ne pas exécuter",
+    "hide-list": "Masquer la liste",
+    "show-list": "Afficher la liste",
+    "just-now": "À l’instant",
+    "minutes-ago": "il y a {n} min",
+    "error-failed": "La modification n’a pas abouti.",
+    "error-send": "Envoi impossible. Réessayez."
   }
 }

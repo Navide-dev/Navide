@@ -206,3 +206,31 @@ async def test_an_expired_request_is_audited_when_it_expires(env, monkeypatch) -
         if rows:
             break
     assert [(r["target_id"], r["status"]) for r in rows] == [("late", "expired")]
+
+
+async def test_a_window_gets_each_request_with_its_card_in_both_languages(env, monkeypatch) -> None:
+    sent: list[dict] = []
+
+    async def to_windows(event: dict) -> None:
+        sent.append(event)
+
+    monkeypatch.setattr(app_module, "broadcast_main_windows", to_windows)
+    change_gate_ws.install()
+
+    async def apply(items):
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    d = await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": env.ws},
+                                    "scheduler.remove", "", [{"id": "a", "label": "Nightly"}], env.ws,
+                                    apply=apply)
+    main = _Session(main=True)
+    await change_gate_ws.ws_request_list(main, "1", "change_gate.request.list", {})
+    listed = _payload(main)["requests"][0]
+    announced = [e["payload"] for e in sent if e.get("type") == change_gate.REQUEST_EVENT][-1]
+    for request in (listed, announced):
+        assert request["request_id"] == d.request_id
+        assert request["card"]["zh-TW"] == {"title": "lead 想刪除排程，要執行嗎？", "lines": [],
+                                            "items": [{"id": "a", "lines": ["Nightly"]}]}
+        assert request["card"]["en"]["title"] == "lead wants to delete a schedule. Go ahead?"
+    # Audit and chat read the request without it.
+    assert "card" not in change_gate.requests.get(d.request_id).public()

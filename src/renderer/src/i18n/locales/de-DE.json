@@ -14177,5 +14177,15 @@
     "reason-fresh": "das Gespräch ließ sich nicht wieder öffnen",
     "reason-failed-detail": "konnte nicht starten: {detail}",
     "reason-failed": "konnte nicht starten"
+  },
+  "change-card": {
+    "approve-count": "Ausführen ({n})",
+    "reject": "Nicht ausführen",
+    "hide-list": "Liste ausblenden",
+    "show-list": "Liste einblenden",
+    "just-now": "Gerade eben",
+    "minutes-ago": "vor {n} Min.",
+    "error-failed": "Die Änderung wurde nicht ausgeführt.",
+    "error-send": "Senden fehlgeschlagen. Bitte erneut versuchen."
   }
 }

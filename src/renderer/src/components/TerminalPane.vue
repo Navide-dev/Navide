@@ -42,6 +42,8 @@ import type { CliRiskAnalysisSpawn } from '../lib/cliRiskAnalysisPrompt'
 import RestoredPanePlaceholder from './RestoredPanePlaceholder.vue'
 import AgentControlPanel from './agent/AgentControlPanel.vue'
 import RichOutputView from './RichOutputView.vue'
+import ChangeRequestCard from './ChangeRequestCard.vue'
+import type { ChangeRequestActions, ChangeRequestEntry } from '../composables/useChangeRequests'
 import { richViewPanes } from '../lib/richViewPanes'
 import { richTurnsKey } from '../composables/useRichTurns'
 import { paneInputKey } from '../composables/usePaneInputBridge'
@@ -233,6 +235,11 @@ interface Props {
    *  it). Undefined hides the picker. A callback, not an emit, for the reason
    *  given at openCliUpdate. */
   setRole?: (roleKey: string) => void
+  /** Changes this pane's agent asked to make, waiting for the user (App.vue
+   *  passes them only while this pane is on screen). Callbacks, not emits,
+   *  for the reason given at openCliUpdate. */
+  changeRequests?: ChangeRequestEntry[]
+  changeRequestActions?: ChangeRequestActions
 }
 
 const props = defineProps<Props>()
@@ -663,6 +670,29 @@ watch(
   }
 )
 onBeforeUnmount(() => richHeaderObserver?.disconnect())
+// Change cards sit over the top of the terminal, right under the header,
+// whose height varies with its sub line, so it is measured.
+const changeTop = ref(0)
+let changeHeaderObserver: ResizeObserver | null = null
+watch(
+  () => !!props.changeRequests?.length,
+  (on) => {
+    changeHeaderObserver?.disconnect()
+    changeHeaderObserver = null
+    if (!on) return
+    void nextTick(() => {
+      const host = containerRef.value
+      if (!host) return
+      changeTop.value = host.offsetTop
+      if (typeof ResizeObserver !== 'undefined' && headerRef.value) {
+        changeHeaderObserver = new ResizeObserver(() => (changeTop.value = host.offsetTop))
+        changeHeaderObserver.observe(headerRef.value)
+      }
+    })
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => changeHeaderObserver?.disconnect())
 // The header's subtitle leaves out "ready" while Formatted shows (App paneSubtitle).
 watch(
   () => richMode.value && richSupported.value,
@@ -1808,6 +1838,22 @@ onMounted(() => {
       :collapsed="agentPanelCollapsed"
       @toggle="toggleAgentPanel"
     />
+    <!-- Changes this pane's agent asked for, waiting for the user. Sibling of
+         .xterm-host, never inside it (xterm owns that subtree). -->
+    <div
+      v-if="changeRequests?.length && changeRequestActions"
+      class="pane-change-requests"
+      :style="{ top: changeTop + 'px' }"
+      data-testid="pane-change-requests"
+    >
+      <ChangeRequestCard
+        v-for="entry in changeRequests"
+        :key="entry.request.request_id"
+        :entry="entry"
+        :actions="changeRequestActions"
+        variant="pane"
+      />
+    </div>
     <!-- Backend down: a frozen pane is indistinguishable from a thinking CLI,
          and keystrokes are refused while it shows (see inputTransportReady).
          Deliberately a banner, not a cover: the history stays readable and
@@ -2937,6 +2983,19 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   padding: 0 10px;
+}
+/* Change cards over the top of the terminal area; several stack and scroll. */
+.pane-change-requests {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 60%;
+  overflow-y: auto;
+  padding-top: 6px;
 }
 /* Sits over the top of the terminal area rather than covering it: the
    scrollback stays readable and selectable while the backend is away. */

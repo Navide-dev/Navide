@@ -14177,5 +14177,15 @@
     "reason-fresh": "não foi possível reabrir a conversa",
     "reason-failed-detail": "não foi possível iniciar: {detail}",
     "reason-failed": "não foi possível iniciar"
+  },
+  "change-card": {
+    "approve-count": "Executar ({n})",
+    "reject": "Não",
+    "hide-list": "Ocultar lista",
+    "show-list": "Mostrar lista",
+    "just-now": "Agora mesmo",
+    "minutes-ago": "há {n} min",
+    "error-failed": "A alteração não foi aplicada.",
+    "error-send": "Não foi possível enviar. Tente de novo."
   }
 }

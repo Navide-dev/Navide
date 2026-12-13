@@ -14177,5 +14177,15 @@
     "reason-fresh": "元の会話を再開できませんでした",
     "reason-failed-detail": "起動できませんでした：{detail}",
     "reason-failed": "起動できませんでした"
+  },
+  "change-card": {
+    "approve-count": "実行（{n} 件）",
+    "reject": "やめる",
+    "hide-list": "リストを閉じる",
+    "show-list": "リストを開く",
+    "just-now": "たった今",
+    "minutes-ago": "{n} 分前",
+    "error-failed": "実行できませんでした。",
+    "error-send": "送信できませんでした。もう一度お試しください。"
   }
 }

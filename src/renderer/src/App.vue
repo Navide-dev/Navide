@@ -490,6 +490,7 @@ import {
   type SchedulerNotSentNotice,
 } from './composables/useAnnouncements'
 import { usePluginAgentRequests } from './composables/usePluginAgentRequests'
+import { useChangeRequests } from './composables/useChangeRequests'
 import { PLUGIN_APPROVAL_RECOVER_EVENT, revealInvisibleText } from '../../shared/pluginAgentTools'
 import type { PluginCommandTarget, PluginSlotEntry } from '../../shared/pluginCommands'
 import type {
@@ -30350,6 +30351,14 @@ const onScreenPaneIds = computed<Set<string>>(() => {
   return visibleIds
 })
 
+// Changes an agent asked to make wait for the user on top of its pane while
+// that pane is on screen here as a terminal pane, and in the bell otherwise.
+const changeCardPaneIds = computed<Set<string>>(
+  () => new Set(panes.value.filter((p) => p.realized && onScreenPaneIds.value.has(p.id) && !acp.owns(p.id)).map((p) => p.id))
+)
+const changeRequests = useChangeRequests(backend, changeCardPaneIds)
+onUnmounted(() => changeRequests.dispose())
+
 // Render order of each click surface, consumed by Shift-click range selection
 // so a range only spans panes the user can actually see on that surface.
 // Stage = the TerminalPane v-for (panes gated by onScreenPaneIds); auxiliary =
@@ -31790,6 +31799,8 @@ function paneIsCommander(p: ActivePane): boolean {
           :ask-several="multiAnswerEnabled && p.agentKey !== 'terminal' ? () => openMultiAnswer(p.id) : undefined"
           :roles="rolesApi.roles.value"
           :set-role="p.origin === 'pipeline' ? undefined : (key: string) => onSetRole(p.id, key)"
+          :change-requests="changeRequests.byPane.value[p.id]"
+          :change-request-actions="changeRequests.actions"
           @set-focus="(ev) => onSetFocus(p.id, ev, stageSurfaceOrderedIds)"
           @first-output="onPaneFirstOutput(p.id)"
           @minimize="minimizePane(p.id)"
@@ -32699,7 +32710,7 @@ function paneIsCommander(p: ActivePane): boolean {
         />
         <span
           class="sb-item sb-clickable sb-notify"
-          :class="{ 'sb-off': !systemNotifyOn, 'sb-warn': notifyPermissionDenied }"
+          :class="{ 'sb-off': !systemNotifyOn, 'sb-warn': notifyPermissionDenied, 'sb-asking': changeRequests.bellWaiting.value }"
           role="button"
           tabindex="0"
           :title="notifyBarTitle"
@@ -32707,7 +32718,7 @@ function paneIsCommander(p: ActivePane): boolean {
           @click="togglePopover('notify')"
           @keydown.enter="togglePopover('notify')"
         >
-          <span v-if="notifyPermissionDenied" class="sb-dot" />
+          <span v-if="notifyPermissionDenied || changeRequests.bellWaiting.value" class="sb-dot" />
           <svg v-if="systemNotifyOn" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
             <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
@@ -32852,6 +32863,8 @@ function paneIsCommander(p: ActivePane): boolean {
       :system-notify="systemNotifyOn"
       :notify-sound="notifySoundOn"
       :permission-status="notifyPermissions.statuses.value.notifications"
+      :change-requests="changeRequests.inBell.value"
+      :change-request-actions="changeRequests.actions"
       @update:system-notify="setSystemNotifyOn"
       @update:notify-sound="setNotifySoundOn"
       @open-settings="closePopover(); openSettingsAt('notifications')"
@@ -34498,6 +34511,7 @@ function paneIsCommander(p: ActivePane): boolean {
 .sb-notify.sb-off:hover { color: var(--text-bright); }
 .sb-notify-sound-off { color: var(--text-muted); }
 .sb-notify.sb-warn .sb-dot { background: var(--attention-fg); }
+.sb-notify.sb-asking .sb-dot { background: var(--danger-fg); }
 .sb-version { color: var(--text-muted); margin-left: 4px; }
 .sb-announce-unread .sb-version { color: inherit; }
 .sb-orphans { color: var(--danger, #C0392B); cursor: pointer; font-weight: 600; }

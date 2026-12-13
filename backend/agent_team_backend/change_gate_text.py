@@ -269,36 +269,69 @@ _LEADS = {
 def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
     """The card's lines: its heading, then one block per item, every item and
     every value in full."""
+    kind, head, groups = _card_head(request, code)
+    blocks = [[_LEADS[kind][code]] + head] if kind in _LEADS else [head]
+    for way, group in groups:
+        # Two ways in one card (pin and unpin): each under its own sub-line.
+        sub = [_ASKS[way][code][-1]] if len(groups) > 1 else []
+        for item in group:
+            said = _item_lines(kind, item, code)
+            if kind in _NO_ITEM_NAME:
+                # The first line already says what the item is; the new value
+                # stands in the item's place.
+                block = [f"\u2022 {line}" for line in said]
+            else:
+                block = [f"\u2022 {said[0]}"] + ["  " + line for line in said[1:]]
+            blocks.append(sub + block)
+            sub = []
+    if kind in _NOTES:
+        blocks.append([_NOTES[kind][code]])
+    return [b for b in ([line for line in block if line] for block in blocks) if b]
+
+
+def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
+    """The confirmation card as a Navide window shows it: the same words as
+    card_text, split so each item can be ticked. ``title`` is the card's
+    first line, ``lead`` what comes above it, ``lines`` what follows it
+    before the items, ``notes`` what
+    follows the items, and each item has its lines without the bullet or indent (``group`` is the sub-line
+    it sits under when a card holds two ways). Every item is listed."""
+    code = _lang(lang)
+    kind, head, groups = _card_head(request, code)
+    items: list[dict[str, Any]] = []
+    for way, group in groups:
+        for item in group:
+            entry: dict[str, Any] = {"id": str(item.get("id") or ""),
+                                     "lines": _item_lines(kind, item, code) or [_name(item, code)]}
+            if len(groups) > 1:
+                entry["group"] = _ASKS[way][code][-1]
+            items.append(entry)
+    return {"lead": [_LEADS[kind][code]] if kind in _LEADS else [],
+            "title": head[0], "lines": [line for line in head[1:] if line], "items": items,
+            "notes": [_NOTES[kind][code]] if kind in _NOTES else []}
+
+
+def _card_head(request: dict[str, Any], code: str) -> tuple[str, list[str], list[tuple[str, list[dict[str, Any]]]]]:
+    """A card's kind, its lines above the items, and its items by way."""
     kind = str(request.get("kind") or "")
     pane = clean((request.get("requester") or {}).get("pane_name") or "")
     items = request.get("items") or []
     groups = _groups(items, lambda item: _way_kind(kind, item))
     if kind not in _ASKS and not any(k in _ASKS for k, _ in groups):
         # A kind with no wording here yet: the generic question and its summary.
-        head = [s("card_title", code, pane=pane or _NAMES[code]["outside"]), clean(request.get("summary") or "")]
-        groups = [("", items)]
-    else:
-        (first, n), *others = [(k, len(g)) for k, g in groups] or [(kind, 0)]
-        # An account order names its CLI on the first line (the item's label).
-        of = clean(items[0].get("label") or "") if kind in _NO_ITEM_NAME and items else ""
-        head = [ask_line(first, n, pane, code, others, of=of)]
-    blocks = [[_LEADS[kind][code]] + head] if kind in _LEADS else [head]
-    for way, group in groups:
-        # Two ways in one card (pin and unpin): each under its own sub-line.
-        sub = [_ASKS[way][code][-1]] if len(groups) > 1 else []
-        for item in group:
-            details = _item_detail_lines(item.get("detail"), code, kind)
-            if kind in _NO_ITEM_NAME:
-                # The first line already says what the item is; the new value
-                # stands in the item's place.
-                block = [f"\u2022 {line}" for line in details]
-            else:
-                block = [f"\u2022 {_name(item, code)}"] + ["  " + line for line in details]
-            blocks.append(sub + block)
-            sub = []
-    if kind in _NOTES:
-        blocks.append([_NOTES[kind][code]])
-    return [b for b in ([line for line in block if line] for block in blocks) if b]
+        return kind, [s("card_title", code, pane=pane or _NAMES[code]["outside"]),
+                      clean(request.get("summary") or "")], [("", items)]
+    (first, n), *others = [(k, len(g)) for k, g in groups] or [(kind, 0)]
+    # An account order names its CLI on the first line (the item's label).
+    of = clean(items[0].get("label") or "") if kind in _NO_ITEM_NAME and items else ""
+    return kind, [ask_line(first, n, pane, code, others, of=of)], groups
+
+
+def _item_lines(kind: str, item: dict[str, Any], code: str) -> list[str]:
+    """One item's lines on a card: its name, then the new value it asks for
+    (only the new value for a kind whose first line names the item)."""
+    details = _item_detail_lines(item.get("detail"), code, kind)
+    return details if kind in _NO_ITEM_NAME else [_name(item, code), *details]
 
 
 def ask_line(kind: str, count: int, pane: str = "", lang: str = "",

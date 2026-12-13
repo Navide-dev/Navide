@@ -653,3 +653,63 @@ def test_a_title_of_fillers_cannot_pose_as_a_second_question() -> None:
         for line in lines[1:]:
             bare = line.strip().lstrip("\u2022").strip()
             assert not bare.startswith(fake[lang]) and bare != fake[lang], line
+
+
+# ── the same card in a Navide window (change_gate_text.window_card) ─────────
+
+
+def _as_chat(card: dict[str, Any], kind: str) -> str:
+    """A window card put back together as the chat card lays it out."""
+    lines = [card["title"], *card["lines"]]
+    group = None
+    for item in card["items"]:
+        if item.get("group") != group:
+            group = item.get("group")
+            lines.append(group)
+        if kind == "account.reorder":
+            lines.extend(f"• {line}" for line in item["lines"])
+            continue
+        lines.append(f"• {item['lines'][0]}")
+        lines.extend("  " + line for line in item["lines"][1:])
+    return "\n".join(line for line in lines if line)
+
+
+WINDOW_REQUESTS = {
+    "schedules": _request("scheduler.update",
+                          {"id": "j1", "label": "Nightly", "detail": {"schedule": {"kind": "daily", "at": "22:00"}}},
+                          {"id": "j2", "label": "Weekly", "detail": {"enabled": False}}),
+    "deletes": _request("scheduler.remove", *({"id": f"j{n}", "label": f"Backup {n}"} for n in range(8))),
+    "pin and unpin": _request("plan.pin", {"id": "a", "label": "Alpha", "detail": {"pinned": True}},
+                              {"id": "b", "label": "Beta", "detail": {"pinned": False}}),
+    "account order": _request("account.reorder", {"id": "claude", "label": "Claude Code", "detail": {
+        "new_order": [{"label": "Work"}, {"label_key": "default_account"}]}}),
+    "a kind without wording": {"kind": "pairing.remove", "summary": "Remove the phone", "requester": {},
+                               "items": [{"id": "d1", "label": "Phone"}]},
+}
+
+
+@pytest.mark.parametrize("name", list(WINDOW_REQUESTS))
+def test_the_window_card_has_the_chat_cards_words(name: str) -> None:
+    request = WINDOW_REQUESTS[name]
+    for lang in LANGS:
+        card = change_gate_text.window_card(request, lang)
+        assert _as_chat(card, request["kind"]) == change_gate_text.card_text(request, lang), (lang, card)
+        assert [item["id"] for item in card["items"]] == [str(item["id"]) for item in request["items"]]
+        for item in card["items"]:
+            assert item["lines"] and not any(line.startswith(("•", " ")) for line in item["lines"]), item
+
+
+def test_the_window_card_lists_every_item_the_chat_card_counts_past() -> None:
+    request = _request("scheduler.remove", *({"id": f"j{n}", "label": f"Job {n}"}
+                                              for n in range(change_gate_text.LIST_MAX + 5)))
+    card = change_gate_text.window_card(request, "en")
+    assert len(card["items"]) == change_gate_text.LIST_MAX + 5
+    assert card["title"] == change_gate_text.ask_line("scheduler.remove", change_gate_text.LIST_MAX + 5, "lead", "en")
+    assert card["lines"] == []
+
+
+def test_the_window_card_of_an_unworded_kind_keeps_its_summary_and_names_an_outside_tool() -> None:
+    card = change_gate_text.window_card(WINDOW_REQUESTS["a kind without wording"], "zh-TW")
+    assert card["title"] == "外部工具 想做這項變更，要執行嗎？"
+    assert card["lines"] == ["Remove the phone"]
+    assert card["items"] == [{"id": "d1", "lines": ["Phone"]}]

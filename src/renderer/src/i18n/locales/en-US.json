@@ -14177,5 +14177,15 @@
     "reason-fresh": "its conversation could not be reopened",
     "reason-failed-detail": "could not start: {detail}",
     "reason-failed": "could not start"
+  },
+  "change-card": {
+    "approve-count": "Go ahead ({n})",
+    "reject": "Don't",
+    "hide-list": "Hide list",
+    "show-list": "Show list",
+    "just-now": "Just now",
+    "minutes-ago": "{n} min ago",
+    "error-failed": "This change didn't go through.",
+    "error-send": "Couldn't send. Try again."
   }
 }

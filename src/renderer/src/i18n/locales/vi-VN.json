@@ -14177,5 +14177,15 @@
     "reason-fresh": "không mở lại được cuộc trò chuyện cũ",
     "reason-failed-detail": "không khởi động được: {detail}",
     "reason-failed": "không khởi động được"
+  },
+  "change-card": {
+    "approve-count": "Thực hiện ({n})",
+    "reject": "Không",
+    "hide-list": "Ẩn danh sách",
+    "show-list": "Hiện danh sách",
+    "just-now": "Vừa xong",
+    "minutes-ago": "{n} phút trước",
+    "error-failed": "Thay đổi chưa được thực hiện.",
+    "error-send": "Không gửi được. Hãy thử lại."
   }
 }

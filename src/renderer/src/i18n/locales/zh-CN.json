@@ -14177,5 +14177,15 @@
     "reason-fresh": "原本的对话接不回来",
     "reason-failed-detail": "接回失败：{detail}",
     "reason-failed": "接回失败"
+  },
+  "change-card": {
+    "approve-count": "执行（{n} 项）",
+    "reject": "不要",
+    "hide-list": "收起清单",
+    "show-list": "展开清单",
+    "just-now": "刚刚",
+    "minutes-ago": "{n} 分钟前",
+    "error-failed": "没有执行成功。",
+    "error-send": "没有发送出去，请再试一次。"
   }
 }
