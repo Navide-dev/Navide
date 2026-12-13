@@ -39,6 +39,15 @@ export const SPEC = {
   // No turnEndInferredFromSilence: the reader closes a turn on an assistant
   // row's finish_reason in state.db, a record rather than a timer.
   // bracketedPaste / fullScreenTui not measured.
+  // The dangerous-command approval, read from the source (hermes-agent
+  // 8dda6c9f, 2026-12-13), not from a signed-in pane: the classic panel
+  // (cli_tui_mixin.py) numbers its rows "❯ 1. Allow once" … "4. Deny", the
+  // TUI box (ui-tui prompts.tsx) "▸ 1. Allow once" … "4. Deny"; a smart-deny
+  // override offers "1. Allow once" and "2. Deny" only. Both close when
+  // answered, leaving "→ allowed once" or nothing.
+  awaitingInput: {
+    pattern: /\b1\. Allow once\b.{0,600}?\b\d\. Deny\b/,
+  },
   hint: 'generalist',
   kind: 'agent',
 } as const satisfies AgentSpec

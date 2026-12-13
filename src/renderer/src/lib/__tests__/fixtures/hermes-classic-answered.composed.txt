@@ -1,0 +1,9 @@
+☤ Hermes
+  I'll check the disk usage of the project folder.
+
+  ┊ terminal  du -sh {{TMP}}/project
+  → allowed once
+  ┊ terminal  du -sh {{TMP}}/project  0.1s
+  The project folder uses 12M.
+────────────────────────────────────────────────────────────────
+❯
