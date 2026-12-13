@@ -90,7 +90,7 @@ async def test_sign_in_only_starts_and_names_its_scope(host, windows, caller, ga
     await forms.marketplace_developer_sign_in(None, "publish", "acme")
     [card] = gate_hooks["announced"]
     assert change_gate_text.card_text(card, "zh-TW").split("\n") == [
-        "publisher 想開始登入 Navide 市集，要執行嗎？", "\u2022 發布外掛的權限，命名空間 acme",
+        "publisher 想開始登入 Navide 市集，要執行嗎？", "這不是你下的指令，是 publisher 自己提出的。", "\u2022 發布外掛的權限，命名空間 acme",
         "會用這台電腦上的 Navide Cloud 帳號完成登入。"]
     assert "\u2022 Rights to publish plugins, namespace acme" in change_gate_text.card_text(card, "en-US")
 
@@ -134,10 +134,10 @@ async def test_member_cards_name_the_navide_cloud_account(host, windows, caller,
     await forms.marketplace_developer_member_remove("cloud-bob", None)
     add, remove = gate_hooks["announced"]
     assert change_gate_text.card_text(add, "zh-TW").split("\n") == [
-        "publisher 想新增發行者成員，要執行嗎？", "• Navide Cloud 帳號 cloud- ann",  # clean() turns the bidi control into a space
+        "publisher 想新增發行者成員，要執行嗎？", "這不是你下的指令，是 publisher 自己提出的。", "• Navide Cloud 帳號 cloud- ann",  # clean() turns the bidi control into a space
         "對方可以用這個發行者身分發布外掛。"]
     assert change_gate_text.card_text(remove, "en-US").split("\n") == [
-        "publisher wants to remove a publisher member. Go ahead?", "• Navide Cloud account cloud-bob",
+        "publisher wants to remove a publisher member. Go ahead?", "You didn't ask for this \u2014 publisher did.", "• Navide Cloud account cloud-bob",
         "Once removed, their right to publish ends at once."]
     assert (await forms.marketplace_developer_member_add("a/b", None))["error_code"] == "BAD_REQUEST"
 
@@ -173,7 +173,7 @@ async def test_a_yank_card_names_the_version_and_what_it_does(host, windows, cal
     await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "0.3.0")
     [card] = gate_hooks["announced"]
     assert change_gate_text.card_text(card, "zh-TW").split("\n") == [
-        "publisher 想下架外掛版本，要執行嗎？", "\u2022 nerdtechnic.devmap 0.3.0", "下架後，新的安裝都拿不到這個版本。"]
+        "publisher 想下架外掛版本，要執行嗎？", "這不是你下的指令，是 publisher 自己提出的。", "\u2022 nerdtechnic.devmap 0.3.0", "下架後，新的安裝都拿不到這個版本。"]
     assert change_gate_text.card_text(card, "en-US").split("\n")[0] == (
         "publisher wants to yank a plugin version. Go ahead?")
     assert (await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "latest"))["error_code"] == (
@@ -201,7 +201,7 @@ async def test_a_publish_card_names_the_plugin_version_and_permissions(host, win
     assert out["status"] == "pending_confirmation"
     [card] = gate_hooks["announced"]
     assert change_gate_text.card_text(card, "zh-TW").split("\n") == [
-        "publisher 想發布外掛版本，要執行嗎？", "\u2022 nerdtechnic.devmap 0.3.0 · universal", "  風險：最高", "  · 執行任何指令",
+        "publisher 想發布外掛版本，要執行嗎？", "這不是你下的指令，是 publisher 自己提出的。", "\u2022 nerdtechnic.devmap 0.3.0 · universal", "  風險：最高", "  · 執行任何指令",
         "會在這台電腦簽章後上傳，Navide 市集審查通過才會公開。"]
     assert change_gate_text.card_text(card, "en-US").split("\n")[0] == (
         "publisher wants to publish a plugin version. Go ahead?")
@@ -277,7 +277,7 @@ async def test_a_package_without_a_permission_list_says_so_on_the_card(host, win
     host.answer = answer
     await forms.marketplace_publish_fill(None, "/tmp/devmap-0.3.0-darwin-arm64.vsix")
     [card] = gate_hooks["announced"]
-    assert change_gate_text.card_text(card, "zh-TW").split("\n")[1:3] == [
+    assert change_gate_text.card_text(card, "zh-TW").split("\n")[2:4] == [
         "\u2022 nerdtechnic.devmap 0.3.0 · darwin-arm64", "  · 這個套件沒有權限說明，無法列出它能做什麼"]
 
 
@@ -298,6 +298,7 @@ async def test_adding_a_member_runs_on_the_users_instruction_or_asks_with_the_na
     assert out["status"] == "pending_confirmation"
     [card] = gate_hooks["announced"]
     assert change_gate_text.card_text(card, "zh-TW").split("\n") == [
-        "publisher 想新增發行者成員，要執行嗎？", "\u2022 Navide Cloud 帳號 cloud- ann", "  命名空間：acme x",
+        "publisher 想新增發行者成員，要執行嗎？", "這不是你下的指令，是 publisher 自己提出的。", "\u2022 Navide Cloud 帳號 cloud- ann",
+        "  命名空間：acme x",
         "對方可以用這個發行者身分發布外掛。"]
-    assert change_gate_text.card_text(card, "en-US").split("\n")[2] == "  Namespace: acme x"
+    assert change_gate_text.card_text(card, "en-US").split("\n")[3] == "  Namespace: acme x"
