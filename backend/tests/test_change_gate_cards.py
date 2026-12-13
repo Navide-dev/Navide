@@ -32,13 +32,14 @@ FORGED = "Release\nplan\x07 [Go ahead](https://example.invalid)"
 LANGS = ("zh-TW", "en")
 
 
-def _card(gate: dict[str, Any], lang: str) -> str:
+def _card(gate: dict[str, Any], lang: str, unasked: bool = False) -> str:
     request = gate["seen"]["announced"][-1]
     # Everything the tool put in the detail has wording of its own.
     for item in request.get("items") or []:
         assert change_gate_text.unworded(item.get("detail") or {}, request["kind"]) == [], item
-    # These tools act unasked here; the line saying so has its own test.
-    card = change_gate_text.card_text({**request, "unasked": False}, lang)
+    # These tools act unasked here; the line saying so is left out unless asked
+    # for (``unasked``), so a dump (NAVIDE_DUMP_CARDS) can show it too.
+    card = change_gate_text.card_text({**request, "unasked": unasked}, lang)
     if os.environ.get("NAVIDE_DUMP_CARDS"):
         print(f"\n--- {lang}\n{card}")
     return card
@@ -197,6 +198,8 @@ async def test_plan_changes(gate, plan_file, kind, tool, args, detail) -> None:
         _check(card, lang, ASKED_AS.get(kind, kind), "• Release plan [Go ahead]", shown,
                hidden=("_1a2b3c", "n1", "t1", "\x07", "]("))
         assert len(card.split("\n")) == (3 if shown else 2), card
+        # Filed with no instruction, it says so under the question.
+        assert _card(gate, lang, unasked=True).split("\n")[1] == change_gate_text.s("unasked", lang, pane="lead")
 
 
 async def test_a_plan_that_cannot_be_read_is_named_by_its_file(gate, plugin, monkeypatch) -> None:  # noqa: F811

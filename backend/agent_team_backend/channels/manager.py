@@ -5385,27 +5385,28 @@ class ChannelManager:
     async def find_change_chat(self, actor: dict[str, Any],
                                prefer: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Where the card of a request no chat asked for goes: ``prefer`` (the chat
-        the instruction came from) when it is a direct chat, else a direct chat bound
-        to the pane that asked, else to the pane above it (and up), else the main
-        bot's direct chat that last had a message in. Groups never; None: only the
-        window shows it. An outside tool has no pane: the main bot's straight away."""
+        the instruction came from), else a chat bound to the pane that asked, else
+        to the pane above it (and up), else the main bot's chat that last had a
+        message in. Each is taken only as a card chat (:meth:`_card_chat`), and a
+        pane's (or the one above's) only on the main bot: a client's bot is not the
+        user's. None: only the window shows it. An outside tool has no pane: the
+        main bot's straight away."""
         if prefer and prefer.get("channel"):
             at = Location(str(prefer["channel"]), str(prefer.get("account") or DEFAULT_ACCOUNT),
                           str(prefer.get("chat_id") or ""), str(prefer.get("thread_id") or ""))
-            if self._kind_at(at) == "direct":
+            if self._card_chat(at):
                 return dict(prefer)
-        direct = [b for b in self.store.bindings() if self._chat_kind(b) == "direct"]
+        mains = [b for b in self._main_bot_chats() if self._card_chat(b.location())]
         directory = {str(p.get("pane_id") or ""): p for p in self._seams.pane_directory()}
         cur = str(actor.get("pane_id") or "") if actor.get("kind") == "pane" else ""
         seen: set[str] = set()
         while cur and cur not in seen:
             seen.add(cur)
-            mine = next((b for b in direct if self._seams.resolve_pane(b.pane_id) == cur), None)
+            mine = next((b for b in mains if self._seams.resolve_pane(b.pane_id) == cur), None)
             if mine is not None:
                 return self._chat_ref(mine)
             cur = str((directory.get(cur) or {}).get("spawned_by") or "")
-        main = self._main_bot_chats()
-        if not main:
+        if not mains:
             return None
 
         def recency(b: Binding) -> int:
@@ -5414,7 +5415,14 @@ class ChannelManager:
             ids = [c["chat_id"] for c in self.store.chats(b.platform, _bot_key(adapter))] if adapter else []
             return ids.index(b.chat_id) if b.chat_id in ids else len(ids)
 
-        return self._chat_ref(min(main, key=recency))
+        return self._chat_ref(min(mains, key=recency))
+
+    def _card_chat(self, loc: Location) -> bool:
+        """Whether a change card may go to ``loc``: a direct chat, of someone on the
+        bot's allowed list, on a platform whose card buttons can be pressed."""
+        adapter = self._adapters.get((loc.platform, loc.account))
+        return (adapter is not None and adapter.capabilities.buttons and self._kind_at(loc) == "direct"
+                and self.gate.is_allowed(loc.platform, loc.chat_id, loc.account))
 
     @staticmethod
     def _chat_ref(b: Binding) -> dict[str, Any]:
