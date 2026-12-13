@@ -11363,7 +11363,8 @@ async def terminal_input(session: "Session", msg_id: str, msg_type: str, payload
         written_to = session.terminals.get(session_id)
         if written_to is not None and written_to.pane_id and not user_commands.carries_no_words(payload["data"]):
             if tag is not None and app.is_main_window(session):
-                user_commands.injected(written_to.pane_id, _injection_text(session_id, tag[0], payload["data"]))
+                user_commands.injected(written_to.pane_id, _injection_text(session_id, tag[0], payload["data"]),
+                                       tag[0])
             else:
                 user_commands.forget_local(written_to.pane_id)
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "pending": pending}))
@@ -15106,7 +15107,7 @@ async def agent_msg_push(
     from . import app as _app, user_commands
 
     if _app.is_main_window(session):
-        user_commands.injected(pane_id, text)
+        user_commands.injected(pane_id, text, f"push:{payload.get('push_id') or time.monotonic_ns()}")
     else:
         user_commands.forget_local(pane_id)
     push_id = str(payload.get("push_id") or "")
