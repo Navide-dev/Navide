@@ -103,6 +103,9 @@ UPDATE_WORDS = {"/update"}
 QUEUE_SWITCH_CALLBACK = "nv4:qswitch"
 STATUS_CALLBACK = "nv4:status"
 QUEUE_SWITCH_WORDS = {"/switch_send"}
+VERBOSITY_WORDS = {"/verbosity"}
+#: The /verbosity menu's buttons: "nv4:verb:<level>", typed as "/verbosity <level>".
+VERBOSITY_CALLBACK_PREFIX = "nv4:verb:"
 # Typed bare on Mattermost, as MATTERMOST_WAKE_WORD is.
 _MATTERMOST_BARE = {WAKE_CALLBACK, FRESH_CALLBACK, UNLINK_CALLBACK, UNLINK_CONFIRM_CALLBACK}
 _CALLBACK_COMMANDS = {CANCEL_CALLBACK: "/cancel", STOP_CALLBACK: "stop", RESUME_CALLBACK: "/resume",
@@ -110,7 +113,8 @@ _CALLBACK_COMMANDS = {CANCEL_CALLBACK: "/cancel", STOP_CALLBACK: "stop", RESUME_
                       WAKE_CALLBACK: "/wake", model_menu.OPEN_CALLBACK: "/model",
                       account_menu.OPEN_CALLBACK: "/account", FRESH_CALLBACK: "/wake_new",
                       UNLINK_CALLBACK: "/unlink", UNLINK_CONFIRM_CALLBACK: "/unlink_confirm",
-                      QUEUE_SWITCH_CALLBACK: "/switch_send", STATUS_CALLBACK: "/status"}
+                      QUEUE_SWITCH_CALLBACK: "/switch_send", STATUS_CALLBACK: "/status",
+                      **{VERBOSITY_CALLBACK_PREFIX + v: f"/verbosity {v}" for v in VERBOSITIES}}
 DEDUP_MAX = 5000
 # Messages waiting in one pane before the chat is told how many: a pane takes them one
 # turn at a time, so with ten ahead the last waits through ten turns, long enough that the
@@ -2762,6 +2766,11 @@ class ChannelManager:
             self._not_to_pane(msg, "a switch-and-send")
             await self._switch_and_send(msg, pane_id)
             return
+        word, _, arg = command.strip().partition(" ")
+        if _command_word(word) in VERBOSITY_WORDS:
+            self._not_to_pane(msg, "a verbosity command")
+            await self._verbosity_command(msg, binding, pane_id, arg.strip().lower())
+            return
         model_cmd = model_menu.parse_command(command)
         if model_cmd is not None:
             self._not_to_pane(msg, "a model command")
@@ -5062,6 +5071,27 @@ class ChannelManager:
             return
         key = "decided_ok" if out.get("status") == "completed" else "decided_no"
         await self._reply(msg, change_gate_text.s(key, lang))
+
+    async def _verbosity_command(self, msg: InboundMessage, binding: Binding, pane_id: str, arg: str) -> None:
+        """/verbosity: how much of the pane this chat receives (the same setting as
+        channels_set_verbosity). Bare, it shows the level with a button for each."""
+        lang = await self._lang()
+
+        def name(level: str) -> str:
+            return notices.text(lang, f"verbosity_level_{level}")
+
+        if arg:
+            res = await self.set_binding_options(pane_id, arg)
+            if not res.get("ok"):
+                await self._reply(msg, notices.text(lang, "verbosity_unknown", levels=" · ".join(
+                    f"{v} ({name(v)})" for v in VERBOSITIES)))
+                return
+            await self._reply(msg, notices.text(lang, "verbosity_set", level=name(normalize_verbosity(arg) or arg)))
+            return
+        current = normalize_verbosity(binding.verbosity) or DEFAULT_VERBOSITY
+        await self._reply(msg, notices.text(lang, "verbosity_now", level=name(current)),
+                          buttons=[(("✓ " if v == current else "") + name(v), VERBOSITY_CALLBACK_PREFIX + v)
+                                   for v in VERBOSITIES])
 
     async def _card_press_not_listed(self, msg: InboundMessage) -> None:
         """A change card pressed by someone not on the allowlist: say why nothing happened."""
