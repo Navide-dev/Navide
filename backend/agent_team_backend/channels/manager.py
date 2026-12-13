@@ -3360,13 +3360,16 @@ class ChannelManager:
             self._spawn(self._settle_prompt(old, "pending_relisted"))
 
     async def _list_pending_elsewhere(self, msg: InboundMessage, lang: str) -> int:
-        """The global /pending's change cards (sent here again) and pairing requests
-        (named; answered on their own card). How many it listed."""
+        """The global /pending's change cards (sent here again, only where their
+        buttons can be pressed: a card is answered by them alone) and pairing
+        requests (named; answered on their own card). How many it listed."""
         from .. import change_gate
 
         chat_ref = {"channel": msg.platform, "account": msg.account, "chat_id": msg.chat_id,
                     "thread_id": msg.thread_id, "lang": lang}
-        cards = await change_gate.resend_all_to(chat_ref)
+        adapter = self._adapters.get((msg.platform, msg.account))
+        buttons = adapter is not None and adapter.capabilities.buttons
+        cards = await change_gate.resend_all_to(chat_ref) if buttons else 0
         self.gate.prune()
         pairings = self.store.list_pairing(None)
         for r in pairings:

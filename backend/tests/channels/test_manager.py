@@ -3494,3 +3494,17 @@ async def test_a_card_button_pressed_in_another_chat_does_not_count(env: Env, ga
     # In the card's own chat the same button still answers it.
     await _press(env, approve)
     assert applied == ["j1"]
+
+
+async def test_pending_in_a_chat_without_buttons_leaves_change_cards_where_they_are(env: Env, gate_reset) -> None:
+    """A change card is answered only by its buttons: /pending in a chat that has
+    none does not move it there, where it could not be answered."""
+    from agent_team_backend import change_gate
+
+    env.tg.capabilities = NO_BUTTONS
+    _, _, rid = await _unasked(env)
+    before = len(env.tg.sent)
+    await env.inbound("/pending", sender="7", chat="7", thread="", direct=True)
+    await change_gate.cards_sent()
+    assert change_gate.requests.get(rid).chat_ref is None
+    assert not any("要執行嗎" in text for _, text in env.tg.sent[before:])
