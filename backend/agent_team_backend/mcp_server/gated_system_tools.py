@@ -21,7 +21,35 @@ from typing import Any
 from mcp.server.fastmcp import Context
 
 from . import server as core
-from .gated_admin_tools import _actor, _bad, _caller, _gated, _pane_name
+
+# gated_admin_tools imports server, which imports this module: its helpers
+# are looked up when called, so either module may be imported first.
+
+
+def _actor(*args: Any, **kwargs: Any) -> Any:
+    from .gated_admin_tools import _actor as actor
+    return actor(*args, **kwargs)
+
+
+def _bad(*args: Any, **kwargs: Any) -> Any:
+    from .gated_admin_tools import _bad as bad
+    return bad(*args, **kwargs)
+
+
+def _caller(*args: Any, **kwargs: Any) -> Any:
+    from .gated_admin_tools import _caller as caller
+    return caller(*args, **kwargs)
+
+
+def _gated(*args: Any, **kwargs: Any) -> Any:
+    from .gated_admin_tools import _gated as gated
+    return gated(*args, **kwargs)
+
+
+def _pane_name(*args: Any, **kwargs: Any) -> Any:
+    from .gated_admin_tools import _pane_name as pane_name
+    return pane_name(*args, **kwargs)
+
 
 #: Where a target whose workspace is unknown is checked: never the caller's,
 #: so the user is always asked about it.

@@ -7,6 +7,9 @@ leaves everything as it was. No answer or audit row carries a webhook key."""
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -562,3 +565,14 @@ async def _chat_approve_button(request_id: str) -> str:
     assert await change_gate.resend_in_chat(lambda ref: ref is rec.chat_ref) >= 1
     await change_gate.cards_sent()
     return next(t for t, d in rec.button_tokens.items() if d == "approve")
+
+
+@pytest.mark.parametrize("module", ["gated_admin_tools", "gated_system_tools", "plugin_admin_tools",
+                                    "window_admin_tools"])
+def test_each_gated_tools_module_can_be_imported_first(module: str) -> None:
+    # A fresh interpreter: which of these modules is imported first must not matter.
+    backend = Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-c", f"import agent_team_backend.mcp_server.{module}"],
+                          cwd=backend, env={**os.environ, "PYTHONPATH": str(backend)},
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-2000:]
