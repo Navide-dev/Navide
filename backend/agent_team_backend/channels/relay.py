@@ -25,7 +25,6 @@ from __future__ import annotations
 import re
 import secrets
 import time
-import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -754,10 +753,6 @@ def invalid_reply(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
     return text(lang, "invalid")
 
 
-#: Bidirectional overrides and isolates, and letters that draw as nothing:
-#: as change_gate_text.clean, they could reorder or hide what a card shows.
-_BIDI = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
-_FILLERS = frozenset("\u115f\u1160\u2800\u3164\uffa0")
 #: Put before every line pasted from the screen, so none of them can pass for
 #: one of Navide's own lines (a risk line, say) on the card.
 _QUOTE = "│ "
@@ -765,14 +760,16 @@ _QUOTE = "│ "
 
 def screen_lines(pasted: str) -> list[str]:
     """``pasted`` (a prompt or command read off the screen) as card lines: the
-    line breaks and indentation kept, control and format characters (bidi
-    overrides and zero-width ones among them) and blank-looking fillers turned
-    into spaces, no Markdown link able to form, each line quoted."""
+    line breaks and each line's indentation kept, each line cleaned as
+    change_gate_text.clean cleans a card value (control and format characters,
+    bidi overrides and zero-width ones among them, and blank-looking fillers
+    gone; no Markdown link able to form), and quoted."""
+    from ..change_gate_text import clean
+
     out = []
     for line in pasted.strip("\n").split("\n"):
-        chars = (" " if unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") or ord(ch) in _BIDI
-                 or ch in _FILLERS else ch for ch in line)
-        out.append((_QUOTE + "".join(chars).replace("](", "] (")).rstrip())
+        indent = len(line) - len(line.lstrip(" \t"))
+        out.append((_QUOTE + " " * indent + clean(line, None)).rstrip())
     return out
 
 
