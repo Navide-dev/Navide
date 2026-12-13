@@ -101,6 +101,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_high": "⚠️ 高風險：{what}",
         "risk_unknown": "⚠️ 無法判斷完整風險",
         "risk_user_deny": "符合你設定的禁止規則",
+        "risk_user_deny_blocked": "符合你設定的禁止規則，已擋下",
         "cut": "✂️ 指令太長，開頭看不到，以下是看得到的部分。",
         "tainted": "🌐 這個分格讀過外部內容",
         "scope_once": "只允許這次",
@@ -129,6 +130,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_high": "⚠️ High risk: {what}",
         "risk_unknown": "⚠️ The full risk cannot be judged",
         "risk_user_deny": "Matches a block rule you set",
+        "risk_user_deny_blocked": "Matches a block rule you set and was blocked",
         "cut": "✂️ The start of this command is cut off; this is the part that shows.",
         "tainted": "🌐 This pane has read outside content",
         "scope_once": "Allow once",
@@ -157,6 +159,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_high": "⚠️ 高リスク：{what}",
         "risk_unknown": "⚠️ リスクを完全には判断できません",
         "risk_user_deny": "あなたが設定した禁止ルールに一致",
+        "risk_user_deny_blocked": "あなたが設定した禁止ルールに一致したため、ブロックしました",
         "cut": "✂️ コマンドが長く、先頭が見えません。以下は見えている部分です。",
         "tainted": "🌐 この pane は外部の内容を読み込んでいます",
         "scope_once": "今回だけ許可",
@@ -185,6 +188,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_high": "⚠️ 高风险：{what}",
         "risk_unknown": "⚠️ 无法判断完整风险",
         "risk_user_deny": "符合你设置的禁止规则",
+        "risk_user_deny_blocked": "符合你设置的禁止规则，已拦下",
         "cut": "✂️ 命令太长，开头看不到，以下是看得到的部分。",
         "tainted": "🌐 这个分格读过外部内容",
         "scope_once": "只允许这次",
@@ -213,6 +217,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_high": "⚠️ 높은 위험: {what}",
         "risk_unknown": "⚠️ 전체 위험을 판단할 수 없어요",
         "risk_user_deny": "직접 설정한 차단 규칙과 일치",
+        "risk_user_deny_blocked": "직접 설정한 차단 규칙과 일치해 차단했습니다",
         "cut": "✂️ 명령이 길어 앞부분이 잘렸어요. 아래는 보이는 부분이에요.",
         "tainted": "🌐 이 패널은 외부 콘텐츠를 읽었어요",
         "scope_once": "이번만 허용",
@@ -241,6 +246,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_high": "⚠️ Riesgo alto: {what}",
         "risk_unknown": "⚠️ No se puede juzgar todo el riesgo",
         "risk_user_deny": "Coincide con una regla de bloqueo que configuraste",
+        "risk_user_deny_blocked": "Coincide con una regla de bloqueo que configuraste y se bloqueó",
         "cut": "✂️ El comando es largo y su inicio no se ve; esta es la parte visible.",
         "tainted": "🌐 Este panel ha leído contenido externo",
         "scope_once": "Permitir solo esta vez",
@@ -269,6 +275,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_high": "⚠️ Risque élevé\xa0: {what}",
         "risk_unknown": "⚠️ Le risque complet ne peut pas être évalué",
         "risk_user_deny": "Correspond à une règle de blocage que vous avez définie",
+        "risk_user_deny_blocked": "Correspond à une règle de blocage que vous avez définie ; bloqué",
         "cut": "✂️ Le début de cette commande est coupé\xa0; voici la partie visible.",
         "tainted": "🌐 Ce volet a lu du contenu externe",
         "scope_once": "Autoriser cette fois",
@@ -297,6 +304,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_high": "⚠️ Hohes Risiko: {what}",
         "risk_unknown": "⚠️ Das volle Risiko lässt sich nicht beurteilen",
         "risk_user_deny": "Entspricht einer von dir festgelegten Sperrregel",
+        "risk_user_deny_blocked": "Entspricht einer von dir festgelegten Sperrregel und wurde blockiert",
         "cut": "✂️ Der Anfang dieses Befehls ist abgeschnitten; das ist der sichtbare Teil.",
         "tainted": "🌐 Dieser Bereich hat externe Inhalte gelesen",
         "scope_once": "Nur dieses Mal erlauben",
@@ -325,6 +333,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_high": "⚠️ Risco alto: {what}",
         "risk_unknown": "⚠️ Não é possível avaliar todo o risco",
         "risk_user_deny": "Corresponde a uma regra de bloqueio que você definiu",
+        "risk_user_deny_blocked": "Corresponde a uma regra de bloqueio que você definiu e foi bloqueado",
         "cut": "✂️ O início deste comando foi cortado; esta é a parte visível.",
         "tainted": "🌐 Este painel leu conteúdo externo",
         "scope_once": "Permitir só desta vez",
@@ -353,6 +362,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_high": "⚠️ Высокий риск: {what}",
         "risk_unknown": "⚠️ Полностью оценить риск нельзя",
         "risk_user_deny": "Совпадает с заданным вами правилом запрета",
+        "risk_user_deny_blocked": "Совпадает с заданным вами правилом запрета, заблокировано",
         "cut": "✂️ Начало команды обрезано; ниже видимая часть.",
         "tainted": "🌐 Эта панель читала внешнее содержимое",
         "scope_once": "Разрешить один раз",
@@ -381,6 +391,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_high": "⚠️ Rủi ro cao: {what}",
         "risk_unknown": "⚠️ Không thể đánh giá đầy đủ rủi ro",
         "risk_user_deny": "Khớp với quy tắc chặn bạn đã đặt",
+        "risk_user_deny_blocked": "Khớp với quy tắc chặn bạn đã đặt nên đã bị chặn",
         "cut": "✂️ Lệnh quá dài, không thấy phần đầu; dưới đây là phần nhìn thấy được.",
         "tainted": "🌐 Ô này đã đọc nội dung bên ngoài",
         "scope_once": "Chỉ cho phép lần này",
@@ -584,7 +595,10 @@ def risk_lines(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[str]
     none of them decides whether the chat may answer."""
     lines: list[str] = []
     if request.level in ("critical", "high"):
-        line = text(lang, f"risk_{request.level}", what=rule_text(request.top_rule, lang))
+        what = rule_text(request.top_rule, lang)
+        if request.top_rule.startswith("user-deny:") and request.local_only:
+            what = text(lang, "risk_user_deny_blocked")
+        line = text(lang, f"risk_{request.level}", what=what)
         lines.append(line.rstrip("：: \u00a0") if not request.top_rule else line)
     elif request.level == "unknown":
         lines.append(text(lang, "risk_unknown"))

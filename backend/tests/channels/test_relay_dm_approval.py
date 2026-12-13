@@ -160,10 +160,38 @@ async def test_card_of_a_normal_prompt_has_no_risk_line(dm: Env) -> None:
     assert not _card(dm, rid).startswith(("‼️", "⚠️"))
 
 
-async def test_card_names_a_block_rule_of_your_own(dm: Env, guard_store) -> None:
+async def test_a_block_rule_of_your_own_still_blocks_in_a_private_chat(dm: Env, guard_store) -> None:
     guard_store.rules_add("deny", "npm test", level="critical")
     rid = await _dm_request(dm, NORMAL)
-    assert _card(dm, rid).splitlines()[0] == "‼️ 極高風險：符合你設定的禁止規則"
+    card = _card(dm, rid)
+    assert card.splitlines()[0] == "‼️ 極高風險：符合你設定的禁止規則，已擋下"
+    assert not any(label == relay.text("zh-TW", "allow") for label, _ in dm.tg.buttons.get(card, []))
+    await _dm_press(dm, f"nv1:{rid}:y")
+    await dm.inbound(f"yes {rid}", chat="7", thread="", direct=True)
+    assert dm.fake.answers == []
+
+
+async def test_a_block_rule_of_your_own_says_so_in_english(dm: Env, guard_store) -> None:
+    guard_store.rules_add("deny", "npm test", level="high")
+    request = relay.RelayRequest(id="ab12", pane_id="pane-1", kind="permission", options=[], loc=DM,
+                                 prompt=NORMAL, direct=True, level="high", top_rule="user-deny:1",
+                                 local_only=True)
+    assert relay.risk_lines(request, "en-US")[0] == "⚠️ High risk: Matches a block rule you set and was blocked"
+
+
+def test_a_block_rule_of_your_own_denies_in_a_private_chat(guard_store) -> None:
+    guard_store.rules_add("deny", "npm test", level="high")
+    assert relay.screen_approval("pane-9", NORMAL, "/ws", source="relay_dm").action == "deny"
+    guard_store.set_enabled(False)
+    assert relay.screen_approval("pane-9", NORMAL, "/ws", source="relay_dm").action == "allow"
+
+
+async def test_a_block_rule_of_your_own_lets_through_with_guard_off(dm: Env, guard_store) -> None:
+    guard_store.rules_add("deny", "npm test", level="critical")
+    guard_store.set_enabled(False)
+    rid = await _dm_request(dm, NORMAL)
+    await _dm_press(dm, f"nv1:{rid}:y")
+    assert dm.fake.answers == [("pane-1", {"kind": "permission", "choice": "allow"})]
 
 
 async def test_guard_screens_the_whole_command_the_card_shows(dm: Env) -> None:

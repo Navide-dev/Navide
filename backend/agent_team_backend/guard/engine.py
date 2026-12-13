@@ -158,6 +158,10 @@ def _evaluate(*, pane_id, vendor, tool, tool_input, cwd, workspace, source, reco
     level, rule_ids = policy.apply_taint_allow(graded, level, raised, rule_ids, subject, rules, source)
     enforced = policy.enforced(store.enabled(), source)
     action = policy.decide(level, source, tainted=tainted) if enforced else "allow"
+    if enforced and source == "relay_dm" and any(r.startswith("user-deny:") for r in rule_ids):
+        # A private chat may allow any built-in level, but a block rule the user
+        # set is what they asked Guard to stop: it holds there too.
+        action = "deny"
     reason = _reason(action, level, _by_severity(verdict, overrides), source, tainted, verdict.parseable)
     if not enforced and level != "normal":
         reason = f"guard disabled; {reason}"
