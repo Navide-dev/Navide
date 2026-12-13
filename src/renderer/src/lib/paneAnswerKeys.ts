@@ -250,6 +250,8 @@ export function moves(from: number, to: number): string[] {
 export function stillOnMenu(before: string, displayStatus: string | undefined, screen: string): boolean {
   if (displayStatus !== 'awaiting') return false
   const was = parseMenu(before)
+  // goose's select has no numbers, so the numbered reader sees nothing on it.
+  if (!was.options.length && readSelect(before).rows.length) return stillOnSelect(before, screen)
   const now = parseMenu(screen)
   const label = (o: string) => squash(o.replace(CHECKBOX, ''))
   return (
@@ -747,30 +749,70 @@ function cursorMenuKeys(screen: string, answer: PaneAnswer & { kind: 'permission
   return steps([...moves(cursor, option - 1), '\r'])
 }
 
-// A cliclack select row: "│  ● Allow (…)" (the cursor) or "│  ○ Deny".
+// A cliclack select row: "│  ● Allow (…)" (the cursor) or "│  ○ Deny", and the
+// question above it, marked ◆ while it waits.
 const SELECT_ROW = /^\s*│?\s*([●○])\s+(.+?)\s*$/
+const SELECT_HEADING = /^\s*◆\s+(.+?)\s*$/
+const TOOL_HEADER = /^\s*─{3,}\s+\S.*\s─{3,}\s*$/
 
-/** goose's tool-approval select: the last run of select rows on screen, and
- *  the row the cursor (●) is on. "allow" goes to the one-time "Allow" row,
+/** The last run of cliclack select rows on screen (goose's tool approval), the
+ *  row the cursor (●) is on (-1: none), and the ◆ question right above it with
+ *  the tool call it asks about above that ('': none). A
+ *  row's hint, shown on the cursor row only ("Allow (Allow the tool call
+ *  once)"), is left out of its label but kept in `raw`. */
+export function readSelect(screen: string): { heading: string; rows: string[]; raw: string[]; cursor: number } {
+  const lines = screen.split('\n')
+  let found = { heading: '', rows: [] as string[], raw: [] as string[], cursor: -1 }
+  for (let at = 0; at < lines.length; at++) {
+    const heading = SELECT_HEADING.exec(lines[at])
+    if (!heading) continue
+    const rows: string[] = []
+    const raw: string[] = []
+    let cursor = -1
+    for (let i = at + 1; i < lines.length; i++) {
+      const m = SELECT_ROW.exec(lines[i])
+      if (!m) break
+      if (m[1] === '●') cursor = rows.length
+      raw.push(m[2])
+      rows.push(m[2].replace(/\s*\([^)]*\)$/, ''))
+    }
+    if (!rows.length) continue
+    // The tool call it asks about: from goose's "─── tool | extension ───"
+    // header down, whole; without one, the lines right above.
+    let header = -1
+    for (let i = at - 1; i >= 0; i--) {
+      if (TOOL_HEADER.test(lines[i])) {
+        header = i
+        break
+      }
+    }
+    const block = lines.slice(Math.max(header, 0), at).filter((l) => l.trim())
+    const above = (header >= 0 ? block : block.slice(-MENU_HEADING_LINES)).map(squash)
+    found = { heading: [...above, squash(heading[1])].join('\n'), rows, raw, cursor }
+  }
+  return found
+}
+
+/** Between the steps of an answer to goose's select: the same question with
+ *  the same rows is still waiting; only the cursor may have moved. */
+export function stillOnSelect(before: string, screen: string): boolean {
+  const was = readSelect(before)
+  const now = readSelect(screen)
+  return (
+    now.heading === was.heading &&
+    now.rows.length === was.rows.length &&
+    was.rows.every((r, i) => squash(r) === squash(now.rows[i]))
+  )
+}
+
+/** goose's tool-approval select: "allow" goes to the one-time "Allow" row,
  *  "deny" to "Deny"; "Always Allow" is never pressed. */
 function selectKeys(screen: string, choice: 'allow' | 'deny'): AnswerKeys {
-  let rows: string[] = []
-  let cursor = -1
-  let run: string[] = []
-  let runCursor = -1
-  for (const line of screen.split('\n')) {
-    const m = SELECT_ROW.exec(line)
-    if (!m) {
-      if (run.length) [rows, cursor, run, runCursor] = [run, runCursor, [], -1]
-      continue
-    }
-    if (m[1] === '●') runCursor = run.length
-    run.push(m[2])
-  }
-  if (run.length) [rows, cursor] = [run, runCursor]
+  const { rows, raw, cursor } = readSelect(screen)
   if (!rows.length) return { ok: false, error: 'no approval select on screen' }
   if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
-  const target = rows.findIndex((r) => (choice === 'allow' ? /^allow\b/i.test(r) && !isPermanentAllow(r) : /^deny\b/i.test(r)))
+  // The row's whole text, hint included, decides whether it lasts.
+  const target = rows.findIndex((r, i) => (choice === 'allow' ? /^allow\b/i.test(r) && !isPermanentAllow(raw[i]) : /^deny\b/i.test(r)))
   if (target < 0) return { ok: false, error: choice === 'allow' ? 'the select has no one-time "Allow"' : 'the select has no "Deny"' }
   return steps([...moves(cursor, target), '\r'])
 }
