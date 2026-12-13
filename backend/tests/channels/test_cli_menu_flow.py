@@ -34,8 +34,10 @@ def test_parse_command() -> None:
 
 
 async def test_cli_lists_the_other_clis_numbered(env: Env) -> None:
+    # A direct chat with buttons gets the button menu (test_cli_buttons_flow); a group
+    # chat keeps the numbered list.
     calls = _setup(env)
-    await env.inbound("/cli", direct=True)
+    await env.inbound("/cli")
     assert env.fake.delivered == []  # never typed into the CLI
     assert _said(env, "目前：Claude Code") and _said(env, "1. Codex") and _said(env, "2. Gemini CLI")
     assert not _said(env, ". Claude Code")
