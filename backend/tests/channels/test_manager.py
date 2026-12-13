@@ -3253,7 +3253,9 @@ async def test_a_card_that_fails_in_the_background_still_says_how_to_resend(env:
 
 
 def _chat(env: Env, chat_id: str, kind: str, seen: int = 1, allowed: bool = True) -> None:
-    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), chat_id, chat_id, kind, False, seen)  # noqa: SLF001
+    # On Telegram a direct chat's id is the person's.
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), chat_id, chat_id, kind, False, seen,  # noqa: SLF001
+                            chat_id if kind == "direct" else "")
     if allowed and kind == "direct":
         env.store.add_allow("telegram", chat_id, f"user {chat_id}", 1)
 
@@ -3386,7 +3388,7 @@ async def test_an_unasked_card_skips_the_direct_chat_of_someone_no_longer_allowe
 
 async def test_an_unasked_card_skips_a_client_bots_direct_chat(env: Env, gate_reset) -> None:
     b = await _second_bot(env)
-    env.store.remember_chat("telegram", mgr_mod._bot_key(b), "51", "51", "direct", False, 9)  # noqa: SLF001
+    env.store.remember_chat("telegram", mgr_mod._bot_key(b), "51", "51", "direct", False, 9, "51")  # noqa: SLF001
     env.store.add_allow("telegram", "51", "client", 1, "bot-b1")
     env.store.bind("pane-2", Location("telegram", "bot-b1", "51", ""))
     _chat(env, "42", "direct", seen=5)
@@ -3399,13 +3401,28 @@ async def test_an_unasked_card_skips_a_direct_chat_whose_buttons_cannot_be_press
     assert (await env.m.configure("discord", {}, {"token": "tok-" + "D"}))["ok"]
     d = env.adapters["discord"]
     d.capabilities = NO_BUTTONS
-    env.store.remember_chat("discord", mgr_mod._bot_key(d), "61", "61", "direct", False, 9)  # noqa: SLF001
-    env.store.add_allow("discord", "61", "alice", 1)
+    env.store.remember_chat("discord", mgr_mod._bot_key(d), "61", "61", "direct", False, 9, "u-61")  # noqa: SLF001
+    env.store.add_allow("discord", "u-61", "alice", 1)
     env.store.bind("pane-2", Location("discord", "default", "61", ""))
     _chat(env, "42", "direct", seen=5)
     env.store.bind("pane-8", Location("telegram", "default", "42", ""))
     sent, _, _ = await _unasked(env)
     assert [chat for chat, _ in sent] == ["42"] and d.sent == []
+
+
+@pytest.mark.parametrize("platform", ["discord", "slack"])
+async def test_an_unasked_card_reaches_a_direct_chat_whose_id_is_not_the_persons(
+    env: Env, gate_reset, platform: str,
+) -> None:
+    """On Discord and Slack a direct chat's id is a channel's, not the person's:
+    who it is with is the chat's remembered sender."""
+    assert (await env.m.configure(platform, {}, {"token": "tok-" + "P"}))["ok"]
+    ad = env.adapters[platform]
+    env.store.remember_chat(platform, mgr_mod._bot_key(ad), "D61", "alice", "direct", False, 9, "U61")  # noqa: SLF001
+    env.store.add_allow(platform, "U61", "alice", 1)
+    env.store.bind("pane-2", Location(platform, "default", "D61", ""))
+    await _unasked(env)
+    assert [loc.chat_id for loc, _ in ad.sent] == ["D61"]
 
 
 async def test_an_unasked_card_stays_in_the_window_when_no_direct_chat_can_press(env: Env, gate_reset) -> None:

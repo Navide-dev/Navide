@@ -5529,11 +5529,17 @@ class ChannelManager:
         return self._chat_ref(min(mains, key=recency))
 
     def _card_chat(self, loc: Location) -> bool:
-        """Whether a change card may go to ``loc``: a direct chat, of someone on the
-        bot's allowed list, on a platform whose card buttons can be pressed."""
+        """Whether a change card may go to ``loc``: a direct chat, with someone on the
+        bot's allowed list, on a platform whose card buttons can be pressed. Who the
+        chat is with is its remembered sender (on Discord and Slack a direct chat's id
+        is a channel's); one whose sender is unknown takes no card."""
         adapter = self._adapters.get((loc.platform, loc.account))
-        return (adapter is not None and adapter.capabilities.buttons and self._kind_at(loc) == "direct"
-                and self.gate.is_allowed(loc.platform, loc.chat_id, loc.account))
+        if adapter is None or not adapter.capabilities.buttons:
+            return False
+        chat = next((c for c in self.store.chats(loc.platform, _bot_key(adapter))
+                     if c["chat_id"] == loc.chat_id), None)
+        return (chat is not None and chat.get("kind") == "direct" and bool(chat.get("sender_id"))
+                and self.gate.is_allowed(loc.platform, str(chat["sender_id"]), loc.account))
 
     @staticmethod
     def _chat_ref(b: Binding) -> dict[str, Any]:
