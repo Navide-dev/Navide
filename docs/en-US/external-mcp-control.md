@@ -1067,6 +1067,52 @@ change the other way needs the user. A change is made by a CLI pane
 memory: a backend restart forgets them. These tools reach this machine's
 settings only.
 
+### Changes the window already offers
+
+These tools make a change the user can already make in Navide's window.
+Every one takes an optional `user_instruction` and goes through one change
+gate:
+
+- **With a valid `user_instruction`** — the receipt id that came with the
+  user's own instruction to your pane (a Telegram message from an allowed
+  chat, or `"local"` for what the user last typed into the pane) — the change
+  runs at once. It is recorded with the instruction's text, and a summary goes
+  back to where the instruction came from.
+- **Without one**, or with one that does not hold (another pane's, older than
+  30 minutes, relayed more than 3 times), the user is asked first: the answer
+  is `{ok: true, status: "pending_confirmation", request_id}`, a confirmation
+  card appears in Navide (and in the bound Telegram chat), and
+  `change_request_status(request_id, wait_s)` tells you what the user decided.
+  One instruction that deletes more than 20 items, or reaches outside your
+  pane's workspace, is also confirmed first.
+
+A change that executed answers `{ok: true, status: "executed", ...}` with the
+fields listed below.
+
+| Tool | Parameters | What it does |
+|---|---|---|
+| `share_extend` | `link_id`, `ttl_days=7`, `user_instruction` | Keep one share link opening for `ttl_days` (1 to 30) from now (requires Navide Cloud) |
+| `share_revoke_all` | `user_instruction` | Revoke every share link of this account (requires Navide Cloud) |
+| `cli_account_rename` | `agent`, `profile_id`, `name`, `user_instruction` | Rename one CLI account; `"__default__"` is the built-in Default; `""` clears the name. Answers `name` |
+| `cli_account_reorder` | `agent`, `slot_ids`, `user_instruction` | The order automatic switching tries one CLI's accounts in; `[]` goes back to ranking by remaining quota. Answers `slotOrder` |
+| `workspace_set_display_name` | `display_name`, `workspace_path=""`, `user_instruction` | The name a workspace is shown under; `""` goes back to the folder name. The folder is not renamed |
+| `cli_reorder_pane` | `target` or `pane_id`, `before`, `user_instruction` | Move one pane to the place of pane `before` (same workspace and tab), as dragging it in the sidebar does |
+| `plugins_settings_set` | `namespace`, `name`, `key`, `value`, `user_instruction` | One declared setting of an installed plugin, as its settings form writes it. A plugin's secrets are not settings and are not reachable here |
+| `plan_delete` | `rel_path`, `workspace_path=""`, `user_instruction` | Delete a plan (it goes to the system Trash) |
+| `plan_set_archived` | `rel_path`, `archived`, `workspace_path=""`, `user_instruction` | Archive a plan, or bring it back |
+| `plan_rename` | `rel_path`, `new_name`, `workspace_path=""`, `user_instruction` | Rename a plan's file; `new_name` looks like `release-notes_3fa2c1.html` |
+| `plan_set_pinned` | `rel_path`, `pinned`, `workspace_path=""`, `user_instruction` | Pin a plan to the top of the Plans list, or unpin it. Pins stay on this machine; an open Plans list shows the change at once |
+| `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | Change the text of a review note the user wrote |
+| `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | Delete one review note |
+| `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | Change the text of one todo (its status stays `plan_update_todo`'s) |
+| `plan_delete_todo` | `rel_path`, `todo_id`, `workspace_path=""`, `user_instruction` | Delete one todo |
+
+The `plan_*` tools here are carried out by the Plans plugin 1.4.0 or later;
+with an older one they answer `PLUGIN_UPDATE_REQUIRED` and change nothing.
+Changes to what this machine trusts (pairing, devices, credentials, keys,
+App Lock, sync, Guard allow prefixes) are refused even with an instruction:
+only the user makes them, in the window.
+
 ## Resources
 
 Three read-only URIs. A client lists and reads resources on the user's behalf —

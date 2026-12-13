@@ -295,6 +295,10 @@ REBUILD_CORE_TOOLS = frozenset({"cli_rebuild_pane"})
 RESCUE_CORE_TOOLS = frozenset({"cli_rescue_scan", "cli_rescue_pane"})
 #: Switching a pane to another CLI (0.2.55, pane_cli_tool.py), registered after cli_rebuild_pane.
 SET_CLI_CORE_TOOLS = frozenset({"cli_set_cli"})
+#: Changes the window already offers, through the change gate (0.2.58, ui_parity_tools.py), registered last.
+UI_PARITY_CORE_TOOLS = frozenset({"share_extend", "share_revoke_all", "cli_account_rename", "cli_account_reorder",
+                                  "workspace_set_display_name", "cli_reorder_pane", "plugins_settings_set",
+                                  "plan_set_pinned"})
 SETTINGS_CORE_TOOLS = frozenset({"settings_list", "settings_get", "settings_set", "settings_reset",
                                  "settings_request_status"})
 #: The shared change gate's status tool (0.2.58, change_tools.py), registered last.
@@ -343,8 +347,12 @@ CHANNEL_CORE_TOOLS = frozenset({
 #: Re-pinned in 0.2.58 (previous pin a704c7a1…): plan_update_stage takes
 #: user_instruction, and approving goes through the shared change gate (its
 #: description says so); plan_create takes user_instruction too, for a plan
-#: started at "approved" or "in-progress". No other plan_* or skills_* tool changed.
-MAIN_PLAN_SKILLS_TOOLS_SHA256 = "9a1c9a1b46d25237a705553e7d94e7e7939d23e2963dfb854fd4becea715d5cb"
+#: started at "approved" or "in-progress". Re-pinned again in 0.2.58
+#: (previous pin 9a1c9a1b…): the gated plan tools plan_delete,
+#: plan_set_archived, plan_rename, plan_edit_note, plan_delete_note (a note
+#: of any author, as in the Plans view), plan_edit_todo and plan_delete_todo
+#: were added. No other plan_* or skills_* tool changed.
+MAIN_PLAN_SKILLS_TOOLS_SHA256 = "e5dd40dbb010613414ce82b5c6c368f677757a3178a327f7afd8bcdfe691ff0d"
 #: The same for the ship_log_* tools the built-in Shipped Log package
 #: (navide.shipped-log) installs, new in 0.2.44. Re-pinned in 0.2.46 (previous
 #: pin 6b200031…) for the full version: ship_log_config_register and
@@ -539,7 +547,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
              | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
              | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
              | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS
-             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS)
+             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
+             | UI_PARITY_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
     module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -604,7 +613,8 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
                  | DESIGN_C_CORE_TOOLS | EVOLVE_RETRO_CORE_TOOLS | CHANNEL_CORE_TOOLS | P3_CORE_TOOLS
                  | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
                  | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS
-             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS)
+             | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
+             | UI_PARITY_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
         text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()

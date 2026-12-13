@@ -360,10 +360,25 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     return Decision("request", reason=why, receipt=receipt, request_id=rec.request_id)
 
 
+def _summary_detail(item: dict[str, Any]) -> dict[str, Any]:
+    """What the summary after a change needs of its detail: which way a pin
+    or archive went, so each way is named under its own heading."""
+    detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
+    way = {k: detail[k] for k in ("pinned", "archived") if isinstance(detail.get(k), bool)}
+    return {"detail": way} if way else {}
+
+
 def _item(target: dict[str, Any]) -> dict[str, Any]:
     """One item as a request shows it. ``detail`` is what would change (new
-    values), so the user confirms the change itself and not only its name."""
-    return {"id": str(target.get("id") or ""), "label": str(target.get("label") or target.get("id") or ""),
+    values), so the user confirms the change itself and not only its name.
+    ``label_key`` names an item Navide gives the name of (a Default account,
+    an untitled link): its label stays empty rather than showing the id.
+    ``hint`` tells it apart from a same-named one (never an id)."""
+    named = isinstance(target.get("label_key"), str) and target["label_key"]
+    label = str(target.get("label") or ("" if named else target.get("id")) or "")
+    return {"id": str(target.get("id") or ""), "label": label,
+            **({"label_key": target["label_key"]} if named else {}),
+            **({"hint": copy.deepcopy(target["hint"])} if target.get("hint") else {}),
             **({"workspace": target["workspace"]} if target.get("workspace") else {}),
             **({"detail": copy.deepcopy(target["detail"])} if target.get("detail") else {})}
 
@@ -385,6 +400,12 @@ def _release_deletes(root_id: str, n: int) -> None:
         return
     with _deleted_lock:
         _deleted[root_id] = max(0, _deleted.get(root_id, 0) - n)
+
+
+#: Kinds whose old value is kept for the audit only. A plugin setting may be
+#: a string a plugin keeps something private in, which the agent changing it
+#: has no business reading.
+AUDIT_ONLY_BEFORE = frozenset({"plugin.setting"})
 
 
 async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
@@ -431,11 +452,18 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
             after=res.get("after"), actor=actor, instruction=instruction,
             status="confirmed" if request_id else "executed", request_id=request_id,
         ))
-        done.append({"id": item["id"], "label": labels[item["id"]]})
+        done.append({"id": item["id"], "label": labels[item["id"]],
+                     **({"label_key": item["label_key"]} if item.get("label_key") else {}),
+                     **({"hint": copy.deepcopy(item["hint"])} if item.get("hint") else {}),
+                     **_summary_detail(item)})
     if reserved:
         _release_deletes(receipt.root_id, len(items) - len(done))
     if done:
         _queue_summary(kind, actor, receipt, done)
+    if kind in AUDIT_ONLY_BEFORE:
+        # The old value stays in the audit; the agent, the request's status
+        # and its broadcast never carry it back out.
+        results = [{k: v for k, v in r.items() if k != "before"} for r in results]
     return results
 
 

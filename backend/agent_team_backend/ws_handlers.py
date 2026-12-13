@@ -12521,6 +12521,44 @@ async def _outlive_requester(work: Awaitable[Any]) -> Any:
     return await asyncio.shield(task)
 
 
+async def set_workspace_display_name(ws_raw: str, display_name: str, *, exclude: Any = None) -> Any:
+    """Persist a workspace alias and tell every window (project.set_display_name,
+    workspace_set_display_name). The project, or None when it was not written."""
+    from . import app
+
+    # Same reason as set_ui_state: the read-modify-write plus save is
+    # blocking, and the store's save lock serializes offloaded callers.
+    def _persist():
+        proj = app.project_store.set_display_name(ws_raw, display_name)
+        if proj is not None:
+            app.recent_workspaces_store.set_name(ws_raw, display_name)
+        return proj
+
+    project = await asyncio.to_thread(_persist)
+    if project is None:
+        return None
+    # Peer windows adopt the new name live (sidebar, title bar).
+    await app.broadcast(
+        make_event(
+            "project.ui_state_changed",
+            {
+                "workspace_path": project.workspace_path,
+                "display_name": display_name,
+            },
+        ),
+        exclude=exclude,
+    )
+    # And the Welcome recent list re-reads the mirror.
+    recent = await asyncio.to_thread(app.recent_workspaces_store.list)
+    await app.broadcast(
+        make_event(
+            "workspace.recent_changed",
+            {"recent": recent, "reason": "display_name"},
+        )
+    )
+    return project
+
+
 @handler("project.set_display_name")
 async def project_set_display_name(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """Persist a user-set display name for the workspace itself.
@@ -12546,8 +12584,6 @@ async def project_set_display_name(session: "Session", msg_id: str, msg_type: st
     therefore reports whether the name was really persisted: there is no path
     that answers a rename with a success the user did not get.
     """
-    from . import app
-
     ws_raw = payload.get("workspace_path", "") or ""
     display_name = (payload.get("display_name", "") or "").strip()
     if not ws_raw.strip():
@@ -12558,42 +12594,9 @@ async def project_set_display_name(session: "Session", msg_id: str, msg_type: st
         )
         return
 
-    # Same reason as set_ui_state: the read-modify-write plus save is
-    # blocking, and the store's save lock serializes offloaded callers.
-    def _persist():
-        proj = app.project_store.set_display_name(ws_raw, display_name)
-        if proj is not None:
-            app.recent_workspaces_store.set_name(ws_raw, display_name)
-        return proj
-
-    async def _persist_and_announce() -> Any:
-        project = await asyncio.to_thread(_persist)
-        if project is None:
-            return None
-        # Peer windows adopt the new name live (sidebar, title bar).
-        await app.broadcast(
-            make_event(
-                "project.ui_state_changed",
-                {
-                    "workspace_path": project.workspace_path,
-                    "display_name": display_name,
-                },
-            ),
-            exclude=session,
-        )
-        # And the Welcome recent list re-reads the mirror.
-        recent = await asyncio.to_thread(app.recent_workspaces_store.list)
-        await app.broadcast(
-            make_event(
-                "workspace.recent_changed",
-                {"recent": recent, "reason": "display_name"},
-            )
-        )
-        return project
-
     # A rename that was written reaches the other windows even when the
     # requester hangs up while it is being written.
-    project = await _outlive_requester(_persist_and_announce())
+    project = await _outlive_requester(set_workspace_display_name(ws_raw, display_name, exclude=session))
     if project is None:
         await session.send_json(
             make_response(

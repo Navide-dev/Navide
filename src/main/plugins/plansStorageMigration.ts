@@ -218,6 +218,14 @@ export async function projectLegacyPlansPreferences(
             value,
           ))
           if (!created) {
+            // Pins an agent set before the legacy ones were ever projected
+            // (plan_set_pinned) must not hide the user's own: merged once,
+            // the legacy ones first. Any other stored value is the user's
+            // and stays as it is, unpins included.
+            if (key === PLANS_PINNED_KEY && await mergeLegacyPins(store, options.packageVersion, options.workspaceId, value)) {
+              written.push(key)
+              continue
+            }
             preserved.push(key)
             continue
           }
@@ -233,6 +241,98 @@ export async function projectLegacyPlansPreferences(
       }
     },
   )
+}
+
+/** The workspace preference holding the pinned plans: a JSON string of an
+ * array of rel_paths, in the order they were pinned (PlansApp togglePin). */
+export const PLANS_PINNED_KEY = 'plans.pinned'
+
+/** Set by plan_set_pinned when it writes the first pins of a partition, so
+ * the next legacy projection merges the legacy pins into them, once. */
+const PLANS_PINNED_BEFORE_LEGACY_KEY = 'plans.pinnedBeforeLegacy'
+
+function pinnedPaths(value: unknown): string[] {
+  if (typeof value !== 'string') return []
+  try {
+    const parsed = JSON.parse(value) as unknown
+    return Array.isArray(parsed) ? parsed.filter((path): path is string => typeof path === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * plan_set_pinned: pin (appended last, as the Plans list's own star does) or
+ * unpin one plan in a workspace's active Plans partition. A stored value that
+ * is not a JSON array of strings reads as no pins. Returns the list before and
+ * after; `written` is the JSON string now stored.
+ */
+export async function setPlansPinned(
+  store: PluginStorageStore,
+  options: {
+    packageVersion: string
+    workspaceId: string
+    relPath: string
+    pinned: boolean
+  },
+): Promise<{ before: string[]; after: string[]; written: string }> {
+  const { packageVersion, workspaceId, relPath, pinned } = options
+  return withMigrationLock(
+    store,
+    // The projection's lock: a pin and a legacy projection of the same
+    // partition never interleave.
+    `${PLANS_PLUGIN_ID}:${packageVersion}:${workspaceId}`,
+    async () => {
+      const current = await store.execute(execution(
+        'storage.get', PLANS_PINNED_KEY, packageVersion, 'active', 'workspace', workspaceId,
+      )) as { found: boolean; value?: unknown }
+      const before = current.found ? pinnedPaths(current.value) : []
+      const without = before.filter((path) => path !== relPath)
+      const after = pinned
+        ? (before.includes(relPath) ? before : [...before, relPath])
+        : without
+      const written = JSON.stringify(after)
+      await store.execute(execution(
+        'storage.set', PLANS_PINNED_KEY, packageVersion, 'active', 'workspace', workspaceId, written,
+      ))
+      if (!current.found) {
+        await store.execute(execution(
+          'storage.set', PLANS_PINNED_BEFORE_LEGACY_KEY, packageVersion, 'active', 'workspace', workspaceId, true,
+        ))
+      }
+      return { before, after, written }
+    },
+  )
+}
+
+/** Union of the legacy pins and the stored ones, written when it adds any;
+ * only while an agent's pins are waiting for the legacy ones, and once. */
+async function mergeLegacyPins(
+  store: PluginStorageStore,
+  packageVersion: string,
+  workspaceId: string,
+  legacy: string,
+): Promise<boolean> {
+  const marker = await store.execute(execution(
+    'storage.get', PLANS_PINNED_BEFORE_LEGACY_KEY, packageVersion, 'active', 'workspace', workspaceId,
+  )) as { found: boolean }
+  if (!marker.found) return false
+  await store.execute(execution(
+    'storage.delete', PLANS_PINNED_BEFORE_LEGACY_KEY, packageVersion, 'active', 'workspace', workspaceId,
+  ))
+  const current = await store.execute(execution(
+    'storage.get', PLANS_PINNED_KEY, packageVersion, 'active', 'workspace', workspaceId,
+  )) as { found: boolean; value?: unknown }
+  const stored = current.found ? pinnedPaths(current.value) : []
+  const legacyPins = pinnedPaths(legacy)
+  const merged = [...legacyPins, ...stored.filter((path) => !legacyPins.includes(path))]
+  if (legacyPins.every((path) => stored.includes(path))) return false
+  const written = JSON.stringify(merged)
+  if (utf8ByteLength(written) > STORAGE_LIMITS.maxValueBytes) return false
+  await store.execute(execution(
+    'storage.set', PLANS_PINNED_KEY, packageVersion, 'active', 'workspace', workspaceId, written,
+  ))
+  return true
 }
 
 /** Host-only recovery seam for the lifecycle-selected previous active

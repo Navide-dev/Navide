@@ -919,6 +919,35 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 
 `safer` を持つ設定は方向で階層が決まります。安全側への変更（上限を下げる、保存期間を延ばす、Guard をオンにする）は tier a としてすぐ反映し、逆方向はユーザーの確認が必要です。変更できるのは CLI ペインだけで（それ以外は `pane-caller-required`）、記録にそのペインが残ります。依頼はメモリ上にあり、バックエンドを再起動すると消えます。これらのツールが扱うのはこのマシンの設定だけです。
 
+### ウィンドウですでにできる変更
+
+これらのツールは、ユーザーが Navide のウィンドウですでに行える変更を行う。どれも省略可能な `user_instruction` を取り、同じ変更ゲートを通る：
+
+- **有効な `user_instruction` がある**（ユーザー本人があなたの Pane に出した指示に付く受領 id：許可されたチャットからの Telegram メッセージ、またはユーザーがその Pane に最後に入力した内容を指す `"local"`）：すぐに実行する。指示の原文とともに記録され、指示の出どころに要約が返る。
+- **ない**、または成り立たない（別の Pane のもの、30 分より古い、3 回を超えて転送された）：まずユーザーに確認する。応答は `{ok: true, status: "pending_confirmation", request_id}` で、Navide（と連携した Telegram チャット）に確認カードが出る。ユーザーの判断は `change_request_status(request_id, wait_s)` でわかる。1 つの指示で 20 件を超えて削除する場合や、Pane のワークスペース外に及ぶ場合も、先に確認する。
+
+実行された変更は `{ok: true, status: "executed", ...}` に、下表のフィールドを付けて応答する。
+
+| ツール | パラメータ | 内容 |
+|---|---|---|
+| `share_extend` | `link_id`, `ttl_days=7`, `user_instruction` | 共有リンク 1 つを今から `ttl_days` 日（1〜30）開けるようにする（Navide Cloud が必要） |
+| `share_revoke_all` | `user_instruction` | このアカウントの共有リンクをすべて取り消す（Navide Cloud が必要） |
+| `cli_account_rename` | `agent`, `profile_id`, `name`, `user_instruction` | CLI アカウント 1 つの名前を変える。`"__default__"` は組み込みの Default、`""` で名前を消す。`name` を返す |
+| `cli_account_reorder` | `agent`, `slot_ids`, `user_instruction` | 自動切り替えでアカウントを試す順番。`[]` で残りクォータ順に戻す。`slotOrder` を返す |
+| `workspace_set_display_name` | `display_name`, `workspace_path=""`, `user_instruction` | ワークスペースの表示名。`""` でフォルダ名に戻す。フォルダ自体の名前は変えない |
+| `cli_reorder_pane` | `target` または `pane_id`, `before`, `user_instruction` | Pane 1 つを `before` の Pane の位置へ移す（同じワークスペースとタブ）。サイドバーでのドラッグと同じ |
+| `plugins_settings_set` | `namespace`, `name`, `key`, `value`, `user_instruction` | インストール済みプラグインが宣言した設定 1 つを、設定フォームと同じ方法で書く。プラグインのシークレットは設定ではなく、ここからは触れない |
+| `plan_delete` | `rel_path`, `workspace_path=""`, `user_instruction` | プランを削除する（システムのゴミ箱へ移る） |
+| `plan_set_archived` | `rel_path`, `archived`, `workspace_path=""`, `user_instruction` | プランをアーカイブする、または戻す |
+| `plan_rename` | `rel_path`, `new_name`, `workspace_path=""`, `user_instruction` | プランのファイル名を変える。`new_name` は `release-notes_3fa2c1.html` のような形 |
+| `plan_set_pinned` | `rel_path`, `pinned`, `workspace_path=""`, `user_instruction` | プランをプラン一覧の先頭にピン留めする、または外す。ピンはこのマシンにだけ残り、開いているプラン一覧にはすぐ反映される |
+| `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | ユーザーが書いたレビューノートの本文を変える |
+| `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | レビューノートを 1 つ削除する |
+| `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | Todo 1 つの本文を変える（状態は引き続き `plan_update_todo`） |
+| `plan_delete_todo` | `rel_path`, `todo_id`, `workspace_path=""`, `user_instruction` | Todo を 1 つ削除する |
+
+ここの `plan_*` ツールは Plans プラグイン 1.4.0 以降が実行する。古いプラグインでは `PLUGIN_UPDATE_REQUIRED` を返し、何も変えない。このマシンが何を信頼するかに関わる変更（ペアリング、デバイス、認証情報、鍵、App Lock、同期、Guard の許可プレフィックス）は、指示があっても拒否される：ユーザー本人がウィンドウで行う。
+
 ## Resources
 
 三つの読み取り専用 URI です。Resource は Client がユーザーの代わりに一覧・読み取り

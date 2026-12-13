@@ -182,7 +182,7 @@ group chats it belongs to).
 built-in backend plugin until 0.2.53).
 
 Every core tool name is also refused (`AGENT_TOOL_NAME_RESERVED`). The list is
-pinned in `agent-tools-fixtures/reserved-names-v1.json` (`coreToolNames`, 80
+pinned in `agent-tools-fixtures/reserved-names-v1.json` (`coreToolNames`, 182
 names: `mcp_server/server.py` plus the plan and skills tools the built-in
 packages install). `test_every_live_core_tool_is_reserved` fails when a core
 tool exists that is neither listed nor under a reserved prefix; adding a core
