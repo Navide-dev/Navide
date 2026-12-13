@@ -124,6 +124,17 @@ async def test_the_seam_reports_the_windows_prompt_changed_code(_pane, monkeypat
     assert out["ok"] is False and out["error_code"] == "prompt-changed"
 
 
+async def test_the_seam_reads_the_windows_snake_case_error_code(_pane, monkeypatch: pytest.MonkeyPatch) -> None:
+    # ui.pane.sendKeys answers with error_code, as the other window actions do.
+    window = _Window({"ok": False, "sent": False, "error": "the prompt changed while the answer was going in",
+                      "error_code": "prompt-changed"})
+    monkeypatch.setattr(plan_mcp, "_ui_request", window)
+    out = await default_seams().answer("pw", {"kind": "permission", "choice": "allow"},
+                                       {"prompt": "p", "options": []})
+    assert out == {"ok": False, "error": "the prompt changed while the answer was going in",
+                   "error_code": "prompt-changed"}
+
+
 async def test_the_seam_without_expected_keeps_the_old_args(_pane, monkeypatch: pytest.MonkeyPatch) -> None:
     window = _Window({"ok": True, "sent": True})
     monkeypatch.setattr(plan_mcp, "_ui_request", window)
