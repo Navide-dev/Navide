@@ -632,3 +632,74 @@ async def test_a_resource_card_shows_sizes_and_a_resume_the_host_refuses_is_said
     await press(dm, resume)
     assert last(dm) == notice_text.text("zh-TW", "plugin_resume_failed", id="acme.tool")
     assert "boom" not in last(dm)
+
+
+# ── names on the cards ────────────────────────────────────────────────────
+
+
+def _bad(name: str) -> str:
+    """``name`` with a right-to-left override, a bell, a zero-width space and a line
+    break in it, built here so no such character sits in the source."""
+    return name[:1] + chr(0x202E) + name[1:] + chr(7) + chr(0x200B) + chr(10) + "x"
+
+
+def _unsafe(text: str) -> list[str]:
+    import unicodedata
+
+    return [hex(ord(ch)) for ch in text
+            if (unicodedata.category(ch) in ("Cc", "Cf") and ch != "\n") or 0x202A <= ord(ch) <= 0x202E
+            or 0x2066 <= ord(ch) <= 0x2069]
+
+
+async def test_every_name_on_a_notice_or_its_buttons_is_made_safe(dm: Env, window, pipelines, jobs, hooks,
+                                                                   plugin_host, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from agent_team_backend import agent_messaging, app, pane_rescue, pipeline_notices
+    from agent_team_backend.change_gate_text import clean
+
+    pane, pipe, gate, prompt = _bad("api"), _bad("發版"), _bad("人工審核"), _bad("看一下報告")
+    job, hook, plugin, host, win = _bad("每週快報"), _bad("CI"), _bad("acme.tool"), _bad("evil.io"), _bad("編輯器")
+    monkeypatch.setattr(app, "stages_store", SimpleNamespace(list_pipelines=lambda: [{"id": "pl-1", "name": pipe}]),
+                        raising=False)
+    panes = [SimpleNamespace(pane_id="p-bad", name=pane, workspace_path="/ws")]
+    monkeypatch.setattr(agent_messaging, "list_panes", lambda workspace_path=None: panes)
+    start = len(dm.tg.sent)
+
+    await dm.m.notify_mcp_disconnected(pane, "pane-dm", "/ws", "")
+    row = pane_rescue._clean({"trigger": "auto", "pane_id": "pane-dm", "name": pane, "workspace_path": "/ws",
+                              "problems": ["exited"], "ok": False})
+    await dm.m._notify_pane_chats(pane_rescue.notice_text("zh-TW", row), "pane-dm", "/ws", "",
+                                  pane_rescue.notice_buttons("zh-TW", row, "pane-dm"))
+    await pipeline_notices.stalled("/ws", pipe, _bad("測試"))
+    await pipeline_notices.gate("/ws", pipe, gate, prompt, "g1")
+    await pipeline_notices.ended("/ws", "pl-1", "failed")
+    await dm.m.notify_schedule_not_sent(name=job, target_pane_id="gone-1", workspace="/ws", job_id="j1")
+    await press(dm, card(dm, last(dm))[0][1])  # the pane picker: a pane's name on each button
+    await dm.m.notify_schedule_disabled(job_id="j1", name=job, target_pane_id="gone-1", owner_pane_id="", count=3)
+    await dm.m.notify_schedule_runaway(job_id="j1", name=job, target_pane_id="gone-1", owner_pane_id="", count=10)
+    await dm.m.notify_webhook_paused(trigger_id="t1", name=hook, kind="github", count=100, weak_key=False)
+    await press(dm, card(dm, last(dm))[0][1])  # Reopen: its reply names the webhook
+    await dm.m.notify_plugin_paused(plugin, "R1", 61, 60, "toolCalls")
+    await press(dm, card(dm, last(dm))[0][1])  # Disable: its reply names the plugin
+    await dm.m.notify_plugin_paused(plugin, "R2", 1, 0, host)
+    await dm.m.notify_update_blocked([win])
+
+    sent = dm.tg.texts()[start:]
+    assert len(sent) >= 15
+    for text in sent:
+        assert _unsafe(text) == [], text
+        for label, _data in card(dm, text):
+            assert _unsafe(label) == [] and "\n" not in label, label
+    joined = "\n".join(sent)
+    for name in (pane, pipe, gate, job, hook, plugin, host, win):
+        assert clean(name) in joined, clean(name)
+    assert clean(prompt, None) in joined
+    assert [label for label, _ in card(dm, next(t for t in sent if t.startswith(
+        notice_text.text("zh-TW", "pick_title", name=job))))] == [clean(pane)]
+
+
+async def test_an_unlisted_plugin_measure_is_worded_for_the_user(dm: Env) -> None:
+    await dm.m.notify_plugin_paused("acme.tool", "R1", 7, 5, "someInternalCounter")
+    assert "someInternalCounter" not in last(dm)
+    assert notice_text.text("zh-TW", "plugin_measure_other", value="7", threshold="5") in last(dm)

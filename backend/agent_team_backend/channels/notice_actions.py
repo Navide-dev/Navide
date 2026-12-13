@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from ..change_gate_text import clean
 from . import notice_text, quick_menu
 from .notice_buttons import action, button
 
@@ -344,8 +345,8 @@ async def _schedule_pick(manager: "ChannelManager", msg: "InboundMessage", args:
     if not panes:
         await manager._reply(msg, notice_text.text(lang, "pick_none"))
         return
-    buttons = [(p.name, REGISTRY.issue("sx", job_id=args["job_id"], name=args["name"], pane_id=p.pane_id,
-                                        pane=p.name, enable=args["enable"])) for p in panes[:MAX_PICK]]
+    buttons = [(clean(p.name), REGISTRY.issue("sx", job_id=args["job_id"], name=args["name"], pane_id=p.pane_id,
+                                               pane=clean(p.name), enable=args["enable"])) for p in panes[:MAX_PICK]]
     await manager._reply(msg, notice_text.text(lang, "pick_title", name=args["name"]), buttons)
 
 
@@ -446,7 +447,7 @@ def pause_measure(lang: str, rule: str, value: float, threshold: float, detail: 
              "memory", "disk", "stdoutPending", "cpu", "processes"}
     fmt = _size if detail in _BYTES else _number
     key = f"plugin_measure_{detail}" if detail in known else "plugin_measure_other"
-    return notice_text.text(lang, key, value=fmt(value), threshold=fmt(threshold), detail=detail)
+    return notice_text.text(lang, key, value=fmt(value), threshold=fmt(threshold))
 
 
 def disable_plugin_button(lang: str, plugin_id: str) -> tuple[str, str]:
@@ -487,7 +488,7 @@ async def _plugin_disable(manager: "ChannelManager", msg: "InboundMessage", args
         await manager._reply(msg, notice_text.text(lang, "no_window"))
     elif answer.get("ok"):
         key = "plugins_stopped" if answer.get("changed") is True else "plugins_already_stopped"
-        await manager._reply(msg, quick_menu.text(lang, key, id=plugin_id), [resume_plugin_button(lang, plugin_id)])
+        await manager._reply(msg, quick_menu.text(lang, key, id=clean(plugin_id)), [resume_plugin_button(lang, plugin_id)])
         return True
     if answer.get("error_code") == "NOT_INSTALLED":
         await manager._reply(msg, notice_text.text(lang, "plugin_not_installed", id=plugin_id))

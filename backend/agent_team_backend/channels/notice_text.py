@@ -83,7 +83,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plugin_measure_stdoutPending": "還沒送出的輸出 {value}（門檻 {threshold}）",
         "plugin_measure_cpu": "CPU {value} 核（門檻 {threshold} 核）",
         "plugin_measure_processes": "子程序 {value} 個（門檻 {threshold}）",
-        "plugin_measure_other": "{detail}：{value}（門檻 {threshold}）",
+        "plugin_measure_other": "這項用量到了 {value}，超過門檻 {threshold}",
         "plugin_not_installed": "外掛 {id} 已經不在了。",
         "disable_plugin_button": "⏹ 停用這個外掛",
         "plugin_disable_failed": "⚠️ 外掛 {id} 沒有停用，請稍後再按一次。",
@@ -165,7 +165,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plugin_measure_stdoutPending": "Output not yet sent {value} (threshold {threshold})",
         "plugin_measure_cpu": "CPU {value} cores (threshold {threshold} cores)",
         "plugin_measure_processes": "{value} child processes (threshold {threshold})",
-        "plugin_measure_other": "{detail}: {value} (threshold {threshold})",
+        "plugin_measure_other": "This usage reached {value}, past its limit of {threshold}",
         "plugin_not_installed": "Plugin {id} is no longer installed.",
         "disable_plugin_button": "⏹ Disable this plugin",
         "plugin_disable_failed": "⚠️ Plugin {id} was not disabled; please press again in a moment.",
@@ -247,7 +247,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plugin_measure_stdoutPending": "未送信の出力 {value}（しきい値 {threshold}）",
         "plugin_measure_cpu": "CPU {value} コア（しきい値 {threshold} コア）",
         "plugin_measure_processes": "子プロセス {value} 個（しきい値 {threshold}）",
-        "plugin_measure_other": "{detail}：{value}（しきい値 {threshold}）",
+        "plugin_measure_other": "この使用量が {value} に達し、しきい値 {threshold} を超えました",
         "plugin_not_installed": "プラグイン {id} はもうインストールされていません。",
         "disable_plugin_button": "⏹ このプラグインを無効にする",
         "plugin_disable_failed": "⚠️ プラグイン {id} は無効になりませんでした。少ししてからもう一度押してください。",
@@ -329,7 +329,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plugin_measure_stdoutPending": "还没发出的输出 {value}（阈值 {threshold}）",
         "plugin_measure_cpu": "CPU {value} 核（阈值 {threshold} 核）",
         "plugin_measure_processes": "子进程 {value} 个（阈值 {threshold}）",
-        "plugin_measure_other": "{detail}：{value}（阈值 {threshold}）",
+        "plugin_measure_other": "这项用量到了 {value}，超过阈值 {threshold}",
         "plugin_not_installed": "插件 {id} 已经不在了。",
         "disable_plugin_button": "⏹ 停用这个插件",
         "plugin_disable_failed": "⚠️ 插件 {id} 没有停用，请稍后再点一次。",
@@ -411,7 +411,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plugin_measure_stdoutPending": "아직 보내지 않은 출력 {value}(기준 {threshold})",
         "plugin_measure_cpu": "CPU {value}코어(기준 {threshold}코어)",
         "plugin_measure_processes": "하위 프로세스 {value}개(기준 {threshold})",
-        "plugin_measure_other": "{detail}: {value}(기준 {threshold})",
+        "plugin_measure_other": "이 사용량이 {value}에 이르러 기준 {threshold}을(를) 넘었습니다",
         "plugin_not_installed": "플러그인 {id}이(가) 더 이상 설치되어 있지 않습니다.",
         "disable_plugin_button": "⏹ 이 플러그인 끄기",
         "plugin_disable_failed": "⚠️ 플러그인 {id}을(를) 끄지 못했습니다. 잠시 후 다시 눌러 주세요.",
@@ -493,7 +493,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plugin_measure_stdoutPending": "Salida aún sin enviar {value} (umbral {threshold})",
         "plugin_measure_cpu": "CPU {value} núcleos (umbral {threshold} núcleos)",
         "plugin_measure_processes": "{value} procesos hijos (umbral {threshold})",
-        "plugin_measure_other": "{detail}: {value} (umbral {threshold})",
+        "plugin_measure_other": "Este uso llegó a {value}, por encima del umbral de {threshold}",
         "plugin_not_installed": "El plugin {id} ya no está instalado.",
         "disable_plugin_button": "⏹ Desactivar este plugin",
         "plugin_disable_failed": "⚠️ El plugin {id} no se desactivó; vuelve a pulsar dentro de un momento.",
@@ -575,7 +575,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plugin_measure_stdoutPending": "Sortie pas encore envoyée {value} (seuil {threshold})",
         "plugin_measure_cpu": "CPU {value} cœurs (seuil {threshold} cœurs)",
         "plugin_measure_processes": "{value} processus enfants (seuil {threshold})",
-        "plugin_measure_other": "{detail}\u00a0: {value} (seuil {threshold})",
+        "plugin_measure_other": "Cette utilisation a atteint {value}, au-delà du seuil de {threshold}",
         "plugin_not_installed": "Le plugin {id} n’est plus installé.",
         "disable_plugin_button": "⏹ Désactiver ce plugin",
         "plugin_disable_failed": "⚠️ Le plugin {id} n’a pas été désactivé. Appuyez de nouveau dans un instant.",
@@ -657,7 +657,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plugin_measure_stdoutPending": "Noch nicht gesendete Ausgabe {value} (Schwelle {threshold})",
         "plugin_measure_cpu": "CPU {value} Kerne (Schwelle {threshold} Kerne)",
         "plugin_measure_processes": "{value} Kindprozesse (Schwelle {threshold})",
-        "plugin_measure_other": "{detail}: {value} (Schwelle {threshold})",
+        "plugin_measure_other": "Dieser Verbrauch hat {value} erreicht und liegt über der Schwelle von {threshold}",
         "plugin_not_installed": "Das Plugin {id} ist nicht mehr installiert.",
         "disable_plugin_button": "⏹ Dieses Plugin ausschalten",
         "plugin_disable_failed": "⚠️ Das Plugin {id} wurde nicht ausgeschaltet; bitte gleich noch einmal tippen.",
@@ -739,7 +739,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plugin_measure_stdoutPending": "Saída ainda não enviada {value} (limite {threshold})",
         "plugin_measure_cpu": "CPU {value} núcleos (limite {threshold} núcleos)",
         "plugin_measure_processes": "{value} processos filhos (limite {threshold})",
-        "plugin_measure_other": "{detail}: {value} (limite {threshold})",
+        "plugin_measure_other": "Este uso chegou a {value}, acima do limite de {threshold}",
         "plugin_not_installed": "O plugin {id} não está mais instalado.",
         "disable_plugin_button": "⏹ Desativar este plugin",
         "plugin_disable_failed": "⚠️ O plugin {id} não foi desativado; toque de novo daqui a pouco.",
@@ -821,7 +821,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plugin_measure_stdoutPending": "Ещё не отправленный вывод {value} (порог {threshold})",
         "plugin_measure_cpu": "CPU {value} ядер (порог {threshold} ядер)",
         "plugin_measure_processes": "{value} дочерних процессов (порог {threshold})",
-        "plugin_measure_other": "{detail}: {value} (порог {threshold})",
+        "plugin_measure_other": "Этот показатель достиг {value} при пороге {threshold}",
         "plugin_not_installed": "Плагин {id} больше не установлен.",
         "disable_plugin_button": "⏹ Отключить этот плагин",
         "plugin_disable_failed": "⚠️ Плагин {id} не отключён; нажмите ещё раз чуть позже.",
@@ -903,7 +903,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "plugin_measure_stdoutPending": "Đầu ra chưa gửi {value} (ngưỡng {threshold})",
         "plugin_measure_cpu": "CPU {value} lõi (ngưỡng {threshold} lõi)",
         "plugin_measure_processes": "{value} tiến trình con (ngưỡng {threshold})",
-        "plugin_measure_other": "{detail}: {value} (ngưỡng {threshold})",
+        "plugin_measure_other": "Mức dùng này đã lên {value}, vượt ngưỡng {threshold}",
         "plugin_not_installed": "Plugin {id} không còn được cài đặt.",
         "disable_plugin_button": "⏹ Tắt plugin này",
         "plugin_disable_failed": "⚠️ Plugin {id} chưa được tắt; hãy bấm lại sau ít phút.",
@@ -913,4 +913,9 @@ DEFAULT_LANGUAGE = "zh-TW"
 
 
 def text(lang: str, key: str, **kw: Any) -> str:
-    return STRINGS.get(lang, STRINGS[DEFAULT_LANGUAGE])[key].format(**kw)
+    """``key`` in ``lang``, each text value made safe on a card line first (names come
+    from panes, pipelines, schedules, webhooks and plugins)."""
+    from ..change_gate_text import clean
+
+    values = {k: clean(v, None) if isinstance(v, str) else v for k, v in kw.items()}
+    return STRINGS.get(lang, STRINGS[DEFAULT_LANGUAGE])[key].format(**values)

@@ -97,9 +97,10 @@ def recent(limit: int = 20, workspace_path: str = "") -> list[dict[str, Any]]:
 
 
 def notice_text(lang: str, row: dict[str, Any]) -> str:
+    from .change_gate_text import clean
     from .channels import quick_menu
 
-    pane = row.get("name") or (row.get("pane_id") or "")[:8]
+    pane = clean(row.get("name") or (row.get("pane_id") or "")[:8])
     # Translated here, in the notice's own language: the window's
     # problems_text is in its UI language and is only the fallback.
     why = quick_menu.rescue_problems_text(lang, row["problems"]) or row.get("problems_text") or ""
@@ -192,11 +193,12 @@ async def _send_to_chats(text: str, pane_id: str, workspace_path: str,
 def notice_buttons(lang: str, row: dict[str, Any], pane_id: str) -> list[tuple[str, str]] | None:
     """A stopped pane the watch could not bring back, or a finished one: try again, or
     reclaim it, from the chat. None for a pane that came back."""
+    from .change_gate_text import clean
     from .channels import notice_actions
 
     if row["ok"] and not row["needs_user"] and not row["suggest_close"]:
         return None
-    pane = row.get("name") or pane_id[:8]
+    pane = clean(row.get("name") or pane_id[:8])
     return notice_actions.rescue_buttons(lang, pane_id, row.get("workspace_path") or "", pane,
                                          first=row["suggest_close"])
 

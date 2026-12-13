@@ -5242,8 +5242,11 @@ class ChannelManager:
         """Plan P5: a plugin tripped an anomaly rule and keeps running. The main bot's
         direct chat hears which rule, the number against its threshold, and gets
         Disable this plugin."""
+        from ..change_gate_text import clean
+
         lang = await self._lang()
-        text = quick_menu.text(lang, "plugins_auto_paused", id=plugin_id, reason=quick_menu.text(lang, f"plugins_rule_{rule}"))
+        text = quick_menu.text(lang, "plugins_auto_paused", id=clean(plugin_id),
+                               reason=quick_menu.text(lang, f"plugins_rule_{rule}"))
         text += "\n" + notice_actions.pause_measure(lang, rule, value, threshold, detail)
         await self._send_notice(self._main_bot_chats(), text, [notice_actions.disable_plugin_button(lang, plugin_id)],
                                 "a plugin anomaly notice")
@@ -5265,7 +5268,9 @@ class ChannelManager:
         """A webhook turned off for a flood of requests (webhook_service.pause_for_burst), to
         the main bot's direct chats with Reopen; a GitHub trigger whose secret only file
         permissions protect says so, and pressing Reopen is the acknowledgement."""
-        lang = await self._lang()
+        from ..change_gate_text import clean
+
+        lang, name = await self._lang(), clean(name)
         label = notice_text.text(lang, "webhook_kind_form") if kind == "form" else {"github": "GitHub"}.get(kind, "Webhook")
         text = notices.text(lang, "webhook_burst_paused", name=name, kind=label, count=count)
         if weak_key:
@@ -5306,7 +5311,9 @@ class ChannelManager:
         in the user's language: to the chats bound to the target pane (a parked binding still
         names it) and to the owner's — its pane's chats, or the main bot's direct chats when
         the user owns the job. Returns how many chats it reached."""
-        lang = await self._lang()
+        from ..change_gate_text import clean
+
+        lang, name = await self._lang(), clean(name)
         reason = (notices.text(lang, "schedule_reason_wake", code=wake_code) if wake_code
                   else notices.text(lang, "schedule_reason_gone"))
         text = notices.text(lang, "schedule_not_sent", name=name, reason=reason)
@@ -5339,7 +5346,9 @@ class ChannelManager:
                                        owner_pane_id: str, count: int) -> int:
         """A scheduled job turned off because its target pane stayed gone: Choose pane and
         re-enable (scheduler.LiveBridge.notify_disabled)."""
-        lang = await self._lang()
+        from ..change_gate_text import clean
+
+        lang, name = await self._lang(), clean(name)
         return await self._send_notice(
             self._schedule_chats(target_pane_id, owner_pane_id),
             notice_text.text(lang, "schedule_disabled", name=name, count=count),
@@ -5350,8 +5359,9 @@ class ChannelManager:
                                       owner_pane_id: str, count: int) -> int:
         """A scheduled job held for starting far more often than its schedule: Re-enable."""
         from .. import scheduler
+        from ..change_gate_text import clean
 
-        lang = await self._lang()
+        lang, name = await self._lang(), clean(name)
         return await self._send_notice(
             self._schedule_chats(target_pane_id, owner_pane_id),
             notice_text.text(lang, "schedule_runaway", name=name, count=count,
@@ -5560,9 +5570,11 @@ class ChannelManager:
     async def notify_update_blocked(self, windows: list[str]) -> None:
         """The install asked for from a chat did not take the app down: Give up and retry
         installs anyway, and the card says unsaved plugin work in those windows is lost."""
+        from ..change_gate_text import clean
+
         lang = await self._lang()
         await self._send_notice(self._main_bot_chats(),
-                                notices.text(lang, "update_blocked", windows=", ".join(windows) or "Navide"),
+                                notices.text(lang, "update_blocked", windows=", ".join(clean(w) for w in windows) or "Navide"),
                                 [notice_actions.force_install_button(lang)], "an update notice")
 
     async def _update_install(self, msg: InboundMessage) -> None:
@@ -5638,7 +5650,9 @@ class ChannelManager:
         # A pane-level event: only chats bound to that pane, to a pane of its workspace or
         # to its direct parent (2026-11-23: one stuck pane told every client's bot). None
         # of them, no chat notice; the window still badges and toasts the pane.
-        lang = await self._lang()
+        from ..change_gate_text import clean
+
+        lang, pane = await self._lang(), clean(pane)
         buttons = [notice_actions.reconnect_button(lang, pane_id, workspace_path, pane)] if pane_id else None
         await self._notify_pane_chats(quick_menu.text(lang, key, pane=pane), pane_id, workspace_path,
                                       parent_pane_id, buttons)

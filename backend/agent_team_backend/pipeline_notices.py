@@ -11,6 +11,8 @@ from __future__ import annotations
 import logging
 import os
 
+from .change_gate_text import clean
+
 log = logging.getLogger(__name__)
 
 #: realpath(workspace) -> the pane that started its run with pipeline_start.
@@ -34,10 +36,10 @@ def pipeline_name(pipeline_id: str, workspace: str) -> str:
     try:
         for row in app.stages_store.list_pipelines():
             if row.get("id") == pipeline_id and row.get("name"):
-                return str(row["name"])[:200]
+                return clean(row["name"])
     except Exception:  # noqa: BLE001 — a name is only for the notice
         log.debug("pipeline notices: listing pipelines failed", exc_info=True)
-    return pipeline_id or os.path.basename(workspace.rstrip("/")) or "?"
+    return clean(pipeline_id or os.path.basename(workspace.rstrip("/")) or "?")
 
 
 async def _send(workspace: str, text: str, buttons: list[tuple[str, str]] | None) -> int:
@@ -65,7 +67,7 @@ async def stalled(workspace: str, name: str, step: str) -> None:
     """The window paused a run that kept repeating ``step`` without progress."""
     from .channels import notice_actions, notices
 
-    lang = await _lang()
+    lang, name, step = await _lang(), clean(name), clean(step)
     buttons = [notice_actions.resume_button(lang, workspace, name)] if workspace else None
     await _send(workspace, notices.text(lang, "pipeline_stalled", name=name, step=step), buttons)
 
@@ -74,10 +76,10 @@ async def gate(workspace: str, name: str, gate_label: str, prompt: str, node_id:
     """The run stopped at a gate and waits for a decision."""
     from .channels import notice_actions, notice_text
 
-    lang = await _lang()
+    lang, name, gate_label = await _lang(), clean(name), clean(gate_label)
     text = notice_text.text(lang, "pipeline_gate", name=name, gate=gate_label)
     if prompt:
-        text += "\n" + notice_text.text(lang, "pipeline_gate_prompt", prompt=prompt)
+        text += "\n" + notice_text.text(lang, "pipeline_gate_prompt", prompt=clean(prompt, None))
     text += "\n" + notice_text.text(lang, "pipeline_gate_cost")
     await _send(workspace, text, notice_actions.gate_buttons(lang, workspace, name, gate_label, node_id))
 
