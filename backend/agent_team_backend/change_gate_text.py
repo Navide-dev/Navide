@@ -77,12 +77,12 @@ _NOTES = {
         "en": "Once removed, their right to publish ends at once.",
     },
     "plugin_version.publish": {
-        "zh-TW": "會在這台電腦簽章後上傳，市集審查通過才會公開。",
-        "en": "Navide signs it on this computer and uploads it; it is listed once the Marketplace approves it.",
+        "zh-TW": "會在這台電腦簽章後上傳，Navide 市集審查通過才會公開。",
+        "en": "Navide signs it on this computer and uploads it; it is listed once the Navide Marketplace approves it.",
     },
     "plugin_version.publish_changed": {
-        "zh-TW": "會在這台電腦簽章後上傳，市集審查通過才會公開。",
-        "en": "Navide signs it on this computer and uploads it; it is listed once the Marketplace approves it.",
+        "zh-TW": "會在這台電腦簽章後上傳，Navide 市集審查通過才會公開。",
+        "en": "Navide signs it on this computer and uploads it; it is listed once the Navide Marketplace approves it.",
     },
     "plugin_version.yank": {
         "zh-TW": "下架後，新的安裝都拿不到這個版本。",

@@ -728,3 +728,27 @@ def test_the_window_card_of_an_unworded_kind_keeps_its_summary_and_names_an_outs
 def test_the_window_card_ends_with_the_chat_cards_note() -> None:
     card = change_gate_text.window_card(WINDOW_REQUESTS["a note after the items"], "en")
     assert card["notes"] == [change_gate_text.card_text(WINDOW_REQUESTS["a note after the items"], "en").splitlines()[-1]]
+
+
+def test_developer_and_publish_cards_name_the_navide_marketplace_in_full() -> None:
+    """docs/en-US/glossary.md: never a bare 市集 / Marketplace; 「Navide 市集」 and
+    "Navide Marketplace" are the names."""
+    import re
+
+    def strings(value: object) -> list[str]:
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, dict):
+            return [s for v in value.values() for s in strings(v)]
+        if isinstance(value, (list, tuple)):
+            return [s for v in value for s in strings(v)]
+        return []
+
+    tables = (change_gate_text._NOTES, change_gate_text._LEADS, change_gate_text._AREA_VERBS, change_gate_text._ASKS)
+    shown = [s for table in tables for kind, entry in table.items()
+             if kind.startswith(("developer", "plugin_version.")) for s in strings(entry)]
+    # The texts that name it at all: the sign-in and the publish notes.
+    assert sum("市集" in s or "Marketplace" in s for s in shown) >= 4
+    bare = [s for s in shown if re.search(r"(?<!Navide )市集|(?<!Navide )Marketplace", s)]
+    assert bare == []
+

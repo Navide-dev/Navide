@@ -202,7 +202,7 @@ async def test_a_publish_card_names_the_plugin_version_and_permissions(host, win
     [card] = gate_hooks["announced"]
     assert change_gate_text.card_text(card, "zh-TW").split("\n") == [
         "publisher 想發布外掛版本，要執行嗎？", "\u2022 nerdtechnic.devmap 0.3.0 · universal", "  風險：最高", "  · 執行任何指令",
-        "會在這台電腦簽章後上傳，市集審查通過才會公開。"]
+        "會在這台電腦簽章後上傳，Navide 市集審查通過才會公開。"]
     assert change_gate_text.card_text(card, "en-US").split("\n")[0] == (
         "publisher wants to publish a plugin version. Go ahead?")
     decided = await change_gate.decide(out["request_id"], True)
