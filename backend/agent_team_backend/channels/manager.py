@@ -6234,9 +6234,11 @@ class ChannelManager:
     async def notify_switch_interrupted(self, *, pane_ids: list[str], pane: str, to_label: str,
                                         to_builtin: bool = False) -> int:
         """An account switch restarted a pane in the middle of a turn (plan fb667e,
-        scheme A): once per bound direct chat of that pane, text only. ``pane_ids``
-        names the pane before and after its restart, so a binding not yet re-keyed
-        still matches. Returns the chats told."""
+        scheme A): once per bound direct chat of that pane. Where the chat has
+        buttons, "continue" types the chat-language word into the pane, as if sent
+        from the chat (the resend button's path). ``pane_ids`` names the pane before
+        and after its restart, so a binding not yet re-keyed still matches. Returns
+        the chats told."""
         lang = await self._lang()
         to_row = account_menu.AccountRow(id="", label=account_menu.mask_email(to_label), builtin=to_builtin)
         body = account_menu.text(lang, "switch_interrupted", pane=pane, to=to_row.name(lang))
@@ -6254,7 +6256,14 @@ class ChannelManager:
             adapter = self._adapters.get((loc.platform, loc.account))
             if adapter is None:
                 continue
-            if await self._notice(adapter, loc, redact.redact_text(body)):
+            buttons = None
+            text = body
+            if adapter.capabilities.buttons:
+                _, data = self.resend_buttons.button(loc.key(), account_menu.text(lang, "continue_text"), lang)
+                buttons = [(account_menu.text(lang, "continue_button"), data)]
+            else:
+                text = account_menu.text(lang, "switch_interrupted_window", pane=pane, to=to_row.name(lang))
+            if await self._notice(adapter, loc, redact.redact_text(text), buttons=buttons):
                 told += 1
         return told
 
