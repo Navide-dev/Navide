@@ -22,7 +22,7 @@ import type { useBackend } from '../composables/useBackend'
 import { usePluginAgentRequests } from '../composables/usePluginAgentRequests'
 import { usePluginInventory } from '../composables/usePluginInventory'
 import {
-  askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow, type ApprovedConsent,
+  APPROVED_DISCLOSURE_DIFFERS, askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow, type ApprovedConsent,
 } from '../composables/usePluginInstallFlow'
 import {
   applyApprovedRequest,
@@ -334,7 +334,23 @@ async function decide(approve: boolean): Promise<void> {
       return
     }
     const record = (res.payload?.approval ?? request) as unknown as PluginRequestRecord
-    const result = await applyApprovedRequest(record, applyDeps())
+    // Item 14: approving here is the consent to the card above, as pressing
+    // 執行 in a chat is: no second dialog. Only a package that asks for more
+    // than the card listed goes through the dialog, with its full list.
+    const deps = applyDeps()
+    const widened = (r: FinishStatus) => r.status === 'failed' && r.error === APPROVED_DISCLOSURE_DIFFERS
+    // A removal still asks whether the data goes: this card does not say.
+    // With no permission list above, the dialog shows the package's own.
+    const once = record.kind !== 'plugin-remove' && record.kind !== 'plugin-clear-secrets'
+      && Boolean(record.card?.manifest)
+    let result = once
+      ? await applyApprovedRequest({ ...record, auto: true, consent: 'card' }, {
+        ...deps,
+        // Not finished yet: the dialog below asks with the full list.
+        finish: (id, r) => (widened(r) ? Promise.resolve() : deps.finish(id, r)),
+      })
+      : await applyApprovedRequest(record, deps)
+    if (once && widened(result)) result = await applyApprovedRequest(record, deps)
     if (result.status === 'completed') {
       notify.toast(
         t(finishedLate.value ? 'plugin-request.completed-late' : 'plugin-request.completed', { plugin: label.value }),

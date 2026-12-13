@@ -136,7 +136,7 @@ describe('PluginAgentRequestDialog (B2)', () => {
     expect((diff.props('diff') as { widened: boolean }).widened).toBe(true)
   })
 
-  it('W1: a file request shows the path, the digest and that Navide has not reviewed it; approving opens the same local consent', async () => {
+  it('W1: a file request shows the path, the digest and that Navide has not reviewed it; approving installs it with no second dialog', async () => {
     const digest = 'ab'.repeat(32)
     const file = request({
       kind: 'plugin-install-file' as PluginAgentRequest['kind'],
@@ -158,11 +158,11 @@ describe('PluginAgentRequestDialog (B2)', () => {
     expect(wrapper.find('[data-testid="plugin-request-file-unreviewed"]').exists()).toBe(true)
     await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
     await flushPromises()
-    // The window names the staged copy, never the path; nothing is committed
-    // until the user confirms the consent dialog, which names who asked.
+    // Item 14: approving the card above is the consent, as in a chat. The
+    // window names the staged copy and who asked, never the path.
     expect(plugins.prepareAgentFileInstall).toHaveBeenCalledWith('cd'.repeat(16), { callerKind: 'pane', paneName: 'dev' })
-    expect(plugins.commitLocalInstall).not.toHaveBeenCalled()
-    expect(wrapper.find('[data-testid="ext-trust-agent-request"]').text()).toContain('dev')
+    expect(plugins.commitLocalInstall).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="ext-trust-agent-request"]').exists()).toBe(false)
   })
 
   it('W1: a file request discloses a local file as its source, never the Navide Marketplace', async () => {
@@ -253,10 +253,7 @@ describe('PluginAgentRequestDialog (B2)', () => {
     mock.setResponse('plugins.agent_request.decide', { approval: { ...file, status: 'applying' } })
     mock.setResponse('plugins.agent_request.finish', { approval: { ...file, status: 'completed' } })
     wrapper = await open(mock)
-    await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
-    await flushPromises()
-    await wrapper.find('.ext-local-ack-input').setValue(true)
-    const approve = wrapper.find('.ext-confirm-risk')
+    const approve = wrapper.find('[data-testid="plugin-request-approve"]')
     await approve.trigger('click')
     await flushPromises()
     expect(approve.attributes('disabled')).toBeDefined()
@@ -327,8 +324,24 @@ describe('PluginAgentRequestDialog (B2)', () => {
     expect(wrapper.find('[data-testid="plugin-request-dialog"]').exists()).toBe(false)
   })
 
-  it('waits for the trust dialog, and reports not-applied when the user cancels it', async () => {
+  it('installs with no trust dialog; a package that asks for more than the card listed shows the dialog with its full list', async () => {
     plugins.prepareInstall.mockResolvedValue({ id: 'acme.indexer', requiresPublisherTrust: true, requiresRiskConfirmation: false })
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [request()] })
+    mock.setResponse('plugins.agent_request.decide', { approval: { ...request(), status: 'applying' } })
+    mock.setResponse('plugins.agent_request.finish', { approval: { ...request(), status: 'completed' } })
+    wrapper = await open(mock)
+    await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'PluginTrustDialog' }).exists()).toBe(false)
+    expect(plugins.commitInstall).toHaveBeenCalledWith('acme.indexer', expect.objectContaining({ publisherTrustOnce: true }))
+  })
+
+  it('waits for the trust dialog a wider package shows, and reports not-applied when the user cancels it', async () => {
+    const wider = disclosure('1.2.0', { shell: 'allowlist', network: { hosts: ['evil.test'] } })
+    plugins.prepareInstall.mockResolvedValue({
+      id: 'acme.indexer', version: '1.2.0', requiresPublisherTrust: true, requiresRiskConfirmation: false, disclosure: wider,
+    })
     const mock = createMockBackend('connected')
     mock.setResponse('plugins.agent_requests.list', { requests: [request()] })
     mock.setResponse('plugins.agent_request.decide', { approval: { ...request(), status: 'applying' } })
@@ -365,37 +378,52 @@ describe('PluginAgentRequestDialog (B2)', () => {
     return w
   }
 
-  it('asks the Extensions rollback confirmation, and reports not-applied when the user cancels it', async () => {
+  it('shows the trust dialog when the request had no permission list to approve', async () => {
+    plugins.prepareInstall.mockResolvedValue({ id: 'acme.indexer', requiresPublisherTrust: true, requiresRiskConfirmation: false })
+    const bare = request({ card: undefined } as Partial<PluginAgentRequest>)
     const mock = createMockBackend('connected')
-    wrapper = await approveRollback(mock)
-    const dialog = useNotify().dialog.value!
-    expect(dialog).toMatchObject({
-      kind: 'confirm',
-      danger: true,
-      title: i18n.global.t('settings.extensions.rollback.title'),
-      confirmText: i18n.global.t('settings.extensions.rollback.confirm'),
-      message: i18n.global.t('settings.extensions.rollback.confirmPrevious', { id: 'acme.indexer', version: '1.1.0' }),
-    })
-    expect(mock.sent.some((s) => s.type === 'plugins.agent_request.finish')).toBe(false)  // still waiting
-    useNotify().resolveDialog(false)
+    mock.setResponse('plugins.agent_requests.list', { requests: [bare] })
+    mock.setResponse('plugins.agent_request.decide', { approval: { ...bare, status: 'applying' } })
+    wrapper = await open(mock)
+    await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
     await flushPromises()
-    expect(plugins.rollback).not.toHaveBeenCalled()
-    const finish = mock.sent.find((s) => s.type === 'plugins.agent_request.finish')!
-    expect(finish.payload).toMatchObject({ approval_id: 'r1', status: 'failed', error: 'not-applied' })
+    expect(wrapper.findComponent({ name: 'PluginTrustDialog' }).exists()).toBe(true)
+    expect(plugins.commitInstall).not.toHaveBeenCalled()
   })
 
-  it('rolls back only once the user confirms', async () => {
+  it('still asks whether the data goes when a removal is approved here', async () => {
+    const removal = request({
+      kind: 'plugin-remove',
+      target: { id: 'acme.indexer', namespace: 'acme', name: 'indexer', version: null, fromVersion: '1.2.0', deleteData: true },
+      card: undefined,
+    } as Partial<PluginAgentRequest>)
+    plugins.listInstalled.mockResolvedValue([{ id: 'acme.indexer', packageVersion: '1.2.0' }])
     const mock = createMockBackend('connected')
-    wrapper = await approveRollback(mock)
-    expect(plugins.rollback).not.toHaveBeenCalled()
-    plugins.listInstalled.mockResolvedValue([{ id: 'acme.indexer', packageVersion: '1.1.0' }])
-    mock.setResponse('plugins.agent_request.finish', { approval: { ...rollbackRequest(), status: 'completed' } })
-    useNotify().resolveDialog(true)
+    mock.setResponse('plugins.agent_requests.list', { requests: [removal] })
+    mock.setResponse('plugins.agent_request.decide', { approval: { ...removal, status: 'applying' } })
+    wrapper = await open(mock)
+    await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
     await flushPromises()
+    expect(useNotify().dialog.value).toBeTruthy()
+    expect(plugins.remove).not.toHaveBeenCalled()
+    useNotify().resolveDialog(false)
+    await flushPromises()
+  })
+
+  it('rolls back with no second confirmation', async () => {
+    const mock = createMockBackend('connected')
+    plugins.rollback = vi.fn(async () => {
+      plugins.listInstalled.mockResolvedValue([{ id: 'acme.indexer', packageVersion: '1.1.0' }])
+      return {}
+    })
+    mock.setResponse('plugins.agent_request.finish', { approval: { ...rollbackRequest(), status: 'completed' } })
+    wrapper = await approveRollback(mock)
+    expect(useNotify().dialog.value).toBeFalsy()
     expect(plugins.rollback).toHaveBeenCalledWith('acme.indexer')
     const finish = mock.sent.find((s) => s.type === 'plugins.agent_request.finish')!
     expect(finish.payload).toMatchObject({ approval_id: 'r1', status: 'completed' })
   })
+
 
   it('says so when its result came after another window had settled the request', async () => {
     plugins.listInstalled.mockResolvedValue([{ id: 'acme.indexer', packageVersion: '1.2.0' }])
