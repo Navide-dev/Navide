@@ -373,6 +373,7 @@ import {
   type RestoreSessionTrigger,
   type WorkspaceRestoreSession,
 } from './lib/resumeBehavior'
+import { RESTORE_ANSWER_EVENT, createRestoreAnswers, parseRestoreAnswer } from './lib/restoreScopeAnswers'
 import { registryBusy } from './lib/paneBusyReport'
 import {
   UPDATE_RESTART_CONTINUE_WAIT_MS,
@@ -13939,8 +13940,23 @@ interface RestoreScopePrompt {
 const restoreScopePrompt = ref<RestoreScopePrompt | null>(null)
 const showRestoreScopeModal = computed(() => restoreScopePrompt.value !== null)
 
+// A scope the user already picked on a chat's card answers the question in its place.
+const restoreAnswers = createRestoreAnswers((p) => p.replace(/\/+$/, ''))
+backend.on(RESTORE_ANSWER_EVENT, (raw) => {
+  const answer = parseRestoreAnswer(raw)
+  if (!answer || !isLocalWorkspace(answer.workspacePath)) return
+  const current = restoreScopePrompt.value
+  if (current && current.workspacePath.replace(/\/+$/, '') === answer.workspacePath.replace(/\/+$/, '')) {
+    settleRestoreScope(answer.selection)
+    return
+  }
+  restoreAnswers.hold(answer.workspacePath, answer.selection)
+})
+
 function askRestoreScope(workspacePath: string, count: number): Promise<RestoreScopeSelection> {
   if (!isLocalWorkspace(workspacePath)) return Promise.resolve(null)
+  const answered = restoreAnswers.take(workspacePath)
+  if (answered) return Promise.resolve(answered)
   return new Promise((resolve) => {
     const current = restoreScopePrompt.value
     if (current?.workspacePath === workspacePath) {

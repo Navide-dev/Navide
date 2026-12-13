@@ -7,10 +7,13 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
+import pytest
+
 import agent_team_backend.channels as channels_pkg
+from agent_team_backend.channels import wake
 
 from .test_manager import Env, _until, env, fast_timers  # noqa: F401 — fixtures
-from .test_wake import _press_wake, _wakeable, _zh  # noqa: F401
+from .test_wake import _Entry, _press_wake, _wakeable, _zh, seam  # noqa: F401
 
 
 class Wakes:
@@ -107,3 +110,75 @@ async def test_the_window_seam_gives_up_without_a_host_or_a_window(monkeypatch) 
     monkeypatch.setattr(channels_pkg, "WINDOW_OPEN_WAIT_S", 0.05)
     monkeypatch.setattr(channels_pkg, "WINDOW_OPEN_POLL_S", 0.01)
     assert await channels_pkg.open_window("/ws") is False
+
+
+# ── "ask every time": the chat picks what comes back ─────────────────────────
+
+
+def _scope_buttons(env: Env) -> list[tuple[str, str]]:
+    return env.tg.buttons[wake.text("zh-TW", "ask_scope")]
+
+
+async def test_an_ask_refusal_becomes_a_card_with_every_desktop_choice(env: Env) -> None:
+    w = _install(env, windows_open=lambda: True)
+    w.results = [{"ok": False, "code": "ask-refused", "started": False}]
+    await _press_wake(env)
+    # Asked in the person's own direct chat, where a press counts as theirs.
+    loc = next(l for l, t in env.tg.sent if t == wake.text("zh-TW", "ask_scope"))
+    assert (loc.chat_id, loc.thread_id) == ("7", "")
+    labels = [label for label, _ in _scope_buttons(env)]
+    assert labels == [wake.text("zh-TW", k) for k in (
+        "scope_single", "scope_page", "scope_tab", "scope_all", "scope_fresh", "scope_cancel")]
+
+
+@pytest.mark.parametrize("choice", ["single", "page", "tab", "all"])
+async def test_a_scope_press_wakes_with_that_scope(env: Env, choice: str) -> None:
+    w = _install(env, windows_open=lambda: True)
+    w.results = [{"ok": False, "code": "ask-refused", "started": False}]
+    await _press_wake(env)
+    data = dict((d, l) for l, d in _scope_buttons(env))
+    press = next(d for d in data if d.endswith(":" + choice))
+    await env.inbound("", callback=press, direct=True, chat="7", thread="")
+    assert w.calls[-1] == {"pane": "pane-1", "restore": choice}
+    assert _zh("woke") in env.tg.texts()
+
+
+async def test_the_new_conversation_choice_opens_a_new_one(env: Env) -> None:
+    w = _install(env, windows_open=lambda: True)
+    w.results = [{"ok": False, "code": "ask-refused", "started": False}]
+    await _press_wake(env)
+    press = next(d for _, d in _scope_buttons(env) if d.endswith(":fresh"))
+    await env.inbound("", callback=press, direct=True, chat="7", thread="")
+    assert w.fresh_calls == [{"pane": "pane-1", "restore": "fresh"}]
+
+
+async def test_cancel_and_presses_from_others_wake_nothing(env: Env) -> None:
+    w = _install(env, windows_open=lambda: True)
+    w.results = [{"ok": False, "code": "ask-refused", "started": False}]
+    await _press_wake(env)
+    buttons = _scope_buttons(env)
+    page = next(d for _, d in buttons if d.endswith(":page"))
+    await env.inbound("", callback=page, direct=True, chat="7", thread="", sender="99")  # not on the allowlist
+    await env.inbound("", callback=page, direct=False)  # a press in the group the wake came from
+    cancel = next(d for _, d in buttons if d.endswith(":cancel"))
+    await env.inbound("", callback=cancel, direct=True, chat="7", thread="")
+    await env.inbound("", callback=page, direct=True, chat="7", thread="")  # the card answered once
+    assert len(w.calls) == 1 and w.fresh_calls == []
+    assert env.tg.texts()[-1] == wake.text("zh-TW", "scope_cancelled")
+
+
+async def test_the_seam_answers_the_restore_question_for_the_window(seam) -> None:
+    seam.probe = False
+    seam.settings = {"agentTeam.resumeBehavior": "ask"}
+    seam.registry["old-1"] = _Entry(pane_id="old-1", realized=False)
+    assert await channels_pkg.wake_pane("old-1", "/ws", "sess-1", restore="page") == {
+        "ok": True, "pane_id": "new-1"}
+    answers = [e["payload"] for e in seam.broadcasts if e["type"] == channels_pkg.RESTORE_ANSWER_EVENT]
+    assert answers == [{"workspace_path": "/ws", "selection": "page"}]
+    assert seam.opened_ws == ["/ws"]
+
+
+async def test_the_seam_leaves_the_question_alone_when_not_asked(seam) -> None:
+    seam.registry["old-1"] = _Entry(pane_id="old-1", realized=False)
+    assert (await channels_pkg.wake_pane("old-1", "/ws", "sess-1", restore="page"))["ok"]
+    assert [e for e in seam.broadcasts if e["type"] == channels_pkg.RESTORE_ANSWER_EVENT] == []

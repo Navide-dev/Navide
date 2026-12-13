@@ -112,6 +112,10 @@ APP_TOAST_KEYS = frozenset({
     "pane.plans.archive-item-failed",
     "pane.terminal.open-file-failed",
 })
+# The restore-scope card a wake gets with the resume setting "ask every time":
+# nv4:wks:<token>:<choice>, one card's buttons answering once.
+WAKE_SCOPE_PREFIX = "nv4:wks:"
+WAKE_SCOPE_CHOICES = ("single", "page", "tab", "all", "fresh")
 #: Telegram's longest message, counted on the text as sent.
 TELEGRAM_MESSAGE_MAX = 4096
 # The update-downloaded notice's button (app_update): restart to update. Main-bot direct chats only,
@@ -785,6 +789,8 @@ class ChannelManager:
         self._wake_limits = wake.WakeLimits(clock=clock)
         # location -> (kept at, message): what reached a pane that was not online, for its wake
         self._wake_kept: dict[str, list[tuple[float, InboundMessage]]] = {}
+        # Open restore-scope cards: token -> (the card's chat, the wake it answers).
+        self._wake_scopes: dict[str, tuple[str, InboundMessage]] = {}
         # Messages held, in order, for a pane whose window disconnected (see _hold_for_window).
         self._offline_held: dict[str, list[tuple[InboundMessage, Binding, float]]] = {}  # + held at
         self._offline_retried: set[str] = set()
@@ -2710,6 +2716,10 @@ class ChannelManager:
             self._not_to_pane(msg, "an unlink kept")
             await self._reply(msg, wake.text(await self._lang(), "unlink_kept"))
             return
+        if msg.callback_data.startswith(WAKE_SCOPE_PREFIX):
+            self._not_to_pane(msg, "a restore-scope button")
+            await self._wake_scope_press(msg)
+            return
         if msg.callback_data in _CALLBACK_COMMANDS:
             # Then on through the binding checks below, as if the command had been typed.
             msg = dataclasses.replace(msg, text=_CALLBACK_COMMANDS[msg.callback_data], callback_data="")
@@ -2931,9 +2941,11 @@ class ChannelManager:
         await self._reply(msg, wake.text(lang, "offline_wake", minutes=int(wake.STASH_TTL_S // 60)),
                           buttons=offer, typed_hint=hint)
 
-    async def _wake(self, msg: InboundMessage, binding: Binding, lang: str, *, fresh: bool = False) -> None:
+    async def _wake(self, msg: InboundMessage, binding: Binding, lang: str, *, fresh: bool = False,
+                    restore: str = "") -> None:
         """Wake the binding's pane back onto its conversation, or (``fresh``) open a new
-        conversation in the same CLI and workspace, and drive that pane from the chat."""
+        conversation in the same CLI and workspace, and drive that pane from the chat.
+        ``restore``: the restore scope picked on the chat's card (resume setting "ask")."""
         key = binding.location().key()
         refusal = self._wake_limits.refusal(key, lang)
         if refusal:
@@ -2944,9 +2956,11 @@ class ChannelManager:
         try:
             await self._reply(msg, wake.text(lang, "waking"))
             try:
+                extra: dict[str, Any] = {"restore": restore} if restore else {}
                 result = (await self._seams.wake_fresh(binding.pane_id, binding.workspace_path, binding.agent,
-                                                       self._binding_name(binding)) if fresh else
-                          await self._seams.wake(binding.pane_id, binding.workspace_path, binding.session_id))
+                                                       self._binding_name(binding), **extra) if fresh else
+                          await self._seams.wake(binding.pane_id, binding.workspace_path, binding.session_id,
+                                                 **extra))
             except Exception as exc:  # noqa: BLE001 — answered as a failed wake
                 log.warning("channels: waking %s failed: %s", binding.pane_id, exc)
                 result = {"ok": False, "code": "error", "started": True}
@@ -2962,6 +2976,8 @@ class ChannelManager:
             await self._changed()
             await self._reply(msg, wake.text(lang, "moved_to_open", name=str(result.get("open_pane_name") or open_pane)))
             await self._deliver_kept(msg, self._binding_for(msg) or binding, open_pane, lang)
+            return
+        if result.get("code") == "ask-refused" and not restore and await self._ask_wake_scope(msg, lang):
             return
         if not result.get("ok"):
             code = str(result.get("code") or "")
@@ -2997,6 +3013,47 @@ class ChannelManager:
         if result.get("paid"):
             await self._reply(msg, wake.text(lang, "woke_paid"))
         await self._deliver_kept(msg, current, pane_id, lang)
+
+    @staticmethod
+    def _card_location(msg: InboundMessage) -> Location:
+        """Where a card only the user may answer goes: this chat when it is a direct one,
+        else (Telegram) the sender's own direct chat, so the press counts as theirs."""
+        if msg.is_direct or msg.platform != "telegram":
+            return Location(msg.platform, msg.account, msg.chat_id, msg.thread_id, "")
+        return Location(msg.platform, msg.account, msg.sender_id, "", "")
+
+    async def _ask_wake_scope(self, msg: InboundMessage, lang: str) -> bool:
+        """The resume setting "ask every time": the chat gets the window's question, every
+        choice it offers plus Cancel. False when no card could be shown."""
+        adapter = self._adapters.get((msg.platform, msg.account))
+        if adapter is None or not adapter.capabilities.buttons:
+            return False
+        loc = self._card_location(msg)
+        token = secrets.token_urlsafe(8)
+        buttons = [(wake.text(lang, f"scope_{c}"), f"{WAKE_SCOPE_PREFIX}{token}:{c}")
+                   for c in (*WAKE_SCOPE_CHOICES, "cancel")]
+        if not await self._notice(adapter, loc, wake.text(lang, "ask_scope"), buttons=buttons):
+            return False
+        self._wake_scopes[token] = (loc.key(), msg)
+        return True
+
+    async def _wake_scope_press(self, msg: InboundMessage) -> None:
+        """A press on the restore-scope card: the user's own, in the chat it was sent to, once.
+        A scope wakes again with it; Cancel wakes nothing."""
+        token, _, choice = msg.callback_data[len(WAKE_SCOPE_PREFIX):].rpartition(":")
+        pending = self._wake_scopes.get(token)
+        if pending is None or pending[0] != msg.location_key() or not self.counts_as_user(msg):
+            return
+        del self._wake_scopes[token]
+        lang = await self._lang()
+        if choice not in WAKE_SCOPE_CHOICES:
+            await self._reply(msg, wake.text(lang, "scope_cancelled"))
+            return
+        asked = pending[1]
+        binding = self._binding_for(asked)
+        if binding is None:
+            return
+        await self._wake(asked, binding, lang, fresh=choice == "fresh", restore=choice)
 
     def _set_kept(self, key: str, kept: list[tuple[float, InboundMessage]]) -> None:
         """Keep ``kept`` for ``key`` (none: forget it). Each one's channel_inbound row is parked,
