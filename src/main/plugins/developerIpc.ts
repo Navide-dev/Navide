@@ -73,6 +73,16 @@ function errorCodeFor(res: DeveloperCallResult & { ok: false }): string {
   return 'REGISTRY_UNAVAILABLE'
 }
 
+/** Why the Registry did not change a member, in words for the user (never its code). */
+function memberRefusal(res: DeveloperCallResult & { ok: false }, adding: boolean): string {
+  if (res.status === 401) return 'the user has not turned on publishing rights in Navide yet'
+  if (res.status === 403) return `the Navide Marketplace did not let this account ${adding ? 'add' : 'remove'} members`
+  if (res.code === 'QUALIFICATION_REQUIRED') return 'that Navide Cloud account is not an approved developer yet'
+  if (res.status === 404) return 'that Navide Cloud account is not a member of this publisher'
+  if (res.status === 409) return 'the Navide Marketplace did not accept that Navide Cloud account'
+  return 'the Navide Marketplace could not be reached; try again later'
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}
 }
@@ -187,6 +197,40 @@ export function createDeveloperQueryHandler(
         }
       }
     }
+    if (query.kind === 'developer-sign-in') {
+      const scope = query.scope === 'publish' ? 'publish' : query.scope === 'account' ? 'account' : null
+      if (!scope) return { ok: false, error: 'scope must be account or publish', error_code: 'BAD_REQUEST' }
+      // Started, not awaited: the user finishes it in Navide or the browser,
+      // which can take minutes; the status tool shows the outcome.
+      void account.signIn(scope).catch(() => undefined)
+      return { ok: true, result: { kind: 'developer-sign-in', started: true } }
+    }
+    if (query.kind === 'developer-key-register') {
+      try {
+        const state = await account.registerKey({ replace: query.replace === true })
+        // Never the fingerprint or the key: only whether it is registered.
+        return {
+          ok: true,
+          result: { kind: 'developer-key-register', registered: state.keyRegistered,
+            key_exists: !state.keyRegistered && state.keyConflictFingerprint !== null },
+        }
+      } catch (error) {
+        const text = error instanceof Error ? error.message : String(error)
+        return /\(401\b/.test(text)
+          ? { ok: false, error: 'the user has not turned on publishing rights in Navide yet', error_code: 'NOT_SIGNED_IN' }
+          : { ok: false, error: 'the Navide Marketplace did not register the key; try again later', error_code: 'REGISTRY_UNAVAILABLE' }
+      }
+    }
+    if (query.kind === 'developer-member-add' || query.kind === 'developer-member-remove') {
+      const adding = query.kind === 'developer-member-add'
+      const id = typeof query.member_id === 'string' ? query.member_id.trim() : ''
+      if (!MEMBER_ID.test(id)) return { ok: false, error: 'give a Navide Cloud account id', error_code: 'BAD_REQUEST' }
+      const res = adding
+        ? callResult(await account.addMember(id), (s) => s === 201)
+        : callResult(await account.removeMember(id), (s) => s === 200)
+      if (!res.ok) return { ok: false, error: memberRefusal(res, adding), error_code: errorCodeFor(res) }
+      return { ok: true, result: { kind: query.kind, members: membersView(res.body) } }
+    }
     if (query.kind === 'developer-status') {
       // 0.2.51: the developer account follows Navide Cloud, so bring it up to
       // date here rather than only when the Developer page is opened.
@@ -295,8 +339,10 @@ export function registerDeveloperIpc(deps: DeveloperIpcDeps): {
     const res = callResult(await account.members(), (s) => s === 200)
     return res.ok ? { ...res, body: membersView(res.body) } : res
   })
-  // Adding or removing a member is the user's own action in the main window
-  // (authorize above); no agent tool reaches these.
+  // Adding or removing a member here is the user's own action in the main
+  // window. An agent reaches the same Registry calls only through the change
+  // gate (developer-member-add/-remove above): the user's instruction or their
+  // yes on its card.
   const memberId = (raw: unknown): string => {
     const id = asRecord(raw).memberId
     if (typeof id !== 'string' || !MEMBER_ID.test(id.trim())) throw new Error('give a Navide Cloud account id')

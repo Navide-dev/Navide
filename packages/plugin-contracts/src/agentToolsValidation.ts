@@ -66,6 +66,8 @@ export const CORE_TOOL_NAMES = [
   'group_moderate_next', 'group_moderate_start', 'group_pass', 'group_read', 'group_say', 'group_summary',
   'marketplace_detail',
   'marketplace_developer_application_fill', 'marketplace_developer_application_open',
+  'marketplace_developer_key_register', 'marketplace_developer_member_add',
+  'marketplace_developer_member_remove', 'marketplace_developer_sign_in',
   'marketplace_developer_status', 'marketplace_open', 'marketplace_publish_fill', 'marketplace_publish_open',
   'marketplace_publish_status', 'marketplace_publish_yank_fill', 'marketplace_publish_yank_open',
   'marketplace_request_install', 'marketplace_request_rollback',

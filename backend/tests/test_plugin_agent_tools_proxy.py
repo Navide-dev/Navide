@@ -315,6 +315,10 @@ FORM_CORE_TOOLS = frozenset({
     "marketplace_publish_status",
     "marketplace_publish_yank_open",
     "marketplace_publish_yank_fill",
+    "marketplace_developer_sign_in",
+    "marketplace_developer_key_register",
+    "marketplace_developer_member_add",
+    "marketplace_developer_member_remove",
 })
 #: Core tools added after that digest by plan mcp-navide-0-2-27 W5 (Testplace invitations, testplace_tools.py).
 TESTPLACE_CORE_TOOLS = frozenset({"marketplace_testplace_invite_open", "marketplace_testplace_invite_fill"})

@@ -29,8 +29,28 @@ _AREA_VERBS = {
     "plugin.install_file": {"zh-TW": "已同意從本機檔案安裝外掛", "en": "Approved installing plugin from a local file"},
     "setting.set": {"zh-TW": "已修改設定", "en": "Changed setting"},
     "pairing.remove": {"zh-TW": "即將從允許名單移除", "en": "Removing from the allowed list"},
+    "developer.sign_in": {"zh-TW": "已開始登入 Navide 市集", "en": "Started signing in to the Navide Marketplace"},
+    "developer_key.register": {"zh-TW": "已登錄發布外掛用的金鑰", "en": "Registered the key for publishing plugins"},
+    "developer_member.add": {"zh-TW": "已新增發行者成員", "en": "Added publisher member"},
+    "developer_member.remove": {"zh-TW": "已移除發行者成員", "en": "Removed publisher member"},
 }
 _NOTES = {
+    "developer.sign_in": {
+        "zh-TW": "登入要由你在 Navide 或瀏覽器裡完成。",
+        "en": "You finish signing in yourself, in Navide or your browser.",
+    },
+    "developer_key.register": {
+        "zh-TW": "這把金鑰能以你的名義發布外掛。",
+        "en": "This key can publish plugins in your name.",
+    },
+    "developer_member.add": {
+        "zh-TW": "對方可以用這個發行者身分發布外掛。",
+        "en": "They can publish plugins under this publisher.",
+    },
+    "developer_member.remove": {
+        "zh-TW": "移除後，對方的發布權限立即失效。",
+        "en": "Once removed, their right to publish ends at once.",
+    },
     "pairing.remove": {
         "zh-TW": "移除後，這個人無法再透過機器人下指令。",
         "en": "Once removed, this person can no longer give commands through the bot.",
@@ -410,6 +430,14 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "setting.set": {"zh-TW": ("修改", "項", "設定", "", ""), "en": ("change", "a", "setting", "settings", "", "")},
     "pairing.remove": {"zh-TW": ("從允許名單移除", "個", "成員", "", ""),
                        "en": ("remove", "a", "member", "members", " from the allowed list", "")},
+    "developer.sign_in": {"zh-TW": ("開始登入", "", " Navide 市集", "", ""),
+                          "en": ("start signing in to", "the", "Navide Marketplace", "", "", "")},
+    "developer_key.register": {"zh-TW": ("建立並登錄", "", "發布外掛用的金鑰", "", ""),
+                               "en": ("create and register", "a", "key for publishing plugins", "", "", "")},
+    "developer_member.add": {"zh-TW": ("新增", "位", "發行者成員", "", ""),
+                             "en": ("add", "a", "publisher member", "publisher members", "", "")},
+    "developer_member.remove": {"zh-TW": ("移除", "位", "發行者成員", "", ""),
+                                "en": ("remove", "a", "publisher member", "publisher members", "", "")},
 }
 _VERBS_WAY = {
     "zh-TW": {("plan.pin", True): "已釘選計畫", ("plan.pin", False): "已取消釘選計畫",
@@ -422,11 +450,17 @@ _NAMES = {
     "zh-TW": {"default_account": "預設帳號", "untitled_link": "未命名的分享連結",
               "outside": "外部工具", "unnamed": "（未命名）",
               "note_pos": "第 {n} 則留言", "todo_pos": "第 {n} 個待辦", "same_name": "有同名項目",
-              "pane_hint": "分格「{name}」", "next_run_hint": "下次執行：{time}"},
+              "pane_hint": "分格「{name}」", "next_run_hint": "下次執行：{time}",
+              "developer_account": "開發者帳號", "developer_publish": "發布外掛的權限",
+              "developer_key_new": "新的金鑰", "developer_key_replace": "取代目前的金鑰，舊金鑰會失效",
+              "cloud_account": "Navide Cloud 帳號 {id}"},
     "en": {"default_account": "Default account", "untitled_link": "Untitled share link",
            "outside": "An outside tool", "unnamed": "(untitled)",
            "note_pos": "note {n}", "todo_pos": "todo {n}", "same_name": "another has this name",
-           "pane_hint": "pane \u201c{name}\u201d", "next_run_hint": "next run: {time}"},
+           "pane_hint": "pane \u201c{name}\u201d", "next_run_hint": "next run: {time}",
+           "developer_account": "Developer account", "developer_publish": "Rights to publish plugins",
+           "developer_key_new": "A new key", "developer_key_replace": "Replaces the current key; the old key stops working",
+           "cloud_account": "Navide Cloud account {id}"},
 }
 _DETAIL = {
     "zh-TW": {
@@ -558,7 +592,10 @@ def _name(item: dict[str, Any], code: str) -> str:
     if not item.get("label_key") and not item.get("hint") and set(detail) & _WORDED_DETAIL:
         return item_text(item, code)
     key = item.get("label_key")
-    if isinstance(key, str) and key in _NAMES[code]:
+    if key == "cloud_account":
+        # The id the user sees and types on the Developer page, named as such.
+        name = _NAMES[code][key].format(id=clean(item.get("label") or ""))
+    elif isinstance(key, str) and key in _NAMES[code]:
         name = _NAMES[code][key]
     else:
         name = clean(item.get("label") or "") or _NAMES[code]["unnamed"]

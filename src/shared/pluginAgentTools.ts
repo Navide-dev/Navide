@@ -94,6 +94,8 @@ export const CORE_TOOL_NAMES = [
   'group_moderate_next', 'group_moderate_start', 'group_pass', 'group_read', 'group_say', 'group_summary',
   'marketplace_detail',
   'marketplace_developer_application_fill', 'marketplace_developer_application_open',
+  'marketplace_developer_key_register', 'marketplace_developer_member_add',
+  'marketplace_developer_member_remove', 'marketplace_developer_sign_in',
   'marketplace_developer_status', 'marketplace_open', 'marketplace_publish_fill', 'marketplace_publish_open',
   'marketplace_publish_status', 'marketplace_publish_yank_fill', 'marketplace_publish_yank_open',
   'marketplace_request_install', 'marketplace_request_rollback',
@@ -872,6 +874,11 @@ export type MarketplaceDeveloperQuery =
   | { kind: 'publish-status'; id: string }
   /** O3: publish at once when the Host's Registry is this computer's; else `{loopback: false}`. */
   | { kind: 'publish-direct'; path: string; target: string }
+  /** Change-gated developer actions: the gate already has the user's yes. */
+  | { kind: 'developer-sign-in'; scope: 'account' | 'publish' }
+  | { kind: 'developer-key-register'; replace: boolean }
+  | { kind: 'developer-member-add'; member_id: string }
+  | { kind: 'developer-member-remove'; member_id: string }
 export const DEVELOPER_ERROR_CODES = ['NOT_SIGNED_IN', 'QUALIFICATION_REQUIRED'] as const
 /** Which side wrote a form field (the Registry's field_sources spelling). */
 export type FormFieldSource = 'user' | 'agent-draft'
