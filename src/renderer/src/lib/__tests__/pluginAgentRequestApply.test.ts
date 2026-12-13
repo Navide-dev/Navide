@@ -251,6 +251,21 @@ describe('an auto request (approved by the user\'s own instruction or in a chat)
     expect(again.finish).toHaveBeenCalledWith('a-plugin-install', { status: 'failed', error: 'disclosure-changed', disclosure: verified })
   })
 
+  it('rolls an approved agent request back with no dialog, reporting what it went back to', async () => {
+    const verified = { plugin: { id: 'nerdtechnic.devmap', version: '0.1.0' } } as never
+    const d = {
+      ...deps([]),
+      listInstalled: vi.fn()
+        .mockResolvedValueOnce([{ id: 'nerdtechnic.devmap', packageVersion: '0.2.0', rollbackToVersion: '0.1.0' }])
+        .mockResolvedValue([{ id: 'nerdtechnic.devmap', packageVersion: '0.1.0' }]),
+      rollbackApproved: vi.fn(async () => verified),
+    }
+    await applyApprovedRequest({ ...record('plugin-rollback', '0.1.0'), auto: true, consent: 'card' }, d)
+    expect(d.rollbackApproved).toHaveBeenCalledWith('nerdtechnic.devmap', null, 'card')
+    expect(d.rollback).not.toHaveBeenCalled()
+    expect(d.finish).toHaveBeenCalledWith('a-plugin-rollback', { status: 'completed', error: null, disclosure: verified })
+  })
+
   it('finishes failed with the reason when the package does not verify', async () => {
     const d = { ...deps([]), installApproved: vi.fn(async () => { throw new Error("Error invoking remote method 'plugins:prepareInstall': PluginVerifyError: bad") }) }
     const result = await applyApprovedRequest({ ...record('plugin-install', '0.3.0'), auto: true }, d)

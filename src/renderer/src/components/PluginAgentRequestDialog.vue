@@ -236,6 +236,9 @@ function applyDeps(forRecord?: PluginAgentRequest): PluginRequestApplyDeps {
         ...(requester.paneName ? { paneName: requester.paneName } : {}),
       } : undefined)
     },
+    rollbackApproved(pluginId: string, approved: ManifestDisclosure | null, consent: ApprovedConsent): Promise<ManifestDisclosure | null> {
+      return flow.rollbackApproved(pluginId, approved, consent)
+    },
     async rollback(pluginId: string): Promise<void> {
       const row = (await plugins().listInstalled()).find((p) => p.id === pluginId)
       // L4 (review r2): going back to a kept file version is the renewed

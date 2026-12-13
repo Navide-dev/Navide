@@ -44,6 +44,8 @@ class FakeHost:
     def __init__(self) -> None:
         self.installed: list[dict[str, Any]] = []
         self.versions = ["0.1.0", "0.2.0", "0.3.0"]
+        #: The listing card of one version, when it is not CARD.
+        self.cards: dict[str, Any] = {}
         self.action_answer: dict[str, Any] | None = None
         self.connected = True
         self.events: list[dict[str, Any]] = []
@@ -56,7 +58,7 @@ class FakeHost:
                 result: dict[str, Any] = {"kind": "installed", "items": self.installed}
             else:
                 result = {"kind": "detail", "item": {"id": query["id"], "version": query.get("version")},
-                          "versions": self.versions, "card": CARD}
+                          "versions": self.versions, "card": self.cards.get(query.get("version"), CARD)}
             return mcp.resolve_marketplace_query, {"ok": True, "result": result}
         if event["type"] == contract.PLUGIN_AGENT_ACTION_REQUEST_EVENT and self.action_answer is not None:
             return mcp.resolve_plugin_agent_action, dict(self.action_answer)
@@ -1156,3 +1158,74 @@ async def test_an_install_in_the_users_own_words_lists_what_it_was_given(
     lines = text.split("\n")
     assert lines[0].startswith("Installed plugin")
     assert any("api.devmap.test" in line and line.endswith(" (new)") for line in lines), text
+
+
+
+def _listed(*clauses: dict[str, Any]) -> dict[str, Any]:
+    return {"manifest": {"plugin": {"id": "nerdtechnic.devmap"}, "summary": {"clauses": list(clauses)}},
+            "registry": {"signature": None}}
+
+
+SHELL = {"key": "shell", "params": {"mode": "full"}}
+
+
+async def _rollback_card(host, gate_hooks, monkeypatch, tmp_path) -> dict[str, Any]:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True}]
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.marketplace_request_rollback(None, "nerdtechnic", "devmap", "0.1.0", "why", user_instruction=rid)
+    assert out["ok"] is True, out
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    assert card["kind"] == "plugin.rollback"
+    return card
+
+
+async def test_a_rollback_card_lists_the_older_versions_permissions_and_how_they_differ(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate_text
+
+    host.cards = {"0.1.0": _listed(NETWORK, SHELL), "0.2.0": _listed(NETWORK, {"key": "clipboard", "params": {}})}
+    card = await _rollback_card(host, gate_hooks, monkeypatch, tmp_path)
+    detail = card["items"][0]["detail"]
+    assert detail["added"] == [SHELL] and detail["removed"] == [{"key": "clipboard", "params": {}}]
+    lines = change_gate_text.card_text(card, "zh-TW").split("\n")
+    assert any("api.devmap.test" in line and not line.endswith("（新增）") for line in lines), lines
+    assert sum(line.endswith("（新增）") for line in lines) == 1
+    assert "按「執行」就等於同意上面列出的權限，接著就會退回舊版。" in lines
+
+
+async def test_a_rollback_with_the_same_permissions_says_so(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate_text
+
+    host.cards = {"0.1.0": _listed(NETWORK), "0.2.0": _listed(NETWORK)}
+    card = await _rollback_card(host, gate_hooks, monkeypatch, tmp_path)
+    assert "  和目前版本的權限相同" in change_gate_text.card_text(card, "zh-TW").split("\n")
+
+
+@pytest.mark.parametrize(("cards", "versions", "line"), [
+    ({"0.2.0": _listed(NETWORK)}, ["0.2.0", "0.3.0"], "拿不到舊版的權限清單，無法比較差異"),
+    ({"0.1.0": {"registry": {}}}, None, "拿不到舊版的權限清單，無法比較差異"),
+    ({"0.1.0": _listed(NETWORK), "0.2.0": {"registry": {}}}, None, "拿不到目前版本的權限清單，無法比較差異"),
+])
+async def test_a_rollback_whose_permissions_cannot_be_compared_says_so_and_still_asks(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path, cards, versions, line,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    host.cards = cards
+    if versions is not None:
+        host.versions = versions  # the older version is no longer listed
+    card = await _rollback_card(host, gate_hooks, monkeypatch, tmp_path)
+    lines = change_gate_text.card_text(card, "zh-TW").split("\n")
+    assert "  " + line in lines
+    assert ("  \u26a0\ufe0f 這個舊版已經不在市集上了" in lines) is (versions is not None)
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    [record] = skills_approvals.registry.plugin_requests()
+    assert record["kind"] == "plugin-rollback" and record["status"] == "applying" and record["auto"] is True

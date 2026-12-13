@@ -12554,6 +12554,18 @@ def _added_clauses(before: Any, after: Any) -> list[dict[str, Any]]:
             if _clause_key(c) not in old]
 
 
+async def _rollback_changes(caller: _Caller, plugin_id: str, from_version: str, card: Any) -> dict[str, Any]:
+    """How the older version's listed permissions differ from the installed
+    one's, for a rollback card: ``{compared, added, removed}``, or
+    ``{uncompared: True}`` when either list is missing."""
+    older = card.get("manifest") if isinstance(card, dict) else None
+    current_card, _ = await _registry_card(caller, plugin_id, from_version)
+    current = current_card.get("manifest") if isinstance(current_card, dict) else None
+    if not isinstance(older, dict) or not isinstance(current, dict):
+        return {} if not isinstance(older, dict) else {"uncompared": True}
+    return {"compared": True, "added": _added_clauses(current, older), "removed": _added_clauses(older, current)}
+
+
 async def _plugin_gate(
     caller: _Caller, kind: str, plugin_id: str, label: str, user_instruction: str,
     file_record: Callable[[], dict[str, Any]], detail: dict[str, Any] | None = None, delete_data: bool = False,
@@ -12730,9 +12742,13 @@ async def _file_plugin_request(
         if applied is not None:
             return applied
     card = None
+    delisted = False
     if kind != "plugin-remove":
         card, error = await _registry_card(caller, plugin_id, version)
-        if error is not None:
+        # The kept version a rollback restores need not be listed any more,
+        # as on the desktop: the card says so (rule 9), never refuses it.
+        delisted = kind == "plugin-rollback" and error is not None and error.get("error_code") == "NOT_FOUND"
+        if error is not None and not delisted:
             return refuse(str(error.get("error_code") or "HOST_UNAVAILABLE"), str(error.get("error")))
     target = {
         "id": plugin_id, "namespace": namespace, "name": name,
@@ -12751,9 +12767,12 @@ async def _file_plugin_request(
     label, qualifier = await _plugin_shown(caller, plugin_id, target["version"]) if user_instruction else ("", "")
     if label:
         target["displayName"] = _label_name(label, target["version"])
+    detail = _plugin_gate_detail(card) if kind != "plugin-remove" else None
+    if kind == "plugin-rollback" and user_instruction and detail is not None:
+        detail = {**detail, **await _rollback_changes(caller, plugin_id, from_version, card),
+                  **({"delisted": True} if delisted else {})}
     routed, executed = await _plugin_gate(
-        caller, kind, plugin_id, label, user_instruction, file_record,
-        _plugin_gate_detail(card) if kind != "plugin-remove" else None, delete_data, qualifier,
+        caller, kind, plugin_id, label, user_instruction, file_record, detail, delete_data, qualifier,
         card=card, refile=file_with,
     )
     if executed is not None:

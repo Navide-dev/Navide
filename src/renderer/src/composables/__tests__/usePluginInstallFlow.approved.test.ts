@@ -123,3 +123,36 @@ describe('an approved agent file request', () => {
     expect(commitLocalInstall).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('an approved agent rollback', () => {
+  it('goes back to a Marketplace version with no dialog', async () => {
+    const rollback = vi.fn(async () => ({}))
+    const prepareLocalRollback = vi.fn()
+    const flow = setup({ listInstalled: vi.fn(async () => [{ id: 'acme.todo' }]), rollback, prepareLocalRollback })
+    await expect(flow.rollbackApproved('acme.todo', card, 'card')).resolves.toBeNull()
+    expect(rollback).toHaveBeenCalledWith('acme.todo')
+    expect(prepareLocalRollback).not.toHaveBeenCalled()
+  })
+
+  it('goes back to a kept file version, consented to on the card, with no consent dialog', async () => {
+    const rollback = vi.fn(async () => ({}))
+    const flow = setup({
+      listInstalled: vi.fn(async () => [{ id: 'acme.todo', rollbackNeedsConsent: true }]),
+      prepareLocalRollback: vi.fn(async () => ({ ...file, rollbackFrom: '2.0.0' })),
+      rollback,
+    })
+    await expect(flow.rollbackApproved('acme.todo', card, 'card')).resolves.toEqual(card)
+    expect(rollback).toHaveBeenCalledWith('acme.todo', { consentConfirmed: true })
+  })
+
+  it('hands back the full list, rolling nothing back, when the kept version asks for more than the card listed', async () => {
+    const rollback = vi.fn(async () => ({}))
+    const flow = setup({
+      listInstalled: vi.fn(async () => [{ id: 'acme.todo', rollbackNeedsConsent: true }]),
+      prepareLocalRollback: vi.fn(async () => ({ ...file, disclosure: wider, rollbackFrom: '2.0.0' })),
+      rollback,
+    })
+    await expect(flow.rollbackApproved('acme.todo', card, 'card')).rejects.toBeInstanceOf(ApprovedDisclosureWidened)
+    expect(rollback).not.toHaveBeenCalled()
+  })
+})

@@ -180,6 +180,10 @@ _NOTES = {
         "zh-TW": "按「執行」就等於同意上面列出的權限，簽章驗證通過後就會更新。",
         "en": "Going ahead agrees to the permissions above; it is updated once its signature checks out.",
     },
+    "plugin.rollback": {
+        "zh-TW": "按「執行」就等於同意上面列出的權限，接著就會退回舊版。",
+        "en": "Going ahead agrees to the permissions above and rolls it back.",
+    },
     "plugin.install_file": {
         "zh-TW": "本機檔案，沒有經過市集審查。按「執行」就等於同意上面列出的權限，接著就會安裝。",
         "en": "A local file, not reviewed by the Marketplace. Going ahead agrees to the permissions above "
@@ -188,7 +192,7 @@ _NOTES = {
 }
 
 #: Notes that only hold before the change is made: on the card, never in the summary.
-_CARD_ONLY_NOTES = frozenset({"plugin.install", "plugin.update", "plugin.install_file"})
+_CARD_ONLY_NOTES = frozenset({"plugin.install", "plugin.update", "plugin.install_file", "plugin.rollback"})
 
 #: A plugin change a main window could not carry out: what the chat is told.
 _AREA_FAILED = {
@@ -1200,7 +1204,7 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
     if detail.get("bind_pane"):
         return [_BIND_ON_APPROVE[code].format(pane=clean(detail["bind_pane"]), asker=clean(detail.get("asker") or ""))]
     if "capabilities" in detail:
-        return capability_lines(detail, code)
+        return capability_lines(detail, code, kind)
     if set(detail) == {"text_lines"} and isinstance(detail["text_lines"], list):
         # What a native dialog showed, line by line, for a consent the Host asks.
         return [line for line in (clean(entry, None) for entry in detail["text_lines"]) if line]
@@ -1761,9 +1765,39 @@ def card_warnings(items: list[dict[str, Any]], lang: str = "") -> list[str]:
 _ADDED = {"zh-TW": "（新增）", "en": " (new)"}
 
 
-def capability_lines(detail: dict[str, Any], lang: str = "") -> list[str]:
-    """A plugin item's disclosure (``{capabilities, risk, path?}``) as card lines."""
+#: A rollback card: how the older version's permissions compare with the installed one's.
+_ROLLBACK = {
+    "zh-TW": {"delisted": "⚠️ 這個舊版已經不在市集上了", "unlisted": "拿不到舊版的權限清單，無法比較差異", "uncompared": "拿不到目前版本的權限清單，無法比較差異",
+              "same": "和目前版本的權限相同", "dropped": "（退回後就沒有）"},
+    "en": {"delisted": "⚠️ The Marketplace no longer lists this older version",
+           "unlisted": "The older version's permissions couldn't be listed, so they can't be compared",
+           "uncompared": "The installed version's permissions couldn't be listed, so they can't be compared",
+           "same": "The same permissions as the installed version", "dropped": " (gone after the rollback)"},
+}
+
+
+def _clause_line(clause: dict[str, Any], code: str, mark: str = "") -> str | None:
+    """One permission clause as a card line, or None when the card has no words for it."""
+    key = str(clause.get("key") or "")
+    params = dict(clause.get("params") or {})
+    if key in ("files", "shell"):
+        key = f"{key}.{params.get('access') or params.get('mode') or ''}"
+    text = _CAPS[code].get(key)
+    if text is None:
+        return None
+    # Values from the manifest, safe on one card line.
+    shown = {k: clean(", ".join(map(str, v)) if isinstance(v, list) else v, None) for k, v in params.items()}
+    try:
+        return "· " + text.format(**shown) + mark
+    except (KeyError, IndexError):
+        return "· " + text.split("{")[0].rstrip("：: ") + mark
+
+
+def capability_lines(detail: dict[str, Any], lang: str = "", kind: str = "") -> list[str]:
+    """A plugin item's disclosure (``{capabilities, risk, path?}``) as card lines;
+    a rollback's also say how they differ from the installed version's."""
     code = _lang(lang)
+    rollback = kind == "plugin.rollback"
     lines: list[str] = [_NEW_PERMISSIONS[code]] if detail.get("new_permissions") else []
     if detail.get("untrusted"):
         lines.append(_UNTRUSTED_FOLDER[code])
@@ -1773,30 +1807,30 @@ def capability_lines(detail: dict[str, Any], lang: str = "") -> list[str]:
         lines.append(_LOCAL_PATH[code].format(path=clean(detail["path"], None)))
     if detail.get("signature") in ("none", "unverifiable"):
         lines.append(_UNSIGNED[code])
+    if rollback and detail.get("delisted"):
+        lines.append(_ROLLBACK[code]["delisted"])
     if detail.get("unlisted"):
-        lines.append(_UNLISTED[code])
+        lines.append(_ROLLBACK[code]["unlisted"] if rollback else _UNLISTED[code])
+    elif rollback and detail.get("uncompared"):
+        lines.append(_ROLLBACK[code]["uncompared"])
+    elif rollback and detail.get("compared") and not detail.get("added") and not detail.get("removed"):
+        lines.append(_ROLLBACK[code]["same"])
     level = str(detail.get("risk") or "")
     if level in _RISK[code]:
         lines.append(_RISK[code]["label"].format(level=_RISK[code][level]))
     other = 0
     added = [c for c in detail.get("added") or [] if isinstance(c, dict)]
     for clause in detail.get("capabilities") or []:
-        new = _ADDED[code] if clause in added else ""
-        key = str(clause.get("key") or "")
-        params = dict(clause.get("params") or {})
-        if key in ("files", "shell"):
-            key = f"{key}.{params.get('access') or params.get('mode') or ''}"
-        text = _CAPS[code].get(key)
-        if text is None:
+        line = _clause_line(clause, code, _ADDED[code] if clause in added else "")
+        if line is None:
             # No words for it here: still on the card, counted, without its name.
             other += 1
             continue
-        # Values from the manifest, safe on one card line.
-        shown = {k: clean(", ".join(map(str, v)) if isinstance(v, list) else v, None) for k, v in params.items()}
-        try:
-            lines.append("· " + text.format(**shown) + new)
-        except (KeyError, IndexError):
-            lines.append("· " + text.split("{")[0].rstrip("：: ") + new)
+        lines.append(line)
+    for clause in detail.get("removed") or []:
+        line = _clause_line(clause, code, _ROLLBACK[code]["dropped"]) if isinstance(clause, dict) else None
+        if line is not None:
+            lines.append(line)
     if other:
         lines.append("· " + _OTHER_CAPS[code].format(n=other))
     return lines

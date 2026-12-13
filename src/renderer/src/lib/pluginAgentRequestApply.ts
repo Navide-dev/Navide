@@ -85,6 +85,8 @@ export interface PluginRequestApplyDeps {
   installStagedApproved?(
     stagingId: string, digest: string | null, approved: ManifestDisclosure | null, consent: 'card' | 'instruction',
   ): Promise<ManifestDisclosure | null>
+  /** An `auto` rollback: no confirmation, no consent dialog. */
+  rollbackApproved?(pluginId: string, approved: ManifestDisclosure | null, consent: 'card' | 'instruction'): Promise<ManifestDisclosure | null>
   /** The Extensions remove flow (it asks whether to keep native backend data). */
   remove(pluginId: string): Promise<void>
   /** Remove with the data answer already given (an `auto` request): no dialog. */
@@ -126,13 +128,15 @@ async function rollbackToApproved(
   pluginId: string,
   version: string | null,
   deps: Pick<PluginRequestApplyDeps, 'rollback' | 'listInstalled'>,
+  approved?: () => Promise<unknown>,
 ): Promise<string | null> {
   const retained = (await deps.listInstalled()).find((pkg) => pkg.id === pluginId)?.rollbackToVersion
   if (version === null || retained !== version) {
     return `the version kept for rollback is ${retained ?? 'none'}, not the approved ${version ?? 'none'}`
   }
   try {
-    await deps.rollback(pluginId)
+    if (approved) await approved()
+    else await deps.rollback(pluginId)
   } catch (error) {
     // L4 (review r2): the Host's refusal names a consent the agent cannot
     // give; the agent is told that plainly, never the Host's text.
@@ -163,7 +167,12 @@ export async function applyApprovedRequest(record: PluginRequestRecord, deps: Pl
     }
     else if (record.kind === 'plugin-enable') await deps.enable(id)
     else if (record.kind === 'plugin-clear-secrets') await deps.clearSecrets(id)
-    else if (record.kind === 'plugin-rollback') failure = await rollbackToApproved(id, version, deps)
+    else if (record.kind === 'plugin-rollback') {
+      const rollbackApproved = record.auto ? deps.rollbackApproved : undefined
+      failure = await rollbackToApproved(id, version, deps, rollbackApproved && (async () => {
+        disclosure = await rollbackApproved(id, approved, consent)
+      }))
+    }
     else if (record.kind === 'plugin-install-file') {
       const stagingId = record.target.stagingId
       if (!stagingId) failure = 'the request names no staged package'

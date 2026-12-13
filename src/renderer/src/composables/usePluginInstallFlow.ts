@@ -276,6 +276,32 @@ export function usePluginInstallFlow() {
     return verified
   }
 
+  /** An approved agent rollback: no confirmation and no consent dialog. A
+   *  kept file version is read first, and goes back only if it asks for no
+   *  more than the card listed (when approved on one). */
+  async function rollbackApproved(
+    id: string, approved: ManifestDisclosure | null, consent: ApprovedConsent,
+  ): Promise<ManifestDisclosure | null> {
+    const plugins = api()
+    if (!plugins) throw new Error('rolling back is unavailable')
+    busy.value = true
+    try {
+      const row = (await plugins.listInstalled()).find((p) => p.id === id)
+      let verified: ManifestDisclosure | null = null
+      if (row?.rollbackNeedsConsent === true) {
+        if (!plugins.prepareLocalRollback) throw new Error('rolling back is unavailable')
+        verified = checkApproved(await plugins.prepareLocalRollback(id), approved, consent)
+        await plugins.rollback(id, { consentConfirmed: true })
+      } else {
+        await plugins.rollback(id)
+      }
+      await Promise.all([inventory.refresh(), pluginUpdates.refresh()])
+      return verified
+    } finally {
+      busy.value = false
+    }
+  }
+
   async function installApproved(
     namespace: string, name: string, version: string, approved: ManifestDisclosure | null, consent: ApprovedConsent,
   ): Promise<ManifestDisclosure | null> {
@@ -559,6 +585,7 @@ export function usePluginInstallFlow() {
     prepareAgentFile,
     installApproved,
     installAgentFileApproved,
+    rollbackApproved,
     reloadDeveloperPlugin,
     uninstall,
     confirmReplace,
