@@ -27,7 +27,7 @@ describe('HostConsentCards', () => {
     expect(send.mock.calls[0][0]).toBe(HOST_CONSENT_ASK)
     expect(send.mock.calls[0][1]).toEqual({
       kind: 'plugin.workspace_write', plugin: { id: 'acme.tool', name: 'Acme Tool' }, workspace: '/ws',
-      pane_id: '', items: [{ id: 'w', label: '/ws', lines: ['a', 'b'] }],
+      pane_id: '', items: [{ id: 'w', label: '/ws', lines: ['a', 'b'] }], client_ref: expect.any(String),
     })
     await Promise.resolve()
     cards.decided({ request_id: 'other', answer: 'allow' })
@@ -79,6 +79,19 @@ describe('HostConsentCards', () => {
     // with nothing here left to do it.
     expect(send.mock.calls.at(-1)?.slice(0, 2)).toEqual([HOST_CONSENT_WITHDRAW, { request_id: 'r1' }])
     cards.decided({ request_id: 'r1', answer: 'allow' })
+  })
+
+  it('gives up on an ask with no reply and withdraws it by its own reference', async () => {
+    const send = vi.fn(async (type: string, _payload?: unknown) => {
+      if (type === HOST_CONSENT_ASK) throw new Error('timed out')
+      return { ok: true, payload: { ok: true } }
+    })
+    const answer = new HostConsentCards(() => ({ send } as unknown as WsClient)).ask(REQUEST)
+    await expect(answer).resolves.toBe(null)
+    const ref = (send.mock.calls[0][1] as { client_ref?: unknown }).client_ref
+    expect(typeof ref).toBe('string')
+    expect((ref as string).length).toBeGreaterThanOrEqual(16)
+    expect(send.mock.calls[1].slice(0, 2)).toEqual([HOST_CONSENT_WITHDRAW, { client_ref: ref }])
   })
 
   it('withdrawing is best effort: a closed session does not throw', async () => {

@@ -9,6 +9,7 @@
  * backend this Host cannot reach, a dropped session, an answer that never
  * comes), which a caller must not remember as the user's.
  */
+import { randomUUID } from 'node:crypto'
 import { revealUnsafeLineText } from '../../shared/pluginAgentTools'
 import type { WsClient } from '../../shared/wsClient'
 
@@ -56,6 +57,8 @@ export class HostConsentCards {
     const client = this.client()
     if (!client) return null
     let requestId = ''
+    // Ours, so the card can be withdrawn even if the reply naming it never comes.
+    const clientRef = randomUUID()
     try {
       const response = await client.send<{ ok?: unknown; request_id?: unknown }>(HOST_CONSENT_ASK, {
         kind: request.kind,
@@ -69,10 +72,13 @@ export class HostConsentCards {
           label: revealUnsafeLineText(item.label),
           lines: (item.lines ?? []).map(revealUnsafeLineText),
         })),
+        client_ref: clientRef,
       }, 15_000)
       const payload = response.ok ? response.payload : undefined
       if (payload?.ok === true && typeof payload.request_id === 'string') requestId = payload.request_id
     } catch {
+      // No reply in time: the backend may still have put the card up.
+      void client.send(HOST_CONSENT_WITHDRAW, { client_ref: clientRef }, 15_000).catch(() => undefined)
       return null
     }
     if (!requestId) return null

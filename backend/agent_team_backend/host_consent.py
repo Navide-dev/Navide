@@ -48,6 +48,13 @@ POLL_S = 0.25
 _watchers: dict[str, asyncio.Task[None]] = {}
 #: request id -> the Host session that asked, and alone may withdraw it.
 _owners: dict[str, Any] = {}
+#: (session, the Host's own reference) -> the request id it asked for. The
+#: Host may give up before the reply carrying the id reaches it.
+_refs: dict[tuple[int, str], str] = {}
+#: References a Host withdrew before its ask was handled (each message is its
+#: own task, so the withdraw can overtake the ask).
+_given_up: set[tuple[int, str]] = set()
+REF_MAX = 128
 
 
 def _lines(value: Any) -> list[str]:
@@ -122,6 +129,8 @@ async def _watch(request_id: str, tell: Callable[[str, str], Awaitable[None]]) -
     finally:
         _watchers.pop(request_id, None)
         _owners.pop(request_id, None)
+        for key in [k for k, rid in _refs.items() if rid == request_id]:
+            del _refs[key]
         try:
             await tell(request_id, answer)
         except Exception as err:  # noqa: BLE001 — the Host's own timer answers "no"
@@ -139,24 +148,52 @@ async def ws_ask(session: Any, msg_id: str, msg_type: str, payload: dict) -> Non
     async def tell(request_id: str, answer: str) -> None:
         await session.send_json(make_event(DECIDED_EVENT, {"request_id": request_id, "answer": answer}))
 
-    result = await ask(payload if isinstance(payload, dict) else {})
+    payload = payload if isinstance(payload, dict) else {}
+    ref = _ref(session, payload)
+    result = await ask(payload)
     if result.get("ok"):
-        _owners[str(result["request_id"])] = session
+        request_id = str(result["request_id"])
+        _owners[request_id] = session
+        if ref is not None:
+            _refs[ref] = request_id
+            if ref in _given_up:
+                _given_up.discard(ref)
+                await withdraw(request_id)
     await session.send_json(make_response(msg_id, msg_type, result))
     if result.get("ok"):
         watch(str(result["request_id"]), tell)
+
+
+def _ref(session: Any, payload: dict[str, Any]) -> tuple[int, str] | None:
+    """The Host's own reference for an ask, scoped to its session."""
+    ref = payload.get("client_ref")
+    if not isinstance(ref, str) or not ref or len(ref) > REF_MAX:
+        return None
+    return (id(session), ref)
 
 
 async def withdraw(request_id: str) -> bool:
     """Nobody is waiting on the answer any more: the card stops taking one,
     so an Allow pressed later is not recorded as a change carried out."""
     _owners.pop(request_id, None)
+    for key in [k for k, rid in _refs.items() if rid == request_id]:
+        del _refs[key]
     return await change_gate.settle(request_id, "expired")
 
 
 async def ws_withdraw(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
-    """{request_id} -> {ok}: the Host that asked gave up waiting."""
-    request_id = str((payload or {}).get("request_id") or "") if isinstance(payload, dict) else ""
+    """{request_id} or {client_ref} -> {ok}: the Host that asked gave up
+    waiting, with or without the id the reply to its ask carried."""
+    payload = payload if isinstance(payload, dict) else {}
+    request_id = str(payload.get("request_id") or "")
+    ref = _ref(session, payload)
+    if not request_id and ref is not None and getattr(session, "host_authenticated", False):
+        request_id = _refs.get(ref, "")
+        if not request_id:
+            # Its ask has not been handled yet: withdrawn as soon as it is.
+            _given_up.add(ref)
+            await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
+            return
     if not getattr(session, "host_authenticated", False) or _owners.get(request_id) is not session:
         await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only the Host that asked can withdraw it"))
         return
@@ -167,6 +204,8 @@ async def drop_owner(session: Any) -> None:
     """The Host's session ended: no answer can reach whoever asked on it."""
     for request_id in [rid for rid, owner in _owners.items() if owner is session]:
         await withdraw(request_id)
+    for key in [k for k in _given_up if k[0] == id(session)]:
+        _given_up.discard(key)
 
 
 def _reset_for_test() -> None:
@@ -174,3 +213,5 @@ def _reset_for_test() -> None:
         task.cancel()
     _watchers.clear()
     _owners.clear()
+    _refs.clear()
+    _given_up.clear()

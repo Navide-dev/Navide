@@ -184,3 +184,26 @@ async def test_a_session_withdraws_only_its_own_cards(env) -> None:
 
 def test_the_withdraw_message_is_routed() -> None:
     assert change_gate_ws.HANDLERS[host_consent.WITHDRAW] is host_consent.ws_withdraw
+
+
+async def test_a_host_that_gave_up_before_the_answer_came_can_still_withdraw(env) -> None:
+    """The Host stopped waiting for the reply to its ask, so it never learnt
+    the request id: its own reference withdraws the card."""
+    host = _Session(host=True)
+    rid = (await _ask(host, _payload(client_ref="ref-1")))["payload"]["request_id"]
+    await host_consent.ws_withdraw(host, "m2", host_consent.WITHDRAW, {"client_ref": "ref-1"})
+    assert (await change_gate.decide(rid, True))["error_code"] == "not-pending"
+
+
+async def test_a_withdraw_that_overtakes_its_ask_still_withdraws_it(env) -> None:
+    host = _Session(host=True)
+    await host_consent.ws_withdraw(host, "m0", host_consent.WITHDRAW, {"client_ref": "ref-2"})
+    rid = (await _ask(host, _payload(client_ref="ref-2")))["payload"]["request_id"]
+    assert (await change_gate.decide(rid, True))["error_code"] == "not-pending"
+
+
+async def test_another_session_cannot_withdraw_by_reference(env) -> None:
+    host, other = _Session(host=True), _Session(host=True)
+    rid = (await _ask(host, _payload(client_ref="ref-3")))["payload"]["request_id"]
+    await host_consent.ws_withdraw(other, "m2", host_consent.WITHDRAW, {"client_ref": "ref-3"})
+    assert change_gate.requests.get(rid).status == "pending"
