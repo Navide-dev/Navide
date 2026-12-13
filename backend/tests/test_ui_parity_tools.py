@@ -120,23 +120,19 @@ def _revoked(links: list[tuple[str, dict]]) -> list[str]:
     return [payload["linkId"] for verb, payload in links if verb == "revoke"]
 
 
-async def test_share_revoke_all_with_a_receipt_runs_at_once(gate, links) -> None:
+async def test_share_revoke_all_asks_even_with_a_receipt(gate, links) -> None:
+    # A revoked link cannot be brought back: the user sees the card first.
     out = await tools.share_revoke_all(ctx=None, user_instruction=_receipt())
-    assert out["ok"] is True and out["status"] == "executed" and out["revoked"] == 3, out
+    _pending(out, gate)
+    assert _revoked(links) == []
+    done = await change_gate.decide(out["request_id"], True)
+    assert done["status"] == "completed" and _revoked(links) == [c * 32 for c in "abc"]
     rows = change_gate.audit().recent()
     assert len(rows) == 3 and {r["kind"] for r in rows} == {"share.purge"}
-    assert _revoked(links) == [c * 32 for c in "abc"]
 
 
 async def test_share_revoke_all_without_a_receipt_asks(gate, links) -> None:
     out = await tools.share_revoke_all(ctx=None)
-    _pending(out, gate)
-    assert _revoked(links) == []
-
-
-async def test_share_revoke_all_counts_each_link_toward_the_deletion_allowance(gate, links, monkeypatch) -> None:
-    monkeypatch.setattr(change_gate, "DELETE_LIMIT", 2)
-    out = await tools.share_revoke_all(ctx=None, user_instruction=_receipt())
     _pending(out, gate)
     assert _revoked(links) == []
 

@@ -154,7 +154,7 @@ async def test_agent_manages_its_own_job(env) -> None:
     for task, _manual in list(env.service._runs.values()):  # noqa: SLF001
         await task
     assert (await plan_mcp.scheduler_runs(mine["id"], ctx))["ok"] is True
-    assert await plan_mcp.scheduler_remove(mine["id"], ctx) == {"ok": True}
+    assert (await plan_mcp.scheduler_remove(mine["id"], ctx))["ok"] is True
 
 
 async def test_run_history_is_readable_by_anyone(env) -> None:

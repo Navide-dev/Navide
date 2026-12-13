@@ -1002,7 +1002,10 @@ not repeat the change while it is pending. An instruction cannot be used when:
   started. If the user's instruction was half carried out when a message
   arrived, the remaining calls become requests: tell the user what is left, or
   wait for `change_request_status`, rather than retrying;
-- it would delete more than 20 items, or reach into another workspace.
+- it would reach into another workspace, or delete something that cannot be
+  brought back (a bot, a person on the allowed list, a publisher member, a
+  plugin, share links, a plan or its notes and todos). A deleted schedule can
+  be restored for 24 hours, so any number of them is deleted at once.
 
 Changes to what this machine trusts (pairing, devices, credentials, keys and
 similar) are refused even with an instruction: only the user makes them, in
@@ -1138,8 +1141,8 @@ gate:
   is `{ok: true, status: "pending_confirmation", request_id}`, a confirmation
   card appears in Navide (and in the bound Telegram chat), and
   `change_request_status(request_id, wait_s)` tells you what the user decided.
-  One instruction that deletes more than 20 items, or reaches outside your
-  pane's workspace, is also confirmed first.
+  A change that reaches outside your pane's workspace, or a delete that cannot
+  be undone, is also confirmed first.
 
 A change that executed answers `{ok: true, status: "executed", ...}` with the
 fields listed below.

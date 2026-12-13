@@ -11206,8 +11206,7 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context, user_instruction: 
     user_instruction: the `receipt:` value of the message that carried it, or
     "local" for what the user typed into your pane. A job that is not yours
     (another agent's, a closed pane's, the user's) is then changed for the user
-    at once. Without one — or past 20 deletions per instruction, or outside your
-    workspace — the answer is {ok: true, status: "pending_confirmation",
+    at once. Without one — or outside your workspace — the answer is {ok: true, status: "pending_confirmation",
     request_id}: the user confirms in Navide, and change_request_status tells
     you the outcome. Navide's own jobs stay refused either way.
     """
@@ -11260,7 +11259,7 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context, user_instruction: 
 
 @server.tool()
 async def scheduler_remove(id: str, ctx: Context, user_instruction: str = "") -> dict[str, Any]:
-    """Delete a scheduled job and its run history. Returns {ok} or {ok: false, error}.
+    """Delete a scheduled job and its run history. Returns {ok, note} or {ok: false, error}.
 
     Your own jobs (see scheduler_upsert, OWNERSHIP), or another's with the
     user's instruction. The user can restore a deleted job for 24 hours.
@@ -11269,8 +11268,7 @@ async def scheduler_remove(id: str, ctx: Context, user_instruction: str = "") ->
     user_instruction: the `receipt:` value of the message that carried it, or
     "local" for what the user typed into your pane. A job that is not yours
     (another agent's, a closed pane's, the user's) is then changed for the user
-    at once. Without one — or past 20 deletions per instruction, or outside your
-    workspace — the answer is {ok: true, status: "pending_confirmation",
+    at once. Without one — or outside your workspace — the answer is {ok: true, status: "pending_confirmation",
     request_id}: the user confirms in Navide, and change_request_status tells
     you the outcome. Navide's own jobs stay refused either way.
     """
@@ -11286,6 +11284,9 @@ async def scheduler_remove(id: str, ctx: Context, user_instruction: str = "") ->
     result = await _gated_job_change(caller, job_id, "scheduler.remove", user_instruction, do)
     if result.get("ok") and "status" not in result:
         await _announce_scheduler()
+    if result.get("ok") and result.get("status", "executed") == "executed":
+        result = {**result, "note": "The user can restore this schedule from the Deleted tab of the "
+                                    "Schedule panel for 24 hours."}
     return result
 
 
@@ -11303,8 +11304,7 @@ async def scheduler_set_enabled(id: str, enabled: bool, ctx: Context, user_instr
     user_instruction: the `receipt:` value of the message that carried it, or
     "local" for what the user typed into your pane. A job that is not yours
     (another agent's, a closed pane's, the user's) is then changed for the user
-    at once. Without one — or past 20 deletions per instruction, or outside your
-    workspace — the answer is {ok: true, status: "pending_confirmation",
+    at once. Without one — or outside your workspace — the answer is {ok: true, status: "pending_confirmation",
     request_id}: the user confirms in Navide, and change_request_status tells
     you the outcome. Navide's own jobs stay refused either way.
     """
@@ -11340,8 +11340,7 @@ async def scheduler_run_now(id: str, ctx: Context, user_instruction: str = "") -
     user_instruction: the `receipt:` value of the message that carried it, or
     "local" for what the user typed into your pane. A job that is not yours
     (another agent's, a closed pane's, the user's) is then changed for the user
-    at once. Without one — or past 20 deletions per instruction, or outside your
-    workspace — the answer is {ok: true, status: "pending_confirmation",
+    at once. Without one — or outside your workspace — the answer is {ok: true, status: "pending_confirmation",
     request_id}: the user confirms in Navide, and change_request_status tells
     you the outcome. Navide's own jobs stay refused either way.
     """

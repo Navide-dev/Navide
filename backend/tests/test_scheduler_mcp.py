@@ -121,7 +121,7 @@ async def test_tools_drive_the_same_service_and_announce_changes(wired) -> None:
     assert runs["ok"] is True and runs["runs"][0]["status"] == "ok"
 
     before = len(changed(wired["events"]))
-    assert await plan_mcp.scheduler_remove(job_id, ctx) == {"ok": True}
+    assert (await plan_mcp.scheduler_remove(job_id, ctx))["ok"] is True
     assert len(changed(wired["events"])) == before + 1
     assert (await plan_mcp.scheduler_remove(job_id, ctx))["ok"] is False
 

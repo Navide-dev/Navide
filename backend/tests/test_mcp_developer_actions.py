@@ -52,13 +52,24 @@ def _queries(host) -> list[dict[str, Any]]:
             and e["payload"]["query"]["kind"] != "developer-status"]
 
 
-@pytest.mark.parametrize(("kind", "call"), CASES)
+@pytest.mark.parametrize(("kind", "call"), [c for c in CASES if c[0] != "developer-member-remove"])
 async def test_the_users_instruction_runs_it_at_once(host, windows, caller, gate_hooks, kind, call) -> None:
     host.answer = _answers(kind)
     out = await call(user_instruction=receipt("p-7"))
     assert out["ok"] is True and out["status"] == "executed", out
     assert [q["kind"] for q in _queries(host)] == [kind]
     assert gate_hooks["announced"] == []
+
+
+async def test_removing_a_member_asks_even_on_the_users_instruction(host, windows, caller, gate_hooks) -> None:
+    # A removed member cannot be put back as they were: the user sees the card first.
+    kind, call = next(c for c in CASES if c[0] == "developer-member-remove")
+    host.answer = _answers(kind)
+    out = await call(user_instruction=receipt("p-7"))
+    assert out["status"] == "pending_confirmation", out
+    assert _queries(host) == []
+    assert (await change_gate.decide(out["request_id"], True))["ok"] is True
+    assert [q["kind"] for q in _queries(host)] == [kind]
 
 
 @pytest.mark.parametrize(("kind", "call"), CASES)
@@ -138,7 +149,7 @@ async def test_member_cards_name_the_navide_cloud_account(host, windows, caller,
         "對方可以用這個發行者身分發布外掛。"]
     assert change_gate_text.card_text(remove, "en-US").split("\n") == [
         "publisher wants to remove a publisher member. Go ahead?", "You didn't ask for this \u2014 publisher did.", "• Navide Cloud account cloud-bob",
-        "Once removed, their right to publish ends at once."]
+        "Once removed, their right to publish ends at once.", "These can't be undone once deleted."]
     assert (await forms.marketplace_developer_member_add("a/b", None))["error_code"] == "BAD_REQUEST"
 
 

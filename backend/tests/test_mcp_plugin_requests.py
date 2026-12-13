@@ -953,8 +953,13 @@ async def test_remove_on_the_users_instruction_names_whether_the_data_goes(
     kwargs = {"delete_data": True} if delete_data else {}
     out = await mcp.plugins_request_remove(None, "nerdtechnic", "devmap", user_instruction=receipt("p-41", "local"),
                                            **kwargs)
-    assert out["status"] == "executed", out
+    # A removed plugin is gone for good: asked even on the user's instruction.
+    assert out["status"] == "pending", out
     assert skills_approvals.registry.get(out["approval_id"])["target"]["deleteData"] is delete_data
+    [asked] = change_gate.requests.pending()
+    assert asked.kind == gate_kind
+    done = await change_gate.decide(asked.request_id, True)
+    assert done["status"] == "completed", done
     [row] = change_gate.audit().recent()
     assert row["kind"] == gate_kind and row["target_id"] == "nerdtechnic.devmap"
 

@@ -428,6 +428,18 @@ async def test_only_a_main_window_lists_or_decides_requests(acting) -> None:
 # ── the user's own instruction (change gate, gate_bridge) ───────────────────
 
 PENDING_KEYS = {"ok", "id", "status", "expires_at", "note", "why"}
+
+
+async def _confirm_in_chat(gate_hooks) -> None:
+    """A removal is asked even on the user's instruction (it cannot be undone):
+    the user presses Go ahead on the card in the chat."""
+    from agent_team_backend import change_gate
+
+    await change_gate.cards_sent()
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True,
+                                                 pressed_in=where(gate_hooks))
+    assert pressed["ok"] is True and pressed["status"] == "completed", pressed
+    await change_gate.flush_all_summaries()
 STATUS_KEYS = {"ok", "id", "kind", "status", "result", "error", "reason", "target", "draft", "created_at",
                "expires_at"}
 
@@ -449,14 +461,12 @@ async def test_removing_a_bot_on_the_users_instruction_tells_the_chat_first_then
     monkeypatch.setattr(env.m, "remove", remove)
     out = await channel_tools.channels_bot_remove_request("telegram", "bot-x", None, reason="unused",
                                                           user_instruction=receipt("p-41"))
-    await change_gate.flush_all_summaries()
-    assert out["ok"] is True and out["status"] == "executed", out
-    assert [(r["id"], r["ok"]) for r in out["results"]] == [("telegram/bot-x", True)]
+    assert out["ok"] is True and out["status"] == "pending" and removed == [], out
+    await _confirm_in_chat(gate_hooks)
     assert removed == [("telegram", "bot-x")]
     assert ("telegram", "bot-x") not in env.store.accounts()
     assert gate_hooks["order"] == ["summary", "remove"]
-    assert agent_requests.registry.pending() == [] and _changed(events) == []
-    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+    assert change_gate.requests.pending() == []
 
 
 async def test_binding_another_workspaces_pane_to_a_let_in_dm_can_be_confirmed_in_the_chat(
@@ -500,8 +510,8 @@ async def test_a_bot_is_removed_on_the_users_instruction_without_a_main_window(
     monkeypatch.setattr(app, "has_main_window", lambda: False)
     out = await channel_tools.channels_bot_remove_request("telegram", "bot-x", None, reason="unused",
                                                           user_instruction=receipt("p-41"))
-    await change_gate.flush_all_summaries()
-    assert out["ok"] is True and out["status"] == "executed", out
+    assert out["ok"] is True and out["status"] == "pending", out
+    await _confirm_in_chat(gate_hooks)
     assert ("telegram", "bot-x") not in env.store.accounts()
     [(ref, _text, _items)] = gate_hooks["summary"]
     assert ref["chat_id"] == "42"
@@ -594,8 +604,8 @@ async def test_removing_one_of_two_same_named_bots_tells_the_chat_which(acting, 
     telegram["accounts"] = [*telegram["accounts"], twin]
     monkeypatch.setattr(env.m, "list", lambda: listed)
     out = await channel_tools.channels_bot_remove_request("telegram", "bot-x", None, user_instruction=receipt("p-41"))
-    await change_gate.flush_all_summaries()
-    assert out["ok"] is True and out["status"] == "executed", out
+    assert out["ok"] is True and out["status"] == "pending", out
+    await _confirm_in_chat(gate_hooks)
     item = next(i for i in gate_hooks["summary"][0][2] if i["id"] == "telegram/bot-x")
     assert change_gate_text.item_text(item, "zh-TW") == "Helper（Telegram · @bot-x_bot）"
     assert change_gate_text.item_text(item, "en-US") == "Helper (Telegram · @bot-x_bot)"
@@ -624,13 +634,14 @@ async def test_removing_a_person_on_the_users_instruction_tells_the_chat_first(a
 
     monkeypatch.setattr(env.m, "allow_remove", allow_remove)
     out = await channel_tools.channels_allow_remove("telegram", "7", None, user_instruction=receipt("p-41"))
-    await change_gate.flush_all_summaries()
-    assert out["ok"] is True and out["status"] == "executed", out
+    assert out["ok"] is True and out["status"] == "pending_confirmation", out
+    assert env.m.gate.is_allowed("telegram", "7", "default")
+    await _confirm_in_chat(gate_hooks)
     assert not env.m.gate.is_allowed("telegram", "7", "default")
     assert gate_hooks["order"] == ["summary", "remove"]
     [(_, text, items)] = gate_hooks["summary"]
     assert [i["label"] for i in items] == ["alice"] and "7" not in json.dumps(items[0].get("detail") or {}, ensure_ascii=False)
-    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+    assert change_gate.requests.pending() == []
 
 
 async def test_removing_a_person_without_an_instruction_waits_for_the_users_yes(acting, gate_hooks) -> None:
@@ -726,7 +737,8 @@ async def test_someone_else_is_removed_on_the_speakers_instruction(acting, gate_
     env.store.add_allow("telegram", "8", "bob", 0)
     out = await channel_tools.channels_allow_remove("telegram", "8", None,
                                                     user_instruction=_speaker_receipt("p-41", "7"))
-    assert out["ok"] is True and out["status"] == "executed", out
+    assert out["ok"] is True and out["status"] == "pending_confirmation", out
+    await _confirm_in_chat(gate_hooks)
     assert not env.m.gate.is_allowed("telegram", "8", "default") and env.m.gate.is_allowed("telegram", "7", "default")
 
 

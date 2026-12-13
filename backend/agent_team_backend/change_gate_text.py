@@ -59,6 +59,11 @@ _AREA_VERBS = {
     "plugin_version.publish": {"zh-TW": "已送出外掛版本審查", "en": "Sent plugin version for review"},
     "plugin_version.publish_changed": {"zh-TW": "已送出外掛版本審查", "en": "Sent plugin version for review"},
 }
+#: Deletions there is no getting back: every card for one says so.
+UNDOABLE_DELETES = frozenset({
+    "channel_bot.remove", "pairing.remove", "developer_member.remove", "plugin.remove", "plugin.purge",
+    "share.purge", "plan.delete", "plan_note.delete", "plan_todo.delete",
+})
 _NOTES = {
     "developer.sign_in": {
         "zh-TW": "會用這台電腦上的 Navide Cloud 帳號完成登入。",
@@ -189,6 +194,7 @@ _STRINGS = {
         "unasked": "這不是你下的指令，是 {pane} 自己提出的。",
         "unasked_outside": "這不是你下的指令，是外部工具自己提出的。",
         "button_only": "這項只能由你親手確認。",
+        "undoable": "這些刪了不能復原。",
         "card_title": "{pane} 想做這項變更，要執行嗎？", "approve": "執行", "reject": "不要",
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
         "press_in_dm": "這張卡片要在和機器人的私訊裡按。",
@@ -203,6 +209,7 @@ _STRINGS = {
         "unasked": "You didn't ask for this \u2014 {pane} did.",
         "unasked_outside": "You didn't ask for this \u2014 an outside tool did.",
         "button_only": "Only you can confirm this, by tapping.",
+        "undoable": "These can't be undone once deleted.",
         "card_title": "{pane} wants to make this change. Go ahead?", "approve": "Go ahead",
         "reject": "Don't", "decided_ok": "Done.", "decided_no": "Cancelled.",
         "spent": "This button was already used or has expired.",
@@ -386,8 +393,10 @@ def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
 
 
 def _closing(request: dict[str, Any], kind: str, code: str) -> list[str]:
-    """The lines after a card's items: its kind's note, and that only a press confirms it."""
+    """The lines after a card's items: its kind's note, that the deletion cannot
+    be undone, and that only a press confirms it."""
     return ([_NOTES[kind][code]] if kind in _NOTES else []) + (
+        [s("undoable", code)] if kind in UNDOABLE_DELETES else []) + (
         [s("button_only", code)] if request.get("button_only") else [])
 
 

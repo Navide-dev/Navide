@@ -9,11 +9,10 @@ change itself). The gate decides:
   window; a receipt does not help.
 * ``execute`` — the agent passed ``user_instruction``, a receipt
   (:mod:`user_commands`) for an instruction the user gave to this very pane,
-  still fresh, and the change stays inside the bounds a single instruction
-  may carry (at most ``DELETE_LIMIT`` deletions per instruction, nothing
-  outside the caller's workspace). The change runs at once.
-* ``request`` — anything else: no receipt, a receipt that does not hold, or a
-  change past the bounds. A confirmation request is filed; the user ticks
+  still fresh, the change stays inside the caller's workspace, and it can be
+  undone (:data:`ALWAYS_ASK`). The change runs at once.
+* ``request`` — anything else: no receipt, a receipt that does not hold, a
+  change outside the workspace, or one that cannot be undone. A confirmation request is filed; the user ticks
   the items to apply in the window (or on Telegram) and the change runs for
   those. The agent learns the outcome from ``change_request_status``.
 
@@ -37,11 +36,10 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from . import user_commands
+from .change_gate_text import UNDOABLE_DELETES
 
 log = logging.getLogger(__name__)
 
-#: Deletions one instruction may carry before the user is asked anyway.
-DELETE_LIMIT = 20
 REQUEST_TTL_S = 15 * 60
 REQUEST_WAIT_MAX_S = 60
 #: How long executed items wait for more of the same instruction before one
@@ -81,14 +79,14 @@ TRUST_EXCEPTIONS = ("pairing.remove",
                     "device.block", "device.unblock", "device.unpair", "device.defer",
                     "device.rebuild_trust",
                     *sorted(DM_ONLY_KINDS | BUTTON_ONLY_KINDS))
-#: Verbs that remove something; they count against DELETE_LIMIT.
+#: Verbs that remove something.
 DELETE_VERBS = ("remove", "delete", "purge")
 #: Kinds whose summary goes to the chat before the change runs, not after:
 #: removing a bot can take the very chat the instruction came from with it,
 #: and removing a person can be removing the one who gave the instruction.
 #: Changes that cannot be undone: asked on the card even with the user's own
 #: instruction, so the person sees that before it happens.
-ALWAYS_ASK = ("device.unpair", "device.rebuild_trust")
+ALWAYS_ASK = ("device.unpair", "device.rebuild_trust", *sorted(UNDOABLE_DELETES))
 NOTICE_FIRST = ("channel_bot.remove", "pairing.remove")
 
 Apply = Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
@@ -295,9 +293,6 @@ class Requests:
 
 requests = Requests()
 
-#: Deletions already carried out per instruction (root receipt id -> count).
-_deleted: dict[str, int] = {}
-_deleted_lock = threading.Lock()
 
 
 # ── hooks (set by the app; tests replace them) ─────────────────────────────
@@ -392,8 +387,6 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
             receipt.workspace and _normalize_ws(receipt.workspace) != _normalize_ws(str(actor.get("workspace") or ""))
         ):
             why = "the change reaches outside the workspace the instruction was given in"
-        elif is_delete_kind(kind) and not _reserve_deletes(receipt.root_id, len(targets)):
-            why = f"one instruction may delete at most {DELETE_LIMIT} items without a confirmation"
         else:
             return Decision("execute", receipt=receipt)
     rec = requests.file(
@@ -450,25 +443,6 @@ def _item(target: dict[str, Any]) -> dict[str, Any]:
             **({"detail": copy.deepcopy(target["detail"])} if target.get("detail") else {})}
 
 
-def _reserve_deletes(root_id: str, n: int) -> bool:
-    """Take ``n`` deletions off the instruction's allowance, all or nothing.
-    Reserved before the change runs, so concurrent calls cannot both pass;
-    whatever then fails is given back (:func:`_release_deletes`)."""
-    with _deleted_lock:
-        used = _deleted.get(root_id, 0)
-        if used + n > DELETE_LIMIT:
-            return False
-        _deleted[root_id] = used + n
-        return True
-
-
-def _release_deletes(root_id: str, n: int) -> None:
-    if n <= 0:
-        return
-    with _deleted_lock:
-        _deleted[root_id] = max(0, _deleted.get(root_id, 0) - n)
-
-
 #: Kinds whose old value is kept for the audit only. A plugin setting may be
 #: a string a plugin keeps something private in, which the agent changing it
 #: has no business reading.
@@ -494,7 +468,6 @@ async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict
 async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any]], apply: Apply,
                      receipt: user_commands.Receipt | None, request_id: str | None,
                      why: str = "") -> list[dict[str, Any]]:
-    reserved = receipt is not None and request_id is None and is_delete_kind(kind)
     first = kind in NOTICE_FIRST
     if first:
         key = _queue_summary(kind, actor, receipt, [_shown(i) for i in items])
@@ -502,12 +475,7 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
         if entry and entry["task"] is not None:
             entry["task"].cancel()
         await flush_summary(key)
-    try:
-        results = await apply(items)
-    except BaseException:
-        if reserved:
-            _release_deletes(receipt.root_id, len(items))
-        raise
+    results = await apply(items)
     by_id = {r.get("id"): r for r in results}
     labels = {i["id"]: i["label"] for i in items}
     instruction = _instruction(receipt, why)
@@ -529,8 +497,6 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
             status="confirmed" if request_id else "executed", request_id=request_id,
         ))
         done.append(_shown(item))
-    if reserved:
-        _release_deletes(receipt.root_id, len(items) - len(done))
     if done and not first:
         _queue_summary(kind, actor, receipt, done)
     if kind in AUDIT_ONLY_BEFORE:
@@ -837,8 +803,6 @@ def _reset_for_test() -> None:
     _expiry_timers.clear()
     _card_sends.clear()
     requests._reset_for_test()
-    with _deleted_lock:
-        _deleted.clear()
     for entry in _pending_summaries.values():
         if entry.get("task") is not None:
             entry["task"].cancel()

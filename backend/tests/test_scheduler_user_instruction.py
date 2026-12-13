@@ -118,6 +118,37 @@ async def test_the_eight_jobs_of_a_closed_pane_are_gone_after_one_telegram_instr
     assert [j["id"] for j in (await env.service.list())["jobs"]] == [env.ids[0]]
 
 
+async def test_past_twenty_jobs_one_instruction_still_deletes_and_says_they_can_be_restored(env) -> None:
+    agent_messaging.register("gone-2", "old-worker-2", env.ws, "claude")
+    ids = list(env.ids)
+    for n in range(17):
+        made = await mcp.scheduler_upsert({
+            "name": f"extra check #{n + 1}",
+            "schedule": {"kind": "every", "every_ms": 600_000},
+            "action": {"kind": "message", "workspace": env.ws, "pane_name": "lead", "text": "check"},
+        }, pane("gone-2"))
+        assert made["ok"], made
+        ids.append(made["job"]["id"])
+    agent_messaging.unregister("gone-2")
+    rid = user_commands.issue("lead-1", "telegram", "把這 25 個排程都刪掉", TG)
+    for job_id in ids:
+        out = await mcp.scheduler_remove(job_id, pane("lead-1"), user_instruction=rid)
+        assert out["ok"] and out["status"] == "executed", out
+        assert "restore" in out["note"] and "24 hours" in out["note"], out
+    assert (await env.service.list())["jobs"] == [] and env.seen["announced"] == []
+    await change_gate.flush_all_summaries()
+    assert all("24 小時內可以" in text and "復原" in text for _, text, _ in env.seen["summary"])
+
+
+async def test_removing_an_own_job_says_it_can_be_restored(env) -> None:
+    made = await mcp.scheduler_upsert({
+        "name": "mine", "schedule": {"kind": "every", "every_ms": 600_000},
+        "action": {"kind": "message", "workspace": env.ws, "pane_name": "lead", "text": "check"},
+    }, pane("lead-1"))
+    out = await mcp.scheduler_remove(made["job"]["id"], pane("lead-1"))
+    assert out["ok"] and "24 hours" in out["note"], out
+
+
 async def test_without_an_instruction_the_user_is_asked(env) -> None:
     out = await mcp.scheduler_remove(env.ids[0], pane("lead-1"))
     assert out["ok"] and out["status"] == "pending_confirmation"
