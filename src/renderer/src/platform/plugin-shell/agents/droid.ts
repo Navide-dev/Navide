@@ -57,10 +57,11 @@ export const SPEC = {
   //   ╰──────────────────────────────────────────╯
   //   ↑↓ navigate · Enter select · Esc cancel · Alt/Option+E to inspect …
   // No numbers and no cursor glyph (the selected row is only bold), and the
-  // menu takes no character keys. Anchored on the options and the help line
-  // under them, which only the live box draws.
+  // menu takes no character keys. Anchored on the options inside the box's
+  // "│" sides, its "╰─╯" bottom and the help line right under it: prose
+  // quoting the options, or what is left once the box closed, has neither.
   awaitingInput: {
-    pattern: /\bYes, allow(?: all)?\b.{0,600}?\bNo, cancel(?: all)?\b.{0,200}?↑↓ navigate · Enter select · Esc cancel/,
+    pattern: /│ Yes, allow(?: all)?\b.{0,600}?│ No, cancel(?: all)?\b.{0,200}?╰─+╯ ↑↓ navigate · Enter select · Esc cancel/,
   },
   // "Yes, and always allow …" raises the session's autonomy level and "Always
   // allow <tool>" / "Always allow all … tools" keep an MCP tool allowed; "Yes,

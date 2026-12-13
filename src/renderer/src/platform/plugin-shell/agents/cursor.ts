@@ -33,10 +33,10 @@ export const SPEC = {
   //       Skip & tell the agent what to do instead (esc or n)
   // "Write to this file?" offers Proceed (y) / Reject & propose changes
   // (esc or n or p) / allowlist / Run Everything; "Run this MCP tool?" ends on
-  // Skip (esc or n). Anchored on the question and the refusing row's key hint,
-  // which only the live menu draws.
+  // Skip (esc or n). Anchored on the question, the "→" cursor row and the
+  // refusing row's key hint: prose quoting the menu has no cursor row.
   awaitingInput: {
-    pattern: /(?:Run this (?:command|MCP tool)(?: outside the sandbox)?|Write to this file|Delete this file)\? .{0,1500}?\(esc or n(?: or p)?\)/,
+    pattern: /(?:Run this (?:command|MCP tool)(?: outside the sandbox)?|Write to this file|Delete this file)\? (?:[^→]{0,1500}? )?→ \S.{0,1500}?\(esc or n(?: or p)?\)/,
   },
   // Allowlisting a command or tool and "Run Everything" (shift+tab, and its
   // "Run in Sandbox" form) keep allowing after this prompt; "(once)" and

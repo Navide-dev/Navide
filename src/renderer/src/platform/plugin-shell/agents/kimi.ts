@@ -34,9 +34,10 @@ export const SPEC = {
   //     ↑/↓ select · 1/2/3/4 choose · ↵ confirm
   // and the agent's own question (AskUserQuestion), "→ [1] label" rows over
   //   ↑↓ select  1-N / ↵ choose  ←/→/tab switch  esc cancel
-  // Each is anchored on its help line, which only the live panel draws.
+  // Each is anchored on its cursor row ("▶" or "→ [n]") and its help line:
+  // prose quoting the options draws no cursor.
   awaitingInput: {
-    pattern: /\b1\. Approve once\b.{0,600}?↑\/↓ select · [\d/]+ choose · ↵ confirm|↑↓ select 1-\d+ \/ ↵ choose ←\/→\/tab switch esc cancel/,
+    pattern: /(?:▶ 1\. Approve once\b|\b1\. Approve once\b.{0,300}?▶ \d\. ).{0,600}?↑\/↓ select · [\d/]+ choose · ↵ confirm|→ \[\d\] .{0,1500}?↑↓ select 1-\d+ \/ ↵ choose ←\/→\/tab switch esc cancel/,
   },
   // "Approve for this session" keeps approving for the rest of the session;
   // the others allow this one or refuse.

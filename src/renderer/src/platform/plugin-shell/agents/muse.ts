@@ -63,10 +63,10 @@ export const SPEC = {
   //   ⟩ 1. Allow this stage once (y)
   //     2. Abort the entire command (esc)
   //   Change approval defaults in /permissions
-  // Anchored on the option rows, each naming its key, which only the live box
-  // draws.
+  // Anchored on the option rows, each naming its key, and the "⟩" cursor on
+  // one of them: prose quoting the options draws no cursor.
   awaitingInput: {
-    pattern: /\b1\. Allow [^()]{1,160}\(y\).{0,800}?\((?:esc|n)\)/,
+    pattern: /(?:⟩ 1\. Allow [^()]{1,160}\(y\)|\b1\. Allow [^()]{1,160}\(y\).{0,400}?⟩ \d\. ).{0,800}?\((?:esc|n)\)/,
   },
   hint: 'generalist',
   // Quota failover, from muse 1.3.0's binary strings (vendor-owner source

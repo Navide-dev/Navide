@@ -29,10 +29,11 @@ export const SPEC = {
   //     Do not trust
   //     Do not trust (this session only)
   //   ↑↓ navigate  enter select  escape/ctrl+c cancel
-  // Anchored on the options and the help line under them. `ask_question` in
+  // Anchored on the "→" cursor row and the help line under it, which prose
+  // quoting the menu does not draw. `ask_question` in
   // pi's docs is an extension's tool, not a built-in one.
   awaitingInput: {
-    pattern: /Trust project folder\? .{1,1200}?\bDo not trust\b.{0,300}?↑↓ navigate enter select escape\/ctrl\+c cancel/,
+    pattern: /Trust project folder\? .{1,1200}?→ (?:Trust|Do not trust)\b.{0,600}?↑↓ navigate enter select escape\/ctrl\+c cancel/,
   },
   // "Trust" and "Trust parent folder" are stored in ~/.pi/agent/trust.json and
   // hold for every later launch; "(this session only)" holds for this run,

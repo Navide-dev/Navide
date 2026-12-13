@@ -350,3 +350,61 @@ describe('pi — project trust at launch (pi 0.84.0, captured from a real pane)'
     expect(reclaimBlockedBy(quietPane('pi', trust), THRESHOLD, NOW)).toBe('not-idle')
   })
 })
+
+// A pane wrongly held as awaiting gets no dispatch and is never reclaimed, so
+// each rule has to be bound to what only the live menu draws (its cursor row,
+// its box, the help line under it): an agent's reply that quotes the menu, or
+// what is left on screen once it was answered, must not read as a prompt.
+describe('prose and answered menus are not prompts', () => {
+  const notAPrompt = (key: string, screen: string) => expect(matchAwaitingInput(key, screen)).toBe(false)
+
+  it('cursor: a reply quoting its approval menu', () => {
+    notAPrompt('cursor', 'Cursor will ask Run this command? and offer Run (once) (y), Add Shell(echo) to allowlist? (tab), Run Everything (shift+tab) and Skip & tell the agent what to do instead (esc or n).')
+  })
+  it('cursor: the screen once the menu was answered', () => {
+    const shell = fixture('cursor-2026.08.25-approval.composed.txt')
+    notAPrompt('cursor', `${shell.slice(0, shell.indexOf('  → Run'))} ✓ Ran echo navide-probe\n navide-probe\n`)
+  })
+
+  it('droid: a reply quoting its approval box', () => {
+    notAPrompt('droid', 'Droid shows "Command to approve", then Yes, allow, Yes, and always allow low impact commands, No, cancel, with ↑↓ navigate · Enter select · Esc cancel under them.')
+  })
+  it('droid: the screen once the box was answered', () => {
+    const box = fixture('droid-0.204.0-approval.composed.txt')
+    notAPrompt('droid', `${box.slice(0, box.indexOf('╭'))}  ⎿ Yes, allow\n  navide-probe\n`)
+  })
+
+  it('kimi: a reply quoting its approval panel and question', () => {
+    notAPrompt('kimi', 'Kimi lists 1. Approve once 2. Approve for this session 3. Reject 4. Reject with feedback ↑/↓ select · 1/2/3/4 choose · ↵ confirm')
+    notAPrompt('kimi', 'Its question dialog says [1] navide-probe.txt [2] Other ↑↓ select  1-2 / ↵ choose  ←/→/tab switch  esc cancel')
+  })
+  it('kimi: the screen once the panel was answered', () => {
+    const approval = fixture('kimi-0.39.0-approval.composed.txt')
+    notAPrompt('kimi', `${approval.slice(0, approval.indexOf('  ▶ 1.'))}  ✓ Approved once\n`)
+  })
+
+  it('muse: a reply quoting its approval box', () => {
+    notAPrompt('muse', 'Muse asks: 1. Allow this stage once (y) 2. Abort the entire command (esc) Change approval defaults in /permissions')
+  })
+  it('muse: the screen once the box was answered', () => {
+    const box = fixture('muse-1.4.28-approval.txt')
+    notAPrompt('muse', `${box.slice(0, box.indexOf('⟩ 1.'))}✓ Allowed this stage once\n`)
+  })
+
+  it('mcode: a reply quoting its approval box and question', () => {
+    notAPrompt('mcode', 'MiniMax Code shows ◆ Approval required with 1 Allow for this conversation, 2 Always allow matching actions and 3 Deny and guide MCode.')
+    notAPrompt('mcode', 'The Ask box ends with ↑↓ move · 1-3 select · Enter send')
+  })
+  it('mcode: the screen once the box was answered', () => {
+    const box = fixture('mcode-0.4.12-approval.composed.txt')
+    notAPrompt('mcode', `${box.slice(0, box.indexOf('│ › 1')).replace('◆ Approval required', '◌ Applying permission…')}│ Allowed for this conversation │\n`)
+  })
+
+  it('pi: a reply quoting its trust menu', () => {
+    notAPrompt('pi', 'pi asks Trust project folder? with Trust, Trust (this session only), Do not trust and ↑↓ navigate  enter select  escape/ctrl+c cancel.')
+  })
+  it('pi: the screen once the menu was answered', () => {
+    const trust = fixture('pi-0.84.0-project-trust.txt')
+    notAPrompt('pi', `${trust.slice(0, trust.indexOf(' → Trust'))} Trusted for this session\n`)
+  })
+})

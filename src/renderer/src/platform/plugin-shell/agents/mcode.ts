@@ -50,10 +50,11 @@ export const SPEC = {
   //   │ ↑/↓ choose · Enter confirm · Esc deny · … │
   // and the agent's own question, "› 1  label" rows over
   //   ↑↓ move · 1-N select · Enter send
-  // Anchored on the approval box's title and its options, or on the
-  // question's help line, which only the live box draws.
+  // Anchored on the approval box's "╭─ ◆" title and its "│" option rows, or
+  // on the question's "› n" cursor row and help line: prose quoting either
+  // has no box and no cursor row.
   awaitingInput: {
-    pattern: /◆ Approval required\b.{0,2000}?\b\d (?:Allow for this conversation|Deny and guide MCode)\b|↑↓ move · 1-\d+ select · Enter (?:send|next)\b/,
+    pattern: /╭─ ◆ Approval required\b.{0,2000}?│ (?:› )?\d (?:Allow for this conversation|Deny and guide MCode)\b|› \d \S.{0,1500}?↑↓ move · 1-\d+ select · Enter (?:send|next)\b/,
   },
   // There is no allow-once: "Allow for this conversation" holds until the
   // conversation ends and "Always allow matching actions" saves a rule.
