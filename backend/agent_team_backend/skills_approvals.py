@@ -230,10 +230,17 @@ class ApprovalRegistry:
         """File an agent's plugin request; the same `owner` key returns the pending one."""
         if kind not in PLUGIN_KINDS:
             raise SkillApprovalError("BAD_REQUEST", f"unknown plugin request kind: {kind!r}")
+        from .app import DISABLEABLE_BUILTIN_PLUGINS
+
         version = target.get("version") if isinstance(target, dict) else None
+        # A removal names no version, nor does a bundled Navide plugin's switch.
+        versionless = kind == "plugin-remove" or (
+            kind in ("plugin-disable", "plugin-enable") and isinstance(target, dict)
+            and target.get("id") in DISABLEABLE_BUILTIN_PLUGINS and version is None
+        )
         if (not isinstance(target, dict)
                 or not all(isinstance(target.get(key), str) and target[key] for key in ("id", "namespace", "name"))
-                or (kind != "plugin-remove" and not (isinstance(version, str) and version))):
+                or (not versionless and not (isinstance(version, str) and version))):
             raise SkillApprovalError("BAD_REQUEST", "a plugin request needs a target id, namespace, name and version")
         if target["id"] != f"{target['namespace']}.{target['name']}":
             raise SkillApprovalError("BAD_REQUEST", "the target id must be <namespace>.<name>")
@@ -244,7 +251,7 @@ class ApprovalRegistry:
                 "BAD_REQUEST", "a file request needs the staged path, digest, stagingId and package kind",
             )
         requester = _plugin_requester(requester)
-        owner = f"{kind}:{target['id']}@{version if kind != 'plugin-remove' else ''}"
+        owner = f"{kind}:{target['id']}@{version if kind != 'plugin-remove' and version else ''}"
         if kind == "plugin-install-file":
             # Two files of one id and version are two requests.
             owner += f"#{target['digest'] or target['path']}"

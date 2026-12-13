@@ -9599,6 +9599,7 @@
       "rollback": "¿Revertir el complemento de Navide {plugin} de {from} a {version}?",
       "remove": "¿Quitar el complemento de Navide {plugin}?",
       "enable": "¿Volver a activar el complemento de Navide {plugin}?",
+      "disable": "¿Desactivar el complemento de Navide {plugin}?",
       "clear-secrets": "¿Eliminar los secretos que guardó el complemento de Navide {plugin}?"
     },
     "desc": "Un agent ha pedido este cambio. No cambia nada hasta que lo apruebes aquí; el agent no puede aprobarlo por ti.",
@@ -9634,6 +9635,7 @@
         "rollback": "Complemento de Navide «{plugin}» devuelto a la versión anterior",
         "remove": "Complemento de Navide «{plugin}» eliminado",
         "enable": "Complemento de Navide «{plugin}» activado",
+        "disable": "Complemento de Navide «{plugin}» desactivado",
         "install-file": "Complemento de Navide «{plugin}» instalado desde un archivo local",
         "clear-secrets": "Claves guardadas por el complemento de Navide «{plugin}» eliminadas"
       },
@@ -9643,6 +9645,7 @@
         "rollback": "No se pudo devolver el complemento de Navide «{plugin}» a la versión anterior: {reason}",
         "remove": "No se pudo eliminar el complemento de Navide «{plugin}»: {reason}",
         "enable": "No se pudo activar el complemento de Navide «{plugin}»: {reason}",
+        "disable": "No se pudo desactivar el complemento de Navide «{plugin}»: {reason}",
         "install-file": "No se pudo instalar el complemento de Navide «{plugin}» desde un archivo local: {reason}",
         "clear-secrets": "No se pudieron eliminar las claves guardadas por el complemento de Navide «{plugin}»: {reason}"
       },

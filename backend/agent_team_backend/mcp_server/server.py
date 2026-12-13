@@ -12475,6 +12475,7 @@ async def _registry_card(
 _PLUGIN_GATE_KINDS = {
     "plugin-install": "plugin.install", "plugin-update": "plugin.update", "plugin-rollback": "plugin.rollback",
     "plugin-remove": "plugin.remove", "plugin-enable": "plugin.enable", "plugin-install-file": "plugin.install_file",
+    "plugin-disable": "plugin.disable",
 }
 
 
@@ -12723,6 +12724,9 @@ async def _file_plugin_request(
         return refuse("BAD_REQUEST", "version must be a SemVer version such as 1.2.0")
     if not isinstance(reason, str):
         return refuse("BAD_REQUEST", "reason must be a string")
+    if _is_builtin_id(plugin_id) and kind == "plugin-remove":
+        return refuse("BUILTIN_PLUGIN", "the bundled Navide plugins can only be turned off, not removed; "
+                                        "ask with plugins_disable to turn one off")
     if _is_builtin_id(plugin_id):
         return refuse("BUILTIN_PLUGIN", "the bundled Navide plugins are managed by the user in Extensions")
     installed, error = await _installed_item(caller, plugin_id)
@@ -12950,8 +12954,8 @@ async def plugins_request_remove(
     """Ask the user to remove an installed Navide plugin.
 
     Files a request for the user's decision in Navide and removes nothing by
-    itself. The bundled Navide plugins (Plans, Git, Mini-IDE) cannot be
-    removed.
+    itself. The bundled Navide plugins (Plans, Git, Mini-IDE, Browser) cannot
+    be removed, only turned off (plugins_disable).
 
     Returns {ok, approval_id, status: "pending", expires_at, note}.
 
@@ -13054,9 +13058,15 @@ async def _plugin_agent_action(
     if plugin_id is None:
         return finish(_marketplace_error("BAD_REQUEST", "namespace and name must be a Navide plugin id <namespace>.<name>"))
     if _is_builtin_id(plugin_id):
-        return finish(_marketplace_error(
-            "BUILTIN_PLUGIN", "the bundled Navide plugins are disabled and enabled by the user in Extensions",
-        ))
+        if plugin_id not in app.DISABLEABLE_BUILTIN_PLUGINS:
+            return finish(_marketplace_error("BUILTIN_PLUGIN", f"{plugin_id} is not one of the bundled Navide plugins"))
+        if action == "disable" and clear_secrets:
+            return finish(_marketplace_error("BAD_REQUEST", "the bundled Navide plugins keep their secrets"))
+        if (plugin_id in app.host_disabled_plugins()) == (action == "disable"):
+            # Already in that state: nothing is filed and nobody is told.
+            return finish({"ok": True, "pluginId": plugin_id, "disabled": action == "disable", "changed": False})
+        return await _file_builtin_switch_request(caller, requester, action, plugin_id, str(namespace), str(name),
+                                                  user_instruction)
     request_id = f"pa:{secrets.token_hex(16)}"
     future = _agent_action_pending.register(request_id)
     try:
@@ -13199,14 +13209,88 @@ async def _file_enable_request(
     }
 
 
+#: The bundled Navide plugins by the name Navide shows them under.
+_BUILTIN_PLUGIN_NAMES = {"navide.plans": "Plans", "navide.git": "Git", "navide.mini-ide": "Mini-IDE",
+                         "navide.browser": "Browser"}
+
+
+async def _file_builtin_switch_request(
+    caller: _Caller, requester: dict[str, Any], action: str, plugin_id: str, namespace: str, name: str,
+    user_instruction: str,
+) -> dict[str, Any]:
+    """Turning a bundled Navide plugin off or on is the user's: file a
+    plugin-disable or plugin-enable request through the change gate, which a
+    main window carries out with the user's own Extensions switch once the
+    user approved it (their instruction, a chat card or the window)."""
+    from agent_team_backend import app, skills_approvals
+    from agent_team_backend.ipc import make_event
+    from agent_team_backend.plugins import agent_tools_contract as contract
+
+    kind = f"plugin-{action}"
+    audited = f"request-{action}"
+    label = _BUILTIN_PLUGIN_NAMES[plugin_id]
+    target = {"id": plugin_id, "namespace": namespace, "name": name, "version": None, "fromVersion": None,
+              "displayName": label}
+    # Only the user turns a bundled plugin off (the Host refuses agents).
+    disabled = {"by": "user", "at": None, "agent": None} if action == "enable" else None
+
+    def file_record() -> dict[str, Any]:
+        return skills_approvals.registry.request_plugin(
+            kind=kind, requester=requester, reason="", target=target, card=None, diff=None, disabled=disabled,
+        )
+
+    routed, executed = await _plugin_gate(caller, kind, plugin_id, label, user_instruction, file_record,
+                                          {"builtin": True})
+    if executed is not None:
+        _audit_agent_action(caller, requester, plugin_id=plugin_id, action=audited,
+                            outcome="allowed" if executed.get("ok") else "denied",
+                            approval_id=str(executed.get("approval_id") or ""))
+        return executed
+    try:
+        record = await _filed(routed, file_record)
+    except skills_approvals.SkillApprovalError as err:
+        _audit_agent_action(caller, requester, plugin_id=plugin_id, action=audited, outcome="denied",
+                            error_code=err.code)
+        return _marketplace_error(err.code, str(err))
+    _audit_agent_action(caller, requester, plugin_id=plugin_id, action=audited, outcome="allowed",
+                        approval_id=record["approval_id"])
+    await app.broadcast_main_windows(make_event(contract.PLUGIN_APPROVAL_REQUEST_EVENT, record))
+    verb = "turning it off" if action == "disable" else "turning it on"
+    return {
+        "ok": False,
+        "error_code": "APPROVAL_REQUIRED",
+        "error": (
+            f"{plugin_id} is a bundled Navide plugin, so {verb} needs the user's approval. "
+            "A request was filed for their decision in Navide; poll marketplace_request_status."
+        ),
+        "approval_id": record["approval_id"],
+        "status": record["status"],
+        "expires_at": record["expires_at"],
+    }
+
+
 @server.tool()
-async def plugins_disable(ctx: Context, namespace: str, name: str, clear_secrets: bool = False) -> dict[str, Any]:
+async def plugins_disable(
+    ctx: Context, namespace: str, name: str, clear_secrets: bool = False, user_instruction: str = "",
+) -> dict[str, Any]:
     """Disable an installed Navide plugin from the Navide Marketplace.
 
     Takes effect at once: the plugin stops and its views, backend and agent
     tools go away; its files, grants and data stay. The user is told which
-    agent did it, with a one-click undo, and the change is recorded. The
-    bundled Navide plugins (Plans, Git, Mini-IDE) cannot be disabled here.
+    agent did it, with a one-click undo, and the change is recorded.
+
+    The bundled Navide plugins (navide.plans, navide.git, navide.mini-ide,
+    navide.browser) are turned off only with the user's approval: a request
+    is filed for their decision in Navide, {ok: false, error_code:
+    "APPROVAL_REQUIRED", error, approval_id, status: "pending", expires_at};
+    follow it with marketplace_request_status. `user_instruction`: the
+    receipt of the user's own instruction to turn it off (see
+    change_request_status); a valid one counts as the user's approval: {ok,
+    status: "executed", results, approval_id, note}, and a Navide main
+    window turns it off. The user may also approve it on a card in their
+    chat. A bundled plugin keeps its secrets: clear_secrets is refused for
+    one (BAD_REQUEST). One already off answers {ok: true, pluginId,
+    disabled: true, changed: false} and files nothing.
 
     The plugin's own encrypted secrets (`secrets`: its API keys and tokens)
     stay, so enabling it again finds them. `clear_secrets=true` asks to delete
@@ -13224,7 +13308,8 @@ async def plugins_disable(ctx: Context, namespace: str, name: str, clear_secrets
     disabled: the switch is then left alone and the user is not notified of
     it.
     """
-    return await _plugin_agent_action(ctx, "disable", namespace, name, clear_secrets=clear_secrets is True)
+    return await _plugin_agent_action(ctx, "disable", namespace, name, clear_secrets=clear_secrets is True,
+                                      user_instruction=user_instruction)
 
 
 @server.tool()
@@ -13237,7 +13322,10 @@ async def plugins_enable(ctx: Context, namespace: str, name: str, user_instructi
     user's decision in Navide instead, and the answer is {ok: false,
     error_code: "APPROVAL_REQUIRED", error, approval_id, status: "pending",
     expires_at}; follow it with marketplace_request_status. The change is
-    recorded. The bundled Navide plugins cannot be enabled here.
+    recorded. A bundled Navide plugin (navide.plans, navide.git,
+    navide.mini-ide, navide.browser) is only ever turned off by the user, so
+    turning one on files a request the same way; one already on answers
+    {ok: true, pluginId, disabled: false, changed: false}.
 
     Returns {ok, pluginId, pluginVersion, disabled: false, changed} or {ok:
     false, error, error_code}; `changed` is false when it was already enabled.
@@ -13245,7 +13333,8 @@ async def plugins_enable(ctx: Context, namespace: str, name: str, user_instructi
     `user_instruction`: the receipt of the user's own instruction to enable
     it (see change_request_status). For a plugin the user disabled, a valid
     one counts as the user's approval: {ok, status: "executed", results,
-    approval_id, note}, and a Navide main window enables it.
+    approval_id, note}, and a Navide main window enables it. The user may
+    also approve it on a card in their chat.
     """
     return await _plugin_agent_action(ctx, "enable", namespace, name, user_instruction=user_instruction)
 

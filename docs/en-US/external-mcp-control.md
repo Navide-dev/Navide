@@ -671,9 +671,13 @@ These tools ask for a change to a Navide plugin, or disable and enable one.
 Like the read-only ones they work for every caller. None of them takes a
 consent argument: installing, updating, rolling back and removing happen only
 after the user approves the request in a Navide window, and a consent flag
-sent along is ignored. The bundled Navide plugins (Plans, Git, Mini-IDE, the
-`navide.*` namespace) are refused (`BUILTIN_PLUGIN`); the user manages them in
-Extensions.
+sent along is ignored. The bundled Navide plugins (Plans, Git, Mini-IDE,
+Browser, the `navide.*` namespace) cannot be installed or removed
+(`BUILTIN_PLUGIN`). `plugins_disable` and `plugins_enable` turn one off or on
+only with the user's approval: they file a request (`APPROVAL_REQUIRED`) that
+the user approves in a Navide window or on a card in their chat, or a valid
+`user_instruction` receipt approves it; a Navide main window then flips the
+user's own switch on the Navide Plugins page.
 
 | Tool | Parameters | What it does |
 |---|---|---|

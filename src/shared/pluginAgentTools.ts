@@ -844,10 +844,12 @@ export type ApprovalKind = 'skill' | 'plugin-install' | 'plugin-update' | 'plugi
   | 'plugin-install-file'
   /** plugins_disable with clear_secrets: delete the package's own secrets, only on the user's approval. */
   | 'plugin-clear-secrets'
+  /** plugins_disable of a bundled Navide plugin: turned off only on the user's approval. */
+  | 'plugin-disable'
   | FormApprovalKind
 export const APPROVAL_KINDS: readonly ApprovalKind[] = [
   'skill', 'plugin-install', 'plugin-update', 'plugin-rollback', 'plugin-remove', 'plugin-enable',
-  'plugin-install-file', 'plugin-clear-secrets',
+  'plugin-install-file', 'plugin-clear-secrets', 'plugin-disable',
   'developer-application', 'plugin-publish', 'plugin-yank', 'testplace-invite',
 ]
 /** Requests that are a draft for a main-window form (P4 *_fill), not an approval

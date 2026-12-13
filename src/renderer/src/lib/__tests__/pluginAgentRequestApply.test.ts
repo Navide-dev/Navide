@@ -30,6 +30,7 @@ function deps(installed: InstalledPackage[]): PluginRequestApplyDeps & {
     rollback: vi.fn(async () => undefined),
     remove: vi.fn(async () => undefined),
     enable: vi.fn(async () => undefined),
+    disable: vi.fn(async () => undefined),
     clearSecrets: vi.fn(async () => undefined),
     listInstalled: vi.fn(async () => installed),
     finish: vi.fn(async () => undefined),
@@ -151,6 +152,31 @@ describe('a plugin-enable request (B2-c option B)', () => {
     expect(recoveryResult(record('plugin-enable', '0.2.0'), [{ id: 'nerdtechnic.devmap', disabled: false }])).toEqual({ status: 'completed', error: null })
     expect(recoveryResult(record('plugin-enable', '0.2.0'), [{ id: 'nerdtechnic.devmap', disabled: true }])).toEqual({ status: 'failed', error: 'interrupted' })
     expect(recoveryResult(record('plugin-enable', '0.2.0'), [])).toEqual({ status: 'failed', error: 'interrupted' })
+  })
+})
+
+describe('a plugin-disable request (a bundled Navide plugin)', () => {
+  const builtin = (status = 'applying'): PluginRequestRecord => ({
+    approval_id: 'a-plugin-disable',
+    kind: 'plugin-disable',
+    status,
+    target: { id: 'navide.git', namespace: 'navide', name: 'git', version: null, fromVersion: null },
+  })
+
+  it('turns it off with the Disabled switch and checks it really is off', async () => {
+    const off = deps([{ id: 'navide.git', disabled: true }])
+    await expect(applyApprovedRequest(builtin(), off)).resolves.toEqual({ status: 'completed', error: null })
+    expect(off.disable).toHaveBeenCalledWith('navide.git')
+    expect(off.enable).not.toHaveBeenCalled()
+    expect(off.finish).toHaveBeenCalledWith('a-plugin-disable', { status: 'completed', error: null })
+    const still = deps([{ id: 'navide.git', disabled: false }])
+    await expect(applyApprovedRequest(builtin(), still)).resolves.toEqual({ status: 'failed', error: 'not-applied' })
+  })
+
+  it('is appliable and recovers as completed only when the plugin is off', () => {
+    expect(isAppliableKind('plugin-disable')).toBe(true)
+    expect(recoveryResult(builtin(), [{ id: 'navide.git', disabled: true }])).toEqual({ status: 'completed', error: null })
+    expect(recoveryResult(builtin(), [{ id: 'navide.git', disabled: false }])).toEqual({ status: 'failed', error: 'interrupted' })
   })
 })
 

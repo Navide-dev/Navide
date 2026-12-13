@@ -444,12 +444,154 @@ async def test_the_pane_name_on_the_disable_path_is_neutralized(host, broadcasts
 
 
 @pytest.mark.parametrize("tool", ["plugins_disable", "plugins_enable"])
-async def test_the_bundled_navide_plugins_are_refused_without_asking_the_host(host, broadcasts, audit, caller, tool) -> None:
-    for name in ("plans", "git", "mini-ide"):
-        out = await getattr(mcp, tool)(None, "navide", name)
-        assert out["ok"] is False and out["error_code"] == "BUILTIN_PLUGIN"
-    assert host.events == []
+async def test_a_navide_id_that_is_no_bundled_plugin_is_refused_without_asking_the_host(
+    host, broadcasts, audit, caller, tool,
+) -> None:
+    out = await getattr(mcp, tool)(None, "navide", "notes")
+    assert out["ok"] is False and out["error_code"] == "BUILTIN_PLUGIN"
+    assert host.events == [] and skills_approvals.registry.plugin_requests() == []
     assert {(r["outcome"], r["error_code"]) for r in _actions(audit)} == {("denied", "BUILTIN_PLUGIN")}
+
+
+# ── the bundled Navide plugins: off and on only through the change gate ─────
+
+BUILTIN_DISABLE_NOTE = "這是 Navide 內建外掛。停用後可以在「設定 → Navide 外掛」重新啟用。"
+BUILTIN_ENABLE_NOTE = "這是 Navide 內建外掛。"
+
+
+@pytest.mark.parametrize("name", ["plans", "git", "mini-ide", "browser"])
+async def test_turning_a_bundled_plugin_off_files_a_request_and_never_asks_the_host(
+    host, broadcasts, audit, caller, name,
+) -> None:
+    out = await mcp.plugins_disable(None, "navide", name)
+    assert out["ok"] is False and out["error_code"] == "APPROVAL_REQUIRED" and out["status"] == "pending", out
+    assert set(out) == {"ok", "error_code", "error", "approval_id", "status", "expires_at"}
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-disable" and record["owner"] == f"plugin-disable:navide.{name}@"
+    assert record["target"]["id"] == f"navide.{name}" and record["target"]["version"] is None
+    assert [e for e in host.events if e["type"] == contract.PLUGIN_AGENT_ACTION_REQUEST_EVENT] == []
+    assert [(e["type"], e.get("to")) for e in broadcasts] == [(contract.PLUGIN_APPROVAL_REQUEST_EVENT, "main-windows")]
+    assert [(r["action"], r["outcome"]) for r in _actions(audit)] == [("request-disable", "allowed")]
+    again = await mcp.plugins_disable(None, "navide", name)
+    assert again["approval_id"] == out["approval_id"]
+
+
+async def test_turning_a_bundled_plugin_on_files_a_plugin_enable_request(
+    host, broadcasts, audit, caller, monkeypatch,
+) -> None:
+    monkeypatch.setattr(app, "host_disabled_plugins", lambda: frozenset({"navide.plans"}))
+    out = await mcp.plugins_enable(None, "navide", "plans")
+    assert out["ok"] is False and out["error_code"] == "APPROVAL_REQUIRED", out
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-enable" and record["target"]["version"] is None
+    assert record["disabled"] == {"by": "user", "at": None, "agent": None}
+    assert [e for e in host.events if e["type"] == contract.PLUGIN_AGENT_ACTION_REQUEST_EVENT] == []
+    assert [(r["action"], r["outcome"]) for r in _actions(audit)] == [("request-enable", "allowed")]
+
+
+@pytest.mark.parametrize(("tool", "disabled"), [("plugins_disable", {"navide.git"}), ("plugins_enable", set())])
+async def test_a_bundled_plugin_already_in_that_state_files_nothing(
+    host, broadcasts, audit, caller, monkeypatch, tool, disabled,
+) -> None:
+    monkeypatch.setattr(app, "host_disabled_plugins", lambda: frozenset(disabled))
+    out = await getattr(mcp, tool)(None, "navide", "git")
+    assert out == {"ok": True, "pluginId": "navide.git", "disabled": tool == "plugins_disable", "changed": False}
+    assert skills_approvals.registry.plugin_requests() == [] and broadcasts == []
+    assert [r["outcome"] for r in _actions(audit)] == ["no-op"]
+
+
+async def test_a_bundled_plugin_keeps_its_secrets(host, broadcasts, audit, caller) -> None:
+    out = await mcp.plugins_disable(None, "navide", "git", clear_secrets=True)
+    assert out == {"ok": False, "error_code": "BAD_REQUEST", "error": "the bundled Navide plugins keep their secrets"}
+    assert skills_approvals.registry.plugin_requests() == []
+
+
+async def test_a_bundled_plugin_turned_off_from_telegram_is_confirmed_on_a_card_that_says_it_is_built_in(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.plugins_disable(None, "navide", "git", user_instruction=rid)
+    assert out["status"] == "pending", out
+    await change_gate.cards_sent()
+    [(ref, card)] = gate_hooks["chat"]
+    assert ref["chat_id"] == "42" and card["kind"] == "plugin.disable"
+    lines = change_gate_text.card_text(card, "zh-TW").split("\n")
+    assert lines[0] == "dev 想停用外掛，要執行嗎？" and "\u2022 Git" in lines
+    assert BUILTIN_DISABLE_NOTE in [line.strip() for line in lines]
+    assert ("This is a plugin built into Navide. It can be turned on again in Settings \u2192 Navide Plugins."
+            in change_gate_text.card_text(card, "en"))
+    await change_gate.cards_sent()
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-disable" and record["status"] == "applying" and record["auto"] is True
+    # Done: the summary says so, without the note that only held before.
+    await _window_finished(out["approval_id"], "completed")
+    await change_gate.flush_all_summaries()
+    [(_, text, _)] = gate_hooks["summary"]
+    assert text.startswith("Turned plugin off") and "built into Navide" not in text
+
+
+async def test_a_bundled_plugin_turned_off_on_the_users_own_instruction_is_carried_out(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    out = await mcp.plugins_disable(None, "navide", "git", user_instruction=receipt("p-41", "local"))
+    assert out["ok"] is True and out["status"] == "executed" and out["approval_id"], out
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-disable" and record["status"] == "applying" and record["auto"] is True
+    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+    [row] = change_gate.audit().recent()
+    assert (row["kind"], row["status"]) == ("plugin.disable", "executed")
+
+
+async def test_a_bundled_plugin_turned_on_from_telegram_says_it_is_built_in(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    monkeypatch.setattr(app, "host_disabled_plugins", lambda: frozenset({"navide.plans"}))
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.plugins_enable(None, "navide", "plans", user_instruction=rid)
+    assert out["status"] == "pending", out
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    assert card["kind"] == "plugin.enable"
+    lines = [line.strip() for line in change_gate_text.card_text(card, "zh-TW").split("\n")]
+    assert BUILTIN_ENABLE_NOTE in lines and BUILTIN_DISABLE_NOTE not in lines
+    await change_gate.cards_sent()
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-enable" and record["status"] == "applying" and record["auto"] is True
+
+
+async def test_a_bundled_plugin_turned_on_on_the_users_own_instruction_is_carried_out(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    monkeypatch.setattr(app, "host_disabled_plugins", lambda: frozenset({"navide.plans"}))
+    out = await mcp.plugins_enable(None, "navide", "plans", user_instruction=receipt("p-41", "local"))
+    assert out["ok"] is True and out["status"] == "executed", out
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-enable" and record["status"] == "applying" and record["auto"] is True
+    [row] = change_gate.audit().recent()
+    assert (row["kind"], row["status"]) == ("plugin.enable", "executed")
+
+
+async def test_a_bundled_plugin_cannot_be_removed_but_can_be_turned_off(host, broadcasts, audit, caller) -> None:
+    out = await mcp.plugins_request_remove(None, "navide", "git")
+    assert out["ok"] is False and out["error_code"] == "BUILTIN_PLUGIN"
+    assert out["error"] == ("the bundled Navide plugins can only be turned off, not removed; "
+                            "ask with plugins_disable to turn one off")
 
 
 async def test_host_refusals_and_failures(host, broadcasts, audit, caller) -> None:

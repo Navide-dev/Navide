@@ -9599,6 +9599,7 @@
       "rollback": "Откатить плагин Navide {plugin} с {from} до {version}?",
       "remove": "Удалить плагин Navide {plugin}?",
       "enable": "Снова включить плагин Navide {plugin}?",
+      "disable": "Выключить плагин Navide {plugin}?",
       "clear-secrets": "Удалить секреты, сохранённые плагином Navide {plugin}?"
     },
     "desc": "Это изменение запросил агент. Пока вы не утвердите его здесь, ничего не изменится; агент не может утвердить его за вас.",
@@ -9634,6 +9635,7 @@
         "rollback": "Плагин Navide «{plugin}» возвращён к предыдущей версии",
         "remove": "Плагин Navide «{plugin}» удалён",
         "enable": "Плагин Navide «{plugin}» включён",
+        "disable": "Плагин Navide «{plugin}» выключен",
         "install-file": "Плагин Navide «{plugin}» установлен из локального файла",
         "clear-secrets": "Ключи, сохранённые плагином Navide «{plugin}», удалены"
       },
@@ -9643,6 +9645,7 @@
         "rollback": "Не удалось вернуть плагин Navide «{plugin}» к предыдущей версии: {reason}",
         "remove": "Не удалось удалить плагин Navide «{plugin}»: {reason}",
         "enable": "Не удалось включить плагин Navide «{plugin}»: {reason}",
+        "disable": "Не удалось выключить плагин Navide «{plugin}»: {reason}",
         "install-file": "Не удалось установить плагин Navide «{plugin}» из локального файла: {reason}",
         "clear-secrets": "Не удалось удалить ключи, сохранённые плагином Navide «{plugin}»: {reason}"
       },

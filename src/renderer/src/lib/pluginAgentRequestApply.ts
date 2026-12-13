@@ -14,12 +14,14 @@ export type PluginRequestKind =
   | 'plugin-install-file'
   /** plugins_disable with clear_secrets: delete the package's own secrets. */
   | 'plugin-clear-secrets'
+  /** plugins_disable of a bundled Navide plugin, approved by the user. */
+  | 'plugin-disable'
 
 /** The kinds applyApprovedRequest carries out. A card must not approve any
  *  other kind: approving moves it to `applying`, and nothing here would apply it. */
 const APPLIABLE_KINDS: ReadonlySet<string> = new Set<PluginRequestKind>([
   'plugin-install', 'plugin-update', 'plugin-rollback', 'plugin-remove', 'plugin-enable', 'plugin-install-file',
-  'plugin-clear-secrets',
+  'plugin-clear-secrets', 'plugin-disable',
 ])
 
 export function isAppliableKind(kind: string): kind is PluginRequestKind {
@@ -93,6 +95,8 @@ export interface PluginRequestApplyDeps {
   removeAnswered?(pluginId: string, deleteData: boolean): Promise<void>
   /** The Extensions Enable switch (the user's own action: plugins.setDisabled(id, false)). */
   enable(pluginId: string): Promise<void>
+  /** The Extensions Disable switch (the user's own action: plugins.setDisabled(id, true)). */
+  disable(pluginId: string): Promise<void>
   /** Delete the package's own secrets (plugins:clearSecrets); the Host tells the user. */
   clearSecrets(pluginId: string): Promise<void>
   listInstalled(): Promise<InstalledPackage[]>
@@ -108,6 +112,7 @@ export function requestApplied(record: PluginRequestRecord, installed: readonly 
   const current = installed.find((pkg) => pkg.id === record.target.id)
   if (record.kind === 'plugin-remove') return current === undefined
   if (record.kind === 'plugin-enable') return current !== undefined && current.disabled === false
+  if (record.kind === 'plugin-disable') return current !== undefined && current.disabled === true
   return current !== undefined && current.packageVersion === record.target.version
 }
 
@@ -166,6 +171,7 @@ export async function applyApprovedRequest(record: PluginRequestRecord, deps: Pl
       else await deps.remove(id)
     }
     else if (record.kind === 'plugin-enable') await deps.enable(id)
+    else if (record.kind === 'plugin-disable') await deps.disable(id)
     else if (record.kind === 'plugin-clear-secrets') await deps.clearSecrets(id)
     else if (record.kind === 'plugin-rollback') {
       const rollbackApproved = record.auto ? deps.rollbackApproved : undefined

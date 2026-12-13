@@ -548,7 +548,7 @@ App 自己的固定錯誤文字（所有 `BAD_REQUEST`，以及 `HOST_UNAVAILABL
 
 ### Navide 市集的請求、停用與啟用
 
-這幾個工具用來請求變更 Navide 外掛，或停用、啟用外掛。和唯讀工具一樣，所有呼叫端都能用。沒有任何工具有同意參數：安裝、更新、回退和移除，都要使用者在 Navide 視窗核准請求後才會執行，一起送來的同意旗標會被忽略。內建的 Navide 外掛（Plans、Git、Mini-IDE，也就是 `navide.*` 命名空間）一律拒絕（`BUILTIN_PLUGIN`），由使用者在擴充頁管理。
+這幾個工具用來請求變更 Navide 外掛，或停用、啟用外掛。和唯讀工具一樣，所有呼叫端都能用。沒有任何工具有同意參數：安裝、更新、回退和移除，都要使用者在 Navide 視窗核准請求後才會執行，一起送來的同意旗標會被忽略。內建的 Navide 外掛（Plans、Git、Mini-IDE、Browser，也就是 `navide.*` 命名空間）不能安裝或移除（`BUILTIN_PLUGIN`）。`plugins_disable` 和 `plugins_enable` 只有在使用者同意時才能停用或啟用它們：會送出請求（`APPROVAL_REQUIRED`），由使用者在 Navide 視窗或聊天室的確認卡核准，或用有效的 `user_instruction` 收據核准；之後由 Navide 主視窗切換「Navide 外掛」頁上使用者自己的開關。
 
 | 工具 | 參數 | 作用 |
 |---|---|---|

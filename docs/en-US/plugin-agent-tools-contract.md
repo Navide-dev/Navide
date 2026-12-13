@@ -2005,6 +2005,17 @@ The tools and messages:
   rejection deletes nothing. Recovery counts one a restart left `applying` as
   `failed` (`interrupted`): the package list cannot show a deletion.
 
+- `plugin-disable`: filed by `plugins_disable` for a bundled Navide plugin
+  (`navide.plans`, `navide.git`, `navide.mini-ide`, `navide.browser`), which
+  only the user turns off; `plugins_enable` of one files a `plugin-enable`
+  with `disabled.by` "user". Both go through the change gate (gate kinds
+  `plugin.disable`, `plugin.enable`): a chat card says it is a plugin built
+  into Navide. `owner` `<kind>:<id>@`, `target.version` and `fromVersion`
+  null, `card` null, `reason` empty. On approval the window flips the user's
+  own Disabled switch (`plugins:setDisabled`, which routes a bundled id to the
+  built-in switch). Recovery counts it `completed` when the plugin is listed
+  and disabled (enabled for `plugin-enable`).
+
 - `marketplace_request_install` / `_update` / `_rollback` `(namespace, name,
   version, reason)` and `plugins_request_remove` `(namespace, name, reason)`
   file a request. The backend checks the grammar (package id, SemVer), refuses

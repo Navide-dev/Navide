@@ -9599,6 +9599,7 @@
       "rollback": "Navide プラグイン {plugin} を {from} から {version} に戻しますか？",
       "remove": "Navide プラグイン {plugin} を削除しますか？",
       "enable": "Navide プラグイン {plugin} を再び有効にしますか？",
+      "disable": "Navide プラグイン {plugin} を無効にしますか？",
       "clear-secrets": "Navide プラグイン {plugin} が保存したシークレットを削除しますか？"
     },
     "desc": "agent がこの変更を求めています。ここで承認するまで何も変わりません。agent が代わりに承認することはできません。",
@@ -9634,6 +9635,7 @@
         "rollback": "Navide プラグイン「{plugin}」を以前のバージョンに戻しました",
         "remove": "Navide プラグイン「{plugin}」を削除しました",
         "enable": "Navide プラグイン「{plugin}」を有効にしました",
+        "disable": "Navide プラグイン「{plugin}」を無効にしました",
         "install-file": "Navide プラグイン「{plugin}」をローカルファイルからインストールしました",
         "clear-secrets": "Navide プラグイン「{plugin}」が保存したキーを削除しました"
       },
@@ -9643,6 +9645,7 @@
         "rollback": "Navide プラグイン「{plugin}」を以前のバージョンに戻せませんでした：{reason}",
         "remove": "Navide プラグイン「{plugin}」を削除できませんでした：{reason}",
         "enable": "Navide プラグイン「{plugin}」を有効にできませんでした：{reason}",
+        "disable": "Navide プラグイン「{plugin}」を無効にできませんでした：{reason}",
         "install-file": "Navide プラグイン「{plugin}」をローカルファイルからインストールできませんでした：{reason}",
         "clear-secrets": "Navide プラグイン「{plugin}」が保存したキーを削除できませんでした：{reason}"
       },

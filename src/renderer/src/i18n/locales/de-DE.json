@@ -9599,6 +9599,7 @@
       "rollback": "Navide-Plug-in {plugin} von {from} auf {version} zurücksetzen?",
       "remove": "Navide-Plug-in {plugin} entfernen?",
       "enable": "Navide-Plug-in {plugin} wieder aktivieren?",
+      "disable": "Navide-Plug-in {plugin} ausschalten?",
       "clear-secrets": "Die Geheimnisse löschen, die das Navide-Plug-in {plugin} gespeichert hat?"
     },
     "desc": "Ein Agent hat um diese Änderung gebeten. Nichts ändert sich, bis Sie sie hier genehmigen; der Agent kann sie nicht für Sie genehmigen.",
@@ -9634,6 +9635,7 @@
         "rollback": "Navide-Plug-in „{plugin}“ auf die vorige Version zurückgesetzt",
         "remove": "Navide-Plug-in „{plugin}“ entfernt",
         "enable": "Navide-Plug-in „{plugin}“ eingeschaltet",
+        "disable": "Navide-Plug-in „{plugin}“ ausgeschaltet",
         "install-file": "Navide-Plug-in „{plugin}“ aus einer lokalen Datei installiert",
         "clear-secrets": "Die Schlüssel des Navide-Plug-ins „{plugin}“ gelöscht"
       },
@@ -9643,6 +9645,7 @@
         "rollback": "Navide-Plug-in „{plugin}“ konnte nicht zurückgesetzt werden: {reason}",
         "remove": "Navide-Plug-in „{plugin}“ konnte nicht entfernt werden: {reason}",
         "enable": "Navide-Plug-in „{plugin}“ konnte nicht eingeschaltet werden: {reason}",
+        "disable": "Navide-Plug-in „{plugin}“ konnte nicht ausgeschaltet werden: {reason}",
         "install-file": "Navide-Plug-in „{plugin}“ konnte nicht aus einer lokalen Datei installiert werden: {reason}",
         "clear-secrets": "Die Schlüssel des Navide-Plug-ins „{plugin}“ konnten nicht gelöscht werden: {reason}"
       },

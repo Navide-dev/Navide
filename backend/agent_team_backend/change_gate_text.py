@@ -30,6 +30,7 @@ _AREA_VERBS = {
     "plugin.remove": {"zh-TW": "已移除外掛，保留資料", "en": "Removed plugin, keeping its data"},
     "plugin.purge": {"zh-TW": "已移除外掛，並刪除資料", "en": "Removed plugin and deleted its data"},
     "plugin.enable": {"zh-TW": "已啟用外掛", "en": "Turned plugin on"},
+    "plugin.disable": {"zh-TW": "已停用外掛", "en": "Turned plugin off"},
     "plugin.install_file": {"zh-TW": "已從本機檔案安裝外掛", "en": "Installed plugin from a local file"},
     "plugin.workspace_write": {"zh-TW": "已允許外掛修改工作區的檔案", "en": "Allowed plugin to change files in a workspace"},
     "device.approve_access": {"zh-TW": "已允許其他裝置操作分格", "en": "Allowed another device to operate a pane"},
@@ -207,6 +208,7 @@ _AREA_FAILED = {
     "plugin.remove": {"zh-TW": "沒能移除外掛", "en": "Could not remove plugin"},
     "plugin.purge": {"zh-TW": "沒能移除外掛", "en": "Could not remove plugin"},
     "plugin.enable": {"zh-TW": "沒能啟用外掛", "en": "Could not turn plugin on"},
+    "plugin.disable": {"zh-TW": "沒能停用外掛", "en": "Could not turn plugin off"},
     "plugin.install_file": {"zh-TW": "沒能從本機檔案安裝外掛", "en": "Could not install plugin from a local file"},
 }
 #: Why, in the words the window's own notice uses (plugin-request.auto.reason).
@@ -858,6 +860,7 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "plugin.purge": {"zh-TW": ("移除", "個", "外掛", "，並刪除資料", ""),
                      "en": ("remove", "a", "plugin", "plugins", " and delete the data", "")},
     "plugin.enable": {"zh-TW": ("啟用", "個", "外掛", "", ""), "en": ("turn on", "a", "plugin", "plugins", "", "")},
+    "plugin.disable": {"zh-TW": ("停用", "個", "外掛", "", ""), "en": ("turn off", "a", "plugin", "plugins", "", "")},
     "plugin.install_file": {"zh-TW": ("從本機檔案安裝", "個", "外掛", "", ""),
                             "en": ("install", "a", "plugin", "plugins", " from a local file", "")},
     "setting.set": {"zh-TW": ("修改", "項", "設定", "", ""), "en": ("change", "a", "setting", "settings", "", "")},
@@ -1191,6 +1194,12 @@ def item_text(item: dict[str, Any], lang: str = "") -> str:
 
 #: The namespace a publisher member would publish under.
 _NAMESPACE_LINE = {"zh-TW": "命名空間：{ns}", "en": "Namespace: {ns}"}
+#: Under a bundled Navide plugin turned off or on: what it is, and how it comes back.
+_BUILTIN_PLUGIN_NOTES = {
+    "plugin.disable": {"zh-TW": "這是 Navide 內建外掛。停用後可以在「設定 → Navide 外掛」重新啟用。",
+                       "en": "This is a plugin built into Navide. It can be turned on again in Settings → Navide Plugins."},
+    "plugin.enable": {"zh-TW": "這是 Navide 內建外掛。", "en": "This is a plugin built into Navide."},
+}
 
 #: A pairing card that also binds the person's chat: which pane, and who asked.
 _BIND_ON_APPROVE = {"zh-TW": "允許後也會把對方的聊天室綁到分格「{pane}」（{asker} 的請求）",
@@ -1208,6 +1217,9 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
         return [_NAMESPACE_LINE[code].format(ns=clean(detail["namespace"]))]
     if detail.get("bind_pane"):
         return [_BIND_ON_APPROVE[code].format(pane=clean(detail["bind_pane"]), asker=clean(detail.get("asker") or ""))]
+    if detail.get("builtin") is True and kind in _BUILTIN_PLUGIN_NOTES:
+        # Card-only: a summary never shows an item's detail lines.
+        return [_BUILTIN_PLUGIN_NOTES[kind][code]]
     if "capabilities" in detail:
         return capability_lines(detail, code, kind)
     if set(detail) == {"text_lines"} and isinstance(detail["text_lines"], list):

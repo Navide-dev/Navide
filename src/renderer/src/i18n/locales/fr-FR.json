@@ -9599,6 +9599,7 @@
       "rollback": "Ramener le plugin Navide {plugin} de {from} à {version} ?",
       "remove": "Supprimer le plugin Navide {plugin} ?",
       "enable": "Réactiver le plugin Navide {plugin} ?",
+      "disable": "Désactiver le plugin Navide {plugin} ?",
       "clear-secrets": "Supprimer les secrets enregistrés par le plugin Navide {plugin} ?"
     },
     "desc": "Un agent a demandé cette modification. Rien ne change tant que vous ne l’approuvez pas ici ; l’agent ne peut pas l’approuver à votre place.",
@@ -9634,6 +9635,7 @@
         "rollback": "Plugin Navide « {plugin} » remis à la version précédente",
         "remove": "Plugin Navide « {plugin} » supprimé",
         "enable": "Plugin Navide « {plugin} » activé",
+        "disable": "Plugin Navide « {plugin} » désactivé",
         "install-file": "Plugin Navide « {plugin} » installé depuis un fichier local",
         "clear-secrets": "Clés enregistrées par le plugin Navide « {plugin} » supprimées"
       },
@@ -9643,6 +9645,7 @@
         "rollback": "Impossible de remettre le plugin Navide « {plugin} » à la version précédente : {reason}",
         "remove": "Impossible de supprimer le plugin Navide « {plugin} » : {reason}",
         "enable": "Impossible d’activer le plugin Navide « {plugin} » : {reason}",
+        "disable": "Impossible de désactiver le plugin Navide « {plugin} » : {reason}",
         "install-file": "Impossible d’installer le plugin Navide « {plugin} » depuis un fichier local : {reason}",
         "clear-secrets": "Impossible de supprimer les clés enregistrées par le plugin Navide « {plugin} » : {reason}"
       },

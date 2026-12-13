@@ -9599,6 +9599,7 @@
       "rollback": "Đưa plugin Navide {plugin} từ {from} về lại {version}?",
       "remove": "Gỡ plugin Navide {plugin}?",
       "enable": "Bật lại plugin Navide {plugin}?",
+      "disable": "Tắt plugin Navide {plugin}?",
       "clear-secrets": "Xóa các bí mật plugin Navide {plugin} đã lưu?"
     },
     "desc": "Một agent đã yêu cầu thay đổi này. Không có gì thay đổi cho đến khi bạn phê duyệt ở đây; agent không thể phê duyệt thay bạn.",
@@ -9634,6 +9635,7 @@
         "rollback": "Đã đưa plugin Navide “{plugin}” về phiên bản trước",
         "remove": "Đã gỡ plugin Navide “{plugin}”",
         "enable": "Đã bật plugin Navide “{plugin}”",
+        "disable": "Đã tắt plugin Navide “{plugin}”",
         "install-file": "Đã cài plugin Navide “{plugin}” từ tệp cục bộ",
         "clear-secrets": "Đã xóa các khóa plugin Navide “{plugin}” lưu"
       },
@@ -9643,6 +9645,7 @@
         "rollback": "Không đưa được plugin Navide “{plugin}” về phiên bản trước: {reason}",
         "remove": "Không gỡ được plugin Navide “{plugin}”: {reason}",
         "enable": "Không bật được plugin Navide “{plugin}”: {reason}",
+        "disable": "Không tắt được plugin Navide “{plugin}”: {reason}",
         "install-file": "Không cài được plugin Navide “{plugin}” từ tệp cục bộ: {reason}",
         "clear-secrets": "Không xóa được các khóa plugin Navide “{plugin}” lưu: {reason}"
       },

@@ -9599,6 +9599,7 @@
       "rollback": "要把 Navide 外掛 {plugin} 從 {from} 回退到 {version} 嗎？",
       "remove": "要移除 Navide 外掛 {plugin} 嗎？",
       "enable": "要重新啟用 Navide 外掛 {plugin} 嗎？",
+      "disable": "要停用 Navide 外掛 {plugin} 嗎？",
       "clear-secrets": "要刪除 Navide 外掛 {plugin} 保存的金鑰嗎？"
     },
     "desc": "有 agent 要求這項變更。你在這裡核准之前，什麼都不會改變；agent 無法代你核准。",
@@ -9634,6 +9635,7 @@
         "rollback": "已將 Navide 外掛「{plugin}」退回舊版",
         "remove": "已移除 Navide 外掛「{plugin}」",
         "enable": "已啟用 Navide 外掛「{plugin}」",
+        "disable": "已停用 Navide 外掛「{plugin}」",
         "install-file": "已從本機檔案安裝 Navide 外掛「{plugin}」",
         "clear-secrets": "已刪除 Navide 外掛「{plugin}」保存的金鑰"
       },
@@ -9643,6 +9645,7 @@
         "rollback": "沒能將 Navide 外掛「{plugin}」退回舊版：{reason}",
         "remove": "沒能移除 Navide 外掛「{plugin}」：{reason}",
         "enable": "沒能啟用 Navide 外掛「{plugin}」：{reason}",
+        "disable": "沒能停用 Navide 外掛「{plugin}」：{reason}",
         "install-file": "沒能從本機檔案安裝 Navide 外掛「{plugin}」：{reason}",
         "clear-secrets": "沒能刪除 Navide 外掛「{plugin}」保存的金鑰：{reason}"
       },

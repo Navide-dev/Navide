@@ -721,6 +721,8 @@ APPROVAL_KINDS = (
     "plugin-install-file",
     # plugins_disable with clear_secrets: delete the package's own secrets, only on the user's approval.
     "plugin-clear-secrets",
+    # plugins_disable of a bundled Navide plugin: turned off only on the user's approval.
+    "plugin-disable",
     "developer-application", "plugin-publish", "plugin-yank", "testplace-invite",
 )
 #: Kinds whose request is a draft for a main-window form (P4 *_fill), not an
@@ -801,6 +803,7 @@ class PluginApprovalRequest(TypedDict):
     approval_id: str
     kind: Literal[
         "plugin-install", "plugin-update", "plugin-rollback", "plugin-remove", "plugin-enable", "plugin-clear-secrets",
+        "plugin-disable",
     ]
     owner: str
     requester: PluginApprovalRequester
@@ -1044,6 +1047,8 @@ PLUGIN_AGENT_ACTIONS = (
     "request-install-file",
     # plugins_disable with clear_secrets: the deletion filed for the user's decision.
     "request-clear-secrets",
+    # plugins_disable of a bundled Navide plugin: filed for the user's decision.
+    "request-disable",
     # W3: an agent's draft for a main-window form, and O3's upload to a loopback Registry.
     "request-developer-application", "request-plugin-publish", "request-plugin-yank", "request-testplace-invite",
     "publish-loopback",

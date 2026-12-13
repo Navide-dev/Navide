@@ -9599,6 +9599,7 @@
       "rollback": "要把 Navide 插件 {plugin} 从 {from} 回退到 {version} 吗？",
       "remove": "要移除 Navide 插件 {plugin} 吗？",
       "enable": "要重新激活 Navide 插件 {plugin} 吗？",
+      "disable": "要停用 Navide 插件 {plugin} 吗？",
       "clear-secrets": "要删除 Navide 插件 {plugin} 保存的密钥吗？"
     },
     "desc": "有 agent 要求这项变更。你在这里核准之前，什么都不会改变；agent 无法代你核准。",
@@ -9634,6 +9635,7 @@
         "rollback": "已将 Navide 插件「{plugin}」退回旧版",
         "remove": "已移除 Navide 插件「{plugin}」",
         "enable": "已启用 Navide 插件「{plugin}」",
+        "disable": "已停用 Navide 插件「{plugin}」",
         "install-file": "已从本地文件安装 Navide 插件「{plugin}」",
         "clear-secrets": "已删除 Navide 插件「{plugin}」保存的密钥"
       },
@@ -9643,6 +9645,7 @@
         "rollback": "未能将 Navide 插件「{plugin}」退回旧版：{reason}",
         "remove": "未能移除 Navide 插件「{plugin}」：{reason}",
         "enable": "未能启用 Navide 插件「{plugin}」：{reason}",
+        "disable": "未能停用 Navide 插件「{plugin}」：{reason}",
         "install-file": "未能从本地文件安装 Navide 插件「{plugin}」：{reason}",
         "clear-secrets": "未能删除 Navide 插件「{plugin}」保存的密钥：{reason}"
       },

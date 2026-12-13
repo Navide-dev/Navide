@@ -9599,6 +9599,7 @@
       "rollback": "Roll the Navide plugin {plugin} back from {from} to {version}?",
       "remove": "Remove the Navide plugin {plugin}?",
       "enable": "Enable the Navide plugin {plugin} again?",
+      "disable": "Turn off the Navide plugin {plugin}?",
       "clear-secrets": "Delete the secrets the Navide plugin {plugin} saved?"
     },
     "desc": "An agent asked for this change. Nothing changes until you approve it here; the agent cannot approve it for you.",
@@ -9634,6 +9635,7 @@
         "rollback": "Rolled Navide plugin “{plugin}” back",
         "remove": "Removed Navide plugin “{plugin}”",
         "enable": "Turned on Navide plugin “{plugin}”",
+        "disable": "Turned off Navide plugin “{plugin}”",
         "install-file": "Installed Navide plugin “{plugin}” from a local file",
         "clear-secrets": "Deleted the keys Navide plugin “{plugin}” kept"
       },
@@ -9643,6 +9645,7 @@
         "rollback": "Couldn’t roll Navide plugin “{plugin}” back: {reason}",
         "remove": "Couldn’t remove Navide plugin “{plugin}”: {reason}",
         "enable": "Couldn’t turn on Navide plugin “{plugin}”: {reason}",
+        "disable": "Couldn’t turn off Navide plugin “{plugin}”: {reason}",
         "install-file": "Couldn’t install Navide plugin “{plugin}” from a local file: {reason}",
         "clear-secrets": "Couldn’t delete the keys Navide plugin “{plugin}” kept: {reason}"
       },

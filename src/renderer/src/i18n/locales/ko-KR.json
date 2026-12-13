@@ -9599,6 +9599,7 @@
       "rollback": "Navide 플러그인 {plugin}을(를) {from}에서 {version}(으)로 되돌릴까요?",
       "remove": "Navide 플러그인 {plugin}을(를) 제거할까요?",
       "enable": "Navide 플러그인 {plugin}을(를) 다시 사용할까요?",
+      "disable": "Navide 플러그인 {plugin}을(를) 끌까요?",
       "clear-secrets": "Navide 플러그인 {plugin}이(가) 저장한 시크릿을 삭제할까요?"
     },
     "desc": "agent가 이 변경을 요청했어요. 여기서 승인하기 전에는 아무것도 바뀌지 않으며, agent가 대신 승인할 수 없어요.",
@@ -9634,6 +9635,7 @@
         "rollback": "Navide 플러그인 “{plugin}”을(를) 이전 버전으로 되돌렸습니다",
         "remove": "Navide 플러그인 “{plugin}”을(를) 제거했습니다",
         "enable": "Navide 플러그인 “{plugin}”을(를) 켰습니다",
+        "disable": "Navide 플러그인 “{plugin}”을(를) 껐습니다",
         "install-file": "Navide 플러그인 “{plugin}”을(를) 로컬 파일에서 설치했습니다",
         "clear-secrets": "Navide 플러그인 “{plugin}”이(가) 저장한 키를 삭제했습니다"
       },
@@ -9643,6 +9645,7 @@
         "rollback": "Navide 플러그인 “{plugin}”을(를) 이전 버전으로 되돌리지 못했습니다: {reason}",
         "remove": "Navide 플러그인 “{plugin}”을(를) 제거하지 못했습니다: {reason}",
         "enable": "Navide 플러그인 “{plugin}”을(를) 켜지 못했습니다: {reason}",
+        "disable": "Navide 플러그인 “{plugin}”을(를) 끄지 못했습니다: {reason}",
         "install-file": "Navide 플러그인 “{plugin}”을(를) 로컬 파일에서 설치하지 못했습니다: {reason}",
         "clear-secrets": "Navide 플러그인 “{plugin}”이(가) 저장한 키를 삭제하지 못했습니다: {reason}"
       },

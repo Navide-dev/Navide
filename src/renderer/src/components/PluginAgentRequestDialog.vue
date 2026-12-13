@@ -285,6 +285,11 @@ function applyDeps(forRecord?: PluginAgentRequest): PluginRequestApplyDeps {
       await plugins().setDisabled(pluginId, false)
       await inventory.refresh()
     },
+    // Used for a plugin-disable request (a bundled plugin's Disabled switch).
+    async disable(pluginId: string): Promise<void> {
+      await plugins().setDisabled(pluginId, true)
+      await inventory.refresh()
+    },
     // A plugin-clear-secrets request: the user pressed "Delete secrets".
     async clearSecrets(pluginId: string): Promise<void> {
       const api = plugins()
