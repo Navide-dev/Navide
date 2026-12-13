@@ -23,7 +23,6 @@ export interface PluginAdminActionDeps {
   globalStopState(): Promise<PluginAdminActionResults['globalStopState']['stopped']>
   setNetworkStrict(pluginId: string, strict: boolean): Promise<{ before: boolean; networkStrict: boolean }>
   setPrerelease(pluginId: string, enabled: boolean): Promise<{ before: boolean; enabled: boolean }>
-  setAutoPause(enabled: boolean): Promise<{ before: boolean; enabled: boolean }>
   setNotifyAgents(pluginId: string, allowed: boolean): Promise<{ before: boolean; notifyAgents: boolean }>
   restart(pluginId: string): Promise<{ packageVersion?: string | null }>
   listPacks(): Promise<PluginAdminActionResults['packList']['packs']>
@@ -46,12 +45,11 @@ export interface PluginAdminActionRequest<K extends PluginAdminActionKind = Plug
 
 type Failure = { ok: false; error: string; error_code: Extract<PluginAgentActionErrorCode, 'BAD_REQUEST' | 'ACTION_FAILED'> }
 
-const GLOBAL_ACTIONS: ReadonlySet<PluginAdminActionKind> = new Set(['resumeAll', 'globalStopState', 'autoPause', 'packList', 'testplaceJoin'])
+const GLOBAL_ACTIONS: ReadonlySet<PluginAdminActionKind> = new Set(['resumeAll', 'globalStopState', 'packList', 'testplaceJoin'])
 const BOOLEAN_ARG: Partial<Record<PluginAdminActionKind, string>> = {
   resumeAll: 'includeUserStopped',
   networkStrict: 'strict',
   prerelease: 'enabled',
-  autoPause: 'enabled',
   notifyAgents: 'allowed',
 }
 const TESTPLACE_OPS = ['versions', 'codes', 'code-revoke']
@@ -172,8 +170,6 @@ async function run(request: PluginAdminActionRequest, deps: PluginAdminActionDep
       return deps.setNetworkStrict(pluginId, args.strict as boolean)
     case 'prerelease':
       return deps.setPrerelease(pluginId, args.enabled as boolean)
-    case 'autoPause':
-      return deps.setAutoPause(args.enabled as boolean)
     case 'notifyAgents':
       return deps.setNotifyAgents(pluginId, args.allowed as boolean)
     case 'restart':

@@ -872,8 +872,7 @@ Navide 裡操作。
 
 | 工具 | 參數 | 作用 |
 |---|---|---|
-| `plugins_enable_all` | `include_user_stopped`、`user_instruction` | 設定裡的「全部恢復」：把各開關恢復成停止前的狀態，並重新啟用這次停止的外掛。預設只恢復被 agent 或自動停掉的；`include_user_stopped: true` 連使用者自己停掉的也恢復，卡片會分開列出。回傳 `resumed` 與 `failed`（外掛 id） |
-| `plugins_set_auto_pause` | `enabled`、`user_instruction` | 開啟或關閉「Navide 外掛行為異常時自動暫停」（所有外掛）；`plugin.auto_pause_on` / `plugin.auto_pause_off` |
+| `plugins_enable_all` | `include_user_stopped`、`user_instruction` | 設定裡的「全部恢復」：把各開關恢復成停止前的狀態，並重新啟用這次停止的外掛。預設只恢復不是使用者自己停掉的；`include_user_stopped: true` 連使用者自己停掉的也恢復，卡片會分開列出。回傳 `resumed` 與 `failed`（外掛 id） |
 | `plugins_set_network_strict` | `plugin_id`、`strict`、`user_instruction` | 開啟或關閉外掛的「只允許已宣告的網路主機」。關閉（`plugin.network_off`）的卡片會寫出這個外掛可以連到任何網站 |
 | `plugins_set_prerelease` | `plugin_id`、`enabled`、`user_instruction` | 開啟或關閉外掛的「接收預覽版」；不會安裝任何東西 |
 | `plugins_set_notify_agents` | `plugin_id`、`allowed`、`user_instruction` | 開啟或關閉外掛的「通知 agent 分格」；只限宣告 `agentNotify` 的外掛。開啟（`plugin.notify_agents_on`）的卡片會寫出這個外掛可以把訊息送進 agent，關閉是 `plugin.notify_agents_off` |

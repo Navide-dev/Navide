@@ -98,7 +98,7 @@ CORE_TOOL_NAMES = (
     "plugins_list_installed",
     "plugins_pack_list", "plugins_pack_remove", "plugins_package",
     "plugins_request_remove",
-    "plugins_restart", "plugins_set_auto_pause", "plugins_set_network_strict", "plugins_set_notify_agents", "plugins_set_prerelease", "plugins_settings_set",
+    "plugins_restart", "plugins_set_network_strict", "plugins_set_notify_agents", "plugins_set_prerelease", "plugins_settings_set",
     "plugins_validate_package",
     "preview_clear", "preview_list",
     "preview_record", "preview_show", "prompt_list", "role_define", "scheduler_list", "scheduler_remove",
@@ -862,9 +862,9 @@ class PluginAgentActionRequest(TypedDict):
 #: 0.2.57: the window's plugin settings an agent's tool asks the Host to
 #: change once the change gate has decided (plugin_admin_tools). The Host
 #: calls the same function its own ipc handler does. ``plugin_id`` is "" for
-#: the global ones (resumeAll, globalStopState, autoPause, packList, testplaceJoin).
+#: the global ones (resumeAll, globalStopState, packList, testplaceJoin).
 PLUGIN_ADMIN_ACTION_KINDS = (
-    "resumeAll", "globalStopState", "networkStrict", "prerelease", "autoPause", "notifyAgents", "restart",
+    "resumeAll", "globalStopState", "networkStrict", "prerelease", "notifyAgents", "restart",
     "packList", "packRemove", "devReload", "devRemove", "testplaceJoin", "testplaceLeave", "testplaceManage",
 )
 

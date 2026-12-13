@@ -213,8 +213,6 @@ _VERBS = {
         "plugin.network_on": "已開啟「只允許已宣告的網路主機」",
         "plugin.network_off": "已關閉「只允許已宣告的網路主機」",
         "plugin.prerelease": "已修改「接收預覽版」",
-        "plugin.auto_pause_on": "已開啟「Navide 外掛行為異常時自動暫停」",
-        "plugin.auto_pause_off": "已關閉「Navide 外掛行為異常時自動暫停」",
         "plugin.notify_agents_on": "已開啟「通知 agent 分格」",
         "plugin.notify_agents_off": "已關閉「通知 agent 分格」",
         "plugin.restart": "已重新啟動 Navide 外掛",
@@ -291,8 +289,6 @@ _VERBS = {
         "plugin.network_on": "Turned on Only allow declared network hosts",
         "plugin.network_off": "Turned off Only allow declared network hosts",
         "plugin.prerelease": "Changed Get pre-releases",
-        "plugin.auto_pause_on": "Turned on Pause a Navide plugin on its own when it behaves unusually",
-        "plugin.auto_pause_off": "Turned off Pause a Navide plugin on its own when it behaves unusually",
         "plugin.notify_agents_on": "Turned on Notify agent panes",
         "plugin.notify_agents_off": "Turned off Notify agent panes",
         "plugin.restart": "Restarted Navide plugins",
@@ -857,10 +853,6 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                           "en": ("turn off Only allow declared network hosts for", "a", "Navide plugin", "Navide plugins", "", "")},
     "plugin.prerelease": {"zh-TW": ("修改", "個", "Navide 外掛", "的「接收預覽版」", ""),
                          "en": ("change Get pre-releases for", "a", "Navide plugin", "Navide plugins", "", "")},
-    "plugin.auto_pause_on": {"zh-TW": ("開啟", "", "「Navide 外掛行為異常時自動暫停」", "", ""),
-                            "en": ("turn on", "", "Pause a Navide plugin on its own when it behaves unusually", "", "", "")},
-    "plugin.auto_pause_off": {"zh-TW": ("關閉", "", "「Navide 外掛行為異常時自動暫停」", "", ""),
-                             "en": ("turn off", "", "Pause a Navide plugin on its own when it behaves unusually", "", "", "")},
     "plugin.notify_agents_on": {"zh-TW": ("為", "個", "Navide 外掛", "開啟「通知 agent 分格」", ""),
                                "en": ("turn on Notify agent panes for", "a", "Navide plugin", "Navide plugins", "", "")},
     "plugin.notify_agents_off": {"zh-TW": ("為", "個", "Navide 外掛", "關閉「通知 agent 分格」", ""),
@@ -1225,7 +1217,7 @@ _FIELDS = {
               "version": "版本：{v}", "plugin_source": "來源：{v}", "turn": "改成：{v}", "uninstall_members": "一併解除安裝：{v}",
               "keep_members": "保留：{v}", "code_id": "公開測試代碼：#{v}", "unattended_warning": "外部送來的訊息會直接讓 agent 開工，不會先問你。",
               "public_warning": "任何拿到網址的人都能填寫並觸發。", "network_warning": "這個外掛可以連到任何網站。",
-              "notify_warning": "這個外掛可以把訊息送進 agent。", "auto_pause_warning": "外掛失控時不會再自動暫停。", "resume": "會恢復：{v}",
+              "notify_warning": "這個外掛可以把訊息送進 agent。", "resume": "會恢復：{v}",
               "also_resume": "也會恢復你自己停掉的：{v}", "current_version": "目前版本：{v}", "update_settings": "{v}",
               "old_order": "原本：{v}", "beta_warning": "beta 版沒有經過完整驗證，可能比較不穩定。",
               "recent_note": "只會從最近的工作區清單移除，資料夾和裡面的檔案都不會動。", "resume_note": "把各開關恢復成停止前的狀態，並重新啟用這次停止的 Navide 外掛。",
@@ -1253,7 +1245,6 @@ _FIELDS = {
            "public_warning": "Anyone who has the URL can fill in the form and trigger it.",
            "network_warning": "This plugin can connect to any website.",
            "notify_warning": "This plugin can send messages into agents.",
-           "auto_pause_warning": "Plugins that misbehave are no longer paused automatically.",
            "resume": "Will resume: {v}", "also_resume": "Also resumes the ones you stopped yourself: {v}",
            "current_version": "Current version: {v}", "update_settings": "{v}", "old_order": "Before: {v}",
            "beta_warning": "Beta builds are not fully tested and may be less stable.",
@@ -1273,7 +1264,7 @@ _VALUES = {
         "source": {"webhook": "Webhook", "github": "GitHub", "form": "表單"},
         "type": {"prompts": "Prompt 技能", "mcp": "MCP 伺服器", "skills": "技能", "memory": "指示檔"},
         "action": {"create": "新增", "overwrite": "會覆蓋現有的", "skip": "無法匯入"},
-        "label": {"bundle": "設定包", "resume_all": "所有第三方 Navide 外掛", "auto_pause": "Navide 外掛行為異常時自動暫停",
+        "label": {"bundle": "設定包", "resume_all": "所有第三方 Navide 外掛",
                   "code": "邀請碼或公開測試碼（不顯示）", "app_update_settings": "Navide 的更新設定"},
         "update_setting": {"autoCheck": "自動檢查更新", "autoDownload": "自動下載更新", "autoInstallOnQuit": "結束 App 時安裝更新",
                            "notifyOnCheckFailure": "檢查更新持續失敗時提醒我", "retryDownload": "下載失敗時自動重試", "channel": "更新頻道",
@@ -1293,7 +1284,6 @@ _VALUES = {
         "type": {"prompts": "Prompts", "mcp": "MCP servers", "skills": "Skills", "memory": "Instruction files"},
         "action": {"create": "New", "overwrite": "Overwrites what is here", "skip": "Cannot be imported"},
         "label": {"bundle": "Settings bundle", "resume_all": "Every third-party Navide plugin",
-                  "auto_pause": "Pause a Navide plugin on its own when it behaves unusually",
                   "code": "Invite or public test code (not shown)", "app_update_settings": "Navide update settings"},
         "update_setting": {"autoCheck": "Automatically check for updates",
                            "autoDownload": "Automatically download updates",
@@ -1314,11 +1304,10 @@ _VALUES = {
 }
 #: Kinds whose item label is a fixed value, read through _VALUES[field].
 _LABEL_VALUES = {"failover.policy": "mode", "share.export": "label", "plugin.resume_all": "label",
-                 "plugin.auto_pause_on": "label", "plugin.auto_pause_off": "label", "testplace.join": "label",
-                 "app_update.settings": "label", "app_update.channel_beta": "label"}
+                 "testplace.join": "label", "app_update.settings": "label", "app_update.channel_beta": "label"}
 #: Kinds whose detail is read through _FIELDS (gated_admin_tools,
 #: gated_system_tools, plugin_admin_tools, window_admin_tools).
-_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.auto_pause_on", "plugin.auto_pause_off", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
+_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
 #: What a masked value reads as (mcp_settings.REDACTED_SECRET).
 REDACTED = "***"
 

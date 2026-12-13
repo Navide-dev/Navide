@@ -153,12 +153,12 @@ def test_the_tool_is_registered_last() -> None:
                                 "workspace_recent_pin", "workspace_recent_remove"]
     core_names = core_names[:-12]
     # after 0.2.57's plugin admin tools (plugin_admin_tools.py),
-    assert core_names[-13:] == ["plugins_enable_all", "plugins_set_auto_pause", "plugins_set_network_strict",
+    assert core_names[-12:] == ["plugins_enable_all", "plugins_set_network_strict",
                                 "plugins_set_prerelease", "plugins_set_notify_agents", "plugins_restart",
                                 "plugins_pack_list", "plugins_pack_remove", "plugins_dev_reload", "plugins_dev_remove",
                                 "marketplace_testplace_join", "marketplace_testplace_leave",
                                 "marketplace_testplace_manage"]
-    core_names = core_names[:-13]
+    core_names = core_names[:-12]
     # after 0.2.57's gated system tools (gated_system_tools.py),
     assert core_names[-14:] == ["scheduler_system_list", "scheduler_system_set_enabled", "scheduler_system_remove",
                                 "pipeline_webhook_list", "pipeline_webhook_create", "pipeline_webhook_set_enabled",

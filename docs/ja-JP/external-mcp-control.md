@@ -965,8 +965,7 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 
 | ツール | パラメータ | 内容 |
 |---|---|---|
-| `plugins_enable_all` | `include_user_stopped`、`user_instruction` | 設定の「すべて再開」：スイッチを停止前の状態に戻し、その停止で無効になったプラグインを有効にします。既定ではエージェントまたは自動で停止したものだけを再開し、`include_user_stopped: true` でユーザー自身が停止したものも再開します（カードでは分けて表示）。`resumed` と `failed`（プラグイン id）を返します |
-| `plugins_set_auto_pause` | `enabled`、`user_instruction` | 「Navide プラグインの動作が異常なときに自動で一時停止」をオンまたはオフにします（全プラグイン）。`plugin.auto_pause_on` / `plugin.auto_pause_off` |
+| `plugins_enable_all` | `include_user_stopped`、`user_instruction` | 設定の「すべて再開」：スイッチを停止前の状態に戻し、その停止で無効になったプラグインを有効にします。既定ではユーザー自身が停止したもの以外を再開し、`include_user_stopped: true` でユーザー自身が停止したものも再開します（カードでは分けて表示）。`resumed` と `failed`（プラグイン id）を返します |
 | `plugins_set_network_strict` | `plugin_id`、`strict`、`user_instruction` | プラグインの「宣言済みのネットワークホストのみ許可」をオンまたはオフにします。オフ（`plugin.network_off`）のカードには、このプラグインがどのウェブサイトにも接続できることを表示します |
 | `plugins_set_prerelease` | `plugin_id`、`enabled`、`user_instruction` | プラグインの「プレリリースを受け取る」をオンまたはオフにします。何もインストールされません |
 | `plugins_set_notify_agents` | `plugin_id`、`allowed`、`user_instruction` | プラグインの「エージェント Pane に通知」をオンまたはオフにします。`agentNotify` を宣言したプラグインのみ。オン（`plugin.notify_agents_on`）のカードには、このプラグインがエージェントにメッセージを送れることを表示します。オフは `plugin.notify_agents_off` です |

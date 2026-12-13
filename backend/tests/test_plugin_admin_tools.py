@@ -41,7 +41,7 @@ class FakeHost:
             {"id": DEV, "version": "0.0.1", "enabled": True, "source": "developer-unpacked"},
         ]
         self.state: dict[str, Any] = {
-            "stopped": [PLUGIN], "userStopped": [OTHER], "networkStrict": True, "prerelease": False, "autoPause": True,
+            "stopped": [PLUGIN], "userStopped": [OTHER], "networkStrict": True, "prerelease": False,
             "notifyAgents": False, "restarts": 0, "packs": [{"id": PACK, "version": "1.0.0", "displayName": "Pack!",
                                                              "members": ["acme.a", "acme.b"],
                                                              "installedByPack": ["acme.a"]}],
@@ -63,9 +63,8 @@ class FakeHost:
             if args["includeUserStopped"]:
                 resumed, s["userStopped"] = resumed + s["userStopped"], []
             result = {"resumed": resumed, "failed": []}
-        elif action in ("networkStrict", "prerelease", "notifyAgents", "autoPause"):
-            field = {"networkStrict": "strict", "prerelease": "enabled", "notifyAgents": "allowed",
-                     "autoPause": "enabled"}[action]
+        elif action in ("networkStrict", "prerelease", "notifyAgents"):
+            field = {"networkStrict": "strict", "prerelease": "enabled", "notifyAgents": "allowed"}[action]
             result = {"before": s[action], field: args[field]}
             s[action] = args[field]
         elif action == "restart":
@@ -139,14 +138,6 @@ def _cases(h: FakeHost) -> dict[str, Case]:
             "plugin.resume_all",
             lambda ui: tools.plugins_enable_all(include_user_stopped=True, ctx=None, user_instruction=ui),
             lambda: s["stopped"] == [] and s["userStopped"] == []),
-        "plugins_set_auto_pause_off": Case(
-            "plugin.auto_pause_off",
-            lambda ui: tools.plugins_set_auto_pause(enabled=False, ctx=None, user_instruction=ui),
-            lambda: s["autoPause"] is False),
-        "plugins_set_auto_pause_on": Case(
-            "plugin.auto_pause_on",
-            lambda ui: tools.plugins_set_auto_pause(enabled=True, ctx=None, user_instruction=ui),
-            lambda: any(r["action"] == "autoPause" for r in h.requests)),
         "plugins_set_network_strict": Case(
             "plugin.network_on",
             lambda ui: tools.plugins_set_network_strict(plugin_id=PLUGIN, strict=True, ctx=None, user_instruction=ui),
@@ -188,13 +179,13 @@ def _cases(h: FakeHost) -> dict[str, Case]:
     }
 
 
-CASE_NAMES = ["plugins_enable_all", "plugins_enable_all_user_stopped", "plugins_set_auto_pause_off",
-              "plugins_set_auto_pause_on", "plugins_set_network_strict", "plugins_set_prerelease",
+CASE_NAMES = ["plugins_enable_all", "plugins_enable_all_user_stopped", "plugins_set_network_strict",
+              "plugins_set_prerelease",
               "plugins_set_notify_agents_off", "plugins_restart", "plugins_pack_remove", "plugins_dev_reload",
               "plugins_dev_remove", "marketplace_testplace_join", "marketplace_testplace_leave",
               "marketplace_testplace_manage"]
-KINDS = ["plugin.resume_all", "plugin.auto_pause_on", "plugin.auto_pause_off", "plugin.network_on",
-         "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove",
+KINDS = ["plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on",
+         "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove",
          "testplace.join", "testplace.leave", "testplace.code_revoke"]
 
 
@@ -294,15 +285,6 @@ async def test_a_rejected_widening_switch_changes_nothing(host, gate, kind: str)
     _pending(out, gate, kind)
     assert (await change_gate.decide(out["request_id"], False))["status"] == "rejected"
     assert not changed(host) and host.requests == []
-
-
-async def test_turning_the_automatic_pause_off_says_what_is_lost(host, gate) -> None:
-    await tools.plugins_set_auto_pause(enabled=False, ctx=None)
-    request = gate["seen"]["announced"][-1]
-    assert "外掛失控時不會再自動暫停。" in change_gate_text.card_text(request, "zh-TW")
-    assert "Plugins that misbehave are no longer paused automatically." in change_gate_text.card_text(request, "en")
-    await tools.plugins_set_auto_pause(enabled=True, ctx=None)
-    assert "外掛失控時" not in change_gate_text.card_text(gate["seen"]["announced"][-1], "zh-TW")
 
 
 async def test_resume_all_leaves_the_users_own_stops_alone_by_default(host, gate) -> None:

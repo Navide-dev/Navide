@@ -134,7 +134,7 @@ GATED_SYSTEM_TOOLS = ["scheduler_system_list", "scheduler_system_set_enabled", "
                       "cli_failover_set_policy", "share_rekey", "share_export", "share_import_preview",
                       "share_import_apply"]
 #: Right after them: 0.2.57's plugin admin tools (mcp_server/plugin_admin_tools.py).
-PLUGIN_ADMIN_TOOLS = ["plugins_enable_all", "plugins_set_auto_pause", "plugins_set_network_strict",
+PLUGIN_ADMIN_TOOLS = ["plugins_enable_all", "plugins_set_network_strict",
                       "plugins_set_prerelease", "plugins_set_notify_agents", "plugins_restart", "plugins_pack_list",
                       "plugins_pack_remove", "plugins_dev_reload", "plugins_dev_remove", "marketplace_testplace_join",
                       "marketplace_testplace_leave", "marketplace_testplace_manage"]

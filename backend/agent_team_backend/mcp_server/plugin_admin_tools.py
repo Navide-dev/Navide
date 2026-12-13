@@ -149,9 +149,8 @@ async def plugins_enable_all(ctx: Context, include_user_stopped: bool = False, u
     """Resume the third-party Navide plugins after plugins_disable_all or
     a Stop all, as Settings' "Resume all" does: the switches go back to how
     they were before the stop, and the plugins that stop disabled are
-    enabled again. By default only the ones stopped by an agent or
-    automatically come back; include_user_stopped=true also resumes the ones
-    the user stopped themselves. Nothing happens when nothing is stopped.
+    enabled again. By default only the ones the user did not stop
+    themselves come back; include_user_stopped=true resumes those too. Nothing happens when nothing is stopped.
     Returns {ok, status: "executed", resumed: [plugin ids], failed: [plugin
     ids]} or {ok: false, error, error_code}.
 
@@ -181,34 +180,6 @@ async def plugins_enable_all(ctx: Context, include_user_stopped: bool = False, u
                         "Resume all third-party Navide plugins" + (", the user's stops too" if include_user_stopped
                                                                    else ""),
                         {"id": "resume_all", "label": "resume_all", "detail": detail}, "",
-                        user_instruction, apply_one)
-
-
-@core.server.tool()
-async def plugins_set_auto_pause(enabled: bool, ctx: Context, user_instruction: str = "") -> dict:
-    """Turn "Pause a Navide plugin on its own when it behaves unusually"
-    on or off, as Settings does (one switch for every plugin). Turning it
-    off removes a protection. Returns {ok, status: "executed", before,
-    enabled} or {ok: false, error, error_code}.
-
-    user_instruction: the receipt id of the user's instruction that asked
-    for this ("local" for what the user last typed into this pane). With a valid one it runs at once; without one the user is
-    asked to confirm in Navide and the answer is {ok: true, status:
-    "pending_confirmation", request_id}: follow it with change_request_status.
-    """
-    caller, failure = _caller(ctx)
-    if failure:
-        return failure
-    if not isinstance(enabled, bool):
-        return _bad("enabled must be true or false")
-
-    async def apply_one() -> dict[str, Any]:
-        return await _host(caller, "autoPause", "", {"enabled": enabled}, "change the automatic pause")
-
-    detail = {} if enabled else {"auto_pause_warning": True}
-    return await _gated(caller, "plugin.auto_pause_on" if enabled else "plugin.auto_pause_off",
-                        f"Turn {'on' if enabled else 'off'} the automatic pause",
-                        {"id": "auto_pause", "label": "auto_pause", "detail": detail}, "",
                         user_instruction, apply_one)
 
 

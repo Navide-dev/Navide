@@ -1111,8 +1111,7 @@ Each change is done by the same function as the window's own button.
 
 | Tool | Parameters | What it does |
 |---|---|---|
-| `plugins_enable_all` | `include_user_stopped`, `user_instruction` | Settings' Resume all: put the switches back as they were before the stop and enable the plugins it stopped. By default only the plugins stopped by an agent or automatically; `include_user_stopped: true` also resumes the ones the user stopped, and the card lists them apart. Answers `resumed` and `failed` (plugin ids) |
-| `plugins_set_auto_pause` | `enabled`, `user_instruction` | Turn "Pause a Navide plugin on its own when it behaves unusually" on or off (all plugins); `plugin.auto_pause_on` / `plugin.auto_pause_off` |
+| `plugins_enable_all` | `include_user_stopped`, `user_instruction` | Settings' Resume all: put the switches back as they were before the stop and enable the plugins it stopped. By default only the plugins the user did not stop themselves; `include_user_stopped: true` also resumes the ones the user stopped, and the card lists them apart. Answers `resumed` and `failed` (plugin ids) |
 | `plugins_set_network_strict` | `plugin_id`, `strict`, `user_instruction` | Turn a plugin's "Only allow declared network hosts" on or off. Turning it off (`plugin.network_off`): the card says that the plugin can connect to any website |
 | `plugins_set_prerelease` | `plugin_id`, `enabled`, `user_instruction` | Turn a plugin's "Get pre-releases" on or off; nothing is installed |
 | `plugins_set_notify_agents` | `plugin_id`, `allowed`, `user_instruction` | Turn a plugin's "Notify agent panes" on or off; only for a plugin that declares `agentNotify`. Turning it on (`plugin.notify_agents_on`): the card says that the plugin can send messages into agents; off is `plugin.notify_agents_off` |

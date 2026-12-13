@@ -5936,7 +5936,8 @@ export function registerPluginIpc(
     assertAuthorized(event)
     return { enabled: autoPauseOn(), thresholds: { ...PLUGIN_AUTO_PAUSE_THRESHOLDS } }
   })
-  const setAutoPauseFor = (args: { enabled?: unknown } | null) => {
+  ipcMain.handle('plugins:setAutoPause', (event, args: { enabled?: unknown } | null) => {
+    assertAuthorized(event)
     if (typeof args?.enabled !== 'boolean') throw new Error('invalid automatic pause setting')
     if (args.enabled) rmSync(autoPauseOff, { force: true })
     else {
@@ -5944,10 +5945,6 @@ export function registerPluginIpc(
       writeFileSync(autoPauseOff, 'off\n', { mode: 0o600 })
     }
     return { enabled: autoPauseOn(), thresholds: { ...PLUGIN_AUTO_PAUSE_THRESHOLDS } }
-  }
-  ipcMain.handle('plugins:setAutoPause', (event, args: { enabled?: unknown } | null) => {
-    assertAuthorized(event)
-    return setAutoPauseFor(args)
   })
   // plugins_developer_backend_call (0.2.40): only a plugin the user loaded
   // from a folder, only while Developer Mode is on and nothing stopped it. An
@@ -6108,10 +6105,6 @@ export function registerPluginIpc(
         setPrerelease: async (pluginId, enabled) => {
           const before = prereleases.has(pluginId)
           return { before, enabled: setPrereleaseFor({ id: pluginId, enabled }).enabled }
-        },
-        setAutoPause: async (enabled) => {
-          const before = autoPauseOn()
-          return { before, enabled: setAutoPauseFor({ enabled }).enabled }
         },
         setNotifyAgents: async (pluginId, allowed) => {
           const before = notifySwitches.has(pluginId)

@@ -85,7 +85,7 @@ export const CORE_TOOL_NAMES = [
   'plugins_list_installed',
   'plugins_pack_list', 'plugins_pack_remove', 'plugins_package',
   'plugins_request_remove',
-  'plugins_restart', 'plugins_set_auto_pause', 'plugins_set_network_strict', 'plugins_set_notify_agents', 'plugins_set_prerelease', 'plugins_settings_set',
+  'plugins_restart', 'plugins_set_network_strict', 'plugins_set_notify_agents', 'plugins_set_prerelease', 'plugins_settings_set',
   'plugins_validate_package',
   'preview_clear', 'preview_list',
   'preview_record', 'preview_show', 'prompt_list', 'role_define', 'scheduler_list', 'scheduler_remove',

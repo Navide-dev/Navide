@@ -114,7 +114,7 @@ export const CORE_TOOL_NAMES = [
   'plugins_list_installed',
   'plugins_pack_list', 'plugins_pack_remove', 'plugins_package',
   'plugins_request_remove',
-  'plugins_restart', 'plugins_set_auto_pause', 'plugins_set_network_strict', 'plugins_set_notify_agents', 'plugins_set_prerelease', 'plugins_settings_set',
+  'plugins_restart', 'plugins_set_network_strict', 'plugins_set_notify_agents', 'plugins_set_prerelease', 'plugins_settings_set',
   'plugins_validate_package',
   'preview_clear', 'preview_list',
   'preview_record', 'preview_show', 'prompt_list', 'role_define', 'scheduler_list', 'scheduler_remove',
@@ -1029,9 +1029,9 @@ export type PluginAgentActionAnswer =
 
 /** Actions the backend sends only after its change gate decided; each one runs
  *  the same function as the window's own handler. `plugin_id` is "" for the
- *  global ones (resumeAll, globalStopState, autoPause, packList, testplaceJoin). */
+ *  global ones (resumeAll, globalStopState, packList, testplaceJoin). */
 export const PLUGIN_ADMIN_ACTION_KINDS = [
-  'resumeAll', 'globalStopState', 'networkStrict', 'prerelease', 'autoPause', 'notifyAgents', 'restart', 'packList', 'packRemove',
+  'resumeAll', 'globalStopState', 'networkStrict', 'prerelease', 'notifyAgents', 'restart', 'packList', 'packRemove',
   'devReload', 'devRemove', 'testplaceJoin', 'testplaceLeave', 'testplaceManage',
 ] as const
 export type PluginAdminActionKind = (typeof PLUGIN_ADMIN_ACTION_KINDS)[number]
@@ -1044,7 +1044,6 @@ export interface PluginAdminActionArgs {
   globalStopState: Record<string, never>
   networkStrict: { strict: boolean }
   prerelease: { enabled: boolean }
-  autoPause: { enabled: boolean }
   notifyAgents: { allowed: boolean }
   restart: Record<string, never>
   packList: Record<string, never>
@@ -1085,7 +1084,6 @@ export interface PluginAdminActionResults {
   globalStopState: { stopped: Array<{ id: string; byUser: boolean }> }
   networkStrict: { before: boolean; networkStrict: boolean }
   prerelease: { before: boolean; enabled: boolean }
-  autoPause: { before: boolean; enabled: boolean }
   notifyAgents: { before: boolean; notifyAgents: boolean }
   restart: { packageVersion: string | null }
   packList: { packs: Array<{ id: string; displayName?: string; version: string; members: string[]; installedByPack: string[] }> }
