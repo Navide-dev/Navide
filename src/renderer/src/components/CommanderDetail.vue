@@ -9,8 +9,8 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { dispatchedNodes, useCommanders, type CommanderDetailData } from '../composables/useCommanders'
 import { useDialogFocus } from '../composables/useDialogFocus'
 import CommanderSwapDialog from './CommanderSwapDialog.vue'
-import { COMMANDER_STATES, type CommanderSwapResult, type CommanderTreeNode } from '../lib/commander'
-import { commanderStateClass, formatCommanderTime, workspaceName } from '../lib/commanderView'
+import type { CommanderSwapResult, CommanderTreeNode } from '../lib/commander'
+import { COUNT_STATES, commanderStateClass, formatCommanderTime, workspaceName } from '../lib/commanderView'
 
 const props = defineProps<{
   agentLabel: (agentKey: string) => string
@@ -189,7 +189,7 @@ function kindLabel(kind: string): string {
 }
 
 const counts = computed(() =>
-  COMMANDER_STATES.filter((s) => s !== 'gone')
+  COUNT_STATES
     .map((s) => ({ state: s, count: liveNodes.value.filter((n) => n.state === s).length }))
     .filter((x) => x.count > 0)
 )
