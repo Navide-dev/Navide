@@ -46,8 +46,11 @@
  *   row reaches the top, Down the row asked for, Enter; Esc cancels.
  * - kimi: a numbered approval panel ("▶ 1. Approve once" … "3. Reject",
  *   "4. Reject with feedback"): the digit, Esc for a refusal; "Approve for this
- *   session" is a permanent allow. Its question dialog ("→ [1] …") is detected
- *   but not answered from here.
+ *   session" is a permanent allow. Its question dialog is answered a page at
+ *   a time: a row's digit (which moves on to the next page), "Other"'s digit,
+ *   the text and Enter, a multi-select page's digits for the boxes that
+ *   differ and Tab to leave it, and the Submit tab's "1" or "2". Never Esc,
+ *   which would throw every answer away.
  * - mcode: a boxed approval menu, "› 1 Allow for this conversation", "2 Always
  *   allow matching actions", "3 Deny and guide MCode": the digit, Esc for the
  *   refusal. Both allows hold past this prompt; it has no allow-once.
@@ -137,6 +140,8 @@ const BOXED_ROW_VENDORS = new Set(['droid'])
 // go by: "allow" is option 1 and a refusing option is answered with Esc, the
 // menu's own refusal (a digit there may open a box for a reason).
 const NUMBERED_MENU_VENDORS = new Set(['kimi', 'mcode'])
+// Vendors with kimi's question dialog, read by parseQuestionTabs.
+const QUESTION_TAB_VENDORS = new Set(['kimi'])
 // Every vendor answered by one of the menu readers above.
 const SCREEN_PROMPT_VENDORS = new Set(['cursor', 'muse', 'droid', 'kimi', 'mcode', 'pi'])
 // Vendors whose numbered rows carry no dot ("› 1 Allow …"), inside a box.
@@ -219,9 +224,15 @@ function classicMenu(screen: string): string[] {
   return options.length ? options : (readStartupPrompt('claude', screen)?.options ?? [])
 }
 
-/** The rows of an arrow, boxed or bare-number menu on screen, [] for none. */
+/** The rows of an arrow, boxed, bare-number or question-tab menu on screen,
+ *  [] for none. */
 function vendorShapedMenu(screen: string): string[] {
-  for (const read of [() => parseArrowMenu(screen).options, () => parseBoxedMenu(screen), () => parseBareNumberMenu(screen)]) {
+  for (const read of [
+    () => parseQuestionTabs(screen)?.options ?? [],
+    () => parseArrowMenu(screen).options,
+    () => parseBoxedMenu(screen),
+    () => parseBareNumberMenu(screen),
+  ]) {
     const options = read()
     if (options.length) return options
   }
@@ -234,6 +245,8 @@ function vendorMenu(agentKey: string, screen: string): string[] {
   if (ARROW_ROW_VENDORS.has(agentKey)) return parseArrowMenu(screen).options
   if (BOXED_ROW_VENDORS.has(agentKey)) return parseBoxedMenu(screen)
   if (BARE_NUMBER_VENDORS.has(agentKey)) return parseBareNumberMenu(screen)
+  const page = QUESTION_TAB_VENDORS.has(agentKey) ? parseQuestionTabs(screen) : null
+  if (page) return page.options
   if (HINTED_MENU_VENDORS.has(agentKey) || NUMBERED_MENU_VENDORS.has(agentKey)) return parseMenu(screen).options
   return classicMenu(screen)
 }
@@ -280,6 +293,121 @@ function parseBoxedMenu(screen: string): string[] {
     else options.unshift(row)
   }
   return options.length >= 2 && options.length <= 9 ? options : []
+}
+
+/** One page of kimi's question dialog: its tab bar (which question, and which
+ *  are answered), its question (or the Submit tab's title), its rows (a
+ *  multi-select page's with their "[✓]" / "[ ]" box) and the "→" row. */
+interface QuestionTabs {
+  tabs: string
+  question: string
+  options: string[]
+  cursor: number
+  multi: boolean
+  submit: boolean
+}
+
+const QUESTION_HINT = /^\s*(?:↑↓ select\s+1(?:-\d)?\s+\/\s+↵ (choose|toggle)|type answer\s+↵ save|↑↓ select\s+1\/2 choose\s+↵ confirm)\b/
+const QUESTION_ROW = /^\s*(?:→\s+)?\[(\d)\]\s+(\S.*?)\s*$/
+const QUESTION_BOX = /^\s*(\[[✓ ]\])\s+(\S.*?)\s*$/
+
+/** The last page of a QUESTION_TAB_VENDORS question dialog on screen: the
+ *  " question" line under a rule, the tab bar, the question, the rows down to
+ *  the page's help line. Null for anything else. */
+function parseQuestionTabs(screen: string): QuestionTabs | null {
+  if (!vendorPromptOnScreen(QUESTION_TAB_VENDORS, screen)) return null
+  const lines = screen.split('\n')
+  let hint = lines.length - 1
+  while (hint >= 0 && !QUESTION_HINT.test(lines[hint])) hint--
+  let top = hint
+  while (top > 0 && !(lines[top].trim() === 'question' && /^─+$/.test(lines[top - 1].trim()))) top--
+  if (hint < 0 || top <= 0) return null
+  const body = lines.slice(top + 1, hint).filter((l) => l.trim())
+  const [tabs, question] = [body[0], body[1]]
+  if (!tabs || !question) return null
+  const submit = /1\/2 choose/.test(lines[hint])
+  const options: string[] = []
+  let cursor = -1
+  let multi = false
+  for (const line of body.slice(2)) {
+    const box = QUESTION_BOX.exec(line)
+    const row = box ? null : QUESTION_ROW.exec(line)
+    if (box) {
+      multi = true
+      options.push(`${box[1]} ${box[2]}`)
+    } else if (row && Number(row[1]) === options.length + 1) {
+      if (line.trimStart().startsWith('→')) cursor = options.length
+      options.push(row[2])
+    }
+  }
+  if (options.length < 2 || options.length > 9 || (!multi && cursor < 0)) return null
+  return { tabs: squash(tabs), question: squash(question), options, cursor, multi, submit }
+}
+
+/** A QUESTION_TAB_VENDORS page, answered from a chat. A row's digit picks it
+ *  and the dialog moves on; "Other" takes its digit, the text, Enter; a
+ *  multi-select page takes the digits of the boxes that differ, then Tab to
+ *  the next page; the Submit tab takes "1" (Submit) or "2" (Cancel). Esc is
+ *  never pressed: it would throw every answer given so far away. */
+function questionTabKeys(agentKey: string, page: QuestionTabs, answer: PaneAnswer): AnswerKeys {
+  const { options } = page
+  const digit = (i: number) => String(i + 1)
+  const inRange = (n: number) => Number.isInteger(n) && n >= 1 && n <= options.length
+  if (answer.kind === 'permission') {
+    if (page.multi || page.submit) return { ok: false, error: 'this page takes an option, not allow or deny' }
+    const at = options.findIndex((o) => (answer.choice === 'allow' ? /^yes\b/i : /^no\b/i).test(o))
+    if (at < 0) return { ok: false, error: `no ${answer.choice === 'allow' ? '"Yes"' : '"No"'} row on the menu` }
+    return { ok: true, keys: digit(at) }
+  }
+  if (answer.kind === 'question') {
+    if (page.multi) return { ok: false, error: 'this page takes the boxes to tick' }
+    if (!inRange(answer.option)) return { ok: false, error: `option ${answer.option} is not on the menu (1–${options.length})` }
+    const n = answer.option - 1
+    if (allowsPermanently(agentKey, options, n)) return { ok: false, error: `option ${n + 1} allows permanently` }
+    if (!isFreeText(options[n]) || page.submit) {
+      if (answer.text !== undefined) return { ok: false, error: `option ${n + 1} takes no text` }
+      return { ok: true, keys: digit(n) }
+    }
+    const typed = answer.text === undefined ? '' : typedText(answer.text)
+    if (!typed) return { ok: false, error: `option ${n + 1} takes text` }
+    return steps([digit(n), typed, '\r'])
+  }
+  if (!page.multi) return { ok: false, error: 'this page takes one option' }
+  const want = new Set(answer.options)
+  if (!want.size) return { ok: false, error: 'no option picked' }
+  for (const n of want) {
+    if (!inRange(n)) return { ok: false, error: `option ${n} is not a box on the menu` }
+    if (allowsPermanently(agentKey, options, n - 1)) return { ok: false, error: `option ${n} allows permanently` }
+  }
+  const free = options.findIndex((o) => isFreeText(o))
+  const typed = answer.text === undefined ? '' : typedText(answer.text)
+  if (answer.text !== undefined && !typed) return { ok: false, error: 'the text is empty' }
+  if (typed ? free < 0 || !want.has(free + 1) : free >= 0 && want.has(free + 1)) {
+    return { ok: false, error: 'free text goes with the "Other" row, and only there' }
+  }
+  const keys: string[] = []
+  options.forEach((o, i) => {
+    const ticked = o.startsWith('[✓]')
+    if (i === free && typed) keys.push(...(ticked ? [digit(i), digit(i)] : [digit(i)]), typed, '\r')
+    else if (want.has(i + 1) !== ticked) keys.push(digit(i))
+  })
+  return steps([...keys, '\t'])
+}
+
+/** Between the steps of a QUESTION_TAB_VENDORS answer: the same question on
+ *  the same tab (the tab bar unchanged), with the same rows; only the boxes
+ *  and the "Other" row's text may differ. */
+function sameQuestionTab(was: QuestionTabs, now: QuestionTabs | null): boolean {
+  const label = (o: string) => squash(o.replace(CHECKBOX, ''))
+  return (
+    !!now &&
+    now.tabs === was.tabs &&
+    now.question === was.question &&
+    now.submit === was.submit &&
+    now.multi === was.multi &&
+    now.options.length === was.options.length &&
+    was.options.every((o, i) => isFreeText(o) || label(o) === label(now.options[i]))
+  )
 }
 
 const ARROW_ROW = /^( *)→ (\S.*?)\s*$/
@@ -512,6 +640,8 @@ export function moves(from: number, to: number): string[] {
  *  Enter never land outside the box. */
 export function stillOnMenu(before: string, displayStatus: string | undefined, screen: string): boolean {
   if (displayStatus !== 'awaiting') return false
+  const page = parseQuestionTabs(before)
+  if (page) return sameQuestionTab(page, parseQuestionTabs(screen))
   // A vendor-shaped menu (arrow, boxed or bare-number rows) has no numbered run
   // for the check below, which would then pass on any screen: the same rows
   // and the same prompt around them, the "→" mark aside, are required instead.
@@ -1020,6 +1150,8 @@ export function resolveAnswerKeys(input: {
   if (HINTED_MENU_VENDORS.has(agentKey)) return hintedMenuKeys(agentKey, input.screen, answer)
   if (BOXED_ROW_VENDORS.has(agentKey)) return topDownKeys(agentKey, input.screen, answer)
   if (ARROW_MENU_VENDORS.has(agentKey)) return arrowMenuKeys(agentKey, input.screen, answer)
+  const page = QUESTION_TAB_VENDORS.has(agentKey) ? parseQuestionTabs(input.screen) : null
+  if (page) return questionTabKeys(agentKey, page, answer)
   if (NUMBERED_MENU_VENDORS.has(agentKey)) return numberedMenuKeys(agentKey, input.screen, answer)
   if (!MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {

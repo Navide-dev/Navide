@@ -1,0 +1,22 @@
+ ✨ ask me two questions before writing the probe
+  🌑
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ question
+
+ (✓) Target   (✓) Scope   Submit 
+
+ Review your answer before submit
+
+  Q  Which file should I write the probe to?
+  →  navide-probe.txt
+  Q  Which checks should run first?
+  →  Unit tests
+
+ Ready to submit your answers?
+
+  → [1] Submit
+    [2] Cancel
+
+  ↑↓ select  1/2 choose  ↵ confirm  ←/→/tab switch  esc cancel
+────────────────────────────────────────────────────────────────────────────────────────────────────

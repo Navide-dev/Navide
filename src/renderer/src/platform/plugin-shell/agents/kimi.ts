@@ -32,12 +32,24 @@ export const SPEC = {
   //       3. Reject
   //       4. Reject with feedback
   //     ↑/↓ select · 1/2/3/4 choose · ↵ confirm
-  // and the agent's own question (AskUserQuestion), "→ [1] label" rows over
-  //   ↑↓ select  1-N / ↵ choose  ←/→/tab switch  esc cancel
-  // Each is anchored on its cursor row ("▶" or "→ [n]") and its help line:
-  // prose quoting the options draws no cursor.
+  // and the agent's own question (AskUserQuestion), framed by a rule and
+  // " question", one tab per question and a Submit tab:
+  //   ──────────
+  //    question
+  //     Target   (○) Scope   Submit
+  //    ? Which file should I write the probe to?
+  //     → [1] navide-probe.txt
+  //       [2] Other
+  //     ↑↓ select  1-2 / ↵ choose  ←/→/tab switch  esc cancel
+  // A multi-select page draws "[✓] label" / "[ ] label" over "↵ toggle", typing
+  // into "Other" puts "type answer  ↵ save" under it, and the Submit tab's
+  // "→ [1] Submit" / "[2] Cancel" sit over "1/2 choose  ↵ confirm".
+  // The approval panel is anchored on its "▶" cursor row and its help line,
+  // the question on its frame, a row of the page and the page's help line:
+  // prose quoting the options draws neither cursor nor frame.
   awaitingInput: {
-    pattern: /(?:▶ 1\. Approve once\b|\b1\. Approve once\b.{0,300}?▶ \d\. ).{0,600}?↑\/↓ select · [\d/]+ choose · ↵ confirm|→ \[\d\] .{0,1500}?↑↓ select 1-\d+ \/ ↵ choose ←\/→\/tab switch esc cancel/,
+    pattern:
+      /(?:▶ 1\. Approve once\b|\b1\. Approve once\b.{0,300}?▶ \d\. ).{0,600}?↑\/↓ select · [\d/]+ choose · ↵ confirm|─ question .{0,3000}?(?:→ \[\d\] .{0,1500}?↑↓ select 1(?:-\d+)? \/ ↵ choose|\[[✓ ]\] .{0,1500}?↑↓ select 1(?:-\d+)? \/ ↵ toggle|\[(?:\d|[✓ ])\] Other: .{0,1500}?type answer ↵ save|→ \[\d\] (?:Submit|Cancel)\b.{0,200}?↑↓ select 1\/2 choose ↵ confirm)/,
   },
   // "Approve for this session" keeps approving for the rest of the session;
   // the others allow this one or refuse.

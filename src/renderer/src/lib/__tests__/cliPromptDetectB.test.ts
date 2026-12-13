@@ -192,6 +192,80 @@ describe('kimi — approval panel and question (kimi 0.39.0, from its binary)', 
   })
 })
 
+// kimi's question dialog draws one tab per question and a Submit tab (screens
+// composed from kimi 0.39.0's question-dialog source; not run on a real pane).
+// A chat answers it a page at a time, as it shows: a digit picks a row and
+// moves on, "Other" takes the digit, the text and Enter, a multi-select page
+// ticks with digits and leaves with Tab, and Submit is a row of its own.
+describe('kimi — question dialog answered from a chat (kimi 0.39.0, from its binary)', () => {
+  const first = fixture('kimi-0.39.0-question-first.composed.txt')
+  const typing = fixture('kimi-0.39.0-question-other-typing.composed.txt')
+  const multi = fixture('kimi-0.39.0-question-multi.composed.txt')
+  const submit = fixture('kimi-0.39.0-question-submit.composed.txt')
+  const text = (n: number, t: string): PaneAnswer => ({ kind: 'question', option: n, text: t })
+  const ticks = (...n: number[]): PaneAnswer => ({ kind: 'multi', options: n })
+
+  it('detects every page of it, typing into "Other" and the Submit tab included', () => {
+    for (const page of [first, typing, multi, submit]) expect(matchAwaitingInput('kimi', page)).toBe(true)
+  })
+
+  it('reads each page as the rows it offers', () => {
+    expect(parseMenuOptions(first)).toEqual(['navide-probe.txt', 'notes/navide-probe.txt', 'Other'])
+    expect(parseMenuOptions(multi)).toEqual(['[ ] Lint', '[✓] Unit tests', '[ ] Other'])
+    expect(parseMenuOptions(submit)).toEqual(['Submit', 'Cancel'])
+  })
+
+  it('picks a row with its digit, and types "Other" after its digit', () => {
+    expect(keys('kimi', first, option(2))).toEqual({ ok: true, keys: '2' })
+    expect(keys('kimi', first, text(3, 'docs/probe.txt'))).toEqual({
+      ok: true,
+      keys: '3docs/probe.txt\r',
+      steps: ['3', 'docs/probe.txt', '\r'],
+    })
+    expect(keys('kimi', first, option(3))).toMatchObject({ ok: false })
+    expect(keys('kimi', first, text(1, 'x'))).toMatchObject({ ok: false })
+  })
+
+  it('ticks the boxes that differ on a multi-select page, then moves on with Tab', () => {
+    expect(keys('kimi', multi, ticks(1, 2))).toEqual({ ok: true, keys: '1\t', steps: ['1', '\t'] })
+    expect(keys('kimi', multi, ticks(1))).toEqual({ ok: true, keys: '12\t', steps: ['1', '2', '\t'] })
+    expect(keys('kimi', multi, option(1))).toMatchObject({ ok: false })
+  })
+
+  it('submits or cancels with the Submit tab row', () => {
+    expect(keys('kimi', submit, option(1))).toEqual({ ok: true, keys: '1' })
+    expect(keys('kimi', submit, option(2))).toEqual({ ok: true, keys: '2' })
+  })
+
+  it('never presses Esc, which would throw every answer away', () => {
+    for (const [page, answer] of [[first, deny], [first, allow], [multi, deny], [submit, deny]] as const) {
+      const got = keys('kimi', page, answer)
+      expect(got.ok && got.keys.includes('\x1b')).toBe(false)
+    }
+  })
+
+  it('goes on between keys only while the same question, tab and rows are up', () => {
+    expect(stillOnMenu(first, 'awaiting', typing)).toBe(true)
+    expect(stillOnMenu(multi, 'awaiting', multi.replace('[ ] Lint', '[✓] Lint'))).toBe(true)
+    expect(stillOnMenu(first, 'awaiting', multi)).toBe(false)
+    expect(stillOnMenu(first, 'awaiting', submit)).toBe(false)
+    expect(stillOnMenu(first, 'awaiting', first.replace('(○) Scope', '(✓) Scope'))).toBe(false)
+    expect(stillOnMenu(first, 'awaiting', first.replace('notes/navide-probe.txt', 'notes/other.txt'))).toBe(false)
+    expect(stillOnMenu(first, 'idle', typing)).toBe(false)
+  })
+
+  it('keeps a pane waiting on any page from being reclaimed', () => {
+    for (const page of [first, typing, multi, submit]) {
+      expect(reclaimBlockedBy(quietPane('kimi', page), THRESHOLD, NOW)).toBe('not-idle')
+    }
+  })
+
+  it('does not take a reply quoting a question page for one', () => {
+    expect(matchAwaitingInput('kimi', 'Kimi shows [ ] Lint [✓] Unit tests [ ] Other ↑↓ select 1-3 / ↵ toggle ←/→/tab switch esc cancel')).toBe(false)
+    expect(matchAwaitingInput('kimi', 'Then → [1] Submit [2] Cancel ↑↓ select 1/2 choose ↵ confirm ←/→/tab switch esc cancel')).toBe(false)
+  })
+})
+
 describe('muse — approval box (muse 1.4.28, captured from a real pane)', () => {
   const box = fixture('muse-1.4.28-approval.txt')
 
