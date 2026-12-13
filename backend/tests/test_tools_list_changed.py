@@ -7,7 +7,8 @@ entries of tools/list, the server instructions and initialize's capabilities.
 INSTRUCTIONS_SHA256 was re-pinned in 0.2.54 for the message-log retention
 wording (fix/message-log-persist, 71a369f02), and in 0.2.57 because a
 channels request is decided on a confirmation card, not only in the main
-window (feat/settings-no-window-0258).
+window (feat/settings-no-window-0258), and for the devices_* tools named
+where linking was said to be on no tool (T9).
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from agent_team_backend.mcp_server import (
 # 0.2.58: plan_update_stage and plan_create gained user_instruction (approval
 # through the change gate).
 PLAN_ENTRIES_SHA256 = "e6c0219b788682235d86323ed9b65e9925d321e2ade4d4f3ac80e29ca8b77edf"
-INSTRUCTIONS_SHA256 = "666028e24abbbaea962f4c04956a453feb458aa5603df8b71b8261cdc729bdd1"
+INSTRUCTIONS_SHA256 = "fa51a3f7da293d5c019a673dc64c81f2194b3d37ed89bd90e5e3d8cc0d86ea78"
 CAPABILITIES = {
     "experimental": {},
     "prompts": {"listChanged": False},

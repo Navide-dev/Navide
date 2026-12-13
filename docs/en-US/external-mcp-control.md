@@ -1157,6 +1157,11 @@ fields listed below.
 | `plan_set_archived` | `rel_path`, `archived`, `workspace_path=""`, `user_instruction` | Archive a plan, or bring it back |
 | `plan_rename` | `rel_path`, `new_name`, `workspace_path=""`, `user_instruction` | Rename a plan's file; `new_name` looks like `release-notes_3fa2c1.html` |
 | `plan_set_pinned` | `rel_path`, `pinned`, `workspace_path=""`, `user_instruction` | Pin a plan to the top of the Plans list, or unpin it. Pins stay on this machine; an open Plans list shows the change at once |
+| `devices_block` | `device_id`, `reason=""`, `user_instruction` | Block another machine, as the account window's Block does: it is refused ahead of every rule |
+| `devices_unblock` | `device_id`, `user_instruction` | Lift a block; the machine is back to the rules, which deny by default |
+| `devices_unpair` | `device_id`, `user_instruction` | Unpair another machine and tell it; a block stays. Not this machine (`forbidden`) |
+| `devices_defer` | `device_id`, `user_instruction` | "Not now" for a paired machine waiting on a decision; what it may reach does not change |
+| `devices_rebuild_trust` | `user_instruction` | Start the record of trusted machines over when this machine can no longer read it; every pairing is lost |
 | `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | Change the text of a review note the user wrote |
 | `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | Delete one review note |
 | `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | Change the text of one todo (its status stays `plan_update_todo`'s) |

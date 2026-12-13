@@ -67,7 +67,12 @@ TRUST_EXCEPTIONS = ("pairing.remove",
                     "device.approve_access",
                     # T9: the six digits of a pairing, compared on its card; Allow
                     # is the window's "the digits match".
-                    "device.confirm_pairing")
+                    "device.confirm_pairing",
+                    # T9: the account window's buttons on another machine, as
+                    # tools (mcp_server/device_tools): asked, or run on the
+                    # user's own instruction like any other change.
+                    "device.block", "device.unblock", "device.unpair", "device.defer",
+                    "device.rebuild_trust")
 #: Verbs that remove something; they count against DELETE_LIMIT.
 DELETE_VERBS = ("remove", "delete", "purge")
 #: Kinds whose summary goes to the chat before the change runs, not after:

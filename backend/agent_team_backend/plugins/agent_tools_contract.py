@@ -50,7 +50,7 @@ def agent_tool_view_id(method: Any) -> str | None:
 #: Prefixes no plugin may derive. ``navide_`` is reserved on top of the design list (impersonation), and so
 #: are the prefixes the built-in packages derive (``git_``, ``plans_``, ``miniide_``).
 RESERVED_TOOL_PREFIXES = (
-    "change_", "channels_", "cli_", "commander_", "credentials_", "evolve_", "git_", "group_", "marketplace_", "mcp_", "memory_", "miniide_", "navide_", "pipeline_",
+    "change_", "channels_", "cli_", "commander_", "credentials_", "devices_", "evolve_", "git_", "group_", "marketplace_", "mcp_", "memory_", "miniide_", "navide_", "pipeline_",
     "plan_", "plans_", "plugins_", "preview_", "prompt_", "role_", "scheduler_", "settings_", "share_", "ship_", "skills_", "stage_", "ui_",
     "window_", "workspace_",
 )
@@ -73,7 +73,8 @@ CORE_TOOL_NAMES = (
     "channels_pairing_approve_request", "channels_pairing_reject", "channels_pairing_requests", "channels_request_status", "channels_set_verbosity",
     "channels_status", "channels_unbind",
     "commander_get", "commander_list", "commander_memory_append", "commander_tree",
-    "credentials_findings", "credentials_list", "evolve_report", "evolve_retro",
+    "credentials_findings", "credentials_list", "devices_block", "devices_defer", "devices_rebuild_trust", "devices_unblock", "devices_unpair",
+    "evolve_report", "evolve_retro",
     "group_intervene", "group_list", "group_moderate_converge", "group_moderate_end",
     "group_moderate_next", "group_moderate_start", "group_pass", "group_read", "group_say", "group_summary",
     "marketplace_detail",

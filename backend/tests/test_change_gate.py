@@ -151,7 +151,7 @@ async def test_receipts_that_do_not_hold_become_requests(gate, monkeypatch, case
     assert gate["seen"]["announced"][-1]["status"] == "pending"
 
 
-@pytest.mark.parametrize("kind", ["pairing.approve", "device.unpair", "credential.update", "password.set",
+@pytest.mark.parametrize("kind", ["pairing.approve", "device.trust", "credential.update", "password.set",
                                   "key.rotate", "app_lock.disable", "yolo.enable", "sync.enable",
                                   "bot_credential.set", "guard_allow.add"])
 async def test_trust_kinds_are_refused_even_with_a_receipt(gate, kind) -> None:

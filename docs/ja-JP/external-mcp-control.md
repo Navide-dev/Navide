@@ -986,6 +986,11 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 | `plan_set_archived` | `rel_path`, `archived`, `workspace_path=""`, `user_instruction` | プランをアーカイブする、または戻す |
 | `plan_rename` | `rel_path`, `new_name`, `workspace_path=""`, `user_instruction` | プランのファイル名を変える。`new_name` は `release-notes_3fa2c1.html` のような形 |
 | `plan_set_pinned` | `rel_path`, `pinned`, `workspace_path=""`, `user_instruction` | プランをプラン一覧の先頭にピン留めする、または外す。ピンはこのマシンにだけ残り、開いているプラン一覧にはすぐ反映される |
+| `devices_block` | `device_id`、`reason=""`、`user_instruction` | 別のマシンをブロックする（アカウントウィンドウの「ブロック」と同じ）。どのルールよりも先に拒否される |
+| `devices_unblock` | `device_id`、`user_instruction` | ブロックを解除する。マシンはルールでの判断に戻り、既定は拒否 |
+| `devices_unpair` | `device_id`、`user_instruction` | 別のマシンとのペアリングを解除して相手に伝える。ブロックはそのまま。このマシン自身は不可（`forbidden`） |
+| `devices_defer` | `device_id`、`user_instruction` | 判断待ちのペアリング済みマシンを「今はしない」にする。使える範囲は変わらない |
+| `devices_rebuild_trust` | `user_instruction` | このマシンが信頼の記録を読めなくなったときにやり直す。ペアリングはすべて失われる |
 | `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | ユーザーが書いたレビューノートの本文を変える |
 | `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | レビューノートを 1 つ削除する |
 | `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | Todo 1 つの本文を変える（状態は引き続き `plan_update_todo`） |

@@ -266,7 +266,9 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.58 (previous pin 4d2df8a9…): cli_send takes on_behalf_of
 #: and the four changing scheduler_* tools take user_instruction (the shared
 #: change gate), each description saying so. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "036c4584d8e0dd059384689ca2d73115cb4d4443484e04183152338b42080fd5"
+#: Re-pinned for 0.2.57 T9 (previous pin 036c4584…): cli_list_targets and
+#: cli_whoami name the devices_* tools for blocking or unpairing a machine.
+MAIN_TOOLS_LIST_SHA256 = "0546c573beaf9140b381f84621b516324c006216e40ede4fa665d5e21a3d110a"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -299,6 +301,9 @@ SET_CLI_CORE_TOOLS = frozenset({"cli_set_cli"})
 UI_PARITY_CORE_TOOLS = frozenset({"share_extend", "share_revoke_all", "cli_account_rename", "cli_account_reorder",
                                   "workspace_set_display_name", "cli_reorder_pane", "plugins_settings_set",
                                   "plan_set_pinned"})
+#: Trust actions on other machines, through the change gate (0.2.57, device_tools.py), registered last.
+DEVICE_CORE_TOOLS = frozenset({"devices_block", "devices_unblock", "devices_unpair", "devices_defer",
+                               "devices_rebuild_trust"})
 SETTINGS_CORE_TOOLS = frozenset({"settings_list", "settings_get", "settings_set", "settings_reset",
                                  "settings_request_status"})
 #: The shared change gate's status tool (0.2.58, change_tools.py), registered last.
@@ -556,7 +561,7 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
              | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
              | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS
              | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
-             | UI_PARITY_CORE_TOOLS)
+             | UI_PARITY_CORE_TOOLS | DEVICE_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
     module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -609,7 +614,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.56 cli_send open_target parking (previous pin 0fd4aa26…).
 #: Re-pinned with MAIN for 0.2.57 cli_send opening placeholders by default (previous pin 518029ae…).
 #: Re-pinned with MAIN for 0.2.58 cli_send on_behalf_of and scheduler user_instruction (previous pin 7fae3981…).
-ACP_ON_TOOLS_LIST_SHA256 = "cf84ee59b635ef9f952abeef5fe60388cda6c90cb8f06b368a064cb69cc3abf1"
+#: Re-pinned with MAIN for 0.2.57 T9 devices_* in cli_list_targets / cli_whoami (previous pin cf84ee59…).
+ACP_ON_TOOLS_LIST_SHA256 = "653bae1120daa721eefbc072e0e01cc6a5116188c2f9626ebd15fbd6af99e0fd"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
@@ -622,7 +628,7 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
                  | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
                  | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS
              | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
-             | UI_PARITY_CORE_TOOLS)
+             | UI_PARITY_CORE_TOOLS | DEVICE_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
         text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()

@@ -96,7 +96,7 @@ async def test_an_answer_in_the_window_ends_the_card(env) -> None:
 
 def test_the_knock_kind_is_answerable_though_device_is_a_trust_area() -> None:
     assert not change_gate.is_trust_kind("device.approve_access")
-    assert change_gate.is_trust_kind("device.block")
+    assert change_gate.is_trust_kind("device.trust")
 
 
 ROW = {"deviceId": "dev-2", "deviceName": "Laptop", "role": "responder", "state": "awaiting-local",

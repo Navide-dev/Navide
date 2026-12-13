@@ -5781,6 +5781,11 @@ def local_device_id() -> str:
     return _link._device_id if _link is not None else ""
 
 
+def device_name(device_id: str) -> str:
+    """What another machine is called, or "" when nothing names it."""
+    return _link._device_name_for(device_id) if _link is not None else ""
+
+
 def member_id_for(device_id: str) -> str:
     """Which member the directory says owns *device_id*.
 

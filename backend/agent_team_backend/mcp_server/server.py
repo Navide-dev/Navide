@@ -179,11 +179,13 @@ server = NavideMCP(
         "nothing to reach, which covers an unlinked machine and a linked one "
         "whose other machines simply have no pane open; cli_whoami's `cloud` "
         "key is what tells those two apart, so read it before telling the "
-        "user anything about why. Linking itself — signing in, pairing a "
-        "device, trusting or blocking one — moves trust state and is on no "
-        "tool by design: it is the user's to do in Navide's account window, "
-        "and saying so is the answer, not hunting for a tool that would do "
-        "it for them.\n"
+        "user anything about why. Signing in and pairing a device are on no "
+        "tool by design: they are the user's to do in Navide's account "
+        "window, and saying so is the answer. Blocking, unblocking, "
+        "unpairing or setting aside another machine, and rebuilding the "
+        "trust record, are devices_block, devices_unblock, devices_unpair, "
+        "devices_defer and devices_rebuild_trust: the user confirms each on "
+        "a card unless you pass the receipt of their own instruction.\n"
         "\n"
         "Your own Navide connection versus your window: two different links, "
         "so say which one you mean. If the navide tools disappear or fail with "
@@ -879,10 +881,12 @@ async def cli_list_targets(ctx: Context) -> dict[str, Any]:
     That key being absent covers two situations that are not the same: this
     machine has no server link at all, or it has one and no other machine has a
     pane open. cli_whoami's `cloud` key tells them apart, and only the first is
-    something the user can go do anything about. Linking itself — signing in,
-    pairing a device, trusting or blocking one — moves trust state and is on no
-    tool by design: it is the user's to do in Navide's account window, so say
-    that rather than looking for a tool that would do it for them.
+    something the user can go do anything about. Signing in and pairing a device
+    are on no tool by design: they are the user's to do in Navide's account
+    window, so say that rather than looking for a tool that would do it for
+    them. Blocking, unblocking, unpairing or setting aside another machine are
+    devices_block, devices_unblock, devices_unpair and devices_defer, which the
+    user confirms on a card.
     """
     from agent_team_backend import agent_messaging, remote_roster
 
@@ -982,9 +986,10 @@ async def cli_whoami(ctx: Context) -> dict[str, Any]:
     key is ABSENT when no link is configured. Read it when cli_list_targets
     came back with no `remote_targets`: that absence means "no server" and "a
     server, but no pane open on any other machine" alike, and this is what
-    tells the two apart. Nothing here is a control: signing in, pairing a
-    device, trusting or blocking one all move trust state, so they are the
-    user's to do in Navide's account window and are deliberately on no tool.
+    tells the two apart. Nothing here is a control: signing in and pairing a
+    device are the user's to do in Navide's account window and are
+    deliberately on no tool; blocking or unpairing another machine is
+    devices_block / devices_unpair, which the user confirms on a card.
 
     `commander` says where you stand with a commander (a named, long-lived
     agent identity the user set up in the window; see commander_list):
@@ -14194,3 +14199,6 @@ from . import change_tools as _change_tools  # noqa: E402,F401
 # Registered last (0.2.58, plan mcp-agent_fb0090 P3): changes the window
 # already offers, through the change gate.
 from . import ui_parity_tools as _ui_parity_tools  # noqa: E402,F401
+# Registered after those (0.2.57 T9): the account window's trust actions on
+# other machines, through the change gate.
+from . import device_tools as _device_tools  # noqa: E402,F401

@@ -888,6 +888,11 @@ agent 能碰到的設定都列在同一份登錄表（`settings_registry.py`）�
 | `plan_set_archived` | `rel_path`, `archived`, `workspace_path=""`, `user_instruction` | 封存計畫，或取消封存 |
 | `plan_rename` | `rel_path`, `new_name`, `workspace_path=""`, `user_instruction` | 計畫檔改名；`new_name` 的格式像 `release-notes_3fa2c1.html` |
 | `plan_set_pinned` | `rel_path`, `pinned`, `workspace_path=""`, `user_instruction` | 把計畫釘選在計畫列表最上方，或取消釘選。釘選只存在這台機器；開著的計畫列表會立刻更新 |
+| `devices_block` | `device_id`、`reason=""`、`user_instruction` | 封鎖另一台電腦，和帳號視窗的「封鎖」相同：所有規則之前先拒絕它 |
+| `devices_unblock` | `device_id`、`user_instruction` | 解除封鎖；那台電腦回到規則判斷，預設拒絕 |
+| `devices_unpair` | `device_id`、`user_instruction` | 取消和另一台電腦的配對並通知它；封鎖不受影響。不能是這台電腦（`forbidden`） |
+| `devices_defer` | `device_id`、`user_instruction` | 對等待決定的已配對電腦說「暫不處理」；它能使用的範圍不變 |
+| `devices_rebuild_trust` | `user_instruction` | 這台電腦讀不到信任紀錄時重新開始；所有配對都會清除 |
 | `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | 修改使用者寫的審閱備註 |
 | `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | 刪除一則審閱備註 |
 | `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | 修改一個待辦的文字（狀態仍用 `plan_update_todo`） |

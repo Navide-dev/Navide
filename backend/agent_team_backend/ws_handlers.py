@@ -6644,6 +6644,12 @@ async def p2p_trust_device_defer(
         return
     if not await _confirmed(session, msg_id, msg_type, payload, device_id=device_id):
         return
+    await defer_device(session, msg_id, msg_type, device_id)
+
+
+async def defer_device(session: "Session", msg_id: str, msg_type: str, device_id: str) -> None:
+    """The defer, once confirmed: the window's button, or the user's Allow on
+    the confirmation card (mcp_server/device_tools)."""
     deferred = await asyncio.to_thread(trust_store.defer_device, device_id)
     if deferred:
         await _announce_trust_notices()
@@ -6679,6 +6685,12 @@ async def p2p_trust_device_unpair(
         return
     if not await _confirmed(session, msg_id, msg_type, payload, device_id=device_id):
         return
+    await unpair_device(session, msg_id, msg_type, device_id)
+
+
+async def unpair_device(session: "Session", msg_id: str, msg_type: str, device_id: str) -> None:
+    """The unpair, once confirmed: the window's button, or the user's Allow on
+    the confirmation card (mcp_server/device_tools)."""
     # Never this machine. The device list hides the button on its own row, and
     # that was the only thing enforcing it — anything that can reach this socket
     # could hand over this machine's own id. There is no pairing with yourself
@@ -6729,12 +6741,19 @@ async def p2p_trust_rebuild(
 
     So it needs a confirmation token, which is minted in the renderer and
     nowhere else: an MCP tool, a plugin, or anything else holding this socket
-    cannot perform it, however convincing its argument. And it refuses when the
+    cannot perform it, however convincing its argument. (devices_rebuild_trust
+    only asks the user, on the confirmation card; their Allow is the choice.) And it refuses when the
     store is healthy — a rebuild costs every pairing on this machine, and a
     caller that asks for one against a readable store has misunderstood it.
     """
     if not await _confirmed(session, msg_id, msg_type, payload):
         return
+    await rebuild_trust(session, msg_id, msg_type)
+
+
+async def rebuild_trust(session: "Session", msg_id: str, msg_type: str) -> None:
+    """The rebuild, once confirmed: the window's button, or the user's Allow on
+    the confirmation card (mcp_server/device_tools)."""
     try:
         result = await asyncio.to_thread(trust_store.rebuild_locked_store)
     except trust_store.TrustStoreNotLocked as err:
@@ -6792,6 +6811,14 @@ async def p2p_trust_block(session: "Session", msg_id: str, msg_type: str, payloa
         session, msg_id, msg_type, payload, device_id=device_id, subject=member_id
     ):
         return
+    await block_device(session, msg_id, msg_type, payload)
+
+
+async def block_device(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """The block, once confirmed: the window's button, or the user's Allow on
+    the confirmation card (mcp_server/device_tools)."""
+    device_id = str(payload.get("deviceId") or "").strip()
+    member_id = str(payload.get("memberId") or "").strip()
     entry = {
         "deviceId": device_id,
         "memberId": member_id,
@@ -6869,6 +6896,12 @@ async def p2p_trust_unblock(session: "Session", msg_id: str, msg_type: str, payl
         session, msg_id, msg_type, payload, device_id=device_id, subject=member_id
     ):
         return
+    await unblock_device(session, msg_id, msg_type, device_id, member_id)
+
+
+async def unblock_device(session: "Session", msg_id: str, msg_type: str, device_id: str, member_id: str) -> None:
+    """The unblock, once confirmed: the window's button, or the user's Allow on
+    the confirmation card (mcp_server/device_tools)."""
 
     def drop_block(policy: dict) -> None:
         policy["blocked"] = [

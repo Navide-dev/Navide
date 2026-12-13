@@ -30,6 +30,11 @@ _AREA_VERBS = {
     "plugin.workspace_write": {"zh-TW": "已允許外掛修改工作區的檔案", "en": "Allowed plugin to change files in a workspace"},
     "device.approve_access": {"zh-TW": "已允許其他裝置操作分格", "en": "Allowed another device to operate a pane"},
     "device.confirm_pairing": {"zh-TW": "已確認配對", "en": "Confirmed a pairing"},
+    "device.block": {"zh-TW": "已封鎖裝置", "en": "Blocked device"},
+    "device.unblock": {"zh-TW": "已解除封鎖裝置", "en": "Unblocked device"},
+    "device.unpair": {"zh-TW": "已取消配對裝置", "en": "Unpaired device"},
+    "device.defer": {"zh-TW": "已暫不處理裝置", "en": "Set device aside"},
+    "device.rebuild_trust": {"zh-TW": "已重建信任紀錄", "en": "Rebuilt the trust record"},
     "account.sign_in": {"zh-TW": "已開啟帳號登入", "en": "Opened an account sign-in"},
     "plugin.agent_write": {"zh-TW": "已允許 agent 使用會修改檔案的工具", "en": "Allowed agents to use a tool that changes files"},
     "plugin.backend_run": {"zh-TW": "已允許外掛執行背景程式", "en": "Allowed plugin to run its backend"},
@@ -82,6 +87,18 @@ _NOTES = {
     "plugin_version.yank": {
         "zh-TW": "下架後，新的安裝都拿不到這個版本。",
         "en": "Once yanked, new installs can no longer get this version.",
+    },
+    "device.unpair": {
+        "zh-TW": "取消後，這台裝置要重新配對才能再連線；封鎖不受影響。",
+        "en": "Once unpaired, the device has to be paired again to connect; a block stays.",
+    },
+    "device.defer": {
+        "zh-TW": "這台裝置能使用的範圍不變，只是它下次連線前不會再問你。",
+        "en": "What the device may reach does not change; you are not asked again until it gets in touch.",
+    },
+    "device.rebuild_trust": {
+        "zh-TW": "這台電腦上的配對會全部清除，每台裝置都要重新配對。",
+        "en": "Every pairing on this computer is cleared, and each device is paired again.",
     },
     "account.sign_in": {
         "zh-TW": "允許後會在電腦上開啟登入分格，登入要在電腦的瀏覽器完成。",
@@ -549,6 +566,12 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                            "en": ("run", "its", "backend", "backends", "", "")},
     "device.approve_access": {"zh-TW": ("操作", "個", "分格", "", ""), "en": ("operate", "a", "pane", "panes", "", "")},
     "device.confirm_pairing": {"zh-TW": ("配對", "台", "裝置", "", ""), "en": ("pair with", "a", "device", "devices", "", "")},
+    "device.block": {"zh-TW": ("封鎖", "台", "裝置", "", ""), "en": ("block", "a", "device", "devices", "", "")},
+    "device.unblock": {"zh-TW": ("解除封鎖", "台", "裝置", "", ""), "en": ("unblock", "a", "device", "devices", "", "")},
+    "device.unpair": {"zh-TW": ("取消配對", "台", "裝置", "", ""), "en": ("unpair", "a", "device", "devices", "", "")},
+    "device.defer": {"zh-TW": ("暫不處理", "台", "裝置", "", ""), "en": ("set aside", "a", "device", "devices", "", "")},
+    "device.rebuild_trust": {"zh-TW": ("重建", "份", "信任紀錄", "", ""),
+                             "en": ("rebuild", "the", "trust record", "trust records", "", "")},
     "account.sign_in": {"zh-TW": ("登入", "個", "帳號", "", ""), "en": ("sign in", "an", "account", "accounts", "", "")},
     "plugin.workspace_write": {"zh-TW": ("修改", "個", "工作區裡的檔案", "", ""),
                                "en": ("change files in", "a", "workspace", "workspaces", "", "")},
