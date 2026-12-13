@@ -618,9 +618,11 @@ export function usePipelineDag(deps: PipelineDagDeps) {
   /** Close the run: anything still running or awaiting takes the outcome.
    *  `reason` is recorded as their `error` when the run failed because of
    *  something else (#448: another slot's kickoff), so they do not look broken
-   *  themselves. */
-  async function end(outcome: 'completed' | 'aborted' | 'failed', reason?: string): Promise<void> {
-    if (!run) return
+   *  themselves. Resolves to whether the engine still holds that run: false
+   *  when another one began while this was being recorded. */
+  async function end(outcome: 'completed' | 'aborted' | 'failed', reason?: string): Promise<boolean> {
+    const ended = run
+    if (!run) return true
     const final: NodeRunState['status'] = outcome === 'completed' ? 'done' : outcome === 'failed' ? 'failed' : 'aborted'
     // An abort is a pause: the gate it paused on stays recorded so a resume
     // goes back to waiting on it. Any other ending clears it.
@@ -632,6 +634,7 @@ export function usePipelineDag(deps: PipelineDagDeps) {
     }
     awaitingGate.value = null
     await report(keptGate)
+    return run === ended
   }
 
   return {

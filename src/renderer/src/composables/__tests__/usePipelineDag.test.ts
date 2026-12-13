@@ -58,6 +58,34 @@ describe('usePipelineDag node-state reporting', () => {
     expect(last['n-01-1']).toMatchObject({ status: 'failed', error: 'run stopped: slot "a" failed' })
     expect(dag.nodeStates.value['n-01-0'].error).toBe('kickoff never reached the agent')
   })
+
+  it('says whether the run it ended is still the current one, for a stop recorded after it', async () => {
+    let holding = false
+    let answer: (() => void) | null = null
+    const dag = usePipelineDag({
+      send: async (type) => {
+        if (type === 'pipelines.graph.get') return { derived: true }
+        if (holding) await new Promise<void>((r) => { answer = r })
+        return {}
+      },
+      log: () => {},
+      workspacePath: () => '/ws',
+    })
+    await dag.begin('p1', STAGES)
+    expect(await dag.end('aborted')).toBe(true)
+    await dag.begin('p1', STAGES)
+    await new Promise((r) => setTimeout(r, 0))
+    holding = true
+    const ended = dag.end('aborted')
+    await new Promise((r) => setTimeout(r, 0))
+    holding = false
+    // Started before the last node states of the one that ended are recorded.
+    const begun = dag.begin('p1', STAGES)
+    await new Promise((r) => setTimeout(r, 0))
+    answer!()
+    await begun
+    expect(await ended).toBe(false)
+  })
 })
 
 describe('usePipelineDag gate notice', () => {

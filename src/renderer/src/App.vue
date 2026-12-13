@@ -24634,12 +24634,16 @@ function releaseStageSlot(stageIndex: number, slotKey: string, why: string): voi
     // Losing the panes pauses a sub-pipeline's run like an abort does, so its
     // parent is not told it failed.
     const workspace = pipeline.workspacePath
-    void pipelineDag.end('aborted').then(async () => {
+    void pipelineDag.end('aborted').then(async (current) => {
+      // A run started meanwhile has replaced this one: the abort would end it.
+      if (!current) return
       const resp = await sendQuiet<ProjectPayload>('pipeline.abort', { workspace_path: workspace, reason: 'failed' })
       // The user may have switched workspace meanwhile; do not pull them back.
       if (!workspace || normWs(currentWorkspace.value) !== normWs(workspace)) return
       applyProjectPaths(resp ?? undefined)
       await onWorkspaceCheck(workspace)
+    }).catch((err: unknown) => {
+      pipelineLog(`Stage ${stageLabel} ⚠ could not record the aborted run: ${err instanceof Error ? err.message : String(err)}`)
     })
     return
   }

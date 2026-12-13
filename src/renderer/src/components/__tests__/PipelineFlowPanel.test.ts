@@ -151,6 +151,25 @@ describe('PipelineFlowPanel', () => {
     expect(w.find('[data-test=flow-graph] li').text()).toContain('Aborted')
   })
 
+  it('counts the seconds of a running step without redrawing the column', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: 180_000 })
+    try {
+      const { w } = await open(project('running', { a: { status: 'running', startedAt: new Date(120_000).toISOString() } }))
+      const time = () => w.find('[data-test=flow-graph] time').text()
+      expect(time()).toBe('1m00s')
+      let redraws = 0
+      const instance = w.vm.$ as unknown as { u: (() => void)[] | null }
+      instance.u = [...(instance.u ?? []), () => { redraws++ }]
+      vi.advanceTimersByTime(5_000)
+      await flushPromises()
+      expect(time()).toBe('1m05s')
+      expect(w.find('.crumb time').text()).toBe('1m05s')
+      expect(redraws).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('drops the run of the workspace it leaves', async () => {
     const { w, send } = await open(project('running', halfway()))
     send.mockImplementation(() => new Promise(() => {}))

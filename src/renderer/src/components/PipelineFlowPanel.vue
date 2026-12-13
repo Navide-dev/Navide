@@ -5,7 +5,7 @@
 // instead of a list. With no run going it shows the last one, and how long each
 // step took. Read-only apart from the controls the Pipeline Manager also has
 // (gate decision, retry), which run the same UI commands.
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch, type FunctionalComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { executeCommand, invokeCommand } from '@navide/plugin-ui/shared'
 import { useNotify, vTruncate } from '@navide/plugin-ui/foundation'
@@ -71,6 +71,10 @@ watch(running, (on) => {
   timer = on ? setInterval(() => { now.value = Date.now() }, 1000) : undefined
 }, { immediate: true })
 onScopeDispose(() => { offGraph(); clearInterval(timer) })
+/** Time gone by since `from`. A component, so that each second redraws this
+ *  text and not the whole column. */
+const Elapsed: FunctionalComponent<{ from: number }> = (p) => formatElapsed(now.value - p.from)
+Elapsed.props = ['from']
 
 // ── What the column shows ────────────────────────────────────────────────────
 const rows = computed(() =>
@@ -86,10 +90,14 @@ const gate = computed(() => (running.value && hosting.value && run.value.gate ? 
 const at = computed(() => currentRow(rows.value))
 const titleOf = (r: FlowRow): string => r.title || t('pipelineFlow.parallel', { count: r.steps.length })
 
-const bounds = computed(() => {
+const startedAt = computed(() => {
   const starts = rows.value.flatMap((r) => (r.start === null ? [] : [r.start]))
-  if (!starts.length) return null
-  const start = Math.min(...starts)
+  return starts.length ? Math.min(...starts) : null
+})
+/** Moves every second of a run: only for what is drawn to scale. */
+const bounds = computed(() => {
+  const start = startedAt.value
+  if (start === null) return null
   const end = running.value ? now.value : Math.max(start, ...rows.value.map((r) => r.end ?? r.start ?? start))
   return { start, total: end - start }
 })
@@ -115,7 +123,7 @@ const headline = computed(() => {
   }
   if (finished.value) return t('pipelineFlow.headline.done')
   if (!running.value) return t('pipelineFlow.headline.stopped')
-  if (!bounds.value) return t('pipelineFlow.empty-starting')
+  if (startedAt.value === null) return t('pipelineFlow.empty-starting')
   if (at.value === null) return t('pipelineFlow.headline.finishing')
   const row = rows.value[at.value]
   // Waiting in another window: the decision is taken there, so no buttons here.
@@ -161,11 +169,9 @@ const ticks = computed(() => {
   const total = bounds.value?.total ?? 0
   return axisMinutes(total).map((m) => ({ m, left: `${((m * 60_000) / total) * 100}%` }))
 })
-const rowTime = (r: FlowRow): string => {
-  if (r.start === null) return ''
-  if (r.end === null && !running.value) return ''
-  return formatElapsed((r.end ?? now.value) - r.start)
-}
+const rowTime = (r: FlowRow): string => (r.start === null || r.end === null ? '' : formatElapsed(r.end - r.start))
+/** Start of a row still going, whose time is counting. */
+const since = (r: FlowRow): number | null => (running.value && r.end === null ? r.start : null)
 
 // ── A wide layer: cells, its counts, and the failures spelled out ────────────
 /** Past this many, the finished cells are only counted. */
@@ -294,7 +300,7 @@ function retry(): void {
 
     <!-- The run -->
     <template v-else>
-      <div class="crumb"><span v-truncate class="name">{{ pipelineName }}</span><time v-if="bounds">{{ formatElapsed(bounds.total) }}</time></div>
+      <div class="crumb"><span v-truncate class="name">{{ pipelineName }}</span><time v-if="startedAt !== null"><Elapsed v-if="running" :from="startedAt" /><template v-else>{{ formatElapsed(bounds!.total) }}</template></time></div>
       <h3 v-truncate class="headline" data-test="flow-headline" role="status">{{ headline }}</h3>
       <p class="sub">{{ subline }}</p>
       <div v-if="gate" class="acts">
@@ -320,7 +326,7 @@ function retry(): void {
             </svg>
             <span v-truncate class="row-title">{{ titleOf(r) }}</span>
             <span v-if="r.steps.length > 1 && r.title && !isOpen(r)" class="row-count">{{ r.steps.length }}</span>
-            <time>{{ rowTime(r) }}</time>
+            <time><Elapsed v-if="since(r) !== null" :from="since(r)!" /><template v-else>{{ rowTime(r) }}</template></time>
             <span class="sr">{{ r.steps.length > 1 ? '' : statusText(r.steps[0]) }}</span>
           </button>
           <div v-if="isOpen(r)" class="block" :style="{ paddingLeft: `${gutter}px` }">
@@ -360,7 +366,7 @@ function retry(): void {
           <button class="time-row" @click="r.steps.length > 1 ? (picked = 'graph', toggled = { ...toggled, [r.key]: true }) : openStep(r.steps[0].id)">
             <span v-truncate class="row-title">{{ titleOf(r) }}</span>
             <span class="track"><i v-for="k in ticks" :key="k.m" :style="{ left: k.left }" /><u v-if="bar(r)" :style="bar(r)!" /></span>
-            <time>{{ rowTime(r) }}</time>
+            <time><Elapsed v-if="since(r) !== null" :from="since(r)!" /><template v-else>{{ rowTime(r) }}</template></time>
           </button>
         </li>
       </ol>
