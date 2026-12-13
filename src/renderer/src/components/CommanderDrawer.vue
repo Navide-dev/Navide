@@ -232,7 +232,7 @@ useDialogFocus(root)
   z-index: calc(var(--z-modal) + 90);
   background: var(--bg-base);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
+  border-radius: 10px;
   box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.35));
   display: flex;
   flex-direction: column;
@@ -245,7 +245,7 @@ useDialogFocus(root)
 }
 .cmd-drawer--full { top: var(--titlebar-height, 0px); right: 0; bottom: 0; width: min(440px, 100vw); }
 .dr-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
-.dr-icon { width: 32px; height: 32px; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-on-emphasis); font-size: var(--font-md); }
+.dr-icon { width: 32px; height: 32px; border-radius: var(--radius-md); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-on-emphasis); font-size: var(--font-md); }
 .dr-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dr-name { font-size: var(--font-md); font-weight: 700; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dr-sub { font-size: var(--font-2xs); color: var(--text-secondary); }
@@ -254,14 +254,14 @@ useDialogFocus(root)
 .dr-label { font-size: var(--font-xs); color: var(--text-secondary); margin-top: 6px; }
 .dr-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .dr-row .dr-label { margin: 0; }
-.dr-input { width: 100%; box-sizing: border-box; background: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 6px 8px; font: inherit; font-size: var(--font-xs); }
+.dr-input { width: 100%; box-sizing: border-box; background: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 8px 12px; font: inherit; font-size: var(--font-xs); }
 .dr-input--num { width: 80px; }
 .dr-textarea { resize: vertical; line-height: var(--lh-base); }
 .dr-memory { font-family: var(--font-mono); font-size: var(--font-2xs); min-height: 120px; }
 .dr-section { margin: 12px 0 2px; font-size: var(--font-xs); font-weight: 600; color: var(--text-secondary); display: flex; align-items: baseline; gap: 8px; }
 .dr-bindings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .dr-bindings li { display: flex; align-items: center; gap: 10px; font-size: var(--font-xs); min-width: 0; }
-.dr-kind { flex-shrink: 0; font-size: var(--font-2xs); color: var(--accent-fg); background: var(--accent-subtle); border-radius: var(--radius-xs); padding: 1px 8px; }
+.dr-kind { flex-shrink: 0; display: inline-flex; align-items: center; height: 20px; box-sizing: border-box; font-size: var(--font-2xs); color: var(--accent-fg); background: var(--accent-subtle); border-radius: var(--radius-sm); padding: 0 8px; }
 .dr-binding-label { flex: 1; min-width: 0; }
 .dr-binding-state { flex-shrink: 0; font-size: var(--font-2xs); color: var(--success-fg); }
 .dr-binding-state.paused { color: var(--text-muted); }
@@ -273,7 +273,7 @@ useDialogFocus(root)
 .dr-foot .dr-muted { margin-left: auto; }
 .dr-foot .dr-btn--primary { margin-left: auto; }
 .dr-foot .dr-muted + .dr-btn--primary { margin-left: 0; }
-.dr-btn { background: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 5px 12px; font-size: var(--font-xs); cursor: pointer; white-space: nowrap; }
+.dr-btn { height: 28px; box-sizing: border-box; background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 0 12px; font-size: var(--font-xs); cursor: pointer; white-space: nowrap; }
 .dr-btn:hover:not(:disabled) { background: var(--bg-muted); }
 .dr-btn:disabled { opacity: 0.5; cursor: default; }
 .dr-btn--primary { background: var(--accent-emphasis); border-color: var(--accent-emphasis); color: var(--text-on-emphasis); }

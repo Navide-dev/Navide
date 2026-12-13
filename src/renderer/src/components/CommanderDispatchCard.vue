@@ -112,7 +112,7 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   background: var(--bg-overlay, var(--bg-base));
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
+  border-radius: 10px;
   box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.35));
   padding: 12px 14px;
   display: flex;
@@ -124,7 +124,7 @@ onBeforeUnmount(() => {
   -webkit-app-region: no-drag;
 }
 .dc-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.dc-icon { width: 20px; height: 20px; border-radius: var(--radius-xs); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-on-emphasis); font-size: var(--font-2xs); }
+.dc-icon { width: 20px; height: 20px; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-on-emphasis); font-size: var(--font-2xs); }
 .dc-name { flex: 1; min-width: 0; font-weight: 600; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dc-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; }
 .dc-kv dt { color: var(--text-secondary); }
@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
 .dc-task { max-height: 6.5em; overflow: auto; white-space: pre-wrap; }
 .dc-muted { color: var(--text-muted); }
 .dc-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.dc-btn { background: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 4px 10px; font-size: var(--font-xs); cursor: pointer; white-space: nowrap; }
-.dc-btn:hover { background: var(--bg-muted); }
+.dc-btn { height: 28px; box-sizing: border-box; background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 0 12px; font-size: var(--font-xs); cursor: pointer; white-space: nowrap; }
+.dc-btn:hover { background: var(--bg-subtle); }
 .dc-btn--primary { background: var(--accent-emphasis); border-color: var(--accent-emphasis); color: var(--text-on-emphasis); }
 </style>
