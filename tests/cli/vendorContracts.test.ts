@@ -118,7 +118,7 @@ describe('vendor specific frontend session and prompt contracts', () => {
   it.each([
     ['claude', 'Enter to select · Tab to switch · Esc to cancel', false],
     ['codex', 'Would you like to run the following command?', true],
-    ['antigravity', 'Question 1/2: choose an option', true],
+    ['antigravity', 'Question 1/2: choose an option\n> 1. First\n  2. Write-in...', true],
     ['aider', 'Run shell command? (Y)es/(N)o [Yes]:', true],
     // Its folder-trust prompt, the one wait Grok Build shows as text (#402).
     ['grok', 'Do you trust the contents of this directory?\n/work\n  Yes, proceed   y\n  No, quit       n', true],

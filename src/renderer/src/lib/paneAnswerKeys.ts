@@ -16,6 +16,13 @@
  *   hotkey alone, no Enter. "No, quit" exits the CLI — that is the prompt's
  *   own No. It has no other prompt Navide can see. Its "Yes" is refused:
  *   Grok keeps the folder trusted for good, so it is a permanent allow.
+ * - antigravity: its ask_question list ("> 1. …", "3. Write-in...") moves
+ *   with the arrows and takes Enter. The write-in row opens a text box and is
+ *   left to the computer.
+ * - goose: its tool approval is a cliclack select without numbers
+ *   ("● Allow (Allow the tool call once)", "○ Always Allow", "○ Deny",
+ *   "○ Cancel"). The
+ *   arrows move ● and Enter picks; "allow" is the one-time row only.
  *
  * - claude's AskUserQuestion box also takes free text and multi-select answers
  *   (Claude Code 2.1.304's components): its "Other" row ("Type something.")
@@ -60,6 +67,11 @@ const MENU_VENDORS = new Set(['claude', 'codex'])
 const TEXT_MENU_VENDORS = new Set(['claude'])
 const LINE_PROMPT_VENDORS = new Set(['aider'])
 const HOTKEY_VENDORS = new Set(['grok'])
+// Vendors whose numbered menus are answered by moving the cursor and pressing
+// Enter; Esc is their "No".
+const CURSOR_MENU_VENDORS = new Set(['antigravity'])
+// Vendors whose approval is an unnumbered cliclack select ("● Allow", "○ Deny").
+const SELECT_VENDORS = new Set(['goose'])
 // Vendors whose "allow" is always permanent. Keep in sync with
 // PERMANENT_ALLOW_AGENTS in backend/agent_team_backend/channels/relay.py.
 const PERMANENT_ALLOW_VENDORS = new Set(['grok'])
@@ -647,6 +659,16 @@ export function resolveAnswerKeys(input: {
     }
     return { ok: true, keys: answer.choice === 'allow' ? 'y' : 'n' }
   }
+  if (SELECT_VENDORS.has(agentKey)) {
+    if (answer.kind !== 'permission') return { ok: false, error: `unsupported for ${agentKey}` }
+    return selectKeys(input.screen, answer.choice)
+  }
+  if (CURSOR_MENU_VENDORS.has(agentKey)) {
+    if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
+      return { ok: false, error: `unsupported for ${agentKey}` }
+    }
+    return cursorMenuKeys(input.screen, answer)
+  }
   if (!MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     if (!TEXT_MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }
@@ -677,6 +699,60 @@ export function resolveAnswerKeys(input: {
   }
   if (permanentRow(scopes[n - 1], options[n - 1]) && !input.allowPermanent) return { ok: false, error: `option ${n} allows permanently` }
   return { ok: true, keys: String(n) }
+}
+
+// antigravity's last row opens a text box ("3. Write-in..."): answered at the computer.
+const WRITE_IN = /^write-in\b/i
+
+/** A cursor menu (antigravity's ask_question list): arrows from the cursor row to the option, then Enter, one
+ *  key per step. "allow" is option 1 when it is a one-time "Yes"; "deny" is
+ *  Esc when the menu has a "No". */
+function cursorMenuKeys(screen: string, answer: PaneAnswer & { kind: 'permission' | 'question' }): AnswerKeys {
+  const { options, cursor } = parseMenu(screen)
+  if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  if (answer.kind === 'permission') {
+    if (answer.choice === 'deny') {
+      if (!options.some((o) => /^no\b/i.test(o))) return { ok: false, error: 'the menu has no "No" option' }
+      return { ok: true, keys: ESC }
+    }
+    if (!/^yes\b/i.test(options[0])) return { ok: false, error: 'the first option is not "Yes"' }
+  }
+  const option = answer.kind === 'permission' ? 1 : answer.option
+  if (!Number.isInteger(option) || option < 1 || option > options.length) {
+    return { ok: false, error: `option ${option} is not on the menu (1–${options.length})` }
+  }
+  if (WRITE_IN.test(options[option - 1])) return { ok: false, error: `option ${option} takes text; answer it at the computer` }
+  if (isPermanentAllow(options[option - 1])) return { ok: false, error: `option ${option} allows permanently` }
+  if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
+  return steps([...moves(cursor, option - 1), '\r'])
+}
+
+// A cliclack select row: "│  ● Allow (…)" (the cursor) or "│  ○ Deny".
+const SELECT_ROW = /^\s*│?\s*([●○])\s+(.+?)\s*$/
+
+/** goose's tool-approval select: the last run of select rows on screen, and
+ *  the row the cursor (●) is on. "allow" goes to the one-time "Allow" row,
+ *  "deny" to "Deny"; "Always Allow" is never pressed. */
+function selectKeys(screen: string, choice: 'allow' | 'deny'): AnswerKeys {
+  let rows: string[] = []
+  let cursor = -1
+  let run: string[] = []
+  let runCursor = -1
+  for (const line of screen.split('\n')) {
+    const m = SELECT_ROW.exec(line)
+    if (!m) {
+      if (run.length) [rows, cursor, run, runCursor] = [run, runCursor, [], -1]
+      continue
+    }
+    if (m[1] === '●') runCursor = run.length
+    run.push(m[2])
+  }
+  if (run.length) [rows, cursor] = [run, runCursor]
+  if (!rows.length) return { ok: false, error: 'no approval select on screen' }
+  if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
+  const target = rows.findIndex((r) => (choice === 'allow' ? /^allow\b/i.test(r) && !isPermanentAllow(r) : /^deny\b/i.test(r)))
+  if (target < 0) return { ok: false, error: choice === 'allow' ? 'the select has no one-time "Allow"' : 'the select has no "Deny"' }
+  return steps([...moves(cursor, target), '\r'])
 }
 
 /** Keys for Claude's "Adding a new directory" dialog: Esc is its "No, exit";
