@@ -252,6 +252,61 @@ export function releaseQuitInstallForSwitch(): void {
   if (settings) service?.setAutoInstallOnQuit(settings.autoInstallOnQuit)
 }
 
+function notReady(): UpdateActionResult {
+  return { ok: false, state: { status: 'unsupported', currentVersion: app.getVersion() }, error: 'Updates are not ready.' }
+}
+
+/** Check for an update, as the in-app button does. Shared with the owner's chat. */
+export function checkForUpdate(): Promise<UpdateActionResult> {
+  return service ? service.check() : Promise.resolve(notReady())
+}
+
+/** The stored updater preferences, or null before initUpdater. */
+export function getUpdaterSettings(): UpdaterSettings | null {
+  return settings
+}
+
+let updaterEnabled = false
+
+/**
+ * Store a settings patch and apply it to the running updater. Shared by the
+ * Settings window and the owner's chat (app-update-host.ts).
+ */
+export function setUpdaterSettings(patch: Partial<UpdaterSettings>): UpdateSettingsResult {
+  try {
+    const wasAutoCheck = settings?.autoCheck ?? false
+    settings = writeUpdaterSettings(settingsFile, patch ?? {})
+    if (updaterEnabled) {
+      applyChannel(settings)
+      // Applies to the update already sitting in the cache too — turning the
+      // switch on should not require re-downloading anything.
+      service!.setAutoInstallOnQuit(settings.autoInstallOnQuit && !switchHold)
+      if (settings.autoCheck) {
+        startPeriodicCheck()
+        // Turned on at runtime: check right away instead of waiting for the
+        // next periodic tick, so ticking the box feels like it does something.
+        if (!wasAutoCheck) void service!.check({ silent: true })
+      } else {
+        stopPeriodicCheck()
+      }
+      // If auto-download was just enabled and a patch update is already
+      // waiting, start it now rather than waiting for the next check.
+      // Minor/major updates always wait for the user's decision.
+      const current = service!.getState()
+      if (settings.autoDownload && current.status === 'available' && current.severity === 'patch') {
+        queueMicrotask(() => { void service?.download() })
+      }
+    }
+    return { ok: true, settings }
+  } catch (error) {
+    return {
+      ok: false,
+      settings: settings ?? readUpdaterSettings(settingsFile),
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
 export function initUpdater(options: {
   enabled: boolean
   currentVersion: string
@@ -298,46 +353,14 @@ export function initUpdater(options: {
     service.setAutoInstallOnQuit(settings.autoInstallOnQuit)
   }
 
+  updaterEnabled = options.enabled
   ipcMain.handle('updater:get-state', () => service!.getState())
-  ipcMain.handle('updater:check', () => service!.check())
-  ipcMain.handle('updater:download', () => service!.download())
+  ipcMain.handle('updater:check', () => checkForUpdate())
+  ipcMain.handle('updater:download', () => downloadUpdate())
   installStarting = options.onInstallStarting
   ipcMain.handle('updater:install', () => installUpdate())
   ipcMain.handle('updater:get-settings', (): UpdaterSettings => settings!)
-  ipcMain.handle('updater:set-settings', (_event, patch: Partial<UpdaterSettings>): UpdateSettingsResult => {
-    try {
-      const wasAutoCheck = settings?.autoCheck ?? false
-      settings = writeUpdaterSettings(settingsFile, patch ?? {})
-      if (options.enabled) {
-        applyChannel(settings)
-        // Applies to the update already sitting in the cache too — turning the
-        // switch on should not require re-downloading anything.
-        service!.setAutoInstallOnQuit(settings.autoInstallOnQuit && !switchHold)
-        if (settings.autoCheck) {
-          startPeriodicCheck()
-          // Turned on at runtime: check right away instead of waiting for the
-          // next periodic tick, so ticking the box feels like it does something.
-          if (!wasAutoCheck) void service!.check({ silent: true })
-        } else {
-          stopPeriodicCheck()
-        }
-        // If auto-download was just enabled and a patch update is already
-        // waiting, start it now rather than waiting for the next check.
-        // Minor/major updates always wait for the user's decision.
-        const current = service!.getState()
-        if (settings.autoDownload && current.status === 'available' && current.severity === 'patch') {
-          queueMicrotask(() => { void service?.download() })
-        }
-      }
-      return { ok: true, settings }
-    } catch (error) {
-      return {
-        ok: false,
-        settings: settings ?? readUpdaterSettings(settingsFile),
-        error: error instanceof Error ? error.message : String(error),
-      }
-    }
-  })
+  ipcMain.handle('updater:set-settings', (_event, patch: Partial<UpdaterSettings>): UpdateSettingsResult => setUpdaterSettings(patch))
 
   app.on('will-quit', stopPeriodicCheck)
 

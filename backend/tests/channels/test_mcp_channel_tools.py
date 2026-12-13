@@ -34,7 +34,9 @@ TOKEN_SHAPE = re.compile(r"\d+:[A-Za-z0-9_-]{30,}")
 #: or changed on purpose updates it: print _surface()'s digest and paste it here.
 #: 0.2.58: user_instruction on channels_bind and channels_bot_remove_request;
 #: channels_allowed and channels_allow_remove added (previous pin f555f10d…).
-CHANNEL_SURFACE_SHA256 = "f48bd710ccf01d3f17ba32e967786182d3a973b808088c1938673fa3689e9e95"
+#: 0.2.57: channels_unbind_many added (gated_system_tools.py); without it the
+#: surface hashes to the previous pin f48bd710…, so no other tool changed.
+CHANNEL_SURFACE_SHA256 = "0ef9966696a69dfa3c97740d5c05b270f5e7e66bb8b8ef43da8b9ee0dbb878e5"
 
 
 def _tools() -> dict:

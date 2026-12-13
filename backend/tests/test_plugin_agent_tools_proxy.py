@@ -274,7 +274,10 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned for 0.2.57 (previous pin 2b232a67…): cli_answer_prompt takes
 #: `options` and `text` for multi-select menus and free-text rows. No other
 #: tool changed.
-MAIN_TOOLS_LIST_SHA256 = "c7af0291593f2876fa280aea879b94cfb0a0316b9462e3f55ffc4f6fffaefa56"
+#: Re-pinned again for the 0.2.57 gated admin tools (previous pin c7af0291…):
+#: the mcp_list and memory_list descriptions name the tools that now change
+#: what they list. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "3d6292188b5c35873c27851404f84ad32e552968c565b11389f6dbf7833db775"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -314,6 +317,33 @@ SETTINGS_CORE_TOOLS = frozenset({"settings_list", "settings_get", "settings_set"
                                  "settings_request_status"})
 #: The shared change gate's status tool (0.2.58, change_tools.py), registered last.
 CHANGE_GATE_CORE_TOOLS = frozenset({"change_request_status"})
+#: Accounts, MCP servers, instruction files, skills and group chats through the
+#: change gate (0.2.57, gated_admin_tools.py), registered last.
+GATED_ADMIN_CORE_TOOLS = frozenset({
+    "cli_account_add", "cli_account_delete", "mcp_servers_upsert", "mcp_servers_set_enabled", "memory_save",
+    "memory_restore", "skills_create", "skills_save", "skills_delete", "skills_migrate_native",
+    "skills_restore_native", "group_chat_create", "group_chat_update", "group_chat_members", "group_chat_delete",
+})
+#: System scheduled jobs, webhook triggers, chat bindings, the quota account
+#: switch and sharing through the change gate (0.2.57, gated_system_tools.py).
+GATED_SYSTEM_CORE_TOOLS = frozenset({
+    "scheduler_system_list", "scheduler_system_set_enabled", "scheduler_system_remove", "pipeline_webhook_list",
+    "pipeline_webhook_create", "pipeline_webhook_set_enabled", "pipeline_webhook_set_unattended",
+    "pipeline_webhook_rotate", "channels_unbind_many", "cli_failover_set_policy", "share_rekey", "share_export",
+    "share_import_preview", "share_import_apply",
+})
+#: Navide plugin admin through the change gate (0.2.57, plugin_admin_tools.py).
+PLUGIN_ADMIN_CORE_TOOLS = frozenset({
+    "plugins_enable_all", "plugins_set_auto_pause", "plugins_set_network_strict", "plugins_set_prerelease",
+    "plugins_set_notify_agents", "plugins_restart", "plugins_pack_list", "plugins_pack_remove", "plugins_dev_reload",
+    "plugins_dev_remove", "marketplace_testplace_join", "marketplace_testplace_leave", "marketplace_testplace_manage",
+})
+#: Navide window and app admin through the change gate (0.2.57, window_admin_tools.py).
+WINDOW_ADMIN_CORE_TOOLS = frozenset({
+    "settings_app_update_status", "settings_app_update_check", "settings_app_update_download",
+    "settings_app_update_install", "settings_app_update_set", "workspace_reorder_tabs", "window_detach_group",
+    "cli_minimize_pane", "cli_collapse_pane", "cli_mute_pane", "workspace_recent_pin", "workspace_recent_remove",
+})
 #: Core tools added after that digest by plan mcp_614482 (read-only failover state and accounts, account sign-in).
 ACCOUNT_CORE_TOOLS = frozenset({"cli_failover_state", "cli_accounts_list", "cli_account_sign_in", "cli_account_switch"})
 #: Core tools added after that digest by plan mcp-navide-0-2-27 W3 (developer forms, marketplace_forms.py).
@@ -567,7 +597,9 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
              | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
              | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS
              | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
-             | UI_PARITY_CORE_TOOLS | DEVICE_CORE_TOOLS)
+             | UI_PARITY_CORE_TOOLS | DEVICE_CORE_TOOLS
+             | GATED_ADMIN_CORE_TOOLS | GATED_SYSTEM_CORE_TOOLS
+             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
     module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -623,7 +655,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.57 T9 devices_* in cli_list_targets / cli_whoami (previous pin cf84ee59…).
 #: Re-pinned with MAIN for 0.2.57 item 57 scheduler_* deletion wording (previous pin 653bae11…).
 #: Re-pinned with MAIN for 0.2.57 cli_answer_prompt options and text (previous pin 9c6ba19e…).
-ACP_ON_TOOLS_LIST_SHA256 = "0bb08a22fa5650f27d8d078d1b70355698bd3fbb69008052795c83ef8a3e3e1e"
+#: Re-pinned with MAIN for the 0.2.57 gated admin tools (previous pin 0bb08a22…).
+ACP_ON_TOOLS_LIST_SHA256 = "edf90694ec5e1f83229bd3354703ce24a6c3f6be2fe71947c58f0a494f99ecef"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
@@ -636,7 +669,9 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
                  | RENAME_CORE_TOOLS | DEVELOPER_BACKEND_CORE_TOOLS | SET_MODEL_CORE_TOOLS | COMMANDER_CORE_TOOLS
                  | GROUP_CHAT_CORE_TOOLS | ARENA_CORE_TOOLS | SETTINGS_CORE_TOOLS
              | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
-             | UI_PARITY_CORE_TOOLS | DEVICE_CORE_TOOLS)
+             | UI_PARITY_CORE_TOOLS | DEVICE_CORE_TOOLS
+             | GATED_ADMIN_CORE_TOOLS | GATED_SYSTEM_CORE_TOOLS
+             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
         text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()

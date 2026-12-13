@@ -15764,6 +15764,109 @@ registerCommand('ui.tab.switch', (args) => {
   leavePluginMainTab()
   activeTab.value = tabId
 })
+/** The tabs a tab drag can reorder: real run groups shown on the strip — not
+ *  the synthetic 'manual' tab, nor a tab rebuilt for an orphaned group id,
+ *  which reorderRunGroupTab finds no record for. */
+function reorderableTabIds(): string[] {
+  if (isDetachedWindow) return []
+  const groupIds = new Set(runGroups.value.map((g) => g.id))
+  return stageTabShapes.value.filter((t) => groupIds.has(t.key)).map((t) => t.key)
+}
+// The tab strip of the workspace on screen, in display order — the ids
+// ui.tab.switch, ui.tab.reorder and ui.tab.detach take.
+registerCommand('ui.tab.list', () => {
+  const reorderable = new Set(reorderableTabIds())
+  return {
+    workspace: currentWorkspace.value,
+    activeTab: activeTab.value,
+    tabs: stageTabShapes.value.map((t) => ({
+      id: t.key,
+      name: t.label,
+      paneIds: [...t.paneIds],
+      reorderable: reorderable.has(t.key),
+      // Same rule as the tab menu's canDetach and onDetachGroup.
+      detachable: t.key !== 'manual' && !isDetachedWindow,
+    })),
+  }
+})
+// workspace_reorder_tabs: put the tabs in the order given, one tab drag
+// (reorderRunGroupTab) per tab that is out of place, so the record is written
+// the way a drag writes it.
+registerCommand('ui.tab.reorder', (args) => {
+  const order = (args as { order?: unknown } | undefined)?.order
+  if (!Array.isArray(order) || order.some((id) => typeof id !== 'string')) {
+    throw new Error('ui.tab.reorder requires order: an array of tab ids (ui.tab.list)')
+  }
+  if (isDetachedWindow) throw new Error('ui.tab.reorder: a detached group window has only its own tab')
+  // persistTabOrder declines to write until then, so the order would not stick.
+  if (!runGroupsReady.value) throw new Error("ui.tab.reorder: this window's tabs are still loading — try again")
+  const before = reorderableTabIds()
+  const ids = order as string[]
+  if (ids.length !== before.length || new Set(ids).size !== ids.length || ids.some((id) => !before.includes(id))) {
+    throw new Error(`ui.tab.reorder: order must list each reorderable tab exactly once: ${before.join(', ')}`)
+  }
+  for (let i = 0; i < ids.length; i++) {
+    const current = reorderableTabIds()
+    if (current[i] !== ids[i]) reorderRunGroupTab(ids[i], current[i])
+  }
+  return { before, after: reorderableTabIds() }
+})
+// window_detach_group: the tab menu's "open in a new window" (onDetachGroup),
+// at a fixed spot instead of the pointer.
+registerCommand('ui.tab.detach', async (args) => {
+  const groupId = (args as { groupId?: string } | undefined)?.groupId
+  if (!groupId) throw new Error('ui.tab.detach requires groupId (a tab id from ui.tab.list)')
+  if (isDetachedWindow) throw new Error('ui.tab.detach: this window is already a detached group window')
+  if (groupId === 'manual') throw new Error('ui.tab.detach: the ungrouped tab cannot be detached')
+  if (!stageTabShapes.value.some((t) => t.key === groupId)) {
+    throw new Error(`ui.tab.detach: no tab "${groupId}" on this window's strip (ui.tab.list)`)
+  }
+  const result = await onDetachGroup(groupId, 120, 120)
+  if (result?.ok !== true) throw new Error('ui.tab.detach: the window could not be opened')
+  return { groupId, ok: true }
+})
+// cli_minimize_pane: the pane's own minimize button, or the restore button on
+// a minimized one. Asked for the state it is already in, nothing is done.
+registerCommand('ui.pane.minimize', (args) => {
+  const a = (args as { paneId?: string; minimized?: unknown } | undefined) ?? {}
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.minimize', args))
+  if (typeof a.minimized !== 'boolean') throw new Error('ui.pane.minimize requires minimized: true or false')
+  if (!panes.value.some((p) => p.id === a.paneId)) throw unknownPaneIdError('ui.pane.minimize', a.paneId)
+  const before = minimizedPanes.value.has(a.paneId)
+  if (before !== a.minimized) {
+    if (a.minimized) minimizePane(a.paneId)
+    else restorePane(a.paneId)
+  }
+  return { paneId: a.paneId, before, after: minimizedPanes.value.has(a.paneId) }
+})
+// cli_collapse_pane: the sidebar caret that folds a pane's child panes. The
+// caret is offered only on a pane that has children, so folding a pane
+// without any is refused; unfolding is always allowed.
+registerCommand('ui.pane.collapse', (args) => {
+  const a = (args as { paneId?: string; collapsed?: unknown } | undefined) ?? {}
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.collapse', args))
+  if (typeof a.collapsed !== 'boolean') throw new Error('ui.pane.collapse requires collapsed: true or false')
+  if (!panes.value.some((p) => p.id === a.paneId)) throw unknownPaneIdError('ui.pane.collapse', a.paneId)
+  const before = collapsedPanes.value.has(a.paneId)
+  if (before !== a.collapsed) {
+    if (a.collapsed && !buildPaneLineage(panes.value, new Set()).find((r) => r.id === a.paneId)?.hasChildren) {
+      throw new Error('ui.pane.collapse: that pane has no child panes to fold')
+    }
+    togglePaneCollapsed(a.paneId)
+  }
+  return { paneId: a.paneId, before, after: collapsedPanes.value.has(a.paneId) }
+})
+// cli_mute_pane: the pane's own mute toggle (no desktop notification, no
+// sound for it). Asked for the state it is already in, nothing is done.
+registerCommand('ui.pane.mute', (args) => {
+  const a = (args as { paneId?: string; muted?: unknown } | undefined) ?? {}
+  if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.mute', args))
+  if (typeof a.muted !== 'boolean') throw new Error('ui.pane.mute requires muted: true or false')
+  if (!panes.value.some((p) => p.id === a.paneId)) throw unknownPaneIdError('ui.pane.mute', a.paneId)
+  const before = isPaneMuted(a.paneId)
+  if (before !== a.muted) togglePaneMuted(a.paneId)
+  return { paneId: a.paneId, before, after: isPaneMuted(a.paneId) }
+})
 // Push something into the right rail's preview panel. Reached by MCP
 // (ui_invoke), so the payload is untrusted and goes through
 // normalizePreviewTarget first. Plugins cannot reach this: their ui.* calls go
@@ -26480,12 +26583,12 @@ onUnmounted(() => { _offUiStateChanged?.(); _offUiStateChanged = null })
 /** Drag-out gesture from the tab bar → ask main to open the group in its own
  *  window. The resulting group:detached broadcast (which reaches this window too)
  *  drives handleGroupDetached, so the hand-off has a single source of truth. */
-function onDetachGroup(groupId: string, x: number, y: number): void {
+function onDetachGroup(groupId: string, x: number, y: number): Promise<{ ok: boolean }> | undefined {
   if (isDetachedWindow || !groupId || groupId === 'manual') return
   const path = currentWorkspace.value
   if (!path) return
   const bounds = { x: Math.round(x), y: Math.round(y), width: 900, height: 700 }
-  void window.agentTeam?.detachGroup?.({ groupId, workspacePath: path, bounds })
+  return window.agentTeam?.detachGroup?.({ groupId, workspacePath: path, bounds })
 }
 
 /** Merge this detached window's group back into the window it came from.

@@ -3069,28 +3069,34 @@ async def cli_profiles_reorder(session: "Session", msg_id: str, msg_type: str, p
     await _broadcast_profiles_changed("reorder")
 
 
-@handler("cli_profiles.delete")
-async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+class ProfileDeleteRefused(Exception):
+    """An account delete that did not happen: ``code`` and ``message`` are what
+    cli_profiles.delete answers with, ``details`` its error details."""
+
+    def __init__(self, code: str, message: str, details: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.details = details
+
+
+async def delete_cli_profile(profile_id: str, agent_key: str = "") -> dict:
+    """Delete one CLI account, or clear the built-in Default's login
+    (``profile_id`` empty or ``__default__``, which needs ``agent_key``), and
+    tell every window. Answers the store's document; raises
+    :class:`ProfileDeleteRefused` when it is not done (cli_profiles.delete,
+    cli_account_delete)."""
     from . import app
 
-    raw_id = payload.get("id")
-    profile_id = str(raw_id) if raw_id else ""
     if not profile_id or profile_id == "__default__":
-        agent_key = str(payload.get("agent_key") or payload.get("agentKey") or "")
         if not agent_key:
-            await session.send_json(
-                make_error(msg_id, msg_type, "BAD_REQUEST", "missing agent_key for default clear")
-            )
-            return
+            raise ProfileDeleteRefused("BAD_REQUEST", "missing agent_key for default clear")
         if _running_login_terminals(agent_key, "__default__"):
-            await session.send_json(
-                make_error(
-                    msg_id, msg_type, "LOGIN_IN_PROGRESS",
-                    f"a {agent_key} sign-in for this account is still running; "
-                    "finish or close its pane first",
-                )
+            raise ProfileDeleteRefused(
+                "LOGIN_IN_PROGRESS",
+                f"a {agent_key} sign-in for this account is still running; "
+                "finish or close its pane first",
             )
-            return
         async with app.credential_vault.switch_lock(agent_key):
             active_id = app.cli_profiles_store.list()["defaults"].get(agent_key)
             single = getattr(app.credential_vault, "claude_single_login", None)
@@ -3107,42 +3113,25 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
                     app.credential_vault.delete_slot_secrets, agent_key, "__default__"
                 )
         await _broadcast_profiles_changed("delete")
-        doc = app.cli_profiles_store.list()
-        await session.send_json(
-            make_response(
-                msg_id,
-                msg_type,
-                {"profiles": doc["profiles"], "defaults": doc["defaults"]},
-            )
-        )
-        return
+        return app.cli_profiles_store.list()
 
     profile = app.cli_profiles_store.get(profile_id)
     if profile is None:
-        await session.send_json(
-            make_error(
-                msg_id, msg_type, "BAD_REQUEST", f"profile not found: {profile_id}"
-            )
-        )
-        return
+        raise ProfileDeleteRefused("BAD_REQUEST", f"profile not found: {profile_id}")
     if profile.get("authKind") == "api-key":
         # Archiving the slot would leave the key behind in the .deleted copy.
-        await session.send_json(
-            make_error(msg_id, msg_type, "API_KEY_ACCOUNT", "an API key account is deleted with cli_profiles.api_key_delete")
+        raise ProfileDeleteRefused(
+            "API_KEY_ACCOUNT", "an API key account is deleted with cli_profiles.api_key_delete"
         )
-        return
     agent_key = str(profile.get("agentKey") or "")
     if _running_login_terminals(agent_key, profile_id):
         # Deleting the login home under a running login CLI breaks it; the
         # user finishes or closes the pane first (no auto-kill).
-        await session.send_json(
-            make_error(
-                msg_id, msg_type, "LOGIN_IN_PROGRESS",
-                f"a {agent_key} sign-in for this account is still running; "
-                "finish or close its pane first",
-            )
+        raise ProfileDeleteRefused(
+            "LOGIN_IN_PROGRESS",
+            f"a {agent_key} sign-in for this account is still running; "
+            "finish or close its pane first",
         )
-        return
     # Serialize with account switches: the active check must see the latest
     # persisted default, and the secret cleanup must not interleave with a
     # credential swap on the same agent.
@@ -3151,27 +3140,21 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
             # The active account's credentials ARE the live state; deleting it
             # would orphan them (the next switch would capture into a slot
             # nobody can select any more).
-            await session.send_json(
-                make_error(
-                    msg_id, msg_type, "PROFILE_ACTIVE",
-                    f"this {agent_key} account is currently active; "
-                    "switch to another account before deleting it",
-                )
+            raise ProfileDeleteRefused(
+                "PROFILE_ACTIVE",
+                f"this {agent_key} account is currently active; "
+                "switch to another account before deleting it",
             )
-            return
         # A pane running on the account's own config dir would lose that dir
         # when the slot is archived below and drop to "Login expired".
         dir_panes = _running_account_dir_terminals(profile_id)
         if dir_panes:
-            await session.send_json(
-                make_error(
-                    msg_id, msg_type, "ACCOUNT_DIR_IN_USE",
-                    f"{len(dir_panes)} running {agent_key} pane(s) use this "
-                    "account's own config dir; close them before deleting it",
-                    {"count": len(dir_panes), "agent_key": agent_key},
-                )
+            raise ProfileDeleteRefused(
+                "ACCOUNT_DIR_IN_USE",
+                f"{len(dir_panes)} running {agent_key} pane(s) use this "
+                "account's own config dir; close them before deleting it",
+                {"count": len(dir_panes), "agent_key": agent_key},
             )
-            return
         owns_home = getattr(app.credential_vault, "claude_owns_home", None)
         if agent_key == "claude" and callable(owns_home) and await vault_to_thread(
             owns_home, profile_id
@@ -3181,15 +3164,12 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
             # account; the store refuses the delete until it moved.
             home_panes = _running_home_terminals(profile_id)
             if home_panes:
-                await session.send_json(
-                    make_error(
-                        msg_id, msg_type, "HOME_LOGIN_IN_USE",
-                        f"{len(home_panes)} running claude pane(s) use this account's "
-                        "login in ~/.claude; close them before deleting it",
-                        {"count": len(home_panes), "agent_key": agent_key},
-                    )
+                raise ProfileDeleteRefused(
+                    "HOME_LOGIN_IN_USE",
+                    f"{len(home_panes)} running claude pane(s) use this account's "
+                    "login in ~/.claude; close them before deleting it",
+                    {"count": len(home_panes), "agent_key": agent_key},
                 )
-                return
             from .claude_login_migration import release_claude_home
 
             try:
@@ -3200,14 +3180,11 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
                 app.log.warning(
                     "moving ~/.claude away from claude/%s failed: %s", profile_id, type(err).__name__
                 )
-                await session.send_json(
-                    make_error(
-                        msg_id, msg_type, "HOME_OWNER_MOVE_FAILED",
-                        "this account's login in ~/.claude could not be handed to "
-                        "Default; the account was not deleted",
-                    )
-                )
-                return
+                raise ProfileDeleteRefused(
+                    "HOME_OWNER_MOVE_FAILED",
+                    "this account's login in ~/.claude could not be handed to "
+                    "Default; the account was not deleted",
+                ) from err
         # Remove secrets the archived slot dir cannot carry (claude's slot
         # Keychain item + oauth-account.json) and any leftover login home,
         # BEFORE the store renames the slot dir away. Cleanup failures must
@@ -3223,16 +3200,24 @@ async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, pa
         try:
             doc = app.cli_profiles_store.delete(profile_id)
         except KeyError as err:
-            await session.send_json(
-                make_error(msg_id, msg_type, "BAD_REQUEST", _profile_error(err))
-            )
-            return
+            raise ProfileDeleteRefused("BAD_REQUEST", _profile_error(err)) from err
         except HomeOwnerError as err:
-            await session.send_json(
-                make_error(msg_id, msg_type, "HOME_OWNER", _profile_error(err))
-            )
-            return
+            raise ProfileDeleteRefused("HOME_OWNER", _profile_error(err)) from err
     await _broadcast_profiles_changed("delete")
+    return doc
+
+
+@handler("cli_profiles.delete")
+async def cli_profiles_delete(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    raw_id = payload.get("id")
+    try:
+        doc = await delete_cli_profile(
+            str(raw_id) if raw_id else "",
+            str(payload.get("agent_key") or payload.get("agentKey") or ""),
+        )
+    except ProfileDeleteRefused as err:
+        await session.send_json(make_error(msg_id, msg_type, err.code, err.message, err.details))
+        return
     await session.send_json(
         make_response(
             msg_id,
@@ -5752,48 +5737,44 @@ async def workspace_set_recent_limit(session: "Session", msg_id: str, msg_type: 
     )
 
 
+async def change_recent_workspace(op: str, path: str, answer: Any = None) -> list[dict[str, Any]]:
+    """Pin, unpin or remove one recent workspace (op: "pin", "unpin" or
+    "remove"), as the window's recent list and the MCP tools both do: await
+    ``answer(recent)`` if given, then tell every window. Returns the list."""
+    from . import app
+
+    store = app.recent_workspaces_store
+    await run_in_db_thread({"pin": store.pin, "unpin": store.unpin, "remove": store.remove}[op], path)
+    recent = store.list()
+    if answer is not None:
+        await answer(recent)
+    await app.broadcast(
+        make_event("workspace.recent_changed", {"recent": recent, "reason": op})
+    )
+    return recent
+
+
 @handler("workspace.pin")
 @outlives_requester
 async def workspace_pin(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from . import app
-
-    await run_in_db_thread(app.recent_workspaces_store.pin, payload["path"])
-    recent = app.recent_workspaces_store.list()
-    await session.send_json(
-        make_response(msg_id, msg_type, {"recent": recent})
-    )
-    await app.broadcast(
-        make_event("workspace.recent_changed", {"recent": recent, "reason": "pin"})
+    await change_recent_workspace(
+        "pin", payload["path"], lambda recent: session.send_json(make_response(msg_id, msg_type, {"recent": recent}))
     )
 
 
 @handler("workspace.unpin")
 @outlives_requester
 async def workspace_unpin(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from . import app
-
-    await run_in_db_thread(app.recent_workspaces_store.unpin, payload["path"])
-    recent = app.recent_workspaces_store.list()
-    await session.send_json(
-        make_response(msg_id, msg_type, {"recent": recent})
-    )
-    await app.broadcast(
-        make_event("workspace.recent_changed", {"recent": recent, "reason": "unpin"})
+    await change_recent_workspace(
+        "unpin", payload["path"], lambda recent: session.send_json(make_response(msg_id, msg_type, {"recent": recent}))
     )
 
 
 @handler("workspace.remove")
 @outlives_requester
 async def workspace_remove(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    from . import app
-
-    await run_in_db_thread(app.recent_workspaces_store.remove, payload["path"])
-    recent = app.recent_workspaces_store.list()
-    await session.send_json(
-        make_response(msg_id, msg_type, {"recent": recent})
-    )
-    await app.broadcast(
-        make_event("workspace.recent_changed", {"recent": recent, "reason": "remove"})
+    await change_recent_workspace(
+        "remove", payload["path"], lambda recent: session.send_json(make_response(msg_id, msg_type, {"recent": recent}))
     )
 
 
@@ -16116,6 +16097,7 @@ from .channels import app_update as channels_app_update  # noqa: E402
 
 handler(channels_app_update.STATE_TYPE)(channels_app_update.handle_state)
 handler(channels_app_update.RESULT_TYPE)(channels_app_update.handle_result)
+handler(channels_app_update.UPDATER_RESULT_TYPE)(channels_app_update.handle_result)
 handler(channels_app_update.ABANDONED_TYPE)(channels_app_update.handle_abandoned)
 handler(channels_app_update.OUTCOME_TYPE)(channels_app_update.handle_outcome)
 

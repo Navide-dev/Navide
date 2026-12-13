@@ -292,6 +292,22 @@ def test_every_setting_has_a_tier_a_store_and_a_label() -> None:
     ("agent_message_log.retention_days", "b"),
     ("guard.enabled", "b"),
     ("agent-team:language", "a"),
+    ("agentTeam.resources.diskFreeGb", "b"),
+    ("agentTeam.systemNotifyEnabled", "b"),
+    ("agentTeam.voiceInputEnabled", "a"),
+    ("agentTeam.voiceRecordingMode", "a"),
+    ("agentTeam.voiceChineseScript", "a"),
+    ("agentTeam.voiceReadbackEnabled", "b"),
+    ("agentTeam.resources.autoReclaimIdlePanes", "b"),
+    ("agentTeam.idleReclaim", "b"),
+    ("agentTeam.idleReclaimMinutes", "b"),
+    ("agentTeam.resumeBehavior", "b"),
+    ("agentTeam.restoreScope", "b"),
+    ("agentTeam.resumeInterruptedOnLaunch", "b"),
+    ("agentTeam.resumeConcurrency", "b"),
+    ("agentTeam.quotaResetResume", "b"),
+    ("agentTeam.paneRescue.auto", "b"),
+    ("channels.share_open_notify", "b"),
     ("agentTeam.yolo", "c"),
     ("credentials", "c"),
     ("devices.trust", "c"),
@@ -471,3 +487,77 @@ def test_the_agent_is_told_which_chat_the_card_went_to(monkeypatch, channel: str
     assert routed.chat_place == place
     if place:
         assert changes.CARD_IN_CHAT_NOTE.format(where=place).startswith(f"A confirmation card was sent in {place};")
+
+
+# ── settings added in 0.2.57 ──────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(("key", "value", "bad"), [
+    ("agentTeam.voiceRecordingMode", "toggle", "push"),
+    ("agentTeam.voiceChineseScript", "hans", "hant"),
+])
+async def test_added_a_tier_settings_apply_and_refuse_bad_values(env: Env, key: str, value: Any, bad: Any) -> None:
+    out = await tools.settings_set(key, value, "the user asked", None)
+    assert (out["status"], out["value"]) == ("applied", value), out
+    assert env.ui.get()[key] == value
+    assert env.broadcasts[-1]["payload"]["settings"] == {key: value}
+    refused = await tools.settings_set(key, bad, "x", None)
+    assert refused["error_code"] == "invalid-value"
+    assert env.ui.get()[key] == value
+
+
+@pytest.mark.parametrize(("key", "value", "bad"), [
+    ("agentTeam.resources.autoReclaimIdlePanes", False, "off"),
+    ("agentTeam.idleReclaimMinutes", "never", "45"),
+    ("agentTeam.restoreScope", "all", "everything"),
+    ("agentTeam.paneRescue.auto", False, 0),
+    # Turning off a reminder or an alert is the user's to confirm.
+    ("agentTeam.systemNotifyEnabled", False, "no"),
+    ("agentTeam.voiceReadbackEnabled", True, "yes"),
+    ("agentTeam.resources.diskFreeGb", "unlimited", 0),
+    ("agentTeam.resources.diskFreeGb", 25, 1_000_001),
+])
+async def test_added_b_tier_settings_are_drafts_until_confirmed(env: Env, key: str, value: Any, bad: Any) -> None:
+    assert (await tools.settings_set(key, bad, "x", None))["error_code"] == "invalid-value"
+    out = await tools.settings_set(key, value, "the user asked", None)
+    assert out["status"] == "needs-user", out
+    assert key not in env.ui.get()
+    assert (await changes.decide(out["approval_id"], True))["status"] == "completed"
+    assert env.ui.get()[key] == value
+
+
+async def test_the_idle_reclaim_switch_is_read_and_written_as_the_settings_toggle_does(env: Env) -> None:
+    key = "agentTeam.idleReclaim"
+    spec = reg.lookup(key)
+    env.ui.set({key: "0"})
+    assert await reg.read(spec) is False
+    out = await tools.settings_set(key, True, "the user wants it back on", None)
+    # Stored "0" reads as off, so turning it on is a change, not "unchanged".
+    assert out["status"] == "needs-user", out
+    await changes.decide(out["approval_id"], True)
+    assert env.ui.get()[key] == "1"
+    assert await reg.read(spec) is True
+    env.ui.set({key: True})
+    assert await reg.read(spec) is True
+
+
+async def test_resume_concurrency_lowers_at_once_and_raising_needs_the_user(env: Env) -> None:
+    key = "agentTeam.resumeConcurrency"
+    assert (await tools.settings_set(key, 11, "x", None))["error_code"] == "invalid-value"
+    assert (await tools.settings_set(key, 0, "x", None))["error_code"] == "invalid-value"
+    lowered = await tools.settings_set(key, 2, "the machine is busy", None)
+    assert lowered["status"] == "applied" and env.ui.get()[key] == 2
+    raised = await tools.settings_set(key, 5, "faster", None)
+    assert raised["status"] == "needs-user" and env.ui.get()[key] == 2
+
+
+async def test_the_share_open_notice_switch_lives_in_the_channels_store(env: Env) -> None:
+    from agent_team_backend.channels.store import KV_SHARE_OPEN_NOTIFY
+
+    key = "channels.share_open_notify"
+    assert (await tools.settings_get(key, None))["setting"]["value"] is True
+    out = await tools.settings_set(key, False, "the user finds them noisy", None)
+    assert out["status"] == "needs-user"
+    await changes.decide(out["approval_id"], True)
+    assert env.db.kv_get(KV_SHARE_OPEN_NOTIFY, True) is False
+    assert key not in env.ui.get()

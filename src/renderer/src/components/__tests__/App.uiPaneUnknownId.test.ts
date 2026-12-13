@@ -32,6 +32,9 @@ const ACTIONS = [
   'ui.pane.setModel',
   'ui.pane.listModels',
   'ui.pane.sendKeys',
+  'ui.pane.minimize',
+  'ui.pane.collapse',
+  'ui.pane.mute',
   'ui.messaging.readIncoming',
   'ui.messaging.settleRead',
 ] as const

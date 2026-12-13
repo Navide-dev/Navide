@@ -142,6 +142,8 @@ export const WORKSPACE_SCOPED_ACTIONS = new Set([
   'ui.pipeline.reset',
   'ui.pipeline.restart',
   'ui.accounts.signIn',
+  'ui.tab.reorder',
+  'ui.tab.detach',
 ])
 
 /** Prefix of the account actions: see UseUiActionBusOptions.accountActions. */

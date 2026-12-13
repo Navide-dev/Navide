@@ -553,10 +553,10 @@ CLI が既に何を渡されているのか、このプロジェクトが既に�
 | `skills_install` | `preview_id`, `expected_digest`, `targets` | 準備済み bytes の追加を申請します。ユーザーが Navide のウィンドウで承認するまで何も書き込まず、エージェントが代わりに同意することはできません。`status: "pending_approval"` と `approval_id` を返し（再呼び出しは同じ保留中の要求を返します）、承認は初回共有ルート書き込みへの同意も兼ねます。source の再読込や再取得はせず、Digest の一致が必要です。同名の managed、native、ユーザー項目は拒否します。記録が残っている間の再送は元の結果だけを返し、再書き込みしません。有効な準備は最大 8 件、軽量な完了記録は別に最大 8 件です。期限切れや先行破棄の後は missing/expired を返し、再インストールしません。出所記録はローカルのみで export／sync 対象外です。`targets: null` は全 wired vendor、`[]` は追加配信なしです。 |
 | `skills_install_status` | `approval_id`, `wait_s=0` | 呼び出し元自身の要求に対する判断を返します：`pending`、`installing`、`installed`（結果付き）、`rejected`、`failed`（エラー付き）、`expired`。`wait_s`（最大 60）で判断を待ちます。 |
 | `skills_set_delivery` | `skill_id`, `targets`, `expected_revision`, `enabled=null` | inspect の `delivery_revision` で配信を変更します。古い版は `SKILL_CONFLICT` になります。縮小（CLI を外す、`enabled=false`）はすぐ適用され `applied` を返します。拡大（別の CLI、無効なスキルの有効化）は書き込まず、`pending_approval` と `approval_id` を返し、ユーザーが Navide ウィンドウで判断します。`skills_install_status` で確認してください。Native の空／null targets は追加配信を解除し、`enabled` は禁止します。所有 CLI や共有ルートの直接スキャンには影響しません。実際のロードは新しい session で別途確認してください。[Skills の手順と上限](user-guide.md)も参照してください。 |
-| `memory_list` | `workspace_path`, `path=""` | ここの CLI が読み込む指示ファイル — `CLAUDE.md`、`AGENTS.md`、`GEMINI.md` など、このプロジェクトのものとユーザーのホームのもの。`path` なしで呼ぶとメタデータのみを一覧します: `{workspace_path, files, agents}` で、各ファイルは `scope`（`user` または `project`）、`path`、`relative`、`readers`（それを読み込むベンダーキー）、`canonical`、`exists`、`size`、`modified`、`error`。まだ存在しないファイルも一覧されます。それは「ある慣習がどこに置かれるか」を示すからです。`agents` は各ベンダーと Navide がそのファイルを見つける方法（`mapped` または `configured`）です。`path` を付けるとその一つを返します: `{workspace_path, file, path, text, exists, modified}` — パスはこの一覧が報告したものでなければならず、それ以外は拒否されるため、任意のファイルを読む手段ではありません。読み取り専用: 指示ファイルの編集は Settings でのユーザーの判断で、ここに対応する Tool はありません。Workspace が無い場合は user スコープのファイルのみが一覧されます |
+| `memory_list` | `workspace_path`, `path=""` | ここの CLI が読み込む指示ファイル — `CLAUDE.md`、`AGENTS.md`、`GEMINI.md` など、このプロジェクトのものとユーザーのホームのもの。`path` なしで呼ぶとメタデータのみを一覧します: `{workspace_path, files, agents}` で、各ファイルは `scope`（`user` または `project`）、`path`、`relative`、`readers`（それを読み込むベンダーキー）、`canonical`、`exists`、`size`、`modified`、`error`。まだ存在しないファイルも一覧されます。それは「ある慣習がどこに置かれるか」を示すからです。`agents` は各ベンダーと Navide がそのファイルを見つける方法（`mapped` または `configured`）です。`path` を付けるとその一つを返します: `{workspace_path, file, path, text, exists, modified}` — パスはこの一覧が報告したものでなければならず、それ以外は拒否されるため、任意のファイルを読む手段ではありません。読み取り専用: 変更は `memory_save` と `memory_restore` で、ユーザーの確認後に行われます。Workspace が無い場合は user スコープのファイルのみが一覧されます |
 | `workspace_open` | `path` | `path` を Workspace として開きます — 新しいウィンドウか既存のウィンドウかは Navide が決めます。`path` はプロジェクトルートの絶対パス（`workspace_list` が返す種類のもの）でなければなりません。`ui_invoke` に action `ui.workspace.open` を渡すのと同じですが、先に action を調べる必要がありません。生きている任意のウィンドウにルーティングされるため、ウィンドウが一つも開いていないときだけエラーになります。`{ok, path}` を返します |
 | `workspace_switch` | `path` | 呼び出し元 Pane をホストしているウィンドウを、そのウィンドウがすでに保持している別の Workspace に切り替えます（1 ウィンドウ複数プロジェクト）。Pane は影響を受けません。ウィンドウが `path` を保持していない場合は、`workspace_open` を案内するエラーになります。そのウィンドウで Pipeline が実行中の間も拒否されます（先に `pipeline_abort` するか、サイドバーから切り替えてください）。Pane からの呼び出し専用です — host や外部の呼び出し元は自分のウィンドウを持たないため `ok: false` になります（代わりに `ui_invoke` に `workspace_path` と action `ui.workspace.switch` を渡してください）。今画面に表示されている Workspace を `{ok, path}` で返します |
-| `mcp_list` | — | ここで設定されている MCP サーバー — Navide 自身がクライアントとして接続するもの（ライブ状態付き）と、各 CLI が自分の設定（`~/.claude.json`、`~/.codex/config.toml` など）に持つものをファイルの記述どおりに反映したもの。`{servers, native, agents}` を返します。Navide 管理の各サーバーは `{name, enabled, transport, command, args, env}` または `{name, enabled, transport, url, headers}` に `status`（`disabled` / `connected` / `error` / `unknown`）と `tool_count` を加えたもので、ツール一覧そのものは含みません。各 native エントリは `{name, agent, transport, path, command, args, url, env, headers, enabled, valid, error}` です。`agents` は各ベンダーと、Navide がその MCP に対してできること（`wired` / `planned` / `unsupported`）、および自身の設定が反映されているかどうかです。資格情報の形をした値 — env と header の値、`--api-key=` 形式の引数、URL の userinfo と秘密のクエリパラメータ — はすべて `***` にマスク済みで、名前とホストはエントリを識別できるよう残されます。Workspace ごとではなくグローバルな一覧です。読み取り専用 — サーバーの追加・有効化・編集は Settings でのユーザーの判断です |
+| `mcp_list` | — | ここで設定されている MCP サーバー — Navide 自身がクライアントとして接続するもの（ライブ状態付き）と、各 CLI が自分の設定（`~/.claude.json`、`~/.codex/config.toml` など）に持つものをファイルの記述どおりに反映したもの。`{servers, native, agents}` を返します。Navide 管理の各サーバーは `{name, enabled, transport, command, args, env}` または `{name, enabled, transport, url, headers}` に `status`（`disabled` / `connected` / `error` / `unknown`）と `tool_count` を加えたもので、ツール一覧そのものは含みません。各 native エントリは `{name, agent, transport, path, command, args, url, env, headers, enabled, valid, error}` です。`agents` は各ベンダーと、Navide がその MCP に対してできること（`wired` / `planned` / `unsupported`）、および自身の設定が反映されているかどうかです。資格情報の形をした値 — env と header の値、`--api-key=` 形式の引数、URL の userinfo と秘密のクエリパラメータ — はすべて `***` にマスク済みで、名前とホストはエントリを識別できるよう残されます。Workspace ごとではなくグローバルな一覧です。読み取り専用 — サーバーの変更は `mcp_servers_upsert` と `mcp_servers_set_enabled` で、ユーザーの確認後に行われます |
 | `prompt_list` | `id=""` | ユーザーが Settings → Prompts に保持する Prompt スキル — アプリから CLI Pane に送る保存済みの指示。`id` なしで呼ぶとメタデータのみを一覧します: `{skills, default_id}` で、各スキルは `{id, name, icon, description, category, enabled, isDefault, maxTurns}`、`default_id` はデフォルトに指定されたスキルの id（無ければ `""`）です。ユーザーが一度も保存していない場合は `note` が付きます: アプリは初回使用時に組み込みスキルを植え付けますが、それはここからは見えません。`id` を付けるとそのスキルを丸ごと返します — `{skill}` で、`prompt` と `resumePrompt` も含みます。未知の id は `{ok: false, error}` を返します。読み取り専用: 作成や編集は Settings で行います |
 
 ### チャットチャンネル
@@ -620,7 +620,7 @@ Navide プラグインの変更を依頼する、またはプラグインを無�
 | `marketplace_request_status` | `approval_id`、`wait_s=0` | `{ok, approval_id, kind, target: {id, version}, status, error, expires_at}`。`status` は `pending`、`applying`（承認済み、実行中）、`completed`、`failed`、`rejected`、`expired` のいずれかです。`wait_s`（0〜60）でその秒数だけ変化を待ちます。別の Navide ウィンドウが先にこのリクエストを確定し、実行中だったウィンドウが後から実際の結果を報告した場合は、`finished_late: true` と `settled: {status, error}`（それまでの記録）も返り、`status` と `error` は実際の結果になります |
 | `plugins_disable` | `namespace`、`name` | インストール済みのマーケットプレイスのパッケージを、「Navide プラグイン」ページのスイッチと同じようにすぐ無効にします。ビュー、バックエンド、エージェントツールは止まり、ファイル、許可、データは残ります。ユーザーにはどの呼び出し元が行ったかが通知され、ワンクリックで元に戻せます。変更は記録されます。`{ok, pluginId, pluginVersion, disabled: true, changed}` を返します。すでに無効だった場合は `changed` が false で、何も起きず通知もされません |
 | `plugins_enable` | `namespace`、`name` | エージェントが無効にしたパッケージは、ユーザーがすでに与えた同意のまますぐ有効にし、`{ok, pluginId, pluginVersion, disabled: false, changed}` を返します。ユーザーが無効にしたパッケージは有効にせず、ユーザーの判断を求める依頼を出して `{ok: false, error_code: "APPROVAL_REQUIRED", error, approval_id, status: "pending", expires_at}` を返します |
-| `plugins_disable_all` | — | 実行中のサードパーティ Navide プラグインをすべてすぐに停止します（0.2.40）。先にサードパーティのネイティブバックエンドとサードパーティのエージェントツールのスイッチをオフにし、`plugins_disable` と同じように 1 つずつ無効にして、それぞれユーザーに知らせます。組み込みの Navide プラグインには触れません。再開はできず、「すべて再開」はユーザーが設定で行います。`{ok: true, stopped, failed}`（プラグイン id）を返します |
+| `plugins_disable_all` | — | 実行中のサードパーティ Navide プラグインをすべてすぐに停止します（0.2.40）。先にサードパーティのネイティブバックエンドとサードパーティのエージェントツールのスイッチをオフにし、`plugins_disable` と同じように 1 つずつ無効にして、それぞれユーザーに知らせます。組み込みの Navide プラグインには触れません。再開は `plugins_enable_all` で、ユーザーの指示か確認が必要です。`{ok: true, stopped, failed}`（プラグイン id）を返します |
 
 エラーは `{ok: false, error, error_code}` で、`BAD_REQUEST`、`BUILTIN_PLUGIN`、`NOT_INSTALLED`、`NOT_FOUND`、`ACTION_FAILED`、`REGISTRY_UNAVAILABLE`、`HOST_UNAVAILABLE` のいずれかです。依頼、判断、結果、無効化、有効化はすべて、呼び出し元（pane 名、外部クライアント、Navide Host）とともに navide.db の `plugin_agent_actions` テーブルに記録されます。
 
@@ -913,6 +913,92 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
   結び付け、プラグインのシークレットの削除（`plugins_disable(clear_secrets)`）、tier c の設定、Guard を
   オフにすること。フォームの Tool（開発者申請・公開・取り下げ・Testplace 招待の `*_fill`）は、引き続き
   ユーザーが送信を押すのを待ちます。
+#### アカウント、MCP サーバー、指示ファイル、Skills、グループチャット
+
+これらの Tool は、ユーザーが Navide のウィンドウで管理しているものを変更します。どれも任意の `user_instruction` を受け取り、上のゲートを通ります。使える指示があればすぐに実行され、`{ok: true, status: "executed", ...}` と下表の項目を返します。指示がなければ先にユーザーが確認します。変更はすべて変更前と変更後とともに記録されます。MCP サーバーの env と header の値は返されることも記録されることもありません。
+
+| Tool | パラメータ | 内容 |
+|---|---|---|
+| `cli_account_add` | `agent_key`、`name`、`scope=""`、`user_instruction` | ある CLI にアカウント行を追加します（`scope`：プロバイダーごとにアカウントを持つ CLI のみ）。サインインはユーザーが行います（`cli_account_sign_in`）。`profile` を返します |
+| `cli_account_delete` | `id`、`agent_key`、`user_instruction` | アカウントを一つ削除します（`"__default__"` は組み込みの Default をサインアウトします）。サインイン中（`LOGIN_IN_PROGRESS`）、使用中のアカウント（`PROFILE_ACTIVE`）、Pane が使っている間は拒否されます |
+| `mcp_servers_upsert` | `server`、`user_instruction` | Navide が接続するサーバーを一つ追加するか、同じ名前のものを置き換えます。他のサーバーはそのままです。env や header の値が `***` のもの、および `mcp_list` の表示どおりの `args` や `url` は保存済みの値を保ちます。ただし transport、コマンド、引数、URL、および同じ env や header の他の項目がすべて変わっていない場合に限ります。stdio サーバーの追加や、stdio サーバーのコマンド・引数・env の変更は `mcp_server.command` です。このコンピューターでコマンドを実行するもので、他の変更と同じく `user_instruction` に従います。ウィンドウとチャットの確認カードにはコマンド全体、値が隠された引数、および名前や形が秘密に見えない env の値が表示されます。`server`（値はマスク済み）と `revision` を返します |
+| `mcp_servers_set_enabled` | `name`、`enabled`、`user_instruction` | それらのサーバーの一つをオンまたはオフにします |
+| `memory_save` | `path`、`text`、`expected_modified`、`workspace_path=""`、`user_instruction` | `memory_list` が報告した指示ファイルを丸ごと書き込みます。`expected_modified` はそのとき得た `modified`（新しいファイルは 0）で、その後に変更されたファイルは `MEMORY_FILE_CONFLICT` になります。置き換えられた内容は `memory_restore` 用に保存されます |
+| `memory_restore` | `path`、`expected_modified`、`workspace_path=""`、`user_instruction` | 前回の保存で置き換えられた版に戻します（もう一度戻すと元に戻ります） |
+| `skills_create` | `name`、`description`、`user_instruction` | 共有ライブラリにスキルを作成します。`skill` を返します |
+| `skills_save` | `name`、`fields`、`body`、`expected_revision`、`user_instruction` | Navide が作成したスキルを編集します：変更する frontmatter の `fields` と `body` 全体。`expected_revision` が古いと `SKILL_CONFLICT` になります |
+| `skills_delete` | `name`、`user_instruction` | Navide が作成したスキルを削除します（システムのゴミ箱に移ります） |
+| `skills_migrate_native` | `real_path`、`user_instruction` | CLI 自身のスキルを共有ライブラリに移し、元の場所にリンクを残します |
+| `skills_restore_native` | `name`、`user_instruction` | 移したスキルを元の場所に戻します |
+| `group_chat_create` | `name`、`members`、`workspace=""`、`commander_kind=""`、`commander_ref=""`、`budget_per_hour?`、`max_rounds?`、`offline_policy=""`、`summary_writer=""`、`user_instruction` | グループチャットを作成します。司会を指定しなければ最初のメンバーが司会をします。`chat` を返します |
+| `group_chat_update` | `id`、`changes`、`user_instruction` | `name`、`commander_kind`、`commander_ref`、`budget_per_hour`、`max_rounds`、`offline_policy`、`summary_writer` を変更します |
+| `group_chat_members` | `id`、`add?`、`remove?`、`modes?`、`user_instruction` | メンバーを追加・削除するか、メンバーのモード（`all` または `mention`）を設定します |
+| `group_chat_delete` | `id`、`user_instruction` | グループチャットをメッセージごと削除します |
+
+スキルのオン・オフは `skills_set_delivery` の `enabled` で行います。
+
+#### システムのスケジュール、Webhook トリガー、チャットの紐付け、クォータ切り替え、共有
+
+同じゲートを通り、同じ `user_instruction` を受け取ります。`scheduler_system_list`、`pipeline_webhook_list`、`share_import_preview` は読み取りのみで、指示は不要です。Webhook のキーや GitHub の secret はどの応答にも含まれません。
+
+| Tool | パラメータ | 内容 |
+|---|---|---|
+| `scheduler_system_list` | — | このマシンの crontab エントリと macOS のエージェントを、スケジュールパネルと同じように一覧します。変更できるのは `managed` が true のエージェントだけです |
+| `scheduler_system_set_enabled` | `kind`、`target`、`enabled`、`user_instruction` | crontab エントリ（`kind: "crontab"`、`target` はその `raw` 行）またはエージェント（`"launchagent"`、そのラベル）をオンまたはオフにします。マシン全体に影響し、確認カードにはコマンド全体が表示されます |
+| `scheduler_system_remove` | `kind`、`target`、`user_instruction` | 完全に削除します。エージェントはアンロードされ plist が削除されます。一つの指示で削除できる数に数えられます |
+| `pipeline_webhook_list` | — | Webhook トリガーとその状態、Navide が webhook を受け付けているかを一覧します。キーは含まれません |
+| `pipeline_webhook_create` | `name`、`pipeline_id`、`kind="webhook"`、`workspace_path=""`、`events?`、`fields?`、`per_minute?`、`per_day?`、`approval_timeout_min?`、`no_gate=false`、`form_public=false`、`user_instruction` | オフの状態でトリガーを作成します。その run はツール呼び出しごとにユーザーの確認を待ちます。`no_gate`（承認なしでの開始）のときは、外部からのメッセージで確認なしにエージェントが動き出すことを、`form_public`（このコンピューター以外から開けるフォーム）のときは、URL を知っている人なら誰でも入力できることを、カードに表示します。キーは返されません。ユーザーが Navide の Webhook 設定でキーを交換すると表示されます。`trigger`、`problem`、`note` を返します |
+| `pipeline_webhook_set_enabled` | `id`、`enabled`、`user_instruction` | トリガーをオン（実行できるパイプラインが必要で、そうでなければ `BINDING_REFUSED`）またはオフにします |
+| `pipeline_webhook_set_unattended` | `id`、`unattended`、`user_instruction` | 「無人実行」をオンまたはオフにします。オン（`webhook.unattended_on`）のカードには、外部からのメッセージで確認なしにエージェントが動き出すことを表示します |
+| `pipeline_webhook_rotate` | `id`、`user_instruction` | トリガーのキーまたは GitHub の secret を交換し、古いものはすぐに無効になります。新しいものは返されません |
+| `channels_unbind_many` | `pane_ids`、`user_instruction` | 複数の Pane のチャットの紐付けを一度に解除します。紐付けごとに一項目で、ユーザーは項目ごとに承認でき、それぞれ一つの指示で削除できる数に数えられます |
+| `cli_failover_set_policy` | `mode`、`user_instruction` | クォータが尽きたときのアカウント切り替えを `off`、`notify`、`auto` に設定します。`policy` を返します |
+| `share_rekey` | `link_id`、`user_instruction` | 共有リンクを同じ内容への新しいリンクに置き換えます（Navide Cloud が必要）。古いリンクは開けなくなります。新しい `url` を返します |
+| `share_export` | `selection`、`name=""`、`description=""`、`user_instruction` | 選んだ Prompt、MCP サーバー、Skills、指示ファイルで設定バンドルを作ります。ディスクには何も書かず、バンドルは応答に含まれます。秘密の値は含まれません。args や URL にキーが含まれていそうな MCP サーバーは拒否されます（`ITEM_MAY_CARRY_KEY`） |
+| `share_import_preview` | `bundle` | インポートで何が起きるかを項目ごとに示します。何も書き込みません |
+| `share_import_apply` | `bundle`、`selection`、`user_instruction` | 選んだ項目をインポートします。項目ごとにユーザーが承認できます。stdio の MCP サーバーを含むバンドルは `share.import_command` で、カードにこのコンピューターで実行するコマンドが表示されます |
+
+#### Navide プラグイン
+
+同じゲートと同じ `user_instruction` です。`plugins_pack_list` と
+`marketplace_testplace_manage` の `versions`、`codes` は読み取りのみです。各変更はウィンドウのボタンと同じ関数で行われます。
+
+| ツール | パラメータ | 内容 |
+|---|---|---|
+| `plugins_enable_all` | `include_user_stopped`、`user_instruction` | 設定の「すべて再開」：スイッチを停止前の状態に戻し、その停止で無効になったプラグインを有効にします。既定ではエージェントまたは自動で停止したものだけを再開し、`include_user_stopped: true` でユーザー自身が停止したものも再開します（カードでは分けて表示）。`resumed` と `failed`（プラグイン id）を返します |
+| `plugins_set_auto_pause` | `enabled`、`user_instruction` | 「Navide プラグインの動作が異常なときに自動で一時停止」をオンまたはオフにします（全プラグイン）。`plugin.auto_pause_on` / `plugin.auto_pause_off` |
+| `plugins_set_network_strict` | `plugin_id`、`strict`、`user_instruction` | プラグインの「宣言済みのネットワークホストのみ許可」をオンまたはオフにします。オフ（`plugin.network_off`）のカードには、このプラグインがどのウェブサイトにも接続できることを表示します |
+| `plugins_set_prerelease` | `plugin_id`、`enabled`、`user_instruction` | プラグインの「プレリリースを受け取る」をオンまたはオフにします。何もインストールされません |
+| `plugins_set_notify_agents` | `plugin_id`、`allowed`、`user_instruction` | プラグインの「エージェント Pane に通知」をオンまたはオフにします。`agentNotify` を宣言したプラグインのみ。オン（`plugin.notify_agents_on`）のカードには、このプラグインがエージェントにメッセージを送れることを表示します。オフは `plugin.notify_agents_off` です |
+| `plugins_restart` | `plugin_id`、`user_instruction` | プラグインを再起動します。再起動待ちの更新が切り替わります |
+| `plugins_pack_list` | — | インストール済みのプラグインパック：`id`、`version`、`members`、`installedByPack` |
+| `plugins_pack_remove` | `pack_id`、`members=[]`、`user_instruction` | パックをアンインストールします。`members`（その `installedByPack` のみ）に挙げない限りプラグインは残ります。1 つの指示で行える削除数に数えられます |
+| `plugins_dev_reload` | `plugin_id`、`user_instruction` | 開発フォルダから読み込んだプラグインを再読み込みします。権限やバックエンドが変わった場合は読み込まれず、ユーザーが Navide で再読み込みして同意し直します |
+| `plugins_dev_remove` | `plugin_id`、`user_instruction` | 開発フォルダを Navide から外します。フォルダとそのファイルはディスクに残ります。1 つの指示で行える削除数に数えられます |
+| `marketplace_testplace_join` | `code`、`user_instruction` | ユーザーから渡された招待コード（`tpi_`）または公開テストコード（`tpc_`）でテストに参加します。コードは確認カード、応答、記録のどこにも出ません |
+| `marketplace_testplace_leave` | `plugin_id`、`user_instruction` | テストから抜けます。インストール済みのビルドは残ります |
+| `marketplace_testplace_manage` | `plugin_id`、`action`、`code_id=""`、`user_instruction` | ユーザー自身のプラグイン：`versions` と `codes` は読み取り（コードそのものは含まない）、`code-revoke` はコード `code_id` を取り消します。コードの作成と審査への送信はユーザー自身の操作です（`USER_ONLY`） |
+
+#### Navide のウィンドウとアプリ
+
+同じゲートと同じ `user_instruction` を使います。`settings_app_update_status` と
+`settings_app_update_check` は確認しません。各変更はウィンドウ自身のボタンやメニューと
+同じ関数で行われ、その ui アクションは `ui_invoke` では拒否されます（`ui_dedicated_tool`）。
+
+| ツール | パラメーター | 内容 |
+|---|---|---|
+| `settings_app_update_status` | — | Navide アプリの更新状態（`status`、`currentVersion`、`availableVersion`、`percent`）と更新設定 |
+| `settings_app_update_check` | — | 新しい Navide バージョンを今すぐ確認します。ダウンロードはしません |
+| `settings_app_update_download` | `user_instruction` | 確認で見つかった新バージョンのダウンロードを開始します（`app_update.download`）。進み具合は `settings_app_update_status` で確認します。待っているものがなければ `NOT_AVAILABLE` |
+| `settings_app_update_install` | `user_instruction` | ダウンロード済みのバージョンをインストールするため Navide を再起動します（`app_update.install`）。すべての Pane が中断されるため、回答とユーザーへの要約を先に送り、数秒後に再起動します。ダウンロード済みのものがなければ `NOT_READY` |
+| `settings_app_update_set` | `settings`、`user_instruction` | 更新設定を変更します：`autoCheck`、`autoDownload`、`autoInstallOnQuit`、`notifyOnCheckFailure`、`retryDownload`（真偽値）、`channel`（`stable`/`beta`）、`checkFailureThreshold`（1-10）、`downloadRetryCount`（0-5）、`installTimeoutSeconds`（5-120）。`app_update.settings`。チャンネルを `beta` に切り替える場合は `app_update.channel_beta` で、カードに beta 版は十分に検証されていない旨が表示されます |
+| `workspace_reorder_tabs` | `order`、`workspace=""`、`user_instruction` | ワークスペースのタブを新しい順に並べます（すべてのタブ id を 1 回ずつ）。`tab.reorder` |
+| `window_detach_group` | `group`、`workspace=""`、`user_instruction` | タブグループ（id または名前）を独立したウィンドウで開きます。`window.detach_group` |
+| `cli_minimize_pane` | `target`、`minimized`、`pane_id=""`、`user_instruction` | Pane をサイドバーに最小化、または元に戻します。`pane.minimize` / `pane.restore` |
+| `cli_collapse_pane` | `target`、`collapsed`、`pane_id=""`、`user_instruction` | Pane を折りたたむ、または展開します。`pane.collapse` / `pane.expand` |
+| `cli_mute_pane` | `target`、`muted`、`pane_id=""`、`user_instruction` | Pane の通知をミュート、または解除します。`pane.mute` / `pane.unmute` |
+| `workspace_recent_pin` | `path`、`pinned`、`user_instruction` | 最近のワークスペースでピン留め、または解除します。`workspace.pin` / `workspace.unpin` |
+| `workspace_recent_remove` | `path`、`user_instruction` | 最近のワークスペースの一覧から外します。フォルダーには触れません。`workspace.remove`、1 つの指示でできる削除の数に含まれます |
 
 ### CLI の権限
 

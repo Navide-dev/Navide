@@ -134,6 +134,11 @@ _NOTES = {
         "en": "An agent asked for this, not you. Once allowed, this version is not asked again for this "
               "workspace; you are asked again after an update or a new permission. You can take it back in Settings.",
     },
+    **{kind: {"zh-TW": "金鑰不會顯示在這裡，請到 Webhook 設定頁更換金鑰後查看。",
+              "en": "The key is not shown here: replace it on the Webhooks settings page to see it."}
+       for kind in ("webhook.create", "webhook.create_unguarded", "webhook.rotate")},
+    "app_update.install": {"zh-TW": "安裝後 Navide 會重新啟動，所有分格都會中斷。",
+                           "en": "Navide restarts to install: every pane is interrupted."},
     "pairing.remove": {
         "zh-TW": "移除後，這個人無法再透過機器人下指令。",
         "en": "Once removed, this person can no longer give commands through the bot.",
@@ -170,6 +175,70 @@ _VERBS = {
         "plan.rename": "已重新命名計畫", "plan_note.edit": "已修改審查留言",
         "plan_note.delete": "已刪除審查留言", "plan_todo.edit": "已修改待辦",
         "plan_todo.delete": "已刪除待辦",
+        "account.add": "已新增 CLI 帳號",
+        "account.delete": "已刪除 CLI 帳號",
+        "mcp_server.add": "已新增 MCP 伺服器",
+        "mcp_server.update": "已修改 MCP 伺服器",
+        "mcp_server.command": "已設定 MCP 伺服器的指令",
+        "mcp_server.enable": "已啟用 MCP 伺服器",
+        "mcp_server.disable": "已停用 MCP 伺服器",
+        "memory.update": "已修改指示檔",
+        "memory.restore": "已還原指示檔",
+        "skill.create": "已新增技能",
+        "skill.update": "已修改技能",
+        "skill.delete": "已將技能移至垃圾桶",
+        "skill.migrate": "已移入共用庫",
+        "skill.restore": "已將技能移回原本的 CLI 資料夾",
+        "group_chat.create": "已建立群組頻道",
+        "group_chat.update": "已修改群組頻道",
+        "group_chat.members": "已調整群組頻道成員",
+        "group_chat.delete": "已刪除群組頻道",
+        "execution.enable": "已啟用系統排程",
+        "execution.disable": "已停用系統排程",
+        "execution.remove": "已刪除系統排程",
+        "webhook.create": "已建立 Webhook 觸發",
+        "webhook.enable": "已開啟 Webhook 觸發",
+        "webhook.disable": "已關閉 Webhook 觸發",
+        "webhook.attended": "已關閉 Webhook 觸發的無人值守",
+        "webhook.rotate": "已更換 Webhook 觸發的金鑰",
+        "channel.remove": "已解除聊天室綁定",
+        "failover.policy": "已修改額度耗盡時的帳號切換",
+        "share.rekey": "已換新分享連結",
+        "share.export": "已匯出設定包",
+        "share.import": "已匯入設定包",
+        "share.import_command": "已匯入設定包",
+        "webhook.create_unguarded": "已建立 Webhook 觸發",
+        "webhook.unattended_on": "已開啟 Webhook 觸發的無人值守",
+        "plugin.resume_all": "已全部恢復第三方 Navide 外掛",
+        "plugin.network_on": "已開啟「只允許已宣告的網路主機」",
+        "plugin.network_off": "已關閉「只允許已宣告的網路主機」",
+        "plugin.prerelease": "已修改「接收預覽版」",
+        "plugin.auto_pause_on": "已開啟「Navide 外掛行為異常時自動暫停」",
+        "plugin.auto_pause_off": "已關閉「Navide 外掛行為異常時自動暫停」",
+        "plugin.notify_agents_on": "已開啟「通知 agent 分格」",
+        "plugin.notify_agents_off": "已關閉「通知 agent 分格」",
+        "plugin.restart": "已重新啟動 Navide 外掛",
+        "plugin_pack.remove": "已解除安裝 Navide 外掛組合",
+        "plugin_dev.reload": "已重新載入開發中的 Navide 外掛",
+        "plugin_dev.remove": "已移除開發中的 Navide 外掛資料夾",
+        "testplace.join": "已加入測試",
+        "testplace.leave": "已退出測試",
+        "testplace.code_revoke": "已撤銷公開測試代碼",
+        "app_update.download": "已開始下載 Navide 新版本",
+        "app_update.install": "即將重新啟動 Navide 以安裝新版本",
+        "app_update.settings": "已修改 Navide 的更新設定",
+        "app_update.channel_beta": "已把 Navide 更新頻道改成測試版",
+        "tab.reorder": "已重新排列分頁",
+        "window.detach_group": "已把分頁移到自己的視窗",
+        "pane.minimize": "已把分格縮到側邊欄",
+        "pane.restore": "已還原分格",
+        "pane.collapse": "已收合分格",
+        "pane.expand": "已展開分格",
+        "pane.mute": "已把分格的通知靜音",
+        "pane.unmute": "已取消分格的通知靜音",
+        "workspace.pin": "已在最近的工作區固定",
+        "workspace.unpin": "已在最近的工作區取消固定",
+        "workspace.remove": "已從最近的工作區移除",
         **{k: v["zh-TW"] for k, v in _AREA_VERBS.items()},
     },
     "en": {
@@ -184,18 +253,82 @@ _VERBS = {
         "plan.rename": "Renamed plans", "plan_note.edit": "Edited review notes",
         "plan_note.delete": "Deleted review notes", "plan_todo.edit": "Edited todos",
         "plan_todo.delete": "Deleted todos",
+        "account.add": "Added CLI accounts",
+        "account.delete": "Deleted CLI accounts",
+        "mcp_server.add": "Added MCP servers",
+        "mcp_server.update": "Changed MCP servers",
+        "mcp_server.command": "Set the command of MCP servers",
+        "mcp_server.enable": "Turned on MCP servers",
+        "mcp_server.disable": "Turned off MCP servers",
+        "memory.update": "Edited instruction files",
+        "memory.restore": "Restored instruction files",
+        "skill.create": "Created skills",
+        "skill.update": "Edited skills",
+        "skill.delete": "Moved skills to the Trash",
+        "skill.migrate": "Moved skills into the shared library",
+        "skill.restore": "Moved skills back to their CLI folder",
+        "group_chat.create": "Created group chats",
+        "group_chat.update": "Changed group chats",
+        "group_chat.members": "Changed group chat members",
+        "group_chat.delete": "Deleted group chats",
+        "execution.enable": "Enabled system jobs",
+        "execution.disable": "Disabled system jobs",
+        "execution.remove": "Removed system jobs",
+        "webhook.create": "Created webhook triggers",
+        "webhook.enable": "Turned on webhook triggers",
+        "webhook.disable": "Turned off webhook triggers",
+        "webhook.attended": "Turned off running unattended for webhook triggers",
+        "webhook.rotate": "Replaced the keys of webhook triggers",
+        "channel.remove": "Unbound panes from their chats",
+        "failover.policy": "Changed the account switch when quota runs out",
+        "share.rekey": "Replaced share links",
+        "share.export": "Exported a settings bundle",
+        "share.import": "Imported a settings bundle",
+        "share.import_command": "Imported a settings bundle",
+        "webhook.create_unguarded": "Created webhook triggers",
+        "webhook.unattended_on": "Turned on running unattended for webhook triggers",
+        "plugin.resume_all": "Resumed all third-party Navide plugins",
+        "plugin.network_on": "Turned on Only allow declared network hosts",
+        "plugin.network_off": "Turned off Only allow declared network hosts",
+        "plugin.prerelease": "Changed Get pre-releases",
+        "plugin.auto_pause_on": "Turned on Pause a Navide plugin on its own when it behaves unusually",
+        "plugin.auto_pause_off": "Turned off Pause a Navide plugin on its own when it behaves unusually",
+        "plugin.notify_agents_on": "Turned on Notify agent panes",
+        "plugin.notify_agents_off": "Turned off Notify agent panes",
+        "plugin.restart": "Restarted Navide plugins",
+        "plugin_pack.remove": "Uninstalled Navide plugin packs",
+        "plugin_dev.reload": "Reloaded developer Navide plugins",
+        "plugin_dev.remove": "Removed developer Navide plugin folders",
+        "testplace.join": "Joined tests",
+        "testplace.leave": "Left tests",
+        "testplace.code_revoke": "Revoked public test codes",
+        "app_update.download": "Started downloading the new Navide version",
+        "app_update.install": "Navide restarts shortly to install the new version",
+        "app_update.settings": "Changed the Navide update settings",
+        "app_update.channel_beta": "Switched the Navide update channel to Beta",
+        "tab.reorder": "Reordered tabs",
+        "window.detach_group": "Opened tabs in their own window",
+        "pane.minimize": "Minimized panes to the sidebar",
+        "pane.restore": "Restored panes",
+        "pane.collapse": "Collapsed panes",
+        "pane.expand": "Expanded panes",
+        "pane.mute": "Muted pane notifications",
+        "pane.unmute": "Unmuted pane notifications",
+        "workspace.pin": "Pinned recent workspaces",
+        "workspace.unpin": "Unpinned recent workspaces",
+        "workspace.remove": "Removed workspaces from the recent list",
         **{k: v["en"] for k, v in _AREA_VERBS.items()},
     },
 }
 _STRINGS = {
     "zh-TW": {
-        "fallback": "已完成變更", "count": "（{n} 項）", "more": "另外 {n} 項", "by": " · {pane}",
+        "fallback": "已完成修改", "count": "（{n} 項）", "more": "另外 {n} 項", "by": " · {pane}",
         "restore": "刪除的排程 24 小時內可以在排程面板的「已刪除」分頁復原。",
         "unasked": "這不是你下的指令，是 {pane} 自己提出的。",
         "unasked_outside": "這不是你下的指令，是外部工具自己提出的。",
         "button_only": "這項只能由你親手確認。",
         "undoable": "這些刪了不能復原。",
-        "card_title": "{pane} 想做這項變更，要執行嗎？", "approve": "執行", "reject": "不要",
+        "card_title": "{pane} 想做一項修改，要執行嗎？", "approve": "執行", "reject": "不要",
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
         "press_in_dm": "這張卡片要在和機器人的私訊裡按。",
         "press_not_listed": "只有允許名單上的人可以按這張卡片。",
@@ -244,7 +377,7 @@ def s(key: str, lang: str = "", **kw: Any) -> str:
 def summary_text(payload: dict[str, Any], lang: str = "") -> str:
     code = _lang(lang)
     kind = str(payload.get("kind") or "")
-    items = payload.get("items") or []
+    items = _labelled(payload.get("items") or [], kind, code)
     pane = clean(payload.get("pane_name") or "")
     lines: list[str] = []
     groups = _groups(items[:LIST_MAX], lambda item: _verb(kind, item, code))
@@ -404,7 +537,7 @@ def _card_head(request: dict[str, Any], code: str) -> tuple[str, list[str], list
     """A card's kind, its lines above the items, and its items by way."""
     kind = str(request.get("kind") or "")
     pane = clean((request.get("requester") or {}).get("pane_name") or "")
-    items = request.get("items") or []
+    items = _labelled(request.get("items") or [], kind, code)
     groups = _groups(items, lambda item: _way_kind(kind, item))
     if kind not in _ASKS and not any(k in _ASKS for k, _ in groups):
         # A kind with no wording here yet: the generic question and its summary.
@@ -469,10 +602,32 @@ def _ask_phrase(kind: str, n: int, code: str, counted: bool, of: str = "") -> st
     one = one.format(of=f"{of} " if of else "")
     countable = bool(measure) and (n > 1 or counted)
     if code == "zh-TW":
-        return f"{zh_verb} {n} {measure}{zh_noun}{zh_tail}" if countable else f"{zh_verb}{zh_noun}{zh_tail}"
+        return _zh_join(f"{zh_verb} {n} {measure}" if countable else zh_verb, zh_noun, zh_tail)
     if countable:
         return f"{en_verb} {n} {one if n == 1 else many}{en_tail}"
-    return f"{en_verb} {article} {one}{en_tail}"
+    return " ".join(part for part in (en_verb, article, one) if part) + en_tail
+
+
+def _zh_join(*parts: str) -> str:
+    """Chinese parts run together, with a space where a Latin word meets
+    Chinese text ("新增 CLI 帳號", "為 Navide 外掛開啟")."""
+    out = ""
+    for part in parts:
+        if out and part and _latin_edge(out[-1], part[0]):
+            out += " "
+        out += part
+    return out
+
+
+def _latin_edge(left: str, right: str) -> bool:
+    """A Latin letter or digit on one side and a CJK character on the other."""
+    def latin(ch: str) -> bool:
+        return ch.isascii() and ch.isalnum()
+
+    def cjk(ch: str) -> bool:
+        return not ch.isascii() and unicodedata.category(ch).startswith("L")
+
+    return (latin(left) and cjk(right)) or (cjk(left) and latin(right))
 
 
 #: Kinds whose single item is named by the first line itself (an account order).
@@ -626,6 +781,134 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                                "en": ("publish", "a", "plugin version", "plugin versions", "", "")},
     "plugin_version.yank": {"zh-TW": ("下架", "個", "外掛版本", "", ""),
                             "en": ("yank", "a", "plugin version", "plugin versions", "", "")},
+    "account.add": {"zh-TW": ("新增", "個", "CLI 帳號", "", ""),
+                   "en": ("add", "a", "CLI account", "CLI accounts", "", "")},
+    "account.delete": {"zh-TW": ("刪除", "個", "CLI 帳號", "", ""),
+                      "en": ("delete", "a", "CLI account", "CLI accounts", "", "")},
+    "mcp_server.add": {"zh-TW": ("新增", "個", "MCP 伺服器", "", ""),
+                      "en": ("add", "an", "MCP server", "MCP servers", "", "")},
+    "mcp_server.update": {"zh-TW": ("修改", "個", "MCP 伺服器", "", ""),
+                         "en": ("change", "an", "MCP server", "MCP servers", "", "")},
+    "mcp_server.command": {"zh-TW": ("設定", "個", "MCP 伺服器", "在這台電腦執行的指令", ""),
+                          "en": ("set the command", "an", "MCP server", "MCP servers", " runs on this computer", "")},
+    "mcp_server.enable": {"zh-TW": ("啟用", "個", "MCP 伺服器", "", ""),
+                         "en": ("turn on", "an", "MCP server", "MCP servers", "", "")},
+    "mcp_server.disable": {"zh-TW": ("停用", "個", "MCP 伺服器", "", ""),
+                          "en": ("turn off", "an", "MCP server", "MCP servers", "", "")},
+    "memory.update": {"zh-TW": ("修改", "個", "指示檔", "", ""),
+                     "en": ("edit", "an", "instruction file", "instruction files", "", "")},
+    "memory.restore": {"zh-TW": ("把", "個", "指示檔", "還原成上一版", ""),
+                      "en": ("restore", "an", "instruction file", "instruction files", " to the previous version", "")},
+    "skill.create": {"zh-TW": ("在技能庫新增", "個", "技能", "", ""),
+                    "en": ("add", "a", "skill", "skills", " to the skill library", "")},
+    "skill.update": {"zh-TW": ("修改", "個", "技能", "", ""),
+                    "en": ("edit", "a", "skill", "skills", "", "")},
+    "skill.delete": {"zh-TW": ("把", "個", "技能", "移至垃圾桶", ""),
+                    "en": ("move", "a", "skill", "skills", " to the Trash", "")},
+    "skill.migrate": {"zh-TW": ("把", "個", "技能", "移入共用庫", ""),
+                     "en": ("move", "a", "skill", "skills", " into the shared library", "")},
+    "skill.restore": {"zh-TW": ("把", "個", "技能", "移回原本的 CLI 資料夾", ""),
+                     "en": ("move", "a", "skill", "skills", " back out of the shared library", "")},
+    "group_chat.create": {"zh-TW": ("新增", "個", "群組頻道", "", ""),
+                         "en": ("create", "a", "group chat", "group chats", "", "")},
+    "group_chat.update": {"zh-TW": ("修改", "個", "群組頻道", "的設定", ""),
+                         "en": ("change", "a", "group chat", "group chats", "", "")},
+    "group_chat.members": {"zh-TW": ("調整", "個", "群組頻道", "的成員", ""),
+                          "en": ("change the members of", "a", "group chat", "group chats", "", "")},
+    "group_chat.delete": {"zh-TW": ("刪除", "個", "群組頻道", "", ""),
+                         "en": ("delete", "a", "group chat", "group chats", "", "")},
+    "execution.enable": {"zh-TW": ("啟用", "個", "系統排程", "", ""),
+                        "en": ("enable", "a", "system job", "system jobs", "", "")},
+    "execution.disable": {"zh-TW": ("停用", "個", "系統排程", "", ""),
+                         "en": ("disable", "a", "system job", "system jobs", "", "")},
+    "execution.remove": {"zh-TW": ("刪除", "個", "系統排程", "", ""),
+                        "en": ("delete", "a", "system job", "system jobs", "", "")},
+    "webhook.create": {"zh-TW": ("建立", "個", "Webhook 觸發", "", ""),
+                      "en": ("create", "a", "webhook trigger", "webhook triggers", "", "")},
+    "webhook.create_unguarded": {"zh-TW": ("建立", "個", "Webhook 觸發", "，並開放給其他人觸發", ""),
+                                "en": ("create", "a", "webhook trigger", "webhook triggers", " that others can start", "")},
+    "webhook.enable": {"zh-TW": ("開啟", "個", "Webhook 觸發", "", ""),
+                      "en": ("turn on", "a", "webhook trigger", "webhook triggers", "", "")},
+    "webhook.disable": {"zh-TW": ("關閉", "個", "Webhook 觸發", "", ""),
+                       "en": ("turn off", "a", "webhook trigger", "webhook triggers", "", "")},
+    "webhook.attended": {"zh-TW": ("關閉", "個", "Webhook 觸發", "的無人值守", ""),
+                        "en": ("stop", "a", "webhook trigger", "webhook triggers", " running unattended", "")},
+    "webhook.unattended_on": {"zh-TW": ("開啟", "個", "Webhook 觸發", "的無人值守", ""),
+                             "en": ("let", "a", "webhook trigger", "webhook triggers", " run unattended", "")},
+    "webhook.rotate": {"zh-TW": ("更換", "個", "Webhook 觸發", "的金鑰", ""),
+                      "en": ("replace the key of", "a", "webhook trigger", "webhook triggers", "", "")},
+    "channel.remove": {"zh-TW": ("解除", "個", "分格", "的聊天室綁定", ""),
+                      "en": ("unbind the chat of", "a", "pane", "panes", "", "")},
+    "failover.policy": {"zh-TW": ("修改", "", "額度耗盡時的帳號切換", "", ""),
+                       "en": ("change", "the", "account switch when quota runs out", "", "", "")},
+    "share.rekey": {"zh-TW": ("換新", "個", "分享連結", "（舊連結會打不開）", ""),
+                   "en": ("replace", "a", "share link", "share links", " (the old link stops opening)", "")},
+    "share.export": {"zh-TW": ("匯出", "", "設定包", "", ""),
+                    "en": ("export", "a", "settings bundle", "", "", "")},
+    "share.import": {"zh-TW": ("從設定包匯入", "個", "項目", "", ""),
+                    "en": ("import", "an", "item", "items", " from a settings bundle", "")},
+    "share.import_command": {"zh-TW": ("從設定包匯入", "個", "項目", "，其中有會在這台電腦執行指令的 MCP 伺服器", ""),
+                            "en": ("import", "an", "item", "items", " from a settings bundle, with an MCP server that runs a command on this computer", "")},
+    "plugin.resume_all": {"zh-TW": ("全部恢復", "", "第三方 Navide 外掛", "", ""),
+                         "en": ("resume", "all", "third-party Navide plugins", "", "", "")},
+    "plugin.network_on": {"zh-TW": ("為", "個", "Navide 外掛", "開啟「只允許已宣告的網路主機」", ""),
+                         "en": ("turn on Only allow declared network hosts for", "a", "Navide plugin", "Navide plugins", "", "")},
+    "plugin.network_off": {"zh-TW": ("為", "個", "Navide 外掛", "關閉「只允許已宣告的網路主機」", ""),
+                          "en": ("turn off Only allow declared network hosts for", "a", "Navide plugin", "Navide plugins", "", "")},
+    "plugin.prerelease": {"zh-TW": ("修改", "個", "Navide 外掛", "的「接收預覽版」", ""),
+                         "en": ("change Get pre-releases for", "a", "Navide plugin", "Navide plugins", "", "")},
+    "plugin.auto_pause_on": {"zh-TW": ("開啟", "", "「Navide 外掛行為異常時自動暫停」", "", ""),
+                            "en": ("turn on", "", "Pause a Navide plugin on its own when it behaves unusually", "", "", "")},
+    "plugin.auto_pause_off": {"zh-TW": ("關閉", "", "「Navide 外掛行為異常時自動暫停」", "", ""),
+                             "en": ("turn off", "", "Pause a Navide plugin on its own when it behaves unusually", "", "", "")},
+    "plugin.notify_agents_on": {"zh-TW": ("為", "個", "Navide 外掛", "開啟「通知 agent 分格」", ""),
+                               "en": ("turn on Notify agent panes for", "a", "Navide plugin", "Navide plugins", "", "")},
+    "plugin.notify_agents_off": {"zh-TW": ("為", "個", "Navide 外掛", "關閉「通知 agent 分格」", ""),
+                                "en": ("turn off Notify agent panes for", "a", "Navide plugin", "Navide plugins", "", "")},
+    "plugin.restart": {"zh-TW": ("重新啟動", "個", "Navide 外掛", "", ""),
+                      "en": ("restart", "a", "Navide plugin", "Navide plugins", "", "")},
+    "plugin_pack.remove": {"zh-TW": ("解除安裝", "個", "Navide 外掛組合", "", ""),
+                          "en": ("uninstall", "a", "Navide plugin pack", "Navide plugin packs", "", "")},
+    "plugin_dev.reload": {"zh-TW": ("重新載入", "個", "開發中的 Navide 外掛", "", ""),
+                         "en": ("reload", "a", "developer Navide plugin", "developer Navide plugins", "", "")},
+    "plugin_dev.remove": {"zh-TW": ("從 Navide 移除", "個", "開發中的 Navide 外掛資料夾", "", ""),
+                         "en": ("remove", "a", "developer Navide plugin folder", "developer Navide plugin folders", " from Navide", "")},
+    "testplace.join": {"zh-TW": ("用你給的代碼加入", "", "測試", "", ""),
+                      "en": ("join", "a", "test", "", " with the code you gave", "")},
+    "testplace.leave": {"zh-TW": ("退出", "個", "測試", "", ""),
+                       "en": ("leave", "a", "test", "tests", "", "")},
+    "testplace.code_revoke": {"zh-TW": ("撤銷", "個", "公開測試代碼", "", ""),
+                             "en": ("revoke", "a", "public test code", "public test codes", "", "")},
+    "app_update.download": {"zh-TW": ("下載", "", "Navide 新版本", "", ""),
+                           "en": ("download", "the", "new Navide version", "", "", "")},
+    "app_update.install": {"zh-TW": ("重新啟動 Navide 以安裝", "", "新版本", "", ""),
+                          "en": ("restart Navide to install", "the", "new version", "", "", "")},
+    "app_update.settings": {"zh-TW": ("修改", "", "Navide 的更新設定", "", ""),
+                           "en": ("change", "the", "Navide update settings", "", "", "")},
+    "app_update.channel_beta": {"zh-TW": ("把", "", "Navide 更新頻道", "改成測試版", ""),
+                               "en": ("switch", "the", "Navide update channel", "", " to Beta", "")},
+    "tab.reorder": {"zh-TW": ("重新排列", "", "分頁", "", ""),
+                   "en": ("reorder", "the", "tabs", "", "", "")},
+    "window.detach_group": {"zh-TW": ("把", "個", "分頁", "移到自己的視窗", ""),
+                           "en": ("open", "a", "tab", "tabs", " in a new window", "")},
+    "pane.minimize": {"zh-TW": ("把", "個", "分格", "縮到側邊欄", ""),
+                     "en": ("minimize", "a", "pane", "panes", " to the sidebar", "")},
+    "pane.restore": {"zh-TW": ("從側邊欄還原", "個", "分格", "", ""),
+                    "en": ("restore", "a", "pane", "panes", " from the sidebar", "")},
+    "pane.collapse": {"zh-TW": ("收合", "個", "分格", "", ""),
+                     "en": ("collapse", "a", "pane", "panes", "", "")},
+    "pane.expand": {"zh-TW": ("展開", "個", "分格", "", ""),
+                   "en": ("expand", "a", "pane", "panes", "", "")},
+    "pane.mute": {"zh-TW": ("把", "個", "分格", "的通知靜音", ""),
+                 "en": ("mute the notifications of", "a", "pane", "panes", "", "")},
+    "pane.unmute": {"zh-TW": ("取消", "個", "分格", "的通知靜音", ""),
+                   "en": ("unmute the notifications of", "a", "pane", "panes", "", "")},
+    "workspace.pin": {"zh-TW": ("在最近的工作區固定", "個", "工作區", "", ""),
+                     "en": ("pin", "a", "workspace", "workspaces", " in the recent list", "")},
+    "workspace.unpin": {"zh-TW": ("在最近的工作區取消固定", "個", "工作區", "", ""),
+                       "en": ("unpin", "a", "workspace", "workspaces", " in the recent list", "")},
+    "workspace.remove": {"zh-TW": ("從最近的工作區移除", "個", "工作區", "", ""),
+                        "en": ("remove", "a", "workspace", "workspaces", " from the recent list", "")},
 }
 _VERBS_WAY = {
     "zh-TW": {("plan.pin", True): "已釘選計畫", ("plan.pin", False): "已取消釘選計畫",
@@ -915,7 +1198,168 @@ def _worded(detail: dict[str, Any], code: str, kind: str) -> tuple[list[str], di
     for said in ("pinned", "archived"):
         if isinstance(rest.get(said), bool):
             rest.pop(said)
+    if kind in _FIELD_KINDS:
+        # The item's own line already words these (item_text).
+        for said in ("pane", "chat", "chat_kind", "bot", "qualifier", "same_name"):
+            rest.pop(said, None)
+        lines.extend(_field_lines(rest, code))
     return lines, rest
+
+
+#: Lines a field of a detail reads as, in this order, for the kinds that
+#: list their detail field by field (_FIELD_KINDS). A boolean flag field is
+#: its line alone.
+_FIELDS = {
+    "zh-TW": {"type": "類型：{v}", "action": "匯入後：{v}", "cli": "CLI：{v}", "provider": "供應商：{v}", "command": "指令：{v}",
+              "url": "位址：{v}", "env": "環境變數：{v}（值不顯示）", "headers": "標頭：{v}（值不顯示）", "schedule": "排程：{v}",
+              "location": "位置：{v}", "workspace": "工作區：{v}", "description": "說明：{v}", "content": "內容：{v}",
+              "members": "成員：{v}", "add": "加入：{v}", "remove": "移出：{v}", "receive": "成員收訊方式：{v}",
+              "commander": "指揮：{v}", "budget": "每小時預算（tokens）：{v}", "rounds": "主持輪數上限：{v}", "offline": "指揮離線時：{v}",
+              "summary_writer": "摘要：{v}", "source": "來源：{v}", "pipeline": "Pipeline：{v}", "chat": "聊天室：{v}",
+              "mode": "改成：{v}", "prompts": "Prompt 技能：{v}", "mcp": "MCP 伺服器：{v}", "skills": "技能：{v}",
+              "memory": "指示檔：{v}", "env_values": "環境變數：{v}", "hidden_args": "第 {v} 個參數的值不顯示", "publisher": "發佈者：{v}",
+              "version": "版本：{v}", "plugin_source": "來源：{v}", "turn": "改成：{v}", "uninstall_members": "一併解除安裝：{v}",
+              "keep_members": "保留：{v}", "code_id": "公開測試代碼：#{v}", "unattended_warning": "外部送來的訊息會直接讓 agent 開工，不會先問你。",
+              "public_warning": "任何拿到網址的人都能填寫並觸發。", "network_warning": "這個外掛可以連到任何網站。",
+              "notify_warning": "這個外掛可以把訊息送進 agent。", "auto_pause_warning": "外掛失控時不會再自動暫停。", "resume": "會恢復：{v}",
+              "also_resume": "也會恢復你自己停掉的：{v}", "current_version": "目前版本：{v}", "update_settings": "{v}",
+              "old_order": "原本：{v}", "beta_warning": "beta 版沒有經過完整驗證，可能比較不穩定。",
+              "recent_note": "只會從最近的工作區清單移除，資料夾和裡面的檔案都不會動。", "resume_note": "把各開關恢復成停止前的狀態，並重新啟用這次停止的 Navide 外掛。",
+              "reload_note": "權限或後端有變動時不會載入，要你在 Navide 重新同意。", "folder_note": "只從 Navide 移除，資料夾和裡面的檔案都會留在電腦上。",
+              "leave_note": "已安裝的版本會保留，但不會再收到新的測試版。", "revoke_note": "之後沒有人能再用它加入；已加入的測試者保有存取權。"},
+    "en": {"type": "Type: {v}", "action": "On import: {v}", "cli": "CLI: {v}", "provider": "Provider: {v}",
+           "command": "Command: {v}", "url": "URL: {v}", "env": "Environment variables: {v} (values hidden)",
+           "headers": "Headers: {v} (values hidden)", "schedule": "Schedule: {v}", "location": "Location: {v}",
+           "workspace": "Workspace: {v}", "description": "Description: {v}", "content": "Content: {v}",
+           "members": "Members: {v}", "add": "Add: {v}", "remove": "Remove: {v}",
+           "receive": "What each member receives: {v}", "commander": "Commander: {v}",
+           "budget": "Hourly budget (tokens): {v}", "rounds": "Rounds per moderated segment: {v}",
+           "offline": "When the commander is offline: {v}", "summary_writer": "Summary: {v}", "source": "Source: {v}",
+           "pipeline": "Pipeline: {v}", "chat": "Chat: {v}", "mode": "Change to: {v}", "prompts": "Prompts: {v}",
+           "mcp": "MCP servers: {v}", "skills": "Skills: {v}", "memory": "Instruction files: {v}",
+           "env_values": "Environment variables: {v}", "hidden_args": "hidden_args", "publisher": "Publisher: {v}",
+           "version": "Version: {v}", "plugin_source": "Source: {v}", "turn": "Change to: {v}",
+           "uninstall_members": "Also uninstall: {v}", "keep_members": "Keep: {v}",
+           "code_id": "Public test code: #{v}",
+           "unattended_warning": "Messages sent from outside start the agent right away, without asking you.",
+           "public_warning": "Anyone who has the URL can fill in the form and trigger it.",
+           "network_warning": "This plugin can connect to any website.",
+           "notify_warning": "This plugin can send messages into agents.",
+           "auto_pause_warning": "Plugins that misbehave are no longer paused automatically.",
+           "resume": "Will resume: {v}", "also_resume": "Also resumes the ones you stopped yourself: {v}",
+           "current_version": "Current version: {v}", "update_settings": "{v}", "old_order": "Before: {v}",
+           "beta_warning": "Beta builds are not fully tested and may be less stable.",
+           "recent_note": "Only the entry leaves the recent list: the folder and its files are not touched.",
+           "resume_note": "Puts the switches back as they were and enables the Navide plugins this stop disabled.",
+           "reload_note": "If its permissions or backend changed it is not loaded; you consent again in Navide.",
+           "folder_note": "Only removed from Navide: the folder and its files stay on this computer.",
+           "leave_note": "The installed build stays, but you will get no new test builds.",
+           "revoke_note": "No one new can join with it; testers who already joined keep their access."},
+}
+#: Fixed values a detail field can carry, in the window's words.
+_VALUES = {
+    "zh-TW": {
+        "mode": {"off": "關閉", "notify": "通知我", "auto": "自動切換"},
+        "offline": {"free": "回到自由討論", "ask": "請我另選指揮"},
+        "receive": {"all": "收所有訊息", "mention": "只收 @ 點名"},
+        "source": {"webhook": "Webhook", "github": "GitHub", "form": "表單"},
+        "type": {"prompts": "Prompt 技能", "mcp": "MCP 伺服器", "skills": "技能", "memory": "指示檔"},
+        "action": {"create": "新增", "overwrite": "會覆蓋現有的", "skip": "無法匯入"},
+        "label": {"bundle": "設定包", "resume_all": "所有第三方 Navide 外掛", "auto_pause": "Navide 外掛行為異常時自動暫停",
+                  "code": "邀請碼或公開測試碼（不顯示）", "app_update_settings": "Navide 的更新設定"},
+        "update_setting": {"autoCheck": "自動檢查更新", "autoDownload": "自動下載更新", "autoInstallOnQuit": "結束 App 時安裝更新",
+                           "notifyOnCheckFailure": "檢查更新持續失敗時提醒我", "retryDownload": "下載失敗時自動重試", "channel": "更新頻道",
+                           "checkFailureThreshold": "提醒前的連續失敗次數", "downloadRetryCount": "下載重試次數",
+                           "installTimeoutSeconds": "安裝逾時（秒）"},
+        "update_settings": {"True": "開啟", "False": "關閉", "stable": "穩定版", "beta": "測試版"},
+        "turn": {"True": "開啟", "False": "關閉"},
+        "plugin_source": {"marketplace": "已審核", "prerelease": "預覽版（已審核）", "testplace": "測試版，沒有人工審核",
+                          "local-signed": "本機檔案，發佈者已簽章，這個版本未經 Navide 審核", "local-unsigned": "本機檔案，未經 Navide 審核，未簽章",
+                          "developer-unpacked": "本機資料夾"},
+    },
+    "en": {
+        "mode": {"off": "Off", "notify": "Notify me", "auto": "Switch automatically"},
+        "offline": {"free": "Return to free discussion", "ask": "Ask me to pick another commander"},
+        "receive": {"all": "Every message", "mention": "@-mentions only"},
+        "source": {"webhook": "Webhook", "github": "GitHub", "form": "Form"},
+        "type": {"prompts": "Prompts", "mcp": "MCP servers", "skills": "Skills", "memory": "Instruction files"},
+        "action": {"create": "New", "overwrite": "Overwrites what is here", "skip": "Cannot be imported"},
+        "label": {"bundle": "Settings bundle", "resume_all": "Every third-party Navide plugin",
+                  "auto_pause": "Pause a Navide plugin on its own when it behaves unusually",
+                  "code": "Invite or public test code (not shown)", "app_update_settings": "Navide update settings"},
+        "update_setting": {"autoCheck": "Automatically check for updates",
+                           "autoDownload": "Automatically download updates",
+                           "autoInstallOnQuit": "Install updates when you quit",
+                           "notifyOnCheckFailure": "Tell me when update checks keep failing",
+                           "retryDownload": "Retry failed downloads", "channel": "Update channel",
+                           "checkFailureThreshold": "Failed checks before reminding",
+                           "downloadRetryCount": "Download retries",
+                           "installTimeoutSeconds": "Install timeout (seconds)"},
+        "update_settings": {"True": "On", "False": "Off", "stable": "Stable", "beta": "Beta"},
+        "turn": {"True": "On", "False": "Off"},
+        "plugin_source": {"marketplace": "Reviewed", "prerelease": "Pre-release (reviewed)",
+                          "testplace": "Test build, not reviewed by a person",
+                          "local-signed": "Local file, signed by its publisher; this version not reviewed by Navide",
+                          "local-unsigned": "Local file, not reviewed by Navide, unsigned",
+                          "developer-unpacked": "Local folder"},
+    },
+}
+#: Kinds whose item label is a fixed value, read through _VALUES[field].
+_LABEL_VALUES = {"failover.policy": "mode", "share.export": "label", "plugin.resume_all": "label",
+                 "plugin.auto_pause_on": "label", "plugin.auto_pause_off": "label", "testplace.join": "label",
+                 "app_update.settings": "label", "app_update.channel_beta": "label"}
+#: Kinds whose detail is read through _FIELDS (gated_admin_tools,
+#: gated_system_tools, plugin_admin_tools, window_admin_tools).
+_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.auto_pause_on", "plugin.auto_pause_off", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
+#: What a masked value reads as (mcp_settings.REDACTED_SECRET).
+REDACTED = "***"
+
+
+def _labelled(items: list[dict[str, Any]], kind: str, code: str) -> list[dict[str, Any]]:
+    """Items whose label is a fixed value, with that value in the window's words."""
+    field_name = _LABEL_VALUES.get(kind)
+    if not field_name:
+        return items
+    words = _VALUES[code].get(field_name, {})
+    return [{**item, "label": words.get(str(item.get("label") or ""), item.get("label"))} for item in items]
+
+
+def _field_lines(rest: dict[str, Any], code: str) -> list[str]:
+    """The _FIELDS lines of a detail, popping each field it words."""
+    lines = []
+    for field_name, template in _FIELDS[code].items():
+        value = rest.pop(field_name, None)
+        if value is None or value in ("", [], {}):
+            continue
+        words = _VALUES[code].get(field_name, {})
+        if field_name == "hidden_args" and isinstance(value, list):
+            lines.append(_hidden_args_line([str(v) for v in value], code))
+            continue
+        if "{v}" not in template:
+            # A flag: its line when set.
+            if value is True:
+                lines.append(template)
+            continue
+        if field_name == "env_values" and isinstance(value, dict):
+            hidden = "（值不顯示）" if code == "zh-TW" else "(value hidden)"
+            value = [f"{clean(k)}={hidden if v in (REDACTED, '') else clean(v, None)}" for k, v in value.items()]
+        if isinstance(value, dict):
+            pair = "{}：{}" if code == "zh-TW" else "{}: {}"
+            names = _VALUES[code]["update_setting"] if field_name == "update_settings" else {}
+            values = [pair.format(names.get(k, clean(k)), words.get(str(v), clean(v))) for k, v in value.items()]
+        else:
+            values = [words.get(str(v), clean(v, None)) for v in (value if isinstance(value, list) else [value])]
+        line = template.format(v=("、" if code == "zh-TW" else ", ").join(values))
+        lines.append(line)
+    return lines
+
+
+def _hidden_args_line(positions: list[str], code: str) -> str:
+    if code == "zh-TW":
+        return _FIELDS[code]["hidden_args"].format(v="、".join(positions))
+    if len(positions) == 1:
+        return f"The value of argument {positions[0]} is hidden"
+    return f"The values of arguments {', '.join(positions[:-1])} and {positions[-1]} are hidden"
 
 
 #: The parts of a schedule change each line words, as the job validator

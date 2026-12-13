@@ -140,7 +140,7 @@ import { registerStorageIpc } from './storage-ipc'
 import { interfaceScalePolicy, lockPageZoom } from './web-contents-zoom'
 import { createUiZoomStore, initialUiScaleFrom, type UiZoomStore } from './ui-zoom-store'
 import { installContextMenu, registerTerminalContextMenu } from './context-menu'
-import { downloadUpdate, getUpdaterState, holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, installUpdate, onUpdaterStateChanged, releaseQuitInstallForSwitch, retryUpdate, updateStagedForQuit } from './updater'
+import { checkForUpdate, downloadUpdate, getUpdaterSettings, getUpdaterState, holdQuitInstallForSwitch, inAppUpdateSupported, initUpdater, installUpdate, onUpdaterStateChanged, releaseQuitInstallForSwitch, retryUpdate, setUpdaterSettings, updateStagedForQuit } from './updater'
 import { APP_UPDATE_INSTALL_ABANDONED, APP_UPDATE_STATE, appUpdateStatePayload } from './app-update-host'
 import type { UpdateActionResult } from '../shared/updater'
 import { clearUpdateRestart, markUpdateRestart, readPreviousRun, takeUpdateRestart, updatedWithoutNote } from './update-restart'
@@ -7015,7 +7015,13 @@ app.whenReady().then(async () => {
   })
   // Restart to update from the owner's chat: the backend hears every state change.
   frontendPluginManager.setAppUpdateHost({
-    getState: getUpdaterState, install: installUpdate, download: downloadUpdate, retry: retryUpdate,
+    getState: getUpdaterState,
+    install: installUpdate,
+    check: checkForUpdate,
+    download: downloadUpdate,
+    getSettings: getUpdaterSettings,
+    setSettings: setUpdaterSettings,
+    retry: retryUpdate,
     forceInstall: forceInstallUpdate,
   })
   onUpdaterStateChanged((state) => frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(state)))

@@ -50,6 +50,9 @@ _AGENTS = "Settings → CLI Agents"
 _DEVICES = "Settings → Account → Devices"
 _CREDENTIALS = "Settings → Credentials & Keys"
 _LANGUAGE = "Settings → Language"
+_BEHAVIOR = "Settings → General → General behavior"
+_NOTIFICATIONS = "Settings → Notifications"
+_VOICE = "Settings → Voice Input"
 
 
 @dataclass(frozen=True)
@@ -133,6 +136,49 @@ def _live_cli_mode() -> Store:
         return "manual" if doc.get("agentTeam.resources.maxLiveClis") is not None else "auto"
 
     return Store(read=read, write=base.write, ui_key=base.ui_key)
+
+
+def _ui_flag(key: str) -> Store:
+    """A switch the Settings page stores as '1' / '0' rather than a JSON
+    boolean; read the way the window reads it (anything but an explicit off is
+    on), and written the way its toggle writes it."""
+    base = _ui(key)
+
+    async def read() -> Any:
+        raw = await base.read()
+        if raw is MISSING or isinstance(raw, bool):
+            return raw
+        return not (raw == 0 or raw in ("0", "false"))
+
+    async def write(value: Any) -> None:
+        await base.write(None if value is None else ("1" if value else "0"))
+
+    return Store(read=read, write=write, ui_key=key)
+
+
+def _share_open_notify() -> Store:
+    async def read() -> Any:
+        from . import app
+        from .channels.store import KV_SHARE_OPEN_NOTIFY
+        from .db_executor import run_in_db_thread
+
+        return bool(await run_in_db_thread(app.database.kv_get, KV_SHARE_OPEN_NOTIFY, True))
+
+    async def write(value: Any) -> None:
+        from . import app
+        from .channels import get_manager
+        from .channels.store import KV_SHARE_OPEN_NOTIFY
+        from .db_executor import run_in_db_thread
+
+        manager = get_manager()
+        if manager is not None:
+            await run_in_db_thread(manager.store.set_share_open_notify, bool(value))
+        else:
+            await run_in_db_thread(
+                lambda: app.database.kv_set(KV_SHARE_OPEN_NOTIFY, bool(value), now=int(time.time()))
+            )
+
+    return Store(read=read, write=write)
 
 
 def _scheduler(name: str) -> Store:
@@ -259,6 +305,7 @@ def _plugin_limit(name: str, title: str, default: Any, low: int, high: int, *,
 def _build() -> list[Spec]:
     from . import pipeline_graph, scheduler
     from .agent_message_log import DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS
+    from .disk_monitor import DISK_FREE_DEFAULT_GB, DISK_FREE_MAX_GB, DISK_FREE_MIN_GB
     from .resource_limits import (
         ARENA_MAX_CANDIDATES_DEFAULT,
         EVOLVE_RECLAIM_DEFAULT_MINUTES,
@@ -295,7 +342,31 @@ def _build() -> list[Spec]:
                   FILE_TREE_BATCH_DEFAULT,
                   "Entries one file-tree listing loads at a time. 0 loads a folder whole.",
                   low=0, high=2**31 - 1),
+        Spec("agentTeam.voiceInputEnabled", "Voice input", "voice", "a", "bool", False,
+             "Hold the dictation shortcut to speak into the focused pane; speech is transcribed on this "
+             "computer and nothing is sent until the user presses Enter.",
+             _VOICE, _ui("agentTeam.voiceInputEnabled")),
+        Spec("agentTeam.voiceRecordingMode", "Recording mode", "voice", "a", "enum", "hold-tap",
+             "How the dictation shortcut records: hold-tap (hold to talk, a quick tap keeps recording "
+             "until the next press), hold (hold only) or toggle (press to start, press again to stop).",
+             _VOICE, _ui("agentTeam.voiceRecordingMode"), enum=("hold-tap", "hold", "toggle")),
+        Spec("agentTeam.voiceChineseScript", "Chinese output", "voice", "a", "enum", "hant-tw",
+             "Script dictated Chinese is converted to: hant-tw (Traditional, Taiwan), hans (Simplified) "
+             "or none (as transcribed).",
+             _VOICE, _ui("agentTeam.voiceChineseScript"), enum=("hant-tw", "hans", "none")),
         # ── tier b: other panes, cost, security ───────────────────────────
+        # Each turns off a reminder or an alert, so the user confirms it.
+        _resource("agentTeam.resources.diskFreeGb", "Low disk space alert", "b", "limit", DISK_FREE_DEFAULT_GB,
+                  "Free space, in GB, below which a workspace or temp disk is reported. "
+                  '"unlimited" turns the alert off.',
+                  low=DISK_FREE_MIN_GB, high=DISK_FREE_MAX_GB, words=("unlimited",), unlimited=("unlimited",),
+                  unit="GB"),
+        Spec("agentTeam.systemNotifyEnabled", "System notifications", "notifications", "b", "bool", True,
+             "Show a system notification when a pane finishes or needs an answer while Navide is in "
+             "the background.", _NOTIFICATIONS, _ui("agentTeam.systemNotifyEnabled")),
+        Spec("agentTeam.voiceReadbackEnabled", "Read replies aloud", "voice", "b", "bool", False,
+             "Speak a short notice when a pane marked for read-aloud finishes or needs an answer.",
+             _VOICE, _ui("agentTeam.voiceReadbackEnabled")),
         _resource("agentTeam.limits.arenaMaxCandidates", "Models per comparison", "b", "int",
                   ARENA_MAX_CANDIDATES_DEFAULT,
                   "Most models one comparison (and one cli_multi_ask) may line up; each gets its own pane. "
@@ -322,6 +393,39 @@ def _build() -> list[Spec]:
         _resource("agentTeam.limits.focusedReclaimHours", "Reclaim idle focused panes", "b", "int", 0,
                   "Hours a focused pane may stay idle before it is reclaimed. 0 is never.",
                   low=0, high=48, unit="hours"),
+        _resource("agentTeam.resources.autoReclaimIdlePanes", "Reclaim idle panes automatically", "b", "bool",
+                  True,
+                  "Master switch over both automatic reclaims (the timed idle sweep and the memory reclaim). "
+                  "It acts on every pane, not only yours."),
+        replace(
+            _resource("agentTeam.idleReclaim", "Reclaim idle CLIs", "b", "bool", True,
+                      "End CLIs idle past the threshold to free memory, leaving a click-to-resume placeholder. "
+                      "It acts on every pane, not only yours."),
+            store=_ui_flag("agentTeam.idleReclaim"),
+        ),
+        _resource("agentTeam.idleReclaimMinutes", "Reclaim idle CLIs after", "b", "enum", "30",
+                  "Minutes a CLI must be idle before the timed sweep ends it, or never.",
+                  enum=("15", "30", "60", "180", "480", "never"), unit="minutes"),
+        Spec("agentTeam.resumeBehavior", "Resume conversations on open", "resume", "b", "enum", "always",
+             "What CLI panes do when a workspace opens: always resume their conversations, never "
+             "(start fresh) or ask.", _BEHAVIOR, _ui("agentTeam.resumeBehavior"),
+             enum=("always", "never", "ask")),
+        Spec("agentTeam.restoreScope", "Resume scope", "resume", "b", "enum", "single",
+             "Which CLIs reopen when resume is always: single (one CLI), page (the current grid page), "
+             "tab (the active tab), all, or auto (the ones running at last close).",
+             _BEHAVIOR, _ui("agentTeam.restoreScope"), enum=("single", "page", "tab", "all", "auto")),
+        Spec("agentTeam.resumeInterruptedOnLaunch", "Resume working panes after a restart", "resume", "b", "bool",
+             True, "After Navide restarts, bring back the panes that were working when it closed.",
+             _BEHAVIOR, _ui("agentTeam.resumeInterruptedOnLaunch")),
+        Spec("agentTeam.resumeConcurrency", "Concurrent resume limit", "resume", "b", "int", 3,
+             "Most resumed CLIs started at once; the rest wait. Lowering it is applied at once.",
+             _BEHAVIOR, _ui("agentTeam.resumeConcurrency"), low=1, high=10, safer="lower"),
+        Spec("agentTeam.quotaResetResume", "Continue when the quota is back", "resume", "b", "bool", True,
+             "A pane stopped by its usage limit continues its task once the limit resets.",
+             _BEHAVIOR, _ui("agentTeam.quotaResetResume")),
+        Spec("agentTeam.paneRescue.auto", "Bring stopped panes back automatically", "resume", "b", "bool", True,
+             "A pane that stops is brought back and told to continue. It acts on every pane, not only yours.",
+             _BEHAVIOR, _ui("agentTeam.paneRescue.auto")),
         _plugin_limit("webViewsPerPlugin", "Web views per Navide plugin", "auto", 1, 10_000, auto=True),
         _plugin_limit("webViewsAttached", "Web views attached at once", "auto", 1, 10_000, auto=True),
         _plugin_limit("uploadFiles", "Files per upload", 100, 1, 100_000),
@@ -352,6 +456,9 @@ def _build() -> list[Spec]:
         Spec("channels.chat_rate_max", "Chat messages per minute", "channels", "b", "int", None,
              "Lines one chat sender may send into one pane per minute. null is no cap.",
              _CHANNELS, _chat_rate(), low=1, high=1000, nullable=True, safer="lower"),
+        Spec("channels.share_open_notify", "Share link opened notices", "channels", "b", "bool", True,
+             "When a new device opens a share link made on this computer, tell the bound chats.",
+             _CHANNELS, _share_open_notify()),
         *[
             Spec(f"pipeline.limits.{name}", title, "pipelines", "b", "int", pipeline_graph.DEFAULT_LIMITS[name],
                  f"{title}. null is no limit.", _PIPELINES, _pipeline(name), low=low, high=2**31 - 1,
@@ -442,6 +549,22 @@ _LABELS = {
     "pipeline.limits.max_subpipeline_depth": "settings.pipelineLimits.max-depth",
     "agent_message_log.retention_days": "settings.message-log.retention",
     "guard.enabled": "guard.enabled.title",
+    "agentTeam.resources.diskFreeGb": "settings.limits.disk-free",
+    "agentTeam.systemNotifyEnabled": "settings.general.system-notify",
+    "agentTeam.voiceInputEnabled": "settings.voice.enabled",
+    "agentTeam.voiceRecordingMode": "settings.voice.mode",
+    "agentTeam.voiceChineseScript": "settings.voice.script",
+    "agentTeam.voiceReadbackEnabled": "settings.voice.readback",
+    "agentTeam.resources.autoReclaimIdlePanes": "settings.limits.auto-reclaim",
+    "agentTeam.idleReclaim": "settings.general.idle-reclaim",
+    "agentTeam.idleReclaimMinutes": "settings.general.idle-reclaim-after",
+    "agentTeam.resumeBehavior": "settings.appearance.resume-behavior",
+    "agentTeam.restoreScope": "settings.appearance.restore-scope",
+    "agentTeam.resumeInterruptedOnLaunch": "settings.general.resume-interrupted-on-launch",
+    "agentTeam.resumeConcurrency": "settings.appearance.resume-concurrency",
+    "agentTeam.quotaResetResume": "usage.quota-reset-resume-title",
+    "agentTeam.paneRescue.auto": "rescue.setting.auto",
+    "channels.share_open_notify": "channels.shareOpenNotify.title",
     "agentTeam.yolo": "settings.cliPermission.global-label",
     "agent-team:language": "settings.appearance.language-display",
 }
@@ -638,6 +761,27 @@ NAMES: dict[str, tuple[str, str]] = {
     "pipeline.limits.max_retry_wait_ms": ("重試前最長等待", "Longest wait between tries"),
     "pipeline.limits.max_subpipeline_depth": ("子流程最多幾層", "Deepest sub-pipeline nesting"),
     "agent_message_log.retention_days": ("訊息保留", "Keep messages for"),
+    "agentTeam.resources.diskFreeGb": ("磁碟空間不足提醒", "Low disk space alert"),
+    "agentTeam.systemNotifyEnabled": ("系統通知", "System notifications"),
+    "agentTeam.voiceReadbackEnabled": ("朗讀回覆", "Read replies aloud"),
+    "agentTeam.resources.autoReclaimIdlePanes": ("自動回收閒置分格", "Reclaim idle panes automatically"),
+    "agentTeam.idleReclaim": ("回收閒置的 CLI", "Reclaim idle CLIs"),
+    "agentTeam.idleReclaimMinutes": ("閒置多久後回收", "Reclaim after"),
+    "agentTeam.resumeBehavior": ("開啟工作區時恢復對話", "Resume conversations on open"),
+    "agentTeam.restoreScope": ("恢復範圍", "Resume scope"),
+    "agentTeam.resumeInterruptedOnLaunch": ("重開 Navide 後自動接回工作中的分格", "Resume working panes after restarting Navide"),
+    "agentTeam.resumeConcurrency": ("同時恢復上限", "Concurrent resume limit"),
+    "agentTeam.quotaResetResume": ("額度恢復後自動繼續", "Continue when the quota is back"),
+    "agentTeam.paneRescue.auto": ("自動接回停住的分格", "Bring stopped panes back automatically"),
+    "channels.share_open_notify": ("分享連結開啟通知", "Share link opened notices"),
+}
+#: An enum setting's values in the window's words (zh-TW, en).
+_ENUM_WORDS: dict[str, dict[str, tuple[str, str]]] = {
+    "agentTeam.idleReclaimMinutes": {"never": ("永不回收", "Never")},
+    "agentTeam.resumeBehavior": {"always": ("總是恢復", "Always resume"), "never": ("一律開新對話", "Always start fresh"),
+                                 "ask": ("每次詢問", "Ask each time")},
+    "agentTeam.restoreScope": {"single": ("單一 CLI", "One CLI"), "page": ("目前 Grid 頁面", "Current Grid page"),
+                               "tab": ("目前分頁", "Active tab"), "all": ("全部 CLI", "All CLIs"), "auto": ("自動", "Auto")},
 }
 #: Settings where 0 turns the feature off ("0 is never").
 _ZERO_IS_OFF = ("agentTeam.limits.evolveTimeoutReclaimMinutes", "agentTeam.limits.focusedReclaimHours")
@@ -666,7 +810,12 @@ def display_value(key: str, value: Any, lang: str) -> str:
     spec = lookup(key)
     if isinstance(value, bool) or value is None:
         return words[value]
-    if isinstance(value, str):
+    enum_words = _ENUM_WORDS.get(key, {}).get(value) if isinstance(value, str) else None
+    if enum_words:
+        return enum_words[0] if lang == "zh-TW" else enum_words[1]
+    if isinstance(value, str) and value.isdigit() and spec is not None and spec.type == "enum" and spec.unit:
+        value = int(value)
+    elif isinstance(value, str):
         return words.get(value, value)
     if spec is not None and value in spec.unlimited:
         return words["unlimited"]

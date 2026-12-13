@@ -2146,6 +2146,61 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
         rmSync(root, { recursive: true, force: true })
       }
     })
+
+    const requester = { paneId: 'p-7', paneName: 'dev', workspace: '/w', callerKind: 'pane' as const }
+    const admin = (action: string, args: Record<string, unknown>) => ({ request_id: 'pa:9', action, plugin_id: '', requester, args })
+
+    it('an agent resume without the user\'s stops resumes what an agent stopped and ends the global stop', async () => {
+      const { root, manager, switches, stopRequest, agentAction } = await installedWithSwitches()
+      try {
+        await stopRequest()({ action: 'stop-all', requester })
+        await expect(agentAction()(admin('globalStopState', {})))
+          .resolves.toMatchObject({ ok: true, result: { stopped: [{ id: 'acme.demo', byUser: false }] } })
+        await expect(agentAction()(admin('resumeAll', { includeUserStopped: false })))
+          .resolves.toMatchObject({ ok: true, result: { resumed: ['acme.demo'], failed: [] } })
+        expect(manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(switches.restore).toHaveBeenCalledWith(previous)
+        expect(handlers.get('plugins:globalStopState')!(null)).toBeNull()
+        await expect(agentAction()(admin('globalStopState', {}))).resolves.toMatchObject({ ok: true, result: { stopped: [] } })
+      } finally {
+        await manager.closeBackendPlugins()
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
+    it('an agent resume without the user\'s stops leaves the user\'s global stop; with them it resumes everything', async () => {
+      const { root, manager, switches, agentAction } = await installedWithSwitches()
+      try {
+        await handlers.get('plugins:stopAll')!(null, { via: 'settings' })
+        await expect(agentAction()(admin('globalStopState', {})))
+          .resolves.toMatchObject({ ok: true, result: { stopped: [{ id: 'acme.demo', byUser: true }] } })
+        await expect(agentAction()(admin('resumeAll', { includeUserStopped: false })))
+          .resolves.toMatchObject({ ok: true, result: { resumed: [], failed: [] } })
+        expect(manager.isPluginDisabled('acme.demo')).toBe(true)
+        expect(switches.restore).not.toHaveBeenCalled()
+        expect(handlers.get('plugins:globalStopState')!(null)).toMatchObject({ by: 'user', stopped: ['acme.demo'] })
+        await expect(agentAction()(admin('resumeAll', { includeUserStopped: true })))
+          .resolves.toMatchObject({ ok: true, result: { resumed: ['acme.demo'], failed: [] } })
+        expect(manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(switches.restore).toHaveBeenCalledWith(previous)
+        expect(handlers.get('plugins:globalStopState')!(null)).toBeNull()
+      } finally {
+        await manager.closeBackendPlugins()
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
+    it('the window\'s "Resume all" resumes the user\'s stops too', async () => {
+      const { root, manager } = await installedWithSwitches()
+      try {
+        await handlers.get('plugins:stopAll')!(null, { via: 'settings' })
+        await expect(handlers.get('plugins:resumeAll')!(null)).resolves.toEqual({ resumed: ['acme.demo'], failed: [] })
+        expect(manager.isPluginDisabled('acme.demo')).toBe(false)
+      } finally {
+        await manager.closeBackendPlugins()
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
   })
 
   describe('P2: stopping one third-party plugin', () => {

@@ -208,6 +208,55 @@ async def test_trust_kinds_are_refused_even_with_a_receipt(gate, kind) -> None:
     assert gate["seen"]["announced"] == []
 
 
+WIDENING_KINDS = ["webhook.unattended_on", "webhook.create_unguarded", "plugin.network_off",
+                  "plugin.notify_agents_on"]
+
+
+@pytest.mark.parametrize("kind", WIDENING_KINDS)
+async def test_a_trust_widening_kind_runs_with_a_receipt(gate, kind) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "telegram", "do it", TG)
+    out = await change_gate.run(_actor("p-1", gate["ws"]), kind, "x", [{"id": "t"}], gate["ws"], rid,
+                                _applier(applied))
+    assert out["status"] == "executed" and applied == ["t"], out
+
+
+@pytest.mark.parametrize("kind", WIDENING_KINDS)
+async def test_a_trust_widening_kind_is_confirmed_by_a_chat_button(gate, kind) -> None:
+    applied: list = []
+    out = await change_gate.run(_actor("p-1", gate["ws"]), kind, "x", [{"id": "t"}], gate["ws"], "",
+                                _applier(applied))
+    assert out["status"] == "pending_confirmation" and applied == []
+    approve = await _chat_approve_button(out["request_id"])
+    pressed = await change_gate.decide_by_button(approve, presser_is_allowed=True,
+                                                 pressed_in=TG)
+    assert pressed.get("status") == "completed" and applied == ["t"], pressed
+
+
+@pytest.mark.parametrize("kind", ["mcp_server.command", "share.import_command"])
+async def test_a_command_that_runs_here_is_an_ordinary_change(gate, kind) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "telegram", "加這個 MCP 伺服器", TG)
+    out = await change_gate.run(_actor("p-1", gate["ws"]), kind, "x", [{"id": "t"}], gate["ws"],
+                                rid, _applier(applied))
+    assert out["status"] == "executed" and applied == ["t"]
+    out = await change_gate.run(_actor("p-1", gate["ws"]), kind, "x", [{"id": "u"}], gate["ws"], "",
+                                _applier(applied))
+    assert out["status"] == "pending_confirmation"
+    approve = await _chat_approve_button(out["request_id"])
+    pressed = await change_gate.decide_by_button(approve, presser_is_allowed=True,
+                                                 pressed_in=TG)
+    assert pressed.get("status") == "completed" and applied == ["t", "u"], pressed
+
+
+async def test_the_narrowing_direction_of_a_webhook_is_not_a_trust_kind(gate) -> None:
+    applied: list = []
+    rid = user_commands.issue("p-1", "local", "do it")
+    out = await change_gate.run(_actor("p-1", gate["ws"]), "webhook.attended", "x", [{"id": "t"}], gate["ws"],
+                                rid, _applier(applied))
+    assert out["status"] == "executed" and applied == ["t"]
+
+
 async def test_cross_workspace_change_asks(gate) -> None:
     applied: list = []
     rid = user_commands.issue("p-1", "local", "改")
@@ -489,3 +538,14 @@ async def test_the_other_device_cards_still_go_where_they_were_asked(gate, kind)
     await change_gate.authorize(_actor("p-1", gate["ws"]), kind, "", [{"id": "a"}], gate["ws"], chat_ref=GROUP)
     await change_gate.cards_sent()
     assert [ref["chat_id"] for ref, _ in gate["seen"]["chat"]] == ["-100"]
+
+
+async def _chat_approve_button(request_id: str) -> str:
+    """The approve button of the request's card in a chat. A request with no
+    instruction behind it has no chat yet; it is sent there as the chat's
+    "resend" sends a waiting card."""
+    rec = change_gate.requests.get(request_id)
+    rec.chat_ref = {"channel": "telegram", "chat_id": "42"}
+    assert await change_gate.resend_in_chat(lambda ref: ref is rec.chat_ref) >= 1
+    await change_gate.cards_sent()
+    return next(t for t, d in rec.button_tokens.items() if d == "approve")

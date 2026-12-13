@@ -6,7 +6,12 @@ direct chats are told once per version, with a button. Pressing it, typing ``/up
 replying with the approval word shortly after that notice asks main to run the same
 install the in-app "Restart to update" button runs (``app.update_install.request``).
 Any allowed sender's direct message, through any bot, can ask (manager._from_allowed_dm);
-group chats cannot. There is no MCP tool.
+group chats cannot. The settings_app_update_* MCP tools reach the same install through
+the change gate.
+
+``app.update.request`` asks main to read the updater's state or settings, check, start a
+download or change settings through the functions the in-app controls call; main answers
+``app.update.result`` the same way it answers an install request.
 
 Before the install the request is remembered on disk with every pane registered then.
 After the relaunch each window reports, per workspace, which panes it brought back onto
@@ -43,9 +48,13 @@ ABANDONED_TYPE = "app.update_install.abandoned"
 OUTCOME_TYPE = "app.update_restart.outcome"
 #: A notice button's ask (notice_actions): download, retry, or install past a plugin.
 ACTION_TYPE = "app.update_action.request"
+UPDATER_REQUEST_TYPE = "app.update.request"
+UPDATER_RESULT_TYPE = "app.update.result"
 
 #: How long the Host gets to accept an install request.
 ANSWER_TIMEOUT_S = 10.0
+#: How long the Host gets to answer an updater request (a check goes to the network).
+UPDATER_TIMEOUT_S = 30.0
 #: How long after the "update downloaded" notice the bare approval word installs.
 APPROVAL_WINDOW_S = 30 * 60
 #: A remembered request older than this is dropped instead of reported.
@@ -214,6 +223,27 @@ async def _ask(event_type: str, extra: dict[str, Any]) -> dict[str, Any]:
     return answer
 
 
+async def request_updater(action: str, patch: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Ask the Host to read or drive the updater (action: state, check, download,
+    settings or setSettings). Main's answer, or ``error: "no-host"``."""
+    from .. import app
+
+    request_id = f"updater:{secrets.token_hex(16)}"
+    payload: dict[str, Any] = {"request_id": request_id, "action": action}
+    if patch is not None:
+        payload["patch"] = patch
+    future = _pending.register(request_id)
+    try:
+        if not await app.unicast_host(make_event(UPDATER_REQUEST_TYPE, payload)):
+            return {"ok": False, "error": "no-host"}
+        answer = await _pending.wait(request_id, future, timeout=UPDATER_TIMEOUT_S)
+    finally:
+        _pending.discard(request_id)
+    if answer is TIMEOUT or not isinstance(answer, dict):
+        return {"ok": False, "error": "no-host"}
+    return answer
+
+
 def _authenticated(session: "Session") -> bool:
     return bool(getattr(session, "host_authenticated", False))
 
@@ -278,7 +308,8 @@ async def handle_state(session: "Session", msg_id: str, msg_type: str, payload: 
 
 
 async def handle_result(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
-    """``app.update_install.result`` from the Host: wake the request waiting on it."""
+    """``app.update_install.result`` or ``app.update.result`` from the Host: wake the
+    request waiting on it."""
     if not _authenticated(session):
         await session.send_json(make_error(msg_id, msg_type, "UNAUTHORIZED", "Host session is not authenticated"))
         return
