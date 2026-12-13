@@ -232,3 +232,25 @@ async def test_a_malformed_document_is_left_out(env) -> None:
         rid = (await _ask(host, payload))["payload"]["request_id"]
         assert "open_document" not in (change_gate.requests.get(rid).items[0].get("detail") or {})
         host.sent.clear()
+
+
+async def test_a_card_filed_after_its_host_left_is_withdrawn_at_once(env, monkeypatch) -> None:
+    host = _Session(host=True)
+    started, go = asyncio.Event(), asyncio.Event()
+    real_ask = host_consent.ask
+
+    async def slow_ask(payload):
+        started.set()
+        await go.wait()
+        return await real_ask(payload)
+
+    monkeypatch.setattr(host_consent, "ask", slow_ask)
+    asking = asyncio.create_task(host_consent.ws_ask(host, "m1", host_consent.ASK_EVENT, _payload()))
+    await started.wait()
+    await host_consent.drop_owner(host)  # the Host's connection ends first
+    go.set()
+    await asking
+    rid = host.response()["payload"]["request_id"]
+    out = await change_gate.decide(rid, True)
+    assert change_gate.requests.get(rid).status != "completed"
+    assert out.get("error_code") == "not-pending"

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import weakref
 from typing import Any, Awaitable, Callable
 
 from . import change_gate
@@ -54,6 +55,9 @@ _refs: dict[tuple[int, str], str] = {}
 #: References a Host withdrew before its ask was handled (each message is its
 #: own task, so the withdraw can overtake the ask).
 _given_up: set[tuple[int, str]] = set()
+#: Host sessions that ended: an ask still being filed for one is withdrawn as
+#: soon as its card exists, since no answer can reach it.
+_ended: weakref.WeakSet[Any] = weakref.WeakSet()
 REF_MAX = 128
 
 
@@ -170,6 +174,10 @@ async def ws_ask(session: Any, msg_id: str, msg_type: str, payload: dict) -> Non
     result = await ask(payload)
     if result.get("ok"):
         request_id = str(result["request_id"])
+        if session in _ended:
+            await withdraw(request_id)
+            await session.send_json(make_response(msg_id, msg_type, result))
+            return
         _owners[request_id] = session
         if ref is not None:
             _refs[ref] = request_id
@@ -219,6 +227,7 @@ async def ws_withdraw(session: Any, msg_id: str, msg_type: str, payload: dict) -
 
 async def drop_owner(session: Any) -> None:
     """The Host's session ended: no answer can reach whoever asked on it."""
+    _ended.add(session)
     for request_id in [rid for rid, owner in _owners.items() if owner is session]:
         await withdraw(request_id)
     for key in [k for k in _given_up if k[0] == id(session)]:
@@ -232,3 +241,4 @@ def _reset_for_test() -> None:
     _owners.clear()
     _refs.clear()
     _given_up.clear()
+    _ended.clear()
