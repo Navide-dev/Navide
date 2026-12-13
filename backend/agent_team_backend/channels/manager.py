@@ -111,6 +111,8 @@ UPDATE_INSTALL_CALLBACK = "nv4:update"
 UPDATE_WORDS = {"/update"}
 #: Restarts Navide's tool service from any chat, as the notice's button does.
 RESTART_TOOLS_WORDS = {"/restart_tools"}
+#: Reconnects a pane to Navide's tools from any chat, as the disconnected notice's button does.
+RECONNECT_WORDS = {"/reconnect"}
 # The queue-full notice's two buttons: switch the pane to an account with quota left
 # (the quota failover's own ranking) so what is queued goes out, or show the pane.
 QUEUE_SWITCH_CALLBACK = "nv4:qswitch"
@@ -2710,6 +2712,12 @@ class ChannelManager:
         if plugin_cmd is not None and await self._plugin_command(msg, *plugin_cmd):
             self._not_to_pane(msg, "a plugin command")
             return
+        reconnect_arg = None if msg.callback_data else _reconnect_arg(msg.text, msg.platform, self._identity(msg))
+        if reconnect_arg is not None and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
+            self._not_to_pane(msg, "/reconnect")
+            # Its own task, as /restart_tools: a second /reconnect meanwhile is told so.
+            self._spawn(self._reconnect_command(msg, reconnect_arg))
+            return
         if (not msg.callback_data and _command_word(msg.text) in RESTART_TOOLS_WORDS
                 and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account)):
             self._not_to_pane(msg, "/restart_tools")
@@ -4642,6 +4650,35 @@ class ChannelManager:
                 del self._model_waits[row.pane_id]
 
     # --- /cli: switch the pane to another CLI in place (channels.cli_menu) -----------------
+
+    async def _reconnect_command(self, msg: InboundMessage, choice: str) -> None:
+        """``/reconnect`` lists the panes whose connection to Navide's tools dropped (a button
+        each where the chat has buttons); ``/reconnect <n|name>`` reconnects one in place
+        (notice_actions.reconnect_pane), any chat."""
+        from .. import agent_messaging, mcp_connect_watch
+        from ..change_gate_text import clean
+
+        lang = await self._lang()
+        rows = [e for e in agent_messaging.list_panes() if mcp_connect_watch.state(e.pane_id)]
+        if not rows:
+            await self._reply(msg, notice_text.text(lang, "reconnect_none"))
+            return
+        row = None
+        if choice.isdigit():
+            row = rows[int(choice) - 1] if 1 <= int(choice) <= len(rows) else None
+        elif choice:
+            row = next((e for e in rows if e.name.casefold() == choice.casefold()), None)
+        if row is None:
+            cmd = "/reconnect"
+            lines = [notice_text.text(lang, "reconnect_unknown", pane=clean(choice))] if choice else []
+            lines += [notice_text.text(lang, "reconnect_list"),
+                      *(f"{i}. {clean(e.name)}" for i, e in enumerate(rows, 1)),
+                      notice_text.text(lang, "reconnect_how", cmd=cmd)]
+            buttons = [notice_actions.reconnect_pane_button(e.pane_id, e.workspace_path, clean(e.name))
+                       for e in rows]
+            await self._reply(msg, "\n".join(lines), buttons)
+            return
+        await notice_actions.reconnect_pane(self, msg, lang, row.pane_id, row.workspace_path, clean(row.name))
 
     async def _cli_command(self, msg: InboundMessage, pane_id: str, choice: str) -> None:
         """``/cli`` lists the CLIs the pane can move to; ``/cli <n|key>`` switches (direct chat)."""
@@ -6864,6 +6901,12 @@ def _typed_command(data: str, platform: str) -> str:
 def _words(platform: str, words: set[str]) -> set[str]:
     """``words``, and on Mattermost their bare forms too."""
     return words | {w.lstrip("/") for w in words} if platform == "mattermost" else words
+
+
+def _reconnect_arg(text: str, platform: str, identity: str) -> str | None:
+    """What follows /reconnect ("" for none), or None when ``text`` is not /reconnect."""
+    head, _, rest = quick_menu.strip_mention(text, identity).partition(" ")
+    return rest.strip() if _command_word(head) in RECONNECT_WORDS else None
 
 
 def _wake_words(platform: str) -> set[str]:

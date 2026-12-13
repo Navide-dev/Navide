@@ -239,7 +239,7 @@ async def test_reconnecting_a_busy_or_stopped_pane_says_what_to_do_next(dm: Env,
 async def test_reconnect_without_a_window_says_so(dm: Env, window) -> None:
     await dm.m.notify_mcp_never_connected("api", "pane-dm", "/ws", "")
     await press(dm, card(dm, last(dm))[0][1])
-    assert last(dm) == notice_text.text("zh-TW", "no_window")
+    assert last(dm) == notice_text.text("zh-TW", "reconnect_no_window")
 
 
 async def test_the_tool_service_notice_restarts_it_from_the_chat(dm: Env, monkeypatch) -> None:
