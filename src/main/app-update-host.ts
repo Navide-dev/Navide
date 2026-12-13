@@ -6,7 +6,8 @@
  * the in-app "Restart to update" button runs, and reports an install that did not take the
  * app down (`app.update_install.abandoned`) with the titles of the windows still open.
  * The chat's notice buttons ask for the rest over `app.update_action.request`: download a
- * minor or major update.
+ * minor or major update, retry after an error, or install past a plugin that kept a window
+ * open.
  */
 import type { UpdateActionResult, UpdateState } from '../shared/updater'
 
@@ -16,10 +17,12 @@ export const APP_UPDATE_INSTALL_RESULT = 'app.update_install.result'
 export const APP_UPDATE_INSTALL_ABANDONED = 'app.update_install.abandoned'
 export const APP_UPDATE_ACTION_REQUEST = 'app.update_action.request'
 
-export type AppUpdateAction = 'download'
+export type AppUpdateAction = 'download' | 'retry' | 'force-install'
 
 export interface AppUpdateActions {
   download(): Promise<UpdateActionResult>
+  retry(): Promise<UpdateActionResult>
+  forceInstall(): UpdateActionResult
 }
 
 export interface AppUpdateClient {
@@ -68,7 +71,9 @@ export async function handleAppUpdateInstallRequest(
 /** Whether `action` can start from `state`; the updater itself guards the rest. */
 function actionReady(action: AppUpdateAction, state: UpdateState | null): boolean {
   if (!state) return false
-  return action === 'download' && (state.status === 'available' || (state.status === 'error' && !!state.availableVersion))
+  if (action === 'download') return state.status === 'available' || (state.status === 'error' && !!state.availableVersion)
+  if (action === 'force-install') return state.status === 'downloaded'
+  return state.status !== 'downloading' && state.status !== 'installing' && state.status !== 'unsupported'
 }
 
 /**
@@ -87,7 +92,7 @@ export async function handleAppUpdateActionRequest(
   const requestId = typeof record.request_id === 'string' && record.request_id ? record.request_id : null
   if (requestId === null) return
   const action = record.action
-  const known = action === 'download'
+  const known = action === 'download' || action === 'retry' || action === 'force-install'
   const state = getState()
   const ready = known && actionReady(action, state)
   const response = {
@@ -98,5 +103,6 @@ export async function handleAppUpdateActionRequest(
     // The backend waits with its own timeout and tells the chat.
   })
   if (!ready) return
-  void actions.download().catch(() => undefined)
+  if (action === 'force-install') actions.forceInstall()
+  else void (action === 'download' ? actions.download() : actions.retry()).catch(() => undefined)
 }

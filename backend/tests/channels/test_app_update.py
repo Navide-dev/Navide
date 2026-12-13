@@ -305,3 +305,37 @@ async def test_a_download_the_host_cannot_start_says_where_the_update_stands(env
     await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
     assert _texts(env)[-1] == notices.text("zh-TW", "update_no_app")
     assert notice_text.text("zh-TW", "expired") not in _texts(env)
+
+
+async def test_an_update_error_offers_retry(env: Env, host: list[str], actions) -> None:
+    from agent_team_backend.channels import notice_text
+
+    app_update._state = {"status": "error", "currentVersion": "0.2.55"}
+    await env.inbound("/update", chat=ME, thread="", direct=True)
+    error = notices.text("zh-TW", "update_error")
+    assert _texts(env)[-1] == error
+    (label, data), = env.tg.buttons[error]
+    assert label == notice_text.text("zh-TW", "retry_button")
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert actions["asked"] == ["retry"]
+    assert _texts(env)[-1] == notice_text.text("zh-TW", "retry_started")
+
+
+async def test_a_blocked_install_offers_to_give_up_and_retry_and_says_what_is_lost(
+    env: Env, host: list[str], actions,
+) -> None:
+    from agent_team_backend.channels import notice_text
+
+    app_update._state = dict(DOWNLOADED)
+    await env.m.notify_update_blocked(["Plans — draft"])
+    text = _texts(env)[-1]
+    assert "Plans — draft" in text and "遺失" in text
+    (label, data), = env.tg.buttons[text]
+    assert label == notice_text.text("zh-TW", "force_button")
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert actions["asked"] == ["force-install"]
+    assert _texts(env)[-1] == notices.text("zh-TW", "update_restarting", version="0.2.56")
+    assert app_update._read()["report"]["from_version"] == "0.2.55"
+    actions["answer"] = {"ok": False, "state": {"status": "installing"}}
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    assert "report" not in app_update._read()

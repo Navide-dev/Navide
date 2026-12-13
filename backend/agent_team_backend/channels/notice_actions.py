@@ -164,7 +164,8 @@ async def _ask_update(manager: "ChannelManager", msg: "InboundMessage", lang: st
     state = result.get("state") if isinstance(result.get("state"), dict) else {}
     status = str(state.get("status") or "")
     version = str(state.get("availableVersion") or state.get("currentVersion") or "")
-    buttons = [download_button(lang, version)] if status == "available" else None
+    buttons = ([download_button(lang, version)] if status == "available"
+               else [retry_button(lang)] if status == "error" else None)
     await manager._reply(msg, notices.text(lang, _UPDATE_STATUS_KEYS.get(status, "update_none"), version=version),
                          buttons)
     return False
@@ -185,3 +186,35 @@ async def _update_download(manager: "ChannelManager", msg: "InboundMessage", arg
     """Download the offered update, as Settings → Updates' Download does."""
     if await _ask_update(manager, msg, lang, "download"):
         await manager._reply(msg, notice_text.text(lang, "download_started", version=args["version"]))
+
+
+def retry_button(lang: str) -> tuple[str, str]:
+    return button(lang, "retry_button", "ur")
+
+
+def force_install_button(lang: str) -> tuple[str, str]:
+    return button(lang, "force_button", "uf")
+
+
+@action("ur")
+async def _update_retry(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """After an update error: download what was offered, or check again first."""
+    if await _ask_update(manager, msg, lang, "retry"):
+        await manager._reply(msg, notice_text.text(lang, "retry_started"))
+
+
+@action("uf")
+async def _update_force(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """Restart to update even though a plugin kept a window open last time; the card said
+    what that costs. Reported after the restart like /update's install."""
+    from .. import agent_messaging
+    from . import app_update, notices
+
+    state = app_update.current_state() or {}
+    registered = agent_messaging.list_panes()
+    app_update.remember_request(str(state.get("currentVersion") or ""),
+                                [{"name": p.name, "workspace": p.workspace_path} for p in registered])
+    if await _ask_update(manager, msg, lang, "force-install"):
+        await manager._reply(msg, notices.text(lang, "update_restarting", version=str(state.get("availableVersion") or "")))
+    else:
+        app_update.forget_request()

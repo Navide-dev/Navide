@@ -127,6 +127,15 @@ export function downloadUpdate(): Promise<UpdateActionResult> {
   return service.download()
 }
 
+/** After an error: download what was offered, or check again first. */
+export async function retryUpdate(): Promise<UpdateActionResult> {
+  if (!service) return downloadUpdate()
+  const before = service.getState()
+  if (before.status === 'error' && before.availableVersion) return service.download()
+  const checked = await service.check()
+  return service.getState().status === 'available' ? service.download() : checked
+}
+
 function publishState(state: UpdateState): void {
   // An install that leaves 'installing' without the app going down (install
   // timeout, quitAndInstall error) must hand back whatever the host waived

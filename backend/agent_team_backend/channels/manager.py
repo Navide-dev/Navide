@@ -5513,8 +5513,12 @@ class ChannelManager:
                 log.warning("channels: an update report to %s failed: %s", b.platform, exc)
 
     async def notify_update_blocked(self, windows: list[str]) -> None:
-        """The install asked for from a chat did not take the app down."""
-        await self.notify_main_bot("update_blocked", windows=", ".join(windows) or "Navide")
+        """The install asked for from a chat did not take the app down: Give up and retry
+        installs anyway, and the card says unsaved plugin work in those windows is lost."""
+        lang = await self._lang()
+        await self._send_notice(self._main_bot_chats(),
+                                notices.text(lang, "update_blocked", windows=", ".join(windows) or "Navide"),
+                                [notice_actions.force_install_button(lang)], "an update notice")
 
     async def _update_install(self, msg: InboundMessage) -> None:
         """Restart to update when an update is downloaded; otherwise say where it stands."""
@@ -5532,7 +5536,8 @@ class ChannelManager:
             key = {"checking": "update_checking", "available": "update_available",
                    "downloading": "update_downloading", "installing": "update_installing",
                    "error": "update_error", "unsupported": "update_unsupported"}.get(str(status), "update_none")
-            await self._reply(msg, notices.text(lang, key, version=available or current))
+            await self._reply(msg, notices.text(lang, key, version=available or current),
+                              [notice_actions.retry_button(lang)] if status == "error" else None)
             return
         registered = agent_messaging.list_panes()
         busy = [p.qualified_name or p.name for p in registered if p.busy]
@@ -5549,8 +5554,10 @@ class ChannelManager:
             await self._reply(msg, notices.text(lang, "update_no_app"))
             return
         after = result.get("state") if isinstance(result.get("state"), dict) else {}
-        key = "update_installing" if after.get("status") == "installing" else "update_error"
-        await self._reply(msg, notices.text(lang, key))
+        if after.get("status") == "installing":
+            await self._reply(msg, notices.text(lang, "update_installing"))
+        else:
+            await self._reply(msg, notices.text(lang, "update_error"), [notice_actions.retry_button(lang)])
 
     async def _resource_reclaim_press(self, msg: InboundMessage) -> None:
         from .. import resource_monitor

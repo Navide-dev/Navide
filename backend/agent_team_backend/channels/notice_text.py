@@ -29,6 +29,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_offer": "⬆️ Navide 有新版 {version}，還沒下載。按下方「下載」開始下載，下載好會再通知你。",
         "download_button": "⬇️ 下載",
         "download_started": "⬇️ 開始下載 {version}，下載好會通知你。",
+        "retry_button": "🔁 重試",
+        "retry_started": "🔁 正在重新檢查並下載新版，好了會通知你。",
+        "force_button": "⚠️ 放棄並重試",
     },
     "en-US": {
         "expired": "⚠️ This button has expired",
@@ -53,6 +56,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_offer": "⬆️ Navide {version} is available but not downloaded yet. Press Download below to start; you'll be told when it's ready.",
         "download_button": "⬇️ Download",
         "download_started": "⬇️ Downloading {version}. You'll be told when it's ready.",
+        "retry_button": "🔁 Retry",
+        "retry_started": "🔁 Checking and downloading again. You'll be told when it's ready.",
+        "force_button": "⚠️ Give up and retry",
     },
     "ja-JP": {
         "expired": "⚠️ このボタンは期限切れです",
@@ -77,6 +83,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_offer": "⬆️ Navide {version} が公開されていますが、まだダウンロードされていません。下の「ダウンロード」を押すと始まり、終わったらお知らせします。",
         "download_button": "⬇️ ダウンロード",
         "download_started": "⬇️ {version} をダウンロードしています。終わったらお知らせします。",
+        "retry_button": "🔁 再試行",
+        "retry_started": "🔁 もう一度確認してダウンロードしています。終わったらお知らせします。",
+        "force_button": "⚠️ 破棄して再試行",
     },
     "zh-CN": {
         "expired": "⚠️ 这个按钮已失效",
@@ -101,6 +110,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_offer": "⬆️ Navide 有新版 {version}，还没下载。点下方“下载”开始下载，下载好会再通知你。",
         "download_button": "⬇️ 下载",
         "download_started": "⬇️ 开始下载 {version}，下载好会通知你。",
+        "retry_button": "🔁 重试",
+        "retry_started": "🔁 正在重新检查并下载新版，好了会通知你。",
+        "force_button": "⚠️ 放弃并重试",
     },
     "ko-KR": {
         "expired": "⚠️ 이 버튼은 만료되었습니다",
@@ -125,6 +137,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_offer": "⬆️ Navide {version}이(가) 나왔지만 아직 다운로드하지 않았습니다. 아래 \"다운로드\"를 누르면 시작하고, 끝나면 알려 드립니다.",
         "download_button": "⬇️ 다운로드",
         "download_started": "⬇️ {version}을(를) 다운로드하고 있습니다. 끝나면 알려 드립니다.",
+        "retry_button": "🔁 다시 시도",
+        "retry_started": "🔁 다시 확인하고 다운로드하고 있습니다. 끝나면 알려 드립니다.",
+        "force_button": "⚠️ 포기하고 다시 시도",
     },
     "es-ES": {
         "expired": "⚠️ Este botón ha caducado",
@@ -149,6 +164,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_offer": "⬆️ Navide {version} está disponible pero aún no se ha descargado. Pulsa Descargar abajo para empezar; te avisaremos cuando esté listo.",
         "download_button": "⬇️ Descargar",
         "download_started": "⬇️ Descargando {version}. Te avisaremos cuando esté listo.",
+        "retry_button": "🔁 Reintentar",
+        "retry_started": "🔁 Comprobando y descargando de nuevo. Te avisaremos cuando esté listo.",
+        "force_button": "⚠️ Descartar y reintentar",
     },
     "fr-FR": {
         "expired": "⚠️ Ce bouton a expiré",
@@ -173,6 +191,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_offer": "⬆️ Navide {version} est disponible mais pas encore téléchargé. Appuyez sur Télécharger ci-dessous pour commencer. Vous serez prévenu quand ce sera prêt.",
         "download_button": "⬇️ Télécharger",
         "download_started": "⬇️ Téléchargement de {version} en cours. Vous serez prévenu quand ce sera prêt.",
+        "retry_button": "🔁 Réessayer",
+        "retry_started": "🔁 Nouvelle vérification et nouveau téléchargement en cours. Vous serez prévenu quand ce sera prêt.",
+        "force_button": "⚠️ Abandonner et réessayer",
     },
     "de-DE": {
         "expired": "⚠️ Diese Schaltfläche ist abgelaufen",
@@ -197,6 +218,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_offer": "⬆️ Navide {version} ist verfügbar, aber noch nicht heruntergeladen. Tippe unten auf „Herunterladen“, um zu beginnen; du bekommst Bescheid, wenn es fertig ist.",
         "download_button": "⬇️ Herunterladen",
         "download_started": "⬇️ {version} wird heruntergeladen. Du bekommst Bescheid, wenn es fertig ist.",
+        "retry_button": "🔁 Erneut versuchen",
+        "retry_started": "🔁 Es wird erneut geprüft und heruntergeladen. Du bekommst Bescheid, wenn es fertig ist.",
+        "force_button": "⚠️ Verwerfen und erneut versuchen",
     },
     "pt-BR": {
         "expired": "⚠️ Este botão expirou",
@@ -221,6 +245,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_offer": "⬆️ O Navide {version} está disponível, mas ainda não foi baixado. Toque em Baixar abaixo para começar; você será avisado quando estiver pronto.",
         "download_button": "⬇️ Baixar",
         "download_started": "⬇️ Baixando {version}. Você será avisado quando estiver pronto.",
+        "retry_button": "🔁 Tentar de novo",
+        "retry_started": "🔁 Verificando e baixando de novo. Você será avisado quando estiver pronto.",
+        "force_button": "⚠️ Descartar e tentar de novo",
     },
     "ru-RU": {
         "expired": "⚠️ Срок действия этой кнопки истёк",
@@ -245,6 +272,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_offer": "⬆️ Доступна версия Navide {version}, но она ещё не загружена. Нажмите «Загрузить» ниже, чтобы начать; мы сообщим, когда всё будет готово.",
         "download_button": "⬇️ Загрузить",
         "download_started": "⬇️ Загружается {version}. Мы сообщим, когда всё будет готово.",
+        "retry_button": "🔁 Повторить",
+        "retry_started": "🔁 Проверяем и загружаем заново. Мы сообщим, когда всё будет готово.",
+        "force_button": "⚠️ Отказаться и повторить",
     },
     "vi-VN": {
         "expired": "⚠️ Nút này đã hết hạn",
@@ -269,6 +299,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "update_offer": "⬆️ Đã có Navide {version} nhưng chưa được tải về. Bấm Tải về bên dưới để bắt đầu; bạn sẽ được báo khi xong.",
         "download_button": "⬇️ Tải về",
         "download_started": "⬇️ Đang tải {version}. Bạn sẽ được báo khi xong.",
+        "retry_button": "🔁 Thử lại",
+        "retry_started": "🔁 Đang kiểm tra và tải lại. Bạn sẽ được báo khi xong.",
+        "force_button": "⚠️ Bỏ qua và thử lại",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"

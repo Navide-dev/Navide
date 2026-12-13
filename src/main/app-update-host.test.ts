@@ -73,6 +73,8 @@ describe('handleAppUpdateActionRequest', () => {
   function actions(order: string[]) {
     return {
       download: vi.fn(async (): Promise<UpdateActionResult> => { order.push('download'); return { ok: true, state: available } }),
+      retry: vi.fn(async (): Promise<UpdateActionResult> => { order.push('retry'); return { ok: true, state: available } }),
+      forceInstall: vi.fn((): UpdateActionResult => { order.push('force-install'); return { ok: true, state: downloaded } }),
     }
   }
 
@@ -84,11 +86,23 @@ describe('handleAppUpdateActionRequest', () => {
     expect(client.send.mock.calls[0][1]).toMatchObject({ request_id: 'update:4', response: { ok: true, state: { status: 'available', severity: 'minor' } } })
   })
 
-  it('refuses what it does not know', async () => {
-    const { client, order } = harness(available)
+  it('installs past a plugin only when the update is downloaded', async () => {
+    const { client, order } = harness(downloaded)
     const host = actions(order)
-    await handleAppUpdateActionRequest(client, { request_id: 'update:8', action: 'uninstall' }, () => available, host)
-    expect(order).toEqual([APP_UPDATE_INSTALL_RESULT])
-    expect(client.send.mock.calls[0][1]).toMatchObject({ request_id: 'update:8', response: { ok: false } })
+    await handleAppUpdateActionRequest(client, { request_id: 'update:5', action: 'force-install' }, () => downloaded, host)
+    expect(order).toEqual([APP_UPDATE_INSTALL_RESULT, 'force-install'])
+    await handleAppUpdateActionRequest(client, { request_id: 'update:6', action: 'force-install' }, () => available, host)
+    expect(host.forceInstall).toHaveBeenCalledOnce()
+    expect(client.send.mock.calls[1][1]).toMatchObject({ response: { ok: false } })
+  })
+
+  it('retries after an error and refuses what it does not know', async () => {
+    const error: UpdateState = { status: 'error', currentVersion: '0.2.55', message: 'offline' }
+    const { client, order } = harness(error)
+    const host = actions(order)
+    await handleAppUpdateActionRequest(client, { request_id: 'update:7', action: 'retry' }, () => error, host)
+    await handleAppUpdateActionRequest(client, { request_id: 'update:8', action: 'uninstall' }, () => error, host)
+    expect(order).toEqual([APP_UPDATE_INSTALL_RESULT, 'retry', APP_UPDATE_INSTALL_RESULT])
+    expect(client.send.mock.calls[1][1]).toMatchObject({ request_id: 'update:8', response: { ok: false } })
   })
 })
