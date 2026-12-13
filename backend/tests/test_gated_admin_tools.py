@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -443,6 +444,20 @@ async def test_a_settings_file_that_is_too_large_says_so_and_shows_no_stored_key
     assert out["ok"] is False and out["error_code"] == "MCP_SETTINGS_INVALID", out
     assert "exceeds 1 MB" in out["error"], out
     assert not [piece for piece in _pieces(_token()) if piece in json.dumps(out)]
+
+
+@pytest.mark.parametrize(("server", "where"), [
+    (lambda name: {"name": "named", "transport": "stdio", "command": "npx", "env": {"MODE": "1", name: "x"}},
+     "invalid env key at #2"),
+    (lambda name: {"name": "named", "transport": "http", "url": "https://mcp.example.com", "headers": {name: "x"}},
+     "invalid header name at #1"),
+])
+async def test_a_key_pasted_into_a_name_field_is_never_quoted(env, caplog, server, where) -> None:
+    pasted = "Authorization: Bearer " + _token()
+    with caplog.at_level(logging.DEBUG):
+        out = await tools.mcp_servers_upsert(server=server(pasted), ctx=None, user_instruction=_receipt())
+    assert out["ok"] is False and where in out["error"], out
+    assert not [piece for piece in _pieces(_token()) if piece in json.dumps(out) or piece in caplog.text]
 
 
 @pytest.mark.parametrize(("content", "reason"), [
