@@ -13374,10 +13374,10 @@ async def cli_account_sign_in(
 
     It is the same sign-in Settings → Accounts starts: Navide opens a sign-in
     pane running the CLI's own login command in your window, in your own
-    workspace. Your window first asks the user, naming which agent asked and
-    showing your `reason` (required; cut at 300 characters); nothing opens
-    until they agree, and a no or no answer in time is a refusal. If this
-    call is cancelled or times out, the window closes the question unanswered. You never
+    workspace. The user is asked on a confirmation card (in Navide or their
+    chat), naming which agent asked and showing your `reason` (required; cut
+    at 300 characters); nothing opens until they allow it, and a no or no
+    answer within 15 minutes opens nothing. You never
     see the login: no token, code or URL comes back,
     and what the sign-in pane prints cannot be read by any pane (cli_read_log
     refuses it, cli_get_status leaves its text out).
@@ -13394,15 +13394,16 @@ async def cli_account_sign_in(
 
     Only a CLI pane can call it, and only for the project its window shows.
 
-    Returns {ok: true, status: "started", agent, profile_id, mode,
-    login_pane_id} once the sign-in pane is up; whether the user then signed
-    in is not known here. Otherwise {ok: false, error, error_code}:
-    "pane-only", "bad-request", "reason-required", "needs-user",
-    "unknown-profile", "unsupported", "no-workspace", "wrong-workspace",
-    "declined" (the user said no), "confirm-timeout" (the user did not answer
-    in time), "busy" (another agent's sign-in is waiting for the user),
-    "workspace-changed" (the window left your workspace while the user was
-    asked), "spawn-failed" or "window-unavailable".
+    Returns {ok: true, status: "pending_confirmation", request_id, agent,
+    profile_id, mode}: change_request_status(request_id, wait_s) tells you how
+    it ended; once allowed, its result carries the sign-in pane's
+    login_pane_id, and whether the user then signed in is not known here.
+    A sign-in the window would refuse is refused at once, before the user is
+    asked: {ok: false, error, error_code}: "pane-only", "bad-request",
+    "reason-required", "needs-user", "unknown-profile", "unsupported",
+    "no-workspace", "wrong-workspace" or "window-unavailable". What the
+    window answers when the user allows it ("workspace-changed",
+    "spawn-failed", ...) is the request's error.
     """
     try:
         caller = _resolve_caller(ctx)
@@ -13440,47 +13441,59 @@ async def cli_account_sign_in(
     from agent_team_backend import agent_messaging
 
     pane = agent_messaging.get(caller.pane_id)
-    # The window asks the user before it opens anything (review #433 LOW-3).
-    # The answer is due within this action's slow wait; the user's yes must
-    # come one ordinary action's wait before that, so the window can still
-    # open the pane while this tool is waiting. Epoch ms, one machine's clock.
-    confirm_by = int((time.time() + _UI_INVOKE_SLOW_TIMEOUT_S - _UI_INVOKE_TIMEOUT_S) * 1000)
-    answer = await _ui_request(
-        pane.workspace_path if pane else "",
-        "invoke",
-        caller=caller,
-        action="ui.accounts.signIn",
-        args={
-            "agentKey": agent, "profileId": profile_id, "mode": mode, "reason": reason,
-            "reasonTruncated": reason_truncated, "confirmBy": confirm_by,
-        },
+    workspace = pane.workspace_path if pane else ""
+    sign_in = {"agentKey": agent, "profileId": profile_id, "mode": mode, "reason": reason,
+               "reasonTruncated": reason_truncated}
+
+    async def window(**extra: Any) -> tuple[str, dict[str, Any]]:
+        # The window's answer is due within this action's slow wait. Epoch ms,
+        # one machine's clock.
+        confirm_by = int((time.time() + _UI_INVOKE_SLOW_TIMEOUT_S - _UI_INVOKE_TIMEOUT_S) * 1000)
+        answer = await _ui_request(workspace, "invoke", caller=caller, action="ui.accounts.signIn",
+                                   args={**sign_in, "confirmBy": confirm_by, **extra})
+        result = answer.get("result") if isinstance(answer.get("result"), dict) else {}
+        status = str(result.get("status") or "") if answer.get("ok") else ""
+        _log.info(
+            "cli_account_sign_in from pane %s: agent=%s profile=%s mode=%s %s -> %s",
+            caller.pane_id, agent, profile_id, mode, ",".join(extra), status or "window-unavailable",
+        )
+        return status, result
+
+    def refusal(status: str, result: dict[str, Any]) -> dict[str, Any]:
+        if not status:
+            return {"ok": False, "error": "the Navide window did not answer", "error_code": "window-unavailable"}
+        return {"ok": False, "error": str(result.get("message") or "the window refused the sign-in"),
+                "error_code": status}
+
+    # T12: what the window would refuse is refused now, before the user is
+    # asked; then the user answers on the confirmation card (desktop or chat),
+    # and their Allow opens the sign-in pane, the dialog skipped.
+    status, result = await window(check=True)
+    if status != "ok":
+        return refusal(status, result)
+    from agent_team_backend import change_gate
+    from agent_team_backend.change_gate_text import clean
+
+    label = clean(str(result.get("accountLabel") or "")) or profile_id
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        status, result = await window(confirmed=True)
+        done = status == "started"
+        error = None if done else refusal(status, result)["error"]
+        return [{"id": item["id"], "ok": done, **({"error": error} if error else {}),
+                 **({"after": {"login_pane_id": str(result.get("loginPaneId") or "")}} if done else {})}
+                for item in items]
+
+    actor = {"kind": "pane", "pane_id": caller.pane_id, "pane_name": pane.name if pane else "",
+             "workspace": workspace}
+    detail = {"text_lines": [reason]}
+    decision = await change_gate.authorize(
+        actor, "account.sign_in", label, [{"id": profile_id, "label": label, "detail": detail}],
+        workspace, "", apply=apply,
     )
-    result = answer.get("result") if isinstance(answer.get("result"), dict) else {}
-    status = str(result.get("status") or "") if answer.get("ok") else ""
-    _log.info(
-        "cli_account_sign_in from pane %s: agent=%s profile=%s mode=%s -> %s",
-        caller.pane_id, agent, profile_id, mode, status or "window-unavailable",
-    )
-    if not answer.get("ok"):
-        return {
-            "ok": False,
-            "error": "the Navide window did not answer",
-            "error_code": "window-unavailable",
-        }
-    if status != "started":
-        return {
-            "ok": False,
-            "error": str(result.get("message") or "the window refused the sign-in"),
-            "error_code": status or "refused",
-        }
-    return {
-        "ok": True,
-        "status": "started",
-        "agent": agent,
-        "profile_id": profile_id,
-        "mode": mode,
-        "login_pane_id": str(result.get("loginPaneId") or ""),
-    }
+    if decision.decision == "refuse":
+        return decision.answer()
+    return {**decision.answer(), "agent": agent, "profile_id": profile_id, "mode": mode}
 
 
 # ── CLI account switch (plan mcp_614482 P3) ─────────────────────────────────

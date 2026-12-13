@@ -30,6 +30,7 @@ _AREA_VERBS = {
     "plugin.workspace_write": {"zh-TW": "已允許外掛修改工作區的檔案", "en": "Allowed plugin to change files in a workspace"},
     "device.approve_access": {"zh-TW": "已允許其他裝置操作分格", "en": "Allowed another device to operate a pane"},
     "device.confirm_pairing": {"zh-TW": "已確認配對", "en": "Confirmed a pairing"},
+    "account.sign_in": {"zh-TW": "已開啟帳號登入", "en": "Opened an account sign-in"},
     "plugin.agent_write": {"zh-TW": "已允許 agent 使用會修改檔案的工具", "en": "Allowed agents to use a tool that changes files"},
     "plugin.backend_run": {"zh-TW": "已允許外掛執行背景程式", "en": "Allowed plugin to run its backend"},
     "plugin.web_port": {"zh-TW": "已允許外掛操作網頁", "en": "Allowed plugin to operate web pages"},
@@ -81,6 +82,10 @@ _NOTES = {
     "plugin_version.yank": {
         "zh-TW": "下架後，新的安裝都拿不到這個版本。",
         "en": "Once yanked, new installs can no longer get this version.",
+    },
+    "account.sign_in": {
+        "zh-TW": "允許後會在電腦上開啟登入分格，登入要在電腦的瀏覽器完成。",
+        "en": "Allow opens a sign-in pane on the computer; you finish signing in in its browser.",
     },
     "plugin.browser_write": {
         "zh-TW": "這是 agent 自己提出的，不是你下的指令。這個工具會操作網頁（點擊、輸入、送出）。允許後，"
@@ -544,6 +549,7 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                            "en": ("run", "its", "backend", "backends", "", "")},
     "device.approve_access": {"zh-TW": ("操作", "個", "分格", "", ""), "en": ("operate", "a", "pane", "panes", "", "")},
     "device.confirm_pairing": {"zh-TW": ("配對", "台", "裝置", "", ""), "en": ("pair with", "a", "device", "devices", "", "")},
+    "account.sign_in": {"zh-TW": ("登入", "個", "帳號", "", ""), "en": ("sign in", "an", "account", "accounts", "", "")},
     "plugin.workspace_write": {"zh-TW": ("修改", "個", "工作區裡的檔案", "", ""),
                                "en": ("change files in", "a", "workspace", "workspaces", "", "")},
     "plugin.agent_write": {"zh-TW": ("讓 agent 使用", "個", "會修改檔案的工具", "", ""),
