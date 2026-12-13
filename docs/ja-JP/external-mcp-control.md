@@ -634,6 +634,7 @@ Navide プラグインの変更を依頼する、またはプラグインを無�
 | `marketplace_developer_key_register` | `replace=false`、`user_instruction=""` | 公開するプラグインに署名する鍵を作り（このコンピュータにだけ保存）、登録します。既存の鍵は `replace=true` でない限り残し、置き換えると古い鍵は使えなくなります |
 | `marketplace_developer_member_add` | `member_id`、`user_instruction=""` | 別の Navide Cloud アカウントがユーザーの名前空間で公開できるようにします。許可するかは Navide マーケットプレイスが決め、拒否された場合は理由を文章で返します |
 | `marketplace_developer_member_remove` | `member_id`、`user_instruction=""` | アカウントを名前空間から外し、その公開権限はすぐに失効します。1 つの指示で削除できる上限に数えます |
+| `marketplace_publish_fill` | `path`、`target=""`、`reason=""`、`user_instruction=""` | `.vsix` パッケージを審査に出します。カードにはプラグイン、バージョン、権限を示し、確認後に Navide はパッケージがカードに示したものと同じかを確かめてから、このコンピュータで署名してアップロードします。このコンピュータの Registry に設定している場合はすぐに公開します |
 | `marketplace_publish_yank_fill` | `namespace`、`name`、`version`、`reason=""`、`user_instruction=""` | ユーザーが公開したバージョンを取り下げ、新しいインストールでは取得できなくなります。カードにはプラグインとバージョンを示し、拒否された場合は理由を文章で返します |
 
 サインアウトのツールはありません。サインアウトはユーザーの公開権限を終わらせるもので、ユーザー自身が「設定 → Navide マーケットプレイス → 開発者」で決めます。

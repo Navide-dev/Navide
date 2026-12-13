@@ -34,6 +34,8 @@ _AREA_VERBS = {
     "developer_member.add": {"zh-TW": "已新增發行者成員", "en": "Added publisher member"},
     "developer_member.remove": {"zh-TW": "已移除發行者成員", "en": "Removed publisher member"},
     "plugin_version.yank": {"zh-TW": "已下架外掛版本", "en": "Yanked plugin version"},
+    "plugin_version.publish": {"zh-TW": "已送出外掛版本審查", "en": "Sent plugin version for review"},
+    "plugin_version.publish_changed": {"zh-TW": "已送出外掛版本審查", "en": "Sent plugin version for review"},
 }
 _NOTES = {
     "developer.sign_in": {
@@ -51,6 +53,14 @@ _NOTES = {
     "developer_member.remove": {
         "zh-TW": "移除後，對方的發布權限立即失效。",
         "en": "Once removed, their right to publish ends at once.",
+    },
+    "plugin_version.publish": {
+        "zh-TW": "會在這台電腦簽章後上傳，市集審查通過才會公開。",
+        "en": "Navide signs it on this computer and uploads it; it is listed once the Marketplace approves it.",
+    },
+    "plugin_version.publish_changed": {
+        "zh-TW": "會在這台電腦簽章後上傳，市集審查通過才會公開。",
+        "en": "Navide signs it on this computer and uploads it; it is listed once the Marketplace approves it.",
     },
     "plugin_version.yank": {
         "zh-TW": "下架後，新的安裝都拿不到這個版本。",
@@ -256,6 +266,15 @@ def _pack(blocks: list[list[str]], code: str, fits: Callable[[str], bool], mark:
     return None if len(parts) > most else parts
 
 
+#: A line above a card's question, for a card that takes another's place.
+_LEADS = {
+    "plugin_version.publish_changed": {
+        "zh-TW": "套件在詢問之後改過了，這是新的內容。",
+        "en": "The package changed after you were asked; this is the new content.",
+    },
+}
+
+
 def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
     """The card's lines: its heading, then one block per item, every item and
     every value in full."""
@@ -272,7 +291,7 @@ def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
         # An account order names its CLI on the first line (the item's label).
         of = clean(items[0].get("label") or "") if kind in _NO_ITEM_NAME and items else ""
         head = [ask_line(first, n, pane, code, others, of=of)]
-    blocks = [head]
+    blocks = [[_LEADS[kind][code]] + head] if kind in _LEADS else [head]
     for way, group in groups:
         # Two ways in one card (pin and unpin): each under its own sub-line.
         sub = [_ASKS[way][code][-1]] if len(groups) > 1 else []
@@ -443,6 +462,10 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                              "en": ("add", "a", "publisher member", "publisher members", "", "")},
     "developer_member.remove": {"zh-TW": ("移除", "位", "發行者成員", "", ""),
                                 "en": ("remove", "a", "publisher member", "publisher members", "", "")},
+    "plugin_version.publish": {"zh-TW": ("發布", "個", "外掛版本", "", ""),
+                               "en": ("publish", "a", "plugin version", "plugin versions", "", "")},
+    "plugin_version.publish_changed": {"zh-TW": ("發布", "個", "外掛版本", "", ""),
+                               "en": ("publish", "a", "plugin version", "plugin versions", "", "")},
     "plugin_version.yank": {"zh-TW": ("下架", "個", "外掛版本", "", ""),
                             "en": ("yank", "a", "plugin version", "plugin versions", "", "")},
 }
@@ -899,7 +922,8 @@ _CAPS = {
         "agentTools": "提供 agent 可呼叫的工具（唯讀 {read} 個、寫入 {write} 個）",
         "network": "它的畫面（view）可以連到：{hosts}",
         "networkBackend": "它的後端可以透過 Navide 連到：{hosts}",
-        "noPermissions": "沒有宣告任何權限"
+        "noPermissions": "沒有宣告任何權限",
+        "noDisclosure": "這個套件沒有權限說明，無法列出它能做什麼"
     },
     "en": {
         "nativeBackend": "Ships native code (runs in a sandbox)",
@@ -925,7 +949,8 @@ _CAPS = {
         "agentTools": "Offers tools agents can call ({read} read-only, {write} writing)",
         "network": "Its views can connect to: {hosts}",
         "networkBackend": "Its backend can connect, through Navide, to: {hosts}",
-        "noPermissions": "Declares no permissions"
+        "noPermissions": "Declares no permissions",
+        "noDisclosure": "This package has no permission list, so what it can do is not shown"
     }
 }
 _RISK = {"zh-TW": {"label": "風險：{level}", "low": "低", "medium": "中", "high": "高", "highest": "最高"},

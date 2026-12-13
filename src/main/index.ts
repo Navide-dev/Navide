@@ -2842,6 +2842,7 @@ frontendPluginManager.setDeveloperQueryHandler(createDeveloperQueryHandler(
   developerIpc.publishFromPath,
   // O3: only a Registry on this computer publishes without the user's Submit.
   () => resolveConfiguredMarketplace().registryUrl,
+  developerIpc.publishForAgent,
 ))
 /** The Host side of a built-in's Disabled switch: drain and close it, or bring
  *  it back. Used by the Extensions switch and by a store change the switch did

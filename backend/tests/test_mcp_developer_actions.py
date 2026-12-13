@@ -175,3 +175,104 @@ async def test_a_yank_card_names_the_version_and_what_it_does(host, windows, cal
         "publisher wants to yank a plugin version. Go ahead?")
     assert (await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "latest"))["error_code"] == (
         "BAD_REQUEST")
+
+
+DISCLOSURE = {"summary": {"clauses": [{"key": "shell", "params": {"mode": "full"}}]}, "risk": {"level": "highest"}}
+
+
+def _publish_host(digest: str = "sha256:d1", checked: dict[str, Any] | None = None):
+    def answer(query: dict[str, Any]) -> dict[str, Any]:
+        if query["kind"] == "publish-direct":
+            return {"ok": True, "result": {"kind": "publish-direct", "loopback": False}}
+        if query["kind"] == "publish-inspect":
+            return {"ok": True, "result": {"kind": "publish-inspect", "id": "nerdtechnic.devmap", "version": "0.3.0",
+                                           "digest": digest, "target": "universal", "disclosure": DISCLOSURE}}
+        return checked or {"ok": True, "result": {"kind": "publish-checked", "published": True,
+                                                  "id": "nerdtechnic.devmap", "version": "0.3.0"}}
+    return answer
+
+
+async def test_a_publish_card_names_the_plugin_version_and_permissions(host, windows, caller, gate_hooks) -> None:
+    host.answer = _publish_host()
+    out = await forms.marketplace_publish_fill(None, "/tmp/devmap-0.3.0-universal.vsix")
+    assert out["status"] == "pending_confirmation"
+    [card] = gate_hooks["announced"]
+    assert change_gate_text.card_text(card, "zh-TW").split("\n") == [
+        "publisher 想發布外掛版本，要執行嗎？", "\u2022 nerdtechnic.devmap 0.3.0 · universal", "  風險：最高", "  · 執行任何指令",
+        "會在這台電腦簽章後上傳，市集審查通過才會公開。"]
+    assert change_gate_text.card_text(card, "en-US").split("\n")[0] == (
+        "publisher wants to publish a plugin version. Go ahead?")
+    decided = await change_gate.decide(out["request_id"], True)
+    assert decided["ok"] is True, decided
+    # It publishes only the package the card showed: by its digest.
+    assert _queries(host)[-1] == {"kind": "publish-checked", "path": "/tmp/devmap-0.3.0-universal.vsix",
+                                  "target": "universal", "digest": "sha256:d1"}
+
+
+async def test_the_users_instruction_publishes_at_once(host, windows, caller, gate_hooks) -> None:
+    host.answer = _publish_host()
+    out = await forms.marketplace_publish_fill(None, "/tmp/devmap-0.3.0-universal.vsix",
+                                               user_instruction=receipt("p-7"))
+    assert (out["ok"], out["published"], out["version"], out["status"]) == (True, True, "0.3.0", "executed")
+    assert gate_hooks["announced"] == []
+
+
+async def test_a_no_never_publishes(host, windows, caller, gate_hooks) -> None:
+    host.answer = _publish_host()
+    out = await forms.marketplace_publish_fill(None, "/tmp/devmap-0.3.0-universal.vsix")
+    await change_gate.decide(out["request_id"], False)
+    assert [q["kind"] for q in _queries(host)] == ["publish-direct", "publish-inspect"]
+
+
+async def test_a_package_changed_since_the_card_gets_a_new_card(host, windows, caller, gate_hooks) -> None:
+    digests = iter(["sha256:d1", "sha256:d2"])
+    checked: list[str] = []
+
+    def answer(query: dict[str, Any]) -> dict[str, Any]:
+        if query["kind"] == "publish-inspect":
+            return _publish_host(digest=next(digests))(query)
+        if query["kind"] == "publish-checked":
+            checked.append(query["digest"])
+            if query["digest"] == "sha256:d1":
+                return {"ok": True, "result": {"kind": "publish-checked", "published": False, "changed": True}}
+        return _publish_host()(query)
+
+    host.answer = answer
+    out = await forms.marketplace_publish_fill(None, "/tmp/devmap-0.3.0-universal.vsix")
+    decided = await change_gate.decide(out["request_id"], True)
+    # The old card is settled, and says why.
+    assert "the package changed; a new confirmation card was sent" in json.dumps(decided)
+    cards: dict[str, Any] = {}
+    for request in gate_hooks["announced"]:
+        cards.setdefault(request["request_id"], request)
+    old, new = cards.values()
+    assert old["request_id"] == out["request_id"]
+    assert change_gate_text.card_text(new, "zh-TW").split("\n")[:2] == [
+        "套件在詢問之後改過了，這是新的內容。", "publisher 想發布外掛版本，要執行嗎？"]
+    assert change_gate_text.card_text(new, "en-US").split("\n")[0] == (
+        "The package changed after you were asked; this is the new content.")
+    # The new card publishes the new package, by its own digest.
+    await change_gate.decide(new["request_id"], True)
+    assert checked == ["sha256:d1", "sha256:d2"]
+
+
+async def test_a_refusal_comes_back_in_words(host, windows, caller, gate_hooks) -> None:
+    host.answer = _publish_host(checked={"ok": False, "error": "that version is already published; raise the version "
+                                         "and package it again", "error_code": "REGISTRY_UNAVAILABLE"})
+    out = await forms.marketplace_publish_fill(None, "/tmp/devmap-0.3.0-universal.vsix",
+                                               user_instruction=receipt("p-7"))
+    assert out["ok"] is False and "already published" in out["error"]
+
+
+async def test_a_package_without_a_permission_list_says_so_on_the_card(host, windows, caller, gate_hooks) -> None:
+    def answer(query: dict[str, Any]) -> dict[str, Any]:
+        out = _publish_host()(query)
+        if query["kind"] == "publish-inspect":
+            out = {"ok": True, "result": {**out["result"], "disclosure": None, "target": "darwin-arm64"}}
+        return out
+
+    host.answer = answer
+    await forms.marketplace_publish_fill(None, "/tmp/devmap-0.3.0-darwin-arm64.vsix")
+    [card] = gate_hooks["announced"]
+    assert change_gate_text.card_text(card, "zh-TW").split("\n")[1:3] == [
+        "\u2022 nerdtechnic.devmap 0.3.0 · darwin-arm64", "  · 這個套件沒有權限說明，無法列出它能做什麼"]

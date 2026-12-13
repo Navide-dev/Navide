@@ -29,7 +29,7 @@ once you sign in, the one you are on.
 | 3 | Validate and package it | `navide-plugin validate`, `navide-plugin scan`, `navide-plugin package` ([§3](#3-check-it-yourself-before-anyone-else-does)) | `plugins_validate_package`, `plugins_package` (same rules, nothing installed) |
 | 4 | Apply as a developer, once | Settings → Navide Marketplace → Developer, or `developers.navide.dev/developer/apply` ([§4](#4-publishing-is-the-business-process)) | fill the draft (`marketplace_developer_application_fill`); you submit it |
 | 5 | Claim a namespace, register a signing key | `developers.navide.dev/publisher/claim`, `navide-plugin keygen` | read the next step (`marketplace_developer_status`) |
-| 6 | Sign and submit for review | `navide-plugin publish`, or Navide's publish form | fill the form (`marketplace_publish_fill`); you submit it |
+| 6 | Sign and submit for review | `navide-plugin publish`, or Navide's publish form | publish it (`marketplace_publish_fill`); you confirm it on a card |
 
 Nothing in steps 1–3 leaves your machine. Steps 4–6 are sent only when you
 press the button or run the command yourself. Every command in order, from a

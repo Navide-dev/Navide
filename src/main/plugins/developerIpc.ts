@@ -82,6 +82,16 @@ function registryReason(status: number, message: string | undefined): string | n
   return why ? `the Navide Marketplace refused this request: ${why}` : 'the Navide Marketplace refused this request'
 }
 
+/** Why the Registry did not take a version, in words for the user (never its code). */
+function publishRefusal(res: DeveloperCallResult & { ok: false }): string {
+  const shared = registryReason(res.status, res.message)
+  if (shared) return shared
+  if (res.status === 401) return 'the user has not turned on publishing rights in Navide yet'
+  if (res.status === 403) return 'the Navide Marketplace did not let this account publish that plugin'
+  if (res.status === 409) return 'that version is already published; raise the version and package it again'
+  return 'the Navide Marketplace could not be reached; try again later'
+}
+
 /** Why the Registry did not yank a version, in words for the user (never its code). */
 function yankRefusal(res: DeveloperCallResult & { ok: false }): string {
   const shared = registryReason(res.status, res.message)
@@ -184,13 +194,51 @@ export type PublishFromPath = (path: string, target: string) => Promise<
   { staged: StagedPackage; result: DeveloperCallResult & { digest?: string } }
 >
 
+/** An agent's publish from a confirmation card: read the package for the
+ *  card, then publish it only if it is still the package the card showed. */
+export interface PublishForAgent {
+  inspect(path: string): StagedPackage
+  /** null when the package is no longer the one the card showed. */
+  publishChecked(path: string, target: string, digest: string): Promise<Awaited<ReturnType<PublishFromPath>> | null>
+}
+
 export function createDeveloperQueryHandler(
   account: DeveloperAccount,
   publishFromPath?: PublishFromPath,
   registryUrl?: () => string,
+  publishForAgent?: PublishForAgent,
 ): (query: unknown) => Promise<DeveloperQueryAnswer> {
   return async (raw) => {
     const query = asRecord(raw) as Partial<MarketplaceDeveloperQuery> & Record<string, unknown>
+    if (query.kind === 'publish-inspect' || query.kind === 'publish-checked') {
+      if (!publishForAgent) return { ok: false, error: 'publishing is not available', error_code: 'UNAVAILABLE' }
+      const path = typeof query.path === 'string' ? query.path : ''
+      const target = typeof query.target === 'string' ? query.target : ''
+      if (target && !TARGET.test(target)) {
+        return { ok: false, error: 'target must be a platform target such as darwin-arm64', error_code: 'BAD_REQUEST' }
+      }
+      try {
+        if (query.kind === 'publish-inspect') {
+          const staged = publishForAgent.inspect(path)
+          return {
+            ok: true,
+            result: {
+              kind: 'publish-inspect', id: staged.id, version: staged.version, digest: staged.digest,
+              target: target || staged.defaultTarget, disclosure: staged.disclosure,
+            },
+          }
+        }
+        const digest = typeof query.digest === 'string' ? query.digest : ''
+        const checked = await publishForAgent.publishChecked(path, target, digest)
+        if (!checked) return { ok: true, result: { kind: 'publish-checked', published: false, changed: true } }
+        const { staged, result } = checked
+        if (!result.ok) return { ok: false, error: publishRefusal(result), error_code: errorCodeFor(result) }
+        return { ok: true, result: { kind: 'publish-checked', published: true, id: staged.id, version: staged.version } }
+      } catch (error) {
+        const text = redactDeveloperSecrets(error instanceof Error ? error.message : String(error))
+        return { ok: false, error: text, error_code: 'BAD_REQUEST' }
+      }
+    }
     if (query.kind === 'publish-direct') {
       // Only the Host decides whether the Registry is this computer's; the agent cannot say so.
       const url = registryUrl?.() ?? ''
@@ -344,6 +392,7 @@ export function createDeveloperQueryHandler(
 export function registerDeveloperIpc(deps: DeveloperIpcDeps): {
   stages: PackageStagingStore<StagedPackage>
   publishFromPath: PublishFromPath
+  publishForAgent: PublishForAgent
 } {
   const { account } = deps
   const stages = new PackageStagingStore<StagedPackage>(deps.stagingRoot, STAGE_TTL_MS, 'PUBLISH_STAGE_EXPIRED')
@@ -470,5 +519,20 @@ export function registerDeveloperIpc(deps: DeveloperIpcDeps): {
     const staged = stagePath(path)
     return { staged: view(staged), result: await publishStaged(staged.stageId, target) }
   }
-  return { stages, publishFromPath }
+  const publishForAgent: PublishForAgent = {
+    inspect(path) {
+      const staged = stagePath(path)
+      stages.discard(staged.stageId)
+      return view(staged)
+    },
+    async publishChecked(path, target, digest) {
+      const staged = stagePath(path)
+      if (staged.digest !== digest) {
+        stages.discard(staged.stageId)
+        return null
+      }
+      return { staged: view(staged), result: await publishStaged(staged.stageId, target) }
+    },
+  }
+  return { stages, publishFromPath, publishForAgent }
 }
