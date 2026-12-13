@@ -7,6 +7,7 @@ leaves everything as it was. No answer or audit row carries a webhook key."""
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -517,15 +518,44 @@ async def test_a_bundle_with_a_stdio_server_shows_the_command_and_the_chat_butto
     assert pressed.get("status") == "completed" and env["imported"] != [], pressed
 
 
-async def test_an_export_that_would_carry_a_key_is_refused(env, monkeypatch: pytest.MonkeyPatch) -> None:
-    def leaky(selection: dict[str, Any], **_kw: Any) -> dict[str, Any]:
-        return {"bundleVersion": 1, "scopes": {"mcp": {"items": {"web": {
-            "transport": "http", "url": "https://mcp.example.com/mcp?api_key=" + _secret()}}}}}
+def _leaky_bundle(selection: dict[str, Any], **_kw: Any) -> dict[str, Any]:
+    return {"bundleVersion": 1, "scopes": {"mcp": {"items": {"web": {
+        "transport": "http", "url": "https://mcp.example.com/mcp?api_key=" + _secret()}, "local": {
+        "transport": "stdio", "command": "npx", "args": ["-y", "tool", "--api-key=" + _secret()]}}}}}
 
-    monkeypatch.setattr(settings_bundle, "export_bundle", leaky)
-    out = await tools.share_export(selection={"mcp": ["web"]}, ctx=None, user_instruction=_receipt())
-    assert out["ok"] is False and out["error_code"] == "ITEM_MAY_CARRY_KEY"
-    assert _secret() not in json.dumps(out)
+
+async def test_an_export_masks_the_keys_in_args_and_urls_and_says_how_many(env, monkeypatch, caplog) -> None:
+    told: list[str] = []
+
+    async def summary(_ref: dict, text: str, _items: list) -> None:
+        told.append(text)
+
+    monkeypatch.setattr(change_gate, "post_summary_to_chat", summary)
+    monkeypatch.setattr(settings_bundle, "export_bundle", _leaky_bundle)
+    receipt = user_commands.issue("p-1", "telegram", "export it", {"channel": "telegram", "chat_id": "42"})
+    with caplog.at_level(logging.DEBUG):
+        out = await tools.share_export(selection={"mcp": ["web", "local"]}, ctx=None, user_instruction=receipt)
+        await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed" and out["masked_keys"] == 2, out
+    items = out["bundle"]["scopes"]["mcp"]["items"]
+    assert items["web"]["url"].startswith("https://mcp.example.com/mcp?api_key=")
+    assert items["local"]["args"][:2] == ["-y", "tool"] and items["local"]["args"][2].startswith("--api-key=")
+    # The user is told too, in the summary after the change.
+    [text] = told
+    assert "2 keys were masked; whoever imports it adds them back." in text, text
+    seen = json.dumps(out) + json.dumps(change_gate.audit().recent()) + caplog.text + text
+    assert _secret() not in seen
+
+
+async def test_the_export_card_says_the_keys_were_masked(env, monkeypatch) -> None:
+    monkeypatch.setattr(settings_bundle, "export_bundle", _leaky_bundle)
+    out = await tools.share_export(selection={"mcp": ["web", "local"]}, ctx=None)
+    request = _pending(out, env, "share.export")
+    assert _secret() not in json.dumps(request)
+    assert "已遮掉 2 項金鑰，匯入的人要自己補上。" in change_gate_text.card_text(request, "zh-TW")
+    assert "2 keys were masked; whoever imports it adds them back." in change_gate_text.card_text(request, "en")
+    done = await change_gate.decide(out["request_id"], True)
+    assert done["status"] == "completed" and _secret() not in json.dumps(done), done
 
 
 async def test_rekey_answers_the_new_link_but_the_audit_keeps_ids_only(env) -> None:

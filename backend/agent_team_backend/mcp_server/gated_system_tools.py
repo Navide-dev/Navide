@@ -616,18 +616,25 @@ def _bundle_error(err: Any) -> dict[str, Any]:
     return {"ok": False, "error": err.message, "error_code": err.code}
 
 
-def _carries_key(bundle: dict[str, Any]) -> str:
-    """The first MCP server in ``bundle`` whose args or URL look like they
-    carry a credential (it would travel as-is), or ""."""
+def _mask_keys(bundle: dict[str, Any]) -> int:
+    """Mask, in place, what looks like a credential in the args and URLs of
+    ``bundle``'s MCP servers (env and header values are already left out);
+    how many values were masked."""
     from agent_team_backend import native_mcp
 
+    masked = 0
     items = ((bundle.get("scopes") or {}).get("mcp") or {}).get("items") or {}
-    for item_id, server in items.items():
-        if isinstance(server, dict):
-            shown = native_mcp.mask_server_row(server)
-            if shown.get("args") != server.get("args") or shown.get("url") != server.get("url"):
-                return str(item_id)
-    return ""
+    for server in items.values():
+        if not isinstance(server, dict):
+            continue
+        shown = native_mcp.mask_server_row(server)
+        if isinstance(server.get("args"), list):
+            masked += sum(a != b for a, b in zip(server["args"], shown["args"]))
+            server["args"] = shown["args"]
+        if isinstance(server.get("url"), str):
+            masked += server["url"] != shown["url"]
+            server["url"] = shown["url"]
+    return masked
 
 
 @core.server.tool()
@@ -638,12 +645,12 @@ async def share_export(selection: dict[str, list[str]], ctx: Context, name: str 
 
     selection: {"prompts" | "mcp" | "skills" | "memory": [item ids]}, the
     ids share_import_preview and the window's picker use. Secret values (env
-    and header values) are left out, as in the window; an MCP server whose
-    args or URL look like they carry a key is refused here
-    (ITEM_MAY_CARRY_KEY) — the user exports it in Navide. Nothing is written
+    and header values) are left out, as in the window, and what looks like
+    a key in an MCP server's args or URL is masked: `masked_keys` says how
+    many, and whoever imports the bundle adds them back. Nothing is written
     to disk: the bundle comes back in the answer, to save where the user
-    asks. Returns {ok, status: "executed", bundle} or {ok: false, error,
-    error_code}.
+    asks. Returns {ok, status: "executed", bundle, masked_keys} or {ok:
+    false, error, error_code}.
 
     user_instruction: the receipt id of the user's instruction that asked
     for this ("local" for what the user last typed into this pane). With a valid one it runs at once; without one the user is
@@ -666,23 +673,20 @@ async def share_export(selection: dict[str, list[str]], ctx: Context, name: str 
         sample = await asyncio.to_thread(build)
     except settings_bundle.BundleError as err:
         return _bundle_error(err)
-    leaking = _carries_key(sample)
-    if leaking:
-        return _bad(f"MCP server {leaking}'s args or URL look like they carry a key; export it in Navide",
-                    "ITEM_MAY_CARRY_KEY")
+    masked = _mask_keys(sample)
 
     async def apply_one() -> dict[str, Any]:
         try:
             bundle = await asyncio.to_thread(build)
         except settings_bundle.BundleError as err:
             return _bundle_error(err)
-        if _carries_key(bundle):
-            return _bad("an MCP server's args or URL look like they carry a key; export it in Navide",
-                        "ITEM_MAY_CARRY_KEY")
-        return {"ok": True, "bundle": bundle, "before": None,
+        return {"ok": True, "masked_keys": _mask_keys(bundle), "bundle": bundle, "before": None,
                 "after": {scope: settings_bundle.selected_ids(selection, scope) for scope in settings_bundle.SCOPES}}
 
-    detail = {scope: settings_bundle.selected_ids(selection, scope) for scope in settings_bundle.SCOPES}
+    detail: dict[str, Any] = {scope: settings_bundle.selected_ids(selection, scope)
+                              for scope in settings_bundle.SCOPES}
+    if masked:
+        detail["masked_keys"] = masked
     return await _gated(caller, "share.export", f"Export settings bundle {name!r}",
                         {"id": "bundle", "label": str(name or "bundle"), "detail": detail}, "", user_instruction, apply_one)
 

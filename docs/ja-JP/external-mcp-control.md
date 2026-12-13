@@ -954,7 +954,7 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 | `channels_unbind_many` | `pane_ids`、`user_instruction` | 複数の Pane のチャットの紐付けを一度に解除します。紐付けごとに一項目で、ユーザーは項目ごとに承認でき、それぞれ一つの指示で削除できる数に数えられます |
 | `cli_failover_set_policy` | `mode`、`user_instruction` | クォータが尽きたときのアカウント切り替えを `off`、`notify`、`auto` に設定します。`policy` を返します |
 | `share_rekey` | `link_id`、`user_instruction` | 共有リンクを同じ内容への新しいリンクに置き換えます（Navide Cloud が必要）。古いリンクは開けなくなります。新しい `url` を返します |
-| `share_export` | `selection`、`name=""`、`description=""`、`user_instruction` | 選んだ Prompt、MCP サーバー、Skills、指示ファイルで設定バンドルを作ります。ディスクには何も書かず、バンドルは応答に含まれます。秘密の値は含まれません。args や URL にキーが含まれていそうな MCP サーバーは拒否されます（`ITEM_MAY_CARRY_KEY`） |
+| `share_export` | `selection`、`name=""`、`description=""`、`user_instruction` | 選んだ Prompt、MCP サーバー、Skills、指示ファイルで設定バンドルを作ります。ディスクには何も書かず、バンドルは応答に含まれます。秘密の値は含まれず、MCP サーバーの args や URL のキーらしい値は伏せられます。伏せた数はカードと `masked_keys` に示され、インポートする人が補います |
 | `share_import_preview` | `bundle` | インポートで何が起きるかを項目ごとに示します。何も書き込みません |
 | `share_import_apply` | `bundle`、`selection`、`user_instruction` | 選んだ項目をインポートします。項目ごとにユーザーが承認できます。stdio の MCP サーバーを含むバンドルは `share.import_command` で、カードにこのコンピューターで実行するコマンドが表示されます |
 

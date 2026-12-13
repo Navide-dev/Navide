@@ -426,7 +426,9 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
 
 _SUMMARY_WORDED = ("setting", "from", "to", "qualifier", "same_name", "pane", "chat", "chat_kind", "bot",
                    # what a developer folder's reload gave it (plugin_admin_tools)
-                   "new_permissions", "capabilities", "untrusted")
+                   "new_permissions", "capabilities", "untrusted",
+                   # how many keys an exported settings bundle had masked (gated_system_tools)
+                   "masked_keys")
 
 
 def _summary_detail(item: dict[str, Any]) -> dict[str, Any]:
