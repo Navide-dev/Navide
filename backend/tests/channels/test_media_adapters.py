@@ -164,17 +164,55 @@ async def test_telegram_refuses_odd_file_paths(tmp_path: Path, file_path: str) -
 
 
 async def test_telegram_sends_a_document_to_the_topic(tmp_path: Path) -> None:
-    f = tmp_path / "chart.png"
-    f.write_bytes(b"PNG")
+    f = tmp_path / "chart.csv"
+    f.write_bytes(b"a,b")
     rec = Recorder({"/sendDocument": httpx.Response(200, json={"ok": True, "result": {"message_id": 77}})})
     ad = TelegramAdapter(TOKEN, base_url="https://tg.test")
     ad._media_transport = rec.transport()
-    ids = await _send_file(ad, Location("telegram", "default", "-100", "50"), f, "chart.png")
+    ids = await _send_file(ad, Location("telegram", "default", "-100", "50"), f, "chart.csv")
     body = _form(rec.requests[0])
     assert ids == ["77"] and b'name="chat_id"\r\n\r\n-100' in body
     assert b'name="message_thread_id"\r\n\r\n50' in body
-    assert b'name="document"; filename="chart.png"' in body and b"PNG" in body
+    assert b'name="document"; filename="chart.csv"' in body and b"a,b" in body
     assert ad.upload_max_bytes == 50 * MB
+
+
+@pytest.mark.parametrize(("name", "method", "field"), [
+    ("chart.png", "/sendPhoto", "photo"), ("shot.JPG", "/sendPhoto", "photo"),
+    ("demo.mp4", "/sendVideo", "video"), ("clip.mov", "/sendVideo", "video"),
+])
+async def test_telegram_sends_pictures_and_videos_inline(tmp_path: Path, name: str, method: str, field: str) -> None:
+    f = tmp_path / name
+    f.write_bytes(b"MEDIA")
+    rec = Recorder({method: httpx.Response(200, json={"ok": True, "result": {"message_id": 79}})})
+    ad = TelegramAdapter(TOKEN, base_url="https://tg.test")
+    ad._media_transport = rec.transport()
+    with f.open("rb") as fh:
+        ids = await ad.send_file(Location("telegram", "default", "42"), fh, name, caption=CARD)
+    body = _form(rec.requests[0])
+    assert ids == ["79"] and len(rec.requests) == 1 and rec.requests[0].url.path.endswith(method)
+    assert f'name="{field}"; filename="{name}"'.encode() in body and b"MEDIA" in body
+    assert f'name="caption"\r\n\r\n{CARD.plain()}'.encode() in body
+    assert (b'name="supports_streaming"' in body) == (field == "video")
+
+
+async def test_telegram_sends_a_refused_or_too_big_picture_as_a_document(tmp_path: Path, monkeypatch) -> None:
+    import agent_team_backend.channels.telegram as tg_mod
+
+    f = tmp_path / "wide.png"
+    f.write_bytes(b"PNGDATA")
+    rec = Recorder({"/sendPhoto": httpx.Response(400, json={"ok": False, "error_code": 400,
+                                                             "description": "Bad Request: PHOTO_INVALID_DIMENSIONS"}),
+                    "/sendDocument": httpx.Response(200, json={"ok": True, "result": {"message_id": 80}})})
+    ad = TelegramAdapter(TOKEN, base_url="https://tg.test")
+    ad._media_transport = rec.transport()
+    ids = await _send_file(ad, Location("telegram", "default", "42"), f, "wide.png")
+    assert ids == ["80"] and [r.url.path.rsplit("/", 1)[-1] for r in rec.requests] == ["sendPhoto", "sendDocument"]
+    assert b"PNGDATA" in _form(rec.requests[1])
+    monkeypatch.setattr(tg_mod, "PHOTO_MAX_BYTES", 3)
+    rec.requests.clear()
+    await _send_file(ad, Location("telegram", "default", "42"), f, "wide.png")
+    assert [r.url.path.rsplit("/", 1)[-1] for r in rec.requests] == ["sendDocument"]
 
 
 async def test_telegram_send_error_is_a_send_error(tmp_path: Path) -> None:

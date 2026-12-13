@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import logging
+import os
 import random
 import time
 from dataclasses import dataclass
@@ -63,9 +65,13 @@ redact.install()
 
 DEFAULT_BASE_URL = "https://api.telegram.org"
 # https://core.telegram.org/bots/api#sending-files: "Post the file using multipart/form-data
-# ... 10 MB max size for photos, 50 MB for other files." Everything goes as a document.
+# ... 10 MB max size for photos, 50 MB for other files."
 UPLOAD_MAX_BYTES = 50 * 1024 * 1024
 CAPTION_LIMIT = 1024  # sendDocument caption, characters
+# Sent inline (send_file): sendPhoto takes pictures up to 10 MB, sendVideo MPEG4 videos.
+PHOTO_MAX_BYTES = 10 * 1024 * 1024
+PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+VIDEO_EXTENSIONS = (".mp4", ".m4v", ".mov")
 # The file kinds a Message may carry that are taken as attachments (stickers are not).
 # An animation also fills ``document`` "for backward compatibility", so it comes first.
 _FILE_KINDS = ("animation", "document", "video", "audio", "voice", "video_note")
@@ -928,11 +934,23 @@ class TelegramAdapter:
 
     async def send_file(self, loc: Location, fh: BinaryIO, filename: str,
                         caption: Caption | None = None) -> list[str]:
+        """A picture goes as a photo and a video as a video, so the chat shows them
+        inline; anything else, or one Telegram refuses that way, as a document."""
         data = {key: str(value) for key, value in self._target(loc).items()}
         if caption is not None:
             # Plain text: no parse_mode, so nothing in a title can fail to parse.
             data["caption"] = caption.plain()[:CAPTION_LIMIT]
-        return await self._upload("sendDocument", "document", data, fh, filename)
+        content = await asyncio.to_thread(fh.read)
+        ext = os.path.splitext(filename)[1].lower()
+        inline = (("sendPhoto", "photo") if ext in PHOTO_EXTENSIONS and len(content) <= PHOTO_MAX_BYTES
+                  else ("sendVideo", "video") if ext in VIDEO_EXTENSIONS else None)
+        if inline is not None:
+            try:
+                extra = {"supports_streaming": "true"} if inline[0] == "sendVideo" else {}
+                return await self._upload(inline[0], inline[1], {**data, **extra}, io.BytesIO(content), filename)
+            except ChannelSendError as exc:
+                log.info("telegram: %s refused %s, sending it as a document: %s", inline[0], filename, exc)
+        return await self._upload("sendDocument", "document", data, io.BytesIO(content), filename)
 
     async def send_photo(self, loc: Location, fh: BinaryIO, filename: str) -> list[str]:
         """Post the already-open PNG ``fh`` as an inline photo (a report's first figure)."""
