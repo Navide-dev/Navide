@@ -61,10 +61,11 @@ describe('usePipelineDag node-state reporting', () => {
 
   it('says whether the run it ended is still the current one, for a stop recorded after it', async () => {
     let holding = false
+    let unreadable = false
     let answer: (() => void) | null = null
     const dag = usePipelineDag({
       send: async (type) => {
-        if (type === 'pipelines.graph.get') return { derived: true }
+        if (type === 'pipelines.graph.get') return unreadable ? null : { derived: true }
         if (holding) await new Promise<void>((r) => { answer = r })
         return {}
       },
@@ -73,18 +74,23 @@ describe('usePipelineDag node-state reporting', () => {
     })
     await dag.begin('p1', STAGES)
     expect(await dag.end('aborted')).toBe(true)
-    await dag.begin('p1', STAGES)
-    await new Promise((r) => setTimeout(r, 0))
-    holding = true
-    const ended = dag.end('aborted')
-    await new Promise((r) => setTimeout(r, 0))
-    holding = false
-    // Started before the last node states of the one that ended are recorded.
-    const begun = dag.begin('p1', STAGES)
-    await new Promise((r) => setTimeout(r, 0))
-    answer!()
-    await begun
-    expect(await ended).toBe(false)
+    // Another start, before the last node states of the one that ended are recorded.
+    const endWhileStarting = async (readable: boolean): Promise<boolean> => {
+      unreadable = false
+      await dag.begin('p1', STAGES)
+      await new Promise((r) => setTimeout(r, 0))
+      holding = true
+      const ended = dag.end('aborted')
+      await new Promise((r) => setTimeout(r, 0))
+      holding = false
+      unreadable = !readable
+      expect(await dag.begin('p1', STAGES)).toBe(readable ? 0 : null)
+      answer!()
+      return ended
+    }
+    expect(await endWhileStarting(true)).toBe(false)
+    // It could not be prepared: there is no other run, and this one is still to be closed.
+    expect(await endWhileStarting(false)).toBe(true)
   })
 })
 
