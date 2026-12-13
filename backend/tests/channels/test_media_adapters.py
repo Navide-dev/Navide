@@ -557,3 +557,35 @@ async def test_slack_posts_the_card_then_the_file_and_returns_both(tmp_path: Pat
     assert section == {"type": "mrkdwn",
                        "text": "📄 *週報 &lt;W41&gt; *重點**\n三項完成 &amp; 一項延遲\nPDF 3 頁 · 1.2 MB"}
     assert card["text"] == CARD.plain() and card["channel"] == "C1"
+
+
+async def test_telegram_does_not_send_a_photo_again_as_a_document_when_it_timed_out(tmp_path: Path) -> None:
+    from agent_team_backend.channels.base import ChannelSendError
+
+    f = tmp_path / "chart.png"
+    f.write_bytes(b"PNGDATA")
+
+    def timed_out(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("no answer", request=request)  # it may have arrived
+
+    rec = Recorder({"/sendPhoto": timed_out,
+                    "/sendDocument": httpx.Response(200, json={"ok": True, "result": {"message_id": 81}})})
+    ad = TelegramAdapter(TOKEN, base_url="https://tg.test")
+    ad._media_transport = rec.transport()
+    with pytest.raises(ChannelSendError):
+        await _send_file(ad, Location("telegram", "default", "42"), f, "chart.png")
+    assert [r.url.path.rsplit("/", 1)[-1] for r in rec.requests] == ["sendPhoto"]
+
+
+async def test_telegram_sends_a_photo_as_a_document_when_it_never_left(tmp_path: Path) -> None:
+    f = tmp_path / "chart.png"
+    f.write_bytes(b"PNGDATA")
+
+    def refused(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    rec = Recorder({"/sendPhoto": refused,
+                    "/sendDocument": httpx.Response(200, json={"ok": True, "result": {"message_id": 82}})})
+    ad = TelegramAdapter(TOKEN, base_url="https://tg.test")
+    ad._media_transport = rec.transport()
+    assert await _send_file(ad, Location("telegram", "default", "42"), f, "chart.png") == ["82"]

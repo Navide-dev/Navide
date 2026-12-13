@@ -960,6 +960,12 @@ class TelegramAdapter:
                 extra = {"supports_streaming": "true"} if inline[0] == "sendVideo" else {}
                 return await self._upload(inline[0], inline[1], {**data, **extra}, io.BytesIO(content), filename)
             except ChannelSendError as exc:
+                # A timeout or a dropped connection after the upload left may have delivered it:
+                # sending it again as a document could post it twice.
+                cause = exc.__cause__
+                if isinstance(cause, httpx.HTTPError) and not isinstance(cause, (httpx.ConnectError,
+                                                                                  httpx.ConnectTimeout)):
+                    raise
                 log.info("telegram: %s refused %s, sending it as a document: %s", inline[0], filename, exc)
         return await self._upload("sendDocument", "document", data, io.BytesIO(content), filename)
 
