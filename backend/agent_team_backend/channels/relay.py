@@ -102,6 +102,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "符合你設定的禁止規則",
         "risk_user_deny_blocked": "符合你設定的禁止規則，已擋下",
         "cut": "✂️ 指令太長，開頭看不到，以下是看得到的部分。",
+        "held_clipped": "✂️ 指令被截掉了，這裡只顯示開頭，完整內容在上面的確認卡。",
         "tainted": "🌐 這個分格讀過外部內容",
         "scope_once": "只允許這次",
         "scope_session": "這次工作階段不再問",
@@ -132,6 +133,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Matches a block rule you set",
         "risk_user_deny_blocked": "Matches a block rule you set and was blocked",
         "cut": "✂️ The start of this command is cut off; this is the part that shows.",
+        "held_clipped": "✂️ The command is cut off here; the whole of it is on the card above.",
         "tainted": "🌐 This pane has read outside content",
         "scope_once": "Allow once",
         "scope_session": "Don't ask again this session",
@@ -162,6 +164,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "あなたが設定した禁止ルールに一致",
         "risk_user_deny_blocked": "あなたが設定した禁止ルールに一致したため、ブロックしました",
         "cut": "✂️ コマンドが長く、先頭が見えません。以下は見えている部分です。",
+        "held_clipped": "✂️ コマンドはここでは途中までです。全文は上の確認カードにあります。",
         "tainted": "🌐 この pane は外部の内容を読み込んでいます",
         "scope_once": "今回だけ許可",
         "scope_session": "このセッション中は確認しない",
@@ -192,6 +195,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "符合你设置的禁止规则",
         "risk_user_deny_blocked": "符合你设置的禁止规则，已拦下",
         "cut": "✂️ 命令太长，开头看不到，以下是看得到的部分。",
+        "held_clipped": "✂️ 命令在这里被截断，完整内容在上面的确认卡。",
         "tainted": "🌐 这个分格读过外部内容",
         "scope_once": "只允许这次",
         "scope_session": "本次会话不再询问",
@@ -222,6 +226,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "직접 설정한 차단 규칙과 일치",
         "risk_user_deny_blocked": "직접 설정한 차단 규칙과 일치해 차단했습니다",
         "cut": "✂️ 명령이 길어 앞부분이 잘렸어요. 아래는 보이는 부분이에요.",
+        "held_clipped": "✂️ 명령이 여기서는 잘려 있어요. 전체 내용은 위의 확인 카드에 있어요.",
         "tainted": "🌐 이 패널은 외부 콘텐츠를 읽었어요",
         "scope_once": "이번만 허용",
         "scope_session": "이번 세션에서는 다시 묻지 않기",
@@ -252,6 +257,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Coincide con una regla de bloqueo que configuraste",
         "risk_user_deny_blocked": "Coincide con una regla de bloqueo que configuraste y se bloqueó",
         "cut": "✂️ El comando es largo y su inicio no se ve; esta es la parte visible.",
+        "held_clipped": "✂️ El comando está cortado aquí; completo está en la tarjeta de arriba.",
         "tainted": "🌐 Este panel ha leído contenido externo",
         "scope_once": "Permitir solo esta vez",
         "scope_session": "No volver a preguntar en esta sesión",
@@ -282,6 +288,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Correspond à une règle de blocage que vous avez définie",
         "risk_user_deny_blocked": "Correspond à une règle de blocage que vous avez définie ; bloqué",
         "cut": "✂️ Le début de cette commande est coupé\xa0; voici la partie visible.",
+        "held_clipped": "✂️ La commande est coupée ici ; elle est complète sur la carte ci-dessus.",
         "tainted": "🌐 Ce volet a lu du contenu externe",
         "scope_once": "Autoriser cette fois",
         "scope_session": "Ne plus demander pendant cette session",
@@ -312,6 +319,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Entspricht einer von dir festgelegten Sperrregel",
         "risk_user_deny_blocked": "Entspricht einer von dir festgelegten Sperrregel und wurde blockiert",
         "cut": "✂️ Der Anfang dieses Befehls ist abgeschnitten; das ist der sichtbare Teil.",
+        "held_clipped": "✂️ Der Befehl ist hier abgeschnitten; vollständig steht er auf der Karte oben.",
         "tainted": "🌐 Dieser Bereich hat externe Inhalte gelesen",
         "scope_once": "Nur dieses Mal erlauben",
         "scope_session": "In dieser Sitzung nicht mehr fragen",
@@ -342,6 +350,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Corresponde a uma regra de bloqueio que você definiu",
         "risk_user_deny_blocked": "Corresponde a uma regra de bloqueio que você definiu e foi bloqueado",
         "cut": "✂️ O início deste comando foi cortado; esta é a parte visível.",
+        "held_clipped": "✂️ O comando está cortado aqui; completo está no cartão acima.",
         "tainted": "🌐 Este painel leu conteúdo externo",
         "scope_once": "Permitir só desta vez",
         "scope_session": "Não perguntar de novo nesta sessão",
@@ -372,6 +381,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Совпадает с заданным вами правилом запрета",
         "risk_user_deny_blocked": "Совпадает с заданным вами правилом запрета, заблокировано",
         "cut": "✂️ Начало команды обрезано; ниже видимая часть.",
+        "held_clipped": "✂️ Здесь команда обрезана; целиком она в карточке выше.",
         "tainted": "🌐 Эта панель читала внешнее содержимое",
         "scope_once": "Разрешить один раз",
         "scope_session": "Не спрашивать до конца сеанса",
@@ -402,6 +412,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Khớp với quy tắc chặn bạn đã đặt",
         "risk_user_deny_blocked": "Khớp với quy tắc chặn bạn đã đặt nên đã bị chặn",
         "cut": "✂️ Lệnh quá dài, không thấy phần đầu; dưới đây là phần nhìn thấy được.",
+        "held_clipped": "✂️ Lệnh bị cắt ở đây; nội dung đầy đủ nằm ở thẻ xác nhận bên trên.",
         "tainted": "🌐 Ô này đã đọc nội dung bên ngoài",
         "scope_once": "Chỉ cho phép lần này",
         "scope_session": "Không hỏi lại trong phiên này",
@@ -827,11 +838,14 @@ HELD_PROMPT_MAX = 300
 
 def held_text(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
     """The prompt, its options and how to answer, for a warning that may be read
-    long after the prompt message itself scrolled away."""
-    prompt = request.prompt.strip()
-    if len(prompt) > HELD_PROMPT_MAX:
-        prompt = prompt[:HELD_PROMPT_MAX] + "…"
-    lines = [prompt] if prompt else []
+    long after the prompt message itself scrolled away: the card's risk lines,
+    the command (or prompt) cleaned and quoted as the card shows it, and a line
+    saying so when it is longer than this warning shows."""
+    shown = (request.command or request.prompt).strip()
+    clipped = len(shown) > HELD_PROMPT_MAX
+    lines = [*risk_lines(request, lang), *(screen_lines(shown[:HELD_PROMPT_MAX]) if shown else [])]
+    if clipped:
+        lines.append(text(lang, "held_clipped"))
     if request.kind == "question":
         lines += [f"{i}. {opt}" for i, opt in _offered(request)]
     lines.append(answer_hint(request, lang))
