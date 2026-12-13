@@ -828,7 +828,7 @@ Navide 裡操作。
 |---|---|---|
 | `cli_account_add` | `agent_key`、`name`、`scope=""`、`user_instruction` | 為某個 CLI 新增一列帳號（`scope`：依供應商分帳號的 CLI 才需要）。登入仍由使用者進行（`cli_account_sign_in`）。回傳 `profile` |
 | `cli_account_delete` | `id`、`agent_key`、`user_instruction` | 刪除一個帳號（`"__default__"` 會登出內建的 Default）。該帳號還在登入中（`LOGIN_IN_PROGRESS`）、是目前使用中的帳號（`PROFILE_ACTIVE`）或有分格在用時拒絕 |
-| `mcp_servers_upsert` | `server`、`user_instruction` | 新增一個 Navide 連接的 Server，或取代同名的那一個；其他 Server 不變。env 或 header 值為 `***`，以及 `args`、`url` 與 `mcp_list` 顯示的完全相同時，保留已儲存的值；但只有在 transport、指令、引數、URL 以及同一組 env 或 header 的其他項目都沒變時才保留。新增 stdio Server，或變更 stdio Server 的指令、引數或 env，是 `mcp_server.command`：它會在這台電腦執行指令，和其他修改一樣依 `user_instruction` 處理。視窗與聊天室裡的確認卡都會顯示完整的指令、哪些引數的值不顯示，以及名稱或形狀不像機密的 env 值。回傳 `server`（值已遮蔽）與 `revision` |
+| `mcp_servers_upsert` | `server`、`user_instruction` | 新增一個 Navide 連接的 Server，或取代同名的那一個；其他 Server 不變。env 或 header 值為 `***`，以及 `args`、`url` 與 `mcp_list` 顯示的完全相同時，保留已儲存的值；但只有在 transport、指令、引數、URL 以及同一組 env 或 header 的其他項目都沒變時才保留（遮蔽的 `args` 或 `url`：transport、指令、env 與 header 都沒變時）。否則這些遮蔽值會被略過、不會要求提供：確認卡與回傳的 `keys_note` 會寫出有幾項，使用者要在這台電腦的 Navide 重新填。新增 stdio Server，或變更 stdio Server 的指令、引數或 env，是 `mcp_server.command`：它會在這台電腦執行指令，和其他修改一樣依 `user_instruction` 處理。視窗與聊天室裡的確認卡都會顯示完整的指令、哪些引數的值不顯示，以及名稱或形狀不像機密的 env 值。回傳 `server`（值已遮蔽）與 `revision` |
 | `mcp_servers_set_enabled` | `name`、`enabled`、`user_instruction` | 開啟或關閉其中一個 Server |
 | `memory_save` | `path`、`text`、`expected_modified`、`workspace_path=""`、`user_instruction` | 整份寫入一個 `memory_list` 列出的指示檔；`expected_modified` 是當時拿到的 `modified`（新檔案為 0），之後檔案有變動就回傳 `MEMORY_FILE_CONFLICT`。被取代的內容會保留給 `memory_restore` |
 | `memory_restore` | `path`、`expected_modified`、`workspace_path=""`、`user_instruction` | 還原上次儲存前的版本（再還原一次即可復原） |

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 from pathlib import Path
 from typing import Any
 
@@ -222,52 +223,126 @@ def _runs_new_command(new: dict[str, Any], old: dict[str, Any] | None) -> bool:
     return any((new.get(key) or None) != (old.get(key) or None) for key in ("command", "args", "env"))
 
 
-def _unmask(server: dict[str, Any], existing: dict[str, Any] | None) -> dict[str, Any]:
+#: Why stored keys were left out, strongest first, and what the tool
+#: answer says (the card words it through change_gate_text).
+_DROPPED_WHY = ("program", "destination", "neighbours", "unstored")
+_DROPPED_NOTE = {
+    "program": "The program to run changed, so the {n} stored keys were not carried over; to use them, "
+               "enter them again in Navide on this computer.",
+    "destination": "The address it connects to changed, so the {n} stored keys were not carried over; "
+                   "to use them, enter them again in Navide on this computer.",
+    "neighbours": "Other settings beside them changed, so the {n} stored keys were not carried over; "
+                  "to use them, enter them again in Navide on this computer.",
+    "unstored": "{n} keys had no stored value, so they were not saved; to use them, enter them in Navide "
+                "on this computer.",
+}
+
+
+def _unmask(server: dict[str, Any], existing: dict[str, Any] | None) -> tuple[dict[str, Any], dict[str, Any]]:
     """``server`` with what mcp_list masked put back from the stored server of
-    the same name: an env or header value of ``***``, and args or a URL
-    returned exactly as mcp_list showed them. Raises ValueError for a masked
-    value with nothing stored behind it, or when anything else about the
-    server or that map changed."""
+    the same name (an env or header value of ``***``, args or a URL returned
+    exactly as mcp_list showed them), and what was left out instead.
+
+    A stored key only goes back beside what it was given for: masked args
+    or a masked URL while the transport, command, env and headers are
+    unchanged; a masked env or header value while the transport, command,
+    args and URL, and the rest of its map, are unchanged. Otherwise the
+    masked values are dropped (never saved, never asked for) and the second
+    value says how many and why: {"n", "why"}, or {} when nothing was
+    dropped."""
     from agent_team_backend import native_mcp
     from agent_team_backend.mcp_settings import REDACTED_SECRET
 
     merged = copy.deepcopy(server)
     stored = existing or {}
     shown = native_mcp.mask_server_row(stored) if stored else {}
+    dropped: dict[str, int] = {}
+
+    def unchanged(key: str) -> bool:
+        # Judged on what came in, before anything is put back: a field left
+        # out, or sent back as stored or as mcp_list showed it.
+        if key not in merged:
+            return True
+        return bool(stored) and merged[key] in (stored.get(key), shown.get(key))
+
+    def drop(why: str, n: int) -> None:
+        dropped[why] = dropped.get(why, 0) + n
+
+    same_program = all(unchanged(key) for key in ("transport", "command"))
+    # A stored secret only goes back to the destination it was given for.
+    same_destination = same_program and all(unchanged(key) for key in ("args", "url"))
+    # Masked args or a masked URL go back only beside the same program and
+    # the same env and headers (what they are handed to).
+    same_neighbours = all(unchanged(key) for key in ("env", "headers"))
     for field_name in ("args", "url"):
-        if stored and field_name in merged and merged[field_name] == shown.get(field_name):
+        value = merged.get(field_name)
+        if not (isinstance(value, list) and any(REDACTED_SECRET in str(v) for v in value)
+                or isinstance(value, str) and REDACTED_SECRET in value):
+            continue
+        placeholder = bool(stored) and value == shown.get(field_name) and shown.get(field_name) != stored.get(field_name)
+        if placeholder and same_program and same_neighbours:
             merged[field_name] = copy.deepcopy(stored.get(field_name))
-    # A stored secret only goes back to the destination it was given for: a
-    # changed transport, command, args or URL must carry real values, or the
-    # secret could be sent somewhere new.
-    same_destination = bool(stored) and all(
-        merged.get(key, stored.get(key)) == stored.get(key) for key in ("transport", "command", "args", "url")
-    )
+            continue
+        why = "unstored" if not placeholder else "program" if not same_program else "neighbours"
+        if isinstance(value, list):
+            kept_args = [v for v in value if REDACTED_SECRET not in str(v)]
+            drop(why, len(value) - len(kept_args))
+            merged[field_name] = kept_args
+        else:
+            url, n = _url_without(value, REDACTED_SECRET)
+            drop(why, n)
+            merged[field_name] = url
     for field_name in ("env", "headers"):
         values = merged.get(field_name)
         if not isinstance(values, dict):
             continue
         kept = stored.get(field_name) if isinstance(stored.get(field_name), dict) else {}
         masked = [key for key, value in values.items() if value == REDACTED_SECRET]
-        for key in masked:
-            if not isinstance(kept.get(key), str):
-                raise ValueError(f"{field_name} {key} is masked and has no stored value; give the real value")
-            if not same_destination:
-                raise ValueError(
-                    f"{field_name} {key} is masked but the server's command, args or URL changed; "
-                    "give the real value"
-                )
+        if not masked:
+            continue
         # Nor may the secret travel beside new neighbours: a key added,
         # removed or changed in the same map (NODE_OPTIONS next to a token)
         # can redirect where it goes.
-        if masked and (set(values) != set(kept) or any(
-                value != kept[key] for key, value in values.items() if value != REDACTED_SECRET)):
-            raise ValueError(
-                f"{field_name} {masked[0]} is masked but other {field_name} entries changed; give the real values"
-            )
+        same_map = set(values) == set(kept) and all(
+            value == kept[key] for key, value in values.items() if value != REDACTED_SECRET)
         for key in masked:
-            values[key] = kept[key]
-    return merged
+            if isinstance(kept.get(key), str) and same_destination and same_map:
+                values[key] = kept[key]
+                continue
+            del values[key]
+            drop("unstored" if not isinstance(kept.get(key), str) else "program" if not same_program
+                 else "destination" if not same_destination else "neighbours", 1)
+    why = next((w for w in _DROPPED_WHY if w in dropped), "")
+    return merged, ({"n": sum(dropped.values()), "why": why} if why else {})
+
+
+def _url_without(url: str, placeholder: str) -> tuple[str, int]:
+    """``url`` without the masked parts mcp_list put in it (a password, query
+    values, any other part that holds the placeholder), and how many."""
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    parts = urlsplit(url)
+    n = 0
+    netloc = parts.netloc
+    if placeholder in netloc:
+        n += 1
+        netloc = netloc.rsplit("@", 1)[-1]
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    kept = [(k, v) for k, v in query if placeholder not in k + v]
+    n += len(query) - len(kept)
+    path, fragment = parts.path, parts.fragment
+    for text in (path, fragment):
+        if placeholder in text:
+            n += 1
+    if placeholder in path:
+        path = ""
+    if placeholder in fragment:
+        fragment = ""
+    return urlunsplit((parts.scheme, netloc, path, urlencode(kept), fragment)), n
+
+
+def _dropped_note(dropped: dict[str, Any]) -> dict[str, Any]:
+    return {"keys_note": _DROPPED_NOTE[dropped["why"]].format(n=dropped["n"])} if dropped else {}
 
 
 async def _save_mcp(change: Any) -> dict[str, Any]:
@@ -313,9 +388,10 @@ async def mcp_servers_upsert(server: dict[str, Any], ctx: Context, user_instruct
     {name, enabled?, transport: "http" | "sse", url, headers?}; the other
     servers stay as they are. An env or header value of `***` (as mcp_list
     shows it), and args or a url exactly as mcp_list shows them, keep what
-    is stored, only while nothing else about the server or that map
-    changes. Adding a stdio server, or changing a stdio server's command,
-    args or env, runs a command on this computer: its card shows the full
+    is stored while nothing else about the server or that map changes;
+    otherwise those masked values are left out and `keys_note` says so.
+    Adding a stdio server, or changing a stdio server's command, args or
+    env, runs a command on this computer: its card shows the full
     command. Env and header values are never returned.
     Returns {ok, status: "executed", server, revision} or {ok: false, error,
     error_code}.
@@ -342,19 +418,19 @@ async def mcp_servers_upsert(server: dict[str, Any], ctx: Context, user_instruct
     except MCPSettingsError as err:
         return {"ok": False, "error": str(err), "error_code": "MCP_SETTINGS_INVALID"}
     existing = next((row for row in rows if row.get("name") == name), None)
+    unmasked, dropped = _unmask(incoming, existing)
     try:
         # Checked now, so the user is never asked about a server that cannot be saved.
-        candidate = MCPServersDocument(servers=[*[r for r in rows if r.get("name") != name],
-                                                _unmask(incoming, existing)])
+        candidate = MCPServersDocument(servers=[*[r for r in rows if r.get("name") != name], unmasked])
     except ValidationError as err:
         return {"ok": False, "error": str(err), "error_code": "MCP_VALIDATION_ERROR"}
-    except ValueError as err:
-        return _bad(str(err))
     new_row = next(s.model_dump() for s in candidate.servers if s.name == name)
+    left_out: list[dict[str, Any]] = []
 
     def change(current: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], Any, Any]:
         old = next((row for row in current if row.get("name") == name), None)
-        new = _unmask(incoming, old)
+        new, now_dropped = _unmask(incoming, old)
+        left_out[:] = [now_dropped] if now_dropped else []
         out = [new if row.get("name") == name else row for row in current]
         if old is None:
             out.append(new)
@@ -363,7 +439,8 @@ async def mcp_servers_upsert(server: dict[str, Any], ctx: Context, user_instruct
         return [s.model_dump() for s in saved], _public_server(old) if old else None, _public_server(row)
 
     async def apply_one() -> dict[str, Any]:
-        return await _save_mcp(change)
+        out = await _save_mcp(change)
+        return {**out, **_dropped_note(left_out[0])} if out.get("ok") and left_out else out
 
     old_row = next((s.model_dump() for s in MCPServersDocument(servers=[existing]).servers), None) \
         if existing else None
@@ -375,7 +452,8 @@ async def mcp_servers_upsert(server: dict[str, Any], ctx: Context, user_instruct
     verb = "Change" if existing else "Add"
     return await _gated(caller, kind, f"{verb} MCP server {name}",
                         {"id": name, "label": name,
-                         "detail": _server_detail(new_row, env_values=kind == "mcp_server.command")}, "",
+                         "detail": {**_server_detail(new_row, env_values=kind == "mcp_server.command"),
+                                    **({f"keys_dropped_{dropped['why']}": dropped["n"]} if dropped else {})}}, "",
                         user_instruction, apply_one)
 
 

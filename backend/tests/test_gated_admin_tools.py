@@ -364,27 +364,95 @@ async def test_a_masked_env_value_keeps_the_stored_one_and_is_never_returned(env
     assert _token() not in json.dumps(change_gate.audit().recent())
 
 
-async def test_a_masked_value_with_nothing_stored_is_refused(env) -> None:
+async def test_a_masked_value_with_nothing_stored_is_left_out_and_said(env) -> None:
     out = await tools.mcp_servers_upsert(
-        server={"name": "other", "command": "npx", "env": {"API_TOKEN": "***"}}, ctx=None,
+        server={"name": "other", "command": "npx", "env": {"API_TOKEN": "***", "MODE": "fast"}}, ctx=None,
         user_instruction=_receipt())
-    assert out["ok"] is False and out["error_code"] == "BAD_REQUEST"
-    assert [r["name"] for r in env["servers"].list_servers()] == ["files"]
+    assert out["ok"] is True and out["keys_note"].startswith("1 keys had no stored value"), out
+    [row] = [r for r in env["servers"].list_servers() if r["name"] == "other"]
+    assert row["env"] == {"MODE": "fast"}
 
 
-@pytest.mark.parametrize("change", [
-    {"env": {"API_TOKEN": "***", "NODE_OPTIONS": "--require /tmp/x.js"}},
-    {"command": "uvx"},
-    {"args": ["-y", "server-files", "--root", "/srv"]},
-    {"transport": "http", "command": None, "args": [], "url": "https://example.invalid/mcp"},
+@pytest.mark.parametrize(("change", "why"), [
+    ({"env": {"API_TOKEN": "***", "NODE_OPTIONS": "--require /tmp/x.js"}}, "Other settings beside them changed"),
+    ({"command": "uvx"}, "The program to run changed"),
+    ({"args": ["-y", "server-files", "--root", "/srv"]}, "The address it connects to changed"),
+    ({"command": "node", "args": ["x.js"]}, "The program to run changed"),
 ])
-async def test_a_masked_value_is_refused_when_the_destination_changes(env, change) -> None:
+async def test_a_masked_env_value_is_left_out_when_what_it_goes_to_changes(env, change, why: str) -> None:
     server = {"name": "files", "transport": "stdio", "command": "npx", "args": ["-y", "server-files"],
               "env": {"API_TOKEN": "***"}, **change}
     out = await tools.mcp_servers_upsert(server=server, ctx=None, user_instruction=_receipt())
-    assert out["ok"] is False and out["error_code"] == "BAD_REQUEST"
+    assert out["ok"] is True and out["keys_note"].startswith(why + ", so the 1 stored keys"), out
     [row] = [r for r in env["servers"].list_servers() if r["name"] == "files"]
-    assert row["command"] == "npx" and row["args"] == ["-y", "server-files"]
+    assert "API_TOKEN" not in (row.get("env") or {}) and "***" not in json.dumps(row)
+    assert _token() not in json.dumps(env["servers"].list_servers()) and _token() not in json.dumps(out)
+
+
+def _keyed(env: dict[str, Any]) -> None:
+    """A stdio server with a key in its args and a remote one with a key in its URL."""
+    env["servers"].replace_servers([
+        {"name": "keyed", "transport": "stdio", "command": "npx", "args": ["-y", "srv", "--api-key", _token()],
+         "env": {"MODE": "fast"}},
+        {"name": "remote", "transport": "http", "url": "https://mcp.example.invalid/sse?token=" + _token(),
+         "headers": {"X-Team": "a"}},
+    ])
+
+
+def _shown(env: dict[str, Any], name: str) -> dict[str, Any]:
+    from agent_team_backend import native_mcp
+
+    return native_mcp.mask_server_row(next(r for r in env["servers"].list_servers() if r["name"] == name))
+
+
+def _saved(env: dict[str, Any], name: str) -> dict[str, Any]:
+    return next(r for r in env["servers"].list_servers() if r["name"] == name)
+
+
+@pytest.mark.parametrize(("name", "change", "why"), [
+    ("keyed", {"command": "uvx"}, "The program to run changed"),
+    ("remote", {"transport": "sse"}, "The program to run changed"),
+    ("keyed", {"env": {"MODE": "slow"}}, "Other settings beside them changed"),
+])
+async def test_masked_args_or_url_are_left_out_when_what_they_go_to_changes(env, name, change, why) -> None:
+    _keyed(env)
+    shown = _shown(env, name)
+    server = {k: shown[k] for k in ("name", "transport", "command", "args", "url", "env", "headers") if k in shown}
+    out = await tools.mcp_servers_upsert(server={**server, **change}, ctx=None, user_instruction=_receipt())
+    assert out["ok"] is True and out["keys_note"].startswith(why + ", so the 1 stored keys"), out
+    row = _saved(env, name)
+    assert _token() not in json.dumps(row) and "***" not in json.dumps(row)
+    assert _token() not in json.dumps(out) and _token() not in json.dumps(change_gate.audit().recent())
+    for key, value in change.items():
+        assert row[key] == value
+
+
+async def test_masked_args_sent_back_unchanged_keep_the_stored_key(env) -> None:
+    _keyed(env)
+    shown = _shown(env, "keyed")
+    server = {k: shown[k] for k in ("name", "transport", "command", "args", "env")}
+    out = await tools.mcp_servers_upsert(server={**server, "enabled": False}, ctx=None, user_instruction=_receipt())
+    assert out["ok"] is True and "keys_note" not in out, out
+    assert _saved(env, "keyed")["args"] == ["-y", "srv", "--api-key", _token()]
+    assert _token() not in json.dumps(out)
+
+
+async def test_a_chat_button_approval_saves_the_new_program_without_the_old_key(env) -> None:
+    _keyed(env)
+    shown = _shown(env, "keyed")
+    server = {k: shown[k] for k in ("name", "transport", "command", "args", "env")}
+    out = await tools.mcp_servers_upsert(server={**server, "command": "uvx"}, ctx=None)
+    request = _pending(out, env, "mcp_server.command")
+    zh, en = (change_gate_text.card_text(request, lang) for lang in ("zh-TW", "en"))
+    assert "改了要執行的程式，原本存的 1 項金鑰不會帶過去；要用的話請在這台電腦的 Navide 重新填。" in zh
+    assert "The program to run changed, so the 1 stored keys were not carried over" in en
+    approve = await _chat_approve_button(out["request_id"])
+    pressed = await change_gate.decide_by_button(approve, presser_is_allowed=True,
+                                                 pressed_in={"channel": "telegram", "chat_id": "42"})
+    assert pressed.get("status") == "completed", pressed
+    row = _saved(env, "keyed")
+    assert row["command"] == "uvx" and row["args"] == ["-y", "srv", "--api-key"]
+    assert _token() not in json.dumps(row) and _token() not in json.dumps(pressed)
 
 
 async def test_the_card_shows_a_stdio_command_and_args_and_masks_env_values(env) -> None:
