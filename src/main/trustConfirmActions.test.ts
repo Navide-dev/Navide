@@ -38,6 +38,10 @@ describe('trust:confirm action list', () => {
     expect(actions()).toContain('plugins.agent_request.finish')
   })
 
+  it('mints confirmations for approving a pipeline command line', () => {
+    expect(actions()).toContain('pipeline.command.approve')
+  })
+
   it('is only reachable from an app window', () => {
     const handler = source.slice(source.indexOf("ipcMain.handle('trust:confirm'"))
     const body = handler.slice(0, handler.indexOf('\n})'))

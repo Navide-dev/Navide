@@ -414,7 +414,8 @@ class TestKickoffFailure:
         trigger_id = created["payload"]["trigger"]["id"]
         run = env.store.open_run(trigger_id=trigger_id, workspace=WS, project_id="p", pipeline_id=PIPE, unattended=False)
         env._active[WS] = run
-        monkeypatch.setattr(app_module.project_store, "abort_pipeline", lambda *_, **__: SimpleNamespace(workspace_path=WS, node_states={}))
+        monkeypatch.setattr(app_module.project_store, "abort_pipeline", lambda *_, **__: SimpleNamespace(
+            workspace_path=WS, pipeline_id=PIPE, log_file_name="", state="aborted", node_states={}, node_gate=None))
         monkeypatch.setattr(ws_handlers, "_mirror_pipeline_state", lambda _: None)
         monkeypatch.setattr(app_module.tokens_store, "end_run", lambda *_, **__: None)
         monkeypatch.setattr(app_module.tokens_store, "snapshot", lambda _: {})

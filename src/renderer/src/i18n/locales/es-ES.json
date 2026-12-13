@@ -8380,7 +8380,9 @@
       "max-wait-hint": "Lo máximo que un paso puede esperar antes de reintentar.",
       "no-cap": "Sin límite",
       "unit-minutes": "minutos",
-      "save-failed": "No se pudo guardar el ajuste del pipeline"
+      "save-failed": "No se pudo guardar el ajuste del pipeline",
+      "max-parallel": "Máximo de pasos de comando a la vez",
+      "max-parallel-hint": "Cuántos pasos de comando se ejecutan a la vez en toda la aplicación: todos los espacios de trabajo y ventanas comparten este límite."
     }
   },
   "label": {
@@ -8782,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "La subpipeline {node} falló ({reason}); la ejecución se detuvo.",
+    "pipeline-step-failed": "El paso {node} falló ({reason}); la ejecución se detuvo.",
     "pipeline-parent-suspended": "Una ejecución padre suspendida ({name}) espera aquí. Reanúdala o restablécela primero.",
     "pipeline-node-failed": "Etapa {stage}: el paso {slot} informó de un fallo ({reason}) y no le quedan intentos. La ejecución se detuvo; reanúdala para volver a intentarlo.",
     "pipeline-start-refused": "La pipeline no se ha iniciado: {reason}",
@@ -11284,6 +11287,7 @@
       "max-loops-range": "El enlace de rechazo que sale de {label} puede repetirse de 1 a {max} veces.",
       "edge-must-start-at-work": "Los enlaces de rama y de error tienen que salir de un paso ({label} no lo es).",
       "branch-when": "El enlace de rama que sale de {label} necesita un valor con el que comparar.",
+      "command-hidden-char": "El comando de {label} contiene {char}, un carácter invisible o de control (un salto de línea también lo es). Quítalo y escribe el comando en una sola línea. Este cambio no se guardó.",
       "retry-config": "Los ajustes de reintento de {label} están fuera de rango: de 1 a {maxTries} intentos, de 0 a {maxWaitMs} ms entre ellos.",
       "subpipeline-links": "Las subpipelines se llamarían entre sí en bucle o llamarían a una pipeline que ya no existe.",
       "no-graph": "La pipeline aún no se ha cargado. Inténtalo de nuevo en un momento.",
@@ -11398,7 +11402,8 @@
       "unpin": "Descongelar la salida",
       "link-kind": "Cambiar tipo de enlace",
       "link-when": "Cambiar valor de rama",
-      "loop-budget": "Cambiar el límite de reintentos"
+      "loop-budget": "Cambiar el límite de reintentos",
+      "command": "Editar comando"
     },
     "inspector": {
       "subpipeline-task-help": "Vacío: la tarea de esta ejecución. Se pueden usar el resumen del paso anterior y las salidas de otros pasos, como en un kickoff.",
@@ -11408,6 +11413,7 @@
       "subpipeline-pipeline": "Pipeline que se ejecuta",
       "retry-blocked-not-failed": "Solo se puede reintentar un paso fallido",
       "retry-blocked-no-run": "No disponible: no hay ninguna ejecución de esta pipeline",
+      "retry-blocked-routed": "El enlace de error de este paso ya tomó el relevo: usa «Empezar de nuevo» para volver a ejecutarlo",
       "retry-blocked-running": "No disponible mientras hay una ejecución en curso",
       "retry-node-help": "Volver a ejecutar este paso fallido: la ejecución se reanuda en él, o se reinicia desde él si los pasos posteriores ya se ejecutaron",
       "retry-node": "Reintentar este paso",
@@ -11423,6 +11429,7 @@
       "inputs": "Procede de",
       "kind-gate": "Puerta de aprobación",
       "kind-slot": "Paso",
+      "kind-command": "Comando",
       "kind-trigger": "Inicio",
       "kind-subpipeline": "Subpipeline",
       "layer": "Ajustes de la capa",
@@ -11450,7 +11457,43 @@
       "trigger-help": "Todas las ejecuciones empiezan aquí: desde la barra lateral, un comando o una CLI mediante MCP. Enlázalo con los primeros pasos.",
       "unpin": "Descongelar salida",
       "variables": "Insertar:",
-      "handoff": "Su salida llega a este paso como"
+      "handoff": "Su salida llega a este paso como",
+      "command-line": "Línea de comandos",
+      "command-line-help": "Se ejecuta tal cual en tu shell. Salida 0 pasa; cualquier otra hace fallar el paso. Imprime JSON entre las líneas ---OUTPUT-START--- y ---OUTPUT-END--- para pasarlo adelante.",
+      "command-cwd": "Directorio de trabajo",
+      "command-timeout": "Tiempo límite (segundos)",
+      "command-approved": "Aprobado",
+      "command-unapproved": "No aprobado",
+      "command-approve-help": "Esta línea exacta se ejecuta en este equipo cada vez que la pipeline llega aquí, incluidas las ejecuciones que inicia un agente, una programación o un webhook. Cambiar la línea o el directorio requiere aprobarla de nuevo, y también cambiar un archivo que la línea nombra directamente (como el script que ejecuta). No se cubren los archivos que esos scripts importan o cargan.",
+      "command-approve": "Aprobar este comando",
+      "command-length": "{n} caracteres",
+      "command-locked": "También bloqueado: {files}",
+      "command-script-changed": "{files} cambió desde que se aprobó este comando; vuelve a aprobarlo.",
+      "command-unlocked": "Motivo: {why}. Un script que ejecute esta línea puede cambiar sin volver a preguntarte.",
+      "command-unlocked-part": "Motivo: {why}. Lo que no está bloqueado puede cambiar sin volver a preguntarte.",
+      "command-unlocked-none": "no nombra ningún archivo tuyo",
+      "command-unlocked-expands": "una variable, una sustitución de comando o un comodín decide qué se ejecuta",
+      "command-unlocked-inline": "recibe directamente código o un módulo (-c, -e, -m, … {'|'} sh)",
+      "command-unlocked-large": "un archivo ocupa 4 MB o más, o no se puede leer",
+      "command-unlocked-unsplit": "la línea no se puede interpretar como comando de shell",
+      "command-unlocked-folder": "no se puede saber a qué carpeta lleva un cd o un prefijo como env -C",
+      "command-review-title": "Comandos por aprobar",
+      "command-review-help": "Solo se aprueban las líneas de esta lista, cada una para la carpeta y los archivos mostrados. Después se ejecutan sin preguntar.",
+      "command-review-confirm": "Aprobar estos {n}",
+      "command-review-stale": "Cambió desde que se abrió esta lista: no se aprobó. Cierra la lista y revísala de nuevo.",
+      "command-review-unread": "No se pudieron leer las aprobaciones. Inténtalo de nuevo.",
+      "command-read-first": "Ahora se muestra arriba: comprueba la carpeta y lo que se bloquea, y aprueba.",
+      "command-unlocked-title": "Ningún script bloqueado",
+      "command-unlocked-part-title": "No todo lo que ejecuta está bloqueado",
+      "command-script-changed-title": "Script modificado",
+      "command-review-stale-title": "Modificado: no se aprobará",
+      "command-review-summary": "{n} por aprobar",
+      "command-review-scroll": "El botón para aprobar está al final, después del último comando.",
+      "command-review-warned": "{n} con advertencia",
+      "command-review-void": "no se aprobarán: {n}",
+      "command-sep": ", ",
+      "command-runs-in": "Directorio de trabajo: ",
+      "command-approve-all": "Revisar {n} comandos sin aprobar…"
     },
     "lane": {
       "add-parallel": "+ Ejecutar en paralelo",
@@ -11471,7 +11514,9 @@
       "pinned": "Salida congelada",
       "tokens": "{n} tok.",
       "trigger-sub": "Manual, comando o MCP",
-      "needs-review": "Importado de n8n: revisa este paso antes de ejecutar la pipeline"
+      "needs-review": "Importado de n8n: revisa este paso antes de ejecutar la pipeline",
+      "command-unapproved": "Comando aún no aprobado: no se ejecutará",
+      "command-script-changed": "{files} cambió desde la aprobación: vuelve a aprobar el comando"
     },
     "notice": {
       "external-edit": "Esta pipeline se ha cambiado en otro sitio. Se muestra la última versión; se ha borrado el historial de deshacer.",
@@ -11488,7 +11533,9 @@
       "no-match": "Nada coincide con «{q}».",
       "quick-add": "Añadir un paso",
       "search": "Buscar roles y nodos",
-      "title": "Nodos"
+      "title": "Nodos",
+      "command": "Comando",
+      "command-desc": "Ejecuta una línea de comandos en este equipo, sin agente"
     },
     "state": {
       "empty-body": "Arrastra un rol desde la izquierda o pulsa + para añadir el primer paso.",
@@ -11581,6 +11628,7 @@
       "to-pick": "Elige un paso",
       "add": "Añadir enlace",
       "branch-help": "Navide añade una línea a la instrucción inicial de este paso que pide al agente terminar su respuesta con ---BRANCH:<code>: <value>--- en una línea propia. La ejecución sigue el enlace cuyo valor coincide, sin distinguir mayúsculas; si ninguno coincide, se toma el enlace con el valor default.",
+      "branch-help-command": "Imprime el valor como \"branch\" en la salida JSON de este paso, por ejemplo \"branch\": \"pass\", entre las líneas ---OUTPUT-START--- y ---OUTPUT-END---. La ejecución sigue el enlace cuyo valor coincide, sin distinguir mayúsculas; si ninguno coincide, se toma el enlace con el valor default.",
       "error-help": "Se toma cuando este paso falla tras sus reintentos: el agente informa ---NODE-FAILED---, o la tarea nunca le llegó. La ejecución sigue por este enlace en lugar de detenerse.",
       "title": "Enlace",
       "desc": "{from} → {to}",

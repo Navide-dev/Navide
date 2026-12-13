@@ -15,6 +15,13 @@ import type { Stage, StageSlot } from '../../data/stages'
 import { pipelineDisplayName } from '../../lib/builtinNames'
 import { builtinTextForUi } from '../../lib/builtinPipelineText'
 import {
+  approveCommand, approveReviewed, COMMAND_READ_FIRST, commandApproved, commandChanged, commandFiles, commandFolder, commandUnlocked,
+  reviewCommands, reviewIsCurrent, type CommandReview,
+} from '../../composables/useCommandApprovals'
+import {
+  COMMAND_DEFAULT_TIMEOUT_MS,
+  COMMAND_MAX_TIMEOUT_MS,
+  COMMAND_MIN_TIMEOUT_MS,
   edgeId,
   isPropertyVisible,
   LIMITS,
@@ -146,7 +153,7 @@ function editParam(name: string, value: ParamValue): void {
 /** maxTries 1 (or less) clears the policy: one try is the default. */
 function editRetry(field: 'maxTries' | 'waitS', value: number): void {
   const node = n.value
-  if (!node || (node.kind !== 'slot' && node.kind !== 'subpipeline') || props.locked || !Number.isFinite(value)) return
+  if (!node || (node.kind !== 'slot' && node.kind !== 'subpipeline' && node.kind !== 'command') || props.locked || !Number.isFinite(value)) return
   const tries = Math.round(field === 'maxTries' ? value : (node.retry?.maxTries ?? 1))
   const waitMs = Math.round(field === 'waitS' ? value * 1000 : (node.retry?.waitMs ?? 0))
   const maxTries = Math.min(LIMITS.max_tries ?? Infinity, Math.max(1, tries))
@@ -158,8 +165,11 @@ function editRetry(field: 'maxTries' | 'waitS', value: number): void {
 /** Why "Retry This Step" cannot run now ('' when it can). */
 const retryBlocked = computed(() => {
   if (props.run.state === 'running') return t('pipelineEditor.inspector.retry-blocked-running')
-  if (!props.run.pipelineId) return t('pipelineEditor.inspector.retry-blocked-no-run')
+  if (!props.run.pipelineId || (props.pipelineId && props.run.pipelineId !== props.pipelineId)) {
+    return t('pipelineEditor.inspector.retry-blocked-no-run')
+  }
   if (runState.value?.status !== 'failed') return t('pipelineEditor.inspector.retry-blocked-not-failed')
+  if (runState.value.errorRouted) return t('pipelineEditor.inspector.retry-blocked-routed')
   return ''
 })
 
@@ -265,6 +275,112 @@ function editSubpipeline(patch: { pipelineId?: string; task?: string }): void {
   if ((patch.pipelineId ?? current.pipelineId) === current.pipelineId && (patch.task ?? current.task) === current.task) return
   emit('edit', t('pipelineEditor.history.subpipeline'), [{ op: 'update_node', id: node.id, subpipeline: patch }])
 }
+
+function editCommand(patch: { command?: string; cwd?: string; timeoutMs?: number }): void {
+  const node = n.value
+  if (!node || node.kind !== 'command' || props.locked) return
+  const current = node.command ?? { command: '' }
+  if (patch.command !== undefined && !patch.command.trim()) return
+  if (Object.entries(patch).every(([k, v]) => current[k as keyof typeof current] === v)) return
+  emit('edit', t('pipelineEditor.history.command'), [{ op: 'update_node', id: node.id, command: patch }])
+}
+/** The selected command node's line is approved (undefined: not read yet). */
+const commandIsApproved = computed(() => (n.value ? commandApproved(n.value) : undefined))
+const approveError = ref('')
+async function approveSelectedCommand(): Promise<void> {
+  const c = n.value?.kind === 'command' ? n.value.command : undefined
+  if (!c?.command) return
+  const error = await approveCommand(props.backend.send, c.command, c.cwd ?? '')
+  approveError.value = error === COMMAND_READ_FIRST
+    ? t(commandIsApproved.value === undefined ? 'pipelineEditor.inspector.command-review-unread' : 'pipelineEditor.inspector.command-read-first')
+    : error
+}
+/** The files an approval locks: 'qc.py (1a2b3c4d)', and where each is. */
+function lockedFiles(files: Record<string, string>): Array<{ path: string; name: string }> {
+  return Object.entries(files).map(([path, sha]) => ({ path, name: `${baseName(path)} (${sha.slice(0, 8)})` }))
+}
+const commandLocked = computed(() => lockedFiles(n.value ? commandFiles(n.value) : {}))
+const ICON_WARN = 'M8 2.3 14.2 13H1.8zM8 6.4v3.1M8 11.2v.1'
+const ICON_NOTE = 'M14 8A6 6 0 1 1 2 8a6 6 0 0 1 12 0M8 7.4v3.6M8 5v.1'
+/** What to look at before approving a line: a few words, then the sentence. */
+interface CommandAlert {
+  field: 'changed' | 'unlocked'
+  title: string
+  text: string
+  /** Only told: the line names no file (npm run build), which is no reason to
+   *  doubt it. Any other reason is a warning. */
+  note: boolean
+}
+function commandAlerts(changed: readonly string[], unlocked: readonly string[], someLocked: boolean): CommandAlert[] {
+  const text = (key: string, values = {}) => t(`pipelineEditor.inspector.${key}`, values)
+  const sep = text('command-sep')
+  const alerts: CommandAlert[] = []
+  if (changed.length) {
+    alerts.push({ field: 'changed', title: text('command-script-changed-title'), text: text('command-script-changed', { files: changed.map(baseName).join(sep) }), note: false })
+  }
+  if (unlocked.length) {
+    const key = someLocked ? 'command-unlocked-part' : 'command-unlocked'
+    alerts.push({
+      field: 'unlocked', title: text(`${key}-title`), text: text(key, { why: unlocked.map((r) => text(`command-unlocked-${r}`)).join(sep) }),
+      note: unlocked.every((r) => r === 'none'),
+    })
+  }
+  return alerts
+}
+const selectedAlerts = computed(() => (n.value ? commandAlerts(commandChanged(n.value), commandUnlocked(n.value), !!commandLocked.value.length) : []))
+function baseName(path: string): string {
+  return path.split(/[/\\]/).pop() ?? path
+}
+/** Command nodes of this pipeline whose line is not approved. */
+const unapprovedCommands = computed(() => props.graph.nodes.filter((m) => m.kind === 'command' && commandApproved(m) === false))
+/** The list the user reads before approving several at once; null when closed. */
+const review = ref<CommandReview[] | null>(null)
+const reviewBusy = ref(false)
+const reviewOpen = computed(() => (review.value ?? []).filter((item) => item.state === 'open' && reviewIsCurrent(item, props.graph.nodes)))
+/** Not what was listed any more: it is not approved. */
+function reviewStale(item: CommandReview): boolean {
+  return item.state === 'changed' || (item.state === 'open' && !reviewIsCurrent(item, props.graph.nodes))
+}
+/** The list as shown: what has a warning first, the rest in the graph's order. */
+const reviewCards = computed(() => (review.value ?? []).map((item) => {
+  const stale = reviewStale(item)
+  const alerts = stale ? [] : commandAlerts(item.changed, item.unlocked, !!Object.keys(item.files).length)
+  return { item, stale, alerts, void: stale || item.state === 'failed', warned: alerts.some((alert) => !alert.note) }
+}).sort((a, b) => Number(b.void || b.warned) - Number(a.void || a.warned)))
+/** '6 to approve, 3 with a warning, 1 will not be approved', without what
+ *  there is none of. The warnings are of the lines that will be approved. */
+const reviewSummary = computed(() => {
+  const cards = reviewCards.value
+  return ([
+    ['summary', reviewOpen.value.length],
+    ['warned', cards.filter((card) => card.warned && !card.void && card.item.state === 'open').length],
+    ['void', cards.filter((card) => card.void).length],
+  ] as const).filter(([, n]) => n > 0).map(([key, n]) => t(`pipelineEditor.inspector.command-review-${key}`, { n })).join(t('pipelineEditor.inspector.command-sep'))
+})
+async function openReview(): Promise<void> {
+  const selected = n.value?.id
+  const { items, unread } = await reviewCommands(props.backend.send, props.graph.nodes, props.workspacePath)
+  if (n.value?.id !== selected) return
+  approveError.value = unread ? t('pipelineEditor.inspector.command-review-unread') : ''
+  review.value = items.length ? items : null
+}
+/** Approve what is listed, as listed; what did not go through stays, marked.
+ *  Closing the list (Cancel, another step, the panel) stops the rest. */
+async function confirmReview(): Promise<void> {
+  const items = review.value
+  if (!items || reviewBusy.value) return
+  reviewBusy.value = true
+  try {
+    await approveReviewed(props.backend.send, items, () => props.graph.nodes, () => review.value !== items)
+  } finally {
+    reviewBusy.value = false
+  }
+  if (review.value !== items) return
+  const left = items.filter((item) => item.state !== 'approved')
+  review.value = left.length ? left : null
+}
+watch(() => n.value?.id, () => { approveError.value = ''; review.value = null })
+onBeforeUnmount(() => { review.value = null })
 
 function editGate(prompt: string): void {
   const node = n.value
@@ -488,6 +604,106 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
               :value="n.retry?.maxTries ?? 1" :disabled="locked" @change="editRetry('maxTries', Number(valueOf($event)))"
             />
           </label>
+          <label v-if="(n.retry?.maxTries ?? 1) > 1" class="pi-field">
+            <span class="pi-label">{{ t('pipelineEditor.inspector.retry-wait') }}</span>
+            <input
+              type="number" min="0" :max="LIMITS.max_retry_wait_ms === null ? undefined : LIMITS.max_retry_wait_ms / 1000" step="1" data-field="retry-wait"
+              :value="(n.retry?.waitMs ?? 0) / 1000" :disabled="locked" @change="editRetry('waitS', Number(valueOf($event)))"
+            />
+          </label>
+        </section>
+      </template>
+      <template v-else-if="n?.kind === 'command'">
+        <label class="pi-field">
+          <span class="pi-label">{{ t('label.label') }}</span>
+          <input :value="n.label ?? ''" type="text" spellcheck="false" :disabled="locked" @change="editLabel(valueOf($event))" />
+        </label>
+        <label class="pi-field">
+          <span class="pi-label">{{ t('pipelineEditor.inspector.command-line') }}</span>
+          <textarea
+            data-field="command-line" rows="3" spellcheck="false" class="pi-mono"
+            :value="n.command?.command ?? ''" :disabled="locked" @change="editCommand({ command: valueOf($event) })"
+          ></textarea>
+          <span class="pi-help">{{ t('pipelineEditor.inspector.command-line-help') }}</span>
+        </label>
+        <label class="pi-field">
+          <span class="pi-label">{{ t('pipelineEditor.inspector.command-cwd') }}</span>
+          <input
+            data-field="command-cwd" type="text" spellcheck="false" class="pi-mono" :placeholder="workspacePath"
+            :value="n.command?.cwd ?? ''" :disabled="locked" @change="editCommand({ cwd: valueOf($event) })"
+          />
+        </label>
+        <label class="pi-field">
+          <span class="pi-label">{{ t('pipelineEditor.inspector.command-timeout') }}</span>
+          <input
+            data-field="command-timeout" type="number" step="1"
+            :min="COMMAND_MIN_TIMEOUT_MS / 1000" :max="COMMAND_MAX_TIMEOUT_MS / 1000"
+            :value="Math.round((n.command?.timeoutMs ?? COMMAND_DEFAULT_TIMEOUT_MS) / 1000)" :disabled="locked"
+            @change="editCommand({ timeoutMs: Math.min(COMMAND_MAX_TIMEOUT_MS, Math.max(COMMAND_MIN_TIMEOUT_MS, Math.round(Number(valueOf($event)) * 1000) || COMMAND_DEFAULT_TIMEOUT_MS)) })"
+          />
+        </label>
+        <section class="pi-decision" :class="{ 'pi-decision--ok': commandIsApproved }" data-test="command-approval">
+          <h3><svg v-if="commandIsApproved" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3.2 3.2L13 5" /></svg>{{ commandIsApproved ? t('pipelineEditor.inspector.command-approved') : t('pipelineEditor.inspector.command-unapproved') }}</h3>
+          <div v-for="alert in selectedAlerts" :key="alert.field" :class="alert.note ? 'pi-note' : 'pi-alert'" :role="alert.field === 'changed' ? 'alert' : undefined" :data-field="`command-${alert.field}`"><svg viewBox="0 0 16 16" aria-hidden="true"><path :d="alert.note ? ICON_NOTE : ICON_WARN" /></svg><p><strong>{{ alert.title }}</strong> {{ alert.text }}</p></div>
+          <p class="pi-help">{{ t('pipelineEditor.inspector.command-approve-help') }}</p>
+          <pre class="pi-mono pi-review" data-field="command-review">{{ n.command?.command ?? '' }}</pre>
+          <p class="pi-help" data-field="command-length">{{ t('pipelineEditor.inspector.command-length', { n: [...(n.command?.command ?? '')].length }) }}</p>
+          <p class="pi-help">{{ t('pipelineEditor.inspector.command-runs-in') }}<span class="pi-mono">{{ commandFolder(n) || n.command?.cwd || workspacePath }}</span></p>
+          <div v-if="commandLocked.length" class="pi-files" data-field="command-files">
+            <p class="pi-help">{{ t('pipelineEditor.inspector.command-locked', { files: '' }) }}</p>
+            <ul>
+              <li v-for="file in commandLocked" :key="file.path"><span class="pi-mono">{{ file.name }}</span><span class="pi-path">{{ file.path }}</span></li>
+            </ul>
+          </div>
+          <div class="pi-stack">
+            <button v-if="commandIsApproved !== true" type="button" class="pi-btn pi-btn--primary" data-action="approve-command" @click="approveSelectedCommand">{{ t('pipelineEditor.inspector.command-approve') }}</button>
+            <button v-if="!review && (unapprovedCommands.length > 1 || (unapprovedCommands.length === 1 && unapprovedCommands[0].id !== n.id))" type="button" class="pi-btn" data-action="approve-all-commands" @click="openReview">{{ t('pipelineEditor.inspector.command-approve-all', { n: unapprovedCommands.length }) }}</button>
+          </div>
+          <p v-if="approveError" class="pi-help" role="alert">{{ approveError }}</p>
+        </section>
+        <section v-if="review" class="pi-decision pi-decision--list" data-test="command-review-list">
+          <h3>{{ t('pipelineEditor.inspector.command-review-title') }}</h3>
+          <p data-field="review-summary"><strong>{{ reviewSummary }}</strong></p>
+          <p class="pi-help">{{ t('pipelineEditor.inspector.command-review-scroll') }}</p>
+          <p class="pi-help">{{ t('pipelineEditor.inspector.command-review-help') }}</p>
+          <ul class="pi-reviews">
+            <li v-for="{ item, stale, alerts } in reviewCards" :key="`${item.cwd}\n${item.command}`" class="pi-card" :class="{ 'pi-card--void': stale }" data-field="review-item">
+              <div v-if="stale" class="pi-alert" role="alert" data-field="review-stale"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.3 14.2 13H1.8zM8 6.4v3.1M8 11.2v.1" /></svg><p><strong>{{ t('pipelineEditor.inspector.command-review-stale-title') }}</strong> {{ t('pipelineEditor.inspector.command-review-stale') }}</p></div>
+              <div v-else-if="item.state === 'failed'" class="pi-alert" role="alert"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.3 14.2 13H1.8zM8 6.4v3.1M8 11.2v.1" /></svg><p><strong>{{ t('pipelineEditor.inspector.command-unapproved') }}</strong> {{ item.error }}</p></div>
+              <p v-else-if="item.state === 'approved'" class="pi-ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3.2 3.2L13 5" /></svg>{{ t('pipelineEditor.inspector.command-approved') }}</p>
+              <div v-for="alert in alerts" :key="alert.field" :class="alert.note ? 'pi-note' : 'pi-alert'" :data-field="`review-${alert.field}`"><svg viewBox="0 0 16 16" aria-hidden="true"><path :d="alert.note ? ICON_NOTE : ICON_WARN" /></svg><p><strong>{{ alert.title }}</strong> {{ alert.text }}</p></div>
+              <strong class="pi-card-title">{{ item.label }}</strong>
+              <pre class="pi-mono pi-review" data-field="review-command">{{ item.command }}</pre>
+              <p class="pi-help">{{ t('pipelineEditor.inspector.command-runs-in') }}<span class="pi-mono">{{ item.folder || item.cwd || item.workspace }}</span></p>
+              <div v-if="lockedFiles(item.files).length" class="pi-files">
+                <p class="pi-help">{{ t('pipelineEditor.inspector.command-locked', { files: '' }) }}</p>
+                <ul>
+                  <li v-for="file in lockedFiles(item.files)" :key="file.path"><span class="pi-mono">{{ file.name }}</span><span class="pi-path">{{ file.path }}</span></li>
+                </ul>
+              </div>
+            </li>
+          </ul>
+          <div class="pi-row">
+            <button v-if="reviewOpen.length" type="button" class="pi-btn pi-btn--primary" data-action="confirm-approve-all" :disabled="reviewBusy" @click="confirmReview">{{ t('pipelineEditor.inspector.command-review-confirm', { n: reviewOpen.length }) }}</button>
+            <button type="button" class="pi-btn" data-action="cancel-approve-all" @click="review = null">{{ t('action.cancel') }}</button>
+          </div>
+        </section>
+        <section class="pi-props" data-test="retry-policy">
+          <h3 class="pi-section">{{ t('pipelineEditor.inspector.retry-title') }}</h3>
+          <label class="pi-field">
+            <span class="pi-label">{{ t('pipelineEditor.inspector.retry-tries') }}</span>
+            <input
+              type="number" min="1" :max="LIMITS.max_tries ?? undefined" step="1" data-field="retry-tries"
+              :value="n.retry?.maxTries ?? 1" :disabled="locked" @change="editRetry('maxTries', Number(valueOf($event)))"
+            />
+          </label>
+          <label v-if="(n.retry?.maxTries ?? 1) > 1" class="pi-field">
+            <span class="pi-label">{{ t('pipelineEditor.inspector.retry-wait') }}</span>
+            <input
+              type="number" min="0" :max="LIMITS.max_retry_wait_ms === null ? undefined : LIMITS.max_retry_wait_ms / 1000" step="1" data-field="retry-wait"
+              :value="(n.retry?.waitMs ?? 0) / 1000" :disabled="locked" @change="editRetry('waitS', Number(valueOf($event)))"
+            />
+          </label>
         </section>
       </template>
       <template v-else-if="n?.kind === 'gate'">
@@ -690,7 +906,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
 
       <!-- ── Links out (slot settings, sub-pipeline) ───────────────────── -->
       <section
-        v-if="n && (n.kind === 'subpipeline' || (n.kind === 'slot' && tab === 'settings'))"
+        v-if="n && (n.kind === 'subpipeline' || n.kind === 'command' || (n.kind === 'slot' && tab === 'settings'))"
         class="pi-props pi-links" :aria-label="t('pipelineEditor.link.out-title')"
       >
         <h3 class="pi-section">{{ t('pipelineEditor.link.out-title') }}</h3>
@@ -732,7 +948,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
           />
           <button type="button" class="pi-btn" :disabled="!canAddLink" @click="addLink">{{ t('pipelineEditor.link.add') }}</button>
         </div>
-        <p v-if="hasBranch || newKind === 'branch'" class="pi-help pi-help--block" data-test="branch-help">{{ t('pipelineEditor.link.branch-help') }}</p>
+        <p v-if="hasBranch || newKind === 'branch'" class="pi-help pi-help--block" data-test="branch-help">{{ t(n.kind === 'command' ? 'pipelineEditor.link.branch-help-command' : 'pipelineEditor.link.branch-help') }}</p>
         <p v-if="hasError || newKind === 'error'" class="pi-help pi-help--block" data-test="error-help">{{ t('pipelineEditor.link.error-help') }}</p>
       </section>
     </div>
@@ -743,7 +959,7 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
         :aria-pressed="!!n.pinned" :title="t('pipelineEditor.inspector.pin-help')" @click="togglePin"
       >{{ n.pinned ? t('pipelineEditor.inspector.unpin') : t('pipelineEditor.inspector.pin') }}</button>
       <PipelineActionMenu
-        v-if="n.kind === 'slot' || n.kind === 'subpipeline'" up
+        v-if="n.kind === 'slot' || n.kind === 'subpipeline' || n.kind === 'command'" up
         :label="t('pipelineEditor.recover.title')" :items="recoverItems" @select="onRecover"
       />
       <span class="pi-spacer"></span>
@@ -901,6 +1117,54 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
 .pi input[type='text'], .pi input[type='number'], .pi select { height: var(--control-h-md); padding-top: 0; padding-bottom: 0; }
 .pi textarea { resize: vertical; line-height: var(--lh-base); }
 .pi .pi-mono { font-family: var(--font-mono); font-size: var(--font-xs); }
+/* The whole line, however long: nothing to approve is out of view. */
+.pi .pi-review { white-space: break-spaces; overflow-wrap: anywhere; line-break: anywhere; }
+/* What the line continues on is indented; nothing is added to the text. */
+.pi pre.pi-review {
+  margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) calc(var(--space-2) + 2ch);
+  text-indent: -2ch;
+  line-height: var(--lh-base);
+  border-radius: var(--radius-xs);
+  background: var(--bg-inset);
+  color: var(--text-primary);
+}
+.pi-reviews { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.pi-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+.pi-card-title { font-size: var(--font-sm); color: var(--text-primary); overflow-wrap: anywhere; }
+/* Will not be approved: all but its warning steps back, still readable. */
+.pi-card--void { border-style: dashed; background: none; }
+.pi-card--void > :not(.pi-alert, .pi-note), .pi .pi-card--void pre.pi-review, .pi-card--void .pi-files .pi-mono { color: var(--text-secondary); }
+.pi-card--void pre.pi-review { background: none; }
+.pi-alert {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--attention-emphasis);
+  border-left-width: 4px;
+  border-radius: var(--radius-xs);
+  background: var(--attention-subtle);
+}
+.pi-alert svg, .pi-decision h3 svg, .pi-ok svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.pi-alert svg, .pi-alert strong { color: var(--attention-on-subtle); }
+.pi-alert strong { display: block; font-size: var(--font-sm); font-weight: 700; }
+/* Told, not warned of. */
+.pi-note { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--space-2); }
+.pi-note svg { width: 16px; height: 16px; fill: none; stroke: var(--text-secondary); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.pi-decision .pi-note p { color: var(--text-secondary); }
+.pi-note strong { display: block; font-size: var(--font-xs); font-weight: 600; }
+.pi-files ul { margin: var(--space-1) 0 0; padding: 0; display: grid; gap: var(--space-1); list-style: none; }
+.pi-files li { overflow-wrap: anywhere; color: var(--text-primary); }
+.pi-path { display: block; font-size: var(--font-2xs); line-height: var(--lh-base); color: var(--text-secondary); }
 .pi input:focus, .pi select:focus, .pi textarea:focus {
   outline: none;
   border-color: var(--accent-emphasis);
@@ -1018,14 +1282,24 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
 
 .pi-decision {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   padding: var(--space-3);
   border-radius: var(--radius-md);
   border: 1px solid color-mix(in srgb, var(--attention-emphasis) 50%, transparent);
   background: var(--attention-subtle);
 }
-.pi-decision h3 { margin: 0; font-size: var(--font-sm); color: var(--attention-fg); }
-.pi-decision p { margin: 0; font-size: var(--font-xs); color: var(--text-primary); }
+/* The cards of the list carry the warnings, so it is not one itself. */
+.pi-decision--list { border-color: var(--border-default); background: none; }
+.pi-decision--ok { border-color: var(--success-emphasis); background: var(--success-subtle); }
+.pi-decision h3 { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-size: var(--font-sm); color: var(--attention-on-subtle); }
+.pi-decision--list h3 { color: var(--text-primary); }
+.pi-decision--ok h3, .pi-decision .pi-ok { color: var(--success-on-subtle); }
+.pi-decision .pi-ok { display: flex; align-items: center; gap: var(--space-1); font-weight: 700; }
+.pi-decision p { margin: 0; font-size: var(--font-xs); color: var(--text-primary); overflow-wrap: anywhere; text-wrap: pretty; }
+.pi-decision p.pi-help { color: var(--text-secondary); }
+.pi-decision p.pi-help .pi-mono { color: var(--text-primary); }
+.pi-decision .pi-card--void p.pi-help .pi-mono { color: var(--text-secondary); }
 
 .pi-live {
   flex: 1;
@@ -1075,7 +1349,8 @@ const tokens = computed(() => formatTokens(runState.value?.tokens))
   padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--border-muted);
 }
-.pi-row { display: flex; gap: var(--space-2); }
+.pi-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.pi-stack { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); }
 .pi-spacer { flex: 1; }
 .pi-btn {
   height: var(--control-h-sm);

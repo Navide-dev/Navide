@@ -54,6 +54,7 @@ interface ExistingRun {
 }
 
 interface Stubs {
+  callRunning: ReturnType<typeof vi.fn>
   currentWorkspace: { value: string }
   pipeline: { state: PipelineState; workspacePath: string; task: string; stageIndex: number }
   pipelinesApi: { activePipelineId: { value: string } }
@@ -114,6 +115,8 @@ function makeStubs(overrides: StubOverrides = {}): Stubs {
     onPipelineAbort: vi.fn(async () => {
       pipeline.state = 'aborted'
     }),
+    /** A step with no pane is under way between two stages. */
+    callRunning: vi.fn(() => false),
     onPipelineNext: vi.fn(async () => {
       pipeline.stageIndex += 1
     }),
@@ -190,7 +193,7 @@ async function loadActions(stubs: Stubs): Promise<Record<string, Handler>> {
     stubs.onPipelineRestart,
     // Not waiting on a gate: the DAG actions are covered by
     // App.pipelineLinearRegression.test.ts; these tests are about the rest.
-    { awaitingGate: { value: null } },
+    { awaitingGate: { value: null }, callRunning: stubs.callRunning },
     vi.fn(async () => true),
     vi.fn(async () => true),
     stubs.clearStoredPipelineRun,
@@ -468,6 +471,16 @@ describe('ui.pipeline.next', () => {
     stubs.onPipelineNext.mockImplementation(async () => { /* logs and returns */ })
     const handlers = await loadActions(stubs)
     await expect(handlers['ui.pipeline.next']()).rejects.toThrow(/did not advance/)
+    expect(stubs.onPipelineNext).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers once a command before the next stage is under way', async () => {
+    const stubs = makeStubs({ state: 'running', stageIndex: 0, stages: 3 })
+    stubs.onPipelineNext.mockImplementation(async () => { stubs.callRunning.mockReturnValue(true) })
+    const handlers = await loadActions(stubs)
+    expect(await handlers['ui.pipeline.next']()).toMatchObject({ state: 'running', stageIndex: 0 })
+    // Asked again meanwhile: the run goes on by itself, not past the command.
+    await expect(handlers['ui.pipeline.next']()).rejects.toThrow(/still running/)
     expect(stubs.onPipelineNext).toHaveBeenCalledTimes(1)
   })
 })

@@ -8380,7 +8380,9 @@
       "max-wait-hint": "步驟失敗後，再試之前最長可以等多久。",
       "no-cap": "不限制",
       "unit-minutes": "分鐘",
-      "save-failed": "流程設定沒有存成功"
+      "save-failed": "流程設定沒有存成功",
+      "max-parallel": "同時執行的指令步驟上限",
+      "max-parallel-hint": "整個應用程式同時執行的指令步驟上限：所有工作區與視窗共用這一個名額。"
     }
   },
   "label": {
@@ -8782,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "子 Pipeline {node} 失敗（{reason}），這一輪已停止。",
+    "pipeline-step-failed": "步驟 {node} 失敗（{reason}），這一輪已停止。",
     "pipeline-parent-suspended": "有一條掛起中的父 run（{name}），請先 resume 或 reset。",
     "pipeline-node-failed": "階段 {stage}：步驟 {slot} 回報失敗（{reason}），重試次數已用完。這一輪已停止，可以 resume 再試一次。",
     "pipeline-start-refused": "流程沒有啟動：{reason}",
@@ -11284,6 +11287,7 @@
       "max-loops-range": "從「{label}」拉出的退回連線可重複 1 到 {max} 次。",
       "edge-must-start-at-work": "分支和錯誤連線必須從步驟拉出（「{label}」不是步驟）。",
       "branch-when": "從「{label}」拉出的分支連線需要一個比對值。",
+      "command-hidden-char": "「{label}」的指令含有 {char}，這是看不見的字元或控制字元（換行也算）。請刪掉它，把指令寫成一行。這次修改沒有儲存。",
       "retry-config": "「{label}」的重試設定超出範圍：嘗試 1 到 {maxTries} 次，間隔 0 到 {maxWaitMs} 毫秒。",
       "subpipeline-links": "子 Pipeline 會互相呼叫形成循環，或呼叫了已不存在的 pipeline。",
       "no-graph": "pipeline 還沒載入完成，請稍後再試。",
@@ -11398,7 +11402,8 @@
       "unpin": "取消凍結",
       "link-kind": "變更連線種類",
       "link-when": "變更分支值",
-      "loop-budget": "修改重試上限"
+      "loop-budget": "修改重試上限",
+      "command": "編輯指令"
     },
     "inspector": {
       "subpipeline-task-help": "留空時用這一輪的任務。可以使用上一步的摘要和其他步驟的產出，用法和 Kickoff 一樣。",
@@ -11408,6 +11413,7 @@
       "subpipeline-pipeline": "要執行的 Pipeline",
       "retry-blocked-not-failed": "只有失敗的步驟可以重試",
       "retry-blocked-no-run": "無法使用：這個 Pipeline 沒有執行紀錄",
+      "retry-blocked-routed": "這個步驟的失敗已由錯誤連線接手；要重跑請用「重新開始」",
       "retry-blocked-running": "執行進行中，無法使用",
       "retry-node-help": "重跑這個失敗的步驟：從它這裡 resume，後面的步驟已經跑過時則從它重新開始",
       "retry-node": "重試此步驟",
@@ -11423,6 +11429,7 @@
       "inputs": "上游產出",
       "kind-gate": "核准閘門",
       "kind-slot": "步驟",
+      "kind-command": "指令",
       "kind-trigger": "啟動",
       "kind-subpipeline": "子 Pipeline",
       "layer": "層設定",
@@ -11450,7 +11457,43 @@
       "trigger-help": "每次執行都從這裡開始——側欄、指令，或 CLI 透過 MCP 啟動。把它連到第一個步驟。",
       "unpin": "取消凍結",
       "variables": "插入：",
-      "handoff": "它們的產出會以這個變數帶進這一步："
+      "handoff": "它們的產出會以這個變數帶進這一步：",
+      "command-line": "指令",
+      "command-line-help": "照原樣透過你的 shell 執行。結束碼 0 為通過，其他都算失敗。在 ---OUTPUT-START--- 與 ---OUTPUT-END--- 兩行之間印出 JSON，可傳給下游。",
+      "command-cwd": "工作目錄",
+      "command-timeout": "逾時（秒）",
+      "command-approved": "已核准",
+      "command-unapproved": "尚未核准",
+      "command-approve-help": "每次 pipeline 執行到這裡，就會在這台電腦上執行這一行，包括由 agent、排程或 webhook 啟動的執行。改了指令或目錄要重新核准；指令直接點名的檔案（例如它執行的腳本）內容改了也要。那些腳本再 import 或 source 的檔案不在範圍內。",
+      "command-approve": "核准這個指令",
+      "command-length": "{n} 字元",
+      "command-locked": "一併鎖定：{files}",
+      "command-script-changed": "{files} 在核准後改過，需要重新核准這個指令。",
+      "command-unlocked": "原因：{why}。這行執行的腳本改了也不會再問你。",
+      "command-unlocked-part": "原因：{why}。沒鎖到的部分改了也不會再問你。",
+      "command-unlocked-none": "沒有點名任何你的檔案",
+      "command-unlocked-expands": "由變數、命令替換或萬用字元決定執行什麼",
+      "command-unlocked-inline": "直接給了要執行的程式碼或模組（-c、-e、-m、… {'|'} sh）",
+      "command-unlocked-large": "有檔案達到 4 MB 或讀不到",
+      "command-unlocked-unsplit": "這行無法當成 shell 指令解析",
+      "command-unlocked-folder": "無法判斷 cd 或 env -C 這類前綴會進到哪個資料夾",
+      "command-review-title": "要核准的指令",
+      "command-review-help": "只會核准這裡列出的指令，各自限於所示的資料夾與檔案。核准後就能直接執行，不再詢問。",
+      "command-review-confirm": "核准這 {n} 個",
+      "command-review-stale": "清單打開後已變更，沒有核准。請關閉清單重新檢視。",
+      "command-review-unread": "讀不到核准狀態，請再試一次。",
+      "command-read-first": "現在已顯示在上方：請確認資料夾與鎖定的檔案，再按核准。",
+      "command-unlocked-title": "沒有鎖定腳本",
+      "command-unlocked-part-title": "執行的東西沒有全部鎖定",
+      "command-script-changed-title": "腳本改過",
+      "command-review-stale-title": "已變更，不會核准",
+      "command-review-summary": "{n} 條待核准",
+      "command-review-scroll": "捲到最底下才能核准。",
+      "command-review-warned": "{n} 條有警示",
+      "command-review-void": "{n} 條不會核准",
+      "command-sep": "，",
+      "command-runs-in": "工作目錄：",
+      "command-approve-all": "檢視 {n} 個未核准的指令…"
     },
     "lane": {
       "add-parallel": "＋ 並行步驟",
@@ -11471,7 +11514,9 @@
       "pinned": "產出已凍結",
       "tokens": "{n} tok",
       "trigger-sub": "手動、指令或 MCP",
-      "needs-review": "從 n8n 匯入：執行流程前，請先確認這個步驟"
+      "needs-review": "從 n8n 匯入：執行流程前，請先確認這個步驟",
+      "command-unapproved": "指令尚未核准，不會執行",
+      "command-script-changed": "{files} 在核准後改過，需要重新核准"
     },
     "notice": {
       "external-edit": "這條 pipeline 在別處被修改了。已顯示最新版本，undo 紀錄已清除。",
@@ -11488,7 +11533,9 @@
       "no-match": "沒有符合「{q}」的項目。",
       "quick-add": "新增步驟",
       "search": "搜尋角色與節點",
-      "title": "節點"
+      "title": "節點",
+      "command": "指令",
+      "command-desc": "在這台電腦直接執行一行指令，不開代理"
     },
     "state": {
       "empty-body": "從左側拖一個角色進來，或按 ＋，加入第一個步驟。",
@@ -11581,6 +11628,7 @@
       "to-pick": "選擇步驟",
       "add": "新增連線",
       "branch-help": "Navide 會在這個步驟的開場提示裡加一行，請 Agent 在回覆最後單獨一行輸出 ---BRANCH:<code>: <value>---。執行會走值相符的那條連線（不分大小寫）；都不相符時，走值為 default 的連線。",
+      "branch-help-command": "在這個步驟的 JSON 產出裡用 \"branch\" 寫出值，例如 \"branch\": \"pass\"，放在 ---OUTPUT-START--- 與 ---OUTPUT-END--- 兩行之間。執行會走值相符的那條連線（不分大小寫）；都不相符時，走值為 default 的連線。",
       "error-help": "這個步驟重試後仍失敗時走這條連線（Agent 回報 ---NODE-FAILED---，或任務沒有送達）。執行不會停下，而是沿這條連線繼續。",
       "title": "連線",
       "desc": "{from} → {to}",

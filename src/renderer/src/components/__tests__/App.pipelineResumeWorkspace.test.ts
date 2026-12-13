@@ -73,7 +73,7 @@ describe('a resume the backend refuses stops before spawning anything', () => {
     expect(bail).toBeGreaterThan(guard)
     expect(bail).toBeLessThan(at('existingProject.value = null'))
     expect(bail).toBeLessThan(at('realizeRestoredPane'))
-    expect(bail).toBeLessThan(at('await activateStage(info.nextStageIndex)'))
+    expect(bail).toBeLessThan(at('await activateStage(dagStart)'))
   })
 
   it('puts back exactly what it overwrote — no field may be added without one', () => {

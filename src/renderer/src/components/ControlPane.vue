@@ -102,6 +102,7 @@ import { ACP_MENU_ENTRIES, useAcpPrefs } from '../composables/useAcpPrefs'
 import { acpOnlyAgentSpec } from '../lib/acpOnlyAgents'
 import { useArenaPrefs } from '../composables/useArenaPrefs'
 import { useRemoteDevcontainerPrefs } from '../composables/useRemoteDevcontainerPrefs'
+import { stepProgress } from '../lib/pipelineDagRun'
 
 /** CLIs YOLO mode actually affects: the ones declaring a bypass flag. Derived,
  *  because the hand-written hint here listed three while eight qualified. */
@@ -330,6 +331,8 @@ export interface PipelineStatusView {
   state: PipelineState
   stageIndex: number // 0..5; only meaningful when running
   totalStages: number
+  /** Instead of the stages, for a run that has none (command nodes alone). */
+  steps?: { done: number; total: number }
   task: string
   workspacePath: string
   log: string[] // tiny human-readable log of major transitions
@@ -355,12 +358,14 @@ export interface ExistingProjectInfo {
   currentStageIndex: number
   totalStages: number
   stagesCompleted: number
-  nextStageIndex: number // -1 if all done
+  nextStageIndex: number // -1 if all done; totalStages if only steps after the stages are left
   updatedAt: string
   /** The workspace directory, as the backend resolved it. Resume spawns into
    *  this; never derive it from `paths.project_file`, a file inside it. */
   workspacePath: string
   pipelineId: string
+  /** The run itself (project log_file_name). */
+  runId?: string
   runCount: number
   /** The DAG gate the run was paused on when it was aborted (project
    *  node_gate); resume waits on it again. Absent/null = not paused. */
@@ -2237,13 +2242,20 @@ const effectiveStageCount = computed(() => {
   return openedPipeline.value?.stage_count ?? 0
 })
 
+/** Whether it has anything to run: command nodes (and other steps without a
+ *  pane) derive no stage, so only the step count knows of them. */
+const hasSteps = computed(() => {
+  const id = openedPipelineId.value || runId.value
+  return effectiveStageCount.value > 0 || (props.pipelines?.find((p) => p.id === id)?.step_count ?? 0) > 0
+})
+
 const canRunPipeline = computed(
   () =>
     props.backendStatus === 'connected' &&
     workspacePath.value.trim().length > 0 &&
     taskDescription.value.trim().length > 0 &&
     props.pipeline.state !== 'running' &&
-    effectiveStageCount.value > 0
+    hasSteps.value
 )
 
 /** The condition holding Run back, in canRunPipeline's order ('' when it can
@@ -2251,7 +2263,7 @@ const canRunPipeline = computed(
 const runBlockedReason = computed(() => {
   if (props.backendStatus !== 'connected') return i18n.global.t('pipelineEditor.run.blocked-backend')
   if (!workspacePath.value.trim()) return i18n.global.t('pipelineEditor.run.blocked-workspace')
-  if (effectiveStageCount.value <= 0) return i18n.global.t('pipelineEditor.state.empty-title')
+  if (!hasSteps.value) return i18n.global.t('pipelineEditor.state.empty-title')
   if (!taskDescription.value.trim()) return i18n.global.t('pipelineEditor.run.blocked-task')
   return ''
 })
@@ -3317,7 +3329,22 @@ watch(
 
 onUnmounted(() => window.agentTeam?.clearGitContributionState?.())
 
+/** A recorded run's progress: its stages, or its steps when it has none. */
+function existingProgress(info: ExistingProjectInfo): string {
+  return info.totalStages
+    ? i18n.global.t('label.resume-stages-done', { done: info.stagesCompleted, total: info.totalStages })
+    : i18n.global.t('pipelineEditor.exec.progress', stepProgress(info.nodeStates))
+}
+/** What Resume starts with; plain when no stage is left to name. */
+function resumeLabel(info: ExistingProjectInfo): string {
+  return info.nextStageIndex < info.totalStages
+    ? i18n.global.t('action.resume-from-stage', { n: String(info.nextStageIndex + 1).padStart(2, '0') })
+    : `▶ ${i18n.global.t('pipelineEditor.exec.resume')}`
+}
+
 const pipelineProgress = computed(() => {
+  const steps = props.pipeline.steps
+  if (steps && props.pipeline.state === 'running') return Math.round((steps.done / (steps.total || 1)) * 100)
   const total = props.pipeline.totalStages || props.stages.length || 1
   if (props.pipeline.state === 'idle') return 0
   if (props.pipeline.state === 'completed') return 100
@@ -3942,7 +3969,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
             <span class="resume-state" :data-state="existingProject.state">{{ existingProject.state }}</span>
           </div>
           <div class="resume-meta">
-            <span>{{ $t('label.resume-stages-done', { done: existingProject.stagesCompleted, total: existingProject.totalStages }) }}</span>
+            <span>{{ existingProgress(existingProject) }}</span>
             <span class="dot">·</span>
             <span>{{ $t('usage.updated', { time: existingProject.updatedAt }) }}</span>
           </div>
@@ -3951,7 +3978,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
           </div>
           <div class="row">
             <button class="primary wide" @click="emit('pipeline-resume')">
-              {{ $t('action.resume-from-stage', { n: String(existingProject.nextStageIndex + 1).padStart(2, '0') }) }}
+              {{ resumeLabel(existingProject) }}
             </button>
             <button v-if="existingProject.state === 'running'" class="danger" @click="emit('pipeline-abort')">
               {{ $t('action.abort') }}
@@ -3999,7 +4026,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
             <div class="bar" :style="{ width: pipelineProgress + '%' }"></div>
           </div>
           <div class="pipeline-line">
-            {{ $t('label.pipeline-pill-stage', { current: pipeline.stageIndex + 1, total: pipeline.totalStages }) }}
+            {{ pipeline.steps ? $t('pipelineEditor.exec.progress', pipeline.steps) : $t('label.pipeline-pill-stage', { current: pipeline.stageIndex + 1, total: pipeline.totalStages }) }}
             <span v-if="pipelineCurrentStage" class="muted">· {{ builtinTextForUi(pipelineCurrentStage.shortTitle) }}</span>
           </div>
           <div v-if="pipelineGate" class="pipeline-gate">
@@ -5241,7 +5268,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
             <span class="resume-state" :data-state="existingProject.state">{{ existingProject.state }}</span>
           </div>
           <div class="resume-meta">
-            <span>{{ $t('label.resume-stages-done', { done: existingProject.stagesCompleted, total: existingProject.totalStages }) }}</span>
+            <span>{{ existingProgress(existingProject) }}</span>
             <span class="dot">·</span>
             <span>{{ $t('usage.updated', { time: existingProject.updatedAt }) }}</span>
           </div>
@@ -5250,7 +5277,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
           </div>
           <div class="row">
             <button class="primary wide" @click="emit('pipeline-resume')">
-              {{ $t('action.resume-from-stage', { n: String(existingProject.nextStageIndex + 1).padStart(2, '0') }) }}
+              {{ resumeLabel(existingProject) }}
             </button>
             <button v-if="existingProject.state === 'running'" class="danger" @click="emit('pipeline-abort')">
               {{ $t('action.abort') }}
@@ -5271,7 +5298,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
           <div class="done-header">
             <strong>{{ $t('label.project-completed') }}</strong>
             <span class="resume-meta">
-              {{ $t('label.all-stages-done', { count: existingProject.totalStages, time: existingProject.updatedAt }) }}
+              {{ existingProject.totalStages ? $t('label.all-stages-done', { count: existingProject.totalStages, time: existingProject.updatedAt }) : existingProgress(existingProject) }}
             </span>
           </div>
         </div>
@@ -5335,7 +5362,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
             <div class="bar" :style="{ width: pipelineProgress + '%' }"></div>
           </div>
           <div class="pipeline-line">
-            {{ $t('label.pipeline-pill-stage', { current: pipeline.stageIndex + 1, total: pipeline.totalStages }) }}
+            {{ pipeline.steps ? $t('pipelineEditor.exec.progress', pipeline.steps) : $t('label.pipeline-pill-stage', { current: pipeline.stageIndex + 1, total: pipeline.totalStages }) }}
             <span v-if="pipelineCurrentStage" class="muted">
               · {{ builtinTextForUi(pipelineCurrentStage.shortTitle) }}
             </span>
@@ -5373,7 +5400,7 @@ async function onTaskDrop(e: DragEvent): Promise<void> {
           </div>
         </div>
         <p v-if="pipeline.state === 'completed'" class="hint ok">
-          {{ $t('label.pipeline-completed', { count: pipeline.totalStages || stages.length }) }}
+          {{ pipeline.steps ? `✓ ${$t('pipelineEditor.exec.progress', pipeline.steps)}` : $t('label.pipeline-completed', { count: pipeline.totalStages || stages.length }) }}
         </p>
         <p v-else-if="pipeline.state === 'aborted'" class="hint warn">
           {{ $t('label.pipeline-aborted-paused') }}

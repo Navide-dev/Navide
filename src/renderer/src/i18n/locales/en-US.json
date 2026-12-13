@@ -8380,7 +8380,9 @@
       "max-wait-hint": "The longest a step may wait before trying again.",
       "no-cap": "No limit",
       "unit-minutes": "minutes",
-      "save-failed": "Couldn't save the pipeline setting"
+      "save-failed": "Couldn't save the pipeline setting",
+      "max-parallel": "Most command steps at once",
+      "max-parallel-hint": "How many command steps run at the same time across the whole app: every workspace and window share this one count."
     }
   },
   "label": {
@@ -8782,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "Sub-pipeline {node} failed ({reason}); the run stopped.",
+    "pipeline-step-failed": "Step {node} failed ({reason}); the run stopped.",
     "pipeline-parent-suspended": "A suspended parent run ({name}) is waiting here. Resume or reset it first.",
     "pipeline-node-failed": "Stage {stage}: step {slot} reported a failure ({reason}) and has no tries left. The run stopped; resume it to try again.",
     "pipeline-start-refused": "The pipeline did not start: {reason}",
@@ -11284,6 +11287,7 @@
       "max-loops-range": "The send-back link from {label} can repeat 1 to {max} times.",
       "edge-must-start-at-work": "Branch and error links have to start at a step ({label} is not one).",
       "branch-when": "The branch link from {label} needs a value to match.",
+      "command-hidden-char": "The command of {label} contains {char}, an invisible or control character (a line break is one). Remove it and write the command on one line. This change was not saved.",
       "retry-config": "Retry settings on {label} are out of range: 1 to {maxTries} tries, 0 to {maxWaitMs} ms between them.",
       "subpipeline-links": "Sub-pipelines would call each other in a loop, or call a pipeline that no longer exists.",
       "no-graph": "The pipeline has not loaded yet. Try again in a moment.",
@@ -11398,7 +11402,8 @@
       "unpin": "Unfreeze Output",
       "link-kind": "Change Link Type",
       "link-when": "Change Branch Value",
-      "loop-budget": "Change Retry Limit"
+      "loop-budget": "Change Retry Limit",
+      "command": "Edit command"
     },
     "inspector": {
       "subpipeline-task-help": "Empty: this run's task. The previous step's summary and other steps' outputs can be used here, as in a kickoff.",
@@ -11408,6 +11413,7 @@
       "subpipeline-pipeline": "Pipeline to run",
       "retry-blocked-not-failed": "Only a failed step can be retried",
       "retry-blocked-no-run": "Not available: no run of this pipeline",
+      "retry-blocked-routed": "This step’s error link already took over: use Start Over to run it again",
       "retry-blocked-running": "Not available while a run is in progress",
       "retry-node-help": "Run this failed step again: the run resumes at it, or restarts from it when later steps already ran",
       "retry-node": "Retry This Step",
@@ -11423,6 +11429,7 @@
       "inputs": "Comes from",
       "kind-gate": "Approval gate",
       "kind-slot": "Step",
+      "kind-command": "Command",
       "kind-trigger": "Start",
       "kind-subpipeline": "Sub-pipeline",
       "layer": "Layer settings",
@@ -11450,7 +11457,43 @@
       "trigger-help": "Every run starts here — from the sidebar, a command, or a CLI through MCP. Link it to the first steps.",
       "unpin": "Unfreeze Output",
       "variables": "Insert:",
-      "handoff": "Their output reaches this step as"
+      "handoff": "Their output reaches this step as",
+      "command-line": "Command line",
+      "command-line-help": "Runs as typed, through your shell. Exit 0 passes; anything else fails the step. Print JSON between lines ---OUTPUT-START--- and ---OUTPUT-END--- to pass it on.",
+      "command-cwd": "Working directory",
+      "command-timeout": "Timeout (seconds)",
+      "command-approved": "Approved",
+      "command-unapproved": "Not approved",
+      "command-approve-help": "This exact line runs on this machine whenever the pipeline reaches it, including runs that an agent, a schedule or a webhook starts. Changing the line or directory needs approval again, and so does changing a file the line names directly (such as the script it runs). Files those scripts import or source are not covered.",
+      "command-approve": "Approve this command",
+      "command-length": "{n} characters",
+      "command-locked": "Also locked: {files}",
+      "command-script-changed": "{files} changed since this command was approved; approve it again.",
+      "command-unlocked": "Why: {why}. A script this line runs can change without asking you again.",
+      "command-unlocked-part": "Why: {why}. What is not locked can change without asking you again.",
+      "command-unlocked-none": "it names no file of yours",
+      "command-unlocked-expands": "a variable, command substitution or wildcard decides what runs",
+      "command-unlocked-inline": "it is given code or a module to run (-c, -e, -m, … {'|'} sh)",
+      "command-unlocked-large": "a file is 4 MB or larger, or cannot be read",
+      "command-unlocked-unsplit": "the line cannot be read as a shell command",
+      "command-unlocked-folder": "the folder a cd or a prefix such as env -C leads to cannot be told",
+      "command-review-title": "Commands to approve",
+      "command-review-help": "Only the lines listed here are approved, each for the folder and files shown. They can then run without asking.",
+      "command-review-confirm": "Approve these {n}",
+      "command-review-stale": "Changed since this list was opened: not approved. Close the list and review it again.",
+      "command-review-unread": "The approvals could not be read. Try again.",
+      "command-read-first": "Shown above now: check the folder and what is locked, then approve.",
+      "command-unlocked-title": "No script locked",
+      "command-unlocked-part-title": "Not everything it runs is locked",
+      "command-script-changed-title": "Script changed",
+      "command-review-stale-title": "Changed: will not be approved",
+      "command-review-summary": "{n} to approve",
+      "command-review-scroll": "The approve button is at the very bottom, after the last command.",
+      "command-review-warned": "{n} with a warning",
+      "command-review-void": "{n} will not be approved",
+      "command-sep": ", ",
+      "command-runs-in": "Working directory: ",
+      "command-approve-all": "Review {n} unapproved commands…"
     },
     "lane": {
       "add-parallel": "+ Run in Parallel",
@@ -11471,7 +11514,9 @@
       "pinned": "Output frozen",
       "tokens": "{n} tok",
       "trigger-sub": "Manual, command or MCP",
-      "needs-review": "Imported from n8n: check this step before running the pipeline"
+      "needs-review": "Imported from n8n: check this step before running the pipeline",
+      "command-unapproved": "Command not approved yet — it will not run",
+      "command-script-changed": "{files} changed since approval — approve the command again"
     },
     "notice": {
       "external-edit": "This pipeline was changed elsewhere. Showing the latest version; undo history was cleared.",
@@ -11488,7 +11533,9 @@
       "no-match": "Nothing matches “{q}”.",
       "quick-add": "Add a step",
       "search": "Search roles and nodes",
-      "title": "Nodes"
+      "title": "Nodes",
+      "command": "Command",
+      "command-desc": "Run a command line on this machine, with no agent"
     },
     "state": {
       "empty-body": "Drag a role from the left, or press +, to add the first step.",
@@ -11581,6 +11628,7 @@
       "to-pick": "Choose a step",
       "add": "Add Link",
       "branch-help": "Navide adds a line to this step's kickoff asking the agent to end its reply with ---BRANCH:<code>: <value>--- on a line of its own. The run follows the link whose value matches, ignoring case; a link with the value default is taken when none matches.",
+      "branch-help-command": "Print the value as \"branch\" in this step’s JSON output, such as \"branch\": \"pass\", between its ---OUTPUT-START--- and ---OUTPUT-END--- lines. The run follows the link whose value matches, ignoring case; a link with the value default is taken when none matches.",
       "error-help": "Taken when this step fails after its retries — the agent reports ---NODE-FAILED---, or its task never reached it. The run carries on down this link instead of stopping.",
       "title": "Link",
       "desc": "{from} → {to}",

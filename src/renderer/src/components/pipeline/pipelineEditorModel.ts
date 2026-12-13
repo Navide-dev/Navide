@@ -11,6 +11,7 @@ export type PaletteItem =
   | { kind: 'role'; roleKey: string; label: string; description: string }
   | { kind: 'gate'; label: string; description: string }
   | { kind: 'subpipeline'; label: string; description: string }
+  | { kind: 'command'; label: string; description: string }
 
 /** MIME types for the editor's HTML5 drag-and-drop, so a drop target can tell
  *  a palette item from a card being moved — and ignore anything else. */
@@ -20,6 +21,8 @@ export const DND_NODE = 'application/x-navide-pipeline-node'
 export interface RunSnapshot {
   /** Pipeline the workspace's run uses; '' when no run. */
   pipelineId: string
+  /** That run itself (the project's log_file_name). */
+  runId?: string
   /** Workspace run state ('running', 'paused', 'idle', …). */
   state: string
   nodes: Record<string, NodeRunState>

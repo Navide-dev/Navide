@@ -167,6 +167,14 @@ RUN_FIELDS = (
 )
 
 
+def _stop_nodes(project: "Project") -> None:
+    """The run stopped: no node of it is under way any more, whatever the window
+    driving it last reported."""
+    for nid, state in project.node_states.items():
+        if state.get("status") in ("running", "awaiting"):
+            project.node_states[nid] = {**state, "status": "aborted", "endedAt": _now_iso()}
+
+
 class StageOutOfRange(IndexError):
     """A stage index the run does not have; the message names the range."""
 
@@ -305,7 +313,11 @@ class Project:
     node_gate: dict[str, Any] = field(default_factory=dict)
     # Last output summary per graph node, kept ACROSS runs so a pinned node
     # can hand its frozen output to downstream nodes ({{prev.summary}}).
+    # Those of `pipeline_id` only: node ids repeat between pipelines ("cmd"),
+    # so another pipeline's wait in `other_outputs` (pipeline id -> outputs)
+    # until it runs here again.
     node_outputs: dict[str, Any] = field(default_factory=dict)
+    other_outputs: dict[str, Any] = field(default_factory=dict)
     # Sub-pipeline calls: one frame per parent run suspended at a subpipeline
     # node while its child runs here (innermost last). A frame holds the
     # parent's run fields (RUN_FIELDS) as they were when it suspended, plus
@@ -676,7 +688,12 @@ class ProjectStore:
             _refuse_live_run(project, "start a pipeline run")
             project.task_description = task_description
             project.total_stages = total_stages
-            if pipeline_id:
+            if pipeline_id and pipeline_id != project.pipeline_id:
+                if child_of:
+                    # With what was reported after the parent's run was saved.
+                    project.run_stack[-1]["run"]["node_outputs"] = copy.deepcopy(project.node_outputs)
+                project.other_outputs[project.pipeline_id] = project.node_outputs
+                project.node_outputs = copy.deepcopy(project.other_outputs.get(pipeline_id, {}))
                 project.pipeline_id = pipeline_id
             project.state = "running"
             project.current_stage_index = -1  # spawn_stage will bump to 0
@@ -1982,8 +1999,11 @@ class ProjectStore:
     def resume_pipeline(self, workspace_path: str) -> tuple[Project, int]:
         """Mark an existing pipeline as running again. Returns (project, next_stage_index).
 
-        next_stage_index = -1 means "all stages already completed".
-        Picks the first stage whose status is not 'completed'.
+        Picks the first stage whose status is not 'completed'. The stage count
+        itself when the stages are done (or there are none) but the run is
+        not: what is left are steps without a pane (command, plugin and
+        sub-pipeline nodes) and gates, which the window goes on with from
+        node_states. -1 means the whole run is already completed.
 
         Only a stopped run resumes: one a window still drives raises
         :class:`PipelineAlreadyRunning`, so its running stage keeps its pane.
@@ -2002,7 +2022,7 @@ class ProjectStore:
                 project.stages = [_stage_record(s) for s in frame["run"].get("stages", [])]
                 kept = [p for p in project.panes if p.origin != "pipeline"]
                 project.panes = kept + [_pane_record(p) for p in frame["run"].get("panes", [])]
-            if not project.stages:
+            if not project.stages and not (project.node_states and project.state != "idle"):
                 raise NoRunToResume("no pipeline to resume — start one first")
 
             next_idx = -1
@@ -2010,9 +2030,13 @@ class ProjectStore:
                 if s.status != "completed":
                     next_idx = i
                     break
+            if next_idx == -1 and project.node_states and project.state != "completed":
+                next_idx = len(project.stages)
 
             if next_idx == -1:
                 project.state = "completed"
+            elif next_idx == len(project.stages):
+                project.state = "running"
             else:
                 project.state = "running"
                 project.current_stage_index = next_idx
@@ -2063,6 +2087,7 @@ class ProjectStore:
                 if cur.status == "running":
                     cur.status = "aborted"
                     cur.ended_at = _now_iso()
+            _stop_nodes(project)
             project.state = "aborted"
             self.save(project)
         self.append_event(
@@ -2136,11 +2161,13 @@ class ProjectStore:
         summary: str = "",
         output: Any = None,
         error: str = "",
+        external: bool = False,
     ) -> tuple[Project, dict[str, Any]] | None:
         """The child run ended (``outcome`` "completed" or "failed"): pop the
         top frame and restore its parent's run fields, with the subpipeline
         node recorded done (its output = the child's summary and output) or
-        failed. The parent stays stopped ("aborted") until the window resumes
+        failed. ``external``: that output is external content (a command or
+        plugin step's), recorded so the parent fences it where a kickoff reads it. The parent stays stopped ("aborted") until the window resumes
         or fails it. None when no parent is waiting."""
         with self._save_lock:
             project = self.load_or_create(workspace_path)
@@ -2149,6 +2176,9 @@ class ProjectStore:
             frame = project.run_stack.pop()
             child_run = {"pipeline_id": project.pipeline_id, "log_file_name": project.log_file_name, "outcome": outcome}
             run = frame["run"]
+            if project.pipeline_id != run.get("pipeline_id"):
+                # The child did start: what it recorded is its pipeline's.
+                project.other_outputs[project.pipeline_id] = project.node_outputs
             for key in RUN_FIELDS:
                 if key in run:
                     setattr(project, key, copy.deepcopy(run[key]))
@@ -2159,8 +2189,11 @@ class ProjectStore:
             now = _now_iso()
             prev = dict(project.node_states.get(node_id) or {})
             if outcome == "completed":
-                project.node_states[node_id] = {**prev, "status": "done", "endedAt": now, "summary": summary, "output": output}
-                project.node_outputs[node_id] = {"summary": summary, "at": now, "output": output}
+                marked = {"external": True} if external else {}
+                prev.pop("external", None)
+                project.node_states[node_id] = {**prev, "status": "done", "endedAt": now, "summary": summary, "output": output,
+                                                **marked}
+                project.node_outputs[node_id] = {"summary": summary, "at": now, "output": output, **marked}
             else:
                 project.node_states[node_id] = {**prev, "status": "failed", "endedAt": now,
                                                 "error": error or "the sub-pipeline run failed"}
@@ -2185,6 +2218,7 @@ class ProjectStore:
                 return None
             project = self.load_or_create(workspace_path)
             previous = project.state
+            _stop_nodes(project)
             project.state = "idle"
             # A reset ends every suspended parent too: nothing waits any more.
             project.run_stack = []

@@ -114,7 +114,8 @@ async def test_node_states_are_stored_and_broadcast(monkeypatch):
 
     def record(ws, *, nodes, gate=None, outputs=None, known_ids=None):
         calls.update(ws=ws, nodes=nodes, gate=gate, outputs=outputs, known_ids=known_ids)
-        return SimpleNamespace(workspace_path=ws, pipeline_id="p1", state="running", node_states=nodes, node_gate=gate or {})
+        return SimpleNamespace(workspace_path=ws, pipeline_id="p1", state="running", node_states=nodes, node_gate=gate or {},
+                               log_file_name="runs/r1/pipeline.log")
 
     monkeypatch.setattr(
         app_module, "project_store",
@@ -132,7 +133,7 @@ async def test_node_states_are_stored_and_broadcast(monkeypatch):
     assert calls["known_ids"] == {"n1", "g"}
     ev = events[-1]
     assert ev["type"] == "pipeline.node_states_changed"
-    assert ev["payload"]["pipeline_id"] == "p1"
+    assert ev["payload"]["pipeline_id"] == "p1" and ev["payload"]["run_id"] == "runs/r1/pipeline.log"
     assert ev["payload"]["gate"] == {"nodeId": "g"}
 
     bad = _Session()

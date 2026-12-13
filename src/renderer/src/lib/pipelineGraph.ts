@@ -55,12 +55,14 @@ export interface PipelineLimits {
   max_tries: number | null
   max_retry_wait_ms: number | null
   max_subpipeline_depth: number | null
+  max_parallel_commands: number | null
 }
 export const DEFAULT_LIMITS: Readonly<PipelineLimits> = {
   max_loops: 100,
   max_tries: 20,
   max_retry_wait_ms: 30 * 60_000,
   max_subpipeline_depth: 5,
+  max_parallel_commands: 8,
 }
 /** The ceilings in force, kept in step with the backend's (applyPipelineLimits). */
 export const LIMITS: PipelineLimits = { ...DEFAULT_LIMITS }
@@ -82,7 +84,7 @@ export interface GraphPosition {
   y: number
 }
 
-export type GraphNodeKind = 'trigger' | 'slot' | 'gate' | 'subpipeline' | 'plugin'
+export type GraphNodeKind = 'trigger' | 'slot' | 'gate' | 'subpipeline' | 'plugin' | 'command'
 
 /** A slot node's agent configuration — the same fields a stage slot has. */
 export type SlotConfig = StageSlot
@@ -116,6 +118,39 @@ export interface PluginNodeConfig {
   input?: string
 }
 
+/** A command node runs one command line on the backend with no pane
+ *  (pipeline_command.py): exit 0 is done, anything else failed. It runs only
+ *  once the user approved this exact command and cwd in a window. */
+export interface CommandNodeConfig {
+  /** Run verbatim through the user's shell; {{...}} is not expanded. At most
+   *  COMMAND_MAX_CHARS characters. */
+  command: string
+  /** Working directory, absolute; empty or absent: the run's workspace. */
+  cwd?: string
+  /** COMMAND_MIN_TIMEOUT_MS..COMMAND_MAX_TIMEOUT_MS; absent: 10 minutes. */
+  timeoutMs?: number
+}
+export const COMMAND_MIN_TIMEOUT_MS = 1_000
+export const COMMAND_MAX_TIMEOUT_MS = 24 * 60 * 60_000
+export const COMMAND_DEFAULT_TIMEOUT_MS = 10 * 60_000
+export const COMMAND_MAX_CHARS = 8000
+/** What a command line may not hold, so the line a user approves is all of
+ *  what runs: a control character (line breaks included), a line or paragraph
+ *  separator, a format character (bidirectional marks, zero-width ones with
+ *  the joiners, tags) or one that shows nothing: Unicode's
+ *  Default_Ignorable_Code_Point but U+FE0F, which makes an emoji, and the blank
+ *  of Braille. The ranges are written out, as in the backend, so that both
+ *  refuse the same (twin: pipeline_graph.command_hidden_char). */
+const COMMAND_HIDDEN_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0e\ufeff\uffa0\ufff0-\ufff8\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/u
+/** 'U+XXXX' of the first character COMMAND_HIDDEN_RE refuses in a line, '' for none. */
+export function commandHiddenChar(line: string): string {
+  const found = COMMAND_HIDDEN_RE.exec(line)
+  return found ? `U+${found[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}` : ''
+}
+/** Absolute on some platform, or ~: the backend judges it for this one when
+ *  the node runs. */
+const COMMAND_CWD_RE = /^(?:~[^/\\]*(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/
+
 export interface GraphNode {
   id: string
   kind: GraphNodeKind
@@ -129,6 +164,8 @@ export interface GraphNode {
   subpipeline?: SubpipelineConfig
   /** Required for kind 'plugin', absent otherwise. */
   plugin?: PluginNodeConfig
+  /** Required for kind 'command', absent otherwise. */
+  command?: CommandNodeConfig
   /** The stage this node came from; used to keep stage metadata (title,
    *  sentinel, question, …) when stages are re-derived from layers. */
   stageId?: string
@@ -188,7 +225,7 @@ export interface PipelineGraph {
 export type GraphOp =
   | { op: 'add_node'; node: GraphNode; after?: string[]; before?: string[] }
   | { op: 'remove_node'; id: string; reconnect?: boolean }
-  | { op: 'update_node'; id: string; label?: string; slot?: Partial<SlotConfig>; gate?: GateConfig; subpipeline?: Partial<SubpipelineConfig>; plugin?: Partial<PluginNodeConfig> }
+  | { op: 'update_node'; id: string; label?: string; slot?: Partial<SlotConfig>; gate?: GateConfig; subpipeline?: Partial<SubpipelineConfig>; plugin?: Partial<PluginNodeConfig>; command?: Partial<CommandNodeConfig> }
   | { op: 'move_node'; id: string; position: GraphPosition }
   | { op: 'add_edge'; edge: GraphEdge }
   | { op: 'remove_edge'; id: string }
@@ -235,6 +272,9 @@ export interface NodeRunState {
   skipReason?: 'untaken'
   /** A failed node whose failure went down its error edge(s): the run went on. */
   errorRouted?: boolean
+  /** Its output is external content (a sub-pipeline node whose child run's
+   *  last step was a command or plugin node): fenced where a kickoff reads it. */
+  external?: boolean
   /** The value the agent reported with ---BRANCH:<code>: <value>---. */
   branch?: string
   /** The JSON the agent reported between ---OUTPUT-START/END--- (null when it
@@ -321,7 +361,7 @@ export function hasBranchingEdges(graph: PipelineGraph): boolean {
 /** Nodes that run work and can fail: they may carry retry and start branch
  *  and error edges. */
 function isWorkNode(n: GraphNode | undefined): boolean {
-  return n?.kind === 'slot' || n?.kind === 'subpipeline' || n?.kind === 'plugin'
+  return n?.kind === 'slot' || n?.kind === 'subpipeline' || n?.kind === 'plugin' || n?.kind === 'command'
 }
 
 /** The Manifest v2 plugin id grammar (packages/plugin-contracts). */
@@ -338,6 +378,29 @@ function pluginNodeErrors(n: GraphNode): CodedErrors {
   if (o.input !== undefined && typeof o.input !== 'string') push(`plugin node ${n.id}: input must be a string`)
   if (Object.keys(o).some((k) => k !== 'pluginId' && k !== 'node' && k !== 'input')) {
     push(`plugin node ${n.id}: plugin takes only pluginId, node and input`)
+  }
+  return errors
+}
+
+function commandNodeErrors(n: GraphNode): CodedErrors {
+  const c = n.command as unknown
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return [['command-config', `command node ${n.id} needs command.command`]]
+  const o = c as Record<string, unknown>
+  const errors: CodedErrors = []
+  const push = (message: string): void => { errors.push(['command-config', message]) }
+  if (typeof o.command !== 'string' || !o.command.trim()) push(`command node ${n.id} needs command.command`)
+  else if ([...o.command].length > COMMAND_MAX_CHARS) push(`command node ${n.id}: command is longer than ${COMMAND_MAX_CHARS} characters`)
+  else if (commandHiddenChar(o.command)) {
+    errors.push(['command-hidden-char', `command node ${n.id}: command holds ${commandHiddenChar(o.command)}, a line break, control character or invisible mark; write it on one line`])
+  }
+  if (o.cwd !== undefined && typeof o.cwd !== 'string') push(`command node ${n.id}: cwd must be a string`)
+  else if (o.cwd && !COMMAND_CWD_RE.test(o.cwd)) push(`command node ${n.id}: cwd must be an absolute path (or empty for the run's workspace)`)
+  const ms = o.timeoutMs
+  if (ms !== undefined && (typeof ms !== 'number' || !Number.isInteger(ms) || ms < COMMAND_MIN_TIMEOUT_MS || ms > COMMAND_MAX_TIMEOUT_MS)) {
+    push(`command node ${n.id}: timeoutMs must be an integer ${COMMAND_MIN_TIMEOUT_MS}..${COMMAND_MAX_TIMEOUT_MS}`)
+  }
+  if (Object.keys(o).some((k) => k !== 'command' && k !== 'cwd' && k !== 'timeoutMs')) {
+    push(`command node ${n.id}: command takes only command, cwd and timeoutMs`)
   }
   return errors
 }
@@ -619,11 +682,15 @@ export function graphProblems(graph: PipelineGraph): GraphProblem[] {
     if (!n?.id) { add('node-no-id', 'node without id'); continue }
     if (nodes.has(n.id)) add('duplicate-node', `duplicate node id ${n.id}`, n.id)
     nodes.set(n.id, n)
-    if (!['trigger', 'slot', 'gate', 'subpipeline', 'plugin'].includes(n.kind)) add('unknown-kind', `node ${n.id}: unknown kind ${String(n.kind)}`, n.id)
+    if (!['trigger', 'slot', 'gate', 'subpipeline', 'plugin', 'command'].includes(n.kind)) add('unknown-kind', `node ${n.id}: unknown kind ${String(n.kind)}`, n.id)
     if (n.kind === 'subpipeline') for (const [code, m] of subpipelineErrors(n)) add(code, m, n.id)
     else if (n.subpipeline != null) add('misplaced-config', `node ${n.id}: only subpipeline nodes carry subpipeline config`, n.id)
     if (n.kind === 'plugin') for (const [code, m] of pluginNodeErrors(n)) add(code, m, n.id)
     else if (n.plugin != null) add('misplaced-config', `node ${n.id}: only plugin nodes carry plugin config`, n.id)
+    if (n.kind === 'command') for (const [code, m] of commandNodeErrors(n)) {
+      add(code, m, n.id, code === 'command-hidden-char' ? { char: commandHiddenChar(n.command!.command) } : undefined)
+    }
+    else if (n.command != null) add('misplaced-config', `node ${n.id}: only command nodes carry command config`, n.id)
     if (n.kind === 'slot' && (!n.slot || !n.slot.agentKey || !n.slot.label)) {
       add('slot-incomplete', `slot node ${n.id} needs slot.agentKey and slot.label`, n.id)
     }
@@ -784,6 +851,10 @@ export function applyGraphOps(graph: PipelineGraph, ops: readonly GraphOp[]): Pi
         if (op.plugin) {
           if (n.kind !== 'plugin') throw new Error(`node ${op.id} is not a plugin node`)
           n.plugin = { ...(n.plugin as PluginNodeConfig), ...op.plugin }
+        }
+        if (op.command) {
+          if (n.kind !== 'command') throw new Error(`node ${op.id} is not a command node`)
+          n.command = { ...(n.command as CommandNodeConfig), ...op.command }
         }
         break
       }

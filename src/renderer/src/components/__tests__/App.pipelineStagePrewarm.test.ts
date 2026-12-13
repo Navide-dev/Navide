@@ -34,7 +34,7 @@ const preSpawnSource = block(
 const startSource = block(
   'async function onPipelineStart(payload: { task: string; workspacePath: string; pipelineId?: string',
   '\n/** Before firing 🎉',
-)
+) + block('async function stopBeforeStage(', '\nasync function onPipelineNext(')
 
 const prewarmSource = block(
   'const stagePrewarms = new Map<number, Promise<void>>()',

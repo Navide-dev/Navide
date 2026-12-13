@@ -131,6 +131,7 @@ const GRAPH_PROBLEM_KEYS: Record<string, string> = {
   'branch-when': 'pipelineErrors.graph.branch-when',
   'retry-config': 'pipelineErrors.graph.retry-config',
   'retry-config-no-max': 'pipelineErrors.graph.retry-config-no-max',
+  'command-hidden-char': 'pipelineErrors.graph.command-hidden-char',
   'subpipeline-none': 'pipelineEditor.error.subpipeline-none',
   cycle: 'pipelineEditor.error.cycle',
   'reject-upstream': 'pipelineEditor.error.reject-upstream',

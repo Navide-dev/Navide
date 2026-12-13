@@ -10293,15 +10293,16 @@ async def pipeline_graph(
     `op`:
     - "get"   — returns {graph, derived, stages}.
     - "apply" — needs `ops`, a list applied all-or-nothing:
-        {op:"add_node", node:{id, kind:"slot"|"gate"|"trigger"|"subpipeline", label?,
-           position:{x,y}, slot?:{agentKey, roleKey, label, kickoffBody,
+        {op:"add_node", node:{id, kind:"slot"|"gate"|"trigger"|"subpipeline"|"command",
+           label?, position:{x,y}, slot?:{agentKey, roleKey, label, kickoffBody,
            isCommander?, params?}, gate?:{prompt?},
-           subpipeline?:{pipelineId, task?, wait?:true}}, after?:[ids], before?:[ids]}
+           subpipeline?:{pipelineId, task?, wait?:true},
+           command?:{command, cwd?, timeoutMs?}}, after?:[ids], before?:[ids]}
            (after/before wire main edges; an edge after→before is replaced,
            i.e. inserting on an edge)
         {op:"remove_node", id, reconnect?:true}  (upstream rewired to downstream)
         {op:"update_node", id, label?, slot?:{...partial}, gate?:{prompt?},
-           subpipeline?:{...partial}}
+           subpipeline?:{...partial}, command?:{...partial}}
         {op:"move_node", id, position:{x,y}}
         {op:"add_edge", edge:{id?, from, to,
            kind?:"main"|"reject"|"branch"|"error", maxLoops?, when?}}
@@ -10355,6 +10356,30 @@ async def pipeline_graph(
     and every pipeline named must exist) and nest at most as deep as the
     user's Settings → Pipelines ceiling (5 runs by default). A graph without
     subpipeline nodes runs exactly as before.
+
+    A "command" node runs one command line on this machine with no pane and
+    no agent: `command` (at most 8000 characters) through the user's shell,
+    in `cwd` (empty: the run's workspace; else an absolute path anywhere),
+    killed with everything it started after `timeoutMs` (1000..86400000,
+    default 600000, counted from when it starts). Exit 0 is done,
+    anything else failed (retry and error edges as for a slot); its output is
+    the JSON between a line ---OUTPUT-START--- and a line ---OUTPUT-END--- on
+    stdout, else the end of stdout. A string `when` on its branch edges is
+    matched against the string `branch` of that JSON object. On Windows `cwd`
+    cannot be a network folder. The line runs verbatim ({{...}} is not
+    expanded). Command nodes of one layer run in parallel, at most the
+    user's Settings → Pipelines ceiling at once (8 by default). You may write
+    one, but it does NOT run until the user approves that exact command in
+    that exact folder in the pipeline editor (a run reaching an unapproved one
+    fails it, "NOT_APPROVED"; changing either, or running the pipeline in
+    another workspace with `cwd` empty, needs approval again), and every run
+    passes the user's terminal command protection like a line typed into a
+    terminal ("GUARD_REFUSED"). Tell the user to open the node and approve it.
+    The approval also holds the files the line names, such as the script it
+    runs: once one is edited it needs approval again. So do not name a file
+    the command itself writes as an argument (`--out report.json` asks again
+    after every run); redirect to it (`> report.json`) or let the script pick
+    the path.
 
     Refused while the workspace's run is using this pipeline (error_code
     "pipeline_running"), like stage_define. `pipeline_id` empty means the

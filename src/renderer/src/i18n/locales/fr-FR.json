@@ -8380,7 +8380,9 @@
       "max-wait-hint": "Le plus longtemps qu’une étape peut attendre avant de réessayer.",
       "no-cap": "Sans limite",
       "unit-minutes": "min",
-      "save-failed": "Impossible d’enregistrer le réglage du pipeline"
+      "save-failed": "Impossible d’enregistrer le réglage du pipeline",
+      "max-parallel": "Étapes de commande simultanées au maximum",
+      "max-parallel-hint": "Nombre d’étapes de commande exécutées en même temps dans toute l’application : tous les espaces de travail et fenêtres partagent cette limite."
     }
   },
   "label": {
@@ -8782,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "Le sous-pipeline {node} a échoué ({reason}) ; l’exécution s’est arrêtée.",
+    "pipeline-step-failed": "L’étape {node} a échoué ({reason}) ; l’exécution s’est arrêtée.",
     "pipeline-parent-suspended": "Une exécution parente suspendue ({name}) attend ici. Reprenez-la ou réinitialisez-la d’abord.",
     "pipeline-node-failed": "Étape {stage} : l’étape {slot} a signalé un échec ({reason}) et n’a plus de tentatives. L’exécution s’est arrêtée ; reprenez-la pour réessayer.",
     "pipeline-start-refused": "Le pipeline n’a pas démarré : {reason}",
@@ -11284,6 +11287,7 @@
       "max-loops-range": "Le lien de renvoi partant de {label} peut se répéter de 1 à {max} fois.",
       "edge-must-start-at-work": "Les liens de branche et d’erreur doivent partir d’une étape ({label} n’en est pas une).",
       "branch-when": "Le lien de branche partant de {label} a besoin d’une valeur à comparer.",
+      "command-hidden-char": "La commande de {label} contient {char}, un caractère invisible ou de contrôle (un saut de ligne en est un). Supprimez-le et écrivez la commande sur une seule ligne. Cette modification n’a pas été enregistrée.",
       "retry-config": "Les réglages de nouvelle tentative de {label} sont hors limites : 1 à {maxTries} tentatives, 0 à {maxWaitMs} ms entre elles.",
       "subpipeline-links": "Des sous-pipelines s’appelleraient en boucle, ou appelleraient un pipeline qui n’existe plus.",
       "no-graph": "Le pipeline n’est pas encore chargé. Réessayez dans un instant.",
@@ -11398,7 +11402,8 @@
       "unpin": "Défiger la sortie",
       "link-kind": "Changer le type de lien",
       "link-when": "Changer la valeur de branche",
-      "loop-budget": "Changer la limite de tentatives"
+      "loop-budget": "Changer la limite de tentatives",
+      "command": "Modifier la commande"
     },
     "inspector": {
       "subpipeline-task-help": "Vide : la tâche de cette exécution. Le résumé de l’étape précédente et les sorties d’autres étapes s’utilisent comme dans un kickoff.",
@@ -11408,6 +11413,7 @@
       "subpipeline-pipeline": "Pipeline à exécuter",
       "retry-blocked-not-failed": "Seule une étape en échec peut être réessayée",
       "retry-blocked-no-run": "Indisponible : aucune exécution de ce pipeline",
+      "retry-blocked-routed": "Le lien d’erreur de cette étape a déjà pris le relais : « Recommencer » la relance",
       "retry-blocked-running": "Indisponible pendant une exécution",
       "retry-node-help": "Relancer cette étape en échec : l’exécution reprend à cette étape, ou redémarre depuis elle si des étapes suivantes ont déjà tourné",
       "retry-node": "Réessayer cette étape",
@@ -11423,6 +11429,7 @@
       "inputs": "Provient de",
       "kind-gate": "Validation",
       "kind-slot": "Étape",
+      "kind-command": "Commande",
       "kind-trigger": "Départ",
       "kind-subpipeline": "Sous-pipeline",
       "layer": "Paramètres de la couche",
@@ -11450,7 +11457,43 @@
       "trigger-help": "Chaque exécution commence ici, depuis la barre latérale, une commande ou une CLI via MCP. Liez-le aux premières étapes.",
       "unpin": "Défiger la sortie",
       "variables": "Insérer :",
-      "handoff": "Leur sortie arrive à cette étape sous la forme"
+      "handoff": "Leur sortie arrive à cette étape sous la forme",
+      "command-line": "Ligne de commande",
+      "command-line-help": "S’exécute telle quelle dans votre shell. Le code 0 réussit ; tout autre fait échouer l’étape. Affichez du JSON entre les lignes ---OUTPUT-START--- et ---OUTPUT-END--- pour le transmettre.",
+      "command-cwd": "Répertoire de travail",
+      "command-timeout": "Délai (secondes)",
+      "command-approved": "Approuvée",
+      "command-unapproved": "Non approuvée",
+      "command-approve-help": "Cette ligne exacte s’exécute sur cette machine chaque fois que la pipeline l’atteint, y compris lors d’exécutions lancées par un agent, une planification ou un webhook. Modifier la ligne ou le dossier demande une nouvelle approbation, tout comme modifier un fichier que la ligne nomme directement (comme le script qu’elle exécute). Les fichiers que ces scripts importent ou chargent ne sont pas couverts.",
+      "command-approve": "Approuver cette commande",
+      "command-length": "{n} caractères",
+      "command-locked": "Aussi verrouillé : {files}",
+      "command-script-changed": "{files} a changé depuis l’approbation de cette commande ; approuvez-la de nouveau.",
+      "command-unlocked": "Raison : {why}. Un script exécuté par cette ligne peut changer sans nouvelle demande.",
+      "command-unlocked-part": "Raison : {why}. Ce qui n’est pas verrouillé peut changer sans nouvelle demande.",
+      "command-unlocked-none": "elle ne nomme aucun de vos fichiers",
+      "command-unlocked-expands": "une variable, une substitution de commande ou un joker décide de ce qui s’exécute",
+      "command-unlocked-inline": "du code ou un module est donné directement (-c, -e, -m, … {'|'} sh)",
+      "command-unlocked-large": "un fichier fait 4 Mo ou plus, ou est illisible",
+      "command-unlocked-unsplit": "la ligne ne peut pas être lue comme une commande shell",
+      "command-unlocked-folder": "le dossier où mène un cd ou un préfixe comme env -C ne peut pas être déterminé",
+      "command-review-title": "Commandes à approuver",
+      "command-review-help": "Seules les lignes affichées ici sont approuvées, chacune pour le dossier et les fichiers indiqués. Elles s’exécutent ensuite sans demander.",
+      "command-review-confirm": "Approuver ces {n}",
+      "command-review-stale": "Modifiée depuis l’ouverture de cette liste : non approuvée. Fermez la liste et vérifiez de nouveau.",
+      "command-review-unread": "Les approbations n’ont pas pu être lues. Réessayez.",
+      "command-read-first": "Affiché ci-dessus maintenant : vérifiez le dossier et ce qui est verrouillé, puis approuvez.",
+      "command-unlocked-title": "Aucun script verrouillé",
+      "command-unlocked-part-title": "Tout ce qu’elle exécute n’est pas verrouillé",
+      "command-script-changed-title": "Script modifié",
+      "command-review-stale-title": "Modifiée : ne sera pas approuvée",
+      "command-review-summary": "{n} à approuver",
+      "command-review-scroll": "Le bouton d’approbation est tout en bas, après la dernière commande.",
+      "command-review-warned": "{n} avec avertissement",
+      "command-review-void": "ne seront pas approuvées : {n}",
+      "command-sep": ", ",
+      "command-runs-in": "Répertoire de travail : ",
+      "command-approve-all": "Vérifier {n} commandes non approuvées…"
     },
     "lane": {
       "add-parallel": "+ Exécuter en parallèle",
@@ -11471,7 +11514,9 @@
       "pinned": "Sortie figée",
       "tokens": "{n} tok",
       "trigger-sub": "Manuel, commande ou MCP",
-      "needs-review": "Importé depuis n8n : vérifiez cette étape avant d’exécuter le pipeline"
+      "needs-review": "Importé depuis n8n : vérifiez cette étape avant d’exécuter le pipeline",
+      "command-unapproved": "Commande pas encore approuvée : elle ne s’exécutera pas",
+      "command-script-changed": "{files} a changé depuis l’approbation — approuvez de nouveau la commande"
     },
     "notice": {
       "external-edit": "Ce pipeline a été modifié ailleurs. Affichage de la dernière version ; l’historique d’annulation a été effacé.",
@@ -11488,7 +11533,9 @@
       "no-match": "Rien ne correspond à « {q} ».",
       "quick-add": "Ajouter une étape",
       "search": "Rechercher des rôles et des nœuds",
-      "title": "Nœuds"
+      "title": "Nœuds",
+      "command": "Commande",
+      "command-desc": "Exécuter une ligne de commande sur cette machine, sans agent"
     },
     "state": {
       "empty-body": "Faites glisser un rôle depuis la gauche, ou appuyez sur +, pour ajouter la première étape.",
@@ -11581,6 +11628,7 @@
       "to-pick": "Choisir une étape",
       "add": "Ajouter le lien",
       "branch-help": "Navide ajoute une ligne à l’instruction de départ de cette étape pour demander à l’agent de terminer sa réponse par `---BRANCH:<code>: <value>---` sur une ligne à part. L’exécution suit le lien dont la valeur correspond, sans tenir compte de la casse. Si aucune ne correspond, le lien de valeur default est pris.",
+      "branch-help-command": "Affichez la valeur sous la clé \"branch\" dans la sortie JSON de cette étape, par exemple \"branch\": \"pass\", entre les lignes ---OUTPUT-START--- et ---OUTPUT-END---. L’exécution suit le lien dont la valeur correspond, sans tenir compte de la casse. Si aucune ne correspond, le lien de valeur default est pris.",
       "error-help": "Pris quand cette étape échoue après ses nouvelles tentatives — l’agent signale ---NODE-FAILED---, ou la tâche ne lui est jamais parvenue. L’exécution continue par ce lien au lieu de s’arrêter.",
       "title": "Lien",
       "desc": "{from} → {to}",

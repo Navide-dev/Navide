@@ -11,7 +11,7 @@ describe('ControlPane – pipeline entry points', () => {
   let wrapper: VueWrapper | undefined
   afterEach(() => { wrapper?.unmount(); wrapper = undefined; sessionStorage.clear() })
 
-  function mountPane() {
+  function mountPane(over: Record<string, unknown> = {}) {
     i18n.global.locale.value = 'en-US'
     sessionStorage.setItem('agentTeam.sidebarTab', 'pipeline')
     wrapper = shallowMount(ControlPane as never, {
@@ -23,6 +23,7 @@ describe('ControlPane – pipeline entry points', () => {
         yoloEnabled: false, analyzerModel: '',
         analyzerStatus: { available: false, version: '', defaultModel: '', models: [], benchmarkResults: [] },
         autoAnswerEnabled: false, existingProject: null, workspace: '/tmp/ws', workspaces: [],
+        ...over,
       } as never,
       global: { plugins: [i18n] },
     })
@@ -46,5 +47,23 @@ describe('ControlPane – pipeline entry points', () => {
     expect(header).toContain(i18n.global.t('label.step-count', { count: 3 }))
     expect(header).not.toContain(i18n.global.t('label.stage-count', { count: 2 }))
     expect(w.get('.pipeline-detail-nav .manage-btn').text()).toBe(i18n.global.t('action.manage-pipelines'))
+  })
+
+  // Command nodes derive no stage, so only the step count says there is
+  // something to run. 'p2' is the default pipeline, whose stages the window has.
+  it.each(['p1', 'p2'])('runs a pipeline of command steps alone (%s), and none without a step', async (id) => {
+    const of = (step_count: number) => ({ pipelines: [{ id, name: 'Checks', builtin: false, stage_count: 0, step_count }] })
+    const w = mountPane(of(3))
+    await w.get('.pipeline-item').trigger('click')
+    await w.get('textarea').setValue('check it')
+    const run = () => w.get('.pipeline-row .primary')
+    expect(run().attributes('title')).toBeUndefined()
+    expect(run().attributes('disabled')).toBeUndefined()
+    await w.setProps(of(0))
+    expect(run().attributes('disabled')).toBeDefined()
+    expect(run().attributes('title')).toBe(i18n.global.t('pipelineEditor.state.empty-title'))
+    await w.setProps(of(3))
+    await run().trigger('click')
+    expect(w.emitted('pipeline-start')?.[0]).toEqual([{ task: 'check it', workspacePath: '/tmp/ws', pipelineId: id }])
   })
 })

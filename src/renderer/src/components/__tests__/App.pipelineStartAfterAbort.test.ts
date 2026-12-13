@@ -16,6 +16,7 @@ import { transformWithEsbuild } from 'vite'
 import { linearPipelineDag, RUN_SLOT_STUB } from './pipelineDagTestStub'
 import { detailsAction, startRefusalText } from '../../lib/pipelineErrors'
 import { resetConfirmDialog } from '../../lib/pipelineResetConfirm'
+import { usePipelineDag } from '../../composables/usePipelineDag'
 
 const appSource = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
 
@@ -30,7 +31,7 @@ function block(startMarker: string, endMarker: string): string {
 const startSource = block(
   'async function onPipelineStart(payload: { task: string; workspacePath: string; pipelineId?: string',
   '\n/** Before firing 🎉',
-)
+) + block('async function stopBeforeStage(', '\nasync function onPipelineNext(')
 
 const stage = (id: string) => ({ id, title: id, sentinel: '', slots: [{ label: 'a', agentKey: 'claude', roleKey: '' }] })
 const CURRENT = [stage('storyboard'), stage('illustration')]
@@ -77,6 +78,7 @@ async function loadStart(opts: StartOpts = {}) {
   const runPipelineId = { value: '' }
   const createRunGroup = vi.fn()
   const preSpawnStage = vi.fn(async () => { if (opts.spawnFails) pipeline.state = 'aborted' })
+  const takeCall = vi.fn(async () => {})
   const deps: Record<string, unknown> = {
     pipeline,
     pipelinesApi,
@@ -96,6 +98,8 @@ async function loadStart(opts: StartOpts = {}) {
     }),
     preSpawnStage,
     activateStage: vi.fn(async () => {}),
+    onPipelineNext: vi.fn(async () => {}),
+    takeCall,
     startGlobalManagerRouter: vi.fn(),
     pipelineDag: opts.dag ?? linearPipelineDag(() => pipeline.workspacePath).dag,
     runEndingSlots: new Set<string>(),
@@ -105,7 +109,7 @@ async function loadStart(opts: StartOpts = {}) {
     p: { task: string; workspacePath: string; pipelineId?: string },
     report?: (r: { code: string; params?: Record<string, unknown> }) => void,
   ) => Promise<string>
-  return { onPipelineStart, pipeline, sent, stagesApi, pipelinesApi, runPipelineId, createRunGroup, preSpawnStage }
+  return { onPipelineStart, pipeline, sent, stagesApi, pipelinesApi, runPipelineId, createRunGroup, preSpawnStage, takeCall }
 }
 
 const START = { task: 'kite story', workspacePath: '/tmp/ws', pipelineId: 'pl-2' }
@@ -185,6 +189,38 @@ describe('a refused start says why, durably', () => {
     expect(reason).toMatch(/run graph/)
     expect(refusal(t.sent)?.reason).toBe(reason)
     expect(t.pipeline.state).toBe('idle')
+  })
+})
+
+describe('a pipeline of command nodes alone (no stage)', () => {
+  const commandOnlyDag = () => usePipelineDag({
+    send: async (type) => (type === 'pipelines.graph.get'
+      ? {
+          derived: false,
+          graph: {
+            version: 1,
+            nodes: [
+              { id: 'trigger', kind: 'trigger', position: { x: 0, y: 0 } },
+              { id: 'c1', kind: 'command', label: 'QC', position: { x: 0, y: 0 }, command: { command: 'python3 qc.py' } },
+            ],
+            edges: [{ id: 'e-trigger-c1', from: 'trigger', to: 'c1', kind: 'main' }],
+          },
+        }
+      : {}),
+    log: () => {},
+    workspacePath: () => '/tmp/ws',
+  })
+
+  it('starts, and hands its first layer over', async () => {
+    const t = await loadStart({ served: [], dag: commandOnlyDag() })
+    expect(await t.onPipelineStart(START)).toBe('')
+    expect(t.pipeline.state).toBe('running')
+    expect(t.sent.find((s) => s.type === 'pipeline.start')?.payload).toMatchObject({ total_stages: 0, stage_blueprint: [] })
+    expect(t.takeCall).toHaveBeenCalledWith(expect.objectContaining({ kind: 'command', nodeId: 'c1' }), 0)
+    expect(t.preSpawnStage).not.toHaveBeenCalled()
+    // Before stage 0, which does not exist: the hand-off after the last call
+    // (nextIndex === stageIndex + 1) completes the run through onPipelineNext.
+    expect(t.pipeline.stageIndex).toBe(-1)
   })
 })
 

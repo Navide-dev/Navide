@@ -1513,6 +1513,19 @@ async def _session_archive_loop() -> None:
 
 
 @app.on_event("shutdown")
+async def _end_pipeline_commands() -> None:
+    """First: each pipeline command is a session of its own and outlives the
+    backend. They end while the steps below run; _wait_for_pipeline_commands
+    waits for them. Must not raise: the handlers after it would be skipped."""
+    try:
+        from . import pipeline_command
+
+        pipeline_command.begin_shutdown()
+    except Exception as err:  # noqa: BLE001
+        log.warning("pipeline commands could not be told to end at shutdown: %s", err)
+
+
+@app.on_event("shutdown")
 async def _drain_broadcasts() -> None:
     """Broadcasts still in flight get a moment to finish, then are cancelled."""
     await drain_broadcasts()
@@ -3748,6 +3761,15 @@ async def _start_log_watcher() -> None:
     except Exception as err:  # noqa: BLE001
         log.warning("pipeline limits failed to load: %s", err)
 
+    # Pipeline commands a backend before this one was killed while running.
+    from . import pipeline_command
+
+    pipeline_command.open_up()
+    try:
+        await asyncio.to_thread(pipeline_command.end_orphans)
+    except Exception as err:  # noqa: BLE001
+        log.warning("pipeline commands left running could not be ended: %s", err)
+
     # Webhook triggers: empty tables and no listener until the user turns them on.
     from . import webhook_service, webhook_ws
 
@@ -3968,6 +3990,19 @@ async def _start_log_watcher() -> None:
     startup_timing.mark("startup hook")
     _warm_threads_for_preload(asyncio.get_running_loop())
     _start_pty_preload()
+
+
+@app.on_event("shutdown")
+async def _wait_for_pipeline_commands() -> None:
+    """The commands _end_pipeline_commands told to end are gone, or a moment
+    has passed (SHUTDOWN_WAIT_S). Before _stop_log_watcher, which closes the
+    databases. Must not raise: that one would be skipped."""
+    try:
+        from . import pipeline_command
+
+        await pipeline_command.shutdown()
+    except Exception as err:  # noqa: BLE001
+        log.warning("pipeline commands could not be ended at shutdown: %s", err)
 
 
 @app.on_event("shutdown")
@@ -4962,6 +4997,7 @@ def _project_payload(project) -> dict[str, Any]:
     # "runs/20260528-020041-task". Empty string for projects with no active run.
     run_dir = log_file_name.rsplit("/", 1)[0] if "/" in log_file_name else ""
     project_dict = asdict(project)
+    project_dict.pop("other_outputs", None)  # the store's own; no window reads it
     return {
         "project": project_dict,
         "paths": {

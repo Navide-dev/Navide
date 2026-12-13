@@ -17,7 +17,9 @@ const appSource = readFileSync(resolve(process.cwd(), 'src/renderer/src/App.vue'
 function body(name: string): string {
   const at = appSource.indexOf(`async function ${name}(`)
   expect(at).toBeGreaterThan(-1)
-  return appSource.slice(at, at + 2200)
+  const end = appSource.indexOf('\n}\n', at)
+  expect(end).toBeGreaterThan(at)
+  return appSource.slice(at, end)
 }
 
 describe('closing a workspace actually tears its panes down', () => {

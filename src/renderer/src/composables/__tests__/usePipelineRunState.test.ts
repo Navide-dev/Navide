@@ -26,6 +26,14 @@ describe('usePipelineRunState', () => {
     expect(state.run.value.nodes.a.status).toBe('running')
   })
 
+  it('names the run it shows, from the record and from each broadcast', async () => {
+    const { state, mock } = setup({ state: 'aborted', pipeline_id: 'p1', log_file_name: 'r1' })
+    await flushPromises()
+    expect(state.run.value.runId).toBe('r1')
+    mock.emit('pipeline.node_states_changed', { workspace_path: '/ws', pipeline_id: 'p1', run_id: 'r2', state: 'running', nodes: {} })
+    expect(state.run.value.runId).toBe('r2')
+  })
+
   it('follows node-state broadcasts for its own workspace only', async () => {
     const { state, mock } = setup(null)
     await flushPromises()

@@ -53,7 +53,7 @@ describe('a run calls its sub-pipeline between stages', () => {
     t.dag.slotStarted(0, 'a', 'pane-a')
     t.dag.slotFinished(0, 'a', 'a did it')
     const call = t.dag.nextCall(1)
-    expect(call).toEqual({ kind: 'call', nodeId: 'call', label: 'Call', pipelineId: 'child', task: 'sub: {{task}} after a did it', note: '' })
+    expect(call).toEqual({ kind: 'call', nodeId: 'call', label: 'Call', pipelineId: 'child', task: 'sub: {{task}} after a did it', note: '', waitMs: 0 })
     t.dag.callStarted('call')
     expect(t.dag.nodeStates.value.call).toMatchObject({ status: 'running', attempts: 1 })
     expect(t.dag.nextCall(1)).toBeNull()
@@ -111,7 +111,7 @@ describe('a failed child', () => {
     const t = dagFor(parent())
     t.dag.expectCallResult('call', { status: 'failed', error: 'boom', attempts: 1 })
     await t.dag.begin('p', t.stages, { startIndex: 1 })
-    expect(t.dag.nextCall(1)).toEqual({ kind: 'fail', nodeId: 'call', label: 'Call', reason: 'boom' })
+    expect(t.dag.nextCall(1)).toEqual({ kind: 'fail', nodeId: 'call', label: 'Call', reason: 'boom', of: 'subpipeline' })
   })
 })
 
@@ -126,7 +126,7 @@ describe('what a child run hands back', () => {
     await t.dag.begin('c', t.stages)
     t.dag.slotFinished(0, 'x', 'first')
     t.dag.slotFinished(1, 'y', 'final words')
-    expect(t.dag.childResult()).toEqual({ summary: 'final words', output: null })
+    expect(t.dag.childResult()).toEqual({ summary: 'final words', output: null, external: false })
   })
 
   it('several last steps, labelled', async () => {
@@ -139,7 +139,7 @@ describe('what a child run hands back', () => {
     await t.dag.begin('c', t.stages)
     t.dag.slotFinished(0, 'x', 'from x')
     t.dag.slotFinished(0, 'y', 'from y')
-    expect(t.dag.childResult()).toEqual({ summary: '[x]\nfrom x\n\n[y]\nfrom y', output: null })
+    expect(t.dag.childResult()).toEqual({ summary: '[x]\nfrom x\n\n[y]\nfrom y', output: null, external: false })
   })
 
   it('a child run knows it is one', async () => {
@@ -158,9 +158,9 @@ describe('a pipeline without subpipeline nodes never calls (R8)', () => {
     g.nodes = g.nodes.filter((n) => n.id !== 'call')
     g.edges = [{ id: 'e-trigger-a', from: 'trigger', to: 'a', kind: 'main' }, { id: 'e-a-b', from: 'a', to: 'b', kind: 'main' }]
     const t = dagFor(g)
-    t.dag.adoptCallOutputs({ a: { summary: 'not adopted', at: 'T' } })
+    t.dag.adoptCallOutputs({ a: { summary: 'what a recorded', at: 'T' } })
     await t.dag.begin('p', t.stages, { startIndex: 1 })
     for (let i = 0; i <= 2; i++) expect(t.dag.nextCall(i)).toBeNull()
-    expect(t.dag.expandKickoff('{{prev.summary}}', 1, 'b')).toBe('(no output recorded)')
+    expect(t.dag.expandKickoff('{{prev.summary}}', 1, 'b')).toBe('what a recorded')
   })
 })

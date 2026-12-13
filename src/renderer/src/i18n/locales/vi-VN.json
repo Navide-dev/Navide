@@ -8380,7 +8380,9 @@
       "max-wait-hint": "Một bước được chờ lâu nhất bao lâu trước khi thử lại.",
       "no-cap": "Không giới hạn",
       "unit-minutes": "phút",
-      "save-failed": "Không lưu được cài đặt pipeline"
+      "save-failed": "Không lưu được cài đặt pipeline",
+      "max-parallel": "Số bước lệnh chạy cùng lúc tối đa",
+      "max-parallel-hint": "Số bước lệnh chạy cùng lúc trong toàn ứng dụng: mọi không gian làm việc và cửa sổ dùng chung con số này."
     }
   },
   "label": {
@@ -8782,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "Pipeline con {node} thất bại ({reason}); lượt chạy đã dừng.",
+    "pipeline-step-failed": "Bước {node} thất bại ({reason}); lượt chạy đã dừng.",
     "pipeline-parent-suspended": "Một lượt chạy cha đang tạm dừng ({name}) đang chờ ở đây. Hãy tiếp tục hoặc đặt lại nó trước.",
     "pipeline-node-failed": "Giai đoạn {stage}: bước {slot} báo lỗi ({reason}) và đã hết lượt thử. Lượt chạy đã dừng; hãy tiếp tục để thử lại.",
     "pipeline-start-refused": "Pipeline không khởi động: {reason}",
@@ -11284,6 +11287,7 @@
       "max-loops-range": "Liên kết trả về đi ra từ {label} có thể lặp lại từ 1 đến {max} lần.",
       "edge-must-start-at-work": "Liên kết rẽ nhánh và liên kết lỗi phải bắt đầu từ một bước ({label} không phải là bước).",
       "branch-when": "Liên kết rẽ nhánh đi ra từ {label} cần một giá trị để so khớp.",
+      "command-hidden-char": "Lệnh của {label} chứa {char}, một ký tự ẩn hoặc ký tự điều khiển (ngắt dòng cũng vậy). Hãy xóa nó và viết lệnh trên một dòng. Thay đổi này chưa được lưu.",
       "retry-config": "Thiết lập thử lại của {label} nằm ngoài phạm vi: từ 1 đến {maxTries} lần thử, cách nhau từ 0 đến {maxWaitMs} ms.",
       "subpipeline-links": "Các pipeline con sẽ gọi nhau thành vòng lặp, hoặc gọi một pipeline không còn tồn tại.",
       "no-graph": "Pipeline chưa tải xong. Hãy thử lại sau giây lát.",
@@ -11398,7 +11402,8 @@
       "unpin": "Bỏ cố định đầu ra",
       "link-kind": "Đổi loại liên kết",
       "link-when": "Đổi giá trị nhánh",
-      "loop-budget": "Đổi giới hạn thử lại"
+      "loop-budget": "Đổi giới hạn thử lại",
+      "command": "Sửa lệnh"
     },
     "inspector": {
       "subpipeline-task-help": "Để trống: dùng tác vụ của lượt chạy này. Có thể dùng tóm tắt của bước trước và đầu ra của các bước khác, như trong kickoff.",
@@ -11408,6 +11413,7 @@
       "subpipeline-pipeline": "Pipeline cần chạy",
       "retry-blocked-not-failed": "Chỉ có thể thử lại bước bị lỗi",
       "retry-blocked-no-run": "Không dùng được: pipeline này chưa có lượt chạy",
+      "retry-blocked-routed": "Liên kết lỗi của bước này đã tiếp quản: dùng “Bắt đầu lại” để chạy lại",
       "retry-blocked-running": "Không dùng được khi đang có lượt chạy",
       "retry-node-help": "Chạy lại bước bị lỗi này: lượt chạy tiếp tục từ bước này, hoặc khởi động lại từ bước này nếu các bước sau đã chạy",
       "retry-node": "Thử lại bước này",
@@ -11423,6 +11429,7 @@
       "inputs": "Đến từ",
       "kind-gate": "Điểm phê duyệt",
       "kind-slot": "Bước",
+      "kind-command": "Lệnh",
       "kind-trigger": "Bắt đầu",
       "kind-subpipeline": "Pipeline con",
       "layer": "Cài đặt tầng",
@@ -11450,7 +11457,43 @@
       "trigger-help": "Mọi lần chạy bắt đầu ở đây — từ thanh bên, một lệnh, hoặc một CLI qua MCP. Hãy liên kết nó với các bước đầu tiên.",
       "unpin": "Bỏ cố định đầu ra",
       "variables": "Chèn:",
-      "handoff": "Đầu ra của chúng tới bước này dưới dạng"
+      "handoff": "Đầu ra của chúng tới bước này dưới dạng",
+      "command-line": "Dòng lệnh",
+      "command-line-help": "Chạy đúng như đã nhập, qua shell của bạn. Mã thoát 0 là đạt; mã khác làm bước thất bại. In JSON giữa hai dòng ---OUTPUT-START--- và ---OUTPUT-END--- để chuyển tiếp.",
+      "command-cwd": "Thư mục làm việc",
+      "command-timeout": "Thời gian chờ (giây)",
+      "command-approved": "Đã duyệt",
+      "command-unapproved": "Chưa duyệt",
+      "command-approve-help": "Chính dòng này chạy trên máy này mỗi khi pipeline tới đây, kể cả các lượt chạy do agent, lịch hay webhook khởi động. Đổi dòng lệnh hoặc thư mục thì phải duyệt lại, và đổi một tệp mà dòng lệnh nêu trực tiếp (như script nó chạy) cũng vậy. Các tệp mà những script đó import hoặc source không được tính.",
+      "command-approve": "Duyệt lệnh này",
+      "command-length": "{n} ký tự",
+      "command-locked": "Khóa kèm: {files}",
+      "command-script-changed": "{files} đã thay đổi kể từ khi lệnh này được duyệt; hãy duyệt lại.",
+      "command-unlocked": "Lý do: {why}. Script mà dòng này chạy có thể thay đổi mà không hỏi lại bạn.",
+      "command-unlocked-part": "Lý do: {why}. Phần chưa khóa có thể thay đổi mà không hỏi lại bạn.",
+      "command-unlocked-none": "dòng này không nêu tệp nào của bạn",
+      "command-unlocked-expands": "biến, thay thế lệnh hoặc ký tự đại diện quyết định thứ được chạy",
+      "command-unlocked-inline": "mã hoặc mô-đun được đưa trực tiếp (-c, -e, -m, … {'|'} sh)",
+      "command-unlocked-large": "có tệp từ 4 MB trở lên hoặc không đọc được",
+      "command-unlocked-unsplit": "không thể phân tích dòng này như một lệnh shell",
+      "command-unlocked-folder": "không xác định được cd hoặc tiền tố như env -C dẫn tới thư mục nào",
+      "command-review-title": "Lệnh cần duyệt",
+      "command-review-help": "Chỉ những dòng liệt kê ở đây được duyệt, mỗi dòng cho đúng thư mục và tệp hiển thị. Sau đó chúng chạy mà không hỏi lại.",
+      "command-review-confirm": "Duyệt {n} lệnh này",
+      "command-review-stale": "Đã thay đổi sau khi mở danh sách: chưa duyệt. Hãy đóng danh sách và xem lại.",
+      "command-review-unread": "Không đọc được trạng thái duyệt. Hãy thử lại.",
+      "command-read-first": "Đã hiển thị ở trên: kiểm tra thư mục và tệp được khóa, rồi duyệt.",
+      "command-unlocked-title": "Không khóa script nào",
+      "command-unlocked-part-title": "Chưa khóa hết những gì được chạy",
+      "command-script-changed-title": "Script đã thay đổi",
+      "command-review-stale-title": "Đã thay đổi: sẽ không được duyệt",
+      "command-review-summary": "{n} lệnh chờ duyệt",
+      "command-review-scroll": "Nút duyệt nằm ở cuối cùng, sau lệnh cuối.",
+      "command-review-warned": "{n} có cảnh báo",
+      "command-review-void": "{n} lệnh sẽ không được duyệt",
+      "command-sep": ", ",
+      "command-runs-in": "Thư mục làm việc: ",
+      "command-approve-all": "Xem {n} lệnh chưa duyệt…"
     },
     "lane": {
       "add-parallel": "+ Chạy song song",
@@ -11471,7 +11514,9 @@
       "pinned": "Đầu ra đã cố định",
       "tokens": "{n} token",
       "trigger-sub": "Thủ công, lệnh hoặc MCP",
-      "needs-review": "Đã nhập từ n8n: hãy kiểm tra bước này trước khi chạy pipeline"
+      "needs-review": "Đã nhập từ n8n: hãy kiểm tra bước này trước khi chạy pipeline",
+      "command-unapproved": "Lệnh chưa được duyệt — sẽ không chạy",
+      "command-script-changed": "{files} đã thay đổi sau khi duyệt — hãy duyệt lại lệnh"
     },
     "notice": {
       "external-edit": "Pipeline này đã được thay đổi ở nơi khác. Đang hiện phiên bản mới nhất; lịch sử hoàn tác đã bị xóa.",
@@ -11488,7 +11533,9 @@
       "no-match": "Không có gì khớp với “{q}”.",
       "quick-add": "Thêm một bước",
       "search": "Tìm vai trò và nút",
-      "title": "Nút"
+      "title": "Nút",
+      "command": "Lệnh",
+      "command-desc": "Chạy một dòng lệnh trên máy này, không cần tác tử"
     },
     "state": {
       "empty-body": "Kéo một vai trò từ bên trái, hoặc nhấn +, để thêm bước đầu tiên.",
@@ -11581,6 +11628,7 @@
       "to-pick": "Chọn một bước",
       "add": "Thêm liên kết",
       "branch-help": "Navide thêm một dòng vào lời giao việc của bước này, yêu cầu agent kết thúc câu trả lời bằng ---BRANCH:<code>: <value>--- trên một dòng riêng. Lần chạy đi theo liên kết có giá trị khớp, không phân biệt hoa thường; nếu không có liên kết nào khớp, liên kết có giá trị default sẽ được chọn.",
+      "branch-help-command": "In giá trị dưới tên \"branch\" trong kết quả JSON của bước này, ví dụ \"branch\": \"pass\", giữa hai dòng ---OUTPUT-START--- và ---OUTPUT-END---. Lần chạy đi theo liên kết có giá trị khớp, không phân biệt hoa thường; nếu không có liên kết nào khớp, liên kết có giá trị default sẽ được chọn.",
       "error-help": "Được chọn khi bước này thất bại sau các lần thử lại — agent báo ---NODE-FAILED---, hoặc nhiệm vụ không đến được agent. Lần chạy tiếp tục theo liên kết này thay vì dừng lại.",
       "title": "Liên kết",
       "desc": "{from} → {to}",

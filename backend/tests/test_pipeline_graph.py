@@ -516,6 +516,29 @@ class TestProjectNodeStates:
             d.pop(k)
         assert Project.from_dict(d).node_outputs == {}
 
+    def test_one_pipelines_outputs_are_not_another_ones(self, tmp_path):
+        """Two pipelines each with a node "cmd": the second must not find the
+        first's output under that id (a restart past a failed "cmd" would
+        reuse it), and each finds its own again when it runs the next time."""
+        from agent_team_backend.projects import ProjectStore
+
+        ws, store = str(tmp_path), ProjectStore()
+
+        def run(pipeline_id, outputs=None):
+            started = store.start_pipeline(ws, task_description="t", total_stages=0, stage_blueprint=[], pipeline_id=pipeline_id)
+            found = dict(started.node_outputs)
+            store.record_node_states(ws, nodes={"cmd": {"status": "done" if outputs else "failed"}}, outputs=outputs)
+            store.abort_pipeline(ws)
+            return found
+
+        assert run("A", {"cmd": {"summary": "of A"}}) == {}
+        assert run("B") == {}
+        assert ProjectStore().peek(ws).node_outputs == {}
+        # The same pipeline again (Rerun from Here, a pinned step) keeps them.
+        assert run("A") == {"cmd": {"summary": "of A"}}
+        store.resume_pipeline(ws)
+        assert ProjectStore().peek(ws).node_outputs == {"cmd": {"summary": "of A"}}
+
 
 class TestTokensRunRecord:
     def test_run_record_carries_pipeline_outcome_and_node_states(self, tmp_path):

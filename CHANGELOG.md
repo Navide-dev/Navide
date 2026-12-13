@@ -2,6 +2,17 @@
 
 All notable released changes to Navide will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Pipelines have a **Command** step: it runs one command line on this machine with no agent and no pane — a script, a check, an `ssh` to another host — and its exit code passes or fails the step. Command steps of one layer run at the same time, up to **Most command steps at once** in **Settings → General → Pipelines**, shared by the whole app. JSON printed between `---OUTPUT-START---` and `---OUTPUT-END---` is the step's output, and a `branch` in it picks a branch link.
+- A command step runs only after you approve it in its Inspector, which shows the whole line, its length, the folder it runs in and the files it names that the approval also locks. Changing the line, the folder or one of those files asks again. When the line itself shows that not all it runs is locked (a variable, a wildcard, `-c`, `… | sh`…), the Inspector says so and why. **Review unapproved commands** lists the rest of the pipeline's to read, those with a warning first, and approves exactly what it listed. An agent can add command steps but not approve them, and every run also passes terminal command protection.
+
+### Changed
+
+- A running command step keeps running when the window loses its connection to the backend, and the window takes its result back when it reconnects. Abort, Reset and the step's timeout stop it with everything it started; on macOS and Linux a backend that restarts after a crash stops the commands the old one left running.
+
 ## [0.2.56] — 2026-12-11
 
 ### Added

@@ -143,6 +143,36 @@ async def test_a_child_runs_while_its_parent_waits_then_the_parent_comes_back(wi
     assert wired.store.peek(ws).state == "running"
 
 
+@pytest.mark.parametrize("external", [True, False])
+async def test_a_child_output_from_a_command_stays_external_content_in_the_parent(wired, ws, external) -> None:
+    await _start(ws, "parent", "p", 2)
+    frame_id = (await _suspend(ws))["payload"]["frame_id"]
+    await _start(ws, "child", "c", 1, child_of=frame_id)
+    await _call(ws_handlers.pipeline_complete, {"workspace_path": ws})
+    await _call(ws_handlers.pipeline_child_finished, {
+        "workspace_path": ws, "outcome": "completed", "summary": "s", "output": {"issue": "x"},
+        **({"external": True} if external else {}),
+    })
+    parent = wired.store.peek(ws)
+    assert parent.node_states["call"].get("external", False) is external
+    assert parent.node_outputs["call"].get("external", False) is external
+
+
+async def test_a_child_does_not_see_its_parents_outputs_and_the_parent_gets_them_back(wired, ws) -> None:
+    await _start(ws, "parent", "p", 2)
+    wired.store.record_node_states(ws, nodes={}, outputs={"cmd": {"summary": "of the parent"}})
+    frame_id = (await _suspend(ws))["payload"]["frame_id"]
+    # A report still on its way when the run was suspended.
+    wired.store.record_node_states(ws, nodes={}, outputs={"late": {"summary": "late"}})
+    await _start(ws, "child", "c", 1, child_of=frame_id)
+    assert wired.store.peek(ws).node_outputs == {}
+    wired.store.record_node_states(ws, nodes={}, outputs={"cmd": {"summary": "of the child"}})
+    await _call(ws_handlers.pipeline_complete, {"workspace_path": ws})
+    await _call(ws_handlers.pipeline_child_finished, {"workspace_path": ws, "outcome": "completed", "summary": "s"})
+    outputs = wired.store.peek(ws).node_outputs
+    assert {k: v["summary"] for k, v in outputs.items()} == {"cmd": "of the parent", "late": "late", "call": "s"}
+
+
 async def test_a_failed_child_fails_the_node(wired, ws) -> None:
     await _start(ws, "parent", "p", 2)
     frame_id = (await _suspend(ws))["payload"]["frame_id"]
@@ -303,3 +333,27 @@ async def test_no_depth_limit_nests_past_the_old_three(wired, ws, monkeypatch) -
         await _start(ws, child, child, 2, child_of=frame)
         parent = child
     assert mcp._pipeline_status_of(ws)["depth"] == 6 and parent == "f"
+
+
+async def test_a_child_keeps_the_outputs_of_its_last_run(wired, ws) -> None:
+    for said in ("old", "new"):
+        await _start(ws, "parent", "p", 2)
+        wired.store.record_node_states(ws, nodes={}, outputs={"qc": {"summary": "the parent's"}})
+        frame_id = (await _suspend(ws))["payload"]["frame_id"]
+        await _start(ws, "child", "c", 1, child_of=frame_id)
+        wired.store.record_node_states(ws, nodes={}, outputs={"qc": {"summary": said}})
+        await _call(ws_handlers.pipeline_child_finished, {"workspace_path": ws, "outcome": "completed"})
+        assert wired.store.peek(ws).node_outputs["qc"] == {"summary": "the parent's"}
+        await _call(ws_handlers.pipeline_reset, {"workspace_path": ws})
+    await _start(ws, "child", "c", 1)
+    assert wired.store.peek(ws).node_outputs == {"qc": {"summary": "new"}}
+
+
+async def test_a_child_that_never_started_leaves_no_outputs_of_its_own(wired, ws) -> None:
+    await _start(ws, "parent", "p", 2)
+    wired.store.record_node_states(ws, nodes={}, outputs={"qc": {"summary": "the parent's"}})
+    await _suspend(ws)
+    await _call(ws_handlers.pipeline_child_finished, {"workspace_path": ws, "outcome": "failed"})
+    await _call(ws_handlers.pipeline_reset, {"workspace_path": ws})
+    await _start(ws, "child", "c", 1)
+    assert wired.store.peek(ws).node_outputs == {}

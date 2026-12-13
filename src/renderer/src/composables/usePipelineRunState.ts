@@ -17,6 +17,7 @@ export interface HostRun {
 interface NodeStatesPayload {
   workspace_path?: string
   pipeline_id?: string
+  run_id?: string
   state?: string
   nodes?: Record<string, NodeRunState>
   /** The engine reports the paused gate as {gateId, label, prompt, nextIndex},
@@ -54,6 +55,7 @@ export function usePipelineRunState(
       if (!p) { snapshot.value = { ...EMPTY_RUN }; return }
       snapshot.value = {
         pipelineId: String(p.pipeline_id ?? ''),
+        runId: String(p.log_file_name ?? ''),
         state: String(p.state ?? 'idle'),
         nodes: (p.node_states as Record<string, NodeRunState> | undefined) ?? {},
         gate: gateIdOf(p.node_gate),
@@ -68,6 +70,7 @@ export function usePipelineRunState(
     if (!p || (p.workspace_path ?? '') !== workspacePath()) return
     snapshot.value = {
       pipelineId: p.pipeline_id ?? snapshot.value.pipelineId,
+      runId: p.run_id ?? snapshot.value.runId,
       state: p.state ?? snapshot.value.state,
       nodes: p.nodes ?? {},
       gate: gateIdOf(p.gate),

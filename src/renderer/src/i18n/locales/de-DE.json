@@ -8380,7 +8380,9 @@
       "max-wait-hint": "Wie lange ein Schritt höchstens wartet, bevor er es erneut versucht.",
       "no-cap": "Ohne Limit",
       "unit-minutes": "Minuten",
-      "save-failed": "Die Pipeline-Einstellung konnte nicht gespeichert werden"
+      "save-failed": "Die Pipeline-Einstellung konnte nicht gespeichert werden",
+      "max-parallel": "Höchstens gleichzeitige Befehlsschritte",
+      "max-parallel-hint": "Wie viele Befehlsschritte in der ganzen App gleichzeitig laufen: alle Arbeitsbereiche und Fenster teilen sich diese eine Zahl."
     }
   },
   "label": {
@@ -8782,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "Unter-Pipeline {node} ist fehlgeschlagen ({reason}); der Lauf wurde angehalten.",
+    "pipeline-step-failed": "Schritt {node} ist fehlgeschlagen ({reason}); der Lauf wurde angehalten.",
     "pipeline-parent-suspended": "Ein angehaltener übergeordneter Lauf ({name}) wartet hier. Setze ihn zuerst fort oder setze ihn zurück.",
     "pipeline-node-failed": "Stufe {stage}: Schritt {slot} hat einen Fehler gemeldet ({reason}) und hat keine Versuche mehr. Der Lauf wurde angehalten; setze ihn fort, um es erneut zu versuchen.",
     "pipeline-start-refused": "Die Pipeline wurde nicht gestartet: {reason}",
@@ -11284,6 +11287,7 @@
       "max-loops-range": "Die Rückweisungsverbindung von {label} kann sich 1- bis {max}-mal wiederholen.",
       "edge-must-start-at-work": "Verzweigungs- und Fehlerverbindungen müssen an einem Schritt beginnen ({label} ist keiner).",
       "branch-when": "Die Verzweigungsverbindung von {label} braucht einen Vergleichswert.",
+      "command-hidden-char": "Der Befehl von {label} enthält {char}, ein unsichtbares Zeichen oder Steuerzeichen (auch ein Zeilenumbruch zählt). Entferne es und schreibe den Befehl in eine Zeile. Diese Änderung wurde nicht gespeichert.",
       "retry-config": "Die Wiederholungseinstellungen von {label} liegen außerhalb des Bereichs: 1 bis {maxTries} Versuche, 0 bis {maxWaitMs} ms dazwischen.",
       "subpipeline-links": "Unter-Pipelines würden sich gegenseitig in einer Schleife aufrufen oder eine Pipeline aufrufen, die es nicht mehr gibt.",
       "no-graph": "Die Pipeline ist noch nicht geladen. Versuchen Sie es gleich noch einmal.",
@@ -11398,7 +11402,8 @@
       "unpin": "Einfrieren aufheben",
       "link-kind": "Verbindungstyp ändern",
       "link-when": "Verzweigungswert ändern",
-      "loop-budget": "Wiederholungslimit ändern"
+      "loop-budget": "Wiederholungslimit ändern",
+      "command": "Befehl bearbeiten"
     },
     "inspector": {
       "subpipeline-task-help": "Leer: die Aufgabe dieses Laufs. Die Zusammenfassung des vorigen Schritts und Ausgaben anderer Schritte lassen sich wie in einem Kickoff verwenden.",
@@ -11408,6 +11413,7 @@
       "subpipeline-pipeline": "Auszuführende Pipeline",
       "retry-blocked-not-failed": "Nur ein fehlgeschlagener Schritt kann wiederholt werden",
       "retry-blocked-no-run": "Nicht verfügbar: kein Lauf dieser Pipeline",
+      "retry-blocked-routed": "Die Fehlerverbindung dieses Schritts hat bereits übernommen: Mit „Von vorn beginnen“ läuft er erneut",
       "retry-blocked-running": "Nicht verfügbar, solange ein Lauf aktiv ist",
       "retry-node-help": "Diesen fehlgeschlagenen Schritt erneut ausführen: der Lauf wird hier fortgesetzt oder ab hier neu gestartet, wenn spätere Schritte schon liefen",
       "retry-node": "Diesen Schritt wiederholen",
@@ -11423,6 +11429,7 @@
       "inputs": "Kommt von",
       "kind-gate": "Genehmigungsschranke",
       "kind-slot": "Schritt",
+      "kind-command": "Befehl",
       "kind-trigger": "Start",
       "kind-subpipeline": "Unter-Pipeline",
       "layer": "Ebeneneinstellungen",
@@ -11450,7 +11457,43 @@
       "trigger-help": "Jeder Lauf beginnt hier – über die Seitenleiste, einen Befehl oder eine CLI über MCP. Verbinden Sie ihn mit den ersten Schritten.",
       "unpin": "Einfrieren aufheben",
       "variables": "Einfügen:",
-      "handoff": "Ihre Ausgabe erreicht diesen Schritt als"
+      "handoff": "Ihre Ausgabe erreicht diesen Schritt als",
+      "command-line": "Befehlszeile",
+      "command-line-help": "Läuft wie eingegeben in deiner Shell. Exit 0 besteht, alles andere lässt den Schritt scheitern. JSON zwischen den Zeilen ---OUTPUT-START--- und ---OUTPUT-END--- wird weitergegeben.",
+      "command-cwd": "Arbeitsverzeichnis",
+      "command-timeout": "Zeitlimit (Sekunden)",
+      "command-approved": "Freigegeben",
+      "command-unapproved": "Nicht freigegeben",
+      "command-approve-help": "Genau diese Zeile läuft auf diesem Rechner, sobald die Pipeline sie erreicht, auch in Läufen, die ein Agent, ein Zeitplan oder ein Webhook startet. Eine geänderte Zeile oder ein geändertes Verzeichnis braucht eine neue Freigabe, ebenso eine geänderte Datei, die die Zeile direkt nennt (etwa das Skript, das sie ausführt). Dateien, die diese Skripte importieren oder einbinden, sind nicht erfasst.",
+      "command-approve": "Diesen Befehl freigeben",
+      "command-length": "{n} Zeichen",
+      "command-locked": "Ebenfalls gesperrt: {files}",
+      "command-script-changed": "{files} wurde seit der Freigabe geändert; gib den Befehl erneut frei.",
+      "command-unlocked": "Grund: {why}. Ein Skript, das diese Zeile ausführt, kann sich ohne neue Rückfrage ändern.",
+      "command-unlocked-part": "Grund: {why}. Was nicht gesperrt ist, kann sich ohne neue Rückfrage ändern.",
+      "command-unlocked-none": "sie nennt keine deiner Dateien",
+      "command-unlocked-expands": "eine Variable, Befehlsersetzung oder ein Platzhalter bestimmt, was läuft",
+      "command-unlocked-inline": "Code oder ein Modul wird direkt angegeben (-c, -e, -m, … {'|'} sh)",
+      "command-unlocked-large": "eine Datei ist 4 MB oder größer oder nicht lesbar",
+      "command-unlocked-unsplit": "die Zeile lässt sich nicht als Shell-Befehl lesen",
+      "command-unlocked-folder": "der Ordner, in den ein cd oder ein Präfix wie env -C führt, ist nicht bestimmbar",
+      "command-review-title": "Freizugebende Befehle",
+      "command-review-help": "Nur die hier aufgeführten Zeilen werden freigegeben, jeweils für den gezeigten Ordner und die gezeigten Dateien. Danach laufen sie ohne Rückfrage.",
+      "command-review-confirm": "Diese {n} freigeben",
+      "command-review-stale": "Seit dem Öffnen dieser Liste geändert: nicht freigegeben. Liste schließen und erneut prüfen.",
+      "command-review-unread": "Die Freigaben konnten nicht gelesen werden. Versuche es erneut.",
+      "command-read-first": "Wird jetzt oben angezeigt: Ordner und Sperren prüfen, dann freigeben.",
+      "command-unlocked-title": "Kein Skript gesperrt",
+      "command-unlocked-part-title": "Nicht alles Ausgeführte ist gesperrt",
+      "command-script-changed-title": "Skript geändert",
+      "command-review-stale-title": "Geändert: wird nicht freigegeben",
+      "command-review-summary": "{n} freizugeben",
+      "command-review-scroll": "Die Schaltfläche zum Freigeben steht ganz unten, nach dem letzten Befehl.",
+      "command-review-warned": "{n} mit Warnung",
+      "command-review-void": "nicht freigegeben werden: {n}",
+      "command-sep": ", ",
+      "command-runs-in": "Arbeitsverzeichnis: ",
+      "command-approve-all": "{n} nicht freigegebene Befehle prüfen…"
     },
     "lane": {
       "add-parallel": "+ Parallel ausführen",
@@ -11471,7 +11514,9 @@
       "pinned": "Ausgabe eingefroren",
       "tokens": "{n} Tok.",
       "trigger-sub": "Manuell, per Befehl oder MCP",
-      "needs-review": "Aus n8n importiert: Prüfen Sie diesen Schritt, bevor Sie die Pipeline ausführen"
+      "needs-review": "Aus n8n importiert: Prüfen Sie diesen Schritt, bevor Sie die Pipeline ausführen",
+      "command-unapproved": "Befehl noch nicht freigegeben – er wird nicht ausgeführt",
+      "command-script-changed": "{files} seit der Freigabe geändert – Befehl erneut freigeben"
     },
     "notice": {
       "external-edit": "Diese Pipeline wurde an anderer Stelle geändert. Die neueste Version wird angezeigt; der Rückgängig-Verlauf wurde gelöscht.",
@@ -11488,7 +11533,9 @@
       "no-match": "Nichts passt zu „{q}“.",
       "quick-add": "Schritt hinzufügen",
       "search": "Rollen und Knoten durchsuchen",
-      "title": "Knoten"
+      "title": "Knoten",
+      "command": "Befehl",
+      "command-desc": "Eine Befehlszeile auf diesem Rechner ausführen, ohne Agent"
     },
     "state": {
       "empty-body": "Ziehen Sie eine Rolle von links herein oder drücken Sie +, um den ersten Schritt hinzuzufügen.",
@@ -11581,6 +11628,7 @@
       "to-pick": "Schritt wählen",
       "add": "Verbindung hinzufügen",
       "branch-help": "Navide ergänzt die Startanweisung dieses Schritts um eine Zeile, die den Agent bittet, seine Antwort mit ---BRANCH:<code>: <value>--- in einer eigenen Zeile zu beenden. Der Lauf folgt der Verbindung, deren Wert passt (Groß-/Kleinschreibung egal); eine Verbindung mit dem Wert default wird genommen, wenn keine passt.",
+      "branch-help-command": "Gib den Wert als \"branch\" in der JSON-Ausgabe dieses Schritts aus, etwa \"branch\": \"pass\", zwischen den Zeilen ---OUTPUT-START--- und ---OUTPUT-END---. Der Lauf folgt der Verbindung, deren Wert passt (Groß-/Kleinschreibung egal); eine Verbindung mit dem Wert default wird genommen, wenn keine passt.",
       "error-help": "Wird genommen, wenn dieser Schritt nach seinen Wiederholungen fehlschlägt – der Agent meldet ---NODE-FAILED---, oder die Aufgabe hat ihn nie erreicht. Der Lauf geht dann über diese Verbindung weiter, statt anzuhalten.",
       "title": "Verbindung",
       "desc": "{from} → {to}",

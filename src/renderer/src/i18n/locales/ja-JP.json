@@ -8380,7 +8380,9 @@
       "max-wait-hint": "失敗したステップが再試行まで待てる最長時間。",
       "no-cap": "上限なし",
       "unit-minutes": "分",
-      "save-failed": "パイプライン設定を保存できませんでした"
+      "save-failed": "パイプライン設定を保存できませんでした",
+      "max-parallel": "同時に実行するコマンドステップの上限",
+      "max-parallel-hint": "アプリ全体で同時に実行するコマンドステップの上限です。すべてのワークスペースとウィンドウでこの数を共有します。"
     }
   },
   "label": {
@@ -8782,6 +8784,7 @@
   },
   "error": {
     "pipeline-call-failed": "サブ Pipeline {node} が失敗しました（{reason}）。実行は停止しました。",
+    "pipeline-step-failed": "ステップ {node} が失敗しました（{reason}）。実行は停止しました。",
     "pipeline-parent-suspended": "一時停止中の親 run（{name}）がここで待機しています。先に resume または reset してください。",
     "pipeline-node-failed": "ステージ {stage}: ステップ {slot} が失敗を報告しました（{reason}）。試行回数を使い切ったため、実行は停止しました。resume で再試行できます。",
     "pipeline-start-refused": "パイプラインは開始されませんでした：{reason}",
@@ -11284,6 +11287,7 @@
       "max-loops-range": "「{label}」からの差し戻し接続の繰り返しは 1〜{max} 回です。",
       "edge-must-start-at-work": "分岐とエラーの接続はステップから引く必要があります（「{label}」はステップではありません）。",
       "branch-when": "「{label}」からの分岐接続には照合する値が必要です。",
+      "command-hidden-char": "「{label}」のコマンドに {char} が含まれています。見えない文字か制御文字です（改行も含みます）。削除して、コマンドを 1 行で書いてください。今回の変更は保存されていません。",
       "retry-config": "「{label}」の再試行設定が範囲外です：試行 1〜{maxTries} 回、間隔 0〜{maxWaitMs} ミリ秒。",
       "subpipeline-links": "サブ Pipeline 同士が循環して呼び出すか、存在しないパイプラインを呼び出しています。",
       "no-graph": "パイプラインをまだ読み込んでいません。少ししてからもう一度お試しください。",
@@ -11398,7 +11402,8 @@
       "unpin": "固定を解除",
       "link-kind": "接続の種類を変更",
       "link-when": "分岐の値を変更",
-      "loop-budget": "再試行上限を変更"
+      "loop-budget": "再試行上限を変更",
+      "command": "コマンドを編集"
     },
     "inspector": {
       "subpipeline-task-help": "空欄ならこの実行のタスクを使います。前のステップの要約や他のステップの出力を、Kickoff と同じように使えます。",
@@ -11408,6 +11413,7 @@
       "subpipeline-pipeline": "実行する Pipeline",
       "retry-blocked-not-failed": "リトライできるのは失敗したステップだけです",
       "retry-blocked-no-run": "使用できません: この Pipeline の実行がありません",
+      "retry-blocked-routed": "このステップの失敗はエラーの接続が引き継ぎました。もう一度実行するには「最初からやり直す」を使います",
       "retry-blocked-running": "実行中は使用できません",
       "retry-node-help": "失敗したステップをもう一度実行します: ここから resume し、後続のステップが実行済みならここから再スタートします",
       "retry-node": "このステップをリトライ",
@@ -11423,6 +11429,7 @@
       "inputs": "入力元",
       "kind-gate": "承認ゲート",
       "kind-slot": "ステップ",
+      "kind-command": "コマンド",
       "kind-trigger": "開始",
       "kind-subpipeline": "サブ Pipeline",
       "layer": "レイヤー設定",
@@ -11450,7 +11457,43 @@
       "trigger-help": "すべての実行はここから始まります（サイドバー、コマンド、MCP 経由の CLI）。最初のステップに接続してください。",
       "unpin": "固定を解除",
       "variables": "挿入：",
-      "handoff": "その出力はこの変数でこのステップに渡ります："
+      "handoff": "その出力はこの変数でこのステップに渡ります：",
+      "command-line": "コマンド",
+      "command-line-help": "入力どおりシェルで実行します。終了コード 0 で成功、それ以外は失敗です。---OUTPUT-START--- と ---OUTPUT-END--- の行の間に JSON を出力すると後続に渡せます。",
+      "command-cwd": "作業ディレクトリ",
+      "command-timeout": "タイムアウト（秒）",
+      "command-approved": "承認済み",
+      "command-unapproved": "未承認",
+      "command-approve-help": "パイプラインがここに来るたびに、この行がこのマシンで実行されます。エージェント、スケジュール、Webhook が開始した実行も含みます。行やディレクトリを変えると再承認が必要です。行が直接指定したファイル（実行するスクリプトなど）の内容を変えた場合も同じです。そのスクリプトが import や source するファイルは対象外です。",
+      "command-approve": "このコマンドを承認",
+      "command-length": "{n} 文字",
+      "command-locked": "あわせてロック：{files}",
+      "command-script-changed": "{files} は承認後に変更されました。このコマンドを再承認してください。",
+      "command-unlocked": "理由：{why}。この行が実行するスクリプトが変わっても、再確認は求められません。",
+      "command-unlocked-part": "理由：{why}。ロックされていない部分が変わっても、再確認は求められません。",
+      "command-unlocked-none": "ユーザーのファイルを指定していません",
+      "command-unlocked-expands": "変数、コマンド置換、ワイルドカードで実行内容が決まります",
+      "command-unlocked-inline": "実行するコードやモジュールが直接指定されています（-c、-e、-m、… {'|'} sh）",
+      "command-unlocked-large": "4 MB 以上または読み取れないファイルがあります",
+      "command-unlocked-unsplit": "この行をシェルコマンドとして解釈できません",
+      "command-unlocked-folder": "cd や env -C のような前置きの移動先フォルダーを特定できません",
+      "command-review-title": "承認するコマンド",
+      "command-review-help": "ここに表示された行だけを、表示されたフォルダーとファイルに限って承認します。承認後は確認なしで実行されます。",
+      "command-review-confirm": "この {n} 件を承認",
+      "command-review-stale": "一覧を開いた後に変更されたため、承認していません。一覧を閉じて確認し直してください。",
+      "command-review-unread": "承認状態を読み取れませんでした。もう一度お試しください。",
+      "command-read-first": "上に表示しました。フォルダーとロック対象を確認してから承認してください。",
+      "command-unlocked-title": "ロックされたスクリプトなし",
+      "command-unlocked-part-title": "実行内容の一部がロックされていません",
+      "command-script-changed-title": "スクリプトが変更されています",
+      "command-review-stale-title": "変更あり：承認されません",
+      "command-review-summary": "承認待ち {n} 件",
+      "command-review-scroll": "承認ボタンは一覧のいちばん下にあります。",
+      "command-review-warned": "警告あり {n} 件",
+      "command-review-void": "承認されないもの {n} 件",
+      "command-sep": "、",
+      "command-runs-in": "作業ディレクトリ：",
+      "command-approve-all": "未承認コマンド {n} 件を確認…"
     },
     "lane": {
       "add-parallel": "＋ 並行ステップ",
@@ -11471,7 +11514,9 @@
       "pinned": "出力固定済み",
       "tokens": "{n} tok",
       "trigger-sub": "手動・コマンド・MCP",
-      "needs-review": "n8n からインポート：パイプラインを実行する前にこのステップを確認してください"
+      "needs-review": "n8n からインポート：パイプラインを実行する前にこのステップを確認してください",
+      "command-unapproved": "コマンドは未承認のため実行されません",
+      "command-script-changed": "{files} は承認後に変更されました。再承認が必要です"
     },
     "notice": {
       "external-edit": "このパイプラインは別の場所で変更されました。最新版を表示し、元に戻す履歴を消去しました。",
@@ -11488,7 +11533,9 @@
       "no-match": "「{q}」に一致する項目はありません。",
       "quick-add": "ステップを追加",
       "search": "ロールとノードを検索",
-      "title": "ノード"
+      "title": "ノード",
+      "command": "コマンド",
+      "command-desc": "エージェントなしで、このマシンでコマンドを 1 行実行"
     },
     "state": {
       "empty-body": "左からロールをドラッグするか ＋ を押して、最初のステップを追加します。",
@@ -11581,6 +11628,7 @@
       "to-pick": "ステップを選択",
       "add": "接続を追加",
       "branch-help": "Navide はこのステップの開始プロンプトに一行を加え、Agent に返答の最後で ---BRANCH:<code>: <value>--- を単独の行に出力するよう求めます。実行は値が一致する接続へ進みます（大文字小文字は区別しません）。一致するものがなければ、値が default の接続へ進みます。",
+      "branch-help-command": "このステップの JSON 出力に \"branch\" として値を出力します（例: \"branch\": \"pass\"）。---OUTPUT-START--- と ---OUTPUT-END--- の行の間に書きます。実行は値が一致する接続へ進みます（大文字小文字は区別しません）。一致するものがなければ、値が default の接続へ進みます。",
       "error-help": "リトライしてもこのステップが失敗したとき（Agent が ---NODE-FAILED--- を報告した、またはタスクが届かなかったとき）に進みます。実行は止まらず、この接続の先へ続きます。",
       "title": "接続",
       "desc": "{from} → {to}",

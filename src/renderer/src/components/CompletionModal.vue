@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 
-const props = defineProps<{ totalStages: number }>()
+const props = defineProps<{ totalStages: number; steps?: { done: number; total: number } }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -120,7 +120,7 @@ onUnmounted(() => {
       <div class="comp-card nv-modal-shell nv-modal-shell--compact">
         <div class="comp-emoji">🎉</div>
         <h1 class="comp-title">{{ $t('label.pipeline-completed-modal') }}</h1>
-        <p class="comp-sub">{{ $t('label.all-stages-finished', { count: totalStages }) }}</p>
+        <p class="comp-sub">{{ totalStages || !steps ? $t('label.all-stages-finished', { count: totalStages }) : $t('pipelineEditor.exec.progress', steps) }}</p>
         <p class="comp-sub2">{{ $t('hint.completion-modal-body') }}</p>
         <button class="comp-btn nv-btn" @click="emit('close')">{{ $t('action.completion-close') }}</button>
       </div>

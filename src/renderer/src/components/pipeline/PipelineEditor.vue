@@ -13,6 +13,7 @@ import { CLI_AGENT_SPECS } from '@navide/plugin-shell'
 import type { useBackend } from '../../composables/useBackend'
 import type { Role } from '../../composables/useRoles'
 import { usePipelineGraphEditor, type EditorError, type EditResult } from '../../composables/usePipelineGraphEditor'
+import { refreshCommandApprovals } from '../../composables/useCommandApprovals'
 import {
   edgeId,
   layerGraph,
@@ -38,6 +39,7 @@ import {
   uniqueLabel,
   type LaneBadge,
 } from '../../lib/pipelineGraphEdits'
+import { isSettled } from '../../lib/pipelineDagRun'
 import { applyGraphOps, applyPipelineLimits, DEFAULT_MAX_LOOPS, LIMITS, type PipelineLimits } from '../../lib/pipelineGraph'
 import { backendErrorText, detailsAction, graphProblemText, runErrorText } from '../../lib/pipelineErrors'
 import PipelineSwimlane, { type LaneTarget } from './PipelineSwimlane.vue'
@@ -201,6 +203,13 @@ function nodeFor(item: PaletteItem): GraphNode {
       position: { x: 0, y: 0 }, subpipeline: { pipelineId: callable.value[0] ?? '', task: '{{task}}', wait: true },
     }
   }
+  if (item.kind === 'command') {
+    // Placed empty; the Inspector takes the line, and it runs only once approved.
+    return {
+      id: freshNodeId(g, 'cmd'), kind: 'command', label: uniqueLabel(g, t('pipelineEditor.palette.command')),
+      position: { x: 0, y: 0 }, command: { command: 'echo done' },
+    }
+  }
   if (item.kind === 'gate') {
     return { id: freshNodeId(g, 'gate'), kind: 'gate', label: uniqueLabel(g, t('pipelineEditor.palette.gate')), position: { x: 0, y: 0 }, gate: {} }
   }
@@ -317,7 +326,7 @@ const selectedRejectEdge = computed(() => {
 const selectedLinkEdge = computed(() => {
   const e = graph.value?.edges.find((x) => x.id === selectedEdgeId.value)
   const from = byId.value.get(e?.from ?? '')?.kind
-  return e && e.kind !== 'reject' && (from === 'slot' || from === 'subpipeline') ? e : null
+  return e && e.kind !== 'reject' && (from === 'slot' || from === 'subpipeline' || from === 'command') ? e : null
 })
 const whenText = (e: GraphEdge): string =>
   typeof e.when === 'string' ? e.when : e.when ? `${e.when.path} = ${JSON.stringify(e.when.equals)}` : ''
@@ -424,15 +433,21 @@ const decideGate = (nodeId: string, decision: 'approve' | 'reject', comment: str
 const restartFrom = (nodeId: string): Promise<void> => command('ui.pipeline.restart_from', { nodeId })
 /** Retry a failed step of a stopped run: a resume when it sits in the first
  *  unfinished layer (the stage the run resumes at, panes and context kept),
- *  otherwise a restart from it (earlier outputs reused). */
+ *  otherwise a restart from it (earlier outputs reused). It names the run
+ *  shown here, so the host refuses it when that is not the stored one. */
 function retryNode(nodeId: string): Promise<void> {
   const g = graph.value
   if (!g) return Promise.resolve()
   const { layers } = layerGraph(g)
   const at = layers.findIndex((l) => l.includes(nodeId))
-  const finished = (id: string): boolean => byId.value.get(id)?.kind !== 'slot' || ['done', 'skipped'].includes(props.run.nodes[id]?.status ?? '')
+  // A gate or the trigger never holds a layer open; a step does until it is settled.
+  const finished = (id: string): boolean =>
+    ['gate', 'trigger'].includes(byId.value.get(id)?.kind ?? '') || isSettled(props.run.nodes[id])
   const firstOpen = layers.findIndex((l) => !l.every(finished))
-  return at >= 0 && at === firstOpen ? control('resume') : restartFrom(nodeId)
+  const shown = { pipelineId: props.run.pipelineId, runId: props.run.runId }
+  return at >= 0 && at === firstOpen
+    ? command('ui.pipeline.resume', shown)
+    : command('ui.pipeline.restart_from', { nodeId, ...shown })
 }
 async function openPane(paneId: string): Promise<void> {
   await command('ui.pane.focus', { paneId })
@@ -526,6 +541,13 @@ function closeTopLayer(): boolean {
   if (inspectorOpen.value) { selectedId.value = null; selectedLayer.value = null; return true }
   return false
 }
+// Command nodes show whether their line is approved (it runs only then), in
+// this workspace. Read again when one is selected: the folder it shows is what
+// approving covers, and a link on the way may lead elsewhere by now.
+watch([graph, () => props.workspacePath, selectedId], ([g, path]) => {
+  if (g) void refreshCommandApprovals(props.backend.send, g.nodes, path)
+}, { immediate: true })
+
 /** Select the step a stage slot became — the Roles tab's "go to usage". */
 let pendingFocus: [string, string] | null = null
 watch(graph, (g) => {
@@ -735,7 +757,7 @@ const saveText = computed(() => {
             v-if="selectedLinkEdge.kind === 'branch'" :key="selectedLinkEdge.id" class="pe-link-input" type="text"
             :value="whenText(selectedLinkEdge)" :readonly="typeof selectedLinkEdge.when === 'object'" :disabled="locked"
             :placeholder="t('pipelineEditor.link.when-placeholder')" :aria-label="t('pipelineEditor.link.when')"
-            :title="t('pipelineEditor.link.branch-help')"
+            :title="t(byId.get(selectedLinkEdge.from)?.kind === 'command' ? 'pipelineEditor.link.branch-help-command' : 'pipelineEditor.link.branch-help')"
             @change="setLinkWhen(selectedLinkEdge, ($event.target as HTMLInputElement).value)"
           />
           <button type="button" class="pe-text-btn" :disabled="locked" @click="removeEdge(selectedLinkEdge.id)">{{ t('pipelineEditor.link.remove') }}</button>

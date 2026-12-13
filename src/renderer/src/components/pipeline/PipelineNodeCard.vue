@@ -9,6 +9,7 @@ import type { LaneBadge } from '../../lib/pipelineGraphEdits'
 import { elapsedOf, formatElapsed, formatTokens, nodeTitle, runStatusKey } from './pipelineEditorModel'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { builtinTextForUi } from '../../lib/builtinPipelineText'
+import { commandApproved, commandChanged } from '../../composables/useCommandApprovals'
 
 const props = defineProps<{
   node: GraphNode
@@ -35,7 +36,17 @@ const subtitle = computed(() => {
   if (n.kind === 'subpipeline') return t('pipelineEditor.node.subpipeline-sub', { pipeline: n.subpipeline?.pipelineId ?? '' })
   // Identifiers only: the plugin id and its contributed node id.
   if (n.kind === 'plugin') return `${n.plugin?.pluginId ?? ''} · ${n.plugin?.node ?? ''}`
+  if (n.kind === 'command') return n.command?.command ?? ''
   return props.roleLabel || t('label.unassigned')
+})
+/** A command node whose line the user has not approved: it would fail its run. */
+const unapproved = computed(() => commandApproved(props.node) === false)
+/** Why it is marked: a script its line names changed since it was approved, or it never was. */
+const unapprovedText = computed(() => {
+  const changed = commandChanged(props.node)
+  return changed.length
+    ? t('pipelineEditor.node.command-script-changed', { files: changed.map((p) => p.split(/[/\\]/).pop()).join(', ') })
+    : t('pipelineEditor.node.command-unapproved')
 })
 /** The glyph is the role's initial — the same tile the palette shows, so a
  *  dragged role is recognisable once it lands. The CLI gets its own tag. */
@@ -47,7 +58,7 @@ const statusText = computed(() => {
   return t(`pipelineEditor.status.${s}`)
 })
 const aria = computed(() =>
-  [title.value, subtitle.value, props.agentLabel, statusText.value, props.run?.error, elapsed.value].filter(Boolean).join(', ')
+  [title.value, subtitle.value, unapproved.value ? unapprovedText.value : '', props.agentLabel, statusText.value, props.run?.error, elapsed.value].filter(Boolean).join(', ')
 )
 
 function badgeText(b: LaneBadge): string {
@@ -81,6 +92,10 @@ function badgeText(b: LaneBadge): string {
         <svg v-if="node.pinned" class="pnc-mark pnc-mark--pin" viewBox="0 0 16 16" :aria-label="t('pipelineEditor.node.pinned')">
           <title>{{ t('pipelineEditor.node.pinned') }}</title>
           <path d="M6 1.5h4l-.6 4.2L12 8.5H8.7V14L8 15l-.7-1V8.5H4l2.6-2.8z" />
+        </svg>
+        <svg v-if="unapproved" class="pnc-mark pnc-mark--review" viewBox="0 0 16 16" :aria-label="unapprovedText" data-mark="command-unapproved">
+          <title>{{ unapprovedText }}</title>
+          <path d="M8 1.5 15 14.5H1zM7.25 6v4.5h1.5V6zm0 5.75v1.5h1.5v-1.5z" fill-rule="evenodd" />
         </svg>
         <svg v-if="node.needsReview" class="pnc-mark pnc-mark--review" viewBox="0 0 16 16" :aria-label="t('pipelineEditor.node.needs-review')">
           <title>{{ t('pipelineEditor.node.needs-review') }}</title>

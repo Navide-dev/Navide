@@ -182,7 +182,7 @@ describe('closing a workspace ends the run its panes belonged to', () => {
       expect(at, branch.send).toBeDefined()
     }
     expect(appSource).toContain("let pipelineRunWorkspace = ''")
-    expect(appSource).toContain("pipelineRunWorkspace = resumeWorkspacePath\n  pipeline.stageIndex = info.nextStageIndex\n  pipeline.state = 'running'")
+    expect(appSource).toContain("pipelineRunWorkspace = resumeWorkspacePath\n  // Paused at a gate: the run sits at the end of the stage before it.\n  pipeline.stageIndex = gateNext !== null ? gateNext - 1 : dagStart\n  pipeline.state = 'running'")
     expect(appSource).toContain("pipelineRunWorkspace = payload.workspacePath\n  pipeline.stageIndex = 0\n  pipeline.state = 'running'")
     expect(appSource).toContain("pipeline.state = 'idle'\n  pipelineRunWorkspace = ''")
   })

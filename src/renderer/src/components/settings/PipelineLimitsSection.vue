@@ -27,6 +27,7 @@ const ROWS: Array<{ key: Key; label: string; scale: number; unit?: string }> = [
   { key: 'max_loops', label: 'max-loops', scale: 1 },
   { key: 'max_tries', label: 'max-tries', scale: 1 },
   { key: 'max_subpipeline_depth', label: 'max-depth', scale: 1 },
+  { key: 'max_parallel_commands', label: 'max-parallel', scale: 1 },
   { key: 'max_retry_wait_ms', label: 'max-wait', scale: MINUTE_MS, unit: 'minutes' },
 ]
 type Row = (typeof ROWS)[number]
