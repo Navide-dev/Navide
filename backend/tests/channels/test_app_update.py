@@ -381,3 +381,13 @@ async def test_a_blocked_install_offers_to_give_up_and_retry_and_says_what_is_lo
     (_label, again), = env.tg.buttons[_texts(env)[-1]]
     await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=again)
     assert "report" not in app_update._read()
+
+
+async def test_an_imessage_direct_chat_cannot_ask_even_from_an_allowed_number(env: Env, host: list[str]) -> None:
+    # An SMS sender's number can be forged, so it is never taken as the user in person.
+    await _push(DOWNLOADED)
+    assert (await env.m.configure("imessage", {}, {"token": "im"}))["ok"]
+    env.store.add_allow("imessage", "+15550001", "me", 1)
+    await env.inbound("/update", platform="imessage", sender="+15550001", chat="+15550001", thread="",
+                      direct=True)
+    assert host == []

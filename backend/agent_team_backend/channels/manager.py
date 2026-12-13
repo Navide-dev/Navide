@@ -5703,9 +5703,10 @@ class ChannelManager:
 
     def _from_allowed_dm(self, msg: InboundMessage) -> bool:
         """Whether ``msg`` is a direct message, through any bot, from a sender on
-        that bot's allowlist. Group chats never qualify."""
-        return msg.is_direct and bool(msg.sender_id) and self.gate.is_allowed(
-            msg.platform, msg.sender_id, msg.account)
+        that bot's allowlist, on a platform whose sender can be trusted: the same rule
+        as ``counts_as_user`` (an iMessage SMS number can be forged). Group chats never
+        qualify."""
+        return self.counts_as_user(msg)
 
     async def _relogin_press(self, msg: InboundMessage, target: str) -> None:
         """Open the sign-in of the account a notice named, in the Navide window
