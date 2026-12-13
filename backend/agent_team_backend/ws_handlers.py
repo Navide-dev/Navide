@@ -12155,6 +12155,8 @@ async def project_peek(session: "Session", msg_id: str, msg_type: str, payload: 
         peek_payload["plan_spec_available"] = app.plan_spec_exists(
             project.workspace_path
         )
+        # Stored as "running" but driven by no window: the app was closed mid-run.
+        peek_payload["interrupted"] = pipeline_liveness.is_interrupted(project)
         await session.send_json(
             make_response(msg_id, msg_type, peek_payload)
         )
@@ -13213,6 +13215,7 @@ async def pipeline_resume(session: "Session", msg_id: str, msg_type: str, payloa
     resp = app._project_payload(project)
     resp["resume_index"] = resume_index
     await session.send_json(make_response(msg_id, msg_type, resp))
+    await _broadcast_node_states(project)
 
 
 def _token_run_id(log_file_name: str, project_id: str) -> str:
@@ -13290,6 +13293,7 @@ async def pipeline_start(session: "Session", msg_id: str, msg_type: str, payload
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
+    await _broadcast_node_states(project)
 
 
 @handler("pipeline.stage_spawn")
@@ -13475,7 +13479,24 @@ async def pipeline_slot_kickoff(session: "Session", msg_id: str, msg_type: str, 
     )
 
 
+async def _broadcast_node_states(project: Any) -> None:
+    """Tell every window the run's state and its nodes'. Sent when a run
+    starts and ends too: the engine reports its node states before the project
+    changes state, so without it a window would show a fresh run as over and a
+    finished one as live."""
+    from . import app
+
+    await app.broadcast(make_event("pipeline.node_states_changed", {
+        "workspace_path": project.workspace_path,
+        "pipeline_id": getattr(project, "pipeline_id", ""),
+        "state": getattr(project, "state", ""),
+        "nodes": getattr(project, "node_states", {}),
+        "gate": getattr(project, "node_gate", {}),
+    }))
+
+
 @handler("pipeline.complete")
+@outlives_requester
 async def pipeline_complete(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import app
 
@@ -13488,9 +13509,11 @@ async def pipeline_complete(session: "Session", msg_id: str, msg_type: str, payl
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
+    await _broadcast_node_states(project)
 
 
 @handler("pipeline.abort")
+@outlives_requester
 async def pipeline_abort(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     from . import app
 
@@ -13519,9 +13542,11 @@ async def pipeline_abort(session: "Session", msg_id: str, msg_type: str, payload
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project))
     )
+    await _broadcast_node_states(project)
 
 
 @handler("pipeline.reset")
+@outlives_requester
 async def pipeline_reset(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """The backend leg of pipeline_reset: the renderer kills the panes, this
     returns the stored run to idle so it stops answering pipeline_status and
@@ -13539,6 +13564,8 @@ async def pipeline_reset(session: "Session", msg_id: str, msg_type: str, payload
     await session.send_json(
         make_response(msg_id, msg_type, app._project_payload(project) if project is not None else {"project": None})
     )
+    if project is not None:
+        await _broadcast_node_states(project)
 
 
 @handler("pipeline.start_refused")
@@ -13589,13 +13616,7 @@ async def pipeline_node_states(session: "Session", msg_id: str, msg_type: str, p
     )
     dropped = sorted({str(n) for n in [*nodes, *(outputs or {})]} - known) if known is not None else []
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, **({"dropped": dropped} if dropped else {})}))
-    await app.broadcast(make_event("pipeline.node_states_changed", {
-        "workspace_path": project.workspace_path,
-        "pipeline_id": project.pipeline_id,
-        "state": project.state,
-        "nodes": project.node_states,
-        "gate": project.node_gate,
-    }))
+    await _broadcast_node_states(project)
     plugin_host_events.on_pipeline_node_states(
         project.workspace_path, project.pipeline_id, before_statuses, project.node_states
     )
