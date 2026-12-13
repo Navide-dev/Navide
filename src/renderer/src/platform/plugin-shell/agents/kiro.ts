@@ -25,5 +25,12 @@ export const SPEC = {
   // session Navide started (see the backend spec). bracketedPaste /
   // fullScreenTui not measured (the docs leave bracketed paste out; the
   // alternate screen is used only after `/fullscreen`).
+  // The tool approval, from the docs (kiro.dev/docs/permissions, read
+  // 2026-12-13), not from a signed-in pane: rows Allow, Always allow, Deny,
+  // Always deny, the always rows hidden when no saved rule can be derived.
+  // The unnumbered "❯" select is the signed-out login screen's (3.10.2).
+  awaitingInput: {
+    pattern: /(?:❯ Allow (?:Always allow )?|Allow ❯ (?:Always allow )?|Allow Always allow ❯ )Deny\b/,
+  },
   hint: 'generalist',
 } as const satisfies AgentSpec
