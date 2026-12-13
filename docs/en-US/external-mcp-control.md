@@ -701,7 +701,7 @@ return a token, the signing key or its fingerprint.
 
 | Tool | Parameters | What it does |
 |---|---|---|
-| `marketplace_developer_sign_in` | `scope="account"`, `user_instruction=""` | Signs the user in through their Navide Cloud account on this computer. `scope="publish"` turns on the rights to publish, where the user picks the namespace in Navide. Returns at once with `started: true`; `marketplace_developer_status` shows the outcome. `NOT_SIGNED_IN` when the user has not signed in to Navide Cloud on this computer, which they do once in Navide |
+| `marketplace_developer_sign_in` | `scope="account"`, `namespace=""`, `user_instruction=""` | Signs the user in through their Navide Cloud account on this computer. `scope="publish"` turns on the rights to publish under `namespace` (required then), which the card names. Returns at once with `started: true`; `marketplace_developer_status` shows the outcome. `NOT_SIGNED_IN` when the user has not signed in to Navide Cloud on this computer, which they do once in Navide |
 | `marketplace_developer_key_register` | `replace=false`, `user_instruction=""` | Creates the key published plugins are signed with, kept on this computer, and registers it. An existing key is kept unless `replace=true`, which makes the old key stop working |
 | `marketplace_developer_member_add` | `member_id`, `user_instruction=""` | Lets another Navide Cloud account publish under the user's namespace. The Navide Marketplace decides whether the signed-in account may; a refusal comes back in words |
 | `marketplace_developer_member_remove` | `member_id`, `user_instruction=""` | Takes an account off the namespace; its right to publish ends at once. Counts toward the deletions one instruction may make |

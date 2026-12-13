@@ -23,17 +23,17 @@ function fakeAccount(over: Record<string, unknown> = {}) {
 describe('developer actions through the developer query', () => {
   it('starts a sign-in without waiting for it, and never through a browser', async () => {
     const { account, handle } = fakeAccount()
-    const answer = await handle({ kind: 'developer-sign-in', scope: 'publish' })
+    const answer = await handle({ kind: 'developer-sign-in', scope: 'publish', namespace: 'acme' })
     expect(answer).toEqual({ ok: true, result: { kind: 'developer-sign-in', started: true } })
-    expect(account.signIn).toHaveBeenCalledWith('publish', { noBrowser: true })
+    expect(account.signIn).toHaveBeenCalledWith('publish', { namespace: 'acme' })
   })
 
-  it('asks for Navide Cloud on this computer first', async () => {
+  it('asks for Navide Cloud on this computer first, and names a namespace to publish under', async () => {
     const { account, handle } = fakeAccount({ cloudAccount: vi.fn(async () => null) })
     const answer = await handle({ kind: 'developer-sign-in', scope: 'account' })
     expect(answer).toMatchObject({ ok: false, error_code: 'NOT_SIGNED_IN' })
     expect(account.signIn).not.toHaveBeenCalled()
-    expect(await handle({ kind: 'developer-sign-in', scope: 'admin' })).toMatchObject({ error_code: 'BAD_REQUEST' })
+    expect(await handle({ kind: 'developer-sign-in', scope: 'publish' })).toMatchObject({ error_code: 'BAD_REQUEST' })
   })
 
   it('answers a registered key without its fingerprint', async () => {

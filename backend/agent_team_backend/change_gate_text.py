@@ -451,14 +451,14 @@ _NAMES = {
               "outside": "外部工具", "unnamed": "（未命名）",
               "note_pos": "第 {n} 則留言", "todo_pos": "第 {n} 個待辦", "same_name": "有同名項目",
               "pane_hint": "分格「{name}」", "next_run_hint": "下次執行：{time}",
-              "developer_account": "開發者帳號", "developer_publish": "發布外掛的權限",
+              "developer_account": "開發者帳號", "developer_publish": "發布外掛的權限，命名空間 {id}",
               "developer_key_new": "新的金鑰", "developer_key_replace": "取代目前的金鑰，舊金鑰會失效",
               "cloud_account": "Navide Cloud 帳號 {id}"},
     "en": {"default_account": "Default account", "untitled_link": "Untitled share link",
            "outside": "An outside tool", "unnamed": "(untitled)",
            "note_pos": "note {n}", "todo_pos": "todo {n}", "same_name": "another has this name",
            "pane_hint": "pane \u201c{name}\u201d", "next_run_hint": "next run: {time}",
-           "developer_account": "Developer account", "developer_publish": "Rights to publish plugins",
+           "developer_account": "Developer account", "developer_publish": "Rights to publish plugins, namespace {id}",
            "developer_key_new": "A new key", "developer_key_replace": "Replaces the current key; the old key stops working",
            "cloud_account": "Navide Cloud account {id}"},
 }
@@ -592,8 +592,9 @@ def _name(item: dict[str, Any], code: str) -> str:
     if not item.get("label_key") and not item.get("hint") and set(detail) & _WORDED_DETAIL:
         return item_text(item, code)
     key = item.get("label_key")
-    if key == "cloud_account":
-        # The id the user sees and types on the Developer page, named as such.
+    if isinstance(key, str) and "{id}" in _NAMES[code].get(key, ""):
+        # What the user sees and types on the Developer page (an account id,
+        # a namespace), named as such.
         name = _NAMES[code][key].format(id=clean(item.get("label") or ""))
     elif isinstance(key, str) and key in _NAMES[code]:
         name = _NAMES[code][key]

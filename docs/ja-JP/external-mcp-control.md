@@ -630,7 +630,7 @@ Navide プラグインの変更を依頼する、またはプラグインを無�
 
 | ツール | パラメータ | 動作 |
 |---|---|---|
-| `marketplace_developer_sign_in` | `scope="account"`、`user_instruction=""` | このコンピュータの Navide Cloud アカウントでサインインします。`scope="publish"` は公開権限をオンにし、名前空間はユーザーが Navide で選びます。すぐに `started: true` を返し、結果は `marketplace_developer_status` で確認します。このコンピュータで Navide Cloud にサインインしていなければ `NOT_SIGNED_IN` を返すので、Navide で一度サインインしてもらいます |
+| `marketplace_developer_sign_in` | `scope="account"`、`namespace=""`、`user_instruction=""` | このコンピュータの Navide Cloud アカウントでサインインします。`scope="publish"` は `namespace`（この場合は必須）での公開権限をオンにし、カードに名前空間を示します。すぐに `started: true` を返し、結果は `marketplace_developer_status` で確認します。このコンピュータで Navide Cloud にサインインしていなければ `NOT_SIGNED_IN` を返すので、Navide で一度サインインしてもらいます |
 | `marketplace_developer_key_register` | `replace=false`、`user_instruction=""` | 公開するプラグインに署名する鍵を作り（このコンピュータにだけ保存）、登録します。既存の鍵は `replace=true` でない限り残し、置き換えると古い鍵は使えなくなります |
 | `marketplace_developer_member_add` | `member_id`、`user_instruction=""` | 別の Navide Cloud アカウントがユーザーの名前空間で公開できるようにします。許可するかは Navide マーケットプレイスが決め、拒否された場合は理由を文章で返します |
 | `marketplace_developer_member_remove` | `member_id`、`user_instruction=""` | アカウントを名前空間から外し、その公開権限はすぐに失効します。1 つの指示で削除できる上限に数えます |
