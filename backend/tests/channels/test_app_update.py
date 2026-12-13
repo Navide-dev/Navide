@@ -1,4 +1,4 @@
-"""Restart to update from the owner's chat (channels/app_update.py): the update-ready
+"""Restart to update from the main bot's direct chats (channels/app_update.py): the update-ready
 notice, who may ask for the install, what other states answer, and the reports after a
 relaunch or a blocked install. Fake adapters, seams and Host; no real bot or updater."""
 

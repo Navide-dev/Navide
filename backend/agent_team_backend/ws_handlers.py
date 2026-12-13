@@ -16040,7 +16040,7 @@ from .channels import proxy as channels_proxy  # noqa: E402
 
 handler(channels_proxy.RESULT_TYPE)(channels_proxy.handle_result)
 
-# Restart to update from the owner's chat (channels/app_update.py): the Host's updater
+# Restart to update from the main bot's direct chats (channels/app_update.py): the Host's updater
 # state, its answer to an install request, and an install that did not go through.
 from .channels import app_update as channels_app_update  # noqa: E402
 

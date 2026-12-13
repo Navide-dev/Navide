@@ -250,7 +250,7 @@ def _fake_manager(sent: list, replies: list | None = None):
         return ""
 
     owner = SimpleNamespace(location=lambda: "owner-chat", platform="telegram")
-    return SimpleNamespace(mirror=SimpleNamespace(send=send), _owner_chats=lambda: [owner],
+    return SimpleNamespace(mirror=SimpleNamespace(send=send), _main_bot_chats=lambda: [owner],
                            _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings), _reply=reply)
 
 
@@ -324,13 +324,13 @@ def test_the_reclaim_button_counts_only_from_the_main_bots_direct_chats() -> Non
     from agent_team_backend.channels.base import Location
 
     owner_loc = Location("telegram", manager_mod.DEFAULT_ACCOUNT, "100", "")
-    fake = SimpleNamespace(_owner_chats=lambda: [SimpleNamespace(location=lambda: owner_loc)])
+    fake = SimpleNamespace(_main_bot_chats=lambda: [SimpleNamespace(location=lambda: owner_loc)])
 
     def msg(account: str, chat: str) -> Any:
         return SimpleNamespace(account=account,
                                location_key=lambda: Location("telegram", account, chat, "").key())
 
-    check = manager_mod.ChannelManager._from_owner_chat
+    check = manager_mod.ChannelManager._from_main_bot_chat
     assert check(fake, msg(manager_mod.DEFAULT_ACCOUNT, "100")) is True
     assert check(fake, msg(manager_mod.DEFAULT_ACCOUNT, "200")) is False  # another chat
     assert check(fake, msg("client-bot", "100")) is False  # another bot

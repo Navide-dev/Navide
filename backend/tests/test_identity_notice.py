@@ -223,7 +223,7 @@ def test_the_manager_pushes_to_the_main_bot_direct_chats_only(monkeypatch):
 
         return {prompt_skills.LANGUAGE_KEY: "en-US"}
 
-    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _owner_chats=lambda: [owner], _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings))
+    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _main_bot_chats=lambda: [owner], _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings))
     asyncio.run(manager_mod.ChannelManager.notify_identity(fake, "bot", "needs-login", label="Main",
                                                            platform="telegram"))
     assert sent == [("owner-chat", quick_menu.text("en-US", "identity_bot_needs_login", name="Main",
@@ -330,7 +330,7 @@ def test_a_cli_notice_carries_a_sign_in_button(monkeypatch):
 
         return {prompt_skills.LANGUAGE_KEY: "en-US"}
 
-    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _owner_chats=lambda: [owner], _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings))
+    fake = SimpleNamespace(mirror=SimpleNamespace(send=send), _main_bot_chats=lambda: [owner], _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings))
     asyncio.run(manager_mod.ChannelManager.notify_identity(
         fake, "cli", "expiring", label="Work", platform="claude", days=7, relogin=("claude", "p-1")))
     assert sent[0]["text"] == quick_menu.text("en-US", "identity_cli_expiring", name="Work", platform="claude", days=7)
