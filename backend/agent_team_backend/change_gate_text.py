@@ -3,6 +3,7 @@ carried out and the confirmation card. Only what the user needs to read."""
 
 from __future__ import annotations
 
+import json
 import unicodedata
 from typing import Any
 
@@ -179,8 +180,10 @@ def _value(value: Any, code: str) -> str:
 
 
 def _detail_lines(detail: dict[str, Any], code: str) -> list[str]:
-    """The new value a change asks for, one localized line per known key;
-    anything else is not shown."""
+    """The new value a change asks for, one localized line per known key.
+    Keys without wording of their own (a schedule's new action, prompt,
+    target, timing) are still shown, as they were, so nothing a change asks
+    for is hidden from whoever approves it."""
     d = _DETAIL[code]
     lines: list[str] = []
     if "new_name" in detail:
@@ -203,4 +206,11 @@ def _detail_lines(detail: dict[str, Any], code: str) -> list[str]:
         lines.append(d["pin" if detail["pinned"] else "unpin"])
     if isinstance(detail.get("archived"), bool):
         lines.append(d["archive" if detail["archived"] else "unarchive"])
+    rest = {k: v for k, v in detail.items() if k not in _DETAIL_KEYS}
+    if rest:
+        lines.append(clean(json.dumps(rest, ensure_ascii=False, separators=(", ", ": "), default=str), DETAIL_MAX))
     return lines
+
+
+_DETAIL_KEYS = frozenset({"new_name", "new_value", "new_text", "current_text", "new_order", "days",
+                          "place_of", "pinned", "archived"})

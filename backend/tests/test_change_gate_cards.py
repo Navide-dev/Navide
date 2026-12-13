@@ -214,3 +214,14 @@ async def test_the_summary_after_a_change_names_the_item_as_the_card_did(gate, a
     [payload] = sent
     assert change_gate_text.summary_text(payload, "zh-TW").split("\n")[1] == "• 預設帳號"
     assert change_gate_text.summary_text(payload, "en").split("\n")[1] == "• Default account"
+
+
+def test_a_schedule_changes_new_action_stays_on_the_card() -> None:
+    from agent_team_backend import change_gate_text
+
+    request = {"kind": "scheduler.update", "summary": "", "requester": {"pane_name": "lead"},
+               "items": [{"id": "job-1", "label": "Nightly report",
+                          "detail": {"action": {"kind": "send", "text": "rm the build folder"}, "enabled": True}}]}
+    for lang in ("zh-TW", "en"):
+        card = change_gate_text.card_text(request, lang)
+        assert "rm the build folder" in card and "enabled" in card
