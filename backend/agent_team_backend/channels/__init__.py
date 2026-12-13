@@ -428,6 +428,11 @@ def default_seams() -> Seams:
         pane = agent_messaging.current(pane_id)
         if pane is None:
             return {"status": "pane-gone"}
+        from .. import quota_failover
+
+        if not quota_failover.capability(pane.agent_key or "")["supported"]:
+            # A CLI that declares no account switching says so, not "only one account".
+            return {"status": "unsupported", "agentKey": pane.agent_key or ""}
         reply = await mcp._ui_request(
             pane.workspace_path, "invoke", caller=mcp._pane_caller(pane.pane_id),
             action="ui.accounts.channelMenu", args={"agentKey": pane.agent_key or "", "paneId": pane.pane_id},

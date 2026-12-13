@@ -91,3 +91,17 @@ async def test_a_switch_the_window_would_ask_about_comes_back_for_the_chat_to_co
                                         live_is_current="__default__")
     assert answer["status"] == "switched"
     assert window["calls"][-1]["args"]["liveIsCurrent"] == "__default__"
+
+
+@pytest.mark.asyncio
+async def test_the_menu_of_a_cli_that_cannot_switch_accounts_says_unsupported(window: dict[str, Any]) -> None:
+    from agent_team_backend import quota_failover
+
+    # The same declaration the shared switch's capabilities read; gemini declares none.
+    assert quota_failover.capability("gemini")["supported"] is False
+    agent_messaging.register("pane-g", "gemini", "/ws/alpha", agent_key="gemini")
+    window["answers"]["ui.accounts.channelMenu"] = {"ok": True, "result": {
+        "status": "ok", "agentKey": "gemini", "activeId": "__default__", "rows": [{"id": "__default__"}]}}
+    menu = await channels.default_seams().account_menu("pane-g")
+    assert menu == {"status": "unsupported", "agentKey": "gemini"}
+    assert window["calls"] == []
