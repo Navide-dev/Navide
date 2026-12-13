@@ -42,8 +42,10 @@ export const SPEC = {
   // it or its description beside it, so an arrow in prose is not the cursor.
   // Either one alone will do: a narrow pane may cut the description, and a
   // missed approval would let a message's Enter answer it.
+  // A header followed by "allowed" or "denied" is an answered one's log line
+  // and vouches for nothing after it.
   awaitingInput: {
-    pattern: /plugin approval: .{0,600}?→ (?:Allow once|Always allow|Deny)\b|→ (?:Allow once Approve this change|Always allow Approve matching future changes|Deny Do not apply this change)\b/,
+    pattern: /plugin approval: (?!(?:allowed|denied)\b).{0,600}?→ (?:Allow once|Always allow|Deny)\b|→ (?:Allow once Approve this change|Always allow Approve matching future changes|Deny Do not apply this change)\b/,
   },
   hint: 'generalist',
   kind: 'agent',

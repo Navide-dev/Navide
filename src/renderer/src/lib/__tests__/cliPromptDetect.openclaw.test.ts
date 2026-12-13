@@ -31,6 +31,12 @@ describe('openclaw — plugin approval (from its build)', () => {
 // Only a select row under the cursor is the overlay. A reply naming the
 // choices, even right after an answered approval's log line, is not.
 describe('openclaw — menu text in an ordinary reply', () => {
+  it('does not let an answered approval\'s log line vouch for a later arrow', () => {
+    const answered = fixture('openclaw-plugin-approval-answered.composed.txt')
+    expect(matchAwaitingInput('openclaw', `${answered}\n assistant\n   If it looks risky → Deny it.`)).toBe(false)
+    expect(matchAwaitingInput('openclaw', ' system\n   plugin approval: denied\n assistant\n   → Deny it.')).toBe(false)
+  })
+
   it('does not take an arrow in prose for the cursor', () => {
     expect(matchAwaitingInput('openclaw', ' assistant\n   If the command looks risky → Deny it.')).toBe(false)
     expect(matchAwaitingInput('openclaw', ' assistant\n   request → Allow once → done')).toBe(false)
