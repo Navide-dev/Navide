@@ -23,6 +23,7 @@ from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.plugins import agent_tools_contract as contract
 from agent_team_backend.plugins.audit_log import PluginAuditLog
 from agent_team_backend.plugins.external_content import EXTERNAL_CONTENT_START
+from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt  # noqa: F401 — gate_hooks is a fixture
 
 DIGEST = "ab" * 32
 STAGING = "cd" * 16
@@ -298,3 +299,56 @@ async def test_installed_items_carry_a_plain_source(caller, host) -> None:
     assert items["acme.todo"]["source"] == "local-signed"
     assert items["acme.old"]["source"] == "local-unsigned" and items["acme.old"]["signatureRevoked"] is True
     assert items["acme.odd"]["source"].startswith(EXTERNAL_CONTENT_START)
+
+
+# ── the user's own instruction (change gate, gate_bridge) ───────────────────
+
+CLAUSES = [{"capability": "network", "text": "Reaches api.example.test"}]
+
+
+@pytest.mark.asyncio
+async def test_fill_on_the_users_instruction_is_approved_for_a_main_window(
+    caller, host, broadcasts, audit, gate_hooks, monkeypatch,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.reports["localStage"] = _report(stagingId=STAGING)
+    out = await tools.plugins_install_file_fill(None, "/work/todo-scout.vsix", "the user asked",
+                                                user_instruction=receipt("p-41", "local"))
+    assert out["ok"] is True and out["status"] == "executed" and out["approval_id"], out
+    assert out["reviewedByNavide"] is False and out["digest"] == DIGEST
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["kind"] == "plugin-install-file" and record["status"] == "applying" and record["auto"] is True
+    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+    [row] = change_gate.audit().recent()
+    assert (row["kind"], row["status"]) == ("plugin.install_file", "executed")
+
+
+@pytest.mark.asyncio
+async def test_a_fill_the_gate_asks_about_shows_its_permissions_and_path_in_the_chat(
+    caller, host, broadcasts, audit, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    disclosure = {**DISCLOSURE, "summary": {"clauses": CLAUSES}, "risk": {"level": "medium"}}
+    host.reports["localStage"] = _report(stagingId=STAGING, disclosure=disclosure, name="Todo\u202e Scout\n")
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await tools.plugins_install_file_fill(None, "/work/todo-scout.vsix", user_instruction=rid)
+    assert out["ok"] is True and out["status"] == "pending", out
+    [(_, card)] = gate_hooks["chat"]
+    assert card["kind"] == "plugin.install_file"
+    assert card["items"][0]["label"].startswith("Todo Scout ")  # the manifest's own name, cleaned
+    detail = card["items"][0]["detail"]
+    assert detail == {"capabilities": CLAUSES, "risk": "medium", "path": "/work/todo-scout.vsix"}
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    assert pressed["status"] == "completed", pressed
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["status"] == "applying" and record["auto"] is True
+
+
+def test_the_detail_of_a_file_without_a_disclosure_still_names_its_path() -> None:
+    assert mcp._plugin_gate_detail(None, "/work/x.vsix") == {"capabilities": [], "path": "/work/x.vsix"}
+    assert mcp._plugin_gate_detail(None) is None

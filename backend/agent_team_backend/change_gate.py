@@ -61,6 +61,9 @@ TRUST_KINDS = (
 )
 #: Verbs that remove something; they count against DELETE_LIMIT.
 DELETE_VERBS = ("remove", "delete", "purge")
+#: Kinds whose summary goes to the chat before the change runs, not after:
+#: removing a bot can take the very chat the instruction came from with it.
+NOTICE_FIRST = ("channel_bot.remove",)
 
 Apply = Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
 
@@ -173,6 +176,12 @@ class _Request:
     button_tokens: dict[str, str] = field(default_factory=dict)
     #: The instruction behind it, if any (never shown: its id is usable).
     receipt: Any = None
+    #: False for a request that mirrors one an older registry shows in the window
+    #: itself (gate_bridge): it only carries the chat buttons, so it is neither
+    #: announced to the window nor listed there.
+    window: bool = True
+    #: async () -> None, run when the user turns the request down here.
+    on_reject: Callable[[], Awaitable[None]] | None = None
 
     def public(self) -> dict[str, Any]:
         return {
@@ -316,7 +325,8 @@ def _cross_workspace(actor: dict[str, Any], workspace: str, targets: list[dict[s
 
 async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
                     workspace: str = "", user_instruction: str = "", *, apply: Apply | None = None,
-                    chat_ref: dict[str, Any] | None = None) -> Decision:
+                    chat_ref: dict[str, Any] | None = None, window: bool = True,
+                    on_reject: Callable[[], Awaitable[None]] | None = None) -> Decision:
     """Decide what happens to a change. On "request", the request is filed and
     announced; ``apply`` runs later for the items the user ticks.
 
@@ -347,6 +357,7 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         kind=kind, summary=summary[:500], actor=dict(actor), workspace=workspace,
         items=[{**_item(t), "checked": True} for t in targets],
         instruction=_instruction(receipt, why), why=why, apply=apply, receipt=receipt,
+        window=window, on_reject=on_reject,
     )
     rec.button_tokens = {secrets.token_urlsafe(12): "approve", secrets.token_urlsafe(12): "reject"}
     _expiry_timers[rec.request_id] = asyncio.get_running_loop().create_task(_expire_at(rec))
@@ -360,11 +371,17 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     return Decision("request", reason=why, receipt=receipt, request_id=rec.request_id)
 
 
+_SUMMARY_WORDED = ("setting", "from", "to", "qualifier", "same_name", "pane", "chat", "chat_kind", "bot")
+
+
 def _summary_detail(item: dict[str, Any]) -> dict[str, Any]:
     """What the summary after a change needs of its detail: which way a pin
     or archive went, so each way is named under its own heading."""
     detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
     way = {k: detail[k] for k in ("pinned", "archived") if isinstance(detail.get(k), bool)}
+    # A setting's change, a chat, what tells a same-named item apart: the
+    # summary words the item by them as the card did.
+    way.update({k: copy.deepcopy(v) for k, v in detail.items() if k in _SUMMARY_WORDED})
     return {"detail": way} if way else {}
 
 
@@ -409,13 +426,15 @@ AUDIT_ONLY_BEFORE = frozenset({"plugin.setting"})
 
 
 async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
-              workspace: str, user_instruction: str, apply: Apply) -> dict[str, Any]:
+              workspace: str, user_instruction: str, apply: Apply, *, window: bool = True,
+              on_reject: Callable[[], Awaitable[None]] | None = None) -> dict[str, Any]:
     """Authorize, then carry the change out at once or file it for the user.
 
     ``apply(items)`` performs the change for the given items and answers one
     result per item: ``{id, ok, before?, after?, error?}``.
     """
-    decision = await authorize(actor, kind, summary, targets, workspace, user_instruction, apply=apply)
+    decision = await authorize(actor, kind, summary, targets, workspace, user_instruction, apply=apply,
+                               window=window, on_reject=on_reject)
     if decision.decision != "execute":
         return decision.answer()
     results = await _carry_out(kind, actor, [_item(t) for t in targets], apply, decision.receipt, None)
@@ -426,6 +445,13 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
                      receipt: user_commands.Receipt | None, request_id: str | None,
                      why: str = "") -> list[dict[str, Any]]:
     reserved = receipt is not None and request_id is None and is_delete_kind(kind)
+    first = kind in NOTICE_FIRST
+    if first:
+        key = _queue_summary(kind, actor, receipt, [_shown(i) for i in items])
+        entry = _pending_summaries.get(key)
+        if entry and entry["task"] is not None:
+            entry["task"].cancel()
+        await flush_summary(key)
     try:
         results = await apply(items)
     except BaseException:
@@ -452,13 +478,10 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
             after=res.get("after"), actor=actor, instruction=instruction,
             status="confirmed" if request_id else "executed", request_id=request_id,
         ))
-        done.append({"id": item["id"], "label": labels[item["id"]],
-                     **({"label_key": item["label_key"]} if item.get("label_key") else {}),
-                     **({"hint": copy.deepcopy(item["hint"])} if item.get("hint") else {}),
-                     **_summary_detail(item)})
+        done.append(_shown(item))
     if reserved:
         _release_deletes(receipt.root_id, len(items) - len(done))
-    if done:
+    if done and not first:
         _queue_summary(kind, actor, receipt, done)
     if kind in AUDIT_ONLY_BEFORE:
         # The old value stays in the audit; the agent, the request's status
@@ -469,11 +492,19 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
 
 # ── summaries ───────────────────────────────────────────────────────────────
 
+
+def _shown(item: dict[str, Any]) -> dict[str, Any]:
+    """An item as a summary names it."""
+    return {"id": item["id"], "label": item["label"],
+            **({"label_key": item["label_key"]} if item.get("label_key") else {}),
+            **({"hint": copy.deepcopy(item["hint"])} if item.get("hint") else {}),
+            **_summary_detail(item)}
+
 _pending_summaries: dict[str, dict[str, Any]] = {}
 
 
 def _queue_summary(kind: str, actor: dict[str, Any], receipt: user_commands.Receipt | None,
-                   done: list[dict[str, Any]]) -> None:
+                   done: list[dict[str, Any]]) -> str:
     key = f"{receipt.root_id if receipt else 'agent'}|{kind}|{actor.get('pane_id', '')}"
     entry = _pending_summaries.get(key)
     if entry is None:
@@ -487,6 +518,7 @@ def _queue_summary(kind: str, actor: dict[str, Any], receipt: user_commands.Rece
     if entry["task"] is not None:
         entry["task"].cancel()
     entry["task"] = asyncio.get_running_loop().create_task(_flush_later(key))
+    return key
 
 
 async def _flush_later(key: str) -> None:
@@ -543,6 +575,11 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
         rec.status = "rejected"
         await run_in_db_thread(_audit_items, rec, "rejected")
         await _announce(rec)
+        if rec.on_reject is not None:
+            try:
+                await rec.on_reject()
+            except Exception as err:  # noqa: BLE001 — the request is turned down either way
+                log.warning("change_gate: on_reject failed for %s: %s", rec.request_id, err)
         return {"ok": True, "status": "rejected"}
     chosen = rec.items if selected is None else [i for i in rec.items if i["id"] in set(selected)]
     for item in rec.items:
@@ -571,6 +608,21 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
     rec.status, rec.result = "completed", results
     await _announce(rec)
     return {"ok": True, "status": "completed", "results": results}
+
+
+async def settle(request_id: str, status: str, error: str | None = None) -> bool:
+    """End a still-pending request that was decided elsewhere (the older
+    registry it mirrors): its chat buttons stop working. False when it was
+    not pending (already decided here, or gone)."""
+    rec = requests.claim(request_id)
+    if rec is None:
+        return False
+    rec.status, rec.error = status, error
+    from .db_executor import run_in_db_thread
+
+    await run_in_db_thread(_audit_items, rec, "confirmed" if status == "completed" else status)
+    await _announce(rec)
+    return True
 
 
 async def decide_by_button(token: str, presser_is_owner: bool) -> dict[str, Any]:
@@ -622,7 +674,7 @@ async def _audit_refused(kind: str, actor: dict[str, Any], targets: list[dict[st
 
 
 async def _announce(rec: _Request) -> None:
-    if announce_request is None:
+    if announce_request is None or not rec.window:
         return
     try:
         await announce_request(rec.public())

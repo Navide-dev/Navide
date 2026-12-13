@@ -233,6 +233,7 @@ async def channels_bind(
     title: str = "",
     verbosity: str = "",
     reason: str = "",
+    user_instruction: str = "",
 ) -> dict[str, Any]:
     """Bind a chat to a pane, so its messages reach that pane and it hears the pane.
 
@@ -252,6 +253,13 @@ async def channels_bind(
     of the pane's activity the chat gets: replies, minimal, standard or full
     (a new binding defaults to replies, a re-bind keeps the pane's level).
 
+    Another workspace's pane on a chat someone was already let in from may
+    pass `user_instruction` (the receipt of the user's own instruction, see
+    change_request_status): such a bind still asks the user, and the card
+    also goes to the chat the instruction came from, where they can confirm
+    it. A chat nobody was let in from, or a group, stays the user's in
+    Navide whatever you pass.
+
     A chat drives one pane at a time: one bound elsewhere is refused. A pane
     holds one chat: binding it to another moves it. The chat is told which
     pane it now drives. Recorded with the caller and shown in Navide.
@@ -266,11 +274,21 @@ async def channels_bind(
         return dict(_NOT_RUNNING)
     why = _bind_needs_user(manager, platform, account, chat_id, target.cross_workspace)
     if why:
-        return await _file_request(caller, "bind", reason=f"{why} {reason}".strip(), target={
+        request_target = {
             "platform": platform, "account": account, "chat_id": chat_id, "thread_id": thread_id,
             "mode": mode, "title": title, "verbosity": verbosity, "pane_id": target.pane.pane_id,
             "pane": target.pane.name, "workspace_path": target.pane.workspace_path, "why": why,
-        })
+        }
+        # A chat nobody was let in from (or a group) lets someone in: the user's
+        # alone. A let-in chat, only the pane in another workspace: the gate's.
+        if target.cross_workspace and not _bind_needs_user(manager, platform, account, chat_id, False):
+            return await _gated_request(
+                caller, "channel.bind", "bind", reason=f"{why} {reason}".strip(), target=request_target,
+                label=f"{_pane_label(target.pane)} → {_chat_item(manager, platform, account, chat_id)['chat']}",
+                detail={"pane": _pane_label(target.pane), **_chat_item(manager, platform, account, chat_id)},
+                workspace=target.pane.workspace_path, user_instruction=user_instruction,
+            )
+        return await _file_request(caller, "bind", reason=f"{why} {reason}".strip(), target=request_target)
     pane_entry = target.pane
     return await _act(ctx, "channels_bind",
                       {"platform": platform, "account": account, "chat_id": chat_id,
@@ -485,13 +503,19 @@ async def channels_pairing_approve_request(
 
 
 @core.server.tool()
-async def channels_bot_remove_request(platform: str, account: str, ctx: Context, reason: str = "") -> dict[str, Any]:
+async def channels_bot_remove_request(platform: str, account: str, ctx: Context, reason: str = "",
+                                      user_instruction: str = "") -> dict[str, Any]:
     """Ask the user to remove a bot from Navide.
 
     Removing deletes the bot's stored credential, the people let in and its
     bindings, so the user decides it in the main window. Returns {ok, id,
     status: "pending", expires_at, note}; channels_request_status(id) follows
     it.
+
+    `user_instruction`: the receipt of the user's own instruction to remove
+    it (see change_request_status). A valid one removes the bot at once —
+    {ok, status: "executed", results} — and the chat the instruction came
+    from is told first, since it may go with the bot.
     """
     caller, failure = _pane_caller(ctx)
     if failure is not None:
@@ -501,7 +525,10 @@ async def channels_bot_remove_request(platform: str, account: str, ctx: Context,
         return dict(_NOT_RUNNING)
     if (platform, account) not in manager.store.accounts():
         return {"ok": False, "error": f"no bot {platform}/{account} is set up", "error_code": "unknown-bot"}
-    return await _file_request(caller, "bot-remove", reason=reason, target={"platform": platform, "account": account})
+    label, detail = _bot_item(manager, platform, account)
+    return await _gated_request(caller, "channel_bot.remove", "bot-remove", reason=reason,
+                                target={"platform": platform, "account": account}, label=label, detail=detail,
+                                workspace=core._caller_workspace(caller), user_instruction=user_instruction)
 
 
 @core.server.tool()
@@ -553,6 +580,133 @@ def _bind_needs_user(manager: Any, platform: str, account: str, chat_id: str, cr
     if not manager.gate.is_allowed(platform, str(chat_id), account):
         return "Nobody in this chat has been let in yet."
     return ""
+
+
+_PLATFORM_NAMES = {
+    "telegram": "Telegram", "discord": "Discord", "slack": "Slack", "feishu": "Feishu", "dingtalk": "DingTalk",
+    "matrix": "Matrix", "mattermost": "Mattermost", "imessage": "iMessage",
+}
+
+
+def _bot_name(bot: dict[str, Any]) -> str:
+    status = bot.get("status") if isinstance(bot.get("status"), dict) else {}
+    return str(bot.get("name") or status.get("display_name") or status.get("identity") or bot.get("account") or "")
+
+
+def _bot_item(manager: Any, platform: str, account: str) -> tuple[str, dict[str, Any]]:
+    """(label, detail) for a bot on a card: its name, the platform, and when
+    another bot has the same name, its handle (never its account id: when it
+    has no handle, the card only says another item has the same name)."""
+    bots = [(p.get("platform"), b) for p in manager.list().get("platforms") or [] for b in p.get("accounts") or []]
+    mine = next((b for plat, b in bots if plat == platform and b.get("account") == account), {"account": account})
+    name = _bot_name(mine)
+    qualifier = _PLATFORM_NAMES.get(platform, platform)
+    if any(_bot_name(b) == name and (plat, b.get("account")) != (platform, account) for plat, b in bots):
+        status = mine.get("status") if isinstance(mine.get("status"), dict) else {}
+        identity = str(status.get("identity") or "")
+        if not identity:
+            return name, {"qualifier": qualifier, "same_name": True}
+        qualifier += f" · {identity}"
+    return name, {"qualifier": qualifier}
+
+
+def _chat_title(chat: dict[str, Any]) -> str:
+    return str(chat.get("title") or chat.get("name") or "")
+
+
+def _chat_item(manager: Any, platform: str, account: str, chat_id: str) -> dict[str, Any]:
+    """A chat as a bind card names it: its title, and beside a same-titled
+    chat of any bot, whether it is a group or a DM and which bot is in it
+    (never its chat id)."""
+    try:
+        mine = manager.locations(platform, account).get("locations") or []
+    except ValueError:
+        mine = []
+    chat = next((c for c in mine if str(c.get("chat_id")) == str(chat_id)), None) or {}
+    title = _chat_title(chat)
+    shown: dict[str, Any] = {"chat": title}
+    try:
+        everywhere = [(b["platform"], b["account"], c) for b in manager.all_locations().get("bots") or []
+                      for c in b.get("locations") or []]
+    except (AttributeError, KeyError, ValueError):
+        everywhere = [(platform, account, c) for c in mine]
+    def kind_of(c: dict[str, Any]) -> str:
+        kind = str(c.get("kind") or c.get("type") or "")
+        return ("direct" if kind in ("private", "direct", "dm") else "group") if kind else ""
+
+    twins = [(p, a, c) for p, a, c in everywhere
+             if _chat_title(c) == title and (p, a, str(c.get("chat_id"))) != (platform, account, str(chat_id))]
+    if not title or twins:
+        if kind_of(chat):
+            shown["chat_kind"] = kind_of(chat)
+        shown["bot"], bot_detail = _bot_item(manager, platform, account)
+        if bot_detail.get("qualifier", "").count(" · "):  # the bot's handle, when its name is shared
+            shown["bot"] += " " + bot_detail["qualifier"].split(" · ", 1)[1]
+        # Still not told apart (same kind, same bot name): say so rather than show an id.
+        if any(kind_of(c) == kind_of(chat) and _bot_item(manager, p, a)[0] == _bot_item(manager, platform, account)[0]
+               for p, a, c in twins):
+            shown["same_name"] = True
+    return shown
+
+
+def _pane_label(pane: Any) -> str:
+    """A pane's name; with its workspace when a pane elsewhere has the same name."""
+    from pathlib import PurePath
+
+    from agent_team_backend import agent_messaging
+
+    if not any(p.name == pane.name and p.pane_id != pane.pane_id for p in agent_messaging.list_panes()):
+        return pane.name
+    return f"{pane.name} · {PurePath(str(pane.workspace_path or '')).name}"
+
+
+async def _gated_request(caller: Any, gate_kind: str, kind: str, *, reason: str, target: dict[str, Any],
+                         label: str, workspace: str, user_instruction: str,
+                         detail: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A request the user's own instruction may carry out (gate_bridge): done
+    at once with a valid one, else filed as before and also confirmable in
+    the chat the instruction came from."""
+    from agent_team_backend import agent_window_actions, gate_bridge
+
+    manager = _manager()
+    if manager is None:
+        return dict(_NOT_RUNNING)
+    item_id = f"{target['platform']}/{target['account']}" + (f"/{target['chat_id']}" if target.get("chat_id") else "")
+
+    async def direct(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = await agent_requests.carry_out(manager, kind, target)
+        return [_item_result(item_id, bool(out.get("ok")), out.get("error"), {"target": _scrub(target)})]
+
+    async def via_area(area_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = await agent_requests.decide(manager, area_id, True)
+        record = out.get("request") or {}
+        ok = bool(out.get("ok")) and record.get("status") == "completed"
+        return [_item_result(item_id, ok, record.get("error") or out.get("error"), {"target": _scrub(target)})]
+
+    async def reject_area(area_id: str) -> None:
+        await agent_requests.decide(manager, area_id, False)
+
+    routed = await gate_bridge.route(
+        core._scheduler_actor(caller), gate_kind, "",
+        [{"id": item_id, "label": label, "workspace": workspace, **({"detail": detail} if detail else {})}],
+        core._caller_workspace(caller), user_instruction, area=agent_requests.AREA,
+        direct=direct, via_area=via_area, reject_area=reject_area,
+    )
+    if routed is not None and routed.answer is not None:
+        agent_window_actions.record(f"channels_request:{kind}", core._caller_view(caller), target,
+                                    ok=bool(routed.answer.get("ok")), error=str(routed.answer.get("error") or ""))
+        return _scrub(routed.answer)
+    answer = await _file_request(caller, kind, reason=reason, target=target)
+    if routed is not None:
+        if answer.get("ok"):
+            routed.link(answer["id"])
+        else:
+            await routed.abandon(str(answer.get("error") or "not filed"))
+    return answer
+
+
+def _item_result(item_id: str, ok: bool, error: Any, after: dict[str, Any]) -> dict[str, Any]:
+    return {"id": item_id, "ok": ok, **({"after": after} if ok else {"error": str(error or "refused")})}
 
 
 async def _file_request(caller: Any, kind: str, *, reason: str, target: dict[str, Any],

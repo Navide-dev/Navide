@@ -51,7 +51,7 @@ async def _main_only(session: Any, msg_id: str, msg_type: str) -> bool:
 async def ws_request_list(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
     if not await _main_only(session, msg_id, msg_type):
         return
-    items = [rec.public() for rec in change_gate.requests.pending()]
+    items = [rec.public() for rec in change_gate.requests.pending() if rec.window]
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "requests": items}))
 
 

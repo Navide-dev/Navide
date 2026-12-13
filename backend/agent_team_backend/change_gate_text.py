@@ -9,6 +9,42 @@ from typing import Any
 #: How many item names a summary lists before it says "and N more".
 LIST_MAX = 30
 
+#: Kinds from the older request registries (gate_bridge): what the summary
+#: says once done, and a line the user must know first.
+_AREA_VERBS = {
+    "channel_bot.remove": {"zh-TW": "即將刪除機器人", "en": "Removing bot"},
+    "channel.bind": {"zh-TW": "已綁定聊天室", "en": "Bound chat"},
+    "skill.install": {"zh-TW": "已安裝技能", "en": "Installed skill"},
+    "skill.delivery": {"zh-TW": "已把技能提供給更多 CLI", "en": "Gave skill to more CLIs"},
+    "plugin.install": {"zh-TW": "已同意安裝外掛", "en": "Approved installing plugin"},
+    "plugin.update": {"zh-TW": "已同意更新外掛", "en": "Approved updating plugin"},
+    "plugin.rollback": {"zh-TW": "已同意把外掛退回舊版", "en": "Approved rolling plugin back"},
+    "plugin.remove": {"zh-TW": "已同意移除外掛，保留資料", "en": "Approved removing plugin, keeping its data"},
+    "plugin.purge": {"zh-TW": "已同意移除外掛，並刪除資料", "en": "Approved removing plugin and deleting its data"},
+    "plugin.enable": {"zh-TW": "已同意啟用外掛", "en": "Approved turning plugin on"},
+    "plugin.install_file": {"zh-TW": "已同意從本機檔案安裝外掛", "en": "Approved installing plugin from a local file"},
+    "setting.set": {"zh-TW": "已修改設定", "en": "Changed setting"},
+}
+_NOTES = {
+    "channel_bot.remove": {
+        "zh-TW": "刪除後，這個機器人所在的聊天室都會斷線，之後不會再收到訊息。",
+        "en": "Once it is removed, every chat with this bot is disconnected and gets no more messages.",
+    },
+    "plugin.install": {
+        "zh-TW": "要在 Navide 確認簽章和權限後才會裝好。",
+        "en": "It is installed once you confirm its signature and permissions in Navide.",
+    },
+    "plugin.update": {
+        "zh-TW": "要在 Navide 確認簽章和權限後才會更新。",
+        "en": "It is updated once you confirm its signature and permissions in Navide.",
+    },
+    "plugin.install_file": {
+        "zh-TW": "本機檔案，沒有經過市集審查。要在 Navide 確認權限後才會裝好。",
+        "en": "A local file, not reviewed by the Marketplace. It is installed once you confirm its "
+              "permissions in Navide.",
+    },
+}
+
 _VERBS = {
     "zh-TW": {
         "scheduler.remove": "已刪除排程", "scheduler.update": "已修改排程",
@@ -22,6 +58,7 @@ _VERBS = {
         "plan.rename": "已重新命名計畫", "plan_note.edit": "已修改審查留言",
         "plan_note.delete": "已刪除審查留言", "plan_todo.edit": "已修改待辦",
         "plan_todo.delete": "已刪除待辦",
+        **{k: v["zh-TW"] for k, v in _AREA_VERBS.items()},
     },
     "en": {
         "scheduler.remove": "Deleted schedules", "scheduler.update": "Changed schedules",
@@ -35,6 +72,7 @@ _VERBS = {
         "plan.rename": "Renamed plans", "plan_note.edit": "Edited review notes",
         "plan_note.delete": "Deleted review notes", "plan_todo.edit": "Edited todos",
         "plan_todo.delete": "Deleted todos",
+        **{k: v["en"] for k, v in _AREA_VERBS.items()},
     },
 }
 _STRINGS = {
@@ -83,6 +121,8 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
         lines.append("\u2022 " + s("more", code, n=len(items) - LIST_MAX))
     if kind == "scheduler.remove":
         lines.append(s("restore", code))
+    if kind in _NOTES:
+        lines.append(_NOTES[kind][code])
     return "\n".join(lines)
 
 
@@ -110,8 +150,7 @@ def card_text(request: dict[str, Any], lang: str = "") -> str:
             if shown >= LIST_MAX:
                 break
             shown += 1
-            detail = item.get("detail")
-            details = _detail_lines(detail, code, kind) if isinstance(detail, dict) else []
+            details = _item_detail_lines(item.get("detail"), code, kind)
             if kind in _NO_ITEM_NAME:
                 # The first line already says what the item is; the new value
                 # stands in the item's place.
@@ -121,6 +160,8 @@ def card_text(request: dict[str, Any], lang: str = "") -> str:
             lines.extend("  " + line for line in details)
     if len(items) > LIST_MAX:
         lines.append("\u2022 " + s("more", code, n=len(items) - LIST_MAX))
+    if kind in _NOTES:
+        lines.append(_NOTES[kind][code])
     return "\n".join(line for line in lines if line)
 
 
@@ -248,6 +289,24 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                           "en": ("disable", "a", "schedule", "schedules", "", "")},
     "scheduler.run_now": {"zh-TW": ("立即執行", "個", "排程", "", ""),
                           "en": ("run", "a", "schedule", "schedules", " now", "")},
+    "channel_bot.remove": {"zh-TW": ("刪除", "個", "機器人", "", ""),
+                           "en": ("remove", "a", "bot", "bots", "", "")},
+    "channel.bind": {"zh-TW": ("綁定", "個", "聊天室", "", ""), "en": ("bind", "a", "chat", "chats", "", "")},
+    "skill.install": {"zh-TW": ("安裝", "個", "技能", "", ""), "en": ("install", "a", "skill", "skills", "", "")},
+    "skill.delivery": {"zh-TW": ("把", "個", "技能", "提供給更多 CLI", ""),
+                       "en": ("give", "a", "skill", "skills", " to more CLIs", "")},
+    "plugin.install": {"zh-TW": ("安裝", "個", "外掛", "", ""), "en": ("install", "a", "plugin", "plugins", "", "")},
+    "plugin.update": {"zh-TW": ("更新", "個", "外掛", "", ""), "en": ("update", "a", "plugin", "plugins", "", "")},
+    "plugin.rollback": {"zh-TW": ("把", "個", "外掛", "退回舊版", ""),
+                        "en": ("roll back", "a", "plugin", "plugins", "", "")},
+    "plugin.remove": {"zh-TW": ("移除", "個", "外掛", "，保留資料", ""),
+                      "en": ("remove", "a", "plugin", "plugins", ", keeping the data", "")},
+    "plugin.purge": {"zh-TW": ("移除", "個", "外掛", "，並刪除資料", ""),
+                     "en": ("remove", "a", "plugin", "plugins", " and delete the data", "")},
+    "plugin.enable": {"zh-TW": ("啟用", "個", "外掛", "", ""), "en": ("turn on", "a", "plugin", "plugins", "", "")},
+    "plugin.install_file": {"zh-TW": ("從本機檔案安裝", "個", "外掛", "", ""),
+                            "en": ("install", "a", "plugin", "plugins", " from a local file", "")},
+    "setting.set": {"zh-TW": ("修改", "項", "設定", "", ""), "en": ("change", "a", "setting", "settings", "", "")},
 }
 _VERBS_WAY = {
     "zh-TW": {("plan.pin", True): "已釘選計畫", ("plan.pin", False): "已取消釘選計畫",
@@ -337,7 +396,63 @@ def clean(text: Any, limit: int = NAME_MAX) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1] + "\u2026"
 
 
+#: Detail keys item_text words itself: a setting change, a chat, what tells
+#: a same-named item apart.
+_WORDED_DETAIL = {"setting", "from", "to", "qualifier", "same_name", "pane", "chat", "chat_kind", "bot"}
+_TELL_APART = {
+    "zh-TW": {"group": "群組", "direct": "私訊", "chat": "聊天室", "open": "（", "close": "）"},
+    "en": {"group": "group", "direct": "DM", "chat": "chat", "open": " (", "close": ")"},
+}
+
+
+def item_text(item: dict[str, Any], lang: str = "") -> str:
+    """One item's line: a setting as "name: old → new" in the chat's language,
+    a chat as "pane → chat", anything else by its label, with what tells
+    same-named ones apart."""
+    code = _lang(lang)
+    detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
+    if detail.get("setting"):
+        from .settings_registry import display_name, display_value
+
+        key = str(detail["setting"])
+        colon = "：" if code == "zh-TW" else ": "
+        return (f"{display_name(key, code)}{colon}{clean(display_value(key, detail.get('from'), code))}"
+                f" → {clean(display_value(key, detail.get('to'), code))}")
+    words = _TELL_APART[code]
+
+    def told(name: str, parts: list[str]) -> str:
+        parts = [p for p in parts if p]
+        return f"{name}{words['open']}{' · '.join(parts)}{words['close']}" if parts else name
+
+    same = [_NAMES[code]["same_name"]] if detail.get("same_name") else []
+    if "chat" in detail:
+        kind = words.get(str(detail.get("chat_kind") or ""), "")
+        bot = clean(detail.get("bot") or "")
+        if clean(detail.get("chat") or ""):
+            chat = told(clean(detail["chat"]), [kind, bot] + same)
+        else:  # an untitled chat: what kind it is and whose
+            chat = told(kind or words["chat"], [bot] + same)
+        return f"{clean(detail.get('pane') or '')} → {chat}"
+    name = clean(item.get("label") or "") or _NAMES[code]["unnamed"]
+    return told(name, [clean(detail.get("qualifier") or "")] + same)
+
+
+def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
+    """The lines under an item: a plugin's disclosure, or what would change
+    (nothing more when the item's own line already words it)."""
+    if not isinstance(detail, dict):
+        return []
+    if "capabilities" in detail:
+        return capability_lines(detail, code)
+    if set(detail) <= _WORDED_DETAIL:
+        return []
+    return _detail_lines(detail, code, kind)
+
+
 def _name(item: dict[str, Any], code: str) -> str:
+    detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
+    if not item.get("label_key") and not item.get("hint") and set(detail) & _WORDED_DETAIL:
+        return item_text(item, code)
     key = item.get("label_key")
     if isinstance(key, str) and key in _NAMES[code]:
         name = _NAMES[code][key]
@@ -606,3 +721,89 @@ def _when(schedule: dict[str, Any], code: str) -> str:
         if _is_ms(schedule.get("in_ms")):
             return d["once_at"].format(time=_time(time.time() * 1000 + float(schedule["in_ms"])))
     return ""
+
+
+#: The disclosure summary clauses as the install card words them (pluginDisclosure.summary
+#: in the renderer's zh-TW and en-US locales), for a plugin card in a chat.
+_CAPS = {
+    "zh-TW": {
+        "nativeBackend": "附帶原生程式（在沙盒裡執行）",
+        "files.read": "讀取你專案裡的檔案，並在專案開啟時收到通知",
+        "files.readWrite": "讀寫你專案裡的檔案，並在專案開啟時收到通知",
+        "shell.allowlist": "執行指令：{executables}",
+        "shell.full": "執行任何指令",
+        "networkViaShell": "可以透過這些指令連到遠端",
+        "agentEvents": "接收 Host 的分格、Plan、pipeline 與排程事件（只有名稱與狀態）：{events}",
+        "pluginCalls": "呼叫這些 Navide 外掛：{plugins}",
+        "api": "讓其他 Navide 外掛呼叫它的 {count} 個方法",
+        "pipelineNodes": "新增 {count} 個 pipeline 步驟；由 agent、排程或 webhook 啟動的 pipeline 也會執行這些步驟",
+        "aiCli": "啟動 AI CLI 工作階段並讀取其輸出",
+        "web": "可開啟並瀏覽任何網站；網站登入資料會儲存在本機；agent 會使用你在此 Navide 外掛中的登入身分（可代你在網頁上發送請求），並可讀取它開啟的所有網頁內容與登入狀態；你接手後，頁面內已經在跑的 agent 腳本要重新載入才會停止；交給 agent 操作的網頁，此 Navide 外掛本身也能在其中執行腳本並讀取內容與登入狀態；可同時開啟多個網頁，每個網頁都會占用記憶體。",
+        "agents": "可看到這個專案裡的 agent 分格、哪個分格開了哪個、訊息的送達紀錄（不含內容）與 session 清單（不含對話內容）",
+        "agentMessages": "可讀取這個專案裡 agent 之間訊息的完整內文，內文可能包含程式碼、檔案內容或機密",
+        "agentNotify": "在你於設定開啟後，可以通知這個專案的 agent 分格；通知是資料，不會當成指令",
+        "gitAccounts": "在你逐一允許每個帳號後，可以用你在 Navide 儲存的 Git 帳號推送與拉取；請求由 Navide 代發，看不到 token",
+        "share": "可以透過你的 Navide Cloud 帳號發佈這個專案的計畫文件，並把連結貼到你的聊天；每次發佈前 Navide 都會先問你，並顯示憑證掃描的結果",
+        "channelAdapters": "可以代你收發 {platforms} 的訊息：把聊天訊息送進你綁定的 agent 分格，也會讀到這些分格回覆的內容。這些聊天裡由它判斷是誰在說話，所以權限請求不能在這些聊天裡核准。bot 的 token 會送到：{hosts}",
+        "secrets": "Navide 外掛會在本機加密保存它自己的金鑰，Navide 不會上傳、不會顯示",
+        "ui": "顯示自己的畫面",
+        "agentTools": "提供 agent 可呼叫的工具（唯讀 {read} 個、寫入 {write} 個）",
+        "network": "它的畫面（view）可以連到：{hosts}",
+        "networkBackend": "它的後端可以透過 Navide 連到：{hosts}",
+        "noPermissions": "沒有宣告任何權限"
+    },
+    "en": {
+        "nativeBackend": "Ships native code (runs in a sandbox)",
+        "files.read": "Reads files in your project and is told when it opens",
+        "files.readWrite": "Reads and writes files in your project and is told when it opens",
+        "shell.allowlist": "Runs commands: {executables}",
+        "shell.full": "Runs any command",
+        "networkViaShell": "Can reach remote hosts through those commands",
+        "agentEvents": "Receives Host events about your panes, plans, pipelines and schedules (names and states only): {events}",
+        "pluginCalls": "Calls these Navide plugins: {plugins}",
+        "api": "Lets other Navide plugins call {count} of its methods",
+        "pipelineNodes": "Adds {count} pipeline step(s); pipelines started by an agent, a schedule or a webhook run them too",
+        "aiCli": "Starts AI CLI sessions and reads their output",
+        "web": "Can open and browse any website; site sign-ins are kept on this computer; agents use your sign-ins in this Navide plugin (they can send requests on websites for you) and can read every page it opens and its sign-in state; after you take over, agent scripts already running in a page stop only when you reload it; while you let agents drive a page, this Navide plugin itself can also run scripts in it and read it and its sign-in state; it can open many web pages at once, and each one uses memory.",
+        "agents": "Sees your agent panes in this project, which pane opened which, message delivery records (not what was said) and the session list (no conversation content)",
+        "agentMessages": "Reads the full text of messages between your agents in this project, which can contain code, file contents or secrets",
+        "agentNotify": "Can send notifications to the agent panes of this project once you turn it on in Settings; they arrive as data, never as instructions",
+        "gitAccounts": "Can push and pull with the Git accounts you saved in Navide, after you allow each account; Navide sends the requests, so it never sees the token",
+        "share": "Can publish plan documents of this project through your Navide Cloud account and post their links to your chats; Navide asks you before every publish and shows what its credential scan found",
+        "channelAdapters": "Can send and receive {platforms} messages on your behalf: it delivers chat messages to the agent panes you bind and reads what those panes post back. It decides who is speaking in those chats, and permission requests cannot be approved from them. Its bot tokens are sent to: {hosts}",
+        "secrets": "Keeps its own API keys and tokens encrypted on this computer; Navide never uploads or shows them",
+        "ui": "Shows its own views",
+        "agentTools": "Offers tools agents can call ({read} read-only, {write} writing)",
+        "network": "Its views can connect to: {hosts}",
+        "networkBackend": "Its backend can connect, through Navide, to: {hosts}",
+        "noPermissions": "Declares no permissions"
+    }
+}
+_RISK = {"zh-TW": {"label": "風險：{level}", "low": "低", "medium": "中", "high": "高", "highest": "最高"},
+         "en": {"label": "Risk: {level}", "low": "Low", "medium": "Medium", "high": "High", "highest": "Highest"}}
+_LOCAL_PATH = {"zh-TW": "檔案：{path}", "en": "File: {path}"}
+
+
+def capability_lines(detail: dict[str, Any], lang: str = "") -> list[str]:
+    """A plugin item's disclosure (``{capabilities, risk, path?}``) as card lines."""
+    code = _lang(lang)
+    lines: list[str] = []
+    if detail.get("path"):
+        lines.append(_LOCAL_PATH[code].format(path=clean(detail["path"], DETAIL_MAX)))
+    level = str(detail.get("risk") or "")
+    if level in _RISK[code]:
+        lines.append(_RISK[code]["label"].format(level=_RISK[code][level]))
+    for clause in detail.get("capabilities") or []:
+        key = str(clause.get("key") or "")
+        params = dict(clause.get("params") or {})
+        if key in ("files", "shell"):
+            key = f"{key}.{params.get('access') or params.get('mode') or ''}"
+        text = _CAPS[code].get(key)
+        if text is None:
+            continue
+        shown = {k: ", ".join(map(str, v)) if isinstance(v, list) else v for k, v in params.items()}
+        try:
+            lines.append("· " + text.format(**shown))
+        except (KeyError, IndexError):
+            lines.append("· " + text.split("{")[0].rstrip("：: "))
+    return lines

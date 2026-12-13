@@ -781,6 +781,28 @@ Navide 裡操作。
 |---|---|---|
 | `change_request_status` | `request_id`、`wait_s?`（0–60） | 你送出的請求目前的狀態：`pending`、`completed`（附 `results`）、`rejected`、`expired`（15 分鐘後）或 `failed`。只有送出請求的分格能查 |
 
+#### 原本就會詢問使用者的請求
+
+會送請求到主視窗的 Tool 也接受 `user_instruction`：`channels_bot_remove_request`、`channels_bind`
+（把其他 Workspace 的分格綁到已放行過的聊天室）、`skills_install`、`skills_set_delivery`（擴大派送
+範圍時）、`marketplace_request_install`、`marketplace_request_update`、`marketplace_request_rollback`、
+`plugins_request_remove`、`plugins_enable`（使用者自己停用的外掛）、`plugins_install_file_fill`、
+`settings_set` 與 `settings_reset`（tier b）。指令可用時，變更會立刻執行，回傳
+`{ok: true, status: "executed", results}`。否則每個 Tool 的回傳都跟以前一樣（各自的請求 id 與狀態），
+請求照舊出現在 Navide，對應的狀態查詢 Tool（`channels_request_status`、`skills_install_status`、
+`marketplace_request_status`、`settings_request_status`）也照常可用。指令來自聊天時，使用者也可以
+直接在那個聊天裡核准或拒絕。
+
+- **外掛**：指令等於使用者的核准，由 Navide 主視窗執行變更。安裝、更新、從檔案安裝時，安裝對話框
+  （簽章與權限）仍然要有人在桌面確認；主視窗沒開時回傳 `error_code: "no-main-window"`。執行後的回傳
+  多一個 `approval_id`，用 `marketplace_request_status` 追蹤。
+- `plugins_request_remove(delete_data)`：`false`（預設）保留外掛的資料，`true` 一併刪除。帶指令或在
+  聊天裡核准時，Navide 不會再問資料要不要留；外掛的金鑰一律保留。
+- 刪除機器人時，會先通知聊天再執行，因為那個聊天可能會跟著機器人一起斷線。
+- 不論帶什麼都只能由使用者在主視窗決定：放人進來（`channels_pairing_approve_request`）、新增機器人、
+  綁定沒有人被放行過的聊天室或群組、刪除外掛的金鑰（`plugins_disable(clear_secrets)`）、tier c 設定，
+  以及關閉 Guard。表單類 Tool（開發者申請、上架、下架、Testplace 邀請的 `*_fill`）仍要等使用者按送出。
+
 ### CLI 權限
 
 | Tool | 參數 | 功能 |

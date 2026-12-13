@@ -750,6 +750,9 @@ PLUGIN_APPROVAL_TTL_S = 15 * 60
 PLUGIN_APPROVAL_FINISH_ACTION = "plugins.agent_request.finish"
 #: Window -> backend: the plugin requests the registry holds (pending and applying).
 PLUGIN_APPROVAL_LIST_MESSAGE = "plugins.agent_requests.list"
+#: Window -> backend: take an approved ``auto`` request (the user's own
+#: instruction, or a press in a chat) to carry out; one main window gets it.
+PLUGIN_APPROVAL_CLAIM_MESSAGE = "plugins.agent_request.claim"
 #: Backend -> windows: a plugin request was filed, or a pending one was asked for again.
 PLUGIN_APPROVAL_REQUEST_EVENT = "plugins.agent_request"
 #: Backend -> windows: a plugin request was decided, finished or expired.

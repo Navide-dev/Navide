@@ -36,6 +36,11 @@ CHANGED_EVENT = "settings.agent_changed"
 REQUEST_EVENT = "settings.agent_request.changed"
 FINAL = ("completed", "failed", "rejected", "expired")
 _COMPONENT = "settings_audit"
+#: The name gate_bridge links this registry's requests under.
+AREA = "settings"
+#: Tier b changes the user's instruction does not carry: they lower this
+#: machine's protection (Guard off), so only the main window decides them.
+MAIN_WINDOW_ONLY = ("guard.enabled",)
 
 
 def _create_schema(cur: Any) -> None:
@@ -209,6 +214,10 @@ async def _announce_request(record: dict[str, Any]) -> None:
     await app.broadcast_main_windows(
         make_event(REQUEST_EVENT, {**record, "setting": _label(spec) if spec else None})
     )
+    if record["status"] in FINAL:
+        from . import gate_bridge
+
+        await gate_bridge.settled(AREA, record["approval_id"], record["status"], record.get("error"))
 
 
 def _refusal(code: str, error: str, **extra: Any) -> dict[str, Any]:
@@ -243,8 +252,12 @@ async def _apply(spec: reg.Spec, old: Any, new: Any, *, tier: str, actor: dict[s
 
 
 async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
-                  reverts: str | None = None) -> dict[str, Any]:
-    """An agent's change: applied (tier a), filed for the user (tier b) or refused."""
+                  reverts: str | None = None, user_instruction: str = "",
+                  gate_actor: dict[str, Any] | None = None) -> dict[str, Any]:
+    """An agent's change: applied (tier a), filed for the user (tier b) or refused.
+
+    A tier b change with ``user_instruction`` goes through the change gate
+    first (gate_bridge): the user's own instruction applies it at once."""
     from . import app
 
     spec = reg.lookup(key)
@@ -268,9 +281,19 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
             return _refusal("invalid-value", str(err))
         return {"ok": True, "status": "applied", "key": spec.key, "previous": old, "value": new,
                 "change_id": row["id"]}
+    routed = None
+    if user_instruction and gate_actor is not None and spec.key not in MAIN_WINDOW_ONLY:
+        routed = await _route(spec, old, new, actor=actor, reason=reason, reverts=reverts,
+                              user_instruction=user_instruction, gate_actor=gate_actor)
+        if routed.answer is not None:
+            return routed.answer
     if not app.has_main_window():
+        if routed is not None:
+            await routed.abandon("no main window")
         return _refusal("no-main-window", "no Navide main window is open for the user to confirm this change")
     record = requests.file(key=spec.key, value=new, previous=old, reason=reason, requester=actor, reverts=reverts)
+    if routed is not None:
+        routed.link(record["approval_id"])
     await _announce_request(record)
     return {"ok": True, "status": "needs-user", "key": spec.key, "previous": old, "value": new,
             "approval_id": record["approval_id"], "expires_at": record["expires_at"],
@@ -278,7 +301,45 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
                     "settings_request_status tells you which."}
 
 
-async def reset(key: str = "", change_id: str = "", *, actor: dict[str, Any], reason: str) -> dict[str, Any]:
+def _shown(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False) if isinstance(value, (bool, type(None))) else str(value)
+
+
+async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], reason: str,
+                 reverts: str | None, user_instruction: str, gate_actor: dict[str, Any]) -> Any:
+    from . import gate_bridge
+
+    async def direct(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        current = await reg.read(spec)
+        try:
+            row = await _apply(spec, current, new, tier="b", actor=actor, reason=reason, status="approved",
+                               reverts=reverts)
+        except ValueError as err:
+            return [{"id": spec.key, "ok": False, "error": str(err)}]
+        return [{"id": spec.key, "ok": True, "before": current, "after": new, "change_id": row["id"]}]
+
+    async def via_area(approval_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = await decide(approval_id, True)
+        if out.get("ok") and out.get("status") == "completed":
+            return [{"id": spec.key, "ok": True, "before": old, "after": new, "change_id": out["change_id"]}]
+        return [{"id": spec.key, "ok": False, "error": str(out.get("error") or "not applied")}]
+
+    async def reject_area(approval_id: str) -> None:
+        await decide(approval_id, False)
+
+    routed = await gate_bridge.route(
+        gate_actor, "setting.set", "",
+        [{"id": spec.key, "label": f"{spec.title}: {_shown(old)} → {_shown(new)}",
+          "detail": {"setting": spec.key, "from": old, "to": new}}],
+        str(gate_actor.get("workspace") or ""), user_instruction, area=AREA,
+        direct=direct, via_area=via_area, reject_area=reject_area,
+    )
+    assert routed is not None  # user_instruction is set and setting.set is no trust kind
+    return routed
+
+
+async def reset(key: str = "", change_id: str = "", *, actor: dict[str, Any], reason: str,
+                user_instruction: str = "", gate_actor: dict[str, Any] | None = None) -> dict[str, Any]:
     """Back to the default (``key``) or to what one change replaced (``change_id``)."""
     if change_id:
         from .db_executor import run_in_db_thread
@@ -288,13 +349,15 @@ async def reset(key: str = "", change_id: str = "", *, actor: dict[str, Any], re
             return _refusal("unknown-change", "no change with that id (only the newest are kept)")
         if row["reverted_by"]:
             return _refusal("already-reverted", "that change was already undone", reverted_by=row["reverted_by"])
-        return await propose(row["key"], row["old"], actor=actor, reason=reason, reverts=change_id)
+        return await propose(row["key"], row["old"], actor=actor, reason=reason, reverts=change_id,
+                             user_instruction=user_instruction, gate_actor=gate_actor)
     spec = reg.lookup(key)
     if spec is None:
         return _refusal("unknown-setting", f"no setting {key!r}; settings_list shows them")
     if spec.tier == "c":
         return human_only(spec)
-    return await propose(spec.key, spec.default, actor=actor, reason=reason)
+    return await propose(spec.key, spec.default, actor=actor, reason=reason,
+                         user_instruction=user_instruction, gate_actor=gate_actor)
 
 
 async def revert_by_user(change_id: str) -> dict[str, Any]:

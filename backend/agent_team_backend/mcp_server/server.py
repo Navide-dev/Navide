@@ -34,6 +34,7 @@ import os
 import re
 import secrets
 import time
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -12218,8 +12219,8 @@ async def plugins_list_installed(ctx: Context) -> dict[str, Any]:
         "kind": "installed",
         "items": [
             _mq_known_keys_only(item) if _mq_first_party(item) else _fence_untrusted(item, _mq_label(item), fenced)
-            for item in items
-            if isinstance(item, dict)
+            # The manifest's own name is for approval cards, not this answer.
+            for item in ({k: v for k, v in raw.items() if k != "name"} for raw in items if isinstance(raw, dict))
         ],
     }
     if fenced[0]:
@@ -12387,8 +12388,163 @@ async def _registry_card(
     return (card if isinstance(card, dict) else None), None
 
 
+#: Plugin request kinds -> the change gate's kinds (a remove that deletes the
+#: plugin's data is "plugin.purge").
+_PLUGIN_GATE_KINDS = {
+    "plugin-install": "plugin.install", "plugin-update": "plugin.update", "plugin-rollback": "plugin.rollback",
+    "plugin-remove": "plugin.remove", "plugin-enable": "plugin.enable", "plugin-install-file": "plugin.install_file",
+}
+
+
+#: The longest plugin name a card shows (a manifest's name is at most 80).
+CARD_NAME_MAX = 80
+
+
+def _card_name(value: Any) -> str:
+    """A package-chosen name, fit for a card: no control characters, one line,
+    at most CARD_NAME_MAX characters."""
+    if not isinstance(value, str):
+        return ""
+    kept = "".join(" " if ch.isspace() else ch for ch in value if ch.isspace() or unicodedata.category(ch) not in ("Cc", "Cf"))
+    text = " ".join(kept.split())
+    return text if len(text) <= CARD_NAME_MAX else text[: CARD_NAME_MAX - 1] + "…"
+
+
+def _fold_name(value: Any) -> str:
+    """A name as same-name checks compare it: cleaned, NFKC, case-folded."""
+    return unicodedata.normalize("NFKC", _card_name(value)).casefold()
+
+
+async def _plugin_shown(caller: _Caller, plugin_id: str, version: str | None,
+                        listing: dict[str, Any] | None = None) -> tuple[str, str]:
+    """(label, qualifier) for a plugin on a card: its display name and version,
+    and "publisher · namespace" when another installed plugin goes by the same name.
+    ``listing`` is the Registry's item when the caller already has it."""
+    if listing is None:
+        try:  # the name, whatever version the Registry lists (a local file's may be none)
+            answer = await request_host_marketplace_query({"kind": "detail", "id": plugin_id}, caller=caller)
+        except Exception:  # noqa: BLE001 — a card without the display name still works
+            answer = {}
+        result = answer.get("result") if isinstance(answer, dict) else None
+        listing = result.get("item") if isinstance(result, dict) and isinstance(result.get("item"), dict) else {}
+    namespace, _, short = plugin_id.partition(".")
+    name = _card_name(listing.get("name")) or short
+    publisher = listing.get("publisher") if isinstance(listing.get("publisher"), dict) else {}
+    qualifier = ""
+    try:
+        answer = await request_host_marketplace_query({"kind": "installed"}, caller=caller)
+        result = answer.get("result") if isinstance(answer, dict) else None
+        items = result.get("items") if isinstance(result, dict) else None
+        # Same-named: the same short id, or the same display name once folded
+        # (NFKC, case-insensitive), so "Ｎｏｔｅｓ" cannot pass for "notes".
+        folded = _fold_name(name)
+        if any(isinstance(i, dict) and i.get("id") != plugin_id
+               and (str(i.get("id") or "").partition(".")[2] == short or _fold_name(i.get("name")) == folded)
+               for i in items or []):
+            # The namespace is the Registry's to give, so it cannot be borrowed
+            # the way a publisher name (the manifest's own text) can.
+            qualifier = f"{publisher['name']} · {namespace}" if publisher.get("name") else namespace
+    except Exception:  # noqa: BLE001
+        pass
+    return (f"{name} {version}" if version else name), qualifier
+
+
+def _plugin_gate_detail(card: Any, path: str = "") -> dict[str, Any] | None:
+    """What a chat card discloses of a package: its permissions, as the
+    install card lists them, and for a local file its path."""
+    manifest = card.get("manifest") if isinstance(card, dict) else None
+    if not isinstance(manifest, dict):
+        return {"capabilities": [], "path": path} if path else None
+    summary = manifest.get("summary") if isinstance(manifest.get("summary"), dict) else {}
+    risk = manifest.get("risk") if isinstance(manifest.get("risk"), dict) else {}
+    clauses = [c for c in summary.get("clauses") or [] if isinstance(c, dict)]
+    return {"capabilities": clauses, "risk": risk.get("level"), **({"path": path} if path else {})}
+
+
+async def _plugin_gate(
+    caller: _Caller, kind: str, plugin_id: str, label: str, user_instruction: str,
+    file_record: Callable[[], dict[str, Any]], detail: dict[str, Any] | None = None, delete_data: bool = False,
+    qualifier: str = "",
+) -> tuple[Any, dict[str, Any] | None]:
+    """Put a plugin request through the change gate (gate_bridge).
+
+    ``(routed, answer)``: ``answer`` set means the agent is answered with it
+    (the user's own instruction approved it: a main window now carries it
+    out, as if the user had pressed approve). Otherwise the caller files the
+    request as before and links it to ``routed`` (None without an instruction).
+    """
+    from agent_team_backend import app, gate_bridge, skills_approvals
+
+    gate_kind = "plugin.purge" if kind == "plugin-remove" and delete_data else _PLUGIN_GATE_KINDS[kind]
+    if qualifier:
+        detail = {**(detail or {}), "qualifier": qualifier}
+
+    async def approve(approval_id: str) -> dict[str, Any]:
+        skills_approvals.registry.set_auto(approval_id)
+        final = await skills_approvals.decide_plugin(approval_id, True)
+        return {"id": plugin_id, "ok": True, "after": {"approval_id": approval_id, "status": final["status"]}}
+
+    async def direct(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not app.has_main_window():
+            return [{"id": plugin_id, "ok": False, "error_code": "no-main-window",
+                     "error": "no Navide main window is open to carry it out"}]
+        try:
+            record = file_record()
+        except skills_approvals.SkillApprovalError as err:
+            return [{"id": plugin_id, "ok": False, "error_code": err.code, "error": str(err)}]
+        return [await approve(record["approval_id"])]
+
+    async def via_area(approval_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not app.has_main_window():
+            return [{"id": plugin_id, "ok": False, "error": "no Navide main window is open to carry it out"}]
+        try:
+            return [await approve(approval_id)]
+        except skills_approvals.SkillApprovalError as err:
+            return [{"id": plugin_id, "ok": False, "error": str(err)}]
+
+    async def reject_area(approval_id: str) -> None:
+        try:
+            await skills_approvals.decide_plugin(approval_id, False)
+        except skills_approvals.SkillApprovalError:
+            pass
+
+    actor = _scheduler_actor(caller)
+    routed = await gate_bridge.route(
+        actor, gate_kind, "", [{"id": plugin_id, "label": label, **({"detail": detail} if detail else {})}],
+        str(actor.get("workspace") or ""), user_instruction, area=skills_approvals.PLUGIN_AREA,
+        direct=direct, via_area=via_area, reject_area=reject_area,
+    )
+    if routed is None or routed.answer is None:
+        return routed, None
+    answer = dict(routed.answer)
+    first = (answer.get("results") or [{}])[0]
+    if first.get("ok"):
+        answer["approval_id"] = first["after"]["approval_id"]
+        answer["note"] = ("Approved by the user's instruction; a Navide main window carries it out. "
+                          "Poll marketplace_request_status.")
+    elif first.get("error_code"):
+        # Nothing was carried out (no main window, or the request was refused).
+        answer.pop("status", None)
+        answer.update(error_code=first["error_code"], error=first.get("error"))
+    return routed, answer
+
+
+async def _filed(routed: Any, file_record: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """File the request as before; tie it to the gate's when there is one."""
+    try:
+        record = file_record()
+    except Exception as err:
+        if routed is not None:
+            await routed.abandon(str(err))
+        raise
+    if routed is not None:
+        routed.link(record["approval_id"])
+    return record
+
+
 async def _file_plugin_request(
     ctx: Context, kind: str, namespace: Any, name: Any, version: Any, reason: Any,
+    user_instruction: str = "", delete_data: bool = False,
 ) -> dict[str, Any]:
     """Resolve the target from the Host, file the request, tell the windows."""
     from agent_team_backend import app, skills_approvals
@@ -12441,11 +12597,26 @@ async def _file_plugin_request(
     target = {
         "id": plugin_id, "namespace": namespace, "name": name,
         "version": version if kind != "plugin-remove" else None, "fromVersion": from_version,
+        **({"deleteData": delete_data} if kind == "plugin-remove" else {}),
     }
-    try:
-        record = skills_approvals.registry.request_plugin(
+
+    def file_record() -> dict[str, Any]:
+        return skills_approvals.registry.request_plugin(
             kind=kind, requester=requester, reason=reason, target=target, card=card, diff=None,
         )
+
+    label, qualifier = await _plugin_shown(caller, plugin_id, target["version"]) if user_instruction else ("", "")
+    routed, executed = await _plugin_gate(
+        caller, kind, plugin_id, label, user_instruction, file_record, _plugin_gate_detail(card), delete_data,
+        qualifier,
+    )
+    if executed is not None:
+        _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=target["version"] or "",
+                            action=action, outcome="allowed" if executed.get("ok") else "denied",
+                            approval_id=str(executed.get("approval_id") or ""))
+        return executed
+    try:
+        record = await _filed(routed, file_record)
     except skills_approvals.SkillApprovalError as err:
         return refuse(err.code, str(err))
     _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=target["version"] or "",
@@ -12531,7 +12702,7 @@ async def _unchanged_update(
 
 @server.tool()
 async def marketplace_request_install(
-    ctx: Context, namespace: str, name: str, version: str, reason: str = "",
+    ctx: Context, namespace: str, name: str, version: str, reason: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
     """Ask the user to install a Navide plugin from the Navide Marketplace.
 
@@ -12544,13 +12715,19 @@ async def marketplace_request_install(
 
     Returns {ok, approval_id, status: "pending", expires_at, note}; requests
     expire after 15 minutes. Follow it with marketplace_request_status.
+
+    `user_instruction`: the receipt of the user's own instruction to do this
+    (see change_request_status). A valid one counts as the user's approval:
+    {ok, status: "executed", results, approval_id, note}, and a Navide main
+    window carries it out; follow it with marketplace_request_status. Navide still shows its install dialog
+    (signature and permissions) for the user to confirm.
     """
-    return await _file_plugin_request(ctx, "plugin-install", namespace, name, version, reason)
+    return await _file_plugin_request(ctx, "plugin-install", namespace, name, version, reason, user_instruction)
 
 
 @server.tool()
 async def marketplace_request_update(
-    ctx: Context, namespace: str, name: str, version: str, reason: str = "",
+    ctx: Context, namespace: str, name: str, version: str, reason: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
     """Update an installed Navide plugin to a newer version, or ask the user to.
 
@@ -12564,13 +12741,19 @@ async def marketplace_request_update(
     files a request for the user's decision in Navide instead, like
     marketplace_request_install: {ok, approval_id, status: "pending",
     expires_at, note}.
+
+    `user_instruction`: the receipt of the user's own instruction to do this
+    (see change_request_status). A valid one counts as the user's approval:
+    {ok, status: "executed", results, approval_id, note}, and a Navide main
+    window carries it out; follow it with marketplace_request_status. Navide still shows its install dialog
+    (signature and permissions) for the user to confirm.
     """
-    return await _file_plugin_request(ctx, "plugin-update", namespace, name, version, reason)
+    return await _file_plugin_request(ctx, "plugin-update", namespace, name, version, reason, user_instruction)
 
 
 @server.tool()
 async def marketplace_request_rollback(
-    ctx: Context, namespace: str, name: str, version: str, reason: str = "",
+    ctx: Context, namespace: str, name: str, version: str, reason: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
     """Ask the user to roll an installed Navide plugin back to an older version.
 
@@ -12579,12 +12762,20 @@ async def marketplace_request_rollback(
     than the installed one and listed in the Navide Marketplace.
 
     Returns {ok, approval_id, status: "pending", expires_at, note}.
+
+    `user_instruction`: the receipt of the user's own instruction to do this
+    (see change_request_status). A valid one counts as the user's approval:
+    {ok, status: "executed", results, approval_id, note}, and a Navide main
+    window carries it out; follow it with marketplace_request_status.
     """
-    return await _file_plugin_request(ctx, "plugin-rollback", namespace, name, version, reason)
+    return await _file_plugin_request(ctx, "plugin-rollback", namespace, name, version, reason, user_instruction)
 
 
 @server.tool()
-async def plugins_request_remove(ctx: Context, namespace: str, name: str, reason: str = "") -> dict[str, Any]:
+async def plugins_request_remove(
+    ctx: Context, namespace: str, name: str, reason: str = "", user_instruction: str = "",
+    delete_data: bool = False,
+) -> dict[str, Any]:
     """Ask the user to remove an installed Navide plugin.
 
     Files a request for the user's decision in Navide and removes nothing by
@@ -12592,8 +12783,17 @@ async def plugins_request_remove(ctx: Context, namespace: str, name: str, reason
     removed.
 
     Returns {ok, approval_id, status: "pending", expires_at, note}.
+
+    `user_instruction`: the receipt of the user's own instruction to do this
+    (see change_request_status). A valid one counts as the user's approval:
+    {ok, status: "executed", results, approval_id, note}, and a Navide main
+    window carries it out; follow it with marketplace_request_status. `delete_data`
+    (default false: keep it) says whether the plugin's data goes too; it is
+    what the user approves, so Navide does not ask about the data again.
+    Approved in the main window instead, the user chooses there.
     """
-    return await _file_plugin_request(ctx, "plugin-remove", namespace, name, None, reason)
+    return await _file_plugin_request(ctx, "plugin-remove", namespace, name, None, reason, user_instruction,
+                                      delete_data is True)
 
 
 @server.tool()
@@ -12652,6 +12852,7 @@ async def marketplace_request_status(ctx: Context, approval_id: str, wait_s: int
 
 async def _plugin_agent_action(
     ctx: Context, action: str, namespace: Any, name: Any, *, clear_secrets: bool = False,
+    user_instruction: str = "",
 ) -> dict[str, Any]:
     """Ask the Host to disable or enable one installed Marketplace package."""
     from agent_team_backend import app
@@ -12708,7 +12909,8 @@ async def _plugin_agent_action(
     code = result.get("error_code")
     code = code if code in contract.PLUGIN_AGENT_ACTION_ERROR_CODES else "ACTION_FAILED"
     if code == "APPROVAL_REQUIRED" and action == "enable" and isinstance(result.get("pluginVersion"), str):
-        return await _file_enable_request(caller, requester, plugin_id, str(namespace), str(name), result)
+        return await _file_enable_request(caller, requester, plugin_id, str(namespace), str(name), result,
+                                          user_instruction)
     # A failure may quote a package: it gets Navide's own words. A refusal is
     # passed on only when it is one of the Host's fixed sentences; any other
     # text reaches the agent fenced, and the reader is tainted.
@@ -12761,6 +12963,7 @@ async def _file_clear_secrets_request(
 
 async def _file_enable_request(
     caller: _Caller, requester: dict[str, Any], plugin_id: str, namespace: str, name: str, result: dict[str, Any],
+    user_instruction: str = "",
 ) -> dict[str, Any]:
     """The user disabled this package (B2-c option B): file a plugin-enable
     request for the user's decision instead of enabling it."""
@@ -12782,11 +12985,23 @@ async def _file_enable_request(
     # The disclosure card of the installed version, when the Registry lists it.
     card, _ = await _registry_card(caller, plugin_id, version)
     target = {"id": plugin_id, "namespace": namespace, "name": name, "version": version, "fromVersion": None}
-    try:
-        record = skills_approvals.registry.request_plugin(
+
+    def file_record() -> dict[str, Any]:
+        return skills_approvals.registry.request_plugin(
             kind="plugin-enable", requester=requester, reason="", target=target, card=card, diff=None,
             disabled=disabled_by,
         )
+
+    label, qualifier = await _plugin_shown(caller, plugin_id, version) if user_instruction else ("", "")
+    routed, executed = await _plugin_gate(caller, "plugin-enable", plugin_id, label, user_instruction, file_record,
+                                          qualifier=qualifier)
+    if executed is not None:
+        _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=version, action="request-enable",
+                            outcome="allowed" if executed.get("ok") else "denied",
+                            approval_id=str(executed.get("approval_id") or ""))
+        return executed
+    try:
+        record = await _filed(routed, file_record)
     except skills_approvals.SkillApprovalError as err:
         _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=version, action="request-enable",
                             outcome="denied", error_code=err.code)
@@ -12836,7 +13051,7 @@ async def plugins_disable(ctx: Context, namespace: str, name: str, clear_secrets
 
 
 @server.tool()
-async def plugins_enable(ctx: Context, namespace: str, name: str) -> dict[str, Any]:
+async def plugins_enable(ctx: Context, namespace: str, name: str, user_instruction: str = "") -> dict[str, Any]:
     """Enable a disabled Navide plugin from the Navide Marketplace again.
 
     A plugin an agent disabled (plugins_disable) comes back at once, under the
@@ -12849,8 +13064,13 @@ async def plugins_enable(ctx: Context, namespace: str, name: str) -> dict[str, A
 
     Returns {ok, pluginId, pluginVersion, disabled: false, changed} or {ok:
     false, error, error_code}; `changed` is false when it was already enabled.
+
+    `user_instruction`: the receipt of the user's own instruction to enable
+    it (see change_request_status). For a plugin the user disabled, a valid
+    one counts as the user's approval: {ok, status: "executed", results,
+    approval_id, note}, and a Navide main window enables it.
     """
-    return await _plugin_agent_action(ctx, "enable", namespace, name)
+    return await _plugin_agent_action(ctx, "enable", namespace, name, user_instruction=user_instruction)
 
 
 @server.tool()

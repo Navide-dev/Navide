@@ -777,6 +777,9 @@ export interface MarketplaceInstalledItem {
   source?: string
   /** A local file whose publisher key the Registry has since revoked. */
   signatureRevoked?: boolean
+  /** The manifest's own name, for the backend's approval cards only: the
+   * backend leaves it out of what plugins_list_installed answers. */
+  name?: string
   enabled: boolean
   quarantined: boolean
   hasBackend: boolean
@@ -806,6 +809,8 @@ export interface LocalPackageQueryReport {
   scan: unknown
   /** localStage only: the Host's handle on the held copy, for the approval. */
   stagingId?: string
+  /** The manifest's own name, for the approval card (package-chosen text). */
+  name?: string
 }
 
 export type MarketplaceQueryResponse =
@@ -932,6 +937,9 @@ export const PLUGIN_APPROVAL_DECIDE_ACTION = 'plugins.agent_request.decide'
 export const PLUGIN_APPROVAL_FINISH_ACTION = 'plugins.agent_request.finish'
 /** Window -> backend: the plugin requests the registry holds (pending and applying). */
 export const PLUGIN_APPROVAL_LIST_MESSAGE = 'plugins.agent_requests.list'
+/** Window -> backend: take an approved `auto` request (the user's own
+ *  instruction, or a press in a chat) to carry out; one main window gets it. */
+export const PLUGIN_APPROVAL_CLAIM_MESSAGE = 'plugins.agent_request.claim'
 /** Backend -> windows: a plugin request was filed, or a pending one was asked for again. */
 export const PLUGIN_APPROVAL_REQUEST_EVENT = 'plugins.agent_request'
 /** Backend -> windows: a plugin request was decided, finished or expired. */

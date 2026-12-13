@@ -19,6 +19,8 @@ from agent_team_backend.mcp_server import channel_tools
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.plugins import agent_tools_contract as contract
 
+from tests.gate_hooks_support import button, gate_hooks, receipt  # noqa: F401 — gate_hooks is a fixture
+
 from .test_manager import Env, env, fast_timers  # noqa: F401 — fixtures shared with the manager suite
 
 TOOLS = ("channels_status", "channels_bindings")
@@ -31,7 +33,8 @@ FAKE_DISCORD = ".".join(["M" + "T" * 24, "F" * 6, "fake" * 7])
 TOKEN_SHAPE = re.compile(r"\d+:[A-Za-z0-9_-]{30,}")
 #: sha256 of the channels_* tools' names and parameter schemas. A tool added
 #: or changed on purpose updates it: print _surface()'s digest and paste it here.
-CHANNEL_SURFACE_SHA256 = "e5dbf868c89ee08c48d596b61bfc7f7fee0966d6b9c0f8f4095ef55a86f23460"
+#: 0.2.58: user_instruction on channels_bind and channels_bot_remove_request.
+CHANNEL_SURFACE_SHA256 = "f555f10d449c27d9906a7874cdc62c3bc9995146aae5b8cb0580f94a0a56ae88"
 
 
 def _tools() -> dict:
@@ -420,3 +423,131 @@ async def test_only_a_main_window_lists_or_decides_requests(acting) -> None:
     assert [r["id"] for r in listed["requests"]] == [out["id"]]
     decided = await ws_api._agent_request(window, env.m, "channels.agent_request.decide", {"id": out["id"], "approve": True})
     assert decided["request"]["status"] == "completed"
+
+
+# ── the user's own instruction (change gate, gate_bridge) ───────────────────
+
+PENDING_KEYS = {"ok", "id", "status", "expires_at", "note", "why"}
+STATUS_KEYS = {"ok", "id", "kind", "status", "result", "error", "reason", "target", "draft", "created_at",
+               "expires_at"}
+
+
+async def test_removing_a_bot_on_the_users_instruction_tells_the_chat_first_then_removes_it(
+    acting, gate_hooks, monkeypatch,
+) -> None:
+    from agent_team_backend import change_gate
+
+    env, events, _ = acting
+    removed: list[tuple[str, str]] = []
+    real_remove = env.m.remove
+
+    async def remove(platform: str, account: str) -> dict:
+        removed.append((platform, account))
+        gate_hooks["order"].append("remove")
+        return await real_remove(platform, account)
+
+    monkeypatch.setattr(env.m, "remove", remove)
+    out = await channel_tools.channels_bot_remove_request("telegram", "bot-x", None, reason="unused",
+                                                          user_instruction=receipt("p-41"))
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert [(r["id"], r["ok"]) for r in out["results"]] == [("telegram/bot-x", True)]
+    assert removed == [("telegram", "bot-x")]
+    assert ("telegram", "bot-x") not in env.store.accounts()
+    assert gate_hooks["order"] == ["summary", "remove"]
+    assert agent_requests.registry.pending() == [] and _changed(events) == []
+    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+
+
+async def test_binding_another_workspaces_pane_to_a_let_in_dm_can_be_confirmed_in_the_chat(
+    acting, gate_hooks, monkeypatch,
+) -> None:
+    from agent_team_backend import change_gate
+
+    env, _, _ = acting
+    await env.m.unbind("pane-1")
+    bound: list[str] = []
+    real_bind = env.m.bind
+
+    async def bind(pane_id: str, *args, **kwargs) -> dict:
+        bound.append(pane_id)
+        return await real_bind(pane_id, *args, **kwargs)
+
+    monkeypatch.setattr(env.m, "bind", bind)
+    out = await channel_tools.channels_bind("telegram", "7", None, pane_id="p-50", reason="ops",
+                                            user_instruction=receipt("p-41"))
+    assert set(out) == PENDING_KEYS and out["status"] == "pending", out
+    assert out["why"] == "The pane is in another workspace."
+    assert env.store.bindings() == [] and bound == []
+    [(ref, card)] = gate_hooks["chat"]
+    assert ref["chat_id"] == "42" and card["kind"] == "channel.bind"
+    assert card["items"][0]["id"] == "telegram/default/7" and "far" in card["items"][0]["label"]
+    assert gate_hooks["announced"] == []
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    assert pressed["ok"] is True and pressed["status"] == "completed", pressed
+    assert bound == ["p-50"] and [b.pane_id for b in env.store.bindings()] == ["p-50"]
+    status = await channel_tools.channels_request_status(out["id"], None)
+    assert status["status"] == "completed"
+
+
+@pytest.mark.parametrize("chat_id", ["7", "-100"], ids=["nobody-let-in", "group"])
+async def test_a_bind_that_lets_someone_in_stays_the_main_windows_whatever_the_instruction(
+    acting, gate_hooks, chat_id: str,
+) -> None:
+    from agent_team_backend import change_gate
+
+    env, _, _ = acting
+    await env.m.unbind("pane-1")
+    if chat_id == "7":
+        env.store.remove_allow("telegram", "7", "default")
+        assert channel_tools._bind_needs_user(env.m, "telegram", "default", "7", False) == (
+            "Nobody in this chat has been let in yet.")
+    else:
+        assert channel_tools._bind_needs_user(env.m, "telegram", "default", "-100", False) == (
+            "Anyone in a group chat would read the pane.")
+    out = await channel_tools.channels_bind("telegram", chat_id, None, pane_id="p-50",
+                                            user_instruction=receipt("p-41"))
+    assert set(out) == PENDING_KEYS and out["status"] == "pending", out
+    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+    assert agent_requests.registry.get(out["id"])["status"] == "pending"
+
+
+async def test_the_status_of_a_request_filed_with_an_instruction_keeps_its_keys(acting, gate_hooks) -> None:
+    env, _, _ = acting
+    await env.m.unbind("pane-1")
+    plain = await channel_tools.channels_bind("telegram", "7", None, pane_id="p-50")
+    await agent_requests.decide(env.m, plain["id"], False)
+    gated = await channel_tools.channels_bind("telegram", "7", None, pane_id="p-50",
+                                              user_instruction=receipt("p-41"))
+    assert len(gate_hooks["chat"]) == 1
+    plain_status = await channel_tools.channels_request_status(plain["id"], None)
+    gated_status = await channel_tools.channels_request_status(gated["id"], None)
+    assert set(gated_status) == set(plain_status) == STATUS_KEYS
+
+
+def test_approving_a_pairing_takes_no_instruction() -> None:
+    params = _tools()["channels_pairing_approve_request"].parameters.get("properties", {})
+    assert "user_instruction" not in params
+
+
+async def test_removing_one_of_two_same_named_bots_tells_the_chat_which(acting, gate_hooks, monkeypatch) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    env, _, _ = acting
+    listed = env.m.list()
+    for p in listed.get("platforms") or []:
+        for bot in p.get("accounts") or []:
+            bot["name"] = "Helper"
+            bot["status"] = {**(bot.get("status") or {}), "identity": f"@{bot['account']}_bot"}
+    twin = {"account": "bot-twin", "name": "Helper", "status": {"identity": "@twin_bot"}}
+    telegram = next(p for p in listed["platforms"] if p["platform"] == "telegram")
+    telegram["accounts"] = [*telegram["accounts"], twin]
+    monkeypatch.setattr(env.m, "list", lambda: listed)
+    out = await channel_tools.channels_bot_remove_request("telegram", "bot-x", None, user_instruction=receipt("p-41"))
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed", out
+    item = next(i for i in gate_hooks["summary"][0][2] if i["id"] == "telegram/bot-x")
+    assert change_gate_text.item_text(item, "zh-TW") == "Helper（Telegram · @bot-x_bot）"
+    assert change_gate_text.item_text(item, "en-US") == "Helper (Telegram · @bot-x_bot)"
+    text = gate_hooks["summary"][0][1]
+    assert "Telegram · @bot-x_bot" in text and "bot-twin" not in text

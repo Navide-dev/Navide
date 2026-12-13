@@ -204,3 +204,22 @@ describe('plugin-clear-secrets', () => {
       .toEqual({ status: 'failed', error: 'interrupted' })
   })
 })
+
+describe('an auto request (approved by the user\'s own instruction or in a chat)', () => {
+  it('removes with the data answer the agent gave, without the remove dialog', async () => {
+    const d = { ...deps([]), removeAnswered: vi.fn(async () => undefined) }
+    const auto = { ...record('plugin-remove', null), auto: true, target: { ...record('plugin-remove', null).target, deleteData: true } }
+    const result = await applyApprovedRequest(auto, d)
+    expect(d.removeAnswered).toHaveBeenCalledWith('nerdtechnic.devmap', true)
+    expect(d.remove).not.toHaveBeenCalled()
+    expect(result).toEqual({ status: 'completed', error: null })
+  })
+
+  it('asks as before when the request was approved in this window', async () => {
+    const d = { ...deps([]), removeAnswered: vi.fn(async () => undefined) }
+    const approvedHere = { ...record('plugin-remove', null), target: { ...record('plugin-remove', null).target, deleteData: false } }
+    await applyApprovedRequest(approvedHere, d)
+    expect(d.remove).toHaveBeenCalledWith('nerdtechnic.devmap')
+    expect(d.removeAnswered).not.toHaveBeenCalled()
+  })
+})

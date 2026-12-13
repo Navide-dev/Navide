@@ -5056,6 +5056,29 @@ async def plugins_agent_requests_list(session: "Session", msg_id: str, msg_type:
     await session.send_json(make_response(msg_id, msg_type, {"requests": requests, "applyingInLiveWindow": in_live_window}))
 
 
+@handler("plugins.agent_request.claim")
+async def plugins_agent_request_claim(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
+    """A main window takes an approved ``auto`` plugin request to carry out.
+
+    The user already approved it (their own instruction to an agent, or a
+    press in a chat), so no confirmation is asked here; the Host's own install
+    dialogs still show, and the window reports with plugins.agent_request.finish.
+    """
+    from . import app
+    from .skills_approvals import SkillApprovalError, registry
+
+    if not app.is_main_window(session):
+        await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only a Navide main window may carry out plugin requests"))
+        return
+    approval_id = str(payload.get("approval_id") or "")
+    try:
+        approval = registry.claim_auto(approval_id, session.window_id, set(app.live_main_window_ids()))
+    except SkillApprovalError as err:
+        await session.send_json(make_error(msg_id, msg_type, err.code, str(err), {"approval_id": approval_id}))
+        return
+    await session.send_json(make_response(msg_id, msg_type, {"approval": approval}))
+
+
 @handler("plugins.agent_request.finish")
 async def plugins_agent_request_finish(session: "Session", msg_id: str, msg_type: str, payload: dict) -> None:
     """The window carried out an approved plugin request: applying -> completed | failed.

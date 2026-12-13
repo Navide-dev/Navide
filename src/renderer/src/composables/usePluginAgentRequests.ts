@@ -1,5 +1,6 @@
 import type { useBackend } from './useBackend'
 import {
+  PLUGIN_APPROVAL_CLAIM_MESSAGE,
   PLUGIN_APPROVAL_FINISH_ACTION,
   PLUGIN_APPROVAL_LIST_MESSAGE,
 } from '../../../shared/pluginAgentTools'
@@ -71,9 +72,10 @@ export function usePluginAgentRequests(backend: Pick<ReturnType<typeof useBacken
   async function recover(graceMs = RECOVERY_GRACE_MS): Promise<void> {
     const first = await openRequests()
     if (!first) return
+    // An `auto` request is claimed and carried out (claimAuto), not settled.
     const unclaimed = new Set(
       first.requests
-        .filter((r) => r.status === 'applying' && !first.inLiveWindow.has(r.approval_id))
+        .filter((r) => r.status === 'applying' && !r.auto && !first.inLiveWindow.has(r.approval_id))
         .map((r) => r.approval_id),
     )
     if (unclaimed.size === 0) return
@@ -88,5 +90,21 @@ export function usePluginAgentRequests(backend: Pick<ReturnType<typeof useBacken
     )
   }
 
-  return { finish, listInstalled, recover }
+  /** The approved `auto` requests no open main window is carrying out, each
+   *  claimed for this window; the backend gives each one to one window only. */
+  async function claimAuto(): Promise<PluginRequestRecord[]> {
+    const open = await openRequests()
+    if (!open) return []
+    const claimed: PluginRequestRecord[] = []
+    for (const r of open.requests) {
+      if (!r.auto || r.status !== 'applying' || open.inLiveWindow.has(r.approval_id)) continue
+      const res = await backend.send<{ approval?: PluginRequestRecord }>(
+        PLUGIN_APPROVAL_CLAIM_MESSAGE, { approval_id: r.approval_id },
+      )
+      if (res.ok && res.payload?.approval) claimed.push(res.payload.approval)
+    }
+    return claimed
+  }
+
+  return { finish, listInstalled, recover, claimAuto }
 }

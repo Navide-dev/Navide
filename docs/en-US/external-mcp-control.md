@@ -994,6 +994,40 @@ plan file by hand, for example, does not go through it.
 |---|---|---|
 | `change_request_status` | `request_id`, `wait_s?` (0–60) | The state of a request you filed: `pending`, `completed` (with `results`), `rejected`, `expired` (after 15 minutes) or `failed`. Only the pane that filed it may ask |
 
+#### Requests that already asked the user
+
+The tools that file a request for the main window take `user_instruction`
+too: `channels_bot_remove_request`, `channels_bind` (another workspace's pane
+on a chat someone was let in from), `skills_install`, `skills_set_delivery`
+(a widening change), `marketplace_request_install`, `marketplace_request_update`,
+`marketplace_request_rollback`, `plugins_request_remove`, `plugins_enable` (a
+plugin the user disabled), `plugins_install_file_fill`, `settings_set` and
+`settings_reset` (tier b). With a usable instruction the change is made at
+once: `{ok: true, status: "executed", results}`. Otherwise each tool answers
+as it always did (its own request id and status), the request shows in Navide
+as before, and the matching status tool (`channels_request_status`,
+`skills_install_status`, `marketplace_request_status`,
+`settings_request_status`) follows it. When the instruction came from a chat,
+the request can also be approved or declined in that chat.
+
+- **Plugins**: an instruction stands for the user's approval, and a Navide
+  main window carries the change out. Its install dialog (signature and
+  permissions) for an install, an update or a file still waits for someone at
+  the desktop to confirm; with no main window open the answer is
+  `error_code: "no-main-window"`. The executed answer adds `approval_id`:
+  follow it with `marketplace_request_status`.
+- `plugins_request_remove(delete_data)`: `false` (the default) keeps the
+  plugin's data, `true` deletes it. With an instruction, or approved in a chat,
+  Navide does not ask about the data again; the plugin's secrets always stay.
+- Removing a bot tells the chat before it runs, since that chat may go with
+  the bot.
+- Main-window only, whatever you pass: letting a person in
+  (`channels_pairing_approve_request`), adding a bot, binding a chat nobody was
+  let in from or a group chat, deleting a plugin's secrets
+  (`plugins_disable(clear_secrets)`), the tier c settings, and turning Guard
+  off. The form tools (`*_fill` for the developer application, publishing,
+  yanking and Testplace invites) still wait for the user to press Submit.
+
 ### CLI permissions
 
 | Tool | Parameters | What it does |

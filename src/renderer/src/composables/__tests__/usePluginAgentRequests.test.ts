@@ -119,3 +119,47 @@ describe('usePluginAgentRequests', () => {
       .toEqual(approval)
   })
 })
+
+describe('auto requests', () => {
+  afterEach(() => {
+    delete (window as unknown as { agentTeam?: unknown }).agentTeam
+  })
+
+  const target = { id: 'a.b', namespace: 'a', name: 'b', version: '1.0.0', fromVersion: null }
+
+  it('claims only the auto requests no live window is carrying out', async () => {
+    const send = vi.fn(async (type: string, payload?: { approval_id: string }) => {
+      if (type === 'plugins.agent_requests.list') {
+        return {
+          ok: true,
+          payload: {
+            requests: [
+              { approval_id: 'auto', kind: 'plugin-install', status: 'applying', auto: true, target },
+              { approval_id: 'held', kind: 'plugin-install', status: 'applying', auto: true, target },
+              { approval_id: 'manual', kind: 'plugin-install', status: 'applying', target },
+              { approval_id: 'waiting', kind: 'plugin-install', status: 'pending', auto: true, target },
+            ],
+            applyingInLiveWindow: ['held'],
+          },
+        }
+      }
+      if (type === 'plugins.agent_request.claim') {
+        return { ok: true, payload: { approval: { approval_id: payload?.approval_id, kind: 'plugin-install', status: 'applying', auto: true, target } } }
+      }
+      return { ok: true, payload: {} }
+    })
+    const claimed = await usePluginAgentRequests({ send } as never).claimAuto()
+    expect(claimed.map((r) => r.approval_id)).toEqual(['auto'])
+    expect(send.mock.calls.filter(([type]) => type === 'plugins.agent_request.claim')).toHaveLength(1)
+  })
+
+  it('leaves an auto request to be claimed instead of settling it on recovery', async () => {
+    const trustConfirm = vi.fn(async () => ({ nonce: 'n', expires: '1', mac: 'm' }))
+    ;(window as unknown as { agentTeam: unknown }).agentTeam = { trustConfirm, plugins: { listInstalled: vi.fn(async () => []) } }
+    const send = vi.fn(async (type: string) => type === 'plugins.agent_requests.list'
+      ? { ok: true, payload: { requests: [{ approval_id: 'auto', kind: 'plugin-install', status: 'applying', auto: true, target }], applyingInLiveWindow: [] } }
+      : { ok: true, payload: {} })
+    await usePluginAgentRequests({ send } as never).recover(0)
+    expect(send.mock.calls.filter(([type]) => type === 'plugins.agent_request.finish')).toHaveLength(0)
+  })
+})

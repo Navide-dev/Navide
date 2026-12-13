@@ -867,6 +867,34 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 |---|---|---|
 | `change_request_status` | `request_id`、`wait_s?`（0–60） | 自分が出したリクエストの状態：`pending`、`completed`（`results` 付き）、`rejected`、`expired`（15 分後）、`failed`。照会できるのはリクエストを出した Pane だけです |
 
+#### もともとユーザーに確認していたリクエスト
+
+メインウィンドウにリクエストを出す Tool も `user_instruction` を受け取ります：
+`channels_bot_remove_request`、`channels_bind`（別の Workspace の Pane を、すでに許可された人のチャット
+に結び付ける場合）、`skills_install`、`skills_set_delivery`（配信先を広げる変更）、
+`marketplace_request_install`、`marketplace_request_update`、`marketplace_request_rollback`、
+`plugins_request_remove`、`plugins_enable`（ユーザーが無効にしたプラグイン）、`plugins_install_file_fill`、
+`settings_set` と `settings_reset`（tier b）。使える指示があれば変更はすぐ実行され、
+`{ok: true, status: "executed", results}` を返します。そうでなければ各 Tool はこれまでどおりの応答
+（それぞれのリクエスト id と状態）を返し、リクエストもこれまでどおり Navide に表示され、対応する状態
+確認の Tool（`channels_request_status`、`skills_install_status`、`marketplace_request_status`、
+`settings_request_status`）も使えます。指示がチャットから来た場合は、そのチャットでも承認・拒否できます。
+
+- **プラグイン**：指示はユーザーの承認として扱われ、Navide のメインウィンドウが変更を実行します。
+  インストール・更新・ファイルからのインストールでは、インストールダイアログ（署名と権限）の確認に
+  デスクトップの誰かが必要です。メインウィンドウが開いていなければ `error_code: "no-main-window"` を
+  返します。実行時の応答には `approval_id` が加わります。`marketplace_request_status` で追ってください。
+- `plugins_request_remove(delete_data)`：`false`（既定）はプラグインのデータを残し、`true` は削除します。
+  指示がある場合やチャットで承認された場合、Navide はデータについて改めて尋ねません。プラグインの
+  シークレットは常に残ります。
+- ボットの削除では、実行の前にチャットへ知らせます。そのチャットはボットと一緒に切れることがあるため
+  です。
+- 何を渡してもメインウィンドウでユーザーだけが決めるもの：人の受け入れ
+  （`channels_pairing_approve_request`）、ボットの追加、誰も許可されていないチャットやグループへの
+  結び付け、プラグインのシークレットの削除（`plugins_disable(clear_secrets)`）、tier c の設定、Guard を
+  オフにすること。フォームの Tool（開発者申請・公開・取り下げ・Testplace 招待の `*_fill`）は、引き続き
+  ユーザーが送信を押すのを待ちます。
+
 ### CLI の権限
 
 | Tool | パラメータ | 動作 |

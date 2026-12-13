@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, pipeline_graph
+from agent_team_backend import agent_messaging, change_gate, pipeline_graph
 from agent_team_backend import settings_changes as changes
 from agent_team_backend import settings_registry as reg
 from agent_team_backend.agent_message_log import AgentMessageLog
@@ -22,6 +22,7 @@ from agent_team_backend.guard.store import GuardStore
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.mcp_server import settings_tools as tools
 from agent_team_backend.ui_settings import UiSettingsStore
+from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt  # noqa: F401 — gate_hooks is a fixture
 
 STUCK = "agentTeam.resources.stuckChildTimeout"
 RECLAIM = "agentTeam.resources.autoReclaim"
@@ -321,3 +322,83 @@ async def test_list_filters_and_get_shows_recent_changes(env: Env) -> None:
     await tools.settings_set(STUCK, 5, "r", None)
     got = await tools.settings_get(STUCK, None)
     assert got["setting"]["value"] == 5 and got["recent_changes"][0]["new"] == 5
+
+
+# ── the user's own instruction (change gate, gate_bridge) ─────────────────
+
+NEEDS_USER_KEYS = {"ok", "status", "key", "previous", "value", "approval_id", "expires_at", "note"}
+STATUS_KEYS = {"ok", "approval_id", "key", "value", "previous", "reason", "reverts", "status", "change_id",
+               "error", "created_at", "expires_at"}
+
+
+@pytest.mark.parametrize("source", ["local", "telegram"])
+async def test_b_tier_with_the_users_instruction_is_written_at_once(env: Env, gate_hooks, source: str) -> None:
+    rid = receipt("p-41", source)
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    assert out["ok"] is True and out["status"] == "executed", out
+    [result] = out["results"]
+    assert result["id"] == RECLAIM and result["ok"] is True
+    assert env.ui.get()[RECLAIM] is False
+    [row] = changes.audit().recent(RECLAIM)
+    assert (row["tier"], row["status"], row["new"]) == ("b", "approved", False)
+    assert result["change_id"] == row["id"]
+    assert changes.requests.pending() == []
+    assert changes.REQUEST_EVENT not in _types(env.events)
+    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+
+
+async def test_a_telegram_instruction_the_gate_asks_about_is_confirmed_by_its_chat_button(
+    env: Env, gate_hooks, tmp_path,
+) -> None:
+    rid = receipt("p-41")
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    assert set(out) == NEEDS_USER_KEYS and out["status"] == "needs-user", out
+    assert RECLAIM not in env.ui.get()
+    assert _types(env.events) == [changes.REQUEST_EVENT]
+    [(ref, card)] = gate_hooks["chat"]
+    assert ref["chat_id"] == "42" and card["kind"] == "setting.set" and card["items"][0]["id"] == RECLAIM
+    assert gate_hooks["announced"] == []  # the window shows the settings request, not the gate's
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    assert pressed["ok"] is True and pressed["status"] == "completed", pressed
+    assert env.ui.get()[RECLAIM] is False
+    status = await tools.settings_request_status(out["approval_id"], None)
+    [row] = changes.audit().recent(RECLAIM)
+    assert status["status"] == "completed" and status["change_id"] == row["id"]
+
+
+async def test_turning_guard_off_stays_the_main_windows_whatever_the_instruction(env: Env, gate_hooks) -> None:
+    spec = reg.lookup("guard.enabled")
+    await spec.store.write(True)
+    rid = receipt("p-41")
+    out = await tools.settings_set("guard.enabled", False, "the user asked", None, user_instruction=rid)
+    assert set(out) == NEEDS_USER_KEYS and out["status"] == "needs-user", out
+    assert await reg.read(spec) is True
+    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+    assert change_gate.audit().recent() == []
+
+
+async def test_the_status_of_a_request_filed_with_an_instruction_keeps_its_keys(
+    env: Env, gate_hooks, tmp_path,
+) -> None:
+    rid = receipt("p-41")
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    status = await tools.settings_request_status(out["approval_id"], None)
+    assert set(status) == STATUS_KEYS and status["status"] == "pending"
+
+
+@pytest.mark.parametrize("approve", [True, False])
+async def test_deciding_in_the_window_spends_the_chat_buttons(env: Env, gate_hooks, tmp_path, approve: bool) -> None:
+    rid = receipt("p-41")
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    [gate_request] = change_gate.requests.pending()
+    decided = await changes.decide(out["approval_id"], approve)
+    assert decided["status"] == ("completed" if approve else "rejected")
+    assert change_gate.requests.pending() == []
+    assert change_gate.requests.get(gate_request.request_id).status == ("completed" if approve else "rejected")
+    for decision in ("approve", "reject"):
+        pressed = await change_gate.decide_by_button(button(gate_hooks, decision), presser_is_owner=True)
+        assert pressed["error_code"] == "spent"
+    assert (env.ui.get().get(RECLAIM) is False) is approve

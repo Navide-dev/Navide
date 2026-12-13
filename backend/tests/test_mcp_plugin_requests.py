@@ -28,6 +28,7 @@ from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.plugins import agent_tools_contract as contract
 from agent_team_backend.plugins.audit_log import PluginAuditLog
 from agent_team_backend.plugins.external_content import EXTERNAL_CONTENT_END
+from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt  # noqa: F401 — gate_hooks is a fixture
 
 REQUEST_TOOLS = [
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -869,3 +870,118 @@ async def test_the_hosts_own_refusals_are_unchanged(host, broadcasts, audit, cal
     out = await mcp.plugins_disable(None, "nerdtechnic", "devmap")
     assert out == {"ok": False, "error": text, "error_code": code}
     assert tainted == []
+
+
+# ── the user's own instruction (change gate, gate_bridge) ───────────────────
+
+PENDING_KEYS = {"ok", "approval_id", "status", "expires_at", "note"}
+STATUS_KEYS = {"ok", "approval_id", "kind", "target", "status", "error", "expires_at"}
+
+
+async def test_install_on_the_users_instruction_is_approved_for_a_main_window_to_carry_out(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0", "why",
+                                                user_instruction=receipt("p-41", "local"))
+    assert out["ok"] is True and out["status"] == "executed" and out["approval_id"], out
+    assert [(r["id"], r["ok"]) for r in out["results"]] == [("nerdtechnic.devmap", True)]
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["status"] == "applying" and record["auto"] is True
+    status = await mcp.marketplace_request_status(None, out["approval_id"])
+    assert set(status) == STATUS_KEYS and status["status"] == "applying"
+    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+    [row] = change_gate.audit().recent()
+    assert (row["kind"], row["status"]) == ("plugin.install", "executed")
+
+
+async def test_a_telegram_install_the_gate_asks_about_is_confirmed_by_its_chat_button(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0", "why", user_instruction=rid)
+    assert set(out) == PENDING_KEYS and out["status"] == "pending", out
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["status"] == "pending" and not record.get("auto")
+    [(ref, card)] = gate_hooks["chat"]
+    assert ref["chat_id"] == "42" and card["kind"] == "plugin.install"
+    assert card["items"][0]["id"] == "nerdtechnic.devmap"
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    assert pressed["ok"] is True and pressed["status"] == "completed", pressed
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["status"] == "applying" and record["auto"] is True
+    status = await mcp.marketplace_request_status(None, out["approval_id"])
+    assert set(status) == STATUS_KEYS and status["status"] == "applying"
+
+
+@pytest.mark.parametrize(("delete_data", "gate_kind"), [(True, "plugin.purge"), (False, "plugin.remove")])
+async def test_remove_on_the_users_instruction_names_whether_the_data_goes(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, delete_data: bool, gate_kind: str,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True}]
+    kwargs = {"delete_data": True} if delete_data else {}
+    out = await mcp.plugins_request_remove(None, "nerdtechnic", "devmap", user_instruction=receipt("p-41", "local"),
+                                           **kwargs)
+    assert out["status"] == "executed", out
+    assert skills_approvals.registry.get(out["approval_id"])["target"]["deleteData"] is delete_data
+    [row] = change_gate.audit().recent()
+    assert row["kind"] == gate_kind and row["target_id"] == "nerdtechnic.devmap"
+
+
+async def test_a_purge_the_gate_asks_about_carries_its_kind_to_the_chat(
+    host, broadcasts, audit, caller, gate_hooks, tmp_path,
+) -> None:
+    host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True}]
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.plugins_request_remove(None, "nerdtechnic", "devmap", user_instruction=rid, delete_data=True)
+    assert set(out) == PENDING_KEYS and out["status"] == "pending", out
+    assert skills_approvals.registry.get(out["approval_id"])["target"]["deleteData"] is True
+    [(_, card)] = gate_hooks["chat"]
+    assert card["kind"] == "plugin.purge"
+
+
+async def test_without_a_main_window_the_users_instruction_carries_nothing_out(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch,
+) -> None:
+    monkeypatch.setattr(app, "has_main_window", lambda: False)
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0", "why",
+                                                user_instruction=receipt("p-41", "local"))
+    assert out["ok"] is False and out["error_code"] == "no-main-window", out
+    assert "approval_id" not in out
+    assert skills_approvals.registry.plugin_requests() == []
+
+
+async def test_an_auto_request_is_claimed_by_one_live_main_window(host, broadcasts, audit, caller) -> None:
+    target = {"id": "nerdtechnic.devmap", "namespace": "nerdtechnic", "name": "devmap", "version": "0.2.0",
+              "fromVersion": None}
+    requester = {"paneId": "p-41", "paneName": "dev", "workspace": None, "callerKind": "pane"}
+    record = skills_approvals.registry.request_plugin(
+        kind="plugin-install", requester=requester, reason="", target=target, card=None, diff=None,
+    )
+    approval_id = record["approval_id"]
+    # Not auto: no window may take it without the user's confirmation.
+    await skills_approvals.decide_plugin(approval_id, True)
+    with pytest.raises(skills_approvals.SkillApprovalError) as err:
+        skills_approvals.registry.claim_auto(approval_id, "win-a")
+    assert err.value.code == "PLUGIN_APPROVAL_NOT_CLAIMABLE"
+    skills_approvals.registry.set_auto(approval_id)
+    assert skills_approvals.registry.claim_auto(approval_id, "win-a", {"win-a", "win-b"})["approval_id"] == approval_id
+    assert skills_approvals.registry.applying_by(approval_id) == "win-a"
+    with pytest.raises(skills_approvals.SkillApprovalError) as err:
+        skills_approvals.registry.claim_auto(approval_id, "win-b", {"win-a", "win-b"})
+    assert err.value.code == "PLUGIN_APPROVAL_NOT_CLAIMABLE"
+    # The holder went away: another window takes it.
+    assert skills_approvals.registry.claim_auto(approval_id, "win-b", {"win-b"})["approval_id"] == approval_id
+    assert skills_approvals.registry.applying_by(approval_id) == "win-b"
+    with pytest.raises(skills_approvals.SkillApprovalError):
+        skills_approvals.registry.claim_auto(approval_id, "", set())
