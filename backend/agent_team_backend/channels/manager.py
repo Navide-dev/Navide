@@ -5132,7 +5132,7 @@ class ChannelManager:
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an automatic pause notice to %s failed: %s", b.platform, exc)
 
-    async def notify_owner(self, key: str, **fields: Any) -> None:
+    async def notify_main_bot(self, key: str, **fields: Any) -> None:
         """A notice (channels.notices `key`) about nothing pane-bound, such as a
         webhook paused for a flood, to the main bot's direct chats in the
         user's language."""
@@ -5142,7 +5142,7 @@ class ChannelManager:
             try:
                 await self.mirror.send(b.location(), redact.redact_text(text))
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
-                log.warning("channels: an owner notice to %s failed: %s", b.platform, exc)
+                log.warning("channels: a main-bot notice to %s failed: %s", b.platform, exc)
 
     async def notify_shipped_digest(self, text: str, workspace: str = "") -> int:
         """A workspace's daily Shipped Log digest (already masked by the plugin), to
@@ -5399,7 +5399,7 @@ class ChannelManager:
 
     async def notify_update_blocked(self, windows: list[str]) -> None:
         """The install asked for from a chat did not take the app down."""
-        await self.notify_owner("update_blocked", windows=", ".join(windows) or "Navide")
+        await self.notify_main_bot("update_blocked", windows=", ".join(windows) or "Navide")
 
     async def _update_install(self, msg: InboundMessage) -> None:
         """Restart to update when an update is downloaded; otherwise say where it stands."""

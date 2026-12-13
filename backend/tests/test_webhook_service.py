@@ -182,7 +182,7 @@ class TestAccept:
             events.append(event)
 
         class Manager:
-            async def notify_owner(self, key, **fields):
+            async def notify_main_bot(self, key, **fields):
                 owner.append((key, fields))
 
         monkeypatch.setattr(app, "broadcast", broadcast)
