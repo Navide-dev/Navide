@@ -413,22 +413,39 @@ async def test_a_folder_another_program_added_says_so_on_the_card(host, gate) ->
         change_gate_text.card_text(request, "en"))
 
 
-@pytest.mark.parametrize("trusted", [True, False])
-async def test_a_reload_by_the_users_instruction_tells_the_user_what_it_gave(host, gate, monkeypatch, trusted) -> None:
+async def test_a_reload_by_the_users_instruction_tells_the_user_what_it_gave(host, gate, monkeypatch) -> None:
     told: list[str] = []
 
     async def summary(_ref: dict, text: str, _items: list) -> None:
         told.append(text)
 
     monkeypatch.setattr(change_gate, "post_summary_to_chat", summary)
-    host.state.update(devDigest="b" * 64, devTrusted=trusted)
+    host.state["devDigest"] = "b" * 64
     out = await tools.plugins_dev_reload(plugin_id=DEV, ctx=None, user_instruction=_ui())
     assert out["ok"] is True and out["status"] == "executed", out
+    assert host.state["devReloads"] == 1 and host.state["devConsented"] == "b" * 64
     await change_gate.flush_all_summaries()
     [text] = told
     assert "This reload gave it new permissions:" in text and "api.example.com" in text, text
-    untrusted = "Another program added this folder; Navide has not trusted it yet."
-    assert (untrusted in text) is not trusted, text
+    assert "Another program added this folder" not in text, text
+
+
+async def test_a_folder_another_program_added_is_asked_on_the_card_even_with_an_instruction(host, gate) -> None:
+    host.state.update(devDigest="b" * 64, devTrusted=False)
+    out = await tools.plugins_dev_reload(plugin_id=DEV, ctx=None, user_instruction=_ui())
+    assert out["ok"] is True and out["status"] == "pending_confirmation", out
+    assert host.state["devReloads"] == 0 and host.state["devConsented"] == "a" * 64
+    request = gate["seen"]["announced"][-1]
+    card = change_gate_text.card_text(request, "en")
+    assert "Folder: /Users/me/dev/devtool" in card and "api.example.com" in card, card
+    assert "Another program added this folder; Navide has not trusted it yet." in card, card
+    # The card went to the chat the instruction came from, and its button approves it there.
+    await change_gate.cards_sent()
+    rec = change_gate.requests.get(out["request_id"])
+    approve = next(t for t, d in rec.button_tokens.items() if d == "approve")
+    assert (await change_gate.decide_by_button(approve, presser_is_allowed=True,
+                                               pressed_in={"channel": "telegram", "chat_id": "42"}))["status"] == "completed"
+    assert host.state["devReloads"] == 1 and host.state["devConsented"] == "b" * 64
 
 
 async def test_a_rejected_reload_with_new_permissions_changes_nothing(host, gate) -> None:

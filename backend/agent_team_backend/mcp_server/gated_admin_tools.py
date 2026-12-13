@@ -42,10 +42,11 @@ def _actor(caller: Any) -> dict[str, Any]:
 
 
 async def _gated(caller: Any, kind: str, summary: str, target: dict[str, Any], workspace: str,
-                 user_instruction: str, apply_one: Any) -> dict[str, Any]:
+                 user_instruction: str, apply_one: Any, ask_why: str = "") -> dict[str, Any]:
     """Run one change through the gate. ``apply_one()`` performs it and
     answers {ok, before?, after?, error?, **answer}; on execute the answer
-    is its result with the gate's status."""
+    is its result with the gate's status. ``ask_why``: asked on the card
+    even with an instruction, for that reason."""
     from agent_team_backend import change_gate
 
     async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -62,7 +63,7 @@ async def _gated(caller: Any, kind: str, summary: str, target: dict[str, Any], w
     # workspace: it is checked as the caller's own. A caller with no
     # workspace (external) still counts as outside and is always asked.
     answer = await change_gate.run(actor, kind, summary, [target], workspace or actor.get("workspace", ""),
-                                   user_instruction or "", apply)
+                                   user_instruction or "", apply, ask_why=ask_why)
     if answer.get("status") == "executed":
         result = dict((answer.get("results") or [{}])[0])
         result.pop("id", None)

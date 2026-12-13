@@ -150,14 +150,14 @@ def _card(item: dict[str, Any], **detail: Any) -> dict[str, Any]:
 
 
 def _switch(item: dict[str, Any], kind: str, summary: str, action: str, args: dict[str, Any], what: str,
-            caller: Any, user_instruction: str, **detail: Any) -> Any:
+            caller: Any, user_instruction: str, ask_why: str = "", **detail: Any) -> Any:
     async def apply_one() -> dict[str, Any]:
         out = await _host(caller, action, str(item["id"]), args, what)
         if out.get("ok"):
             out = {**out, "pluginId": item["id"], "after": args}
         return out
 
-    return _gated(caller, kind, summary, _card(item, **detail), "", user_instruction, apply_one)
+    return _gated(caller, kind, summary, _card(item, **detail), "", user_instruction, apply_one, ask_why)
 
 
 # ── all third-party plugins ─────────────────────────────────────────────────
@@ -405,6 +405,8 @@ async def plugins_dev_reload(plugin_id: str, ctx: Context, user_instruction: str
     for this ("local" for what the user last typed into this pane). With a valid one it runs at once; without one the user is
     asked to confirm in Navide and the answer is {ok: true, status:
     "pending_confirmation", request_id}: follow it with change_request_status.
+    A folder another program added, which Navide has not trusted yet, is
+    asked on the card even with one.
     """
     caller, failure = _caller(ctx)
     if failure:
@@ -417,13 +419,16 @@ async def plugins_dev_reload(plugin_id: str, ctx: Context, user_instruction: str
         return preview
     folder = str(preview.get("folder") or "")
     shown: dict[str, Any] = {"folder": folder, "reload_note": True}
+    untrusted = preview.get("trusted") is False
     if preview.get("changed") is True:
         shown = {"capabilities": preview.get("capabilities") or [], "risk": preview.get("risk"),
                  "new_permissions": True, "folder": folder,
-                 **({"untrusted": True} if preview.get("trusted") is False else {})}
+                 **({"untrusted": True} if untrusted else {})}
     return await _switch(item, "plugin_dev.reload", f"Reload the developer folder of {item['id']}", "devReload",
                          {"expectedDigest": preview.get("permissionsDigest"), "expectedFolder": folder},
-                         "reload the developer Navide plugin", caller, user_instruction, **shown)
+                         "reload the developer Navide plugin", caller, user_instruction,
+                         "Navide has not trusted this folder yet, so it is asked on the card even with an instruction"
+                         if untrusted else "", **shown)
 
 
 @core.server.tool()
