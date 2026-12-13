@@ -59,16 +59,22 @@ TRUST_KINDS = (
     "pairing", "device", "credential", "password", "key", "app_lock", "yolo",
     "sync", "bot_credential", "guard_allow",
 )
+#: Kinds under a trust area that are not the user's alone: taking a person off
+#: a bot's allowed list is an ordinary removal (adding one stays trust).
+TRUST_EXCEPTIONS = ("pairing.remove",)
 #: Verbs that remove something; they count against DELETE_LIMIT.
 DELETE_VERBS = ("remove", "delete", "purge")
 #: Kinds whose summary goes to the chat before the change runs, not after:
-#: removing a bot can take the very chat the instruction came from with it.
-NOTICE_FIRST = ("channel_bot.remove",)
+#: removing a bot can take the very chat the instruction came from with it,
+#: and removing a person can be removing the one who gave the instruction.
+NOTICE_FIRST = ("channel_bot.remove", "pairing.remove")
 
 Apply = Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
 
 
 def is_trust_kind(kind: str) -> bool:
+    if kind in TRUST_EXCEPTIONS:
+        return False
     area = str(kind or "").split(".", 1)[0]
     return area in TRUST_KINDS
 

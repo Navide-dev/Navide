@@ -33,8 +33,9 @@ FAKE_DISCORD = ".".join(["M" + "T" * 24, "F" * 6, "fake" * 7])
 TOKEN_SHAPE = re.compile(r"\d+:[A-Za-z0-9_-]{30,}")
 #: sha256 of the channels_* tools' names and parameter schemas. A tool added
 #: or changed on purpose updates it: print _surface()'s digest and paste it here.
-#: 0.2.58: user_instruction on channels_bind and channels_bot_remove_request.
-CHANNEL_SURFACE_SHA256 = "f555f10d449c27d9906a7874cdc62c3bc9995146aae5b8cb0580f94a0a56ae88"
+#: 0.2.58: user_instruction on channels_bind and channels_bot_remove_request;
+#: channels_allowed and channels_allow_remove added (previous pin f555f10d…).
+CHANNEL_SURFACE_SHA256 = "f48bd710ccf01d3f17ba32e967786182d3a973b808088c1938673fa3689e9e95"
 
 
 def _tools() -> dict:
@@ -551,3 +552,85 @@ async def test_removing_one_of_two_same_named_bots_tells_the_chat_which(acting, 
     assert change_gate_text.item_text(item, "en-US") == "Helper (Telegram · @bot-x_bot)"
     text = gate_hooks["summary"][0][1]
     assert "Telegram · @bot-x_bot" in text and "bot-twin" not in text
+
+
+# ── taking a person off the allowed list (pairing.remove) ───────────────────
+
+
+async def test_the_allowed_list_names_each_person_and_bot(acting) -> None:
+    out = await channel_tools.channels_allowed("telegram")
+    assert out["ok"] is True
+    assert [(e["account"], e["sender_id"], e["sender_name"]) for e in out["entries"]] == [("default", "7", "alice")]
+
+
+async def test_removing_a_person_on_the_users_instruction_tells_the_chat_first(acting, gate_hooks, monkeypatch) -> None:
+    from agent_team_backend import change_gate
+
+    env, _, _ = acting
+    real_remove = env.m.allow_remove
+
+    async def allow_remove(platform: str, sender_id: str, account: str = "default") -> dict:
+        gate_hooks["order"].append("remove")
+        return await real_remove(platform, sender_id, account)
+
+    monkeypatch.setattr(env.m, "allow_remove", allow_remove)
+    out = await channel_tools.channels_allow_remove("telegram", "7", None, user_instruction=receipt("p-41"))
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert not env.m.gate.is_allowed("telegram", "7", "default")
+    assert gate_hooks["order"] == ["summary", "remove"]
+    [(_, text, items)] = gate_hooks["summary"]
+    assert [i["label"] for i in items] == ["alice"] and "7" not in json.dumps(items[0].get("detail") or {}, ensure_ascii=False)
+    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
+
+
+async def test_removing_a_person_without_an_instruction_waits_for_the_users_yes(acting, gate_hooks) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    env, _, _ = acting
+    out = await channel_tools.channels_allow_remove("telegram", "7", None)
+    assert out["status"] == "pending_confirmation", out
+    assert env.m.gate.is_allowed("telegram", "7", "default")
+    [request] = gate_hooks["announced"]
+    card = change_gate_text.card_text(request, "zh-TW")
+    assert card.split("\n")[0] == "lead 想從允許名單移除使用者，要執行嗎？"
+    assert "alice（Telegram" in card and "移除後，這個人無法再透過機器人下指令。" in card
+    assert "Once removed, this person can no longer give commands through the bot." in change_gate_text.card_text(
+        request, "en-US")
+    decided = await change_gate.decide(request["request_id"], True)
+    assert decided["ok"] is True, decided
+    assert not env.m.gate.is_allowed("telegram", "7", "default")
+
+
+async def test_a_turned_down_removal_keeps_the_person(acting, gate_hooks) -> None:
+    from agent_team_backend import change_gate
+
+    env, _, _ = acting
+    out = await channel_tools.channels_allow_remove("telegram", "7", None)
+    [request] = gate_hooks["announced"]
+    await change_gate.decide(request["request_id"], False)
+    assert out["status"] == "pending_confirmation" and env.m.gate.is_allowed("telegram", "7", "default")
+
+
+async def test_someone_not_on_the_list_cannot_be_removed(acting, gate_hooks) -> None:
+    out = await channel_tools.channels_allow_remove("telegram", "999", None, user_instruction=receipt("p-41"))
+    assert out["error_code"] == "not-allowed" and gate_hooks["announced"] == []
+
+
+def test_only_removing_a_person_leaves_the_trust_kinds() -> None:
+    from agent_team_backend import change_gate
+
+    assert not change_gate.is_trust_kind("pairing.remove") and change_gate.is_delete_kind("pairing.remove")
+    for kind in ("pairing.approve", "pairing.add", "pairing.allow", "pairing.remove_all", "pairing"):
+        assert change_gate.is_trust_kind(kind), kind
+
+
+async def test_approving_a_pairing_through_the_gate_is_still_refused(acting, gate_hooks) -> None:
+    from agent_team_backend import change_gate
+
+    async def apply(items: list[dict]) -> list[dict]:
+        raise AssertionError("a trust change must never run")
+
+    out = await change_gate.run({"pane_id": "p-41"}, "pairing.approve", "", [{"id": "telegram/default/42"}],
+                                "", receipt("p-41"), apply)
+    assert out["ok"] is False and out["code"] == "CHANGE_REFUSED", out

@@ -532,6 +532,67 @@ async def channels_bot_remove_request(platform: str, account: str, ctx: Context,
 
 
 @core.server.tool()
+async def channels_allowed(platform: str = "") -> dict[str, Any]:
+    """List the people let in to give a bot commands.
+
+    Read-only; any caller may use it. Returns {ok, entries: [{platform,
+    account, sender_id, sender_name, added_at, source, shared}]}: `account`
+    is the bot, `shared` marks a Telegram id that stands for many people.
+    channels_allow_remove takes one off; letting someone in is the user's
+    alone, in the Channels settings page.
+    """
+    manager = _manager()
+    if manager is None:
+        return dict(_NOT_RUNNING)
+    return _scrub(manager.allow_list(platform or None))
+
+
+@core.server.tool()
+async def channels_allow_remove(platform: str, sender_id: str, ctx: Context, account: str = "",
+                                user_instruction: str = "") -> dict[str, Any]:
+    """Take someone off a bot's allowed list, so they can no longer give it commands.
+
+    `sender_id` and `account` (the bot; the default bot when left out) are
+    as channels_allowed lists them. `user_instruction`: the receipt of the
+    user's own instruction to remove them (see change_request_status). A
+    valid one removes them at once — {ok, status: "executed", results} — and
+    the chat the instruction came from is told first, since the person may
+    be the one who gave it. Without one, the user is asked: {ok, status:
+    "pending_confirmation", request_id, ...}; change_request_status(request_id,
+    wait_s) follows it.
+    Removing counts toward the deletions one instruction may make.
+    """
+    from agent_team_backend import change_gate
+
+    caller, failure = _pane_caller(ctx)
+    if failure is not None:
+        return failure
+    manager = _manager()
+    if manager is None:
+        return dict(_NOT_RUNNING)
+    bot = account or DEFAULT_ACCOUNT
+    entries = manager.allow_list(platform or None).get("entries") or []
+    mine = [e for e in entries if e.get("platform") == platform and str(e.get("sender_id")) == str(sender_id)
+            and (e.get("account") or DEFAULT_ACCOUNT) == bot]
+    if not mine:
+        return {"ok": False, "error": f"{sender_id} is not on the allowed list of {platform}/{bot}",
+                "error_code": "not-allowed"}
+    label, detail = _person_item(manager, entries, mine[0])
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = await manager.allow_remove(platform, str(sender_id), bot)
+        return [{"id": item["id"], "ok": bool(out.get("ok")),
+                 **({} if out.get("ok") else {"error": str(out.get("error") or "not removed")})} for item in items]
+
+    answer = await change_gate.run(
+        core._scheduler_actor(caller), "pairing.remove", "",
+        [{"id": f"{platform}/{bot}/{sender_id}", "label": label, "detail": detail}],
+        core._caller_workspace(caller), user_instruction, apply,
+    )
+    return _scrub(answer)
+
+
+@core.server.tool()
 async def channels_request_status(id: str, ctx: Context, wait_s: float = 0) -> dict[str, Any]:  # noqa: A002
     """Where a channels request you made stands.
 
@@ -608,6 +669,24 @@ def _bot_item(manager: Any, platform: str, account: str) -> tuple[str, dict[str,
             return name, {"qualifier": qualifier, "same_name": True}
         qualifier += f" · {identity}"
     return name, {"qualifier": qualifier}
+
+
+def _person_item(manager: Any, entries: list[dict[str, Any]], entry: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """(label, detail) for a person on a card: their name, the platform and
+    the bot; when another person on that bot's list has the same name, the
+    card says so (never their id)."""
+    from agent_team_backend.change_gate_text import clean
+
+    platform = str(entry.get("platform") or "")
+    account = entry.get("account") or DEFAULT_ACCOUNT
+    name = clean(entry.get("sender_name") or "")
+    bot_name, _ = _bot_item(manager, platform, account)
+    detail: dict[str, Any] = {"qualifier": " · ".join(p for p in (_PLATFORM_NAMES.get(platform, platform),
+                                                                 clean(bot_name)) if p)}
+    if any(e is not entry and e.get("platform") == platform and (e.get("account") or DEFAULT_ACCOUNT) == account
+           and clean(e.get("sender_name") or "") == name for e in entries):
+        detail["same_name"] = True
+    return name, detail
 
 
 def _chat_title(chat: dict[str, Any]) -> str:

@@ -71,6 +71,8 @@
     "cli_wait_idle",
     "cli_whoami",
     "change_request_status",
+    "channels_allow_remove",
+    "channels_allowed",
     "channels_bind",
     "channels_bindings",
     "channels_bot_add_fill",

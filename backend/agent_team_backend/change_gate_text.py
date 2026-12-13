@@ -24,8 +24,13 @@ _AREA_VERBS = {
     "plugin.enable": {"zh-TW": "已同意啟用外掛", "en": "Approved turning plugin on"},
     "plugin.install_file": {"zh-TW": "已同意從本機檔案安裝外掛", "en": "Approved installing plugin from a local file"},
     "setting.set": {"zh-TW": "已修改設定", "en": "Changed setting"},
+    "pairing.remove": {"zh-TW": "即將從允許名單移除", "en": "Removing from the allowed list"},
 }
 _NOTES = {
+    "pairing.remove": {
+        "zh-TW": "移除後，這個人無法再透過機器人下指令。",
+        "en": "Once removed, this person can no longer give commands through the bot.",
+    },
     "channel_bot.remove": {
         "zh-TW": "刪除後，這個機器人所在的聊天室都會斷線，之後不會再收到訊息。",
         "en": "Once it is removed, every chat with this bot is disconnected and gets no more messages.",
@@ -307,6 +312,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "plugin.install_file": {"zh-TW": ("從本機檔案安裝", "個", "外掛", "", ""),
                             "en": ("install", "a", "plugin", "plugins", " from a local file", "")},
     "setting.set": {"zh-TW": ("修改", "項", "設定", "", ""), "en": ("change", "a", "setting", "settings", "", "")},
+    "pairing.remove": {"zh-TW": ("從允許名單移除", "位", "使用者", "", ""),
+                       "en": ("remove", "a", "person", "people", " from the allowed list", "")},
 }
 _VERBS_WAY = {
     "zh-TW": {("plan.pin", True): "已釘選計畫", ("plan.pin", False): "已取消釘選計畫",
