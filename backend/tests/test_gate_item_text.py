@@ -308,7 +308,9 @@ def test_a_plugin_failure_reason_reads_as_the_windows_own_notice() -> None:
     import json
     from pathlib import Path
 
-    locales = Path(__file__).resolve().parents[2] / "src/renderer/src/i18n/locales"
-    for code, file in (("zh-TW", "zh-TW.json"), ("en", "en-US.json")):
-        shown = json.loads((locales / file).read_text(encoding="utf-8"))["plugin-request"]["auto"]["reason"]
+    root = Path(__file__).resolve().parents[2]
+    # Whole paths: CI's path filter (scripts/ci-changed-scopes.mjs) reads them.
+    for code, file in (("zh-TW", "src/renderer/src/i18n/locales/zh-TW.json"),
+                       ("en", "src/renderer/src/i18n/locales/en-US.json")):
+        shown = json.loads((root / file).read_text(encoding="utf-8"))["plugin-request"]["auto"]["reason"]
         assert change_gate_text._FAILURE_REASONS[code] == shown
