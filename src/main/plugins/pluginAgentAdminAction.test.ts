@@ -191,6 +191,15 @@ describe('plugins admin actions', () => {
       }
     })
 
+    it('takes only a version the backend accepts', () => {
+      for (const version of ['..', '../x', '-1', 'a/b', '1.0 beta', 'x'.repeat(129)]) {
+        expect(parsePluginAdminActionRequest(req('testplaceManage', ID, { op: 'promote', version }))).toBeNull()
+      }
+      for (const version of ['1.0.0-beta.1+build', 'x'.repeat(128)]) {
+        expect(parsePluginAdminActionRequest(req('testplaceManage', ID, { op: 'promote', version }))).not.toBeNull()
+      }
+    })
+
     it('answers ACTION_FAILED with the Registry refusal', async () => {
       const deps = makeDeps({
         testplaceManage: vi.fn(async () => ({ ok: false as const, status: 403, code: 'NOT_OWNER', message: 'not yours' })),

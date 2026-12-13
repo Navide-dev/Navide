@@ -59,6 +59,8 @@ const BOOLEAN_ARG: Partial<Record<PluginAdminActionKind, string>> = {
   notifyAgents: 'allowed',
 }
 const TESTPLACE_OPS = ['versions', 'codes', 'code-revoke', 'promote']
+/** A version promote accepts: the backend's marketplace_testplace_manage check, so a path-like one never reaches the Registry URL. */
+const PROMOTE_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,127}$/
 const CODE_CREATE_REFUSED = 'a test code is created on the Marketplace page, where it is shown to you once'
 const TESTPLACE_CODE_KEYS: Array<keyof PluginAdminTestplaceCode> = ['id', 'state', 'max_testers', 'testers', 'created_at']
 
@@ -116,7 +118,7 @@ function parseArgs(action: PluginAdminActionKind, args: Record<string, unknown>)
     }
     if (op === 'promote') {
       const { version } = args
-      if (!hasExactKeys(args, ['op', 'version']) || typeof version !== 'string' || !version.trim()) throw new BadRequest()
+      if (!hasExactKeys(args, ['op', 'version']) || typeof version !== 'string' || !PROMOTE_VERSION.test(version)) throw new BadRequest()
       return { op, version }
     }
     if (!hasExactKeys(args, ['op'])) throw new BadRequest()
