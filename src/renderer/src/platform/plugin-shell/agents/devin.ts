@@ -18,5 +18,14 @@ export const SPEC = {
   // invalid value without an install. No resumeArgs: `-r <id>` exists but no
   // reader can name the id of a session Navide started (see the backend
   // spec). bracketedPaste / fullScreenTui not measured.
+  // The tool approval, from the docs and the binary (3000.17.16), not from a
+  // signed-in pane: options "Yes, allow once", "Yes, always allow `<cmd>`
+  // commands in …", "No, deny", answered by number key; the row shape
+  // ("❭ 1 …", no dot) is the sign-in picker's, the one list a signed-out
+  // install shows. Anchored on a numbered "Yes, " row under the cursor, or on
+  // the once row with a "No, " row after it.
+  awaitingInput: {
+    pattern: /[❭❯] \d Yes, |\b1 Yes, allow once\b.{0,800}?\b\d No, /,
+  },
   hint: 'generalist',
 } as const satisfies AgentSpec
