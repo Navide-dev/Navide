@@ -47,6 +47,10 @@
 //   muse      —      No hook system and no permission record in its log.
 //   pi        —      Documented as deliberately having no permission prompts.
 //                    It never stops to ask, so the state does not exist.
+//   hermes    text   Dangerous-command panel, read from its source (2026-12-13).
+//   openclaw  text   TUI plugin approval, read from its npm build (2026-12-13).
+//   devin     text   Tool approval, from its docs and binary strings; the
+//   kiro      text   row layout of both is unverified on a signed-in pane.
 
 import { AGENT_SPECS } from '@navide/plugin-shell'
 

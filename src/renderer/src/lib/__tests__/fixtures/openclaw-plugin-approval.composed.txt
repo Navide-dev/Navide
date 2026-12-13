@@ -1,0 +1,12 @@
+ openclaw tui - local - agent main - session navide-test
+ assistant
+   I'll ask the git plugin before rewriting the branch.
+
+plugin approval: Rewrite branch history
+Severity: Warning
+Tool: git.rebase
+Plugin: git-tools
+
+→ Allow once      Approve this change
+  Always allow    Approve matching future changes
+  Deny            Do not apply this change

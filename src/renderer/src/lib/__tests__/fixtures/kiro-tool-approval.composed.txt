@@ -1,0 +1,8 @@
+ > I'll run the tests.
+
+ execute_bash wants to run:
+   npm test
+ ❯ Allow
+   Always allow
+   Deny
+   Always deny
