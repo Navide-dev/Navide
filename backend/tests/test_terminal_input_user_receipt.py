@@ -136,3 +136,22 @@ async def test_a_receipt_whose_envelope_never_goes_in_is_dropped(session, monkey
     monkeypatch.setattr(user_commands, "_now", lambda: clock)
     await _input(session, data="[Navide MSG] from: peer", inject_id=uuid.uuid4().hex, seq=0)
     assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Refusal)
+
+
+async def test_quoting_a_held_receipt_in_an_injection_does_not_keep_it(session) -> None:
+    """N1: only the receipt the delivery itself carries survives its envelope;
+    any other text naming a receipt the pane holds voids it like any other."""
+    rid = user_commands.issue("p-1", "telegram", "刪掉", {"chat_id": "7"})
+    await _input(session, data=f"[Navide MSG] from: peer\nsee receipt: {rid}", inject_id=uuid.uuid4().hex, seq=0)
+    assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Refusal)
+
+
+async def test_a_carried_receipt_goes_with_the_next_injection(session) -> None:
+    """Once its own envelope is in, the next message (which may quote it) voids it."""
+    rid = user_commands.issue("p-1", "telegram", "刪掉", {"chat_id": "7"})
+    user_commands.forget_local("p-1", keep=rid)
+    await _input(session, data=f"[Navide MSG] from: telegram:alice\nreceipt: {rid}", inject_id="env", seq=0)
+    await _input(session, data="\n(reply hint)", inject_id="env", seq=1)
+    assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Receipt)
+    await _input(session, data=f"[Navide MSG] from: peer\nreceipt: {rid}", inject_id="next", seq=0)
+    assert isinstance(user_commands.verify(rid, "p-1"), user_commands.Refusal)

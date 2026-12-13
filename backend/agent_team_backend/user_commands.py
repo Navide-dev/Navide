@@ -212,7 +212,9 @@ def carries_no_words(data: str) -> bool:
 #: void them. Injections into a pane go in order, so one typed in while a
 #: receipt is in transit came before it; a receipt whose envelope never goes in
 #: (a failed or cancelled delivery) is dropped at its deadline.
-_in_transit: dict[str, dict[str, float]] = {}
+#: Each entry is [deadline, the inject id of the envelope that carries it]:
+#: once its envelope has started (the id appeared), any other injection voids it.
+_in_transit: dict[str, dict[str, list[Any]]] = {}
 TRANSIT_TTL_S = 600
 
 
@@ -226,29 +228,32 @@ def forget_local(pane_id: str, keep: str = "") -> None:
         for rid in [r for r, rec in _receipts.items() if r != keep and _same_pane(rec.pane_id, pane_id)]:
             del _receipts[rid]
         if keep and keep in _receipts:
-            _in_transit[pane_id] = {keep: _now() + TRANSIT_TTL_S}
+            _in_transit[pane_id] = {keep: [_now() + TRANSIT_TTL_S, None]}
         else:
             _in_transit.pop(pane_id, None)
     _typed.pop(pane_id, None)
 
 
-def injected(pane_id: str, text: str) -> None:
-    """Text was typed into ``pane_id`` by Navide (not the user's keyboard).
-    Every instruction the pane holds is void, but for a receipt this text
-    carries or one still on its way in (the envelope that types it in)."""
+def injected(pane_id: str, text: str, inject_id: str) -> None:
+    """Text was typed into ``pane_id`` by Navide (not the user's keyboard), as
+    part of the injection ``inject_id``; ``text`` is that injection so far.
+    Every instruction the pane holds is void, but for the receipt on its way
+    in (forget_local's ``keep``): it stays through the injection that carries
+    it, and goes with the next one."""
     now = _now()
     with _lock:
-        transit = {r for r, deadline in _in_transit.get(pane_id, {}).items() if deadline > now}
-        seen = {r for r in transit if r in text}
+        transit: dict[str, list[Any]] = {}
+        for rid, (deadline, carrier) in _in_transit.get(pane_id, {}).items():
+            if deadline <= now or (carrier is not None and carrier != inject_id):
+                continue  # expired, or its envelope is in and this is something else
+            transit[rid] = [deadline, inject_id if carrier is None and rid in text else carrier]
         held = [r for r, rec in _receipts.items() if _same_pane(rec.pane_id, pane_id)]
-        keep = transit | {r for r in held if r in text}
         _local_latest.pop(pane_id, None)
         for rid in held:
-            if rid not in keep:
+            if rid not in transit:
                 del _receipts[rid]
-        left = {r: _in_transit[pane_id][r] for r in transit - seen}
-        if left:
-            _in_transit[pane_id] = left
+        if transit:
+            _in_transit[pane_id] = transit
         else:
             _in_transit.pop(pane_id, None)
     _typed.pop(pane_id, None)

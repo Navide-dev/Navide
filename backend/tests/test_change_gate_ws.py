@@ -178,3 +178,31 @@ async def test_every_outcome_is_audited_without_a_usable_id(env, monkeypatch) ->
     assert rid not in text and rid[3:] not in text
     assert rows["a"]["instruction"]["ref"] and rows["a"]["instruction"]["text"] == "做"
     user_commands._reset_for_test()
+
+
+async def test_a_request_nothing_can_carry_out_is_audited(env) -> None:
+    """S5: the no-apply path writes its outcome too."""
+    d = await change_gate.authorize({"kind": "pane", "pane_id": "p", "workspace": env.ws}, "scheduler.update", "",
+                                    [{"id": "z"}], env.ws, apply=None)
+    out = await change_gate.decide(d.request_id, True)
+    assert out["error_code"] == "no-apply"
+    assert [(r["target_id"], r["status"]) for r in change_gate.audit().recent()] == [("z", "failed")]
+
+
+async def test_an_expired_request_is_audited_when_it_expires(env, monkeypatch) -> None:
+    """S5: written at expiry, not on the next read of the requests."""
+    import asyncio
+
+    monkeypatch.setattr(change_gate, "REQUEST_TTL_S", 0.05)
+
+    async def apply(items):
+        return []
+
+    await change_gate.authorize({"kind": "pane", "pane_id": "p", "workspace": env.ws}, "scheduler.update", "",
+                                [{"id": "late"}], env.ws, apply=apply)
+    for _ in range(40):
+        await asyncio.sleep(0.05)
+        rows = change_gate.audit().recent()
+        if rows:
+            break
+    assert [(r["target_id"], r["status"]) for r in rows] == [("late", "expired")]

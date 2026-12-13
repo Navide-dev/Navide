@@ -349,6 +349,7 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
         instruction=_instruction(receipt, why), why=why, apply=apply, receipt=receipt,
     )
     rec.button_tokens = {secrets.token_urlsafe(12): "approve", secrets.token_urlsafe(12): "reject"}
+    _expiry_timers[rec.request_id] = asyncio.get_running_loop().create_task(_expire_at(rec))
     await _announce(rec)
     ref = (receipt.chat_ref if receipt is not None else None) or chat_ref
     if ref and ref.get("channel") and post_request_to_chat is not None:
@@ -528,6 +529,7 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
     if rec.apply is None:
         rec.status = "failed"
         rec.error = "nothing can carry this change out any more"
+        await run_in_db_thread(_audit_items, rec, "failed", chosen)
         await _announce(rec)
         return {"ok": False, "error_code": "no-apply", "error": rec.error}
     try:
@@ -600,8 +602,25 @@ async def _announce(rec: _Request) -> None:
         log.warning("change_gate: announce failed: %s", err)
 
 
+#: request id -> the task that writes its expiry to the audit when it lapses.
+_expiry_timers: dict[str, asyncio.Task[None]] = {}
+
+
+async def _expire_at(rec: _Request) -> None:
+    """Expire a request on time: its audit row is written when it lapses, not
+    on the next read (Requests.get does the expiring and the writing)."""
+    try:
+        await asyncio.sleep(max(0.0, rec.expires_at - time.time()) + 0.01)
+        requests.get(rec.request_id)
+    finally:
+        _expiry_timers.pop(rec.request_id, None)
+
+
 def _reset_for_test() -> None:
     global announce_request, post_request_to_chat, post_summary_to_chat, notify_window
+    for task in list(_expiry_timers.values()):
+        task.cancel()
+    _expiry_timers.clear()
     requests._reset_for_test()
     with _deleted_lock:
         _deleted.clear()
