@@ -189,3 +189,30 @@ describe('kimi — approval panel and question (kimi 0.39.0, from its binary)', 
     expect(reclaimBlockedBy(quietPane('kimi', question), THRESHOLD, NOW)).toBe('not-idle')
   })
 })
+
+describe('muse — approval box (muse 1.4.28, captured from a real pane)', () => {
+  const box = fixture('muse-1.4.28-approval.txt')
+
+  it('detects the approval box', () => {
+    expect(matchAwaitingInput('muse', box)).toBe(true)
+  })
+
+  it('does not take the conversation without the box for a prompt', () => {
+    expect(matchAwaitingInput('muse', box.slice(0, box.indexOf('Would you like')))).toBe(false)
+    expect(matchAwaitingInput('muse', '1. Allow this stage once (y) is what the menu says.')).toBe(false)
+  })
+
+  it('reads the numbered menu under its "⟩" cursor', () => {
+    expect(parseMenuOptions(box)).toEqual(['Allow this stage once (y)', 'Abort the entire command (esc)'])
+  })
+
+  it('answers from a chat with the key each option names', () => {
+    expect(keys('muse', box, allow)).toEqual({ ok: true, keys: 'y' })
+    expect(keys('muse', box, deny)).toEqual({ ok: true, keys: '\x1b' })
+    expect(keys('muse', box, option(2))).toEqual({ ok: true, keys: '\x1b' })
+  })
+
+  it('keeps a pane waiting on it from being reclaimed', () => {
+    expect(reclaimBlockedBy(quietPane('muse', box), THRESHOLD, NOW)).toBe('not-idle')
+  })
+})

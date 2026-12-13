@@ -34,6 +34,9 @@
  *   naming its own key ("Run (once) (y)", "Skip & tell the agent what to do
  *   instead (esc or n)"). The key named is pressed; allowlisting (tab) and
  *   "Run Everything" (shift+tab) are permanent allows.
+ * - muse: a numbered approval box under a "⟩" cursor whose options name their
+ *   keys ("1. Allow this stage once (y)", "2. Abort the entire command (esc)"):
+ *   the key named is pressed, as for cursor.
  * - droid: a boxed menu ("Yes, allow" / "Yes, and always allow …" / "No,
  *   cancel") with no numbers, no cursor mark and no character keys: Up once per
  *   row reaches the top, Down the row asked for, Enter; Esc cancels.
@@ -113,7 +116,7 @@ const SELECT_VENDORS = new Set(['goose'])
 const PERMANENT_ALLOW_VENDORS = new Set(['grok'])
 // Vendors whose menu names each option's own key after its label ("Run (once)
 // (y)", "Skip … (esc or n)"): an answer presses that key, never a guessed digit.
-const HINTED_MENU_VENDORS = new Set(['cursor'])
+const HINTED_MENU_VENDORS = new Set(['cursor', 'muse'])
 // Vendors whose menu draws no numbers and marks the selected row with "→".
 const ARROW_ROW_VENDORS = new Set(['cursor'])
 // Vendors whose menu sits in a box and marks no row at all (droid draws the
@@ -129,8 +132,8 @@ const ESC = '\x1b'
 const UP = '\x1b[A'
 const DOWN = '\x1b[B'
 // A box frame ("│ ❯ 1. Yes … │", copilot and qwen) is not part of the row.
-const MENU_LINE = /^\s*(?:│\s*)?(?:[❯›>▶]\s*)?(\d)\.\s+(.+?)\s*(?:│\s*)?$/
-const CURSOR_LINE = /^\s*(?:│\s*)?[❯›>▶]/
+const MENU_LINE = /^\s*(?:│\s*)?(?:[❯›>▶⟩]\s*)?(\d)\.\s+(.+?)\s*(?:│\s*)?$/
+const CURSOR_LINE = /^\s*(?:│\s*)?[❯›>▶⟩]/
 const MENU_HEADING_LINES = 3
 // Keep in sync with _MULTI_SELECT_RE and _FREE_TEXT_RE in backend/agent_team_backend/channels/relay.py.
 const CHECKBOX = /^\s*(?:\[[^\]]?\]|[☐☑☒□■◻◼✓✔✗])/

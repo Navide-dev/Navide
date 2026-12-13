@@ -54,6 +54,20 @@ export const SPEC = {
   // back by finding it in the recorded prompt.
   needsSessionMarker: true,
   supportsRebuild: true,
+  // Muse's approval box, captured from a real pane (muse 1.4.28 started with
+  // `--approval-judge off`; with the judge on, Muse's own model answers most
+  // prompts before one is drawn):
+  //   Would you like to run the following command?
+  //     $ echo navide-probe > /tmp/muse-probe.txt
+  //     Stage 1/1
+  //   ⟩ 1. Allow this stage once (y)
+  //     2. Abort the entire command (esc)
+  //   Change approval defaults in /permissions
+  // Anchored on the option rows, each naming its key, which only the live box
+  // draws.
+  awaitingInput: {
+    pattern: /\b1\. Allow [^()]{1,160}\(y\).{0,800}?\((?:esc|n)\)/,
+  },
   hint: 'generalist',
   // Quota failover, from muse 1.3.0's binary strings (vendor-owner source
   // read, not reproduced live): "usage limit reached" is its own error class,
