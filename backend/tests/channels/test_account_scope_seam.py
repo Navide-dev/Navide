@@ -81,3 +81,16 @@ async def test_only_this_pane_is_refused_for_a_cli_other_than_claude(
         "pane-2", "p-work", "__default__", "telegram:alice", scope="pane")
     assert answer["status"] == "unsupported"
     assert window["calls"] == []
+
+
+@pytest.mark.asyncio
+async def test_follow_again_is_refused_for_a_cli_other_than_claude(
+        window: dict[str, Any], audits: list[tuple[str, str, str, str]]) -> None:
+    from agent_team_backend import agent_messaging
+
+    agent_messaging.register("pane-2", "codex", "/ws/alpha", agent_key="codex")
+    window["answers"]["ui.accounts.switch"] = {"ok": True, "result": {"status": "switched-pane"}}
+    answer = await channels.default_seams().switch_account(
+        "pane-2", "__default__", "__default__", "telegram:alice", scope="follow")
+    assert answer["status"] == "unsupported"
+    assert window["calls"] == []
