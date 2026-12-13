@@ -119,6 +119,7 @@ UI_PARITY_TOOLS = ["share_extend", "share_revoke_all", "cli_account_rename", "cl
 #: Registered after them: 0.2.57's trust actions on other machines
 #: (mcp_server/device_tools.py).
 DEVICE_TOOLS = ["devices_block", "devices_unblock", "devices_unpair", "devices_defer", "devices_rebuild_trust"]
+GUARD_TOOLS = ["guard_rules_change"]
 SETTINGS_TOOLS = ["settings_list", "settings_get", "settings_set", "settings_reset", "settings_request_status"]
 #: Registered after them: 0.2.58's change_request_status (mcp_server/change_tools.py).
 CHANGE_GATE_TOOLS = ["change_request_status"]
@@ -163,7 +164,7 @@ def test_the_existing_tools_are_exactly_mains_and_the_share_tools_come_after() -
     # onto the same server; those are left out by their known prefixes, and
     # anything else that is not main's must make this fail.
     tools = [t for t in _tools() if t["name"] in core or not t["name"].startswith(PLUGIN_PREFIXES)]
-    added = SHARE_TOOLS + MARKETPLACE_TOOLS + MARKETPLACE_REQUEST_TOOLS + ACCOUNT_TOOLS + FORM_TOOLS + TESTPLACE_TOOLS + LOCAL_PACKAGE_TOOLS + WINDOW_TOOLS + EVOLVE_RETRO_TOOLS + CHANNEL_TOOLS + RENAME_TOOLS + DEVELOPER_BACKEND_TOOLS + SET_MODEL_TOOLS + COMMANDER_TOOLS + GROUP_CHAT_TOOLS + ARENA_TOOLS + SETTINGS_TOOLS + REBUILD_TOOLS + RESCUE_TOOLS + SET_CLI_TOOLS + CHANGE_GATE_TOOLS + UI_PARITY_TOOLS + GATED_ADMIN_TOOLS + GATED_SYSTEM_TOOLS + PLUGIN_ADMIN_TOOLS + WINDOW_ADMIN_TOOLS + DEVICE_TOOLS
+    added = SHARE_TOOLS + MARKETPLACE_TOOLS + MARKETPLACE_REQUEST_TOOLS + ACCOUNT_TOOLS + FORM_TOOLS + TESTPLACE_TOOLS + LOCAL_PACKAGE_TOOLS + WINDOW_TOOLS + EVOLVE_RETRO_TOOLS + CHANNEL_TOOLS + RENAME_TOOLS + DEVELOPER_BACKEND_TOOLS + SET_MODEL_TOOLS + COMMANDER_TOOLS + GROUP_CHAT_TOOLS + ARENA_TOOLS + SETTINGS_TOOLS + REBUILD_TOOLS + RESCUE_TOOLS + SET_CLI_TOOLS + CHANGE_GATE_TOOLS + UI_PARITY_TOOLS + GATED_ADMIN_TOOLS + GATED_SYSTEM_TOOLS + PLUGIN_ADMIN_TOOLS + WINDOW_ADMIN_TOOLS + DEVICE_TOOLS + GUARD_TOOLS
     existing = [t for t in tools if t["name"] not in added]
     assert json.loads(json.dumps(existing, sort_keys=True)) == baseline
     assert [t["name"] for t in tools[-len(added):]] == added

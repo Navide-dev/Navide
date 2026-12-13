@@ -1274,6 +1274,7 @@ fields listed below.
 | `devices_unpair` | `device_id`, `user_instruction` | Unpair another machine and tell it; a block stays. Not this machine (`forbidden`) |
 | `devices_defer` | `device_id`, `user_instruction` | "Not now" for a paired machine waiting on a decision; what it may reach does not change |
 | `devices_rebuild_trust` | `user_instruction` | Start the record of trusted machines over when this machine can no longer read it; every pairing is lost |
+| `guard_rules_change` | `action`, its arguments, `reason`, `user_instruction` | Change one of Guard's rules as Settings → Security does. `action` is `rules.add` (`kind`, `pattern`, `level`, `note`), `rules.remove` (`id`), `terminal.set_category` (`id`, `enabled`), `add_pattern` (`kind`, `pattern`), `remove_pattern` (`id`), `add_exemption` (`rule`, `pattern`), `builtin.set_level` (`id`, `level`) or `branches.remove` (`name`). A stricter change is written at once (`status: "applied"`); one that loosens Guard goes through the change gate as `guard_allow.<action>`. It never turns Guard on or off |
 | `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | Change the text of a review note the user wrote |
 | `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | Delete one review note |
 | `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | Change the text of one todo (its status stays `plan_update_todo`'s) |
@@ -1282,7 +1283,7 @@ fields listed below.
 The `plan_*` tools here are carried out by the Plans plugin 1.4.0 or later;
 with an older one they answer `PLUGIN_UPDATE_REQUIRED` and change nothing.
 Changes to what this machine trusts (pairing, devices, credentials, keys,
-App Lock, sync, Guard allow prefixes) are refused even with an instruction:
+App Lock, sync) are refused even with an instruction:
 only the user makes them, in the window.
 
 ## Resources

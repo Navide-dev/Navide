@@ -984,12 +984,13 @@ agent 能碰到的設定都列在同一份登錄表（`settings_registry.py`）�
 | `devices_unpair` | `device_id`、`user_instruction` | 取消和另一台電腦的配對並通知它；封鎖不受影響。不能是這台電腦（`forbidden`） |
 | `devices_defer` | `device_id`、`user_instruction` | 對等待決定的已配對電腦說「暫不處理」；它能使用的範圍不變 |
 | `devices_rebuild_trust` | `user_instruction` | 這台電腦讀不到信任紀錄時重新開始；所有配對都會清除 |
+| `guard_rules_change` | `action` 與它的參數、`reason`、`user_instruction` | 照設定 → 安全的做法改 Guard 的一條規則。`action` 是 `rules.add`（`kind`、`pattern`、`level`、`note`）、`rules.remove`（`id`）、`terminal.set_category`（`id`、`enabled`）、`add_pattern`（`kind`、`pattern`）、`remove_pattern`（`id`）、`add_exemption`（`rule`、`pattern`）、`builtin.set_level`（`id`、`level`）或 `branches.remove`（`name`）。讓 Guard 更嚴的變更直接寫入（`status: "applied"`）；放寬 Guard 的變更以 `guard_allow.<action>` 走變更閘門。它不會開關 Guard |
 | `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | 修改使用者寫的審閱備註 |
 | `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | 刪除一則審閱備註 |
 | `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | 修改一個待辦的文字（狀態仍用 `plan_update_todo`） |
 | `plan_delete_todo` | `rel_path`, `todo_id`, `workspace_path=""`, `user_instruction` | 刪除一個待辦 |
 
-這裡的 `plan_*` 工具由 Plans 外掛 1.4.0 以上執行；外掛較舊時回 `PLUGIN_UPDATE_REQUIRED`，什麼都不改。跟這台機器信任什麼有關的變更（配對、裝置、憑證、金鑰、App Lock、同步、Guard 允許前綴），就算帶憑據也一律拒絕：只能由使用者本人在視窗裡改。
+這裡的 `plan_*` 工具由 Plans 外掛 1.4.0 以上執行；外掛較舊時回 `PLUGIN_UPDATE_REQUIRED`，什麼都不改。跟這台機器信任什麼有關的變更（配對、裝置、憑證、金鑰、App Lock、同步），就算帶憑據也一律拒絕：只能由使用者本人在視窗裡改。
 
 ## Resources
 

@@ -321,6 +321,8 @@ UI_PARITY_CORE_TOOLS = frozenset({"share_extend", "share_revoke_all", "cli_accou
 #: Trust actions on other machines, through the change gate (0.2.57, device_tools.py), registered last.
 DEVICE_CORE_TOOLS = frozenset({"devices_block", "devices_unblock", "devices_unpair", "devices_defer",
                                "devices_rebuild_trust"})
+#: Guard's rules (0.2.57 item 46b, guard_tools.py), registered after the device tools.
+GUARD_CORE_TOOLS = frozenset({"guard_rules_change"})
 SETTINGS_CORE_TOOLS = frozenset({"settings_list", "settings_get", "settings_set", "settings_reset",
                                  "settings_request_status"})
 #: The shared change gate's status tool (0.2.58, change_tools.py), registered last.
@@ -612,7 +614,7 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
              | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
              | UI_PARITY_CORE_TOOLS | DEVICE_CORE_TOOLS
              | GATED_ADMIN_CORE_TOOLS | GATED_SYSTEM_CORE_TOOLS
-             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS)
+             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS | GUARD_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
     module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -687,7 +689,7 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
              | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
              | UI_PARITY_CORE_TOOLS | DEVICE_CORE_TOOLS
              | GATED_ADMIN_CORE_TOOLS | GATED_SYSTEM_CORE_TOOLS
-             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS)
+             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS | GUARD_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
         text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()

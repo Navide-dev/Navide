@@ -1084,12 +1084,13 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 | `devices_unpair` | `device_id`、`user_instruction` | 別のマシンとのペアリングを解除して相手に伝える。ブロックはそのまま。このマシン自身は不可（`forbidden`） |
 | `devices_defer` | `device_id`、`user_instruction` | 判断待ちのペアリング済みマシンを「今はしない」にする。使える範囲は変わらない |
 | `devices_rebuild_trust` | `user_instruction` | このマシンが信頼の記録を読めなくなったときにやり直す。ペアリングはすべて失われる |
+| `guard_rules_change` | `action` とその引数、`reason`、`user_instruction` | 設定 → セキュリティと同じように Guard のルールを 1 つ変える。`action` は `rules.add`（`kind`、`pattern`、`level`、`note`）、`rules.remove`（`id`）、`terminal.set_category`（`id`、`enabled`）、`add_pattern`（`kind`、`pattern`）、`remove_pattern`（`id`）、`add_exemption`（`rule`、`pattern`）、`builtin.set_level`（`id`、`level`）、`branches.remove`（`name`）のいずれか。厳しくする変更はすぐ書き込み（`status: "applied"`）、Guard をゆるめる変更は `guard_allow.<action>` として変更ゲートを通る。Guard のオン・オフは変えない |
 | `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | ユーザーが書いたレビューノートの本文を変える |
 | `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | レビューノートを 1 つ削除する |
 | `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | Todo 1 つの本文を変える（状態は引き続き `plan_update_todo`） |
 | `plan_delete_todo` | `rel_path`, `todo_id`, `workspace_path=""`, `user_instruction` | Todo を 1 つ削除する |
 
-ここの `plan_*` ツールは Plans プラグイン 1.4.0 以降が実行する。古いプラグインでは `PLUGIN_UPDATE_REQUIRED` を返し、何も変えない。このマシンが何を信頼するかに関わる変更（ペアリング、デバイス、認証情報、鍵、App Lock、同期、Guard の許可プレフィックス）は、指示があっても拒否される：ユーザー本人がウィンドウで行う。
+ここの `plan_*` ツールは Plans プラグイン 1.4.0 以降が実行する。古いプラグインでは `PLUGIN_UPDATE_REQUIRED` を返し、何も変えない。このマシンが何を信頼するかに関わる変更（ペアリング、デバイス、認証情報、鍵、App Lock、同期）は、指示があっても拒否される：ユーザー本人がウィンドウで行う。
 
 ## Resources
 

@@ -17,6 +17,15 @@ CONTINUED_INDENT = "  "
 #: Kinds from the older request registries (gate_bridge): what the summary
 #: says once done, and a line the user must know first.
 _AREA_VERBS = {
+    # guard_rules_change: the changes that loosen Guard (mcp_server/guard_tools.py).
+    "guard_allow.rules.add": {"zh-TW": "已新增 Guard 允許規則", "en": "Added Guard allow rules"},
+    "guard_allow.rules.remove": {"zh-TW": "已移除 Guard 封鎖規則", "en": "Removed Guard deny rules"},
+    "guard_allow.terminal.set_category": {"zh-TW": "已關閉終端機指令檢查", "en": "Turned off terminal command checks"},
+    "guard_allow.add_pattern": {"zh-TW": "已新增終端機允許指令", "en": "Added terminal allow patterns"},
+    "guard_allow.remove_pattern": {"zh-TW": "已移除終端機封鎖指令", "en": "Removed terminal block patterns"},
+    "guard_allow.add_exemption": {"zh-TW": "已新增終端機例外", "en": "Added terminal exemptions"},
+    "guard_allow.builtin.set_level": {"zh-TW": "已調低 Guard 內建規則等級", "en": "Lowered built-in Guard rules"},
+    "guard_allow.branches.remove": {"zh-TW": "已移除受保護分支", "en": "Removed protected branches"},
     "channel_bot.remove": {"zh-TW": "即將刪除機器人", "en": "Removing bot"},
     "channel.bind": {"zh-TW": "已綁定聊天室", "en": "Bound chat"},
     "channel.bind_group": {"zh-TW": "已綁定群組聊天室", "en": "Bound group chat"},
@@ -918,6 +927,24 @@ def _verb(kind: str, item: dict[str, Any], code: str) -> str:
 #: ways (pin and unpin). An empty measure word is a change that is never
 #: counted (an account order).
 _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
+    "guard_allow.rules.add": {"zh-TW": ("新增", "條", "Guard 允許規則", "", ""),
+                              "en": ("add", "a", "Guard allow rule", "Guard allow rules", "", "")},
+    "guard_allow.rules.remove": {"zh-TW": ("移除", "條", "Guard 封鎖規則", "", ""),
+                                 "en": ("remove", "a", "Guard deny rule", "Guard deny rules", "", "")},
+    "guard_allow.terminal.set_category": {
+        "zh-TW": ("關閉", "項", "終端機指令檢查", "", ""),
+        "en": ("turn off", "a", "terminal command check", "terminal command checks", "", "")},
+    "guard_allow.add_pattern": {"zh-TW": ("新增", "條", "終端機允許指令", "", ""),
+                                "en": ("add", "a", "terminal allow pattern", "terminal allow patterns", "", "")},
+    "guard_allow.remove_pattern": {"zh-TW": ("移除", "條", "終端機封鎖指令", "", ""),
+                                   "en": ("remove", "a", "terminal block pattern", "terminal block patterns", "", "")},
+    "guard_allow.add_exemption": {"zh-TW": ("新增", "條", "終端機例外", "", ""),
+                                  "en": ("add", "a", "terminal exemption", "terminal exemptions", "", "")},
+    "guard_allow.builtin.set_level": {
+        "zh-TW": ("調低", "條", "Guard 內建規則的等級", "", ""),
+        "en": ("lower", "a", "built-in Guard rule", "built-in Guard rules", "", "")},
+    "guard_allow.branches.remove": {"zh-TW": ("移除", "個", "受保護分支", "", ""),
+                                    "en": ("remove", "a", "protected branch", "protected branches", "", "")},
     "share.extend": {"zh-TW": ("延長", "個", "分享連結", "的期限", ""),
                      "en": ("extend", "a", "share link", "share links", "", "")},
     "share.purge": {"zh-TW": ("撤銷", "個", "分享連結", "", ""),

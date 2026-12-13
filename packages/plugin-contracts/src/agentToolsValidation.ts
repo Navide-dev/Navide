@@ -38,7 +38,7 @@ export function agentToolViewId(method: unknown): string | null {
 /** Prefixes no plugin may derive. `navide_` is reserved on top of the design list (impersonation), and so
  *  are the prefixes the built-in packages derive (`git_`, `plans_`, `miniide_`). */
 export const RESERVED_TOOL_PREFIXES = [
-  'change_', 'channels_', 'cli_', 'commander_', 'credentials_', 'devices_', 'evolve_', 'git_', 'group_', 'marketplace_', 'mcp_', 'memory_', 'miniide_', 'navide_', 'pipeline_',
+  'change_', 'channels_', 'cli_', 'commander_', 'credentials_', 'devices_', 'evolve_', 'git_', 'group_', 'guard_', 'marketplace_', 'mcp_', 'memory_', 'miniide_', 'navide_', 'pipeline_',
   'plan_', 'plans_', 'plugins_', 'preview_', 'prompt_', 'role_', 'scheduler_', 'settings_', 'share_', 'ship_', 'skills_', 'stage_', 'ui_',
   'window_', 'workspace_',
 ] as const
@@ -65,7 +65,7 @@ export const CORE_TOOL_NAMES = [
   'credentials_findings', 'credentials_list', 'devices_block', 'devices_defer', 'devices_rebuild_trust', 'devices_unblock', 'devices_unpair',
   'evolve_report', 'evolve_retro',
   'group_chat_create', 'group_chat_delete', 'group_chat_members', 'group_chat_update', 'group_intervene', 'group_list', 'group_moderate_converge', 'group_moderate_end',
-  'group_moderate_next', 'group_moderate_start', 'group_pass', 'group_read', 'group_say', 'group_summary',
+  'group_moderate_next', 'group_moderate_start', 'group_pass', 'group_read', 'group_say', 'group_summary', 'guard_rules_change',
   'marketplace_detail',
   'marketplace_developer_application_fill', 'marketplace_developer_application_open',
   'marketplace_developer_key_register', 'marketplace_developer_member_add',

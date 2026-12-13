@@ -14573,3 +14573,6 @@ from . import window_admin_tools as _window_admin_tools  # noqa: E402,F401
 # Registered after those (0.2.57 T9): the account window's trust actions on
 # other machines, through the change gate.
 from . import device_tools as _device_tools  # noqa: E402,F401
+# Registered after them (0.2.57 item 46b): Guard's rules, as Settings → Security
+# changes them.
+from . import guard_tools as _guard_tools  # noqa: E402,F401
