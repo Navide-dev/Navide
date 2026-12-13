@@ -31,7 +31,7 @@ import json
 import logging
 import random
 import time
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, BinaryIO, Callable
 
 import httpx
 from websockets.asyncio.client import connect as ws_connect
@@ -53,7 +53,13 @@ from .base import (
 )
 from .text import TEXT_LIMITS, chunk_text
 
+if TYPE_CHECKING:
+    from .report import Caption
+
 log = logging.getLogger(__name__)
+
+# The server's default FileSettings.MaxFileSize; one set lower refuses with 413.
+UPLOAD_MAX_BYTES = 100 * 1024 * 1024
 
 
 class MattermostAdapter:
@@ -75,6 +81,7 @@ class MattermostAdapter:
     ) -> None:
         self._server = server_url.strip().rstrip("/")
         self._token = token.strip()
+        self.upload_max_bytes = UPLOAD_MAX_BYTES
         self.account = account
         self.status = AdapterStatus()
         self._emit: Emit | None = None
@@ -222,6 +229,25 @@ class MattermostAdapter:
                 body["root_id"] = loc.thread_id
             ids.append(str((await self._write("POST", "/posts", body)).json().get("id") or ""))
         return ids
+
+    async def send_file(self, loc: Location, fh: BinaryIO, filename: str,
+                        caption: Caption | None = None) -> list[str]:
+        """Upload to /files for the channel, then one post carrying its file id, with the
+        report card as the post's message (Mattermost shows pictures and videos inline)."""
+        content = await asyncio.to_thread(fh.read)
+        try:
+            resp = await send_request(self._http(), "POST", "/files", data={"channel_id": loc.chat_id},
+                                      files={"files": (filename, content)})
+        except ChannelAuthError as exc:
+            raise ChannelSendError(str(exc)) from exc
+        infos = resp.json().get("file_infos") if resp.status_code < 400 else None
+        if not infos or not infos[0].get("id"):
+            raise ChannelSendError(error_text(resp))
+        body: dict[str, Any] = {"channel_id": loc.chat_id, "file_ids": [str(infos[0]["id"])],
+                                "message": caption.plain()[: self.capabilities.text_limit] if caption else ""}
+        if loc.thread_id:
+            body["root_id"] = loc.thread_id
+        return [str((await self._write("POST", "/posts", body)).json().get("id") or "")]
 
     async def edit_text(self, loc: Location, message_id: str, text: str) -> None:
         await self._write("PUT", f"/posts/{message_id}/patch", {"message": text[: self.capabilities.text_limit]})

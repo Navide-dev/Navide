@@ -198,3 +198,36 @@ async def test_matrix_refused_upload_is_a_send_error() -> None:
     api = Api({"/_matrix/media/v3/upload": lambda r: httpx.Response(413, json={"errcode": "M_TOO_LARGE"})})
     with pytest.raises(ChannelSendError):
         await _matrix(api).send_file(Location("matrix", "default", "!room:hs"), io.BytesIO(b"x"), "a.bin")
+
+
+# --- Mattermost --------------------------------------------------------------------
+
+
+def _mattermost(api: Api):
+    from agent_team_backend.channels.mattermost import MattermostAdapter
+
+    ad = MattermostAdapter("https://mm.test", "tok" + "en")
+    ad._client = api.client("https://mm.test/api/v4")
+    return ad
+
+
+async def test_mattermost_uploads_then_posts_the_file_with_the_card_in_the_thread() -> None:
+    api = Api({"/api/v4/files": ok({"file_infos": [{"id": "f1"}]}), "/api/v4/posts": ok({"id": "p1"})})
+    ids = await _mattermost(api).send_file(Location("mattermost", "default", "ch1", "root1"),
+                                           io.BytesIO(b"%PDF-"), "report.pdf", CARD)
+    up = form(api.to("/api/v4/files")[0])
+    assert b'name="channel_id"\r\n\r\nch1' in up and b'name="files"; filename="report.pdf"' in up
+    post = json.loads(api.to("/api/v4/posts")[0].content)
+    assert post == {"channel_id": "ch1", "file_ids": ["f1"], "message": CARD.plain(), "root_id": "root1"}
+    assert ids == ["p1"]
+
+
+async def test_mattermost_refused_upload_is_a_send_error() -> None:
+    import pytest
+
+    from agent_team_backend.channels.base import ChannelSendError
+
+    api = Api({"/api/v4/files": lambda r: httpx.Response(413, json={"message": "too large"})})
+    with pytest.raises(ChannelSendError):
+        await _mattermost(api).send_file(Location("mattermost", "default", "ch1"), io.BytesIO(b"x"), "a.bin")
+    assert api.to("/api/v4/posts") == []
