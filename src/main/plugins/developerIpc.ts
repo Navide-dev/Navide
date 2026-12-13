@@ -240,7 +240,11 @@ export function createDeveloperQueryHandler(
       } catch (error) {
         const text = error instanceof Error ? error.message : String(error)
         const status = Number(/\((\d{3})\b/.exec(text)?.[1] ?? 0)
-        const shared = registryReason(status, text.split('): ').slice(1).join('): '))
+        // The Registry's words about a key can carry its fingerprint: never repeated.
+        if (status === 400) {
+          return { ok: false, error: 'The Navide Marketplace did not accept this key.', error_code: 'REGISTRY_UNAVAILABLE' }
+        }
+        const shared = registryReason(status, '')
         if (shared) return { ok: false, error: shared, error_code: 'REGISTRY_UNAVAILABLE' }
         return /\(401\b/.test(text)
           ? { ok: false, error: 'the user has not turned on publishing rights in Navide yet', error_code: 'NOT_SIGNED_IN' }

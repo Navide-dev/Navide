@@ -93,5 +93,15 @@ describe('developer actions through the developer query', () => {
     expect(await key.handle({ kind: 'developer-key-register', replace: false }))
       .toMatchObject({ ok: false, error: 'Too many tries. Try again in a bit.' })
   })
+
+  it('never repeats the Registry\'s words when it refuses a key: they can carry its fingerprint', async () => {
+    const leaked = 'SHA256:' + 'r3j'.repeat(12)
+    const { handle } = fakeAccount({
+      registerKey: vi.fn(async () => { throw new Error(`the signing key was not registered (400): key ${leaked} is malformed`) }),
+    })
+    const answer = await handle({ kind: 'developer-key-register', replace: false })
+    expect(answer).toMatchObject({ ok: false, error: 'The Navide Marketplace did not accept this key.' })
+    expect(JSON.stringify(answer)).not.toContain('r3j')
+  })
 })
 
