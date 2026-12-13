@@ -419,7 +419,9 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     return Decision("request", reason=why, receipt=receipt, request_id=rec.request_id)
 
 
-_SUMMARY_WORDED = ("setting", "from", "to", "qualifier", "same_name", "pane", "chat", "chat_kind", "bot")
+_SUMMARY_WORDED = ("setting", "from", "to", "qualifier", "same_name", "pane", "chat", "chat_kind", "bot",
+                   # what a developer folder's reload gave it (plugin_admin_tools)
+                   "new_permissions", "capabilities", "untrusted")
 
 
 def _summary_detail(item: dict[str, Any]) -> dict[str, Any]:

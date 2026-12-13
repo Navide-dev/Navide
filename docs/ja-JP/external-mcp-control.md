@@ -972,7 +972,7 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 | `plugins_restart` | `plugin_id`、`user_instruction` | プラグインを再起動します。再起動待ちの更新が切り替わります |
 | `plugins_pack_list` | — | インストール済みのプラグインパック：`id`、`version`、`members`、`installedByPack` |
 | `plugins_pack_remove` | `pack_id`、`members=[]`、`user_instruction` | パックをアンインストールします。`members`（その `installedByPack` のみ）に挙げない限りプラグインは残ります。1 つの指示で行える削除数に数えられます |
-| `plugins_dev_reload` | `plugin_id`、`user_instruction` | 開発フォルダから読み込んだプラグインを再読み込みします。権限やバックエンドが変わった場合は読み込まれず、ユーザーが Navide で再読み込みして同意し直します |
+| `plugins_dev_reload` | `plugin_id`、`user_instruction` | 開発フォルダから読み込んだプラグインを再読み込みします。権限やバックグラウンドプログラムが変わった場合は、再読み込みで与える内容をカードに示し、その承認がユーザーの同意になります（ユーザーが承認したエージェントの依頼として記録）。承認までは何もアンロードせず、承認前にフォルダがまた変わったり移動したりした場合は再読み込みしません。カードにはフォルダを示し、ほかのプログラムが追加したフォルダならそのことも示します。`user_instruction` 付きならそのまま再読み込みし、ユーザーに届く結果のまとめに与えた権限（と未信頼フォルダの一文）を示します |
 | `plugins_dev_remove` | `plugin_id`、`user_instruction` | 開発フォルダを Navide から外します。フォルダとそのファイルはディスクに残ります。1 つの指示で行える削除数に数えられます |
 | `marketplace_testplace_join` | `code`、`user_instruction` | ユーザーから渡された招待コード（`tpi_`）または公開テストコード（`tpc_`）でテストに参加します。コードは確認カード、応答、記録のどこにも出ません |
 | `marketplace_testplace_leave` | `plugin_id`、`user_instruction` | テストから抜けます。インストール済みのビルドは残ります |

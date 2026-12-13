@@ -8,6 +8,7 @@ import {
 
 const requester = { paneId: 'p-41', paneName: 'dev', workspace: '/Users/me/project', callerKind: 'pane' as const }
 const ID = 'nerdtechnic.devmap'
+const DIGEST = 'd'.repeat(64)
 // Built at runtime: never a real Testplace code in the source.
 const FAKE_CODE = ['tpc', 'fake' + String(Date.now())].join('_')
 
@@ -25,7 +26,8 @@ function makeDeps(overrides: Partial<PluginAdminActionDeps> = {}): PluginAdminAc
     restart: vi.fn(async () => ({ packageVersion: '1.2.0' })),
     listPacks: vi.fn(async () => [{ id: 'acme.pack', version: '1.0.0', members: [ID], installedByPack: [ID] }]),
     removePack: vi.fn(async () => ({ removed: true })),
-    reloadDeveloperPlugin: vi.fn(async () => ({ reloaded: true, requiresConsent: false })),
+    previewDeveloperReload: vi.fn(async () => ({ changed: true, permissionsDigest: DIGEST, folder: '/dev/x', trusted: true, capabilities: [{ key: 'nativeBackend' as const, params: {} }], risk: 'high' as const })),
+    reloadDeveloperPlugin: vi.fn(async () => ({ reloaded: true as const })),
     removeDeveloperFolder: vi.fn(async () => ({ enabled: true, folders: [] })),
     testplaceJoin: vi.fn(async () => ({ id: ID })),
     testplaceLeave: vi.fn(async () => ({ ok: true })),
@@ -57,7 +59,15 @@ const cases: Case[] = [
   { action: 'restart', pluginId: ID, args: {}, dep: 'restart', calledWith: [ID], result: { packageVersion: '1.2.0' }, bad: { force: true } },
   { action: 'packList', pluginId: '', args: {}, dep: 'listPacks', calledWith: [], result: { packs: [{ id: 'acme.pack', version: '1.0.0', members: [ID], installedByPack: [ID] }] }, bad: { all: true } },
   { action: 'packRemove', pluginId: 'acme.pack', args: { members: [ID] }, dep: 'removePack', calledWith: ['acme.pack', [ID]], result: { removed: true }, bad: { members: ['../x'] } },
-  { action: 'devReload', pluginId: ID, args: {}, dep: 'reloadDeveloperPlugin', calledWith: [ID], result: { reloaded: true, requiresConsent: false }, bad: { prepared: true } },
+  {
+    action: 'devReloadPreview', pluginId: ID, args: {}, dep: 'previewDeveloperReload', calledWith: [ID],
+    result: { changed: true, permissionsDigest: DIGEST, folder: '/dev/x', trusted: true, capabilities: [{ key: 'nativeBackend', params: {} }], risk: 'high' },
+    bad: { path: '/x' },
+  },
+  {
+    action: 'devReload', pluginId: ID, args: { expectedDigest: DIGEST, expectedFolder: '/dev/x' }, dep: 'reloadDeveloperPlugin',
+    calledWith: [ID, DIGEST, '/dev/x', requester], result: { reloaded: true }, bad: { expectedDigest: 'not-a-digest', expectedFolder: '/dev/x' },
+  },
   { action: 'devRemove', pluginId: ID, args: {}, dep: 'removeDeveloperFolder', calledWith: [ID], result: {}, bad: { path: '/tmp' } },
   { action: 'testplaceJoin', pluginId: '', args: { code: FAKE_CODE }, dep: 'testplaceJoin', calledWith: [FAKE_CODE], result: { id: ID }, bad: { code: '' } },
   { action: 'testplaceLeave', pluginId: ID, args: {}, dep: 'testplaceLeave', calledWith: [ID], result: {}, bad: { id: ID } },
@@ -124,18 +134,12 @@ describe('plugins admin actions', () => {
     await expect(answerPluginAdminAction(req('restart', ID, {}), deps)).resolves.toMatchObject({ result: { packageVersion: null } })
   })
 
-  it('refuses a developer reload that needs the user to consent again, and never passes `prepared` on', async () => {
-    const deps = makeDeps({
-      reloadDeveloperPlugin: vi.fn(async () => ({ reloaded: false, requiresConsent: true, prepared: { id: ID } }) as never),
-    })
-    await expect(answerPluginAdminAction(req('devReload', ID, {}), deps)).resolves.toEqual({
-      ok: false,
-      error: 'the permissions or backend changed; the user reloads it in Navide to consent again',
-      error_code: 'ACTION_FAILED',
-    })
-    const ok = makeDeps({ reloadDeveloperPlugin: vi.fn(async () => ({ reloaded: true, requiresConsent: false, prepared: { id: ID } }) as never) })
-    const answer = await answerPluginAdminAction(req('devReload', ID, {}), ok)
-    expect(answer).toMatchObject({ ok: true, result: { reloaded: true, requiresConsent: false } })
+  it('reloads a developer folder only with the folder and digest the card showed, and passes only `reloaded` on', async () => {
+    expect(parsePluginAdminActionRequest(req('devReload', ID, {}))).toBeNull()
+    expect(parsePluginAdminActionRequest(req('devReload', ID, { expectedDigest: DIGEST }))).toBeNull()
+    const deps = makeDeps({ reloadDeveloperPlugin: vi.fn(async () => ({ reloaded: true, prepared: { id: ID } }) as never) })
+    const answer = await answerPluginAdminAction(req('devReload', ID, { expectedDigest: DIGEST, expectedFolder: '/dev/x' }), deps)
+    expect(answer).toMatchObject({ ok: true, result: { reloaded: true } })
     expect(JSON.stringify(answer)).not.toContain('prepared')
   })
 

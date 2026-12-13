@@ -384,6 +384,7 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
             continue
         for item in group:
             lines.append(f"\u2022 {_name(item, code)}")
+            lines.extend(_gave_lines(item, code))
     if not lines:
         lines.append((_VERBS[code].get(kind) or _STRINGS[code]["fallback"])
                      + (s("by", code, pane=pane) if pane else ""))
@@ -394,6 +395,17 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
     if kind in _NOTES:
         lines.append(_NOTES[kind][code])
     return "\n".join(lines)
+
+
+def _gave_lines(item: dict[str, Any], code: str) -> list[str]:
+    """What a reload the user's instruction carried out gave a developer
+    folder, under its name in the summary: told to the user, not only to the agent."""
+    detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
+    if not detail.get("new_permissions"):
+        return []
+    shown = capability_lines({"capabilities": detail.get("capabilities") or []}, code)
+    lines = [_GAVE_PERMISSIONS[code], *shown] + ([_UNTRUSTED_FOLDER[code]] if detail.get("untrusted") else [])
+    return [CONTINUED_INDENT + line for line in lines]
 
 
 def card_text(request: dict[str, Any], lang: str = "") -> str:
@@ -1214,14 +1226,14 @@ _FIELDS = {
               "keys_dropped_neighbours": "旁邊的設定改了，原本存的 {v} 項金鑰不會帶過去；要用的話請在這台電腦的 Navide 重新填。",
               "keys_dropped_unstored": "有 {v} 項金鑰沒有存過，不會儲存；要用的話請在這台電腦的 Navide 填入。",
               "hidden_args": "第 {v} 個參數的值不顯示", "publisher": "發佈者：{v}",
-              "version": "版本：{v}", "plugin_source": "來源：{v}", "turn": "改成：{v}", "uninstall_members": "一併解除安裝：{v}",
+              "version": "版本：{v}", "folder": "資料夾：{v}", "plugin_source": "來源：{v}", "turn": "改成：{v}", "uninstall_members": "一併解除安裝：{v}",
               "keep_members": "保留：{v}", "code_id": "公開測試代碼：#{v}", "unattended_warning": "外部送來的訊息會直接讓 agent 開工，不會先問你。",
               "public_warning": "任何拿到網址的人都能填寫並觸發。", "network_warning": "這個外掛可以連到任何網站。",
               "notify_warning": "這個外掛可以把訊息送進 agent。", "resume": "會恢復：{v}",
               "also_resume": "也會恢復你自己停掉的：{v}", "current_version": "目前版本：{v}", "update_settings": "{v}",
               "old_order": "原本：{v}", "beta_warning": "beta 版沒有經過完整驗證，可能比較不穩定。",
               "recent_note": "只會從最近的工作區清單移除，資料夾和裡面的檔案都不會動。", "resume_note": "把各開關恢復成停止前的狀態，並重新啟用這次停止的 Navide 外掛。",
-              "reload_note": "權限或背景程式有變動時不會載入，要你在 Navide 重新同意。", "folder_note": "只從 Navide 移除，資料夾和裡面的檔案都會留在電腦上。",
+              "reload_note": "如果在你核准前權限或背景程式有變動，就不會重新載入。", "folder_note": "只從 Navide 移除，資料夾和裡面的檔案都會留在電腦上。",
               "leave_note": "已安裝的版本會保留，但不會再收到新的測試版。", "revoke_note": "之後沒有人能再用它加入；已加入的測試者保有存取權。"},
     "en": {"type": "Type: {v}", "action": "On import: {v}", "cli": "CLI: {v}", "provider": "Provider: {v}",
            "command": "Command: {v}", "url": "URL: {v}", "env": "Environment variables: {v} (values hidden)",
@@ -1238,7 +1250,7 @@ _FIELDS = {
            "keys_dropped_neighbours": "Other settings beside them changed, so the {v} stored keys were not carried over; to use them, enter them again in Navide on this computer.",
            "keys_dropped_unstored": "{v} keys had no stored value, so they were not saved; to use them, enter them in Navide on this computer.",
            "hidden_args": "hidden_args", "publisher": "Publisher: {v}",
-           "version": "Version: {v}", "plugin_source": "Source: {v}", "turn": "Change to: {v}",
+           "version": "Version: {v}", "folder": "Folder: {v}", "plugin_source": "Source: {v}", "turn": "Change to: {v}",
            "uninstall_members": "Also uninstall: {v}", "keep_members": "Keep: {v}",
            "code_id": "Public test code: #{v}",
            "unattended_warning": "Messages sent from outside start the agent right away, without asking you.",
@@ -1250,7 +1262,7 @@ _FIELDS = {
            "beta_warning": "Beta builds are not fully tested and may be less stable.",
            "recent_note": "Only the entry leaves the recent list: the folder and its files are not touched.",
            "resume_note": "Puts the switches back as they were and enables the Navide plugins this stop disabled.",
-           "reload_note": "If its permissions or background program changed it is not loaded; you consent again in Navide.",
+           "reload_note": "If its permissions or background program change before you approve, it is not reloaded.",
            "folder_note": "Only removed from Navide: the folder and its files stay on this computer.",
            "leave_note": "The installed build stays, but you will get no new test builds.",
            "revoke_note": "No one new can join with it; testers who already joined keep their access."},
@@ -1583,12 +1595,25 @@ _LOCAL_PATH = {"zh-TW": "檔案：{path}", "en": "File: {path}"}
 
 #: Every permission the card has no words for, on one line.
 _OTHER_CAPS = {"zh-TW": "其他權限：請到 Navide 查看", "en": "Other permissions: see Navide"}
+#: A developer folder's reload that loads a changed permission set.
+_NEW_PERMISSIONS = {"zh-TW": "這次重新載入會給它新的權限。", "en": "This reload gives it new permissions."}
+#: The same, said after an instruction of the user's carried it out.
+_GAVE_PERMISSIONS = {"zh-TW": "這次重新載入給了它新的權限：", "en": "This reload gave it new permissions:"}
+#: A developer folder another program wrote into Navide's list.
+_UNTRUSTED_FOLDER = {"zh-TW": "這個資料夾是其他程式加進來的，Navide 還沒信任過它。",
+                     "en": "Another program added this folder; Navide has not trusted it yet."}
+#: Which developer folder a reload loads.
+_FOLDER = {"zh-TW": "資料夾：{path}", "en": "Folder: {path}"}
 
 
 def capability_lines(detail: dict[str, Any], lang: str = "") -> list[str]:
     """A plugin item's disclosure (``{capabilities, risk, path?}``) as card lines."""
     code = _lang(lang)
-    lines: list[str] = []
+    lines: list[str] = [_NEW_PERMISSIONS[code]] if detail.get("new_permissions") else []
+    if detail.get("untrusted"):
+        lines.append(_UNTRUSTED_FOLDER[code])
+    if detail.get("folder"):
+        lines.append(_FOLDER[code].format(path=clean(detail["folder"], None)))
     if detail.get("path"):
         lines.append(_LOCAL_PATH[code].format(path=clean(detail["path"], None)))
     level = str(detail.get("risk") or "")

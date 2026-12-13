@@ -15,6 +15,7 @@ import type {
   DisclosurePermissions,
   DisclosureRiskLevel,
   DisclosureSummary,
+  DisclosureSummaryClause,
 } from './pluginDisclosure'
 
 // ── manifest: backend.agentTools[] ──────────────────────────────────────────
@@ -1032,7 +1033,7 @@ export type PluginAgentActionAnswer =
  *  global ones (resumeAll, globalStopState, packList, testplaceJoin). */
 export const PLUGIN_ADMIN_ACTION_KINDS = [
   'resumeAll', 'globalStopState', 'networkStrict', 'prerelease', 'notifyAgents', 'restart', 'packList', 'packRemove',
-  'devReload', 'devRemove', 'testplaceJoin', 'testplaceLeave', 'testplaceManage',
+  'devReloadPreview', 'devReload', 'devRemove', 'testplaceJoin', 'testplaceLeave', 'testplaceManage',
 ] as const
 export type PluginAdminActionKind = (typeof PLUGIN_ADMIN_ACTION_KINDS)[number]
 
@@ -1048,7 +1049,9 @@ export interface PluginAdminActionArgs {
   restart: Record<string, never>
   packList: Record<string, never>
   packRemove: { members: string[] }
-  devReload: Record<string, never>
+  devReloadPreview: Record<string, never>
+  /** The permissions digest the confirmation card showed (devReloadPreview). */
+  devReload: { expectedDigest: string; expectedFolder: string }
   devRemove: Record<string, never>
   testplaceJoin: { code: string }
   testplaceLeave: Record<string, never>
@@ -1088,7 +1091,13 @@ export interface PluginAdminActionResults {
   restart: { packageVersion: string | null }
   packList: { packs: Array<{ id: string; displayName?: string; version: string; members: string[]; installedByPack: string[] }> }
   packRemove: { removed: boolean }
-  devReload: { reloaded: boolean; requiresConsent: boolean }
+  /** changed: the folder's permissions or backend differ from what the user
+   *  consented to, so the reload gives it what `capabilities` lists. */
+  devReloadPreview: {
+    changed: boolean; permissionsDigest: string; folder: string; trusted: boolean
+    capabilities: DisclosureSummaryClause[]; risk: DisclosureRiskLevel
+  }
+  devReload: { reloaded: true }
   devRemove: Record<string, never>
   testplaceJoin: { id: string }
   testplaceLeave: Record<string, never>

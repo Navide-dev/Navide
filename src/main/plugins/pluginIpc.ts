@@ -3877,6 +3877,40 @@ export function registerPluginIpc(
     return { alreadyLoaded: false as const, prepared: described.summary }
   })
 
+  /** The user's consent to a developer folder as it is now: recorded, with
+   *  who loaded it, after the plugin is unloaded. The caller activates it. */
+  const consentToFolder = async (
+    id: string,
+    dir: string,
+    permissionsDigest: string,
+    loadedBy: DeveloperFolderLoadedBy,
+    version: unknown,
+  ): Promise<void> => {
+    // No install prepared for this id before the folder took it may commit.
+    prepared.delete(id)
+    preparedLocal.delete(id)
+    await unloadDeveloperFolder(id)
+    // The first load of an id takes no data an earlier package of it kept
+    // (review HIGH-3 / MED-4 on #425): a developer folder's id is only what
+    // its manifest claims. A reload of the same folder keeps its own data.
+    const dataRoot = options.nativeBackendDataRoot
+    if (!developerMode.folder(id) && dataRoot) {
+      const kept = keptNativeBackendDataSource(dataRoot, id)
+      if (kept !== null) {
+        setAsideNativeBackendData(dataRoot, id, kept)
+        forgetKeptNativeBackendDataSource(dataRoot, id)
+      }
+    }
+    await developerMode.consent({
+      path: dir,
+      pluginId: id,
+      permissionsDigest,
+      consentedAt: new Date().toISOString(),
+    })
+    folderMeta.setLoadedBy(id, dir, loadedBy)
+    if (typeof version === 'string') noteInstallConsent(id, version)
+  }
+
   ipcMain.handle('plugins:commitFolderLoad', async (event, args: { id?: unknown; riskConfirmed?: unknown; expectedFolder?: unknown } | null) => {
     assertAuthorized(event)
     if (!developerModeOn()) throw new Error('DEVELOPER_MODE_OFF: turn on Developer Mode to load a Navide plugin from a folder')
@@ -3897,29 +3931,7 @@ export function registerPluginIpc(
       throw new Error(`DEVELOPER_FOLDER_CHANGED [${id}]: the permissions or backend of ${id} changed; choose the folder again`)
     }
     assertFolderIdFree(id, pending.dir)
-    // No install prepared for this id before the folder took it may commit.
-    prepared.delete(id)
-    preparedLocal.delete(id)
-    await unloadDeveloperFolder(id)
-    // The first load of an id takes no data an earlier package of it kept
-    // (review HIGH-3 / MED-4 on #425): a developer folder's id is only what
-    // its manifest claims. A reload of the same folder keeps its own data.
-    const dataRoot = options.nativeBackendDataRoot
-    if (!developerMode.folder(id) && dataRoot) {
-      const kept = keptNativeBackendDataSource(dataRoot, id)
-      if (kept !== null) {
-        setAsideNativeBackendData(dataRoot, id, kept)
-        forgetKeptNativeBackendDataSource(dataRoot, id)
-      }
-    }
-    await developerMode.consent({
-      path: pending.dir,
-      pluginId: id,
-      permissionsDigest: pending.permissionsDigest,
-      consentedAt: new Date().toISOString(),
-    })
-    folderMeta.setLoadedBy(id, pending.dir, pending.loadedBy)
-    if (typeof described.summary.version === 'string') noteInstallConsent(id, described.summary.version)
+    await consentToFolder(id, pending.dir, pending.permissionsDigest, pending.loadedBy, described.summary.version)
     activateDeveloperFolder(id, 'user-load')
     return developerModeState()
   })
@@ -4020,6 +4032,69 @@ export function registerPluginIpc(
     assertAuthorized(event)
     return reloadDeveloperPluginFor(args)
   })
+
+  // An agent's plugins_dev_reload, through the change gate. The folder it
+  // would reload, as the consent dialog would show it; nothing is unloaded.
+  const developerReloadFolder = (id: string): { path: string; consented: string | null } => {
+    if (!developerModeOn()) throw new Error('DEVELOPER_MODE_OFF: turn on Developer Mode to reload a developer folder')
+    const consent = developerMode.folder(id)
+    if (consent) return { path: consent.path, consented: consent.permissionsDigest }
+    const untrusted = developerMode.untrustedFolders().find((folder) => folder.pluginId === id)
+    if (untrusted) return { path: untrusted.path, consented: null }
+    throw new Error(`${id} is not a developer folder`)
+  }
+  const previewDeveloperReloadFor = async (id: string) => {
+    const { path, consented } = developerReloadFolder(id)
+    const described = describeFolder(path)
+    if (described.pluginId !== id) throw new Error(`DEVELOPER_FOLDER_CHANGED [${id}]: the folder of ${id} now holds ${described.pluginId}`)
+    const disclosure = described.summary.disclosure as ManifestDisclosure
+    return {
+      changed: described.permissionsDigest !== consented,
+      permissionsDigest: described.permissionsDigest,
+      folder: path,
+      trusted: consented !== null,
+      capabilities: disclosure.summary.clauses,
+      risk: disclosure.risk.level,
+    }
+  }
+  // The approved card is the user's consent to what it showed: the folder is
+  // read again and loaded only while its folder and digest are still the card's. A changed
+  // permission set is recorded as consented to, by the agent's request the
+  // user approved, as plugins:commitFolderLoad records the dialog's.
+  const reloadDeveloperPluginForAgent = async (
+    id: string, expectedDigest: string, expectedFolder: string, requester: PluginAgentRequester,
+  ) => {
+    developerReloadFolder(id)
+    // Review MED-2 on #543: behind any automatic reload of the same folder.
+    return await enqueueFolderTask(id, async () => {
+      const { path, consented } = developerReloadFolder(id)
+      if (path !== expectedFolder) {
+        throw new Error(`DEVELOPER_FOLDER_CHANGED [${id}]: ${id} now loads from another folder than the approved request showed; it was not reloaded`)
+      }
+      const described = describeFolder(path)
+      if (described.pluginId !== id || described.permissionsDigest !== expectedDigest) {
+        throw new Error(`DEVELOPER_FOLDER_CHANGED [${id}]: the permissions or backend of ${id} changed after the request was approved; it was not reloaded`)
+      }
+      await preflightDeveloperFolder(path)
+      if (consented === expectedDigest) {
+        await unloadDeveloperFolder(id)
+      } else {
+        assertFolderIdFree(id, path)
+        await consentToFolder(id, path, expectedDigest, {
+          kind: 'agent',
+          callerKind: requester.callerKind,
+          ...(requester.paneName ? { paneName: requester.paneName } : {}),
+          approvedAt: new Date().toISOString(),
+        }, described.summary.version)
+      }
+      if (!activateDeveloperFolder(id, 'manual-reload')) {
+        if (!developerModeOn()) throw new Error('DEVELOPER_MODE_OFF: Developer Mode was turned off during the reload')
+        throw new Error(`DEVELOPER_FOLDER_CHANGED [${id}]: the permissions or backend of ${id} changed during the reload; it was not reloaded`)
+      }
+      reloadErrors.delete(id)
+      return { reloaded: true as const }
+    })
+  }
 
   // G1: the per-folder automatic reload switch, on by default.
   ipcMain.handle('plugins:setDeveloperFolderAutoReload', async (event, args: { id?: unknown; enabled?: unknown } | null) => {
@@ -6113,7 +6188,9 @@ export function registerPluginIpc(
         restart: (pluginId) => restartFor({ id: pluginId }),
         listPacks: async () => listPacks(),
         removePack: (packId, members) => removePackFor({ id: packId, members }),
-        reloadDeveloperPlugin: (pluginId) => reloadDeveloperPluginFor({ id: pluginId }),
+        previewDeveloperReload: (pluginId) => previewDeveloperReloadFor(pluginId),
+        reloadDeveloperPlugin: (pluginId, expectedDigest, expectedFolder, requester) =>
+          reloadDeveloperPluginForAgent(pluginId, expectedDigest, expectedFolder, requester),
         removeDeveloperFolder: (pluginId) => removeDeveloperFolderFor({ id: pluginId }),
         testplaceJoin: (code) => testplaceJoinFor({ code }),
         testplaceLeave: (pluginId) => testplaceLeaveFor({ id: pluginId }),

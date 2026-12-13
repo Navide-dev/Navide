@@ -27,8 +27,14 @@ export interface PluginAdminActionDeps {
   restart(pluginId: string): Promise<{ packageVersion?: string | null }>
   listPacks(): Promise<PluginAdminActionResults['packList']['packs']>
   removePack(packId: string, members: string[]): Promise<{ removed: boolean }>
-  /** May answer `prepared` too; it is never passed on. */
-  reloadDeveloperPlugin(pluginId: string): Promise<{ reloaded: boolean; requiresConsent: boolean }>
+  /** What a reload of the developer folder would load, read without changing anything. */
+  previewDeveloperReload(pluginId: string): Promise<PluginAdminActionResults['devReloadPreview']>
+  /** Reload the folder only if it is still `expectedFolder` and its permissions
+   *  digest is still `expectedDigest` (what the approved card showed); a changed
+   *  one is consented to by that approval, recorded as the requester's. */
+  reloadDeveloperPlugin(
+    pluginId: string, expectedDigest: string, expectedFolder: string, requester: PluginAgentRequester,
+  ): Promise<{ reloaded: true }>
   removeDeveloperFolder(pluginId: string): Promise<unknown>
   testplaceJoin(code: string): Promise<{ id: string }>
   testplaceLeave(pluginId: string): Promise<unknown>
@@ -85,6 +91,14 @@ function parseArgs(action: PluginAdminActionKind, args: Record<string, unknown>)
       throw new BadRequest()
     }
     return { members: [...members] }
+  }
+  if (action === 'devReload') {
+    const { expectedDigest, expectedFolder } = args
+    if (!hasExactKeys(args, ['expectedDigest', 'expectedFolder']) || typeof expectedDigest !== 'string'
+      || !/^[0-9a-f]{64}$/.test(expectedDigest) || typeof expectedFolder !== 'string' || !expectedFolder) {
+      throw new BadRequest()
+    }
+    return { expectedDigest, expectedFolder }
   }
   if (action === 'testplaceJoin') {
     if (!hasExactKeys(args, ['code']) || typeof args.code !== 'string' || !args.code) throw new BadRequest()
@@ -178,10 +192,16 @@ async function run(request: PluginAdminActionRequest, deps: PluginAdminActionDep
       return { packs: await deps.listPacks() }
     case 'packRemove':
       return { removed: (await deps.removePack(pluginId, args.members as string[])).removed }
-    case 'devReload': {
-      const { reloaded, requiresConsent } = await deps.reloadDeveloperPlugin(pluginId)
-      return { reloaded, requiresConsent }
+    case 'devReloadPreview': {
+      const { changed, permissionsDigest, folder, trusted, capabilities, risk } = await deps.previewDeveloperReload(pluginId)
+      return { changed, permissionsDigest, folder, trusted, capabilities, risk }
     }
+    case 'devReload':
+      return {
+        reloaded: (await deps.reloadDeveloperPlugin(
+          pluginId, args.expectedDigest as string, args.expectedFolder as string, request.requester,
+        )).reloaded,
+      }
     case 'devRemove':
       await deps.removeDeveloperFolder(pluginId)
       return {}
@@ -216,13 +236,6 @@ export async function answerPluginAdminAction(
     result = await run(request, deps)
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error), error_code: 'ACTION_FAILED' }
-  }
-  if (action === 'devReload' && (result as { requiresConsent: boolean }).requiresConsent) {
-    return {
-      ok: false,
-      error: 'the permissions or backend changed; the user reloads it in Navide to consent again',
-      error_code: 'ACTION_FAILED',
-    }
   }
   return { ok: true, admin: true, action, pluginId, result } as PluginAdminActionAnswer
 }

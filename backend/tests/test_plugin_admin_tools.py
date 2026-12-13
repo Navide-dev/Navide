@@ -46,7 +46,8 @@ class FakeHost:
                                                              "members": ["acme.a", "acme.b"],
                                                              "installedByPack": ["acme.a"]}],
             "removedMembers": [], "devReloads": 0, "devFolders": [DEV], "joined": [], "left": [],
-            "revoked": [],
+            "revoked": [], "devDigest": "a" * 64, "devConsented": "a" * 64, "devFolder": "/Users/me/dev/devtool",
+            "devTrusted": True,
         }
         self.requests: list[dict[str, Any]] = []
         self.answer: dict[str, Any] | None = None
@@ -76,9 +77,18 @@ class FakeHost:
             s["packs"] = [p for p in s["packs"] if p["id"] != payload["plugin_id"]]
             s["removedMembers"] += args["members"]
             result = {"removed": True}
+        elif action == "devReloadPreview":
+            result = {"changed": s["devDigest"] != s["devConsented"], "permissionsDigest": s["devDigest"],
+                      "folder": s["devFolder"], "trusted": s["devTrusted"],
+                      "capabilities": [{"key": "nativeBackend", "params": {}},
+                                       {"key": "network", "params": {"hosts": ["api.example.com"]}}],
+                      "risk": "high"}
         elif action == "devReload":
+            if args["expectedDigest"] != s["devDigest"] or args.get("expectedFolder", s["devFolder"]) != s["devFolder"]:
+                return {"ok": False, "error": "DEVELOPER_FOLDER_CHANGED", "error_code": "ACTION_FAILED"}
             s["devReloads"] += 1
-            result = {"reloaded": True, "requiresConsent": False}
+            s["devConsented"] = s["devDigest"]
+            result = {"reloaded": True}
         elif action == "devRemove":
             s["devFolders"].remove(payload["plugin_id"])
             result = {}
@@ -218,7 +228,8 @@ async def test_a_rejected_request_changes_nothing(host, gate, name: str) -> None
     _pending(out, gate, case.kind)
     assert (await change_gate.decide(out["request_id"], False))["status"] == "rejected"
     # Only reads (what a card is built from) reached the Host.
-    assert not case.changed() and all(r["action"] in ("packList", "globalStopState") for r in host.requests)
+    assert not case.changed() and all(r["action"] in ("packList", "globalStopState", "devReloadPreview")
+                                      for r in host.requests)
 
 
 def test_every_kind_has_a_summary_and_a_card_title_in_both_languages() -> None:
@@ -332,13 +343,99 @@ async def test_a_plugin_name_is_cleaned_and_falls_back_to_its_short_id(host, gat
     assert "• devtool 0.0.1" in change_gate_text.card_text(gate["seen"]["announced"][-1], "en")
 
 
-async def test_the_reload_card_calls_the_backend_a_background_program(host, gate) -> None:
-    await tools.plugins_dev_reload(plugin_id=DEV, ctx=None)
+# ── a developer folder whose permissions changed ────────────────────────────
+
+
+async def test_a_reload_with_unchanged_permissions_says_a_later_change_stops_it(host, gate) -> None:
+    out = await tools.plugins_dev_reload(plugin_id=DEV, ctx=None)
+    _pending(out, gate, "plugin_dev.reload")
     request = gate["seen"]["announced"][-1]
     zh, en = (change_gate_text.card_text(request, lang) for lang in ("zh-TW", "en"))
-    assert "權限或背景程式有變動時不會載入，要你在 Navide 重新同意。" in zh and "後端" not in zh
-    assert "If its permissions or background program changed it is not loaded; you consent again in Navide." in en
-    assert "backend" not in en
+    assert "如果在你核准前權限或背景程式有變動，就不會重新載入。" in zh and "後端" not in zh
+    assert "If its permissions or background program change before you approve, it is not reloaded." in en
+    assert "backend" not in en and "This reload gives it new permissions." not in en
+
+
+async def test_a_reload_with_new_permissions_lists_them_and_unloads_nothing_before_the_approval(host, gate) -> None:
+    host.state["devDigest"] = "b" * 64
+    out = await tools.plugins_dev_reload(plugin_id=DEV, ctx=None)
+    _pending(out, gate, "plugin_dev.reload")
+    request = gate["seen"]["announced"][-1]
+    zh, en = (change_gate_text.card_text(request, lang) for lang in ("zh-TW", "en"))
+    first_zh = zh.split("• devtool 0.0.1", 1)[1].splitlines()[1].strip()
+    first_en = en.split("• devtool 0.0.1", 1)[1].splitlines()[1].strip()
+    assert first_zh == "這次重新載入會給它新的權限。" and first_en == "This reload gives it new permissions."
+    assert "api.example.com" in en and "Risk: High" in en
+    # Only the read the card is built from reached the Host: the running plugin is untouched.
+    assert [r["action"] for r in host.requests] == ["devReloadPreview"]
+    approve = await _chat_approve_button(out["request_id"])
+    pressed = await change_gate.decide_by_button(approve, presser_is_allowed=True,
+                                                 pressed_in={"channel": "telegram", "chat_id": "42"})
+    assert pressed.get("status") == "completed", pressed
+    assert host.requests[-1]["action"] == "devReload" and host.requests[-1]["args"] == {"expectedDigest": "b" * 64,
+                                                                                       "expectedFolder": "/Users/me/dev/devtool"}
+    assert host.state["devReloads"] == 1 and host.state["devConsented"] == "b" * 64
+
+
+async def test_a_folder_that_changes_again_before_the_approval_is_not_reloaded(host, gate) -> None:
+    host.state["devDigest"] = "b" * 64
+    out = await tools.plugins_dev_reload(plugin_id=DEV, ctx=None)
+    host.state["devDigest"] = "c" * 64
+    done = await change_gate.decide(out["request_id"], True)
+    assert not all(r["ok"] for r in done.get("results") or [{"ok": False}]), done
+    assert host.state["devReloads"] == 0 and host.state["devConsented"] == "a" * 64
+
+
+async def test_the_reload_card_names_the_folder(host, gate) -> None:
+    for digest in ("a" * 64, "b" * 64):
+        host.state["devDigest"] = digest
+        await tools.plugins_dev_reload(plugin_id=DEV, ctx=None)
+        request = gate["seen"]["announced"][-1]
+        assert "資料夾：/Users/me/dev/devtool" in change_gate_text.card_text(request, "zh-TW")
+        assert "Folder: /Users/me/dev/devtool" in change_gate_text.card_text(request, "en")
+
+
+async def test_a_folder_moved_before_the_approval_is_not_reloaded(host, gate) -> None:
+    host.state["devDigest"] = "b" * 64
+    out = await tools.plugins_dev_reload(plugin_id=DEV, ctx=None)
+    host.state["devFolder"] = "/Users/me/elsewhere/devtool"
+    done = await change_gate.decide(out["request_id"], True)
+    assert not all(r["ok"] for r in done.get("results") or [{"ok": False}]), done
+    assert host.state["devReloads"] == 0 and host.state["devConsented"] == "a" * 64
+
+
+async def test_a_folder_another_program_added_says_so_on_the_card(host, gate) -> None:
+    host.state.update(devDigest="b" * 64, devTrusted=False)
+    await tools.plugins_dev_reload(plugin_id=DEV, ctx=None)
+    request = gate["seen"]["announced"][-1]
+    assert "這個資料夾是其他程式加進來的，Navide 還沒信任過它。" in change_gate_text.card_text(request, "zh-TW")
+    assert "Another program added this folder; Navide has not trusted it yet." in (
+        change_gate_text.card_text(request, "en"))
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+async def test_a_reload_by_the_users_instruction_tells_the_user_what_it_gave(host, gate, monkeypatch, trusted) -> None:
+    told: list[str] = []
+
+    async def summary(_ref: dict, text: str, _items: list) -> None:
+        told.append(text)
+
+    monkeypatch.setattr(change_gate, "post_summary_to_chat", summary)
+    host.state.update(devDigest="b" * 64, devTrusted=trusted)
+    out = await tools.plugins_dev_reload(plugin_id=DEV, ctx=None, user_instruction=_ui())
+    assert out["ok"] is True and out["status"] == "executed", out
+    await change_gate.flush_all_summaries()
+    [text] = told
+    assert "This reload gave it new permissions:" in text and "api.example.com" in text, text
+    untrusted = "Another program added this folder; Navide has not trusted it yet."
+    assert (untrusted in text) is not trusted, text
+
+
+async def test_a_rejected_reload_with_new_permissions_changes_nothing(host, gate) -> None:
+    host.state["devDigest"] = "b" * 64
+    out = await tools.plugins_dev_reload(plugin_id=DEV, ctx=None)
+    assert (await change_gate.decide(out["request_id"], False))["status"] == "rejected"
+    assert [r["action"] for r in host.requests] == ["devReloadPreview"] and host.state["devReloads"] == 0
 
 
 async def test_an_unknown_plugin_is_refused_before_anyone_is_asked(host, gate) -> None:

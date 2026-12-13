@@ -879,7 +879,7 @@ Navide 裡操作。
 | `plugins_restart` | `plugin_id`、`user_instruction` | 重新啟動外掛；等待重新啟動的更新會切換上來 |
 | `plugins_pack_list` | — | 已安裝的外掛組合：`id`、`version`、`members`、`installedByPack` |
 | `plugins_pack_remove` | `pack_id`、`members=[]`、`user_instruction` | 解除安裝組合；其中的外掛會保留，除非列在 `members`（只能是它的 `installedByPack`）。計入一則指令可做的刪除數 |
-| `plugins_dev_reload` | `plugin_id`、`user_instruction` | 重新載入從開發資料夾載入的外掛。權限或後端有變動時不會載入，要使用者在 Navide 重新載入並重新同意 |
+| `plugins_dev_reload` | `plugin_id`、`user_instruction` | 重新載入從開發資料夾載入的外掛。權限或背景程式有變動時，卡片會列出這次重新載入會給它的權限，核准就是使用者的同意（記錄為使用者核准的 agent 請求）；核准前不會卸載任何東西，核准前資料夾又有變動或換了位置就不會重新載入。卡片會列出資料夾，是其他程式加進來的也會註明。帶 `user_instruction` 時直接重新載入，使用者收到的結果摘要會列出給了哪些權限（以及未信任資料夾那一句） |
 | `plugins_dev_remove` | `plugin_id`、`user_instruction` | 從 Navide 移除開發資料夾；資料夾和裡面的檔案都留在磁碟上。計入一則指令可做的刪除數 |
 | `marketplace_testplace_join` | `code`、`user_instruction` | 用使用者給的邀請碼（`tpi_`）或公開測試碼（`tpc_`）加入測試。代碼不會出現在確認卡、回傳或紀錄裡 |
 | `marketplace_testplace_leave` | `plugin_id`、`user_instruction` | 退出測試；已安裝的版本會保留 |

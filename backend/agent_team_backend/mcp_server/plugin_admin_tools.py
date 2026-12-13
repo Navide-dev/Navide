@@ -394,8 +394,10 @@ async def _developer(ctx: Context, plugin_id: Any) -> tuple[dict[str, Any] | Non
 @core.server.tool()
 async def plugins_dev_reload(plugin_id: str, ctx: Context, user_instruction: str = "") -> dict:
     """Reload a Navide plugin loaded from a developer folder, as
-    Developer Mode's Reload does. When its permissions or backend changed it
-    is not reloaded: the user reloads it in Navide and consents again
+    Developer Mode's Reload does. When its permissions or backend changed,
+    the card lists what the reload gives it, and approving it is the user's
+    consent, as the window's consent dialog is. Nothing is unloaded before
+    that; a folder that changes again before the approval is not reloaded
     (ACTION_FAILED). plugin_id: <namespace>.<name>. Returns {ok, status:
     "executed", reloaded: true} or {ok: false, error, error_code}.
 
@@ -410,8 +412,18 @@ async def plugins_dev_reload(plugin_id: str, ctx: Context, user_instruction: str
     item, failure = await _developer(ctx, plugin_id)
     if failure:
         return failure
-    return await _switch(item, "plugin_dev.reload", f"Reload the developer folder of {item['id']}", "devReload", {},
-                         "reload the developer Navide plugin", caller, user_instruction, reload_note=True)
+    preview = await _host(caller, "devReloadPreview", str(item["id"]), {}, "read the developer folder")
+    if not preview.get("ok"):
+        return preview
+    folder = str(preview.get("folder") or "")
+    shown: dict[str, Any] = {"folder": folder, "reload_note": True}
+    if preview.get("changed") is True:
+        shown = {"capabilities": preview.get("capabilities") or [], "risk": preview.get("risk"),
+                 "new_permissions": True, "folder": folder,
+                 **({"untrusted": True} if preview.get("trusted") is False else {})}
+    return await _switch(item, "plugin_dev.reload", f"Reload the developer folder of {item['id']}", "devReload",
+                         {"expectedDigest": preview.get("permissionsDigest"), "expectedFolder": folder},
+                         "reload the developer Navide plugin", caller, user_instruction, **shown)
 
 
 @core.server.tool()

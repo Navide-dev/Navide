@@ -865,7 +865,7 @@ class PluginAgentActionRequest(TypedDict):
 #: the global ones (resumeAll, globalStopState, packList, testplaceJoin).
 PLUGIN_ADMIN_ACTION_KINDS = (
     "resumeAll", "globalStopState", "networkStrict", "prerelease", "notifyAgents", "restart",
-    "packList", "packRemove", "devReload", "devRemove", "testplaceJoin", "testplaceLeave", "testplaceManage",
+    "packList", "packRemove", "devReloadPreview", "devReload", "devRemove", "testplaceJoin", "testplaceLeave", "testplaceManage",
 )
 
 
