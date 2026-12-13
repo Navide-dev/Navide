@@ -395,7 +395,7 @@ async def test_a_file_in_a_hidden_folder_goes_and_is_logged(media_env: Env, ws: 
     assert any("hidden path" in r.getMessage() and "NT---20261008.pdf" in r.getMessage() for r in caplog.records)
 
 
-async def test_an_imessage_reply_with_a_file_says_imessage_cannot_send_files(media_env: Env, ws: Path) -> None:
+async def test_an_imessage_reply_with_a_file_says_imessage_cant_send_files(media_env: Env, ws: Path) -> None:
     from agent_team_backend.channels.manager import _Pending
     from .test_manager import FakeAdapter
 
@@ -404,4 +404,4 @@ async def test_an_imessage_reply_with_a_file_says_imessage_cannot_send_files(med
     loc = Location("imessage", "default", "iMessage;-;+1555", "", "me")
     await media_env.m._send_attachments(_Pending(loc), [f"{ws}/out/chart.png"])
     await _until(lambda: im.texts())
-    assert im.texts() == ["iMessage 目前不支援傳送檔案"]
+    assert im.texts() == ["iMessage 無法傳送檔案"]
