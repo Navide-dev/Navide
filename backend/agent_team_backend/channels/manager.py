@@ -109,6 +109,8 @@ TELEGRAM_MESSAGE_MAX = 4096
 # like the reclaim button; /update is its typed form.
 UPDATE_INSTALL_CALLBACK = "nv4:update"
 UPDATE_WORDS = {"/update"}
+#: Restarts Navide's tool service from any chat, as the notice's button does.
+RESTART_TOOLS_WORDS = {"/restart_tools"}
 # The queue-full notice's two buttons: switch the pane to an account with quota left
 # (the quota failover's own ranking) so what is queued goes out, or show the pane.
 QUEUE_SWITCH_CALLBACK = "nv4:qswitch"
@@ -2707,6 +2709,13 @@ class ChannelManager:
         plugin_cmd = plugin_cmds.parse_command(msg.text, self._identity(msg))
         if plugin_cmd is not None and await self._plugin_command(msg, *plugin_cmd):
             self._not_to_pane(msg, "a plugin command")
+            return
+        if (not msg.callback_data and _command_word(msg.text) in RESTART_TOOLS_WORDS
+                and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account)):
+            self._not_to_pane(msg, "/restart_tools")
+            # Its own task, so the chat is not held while the service restarts and a second
+            # /restart_tools meanwhile is told it is already restarting.
+            self._spawn(notice_actions.restart_tool_service(self, msg, await self._lang()))
             return
         if not msg.callback_data and self._from_allowed_dm(msg) and (
                 _command_word(msg.text) in UPDATE_WORDS
