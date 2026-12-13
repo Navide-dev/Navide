@@ -5651,23 +5651,29 @@ const pendingAiCliDispatches = new Map<string, { senderId: number; settle: (outc
 // Shared with the package's share and keybinding questions: declining one
 // cools all of them down for that package.
 const aiCliDispatchDialogGate = frontendPluginManager.pluginDialogGate
-frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, pane, parent, canDispatch }) => {
+frontendPluginManager.setAiCliDispatchHandler(async ({ pluginId, workspacePath, agentKey, prompt, pane, canDispatch }) => {
   const profile = (AI_CLI_PROFILES as Record<string, { label?: string }>)[agentKey]
-  const { title, message, detail, buttons } = aiCliDispatchDialogText(
+  const { message, detail } = aiCliDispatchDialogText(
     { pluginName: pluginId, agentLabel: profile?.label ?? agentKey, text: prompt, ...(pane ? { paneName: pane.name } : {}) },
     currentUiLocale(),
   )
-  const options: Electron.MessageBoxOptions = { type: 'question', title, message, detail, buttons, defaultId: 0, cancelId: 0, noLink: true }
-  // One dialog per package at a time; a request while one is open, or just
-  // after the user cancelled one, is declined without a dialog.
+  // One question per package at a time; a request while one is open, or just
+  // after the user cancelled one, is declined without asking.
   if (!aiCliDispatchDialogGate.begin(pluginId)) return null
-  let response = 0
+  // T4: asked on the confirmation card (desktop and chat), the text in full.
+  let allowed = false
   try {
-    response = (parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)).response
+    allowed = (await frontendPluginManager.askConsentCard({
+      kind: 'plugin.send_to_pane',
+      plugin: { id: pluginId, name: pluginId },
+      workspace: workspacePath,
+      ...(pane ? { paneId: pane.paneId } : {}),
+      items: [{ id: pane?.paneId ?? agentKey, label: pane?.name ?? profile?.label ?? agentKey, lines: [message, ...detail.split('\n')] }],
+    })) === true
   } finally {
-    aiCliDispatchDialogGate.end(pluginId, response !== 1)
+    aiCliDispatchDialogGate.end(pluginId, !allowed)
   }
-  if (response !== 1) return null
+  if (!allowed) return null
   // The package may have been disabled or its grant changed while the dialog was open.
   if (!canDispatch()) return { ok: false, reason: 'unavailable' }
   const win = findMainWindowForWorkspace(workspacePath)
