@@ -573,6 +573,8 @@ App 自己的固定錯誤文字（所有 `BAD_REQUEST`，以及 `HOST_UNAVAILABL
 | `marketplace_developer_key_register` | `replace=false`、`user_instruction=""` | 建立發布外掛用的簽章金鑰（只存在這台電腦）並登錄。已有金鑰時保留，除非 `replace=true`，取代後舊金鑰失效 |
 | `marketplace_developer_member_add` | `member_id`、`user_instruction=""` | 讓另一個 Navide Cloud 帳號能在使用者的命名空間底下發布。是否允許由 Navide 市集決定，被拒絕時回傳白話原因 |
 | `marketplace_developer_member_remove` | `member_id`、`user_instruction=""` | 把帳號移出命名空間，對方的發布權限立即失效。計入一個指令可刪除的上限 |
+| `marketplace_publish_fill` | `path`、`target=""`、`reason=""`、`user_instruction=""` | 把 `.vsix` 套件送出審查。卡片寫出外掛、版本和權限；確認後，Navide 會先確認套件還是卡片上那一份，再在這台電腦簽章並上傳。設定成本機的 Registry 時會直接發布 |
+| `marketplace_publish_yank_fill` | `namespace`、`name`、`version`、`reason=""`、`user_instruction=""` | 下架使用者已發布的某個版本，之後新的安裝都拿不到它。卡片寫出外掛和版本，被拒絕時回傳白話原因 |
 
 登出沒有對應的工具：登出會結束使用者的發布權限，只能由使用者在「設定 → Navide 市集 → 開發者」自己決定。
 

@@ -41,14 +41,15 @@ class FakeHost:
 
     def __init__(self) -> None:
         self.events: list[dict[str, Any]] = []
-        self.answer: dict[str, Any] = {"ok": False, "error": "unset", "error_code": "HOST_UNAVAILABLE"}
+        # A dict answers every query; a function answers each query by its own.
+        self.answer: Any = {"ok": False, "error": "unset", "error_code": "HOST_UNAVAILABLE"}
 
     async def unicast_host(self, event: dict[str, Any]) -> bool:
         self.events.append(event)
         if event["type"] == contract.MARKETPLACE_DEVELOPER_REQUEST_EVENT:
-            asyncio.get_running_loop().call_soon(
-                forms.resolve_developer_query, event["payload"]["request_id"], dict(self.answer),
-            )
+            query = event["payload"]["query"]
+            answer = self.answer(query) if callable(self.answer) else dict(self.answer)
+            asyncio.get_running_loop().call_soon(forms.resolve_developer_query, event["payload"]["request_id"], answer)
         return True
 
 
@@ -212,30 +213,20 @@ async def test_publish_fill_publishes_at_once_only_when_the_host_says_loopback(h
     {"ok": True, "result": {"kind": "publish-direct", "loopback": "yes"}},
     {"ok": True, "result": {"kind": "developer-status", "loopback": True}},
 ])
-async def test_publish_fill_to_the_marketplace_needs_the_users_submit(host, windows, audit, caller, answer) -> None:
-    host.answer = answer
+async def test_publish_fill_to_the_marketplace_needs_the_users_yes(host, windows, audit, caller, answer) -> None:
+    inspected = {"ok": True, "result": {"kind": "publish-inspect", "id": "nerdtechnic.devmap", "version": "0.3.0",
+                                        "digest": "sha256:d1", "target": "universal", "disclosure": None}}
+    host.answer = lambda query: dict(answer) if query["kind"] == "publish-direct" else inspected
     out = await forms.marketplace_publish_fill(None, "/tmp/devmap-0.3.0-universal.vsix", "", "")
-    assert out["ok"] is True and out["status"] == "pending" and "approval_id" in out
-    [record] = skills_approvals.registry.plugin_requests()
-    assert record["kind"] == "plugin-publish"
+    assert out["ok"] is True and out["status"] == "pending_confirmation", out
+    # The package was read for the card; nothing was signed or uploaded.
+    assert [e["payload"]["query"]["kind"] for e in host.events] == ["publish-direct", "publish-inspect"]
 
 
-async def test_publish_and_yank_fill_record_their_target(host, windows, audit, caller) -> None:
-    host.answer = {"ok": True, "result": {"kind": "publish-direct", "loopback": False}}
-    out = await forms.marketplace_publish_fill(None, "/tmp/x-1.0.0-darwin-arm64.vsix", "darwin-arm64", "release")
-    record = skills_approvals.registry.get(out["approval_id"])
-    assert record["kind"] == "plugin-publish"
-    assert record["draft"]["fields"] == {"path": "/tmp/x-1.0.0-darwin-arm64.vsix", "target": "darwin-arm64"}
-    out = await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "0.2.0", "broken build")
-    record = skills_approvals.registry.get(out["approval_id"])
-    assert record["kind"] == "plugin-yank"
-    assert record["target"]["id"] == "nerdtechnic.devmap" and record["target"]["version"] == "0.2.0"
+async def test_publish_fill_refuses_what_is_not_a_package(host, windows, audit, caller) -> None:
     bad = await forms.marketplace_publish_fill(None, "/tmp/x.zip")
     assert bad["error_code"] == "BAD_REQUEST"
-    bad = await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "latest")
-    assert bad["error_code"] == "BAD_REQUEST"
-    # Only the loopback question reached the Host; nothing was uploaded.
-    assert [e["payload"]["query"]["kind"] for e in host.events] == ["publish-direct"]
+    assert host.events == []
 
 
 def test_form_kinds_and_card_kinds_stay_apart() -> None:

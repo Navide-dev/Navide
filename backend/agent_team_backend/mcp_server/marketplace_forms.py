@@ -335,25 +335,34 @@ async def marketplace_publish_open(ctx: Context, path: str = "") -> dict[str, An
 
 @server.tool()
 async def marketplace_publish_fill(
-    ctx: Context, path: str, target: str = "", reason: str = "",
+    ctx: Context, path: str, target: str = "", reason: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
-    """Prepare a Navide plugin version for publishing to the Navide Marketplace, as a draft.
+    """Publish a Navide plugin version to the Navide Marketplace.
 
     Use this when the user asked you to publish for them; you need not call
     marketplace_publish_open first. `path` is the absolute path of the .vsix
     package, `target` the platform target (empty: from the package). Release
     notes belong in the package's CHANGELOG.md, which the Navide Marketplace
-    shows and which is signed with the package. Navide reads the package once and shows the user its
-    validation, disclosure and the permission changes from the last version;
-    when the user presses Submit, Navide signs it with the key it keeps and
-    uploads it for review. You get only the approval_id: no token or key.
+    shows and which is signed with the package. `reason` is kept with the
+    request. Navide reads the package and asks the user on a card that names
+    the plugin, its version and its permissions; once confirmed, Navide
+    checks the package is still the one shown, signs it on this computer with
+    the key it keeps and uploads it for review. You never get a token or key.
+    Returns {ok, status: "executed", published: true, version}; follow
+    it with marketplace_publish_status.
 
-    Returns {ok, approval_id, status: "pending", expires_at, note}; follow it
-    with marketplace_request_status, then marketplace_publish_status. One
-    exception: when Navide itself is set to a Registry on this computer (a
-    developer test Registry), it signs and uploads at once and returns
+    user_instruction: the receipt id of the user's instruction that asked
+    for this ("local" for what the user last typed into this pane). With a
+    valid one it runs at once; without one the user is asked to confirm, in
+    Navide or from a chat, and the answer is {ok: true, status:
+    "pending_confirmation", request_id}: follow it with change_request_status.
+
+    One exception: when Navide itself is set to a Registry on this computer
+    (a developer test Registry), it signs and uploads at once and returns
     {ok, loopback: true, published, id, version, digest, status, note}.
     """
+    from agent_team_backend.mcp_server.ui_parity_tools import _caller
+
     error = _package_path_error(path)
     if error:
         return _marketplace_error("BAD_REQUEST", error)
@@ -362,8 +371,41 @@ async def marketplace_publish_fill(
     direct = await _publish_to_loopback(ctx, path, target)
     if direct is not None:
         return direct
-    fields = {"path": path, "target": target}
-    return await _file_form_draft(ctx, "plugin-publish", {"id": "", "namespace": "", "name": ""}, fields, reason)
+    caller, failure = _caller(ctx)
+    if failure:
+        return failure
+    return await _publish_card(caller, path, target, reason, user_instruction, "plugin_version.publish")
+
+
+async def _publish_card(caller: Any, path: str, target: str, reason: str, user_instruction: str,
+                        kind: str) -> dict[str, Any]:
+    """Read the package and ask about it on a card; publish it only while it
+    is still the package that card showed. Changed since: a new card, with
+    the new content, takes the old one's place."""
+    from agent_team_backend.mcp_server.ui_parity_tools import _gated
+
+    inspected = await _developer_action({"kind": "publish-inspect", "path": path, "target": target})
+    if inspected.get("ok") is False:
+        return inspected
+    plugin_id, version = str(inspected.get("id") or ""), str(inspected.get("version") or "")
+    query = {"kind": "publish-checked", "path": path, "target": str(inspected.get("target") or target),
+             "digest": str(inspected.get("digest") or "")}
+
+    async def apply_one() -> dict[str, Any]:
+        out = await _developer_action(query)
+        if out.get("changed") is True:
+            again = await _publish_card(caller, path, target, reason, "", "plugin_version.publish_changed")
+            return {"ok": False, "error": "the package changed; a new confirmation card was sent",
+                    **({"request_id": again["request_id"]} if again.get("request_id") else {})}
+        return out
+
+    why = f": {reason}" if reason else ""
+    # No disclosure (an older manifest): the card says so rather than list nothing.
+    detail = _core._plugin_gate_detail({"manifest": inspected.get("disclosure")}) or {
+        "capabilities": [{"key": "noDisclosure", "params": {}}]}
+    item = {"id": f"{plugin_id}@{version}", "label": f"{plugin_id} {version} · {query['target']}", "detail": detail}
+    return await _gated(caller, kind, f"Publish {plugin_id} {version}{why}"[:500], item, "", user_instruction,
+                        apply_one)
 
 
 async def _publish_to_loopback(ctx: Context, path: str, target: str) -> dict[str, Any] | None:
@@ -444,22 +486,39 @@ async def marketplace_publish_yank_open(
 
 @server.tool()
 async def marketplace_publish_yank_fill(
-    ctx: Context, namespace: str, name: str, version: str, reason: str = "",
+    ctx: Context, namespace: str, name: str, version: str, reason: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
-    """Ask the user to yank one of their published Navide plugin versions, as a draft.
+    """Yank one of the user's published Navide plugin versions.
 
     Use this when the user asked you to yank a version for them; you need not
-    call marketplace_publish_yank_open first. Navide opens the yank form with
-    this version chosen; the user confirms it there themselves.
-    Yanking withdraws the version from new installs on every target.
+    call marketplace_publish_yank_open first. Yanking withdraws the version
+    from new installs on every target. `reason` is kept with the request.
+    Returns {ok, status: "executed", yanked: true}.
 
-    Returns {ok, approval_id, status: "pending", expires_at, note}; follow it
-    with marketplace_request_status.
+    user_instruction: the receipt id of the user's instruction that asked
+    for this ("local" for what the user last typed into this pane). With a
+    valid one it runs at once; without one the user is asked to confirm, in
+    Navide or from a chat, and the answer is {ok: true, status:
+    "pending_confirmation", request_id}: follow it with change_request_status.
     """
+    from agent_team_backend.mcp_server.ui_parity_tools import _caller, _gated
+
+    caller, failure = _caller(ctx)
+    if failure:
+        return failure
     target, error = _version_target(namespace, name, version)
     if error:
         return _marketplace_error("BAD_REQUEST", error)
-    return await _file_form_draft(ctx, "plugin-yank", target, {}, reason)
+    query = {"kind": "publish-yank", "namespace": target["namespace"], "name": target["name"],
+             "version": target["version"]}
+
+    async def apply_one() -> dict[str, Any]:
+        return await _developer_action(query)
+
+    why = f": {reason}" if reason else ""
+    return await _gated(caller, "plugin_version.yank", f"Yank {target['id']} {target['version']}{why}"[:500],
+                        {"id": f"{target['id']}@{target['version']}", "label": f"{target['id']} {target['version']}"},
+                        "", user_instruction, apply_one)
 
 
 _MEMBER_ID = re.compile(r"[^\s/]{1,128}")

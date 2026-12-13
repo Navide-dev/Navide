@@ -874,11 +874,14 @@ export type MarketplaceDeveloperQuery =
   | { kind: 'publish-status'; id: string }
   /** O3: publish at once when the Host's Registry is this computer's; else `{loopback: false}`. */
   | { kind: 'publish-direct'; path: string; target: string }
+  | { kind: 'publish-inspect'; path: string; target: string }
+  | { kind: 'publish-checked'; path: string; target: string; digest: string }
   /** Change-gated developer actions: the gate already has the user's yes. */
   | { kind: 'developer-sign-in'; scope: 'account' | 'publish'; namespace?: string }
   | { kind: 'developer-key-register'; replace: boolean }
   | { kind: 'developer-member-add'; member_id: string }
   | { kind: 'developer-member-remove'; member_id: string }
+  | { kind: 'publish-yank'; namespace: string; name: string; version: string }
 export const DEVELOPER_ERROR_CODES = ['NOT_SIGNED_IN', 'QUALIFICATION_REQUIRED'] as const
 /** Which side wrote a form field (the Registry's field_sources spelling). */
 export type FormFieldSource = 'user' | 'agent-draft'
