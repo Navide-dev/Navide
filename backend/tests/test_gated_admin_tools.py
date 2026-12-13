@@ -409,6 +409,73 @@ def _saved(env: dict[str, Any], name: str) -> dict[str, Any]:
     return next(r for r in env["servers"].list_servers() if r["name"] == name)
 
 
+def _pieces(secret: str, size: int = 5) -> list[str]:
+    """Every run of ``size`` characters of ``secret``: none may show up."""
+    return [secret[i:i + size] for i in range(len(secret) - size + 1)]
+
+
+@pytest.mark.parametrize("server", [
+    {"name": "headered", "transport": "http", "headers": {"Authorization": "***"}},
+    {"name": "tokened", "transport": "stdio", "env": {"API_TOKEN": "***"}},
+], ids=["http-without-url", "stdio-without-command"])
+async def test_a_server_that_cannot_be_saved_never_shows_a_stored_key(env, server) -> None:
+    env["servers"].replace_servers([
+        {"name": "headered", "transport": "http", "url": "https://mcp.example.invalid/mcp",
+         "headers": {"Authorization": "Bearer " + _token()}},
+        {"name": "tokened", "transport": "stdio", "command": "npx", "args": ["-y", "srv"],
+         "env": {"API_TOKEN": _token()}},
+    ])
+    before = env["servers"].list_servers()
+    out = await tools.mcp_servers_upsert(server=server, ctx=None, user_instruction=_receipt())
+    assert out["ok"] is False and out["error_code"] == "MCP_VALIDATION_ERROR", out
+    text = json.dumps(out)
+    assert not [piece for piece in _pieces(_token()) if piece in text] and "input_value" not in text, text
+    assert env["servers"].list_servers() == before
+
+
+async def test_a_settings_file_that_is_too_large_says_so_and_shows_no_stored_key(env) -> None:
+    path = env["servers"].path
+    stored = {"name": "big", "transport": "stdio", "command": "npx", "env": {"API_TOKEN": _token()},
+              "args": ["x" * 1024] * 1100}
+    path.write_text(json.dumps({"servers": [stored]}), encoding="utf-8")
+    out = await tools.mcp_servers_upsert(server={"name": "big", "transport": "stdio", "command": "npx"}, ctx=None,
+                                         user_instruction=_receipt())
+    assert out["ok"] is False and out["error_code"] == "MCP_SETTINGS_INVALID", out
+    assert "exceeds 1 MB" in out["error"], out
+    assert not [piece for piece in _pieces(_token()) if piece in json.dumps(out)]
+
+
+@pytest.mark.parametrize(("content", "reason"), [
+    (lambda token: json.dumps([{"name": "k", "env": {"API_TOKEN": token}}])[:-2].encode(), "line 1 column"),
+    (lambda token: json.dumps(token).encode(), "mcp config must be a JSON array or object"),
+])
+async def test_a_settings_file_navide_cannot_read_says_why_and_shows_no_stored_key(env, content, reason) -> None:
+    env["servers"].path.write_bytes(content(_token()))
+    out = await tools.mcp_servers_upsert(server={"name": "other", "transport": "stdio", "command": "npx"}, ctx=None,
+                                         user_instruction=_receipt())
+    assert out["ok"] is False and out["error_code"] == "MCP_SETTINGS_INVALID", out
+    assert reason in out["error"], out
+    assert not [piece for piece in _pieces(_token()) if piece in json.dumps(out)]
+
+
+async def test_a_settings_file_that_fails_otherwise_gets_the_general_reason_only(env) -> None:
+    env["servers"].path.write_bytes(json.dumps([{"name": "k", "env": {"API_TOKEN": _token()}}]).encode() + b"\xff")
+    out = await tools.mcp_servers_upsert(server={"name": "other", "transport": "stdio", "command": "npx"}, ctx=None,
+                                         user_instruction=_receipt())
+    assert out == {"ok": False, "error": "the MCP settings file could not be read", "error_code": "MCP_SETTINGS_INVALID"}
+
+
+async def test_a_stored_server_that_does_not_validate_is_named_by_its_fields_only(env) -> None:
+    env["servers"].path.write_text(json.dumps({"servers": [
+        {"name": "broken", "transport": "stdio", "env": {"API_TOKEN": _token()}}]}), encoding="utf-8")
+    out = await tools.mcp_servers_upsert(server={"name": "other", "transport": "stdio", "command": "npx"}, ctx=None,
+                                         user_instruction=_receipt())
+    assert out["ok"] is False and out["error_code"] == "MCP_SETTINGS_INVALID", out
+    text = json.dumps(out)
+    assert "command" in out["error"] and "input_value" not in text
+    assert not [piece for piece in _pieces(_token()) if piece in text], text
+
+
 @pytest.mark.parametrize(("name", "change", "why"), [
     ("keyed", {"command": "uvx"}, "The program to run changed"),
     ("remote", {"transport": "sse"}, "The program to run changed"),

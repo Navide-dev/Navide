@@ -259,10 +259,12 @@ def _unmask(server: dict[str, Any], existing: dict[str, Any] | None) -> tuple[di
     dropped: dict[str, int] = {}
 
     def unchanged(key: str) -> bool:
-        # Judged on what came in, before anything is put back: a field left
-        # out, or sent back as stored or as mcp_list showed it.
+        # Judged on what came in, before anything is put back: sent back as
+        # stored or as mcp_list showed it. A field left out is replaced too
+        # (the whole row is saved), so it is unchanged only when nothing is
+        # stored there.
         if key not in merged:
-            return True
+            return stored.get(key) in (None, "", [], {})
         return bool(stored) and merged[key] in (stored.get(key), shown.get(key))
 
     def drop(why: str, n: int) -> None:
@@ -341,6 +343,34 @@ def _url_without(url: str, placeholder: str) -> tuple[str, int]:
     return urlunsplit((parts.scheme, netloc, path, urlencode(kept), fragment)), n
 
 
+def _invalid(err: Any) -> dict[str, Any]:
+    """A server that does not validate, named by its fields only: pydantic's
+    own text quotes the input, which may hold a stored key put back."""
+    fields = "; ".join(f"{'.'.join(map(str, e.get('loc') or ()))}: {e.get('msg')}"
+                       for e in err.errors(include_input=False, include_url=False))
+    return {"ok": False, "error": f"the server is not valid ({fields})", "error_code": "MCP_VALIDATION_ERROR"}
+
+
+def _unreadable(err: Any) -> dict[str, Any]:
+    """The MCP settings could not be read or saved, in Navide's own words; a
+    stored server that does not validate is named by its fields only, since
+    pydantic's text quotes the stored values. Only Navide's own reasons and a
+    JSON syntax error's position are passed on; anything else may quote the
+    file, so it gets the general reason."""
+    import json
+    import traceback
+
+    from pydantic import ValidationError
+
+    cause = err.__cause__
+    if isinstance(cause, ValidationError):
+        return {**_invalid(cause), "error_code": "MCP_SETTINGS_INVALID"}
+    own = cause is None or isinstance(cause, json.JSONDecodeError) or (
+        type(cause) is ValueError and traceback.extract_tb(cause.__traceback__)[-1].name == "_read_document")
+    reason = str(cause if cause is not None else err) if own else "the MCP settings file could not be read"
+    return {"ok": False, "error": reason, "error_code": "MCP_SETTINGS_INVALID"}
+
+
 def _dropped_note(dropped: dict[str, Any]) -> dict[str, Any]:
     return {"keys_note": _DROPPED_NOTE[dropped["why"]].format(n=dropped["n"])} if dropped else {}
 
@@ -368,9 +398,9 @@ async def _save_mcp(change: Any) -> dict[str, Any]:
     except MCPSettingsConflictError as err:
         return {"ok": False, "error": str(err), "error_code": "MCP_SETTINGS_CONFLICT"}
     except ValidationError as err:
-        return {"ok": False, "error": str(err), "error_code": "MCP_VALIDATION_ERROR"}
+        return _invalid(err)
     except MCPSettingsError as err:
-        return {"ok": False, "error": str(err), "error_code": "MCP_SETTINGS_INVALID"}
+        return _unreadable(err)
     except (KeyError, ValueError) as err:
         return {"ok": False, "error": str(err.args[0]) if err.args else str(err), "error_code": "BAD_REQUEST"}
     await app.mcp_manager.reload(store.path)
@@ -416,14 +446,14 @@ async def mcp_servers_upsert(server: dict[str, Any], ctx: Context, user_instruct
     try:
         rows = await asyncio.to_thread(app.mcp_settings_store.list_servers)
     except MCPSettingsError as err:
-        return {"ok": False, "error": str(err), "error_code": "MCP_SETTINGS_INVALID"}
+        return _unreadable(err)
     existing = next((row for row in rows if row.get("name") == name), None)
     unmasked, dropped = _unmask(incoming, existing)
     try:
         # Checked now, so the user is never asked about a server that cannot be saved.
         candidate = MCPServersDocument(servers=[*[r for r in rows if r.get("name") != name], unmasked])
     except ValidationError as err:
-        return {"ok": False, "error": str(err), "error_code": "MCP_VALIDATION_ERROR"}
+        return _invalid(err)
     new_row = next(s.model_dump() for s in candidate.servers if s.name == name)
     left_out: list[dict[str, Any]] = []
 
@@ -480,7 +510,7 @@ async def mcp_servers_set_enabled(name: str, enabled: bool, ctx: Context, user_i
     try:
         rows = await asyncio.to_thread(app.mcp_settings_store.list_servers)
     except MCPSettingsError as err:
-        return {"ok": False, "error": str(err), "error_code": "MCP_SETTINGS_INVALID"}
+        return _unreadable(err)
     existing = next((row for row in rows if row.get("name") == name), None)
     if existing is None:
         return _bad(f"no MCP server named {name}", "NOT_FOUND")
