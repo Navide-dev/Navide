@@ -5,7 +5,9 @@ The goldens below were computed on origin/integration/0.2.53 @ 2b3b6ee5a,
 before this change, with the script in the P2 delivery note: the ten plan_*
 entries of tools/list, the server instructions and initialize's capabilities.
 INSTRUCTIONS_SHA256 was re-pinned in 0.2.54 for the message-log retention
-wording (fix/message-log-persist, 71a369f02).
+wording (fix/message-log-persist, 71a369f02), and in 0.2.57 because a
+channels request is decided on a confirmation card, not only in the main
+window (feat/settings-no-window-0258).
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from agent_team_backend.mcp_server import (
 # 0.2.58: plan_update_stage and plan_create gained user_instruction (approval
 # through the change gate).
 PLAN_ENTRIES_SHA256 = "e6c0219b788682235d86323ed9b65e9925d321e2ade4d4f3ac80e29ca8b77edf"
-INSTRUCTIONS_SHA256 = "943e202640eb388736415fcfa918de95e38df3616dc28490f29df8f939a05d17"
+INSTRUCTIONS_SHA256 = "666028e24abbbaea962f4c04956a453feb458aa5603df8b71b8261cdc729bdd1"
 CAPABILITIES = {
     "experimental": {},
     "prompts": {"listChanged": False},

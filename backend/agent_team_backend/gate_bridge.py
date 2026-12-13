@@ -46,6 +46,26 @@ class Routed:
         with _lock:
             _links[f"{self.area}:{area_id}"] = self.gate_id
 
+    @property
+    def in_chat(self) -> bool:
+        """The gate's request goes to a chat (its chat_ref names a channel):
+        the user can decide it there, so no main window is needed. The
+        buttons are minted only when the card is sent, so they are not
+        looked at."""
+        rec = change_gate.requests.get(self.gate_id) if self.gate_id else None
+        return bool(rec is not None and rec.chat_ref and rec.chat_ref.get("channel"))
+
+    @property
+    def chat_place(self) -> str:
+        """Where the card goes, for the agent's note: the platform's name,
+        or "the chat"; "" when it goes to no chat."""
+        if not self.in_chat:
+            return ""
+        from agent_team_backend.mcp_server.channel_tools import _PLATFORM_NAMES
+
+        rec = change_gate.requests.get(self.gate_id)
+        return _PLATFORM_NAMES.get(str(rec.chat_ref.get("channel") or ""), "the chat")
+
     async def abandon(self, error: str) -> None:
         """The area could not file its own request: end the gate's too."""
         await change_gate.settle(self.gate_id, "failed", error)

@@ -245,7 +245,7 @@ async def channels_bind(
     platform's chat (anyone there would read the pane), a chat the bot has
     not seen, or one whose sender was not let in yet — the bind goes to the
     user, at the default verbosity whatever you asked (raise it afterwards
-    with channels_set_verbosity): Navide shows it in the main window with `reason`, and the answer is
+    with channels_set_verbosity): the user gets a confirmation card with `reason`, and the answer is
     {ok, id, status: "pending", why, expires_at, note}; follow it with
     channels_request_status. `chat_id` comes from
     channels_chats; `account` is the bot ("default" when omitted). `mode`
@@ -375,11 +375,16 @@ async def channels_pairing_reject(platform: str, code: str, ctx: Context) -> dic
                       lambda m: m.pairing_reject(platform, code))
 
 
-# ── P2: what the user decides in the main window ────────────────────────────
+# ── P2: what the user decides ───────────────────────────────────────────────
 
+#: Where the request's confirmation card went: a chat (gate_bridge) or Navide.
+_REQUEST_NOTE_CHAT = (
+    "A confirmation card was sent in {where}; waiting for the user to press it. Nothing happens "
+    "until they do. Follow it with channels_request_status(id, wait_s)."
+)
 _REQUEST_NOTE = (
-    "Navide shows this request in the main window with who asked and why; nothing happens until "
-    "the user decides there. Follow it with channels_request_status(id, wait_s)."
+    "A confirmation card was sent in Navide; waiting for the user to press it. Nothing happens "
+    "until they do. Follow it with channels_request_status(id, wait_s)."
 )
 
 
@@ -471,8 +476,8 @@ async def channels_pairing_approve_request(
 ) -> dict[str, Any]:
     """Ask the user to let a person in (a code from channels_pairing_requests).
 
-    Letting someone in lets them drive a pane, so the user decides it in the
-    main window; you cannot. Name `bind_pane` (as in cli_send) or
+    Letting someone in lets them drive a pane, so the user decides it on a
+    confirmation card; you cannot. Name `bind_pane` (as in cli_send) or
     `bind_pane_id` to have the user's approval also bind that person's chat
     to the pane, in one press. Returns {ok, id, status: "pending",
     expires_at, note}; channels_request_status(id) reports `result`
@@ -509,7 +514,7 @@ async def channels_bot_remove_request(platform: str, account: str, ctx: Context,
     """Ask the user to remove a bot from Navide.
 
     Removing deletes the bot's stored credential, the people let in and its
-    bindings, so the user decides it in the main window. Returns {ok, id,
+    bindings, so the user decides it on a confirmation card. Returns {ok, id,
     status: "pending", expires_at, note}; channels_request_status(id) follows
     it.
 
@@ -803,7 +808,8 @@ async def _gated_request(caller: Any, gate_kind: str, kind: str, *, reason: str,
         agent_window_actions.record(f"channels_request:{kind}", core._caller_view(caller), target,
                                     ok=bool(routed.answer.get("ok")), error=str(routed.answer.get("error") or ""))
         return _scrub(routed.answer)
-    answer = await _file_request(caller, kind, reason=reason, target=target)
+    answer = await _file_request(caller, kind, reason=reason, target=target,
+                                 chat_place=routed.chat_place if routed is not None else "")
     if routed is not None:
         if answer.get("ok"):
             routed.link(answer["id"])
@@ -817,19 +823,22 @@ def _item_result(item_id: str, ok: bool, error: Any, after: dict[str, Any]) -> d
 
 
 async def _file_request(caller: Any, kind: str, *, reason: str, target: dict[str, Any],
-                        draft: dict[str, Any] | None = None) -> dict[str, Any]:
-    """File a request for the main window, record it, show it, answer the agent."""
+                        draft: dict[str, Any] | None = None, chat_place: str = "") -> dict[str, Any]:
+    """File a request for the main window, record it, show it, answer the agent.
+
+    ``chat_place``: the chat its card went to (gate_bridge), which can decide
+    it too, so it is filed with no main window open."""
     from agent_team_backend import agent_window_actions, app
 
     who = core._caller_view(caller)
-    if not app.has_main_window():
+    if not chat_place and not app.has_main_window():
         agent_window_actions.record(f"channels_request:{kind}", who, target, ok=False, error="no main window")
         return {"ok": False, "error": "no Navide main window is open to decide it", "error_code": "no-main-window"}
     record = agent_requests.registry.file(kind, who, reason, target, draft=draft)
     agent_window_actions.record(f"channels_request:{kind}", who, {**target, "request_id": record["id"]}, ok=True)
     await agent_requests.announce(record)
     answer = {"ok": True, "id": record["id"], "status": record["status"], "expires_at": record["expires_at"],
-              "note": _REQUEST_NOTE}
+              "note": _REQUEST_NOTE_CHAT.format(where=chat_place) if chat_place else _REQUEST_NOTE}
     if target.get("why"):
         answer["why"] = target["why"]
     return answer

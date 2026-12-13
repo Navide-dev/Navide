@@ -287,7 +287,7 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
                               user_instruction=user_instruction, gate_actor=gate_actor)
         if routed.answer is not None:
             return routed.answer
-    if not app.has_main_window():
+    if not app.has_main_window() and not (routed is not None and routed.in_chat):
         if routed is not None:
             await routed.abandon("no main window")
         return _refusal("no-main-window", "no Navide main window is open for the user to confirm this change")
@@ -297,8 +297,15 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
     await _announce_request(record)
     return {"ok": True, "status": "needs-user", "key": spec.key, "previous": old, "value": new,
             "approval_id": record["approval_id"], "expires_at": record["expires_at"],
-            "note": "The user confirms or turns this down in the Navide main window; "
-                    "settings_request_status tells you which."}
+            "note": (CARD_IN_CHAT_NOTE.format(where=routed.chat_place)
+                     if routed is not None and routed.in_chat else CARD_IN_NAVIDE_NOTE)
+                    + " settings_request_status tells you whether it was confirmed or turned down."}
+
+
+#: What an agent is told about a tier b request: where its confirmation card
+#: went, so it never sends the user to a window that may not be open.
+CARD_IN_CHAT_NOTE = "A confirmation card was sent in {where}; waiting for the user to press it."
+CARD_IN_NAVIDE_NOTE = "A confirmation card was sent in Navide; waiting for the user to press it."
 
 
 def _shown(value: Any) -> str:
