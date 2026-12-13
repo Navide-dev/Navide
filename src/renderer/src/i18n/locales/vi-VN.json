@@ -1959,7 +1959,7 @@
         },
         "intro": {
           "title": "Biến Navide thành của bạn, với các plugin Navide đã xác minh.",
-          "signed": "Gói được Registry ký",
+          "signed": "Mọi phiên bản đều được ký",
           "permissions": "Hiển thị quyền trước khi cài",
           "inApp": "Mọi lần cài đặt đều được xác nhận trong Navide"
         },
@@ -12090,9 +12090,8 @@
     },
     "monitor": {
       "headless": "Chế độ xem ẩn đang chạy nền ({count})",
-      "title": "Tổng quan Activity",
-      "intro": "Mọi plugin Navide đã cài trong một bảng, cập nhật vài giây một lần. Chỉ là bản ghi; ở đây không thay đổi những gì một plugin Navide được làm. Mở một hàng để xem toàn bộ Activity.",
-      "empty": "Chưa cài plugin Navide nào.",
+      "title": "Tổng quan hoạt động",
+      "intro": "Những gì các plugin Navide đã cài làm gần đây. Nhấp vào một hàng để xem toàn bộ bản ghi.",
       "open": "Hiện Activity của {id}",
       "builtin": "tích hợp sẵn",
       "noHosts": "Không có",
@@ -12127,7 +12126,7 @@
     "failed": "Không thể dừng {id}: {error}",
     "column": "Dừng",
     "via": {
-      "settings": "tổng quan Activity trong Cài đặt",
+      "settings": "tổng quan hoạt động trong Cài đặt",
       "status-bar": "thanh trạng thái",
       "telegram": "một lệnh trong chat",
       "mcp": "một agent (plugins_disable)",
@@ -12177,7 +12176,7 @@
       "label": "Plugin Navide {running}",
       "title": "Plugin Navide: dừng ngay một plugin Navide",
       "heading": "Plugin Navide bên thứ ba",
-      "openSettings": "Mở tổng quan Activity",
+      "openSettings": "Mở tổng quan hoạt động",
       "allStopped": "Plugin Navide đã dừng",
       "allStoppedTitle": "Mọi plugin Navide bên thứ ba đều đã dừng; tiếp tục chúng trong Cài đặt",
       "resumeInSettings": "Mọi plugin Navide bên thứ ba đều đã dừng. Tiếp tục bằng \"Tiếp tục tất cả\" trong Cài đặt."

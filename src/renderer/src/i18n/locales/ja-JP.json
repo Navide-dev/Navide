@@ -1959,7 +1959,7 @@
         },
         "intro": {
           "title": "検証済みの Navide プラグインで、Navide を自分好みに。",
-          "signed": "Registry 署名済みパッケージ",
+          "signed": "すべてのバージョンに署名",
           "permissions": "インストール前に権限を表示",
           "inApp": "インストールは必ず Navide 内で確認"
         },
@@ -12090,9 +12090,8 @@
     },
     "monitor": {
       "headless": "非表示ビューがバックグラウンドで実行中（{count}）",
-      "title": "Activity 一覧",
-      "intro": "インストール済みのすべての Navide プラグインを 1 つの表に表示し、数秒ごとに更新します。記録のみで、ここで Navide プラグインにできることは変わりません。行を開くと詳細な Activity を表示します。",
-      "empty": "Navide プラグインはインストールされていません。",
+      "title": "アクティビティ一覧",
+      "intro": "インストール済みの Navide プラグインが最近したこと。行をクリックすると詳しい記録を表示します。",
       "open": "{id} の Activity を表示",
       "builtin": "組み込み",
       "noHosts": "なし",
@@ -12127,7 +12126,7 @@
     "failed": "{id} を停止できませんでした：{error}",
     "column": "停止",
     "via": {
-      "settings": "設定の Activity 一覧",
+      "settings": "設定のアクティビティ一覧",
       "status-bar": "ステータスバー",
       "telegram": "チャットのコマンド",
       "mcp": "エージェント（plugins_disable）",
@@ -12177,7 +12176,7 @@
       "label": "Navide プラグイン {running}",
       "title": "Navide プラグイン：1 つをすぐに停止",
       "heading": "サードパーティの Navide プラグイン",
-      "openSettings": "Activity 一覧を開く",
+      "openSettings": "アクティビティ一覧を開く",
       "allStopped": "Navide プラグイン停止中",
       "allStoppedTitle": "サードパーティの Navide プラグインはすべて停止しています。設定で再開してください",
       "resumeInSettings": "サードパーティの Navide プラグインはすべて停止しています。設定の「すべて再開」で再開します。"

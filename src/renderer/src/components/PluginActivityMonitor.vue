@@ -219,8 +219,7 @@ onBeforeUnmount(stopPolling)
     <template v-else>
       <p v-if="error" class="nv-monitor-muted nv-monitor-error" role="status">{{ error }}</p>
       <p v-if="stopError" class="nv-monitor-error" role="alert">{{ stopError }}</p>
-      <p v-if="rows.length === 0" class="nv-monitor-muted">{{ $t('pluginActivity.monitor.empty') }}</p>
-      <div v-else class="nv-monitor-scroll">
+      <div v-if="rows.length > 0" class="nv-monitor-scroll">
         <table class="nv-monitor-table">
           <thead>
             <tr>
