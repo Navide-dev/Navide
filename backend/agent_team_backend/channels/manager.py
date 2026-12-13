@@ -3378,7 +3378,9 @@ class ChannelManager:
             return
         # A private chat's allowlisted sender may allow it at any level (the card warned).
         if not relay.is_deny(request, payload) and (
-                _plugin_cannot_approve(request) or self._guard_vetoes(request, direct=direct)):
+                _plugin_cannot_approve(request)
+                # The text typed into a free-text row goes into the pane too: Guard screens it with the box.
+                or self._guard_vetoes(request, direct=direct, typed=str(payload.get("text") or ""))):
             await self._reply(msg, notices.text(lang, "relay_needs_local"))
             return
         # Bind the answer to the prompt it was requested for: the screen may
@@ -3450,19 +3452,21 @@ class ChannelManager:
         return (request.direct and msg.is_direct and bool(msg.sender_id)
                 and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account))
 
-    def _guard_vetoes(self, request: relay.RelayRequest, *, record: bool = True, direct: bool = False) -> bool:
+    def _guard_vetoes(self, request: relay.RelayRequest, *, record: bool = True, direct: bool = False,
+                      typed: str = "") -> bool:
         """Navide Guard on a remote approval. In a group chat high/critical (or
         unscreenable) prompts need someone at the computer; in a private chat
         (``direct``) Guard only grades it for the card. Deterministic, never an
         LLM. ``record=False`` only previews it, for the buttons a prompt offers."""
-        return self._screen(request, record=record, direct=direct).action != "allow"
+        return self._screen(request, record=record, direct=direct, typed=typed).action != "allow"
 
-    def _screen(self, request: relay.RelayRequest, *, record: bool = True, direct: bool = False) -> Any:
+    def _screen(self, request: relay.RelayRequest, *, record: bool = True, direct: bool = False,
+                typed: str = "") -> Any:
         try:
             workspace = self._seams.pane_workspace(request.pane_id)
         except Exception:  # noqa: BLE001
             workspace = ""
-        return relay.screen_approval(request.pane_id, relay.screened_text(request), workspace,
+        return relay.screen_approval(request.pane_id, relay.screened_text(request, typed), workspace,
                                      record=record, source="relay_dm" if direct else "relay")
 
     async def _link_chat(self, msg: InboundMessage, code: str, target: str = "") -> None:

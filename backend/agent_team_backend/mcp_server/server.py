@@ -5569,17 +5569,24 @@ def _caller_label(caller: _Caller) -> str:
     return caller.kind
 
 
-def _record_agent_answer(pane: Any, who: str, what: str, decision: Any, action: str) -> None:
+#: The most text cli_answer_prompt types into a free-text row.
+ANSWER_TEXT_MAX = 2000
+
+
+def _record_agent_answer(pane: Any, who: str, what: str, decision: Any, action: str, *,
+                         typed: str = "", note: str = "") -> None:
     """Write an agent's answer into the pane's Navide Guard audit trail — who
-    answered, what it pressed, and Guard's verdict — so it can be traced back
-    to an agent rather than passing for the user's own keypress."""
+    answered, what it pressed (and the text it typed, up to 500 characters),
+    and Guard's verdict — so it can be traced back to an agent rather than
+    passing for the user's own keypress."""
     from agent_team_backend.guard import runtime as guard_runtime
 
     try:
         guard_runtime.store().audit_add({
             "ts": time.time(), "pane_id": pane.pane_id, "vendor": pane.agent_key or "",
             "source": "agent", "tool": "answer_prompt",
-            "excerpt": f"answered by agent {who} via MCP: {what}"[:500],
+            "excerpt": f"answered by agent {who} via MCP: {what}"[:500]
+            + (f' with text "{typed[:500]}"' if typed else "") + note,
             "level": decision.level if decision is not None else "normal",
             "action": action,
             "rule_ids": list(decision.rule_ids) if decision is not None else [],
@@ -5589,6 +5596,11 @@ def _record_agent_answer(pane: Any, who: str, what: str, decision: Any, action: 
         _log.warning("cli_answer_prompt: audit write failed", exc_info=True)
 
 
+def _shown(text: str, limit: int = 80) -> str:
+    """``text`` cut for the disclosure line, marked when it was cut."""
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
 def _answer_refusal(pane: Any, code: str, error: str, **extra: Any) -> dict[str, Any]:
     return {"ok": False, "target": pane.qualified_name, "sent": False,
             "error": error, "error_code": code, **extra}
@@ -5596,7 +5608,8 @@ def _answer_refusal(pane: Any, code: str, error: str, **extra: Any) -> dict[str,
 
 @server.tool()
 async def cli_answer_prompt(
-    target: PaneAddress, answer: str, prompt_fingerprint: str, ctx: Context, pane_id: str = ""
+    target: PaneAddress, answer: str, prompt_fingerprint: str, ctx: Context, pane_id: str = "",
+    options: list[int] | None = None, text: str = "",
 ) -> dict[str, Any]:
     """Answer another CLI pane's permission prompt or option menu, as an agent.
 
@@ -5609,8 +5622,14 @@ async def cli_answer_prompt(
 
     `answer` is "allow" (the menu's "Yes", option 1), "deny" (its "No"), or
     an option number "1".."9" from `ui.awaitingOptions`. aider takes only
-    allow / deny. `prompt_fingerprint` must be the one cli_get_status gave
-    for the prompt you decided on; when the screen has moved on since, the
+    allow / deny. A free-text row ("Other", "Type something") is answered
+    with its number and `text`, the words to type there (one line; control
+    and invisible characters are dropped). A multi-select menu (rows with
+    boxes) is answered with `answer` "submit" and `options`, the numbers of
+    every box to leave ticked (the others are unticked), plus `text` when its
+    free-text box is one of them. Only claude's menus take text or boxes.
+    `prompt_fingerprint` must be the one cli_get_status gave for the prompt
+    you decided on; when the screen has moved on since, the
     answer is refused with `error_code` "prompt-changed" and the reply
     carries the current `prompt`, `options` and `prompt_fingerprint` to
     decide again with.
@@ -5629,8 +5648,9 @@ async def cli_answer_prompt(
       - "guard-veto" — Navide Guard rates the prompt high or critical (or
         cannot screen it); approving needs the user. `guard` says why.
         Refusing ("deny", or a "No …" option) is never vetoed.
-      - "computer-only" — a multi-select menu or a free-text row.
-      - "unsupported-cli" — only claude, codex and aider have mapped keys.
+      - "computer-only" — a multi-select menu or a free-text row of a CLI
+        whose menus Navide cannot fill in (all but claude).
+      - "unsupported-cli" — a CLI Navide has no answer keys for.
       - "not-awaiting", "prompt-changed", "invalid-answer".
       - "answer-local-only" — a pane on another device: there is no relay.
     The raw key action (ui_invoke "ui.pane.sendKeys") stays refused for
@@ -5670,10 +5690,24 @@ async def cli_answer_prompt(
         return refused
 
     word = (answer or "").strip().lower()
-    choice = _ANSWER_WORDS.get(word) or (word if len(word) == 1 and word in "123456789" else "")
-    if not choice:
-        return _answer_refusal(pane, "invalid-answer",
-                               f'answer must be "allow", "deny" or an option number 1-9, not {answer!r}')
+    picks = sorted(set(options or []))
+    typed = relay.answer_text(text or "")
+    if text and not typed:
+        return _answer_refusal(pane, "invalid-answer", "text is empty once control characters are dropped")
+    if len(typed) > ANSWER_TEXT_MAX:
+        return _answer_refusal(pane, "invalid-answer", f"text is longer than {ANSWER_TEXT_MAX} characters")
+    if word == "submit":
+        choice = ",".join(str(n) for n in picks) if picks and all(1 <= n <= 9 for n in picks) else ""
+        if not choice:
+            return _answer_refusal(pane, "invalid-answer",
+                                   'answer "submit" takes options: the numbers 1-9 of the boxes to tick')
+    else:
+        choice = _ANSWER_WORDS.get(word) or (word if len(word) == 1 and word in "123456789" else "")
+        if not choice:
+            return _answer_refusal(pane, "invalid-answer",
+                                   f'answer must be "allow", "deny", "submit" or an option number 1-9, not {answer!r}')
+        if picks:
+            return _answer_refusal(pane, "invalid-answer", 'options goes with answer "submit", for a multi-select menu')
     if pane.agent_key not in relay.ANSWERABLE_AGENTS:
         return _answer_refusal(
             pane, "unsupported-cli",
@@ -5699,25 +5733,45 @@ async def cli_answer_prompt(
             "the prompt on screen is not the one prompt_fingerprint names; read it and decide again",
             prompt=prompt, options=options, prompt_fingerprint=current)
 
+    multi = any(relay.is_multi_select(o) for o in options)
     request = relay.RelayRequest(
-        id="", pane_id=pane.pane_id, kind="question" if choice.isdigit() else "permission",
+        id="", pane_id=pane.pane_id, kind="question" if picks or choice.isdigit() else "permission",
         options=options, loc=relay.Location("mcp", "", ""), prompt=prompt, agent_key=pane.agent_key or "",
+        multi=multi,
         # The whole permission box, read from its start, as the chat relay screens it.
         command=str(screen.get("awaitingCommand") or ""), cut=bool(screen.get("awaitingCommandCut")),
         scopes=relay.option_scopes(screen.get("awaitingOptionScopes"), options))
-    if any(relay.is_multi_select(o) for o in options):
+    free_row = choice.isdigit() and int(choice) <= len(options) and relay.is_free_text(options[int(choice) - 1])
+    if (multi or free_row or typed) and pane.agent_key not in relay.TEXT_MENU_AGENTS:
         return _answer_refusal(pane, "computer-only", relay.COMPUTER_ONLY)
-    if relay.refuses_permanent(request, choice):
+    if multi != bool(picks):
+        return _answer_refusal(
+            pane, "invalid-answer",
+            'a multi-select menu is answered with answer "submit" and options' if multi
+            else 'answer "submit" is for a multi-select menu; this one takes one choice', options=options)
+    if picks and picks[-1] > len(options):
+        return _answer_refusal(pane, "invalid-answer", f"option {picks[-1]} is not on the menu (1-{len(options)})",
+                               options=options)
+    if any(relay.permanent_row(request, n) for n in picks) or relay.refuses_permanent(request, choice):
         return _answer_refusal(pane, "permanent-allow-refused",
                                "that choice allows more than this one prompt; only the user can make it")
-    if choice.isdigit() and int(choice) <= len(options) and relay.is_free_text(options[int(choice) - 1]):
-        return _answer_refusal(pane, "computer-only", relay.COMPUTER_ONLY)
-    payload = relay.answer_payload(request, choice)
+    if free_row and not typed:
+        return _answer_refusal(pane, "invalid-answer", f"option {choice} is a free-text row: pass text to type there")
+    free_box = next((n for n in picks if relay.is_free_text(options[n - 1])), 0)
+    if free_box and not typed:
+        return _answer_refusal(pane, "invalid-answer", f"box {free_box} is a free-text box: pass text to type there")
+    payload = relay.answer_payload(request, choice, typed)
     if payload is None:
-        return _answer_refusal(pane, "invalid-answer",
-                               f"option {choice} is not on the menu (1-{len(options)})", options=options)
-    chosen = options[int(choice) - 1] if choice.isdigit() and options else ""
-    what = (f"option {choice} — {chosen}" if chosen else f"option {choice}") if choice.isdigit() else word
+        return _answer_refusal(
+            pane, "invalid-answer",
+            "text goes with a free-text row, and only there" if typed
+            else f"option {choice} is not on the menu (1-{len(options)})", options=options)
+    chosen = _shown(relay.option_text(options[int(choice) - 1])) if choice.isdigit() and options else ""
+    if picks:
+        what = "boxes " + ", ".join(f"{n} — {_shown(relay.option_text(options[n - 1]))}" for n in picks)
+    else:
+        what = (f"option {choice} — {chosen}" if chosen else f"option {choice}") if choice.isdigit() else word
+    shown_text = f' with text "{_shown(typed)}"' if typed else ""
     who = _caller_label(caller)
 
     decision = None
@@ -5726,10 +5780,11 @@ async def cli_answer_prompt(
             # Guard cannot see the start of the command: an agent's approval needs the user.
             return _answer_refusal(pane, "guard-veto",
                                    "Navide Guard: the start of this command is off screen; approving it needs the user")
-        decision = relay.screen_approval(pane.pane_id, relay.screened_text(request), pane.workspace_path,
+        # The text typed into a free-text row is screened with the box: it goes into the pane too.
+        decision = relay.screen_approval(pane.pane_id, relay.screened_text(request, typed), pane.workspace_path,
                                          source="mcp_answer")
         if decision.action != "allow":
-            _record_agent_answer(pane, who, f"{what} (refused by Navide Guard)", decision, "deny")
+            _record_agent_answer(pane, who, what, decision, "deny", typed=typed, note=" (refused by Navide Guard)")
             return _answer_refusal(
                 pane, "guard-veto", "Navide Guard: approving this prompt needs the user at the computer",
                 guard={"level": decision.level, "reason": decision.reason, "rule_ids": list(decision.rule_ids)})
@@ -5742,11 +5797,12 @@ async def cli_answer_prompt(
                                          "expected": relay.expected_screen(request)})
     keys = sent_reply.get("result") if isinstance(sent_reply.get("result"), dict) else {}
     sent = bool(sent_reply.get("ok")) and keys.get("ok", True) is not False and bool(keys.get("sent"))
-    _record_agent_answer(pane, who, what if sent else f"{what} (not sent)", decision, "allow" if sent else "error")
+    _record_agent_answer(pane, who, what, decision, "allow" if sent else "error", typed=typed,
+                         note="" if sent else " (not sent)")
     out: dict[str, Any] = {
         "ok": sent, "target": pane.qualified_name, "sent": sent, "answer": payload,
         "answered_by_agent": True,
-        "disclosure": f"{pane.qualified_name}'s prompt was answered by agent {who}, not the user: {what}",
+        "disclosure": f"{pane.qualified_name}'s prompt was answered by agent {who}, not the user: {what}{shown_text}",
     }
     if chosen:
         out["chosen"] = chosen

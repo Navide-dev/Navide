@@ -51,6 +51,10 @@ ANSWERABLE_AGENTS = frozenset({"claude", "codex", "aider", "grok"})
 # holds nothing to answer. Keep in sync with MENU_VENDORS in paneAnswerKeys.ts.
 MENU_AGENTS = frozenset({"claude", "codex"})
 
+# Vendors whose multi-select menus and free-text rows Navide can fill in.
+# Keep in sync with TEXT_MENU_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
+TEXT_MENU_AGENTS = frozenset({"claude"})
+
 # Vendors whose one answerable prompt grants for good: Grok Build keeps a
 # trusted folder in its trust store, which grok.folder-trust shares with every
 # Grok pane. Its "allow" is a permanent allow, only the user's to give (#442's
@@ -610,14 +614,17 @@ def screen_approval(pane_id: str, prompt: str, workspace: str, *, record: bool =
     )
 
 
-def screened_text(request: RelayRequest) -> str:
+def screened_text(request: RelayRequest, typed: str = "") -> str:
     """What Guard screens: the whole box, plus the prompt's lines if the box
-    somehow lacks them, so the check never sees less than before."""
+    somehow lacks them, so the check never sees less than before, plus
+    ``typed``, the text an answer types into a free-text row, on its own line."""
     if not request.command:
-        return request.prompt
-    if " ".join(request.prompt.split()) in " ".join(request.command.split()):
-        return request.command
-    return f"{request.command}\n{request.prompt}"
+        box = request.prompt
+    elif " ".join(request.prompt.split()) in " ".join(request.command.split()):
+        box = request.command
+    else:
+        box = f"{request.command}\n{request.prompt}"
+    return f"{box}\n{typed}" if typed else box
 
 
 def expected_screen(request: RelayRequest) -> dict[str, Any]:

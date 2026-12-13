@@ -4,8 +4,8 @@ option menu through MCP.
 The keys themselves were already reachable (ui.pane.sendKeys, which the chat
 relay uses); what these guard is the fence around that path for an agent
 caller: the answer binds to the prompt the agent actually read, a permanent
-allow, a free-text row, a multi-select menu, an unsupported CLI and a remote
-pane are refused with a reason, Navide Guard vetoes approving a high/critical
+allow, an unsupported CLI and a remote pane are refused with a reason, a
+free-text row and a multi-select menu take text and boxes (claude only), Navide Guard vetoes approving a high/critical
 prompt, and every answer is disclosed in the reply and written to the pane's
 Guard audit trail. The raw key channel stays human-only.
 """
@@ -257,20 +257,83 @@ async def test_guard_never_blocks_refusing_a_critical_prompt(monkeypatch) -> Non
     assert [a["answer"] for a in window.sent] == [{"kind": "permission", "choice": "deny"}]
 
 
-async def test_a_free_text_row_is_refused(monkeypatch) -> None:
+FREE = ["A", "B", "Type something."]
+BOXES = ["[ ] Lint", "[✔] Tests", "[ ] Type something", "[ ] Always run them"]
+
+
+async def test_a_free_text_row_takes_the_text_to_type(monkeypatch) -> None:
     _seed()
-    window = _window(monkeypatch, prompt="Which?", options=["A", "B", "Type something."], kind="question")
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(),
+                                              text="use \u202emain\u202c\n branch")
+    assert result["ok"] is True
+    assert window.sent[0]["answer"] == {"kind": "question", "option": 3, "text": "use main branch"}
+    assert 'with text "use main branch"' in result["disclosure"]
+
+
+async def test_a_free_text_row_without_text_is_refused(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
     result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx())
-    assert result["ok"] is False and result["error_code"] == "computer-only"
-    assert window.sent == []
+    assert result["error_code"] == "invalid-answer" and window.sent == []
 
 
-async def test_a_multi_select_menu_is_refused(monkeypatch) -> None:
+@pytest.mark.parametrize("answer", ["1", "allow"])
+async def test_text_goes_with_a_free_text_row_only(monkeypatch, answer) -> None:
     _seed()
-    window = _window(monkeypatch, prompt="Which?", options=["[ ] Lint", "[ ] Tests"], kind="question")
-    result = await plan_mcp.cli_answer_prompt("worker", "1", await _fingerprint(), _ctx())
-    assert result["ok"] is False and result["error_code"] == "computer-only"
-    assert window.sent == []
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx(), text="hi")
+    assert result["error_code"] == "invalid-answer" and window.sent == []
+
+
+async def test_a_multi_select_menu_takes_the_boxes_to_tick(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=BOXES, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[3, 1],
+                                              text="docs")
+    assert result["ok"] is True
+    assert window.sent[0]["answer"] == {"kind": "multi", "options": [1, 3], "text": "docs"}
+    assert result["disclosure"].endswith('boxes 1 — [ ] Lint, 3 — [ ] Type something with text "docs"')
+
+
+@pytest.mark.parametrize(("answer", "picks"), [("1", None), ("submit", None), ("submit", [7]), ("allow", [1])])
+async def test_a_multi_select_menu_needs_submit_and_its_own_boxes(monkeypatch, answer, picks) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=BOXES, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx(), options=picks)
+    assert result["error_code"] == "invalid-answer" and window.sent == []
+
+
+async def test_a_permanent_box_is_never_ticked_by_an_agent(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=BOXES, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[1, 4])
+    assert result["error_code"] == "permanent-allow-refused" and window.sent == []
+
+
+async def test_submit_is_only_for_a_multi_select_menu(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[1])
+    assert result["error_code"] == "invalid-answer" and window.sent == []
+
+
+@pytest.mark.parametrize(("options", "answer", "kw"), [
+    (FREE, "3", {"text": "x"}), (BOXES, "submit", {"options": [1]}),
+])
+async def test_menus_of_other_clis_still_need_the_computer(monkeypatch, options, answer, kw) -> None:
+    _seed(agent_key="codex")
+    window = _window(monkeypatch, prompt="Which?", options=options, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx(), **kw)
+    assert result["error_code"] == "computer-only" and window.sent == []
+
+
+async def test_a_permanent_box_is_refused_whatever_guard_says(monkeypatch, _clean) -> None:
+    _seed()
+    _clean.set_enabled(False)
+    window = _window(monkeypatch, prompt="Which?", options=BOXES, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[4])
+    assert result["error_code"] == "permanent-allow-refused" and window.sent == []
 
 
 async def test_an_option_not_on_the_menu_is_refused(monkeypatch) -> None:
@@ -420,3 +483,57 @@ async def test_with_guard_off_an_agent_still_cannot_allow_permanently(monkeypatc
     _window(monkeypatch, options=options)
     result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
     assert result["error_code"] == "permanent-allow-refused"
+
+
+# --- what is typed is screened, capped and disclosed cleaned ------------------------
+
+
+async def test_guard_screens_the_text_typed_into_a_free_text_row(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="rm -rf ~")
+    assert result["error_code"] == "guard-veto" and window.sent == []
+
+
+async def test_with_guard_off_the_typed_text_goes_through(monkeypatch, _clean) -> None:
+    _seed()
+    _clean.set_enabled(False)
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="rm -rf ~")
+    assert result["ok"] is True
+    assert window.sent[0]["answer"] == {"kind": "question", "option": 3, "text": "rm -rf ~"}
+
+
+async def test_text_longer_than_2000_is_refused_before_any_key(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="x" * 2001)
+    assert result["error_code"] == "invalid-answer" and "2000" in result["error"] and window.sent == []
+
+
+async def test_a_ticked_free_text_box_without_text_asks_for_text(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=BOXES, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[1, 3])
+    assert result["error_code"] == "invalid-answer" and window.sent == []
+    assert "text" in result["error"] and "not on the menu" not in result["error"]
+
+
+async def test_the_disclosure_shows_rows_cleaned_and_cut_and_the_audit_keeps_the_text(monkeypatch, _clean) -> None:
+    _seed()
+    long_row = "Use ‮main‬ " + "y" * 200
+    window = _window(monkeypatch, prompt="Which?", options=[long_row, "B", "Type something."], kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "1", await _fingerprint(), _ctx())
+    assert result["ok"] is True
+    for shown in (result["chosen"], result["disclosure"]):
+        assert "‮" not in shown and "y" * 200 not in shown
+    assert result["chosen"].startswith("Use main ")
+
+    window.sent.clear()
+    boxes = ["[ ] Lint ‮X‬", "[ ] Type something"]
+    window.status["awaitingOptions"] = boxes
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[1, 2],
+                                              text="z" * 600)
+    assert result["ok"] is True and "‮" not in result["disclosure"]
+    entry = next(e for e in _clean.audit_list(pane_id="pw") if "z" * 10 in e["excerpt"])
+    assert "z" * 500 in entry["excerpt"] and "z" * 501 not in entry["excerpt"]
