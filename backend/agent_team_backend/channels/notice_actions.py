@@ -1,0 +1,137 @@
+"""What the notice buttons do (notice_buttons): each handler is the same path the Navide
+window, or the matching MCP tool, takes for that action, answered in the chat."""
+
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING, Any
+
+from . import notice_text, quick_menu
+from .notice_buttons import action, button
+
+if TYPE_CHECKING:
+    from .base import InboundMessage
+    from .manager import ChannelManager
+
+log = logging.getLogger(__name__)
+
+#: The window's "no window holds this" / "nobody answered" codes (mcp_server._ui_request).
+_NO_WINDOW = {"ui_no_window", "ui_no_window_known", "ui_action_timeout"}
+
+
+async def _ui(workspace_path: str, ui_action: str, args: dict[str, Any], route_pane_id: str = "") -> dict[str, Any]:
+    """Ask the window holding ``workspace_path`` (or ``route_pane_id``) to run ``ui_action``,
+    as Navide itself: the window's own reply."""
+    from ..mcp_server import server as mcp
+
+    return await mcp._ui_request(workspace_path, "invoke", caller=mcp._Caller(kind="host"),
+                                 action=ui_action, args=args, route_pane_id=route_pane_id)
+
+
+def _unanswered(reply: dict[str, Any]) -> bool:
+    return str(reply.get("error_code") or "") in _NO_WINDOW
+
+
+# ── 27: a pane's health ───────────────────────────────────────────────────
+
+
+def reconnect_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> tuple[str, str]:
+    return button(lang, "reconnect_button", "rc", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
+
+
+def rescue_buttons(lang: str, pane_id: str, workspace_path: str, pane: str, *,
+                   first: bool = False) -> list[tuple[str, str]]:
+    """Bring the pane back, or reclaim it (its card and conversation stay)."""
+    return [
+        button(lang, "rescue_button" if first else "rescue_again_button", "rs",
+               pane_id=pane_id, workspace_path=workspace_path, pane=pane),
+        reclaim_button(lang, pane_id, workspace_path, pane),
+    ]
+
+
+def reclaim_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> tuple[str, str]:
+    return button(lang, "reclaim_button", "rk", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
+
+
+@action("rc")
+async def _reconnect(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """The same in-place reconnect Navide retries on its own (app._auto_reconnect_mcp)."""
+    pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
+    reply = await _ui(ws, "ui.pane.reconnectMcp", {"paneId": pane_id}, route_pane_id=pane_id)
+    result = reply.get("result") if reply.get("ok") else None
+    if not isinstance(result, dict):
+        await manager._reply(msg, notice_text.text(lang, "no_window" if _unanswered(reply) else "failed"))
+        return
+    if result.get("sent") is True:
+        await manager._reply(msg, notice_text.text(lang, "reconnect_sent", pane=pane))
+        return
+    reason = str(result.get("reason") or "")
+    if reason in ("not-running", "not-open"):
+        await manager._reply(msg, notice_text.text(lang, "reconnect_not_running", pane=pane),
+                             [reclaim_button(lang, pane_id, ws, pane)])
+    elif reason == "unsupported-cli":
+        await manager._reply(msg, notice_text.text(lang, "reconnect_unsupported", pane=pane))
+    else:  # busy, held, or the type-in failed: worth another press
+        await manager._reply(msg, notice_text.text(lang, "reconnect_busy", pane=pane),
+                             [reconnect_button(lang, pane_id, ws, pane)])
+
+
+async def _refresh_endpoint(manager: "ChannelManager", msg: "InboundMessage", lang: str) -> None:
+    from ..mcp_server import health
+
+    if health.snapshot().get("probe_state") == "down":
+        await manager._reply(msg, quick_menu.text(lang, "mcp_endpoint_down"), [restart_tools_button(lang)])
+
+
+def restart_tools_button(lang: str) -> tuple[str, str]:
+    return button(lang, "restart_tools_button", "mt")
+
+
+@action("mt", refresh=_refresh_endpoint)
+async def _restart_tools(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """The status bar's "Restart" of Navide's tool service (mcp_server.health.soft_restart)."""
+    from ..mcp_server import health
+
+    result = await health.soft_restart("chat")
+    await manager._reply(msg, notice_text.text(lang, "restart_tools_ok" if result.get("ok") else "restart_tools_failed"))
+
+
+@action("rs")
+async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """Bring the pane back the way Bring back in the window does (pane_rescue.request)."""
+    from .. import pane_rescue
+
+    pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
+    answer = await pane_rescue.request(pane_id, ws, trigger="manual", by=f"chat:{msg.platform}")
+    if not answer["ok"]:
+        await manager._reply(msg, notice_text.text(lang, "no_window" if _unanswered(answer) else "failed"))
+        return
+    row = answer["row"]
+    now = row["new_pane_id"] or pane_id
+    if row["ok"] and not row["needs_user"] and not row["suggest_close"]:
+        await manager._reply(msg, notice_text.text(lang, "rescue_ok", pane=pane))
+        return
+    why = quick_menu.rescue_problems_text(lang, row["needs_user"] or row["problems"]) or "-"
+    await manager._reply(msg, notice_text.text(lang, "rescue_not_yet", pane=pane, why=why),
+                         rescue_buttons(lang, now, ws, pane))
+
+
+@action("rk")
+async def _reclaim(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """End the pane's CLI and keep it as a card to resume, as cli_reclaim_agent does
+    (ui.pane.reclaim, the status bar's guards unchanged)."""
+    pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
+    reply = await _ui(ws, "ui.pane.reclaim", {"paneId": pane_id}, route_pane_id=pane_id)
+    payload = reply.get("result") if reply.get("ok") else None
+    if not isinstance(payload, dict):
+        await manager._reply(msg, notice_text.text(lang, "no_window" if _unanswered(reply) else "failed"))
+        return
+    if pane_id in (payload.get("reclaimed") or []):
+        await manager._reply(msg, notice_text.text(lang, "reclaim_ok", pane=pane))
+        return
+    refused = next((r for r in payload.get("refused") or [] if isinstance(r, dict) and r.get("paneId") == pane_id), {})
+    if refused.get("reason") == "not-realized":
+        await manager._reply(msg, notice_text.text(lang, "reclaim_already", pane=pane))
+        return
+    await manager._reply(msg, notice_text.text(lang, "reclaim_refused", pane=pane),
+                         [reclaim_button(lang, pane_id, ws, pane)])

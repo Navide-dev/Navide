@@ -146,3 +146,122 @@ async def test_a_failing_action_answers_instead_of_going_quiet(dm: Env) -> None:
 
     await press(dm, notice_buttons.REGISTRY.issue("zz"))
     assert last(dm) == notice_text.text("zh-TW", "failed")
+
+
+# ── 27: a pane's health ───────────────────────────────────────────────────
+
+
+@pytest.fixture
+def window(monkeypatch) -> dict[str, Any]:
+    """A fake Navide window answering ui.invoke requests: ``answers[action]`` is its
+    reply; every request is kept in ``asked``."""
+    from agent_team_backend.mcp_server import server as mcp
+
+    fake: dict[str, Any] = {"asked": [], "answers": {}}
+
+    async def ui_request(workspace_path, op, *, caller=None, action=None, args=None, is_global=False,
+                         route_pane_id=""):
+        fake["asked"].append({"workspace_path": workspace_path, "action": action, "args": args,
+                              "route_pane_id": route_pane_id, "caller": getattr(caller, "kind", None)})
+        return fake["answers"].get(action, {"ok": False, "error_code": "ui_no_window"})
+
+    monkeypatch.setattr(mcp, "_ui_request", ui_request)
+    return fake
+
+
+async def test_a_pane_that_lost_its_tools_gets_a_reconnect_button(dm: Env, window) -> None:
+    await dm.m.notify_mcp_disconnected("api", "pane-dm", "/ws", "")
+    text = last(dm)
+    assert "下方「重連」" in text and "在 Navide 對該分格" not in text
+    assert labels(dm, text) == [notice_text.text("zh-TW", "reconnect_button")]
+    window["answers"]["ui.pane.reconnectMcp"] = {"ok": True, "result": {"sent": True}}
+    await press(dm, card(dm, text)[0][1])
+    assert window["asked"] == [{"workspace_path": "/ws", "action": "ui.pane.reconnectMcp",
+                                "args": {"paneId": "pane-dm"}, "route_pane_id": "pane-dm", "caller": "host"}]
+    assert last(dm) == notice_text.text("zh-TW", "reconnect_sent", pane="api")
+
+
+async def test_reconnecting_a_busy_or_stopped_pane_says_what_to_do_next(dm: Env, window) -> None:
+    await dm.m.notify_mcp_never_connected("api", "pane-dm", "/ws", "")
+    data = card(dm, last(dm))[0][1]
+    window["answers"]["ui.pane.reconnectMcp"] = {"ok": True, "result": {"sent": False, "reason": "busy"}}
+    await press(dm, data)
+    assert last(dm) == notice_text.text("zh-TW", "reconnect_busy", pane="api")
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "reconnect_button")]
+    window["answers"]["ui.pane.reconnectMcp"] = {"ok": True, "result": {"sent": False, "reason": "not-running"}}
+    await press(dm, data)
+    assert last(dm) == notice_text.text("zh-TW", "reconnect_not_running", pane="api")
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "reclaim_button")]
+
+
+async def test_reconnect_without_a_window_says_so(dm: Env, window) -> None:
+    await dm.m.notify_mcp_never_connected("api", "pane-dm", "/ws", "")
+    await press(dm, card(dm, last(dm))[0][1])
+    assert last(dm) == notice_text.text("zh-TW", "no_window")
+
+
+async def test_the_tool_service_notice_restarts_it_from_the_chat(dm: Env, monkeypatch) -> None:
+    from agent_team_backend.mcp_server import health
+
+    restarts: list[str] = []
+
+    async def soft_restart(trigger: str) -> dict[str, Any]:
+        restarts.append(trigger)
+        return {"ok": True}
+
+    monkeypatch.setattr(health, "soft_restart", soft_restart)
+    await dm.m.notify_mcp_endpoint_down()
+    text = last(dm)
+    assert "後端" not in text and "回到" not in text and "MCP" not in text
+    assert labels(dm, text) == [notice_text.text("zh-TW", "restart_tools_button")]
+    await press(dm, card(dm, text)[0][1])
+    assert restarts == ["chat"]
+    assert last(dm) == notice_text.text("zh-TW", "restart_tools_ok")
+
+
+async def test_an_expired_restart_button_sends_the_card_again_while_still_down(dm: Env, monkeypatch) -> None:
+    from agent_team_backend.channels import quick_menu
+    from agent_team_backend.mcp_server import health
+
+    monkeypatch.setattr(health, "snapshot", lambda: {"probe_state": "down"})
+    await press(dm, notice_buttons.CALLBACK_PREFIX + "mt:gone-token")
+    assert last(dm) == quick_menu.text("zh-TW", "mcp_endpoint_down")
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "restart_tools_button")]
+    monkeypatch.setattr(health, "snapshot", lambda: {"probe_state": "ok"})
+    await press(dm, notice_buttons.CALLBACK_PREFIX + "mt:gone-token")
+    assert last(dm) == notice_text.text("zh-TW", "expired")
+
+
+async def test_a_pane_not_brought_back_can_be_rescued_or_reclaimed_from_the_chat(dm: Env, window) -> None:
+    from agent_team_backend import pane_rescue
+
+    row = pane_rescue._clean({"trigger": "auto", "pane_id": "pane-dm", "name": "api", "workspace_path": "/ws",
+                              "problems": ["exited"], "ok": False})
+    buttons = pane_rescue.notice_buttons("zh-TW", row, "pane-dm")
+    await dm.m._notify_pane_chats(pane_rescue.notice_text("zh-TW", row), "pane-dm", "/ws", "", buttons)
+    text = last(dm)
+    assert "請到 Navide" not in text
+    assert labels(dm, text) == [notice_text.text("zh-TW", "rescue_again_button"),
+                                notice_text.text("zh-TW", "reclaim_button")]
+    rescue, reclaim = (data for _label, data in card(dm, text))
+
+    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": True, "rescued": True, "newPaneId": "pane-new"}]}}
+    await press(dm, rescue)
+    assert window["asked"][-1]["args"] == {"paneIds": ["pane-dm"], "trigger": "manual", "by": "chat:telegram"}
+    assert last(dm) == notice_text.text("zh-TW", "rescue_ok", pane="api")
+
+    window["answers"]["ui.pane.rescue"] = {"ok": True, "result": {"results": [
+        {"paneId": "pane-dm", "ok": False, "needsUser": ["login-expired"]}]}}
+    await press(dm, rescue)
+    assert "api" in last(dm) and labels(dm, last(dm))[1] == notice_text.text("zh-TW", "reclaim_button")
+
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": [], "refused": [
+        {"paneId": "pane-dm", "reason": "not-idle"}]}}
+    await press(dm, reclaim)
+    assert window["asked"][-1]["action"] == "ui.pane.reclaim"
+    assert window["asked"][-1]["args"] == {"paneId": "pane-dm"}
+    assert last(dm) == notice_text.text("zh-TW", "reclaim_refused", pane="api")
+    window["answers"]["ui.pane.reclaim"] = {"ok": True, "result": {"reclaimed": ["pane-dm"], "refused": []}}
+    await press(dm, reclaim)
+    assert last(dm) == notice_text.text("zh-TW", "reclaim_ok", pane="api")

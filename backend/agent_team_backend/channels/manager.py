@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
-from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notice_buttons, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
+from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notice_actions, notice_buttons, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
 from .mirror import (
@@ -5390,12 +5390,8 @@ class ChannelManager:
         endpoint stopped answering and the automatic MCP restart did not bring it
         back (mcp_server.health). A notice about no one pane: _main_bot_chats."""
         lang = await self._lang()
-        text = quick_menu.text(lang, "mcp_endpoint_down")
-        for b in self._main_bot_chats():
-            try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
-            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
-                log.warning("channels: an MCP endpoint notice to %s failed: %s", b.platform, exc)
+        await self._send_notice(self._main_bot_chats(), quick_menu.text(lang, "mcp_endpoint_down"),
+                                [notice_actions.restart_tools_button(lang)], "an MCP endpoint notice")
 
     async def notify_app_unresponsive(self, minutes: int) -> None:
         """The main bot's direct chat, in the user's language: the app's main
@@ -5584,8 +5580,9 @@ class ChannelManager:
         # to its direct parent (2026-11-23: one stuck pane told every client's bot). None
         # of them, no chat notice; the window still badges and toasts the pane.
         lang = await self._lang()
+        buttons = [notice_actions.reconnect_button(lang, pane_id, workspace_path, pane)] if pane_id else None
         await self._notify_pane_chats(quick_menu.text(lang, key, pane=pane), pane_id, workspace_path,
-                                      parent_pane_id)
+                                      parent_pane_id, buttons)
 
     async def _notify_pane_chats(self, text: str, pane_id: str, workspace_path: str, parent_pane_id: str,
                                  buttons: list[tuple[str, str]] | None = None) -> int:
