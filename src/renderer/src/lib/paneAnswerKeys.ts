@@ -38,7 +38,8 @@
  * the text box the question offered, as one line with no control characters.
  *
  * A permanent-allow option ("don't ask again", "always allow", "for this
- * session" …) is never pressed from here: that choice is made at the computer.
+ * session" …) is pressed from here only with `allowPermanent`: the chat relay
+ * sets it for the user's own answer in a private chat; an agent's never does.
  */
 
 
@@ -580,6 +581,9 @@ export function resolveAnswerKeys(input: {
   /** Folders the spawn handed this pane itself (`navide_dirs`): the only ones
    *  Claude's "Adding a new directory" dialog may be accepted for from here. */
   navideDirs?: readonly string[]
+  /** The user's own answer from a private chat: a permanent-allow option (and
+   *  Grok's folder trust) may be pressed, as at the computer. */
+  allowPermanent?: boolean
 }): AnswerKeys {
   const { agentKey, answer } = input
   if (input.displayStatus !== 'awaiting') return { ok: false, error: 'pane is not awaiting' }
@@ -598,7 +602,7 @@ export function resolveAnswerKeys(input: {
   }
   if (HOTKEY_VENDORS.has(agentKey)) {
     if (answer.kind !== 'permission') return { ok: false, error: `unsupported for ${agentKey}` }
-    if (answer.choice === 'allow' && PERMANENT_ALLOW_VENDORS.has(agentKey)) {
+    if (answer.choice === 'allow' && PERMANENT_ALLOW_VENDORS.has(agentKey) && !input.allowPermanent) {
       return { ok: false, error: 'trusting a folder allows permanently' }
     }
     return { ok: true, keys: answer.choice === 'allow' ? 'y' : 'n' }
@@ -620,7 +624,7 @@ export function resolveAnswerKeys(input: {
   if (answer.kind === 'permission') {
     if (answer.choice === 'allow') {
       if (!/^yes\b/i.test(options[0])) return { ok: false, error: 'the first option is not "Yes"' }
-      if (isPermanentAllow(options[0])) return { ok: false, error: 'the first option allows permanently' }
+      if (isPermanentAllow(options[0]) && !input.allowPermanent) return { ok: false, error: 'the first option allows permanently' }
       return { ok: true, keys: '1' }
     }
     if (!options.some((o) => /^no\b/i.test(o))) return { ok: false, error: 'the menu has no "No" option' }
@@ -630,7 +634,7 @@ export function resolveAnswerKeys(input: {
   if (!Number.isInteger(n) || n < 1 || n > 9 || n > options.length) {
     return { ok: false, error: `option ${n} is not on the menu (1–${options.length})` }
   }
-  if (isPermanentAllow(options[n - 1])) return { ok: false, error: `option ${n} allows permanently` }
+  if (isPermanentAllow(options[n - 1]) && !input.allowPermanent) return { ok: false, error: `option ${n} allows permanently` }
   return { ok: true, keys: String(n) }
 }
 

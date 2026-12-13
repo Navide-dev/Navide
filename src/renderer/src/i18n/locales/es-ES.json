@@ -4868,7 +4868,7 @@
           "answer": {
             "bare": "Las solicitudes de permiso y las preguntas se publican en el chat de una en una. Si solo hay una abierta, un simple <code>1</code>–<code>9</code>, <code>yes</code> o <code>no</code> la responde; si hay varias, añade el id después de la respuesta (por ejemplo, <code>yes &lt;id&gt;</code>). Cualquier otro texto recibe una pista inmediata en lugar de quedarse esperando en una cola.",
             "which": "Solo Claude Code, Codex, Aider y Grok Build se pueden responder desde el chat; con otras CLI, con selección múltiple o con preguntas de texto libre se te pide que respondas en el ordenador, en lugar de mostrar botones que no hacen nada.",
-            "never": "Las opciones permanentes como «no volver a preguntar», «permitir siempre» o «permitir en esta session» <strong>nunca se pulsan desde un chat</strong>.",
+            "never": "Las opciones permanentes como «no volver a preguntar», «permitir siempre» o «permitir en esta session» solo se ofrecen en un chat privado contigo, y solo cuando la propia solicitud de la CLI las incluye; cada botón indica qué deja pasar. Un chat de grupo <strong>nunca las pulsa</strong>.",
             "guard": "Las solicitudes aprobadas desde un chat siguen pasando por Navide Guard. En un chat privado se puede permitir cualquier nivel, y la tarjeta indica primero lo arriesgada que es la acción, si el inicio del comando está recortado y si el pane ha leído contenido externo. En un chat de grupo, todo lo clasificado como crítico o alto, o lo que Guard no puede evaluar, debe confirmarse en el ordenador. Con Guard desactivado, un chat privado puede permitir cualquier cosa."
           },
           "h4": "El monitor de la barra de título",

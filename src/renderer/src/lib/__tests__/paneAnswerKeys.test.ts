@@ -428,3 +428,21 @@ describe('awaitingCommandText box start', () => {
     expect(awaitingCommandText('claude', screen).text).toContain('rm -rf ~')
   })
 })
+
+describe('resolveAnswerKeys allowPermanent', () => {
+  const base = { displayStatus: 'awaiting', awaitingKind: 'permission' as const }
+
+  it('presses a "don\'t ask again" row only with allowPermanent', () => {
+    const answer: PaneAnswer = { kind: 'question', option: 2 }
+    expect(resolveAnswerKeys({ ...base, agentKey: 'claude', screen: CLAUDE_PERMISSION, answer }).ok).toBe(false)
+    expect(resolveAnswerKeys({ ...base, agentKey: 'claude', screen: CLAUDE_PERMISSION, answer, allowPermanent: true })).toEqual({ ok: true, keys: '2' })
+    expect(resolveAnswerKeys({ ...base, agentKey: 'codex', screen: CODEX_PERMISSION, answer, allowPermanent: true })).toEqual({ ok: true, keys: '2' })
+  })
+
+  it("trusts Grok's folder only with allowPermanent", () => {
+    const answer: PaneAnswer = { kind: 'permission', choice: 'allow' }
+    const screen = 'Do you trust the files in this folder?\nYes, proceed y\nNo, quit n'
+    expect(resolveAnswerKeys({ ...base, agentKey: 'grok', screen, answer }).ok).toBe(false)
+    expect(resolveAnswerKeys({ ...base, agentKey: 'grok', screen, answer, allowPermanent: true })).toEqual({ ok: true, keys: 'y' })
+  })
+})

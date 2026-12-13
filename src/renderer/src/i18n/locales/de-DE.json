@@ -4868,7 +4868,7 @@
           "answer": {
             "bare": "Berechtigungsabfragen und Fragen werden einzeln im Chat gepostet. Ist nur eine offen, beantwortet ein einfaches <code>1</code>–<code>9</code>, <code>yes</code> oder <code>no</code> sie; sind mehrere offen, hängen Sie die ID an die Antwort an (zum Beispiel <code>yes &lt;id&gt;</code>). Jeder andere Text erhält sofort einen Hinweis, statt in einer Warteschlange zu warten.",
             "which": "Nur Claude Code, Codex, Aider und Grok Build lassen sich aus dem Chat beantworten; bei anderen CLIs, Mehrfachauswahl und Freitextfragen werden Sie gebeten, am Computer zu antworten, statt wirkungslose Schaltflächen anzuzeigen.",
-            "never": "Dauerhafte Entscheidungen wie „nicht mehr fragen“, „immer erlauben“ oder „für diese Session erlauben“ werden <strong>nie aus einem Chat ausgelöst</strong>.",
+            "never": "Dauerhafte Entscheidungen wie „nicht mehr fragen“, „immer erlauben“ oder „für diese Session erlauben“ werden nur in einem privaten Chat mit Ihnen angeboten, und nur, wenn die Abfrage der CLI selbst sie enthält; jede Schaltfläche nennt, was sie durchlässt. Ein Gruppenchat <strong>löst sie nie aus</strong>.",
             "guard": "Aus einem Chat genehmigte Anfragen durchlaufen trotzdem Navide Guard. In einem privaten Chat kann jede Stufe erlaubt werden, und die Karte nennt vorher, wie riskant die Aktion ist, ob der Anfang des Befehls abgeschnitten ist und ob der Bereich Inhalte von außen gelesen hat. In einem Gruppenchat muss alles, was als kritisch oder hoch eingestuft wird oder was Guard nicht beurteilen kann, am Computer bestätigt werden. Ist Guard ausgeschaltet, kann ein privater Chat alles erlauben."
           },
           "h4": "Der Monitor in der Titelleiste",

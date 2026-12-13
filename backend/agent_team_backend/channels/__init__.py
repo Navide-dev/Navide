@@ -205,7 +205,12 @@ def default_seams() -> Seams:
         refused = mcp._login_pane_input_refusal(pane.pane_id, pane.name)
         if refused is not None:
             return refused
-        args: dict[str, Any] = {"paneId": pane.pane_id, "answer": answer_payload}
+        # "permanent": the user's own answer in a private chat presses a "don't ask
+        # again" row; the window refuses one otherwise.
+        answer = {k: v for k, v in answer_payload.items() if k != "permanent"}
+        args: dict[str, Any] = {"paneId": pane.pane_id, "answer": answer}
+        if answer_payload.get("permanent"):
+            args["allowPermanent"] = True
         if expected is not None:
             # The window presses only while this same prompt is on screen, as for cli_answer_prompt.
             args["expected"] = expected

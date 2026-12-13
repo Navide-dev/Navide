@@ -15668,7 +15668,7 @@ registerCommand('ui.pane.getStatus', (args) => {
 // keys only (lib/paneAnswerKeys). Refusals are results, not throws, so the
 // backend can relay the reason to the chat.
 registerCommand('ui.pane.sendKeys', async (args) => {
-  const a = (args ?? {}) as { paneId?: string; answer?: PaneAnswer; expected?: { prompt: string; options: string[] } }
+  const a = (args ?? {}) as { paneId?: string; answer?: PaneAnswer; expected?: { prompt: string; options: string[] }; allowPermanent?: boolean }
   if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.sendKeys', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw unknownPaneIdError('ui.pane.sendKeys', a.paneId)
@@ -15706,6 +15706,8 @@ registerCommand('ui.pane.sendKeys', async (args) => {
     answer: a.answer,
     expected: a.expected,
     navideDirs: (ref.navideDirs as unknown as string[] | undefined) ?? [],
+    // Set by the chat relay only, for the user's own answer in a private chat.
+    allowPermanent: a.allowPermanent === true,
   })
   if (!resolved.ok) {
     return { ok: false, sent: false, error: resolved.error, ...(resolved.errorCode ? { error_code: resolved.errorCode } : {}) }

@@ -15,7 +15,9 @@ boxes ticked; the ticks live on the request, so they go with it. The text is typ
 nowhere else; the keys that do it are fixed (src/renderer/src/lib/paneAnswerKeys.ts).
 
 A permanent-allow option ("don't ask again", "always allow", "for this session" …)
-is never offered or accepted from chat: that choice is made at the computer.
+is offered and accepted only in a private chat, from an allowlisted sender, and only
+where the CLI's own menu has it: each gets a button named for its scope. A group
+chat never presses one.
 """
 
 from __future__ import annotations
@@ -100,6 +102,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "符合你設定的禁止規則",
         "cut": "✂️ 指令太長，開頭看不到，以下是看得到的部分。",
         "tainted": "🌐 這個分格讀過外部內容",
+        "scope_once": "只允許這次",
+        "scope_session": "這次工作階段不再問",
+        "scope_project": "這個專案不再問這類指令",
+        "scope_all_edits": "這次工作階段允許所有編輯",
+        "scope_auto_mode": "切換成自動模式",
+        "scope_trust_folder": "信任這個資料夾（之後不再問）",
+        "scope_always": "永遠允許",
     },
     "en-US": {
         "allow": "Allow", "deny": "Deny", "option": "Option {n}", "sep": ", ",
@@ -121,6 +130,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Matches a block rule you set",
         "cut": "✂️ The start of this command is cut off; this is the part that shows.",
         "tainted": "🌐 This pane has read outside content",
+        "scope_once": "Allow once",
+        "scope_session": "Don't ask again this session",
+        "scope_project": "Don't ask again for these in this project",
+        "scope_all_edits": "Allow all edits this session",
+        "scope_auto_mode": "Switch to auto mode",
+        "scope_trust_folder": "Trust this folder (won't ask again)",
+        "scope_always": "Always allow",
     },
     "ja-JP": {
         "allow": "許可", "deny": "拒否", "option": "選択肢 {n}", "sep": "、",
@@ -142,6 +158,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "あなたが設定した禁止ルールに一致",
         "cut": "✂️ コマンドが長く、先頭が見えません。以下は見えている部分です。",
         "tainted": "🌐 この pane は外部の内容を読み込んでいます",
+        "scope_once": "今回だけ許可",
+        "scope_session": "このセッション中は確認しない",
+        "scope_project": "このプロジェクトでは同種のコマンドを確認しない",
+        "scope_all_edits": "このセッション中はすべての編集を許可",
+        "scope_auto_mode": "自動モードに切り替え",
+        "scope_trust_folder": "このフォルダーを信頼（以後確認しない）",
+        "scope_always": "常に許可",
     },
     "zh-CN": {
         "allow": "允许", "deny": "拒绝", "option": "选项 {n}", "sep": "、",
@@ -163,6 +186,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "符合你设置的禁止规则",
         "cut": "✂️ 命令太长，开头看不到，以下是看得到的部分。",
         "tainted": "🌐 这个分格读过外部内容",
+        "scope_once": "只允许这次",
+        "scope_session": "本次会话不再询问",
+        "scope_project": "这个项目不再询问这类命令",
+        "scope_all_edits": "本次会话允许所有编辑",
+        "scope_auto_mode": "切换为自动模式",
+        "scope_trust_folder": "信任这个文件夹（之后不再询问）",
+        "scope_always": "始终允许",
     },
     "ko-KR": {
         "allow": "허용", "deny": "거부", "option": "옵션 {n}", "sep": ", ",
@@ -184,6 +214,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "직접 설정한 차단 규칙과 일치",
         "cut": "✂️ 명령이 길어 앞부분이 잘렸어요. 아래는 보이는 부분이에요.",
         "tainted": "🌐 이 패널은 외부 콘텐츠를 읽었어요",
+        "scope_once": "이번만 허용",
+        "scope_session": "이번 세션에서는 다시 묻지 않기",
+        "scope_project": "이 프로젝트에서는 이런 명령을 다시 묻지 않기",
+        "scope_all_edits": "이번 세션 동안 모든 편집 허용",
+        "scope_auto_mode": "자동 모드로 전환",
+        "scope_trust_folder": "이 폴더 신뢰(다시 묻지 않음)",
+        "scope_always": "항상 허용",
     },
     "es-ES": {
         "allow": "Permitir", "deny": "Rechazar", "option": "Opción {n}", "sep": ", ",
@@ -205,6 +242,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Coincide con una regla de bloqueo que configuraste",
         "cut": "✂️ El comando es largo y su inicio no se ve; esta es la parte visible.",
         "tainted": "🌐 Este panel ha leído contenido externo",
+        "scope_once": "Permitir solo esta vez",
+        "scope_session": "No volver a preguntar en esta sesión",
+        "scope_project": "No volver a preguntar por estos en este proyecto",
+        "scope_all_edits": "Permitir todas las ediciones en esta sesión",
+        "scope_auto_mode": "Cambiar al modo automático",
+        "scope_trust_folder": "Confiar en esta carpeta (no volverá a preguntar)",
+        "scope_always": "Permitir siempre",
     },
     "fr-FR": {
         "allow": "Autoriser", "deny": "Refuser", "option": "Option {n}", "sep": ", ",
@@ -226,6 +270,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Correspond à une règle de blocage que vous avez définie",
         "cut": "✂️ Le début de cette commande est coupé\xa0; voici la partie visible.",
         "tainted": "🌐 Ce volet a lu du contenu externe",
+        "scope_once": "Autoriser cette fois",
+        "scope_session": "Ne plus demander pendant cette session",
+        "scope_project": "Ne plus demander pour ces commandes dans ce projet",
+        "scope_all_edits": "Autoriser toutes les modifications pendant cette session",
+        "scope_auto_mode": "Passer en mode automatique",
+        "scope_trust_folder": "Faire confiance à ce dossier (sans redemander)",
+        "scope_always": "Toujours autoriser",
     },
     "de-DE": {
         "allow": "Erlauben", "deny": "Ablehnen", "option": "Option {n}", "sep": ", ",
@@ -247,6 +298,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Entspricht einer von dir festgelegten Sperrregel",
         "cut": "✂️ Der Anfang dieses Befehls ist abgeschnitten; das ist der sichtbare Teil.",
         "tainted": "🌐 Dieser Bereich hat externe Inhalte gelesen",
+        "scope_once": "Nur dieses Mal erlauben",
+        "scope_session": "In dieser Sitzung nicht mehr fragen",
+        "scope_project": "In diesem Projekt bei solchen Befehlen nicht mehr fragen",
+        "scope_all_edits": "Alle Änderungen in dieser Sitzung erlauben",
+        "scope_auto_mode": "In den automatischen Modus wechseln",
+        "scope_trust_folder": "Diesem Ordner vertrauen (nicht mehr fragen)",
+        "scope_always": "Immer erlauben",
     },
     "pt-BR": {
         "allow": "Permitir", "deny": "Recusar", "option": "Opção {n}", "sep": ", ",
@@ -268,6 +326,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Corresponde a uma regra de bloqueio que você definiu",
         "cut": "✂️ O início deste comando foi cortado; esta é a parte visível.",
         "tainted": "🌐 Este painel leu conteúdo externo",
+        "scope_once": "Permitir só desta vez",
+        "scope_session": "Não perguntar de novo nesta sessão",
+        "scope_project": "Não perguntar de novo sobre estes neste projeto",
+        "scope_all_edits": "Permitir todas as edições nesta sessão",
+        "scope_auto_mode": "Mudar para o modo automático",
+        "scope_trust_folder": "Confiar nesta pasta (não pergunta de novo)",
+        "scope_always": "Sempre permitir",
     },
     "ru-RU": {
         "allow": "Разрешить", "deny": "Отклонить", "option": "Вариант {n}", "sep": ", ",
@@ -289,6 +354,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Совпадает с заданным вами правилом запрета",
         "cut": "✂️ Начало команды обрезано; ниже видимая часть.",
         "tainted": "🌐 Эта панель читала внешнее содержимое",
+        "scope_once": "Разрешить один раз",
+        "scope_session": "Не спрашивать до конца сеанса",
+        "scope_project": "Не спрашивать о таких командах в этом проекте",
+        "scope_all_edits": "Разрешить все правки до конца сеанса",
+        "scope_auto_mode": "Перейти в автоматический режим",
+        "scope_trust_folder": "Доверять этой папке (больше не спрашивать)",
+        "scope_always": "Всегда разрешать",
     },
     "vi-VN": {
         "allow": "Cho phép", "deny": "Từ chối", "option": "Lựa chọn {n}", "sep": ", ",
@@ -310,6 +382,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "risk_user_deny": "Khớp với quy tắc chặn bạn đã đặt",
         "cut": "✂️ Lệnh quá dài, không thấy phần đầu; dưới đây là phần nhìn thấy được.",
         "tainted": "🌐 Ô này đã đọc nội dung bên ngoài",
+        "scope_once": "Chỉ cho phép lần này",
+        "scope_session": "Không hỏi lại trong phiên này",
+        "scope_project": "Không hỏi lại các lệnh này trong dự án này",
+        "scope_all_edits": "Cho phép mọi chỉnh sửa trong phiên này",
+        "scope_auto_mode": "Chuyển sang chế độ tự động",
+        "scope_trust_folder": "Tin cậy thư mục này (không hỏi lại)",
+        "scope_always": "Luôn cho phép",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"
@@ -430,9 +509,15 @@ def is_free_text(option: str) -> bool:
     return bool(_FREE_TEXT_RE.match(_MULTI_SELECT_RE.sub("", option or "", count=1)))
 
 
-def refuses_permanent(request: RelayRequest, choice: str) -> bool:
-    """``choice`` would press a permanent-allow option (``yes`` presses option 1)."""
-    if request.kind == "permission":
+def refuses_permanent(request: RelayRequest, choice: str, *, permanent_ok: bool = False) -> bool:
+    """``choice`` would press a permanent-allow option (``yes`` presses option 1),
+    and ``permanent_ok`` (the user's own answer in a private chat) is not set."""
+    return not permanent_ok and presses_permanent(request, choice)
+
+
+def presses_permanent(request: RelayRequest, choice: str) -> bool:
+    """``choice`` presses a permanent-allow option (``yes`` presses option 1)."""
+    if request.kind == "permission" and choice in ("y", "n"):
         return choice == "y" and (
             request.agent_key in PERMANENT_ALLOW_AGENTS
             or (bool(request.options) and is_permanent_allow(request.options[0]))
@@ -526,7 +611,35 @@ def same_options(a: list[str], b: list[str]) -> bool:
 
 def _offered(request: RelayRequest) -> list[tuple[int, str]]:
     return [(i, opt) for i, opt in enumerate(request.options[:MAX_BUTTON_OPTIONS], 1)
-            if not is_permanent_allow(opt) and (not request.multi or is_multi_select(opt))]
+            if (request.direct or not is_permanent_allow(opt)) and (not request.multi or is_multi_select(opt))]
+
+
+def permanent_rows(request: RelayRequest) -> list[tuple[int, str]]:
+    """A permission menu's permanent-allow rows below its first, as offered in a
+    private chat (none anywhere else)."""
+    if not request.direct or request.kind != "permission":
+        return []
+    return [(i, opt) for i, opt in enumerate(request.options[:MAX_BUTTON_OPTIONS], 1)
+            if i > 1 and is_permanent_allow(opt)]
+
+
+# What a permanent-allow row lets through, read only from the CLI's own fixed wording
+# around it, anchored at both ends: a command or path the row quotes cannot make it read
+# narrower. A row no template fits is labelled "always", the widest.
+_SCOPES = (
+    (re.compile(r"^yes, (?:and )?(?:switch to|enable|turn on) auto mode$", re.IGNORECASE), "scope_auto_mode"),
+    (re.compile(r"^yes, allow all edits during this session(?: \([^()]*\))?$", re.IGNORECASE), "scope_all_edits"),
+    (re.compile(r"^yes, and don['’]t ask again (?:this session|for this command in this session)$", re.IGNORECASE),
+     "scope_session"),
+    (re.compile(r"^yes, and don['’]t ask again for .+ in this project$", re.IGNORECASE), "scope_project"),
+)
+
+
+def scope_label(option: str, lang: str = DEFAULT_LANGUAGE) -> str:
+    """A permanent-allow row's button: what it lets through, in the chat's language."""
+    row = " ".join((option or "").split())
+    key = next((k for pattern, k in _SCOPES if pattern.match(row)), "scope_always")
+    return text(lang, key)
 
 
 def _free_text_option(request: RelayRequest) -> int:
@@ -535,7 +648,7 @@ def _free_text_option(request: RelayRequest) -> int:
 
 
 def _allow_offered(request: RelayRequest) -> bool:
-    return not request.local_only and not refuses_permanent(request, "y")
+    return not request.local_only and not refuses_permanent(request, "y", permanent_ok=request.direct)
 
 
 def answer_payload(request: RelayRequest, choice: str, text: str = "") -> dict[str, Any] | None:
@@ -544,6 +657,10 @@ def answer_payload(request: RelayRequest, choice: str, text: str = "") -> dict[s
     if request.kind == "permission":
         if choice in ("y", "n") and not text:
             return {"kind": "permission", "choice": "allow" if choice == "y" else "deny"}
+        # A row of the menu by its number (a "don't ask again" row, say).
+        rows = choice_numbers(choice)
+        if len(rows) == 1 and not text and 1 <= rows[0] <= len(request.options):
+            return {"kind": "question", "option": rows[0]}
         return None
     numbers = choice_numbers(choice)
     if request.kind != "question" or not numbers:
@@ -647,7 +764,15 @@ def held_text(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
 def buttons_for(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tuple[str, str]]:
     if request.kind == "permission":
         deny = (text(lang, "deny"), f"{CALLBACK_PREFIX}{request.id}:n")
-        return [(text(lang, "allow"), f"{CALLBACK_PREFIX}{request.id}:y"), deny] if _allow_offered(request) else [deny]
+        if not _allow_offered(request):
+            return [deny]
+        rows = permanent_rows(request)
+        if request.direct and request.agent_key in PERMANENT_ALLOW_AGENTS:
+            allow = text(lang, "scope_trust_folder")  # its one "yes" trusts the folder for good
+        else:
+            allow = text(lang, "scope_once" if rows else "allow")
+        return [(allow, f"{CALLBACK_PREFIX}{request.id}:y"),
+                *[(scope_label(opt, lang)[:40], f"{CALLBACK_PREFIX}{request.id}:{i}") for i, opt in rows], deny]
     if request.multi:
         return []  # without toggle_buttons, several boxes are picked with a typed list
     # A free-text row needs its text, which a button cannot carry.

@@ -4868,7 +4868,7 @@
           "answer": {
             "bare": "Permission prompts and questions are posted to the chat one at a time. When only one is open, a bare <code>1</code>–<code>9</code>, <code>yes</code> or <code>no</code> answers it; with several open, add the id after the answer (for example <code>yes &lt;id&gt;</code>). Any other text gets an immediate hint instead of waiting in a queue.",
             "which": "Only Claude Code, Codex, Aider and Grok Build can be answered from the chat; other CLIs, multi-select and free-text questions ask you to answer at the computer instead of showing buttons that do nothing.",
-            "never": "Permanent choices such as \"don't ask again\", \"always allow\" or \"allow for this session\" are <strong>never pressed from a chat</strong>.",
+            "never": "Permanent choices such as \"don't ask again\", \"always allow\" or \"allow for this session\" are offered only in a private chat with you, and only when the CLI's own prompt has them; each button says what it lets through. A group chat <strong>never presses them</strong>.",
             "guard": "Requests approved from a chat still go through Navide Guard. In a private chat every level can be allowed, and the card first says how risky it is, whether the start of the command is cut off, and whether the pane has read outside content. In a group chat, anything graded critical or high, or that Guard cannot judge, has to be confirmed at the computer. With Guard turned off, a private chat can allow anything."
           },
           "h4": "The titlebar monitor",

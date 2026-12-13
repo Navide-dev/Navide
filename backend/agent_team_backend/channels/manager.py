@@ -3363,16 +3363,20 @@ class ChannelManager:
             if not answer.choice:
                 await self._reply(msg, notices.text(lang, "relay_none_ticked"))
                 return
-        if relay.refuses_permanent(request, answer.choice):
+        # A "don't ask again" row is the user's to press, as at the computer: in their
+        # private chat only.
+        direct = self._direct_answer(msg, request)
+        if relay.refuses_permanent(request, answer.choice, permanent_ok=direct):
             await self._reply(msg, notices.text(lang, "relay_permanent"))
             return
         payload = relay.answer_payload(request, answer.choice, answer.text)
+        if payload is not None and relay.presses_permanent(request, answer.choice):
+            payload = {**payload, "permanent": True}
         if payload is None:
             await self._reply(msg, f"⚠️ {relay.answer_hint(request, lang)}" if request.kind == "permission"
                               else relay.invalid_reply(request, lang))
             return
         # A private chat's allowlisted sender may allow it at any level (the card warned).
-        direct = self._direct_answer(msg, request)
         if not relay.is_deny(request, payload) and (
                 _plugin_cannot_approve(request) or self._guard_vetoes(request, direct=direct)):
             await self._reply(msg, notices.text(lang, "relay_needs_local"))
