@@ -784,3 +784,44 @@ async def test_a_speaker_refusal_is_audited_without_the_sender_id(acting, gate_h
     assert [r["status"] for r in rows] == ["refused"]
     assert "speaker_self" in json.dumps(rows[0], ensure_ascii=False, default=str)
     assert sender not in json.dumps(rows, ensure_ascii=False, default=str)
+
+
+class _Gate:
+    def __init__(self, allowed: set[str]) -> None:
+        self.allowed = allowed
+
+    def is_allowed(self, platform: str, sender_id: str, account: str = "default") -> bool:
+        return sender_id in self.allowed
+
+
+class _Chats:
+    """A manager that has seen one chat."""
+
+    def __init__(self, chat: dict, allowed: set[str]) -> None:
+        self.chat, self.gate = chat, _Gate(allowed)
+
+    def locations(self, platform: str, account: str) -> dict:
+        return {"ok": True, "locations": [self.chat]}
+
+
+@pytest.mark.parametrize("platform", ["slack", "discord"])
+def test_a_direct_chat_on_any_platform_is_not_taken_for_a_group(platform: str) -> None:
+    # A Slack or Discord DM's id is not its sender's (D123, not U9): the chat as the
+    # manager remembered it says who that one sender is.
+    dm = {"chat_id": "D123", "kind": "direct", "sender_id": "U9"}
+    assert channel_tools._bind_needs_user(_Chats(dm, {"U9"}), platform, "default", "D123", False) == ""
+    assert channel_tools._bind_needs_user(_Chats(dm, set()), platform, "default", "D123", False) == (
+        "Nobody in this chat has been let in yet.")
+    group = {"chat_id": "C77", "kind": "group", "sender_id": ""}
+    assert channel_tools._bind_needs_user(_Chats(group, {"U9"}), platform, "default", "C77", False) == (
+        channel_tools._GROUP_WHY)
+
+
+@pytest.mark.parametrize("platform", ["matrix", "some-plugin-bridge"])
+def test_a_direct_chat_that_can_gain_members_stays_the_users_to_bind(platform: str) -> None:
+    # A Matrix "direct" room is a guess from its member count and can be joined
+    # later; a plugin bridge's is whatever the plugin says. Only a platform whose DM
+    # is one to one by its nature skips the user.
+    dm = {"chat_id": "!room", "kind": "direct", "sender_id": "@ann:example.org"}
+    assert channel_tools._bind_needs_user(_Chats(dm, {"@ann:example.org"}), platform, "default", "!room", False) == (
+        channel_tools._GROUP_WHY)

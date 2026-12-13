@@ -756,6 +756,12 @@ async def channels_request_status(id: str, ctx: Context, wait_s: float = 0) -> d
 _GROUP_WHY = "Anyone in a group chat would read the pane."
 
 
+#: Platforms whose direct chat is one to one by its nature and cannot gain members. A
+#: Matrix "direct" room is a guess from its member count and can be joined later, and a
+#: plugin bridge's is whatever the plugin says: a bind there stays the user's to allow.
+_ONE_TO_ONE_DMS = frozenset({"telegram", "slack", "discord", "mattermost", "feishu", "dingtalk", "imessage"})
+
+
 def _bind_needs_user(manager: Any, platform: str, account: str, chat_id: str, cross_workspace: bool) -> str:
     """Why a bind is the user's to allow, or "" when an agent may make it."""
     if cross_workspace:
@@ -767,11 +773,15 @@ def _bind_needs_user(manager: Any, platform: str, account: str, chat_id: str, cr
     chat = next((c for c in chats if str(c.get("chat_id")) == str(chat_id)), None)
     if chat is None:
         return "The bot has not seen this chat."
-    # Only a Telegram DM names one sender whose approval can be checked; anyone in a
-    # group or on another platform may read what the pane says, so the user decides.
-    if platform != "telegram" or str(chat.get("kind") or "") not in TELEGRAM_DIRECT_KINDS:
+    # A DM names one sender whose approval can be checked; anyone in a group may read
+    # what the pane says, so the user decides. Each platform's adapter tells a DM from a
+    # group ("direct" as the manager remembers it); the sender is the one the chat was
+    # remembered with, as a Slack or Discord DM's id is not its sender's. A Telegram
+    # DM's id is its sender's.
+    if platform not in _ONE_TO_ONE_DMS or str(chat.get("kind") or "") not in TELEGRAM_DIRECT_KINDS:
         return _GROUP_WHY
-    if not manager.gate.is_allowed(platform, str(chat_id), account):
+    sender = str(chat.get("sender_id") or "") or (str(chat_id) if platform == "telegram" else "")
+    if not sender or not manager.gate.is_allowed(platform, sender, account):
         return "Nobody in this chat has been let in yet."
     return ""
 
