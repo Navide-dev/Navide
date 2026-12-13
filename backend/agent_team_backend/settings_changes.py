@@ -287,7 +287,7 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
                               user_instruction=user_instruction, gate_actor=gate_actor)
         if routed.answer is not None:
             return routed.answer
-    if not app.has_main_window():
+    if not app.has_main_window() and not (routed is not None and routed.in_chat):
         if routed is not None:
             await routed.abandon("no main window")
         return _refusal("no-main-window", "no Navide main window is open for the user to confirm this change")

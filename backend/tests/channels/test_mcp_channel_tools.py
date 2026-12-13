@@ -492,6 +492,44 @@ async def test_binding_another_workspaces_pane_to_a_let_in_dm_can_be_confirmed_i
     assert status["status"] == "completed"
 
 
+async def test_a_bot_is_removed_on_the_users_instruction_without_a_main_window(
+    acting, gate_hooks, monkeypatch,
+) -> None:
+    from agent_team_backend import app, change_gate
+
+    env, _, _ = acting
+    monkeypatch.setattr(app, "has_main_window", lambda: False)
+    out = await channel_tools.channels_bot_remove_request("telegram", "bot-x", None, reason="unused",
+                                                          user_instruction=receipt("p-41"))
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert ("telegram", "bot-x") not in env.store.accounts()
+    [(ref, _text, _items)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42"
+
+
+async def test_a_chat_card_is_confirmed_without_a_main_window(acting, gate_hooks, monkeypatch) -> None:
+    from agent_team_backend import app, change_gate
+
+    env, _, _ = acting
+    await env.m.unbind("pane-1")
+    monkeypatch.setattr(app, "has_main_window", lambda: False)
+    out = await channel_tools.channels_bind("telegram", "7", None, pane_id="p-50", reason="ops",
+                                            user_instruction=receipt("p-41"))
+    assert set(out) == PENDING_KEYS and out["status"] == "pending", out
+    assert env.store.bindings() == []
+    [(ref, card)] = gate_hooks["chat"]
+    assert ref["chat_id"] == "42" and card["kind"] == "channel.bind"
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    await change_gate.flush_all_summaries()
+    assert pressed["ok"] is True and pressed["status"] == "completed", pressed
+    assert [b.pane_id for b in env.store.bindings()] == ["p-50"]
+    assert (await channel_tools.channels_request_status(out["id"], None))["status"] == "completed"
+    assert agent_requests.registry.pending() == [] and change_gate.requests.pending() == []
+    [(ref, _text, _items)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42"
+
+
 @pytest.mark.parametrize("chat_id", ["7", "-100"], ids=["nobody-let-in", "group"])
 async def test_a_bind_that_lets_someone_in_stays_the_main_windows_whatever_the_instruction(
     acting, gate_hooks, chat_id: str,

@@ -403,3 +403,47 @@ async def test_deciding_in_the_window_spends_the_chat_buttons(env: Env, gate_hoo
         pressed = await change_gate.decide_by_button(button(gate_hooks, decision), presser_is_allowed=True)
         assert pressed["error_code"] == "spent"
     assert (env.ui.get().get(RECLAIM) is False) is approve
+
+
+# ── no main window: a change the user can decide in a chat still goes through ─
+
+
+async def test_the_users_instruction_is_written_without_a_main_window(env: Env, gate_hooks) -> None:
+    env.main_window = False
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=receipt("p-41"))
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert env.ui.get()[RECLAIM] is False
+    [(ref, _text, items)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42" and [i["id"] for i in items] == [RECLAIM]
+
+
+async def test_a_chat_card_is_confirmed_without_a_main_window(env: Env, gate_hooks, tmp_path) -> None:
+    env.main_window = False
+    rid = receipt("p-41")
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    assert set(out) == NEEDS_USER_KEYS and out["status"] == "needs-user", out
+    assert RECLAIM not in env.ui.get()
+    [(ref, card)] = gate_hooks["chat"]
+    assert ref["chat_id"] == "42" and card["items"][0]["id"] == RECLAIM
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    await change_gate.flush_all_summaries()
+    assert pressed["ok"] is True and pressed["status"] == "completed", pressed
+    assert env.ui.get()[RECLAIM] is False
+    assert (await tools.settings_request_status(out["approval_id"], None))["status"] == "completed"
+    assert changes.requests.pending() == [] and change_gate.requests.pending() == []
+    [(ref, _text, items)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42" and [i["id"] for i in items] == [RECLAIM]
+
+
+async def test_a_request_no_chat_can_decide_is_still_refused_without_a_main_window(
+    env: Env, gate_hooks, tmp_path,
+) -> None:
+    env.main_window = False
+    rid = receipt("p-41", "local")
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    assert out["error_code"] == "no-main-window", out
+    assert RECLAIM not in env.ui.get()
+    assert changes.requests.pending() == [] and change_gate.requests.pending() == []

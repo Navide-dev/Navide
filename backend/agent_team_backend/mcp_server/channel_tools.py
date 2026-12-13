@@ -803,7 +803,8 @@ async def _gated_request(caller: Any, gate_kind: str, kind: str, *, reason: str,
         agent_window_actions.record(f"channels_request:{kind}", core._caller_view(caller), target,
                                     ok=bool(routed.answer.get("ok")), error=str(routed.answer.get("error") or ""))
         return _scrub(routed.answer)
-    answer = await _file_request(caller, kind, reason=reason, target=target)
+    answer = await _file_request(caller, kind, reason=reason, target=target,
+                                 needs_window=routed is None or not routed.in_chat)
     if routed is not None:
         if answer.get("ok"):
             routed.link(answer["id"])
@@ -817,12 +818,15 @@ def _item_result(item_id: str, ok: bool, error: Any, after: dict[str, Any]) -> d
 
 
 async def _file_request(caller: Any, kind: str, *, reason: str, target: dict[str, Any],
-                        draft: dict[str, Any] | None = None) -> dict[str, Any]:
-    """File a request for the main window, record it, show it, answer the agent."""
+                        draft: dict[str, Any] | None = None, needs_window: bool = True) -> dict[str, Any]:
+    """File a request for the main window, record it, show it, answer the agent.
+
+    ``needs_window`` False: a chat can decide it too (gate_bridge), so it is
+    filed with no main window open."""
     from agent_team_backend import agent_window_actions, app
 
     who = core._caller_view(caller)
-    if not app.has_main_window():
+    if needs_window and not app.has_main_window():
         agent_window_actions.record(f"channels_request:{kind}", who, target, ok=False, error="no main window")
         return {"ok": False, "error": "no Navide main window is open to decide it", "error_code": "no-main-window"}
     record = agent_requests.registry.file(kind, who, reason, target, draft=draft)

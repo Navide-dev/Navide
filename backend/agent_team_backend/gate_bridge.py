@@ -46,6 +46,15 @@ class Routed:
         with _lock:
             _links[f"{self.area}:{area_id}"] = self.gate_id
 
+    @property
+    def in_chat(self) -> bool:
+        """The gate's request was posted to the chat the instruction came
+        from, with its buttons: the user can decide it there, so no main
+        window is needed."""
+        rec = change_gate.requests.get(self.gate_id) if self.gate_id else None
+        ref = getattr(rec.receipt, "chat_ref", None) if rec is not None else None
+        return bool(rec is not None and rec.button_tokens and ref and ref.get("channel"))
+
     async def abandon(self, error: str) -> None:
         """The area could not file its own request: end the gate's too."""
         await change_gate.settle(self.gate_id, "failed", error)
