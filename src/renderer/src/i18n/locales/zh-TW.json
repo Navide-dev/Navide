@@ -14201,6 +14201,7 @@
     "just-now": "剛剛",
     "minutes-ago": "{n} 分鐘前",
     "error-failed": "沒有執行成功。",
-    "error-send": "沒有送出，請再試一次。"
+    "error-send": "沒有送出，請再試一次。",
+    "open-document": "開啟文件"
   }
 }

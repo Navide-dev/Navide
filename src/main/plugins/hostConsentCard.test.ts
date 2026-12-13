@@ -35,6 +35,15 @@ describe('HostConsentCards', () => {
     await expect(answer).resolves.toBe(true)
   })
 
+  it('passes on the plan document an item is about', async () => {
+    const { client, send } = clientAnswering({ ok: false })
+    await new HostConsentCards(() => client).ask({
+      ...REQUEST, items: [{ id: 'w', label: 'plan', document: { workspacePath: '/ws', relPath: '.agent-team/plans/p.html' } }],
+    })
+    const sent = send.mock.calls[0][1] as { items: Array<{ document?: unknown }> }
+    expect(sent.items[0].document).toEqual({ workspace_path: '/ws', rel_path: '.agent-team/plans/p.html' })
+  })
+
   it('spells out what package text hides, as the dialogs did', async () => {
     const { client, send } = clientAnswering({ ok: false })
     await new HostConsentCards(() => client).ask({

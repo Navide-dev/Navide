@@ -747,6 +747,8 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
     (nothing more when the item's own line already words it)."""
     if not isinstance(detail, dict):
         return []
+    # The desktop card's "Open document" button, never a line of the card.
+    detail = {k: v for k, v in detail.items() if k != "open_document"}
     if set(detail) == {"namespace"}:
         return [_NAMESPACE_LINE[code].format(ns=clean(detail["namespace"]))]
     if "capabilities" in detail:
@@ -853,6 +855,8 @@ def _worded(detail: dict[str, Any], code: str, kind: str) -> tuple[list[str], di
     rest = dict(detail)
     if kind == "scheduler.update":
         lines.extend(_schedule_lines(rest, code))
+    # The desktop card's "Open document" button, never a line of the card.
+    rest.pop("open_document", None)
     if "new_name" in rest:
         name = clean(rest.pop("new_name"), None)
         lines.append(d["new_name"].format(v=name) if name else d["clear_name"])

@@ -50,6 +50,27 @@ describe('ChangeRequestCard', () => {
     return { wrapper, a }
   }
 
+  it.each(['pane', 'bell'] as const)('offers to open the document a request is about (%s)', async (variant) => {
+    i18n.global.locale.value = 'zh-TW'
+    const openPlansWindow = vi.fn(async () => ({ ok: true }))
+    vi.stubGlobal('agentTeam', { openPlansWindow })
+    try {
+      const e = entry()
+      e.request.items = [{ id: 'a', detail: { open_document: { workspace_path: '/ws', rel_path: '.agent-team/plans/p.html' } } }]
+      const { wrapper } = mountCard(e, actions(), variant)
+      await wrapper.get('[data-act="open-document"]').trigger('click')
+      expect(wrapper.get('[data-act="open-document"]').text()).toBe('開啟文件')
+      expect(openPlansWindow).toHaveBeenCalledWith({ workspace_path: '/ws', rel_path: '.agent-team/plans/p.html' })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('has no "Open document" when a request is about none', () => {
+    const { wrapper } = mountCard(entry())
+    expect(wrapper.find('[data-act="open-document"]').exists()).toBe(false)
+  })
+
   it('shows the chat card words in the UI language, with the sub-lines', () => {
     i18n.global.locale.value = 'zh-TW'
     const { wrapper } = mountCard(entry())

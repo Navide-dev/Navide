@@ -14201,6 +14201,7 @@
     "just-now": "À l’instant",
     "minutes-ago": "il y a {n} min",
     "error-failed": "La modification n’a pas abouti.",
-    "error-send": "Envoi impossible. Réessayez."
+    "error-send": "Envoi impossible. Réessayez.",
+    "open-document": "Ouvrir le document"
   }
 }

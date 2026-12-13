@@ -14201,6 +14201,7 @@
     "just-now": "Gerade eben",
     "minutes-ago": "vor {n} Min.",
     "error-failed": "Die Änderung wurde nicht ausgeführt.",
-    "error-send": "Senden fehlgeschlagen. Bitte erneut versuchen."
+    "error-send": "Senden fehlgeschlagen. Bitte erneut versuchen.",
+    "open-document": "Dokument öffnen"
   }
 }

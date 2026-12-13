@@ -68,6 +68,18 @@ def _lines(value: Any) -> list[str]:
     return out
 
 
+def _document(value: Any) -> dict[str, str] | None:
+    """A plan document the item is about, as the Plans window opens it."""
+    if not isinstance(value, dict):
+        return None
+    workspace, rel = value.get("workspace_path"), value.get("rel_path")
+    if not (isinstance(workspace, str) and isinstance(rel, str) and workspace and rel):
+        return None
+    if len(workspace) > 4096 or len(rel) > 4096:
+        return None
+    return {"workspace_path": workspace, "rel_path": rel}
+
+
 def _targets(payload: dict[str, Any]) -> list[dict[str, Any]] | None:
     raw = payload.get("items")
     if not isinstance(raw, list) or not raw or len(raw) > ITEMS_MAX:
@@ -80,6 +92,11 @@ def _targets(payload: dict[str, Any]) -> list[dict[str, Any]] | None:
         lines = _lines(entry.get("lines"))
         if lines:
             target["detail"] = {"text_lines": lines}
+        document = _document(entry.get("document"))
+        if document is not None:
+            # Not a line of the card: the desktop card's "Open document"
+            # button, so the user can read what is published first.
+            target.setdefault("detail", {})["open_document"] = document
         targets.append(target)
     return targets
 

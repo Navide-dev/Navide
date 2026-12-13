@@ -207,3 +207,28 @@ async def test_another_session_cannot_withdraw_by_reference(env) -> None:
     rid = (await _ask(host, _payload(client_ref="ref-3")))["payload"]["request_id"]
     await host_consent.ws_withdraw(other, "m2", host_consent.WITHDRAW, {"client_ref": "ref-3"})
     assert change_gate.requests.get(rid).status == "pending"
+
+
+async def test_the_document_an_item_is_about_rides_along_without_being_a_line(env) -> None:
+    host = _Session(host=True)
+    doc = {"workspace_path": "/ws", "rel_path": ".agent-team/plans/p.html"}
+    payload = _payload(items=[{"id": "w", "label": "plan", "lines": ["Publish it?"], "document": doc}])
+    rid = (await _ask(host, payload))["payload"]["request_id"]
+    rec = change_gate.requests.get(rid)
+    assert rec.items[0]["detail"]["open_document"] == doc
+    plain = change_gate.requests.get((await _ask(_Session(host=True), _payload(
+        items=[{"id": "w", "label": "plan", "lines": ["Publish it?"]}])))["payload"]["request_id"])
+    for lang in ("zh-TW", "en"):
+        assert ".agent-team/plans" not in change_gate_text.card_text(rec.public(), lang)
+        # The card reads exactly as it does without one.
+        assert change_gate_text.window_card(rec.public(), lang)["items"] == \
+            change_gate_text.window_card(plain.public(), lang)["items"]
+
+
+async def test_a_malformed_document_is_left_out(env) -> None:
+    host = _Session(host=True)
+    for bad in ({"workspace_path": "/ws"}, {"workspace_path": 1, "rel_path": "p"}, "p.html"):
+        payload = _payload(items=[{"id": "w", "label": "plan", "document": bad}])
+        rid = (await _ask(host, payload))["payload"]["request_id"]
+        assert "open_document" not in (change_gate.requests.get(rid).items[0].get("detail") or {})
+        host.sent.clear()

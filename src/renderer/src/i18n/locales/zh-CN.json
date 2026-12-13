@@ -14201,6 +14201,7 @@
     "just-now": "刚刚",
     "minutes-ago": "{n} 分钟前",
     "error-failed": "没有执行成功。",
-    "error-send": "没有发送出去，请再试一次。"
+    "error-send": "没有发送出去，请再试一次。",
+    "open-document": "打开文档"
   }
 }

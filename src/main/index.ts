@@ -4111,6 +4111,7 @@ async function askThirdPartyReview(
   kind: string,
   label: string,
   lines: string[],
+  document?: { workspacePath: string; relPath: string },
 ): Promise<boolean> {
   const source = agentApprovalSourceNote(
     installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === pluginId)),
@@ -4118,7 +4119,7 @@ async function askThirdPartyReview(
   const answer = await frontendPluginManager.askConsentCard({
     kind,
     plugin: { id: pluginId, name: pluginName },
-    items: [{ id: kind, label, lines: source ? [source, ...lines] : lines }],
+    items: [{ id: kind, label, lines: source ? [source, ...lines] : lines, ...(document ? { document } : {}) }],
   })
   return answer === true
 }
@@ -4139,10 +4140,12 @@ frontendPluginManager.setThirdPartyReviewHost({
     // The card carries what is published (the masked text the preview's
     // checksum is of, so a change made meanwhile is refused at publish) and
     // each flagged line, so Allow is the "I checked the flagged lines" the
-    // dialog's checkbox asked for, and there is no "open document first".
+    // dialog's checkbox asked for. The desktop card can open the document
+    // first, as the dialog's "Open document first" did.
     const lines = sharePublishCardLines(currentUiLocale(), shown, prompt.content ?? null)
     const allowed = await askThirdPartyReview(
       prompt.pluginId, prompt.pluginName, 'plugin.share_publish', `${shown.title} (${shown.fileName})`, lines,
+      prompt.document,
     )
     return allowed ? 'publish' : 'cancel'
   },

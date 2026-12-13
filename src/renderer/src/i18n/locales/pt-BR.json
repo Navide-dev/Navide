@@ -14201,6 +14201,7 @@
     "just-now": "Agora mesmo",
     "minutes-ago": "há {n} min",
     "error-failed": "A alteração não foi aplicada.",
-    "error-send": "Não foi possível enviar. Tente de novo."
+    "error-send": "Não foi possível enviar. Tente de novo.",
+    "open-document": "Abrir documento"
   }
 }

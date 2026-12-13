@@ -29,6 +29,8 @@ export interface HostConsentItem {
   /** What the dialog used to say about it, one line each (a line break in
    *  one is shown, not followed). */
   lines?: string[]
+  /** The plan document it is about: the desktop card offers to open it. */
+  document?: { workspacePath: string; relPath: string }
 }
 
 export interface HostConsentRequest {
@@ -71,6 +73,9 @@ export class HostConsentCards {
           id: item.id,
           label: revealUnsafeLineText(item.label),
           lines: (item.lines ?? []).map(revealUnsafeLineText),
+          ...(item.document
+            ? { document: { workspace_path: item.document.workspacePath, rel_path: item.document.relPath } }
+            : {}),
         })),
         client_ref: clientRef,
       }, 15_000)

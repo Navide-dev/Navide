@@ -14201,6 +14201,7 @@
     "just-now": "방금",
     "minutes-ago": "{n}분 전",
     "error-failed": "실행하지 못했습니다.",
-    "error-send": "보내지 못했습니다. 다시 시도하세요."
+    "error-send": "보내지 못했습니다. 다시 시도하세요.",
+    "open-document": "문서 열기"
   }
 }

@@ -34,7 +34,13 @@ export interface ChangeRequest {
   kind: string
   summary?: string
   requester?: { kind?: string; pane_id?: string; pane_name?: string; workspace?: string }
-  items?: { id: string; label?: string; checked?: boolean }[]
+  items?: {
+    id: string
+    label?: string
+    checked?: boolean
+    /** The plan document an item is about (a share publish): "Open document". */
+    detail?: { open_document?: { workspace_path: string; rel_path: string } }
+  }[]
   status: string
   created_at: number
   expires_at: number

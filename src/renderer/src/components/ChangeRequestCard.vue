@@ -33,6 +33,13 @@ const age = computed(() => {
   return minutes < 1 ? t('change-card.just-now') : t('change-card.minutes-ago', { n: minutes })
 })
 
+/** The plan document the request is about, for reading before answering. */
+const openDoc = computed(() => props.entry.request.items?.find((item) => item.detail?.open_document)?.detail?.open_document ?? null)
+function openDocument(): void {
+  const doc = openDoc.value
+  if (doc) void window.agentTeam?.openPlansWindow?.({ workspace_path: doc.workspace_path, rel_path: doc.rel_path })
+}
+
 /** Items under the sub-line each starts, when the card has two ways. */
 function startsGroup(index: number): string {
   const items = card.value.items
@@ -63,6 +70,9 @@ function startsGroup(index: number): string {
       <div v-else class="cr-actions">
         <button type="button" class="cr-link" data-act="toggle-list" @click="actions.toggleList(id)">
           {{ entry.expanded ? t('change-card.hide-list') : t('change-card.show-list') }}
+        </button>
+        <button v-if="openDoc" type="button" class="cr-link" data-act="open-document" @click="openDocument">
+          {{ t('change-card.open-document') }}
         </button>
         <button type="button" class="cr-btn" data-act="reject" :disabled="locked" @click="actions.decide(id, false)">
           {{ t('change-card.reject') }}
@@ -101,6 +111,9 @@ function startsGroup(index: number): string {
     <div v-if="variant === 'bell'" class="cr-foot">
       <button type="button" class="cr-link" data-act="toggle-list" @click="actions.toggleList(id)">
         {{ entry.expanded ? t('change-card.hide-list') : t('change-card.show-list') }}
+      </button>
+      <button v-if="openDoc" type="button" class="cr-link" data-act="open-document" @click="openDocument">
+        {{ t('change-card.open-document') }}
       </button>
       <button type="button" class="cr-btn" data-act="reject" :disabled="locked" @click="actions.decide(id, false)">
         {{ t('change-card.reject') }}
