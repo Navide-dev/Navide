@@ -788,14 +788,21 @@ class Mirror:
         again if it fails (channels.outbound; 0: not kept). The error still reaches the caller."""
         out = redact.redact_text(self.m._for_chat(loc, text))
         box = self._outbox(loc)
-        try:
+        if keep > 0 and not buttons:
+            # Piece by piece, so a failure part way keeps only what is not in the chat yet.
+            from .outbound import send_pieces
+
             if box is None:
-                raise RuntimeError(f"{loc.platform} is not connected")
-            return await box.submit(out, owner, buttons, reply_to, plain)
-        except Exception:
-            if keep > 0:
-                self.m.outbound.keep(loc, out, owner, buttons, keep_for=keep)
-            raise
+                left, exc = out, RuntimeError(f"{loc.platform} is not connected")
+            else:
+                ids, left, exc = await send_pieces(box, loc.platform, out, owner, reply_to=reply_to, plain=plain)
+            if exc is None:
+                return ids
+            self.m.outbound.keep(loc, left, owner, keep_for=keep)
+            raise exc
+        if box is None:
+            raise RuntimeError(f"{loc.platform} is not connected")
+        return await box.submit(out, owner, buttons, reply_to, plain)
 
     def label(self, route: Route, text: str) -> str:
         return f"{child_tag(route.child)} {text}" if route.child else text

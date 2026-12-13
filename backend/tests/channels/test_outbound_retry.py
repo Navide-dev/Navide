@@ -221,3 +221,31 @@ async def test_an_ordinary_notice_is_still_tried_hours_later(env: Env, wall: Wal
     await env.m.notify_main_bot("pending_none")
     wall.t += 2 * 3600
     assert await env.m.outbound.run_due(everything=True) == 1
+
+
+# --- a notice cut part way keeps only what did not go out (review 3) -----------------------
+
+
+async def test_a_notice_that_failed_part_way_keeps_only_the_pieces_not_sent(env: Env, wall: Wall) -> None:
+    _main_dm(env)
+    dm = Location("telegram", "default", "7", "", "me")
+    long = "\n".join(c * 4000 for c in "abc")  # three Telegram messages
+    env.tg.fail_sends_after, env.tg.fail_times = len(env.tg.sent) + 1, 1  # the second piece fails
+    with pytest.raises(Exception):
+        await env.m.mirror.send(dm, long, keep=outbound.RETRY_FOR_S)
+    assert [t[0] for _, t in env.tg.sent[-1:]] == ["a"]
+    (row,) = env.store.due_outbound(float("inf"), 10)
+    assert "a" not in row["text"] and row["text"].startswith("b") and row["text"].endswith("c")
+    await env.m.outbound.run_due(everything=True)
+    assert sum(t.count("a") for _, t in env.tg.sent) == 4000  # the first piece only once
+    assert [t[0] for _, t in env.tg.sent[-2:]] == ["b", "c"]
+
+
+async def test_a_resend_that_fails_part_way_keeps_only_the_rest(env: Env, wall: Wall) -> None:
+    _main_dm(env)
+    dm = Location("telegram", "default", "7", "", "me")
+    env.m.outbound.keep(dm, "\n".join(c * 4000 for c in "xyz"))
+    env.tg.fail_sends_after, env.tg.fail_times = len(env.tg.sent) + 1, 1
+    await env.m.outbound.run_due(everything=True)
+    (row,) = env.store.due_outbound(float("inf"), 10)
+    assert row["text"].startswith("y") and "x" not in row["text"] and row["tries"] == 1

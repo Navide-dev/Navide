@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from .base import Location
 from .store import DEFAULT_ACCOUNT
+from .text import chunk_for
 
 if TYPE_CHECKING:
     from .manager import ChannelManager
@@ -39,6 +40,22 @@ RETRY_BATCH = 50
 
 def next_delay(tries: int) -> float:
     return min(RETRY_BASE_S * (2 ** max(0, tries - 1)), RETRY_CAP_S)
+
+
+async def send_pieces(box: Any, platform: str, text: str, owner: str, *, reply_to: str = "",
+                      plain: bool = False) -> tuple[list[str], str, Exception | None]:
+    """Send ``text`` cut as the platform cuts it, one piece at a time: the ids sent, the
+    text not sent yet ("" when all went) and the error that stopped it (None)."""
+    pieces = chunk_for(platform, text) or [text]
+    ids: list[str] = []
+    for i, piece in enumerate(pieces):
+        try:
+            ids += await box.submit(piece, owner, None, reply_to if i == 0 else "", plain)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — the caller keeps what is left
+            return ids, "\n".join(pieces[i:]), exc
+    return ids, "", None
 
 
 def _direct_sender(loc: Location) -> str | None:
@@ -104,13 +121,11 @@ class OutboundRetry:
                 await asyncio.to_thread(self.m.store.drop_outbound, row["id"])
                 continue
             box = self.m.mirror._outbox(loc)
-            try:
-                if box is None:
-                    raise RuntimeError(f"{loc.platform} is not connected")
-                await box.submit(row["text"], row["owner"])
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001
+            if box is None:
+                left, exc = row["text"], RuntimeError(f"{loc.platform} is not connected")
+            else:
+                _, left, exc = await send_pieces(box, loc.platform, row["text"], row["owner"])
+            if exc is not None:
                 tries = int(row["tries"]) + 1
                 if tries >= RETRY_MAX_TRIES or now + next_delay(tries) >= float(row["expires_at"]):
                     await asyncio.to_thread(self.m.store.drop_outbound, row["id"])
@@ -118,7 +133,9 @@ class OutboundRetry:
                     log.warning("channels: a kept message to %s dropped after %d tries: %s",
                                 loc.platform, tries, exc)
                 else:
-                    await asyncio.to_thread(self.m.store.bump_outbound, row["id"], tries, now + next_delay(tries))
+                    # Only what did not go out is tried again, not the pieces already in the chat.
+                    await asyncio.to_thread(self.m.store.bump_outbound, row["id"], tries, now + next_delay(tries),
+                                            left)
                 continue
             await asyncio.to_thread(self.m.store.drop_outbound, row["id"])
             sent += 1

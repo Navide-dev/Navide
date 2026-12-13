@@ -297,8 +297,9 @@ class ChannelStore:
         return [dict(r) for r in self._rows("SELECT * FROM channel_outbound WHERE next_at <= ? ORDER BY id LIMIT ?",
                                             (now, limit))]
 
-    def bump_outbound(self, row_id: int, tries: int, next_at: float) -> None:
-        self._exec("UPDATE channel_outbound SET tries = ?, next_at = ? WHERE id = ?", (tries, next_at, row_id))
+    def bump_outbound(self, row_id: int, tries: int, next_at: float, text: str) -> None:
+        self._exec("UPDATE channel_outbound SET tries = ?, next_at = ?, text = ? WHERE id = ?",
+                   (tries, next_at, text, row_id))
 
     def drop_outbound(self, row_id: int) -> None:
         self._exec("DELETE FROM channel_outbound WHERE id = ?", (row_id,))
