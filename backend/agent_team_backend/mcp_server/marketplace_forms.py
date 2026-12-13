@@ -551,8 +551,7 @@ async def marketplace_developer_key_register(ctx: Context, replace: bool = False
                                           "replace=true (the old key stops working)"}
         if out.get("registered") is not True:
             return {"ok": False, "error": "the Navide Marketplace did not register the key; try again later"}
-        return {"ok": True, "message": "Created. The user can see it on the Developer page "
-                                       "(Settings > Navide Marketplace > Developer)."}
+        return {"ok": True, "message": "Created; marketplace_developer_status now shows key_registered."}
 
     key = "developer_key_replace" if replace else "developer_key_new"
     return await _gated(caller, "developer_key.register", "Register the key for publishing plugins",

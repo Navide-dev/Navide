@@ -93,7 +93,7 @@ async def test_the_key_is_never_shown_anywhere(host, windows, caller, gate_hooks
     host.answer = _answers("developer-key-register")
     out = await forms.marketplace_developer_key_register(None, user_instruction=receipt("p-7"))
     await change_gate.flush_all_summaries()
-    assert out["ok"] is True and "Developer page" in out["message"]
+    assert out == {"ok": True, "status": "executed", "message": "Created; marketplace_developer_status now shows key_registered."}
     pending = await forms.marketplace_developer_key_register(None, replace=True)
     [card] = gate_hooks["announced"]
     shown = json.dumps([out, gate_hooks["summary"], card, change_gate.audit().recent(),
