@@ -665,7 +665,7 @@ async def test_the_account_giving_the_instruction_cannot_remove_itself(acting, g
     out = await channel_tools.channels_allow_remove("telegram", "7", None,
                                                     user_instruction=_speaker_receipt("p-41", "7"))
     assert out["ok"] is False and out["code"] == "CHANGE_REFUSED", out
-    assert out["error"] == "You can't remove the account you're talking from."
+    assert out["error"] == "You can't remove the account you're giving commands from."
     assert env.m.gate.is_allowed("telegram", "7", "default")
     assert gate_hooks["announced"] == [] and gate_hooks["summary"] == []
 
@@ -696,8 +696,8 @@ def test_a_batch_naming_the_speaker_is_refused_whole() -> None:
 def test_the_refusal_is_worded_for_the_user() -> None:
     from agent_team_backend import change_gate_text
 
-    assert change_gate_text.speaker_refusal_text("zh-TW") == "不能移除正在跟你對話的這個帳號。"
-    assert change_gate_text.speaker_refusal_text("en-US") == "You can't remove the account you're talking from."
+    assert change_gate_text.speaker_refusal_text("zh-TW") == "不能移除你正在用來下指令的這個帳號。"
+    assert change_gate_text.speaker_refusal_text("en-US") == "You can't remove the account you're giving commands from."
 
 
 async def test_a_speaker_refusal_is_audited_without_the_sender_id(acting, gate_hooks) -> None:

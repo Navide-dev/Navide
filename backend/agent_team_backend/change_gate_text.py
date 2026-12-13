@@ -112,8 +112,8 @@ def _lang(lang: str) -> str:
 
 
 _SPEAKER_REFUSAL = {
-    "zh-TW": "不能移除正在跟你對話的這個帳號。",
-    "en": "You can't remove the account you're talking from.",
+    "zh-TW": "不能移除你正在用來下指令的這個帳號。",
+    "en": "You can't remove the account you're giving commands from.",
 }
 
 
