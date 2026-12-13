@@ -31,7 +31,7 @@ async function open(project: Record<string, unknown> | null, graphOk = true, mor
   const handlers = new Map<string, (p: unknown) => void>()
   emitEvent = (name, payload) => handlers.get(name)?.(payload)
   const send = vi.fn(async (type: string) =>
-    type === 'project.peek' ? { ok: true, payload: { project, interrupted: more.interrupted } } : { ok: graphOk, payload: { graph, stages: [] } })
+    type === 'project.peek' ? { ok: true, payload: { project, interrupted: more.interrupted } } : { ok: graphOk, payload: { graph, stages: [] }, error: { code: more.code } })
   wrapper = mount(PipelineFlowPanel, {
     props: {
       backend: { send, on: (name: string, cb: (p: unknown) => void) => { handlers.set(name, cb); return () => handlers.delete(name) } } as never,
@@ -68,6 +68,13 @@ describe('PipelineFlowPanel', () => {
     const before = send.mock.calls.length
     await w.find('button').trigger('click')
     expect(send.mock.calls.length).toBe(before + 1)
+  })
+
+  it('treats a run whose pipeline was deleted as no run', async () => {
+    const { w } = await open(project('aborted', { a: { status: 'aborted' } }), false, { code: 'PIPELINE_NOT_FOUND' })
+    expect(w.text()).toContain('No pipeline has run here yet')
+    await w.find('button').trigger('click')
+    expect(w.emitted('open-manager')).toEqual([[undefined]])
   })
 
   it('leads with the failures and draws one cell per parallel step', async () => {

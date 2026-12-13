@@ -49,7 +49,8 @@ async function loadGraph(): Promise<void> {
     if (id !== pipelineId.value) return
     graph.value = resp.ok ? resp.payload?.graph ?? null : null
     stages.value = resp.payload?.stages ?? []
-    failed.value = !resp.ok
+    // The last run's pipeline can be deleted since: nothing to show, and no retry would help.
+    failed.value = !resp.ok && resp.error?.code !== 'PIPELINE_NOT_FOUND'
   } catch {
     if (id === pipelineId.value) failed.value = true
   }
@@ -259,7 +260,7 @@ function retry(): void {
       <template v-else>
         <p class="empty-title">{{ t(running ? 'pipelineFlow.empty-starting' : 'pipelineFlow.empty-title') }}</p>
         <p v-if="!running" class="empty-hint">{{ t('pipelineFlow.empty-hint') }}</p>
-        <button class="btn" @click="emit('open-manager', pipelineId || undefined)">{{ t('label.pipeline-manager') }}</button>
+        <button class="btn" @click="emit('open-manager', graph ? pipelineId : undefined)">{{ t('label.pipeline-manager') }}</button>
       </template>
     </div>
 
