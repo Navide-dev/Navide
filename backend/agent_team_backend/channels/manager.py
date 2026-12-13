@@ -88,6 +88,10 @@ CHANGE_CALLBACK_PREFIX = "nv4:cg:"
 #: Platforms whose direct messages from an allowed sender count as the user
 #: in person (``counts_as_user``): the ones with buttons to answer a card.
 USER_PLATFORMS = ("telegram", "discord", "slack")
+#: Error diagnostics that also go to the main bot's direct chats (notify_app_error).
+APP_ERROR_CODES = ("toast.error", "renderer.reload_limit")
+APP_RELOAD_GAVE_UP = "renderer.reload_limit"
+APP_ERROR_REPEAT_S = 600.0
 #: Telegram's longest message, counted on the text as sent.
 TELEGRAM_MESSAGE_MAX = 4096
 # The update-downloaded notice's button (app_update): restart to update. Main-bot direct chats only,
@@ -659,6 +663,7 @@ class ChannelManager:
         self._seams = seams
         self._factory_for = factory_for
         self._clock = clock
+        self._app_errors: dict[tuple[str, str], float] = {}  # notify_app_error: last told
         self._started_at = clock()
         self._adapters: dict[BotKey, ChannelAdapter] = {}
         self._lease: dict[str, BotKey] = {}  # token fingerprint -> bot
@@ -5355,6 +5360,21 @@ class ChannelManager:
                 except Exception as exc:  # noqa: BLE001
                     log.warning("channels: a plan PDF to %s failed: %s", loc.platform, exc)
         return sent
+
+    async def notify_app_error(self, code: str, message: str) -> bool:
+        """An error the app showed (an error toast) or a window main stopped reloading, to
+        the main bot's direct chats; the same error at most once per APP_ERROR_REPEAT_S."""
+        key = (code, message[:200])
+        now = self._clock()
+        self._app_errors = {k: t for k, t in self._app_errors.items() if now - t < APP_ERROR_REPEAT_S}
+        if key in self._app_errors:
+            return False
+        self._app_errors[key] = now
+        if code == APP_RELOAD_GAVE_UP:
+            await self.notify_main_bot("app_reload_gave_up")
+        else:
+            await self.notify_main_bot("app_error", message=message[:1000])
+        return True
 
     async def notify_shipped_digest(self, text: str, workspace: str = "") -> int:
         """A workspace's daily Shipped Log digest (already masked by the plugin), to

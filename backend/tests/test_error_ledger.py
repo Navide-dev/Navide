@@ -140,6 +140,26 @@ async def test_the_renderer_records_through_diagnostics_record(ledger) -> None:
     assert entry["pane_id"] == "p1" and entry["workspace"] == "/ws/a"
 
 
+async def test_an_error_toast_and_a_reload_loop_reach_the_chat(ledger, monkeypatch) -> None:
+    from agent_team_backend import app
+    import agent_team_backend.channels as channels_pkg
+
+    told: list[tuple[str, str]] = []
+
+    class Manager:
+        async def notify_app_error(self, code: str, message: str) -> bool:
+            told.append((code, message))
+            return True
+
+    monkeypatch.setattr(channels_pkg, "get_manager", lambda: Manager())
+    session = _WsSession()
+    for i, (level, code) in enumerate((("error", "toast.error"), ("error", "renderer.reload_limit"),
+                                       ("warn", "toast.error"), ("error", "window.error"))):
+        await app.handle_message(session, {"id": str(i), "type": "diagnostics.record", "payload": {
+            "level": level, "code": code, "message": f"m{i}"}})
+    assert told == [("toast.error", "m0"), ("renderer.reload_limit", "m1")]
+
+
 async def test_a_window_entry_names_its_window(ledger) -> None:
     """0-2-54_155c0b n17 ②: each window records its own reclaim.sweep-off, and
     without the window three windows read as one entry written three times."""

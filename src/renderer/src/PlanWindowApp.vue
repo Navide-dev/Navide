@@ -20,6 +20,7 @@ import { resolvePlanStore, type PlanCtx, type WriteResult } from './composables/
 import { sanitizePlanSectionHtml } from './editor/planRuntime'
 import { resetUiScale, stepUiScaleBy } from './lib/uiScale'
 import { recordDiagnostic, setDiagnosticSink } from './lib/uiDiagnostics'
+import { reportErrorToasts } from './lib/errorToastLedger'
 import PlansPane from './editor/PlansPane.vue'
 import WindowControls from './components/WindowControls.vue'
 import { needsDrawnWindowControls } from '../../shared/osplat'
@@ -69,6 +70,7 @@ setDiagnosticSink((entry) => {
     .send('diagnostics.record', { level: entry.level, code: entry.code, message: entry.message, paneId: entry.paneId })
     .catch(() => { /* best effort: the ring buffer still has it */ })
 })
+reportErrorToasts()
 const terminalPort = createHostTerminalDockPort(backend)
 // Hook the settings cache to this window's own ws connection so theme changes
 // made in other windows arrive as ui.settings_changed broadcasts.

@@ -94,6 +94,14 @@ function armToast(id: number, ms: number): void {
   _toastArmed.set(id, { at: Date.now(), ms })
 }
 
+let _errorToastListener: ((message: string, title?: string) => void) | null = null
+
+/** Where every error toast is also reported: the host window points it at its
+ *  error ledger, which tells the user's chat. */
+export function setErrorToastListener(fn: ((message: string, title?: string) => void) | null): void {
+  _errorToastListener = fn
+}
+
 // ── Toast ─────────────────────────────────────────────────────────────────
 function toast(
   message: string,
@@ -126,6 +134,13 @@ function toast(
   }
   if (existing >= 0) toasts.value.splice(existing, 1, entry)
   else toasts.value.push(entry)
+  if (entry.type === 'error' && _errorToastListener) {
+    try {
+      _errorToastListener(message, opts.title)
+    } catch {
+      // Reporting a toast must never stop it from showing.
+    }
+  }
   const duration = opts.duration ?? 4000
   clearToastTimer(id)
   if (duration <= 0) _toastPaused.delete(id)
