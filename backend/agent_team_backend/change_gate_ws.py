@@ -20,10 +20,9 @@ def install() -> None:
     async def announce(request: dict[str, Any]) -> None:
         await app.broadcast_main_windows(make_event(change_gate.REQUEST_EVENT, request))
 
-    async def to_chat(chat_ref: dict[str, Any], request: dict[str, Any]) -> None:
+    async def to_chat(chat_ref: dict[str, Any], request: dict[str, Any]) -> bool:
         manager = channels.get_manager()
-        if manager is not None:
-            await manager.post_change_request(chat_ref, request)
+        return manager is not None and await manager.post_change_request(chat_ref, request)
 
     async def summary(chat_ref: dict[str, Any], text: str, items: list[dict[str, Any]]) -> None:
         manager = channels.get_manager()

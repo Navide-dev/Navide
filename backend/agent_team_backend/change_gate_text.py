@@ -8,6 +8,10 @@ from typing import Any, Callable
 
 #: How many item names a summary lists before it says "and N more".
 LIST_MAX = 30
+#: The most messages one card is sent in; a longer card is decided in the window.
+PARTS_MAX = 8
+#: What a cut line goes on with: indented as a detail line is.
+CONTINUED_INDENT = "  "
 
 #: Kinds from the older request registries (gate_bridge): what the summary
 #: says once done, and a line the user must know first.
@@ -87,6 +91,8 @@ _STRINGS = {
         "card_title": "{pane} 想做這項變更，要執行嗎？", "approve": "執行", "reject": "不要",
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
         "part": "（{i}/{n}）", "continued": "（接上則）",
+        "too_long": "這項變更有 {n} 項、內容很長，請到 Navide 視窗確認。",
+        "not_shown": "這項變更沒能完整顯示，請到 Navide 視窗確認。",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -95,6 +101,8 @@ _STRINGS = {
         "reject": "Don't", "decided_ok": "Done.", "decided_no": "Cancelled.",
         "spent": "This button was already used or has expired.",
         "part": "({i}/{n}) ", "continued": "(continued)",
+        "too_long": "This change has {n} items and is too long to show here. Please confirm it in the Navide window.",
+        "not_shown": "This change could not be shown in full. Please confirm it in the Navide window.",
     },
 }
 
@@ -137,24 +145,46 @@ def card_text(request: dict[str, Any], lang: str = "") -> str:
     return "\n".join(line for block in _card_blocks(request, _lang(lang)) for line in block)
 
 
-def card_parts(request: dict[str, Any], lang: str = "", fits: Callable[[str], bool] | None = None) -> list[str]:
+def card_parts(request: dict[str, Any], lang: str = "", fits: Callable[[str], bool] | None = None,
+               shown: Callable[[str], str] | None = None, most: int = PARTS_MAX) -> list[str]:
     """The card as the messages it is sent in: one while ``fits`` (whether a
     message goes out as it is) allows, else whole items to a message, numbered,
-    and an item cut between its lines only when it alone does not fit."""
+    and an item cut between its lines only when it alone does not fit.
+    ``shown`` makes each line what the chat may see (secrets masked) before
+    anything is cut: a cut never splits a secret the mask would have caught.
+    More than ``most`` messages: [] (the card is not sent; the window has it)."""
     code = _lang(lang)
     blocks = _card_blocks(request, code)
+    if shown is not None:
+        blocks = [[shown(line) for line in block] for block in blocks]
     whole = "\n".join(line for block in blocks for line in block)
     if fits is None or fits(whole):
         return [whole]
-    widest = s("part", code, i=99, n=99)
+    n = 1
+    while True:
+        parts = _pack(blocks, code, fits, s("part", code, i=n, n=n), most)
+        if parts is None:
+            return []
+        if len(str(len(parts))) == len(str(n)):
+            break
+        n = len(parts)
+    return [s("part", code, i=i, n=len(parts)) + "\n".join(lines) for i, lines in enumerate(parts, 1)]
+
+
+def _pack(blocks: list[list[str]], code: str, fits: Callable[[str], bool], mark: str,
+          most: int) -> list[list[str]] | None:
+    """``blocks`` packed into messages that fit with a number as wide as
+    ``mark`` in front; None past ``most`` messages."""
     cont = s("continued", code)
 
     def ok(lines: list[str]) -> bool:
-        return fits(widest + "\n".join(lines))
+        return fits(mark + "\n".join(lines))
 
     parts: list[list[str]] = []
     cur: list[str] = []
     for block in blocks:
+        if len(parts) >= most:
+            return None
         if ok(cur + block):
             cur += block
             continue
@@ -170,19 +200,24 @@ def card_parts(request: dict[str, Any], lang: str = "", fits: Callable[[str], bo
                     parts.append(cur)
                     cur = [cont] if started else []
                     continue
-                # The line alone is too long: as much of it as fits.
-                lo, hi = 1, len(line) - 1
+                # The line alone is too long: as much of it as fits. What
+                # follows is indented as a detail line is, so no cut can make
+                # it read as a new heading or item.
+                lo, hi = 1, min(len(line) - 1, CUT_PROBE_MAX)
                 while lo < hi:
                     mid = (lo + hi + 1) // 2
                     lo, hi = (mid, hi) if ok(cur + [line[:mid]]) else (lo, mid - 1)
+                # Past the indent, so what is left gets shorter every time.
+                lo = max(lo, len(CONTINUED_INDENT) + 1)
                 parts.append(cur + [line[:lo]])
-                cur, line = [cont], line[lo:]
+                cur, line = [cont], CONTINUED_INDENT + line[lo:]
+                if len(parts) >= most:
+                    return None
             cur.append(line)
             started = True
     if cur:
         parts.append(cur)
-    n = len(parts)
-    return [s("part", code, i=i, n=n) + "\n".join(lines) for i, lines in enumerate(parts, 1)]
+    return None if len(parts) > most else parts
 
 
 def _card_blocks(request: dict[str, Any], code: str) -> list[list[str]]:
@@ -427,6 +462,8 @@ _DETAIL = {
 }
 
 NAME_MAX = 80
+#: Longer than any chat message: where the search for a line's cut starts.
+CUT_PROBE_MAX = 65536
 #: Bidirectional overrides and isolates: they can reorder what a card shows.
 _BIDI = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
 
