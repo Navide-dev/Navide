@@ -967,8 +967,9 @@ async def test_remove_on_the_users_instruction_names_whether_the_data_goes(
 
 
 async def test_a_purge_the_gate_asks_about_carries_its_kind_to_the_chat(
-    host, broadcasts, audit, caller, gate_hooks, tmp_path,
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
 ) -> None:
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
     host.installed = [{"id": "nerdtechnic.devmap", "version": "0.2.0", "enabled": True}]
     rid = receipt("p-41")
     move_pane("p-41", "dev", tmp_path / "elsewhere")
@@ -980,6 +981,13 @@ async def test_a_purge_the_gate_asks_about_carries_its_kind_to_the_chat(
     await change_gate.cards_sent()  # the card goes out in the background
     [(_, card)] = gate_hooks["chat"]
     assert card["kind"] == "plugin.purge"
+    from agent_team_backend import change_gate, change_gate_text
+
+    # Pressing 執行 is the last word: the secrets stay, and the card says so.
+    assert "按「執行」就會移除外掛並刪除它的資料。外掛的金鑰會保留。" in change_gate_text.card_text(card, "zh-TW").split("\n")
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["status"] == "applying" and record["auto"] is True
 
 
 async def test_without_a_main_window_the_users_instruction_carries_nothing_out(

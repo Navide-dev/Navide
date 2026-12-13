@@ -180,6 +180,10 @@ _NOTES = {
         "zh-TW": "按「執行」就等於同意上面列出的權限，簽章驗證通過後就會更新。",
         "en": "Going ahead agrees to the permissions above; it is updated once its signature checks out.",
     },
+    "plugin.purge": {
+        "zh-TW": "按「執行」就會移除外掛並刪除它的資料。外掛的金鑰會保留。",
+        "en": "Going ahead removes the plugin and deletes its data. The plugin's secrets are kept.",
+    },
     "plugin.rollback": {
         "zh-TW": "按「執行」就等於同意上面列出的權限，接著就會退回舊版。",
         "en": "Going ahead agrees to the permissions above and rolls it back.",
@@ -192,7 +196,8 @@ _NOTES = {
 }
 
 #: Notes that only hold before the change is made: on the card, never in the summary.
-_CARD_ONLY_NOTES = frozenset({"plugin.install", "plugin.update", "plugin.install_file", "plugin.rollback"})
+_CARD_ONLY_NOTES = frozenset({"plugin.install", "plugin.update", "plugin.install_file", "plugin.rollback",
+                              "plugin.purge"})
 
 #: A plugin change a main window could not carry out: what the chat is told.
 _AREA_FAILED = {
