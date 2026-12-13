@@ -131,10 +131,9 @@ def test_a_huge_line_never_has_more_than_a_message_rendered() -> None:
 
     request = _request(_job("Huge", action={"kind": "message", "workspace": "/w", "pane_id": "p",
                                             "pane_name": "worker", "text": "x" * 200_000}))
-    parts = change_gate_text.card_parts(request, "en", fits, most=100)
+    parts = change_gate_text.card_parts(request, "en", fits)
     assert max(rendered) <= 4000 and len(parts) > 40
     assert "".join(p.split("\n")[-1] for p in parts).count("x") == 200_000
-    assert change_gate_text.card_parts(request, "en", fits) == []
 
 
 def test_a_cut_line_goes_on_indented_and_cannot_pose_as_a_question() -> None:
@@ -166,13 +165,14 @@ def _numbered_at(parts: list[str], limit: int) -> list[str]:
     return bodies
 
 
-def test_a_card_longer_than_eight_messages_is_not_cut_at_all() -> None:
+def test_a_card_of_any_length_is_sent_in_full() -> None:
     request = _request(*(_job(f"Job {i}", action={"kind": "message", "workspace": "/w", "pane_id": "p",
                                                     "pane_name": "worker", "text": _prompt(60)})
                          for i in range(40)))
     for lang in LANGS:
-        assert change_gate_text.card_parts(request, lang, _fits) == []
-        assert len(change_gate_text.card_parts(request, lang, _fits, most=100)) > 8
+        parts = change_gate_text.card_parts(request, lang, _fits)
+        assert len(parts) > 8
+        assert sum(p.count(_prompt(60)) for p in parts) == 40
 
 
 def test_lengths_count_utf16_units_and_the_number_as_wide_as_it_is() -> None:
@@ -181,7 +181,7 @@ def test_lengths_count_utf16_units_and_the_number_as_wide_as_it_is() -> None:
                                                     "pane_name": "worker", "text": "\U0001f600" * 1500})
                          for i in range(12)))
     for lang in LANGS:
-        parts = change_gate_text.card_parts(request, lang, _fits, most=20)
+        parts = change_gate_text.card_parts(request, lang, _fits)
         assert len(parts) >= 10
         _numbered(parts, lang)
     # A message that fits behind "(1/2) " but not behind "(99/99) " is not cut.
