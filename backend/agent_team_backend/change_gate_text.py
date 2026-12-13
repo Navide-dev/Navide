@@ -27,6 +27,8 @@ _AREA_VERBS = {
     "plugin.purge": {"zh-TW": "已同意移除外掛，並刪除資料", "en": "Approved removing plugin and deleting its data"},
     "plugin.enable": {"zh-TW": "已同意啟用外掛", "en": "Approved turning plugin on"},
     "plugin.install_file": {"zh-TW": "已同意從本機檔案安裝外掛", "en": "Approved installing plugin from a local file"},
+    "plugin.workspace_write": {"zh-TW": "已允許外掛修改工作區的檔案", "en": "Allowed plugin to change files in a workspace"},
+    "plugin.agent_write": {"zh-TW": "已允許 agent 使用會修改檔案的工具", "en": "Allowed agents to use a tool that changes files"},
     "setting.set": {"zh-TW": "已修改設定", "en": "Changed setting"},
     "pairing.remove": {"zh-TW": "即將從允許名單移除", "en": "Removing from the allowed list"},
     "developer.sign_in": {"zh-TW": "已開始登入 Navide 市集", "en": "Started signing in to the Navide Marketplace"},
@@ -65,6 +67,16 @@ _NOTES = {
     "plugin_version.yank": {
         "zh-TW": "下架後，新的安裝都拿不到這個版本。",
         "en": "Once yanked, new installs can no longer get this version.",
+    },
+    "plugin.workspace_write": {
+        "zh-TW": "允許後，這個外掛在這個工作區改檔案不會再問。可以在設定裡收回。",
+        "en": "Once allowed, it is not asked again for this workspace. You can take it back in Settings.",
+    },
+    "plugin.agent_write": {
+        "zh-TW": "這是 agent 自己提出的，不是你下的指令。允許後，這個版本在這個工作區不會再問；"
+                 "外掛更新或要求新權限時會再問。可以在設定裡收回。",
+        "en": "An agent asked for this, not you. Once allowed, this version is not asked again for this "
+              "workspace; you are asked again after an update or a new permission. You can take it back in Settings.",
     },
     "pairing.remove": {
         "zh-TW": "移除後，這個人無法再透過機器人下指令。",
@@ -476,6 +488,10 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "plugin.install_file": {"zh-TW": ("從本機檔案安裝", "個", "外掛", "", ""),
                             "en": ("install", "a", "plugin", "plugins", " from a local file", "")},
     "setting.set": {"zh-TW": ("修改", "項", "設定", "", ""), "en": ("change", "a", "setting", "settings", "", "")},
+    "plugin.workspace_write": {"zh-TW": ("修改", "個", "工作區裡的檔案", "", ""),
+                               "en": ("change files in", "a", "workspace", "workspaces", "", "")},
+    "plugin.agent_write": {"zh-TW": ("讓 agent 使用", "個", "會修改檔案的工具", "", ""),
+                           "en": ("let agents use", "a", "tool that changes files", "tools that change files", "", "")},
     "pairing.remove": {"zh-TW": ("從允許名單移除", "個", "成員", "", ""),
                        "en": ("remove", "a", "member", "members", " from the allowed list", "")},
     "developer.sign_in": {"zh-TW": ("開始登入", "", " Navide 市集", "", ""),

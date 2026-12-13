@@ -1147,8 +1147,9 @@ export interface ThirdPartyBackendControllerOptions {
    *  never prompt (deny). A package without any consent is not asked: its
    *  install disclosed the backend. */
   promptConsent?: (prompt: NativeBackendConsentPrompt) => Promise<boolean>
-  /** Ask the user to allow file changes in one workspace. Absent = deny. */
-  promptWorkspaceWrite?: (prompt: NativeBackendWritePrompt) => Promise<boolean>
+  /** Ask the user to allow file changes in one workspace. Absent = deny;
+   *  null = no answer, which is not remembered as a "no". */
+  promptWorkspaceWrite?: (prompt: NativeBackendWritePrompt) => Promise<boolean | null>
   /** G8: the separate question about the `web` Bridge port. */
   promptWebPort?: (prompt: NativeBackendWebPortPrompt) => Promise<boolean>
   /** Host filesystem service port (the same service Plans uses). */
@@ -1183,8 +1184,9 @@ export interface ThirdPartyBackendControllerOptions {
   stdoutPendingBytes?: (pluginId: string, instanceId: string) => number
   /** A consent was granted from the first-use dialog (the agent-tool catalog follows it). */
   onConsentGranted?: (pluginId: string) => void
-  /** DB3: ask before an agent's first write-risk tool call in a workspace. Absent = deny. */
-  promptAgentToolWrite?: (prompt: AgentToolWritePrompt) => Promise<boolean>
+  /** DB3: ask before an agent's first write-risk tool call in a workspace.
+   *  Absent = deny; null = no answer, which is not remembered as a "no". */
+  promptAgentToolWrite?: (prompt: AgentToolWritePrompt) => Promise<boolean | null>
   /** The agent-tool call an agent initiator id belongs to, while it runs; the
    * bridge lets an agent write only inside a call made through a write tool. */
   agentToolCall?: (initiatorId: string) => { pluginId: string; risk: 'read' | 'write'; workspaceRoot: string } | undefined
@@ -1366,7 +1368,7 @@ export class ThirdPartyBackendController {
   /** Per-session "not now" answers: no prompt again for the same identity. */
   private readonly declinedConsent = new Set<string>()
   private readonly declinedWrite = new Set<string>()
-  private readonly pendingPrompts = new Map<string, Promise<boolean>>()
+  private readonly pendingPrompts = new Map<string, Promise<boolean | null>>()
   private readonly failures = new Map<string, number[]>()
   private readonly tripped = new Set<string>()
   private readonly lastViolation = new Map<string, ResourceViolation>()
@@ -1545,8 +1547,9 @@ export class ThirdPartyBackendController {
       this.pendingPrompts.set(identity, pending)
       void pending.finally(() => this.pendingPrompts.delete(identity))
     }
-    if (!(await pending)) {
-      this.declinedWrite.add(identity)
+    const answer = await pending
+    if (answer !== true) {
+      if (answer === false) this.declinedWrite.add(identity)
       return false
     }
     // The consent may have changed while the dialog was open.
@@ -2093,8 +2096,9 @@ export class ThirdPartyBackendController {
       this.pendingPrompts.set(`write\n${identity}`, pending)
       void pending.finally(() => this.pendingPrompts.delete(`write\n${identity}`))
     }
-    if (!(await pending)) {
-      this.declinedWrite.add(identity)
+    const answer = await pending
+    if (answer !== true) {
+      if (answer === false) this.declinedWrite.add(identity)
       return false
     }
     this.store.setWorkspaceWrite(spec.pluginId, workspacePath, true)

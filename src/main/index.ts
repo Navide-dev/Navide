@@ -1655,53 +1655,36 @@ async function promptNativeBackendWebPort(prompt: NativeBackendWebPortPrompt): P
   return result.response === 1
 }
 
-async function promptNativeBackendWorkspaceWrite(prompt: NativeBackendWritePrompt): Promise<boolean> {
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title: 'Allow file changes',
-    message: `Allow ${prompt.name} to change files in this workspace?`,
-    detail: `${prompt.workspacePath}\n\nYou can revoke this in Settings → Navide Plugins.`,
-    buttons: ['Don\'t allow', 'Allow'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+// T4: asked on the confirmation card (desktop and chat), not a native dialog.
+function promptNativeBackendWorkspaceWrite(prompt: NativeBackendWritePrompt): Promise<boolean | null> {
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.workspace_write',
+    plugin: { id: prompt.pluginId, name: prompt.name },
+    workspace: prompt.workspacePath,
+    items: [{ id: 'workspace', label: prompt.workspacePath }],
+  })
 }
 
 // DB3: an agent asked for a write-risk tool. Its own question, naming the
 // agent and the tool, separate from the view's "allow file changes".
-async function promptAgentToolWorkspaceWrite(prompt: AgentToolWritePrompt): Promise<boolean> {
+async function promptAgentToolWorkspaceWrite(prompt: AgentToolWritePrompt): Promise<boolean | null> {
   // Navide Browser's write tools drive web pages; asking about files would mislead.
   if (prompt.pluginId === 'navide.browser') return promptWebAgentToolWrite(prompt)
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title: 'Agent wants to change files',
-    message: [
-      // Card K3: the source first, then package text with nothing hidden in it.
-      agentApprovalSourceNote(
-        installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === prompt.pluginId)),
-      ),
-      `An agent asked to use "${revealUnsafeLineText(prompt.tool.title)}" (${revealUnsafeLineText(prompt.tool.name)}) of ${revealUnsafeLineText(prompt.name)} ${revealUnsafeLineText(prompt.packageVersion)}, which changes files. Allow agents to do this in this workspace?`,
-    ].filter(Boolean).join('\n'),
-    detail: [
-      // Card K3: an unreviewed package's tool says where it came from.
-      agentApprovalSourceNote(
-        installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === prompt.pluginId)),
-      ),
-      prompt.workspacePath,
-      'The agent, not you, started this. You are asked again after an update or a new permission.',
-    ].filter(Boolean).join('\n\n'),
-    buttons: ['Don\'t allow', 'Allow'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+  // T4: the card names the tool, its version and the workspace; card K3's
+  // source line comes first for an unreviewed package.
+  const source = agentApprovalSourceNote(
+    installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === prompt.pluginId)),
+  )
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.agent_write',
+    plugin: { id: prompt.pluginId, name: `${prompt.name} ${prompt.packageVersion}` },
+    workspace: prompt.workspacePath,
+    items: [{
+      id: prompt.tool.name,
+      label: `${prompt.tool.title} (${prompt.tool.name})`,
+      lines: [source, prompt.workspacePath].filter(Boolean),
+    }],
+  })
 }
 
 async function promptWebAgentToolWrite(prompt: AgentToolWritePrompt): Promise<boolean> {

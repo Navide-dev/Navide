@@ -143,3 +143,13 @@ async def test_every_line_reaches_the_card(env) -> None:
     rid = (await _ask(session, _payload(items=[{"id": "t", "label": "x", "lines": lines}])))["payload"]["request_id"]
     text = change_gate_text.card_text(change_gate.requests.get(rid).public(), "en")
     assert "line 0" in text and "line 999" in text
+
+
+@pytest.mark.parametrize("kind", sorted(host_consent.KINDS))
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+def test_every_host_kind_has_its_own_card_wording(kind, lang) -> None:
+    request = {"kind": kind, "requester": {"pane_name": "Acme"}, "items": [{"id": "x", "label": "/ws"}]}
+    head = change_gate_text.card_text(request, lang).split("\n", 1)[0]
+    assert head == change_gate_text.ask_line(kind, 1, "Acme", lang)
+    assert head != change_gate_text.s("card_title", lang, pane="Acme")
+    assert kind in change_gate_text._NOTES and change_gate_text._NOTES[kind][lang]

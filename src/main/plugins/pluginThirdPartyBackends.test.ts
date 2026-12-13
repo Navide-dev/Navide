@@ -1262,6 +1262,18 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
     expect(promptWorkspaceWrite).toHaveBeenCalledTimes(3)
   })
 
+  it('T4: no answer on the card is a "no" this time only, asked again next time', async () => {
+    const promptWorkspaceWrite = vi.fn(async (): Promise<boolean | null> => null)
+    const { instance } = controller({ promptConsent: allow, filesystemPort: fsPort, promptWorkspaceWrite })
+    const admission = await instance.admit(writePackage({ system: ['fs'] }), root)
+    await expect(admission.bridgeDispatcher.dispatch(request('filesystem', 'write_file'), context(root)))
+      .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+    expect(store.allowsWorkspaceWrite('acme.indexer', root)).toBe(false)
+    promptWorkspaceWrite.mockResolvedValue(true)
+    await expect(admission.bridgeDispatcher.dispatch(request('filesystem', 'write_file'), context(root))).resolves.toEqual({ ok: true })
+    expect(promptWorkspaceWrite).toHaveBeenCalledTimes(2)
+  })
+
   const shellRequest = (args: unknown) => ({
     id: 'bridge:1', origin: { kind: 'call' as const, requestId: 'r' }, port: 'shell' as never, operation: 'run', arguments: args as never,
   })
@@ -1728,6 +1740,18 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('agent-tool consent and first-write confi
     await expect(instance.confirmAgentToolWrite(spec, '/w2', tool)).resolves.toBe(false)
     await expect(instance.confirmAgentToolWrite(spec, '/w2', tool)).resolves.toBe(false)
     expect(promptAgentToolWrite).toHaveBeenCalledTimes(3)
+  })
+
+  it('T4: an agent tool write with no answer on the card is asked again next time', async () => {
+    const spec = writePackage({ system: ['fs'] })
+    const promptAgentToolWrite = vi.fn(async (): Promise<boolean | null> => null)
+    const { instance } = controller({ promptAgentToolWrite })
+    const tool = { name: 'indexer_search', title: 'Search' }
+    await instance.allow(spec)
+    await expect(instance.confirmAgentToolWrite(spec, '/w1', tool)).resolves.toBe(false)
+    promptAgentToolWrite.mockResolvedValue(true)
+    await expect(instance.confirmAgentToolWrite(spec, '/w1', tool)).resolves.toBe(true)
+    expect(promptAgentToolWrite).toHaveBeenCalledTimes(2)
   })
 
   it('counts agent tools as consented only when the consent covers their current set and their DB1 time is recorded', async () => {
