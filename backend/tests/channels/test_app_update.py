@@ -308,6 +308,26 @@ async def test_a_download_the_host_cannot_start_says_where_the_update_stands(env
     assert notice_text.text("zh-TW", "expired") not in _texts(env)
 
 
+async def test_an_available_update_with_a_download_button_says_to_press_it(env: Env, host: list[str], actions) -> None:
+    from agent_team_backend.channels import notice_text
+
+    await _push(AVAILABLE)
+    data = env.tg.buttons[_texts(env)[-1]][0][1]
+    actions["answer"] = {"ok": False, "state": {"status": "available", "availableVersion": "0.3.1"}}
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    text = _texts(env)[-1]
+    assert [label for label, _ in env.tg.buttons[text]] == [notice_text.text("zh-TW", "download_button")]
+    assert "0.3.1" in text and "按下方按鈕下載" in text and "設定 → 更新" not in text
+
+
+async def test_update_without_a_button_keeps_pointing_at_settings(env: Env, host: list[str]) -> None:
+    await _push(AVAILABLE)
+    await env.inbound("/update", chat=ME, thread="", direct=True)
+    text = _texts(env)[-1]
+    assert text == notices.text("zh-TW", "update_available", version="0.3.0")
+    assert "設定 → 更新" in text and not env.tg.buttons.get(text)
+
+
 async def test_an_update_error_offers_retry(env: Env, host: list[str], actions) -> None:
     from agent_team_backend.channels import notice_text
 

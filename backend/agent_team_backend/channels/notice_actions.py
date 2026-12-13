@@ -168,8 +168,9 @@ async def _ask_update(manager: "ChannelManager", msg: "InboundMessage", lang: st
     version = str(state.get("availableVersion") or state.get("currentVersion") or "")
     buttons = ([download_button(lang, version)] if status == "available"
                else [retry_button(lang)] if status == "error" else None)
-    await manager._reply(msg, notices.text(lang, _UPDATE_STATUS_KEYS.get(status, "update_none"), version=version),
-                         buttons)
+    # With the Download button here, the text points at it rather than at Settings.
+    key = "update_available_button" if status == "available" else _UPDATE_STATUS_KEYS.get(status, "update_none")
+    await manager._reply(msg, notices.text(lang, key, version=version), buttons)
     return False
 
 
