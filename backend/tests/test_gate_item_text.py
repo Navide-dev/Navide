@@ -291,7 +291,8 @@ def test_each_converged_kind_has_its_first_line(kind, zh1, zh3, en1, en3) -> Non
     ("fetch failed", "download-failed"), ("SIGNATURE_INVALID: ‮anything", "unknown"),
     ("Error invoking remote method 'plugins:prepareInstall': PluginVerifyError: package digest x", "signature"),
     ("Error invoking remote method 'plugins:prepareInstall': RegistryTrustError: bad", "signature"),
-    ("signature-revoked", "signature-revoked"),
+    # A revoked file is only warned of on the card: no request finishes with it.
+    ("signature-revoked", "unknown"),
 ])
 def test_a_plugin_failure_reads_as_the_windows_own_reason(error: str, reason: str) -> None:
     assert change_gate_text.failure_reason(error) == reason

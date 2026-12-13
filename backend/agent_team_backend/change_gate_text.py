@@ -218,7 +218,7 @@ _FAILURE_REASONS = {
         "consent-required": "要退回的舊版需要你在 Navide 重新同意",
         "version-gone": "保留的舊版已經不是你同意的那一版", "incomplete": "請求缺少必要的資料",
         "download-failed": "下載失敗，請稍後再試", "signature": "簽章或內容驗證沒有通過",
-        "signature-revoked": "這個檔案的簽章已被撤銷", "disclosure-changed": "實際的權限比卡片上多，已重新送出確認卡",
+        "disclosure-changed": "實際的權限比卡片上多，已重新送出確認卡",
         "unknown": "發生問題，沒有完成",
     },
     "en": {
@@ -229,7 +229,6 @@ _FAILURE_REASONS = {
         "incomplete": "the request is missing details it needs",
         "download-failed": "the download failed, try again later",
         "signature": "its signature or contents didn’t verify",
-        "signature-revoked": "this file’s signature was revoked",
         "disclosure-changed": "it asks for more than the card listed; a new card was sent",
         "unknown": "something went wrong, so it wasn’t finished",
     },
@@ -502,7 +501,7 @@ def failure_reason(error: str) -> str:
     known = {"not-applied": "cancelled", "interrupted": "interrupted",
              "the request names no staged package": "incomplete",
              "the request names no version": "incomplete",
-             "the file is not the one the request showed": "signature", "signature-revoked": "signature-revoked",
+             "the file is not the one the request showed": "signature",
              "disclosure-changed": "disclosure-changed"}
     error = str(error or "")
     if error in known:
@@ -1213,6 +1212,8 @@ _BUILTIN_PLUGIN_NOTES = {
                        "en": "This is a plugin built into Navide. It can be turned on again in Settings → Navide Plugins."},
     "plugin.enable": {"zh-TW": "這是 Navide 內建外掛。", "en": "This is a plugin built into Navide."},
 }
+#: Under a bundled Navide plugin turned off when its secrets were asked to go too.
+_BUILTIN_KEEPS_SECRETS = {"zh-TW": "內建外掛的金鑰會保留", "en": "A plugin built into Navide keeps its secrets"}
 
 #: A pairing card that also binds the person's chat: which pane, and who asked.
 _BIND_ON_APPROVE = {"zh-TW": "允許後也會把對方的聊天室綁到分格「{pane}」（{asker} 的請求）",
@@ -1232,7 +1233,8 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
         return [_BIND_ON_APPROVE[code].format(pane=clean(detail["bind_pane"]), asker=clean(detail.get("asker") or ""))]
     if detail.get("builtin") is True and kind in _BUILTIN_PLUGIN_NOTES:
         # Card-only: a summary never shows an item's detail lines.
-        return [_BUILTIN_PLUGIN_NOTES[kind][code]]
+        kept = [_BUILTIN_KEEPS_SECRETS[code]] if kind == "plugin.disable" and detail.get("keepsSecrets") else []
+        return [_BUILTIN_PLUGIN_NOTES[kind][code], *kept]
     if "capabilities" in detail:
         return capability_lines(detail, code, kind)
     if set(detail) == {"text_lines"} and isinstance(detail["text_lines"], list):

@@ -9657,7 +9657,6 @@
         "incomplete": "a la solicitud le faltan datos necesarios",
         "download-failed": "la descarga falló, inténtalo más tarde",
         "signature": "no se pudo verificar la firma o el contenido",
-        "signature-revoked": "la firma de este archivo fue revocada",
         "disclosure-changed": "pide más permisos de los que mostraba la tarjeta; se envió una tarjeta nueva",
         "unknown": "algo salió mal y no se completó"
       }

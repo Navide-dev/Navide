@@ -136,6 +136,8 @@ def test_open_and_fill_say_when_to_stop_and_when_to_act() -> None:
     assert "wants you to do it" in fill
     assert "do not need to call" in fill
     assert "cannot submit" in fill
+    # Not signed or revoked: only warned of, never refused (review ⑥c).
+    assert "is never refused" in fill and "confirms the install dialog" not in fill
 
 
 # ── *_open ───────────────────────────────────────────────────────────────────

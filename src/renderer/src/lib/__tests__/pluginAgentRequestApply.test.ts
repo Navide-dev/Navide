@@ -327,7 +327,8 @@ describe('the notice after an auto request', () => {
     ["Error invoking remote method 'plugins:prepareInstall': PluginVerifyError: package digest x", 'signature'],
     ['RegistryTrustError: REGISTRY_SIGNATURE_INVALID', 'signature'],
     ['the file is not the one the request showed', 'signature'],
-    ['signature-revoked', 'signature-revoked'],
+    // A revoked file is only warned of on the card: no request finishes with it.
+    ['signature-revoked', 'unknown'],
     ['disclosure-changed', 'disclosure-changed'],
   ]
 

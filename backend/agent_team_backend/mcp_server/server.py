@@ -13086,13 +13086,13 @@ async def _plugin_agent_action(
     if _is_builtin_id(plugin_id):
         if plugin_id not in app.DISABLEABLE_BUILTIN_PLUGINS:
             return finish(_marketplace_error("BUILTIN_PLUGIN", f"{plugin_id} is not one of the bundled Navide plugins"))
-        if action == "disable" and clear_secrets:
-            return finish(_marketplace_error("BAD_REQUEST", "the bundled Navide plugins keep their secrets"))
         if (plugin_id in app.host_disabled_plugins()) == (action == "disable"):
             # Already in that state: nothing is filed and nobody is told.
             return finish({"ok": True, "pluginId": plugin_id, "disabled": action == "disable", "changed": False})
+        # A bundled plugin keeps its secrets: clear_secrets is ignored, and the card says so.
         return await _file_builtin_switch_request(caller, requester, action, plugin_id, str(namespace), str(name),
-                                                  user_instruction)
+                                                  user_instruction,
+                                                  keeps_secrets=action == "disable" and clear_secrets)
     request_id = f"pa:{secrets.token_hex(16)}"
     future = _agent_action_pending.register(request_id)
     try:
@@ -13242,7 +13242,7 @@ _BUILTIN_PLUGIN_NAMES = {"navide.plans": "Plans", "navide.git": "Git", "navide.m
 
 async def _file_builtin_switch_request(
     caller: _Caller, requester: dict[str, Any], action: str, plugin_id: str, namespace: str, name: str,
-    user_instruction: str,
+    user_instruction: str, *, keeps_secrets: bool = False,
 ) -> dict[str, Any]:
     """Turning a bundled Navide plugin off or on is the user's: file a
     plugin-disable or plugin-enable request through the change gate, which a
@@ -13266,7 +13266,7 @@ async def _file_builtin_switch_request(
         )
 
     routed, executed = await _plugin_gate(caller, kind, plugin_id, label, user_instruction, file_record,
-                                          {"builtin": True})
+                                          {"builtin": True, **({"keepsSecrets": True} if keeps_secrets else {})})
     if executed is not None:
         _audit_agent_action(caller, requester, plugin_id=plugin_id, action=audited,
                             outcome="allowed" if executed.get("ok") else "denied",
@@ -13314,9 +13314,10 @@ async def plugins_disable(
     change_request_status); a valid one counts as the user's approval: {ok,
     status: "executed", results, approval_id, note}, and a Navide main
     window turns it off. The user may also approve it on a card in their
-    chat. A bundled plugin keeps its secrets: clear_secrets is refused for
-    one (BAD_REQUEST). One already off answers {ok: true, pluginId,
-    disabled: true, changed: false} and files nothing.
+    chat. A bundled plugin keeps its secrets: clear_secrets is ignored for
+    one, which is turned off as usual, and the card says its secrets stay.
+    One already off answers {ok: true, pluginId, disabled: true, changed:
+    false} and files nothing.
 
     The plugin's own encrypted secrets (`secrets`: its API keys and tokens)
     stay, so enabling it again finds them. `clear_secrets=true` asks to delete

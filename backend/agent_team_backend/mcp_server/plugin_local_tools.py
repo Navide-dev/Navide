@@ -236,9 +236,11 @@ async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "", u
     holds that copy; the user then sees in a Navide window who asked, your
     `reason` (shown as written by an agent), the path, the file's SHA-256, its
     disclosure and signature, and that it is not reviewed by Navide. Nothing
-    is installed until the user approves there and confirms the install
-    dialog; you cannot submit it. What gets installed is the held copy, whose
-    digest matches the one shown. A folder needs Developer Mode, which only
+    is installed until the user approves there; that approval is the consent
+    to what it shows, with no further dialog, and you cannot submit it. A
+    file that is not signed or whose signature was revoked is never refused
+    for it: the request says so, as a warning. What gets installed is the
+    held copy, whose digest matches the one shown. A folder needs Developer Mode, which only
     the user turns on (plugins_developer_mode_open shows the switch).
 
     Returns {ok, approval_id, status: "pending", expires_at, id, version,
@@ -251,8 +253,9 @@ async def plugins_install_file_fill(ctx: Context, path: str, reason: str = "", u
     approval of this request and of the permissions it discloses: {ok,
     status: "executed", results, approval_id, note}, and a main window
     installs it with no dialog. Otherwise the user may approve it on a card
-    in their chat, which lists those permissions and warns when the file is
-    not signed or its signature was revoked, with the same effect.
+    in their chat, which lists those permissions, says which installed
+    plugin it replaces, and warns when the file is not signed or its
+    signature was revoked, with the same effect.
     """
     from agent_team_backend import app, skills_approvals
     from agent_team_backend.ipc import make_event

@@ -500,10 +500,36 @@ async def test_a_bundled_plugin_already_in_that_state_files_nothing(
     assert [r["outcome"] for r in _actions(audit)] == ["no-op"]
 
 
-async def test_a_bundled_plugin_keeps_its_secrets(host, broadcasts, audit, caller) -> None:
+async def test_a_bundled_plugin_asked_to_lose_its_secrets_is_turned_off_and_keeps_them(
+    host, broadcasts, audit, caller,
+) -> None:
     out = await mcp.plugins_disable(None, "navide", "git", clear_secrets=True)
-    assert out == {"ok": False, "error_code": "BAD_REQUEST", "error": "the bundled Navide plugins keep their secrets"}
-    assert skills_approvals.registry.plugin_requests() == []
+    assert out["ok"] is False and out["error_code"] == "APPROVAL_REQUIRED" and out["status"] == "pending", out
+    assert "secretsClear" not in out
+    [record] = skills_approvals.registry.plugin_requests()
+    assert record["kind"] == "plugin-disable" and record["target"]["id"] == "navide.git"
+    assert [e for e in host.events if e["type"] == contract.PLUGIN_AGENT_ACTION_REQUEST_EVENT] == []
+
+
+async def test_a_bundled_plugins_card_says_its_secrets_stay_when_they_were_asked_to_go(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.plugins_disable(None, "navide", "git", clear_secrets=True, user_instruction=rid)
+    assert out["status"] == "pending", out
+    await change_gate.cards_sent()
+    [(_, card)] = gate_hooks["chat"]
+    for lang, line in (("zh-TW", "內建外掛的金鑰會保留"), ("en", "A plugin built into Navide keeps its secrets")):
+        chat = [x.strip() for x in change_gate_text.card_text(card, lang).split("\n")]
+        window = [x for item in change_gate_text.window_card(card, lang)["items"] for x in item["lines"]]
+        assert line in chat and line in window
+    # Without clear_secrets the card does not say it.
+    plain = {**card, "items": [{**card["items"][0], "detail": {"builtin": True}}]}
+    assert "內建外掛的金鑰會保留" not in change_gate_text.card_text(plain, "zh-TW")
 
 
 async def test_a_bundled_plugin_turned_off_from_telegram_is_confirmed_on_a_card_that_says_it_is_built_in(
@@ -1506,3 +1532,22 @@ async def test_a_late_report_that_says_what_recovery_said_tells_the_chat_nothing
     await _finish_in(window_a, approval_id, "failed", "download failed")
     await change_gate.flush_all_summaries()
     assert len(gate_hooks["summary"]) == 1
+
+
+async def test_a_finish_whose_chat_notice_fails_still_finishes_the_request(
+    host, broadcasts, audit, caller, confirmable, monkeypatch,
+) -> None:
+    """Review ⑥(a): gate_bridge.finished failing never breaks the finish handler."""
+    from agent_team_backend import gate_bridge
+
+    async def broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError("the chat is gone")
+
+    monkeypatch.setattr(gate_bridge, "finished", broken)
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0")
+    window = _main_window()
+    await _approve_in(window, out["approval_id"])
+    done = await _finish_in(window, out["approval_id"], "completed")
+    assert done["payload"]["approval"]["status"] == "completed", done
+    assert broadcasts[-1]["payload"] == {"approval_id": out["approval_id"], "status": "completed", "error": None}
+    assert [r["action"] for r in _actions(audit)][-1] == "finish-completed"
