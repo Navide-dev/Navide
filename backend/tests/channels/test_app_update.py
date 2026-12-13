@@ -16,7 +16,7 @@ from agent_team_backend.channels import app_update, notices
 from agent_team_backend.channels.base import Location
 from agent_team_backend.channels.manager import UPDATE_INSTALL_CALLBACK, _bot_key
 
-from .test_manager import Env, env, fast_timers  # noqa: F401 — pytest fixtures
+from .test_manager import Env, _second_bot, env, fast_timers  # noqa: F401 — pytest fixtures
 
 ME = "7"
 
@@ -104,6 +104,23 @@ async def test_only_the_owners_direct_chat_can_ask(env: Env, host: list[str]) ->
     await env.inbound("核准")
     assert host == []
     assert [d[1] for d in env.fake.delivered] == ["/update", "核准"]
+
+
+async def test_any_bots_direct_chat_with_an_allowed_sender_can_ask(env: Env, host: list[str]) -> None:
+    await _push(DOWNLOADED)
+    b = await _second_bot(env)
+    env.store.add_allow("telegram", ME, "me", 1, "bot-b1")
+    # A direct chat with another bot, never bound to a pane: still the user asking.
+    await env.inbound("/update", chat=ME, thread="", direct=True, account="bot-b1")
+    assert host == ["install"]
+    assert notices.text("zh-TW", "update_restarting", version="0.2.56") in b.texts()[-1]
+
+
+async def test_the_main_bots_unbound_direct_chat_can_press_the_button(env: Env, host: list[str]) -> None:
+    await _push(DOWNLOADED)
+    env.store.add_allow("telegram", "8", "bob", 1)
+    await env.inbound("", sender="8", chat="8", thread="", direct=True, callback=UPDATE_INSTALL_CALLBACK)
+    assert host == ["install"]
 
 
 async def test_the_button_restarts_from_the_owners_chat(env: Env, host: list[str]) -> None:

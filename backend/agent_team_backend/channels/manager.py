@@ -2618,21 +2618,20 @@ class ChannelManager:
             return
         if msg.callback_data == RESOURCE_RECLAIM_CALLBACK:
             self._not_to_pane(msg, "a reclaim-idle-panes button")
-            # The notice goes to the main bot's direct chats only (_main_bot_chats): a press from
-            # anywhere else is not one of ours and reclaims nothing.
-            if self._from_main_bot_chat(msg):
+            # Any allowed sender's direct message may press it; a group press reclaims nothing.
+            if self._from_allowed_dm(msg):
                 await self._resource_reclaim_press(msg)
             return
         if msg.callback_data.startswith(RELOGIN_CALLBACK_PREFIX):
             self._not_to_pane(msg, "a sign-in-again button")
-            # Sent to the main bot's direct chats only, like the reclaim button.
-            if self._from_main_bot_chat(msg):
+            # A direct message only, like the reclaim button.
+            if self._from_allowed_dm(msg):
                 await self._relogin_press(msg, msg.callback_data[len(RELOGIN_CALLBACK_PREFIX):])
             return
         if msg.callback_data == UPDATE_INSTALL_CALLBACK:
             self._not_to_pane(msg, "an update-now button")
-            # Sent to the main bot's direct chats only, like the reclaim button.
-            if self._from_main_bot_chat(msg):
+            # A direct message only, like the reclaim button.
+            if self._from_allowed_dm(msg):
                 await self._update_install(msg)
             return
         if msg.callback_data == UNLINK_KEEP_CALLBACK:
@@ -2679,7 +2678,7 @@ class ChannelManager:
         if plugin_cmd is not None and await self._plugin_command(msg, *plugin_cmd):
             self._not_to_pane(msg, "a plugin command")
             return
-        if not msg.callback_data and self._from_main_bot_chat(msg) and (
+        if not msg.callback_data and self._from_allowed_dm(msg) and (
                 _command_word(msg.text) in UPDATE_WORDS
                 or app_update.is_approval(msg.text, await self._lang())):
             self._not_to_pane(msg, "a restart-to-update request")
@@ -5530,11 +5529,11 @@ class ChannelManager:
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a low-disk notice to %s failed: %s", b.platform, exc)
 
-    def _from_main_bot_chat(self, msg: InboundMessage) -> bool:
-        """Whether ``msg`` came from one of the main bot's direct chats (_main_bot_chats)."""
-        return msg.account == DEFAULT_ACCOUNT and msg.location_key() in {
-            b.location().key() for b in self._main_bot_chats()
-        }
+    def _from_allowed_dm(self, msg: InboundMessage) -> bool:
+        """Whether ``msg`` is a direct message, through any bot, from a sender on
+        that bot's allowlist. Group chats never qualify."""
+        return msg.is_direct and bool(msg.sender_id) and self.gate.is_allowed(
+            msg.platform, msg.sender_id, msg.account)
 
     async def _relogin_press(self, msg: InboundMessage, target: str) -> None:
         """Open the sign-in of the account a notice named, in the Navide window
