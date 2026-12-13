@@ -178,7 +178,7 @@ describe('kimi — approval panel and question (kimi 0.39.0, from its binary)', 
 
   it('answers from a chat with the option digits', () => {
     expect(keys('kimi', approval, allow)).toEqual({ ok: true, keys: '1' })
-    expect(keys('kimi', approval, option(3))).toEqual({ ok: true, keys: '\x1b' })
+    expect(keys('kimi', approval, option(3))).toEqual({ ok: true, keys: '3' })
     expect(keys('kimi', approval, deny)).toEqual({ ok: true, keys: '\x1b' })
   })
 
@@ -318,6 +318,14 @@ describe('mcode — approval box (mcode 0.4.12, from its package)', () => {
     expect(keys('mcode', box, deny)).toEqual({ ok: true, keys: '\x1b' })
     expect(keys('mcode', box, allow)).toMatchObject({ ok: false })
     expect(keys('mcode', box, option(2))).toMatchObject({ ok: false })
+  })
+
+  // A question's option is its digit, whatever it says: only a permission
+  // answer is a refusal, and Esc goes with that alone.
+  it('answers a question row by its digit, a "No" row included', () => {
+    const ask = '  ? Overwrite the existing probe file?\n  › 1 Yes\n    2 No\n\n  ↑↓ move · 1-2 select · Enter send\n'
+    expect(keys('mcode', ask, option(2))).toEqual({ ok: true, keys: '2' })
+    expect(keys('mcode', ask, option(1))).toEqual({ ok: true, keys: '1' })
   })
 
   it('keeps a pane waiting on it from being reclaimed', () => {

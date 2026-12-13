@@ -476,7 +476,8 @@ function arrowMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): An
   return steps([...moves(cursor, n), '\r'])
 }
 
-/** A NUMBERED_MENU_VENDORS menu: the option's digit, or Esc for a refusal. */
+/** A NUMBERED_MENU_VENDORS menu: a question's option is its digit, whatever
+ *  it says; a permission refusal is Esc, the menu's own refusal. */
 function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): AnswerKeys {
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     return { ok: false, error: `unsupported for ${agentKey}` }
@@ -488,7 +489,9 @@ function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer):
   if (!Number.isInteger(n) || n < 0 || n >= options.length || n > 8) {
     return { ok: false, error: `option ${n + 1} is not on the menu (1–${options.length})` }
   }
-  if (DENY_OPTION.test(options[n])) return { ok: true, keys: ESC }
+  if (answer.kind === 'permission' && DENY_OPTION.test(options[n])) {
+    return { ok: false, error: 'the first option is not an allow' }
+  }
   if (allowsPermanently(agentKey, options, n)) {
     return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
   }
