@@ -35,7 +35,7 @@ export const SPEC = {
   // the docs and `chat --help` (3.10.2), not a capture: the title with both
   // of its choices, "Trust, continue" and "Don't trust, exit".
   awaitingInput: {
-    pattern: /(?:(?:❯ Allow (?:Always allow )?|Allow ❯ (?:Always allow )?|Allow Always allow ❯ )Deny(?: Always deny)?|Allow Always allow Deny ❯ Always deny)(?: (?:[↑↓←→↵⏎]|[Ee]sc\b|[Ee]nter\b)[^❯]{0,160})? ?$|Trust this workspace\?.{0,600}?(?:[❯›>] )?Trust, continue (?:[❯›>] )?Don['’]t trust, exit\b/,
+    pattern: /(?:(?:❯ Allow (?:Always allow )?|Allow ❯ (?:Always allow )?|Allow Always allow ❯ )Deny(?: Always deny)?|Allow Always allow Deny ❯ Always deny)(?: (?:[↑↓←→↵⏎]|[Ee]sc\b|[Ee]nter\b)[^❯]{0,600})? ?$|Trust this workspace\?.{0,600}?(?:[❯›>] )?Trust, continue (?:[❯›>] )?Don['’]t trust, exit\b/,
   },
   hint: 'generalist',
 } as const satisfies AgentSpec

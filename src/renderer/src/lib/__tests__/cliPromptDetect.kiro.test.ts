@@ -31,6 +31,14 @@ describe('kiro — tool approval (from docs)', () => {
 // A reply quoting the rows, cursor included, is not the select: the select is
 // the last thing on screen.
 describe('kiro — menu text in an ordinary reply', () => {
+  it('still sees the select under a long status footer', () => {
+    const footer = ' ↑↓ navigate · enter select · esc cancel · tab next field · '
+      + 'ctrl+o show the full command · ctrl+t list the trusted tools for this agent · '
+      + 'kiro-cli 3.10.2 · agent default · model auto · context 12% of 200k tokens · '
+      + '/help for every command'
+    expect(matchAwaitingInput('kiro', ` npm test\n ❯ Allow\n   Deny\n${footer}`)).toBe(true)
+  })
+
   it('still sees the select with a key-hint footer under it', () => {
     expect(matchAwaitingInput('kiro', ' npm test\n ❯ Allow\n   Deny\n ↑↓ select · enter confirm · esc cancel')).toBe(true)
   })
