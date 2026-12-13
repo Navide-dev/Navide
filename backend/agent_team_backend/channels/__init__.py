@@ -414,7 +414,8 @@ def default_seams() -> Seams:
         return await engine.candidates(agent_key)
 
     async def switch_account(pane_id: str, profile_id: str, from_id: str, who: str,
-                             on_settled: Any = None, *, scope: str = "all") -> dict[str, Any]:
+                             on_settled: Any = None, *, scope: str = "all",
+                             live_is_current: str = "") -> dict[str, Any]:
         # The shared no-confirm switch (mcp_server request_account_switch): the same as a
         # click in the window with its restart confirmed, written to account_switch_log.
         # Also put on the pane's Guard audit trail, as a chat's model switch is.
@@ -445,6 +446,8 @@ def default_seams() -> Seams:
         key_pane = api_key_accounts.is_api_key(await asyncio.to_thread(mcp._app_store_get, profile_id))
         one_pane = key_pane or scope in ("pane", "follow")
         extra: dict[str, Any] = {"follow": True} if scope == "follow" else {}
+        if live_is_current:
+            extra["live_is_current"] = live_is_current
         answer = _switch_answer(await request(
             # The chat platform names the source ("telegram"); `who` is "<platform>:<sender>".
             agent_key=pane.agent_key or "", profile_id=profile_id, source=who.split(":", 1)[0] or "channel", who=who,

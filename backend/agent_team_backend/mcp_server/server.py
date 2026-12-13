@@ -13642,6 +13642,7 @@ async def request_account_switch(
     workspace_path: str = "",
     on_done: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     follow: bool = False,
+    live_is_current: str = "",
 ) -> dict[str, Any]:
     """Switch a CLI account exactly as the user's own click in the window does.
 
@@ -13661,6 +13662,10 @@ async def request_account_switch(
     `follow` (with `pane_id`) puts a pane fixed to an account back on the
     CLI's live login, as the pane header's unpin does: `profile_id` is then the
     live account, for the record only.
+
+    `live_is_current` (a chat's switch only) is the account the user confirmed,
+    on a chat card, the live sign-in still is: where the window would have asked
+    that (status "needs-window"), it switches with that answer instead.
 
     `expected_from` (an account id, "__default__" for Default) makes the
     window answer "stale" without switching when the CLI's active account is
@@ -13745,6 +13750,8 @@ async def request_account_switch(
         switch_args["paneId"] = target_pane
     if follow:
         switch_args["follow"] = True
+    if live_is_current:
+        switch_args["liveIsCurrent"] = str(live_is_current)
     if expected_from is not None:
         switch_args["expectedFrom"] = str(expected_from)
     if caller is not None and caller.kind == "pane":
@@ -13773,6 +13780,11 @@ async def request_account_switch(
         # The backend's refusal code only; its message is unreviewed text.
         code = str(result.get("code") or "unknown")
         return {**await settle("refused", code=code), "error": f"the switch was refused: {code}"}
+    if status == "needs-window":
+        # The window would have asked the user; a chat asks on a card instead.
+        code = str(result.get("code") or "")
+        return {**await settle("needs-window", code=code or None),
+                "error": "the switch needs the user's confirmation"}
     if status in _SWITCH_DONE:
         # A pane's answer to a CLI-wide request: not a switch of the CLI.
         return {**await settle("refused", code="unexpected-result"), "error": "the window answered for something else"}

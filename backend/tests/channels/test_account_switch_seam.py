@@ -76,3 +76,18 @@ async def test_a_stale_menu_switches_nothing_and_is_audited(window: dict[str, An
     answer = await channels.default_seams().switch_account("pane-1", "p-work", "p-old", "telegram:alice")
     assert answer["status"] == "stale"
     assert window["audits"] == [("telegram:alice", "p-old", "p-work", "stale")]
+
+
+@pytest.mark.asyncio
+async def test_a_switch_the_window_would_ask_about_comes_back_for_the_chat_to_confirm(window: dict[str, Any]) -> None:
+    window["answers"]["ui.accounts.switch"] = {"ok": True, "result": {"status": "needs-window", "code": "LIVE_DRIFT"}}
+    seams = channels.default_seams()
+    answer = await seams.switch_account("pane-1", "p-work", "__default__", "telegram:alice")
+    assert answer["status"] == "needs-window" and answer["code"] == "LIVE_DRIFT"
+    assert "liveIsCurrent" not in window["calls"][-1]["args"]
+    # The user's yes from the chat card: the same switch, vouching for the current account.
+    window["answers"]["ui.accounts.switch"] = {"ok": True, "result": {"status": "switched", "from": "Default", "to": "Work"}}
+    answer = await seams.switch_account("pane-1", "p-work", "__default__", "telegram:alice",
+                                        live_is_current="__default__")
+    assert answer["status"] == "switched"
+    assert window["calls"][-1]["args"]["liveIsCurrent"] == "__default__"

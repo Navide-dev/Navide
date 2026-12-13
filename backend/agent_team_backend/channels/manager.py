@@ -477,7 +477,9 @@ class Seams:
     # (pane_id, profile_id, from_id, who, on_settled=None, *, scope="all") -> {status:
     # "switched" | "switched-signed-out" | "switched-pane", from, to, fixedCount} or {status:
     # "stale" | "needs-window" | "refused" | ..., code?}; the window's own switch, audited as
-    # from `who`; scope "pane" / "follow" acts on the bound pane only
+    # from `who`; scope "pane" / "follow" acts on the bound pane only. "needs-window": the
+    # window would have asked the user (a live sign-in it cannot check); live_is_current=<the
+    # account the user vouches is live> runs it again with that answer
     switch_account: Callable[..., Awaitable[dict[str, Any]]] = lambda *_a, **_k: _no_account()
     # pane_id -> what /status shows of one pane (channels.status_card): {agent, agent_label?,
     # model?, effort?, status?, prompt?, last?: {type, text?, age_seconds}, account?: {name,
@@ -4911,9 +4913,51 @@ class ChannelManager:
             result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled)
         else:
             result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled, scope=scope)
-        body = self._account_result(result, menu, to_label, scope)
+        if str(result.get("status") or "") == "needs-window" and await self._account_confirm(
+                msg, pane_id, menu, target, to_label, scope):
+            body = account_menu.text(lang, "confirm_below", to=account_menu.mask_email(to_label))
+        else:
+            body = self._account_result(result, menu, to_label, scope)
         if not await self._account_settle(msg, menu, body):
             await self._reply(msg, redact.redact_text(body))
+
+    async def _account_confirm(self, msg: InboundMessage, pane_id: str, menu: account_menu.Menu,
+                               target: str, to_label: str, scope: str) -> bool:
+        """A switch the window would have asked about (the live sign-in changed and
+        cannot be checked): a confirmation card naming the account, whose approve runs
+        the same switch once more with the user's word that the live sign-in is still
+        the menu's current account. False when no card could be filed."""
+        from .. import change_gate
+
+        who = self._model_who(msg)
+
+        async def settled(answer: dict[str, Any]) -> None:
+            await self._reply(msg, redact.redact_text(self._account_result(answer, menu, to_label, scope)))
+
+        async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            extra: dict[str, Any] = {"live_is_current": menu.active_id}
+            if scope != "all":
+                extra["scope"] = scope
+            result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled, **extra)
+            await self._reply(msg, redact.redact_text(self._account_result(result, menu, to_label, scope)))
+            ok = str(result.get("status") or "") in ("switched", "switched-signed-out", "switched-pane", "queued")
+            return [{"id": i["id"], "ok": ok} for i in items]
+
+        decision = await change_gate.authorize(
+            {"kind": "channel", "pane_id": pane_id, "pane_name": menu.pane_name or self._pane_name(pane_id),
+             "workspace": self._seams.pane_workspace(pane_id)},
+            "account.switch", "", [{"id": target, "label": account_menu.mask_email(to_label)}],
+            apply=apply, chat_ref=self._card_ref(msg, menu.lang), window=False)
+        return decision.decision == "request"
+
+    @staticmethod
+    def _card_ref(msg: InboundMessage, lang: str) -> dict[str, Any]:
+        """Where a confirmation card for this chat's request goes: this chat when it is a
+        direct one, else the sender's own Telegram direct chat (its id is the sender's), so
+        the press counts as the user's (counts_as_user)."""
+        chat, thread = (msg.chat_id, msg.thread_id) if msg.is_direct or msg.platform != "telegram" \
+            else (msg.sender_id, "")
+        return {"channel": msg.platform, "account": msg.account, "chat_id": chat, "thread_id": thread, "lang": lang}
 
     @staticmethod
     def _account_result(result: dict[str, Any], menu: account_menu.Menu, to_label: str,
