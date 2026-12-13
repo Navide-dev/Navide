@@ -2348,6 +2348,7 @@ class ChannelManager:
             return self.store.remember_chat(
                 msg.platform, _bot_key(adapter), msg.chat_id, msg.sender_name if msg.is_direct else msg.chat_id,
                 "direct" if msg.is_direct else "group", bool(msg.thread_id), int(time.time()),
+                msg.sender_id if msg.is_direct else "",
             )
         except Exception as exc:  # noqa: BLE001
             log.warning("channels: remembering chat %s failed: %s", msg.chat_id, exc)
@@ -5451,9 +5452,11 @@ class ChannelManager:
         for (platform, account), adapter in self._adapters.items():
             if account != DEFAULT_ACCOUNT:
                 continue
-            # A direct chat's id is its sender's; one no longer allowed hears nothing.
+            # Checked against who the direct chat is with (on Discord and Slack its id is a
+            # channel's); one whose sender is unknown or no longer allowed hears nothing.
             chat = next((c for c in self.store.chats(platform, _bot_key(adapter)) if c.get("kind") == "direct"
-                         and self.gate.is_allowed(platform, str(c["chat_id"]), DEFAULT_ACCOUNT)), None)
+                         and c.get("sender_id")
+                         and self.gate.is_allowed(platform, str(c["sender_id"]), DEFAULT_ACCOUNT)), None)
             if chat is not None and (latest is None or int(chat.get("last_seen") or 0) > latest[0]):
                 latest = (int(chat.get("last_seen") or 0),
                           Location(platform, DEFAULT_ACCOUNT, str(chat["chat_id"]), "", str(chat.get("title") or "")))

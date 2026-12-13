@@ -179,6 +179,12 @@ def _v10(cur: sqlite3.Cursor) -> None:
     cur.execute("ALTER TABLE channel_bindings ADD COLUMN paused INTEGER NOT NULL DEFAULT 0")
 
 
+def _v11(cur: sqlite3.Cursor) -> None:
+    # Who a direct chat is with (0.2.57): on Discord and Slack its chat id is a channel's,
+    # not the person's, so the allowlist is checked against this. '' = not known yet.
+    cur.execute("ALTER TABLE channel_chats ADD COLUMN sender_id TEXT NOT NULL DEFAULT ''")
+
+
 DEFAULT_ACCOUNT = "default"
 
 # "replies": only answers to turns the chat started (the pre-mirror behaviour).
@@ -253,6 +259,7 @@ class ChannelStore:
         db.migrate(COMPONENT, 8, _v8)
         db.migrate(COMPONENT, 9, _v9)
         db.migrate(COMPONENT, 10, _v10)
+        db.migrate(COMPONENT, 11, _v11)
 
     def _rows(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self._db.transaction() as cur:
@@ -377,20 +384,21 @@ class ChannelStore:
     # --- seen chats -----------------------------------------------------------
 
     def remember_chat(self, platform: str, bot: str, chat_id: str, title: str, kind: str,
-                      supports_topics: bool, now: int) -> bool:
+                      supports_topics: bool, now: int, sender_id: str = "") -> bool:
         """Upsert a chat ``bot`` has seen; True when it (or its topic support) is new."""
         with self._db.transaction() as cur:
             prev = cur.execute("SELECT supports_topics FROM channel_chats"
                                " WHERE platform = ? AND bot = ? AND chat_id = ?",
                                (platform, bot, chat_id)).fetchone()
             cur.execute(
-                "INSERT INTO channel_chats (platform, bot, chat_id, title, kind, supports_topics, last_seen)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(platform, bot, chat_id) DO UPDATE SET"
+                "INSERT INTO channel_chats (platform, bot, chat_id, title, kind, supports_topics, last_seen, sender_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(platform, bot, chat_id) DO UPDATE SET"
                 " title = CASE WHEN excluded.title != '' THEN excluded.title ELSE channel_chats.title END,"
                 " kind = excluded.kind,"
                 " supports_topics = MAX(channel_chats.supports_topics, excluded.supports_topics),"
-                " last_seen = excluded.last_seen",
-                (platform, bot, chat_id, title, kind, int(bool(supports_topics)), now),
+                " last_seen = excluded.last_seen,"
+                " sender_id = CASE WHEN excluded.sender_id != '' THEN excluded.sender_id ELSE channel_chats.sender_id END",
+                (platform, bot, chat_id, title, kind, int(bool(supports_topics)), now, sender_id),
             )
         return prev is None or (bool(supports_topics) and not prev["supports_topics"])
 
@@ -401,7 +409,8 @@ class ChannelStore:
 
     def chats(self, platform: str, bot: str) -> list[dict[str, Any]]:
         return [{"chat_id": r["chat_id"], "title": r["title"], "kind": r["kind"],
-                 "supports_topics": bool(r["supports_topics"]), "last_seen": int(r["last_seen"])}
+                 "supports_topics": bool(r["supports_topics"]), "last_seen": int(r["last_seen"]),
+                 "sender_id": str(r["sender_id"] or "")}
                 for r in self._rows("SELECT * FROM channel_chats WHERE platform = ? AND bot = ?"
                                     " ORDER BY last_seen DESC", (platform, bot))]
 
