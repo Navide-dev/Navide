@@ -551,6 +551,19 @@ def choice_numbers(choice: str) -> list[int]:
     return sorted({int(part) for part in choice.split(",")})
 
 
+# Vendors whose tool approval opens on an "Allow" row rather than "Yes" (goose's select).
+_ALLOW_FIRST_AGENTS = frozenset({"goose"})
+
+
+def prompt_kind(agent_key: str, options: list[str]) -> str:
+    """"permission" for a tool approval menu, else "question", read from its rows:
+    a first row "Yes", or "Allow" for a vendor whose approval opens on it."""
+    first = options[0].strip().lower() if options else ""
+    if first.startswith("yes") or (agent_key in _ALLOW_FIRST_AGENTS and re.match(r"allow\b", first)):
+        return "permission"
+    return "question"
+
+
 def is_permanent_allow(option: str) -> bool:
     """True for an option that allows more than this one prompt."""
     return bool(_PERMANENT_ALLOW_RE.search(option or ""))

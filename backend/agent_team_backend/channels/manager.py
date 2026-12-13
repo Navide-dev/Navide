@@ -6619,7 +6619,7 @@ class ChannelManager:
             return
         # Claude's AskUserQuestion reports "permission"; the options tell them apart.
         if options:
-            kind = "permission" if options[0].strip().lower().startswith("yes") else "question"
+            kind = relay.prompt_kind(str(info.get("agent") or ""), options)
         who = f"↳ {child} " if child else ""
         lang = await self._lang()
         if not info.get("answerable", True):

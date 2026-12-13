@@ -148,8 +148,12 @@ function permanentRow(scope: OptionScope | null | undefined, option: string): bo
 /** Numbered options at the bottom of the screen: the last run 1, 2, 3 … */
 export function parseMenuOptions(screen: string): string[] {
   const options = parseMenu(screen).options
+  if (options.length) return options
+  // goose's approval is a select with no numbers: its rows, top to bottom.
+  const select = readSelect(screen).rows
+  if (select.length) return select
   // Claude's "Adding a new directory" dialog draws its two options unnumbered.
-  return options.length ? options : (readStartupPrompt('claude', screen)?.options ?? [])
+  return readStartupPrompt('claude', screen)?.options ?? []
 }
 
 /** The last numbered run and the index of the row the cursor is on (-1: none). */
@@ -676,8 +680,9 @@ export function resolveAnswerKeys(input: {
     return { ok: true, keys: answer.choice === 'allow' ? 'y' : 'n' }
   }
   if (SELECT_VENDORS.has(agentKey)) {
-    if (answer.kind !== 'permission') return { ok: false, error: `unsupported for ${agentKey}` }
-    return selectKeys(input.screen, answer.choice)
+    if (answer.kind === 'permission') return selectKeys(input.screen, answer.choice)
+    if (answer.kind !== 'question' || answer.text !== undefined) return { ok: false, error: `unsupported for ${agentKey}` }
+    return selectRowKeys(input.screen, answer.option)
   }
   if (CHOICE_ROW_VENDORS.has(agentKey)) {
     if (answer.kind !== 'permission') return { ok: false, error: `unsupported for ${agentKey}` }
@@ -807,6 +812,19 @@ export function stillOnSelect(before: string, screen: string): boolean {
 
 /** goose's tool-approval select: "allow" goes to the one-time "Allow" row,
  *  "deny" to "Deny"; "Always Allow" is never pressed. */
+/** An option number on goose's select: move to that row and press Enter. A
+ *  row that lasts (Always Allow) is refused here. */
+function selectRowKeys(screen: string, option: number): AnswerKeys {
+  const { rows, raw, cursor } = readSelect(screen)
+  if (!rows.length) return { ok: false, error: 'no approval select on screen' }
+  if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
+  if (!Number.isInteger(option) || option < 1 || option > rows.length) {
+    return { ok: false, error: `option ${option} is not on the menu (1–${rows.length})` }
+  }
+  if (isPermanentAllow(raw[option - 1])) return { ok: false, error: `option ${option} allows permanently` }
+  return steps([...moves(cursor, option - 1), '\r'])
+}
+
 function selectKeys(screen: string, choice: 'allow' | 'deny'): AnswerKeys {
   const { rows, raw, cursor } = readSelect(screen)
   if (!rows.length) return { ok: false, error: 'no approval select on screen' }

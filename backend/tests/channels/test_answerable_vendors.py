@@ -31,3 +31,17 @@ def test_remembering_a_folder_is_a_permanent_allow() -> None:
     assert relay.is_permanent_allow("Yes, and remember this folder for future sessions")
     assert relay.is_permanent_allow("Always allow in this project")
     assert not relay.is_permanent_allow("Yes, allow once")
+
+
+GOOSE_ROWS = ["Allow", "Always Allow", "Deny", "Cancel"]
+
+
+def test_goose_approval_rows_make_a_permission_prompt() -> None:
+    # Its first row reads "Allow", not "Yes": still a tool approval, so Guard screens it.
+    assert relay.prompt_kind("goose", GOOSE_ROWS) == "permission"
+
+
+def test_other_menus_keep_the_yes_rule() -> None:
+    assert relay.prompt_kind("claude", ["Yes", "No"]) == "permission"
+    assert relay.prompt_kind("claude", ["Allow lint", "Skip"]) == "question"
+    assert relay.prompt_kind("goose", ["Anthropic", "OpenAI"]) == "question"

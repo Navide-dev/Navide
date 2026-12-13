@@ -80,7 +80,7 @@ describe('goose: answering the tool-approval select', () => {
     const noOnce = GOOSE_APPROVAL.replace('│  ● Allow (Allow the tool call once)\n', '').replace('○ Always Allow', '● Always Allow')
     expect(resolve('goose', { kind: 'permission', choice: 'allow' }, noOnce).ok).toBe(false)
     expect(resolve('goose', { kind: 'permission', choice: 'allow' }, '> ').ok).toBe(false)
-    expect(resolve('goose', { kind: 'question', option: 1 }, GOOSE_APPROVAL).ok).toBe(false)
+    expect(resolve('goose', { kind: 'question', option: 2 }, GOOSE_APPROVAL).ok).toBe(false)
   })
 })
 
