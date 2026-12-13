@@ -1,15 +1,15 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import type { Ref } from 'vue'
 import TerminalPane from '../TerminalPane.vue'
 import { createTerminalDockStub } from '../../ports/__tests__/terminalDock.stub'
 import { paneSendKey } from '../../composables/usePaneSend'
 import { i18n } from '@navide/plugin-ui/foundation'
 
-// The title bar's "Switch CLI" chip, beside the usage badge. It shows in the
-// terminal view (and the Formatted one: the header is shared), and does not
-// depend on a usage reading being there.
+// The title bar's "Switch CLI" and "Switch model" chips, beside the usage
+// badge. Both show in the terminal view (and the Formatted one: the header is
+// shared), and neither depends on a usage reading being there.
 // useTerminal is mocked out, as in TerminalPane.quotaSwitch.test.ts.
 
 const mockTerminal = vi.hoisted(() => ({ displayStatus: null as unknown as Ref<string> }))
@@ -100,6 +100,42 @@ describe('TerminalPane – Switch CLI chip', () => {
     wrapper = mountPane({ switchCli })
     await wrapper.find('[data-testid="pane-switch-cli"]').trigger('click')
     expect(switchCli).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('set-focus')).toBeUndefined()
+  })
+})
+
+describe('TerminalPane – Switch model chip', () => {
+  let wrapper: VueWrapper
+  afterEach(() => {
+    wrapper.unmount()
+    vi.restoreAllMocks()
+  })
+
+  it('shows after the Switch CLI chip for a pane whose CLI can switch models', async () => {
+    wrapper = mountPane({ switchCli: vi.fn() })
+    await flushPromises()
+    const chip = wrapper.find('[data-testid="pane-model-chip"]')
+    expect(chip.exists()).toBe(true)
+    expect(chip.text()).toContain('Switch model')
+    const order = wrapper.findAll('.header-main > *').map((e) => e.element)
+    const cli = wrapper.find('[data-testid="pane-switch-cli"]').element
+    expect(order.indexOf(cli) + 1).toBe(order.indexOf(wrapper.find('[data-testid="pane-model"]').element))
+  })
+
+  it('is absent where the CLI cannot switch models', async () => {
+    wrapper = mountPane({ switchCli: vi.fn() }, { ...CLAUDE, supports_model: false, model: 'opus' })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="pane-model-chip"]').exists()).toBe(false)
+  })
+
+  it('opens the model and effort menu in the terminal view', async () => {
+    wrapper = mountPane({ switchCli: vi.fn() })
+    await flushPromises()
+    await wrapper.find('[data-testid="pane-model-chip"]').trigger('click')
+    const menu = wrapper.find('[data-testid="rich-model-menu"]')
+    expect(menu.exists()).toBe(true)
+    expect(menu.findAll('[data-testid="rich-model-item"]').map((i) => i.text())).toEqual(['Default model', 'Opus'].map((s) => expect.stringContaining(s)))
+    expect(menu.findAll('[data-testid="rich-model-effort"]')).toHaveLength(3)
     expect(wrapper.emitted('set-focus')).toBeUndefined()
   })
 })

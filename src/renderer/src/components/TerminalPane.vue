@@ -31,6 +31,7 @@ import { invokeCommand, isMacPlatform } from '@navide/plugin-ui/shared'
 import RebuildIcon from './RebuildIcon.vue'
 import UsageBadge from './UsageBadge.vue'
 import ComposerChip from './ComposerChip.vue'
+import RichModelChip from './RichModelChip.vue'
 import ApiKeyPaneChip from './accounts/ApiKeyPaneChip.vue'
 import RoutingChip from './RoutingChip.vue'
 import type { TaskRouting } from '../lib/taskRouting'
@@ -1677,6 +1678,7 @@ onMounted(() => {
           @click.stop="switchCli()"
           @dblclick.stop
         />
+        <RichModelChip v-if="agentKey" in-title-bar @click.stop @dblclick.stop />
         <ApiKeyPaneChip v-if="agentKey" :cli-profiles="cliProfiles" :profile-id="profileId" />
         <span
           v-if="accountFollow === 'fixed'"

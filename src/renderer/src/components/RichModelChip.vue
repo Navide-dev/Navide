@@ -6,8 +6,7 @@
 // chip is greyed out. A CLI with no model list offers the models this
 // workspace used and a field for any other name.
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
-import { vTruncate } from '@navide/plugin-ui/foundation'
+import { i18n, vTruncate } from '@navide/plugin-ui/foundation'
 import { paneInputKey } from '../composables/usePaneInputBridge'
 import { paneSendKey } from '../composables/usePaneSend'
 import ComposerChip from './ComposerChip.vue'
@@ -28,7 +27,15 @@ const ERROR_KEYS: Record<string, string> = {
   'model-unsupported': 'pane.rich.model.error-unsupported',
 }
 
-const { t } = useI18n()
+const props = defineProps<{
+  /** In the pane's title bar instead of under the input: labelled "Switch
+   *  model", shown only where the CLI can switch, its menu opening below. */
+  inTitleBar?: boolean
+}>()
+
+// The app's i18n, not useI18n(): the title bar mounts this in every CLI pane,
+// including hosts that install no i18n plugin.
+const t = i18n.global.t
 const bridge = inject(paneInputKey, null)
 const send = inject(paneSendKey, null)
 
@@ -40,8 +47,9 @@ const effort = ref('')
 const typed = ref('')
 const root = ref<HTMLElement | null>(null)
 const menu = ref<HTMLElement | null>(null)
-/** Where the menu opens: above the chip, on the page (the dock scrolls and would cut it). */
-const menuPos = ref<{ left: number; bottom: number }>({ left: 0, bottom: 0 })
+/** Where the menu opens: above the chip, on the page (the dock scrolls and would cut it);
+ *  below it in the title bar. */
+const menuPos = ref<{ left: number; bottom?: number; top?: number }>({ left: 0, bottom: 0 })
 const typedBox = ref<HTMLInputElement | null>(null)
 
 const idle = computed(() => bridge?.displayStatus.value === 'idle')
@@ -63,6 +71,7 @@ const label = computed(() => {
   const o = options.value
   if (!o) return ''
   if (switching.value) return t('pane.rich.model.switching')
+  if (props.inTitleBar) return t('pane.rich.model.title')
   const name = o.model ? labelFor(o.model) : t('pane.rich.model.default')
   return o.effort ? `${name} · ${o.effort}` : name
 })
@@ -71,7 +80,8 @@ const title = computed(() => {
   return idle.value ? t('pane.rich.model.title') : t('pane.rich.model.wait')
 })
 /** Shown at all: a model to switch, or a known one to name. */
-const shown = computed(() => !!options.value && (switchable.value || !!options.value.model))
+const shown = computed(() =>
+  !!options.value && (switchable.value || (!props.inTitleBar && !!options.value.model)))
 
 async function load(): Promise<void> {
   if (!send || !bridge) return
@@ -89,7 +99,11 @@ function toggle(): void {
   effort.value = options.value?.effort ?? ''
   typed.value = ''
   const rect = root.value?.getBoundingClientRect()
-  if (rect) menuPos.value = { left: rect.left, bottom: window.innerHeight - rect.top + 4 }
+  if (rect) {
+    menuPos.value = props.inTitleBar
+      ? { left: rect.left, top: rect.bottom + 4 }
+      : { left: rect.left, bottom: window.innerHeight - rect.top + 4 }
+  }
   open.value = true
   document.addEventListener('mousedown', onOutside, true)
 }
@@ -142,14 +156,14 @@ onBeforeUnmount(close)
 </script>
 
 <template>
-  <div v-if="shown" ref="root" class="rich-model" data-testid="rich-model" @keydown="onMenuKeydown">
+  <div v-if="shown" ref="root" class="rich-model" :data-testid="inTitleBar ? 'pane-model' : 'rich-model'" @keydown="onMenuKeydown">
     <ComposerChip
       :label="label"
       :title="title"
       :interactive="switchable"
       :disabled="!idle || switching"
       :expanded="open"
-      data-testid="rich-model-chip"
+      :data-testid="inTitleBar ? 'pane-model-chip' : 'rich-model-chip'"
       @click="toggle"
     />
     <span v-if="error" v-truncate class="rich-model-error" role="alert" data-testid="rich-model-error">{{ error }}</span>
@@ -160,7 +174,9 @@ onBeforeUnmount(close)
       class="rich-model-menu"
       role="menu"
       data-testid="rich-model-menu"
-      :style="{ left: `${menuPos.left}px`, bottom: `${menuPos.bottom}px` }"
+      :style="menuPos.top === undefined
+        ? { left: `${menuPos.left}px`, bottom: `${menuPos.bottom}px` }
+        : { left: `${menuPos.left}px`, top: `${menuPos.top}px` }"
       @keydown="onMenuKeydown"
     >
       <p v-if="!options.listed" class="rich-model-head">{{ $t('pane.rich.model.used') }}</p>
