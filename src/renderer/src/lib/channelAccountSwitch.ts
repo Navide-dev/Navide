@@ -11,12 +11,14 @@ import { emailLocalPart } from './accountLabel'
  * email address or a credential. The switch itself is not made here: the
  * backend runs the shared no-confirm account switch.
  *
- * Only the hot-swap CLI (claude) is offered: its switch restarts nothing.
- * An API key is listed only when the user lets agents use it (allowAgents);
- * picking one moves just the chat's pane onto it.
+ * Every CLI the shared switch takes is offered, as cli_account_switch takes
+ * it; "switch only this pane" is claude's alone (its panes can run inside an
+ * account's own folder). An API key is listed only when the user lets agents
+ * use it (allowAgents).
  */
 
-export const CHANNEL_SWITCH_AGENT = 'claude'
+/** The CLI whose panes can be moved one at a time. */
+export const PANE_SWITCH_AGENT = 'claude'
 const DEFAULT_SLOT_ID = '__default__'
 
 export interface ChannelAccountRow {
@@ -58,7 +60,7 @@ export interface ChannelAccountDeps {
 
 export function channelAccountMenu(args: Record<string, unknown>, deps: ChannelAccountDeps): Record<string, unknown> {
   const agentKey = String(args.agentKey ?? '')
-  if (agentKey !== CHANNEL_SWITCH_AGENT) return { status: 'unsupported', agentKey }
+  if (!agentKey) return { status: 'unsupported', agentKey }
   const active = deps.accounts.defaultProfileId(agentKey)
   const keys = deps.accounts.profilesForAgent(agentKey).filter((p) => p.authKind === 'api-key')
   const hidden = new Set(keys.filter((p) => p.allowAgents !== true).map((p) => p.id))
@@ -83,7 +85,7 @@ export function channelAccountMenu(args: Record<string, unknown>, deps: ChannelA
       apiKey,
     }
   })
-  const pane = args.paneId ? deps.pane?.(String(args.paneId)) : undefined
+  const pane = args.paneId && agentKey === PANE_SWITCH_AGENT ? deps.pane?.(String(args.paneId)) : undefined
   return {
     status: 'ok', agentKey, activeId: active ?? DEFAULT_SLOT_ID, fixedCount: deps.fixedCount(), rows,
     ...(pane ? { pane: { name: pane.name, fixed: pane.fixed, profileId: pane.profileId ?? DEFAULT_SLOT_ID } } : {}),

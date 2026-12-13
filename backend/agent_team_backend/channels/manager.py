@@ -3761,7 +3761,7 @@ class ChannelManager:
         info = await self._seams.account_menu(pane_id)
         status = str(info.get("status") or "")
         if status == "unsupported":
-            agent = str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?")
+            agent = self._cli_label(str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?"))
             await self._reply(msg, account_menu.text(lang, "unsupported", agent=agent))
             return
         if status != "ok":
@@ -3769,7 +3769,8 @@ class ChannelManager:
             return
         rows = [account_menu.AccountRow.from_window(r) for r in info.get("rows") or [] if isinstance(r, dict)]
         if len(rows) < 2:
-            await self._reply(msg, account_menu.text(lang, "no_accounts"))
+            await self._reply(msg, account_menu.text(lang, "no_accounts",
+                                                     agent=self._cli_label(str(info.get("agentKey") or ""))))
             return
         fixed = info.get("fixedCount")
         menu = self.accounts.create(
@@ -3777,6 +3778,7 @@ class ChannelManager:
             agent_key=str(info.get("agentKey") or ""), active_id=str(info.get("activeId") or account_menu.DEFAULT_ID),
             rows=rows, fixed_count=fixed if isinstance(fixed, int) and not isinstance(fixed, bool) else 0,
         )
+        menu.agent_label = self._cli_label(menu.agent_key)
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         if self._kind_at(loc) != "direct":
             # As /account: a group chat sees the accounts, never switches them.
@@ -4871,7 +4873,7 @@ class ChannelManager:
         info = await self._seams.account_menu(pane_id)
         status = str(info.get("status") or "")
         if status == "unsupported":
-            agent = str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?")
+            agent = self._cli_label(str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?"))
             await self._reply(msg, account_menu.text(lang, "unsupported", agent=agent))
             return
         if status != "ok":
@@ -4879,7 +4881,8 @@ class ChannelManager:
             return
         rows = [account_menu.AccountRow.from_window(r) for r in info.get("rows") or [] if isinstance(r, dict)]
         if len(rows) < 2:
-            await self._reply(msg, account_menu.text(lang, "no_accounts"))
+            await self._reply(msg, account_menu.text(lang, "no_accounts",
+                                                     agent=self._cli_label(str(info.get("agentKey") or ""))))
             return
         fixed = info.get("fixedCount")
         menu = self.accounts.create(
@@ -4887,6 +4890,7 @@ class ChannelManager:
             agent_key=str(info.get("agentKey") or ""), active_id=str(info.get("activeId") or account_menu.DEFAULT_ID),
             rows=rows, fixed_count=fixed if isinstance(fixed, int) and not isinstance(fixed, bool) else 0,
         )
+        menu.agent_label = self._cli_label(menu.agent_key)
         pane = info.get("pane")
         if isinstance(pane, dict) and str(pane.get("name") or "").strip():
             menu.pane_name = str(pane["name"]).strip()
@@ -4909,6 +4913,17 @@ class ChannelManager:
             await self._reply(msg, redact.redact_text(self.accounts.body(menu, numbered=True)))
             return
         await self._account_show(msg, menu)
+
+    def _cli_label(self, agent_key: str) -> str:
+        """The CLI's name in the account menu's text: claude keeps the name the menu has
+        always used; another CLI is named as Navide names it."""
+        if agent_key == account_menu.SWITCH_AGENT:
+            return "Claude"
+        try:
+            labels = self._seams.cli_labels()
+        except Exception:  # noqa: BLE001 — the key is still a name
+            labels = {}
+        return str(labels.get(agent_key) or agent_key or "CLI")
 
     async def _account_show(self, msg: InboundMessage, menu: account_menu.Menu) -> None:
         adapter = self._adapters.get((msg.platform, msg.account))
@@ -5002,7 +5017,8 @@ class ChannelManager:
         lang = menu.lang
         to_label = menu.label_of(target)
         self.accounts.close(menu)
-        await self._account_settle(msg, menu, account_menu.text(lang, "switching", to=to_label))
+        await self._account_settle(msg, menu, account_menu.text(lang, "switching", to=to_label,
+                                                                agent=menu.agent_label))
 
         async def settled(answer: dict[str, Any]) -> None:
             # A queued switch ended: its own message, the queued one stays as it was.
@@ -5081,8 +5097,9 @@ class ChannelManager:
                 return account_menu.text(lang, "pane_needs_login", to=to_shown)
         if status in ("switched", "switched-signed-out"):
             from_label = account_menu.mask_email(menu.current_label() or str(result.get("from") or ""))
-            lines = [account_menu.text(lang, "ok", to=to_shown, **{"from": from_label}) if status == "switched"
-                     else account_menu.text(lang, "ok_signed_out", to=to_shown)]
+            lines = [account_menu.text(lang, "ok", to=to_shown, agent=menu.agent_label, **{"from": from_label})
+                     if status == "switched"
+                     else account_menu.text(lang, "ok_signed_out", to=to_shown, agent=menu.agent_label)]
             if menu.fixed_count:
                 lines.append(account_menu.text(lang, "fixed", count=menu.fixed_count))
             lines.append(account_menu.text(lang, "audited"))
@@ -5092,7 +5109,7 @@ class ChannelManager:
         if status == "queued":
             waiting = result.get("waiting")
             count = waiting if isinstance(waiting, int) and not isinstance(waiting, bool) else "?"
-            return account_menu.text(lang, "queued", count=count, to=to_shown)
+            return account_menu.text(lang, "queued", count=count, to=to_shown, agent=menu.agent_label)
         if status == "superseded":
             return account_menu.text(lang, "superseded", to=to_shown)
         if status in ("stale", "already-active", "unknown-profile"):
@@ -5100,7 +5117,7 @@ class ChannelManager:
         if status == "needs-user":
             return account_menu.text(lang, "needs_user", code=str(result.get("code") or status))
         if status in ("unsupported", "api-key-account"):
-            return account_menu.text(lang, "unsupported", agent=menu.agent_key or "?")
+            return account_menu.text(lang, "unsupported", agent=menu.agent_label or "?")
         if status == "unavailable":
             return account_menu.text(lang, "unavailable")
         if status in ("no-window", "pane-gone", ""):

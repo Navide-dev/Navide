@@ -473,10 +473,12 @@ def default_seams() -> Seams:
             if on_settled is not None:
                 await on_settled(answer)
 
-        # A claude API key runs per pane: the chat moves only the pane it drives onto it.
+        # A claude API key runs per pane: the chat moves only the pane it drives onto it (a
+        # codex key becomes the live login, as cli_account_switch takes it).
         from .. import api_key_accounts
 
-        key_pane = api_key_accounts.is_api_key(await asyncio.to_thread(mcp._app_store_get, profile_id))
+        key_pane = pane.agent_key == "claude" and api_key_accounts.is_api_key(
+            await asyncio.to_thread(mcp._app_store_get, profile_id))
         one_pane = key_pane or scope in ("pane", "follow")
         extra: dict[str, Any] = {"follow": True} if scope == "follow" else {}
         if live_is_current:

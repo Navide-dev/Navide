@@ -89,7 +89,14 @@ describe('channelAccountMenu', () => {
     expect(menu.rows.filter((r) => r.apiKey).map((r) => r.id)).toEqual(['p-open'])
   })
 
-  it('refuses any CLI but claude', () => {
-    expect(channelAccountMenu({ agentKey: 'codex' }, deps())).toEqual({ status: 'unsupported', agentKey: 'codex' })
+  it('lists the accounts of any CLI the shared switch takes, as cli_account_switch does', () => {
+    const menu = channelAccountMenu({ agentKey: 'codex' }, deps()) as { status: string; agentKey: string; rows: { id: string }[] }
+    expect(menu.status).toBe('ok')
+    expect(menu.agentKey).toBe('codex')
+    expect(menu.rows.map((r) => r.id)).toEqual(['__default__', 'p-work', 'p-two'])
+  })
+
+  it('refuses a request that names no CLI', () => {
+    expect(channelAccountMenu({ agentKey: '' }, deps())).toEqual({ status: 'unsupported', agentKey: '' })
   })
 })

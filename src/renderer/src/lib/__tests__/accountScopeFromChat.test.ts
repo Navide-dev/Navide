@@ -31,6 +31,10 @@ describe('channelAccountMenu with the bound pane', () => {
     expect(menu).toMatchObject({ status: 'ok', pane: { name: 'Navide指揮', fixed: true, profileId: 'p-work' } })
   })
 
+  it('offers "switch only this pane" for claude only', () => {
+    expect(channelAccountMenu({ agentKey: 'codex', paneId: 'pane-1' }, menuDeps())).not.toHaveProperty('pane')
+  })
+
   it('adds nothing for a pane the window does not hold, or when no pane is named', () => {
     expect(channelAccountMenu({ agentKey: 'claude', paneId: 'gone' }, menuDeps())).not.toHaveProperty('pane')
     expect(channelAccountMenu({ agentKey: 'claude' }, menuDeps())).not.toHaveProperty('pane')
