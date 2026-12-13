@@ -346,3 +346,15 @@ def test_prompt_subjects_reads_each_command_and_its_wrapped_lines():
     subjects = prompt_subjects(box)
     assert "git push --force origin main" in subjects
     assert "Bash command" in subjects and "Yes" in subjects
+
+
+
+def test_prompt_subjects_keep_a_trailing_glob_and_grow_linearly():
+    from agent_team_backend.guard.classify import PROMPT_WRAP_LINES, prompt_subjects
+
+    assert "rm -rf *" in prompt_subjects("│   rm -rf *   │")
+    assert "a | b >" in prompt_subjects("│ a | b > ║")
+    lines = 400
+    subjects = prompt_subjects("\n".join(f"│ step {i}" for i in range(lines)))
+    assert len(subjects) <= lines * (2 * PROMPT_WRAP_LINES + 1)
+    assert max(len(s) for s in subjects) < 20 * PROMPT_WRAP_LINES

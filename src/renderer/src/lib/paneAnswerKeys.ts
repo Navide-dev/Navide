@@ -115,7 +115,8 @@ export function optionScopesFor(agentKey: string | undefined, options: readonly 
 /** Whether a row allows more than this one prompt: the vendor's own scope
  *  when it gives one, else the wording. */
 function permanentRow(scope: OptionScope | null | undefined, option: string): boolean {
-  return scope ? scope === 'permanent' : isPermanentAllow(option)
+  // Either the CLI's own mark or the row's wording saying it lasts is enough.
+  return scope === 'permanent' || isPermanentAllow(option)
 }
 
 /** Numbered options at the bottom of the screen: the last run 1, 2, 3 … */

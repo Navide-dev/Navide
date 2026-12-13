@@ -301,3 +301,15 @@ def test_question_rows_and_their_buttons_are_cleaned() -> None:
                                prompt="Pick", multi=True)
     (box, _submit) = relay.toggle_buttons(multi, "en-US")
     assert "⁦" not in box[0] and "⁩" not in box[0]
+
+
+
+@pytest.mark.parametrize("command", ["rm -rf *", "chmod -R 777 *", "cat a | sort >"])
+async def test_a_block_rule_ending_in_a_glob_or_pipe_char_matches(dm: Env, guard_store, command) -> None:
+    # The command alone on its line: nothing after it to make the pattern match.
+    guard_store.rules_add("deny", command, level="high")
+    box = f"╭{'─' * 40}╮\n│ Bash command\n│\n│   {command}   │\n│\n│ Do you want to proceed?\n│ ❯ 1. Yes\n│   2. No"
+    rid = await _dm_request(dm, NORMAL, command=box)
+    assert _card(dm, rid).splitlines()[0].endswith("符合你設定的禁止規則，已擋下")
+    await _dm_press(dm, f"nv1:{rid}:y")
+    assert dm.fake.answers == []

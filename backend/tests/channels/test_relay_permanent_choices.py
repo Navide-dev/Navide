@@ -113,10 +113,11 @@ def test_option_scopes_line_up_with_the_options_or_count_for_none() -> None:
     assert relay.option_scopes(["always", None, "once", 3, "permanent"], PI_TRUST) == [None, None, "once", None, "permanent"]
 
 
-def test_this_session_only_marked_once_is_not_permanent() -> None:
+def test_a_row_marked_once_still_lasts_when_its_wording_says_so() -> None:
+    # Either the CLI's mark or the row's own words saying it lasts is enough.
     request = _pi(PI_SCOPES)
-    assert not relay.permanent_row(request, 3)
-    assert not relay.refuses_permanent(request, "3")
+    assert relay.permanent_row(request, 3) and relay.refuses_permanent(request, "3")
+    assert not relay.permanent_row(request, 4) and not relay.refuses_permanent(request, "4")
 
 
 def test_a_row_marked_permanent_is_permanent_whatever_it_says() -> None:
@@ -132,7 +133,7 @@ def test_a_row_without_a_scope_goes_by_its_wording() -> None:
 
 
 def test_a_group_chat_is_offered_only_the_rows_that_last_once() -> None:
-    assert [i for i, _ in relay._offered(_pi(PI_SCOPES))] == [3, 4, 5]
+    assert [i for i, _ in relay._offered(_pi(PI_SCOPES))] == [4]
     assert [i for i, _ in relay._offered(_pi(PI_SCOPES, direct=True))] == [1, 2, 3, 4, 5]
 
 

@@ -556,10 +556,10 @@ def option_scopes(raw: Any, options: list[str]) -> list[str | None]:
 
 
 def permanent_row(request: RelayRequest, n: int) -> bool:
-    """Option ``n`` (1-based) allows more than this one prompt: as the CLI's own
-    scope for it says, else as its wording reads."""
+    """Option ``n`` (1-based) allows more than this one prompt: when the CLI's own
+    scope for it or its wording says so (either is enough)."""
     scope = request.scopes[n - 1] if 0 < n <= len(request.scopes) else None
-    return scope == "permanent" if scope else is_permanent_allow(request.options[n - 1])
+    return scope == "permanent" or is_permanent_allow(request.options[n - 1])
 
 
 def refuses_permanent(request: RelayRequest, choice: str, *, permanent_ok: bool = False) -> bool:

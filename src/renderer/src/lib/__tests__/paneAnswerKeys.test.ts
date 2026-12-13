@@ -509,8 +509,15 @@ describe('optionScopesFor and the CLI\'s own scope for each row', () => {
     expect(resolveAnswerKeys({ ...base, answer, allowPermanent: true })).toEqual({ ok: true, keys: '1' })
   })
 
-  it('presses a row the spec marks once, whatever its wording', () => {
+  it('still refuses a row the spec marks once when its wording lasts', () => {
     claude.optionScopes = (options) => options.map((_, i) => (i === 1 ? 'once' : null))
-    expect(resolveAnswerKeys({ ...base, answer: { kind: 'question', option: 2 } })).toEqual({ ok: true, keys: '2' })
+    expect(resolveAnswerKeys({ ...base, answer: { kind: 'question', option: 2 } }).ok).toBe(false)
+    expect(resolveAnswerKeys({ ...base, answer: { kind: 'question', option: 2 }, allowPermanent: true }))
+      .toEqual({ ok: true, keys: '2' })
+  })
+
+  it('presses a row the spec marks once that reads once', () => {
+    claude.optionScopes = (options) => options.map(() => 'once')
+    expect(resolveAnswerKeys({ ...base, answer: { kind: 'question', option: 1 } })).toEqual({ ok: true, keys: '1' })
   })
 })

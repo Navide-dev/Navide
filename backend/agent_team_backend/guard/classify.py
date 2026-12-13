@@ -2274,6 +2274,9 @@ _CLI_DANGEROUS_RM_RE = re.compile(
     r"(?:Dangerous rm(?:dir)? operation\b|This shell -c script runs rm and could not be checked)")
 
 
+#: What comes off the end of a box line in prompt_subjects: its right border.
+_BOX_EDGE = "│┃║╮╯ \t"
+
 #: The most lines one wrapped command is looked for over (prompt_subjects).
 PROMPT_WRAP_LINES = 10
 
@@ -2282,22 +2285,22 @@ def prompt_subjects(text: str) -> list[str]:
     """What a user's own deny pattern is tried on in a permission prompt: each
     line as classify_prompt_text reads it (box borders and row numbers off, a
     leading "$ " dropped, a tool call's inner command too), and every run of
-    consecutive lines (up to PROMPT_WRAP_LINES of them, and each line to the
-    next blank one), joined with a space and without one, so a command the box
-    wrapped over several lines (at a word or inside one) is matched whole. A
-    glob is then matched from the command's own start, not the box's."""
+    consecutive lines (up to PROMPT_WRAP_LINES of them, never across a blank
+    one), joined with a space and without one, so a command the box wrapped
+    over several lines (at a word or inside one) is matched whole. A glob is
+    then matched from the command's own start, not the box's. Only box borders
+    and spaces come off a line's end: a command may end in *, | or >."""
     out: list[str] = []
     run: list[str] = []
 
     def flush() -> None:
         for i in range(len(run) - 1):
-            ends = {*range(i + 2, min(len(run), i + PROMPT_WRAP_LINES) + 1), len(run)}
-            for j in sorted(ends):
+            for j in range(i + 2, min(len(run), i + PROMPT_WRAP_LINES) + 1):
                 out.extend((" ".join(run[i:j]), "".join(run[i:j])))
         run.clear()
 
     for raw in (text or "").splitlines():
-        line = _ROW_NUMBER_RE.sub("", raw.strip().strip(_BOX_CHARS).strip())
+        line = _ROW_NUMBER_RE.sub("", raw.strip().lstrip(_BOX_CHARS).rstrip(_BOX_EDGE).strip())
         if not line or _is_key_hint_line(line):
             flush()
             continue
