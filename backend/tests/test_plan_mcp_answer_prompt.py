@@ -345,7 +345,7 @@ async def test_an_option_not_on_the_menu_is_refused(monkeypatch) -> None:
 
 
 async def test_an_unsupported_cli_is_refused(monkeypatch) -> None:
-    _seed(agent_key="kimi")
+    _seed(agent_key="not-a-real-cli")
     window = _window(monkeypatch)
     result = await plan_mcp.cli_answer_prompt("worker", "allow", "x", _ctx())
     assert result["ok"] is False and result["error_code"] == "unsupported-cli"
