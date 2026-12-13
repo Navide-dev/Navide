@@ -415,7 +415,7 @@ async def test_a_telegram_install_the_gate_asks_about_is_confirmed_by_its_chat_b
     assert not (store.root / "installed").exists()
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["kind"] == "skill.install" and card["items"][0]["id"] == "installed"
-    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
     assert pressed["ok"] is True and pressed["status"] == "completed", pressed
     status = await skills_tools.skills_install_status(out["approval_id"], _ctx())
     assert status["status"] == "installed" and set(status) == STATUS_KEYS

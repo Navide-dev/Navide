@@ -484,7 +484,7 @@ async def test_binding_another_workspaces_pane_to_a_let_in_dm_can_be_confirmed_i
     assert ref["chat_id"] == "42" and card["kind"] == "channel.bind"
     assert card["items"][0]["id"] == "telegram/default/7" and "far" in card["items"][0]["label"]
     assert gate_hooks["announced"] == []
-    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
     assert pressed["ok"] is True and pressed["status"] == "completed", pressed
     assert bound == ["p-50"] and [b.pane_id for b in env.store.bindings()] == ["p-50"]
     status = await channel_tools.channels_request_status(out["id"], None)

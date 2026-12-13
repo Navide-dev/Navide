@@ -912,7 +912,7 @@ async def test_a_telegram_install_the_gate_asks_about_is_confirmed_by_its_chat_b
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["kind"] == "plugin.install"
     assert card["items"][0]["id"] == "nerdtechnic.devmap"
-    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
     assert pressed["ok"] is True and pressed["status"] == "completed", pressed
     record = skills_approvals.registry.get(out["approval_id"])
     assert record["status"] == "applying" and record["auto"] is True
@@ -932,7 +932,7 @@ async def test_a_chat_press_racing_the_windows_own_approval_never_marks_it_auto(
     # The window approved it in its own dialog and is carrying it out; the gate
     # has not heard yet when the chat button is pressed.
     skills_approvals.registry.claim(out["approval_id"], "applying", plugin=True)
-    await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
     record = skills_approvals.registry.get(out["approval_id"])
     assert record["status"] == "applying" and not record.get("auto")
 

@@ -359,7 +359,7 @@ async def test_a_telegram_instruction_the_gate_asks_about_is_confirmed_by_its_ch
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["kind"] == "setting.set" and card["items"][0]["id"] == RECLAIM
     assert gate_hooks["announced"] == []  # the window shows the settings request, not the gate's
-    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
     assert pressed["ok"] is True and pressed["status"] == "completed", pressed
     assert env.ui.get()[RECLAIM] is False
     status = await tools.settings_request_status(out["approval_id"], None)
@@ -399,6 +399,6 @@ async def test_deciding_in_the_window_spends_the_chat_buttons(env: Env, gate_hoo
     assert change_gate.requests.pending() == []
     assert change_gate.requests.get(gate_request.request_id).status == ("completed" if approve else "rejected")
     for decision in ("approve", "reject"):
-        pressed = await change_gate.decide_by_button(button(gate_hooks, decision), presser_is_owner=True)
+        pressed = await change_gate.decide_by_button(button(gate_hooks, decision), presser_is_allowed=True)
         assert pressed["error_code"] == "spent"
     assert (env.ui.get().get(RECLAIM) is False) is approve

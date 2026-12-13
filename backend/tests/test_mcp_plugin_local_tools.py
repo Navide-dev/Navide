@@ -343,7 +343,7 @@ async def test_a_fill_the_gate_asks_about_shows_its_permissions_and_path_in_the_
     assert card["items"][0]["label"].startswith("Todo Scout ")  # the manifest's own name, cleaned
     detail = card["items"][0]["detail"]
     assert detail == {"capabilities": CLAUSES, "risk": "medium", "path": "/work/todo-scout.vsix"}
-    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
     assert pressed["status"] == "completed", pressed
     record = skills_approvals.registry.get(out["approval_id"])
     assert record["status"] == "applying" and record["auto"] is True
