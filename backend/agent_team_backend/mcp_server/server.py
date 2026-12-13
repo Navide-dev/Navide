@@ -12562,7 +12562,9 @@ async def _plugin_gate(
 
     async def approve(approval_id: str) -> dict[str, Any]:
         final = await skills_approvals.decide_plugin(approval_id, True, auto=True)
-        return {"id": plugin_id, "ok": True, "after": {"approval_id": approval_id, "status": final["status"]}}
+        # A main window carries it out; the chat hears how it went then.
+        return {"id": plugin_id, "ok": True, "deferred": f"{skills_approvals.PLUGIN_AREA}:{approval_id}",
+                "after": {"approval_id": approval_id, "status": final["status"]}}
 
     async def direct(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not app.has_main_window():

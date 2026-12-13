@@ -1020,3 +1020,81 @@ async def test_an_auto_request_is_claimed_by_one_live_main_window(host, broadcas
     assert skills_approvals.registry.applying_by(approval_id) == "win-b"
     with pytest.raises(skills_approvals.SkillApprovalError):
         skills_approvals.registry.claim_auto(approval_id, "", set())
+
+
+# ── how it went, told to the chat once a main window carried it out ─────────
+
+
+async def _pressed_install(gate_hooks, monkeypatch, tmp_path) -> str:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0", "why", user_instruction=rid)
+    await change_gate.cards_sent()
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    return out["approval_id"]
+
+
+async def _window_finished(approval_id: str, status: str, error: str | None = None) -> None:
+    """What plugins.agent_request.finish does once the window reports."""
+    from agent_team_backend import gate_bridge
+
+    record = skills_approvals.registry.finish_plugin(approval_id, status, error=error)
+    await gate_bridge.finished(skills_approvals.PLUGIN_AREA, approval_id, record["status"], record["error"])
+
+
+async def test_a_chat_approved_install_is_summed_up_only_once_the_window_installed_it(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    await change_gate.flush_all_summaries()
+    assert gate_hooks["summary"] == []  # approved, not installed yet
+    await _window_finished(approval_id, "completed")
+    await change_gate.flush_all_summaries()
+    [(ref, text, items)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42" and text.startswith("Installed plugin")
+    assert "confirm" not in text and [i["id"] for i in items] == ["nerdtechnic.devmap"]
+
+
+async def test_a_chat_approved_install_that_failed_tells_the_chat_why_in_plain_words(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    await _window_finished(approval_id, "failed", "fetch failed: ENOTFOUND registry.example")
+    await change_gate.flush_all_summaries()
+    [(ref, text, _)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42"
+    assert text.split("\n")[0] == "Could not install plugin"
+    assert text.split("\n")[-1] == "Reason: the download failed; please try again later"
+    assert "ENOTFOUND" not in text
+    assert ("plugin.install", "failed") in {(r["kind"], r["status"]) for r in change_gate.audit().recent()}
+    # Told once: a late second report finds nothing left to tell.
+    await _window_finished_late(approval_id)
+    assert len(gate_hooks["summary"]) == 1
+
+
+async def _window_finished_late(approval_id: str) -> None:
+    from agent_team_backend import gate_bridge
+
+    await gate_bridge.finished(skills_approvals.PLUGIN_AREA, approval_id, "completed")
+
+
+async def test_a_request_approved_in_the_window_tells_no_chat_how_it_went(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0", "why", user_instruction=rid)
+    await skills_approvals.decide_plugin(out["approval_id"], True)
+    await _window_finished(out["approval_id"], "failed", "not-applied")
+    await change_gate.flush_all_summaries()
+    assert gate_hooks["summary"] == []

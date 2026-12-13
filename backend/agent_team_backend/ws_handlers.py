@@ -5109,6 +5109,10 @@ async def plugins_agent_request_finish(session: "Session", msg_id: str, msg_type
         await session.send_json(make_error(msg_id, msg_type, err.code, str(err), {"approval_id": approval_id}))
         return
     late = approval.get("finished_late") is True
+    from . import gate_bridge
+    from .skills_approvals import PLUGIN_AREA
+
+    await gate_bridge.finished(PLUGIN_AREA, approval_id, approval["status"], approval["error"])
     _audit_user_decision(
         approval, f"finish-late-{status}" if late else f"finish-{status}",
         "" if status == "completed" else ("INTERRUPTED" if error == "interrupted" else "ACTION_FAILED"),

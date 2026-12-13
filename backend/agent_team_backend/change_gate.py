@@ -510,6 +510,14 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
             after=res.get("after"), actor=actor, instruction=instruction,
             status="confirmed" if request_id else "executed", request_id=request_id,
         ))
+        if res.get("deferred"):
+            # Carried out elsewhere (a main window installs a plugin): the
+            # chat hears how it went once that is known (finish_deferred).
+            _deferred[str(res["deferred"])] = {
+                "kind": kind, "actor": dict(actor), "receipt": receipt, "item": _shown(item),
+                "instruction": instruction, "request_id": request_id,
+            }
+            continue
         done.append(_shown(item))
     if done and not first:
         _queue_summary(kind, actor, receipt, done)
@@ -531,6 +539,41 @@ def _shown(item: dict[str, Any]) -> dict[str, Any]:
             **_summary_detail(item)}
 
 _pending_summaries: dict[str, dict[str, Any]] = {}
+
+#: Approved changes another part of Navide still carries out, by the key
+#: their apply answered with (``deferred``): summed up once it is done.
+_deferred: dict[str, dict[str, Any]] = {}
+
+
+async def finish_deferred(key: str, status: str, error: str | None = None) -> None:
+    """A deferred change is done (``completed``) or could not be (``failed``):
+    the summary goes out as for any other change, a failure is told to the
+    chat the instruction or the press came from, and to the audit."""
+    entry = _deferred.pop(key, None)
+    if entry is None:
+        return
+    if status == "completed":
+        _queue_summary(entry["kind"], entry["actor"], entry["receipt"], [entry["item"]])
+        return
+    from .db_executor import run_in_db_thread
+
+    item = entry["item"]
+    await run_in_db_thread(lambda: audit().add(
+        kind=entry["kind"], target_id=item["id"], label=item["label"], before=None,
+        after={"error": str(error or "")}, actor=entry["actor"], instruction=entry["instruction"],
+        status="failed", request_id=entry["request_id"],
+    ))
+    receipt = entry["receipt"]
+    ref = dict(receipt.chat_ref) if receipt else {}
+    if not ref.get("channel") or post_summary_to_chat is None:
+        return  # the window that carried it out already says so
+    from .change_gate_text import failure_text
+
+    try:
+        await post_summary_to_chat(ref, failure_text(entry["kind"], item, str(error or ""), ref.get("lang", "")),
+                                   [item])
+    except Exception as err:  # noqa: BLE001 — only the notice failed
+        log.warning("change_gate: failure notice failed: %s", err)
 
 
 def _queue_summary(kind: str, actor: dict[str, Any], receipt: user_commands.Receipt | None,
@@ -823,6 +866,7 @@ def _reset_for_test() -> None:
     _expiry_timers.clear()
     _card_sends.clear()
     requests._reset_for_test()
+    _deferred.clear()
     for entry in _pending_summaries.values():
         if entry.get("task") is not None:
             entry["task"].cancel()

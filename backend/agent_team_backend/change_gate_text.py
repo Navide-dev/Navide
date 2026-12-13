@@ -3,6 +3,7 @@ carried out and the confirmation card. Only what the user needs to read."""
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from typing import Any, Callable
 
@@ -22,13 +23,14 @@ _AREA_VERBS = {
     "channel.bind_new_chat": {"zh-TW": "已綁定聊天室", "en": "Bound chat"},
     "skill.install": {"zh-TW": "已安裝技能", "en": "Installed skill"},
     "skill.delivery": {"zh-TW": "已把技能提供給更多 CLI", "en": "Gave skill to more CLIs"},
-    "plugin.install": {"zh-TW": "已同意安裝外掛", "en": "Approved installing plugin"},
-    "plugin.update": {"zh-TW": "已同意更新外掛", "en": "Approved updating plugin"},
-    "plugin.rollback": {"zh-TW": "已同意把外掛退回舊版", "en": "Approved rolling plugin back"},
-    "plugin.remove": {"zh-TW": "已同意移除外掛，保留資料", "en": "Approved removing plugin, keeping its data"},
-    "plugin.purge": {"zh-TW": "已同意移除外掛，並刪除資料", "en": "Approved removing plugin and deleting its data"},
-    "plugin.enable": {"zh-TW": "已同意啟用外掛", "en": "Approved turning plugin on"},
-    "plugin.install_file": {"zh-TW": "已同意從本機檔案安裝外掛", "en": "Approved installing plugin from a local file"},
+    # A plugin change is summed up once a main window has carried it out.
+    "plugin.install": {"zh-TW": "已安裝外掛", "en": "Installed plugin"},
+    "plugin.update": {"zh-TW": "已更新外掛", "en": "Updated plugin"},
+    "plugin.rollback": {"zh-TW": "已把外掛退回舊版", "en": "Rolled plugin back"},
+    "plugin.remove": {"zh-TW": "已移除外掛，保留資料", "en": "Removed plugin, keeping its data"},
+    "plugin.purge": {"zh-TW": "已移除外掛，並刪除資料", "en": "Removed plugin and deleted its data"},
+    "plugin.enable": {"zh-TW": "已啟用外掛", "en": "Turned plugin on"},
+    "plugin.install_file": {"zh-TW": "已從本機檔案安裝外掛", "en": "Installed plugin from a local file"},
     "plugin.workspace_write": {"zh-TW": "已允許外掛修改工作區的檔案", "en": "Allowed plugin to change files in a workspace"},
     "device.approve_access": {"zh-TW": "已允許其他裝置操作分格", "en": "Allowed another device to operate a pane"},
     "device.confirm_pairing": {"zh-TW": "已確認配對", "en": "Confirmed a pairing"},
@@ -182,6 +184,36 @@ _NOTES = {
         "zh-TW": "本機檔案，沒有經過市集審查。要在 Navide 確認權限後才會裝好。",
         "en": "A local file, not reviewed by the Marketplace. It is installed once you confirm its "
               "permissions in Navide.",
+    },
+}
+
+#: Notes that only hold before the change is made: on the card, never in the summary.
+_CARD_ONLY_NOTES = frozenset({"plugin.install", "plugin.update", "plugin.install_file"})
+
+#: A plugin change a main window could not carry out: what the chat is told.
+_AREA_FAILED = {
+    "plugin.install": {"zh-TW": "沒能安裝外掛", "en": "Could not install plugin"},
+    "plugin.update": {"zh-TW": "沒能更新外掛", "en": "Could not update plugin"},
+    "plugin.rollback": {"zh-TW": "沒能把外掛退回舊版", "en": "Could not roll plugin back"},
+    "plugin.remove": {"zh-TW": "沒能移除外掛", "en": "Could not remove plugin"},
+    "plugin.purge": {"zh-TW": "沒能移除外掛", "en": "Could not remove plugin"},
+    "plugin.enable": {"zh-TW": "沒能啟用外掛", "en": "Could not turn plugin on"},
+    "plugin.install_file": {"zh-TW": "沒能從本機檔案安裝外掛", "en": "Could not install plugin from a local file"},
+}
+#: Why, in the words the window's own notice uses (plugin-request.auto.reason).
+_FAILURE_REASONS = {
+    "zh-TW": {
+        "cancelled": "你在 Navide 取消了", "interrupted": "Navide 在完成前關閉了",
+        "consent-required": "要退回的舊版需要你在 Navide 重新同意",
+        "version-gone": "保留的舊版已經不是你同意的那一版", "incomplete": "請求缺少必要的資料",
+        "download-failed": "下載失敗，請稍後再試", "unknown": "發生問題，沒有完成",
+    },
+    "en": {
+        "cancelled": "you cancelled it in Navide", "interrupted": "Navide closed before it finished",
+        "consent-required": "the older version needs your consent again in Navide",
+        "version-gone": "the kept older version is no longer the one you agreed to",
+        "incomplete": "the request is missing something it needs",
+        "download-failed": "the download failed; please try again later", "unknown": "something went wrong",
     },
 }
 
@@ -418,7 +450,7 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
         lines.append("\u2022 " + s("more", code, n=len(items) - LIST_MAX))
     if kind == "scheduler.remove":
         lines.append(s("restore", code))
-    if kind in _NOTES:
+    if kind in _NOTES and kind not in _CARD_ONLY_NOTES:
         lines.append(_NOTES[kind][code])
     return "\n".join(lines)
 
@@ -440,6 +472,33 @@ def _masked_lines(item: dict[str, Any], code: str) -> list[str]:
     detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
     n = detail.get("masked_keys")
     return [CONTINUED_INDENT + _FIELDS[code]["masked_keys"].format(v=n)] if isinstance(n, int) and n > 0 else []
+
+
+def failure_reason(error: str) -> str:
+    """The reason key for what a main window finished a plugin request with:
+    the same reading as autoFailureReason in pluginAgentRequestApply.ts. Any
+    other text (a Host or network message) is never shown as is."""
+    known = {"not-applied": "cancelled", "interrupted": "interrupted",
+             "the request names no staged package": "incomplete",
+             "the request names no version": "incomplete"}
+    error = str(error or "")
+    if error in known:
+        return known[error]
+    if error.startswith("consent-required:"):
+        return "consent-required"
+    if error.startswith("the version kept for rollback is "):
+        return "version-gone"
+    if re.search(r"download failed|fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT", error, re.I):
+        return "download-failed"
+    return "unknown"
+
+
+def failure_text(kind: str, item: dict[str, Any], error: str, lang: str = "") -> str:
+    """What the chat is told when a change it approved could not be carried out."""
+    code = _lang(lang)
+    head = (_AREA_FAILED.get(kind) or {}).get(code) or ("沒能完成變更" if code == "zh-TW" else "Could not make the change")
+    why = ("原因：" if code == "zh-TW" else "Reason: ") + _FAILURE_REASONS[code][failure_reason(error)]
+    return f"{head}\n\u2022 {_name(item, code)}\n{why}"
 
 
 def card_text(request: dict[str, Any], lang: str = "") -> str:

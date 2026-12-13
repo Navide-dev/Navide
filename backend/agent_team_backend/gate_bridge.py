@@ -120,6 +120,12 @@ async def settled(area: str, area_id: str, status: str, error: str | None = None
         await change_gate.settle(gate_id, status, error)
 
 
+async def finished(area: str, area_id: str, status: str, error: str | None = None) -> None:
+    """The area carried out a change the gate approved (``completed`` or
+    ``failed``): the chat it came from hears how it went."""
+    await change_gate.finish_deferred(f"{area}:{area_id}", status, error)
+
+
 def _reset_for_test() -> None:
     with _lock:
         _links.clear()
