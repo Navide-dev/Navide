@@ -103,3 +103,16 @@ describe('goose', () => {
     expect(matchAwaitingInput('goose', '◇  Goose would like to call the above tool, do you allow?\n│  Allow')).toBe(false)
   })
 })
+
+// Esc on agy's list is "Skip": it answers the question with nothing, so it is
+// never what "deny" presses.
+describe('antigravity: no Esc for a refusal', () => {
+  it('refuses "deny" on a question with no "No" row, sending nothing', () => {
+    const result = resolveAnswerKeys({
+      agentKey: 'antigravity', displayStatus: 'awaiting', awaitingKind: 'question', screen: AGY_QUESTION,
+      answer: { kind: 'permission', choice: 'deny' },
+    })
+    expect(result.ok).toBe(false)
+    expect('keys' in result ? result.keys : '').not.toContain('\x1b')
+  })
+})

@@ -83,7 +83,7 @@ _PERMANENT_ALLOW_RE = re.compile(
 _MULTI_SELECT_RE = re.compile(r"^\s*(?:\[[^\]]?\]|[☐☑☒□■◻◼✓✔✗])")
 _CHECKED_RE = re.compile(r"^\s*(?:\[[^\s\]]\]|[☑☒■◼✓✔✗])")
 _FREE_TEXT_RE = re.compile(
-    r"^\s*(?:type something|type here|something else|other\b|自行輸入|自由輸入|其他)", re.IGNORECASE)
+    r"^\s*(?:type something|type here|something else|other\b|write-in\b|自行輸入|自由輸入|其他)", re.IGNORECASE)
 # What cli_answer_prompt says of a menu it cannot answer (the chat relay can).
 COMPUTER_ONLY = "這題需要在電腦上操作（多選／自由輸入）"
 
