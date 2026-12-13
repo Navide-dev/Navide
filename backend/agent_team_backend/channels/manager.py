@@ -5501,10 +5501,15 @@ class ChannelManager:
         """Where the card of a request no chat asked for goes: ``prefer`` (the chat
         the instruction came from), else a chat bound to the pane that asked, else
         to the pane above it (and up), else the main bot's chat that last had a
-        message in. Each is taken only as a card chat (:meth:`_card_chat`), and a
-        pane's (or the one above's) only on the main bot: a client's bot is not the
-        user's. None: only the window shows it. An outside tool has no pane: the
-        main bot's straight away."""
+        message in. Each is taken only as a card chat (:meth:`_card_chat`).
+
+        The chat the instruction came from may be any bot's: the user is in it.
+        A pane's chat (or the one above's) is taken only on the main bot: a pane
+        can be bound to a client's bot, whose direct chat is the client's, and no
+        bot is marked as the user's own -- Navide does not sort people into
+        owners, so the main bot is the one bot known to be the user's. None:
+        only the window shows it. An outside tool has no pane: the main bot's
+        straight away."""
         if prefer and prefer.get("channel"):
             at = Location(str(prefer["channel"]), str(prefer.get("account") or DEFAULT_ACCOUNT),
                           str(prefer.get("chat_id") or ""), str(prefer.get("thread_id") or ""))
