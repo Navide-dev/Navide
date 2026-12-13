@@ -38,6 +38,7 @@ from urllib.parse import quote
 from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
+from . import outbound
 from .outbound import OutboundRetry
 from .mirror import (
     SRC_LOCAL, Mirror, chat_text, normalize_verbosity, result_text, source_chat, status_word,
@@ -5484,7 +5485,7 @@ class ChannelManager:
         text = notices.text(lang, key, **fields)
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=True)
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.RETRY_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a main-bot notice to %s failed: %s", b.platform, exc)
 
@@ -5603,7 +5604,7 @@ class ChannelManager:
         sent = 0
         for b in self._workspace_chats(workspace) if workspace else self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=True)
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.RETRY_FOR_S)
                 sent += 1
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a shipped-log digest to %s failed: %s", b.platform, exc)
@@ -5617,7 +5618,7 @@ class ChannelManager:
         sent = 0
         for b in self._workspace_chats(workspace) if workspace else self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=True)
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.RETRY_FOR_S)
                 sent += 1
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a pane recovery notice to %s failed: %s", b.platform, exc)
@@ -5716,7 +5717,7 @@ class ChannelManager:
         text = quick_menu.text(lang, "account_needs_login", account=account)
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=True)
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an account sign-in notice to %s failed: %s", b.platform, exc)
 
@@ -5754,7 +5755,8 @@ class ChannelManager:
                 if buttons:
                     await self.mirror.send(b.location(), redact.redact_text(text), buttons=buttons)
                 else:
-                    await self.mirror.send(b.location(), redact.redact_text(text), keep=True)
+                    # An account's state an hour on is likely stale: told soon or not at all.
+                    await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a sign-in notice to %s failed: %s", b.platform, exc)
 
@@ -5764,7 +5766,8 @@ class ChannelManager:
         back (mcp_server.health). A notice about no one pane: _main_bot_chats."""
         lang = await self._lang()
         await self._send_notice(self._main_bot_chats(), quick_menu.text(lang, "mcp_endpoint_down"),
-                                [notice_actions.restart_tools_button(lang)], "an MCP endpoint notice")
+                                [notice_actions.restart_tools_button(lang)], "an MCP endpoint notice",
+                                keep=outbound.URGENT_FOR_S)
 
     async def notify_app_unresponsive(self, minutes: int) -> None:
         """The main bot's direct chat, in the user's language: the app's main
@@ -5777,7 +5780,7 @@ class ChannelManager:
             text += "\n\n" + quick_menu.text(lang, "app_unresponsive_reclaimable", panes=panes)
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=True)
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an unresponsive-app notice to %s failed: %s", b.platform, exc)
 
@@ -5825,7 +5828,7 @@ class ChannelManager:
             text += "\n" + quick_menu.text(lang, "disk_low_growth", folders=lines)
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text), keep=True)
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a low-disk notice to %s failed: %s", b.platform, exc)
 
@@ -5995,17 +5998,18 @@ class ChannelManager:
         return await self._send_notice(chats, text, buttons, "a pane notice")
 
     async def _send_notice(self, chats: list[Binding], text: str, buttons: list[tuple[str, str]] | None,
-                           what: str) -> int:
-        """Send one notice (masked) to each of ``chats``, with ``buttons`` when given.
+                           what: str, *, keep: float = outbound.RETRY_FOR_S) -> int:
+        """Send one notice (masked) to each of ``chats``, with ``buttons`` when given; one
+        without buttons that does not go out is sent again for ``keep`` seconds (mirror.send).
         Returns how many it reached."""
         text = redact.redact_text(text)
         sent = 0
         for b in chats:
             try:
                 if buttons:
-                    await self.mirror.send(b.location(), text, buttons=buttons, keep=True)
+                    await self.mirror.send(b.location(), text, buttons=buttons, keep=keep)
                 else:
-                    await self.mirror.send(b.location(), text, keep=True)
+                    await self.mirror.send(b.location(), text, keep=keep)
                 sent += 1
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: %s to %s failed: %s", what, b.platform, exc)

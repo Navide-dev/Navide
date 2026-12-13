@@ -5,7 +5,7 @@ platform refused or never took is written to ``channel_outbound`` as the text th
 going out, already redacted; never a file, never one with buttons. A background loop sends
 each one again with a growing delay (RETRY_BASE_S doubling, capped at RETRY_CAP_S), a
 restart sending everything kept before it at once. One that still fails after RETRY_MAX_TRIES tries
-or RETRY_FOR_S is dropped, and the main bot's direct chats are told how many did not
+or RETRY_FOR_S (URGENT_FOR_S for a notice only worth reading soon) is dropped, and the main bot's direct chats are told how many did not
 get through; when the main bot's own messages are the ones lost, only the error ledger
 hears of it (telling that chat would fail the same way).
 """
@@ -27,6 +27,10 @@ log = logging.getLogger(__name__)
 
 RETRY_MAX_TRIES = 10
 RETRY_FOR_S = 24 * 3600.0
+#: A notice that is only worth reading soon (an endpoint down, the app not answering, a
+#: disk filling up, an account to sign in again or whose sign-in lapsed): given up after
+#: this, never sent late.
+URGENT_FOR_S = 3600.0
 RETRY_BASE_S = 30.0
 RETRY_CAP_S = 3600.0
 RETRY_TICK_S = 30.0
@@ -55,14 +59,14 @@ class OutboundRetry:
         self._task: asyncio.Task[None] | None = None
 
     def keep(self, loc: Location, text: str, owner: str = "",
-             buttons: list[tuple[str, str]] | None = None) -> None:
+             buttons: list[tuple[str, str]] | None = None, keep_for: float = RETRY_FOR_S) -> None:
         """Remember a message that did not go out, to be sent again. One with buttons never
         is: a button arriving late would answer a prompt or a card that has moved on."""
         if not text.strip() or buttons:
             return
         now = self._wall()
         try:
-            self.m.store.add_outbound(loc, owner, text, now, now + next_delay(1))
+            self.m.store.add_outbound(loc, owner, text, now, now + next_delay(1), now + keep_for)
         except Exception as exc:  # noqa: BLE001 — losing it is what happened before
             log.warning("channels: a message that was not sent could not be kept: %s", exc)
 
@@ -90,6 +94,11 @@ class OutboundRetry:
         lost: list[dict[str, Any]] = []
         for row in rows:
             loc = Location(row["platform"], row["account"], row["chat_id"], row["thread_id"])
+            if now >= float(row["expires_at"]):
+                # Its time has passed: given up unsent, never delivered late.
+                await asyncio.to_thread(self.m.store.drop_outbound, row["id"])
+                lost.append(row)
+                continue
             if not self._still_wanted(loc):
                 # Unbound, paused or no longer allowed since it was kept: it goes nowhere.
                 await asyncio.to_thread(self.m.store.drop_outbound, row["id"])
@@ -103,7 +112,7 @@ class OutboundRetry:
                 raise
             except Exception as exc:  # noqa: BLE001
                 tries = int(row["tries"]) + 1
-                if tries >= RETRY_MAX_TRIES or now - float(row["created_at"]) >= RETRY_FOR_S:
+                if tries >= RETRY_MAX_TRIES or now + next_delay(tries) >= float(row["expires_at"]):
                     await asyncio.to_thread(self.m.store.drop_outbound, row["id"])
                     lost.append(row)
                     log.warning("channels: a kept message to %s dropped after %d tries: %s",

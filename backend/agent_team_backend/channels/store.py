@@ -193,7 +193,7 @@ def _v12(cur: sqlite3.Cursor) -> None:
         "CREATE TABLE IF NOT EXISTS channel_outbound ("
         " id INTEGER PRIMARY KEY AUTOINCREMENT, platform TEXT NOT NULL, account TEXT NOT NULL,"
         " chat_id TEXT NOT NULL, thread_id TEXT NOT NULL, owner TEXT NOT NULL, text TEXT NOT NULL,"
-        " tries INTEGER NOT NULL, next_at REAL NOT NULL, created_at REAL NOT NULL)"
+        " tries INTEGER NOT NULL, next_at REAL NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL)"
     )
 
 
@@ -282,13 +282,15 @@ class ChannelStore:
 
     # --- channel_outbound (channels.outbound) ------------------------------------------
 
-    def add_outbound(self, loc: Location, owner: str, text: str, now: float, next_at: float) -> int:
-        """Keep a message's text to send again; a message with buttons is never kept."""
+    def add_outbound(self, loc: Location, owner: str, text: str, now: float, next_at: float,
+                     expires_at: float) -> int:
+        """Keep a message's text to send again until ``expires_at``; a message with buttons is
+        never kept."""
         with self._db.transaction() as cur:
             cur.execute(
                 "INSERT INTO channel_outbound (platform, account, chat_id, thread_id, owner, text,"
-                " tries, next_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
-                (loc.platform, loc.account, loc.chat_id, loc.thread_id, owner, text, next_at, now))
+                " tries, next_at, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+                (loc.platform, loc.account, loc.chat_id, loc.thread_id, owner, text, next_at, now, expires_at))
             return int(cur.lastrowid or 0)
 
     def due_outbound(self, now: float, limit: int) -> list[dict[str, Any]]:

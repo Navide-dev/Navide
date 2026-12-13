@@ -780,12 +780,12 @@ class Mirror:
 
     async def send(self, loc: Location, text: str, *, owner: str = "",
                    buttons: list[tuple[str, str]] | None = None, reply_to: str = "",
-                   plain: bool = False, keep: bool = False) -> list[str]:
+                   plain: bool = False, keep: float = 0.0) -> list[str]:
         """Like ``post`` but awaited, for callers that need the message ids or the error.
         Goes through the same per-location queue, so it stays in order with mirrored messages.
         ``reply_to`` quotes that message where the platform can; elsewhere it is ignored.
-        ``keep``: a notice nobody retries itself; if it fails it is also kept and sent again
-        (channels.outbound). The error still reaches the caller."""
+        ``keep``: for a notice nobody retries itself, how many seconds it is worth sending
+        again if it fails (channels.outbound; 0: not kept). The error still reaches the caller."""
         out = redact.redact_text(self.m._for_chat(loc, text))
         box = self._outbox(loc)
         try:
@@ -793,8 +793,8 @@ class Mirror:
                 raise RuntimeError(f"{loc.platform} is not connected")
             return await box.submit(out, owner, buttons, reply_to, plain)
         except Exception:
-            if keep:
-                self.m.outbound.keep(loc, out, owner, buttons)
+            if keep > 0:
+                self.m.outbound.keep(loc, out, owner, buttons, keep_for=keep)
             raise
 
     def label(self, route: Route, text: str) -> str:

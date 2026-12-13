@@ -166,3 +166,58 @@ async def test_a_message_with_buttons_is_never_kept(env: Env, wall: Wall) -> Non
     with env.db.transaction() as cur:  # nowhere to put them either
         cols = [r[1] for r in cur.execute("PRAGMA table_info(channel_outbound)").fetchall()]
     assert "buttons" not in cols
+
+
+# --- a notice only worth reading soon is given up after an hour (review 2) ----------------
+
+
+def _main_dm(env: Env) -> None:
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "7", "me", "direct", False, 1)  # noqa: SLF001
+    env.store.bind("pane-dm", Location("telegram", "default", "7", "", "me"), verbosity="replies")
+
+
+async def test_an_urgent_notice_is_given_up_after_an_hour_and_never_sent_late(env: Env, wall: Wall) -> None:
+    _main_dm(env)
+    _fail_next(env.tg)
+    await env.m.notify_account_needs_login("work")
+    assert env.store.outbound_count() == 1
+    before = len(env.tg.sent)
+    wall.t += 3600 + 1  # an hour (outbound.URGENT_FOR_S), written out: the red run predates it
+    await env.m.outbound.run_due(everything=True)
+    assert env.store.outbound_count() == 0
+    assert len(env.tg.sent) == before  # not sent late (and the main bot's own loss goes to the ledger)
+
+
+async def test_the_mcp_endpoint_notice_is_not_kept_for_its_restart_button(env: Env, wall: Wall) -> None:
+    # It carries Restart tools, and a message with buttons is never kept.
+    _main_dm(env)
+    _fail_next(env.tg)
+    await env.m.notify_mcp_endpoint_down()
+    assert env.store.outbound_count() == 0
+
+
+async def test_a_lapsed_sign_in_notice_is_given_up_after_an_hour_too(env: Env, wall: Wall) -> None:
+    _main_dm(env)
+    _fail_next(env.tg)
+    await env.m.notify_identity("bot", "needs-login", label="Main", platform="telegram")
+    assert env.store.outbound_count() == 1
+    before = len(env.tg.sent)
+    wall.t += 3600 + 1  # an hour (outbound.URGENT_FOR_S), written out: the red run predates it
+    await env.m.outbound.run_due(everything=True)
+    assert env.store.outbound_count() == 0 and len(env.tg.sent) == before
+
+
+async def test_an_urgent_notice_still_goes_out_within_the_hour(env: Env, wall: Wall) -> None:
+    _main_dm(env)
+    _fail_next(env.tg)
+    await env.m.notify_app_unresponsive(5)
+    wall.t += 1800
+    assert await env.m.outbound.run_due(everything=True) == 1
+
+
+async def test_an_ordinary_notice_is_still_tried_hours_later(env: Env, wall: Wall) -> None:
+    _main_dm(env)
+    _fail_next(env.tg)
+    await env.m.notify_main_bot("pending_none")
+    wall.t += 2 * 3600
+    assert await env.m.outbound.run_due(everything=True) == 1
