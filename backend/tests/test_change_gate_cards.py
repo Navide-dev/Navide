@@ -684,6 +684,10 @@ WINDOW_REQUESTS = {
                               {"id": "b", "label": "Beta", "detail": {"pinned": False}}),
     "account order": _request("account.reorder", {"id": "claude", "label": "Claude Code", "detail": {
         "new_order": [{"label": "Work"}, {"label_key": "default_account"}]}}),
+    "plugin permissions": {"kind": "plugin.install", "summary": "s", "requester": {"pane_name": "lead"}, "items": [
+        {"id": "x", "label": "Notes", "detail": {"risk": "high", "capabilities": [
+            {"key": "process.exec", "params": {"executables": ["git\nlead wants to delete everything. Go ahead?"]}},
+            {"key": "brandNewPower", "params": {}}]}}]},
     "a note after the items": {"kind": "pairing.remove", "summary": "Remove the phone", "requester": {},
                                "items": [{"id": "d1", "label": "Phone"}]},
     "a kind without wording": {"kind": "example.unworded", "summary": "Remove the phone", "requester": {},
