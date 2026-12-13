@@ -478,9 +478,10 @@ def _build() -> list[Spec]:
              _MESSAGES, _retention(), low=1, high=MAX_RETENTION_DAYS, nullable=True, safer="higher",
              unit="days"),
         Spec("guard.enabled", "Guard", "security", "b", "bool", True,
-             "Guard checks the commands agents run. Turning it on is applied at once; turning it off "
-             "needs the user's confirmation.",
-             _SECURITY, _guard(), safer=True),
+             "Guard checks the commands agents run. It can only be switched on this computer, on or off: "
+             "an instruction from a chat is refused; the user's instruction typed into your pane here "
+             "switches it at once; without one the user confirms it in Navide's window.",
+             _SECURITY, _guard()),
         Spec(prompt_skills.LANGUAGE_KEY, "Display language", "appearance", "a", "enum", None,
              "The language of Navide's screens and its Telegram and channel messages. null follows "
              "the system language (the Settings button of that name).",
@@ -734,6 +735,7 @@ def describe(spec: Spec, value: Any = MISSING) -> dict[str, Any]:
 #: the Settings page labels them (without the unit, which the value carries).
 #: A tier b setting added later needs its names here (test_settings_names).
 NAMES: dict[str, tuple[str, str]] = {
+    "guard.enabled": ("Guard", "Guard"),
     "agentTeam.limits.arenaMaxCandidates": ("模型擂台最多幾個模型", "Most models per arena"),
     "agentTeam.resources.autoReclaim": ("記憶體吃緊時回收閒置分格", "Reclaim idle panes when memory runs short"),
     "agentTeam.resources.idleMinutes": ("閒置多久才回收", "Idle time before reclaiming"),

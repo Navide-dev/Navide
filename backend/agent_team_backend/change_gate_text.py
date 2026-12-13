@@ -475,6 +475,31 @@ def s(key: str, lang: str = "", **kw: Any) -> str:
     return _STRINGS[_lang(lang)][key].format(**kw)
 
 
+# What a carried-out change means, said once under the summary the user reads.
+_SETTING_DONE: dict[tuple[str, Any], dict[str, str]] = {
+    ("guard.enabled", False): {"zh-TW": "已關閉 Guard，之後所有動作都不會再詢問。",
+                               "en": "Guard is off; nothing will ask first from now on."},
+}
+
+
+def discloses(key: str, value: Any) -> bool:
+    """Whether the summary after setting ``key`` to ``value`` says what it
+    means, so it is shown as a disclosure."""
+    return (key, value) in _SETTING_DONE
+
+
+def _setting_done_lines(items: list[Any], code: str) -> list[str]:
+    lines: list[str] = []
+    for item in items:
+        detail = item.get("detail") if isinstance(item, dict) else None
+        if not isinstance(detail, dict) or not detail.get("setting"):
+            continue
+        done = _SETTING_DONE.get((str(detail["setting"]), detail.get("to")))
+        if done and done[code] not in lines:
+            lines.append(done[code])
+    return lines
+
+
 def summary_text(payload: dict[str, Any], lang: str = "") -> str:
     code = _lang(lang)
     kind = str(payload.get("kind") or "")
@@ -505,6 +530,8 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
         lines.append(s("restore", code))
     if kind in _NOTES and kind not in _CARD_ONLY_NOTES:
         lines.append(_NOTES[kind][code])
+    if kind == "setting.set":
+        lines.extend(_setting_done_lines(items, code))
     return "\n".join(lines)
 
 

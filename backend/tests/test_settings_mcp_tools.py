@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, change_gate, pipeline_graph
+from agent_team_backend import agent_messaging, change_gate, change_gate_text, pipeline_graph, user_commands
 from agent_team_backend import settings_changes as changes
 from agent_team_backend import settings_registry as reg
 from agent_team_backend.agent_message_log import AgentMessageLog
@@ -22,7 +22,7 @@ from agent_team_backend.guard.store import GuardStore
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.mcp_server import settings_tools as tools
 from agent_team_backend.ui_settings import UiSettingsStore
-from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt, where  # noqa: F401 — gate_hooks is a fixture
+from tests.gate_hooks_support import TG, button, gate_hooks, move_pane, receipt, where  # noqa: F401 — gate_hooks is a fixture
 
 STUCK = "agentTeam.resources.stuckChildTimeout"
 RECLAIM = "agentTeam.resources.autoReclaim"
@@ -200,7 +200,6 @@ async def test_only_a_main_window_decides_or_undoes(env: Env) -> None:
 
 
 @pytest.mark.parametrize(("key", "old", "safer", "looser"), [
-    ("guard.enabled", False, True, None),
     ("channels.chat_rate_max", 50, 10, 100),
     ("pipeline.limits.max_loops", 100, 10, None),
     ("agent_message_log.retention_days", 30, 90, 7),
@@ -213,8 +212,6 @@ async def test_direction_decides_the_tier(env: Env, key: str, old: Any, safer: A
     applied = await tools.settings_set(key, safer, "safer", None)
     assert applied["status"] == "applied", applied
     assert await reg.read(spec) == safer
-    if key == "guard.enabled":
-        looser = False
     draft = await tools.settings_set(key, looser, "looser", None)
     assert draft["status"] == "needs-user", draft
     assert await reg.read(spec) == safer
@@ -387,15 +384,90 @@ async def test_a_telegram_instruction_the_gate_asks_about_is_confirmed_by_its_ch
     assert status["status"] == "completed" and status["change_id"] == row["id"]
 
 
-async def test_turning_guard_off_stays_the_main_windows_whatever_the_instruction(env: Env, gate_hooks) -> None:
-    spec = reg.lookup("guard.enabled")
-    await spec.store.write(True)
-    rid = receipt("p-41")
-    out = await tools.settings_set("guard.enabled", False, "the user asked", None, user_instruction=rid)
-    assert set(out) == NEEDS_USER_KEYS and out["status"] == "needs-user", out
-    assert await reg.read(spec) is True
-    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
-    assert change_gate.audit().recent() == []
+GUARD_ON_THIS_COMPUTER = "Guard can only be switched on this computer"
+DISCORD = {"channel": "discord", "account": "default", "chat_id": "9"}
+
+
+def chat_receipt(chat: str) -> str:
+    return receipt("p-41") if chat == "telegram" else user_commands.issue("p-41", "telegram", "do it", DISCORD)
+
+
+@pytest.mark.parametrize("chat", ["telegram", "discord"])
+@pytest.mark.parametrize(("now", "to"), [(True, False), (False, True)])
+async def test_guard_is_never_switched_from_a_chat(env: Env, gate_hooks, chat: str, now: bool, to: bool) -> None:
+    # Off or on, from any chat: refused, with no card and no request.
+    guard_runtime.store().set_enabled(now)
+    out = await tools.settings_set("guard.enabled", to, "the user asked", None, user_instruction=chat_receipt(chat))
+    assert out["ok"] is False and out["error_code"] == "not-from-a-chat", out
+    assert GUARD_ON_THIS_COMPUTER in out["error"], out
+    if to:  # putting it back to its default from a chat is the same change
+        out = await tools.settings_reset("the user asked", None, key="guard.enabled",
+                                         user_instruction=chat_receipt(chat))
+        assert out["error_code"] == "not-from-a-chat", out
+    await change_gate.cards_sent()
+    await change_gate.flush_all_summaries()
+    assert guard_runtime.store().enabled() is now
+    assert change_gate.requests.pending() == [] and changes.requests.pending() == []
+    assert gate_hooks["chat"] == [] and gate_hooks["summary"] == []
+
+
+@pytest.mark.parametrize(("now", "to"), [(True, False), (False, True)])
+async def test_guard_is_switched_at_once_on_what_the_user_typed_here(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, now: bool, to: bool,
+) -> None:
+    shown: list[dict[str, Any]] = []
+
+    async def window(payload: dict[str, Any]) -> None:
+        shown.append(payload)
+
+    monkeypatch.setattr(change_gate, "notify_window", window)
+    env.main_window = False
+    guard_runtime.store().set_enabled(now)
+    rid = user_commands.issue_local("p-41", "turn guard " + ("on" if to else "off"))
+    out = await tools.settings_set("guard.enabled", to, "the user asked", None, user_instruction=rid)
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert guard_runtime.store().enabled() is to
+    assert gate_hooks["chat"] == [] and gate_hooks["summary"] == []
+    [payload] = shown
+    assert [i.get("disclose", False) for i in payload["items"]] == [not to]
+    off_line = "已關閉 Guard，之後所有動作都不會再詢問。"
+    assert (off_line in change_gate_text.summary_text(payload, "zh-TW").splitlines()) is (not to)
+    assert ("Guard is off; nothing will ask first from now on."
+            in change_gate_text.summary_text(payload, "en").splitlines()) is (not to)
+
+
+@pytest.mark.parametrize("instruction", ["", "not-a-receipt"])
+@pytest.mark.parametrize(("now", "to"), [(True, False), (False, True)])
+async def test_guard_asked_with_no_instruction_is_a_card_on_this_computer_only(
+    env: Env, gate_hooks, instruction: str, now: bool, to: bool,
+) -> None:
+    guard_runtime.store().set_enabled(now)
+    out = await tools.settings_set("guard.enabled", to, "the user asked", None, user_instruction=instruction)
+    assert out["status"] == "needs-user", out
+    await change_gate.cards_sent()
+    # The card is the window's own: no chat gets one, and no chat button answers it.
+    assert gate_hooks["chat"] == [] and change_gate.requests.pending() == []
+    assert [r["key"] for r in changes.requests.pending()] == ["guard.enabled"]
+    pressed = await change_gate.decide_by_button("any", presser_is_allowed=True, pressed_in=TG)
+    assert pressed["ok"] is False
+    assert guard_runtime.store().enabled() is now
+    assert (await changes.decide(out["approval_id"], True))["status"] == "completed"
+    assert guard_runtime.store().enabled() is to
+
+
+@pytest.mark.parametrize("instruction", ["", "not-a-receipt"])
+async def test_guard_put_back_on_with_no_instruction_is_a_card_too(env: Env, gate_hooks, instruction: str) -> None:
+    # Its default is on, so a reset turns it on: still never at once without the user.
+    guard_runtime.store().set_enabled(False)
+    out = await tools.settings_reset("the user asked", None, key="guard.enabled", user_instruction=instruction)
+    assert out["status"] == "needs-user", out
+    await change_gate.cards_sent()
+    assert gate_hooks["chat"] == [] and guard_runtime.store().enabled() is False
+    env.main_window = False
+    out = await tools.settings_reset("the user asked", None, key="guard.enabled", user_instruction=instruction)
+    assert out["error_code"] == "no-main-window", out
+    assert guard_runtime.store().enabled() is False
 
 
 async def test_the_status_of_a_request_filed_with_an_instruction_keeps_its_keys(

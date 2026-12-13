@@ -73,7 +73,7 @@ async def settings_list(ctx: Context, category: str = "", tier: str = "", query:
     user's confirmation on a confirmation card. Tier c ones (trust,
     pairing, keys, the permission bypass) are the user's alone: no value is
     shown and no tool changes them. A setting with `safer` is tiered by
-    direction: a change toward the safer end (a lower cap, Guard on) is
+    direction: a change toward the safer end (a lower cap) is
     applied at once. Returns {ok, settings: [{key, title, category, tier,
     scope, settings_path, description, type, range, unit, default, value,
     safer, agent_access}]}.
@@ -138,8 +138,11 @@ async def settings_set(key: str, value: int | bool | str | None, reason: str, ct
     `user_instruction`: the receipt of the user's own instruction to make
     this change (see change_request_status). With a valid one a tier b
     change is written at once: {ok, status: "executed", results: [{id, ok,
-    change_id}]}. Turning Guard off is the user's in the main window
-    whatever you pass.
+    change_id}]}. Guard (guard.enabled), on or off, is switched only on this
+    computer: an instruction from any chat is refused (error_code
+    "not-from-a-chat"); the user's instruction typed into your pane here
+    switches it at once; without one the user confirms it in Navide's window,
+    never in a chat.
 
     Other answers: status "unchanged" (already that value), error_code
     "unknown-setting", "invalid-value" (with range), "no-main-window",

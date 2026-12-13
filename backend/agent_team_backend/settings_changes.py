@@ -38,9 +38,26 @@ FINAL = ("completed", "failed", "rejected", "expired")
 _COMPONENT = "settings_audit"
 #: The name gate_bridge links this registry's requests under.
 AREA = "settings"
-#: Tier b changes the user's instruction does not carry: they lower this
-#: machine's protection (Guard off), so only the main window decides them.
-MAIN_WINDOW_ONLY = ("guard.enabled",)
+#: Settings never switched from a chat, on or off: an instruction from any
+#: chat is refused, one the user typed into the pane on this computer applies
+#: at once, and with none the card is the main window's only.
+NEVER_FROM_A_CHAT = ("guard.enabled",)
+GUARD_ONLY_HERE = ("Guard can only be switched on this computer: an instruction from a chat cannot "
+                   "switch it. Ask the user to tell you in the pane here, or to switch it in Settings → Security.")
+
+
+def _local_instruction(user_instruction: str, gate_actor: dict[str, Any] | None) -> bool | None:
+    """Whether a usable ``user_instruction`` was typed on this computer (True)
+    or came from a chat (False); None when it vouches for nothing. Anything
+    that is not a local receipt counts as a chat, whatever the platform."""
+    from . import user_commands
+
+    if not user_instruction or gate_actor is None:
+        return None
+    checked = user_commands.verify(user_instruction, str(gate_actor.get("pane_id") or ""))
+    if isinstance(checked, user_commands.Refusal):
+        return None
+    return checked.source == user_commands.LOCAL and not checked.chat_ref
 
 
 def _create_schema(cur: Any) -> None:
@@ -265,6 +282,12 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
         return _refusal("unknown-setting", f"no setting {key!r}; settings_list shows them")
     if spec.tier == "c":
         return human_only(spec)
+    if spec.key in NEVER_FROM_A_CHAT:
+        local = _local_instruction(user_instruction, gate_actor)
+        if local is False:
+            return _refusal("not-from-a-chat", GUARD_ONLY_HERE, settings_path=spec.settings_path)
+        if local is None:
+            user_instruction = ""  # vouches for nothing: the main window's card only
     try:
         new = reg.coerce(spec, value)
     except reg.InvalidValue as err:
@@ -282,7 +305,7 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
         return {"ok": True, "status": "applied", "key": spec.key, "previous": old, "value": new,
                 "change_id": row["id"]}
     routed = None
-    if user_instruction and gate_actor is not None and spec.key not in MAIN_WINDOW_ONLY:
+    if user_instruction and gate_actor is not None:
         routed = await _route(spec, old, new, actor=actor, reason=reason, reverts=reverts,
                               user_instruction=user_instruction, gate_actor=gate_actor)
         if routed.answer is not None:
@@ -334,10 +357,13 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
     async def reject_area(approval_id: str) -> None:
         await decide(approval_id, False)
 
+    from .change_gate_text import discloses
+
     routed = await gate_bridge.route(
         gate_actor, "setting.set", "",
         [{"id": spec.key, "label": f"{spec.title}: {_shown(old)} → {_shown(new)}",
-          "detail": {"setting": spec.key, "from": old, "to": new}}],
+          "detail": {"setting": spec.key, "from": old, "to": new},
+          **({"disclose": True} if discloses(spec.key, new) else {})}],
         str(gate_actor.get("workspace") or ""), user_instruction, area=AREA,
         direct=direct, via_area=via_area, reject_area=reject_area,
     )

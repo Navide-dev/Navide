@@ -1058,8 +1058,8 @@ the request can also be approved or declined in that chat.
 - Main-window only, whatever you pass: letting a person in
   (`channels_pairing_approve_request`), adding a bot, binding a chat nobody was
   let in from or a group chat, deleting a plugin's secrets
-  (`plugins_disable(clear_secrets)`), the tier c settings, and turning Guard
-  off. The form tools (`*_fill` for the developer application, publishing,
+  (`plugins_disable(clear_secrets)`), the tier c settings, and Guard when there
+  is no instruction. The form tools (`*_fill` for the developer application, publishing,
   yanking and Testplace invites) still wait for the user to press Submit.
 #### Accounts, MCP servers, instruction files, skills and group chats
 
@@ -1222,9 +1222,13 @@ is required, and it is shown to them.
   No tool changes them and no value is ever returned. To turn yolo off, use
   `cli_permission_settings` with `yolo=false`; for anything else, open the page
   for the user with `ui_invoke` `ui.settings.open`.
+- **Guard** (`guard.enabled`) is switched only on this computer, on or off:
+  an instruction from any chat is refused (`not-from-a-chat`), the user's
+  instruction typed into your pane switches it at once, and without one the
+  user confirms it in Navide's window, never in a chat.
 
 A setting with `safer` is tiered by direction: a change toward the safer end
-(a lower cap, a longer retention, Guard on) is applied at once as tier a, and a
+(a lower cap, a longer retention) is applied at once as tier a, and a
 change the other way needs the user. A change is made by a CLI pane
 (`pane-caller-required` otherwise), so the record can name it. Requests live in
 memory: a backend restart forgets them. These tools reach this machine's

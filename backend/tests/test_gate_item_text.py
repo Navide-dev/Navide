@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import change_gate_text, settings_changes, settings_registry
+from agent_team_backend import change_gate_text, settings_registry
 from agent_team_backend.mcp_server import channel_tools
 from agent_team_backend.mcp_server import server as core
 
@@ -18,12 +18,11 @@ def _setting(key: str, old: Any, new: Any) -> dict[str, Any]:
 
 
 def test_every_setting_an_instruction_may_change_has_both_names() -> None:
-    gated = {s.key for s in settings_registry.specs() if s.tier == "b"} - set(settings_changes.MAIN_WINDOW_ONLY)
+    gated = {s.key for s in settings_registry.specs() if s.tier == "b"}
     assert gated <= set(settings_registry.NAMES), gated - set(settings_registry.NAMES)
 
 
-@pytest.mark.parametrize("spec", [s for s in settings_registry.specs()
-                                  if s.tier == "b" and s.key not in settings_changes.MAIN_WINDOW_ONLY],
+@pytest.mark.parametrize("spec", [s for s in settings_registry.specs() if s.tier == "b"],
                          ids=lambda s: s.key)
 def test_each_settings_card_line_reads_in_the_chats_language(spec) -> None:
     new = {"bool": not spec.default, "limit": "unlimited", "enum": "manual"}.get(spec.type, 5)
