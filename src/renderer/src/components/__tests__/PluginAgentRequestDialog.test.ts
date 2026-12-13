@@ -694,4 +694,16 @@ describe('PluginAgentRequestDialog (B2)', () => {
     expect(named.length).toBeGreaterThan(0)
     expect(named.filter((text) => !text.includes(term))).toEqual([])
   })
+
+  // With a permission list, approving a file request installs it at once; no
+  // second dialog opens, so the note never says one does.
+  it.each([
+    ['en-US', /dialog/i], ['zh-TW', /對話框/], ['zh-CN', /对话框/], ['ja-JP', /ダイアログ/], ['ko-KR', /대화\s?상자/],
+    ['de-DE', /dialog/i], ['es-ES', /diálogo/i], ['fr-FR', /dialogue/i], ['pt-BR', /diálogo/i], ['ru-RU', /диалог/i],
+    ['vi-VN', /hộp thoại/i],
+  ])('the %s file note promises no second dialog', (locale, dialog) => {
+    const strings = JSON.parse(readFileSync(join(LOCALES, `${locale}.json`), 'utf8'))['plugin-request']
+    expect(strings.file.unreviewed).toContain('SHA-256')
+    expect(strings.file.unreviewed).not.toMatch(dialog)
+  })
 })

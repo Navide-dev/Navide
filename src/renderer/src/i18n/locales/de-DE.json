@@ -9597,7 +9597,7 @@
       "path": "Datei",
       "folder": "Ordner",
       "digest": "SHA-256 der Datei",
-      "unreviewed": "Ein Agent hat darum gebeten, diese Datei zu installieren. Navide hat sie nicht geprüft. Das Genehmigen öffnet denselben Installationsdialog wie „Aus Datei installieren“, und installiert wird die Kopie, die Navide zum Zeitpunkt der Anfrage gelesen hat, mit dem SHA-256 oben.",
+      "unreviewed": "Ein Agent hat darum gebeten, diese Datei zu installieren. Navide hat sie nicht geprüft. Beim Genehmigen wird die Kopie installiert, die Navide zum Zeitpunkt der Anfrage gelesen hat, mit dem SHA-256 oben.",
       "unreviewed-folder": "Ein Agent hat darum gebeten, diesen Entwicklerordner zu laden. Navide hat ihn nicht geprüft, und sein Inhalt kann sich jederzeit ändern. Das Genehmigen öffnet denselben Dialog wie das Laden eines Ordners durch Sie selbst.",
       "digestChanged": "Die Datei, die Navide für diese Anfrage hält, ist nicht die in der Anfrage angezeigte; es wurde nichts installiert. Bitten Sie den Agent, sie erneut zu senden.",
       "card": "Was dieses Paket deklariert (aus einer lokalen Datei, nicht aus dem Navide Marketplace)",

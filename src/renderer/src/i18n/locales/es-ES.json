@@ -9597,7 +9597,7 @@
       "path": "Archivo",
       "folder": "Carpeta",
       "digest": "SHA-256 del archivo",
-      "unreviewed": "Un agent ha pedido instalar este archivo. Navide no lo ha revisado. Aprobarlo abre el mismo diálogo de instalación que «Instalar desde archivo», y lo que se instala es la copia que Navide leyó cuando el agent lo pidió, con el SHA-256 de arriba.",
+      "unreviewed": "Un agent ha pedido instalar este archivo. Navide no lo ha revisado. Al aprobarlo se instala la copia que Navide leyó cuando el agent lo pidió, con el SHA-256 de arriba.",
       "unreviewed-folder": "Un agent ha pedido cargar esta carpeta de desarrollo. Navide no la ha revisado y su contenido puede cambiar en cualquier momento. Aprobarlo abre el mismo diálogo que si cargaras tú una carpeta.",
       "digestChanged": "El archivo que tiene Navide para esta solicitud no es el que muestra la solicitud; no se ha instalado nada. Pide al agent que lo vuelva a enviar.",
       "card": "Lo que declara este paquete (de un archivo local, no del Navide Marketplace)",

@@ -9597,7 +9597,7 @@
       "path": "Tệp",
       "folder": "Thư mục",
       "digest": "SHA-256 của tệp",
-      "unreviewed": "Một agent đã yêu cầu cài tệp này. Navide chưa xem xét nó. Phê duyệt sẽ mở cùng hộp thoại cài đặt như “Cài từ tệp”, và thứ được cài là bản sao Navide đã đọc lúc agent yêu cầu, có SHA-256 ở trên.",
+      "unreviewed": "Một agent đã yêu cầu cài tệp này. Navide chưa xem xét nó. Phê duyệt sẽ cài bản sao Navide đã đọc lúc agent yêu cầu, có SHA-256 ở trên.",
       "unreviewed-folder": "Một agent đã yêu cầu tải thư mục nhà phát triển này. Navide chưa xem xét nó và nội dung của nó có thể thay đổi bất cứ lúc nào. Phê duyệt sẽ mở cùng hộp thoại như khi bạn tự tải một thư mục.",
       "digestChanged": "Tệp Navide giữ cho yêu cầu này không phải tệp hiển thị trên yêu cầu; không cài gì cả. Hãy nhờ agent gửi lại.",
       "card": "Những gì gói này khai báo (từ tệp cục bộ, không phải từ Navide Marketplace)",
