@@ -21,8 +21,9 @@ function fixture(name: string): string {
   return readFileSync(join(__dirname, 'fixtures', 'cli-prompts', name), 'utf8')
 }
 
+// "Allow once" highlighted, as a new prompt starts (see paneAnswerKeys.choiceRow.test.ts).
 function resolve(agentKey: string, answer: PaneAnswer, screen: string, awaitingKind: string | null = answer.kind) {
-  return resolveAnswerKeys({ agentKey, displayStatus: 'awaiting', awaitingKind, screen, answer })
+  return resolveAnswerKeys({ agentKey, displayStatus: 'awaiting', awaitingKind, screen, answer, selectedChoice: 0 })
 }
 
 const NOW = 1_700_000_000_000
@@ -72,8 +73,8 @@ describe.each(CASES)('$agent: a permission prompt on screen', ({ agent, prompt, 
 describe.each(['opencode', 'kilo'])('%s', (agent) => {
   const screen = fixture(agent === 'kilo' ? 'kilo-permission.txt' : 'opencode-permission.from-source.txt')
 
-  it('allow is Enter (a new prompt starts on "Allow once"); deny is Esc, the prompt\'s own Reject', () => {
-    expect(resolve(agent, { kind: 'permission', choice: 'allow' }, screen)).toEqual({ ok: true, keys: '\r' })
+  it('allow is Enter on the highlighted "Allow once"; deny is Esc, the prompt\'s own Reject', () => {
+    expect(resolve(agent, { kind: 'permission', choice: 'allow' }, screen)).toEqual({ ok: true, keys: '\r', steps: ['\r'], selected: [0] })
     expect(resolve(agent, { kind: 'permission', choice: 'deny' }, screen)).toEqual({ ok: true, keys: ESC })
   })
 
@@ -125,7 +126,7 @@ describe('kilo: a permission prompt in a narrow pane', () => {
 
   it('reads as awaiting, and allow / deny are answered as on a wide pane', () => {
     expect(matchAwaitingInput('kilo', narrow)).toBe(true)
-    expect(resolve('kilo', { kind: 'permission', choice: 'allow' }, narrow)).toEqual({ ok: true, keys: '\r' })
+    expect(resolve('kilo', { kind: 'permission', choice: 'allow' }, narrow)).toEqual({ ok: true, keys: '\r', steps: ['\r'], selected: [0] })
     expect(resolve('kilo', { kind: 'permission', choice: 'deny' }, narrow)).toEqual({ ok: true, keys: ESC })
   })
 

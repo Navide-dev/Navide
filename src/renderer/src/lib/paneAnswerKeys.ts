@@ -22,9 +22,10 @@
  * - copilot, qwen: numbered approval boxes ("❯ 1. Yes", "› 1. Yes, allow
  *   once") moved with the arrows and taken with Enter; Esc is their "No".
  * - opencode, kilo: a row of three choices without numbers ("Allow once
- *   Allow always   Reject"). Enter takes the one a new prompt starts on,
- *   "Allow once"; Esc is Reject. Enter on "Allow always" would only open its
- *   own confirmation, never grant.
+ *   Allow always   Reject"), the selected one shown only by its colour.
+ *   "allow" arrows from the highlighted choice (read by the caller) to
+ *   "Allow once", checking the highlight before each key, then Enter; Esc is
+ *   Reject. Enter on "Allow always" would only open its own confirmation.
  * - goose: its tool approval is a cliclack select without numbers
  *   ("● Allow (Allow the tool call once)", "○ Always Allow", "○ Deny",
  *   "○ Cancel"). The
@@ -66,7 +67,9 @@ export type PaneAnswer =
   | { kind: 'multi'; options: number[]; text?: string }
 
 export type AnswerKeys =
-  | { ok: true; keys: string; steps?: string[] }
+  /** `selected`: for opencode/kilo's choice row, the highlighted choice
+   *  (CHOICE_ROW_LABELS) each step expects before it goes in. */
+  | { ok: true; keys: string; steps?: string[]; selected?: number[] }
   | { ok: false; error: string; errorCode?: 'prompt-changed' }
 
 const MENU_VENDORS = new Set(['claude', 'codex'])
@@ -78,9 +81,19 @@ const HOTKEY_VENDORS = new Set(['grok'])
 // Enter; Esc is their "No".
 const CURSOR_MENU_VENDORS = new Set(['antigravity', 'copilot', 'qwen'])
 // Vendors whose permission prompt is a row of choices without numbers or a
-// text cursor ("Allow once   Allow always   Reject"): Enter takes the choice a
-// new prompt starts on, "Allow once"; Esc is its Reject.
+// text cursor ("Allow once   Allow always   Reject"): "allow" moves the
+// highlight to "Allow once" and presses Enter; Esc is its Reject.
 const CHOICE_ROW_VENDORS = new Set(['opencode', 'kilo'])
+/** opencode/kilo's choices, left to right; which one is highlighted is read
+ *  from the screen's colours (platform/terminal/lib/selectedChoice). */
+export const CHOICE_ROW_LABELS = ['Allow once', 'Allow always', 'Reject'] as const
+const RIGHT = '\x1b[C'
+const LEFT = '\x1b[D'
+
+/** Whether `agentKey` answers on a choice row, whose highlight the caller reads. */
+export function isChoiceRowVendor(agentKey: string | undefined): boolean {
+  return CHOICE_ROW_VENDORS.has(agentKey ?? '')
+}
 const CHOICE_ROW = /┃ Allow once Allow always Reject (?:┃|ctrl\+f|⇆)/
 // Vendors whose approval is an unnumbered cliclack select ("● Allow", "○ Deny").
 const SELECT_VENDORS = new Set(['goose'])
@@ -279,15 +292,20 @@ export async function writeAnswerSteps<R extends { ok: boolean }>(opts: {
   gapMs: number
   /** The check between steps; `stillOnMenu` unless given. */
   stillOn?: (before: string, displayStatus: string | undefined, screen: string) => boolean
+  /** Checked right before step `index` goes in, the first included (the
+   *  highlight on opencode/kilo's choice row); false stops the rest. */
+  checkStep?: (index: number) => boolean
 }): Promise<R | 'prompt-changed'> {
   const stillOn = opts.stillOn ?? stillOnMenu
   const [first, ...rest] = opts.steps
+  if (opts.checkStep && !opts.checkStep(0)) return 'prompt-changed'
   let resp = await opts.write(first)
-  for (const data of rest) {
+  for (const [i, data] of rest.entries()) {
     if (!resp.ok) break
     await new Promise((resolve) => setTimeout(resolve, opts.gapMs))
     const { displayStatus, screen } = opts.read()
     if (!stillOn(opts.menu, displayStatus, screen)) return 'prompt-changed'
+    if (opts.checkStep && !opts.checkStep(i + 1)) return 'prompt-changed'
     resp = await opts.write(data)
   }
   return resp
@@ -511,6 +529,21 @@ function freeTextKeys(screen: string, option: number, text: string): AnswerKeys 
   return steps([...moves(cursor, option - 1), typed, '\r'])
 }
 
+/** From the highlighted choice to `target` on opencode/kilo's row, the shorter
+ *  way (the arrows wrap round it), then Enter, with the highlight each step
+ *  expects before it goes in. */
+function choiceRowKeys(selected: number | null | undefined, target: number): AnswerKeys {
+  const n = CHOICE_ROW_LABELS.length
+  if (typeof selected !== 'number' || !Number.isInteger(selected) || selected < 0 || selected >= n) {
+    return { ok: false, error: 'cannot tell which choice is highlighted' }
+  }
+  const right = (target - selected + n) % n
+  const left = (selected - target + n) % n
+  const [key, count, step] = right <= left ? [RIGHT, right, 1] : [LEFT, left, -1]
+  const keys = [...Array<string>(count).fill(key), '\r']
+  return { ok: true, keys: keys.join(''), steps: keys, selected: keys.map((_, i) => (selected + step * i + n * count) % n) }
+}
+
 /** agy's "Write-in..." row: move to it, Enter opens its text box, type the
  *  text, Enter submits it. */
 function writeInKeys(screen: string, option: number, text: string): AnswerKeys {
@@ -671,6 +704,9 @@ export function resolveAnswerKeys(input: {
   /** The user's own answer from a private chat: a permanent-allow option (and
    *  Grok's folder trust) may be pressed, as at the computer. */
   allowPermanent?: boolean
+  /** opencode/kilo: the highlighted choice (CHOICE_ROW_LABELS index), as read
+   *  from the screen's colours; null when it cannot be told. */
+  selectedChoice?: number | null
 }): AnswerKeys {
   const { agentKey, answer } = input
   if (input.displayStatus !== 'awaiting') return { ok: false, error: 'pane is not awaiting' }
@@ -706,7 +742,8 @@ export function resolveAnswerKeys(input: {
     if (!matchAwaitingInput(agentKey, input.screen) || !CHOICE_ROW.test(squash(input.screen))) {
       return { ok: false, error: 'no permission prompt on screen' }
     }
-    return { ok: true, keys: answer.choice === 'allow' ? '\r' : ESC }
+    if (answer.choice === 'deny') return { ok: true, keys: ESC }
+    return choiceRowKeys(input.selectedChoice, 0)
   }
   if (CURSOR_MENU_VENDORS.has(agentKey)) {
     if (agentKey === 'antigravity' && answer.kind === 'question' && answer.text !== undefined) {
