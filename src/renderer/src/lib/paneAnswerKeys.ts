@@ -137,6 +137,8 @@ const BOXED_ROW_VENDORS = new Set(['droid'])
 // go by: "allow" is option 1 and a refusing option is answered with Esc, the
 // menu's own refusal (a digit there may open a box for a reason).
 const NUMBERED_MENU_VENDORS = new Set(['kimi', 'mcode'])
+// Every vendor answered by one of the menu readers above.
+const SCREEN_PROMPT_VENDORS = new Set(['cursor', 'muse', 'droid', 'kimi', 'mcode', 'pi'])
 // Vendors whose numbered rows carry no dot ("› 1 Allow …"), inside a box.
 const BARE_NUMBER_VENDORS = new Set(['mcode'])
 
@@ -1007,6 +1009,11 @@ export function resolveAnswerKeys(input: {
       return { ok: false, error: `unsupported for ${agentKey}` }
     }
     return cursorMenuKeys(input.screen, answer)
+  }
+  // These vendors' menus are read by shape alone, so an answer goes in only
+  // while that vendor's own prompt is what the screen shows.
+  if (SCREEN_PROMPT_VENDORS.has(agentKey) && !vendorPromptOnScreen(new Set([agentKey]), input.screen)) {
+    return { ok: false, error: 'no option menu on screen' }
   }
   if (HINTED_MENU_VENDORS.has(agentKey)) return hintedMenuKeys(agentKey, input.screen, answer)
   if (BOXED_ROW_VENDORS.has(agentKey)) return topDownKeys(agentKey, input.screen, answer)

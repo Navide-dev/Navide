@@ -178,7 +178,7 @@ describe('kimi — approval panel and question (kimi 0.39.0, from its binary)', 
 
   it('answers from a chat with the option digits', () => {
     expect(keys('kimi', approval, allow)).toEqual({ ok: true, keys: '1' })
-    expect(keys('kimi', approval, option(3))).toEqual({ ok: true, keys: '3' })
+    expect(keys('kimi', approval, option(3))).toEqual({ ok: true, keys: '\x1b' })
     expect(keys('kimi', approval, deny)).toEqual({ ok: true, keys: '\x1b' })
   })
 
@@ -268,6 +268,13 @@ describe('answers from a chat stay on the vendor menu they were worked out on', 
     const listed = shell.replace(' > run the shell command', ' 1. Delete the build folder\n 2. Push to main\n > run the shell command')
     expect(parseMenuOptions(listed)[0]).toBe('Run (once) (y)')
     expect(keys('cursor', listed, option(1))).toEqual({ ok: true, keys: 'y' })
+  })
+
+  it('answers a vendor only while its own prompt is on screen', () => {
+    const claude = ' Do you want to proceed?\n ❯ 1. Yes\n   2. No, and tell Claude what to do differently (esc)\n'
+    for (const key of ['cursor', 'droid', 'kimi', 'muse', 'mcode', 'pi']) {
+      expect(keys(key, claude, allow), key).toEqual({ ok: false, error: 'no option menu on screen' })
+    }
   })
 
   it('answers claude on its own numbered menu, not on another vendor box quoted above it', () => {
