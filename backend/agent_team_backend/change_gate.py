@@ -373,7 +373,7 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
     ref = (receipt.chat_ref if receipt is not None else None) or chat_ref
     if ref and ref.get("channel") and post_request_to_chat is not None:
         rec.chat_ref = dict(ref)
-        await _post_card(rec)
+        _send_card(rec)
     return Decision("request", reason=why, receipt=receipt, request_id=rec.request_id)
 
 
@@ -652,8 +652,37 @@ async def resend_in_chat(here: Callable[[dict[str, Any]], bool]) -> int:
     waiting = [rec for rec in requests.pending() if rec.chat_ref and here(rec.chat_ref)]
     if post_request_to_chat is not None:
         for rec in waiting:
-            await _post_card(rec)
+            _send_card(rec)
     return len(waiting)
+
+
+def _send_card(rec: _Request) -> None:
+    """Send ``rec``'s card in the background: a card of many messages takes a
+    while, and the agent's call or the chat must not wait on it. A card sent
+    again for the same request goes after the one still on its way."""
+    before = _card_sends.get(rec.request_id)
+
+    async def run() -> None:
+        if before is not None:
+            await asyncio.wait({before})  # its own failure is logged by its own callback
+        await _post_card(rec)
+
+    task = asyncio.get_running_loop().create_task(run())
+    _card_sends[rec.request_id] = task
+
+    def done(t: asyncio.Task[None]) -> None:
+        if _card_sends.get(rec.request_id) is t:
+            del _card_sends[rec.request_id]
+        if not t.cancelled() and t.exception() is not None:
+            log.warning("change_gate: sending the card of %s failed: %s", rec.request_id, t.exception())
+
+    task.add_done_callback(done)
+
+
+async def cards_sent() -> None:
+    """Wait for every card on its way to a chat (tests)."""
+    while _card_sends:
+        await asyncio.gather(*list(_card_sends.values()), return_exceptions=True)
 
 
 async def decide_by_button(token: str, presser_is_allowed: bool) -> dict[str, Any]:
@@ -715,6 +744,8 @@ async def _announce(rec: _Request) -> None:
 
 #: request id -> the task that writes its expiry to the audit when it lapses.
 _expiry_timers: dict[str, asyncio.Task[None]] = {}
+#: Cards on their way to a chat, by request id (_send_card).
+_card_sends: dict[str, asyncio.Task[None]] = {}
 
 
 async def _expire_at(rec: _Request) -> None:
@@ -729,9 +760,10 @@ async def _expire_at(rec: _Request) -> None:
 
 def _reset_for_test() -> None:
     global announce_request, post_request_to_chat, post_summary_to_chat, notify_window
-    for task in list(_expiry_timers.values()):
+    for task in [*_expiry_timers.values(), *_card_sends.values()]:
         task.cancel()
     _expiry_timers.clear()
+    _card_sends.clear()
     requests._reset_for_test()
     with _deleted_lock:
         _deleted.clear()
