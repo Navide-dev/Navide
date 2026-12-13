@@ -705,6 +705,7 @@ return a token, the signing key or its fingerprint.
 | `marketplace_developer_key_register` | `replace=false`, `user_instruction=""` | Creates the key published plugins are signed with, kept on this computer, and registers it. An existing key is kept unless `replace=true`, which makes the old key stop working |
 | `marketplace_developer_member_add` | `member_id`, `user_instruction=""` | Lets another Navide Cloud account publish under the user's namespace. The Navide Marketplace decides whether the signed-in account may; a refusal comes back in words |
 | `marketplace_developer_member_remove` | `member_id`, `user_instruction=""` | Takes an account off the namespace; its right to publish ends at once. Counts toward the deletions one instruction may make |
+| `marketplace_publish_yank_fill` | `namespace`, `name`, `version`, `reason=""`, `user_instruction=""` | Yanks one of the user's published versions: new installs can no longer get it. The card names the plugin and version. A refusal comes back in words |
 
 Signing out has no tool: it ends the user's publishing rights, which only
 they decide, in Settings → Navide Marketplace → Developer.

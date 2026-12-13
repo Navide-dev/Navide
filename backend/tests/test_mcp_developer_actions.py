@@ -31,6 +31,7 @@ def _answers(kind: str) -> dict[str, Any]:
                                                           "fingerprint": FINGERPRINT}},
         "developer-member-add": {"ok": True, "result": {"kind": kind, "members": MEMBERS}},
         "developer-member-remove": {"ok": True, "result": {"kind": kind, "members": MEMBERS}},
+        "publish-yank": {"ok": True, "result": {"kind": kind, "yanked": True}},
     }[kind]
 
 
@@ -39,6 +40,8 @@ CASES = [
     ("developer-key-register", lambda **kw: forms.marketplace_developer_key_register(None, **kw)),
     ("developer-member-add", lambda **kw: forms.marketplace_developer_member_add("cloud-ann", None, **kw)),
     ("developer-member-remove", lambda **kw: forms.marketplace_developer_member_remove("cloud-ann", None, **kw)),
+    ("publish-yank", lambda **kw: forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "0.2.0",
+                                                                      "broken build", **kw)),
 ]
 
 
@@ -156,3 +159,19 @@ async def test_the_registrys_own_reason_is_cleaned(host, windows, caller, gate_h
     out = await forms.marketplace_developer_member_add("cloud-ann", None, user_instruction=receipt("p-7"))
     assert out["ok"] is False and "\u202e" not in out["error"] and "\n" not in out["error"]
     assert out["error"].startswith("the Navide Marketplace refused this request: bad")
+
+
+async def test_a_yank_card_names_the_version_and_what_it_does(host, windows, caller, gate_hooks) -> None:
+    host.answer = _answers("publish-yank")
+    out = await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "0.2.0", "broken build",
+                                                    user_instruction=receipt("p-7"))
+    assert out == {"ok": True, "yanked": True, "status": "executed"}
+    assert _queries(host) == [{"kind": "publish-yank", "namespace": "nerdtechnic", "name": "devmap", "version": "0.2.0"}]
+    await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "0.3.0")
+    [card] = gate_hooks["announced"]
+    assert change_gate_text.card_text(card, "zh-TW").split("\n") == [
+        "publisher 想下架外掛版本，要執行嗎？", "\u2022 nerdtechnic.devmap 0.3.0", "下架後，新的安裝都拿不到這個版本。"]
+    assert change_gate_text.card_text(card, "en-US").split("\n")[0] == (
+        "publisher wants to yank a plugin version. Go ahead?")
+    assert (await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "latest"))["error_code"] == (
+        "BAD_REQUEST")

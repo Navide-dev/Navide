@@ -14,6 +14,7 @@ function fakeAccount(over: Record<string, unknown> = {}) {
     registerKey: vi.fn(async () => ({ keyRegistered: true, keyFingerprint: FINGERPRINT, keyConflictFingerprint: null })),
     addMember: vi.fn(async () => ({ status: 201, body: { your_role: 'owner', members: [{ member_id: 'cloud-ann', role: 'publisher' }] } })),
     removeMember: vi.fn(async () => ({ status: 200, body: { your_role: 'owner', members: [] } })),
+    yank: vi.fn(async () => ({ status: 200, body: {} })),
     state: vi.fn(() => ({ signedIn: { account: true, publisher: true } })),
     ...over,
   }
@@ -102,6 +103,20 @@ describe('developer actions through the developer query', () => {
     const answer = await handle({ kind: 'developer-key-register', replace: false })
     expect(answer).toMatchObject({ ok: false, error: 'The Navide Marketplace did not accept this key.' })
     expect(JSON.stringify(answer)).not.toContain('r3j')
+  })
+
+  it('yanks a version, and says in words why the Registry refused', async () => {
+    const { account, handle } = fakeAccount()
+    expect(await handle({ kind: 'publish-yank', namespace: 'acme', name: 'tool', version: '1.2.0' })).toEqual({
+      ok: true, result: { kind: 'publish-yank', yanked: true },
+    })
+    expect(account.yank).toHaveBeenCalledWith('acme', 'tool', '1.2.0')
+    expect(await handle({ kind: 'publish-yank', namespace: 'acme', name: 'tool', version: 'latest' }))
+      .toMatchObject({ error_code: 'BAD_REQUEST' })
+    const refused = fakeAccount({ yank: vi.fn(async () => ({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'x' } } })) })
+    expect(await refused.handle({ kind: 'publish-yank', namespace: 'acme', name: 'tool', version: '9.9.9' })).toEqual({
+      ok: false, error: 'the Navide Marketplace does not list that plugin version', error_code: 'NOT_FOUND',
+    })
   })
 })
 

@@ -82,6 +82,17 @@ function registryReason(status: number, message: string | undefined): string | n
   return why ? `the Navide Marketplace refused this request: ${why}` : 'the Navide Marketplace refused this request'
 }
 
+/** Why the Registry did not yank a version, in words for the user (never its code). */
+function yankRefusal(res: DeveloperCallResult & { ok: false }): string {
+  const shared = registryReason(res.status, res.message)
+  if (shared) return shared
+  if (res.status === 401) return 'the user has not turned on publishing rights in Navide yet'
+  if (res.status === 403) return 'the Navide Marketplace did not let this account yank that plugin'
+  if (res.status === 404) return 'the Navide Marketplace does not list that plugin version'
+  if (res.status === 409) return 'that version is already yanked'
+  return 'the Navide Marketplace could not be reached; try again later'
+}
+
 /** Why the Registry did not change a member, in words for the user (never its code). */
 function memberRefusal(res: DeveloperCallResult & { ok: false }, adding: boolean): string {
   const shared = registryReason(res.status, res.message)
@@ -250,6 +261,16 @@ export function createDeveloperQueryHandler(
           ? { ok: false, error: 'the user has not turned on publishing rights in Navide yet', error_code: 'NOT_SIGNED_IN' }
           : { ok: false, error: 'the Navide Marketplace did not register the key; try again later', error_code: 'REGISTRY_UNAVAILABLE' }
       }
+    }
+    if (query.kind === 'publish-yank') {
+      const { namespace, name, version } = query
+      if (typeof namespace !== 'string' || !NAME_PART.test(namespace) || typeof name !== 'string' ||
+        !NAME_PART.test(name) || typeof version !== 'string' || !SEMVER.test(version)) {
+        return { ok: false, error: 'a yank needs a Navide plugin id and a version', error_code: 'BAD_REQUEST' }
+      }
+      const res = callResult(await account.yank(namespace, name, version), (s) => s === 200)
+      if (!res.ok) return { ok: false, error: yankRefusal(res), error_code: errorCodeFor(res) }
+      return { ok: true, result: { kind: 'publish-yank', yanked: true } }
     }
     if (query.kind === 'developer-member-add' || query.kind === 'developer-member-remove') {
       const adding = query.kind === 'developer-member-add'

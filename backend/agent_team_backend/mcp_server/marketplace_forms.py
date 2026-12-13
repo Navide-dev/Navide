@@ -444,22 +444,39 @@ async def marketplace_publish_yank_open(
 
 @server.tool()
 async def marketplace_publish_yank_fill(
-    ctx: Context, namespace: str, name: str, version: str, reason: str = "",
+    ctx: Context, namespace: str, name: str, version: str, reason: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
-    """Ask the user to yank one of their published Navide plugin versions, as a draft.
+    """Yank one of the user's published Navide plugin versions.
 
     Use this when the user asked you to yank a version for them; you need not
-    call marketplace_publish_yank_open first. Navide opens the yank form with
-    this version chosen; the user confirms it there themselves.
-    Yanking withdraws the version from new installs on every target.
+    call marketplace_publish_yank_open first. Yanking withdraws the version
+    from new installs on every target. `reason` is kept with the request.
+    Returns {ok, status: "executed", yanked: true}.
 
-    Returns {ok, approval_id, status: "pending", expires_at, note}; follow it
-    with marketplace_request_status.
+    user_instruction: the receipt id of the user's instruction that asked
+    for this ("local" for what the user last typed into this pane). With a
+    valid one it runs at once; without one the user is asked to confirm, in
+    Navide or from a chat, and the answer is {ok: true, status:
+    "pending_confirmation", request_id}: follow it with change_request_status.
     """
+    from agent_team_backend.mcp_server.ui_parity_tools import _caller, _gated
+
+    caller, failure = _caller(ctx)
+    if failure:
+        return failure
     target, error = _version_target(namespace, name, version)
     if error:
         return _marketplace_error("BAD_REQUEST", error)
-    return await _file_form_draft(ctx, "plugin-yank", target, {}, reason)
+    query = {"kind": "publish-yank", "namespace": target["namespace"], "name": target["name"],
+             "version": target["version"]}
+
+    async def apply_one() -> dict[str, Any]:
+        return await _developer_action(query)
+
+    why = f": {reason}" if reason else ""
+    return await _gated(caller, "plugin_version.yank", f"Yank {target['id']} {target['version']}{why}"[:500],
+                        {"id": f"{target['id']}@{target['version']}", "label": f"{target['id']} {target['version']}"},
+                        "", user_instruction, apply_one)
 
 
 _MEMBER_ID = re.compile(r"[^\s/]{1,128}")

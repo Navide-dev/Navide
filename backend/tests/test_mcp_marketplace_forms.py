@@ -220,19 +220,13 @@ async def test_publish_fill_to_the_marketplace_needs_the_users_submit(host, wind
     assert record["kind"] == "plugin-publish"
 
 
-async def test_publish_and_yank_fill_record_their_target(host, windows, audit, caller) -> None:
+async def test_publish_fill_records_its_target(host, windows, audit, caller) -> None:
     host.answer = {"ok": True, "result": {"kind": "publish-direct", "loopback": False}}
     out = await forms.marketplace_publish_fill(None, "/tmp/x-1.0.0-darwin-arm64.vsix", "darwin-arm64", "release")
     record = skills_approvals.registry.get(out["approval_id"])
     assert record["kind"] == "plugin-publish"
     assert record["draft"]["fields"] == {"path": "/tmp/x-1.0.0-darwin-arm64.vsix", "target": "darwin-arm64"}
-    out = await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "0.2.0", "broken build")
-    record = skills_approvals.registry.get(out["approval_id"])
-    assert record["kind"] == "plugin-yank"
-    assert record["target"]["id"] == "nerdtechnic.devmap" and record["target"]["version"] == "0.2.0"
     bad = await forms.marketplace_publish_fill(None, "/tmp/x.zip")
-    assert bad["error_code"] == "BAD_REQUEST"
-    bad = await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "latest")
     assert bad["error_code"] == "BAD_REQUEST"
     # Only the loopback question reached the Host; nothing was uploaded.
     assert [e["payload"]["query"]["kind"] for e in host.events] == ["publish-direct"]

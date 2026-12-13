@@ -33,6 +33,7 @@ _AREA_VERBS = {
     "developer_key.register": {"zh-TW": "已登錄發布外掛用的金鑰", "en": "Registered the key for publishing plugins"},
     "developer_member.add": {"zh-TW": "已新增發行者成員", "en": "Added publisher member"},
     "developer_member.remove": {"zh-TW": "已移除發行者成員", "en": "Removed publisher member"},
+    "plugin_version.yank": {"zh-TW": "已下架外掛版本", "en": "Yanked plugin version"},
 }
 _NOTES = {
     "developer.sign_in": {
@@ -50,6 +51,10 @@ _NOTES = {
     "developer_member.remove": {
         "zh-TW": "移除後，對方的發布權限立即失效。",
         "en": "Once removed, their right to publish ends at once.",
+    },
+    "plugin_version.yank": {
+        "zh-TW": "下架後，新的安裝都拿不到這個版本。",
+        "en": "Once yanked, new installs can no longer get this version.",
     },
     "pairing.remove": {
         "zh-TW": "移除後，這個人無法再透過機器人下指令。",
@@ -438,6 +443,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                              "en": ("add", "a", "publisher member", "publisher members", "", "")},
     "developer_member.remove": {"zh-TW": ("移除", "位", "發行者成員", "", ""),
                                 "en": ("remove", "a", "publisher member", "publisher members", "", "")},
+    "plugin_version.yank": {"zh-TW": ("下架", "個", "外掛版本", "", ""),
+                            "en": ("yank", "a", "plugin version", "plugin versions", "", "")},
 }
 _VERBS_WAY = {
     "zh-TW": {("plan.pin", True): "已釘選計畫", ("plan.pin", False): "已取消釘選計畫",
