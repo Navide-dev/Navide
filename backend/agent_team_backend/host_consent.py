@@ -29,6 +29,8 @@ log = logging.getLogger(__name__)
 ASK_TTL_S = 5 * 60
 ASK_EVENT = "change_gate.host.ask"
 DECIDED_EVENT = "change_gate.host.decided"
+#: The Host stopped waiting (its own timer ran out): the card goes with it.
+WITHDRAW = "change_gate.host.withdraw"
 #: The kinds the Host may ask for. Each one has its card wording in
 #: change_gate_text.
 KINDS: frozenset[str] = frozenset({
@@ -44,6 +46,8 @@ POLL_S = 0.25
 
 #: request id -> the task waiting for its outcome.
 _watchers: dict[str, asyncio.Task[None]] = {}
+#: request id -> the Host session that asked, and alone may withdraw it.
+_owners: dict[str, Any] = {}
 
 
 def _lines(value: Any) -> list[str]:
@@ -117,6 +121,7 @@ async def _watch(request_id: str, tell: Callable[[str, str], Awaitable[None]]) -
             await asyncio.sleep(POLL_S)
     finally:
         _watchers.pop(request_id, None)
+        _owners.pop(request_id, None)
         try:
             await tell(request_id, answer)
         except Exception as err:  # noqa: BLE001 — the Host's own timer answers "no"
@@ -135,12 +140,37 @@ async def ws_ask(session: Any, msg_id: str, msg_type: str, payload: dict) -> Non
         await session.send_json(make_event(DECIDED_EVENT, {"request_id": request_id, "answer": answer}))
 
     result = await ask(payload if isinstance(payload, dict) else {})
+    if result.get("ok"):
+        _owners[str(result["request_id"])] = session
     await session.send_json(make_response(msg_id, msg_type, result))
     if result.get("ok"):
         watch(str(result["request_id"]), tell)
+
+
+async def withdraw(request_id: str) -> bool:
+    """Nobody is waiting on the answer any more: the card stops taking one,
+    so an Allow pressed later is not recorded as a change carried out."""
+    _owners.pop(request_id, None)
+    return await change_gate.settle(request_id, "expired")
+
+
+async def ws_withdraw(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """{request_id} -> {ok}: the Host that asked gave up waiting."""
+    request_id = str((payload or {}).get("request_id") or "") if isinstance(payload, dict) else ""
+    if not getattr(session, "host_authenticated", False) or _owners.get(request_id) is not session:
+        await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only the Host that asked can withdraw it"))
+        return
+    await session.send_json(make_response(msg_id, msg_type, {"ok": await withdraw(request_id)}))
+
+
+async def drop_owner(session: Any) -> None:
+    """The Host's session ended: no answer can reach whoever asked on it."""
+    for request_id in [rid for rid, owner in _owners.items() if owner is session]:
+        await withdraw(request_id)
 
 
 def _reset_for_test() -> None:
     for task in list(_watchers.values()):
         task.cancel()
     _watchers.clear()
+    _owners.clear()

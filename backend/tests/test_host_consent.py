@@ -152,3 +152,35 @@ def test_every_host_kind_has_its_own_card_wording(kind, lang) -> None:
     head = change_gate_text.card_text(request, lang).split("\n", 1)[0]
     assert head == change_gate_text.ask_line(kind, 1, "Acme", lang)
     assert head != change_gate_text.s("card_title", lang, pane="Acme")
+
+
+async def test_the_host_giving_up_withdraws_the_card(env) -> None:
+    """The Host's own timer ran out: Allow pressed later must not be recorded
+    as a change carried out, because nothing is waiting to carry it out."""
+    host = _Session(host=True)
+    rid = (await _ask(host, _payload()))["payload"]["request_id"]
+    await host_consent.ws_withdraw(host, "m2", host_consent.WITHDRAW, {"request_id": rid})
+    assert change_gate.requests.get(rid).status == "expired"
+    assert (await change_gate.decide(rid, True))["ok"] is False
+    assert change_gate.requests.get(rid).status == "expired"
+
+
+async def test_a_dropped_host_session_withdraws_its_cards(env) -> None:
+    host, other = _Session(host=True), _Session(host=True)
+    mine = (await _ask(host, _payload()))["payload"]["request_id"]
+    theirs = (await _ask(other, _payload()))["payload"]["request_id"]
+    await host_consent.drop_owner(host)
+    assert change_gate.requests.get(mine).status == "expired"
+    assert change_gate.requests.get(theirs).status == "pending"
+
+
+async def test_a_session_withdraws_only_its_own_cards(env) -> None:
+    host, other = _Session(host=True), _Session(host=True)
+    rid = (await _ask(host, _payload()))["payload"]["request_id"]
+    await host_consent.ws_withdraw(other, "m2", host_consent.WITHDRAW, {"request_id": rid})
+    await host_consent.ws_withdraw(_Session(), "m3", host_consent.WITHDRAW, {"request_id": rid})
+    assert change_gate.requests.get(rid).status == "pending"
+
+
+def test_the_withdraw_message_is_routed() -> None:
+    assert change_gate_ws.HANDLERS[host_consent.WITHDRAW] is host_consent.ws_withdraw

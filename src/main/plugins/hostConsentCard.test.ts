@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WsClient } from '../../shared/wsClient'
-import { HOST_CONSENT_ASK, HostConsentCards, type HostConsentRequest } from './hostConsentCard'
+import { HOST_CONSENT_ASK, HOST_CONSENT_WITHDRAW, HostConsentCards, type HostConsentRequest } from './hostConsentCard'
 
 const REQUEST: HostConsentRequest = {
   kind: 'plugin.workspace_write',
@@ -70,12 +70,28 @@ describe('HostConsentCards', () => {
 
   it('stops waiting on its own: no answer in time is null', async () => {
     vi.useFakeTimers()
-    const { client } = clientAnswering({ ok: true, request_id: 'r1' })
+    const { client, send } = clientAnswering({ ok: true, request_id: 'r1' })
     const cards = new HostConsentCards(() => client, 1000)
     const answer = cards.ask(REQUEST)
     await vi.advanceTimersByTimeAsync(1000)
     await expect(answer).resolves.toBe(null)
+    // Its card goes too: an Allow pressed later would be recorded as done
+    // with nothing here left to do it.
+    expect(send.mock.calls.at(-1)?.slice(0, 2)).toEqual([HOST_CONSENT_WITHDRAW, { request_id: 'r1' }])
     cards.decided({ request_id: 'r1', answer: 'allow' })
+  })
+
+  it('withdrawing is best effort: a closed session does not throw', async () => {
+    vi.useFakeTimers()
+    let calls = 0
+    const client = { send: vi.fn(async () => {
+      calls += 1
+      if (calls > 1) throw new Error('closed')
+      return { ok: true, payload: { ok: true, request_id: 'r1' } }
+    }) } as unknown as WsClient
+    const answer = new HostConsentCards(() => client, 1000).ask(REQUEST)
+    await vi.advanceTimersByTimeAsync(1000)
+    await expect(answer).resolves.toBe(null)
   })
 
   it('a dropped session leaves every waiting request with no answer', async () => {

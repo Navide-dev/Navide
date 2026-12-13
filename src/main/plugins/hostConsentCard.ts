@@ -14,6 +14,9 @@ import type { WsClient } from '../../shared/wsClient'
 
 export const HOST_CONSENT_ASK = 'change_gate.host.ask'
 export const HOST_CONSENT_DECIDED = 'change_gate.host.decided'
+/** This Host stopped waiting: the backend withdraws the card, so an Allow
+ *  pressed later is not recorded as carried out. */
+export const HOST_CONSENT_WITHDRAW = 'change_gate.host.withdraw'
 /** The backend lets a request lapse after five minutes (host_consent.ASK_TTL_S);
  *  this Host stops waiting a little after that on its own. */
 export const HOST_CONSENT_WAIT_MS = 5 * 60_000 + 30_000
@@ -74,7 +77,7 @@ export class HostConsentCards {
     }
     if (!requestId) return null
     return new Promise<HostConsentAnswer>((resolve) => {
-      const timer = setTimeout(() => this.settle(requestId, null), this.waitMs)
+      const timer = setTimeout(() => this.giveUp(requestId), this.waitMs)
       this.waiting.set(requestId, { resolve, timer })
     })
   }
@@ -89,6 +92,13 @@ export class HostConsentCards {
   /** The session dropped: no answer can arrive on it any more. */
   dropAll(): void {
     for (const id of [...this.waiting.keys()]) this.settle(id, null)
+  }
+
+  /** No answer in time. A dropped session needs none of this: the backend
+   *  withdraws that session's cards itself. */
+  private giveUp(requestId: string): void {
+    this.settle(requestId, null)
+    void this.client()?.send(HOST_CONSENT_WITHDRAW, { request_id: requestId }, 15_000).catch(() => undefined)
   }
 
   private settle(requestId: string, answer: HostConsentAnswer): void {
