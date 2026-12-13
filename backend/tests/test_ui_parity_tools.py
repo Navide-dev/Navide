@@ -6,12 +6,14 @@ and the user is asked first."""
 from __future__ import annotations
 
 import asyncio
+import json
+import secrets
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, app, change_gate, server_link, user_commands, ws_handlers
+from agent_team_backend import agent_messaging, app, change_gate, change_gate_text, server_link, user_commands, ws_handlers
 from agent_team_backend.db import Database
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.mcp_server import ui_parity_tools as tools
@@ -297,6 +299,44 @@ async def test_plugins_settings_set_with_a_receipt_runs_at_once(gate, host) -> N
         "setting", "acme.notes", "autosave", True)
     [row] = change_gate.audit().recent()
     assert row["before"] == {"value": False} and row["after"] == {"value": True}
+
+
+def _old_value_host(monkeypatch: pytest.MonkeyPatch, old: str) -> None:
+    async def unicast_host(event: dict[str, Any]) -> bool:
+        payload = event["payload"]
+        answer = {"ok": True, "setting": True, "pluginId": payload["plugin_id"], "key": payload["key"],
+                  "before": old, "value": payload["value"]}
+        asyncio.get_running_loop().call_soon(mcp.resolve_plugin_agent_action, payload["request_id"], answer)
+        return True
+
+    monkeypatch.setattr(app, "unicast_host", unicast_host)
+
+
+async def test_a_string_settings_old_value_never_reaches_the_agent(gate, monkeypatch) -> None:
+    old = "old-" + "value-" + secrets.token_hex(8)
+    _old_value_host(monkeypatch, old)
+    out = await tools.plugins_settings_set(namespace="acme", name="notes", key="endpoint", value="new",
+                                         ctx=None, user_instruction=_receipt())
+    _executed(out, "plugin.setting")
+    assert old not in json.dumps(out)
+    [row] = change_gate.audit().recent()
+    assert row["before"] == {"value": old}
+
+
+async def test_an_asked_settings_old_value_never_reaches_the_agent(gate, monkeypatch) -> None:
+    old = "old-" + "value-" + secrets.token_hex(8)
+    _old_value_host(monkeypatch, old)
+    out = await tools.plugins_settings_set(namespace="acme", name="notes", key="endpoint", value="new", ctx=None)
+    _pending(out, gate)
+    done = await change_gate.decide(out["request_id"], True)
+    status = await mcp._change_tools.change_request_status(out["request_id"], None)
+    assert status["status"] == "completed"
+    for seen in (done, status, out, *gate["seen"]["announced"]):
+        assert old not in json.dumps(seen, default=str)
+    assert old not in change_gate_text.summary_text({"kind": "plugin.setting", "items": [
+        {"id": "acme.notes/endpoint", "label": "acme.notes setting endpoint"}]})
+    [row] = change_gate.audit().recent()
+    assert row["before"] == {"value": old}
 
 
 async def test_plugins_settings_set_without_a_receipt_asks(gate, host) -> None:

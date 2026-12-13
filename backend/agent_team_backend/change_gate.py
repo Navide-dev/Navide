@@ -387,6 +387,12 @@ def _release_deletes(root_id: str, n: int) -> None:
         _deleted[root_id] = max(0, _deleted.get(root_id, 0) - n)
 
 
+#: Kinds whose old value is kept for the audit only. A plugin setting may be
+#: a string a plugin keeps something private in, which the agent changing it
+#: has no business reading.
+AUDIT_ONLY_BEFORE = frozenset({"plugin.setting"})
+
+
 async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
               workspace: str, user_instruction: str, apply: Apply) -> dict[str, Any]:
     """Authorize, then carry the change out at once or file it for the user.
@@ -436,6 +442,10 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
         _release_deletes(receipt.root_id, len(items) - len(done))
     if done:
         _queue_summary(kind, actor, receipt, done)
+    if kind in AUDIT_ONLY_BEFORE:
+        # The old value stays in the audit; the agent, the request's status
+        # and its broadcast never carry it back out.
+        results = [{k: v for k, v in r.items() if k != "before"} for r in results]
     return results
 
 

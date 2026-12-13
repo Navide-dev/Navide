@@ -389,7 +389,8 @@ async def plugins_settings_set(namespace: str, name: str, key: str, value: bool 
     """Change one setting of an installed Navide plugin, as its settings form
     in Extensions does. `key` is a setting the plugin declares; the value must
     be one its declaration allows (type, options, range). A plugin's secrets
-    (API keys, tokens) are not settings and cannot be read or changed here.
+    (API keys, tokens) are not settings and cannot be read or changed here,
+    and the setting's previous value is not returned.
     Returns {ok, status: "executed", pluginId, key, value} or {ok: false, error, error_code}.
 
     user_instruction: the receipt id of the user's instruction that asked
