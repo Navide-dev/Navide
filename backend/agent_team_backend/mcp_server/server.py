@@ -12397,22 +12397,11 @@ _PLUGIN_GATE_KINDS = {
 
 
 #: The longest plugin name a card shows (a manifest's name is at most 80).
-CARD_NAME_MAX = 80
-
-
-def _card_name(value: Any) -> str:
-    """A package-chosen name, fit for a card: no control characters, one line,
-    at most CARD_NAME_MAX characters."""
-    if not isinstance(value, str):
-        return ""
-    kept = "".join(" " if ch.isspace() else ch for ch in value if ch.isspace() or unicodedata.category(ch) not in ("Cc", "Cf"))
-    text = " ".join(kept.split())
-    return text if len(text) <= CARD_NAME_MAX else text[: CARD_NAME_MAX - 1] + "…"
-
-
 def _fold_name(value: Any) -> str:
     """A name as same-name checks compare it: cleaned, NFKC, case-folded."""
-    return unicodedata.normalize("NFKC", _card_name(value)).casefold()
+    from agent_team_backend.change_gate_text import clean
+
+    return unicodedata.normalize("NFKC", clean(value) if isinstance(value, str) else "").casefold()
 
 
 async def _plugin_shown(caller: _Caller, plugin_id: str, version: str | None,
@@ -12427,8 +12416,12 @@ async def _plugin_shown(caller: _Caller, plugin_id: str, version: str | None,
             answer = {}
         result = answer.get("result") if isinstance(answer, dict) else None
         listing = result.get("item") if isinstance(result, dict) and isinstance(result.get("item"), dict) else {}
+    from agent_team_backend.change_gate_text import clean
+
     namespace, _, short = plugin_id.partition(".")
-    name = _card_name(listing.get("name")) or short
+    raw = listing.get("name")
+    name = clean(raw) if isinstance(raw, str) else ""
+    name = name or short
     publisher = listing.get("publisher") if isinstance(listing.get("publisher"), dict) else {}
     qualifier = ""
     try:

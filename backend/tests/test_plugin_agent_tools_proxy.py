@@ -355,7 +355,7 @@ CHANNEL_CORE_TOOLS = frozenset({
 #: skills_install and skills_set_delivery take user_instruction (the user's
 #: own instruction installs or widens at once; their descriptions say so).
 #: No other plan_* or skills_* tool changed.
-MAIN_PLAN_SKILLS_TOOLS_SHA256 = "PENDING"
+MAIN_PLAN_SKILLS_TOOLS_SHA256 = "9a0cca03248dd6d47af52147fe58ee1bf32544fa5db540ca974e7b8f5b516c6c"
 #: The same for the ship_log_* tools the built-in Shipped Log package
 #: (navide.shipped-log) installs, new in 0.2.44. Re-pinned in 0.2.46 (previous
 #: pin 6b200031…) for the full version: ship_log_config_register and

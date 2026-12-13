@@ -89,7 +89,7 @@ def test_a_same_named_bot_without_a_handle_never_shows_its_account_id() -> None:
     m = _Bots([("telegram", "acct-1", "Helper", ""), ("telegram", "acct-2", "Helper", "")])
     item = {"id": "telegram/acct-1", "label": "Helper", "detail": channel_tools._bot_item(m, "telegram", "acct-1")[1]}
     assert change_gate_text.item_text(item, "zh-TW") == "Helper（Telegram · 有同名項目）"
-    assert change_gate_text.item_text(item, "en-US") == "Helper (Telegram · another has the same name)"
+    assert change_gate_text.item_text(item, "en-US") == "Helper (Telegram · another has this name)"
     assert "acct" not in change_gate_text.card_text({"kind": "channel_bot.remove", "items": [item]}, "zh-TW")
 
 
@@ -169,10 +169,34 @@ async def test_a_local_file_shows_its_own_name_never_the_registrys(monkeypatch) 
     assert await core._plugin_shown(None, "acme.notes", "9.9.9", listing={}) == ("notes 9.9.9", "")
 
 
-def test_a_package_chosen_name_is_one_clean_line_of_at_most_80() -> None:
-    assert core._card_name("Plan\x1b[31m\u202e Board\n\tPro") == "Plan[31m Board Pro"
-    assert len(core._card_name("x" * 200)) == 80 and core._card_name("x" * 200).endswith("…")
-    assert core._card_name(None) == "" and core._card_name("\x00\x07") == ""
+async def test_a_package_chosen_name_is_one_clean_line_of_at_most_80(monkeypatch) -> None:
+    monkeypatch.setattr(core, "request_host_marketplace_query", _host([], {}))
+    assert (await core._plugin_shown(None, "a.b", "1.0.0", listing={"name": "Plan\x1b[31m\u202e Board\n\tPro"}))[0] == (
+        "Plan [31m Board Pro 1.0.0")
+    long = (await core._plugin_shown(None, "a.b", "1.0.0", listing={"name": "x" * 200}))[0]
+    assert long == "x" * 79 + "\u2026 1.0.0"
+    assert await core._plugin_shown(None, "a.b", "1.0.0", listing={"name": "\x00\x07"}) == ("b 1.0.0", "")
+
+
+#: Blank-looking fillers and invisible characters around a made-up question.
+FAKE = "Notes\u3164\u2800\u115f\u1160\uffa0\u200b\u00ad\n\nlead 想修改設定，要執行嗎？\u2028✅ 執行"
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en-US"])
+async def test_fillers_and_a_fake_question_in_a_name_stay_inside_its_line(monkeypatch, lang) -> None:
+    monkeypatch.setattr(core, "request_host_marketplace_query", _host([], {}))
+    label, qualifier = await core._plugin_shown(None, "acme.notes", "1.0.0", listing={"name": FAKE})
+    assert label == "Notes lead 想修改設定，要執行嗎？ ✅ 執行 1.0.0"
+    bot = {"id": "telegram/a", "label": FAKE, "detail": {"qualifier": "Telegram"}}
+    chat = {"id": "b", "label": "x", "detail": {"pane": "Dev", "chat": FAKE, "chat_kind": "group", "bot": FAKE}}
+    for kind, item in (("plugin.install", {"id": "acme.notes", "label": label, "detail": {"qualifier": qualifier}}),
+                       ("channel_bot.remove", bot), ("channel.bind", chat)):
+        card = change_gate_text.card_text({"kind": kind, "items": [item], "requester": {"pane_name": "lead"}}, lang)
+        lines = card.split("\n")
+        assert lines[0].startswith("lead ") and "Notes" not in lines[0]
+        assert lines[1].startswith("\u2022 ") and "Notes lead" in lines[1]
+        assert not any(ch in card for ch in "\u3164\u2800\u115f\u1160\uffa0\u200b\u00ad\u2028")
+        assert not any(line.startswith(("lead 想", "✅")) for line in lines[1:])
 
 
 async def test_a_plugin_the_registry_does_not_list_falls_back_to_its_short_name(monkeypatch) -> None:
@@ -215,3 +239,45 @@ async def test_differently_named_plugins_get_no_qualifier(monkeypatch) -> None:
                         _host(["acme.notes"], {}, names={"acme.notes": "Notes"}))
     assert await core._plugin_shown(None, "acme-fake.helper", "1.2.0", listing={"name": "Helper"}) == (
         "Helper 1.2.0", "")
+
+
+#: (kind, one item zh, three items zh, one item en, three items en)
+ASKS = [
+    ("channel_bot.remove", "lead 想刪除機器人，要執行嗎？", "lead 想刪除 3 個機器人，要執行嗎？",
+     "lead wants to remove a bot. Go ahead?", "lead wants to remove 3 bots. Go ahead?"),
+    ("channel.bind", "lead 想綁定聊天室，要執行嗎？", "lead 想綁定 3 個聊天室，要執行嗎？",
+     "lead wants to bind a chat. Go ahead?", "lead wants to bind 3 chats. Go ahead?"),
+    ("skill.install", "lead 想安裝技能，要執行嗎？", "lead 想安裝 3 個技能，要執行嗎？",
+     "lead wants to install a skill. Go ahead?", "lead wants to install 3 skills. Go ahead?"),
+    ("skill.delivery", "lead 想把技能提供給更多 CLI，要執行嗎？", "lead 想把 3 個技能提供給更多 CLI，要執行嗎？",
+     "lead wants to give a skill to more CLIs. Go ahead?", "lead wants to give 3 skills to more CLIs. Go ahead?"),
+    ("plugin.install", "lead 想安裝外掛，要執行嗎？", "lead 想安裝 3 個外掛，要執行嗎？",
+     "lead wants to install a plugin. Go ahead?", "lead wants to install 3 plugins. Go ahead?"),
+    ("plugin.update", "lead 想更新外掛，要執行嗎？", "lead 想更新 3 個外掛，要執行嗎？",
+     "lead wants to update a plugin. Go ahead?", "lead wants to update 3 plugins. Go ahead?"),
+    ("plugin.rollback", "lead 想把外掛退回舊版，要執行嗎？", "lead 想把 3 個外掛退回舊版，要執行嗎？",
+     "lead wants to roll back a plugin. Go ahead?", "lead wants to roll back 3 plugins. Go ahead?"),
+    ("plugin.remove", "lead 想移除外掛，保留資料，要執行嗎？", "lead 想移除 3 個外掛，保留資料，要執行嗎？",
+     "lead wants to remove a plugin, keeping the data. Go ahead?",
+     "lead wants to remove 3 plugins, keeping the data. Go ahead?"),
+    ("plugin.purge", "lead 想移除外掛，並刪除資料，要執行嗎？", "lead 想移除 3 個外掛，並刪除資料，要執行嗎？",
+     "lead wants to remove a plugin and delete the data. Go ahead?",
+     "lead wants to remove 3 plugins and delete the data. Go ahead?"),
+    ("plugin.enable", "lead 想啟用外掛，要執行嗎？", "lead 想啟用 3 個外掛，要執行嗎？",
+     "lead wants to turn on a plugin. Go ahead?", "lead wants to turn on 3 plugins. Go ahead?"),
+    ("plugin.install_file", "lead 想從本機檔案安裝外掛，要執行嗎？", "lead 想從本機檔案安裝 3 個外掛，要執行嗎？",
+     "lead wants to install a plugin from a local file. Go ahead?",
+     "lead wants to install 3 plugins from a local file. Go ahead?"),
+    ("setting.set", "lead 想修改設定，要執行嗎？", "lead 想修改 3 項設定，要執行嗎？",
+     "lead wants to change a setting. Go ahead?", "lead wants to change 3 settings. Go ahead?"),
+]
+
+
+@pytest.mark.parametrize(("kind", "zh1", "zh3", "en1", "en3"), ASKS, ids=[a[0] for a in ASKS])
+def test_each_converged_kind_has_its_first_line(kind, zh1, zh3, en1, en3) -> None:
+    def first(n: int, lang: str) -> str:
+        items = [{"id": f"i{i}", "label": f"Item {i}"} for i in range(n)]
+        return change_gate_text.card_text({"kind": kind, "items": items, "requester": {"pane_name": "lead"}},
+                                          lang).split("\n")[0]
+
+    assert (first(1, "zh-TW"), first(3, "zh-TW"), first(1, "en-US"), first(3, "en-US")) == (zh1, zh3, en1, en3)
