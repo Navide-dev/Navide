@@ -133,3 +133,15 @@ async def test_what_cannot_be_undone_is_asked_on_the_card_even_when_the_user_sai
 async def test_unblocking_on_the_users_own_instruction_runs_at_once(env) -> None:
     out = await device_tools.devices_unblock("dev-1", _ctx(PANE), user_instruction=_said("解除封鎖 Studio Mac"))
     assert out["status"] == "executed" and [name for name, _ in env] == ["unblock_device"]
+
+
+async def test_the_tools_say_what_cannot_be_undone_is_always_asked() -> None:
+    from agent_team_backend.mcp_server import server as plan_mcp
+
+    described = {tool.name: " ".join((tool.description or "").split()) for tool in await plan_mcp.server.list_tools()}
+    for name in ("devices_unpair", "devices_rebuild_trust"):
+        assert "always asked on the confirmation card, even with the receipt" in described[name], name
+    for name in ("devices_block", "devices_unblock", "devices_defer"):
+        assert "always asked" not in described[name], name
+    core = " ".join(plan_mcp.CORE_INSTRUCTIONS.split())
+    assert "devices_unpair and devices_rebuild_trust cannot be undone, so they always ask on the card" in core

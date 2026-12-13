@@ -4,7 +4,8 @@ Block, unblock, unpair, "not now" (defer) and rebuilding the trust record
 were buttons in the account window only. Each is now also a tool that goes
 through the change gate: with the receipt of the user's own instruction it
 runs at once, as any gated change does; without one the user is asked on the
-confirmation card. Either way the action is the window's own
+confirmation card. Unpair and rebuilding the trust record cannot be undone,
+so they are always asked on the card, receipt or not. Either way the action is the window's own
 (ws_handlers.block_device and the rest), so it does what the button does.
 
 Pairing a device stays the window's (the six digits are compared on the two
@@ -121,8 +122,9 @@ async def devices_unblock(device_id: str, ctx: Context, user_instruction: str = 
 async def devices_unpair(device_id: str, ctx: Context, user_instruction: str = "") -> dict[str, Any]:
     """Unpair another machine: forget its key and what was decided with it,
     and tell it, as the account window's Unpair does. A block stays. This
-    machine cannot be unpaired from itself ("forbidden"). Answers as
-    devices_block.
+    machine cannot be unpaired from itself ("forbidden"). It cannot be
+    undone, so the user is always asked on the confirmation card, even with
+    the receipt of their own instruction. Answers as devices_block.
     """
     from agent_team_backend import server_link, ws_handlers
 
@@ -155,7 +157,9 @@ async def devices_rebuild_trust(ctx: Context, user_instruction: str = "") -> dic
     """Start the record of trusted machines over, when this machine can no
     longer read it. Every pairing on this machine is lost and each one is
     paired again. Refused while the record reads fine (the request then
-    fails with "not locked"). Answers as devices_block.
+    fails with "not locked"). It cannot be undone, so the user is always
+    asked on the confirmation card, even with the receipt of their own
+    instruction. Answers as devices_block.
     """
     from agent_team_backend import ws_handlers
 

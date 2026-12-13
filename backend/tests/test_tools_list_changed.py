@@ -35,7 +35,7 @@ from agent_team_backend.mcp_server import (
 # 0.2.58: plan_update_stage and plan_create gained user_instruction (approval
 # through the change gate).
 PLAN_ENTRIES_SHA256 = "e6c0219b788682235d86323ed9b65e9925d321e2ade4d4f3ac80e29ca8b77edf"
-INSTRUCTIONS_SHA256 = "fa51a3f7da293d5c019a673dc64c81f2194b3d37ed89bd90e5e3d8cc0d86ea78"
+INSTRUCTIONS_SHA256 = "39549896b6a670c319329a8336f504ae20f1aab537d982ba35a226e77ee30b06"
 CAPABILITIES = {
     "experimental": {},
     "prompts": {"listChanged": False},
