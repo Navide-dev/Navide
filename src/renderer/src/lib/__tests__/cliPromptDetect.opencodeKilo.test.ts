@@ -4,7 +4,9 @@
 // pane with its permissions set to ask, its PTY bytes replayed through a
 // terminal emulator (2026-12-13). opencode-permission.from-source.txt is
 // assembled from opencode 1.15.12's own source, not run on a machine; kilo, an
-// opencode fork, draws the same prompt.
+// opencode fork, draws the same prompt. kilo-always-allow-confirm.txt is the
+// real confirmation kilo 7.4.22 asks next once "Allow always" is picked
+// (2026-12-14, the same way, cut to the left of its sidebar).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -92,3 +94,24 @@ describe.each(['opencode', 'kilo'])('%s', (agent) => {
   })
 })
 
+
+// Picking "Allow always" asks once more ("△ Always allow … Confirm  Cancel"):
+// the pane still waits. Esc there goes back to the three choices rather than
+// refusing, so no answer is pressed on it from here.
+describe('kilo: the "Always allow" confirmation', () => {
+  const confirm = fixture('kilo-always-allow-confirm.txt')
+
+  it('reads as awaiting, and keeps the pane from the idle sweep', () => {
+    expect(matchAwaitingInput('kilo', confirm)).toBe(true)
+    expect(reclaimBlockedBy(quietPane('kilo', confirm), idleReclaimThresholdMs('30'), NOW)).toBe('not-idle')
+  })
+
+  it('is answered with no keys', () => {
+    expect(resolve('kilo', { kind: 'permission', choice: 'allow' }, confirm).ok).toBe(false)
+    expect(resolve('kilo', { kind: 'permission', choice: 'deny' }, confirm).ok).toBe(false)
+  })
+
+  it('does not read a reply naming its two choices as awaiting', () => {
+    expect(matchAwaitingInput('kilo', '  ┃  △ Always allow asks again: Confirm   Cancel, and enter confirm takes it.')).toBe(false)
+  })
+})

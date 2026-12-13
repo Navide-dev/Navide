@@ -81,6 +81,7 @@ const CURSOR_MENU_VENDORS = new Set(['antigravity', 'copilot', 'qwen'])
 // text cursor ("Allow once   Allow always   Reject"): Enter takes the choice a
 // new prompt starts on, "Allow once"; Esc is its Reject.
 const CHOICE_ROW_VENDORS = new Set(['opencode', 'kilo'])
+const CHOICE_ROW = /Allow once Allow always Reject .{0,120}?enter confirm/
 // Vendors whose approval is an unnumbered cliclack select ("● Allow", "○ Deny").
 const SELECT_VENDORS = new Set(['goose'])
 // Vendors whose "allow" is always permanent. Keep in sync with
@@ -700,7 +701,11 @@ export function resolveAnswerKeys(input: {
   }
   if (CHOICE_ROW_VENDORS.has(agentKey)) {
     if (answer.kind !== 'permission') return { ok: false, error: `unsupported for ${agentKey}` }
-    if (!matchAwaitingInput(agentKey, input.screen)) return { ok: false, error: 'no permission prompt on screen' }
+    // Only the three choices are answered: on the "Always allow" confirmation
+    // that follows them, Esc goes back to them rather than refusing.
+    if (!matchAwaitingInput(agentKey, input.screen) || !CHOICE_ROW.test(squash(input.screen))) {
+      return { ok: false, error: 'no permission prompt on screen' }
+    }
     return { ok: true, keys: answer.choice === 'allow' ? '\r' : ESC }
   }
   if (CURSOR_MENU_VENDORS.has(agentKey)) {

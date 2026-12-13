@@ -44,8 +44,10 @@ export const SPEC = {
   // enter confirm" beside them. Anchored on that row and its "enter confirm"
   // hint, which only exist while the prompt waits, so a reply naming the
   // choices does not match: the TUI runs in the alternate screen and repaints it away.
+  // Picking "Allow always" asks once more, "△ Always allow" over "Confirm
+  // Cancel" in the prompt's bordered row (kilo 7.4.22): the pane still waits.
   awaitingInput: {
-    pattern: /Allow once Allow always Reject .{0,120}?enter confirm/,
+    pattern: /Allow once Allow always Reject .{0,120}?enter confirm|△ Always allow .{0,1500}?┃ Confirm Cancel .{0,120}?enter confirm/,
   },
   hint: 'generalist',
   // Quota failover: kilo.py reports a prepaid balance as a "credits" window
