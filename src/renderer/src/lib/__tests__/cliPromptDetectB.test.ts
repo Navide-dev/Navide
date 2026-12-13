@@ -361,6 +361,31 @@ describe('rows that open a screen of their own take Enter once it is up', () => 
   })
 })
 
+// A permanent row is the user's own call from a private chat, as at the
+// computer; a group chat or an agent answering never presses one.
+describe('a permanent row, from the user own private chat only', () => {
+  const box = fixture('mcode-0.4.12-approval.composed.txt')
+  const approval = fixture('kimi-0.39.0-approval.composed.txt')
+  const answer = (agentKey: string, screen: string, a: PaneAnswer, allowPermanent: boolean) =>
+    resolveAnswerKeys({ agentKey, displayStatus: 'awaiting', awaitingKind: 'permission', screen, answer: a, allowPermanent })
+
+  it('lets mcode allow for the conversation from a private chat, and nowhere else', () => {
+    expect(answer('mcode', box, allow, true)).toEqual({ ok: true, keys: '1' })
+    expect(answer('mcode', box, option(1), true)).toEqual({ ok: true, keys: '1' })
+    expect(answer('mcode', box, allow, false)).toMatchObject({ ok: false })
+  })
+
+  it('saves mcode rule with Enter once its "Save permission rule" screen is up', () => {
+    expect(answer('mcode', box, option(2), true)).toMatchObject({ ok: true, keys: '2\r', steps: ['2', '\r'] })
+    expect(answer('mcode', box, option(2), false)).toMatchObject({ ok: false })
+  })
+
+  it('lets kimi approve for the session from a private chat only', () => {
+    expect(answer('kimi', approval, option(2), true)).toEqual({ ok: true, keys: '2' })
+    expect(answer('kimi', approval, option(2), false)).toMatchObject({ ok: false })
+  })
+})
+
 describe('muse — approval box (muse 1.4.28, captured from a real pane)', () => {
   const box = fixture('muse-1.4.28-approval.txt')
 

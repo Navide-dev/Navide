@@ -364,7 +364,7 @@ function parseQuestionTabs(screen: string): QuestionTabs | null {
  *  multi-select page takes the digits of the boxes that differ, then Tab to
  *  the next page; the Submit tab takes "1" (Submit) or "2" (Cancel). Esc is
  *  never pressed: it would throw every answer given so far away. */
-function questionTabKeys(agentKey: string, page: QuestionTabs, answer: PaneAnswer): AnswerKeys {
+function questionTabKeys(agentKey: string, page: QuestionTabs, answer: PaneAnswer, allowPermanent = false): AnswerKeys {
   const { options } = page
   const digit = (i: number) => String(i + 1)
   const inRange = (n: number) => Number.isInteger(n) && n >= 1 && n <= options.length
@@ -378,7 +378,7 @@ function questionTabKeys(agentKey: string, page: QuestionTabs, answer: PaneAnswe
     if (page.multi) return { ok: false, error: 'this page takes the boxes to tick' }
     if (!inRange(answer.option)) return { ok: false, error: `option ${answer.option} is not on the menu (1–${options.length})` }
     const n = answer.option - 1
-    if (allowsPermanently(agentKey, options, n)) return { ok: false, error: `option ${n + 1} allows permanently` }
+    if (!allowPermanent && allowsPermanently(agentKey, options, n)) return { ok: false, error: `option ${n + 1} allows permanently` }
     if (!isFreeText(options[n]) || page.submit) {
       if (answer.text !== undefined) return { ok: false, error: `option ${n + 1} takes no text` }
       return { ok: true, keys: digit(n) }
@@ -392,7 +392,7 @@ function questionTabKeys(agentKey: string, page: QuestionTabs, answer: PaneAnswe
   if (!want.size) return { ok: false, error: 'no option picked' }
   for (const n of want) {
     if (!inRange(n)) return { ok: false, error: `option ${n} is not a box on the menu` }
-    if (allowsPermanently(agentKey, options, n - 1)) return { ok: false, error: `option ${n} allows permanently` }
+    if (!allowPermanent && allowsPermanently(agentKey, options, n - 1)) return { ok: false, error: `option ${n} allows permanently` }
   }
   const free = options.findIndex((o) => isFreeText(o))
   const typed = answer.text === undefined ? '' : typedText(answer.text)
@@ -450,7 +450,9 @@ function parseArrowMenu(screen: string): { options: string[]; cursor: number } {
 }
 
 /** Whether option `n` (0-based) lets later prompts through too: the CLI's
- *  own marking or its wording, whichever says so (optionScopesFor). */
+ *  own marking or its wording, whichever says so (optionScopesFor). Such a
+ *  row is pressed only with `allowPermanent`, the user's own answer from a
+ *  private chat. */
 function allowsPermanently(agentKey: string, options: readonly string[], n: number): boolean {
   return permanentRow(optionScopesFor(agentKey, options)[n], options[n])
 }
@@ -470,7 +472,7 @@ function hintKey(option: string): string | null {
 
 /** An ARROW_MENU_VENDORS menu: the arrows from the "→" row to the one asked
  *  for, then Enter; "deny" is Esc, the menu's own cancel. */
-function arrowMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): AnswerKeys {
+function arrowMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, allowPermanent = false): AnswerKeys {
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     return { ok: false, error: `unsupported for ${agentKey}` }
   }
@@ -481,7 +483,7 @@ function arrowMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): An
   if (!Number.isInteger(n) || n < 0 || n >= options.length) {
     return { ok: false, error: `option ${n + 1} is not on the menu (1–${options.length})` }
   }
-  if (allowsPermanently(agentKey, options, n)) {
+  if (!allowPermanent && allowsPermanently(agentKey, options, n)) {
     return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
   }
   return steps([...moves(cursor, n), '\r'])
@@ -490,7 +492,9 @@ function arrowMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): An
 // NUMBERED_MENU_VENDORS rows whose digit opens a screen of their own that
 // Enter then confirms, with no text typed (read from each CLI's source): kimi
 // 0.39.0's "Reject with feedback" opens a feedback line (Enter rejects);
-// mcode 0.4.12's "Deny and guide MCode" opens "× Deny action" (Enter denies).
+// mcode 0.4.12's "Always allow matching actions" opens "◆ Save permission
+// rule" (Enter saves and allows) and "Deny and guide MCode" "× Deny action"
+// (Enter denies).
 // Enter goes in only once that screen is up.
 const FOLLOW_UP_ROWS: { vendor: string; row: RegExp; screen: RegExp; gone: RegExp }[] = [
   {
@@ -498,6 +502,12 @@ const FOLLOW_UP_ROWS: { vendor: string; row: RegExp; screen: RegExp; gone: RegEx
     row: /^Reject with feedback$/,
     screen: /▶ \d\. Reject with feedback\b.{0,400}?Type feedback · ↵ submit/,
     gone: /↑\/↓ select · [\d/]+ choose · ↵ confirm/,
+  },
+  {
+    vendor: 'mcode',
+    row: /^Always allow matching actions$/,
+    screen: /◆ Save permission rule\b.{0,1200}?Enter save and allow · Esc go back/,
+    gone: /◆ Approval required|↑\/↓ choose · Enter confirm/,
   },
   {
     vendor: 'mcode',
@@ -510,7 +520,7 @@ const FOLLOW_UP_ROWS: { vendor: string; row: RegExp; screen: RegExp; gone: RegEx
 /** A NUMBERED_MENU_VENDORS menu: a question's option is its digit, whatever
  *  it says (and Enter once the screen a FOLLOW_UP_ROWS row opens is up); a
  *  permission refusal is Esc, the menu's own refusal. */
-function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): AnswerKeys {
+function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, allowPermanent = false): AnswerKeys {
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     return { ok: false, error: `unsupported for ${agentKey}` }
   }
@@ -524,7 +534,7 @@ function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer):
   if (answer.kind === 'permission' && DENY_OPTION.test(options[n])) {
     return { ok: false, error: 'the first option is not an allow' }
   }
-  if (allowsPermanently(agentKey, options, n)) {
+  if (!allowPermanent && allowsPermanently(agentKey, options, n)) {
     return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
   }
   const follow = FOLLOW_UP_ROWS.find((f) => f.vendor === agentKey && f.row.test(options[n]))
@@ -536,7 +546,13 @@ function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer):
  *  one asked for, each later key only while the bold row is where the last
  *  arrow put it, then Enter; "deny" is Esc, the menu's own cancel. With no
  *  bold row known, only the refusal is sent. */
-function boldRowKeys(agentKey: string, screen: string, answer: PaneAnswer, boldRow: number | null | undefined): AnswerKeys {
+function boldRowKeys(
+  agentKey: string,
+  screen: string,
+  answer: PaneAnswer,
+  boldRow: number | null | undefined,
+  allowPermanent = false,
+): AnswerKeys {
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     return { ok: false, error: `unsupported for ${agentKey}` }
   }
@@ -547,7 +563,7 @@ function boldRowKeys(agentKey: string, screen: string, answer: PaneAnswer, boldR
   if (!Number.isInteger(n) || n < 0 || n >= options.length) {
     return { ok: false, error: `option ${n + 1} is not on the menu (1–${options.length})` }
   }
-  if (allowsPermanently(agentKey, options, n)) {
+  if (!allowPermanent && allowsPermanently(agentKey, options, n)) {
     return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
   }
   if (typeof boldRow !== 'number' || boldRow < 0 || boldRow >= options.length) {
@@ -591,14 +607,14 @@ export function readsBoldCursor(agentKey: string): boolean {
 
 /** A HINTED_MENU_VENDORS menu: "allow" is the first option, "deny" the first
  *  that refuses, and each answer presses the key its option names. */
-function hintedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): AnswerKeys {
+function hintedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, allowPermanent = false): AnswerKeys {
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     return { ok: false, error: `unsupported for ${agentKey}` }
   }
   const options = vendorMenu(agentKey, screen)
   if (!options.length) return { ok: false, error: 'no option menu on screen' }
   const press = (n: number): AnswerKeys => {
-    if (allowsPermanently(agentKey, options, n)) {
+    if (!allowPermanent && allowsPermanently(agentKey, options, n)) {
       return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
     }
     const key = hintKey(options[n])
@@ -1250,12 +1266,13 @@ export function resolveAnswerKeys(input: {
   if (SCREEN_PROMPT_VENDORS.has(agentKey) && !vendorPromptOnScreen(new Set([agentKey]), input.screen)) {
     return { ok: false, error: 'no option menu on screen' }
   }
-  if (HINTED_MENU_VENDORS.has(agentKey)) return hintedMenuKeys(agentKey, input.screen, answer)
-  if (BOXED_ROW_VENDORS.has(agentKey)) return boldRowKeys(agentKey, input.screen, answer, input.boldRow)
-  if (ARROW_MENU_VENDORS.has(agentKey)) return arrowMenuKeys(agentKey, input.screen, answer)
+  const allowPermanent = input.allowPermanent === true
+  if (HINTED_MENU_VENDORS.has(agentKey)) return hintedMenuKeys(agentKey, input.screen, answer, allowPermanent)
+  if (BOXED_ROW_VENDORS.has(agentKey)) return boldRowKeys(agentKey, input.screen, answer, input.boldRow, allowPermanent)
+  if (ARROW_MENU_VENDORS.has(agentKey)) return arrowMenuKeys(agentKey, input.screen, answer, allowPermanent)
   const page = QUESTION_TAB_VENDORS.has(agentKey) ? parseQuestionTabs(input.screen) : null
-  if (page) return questionTabKeys(agentKey, page, answer)
-  if (NUMBERED_MENU_VENDORS.has(agentKey)) return numberedMenuKeys(agentKey, input.screen, answer)
+  if (page) return questionTabKeys(agentKey, page, answer, allowPermanent)
+  if (NUMBERED_MENU_VENDORS.has(agentKey)) return numberedMenuKeys(agentKey, input.screen, answer, allowPermanent)
   if (!MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     if (!TEXT_MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }
