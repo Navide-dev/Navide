@@ -366,10 +366,15 @@ describe('settingInfo: the names on a setting change card (0.2.58)', () => {
     const current = ['current', 'value', String(Date.now())].join('-')
     const d = deps({
       readSetting: vi.fn(async () => current),
-      describeSetting: vi.fn(() => ({ pluginName: 'Plans', settingTitle: 'Endpoint', type: 'string' as const })),
+      describeSetting: vi.fn(() => ({
+        pluginName: 'Plans', settingTitle: 'Endpoint', type: 'string' as const, publisher: 'navide', nameShared: false,
+      })),
     })
     const answer = await answerPluginAgentAction({ ...info, plugin_id: 'navide.plans' }, d)
-    expect(answer).toEqual({ ok: true, settingInfo: true, pluginName: 'Plans', settingTitle: 'Endpoint', type: 'string' })
+    expect(answer).toEqual({
+      ok: true, settingInfo: true, pluginName: 'Plans', settingTitle: 'Endpoint', type: 'string',
+      publisher: 'navide', nameShared: false,
+    })
     expect(JSON.stringify(answer)).not.toContain(current)
     expect(d.readSetting).not.toHaveBeenCalled()
   })

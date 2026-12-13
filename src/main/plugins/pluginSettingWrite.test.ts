@@ -59,13 +59,30 @@ describe('describePluginSetting: the names on an agent setting change card', () 
         settings: [{ key: 'endpoint', type: 'string', title: 'Endpoint', default: secretish }],
         snapshot: { pluginId: 'acme.notes', tier: 'active', packageVersion: '1.0.0' },
       }),
-      descriptors: new Map([['acme.notes', { displayName: 'Acme Notes' }]]),
+      descriptors: new Map([['acme.notes', { id: 'acme.notes', displayName: 'Acme Notes' }]]),
       publicStorageHandler: storage,
     }
     const info = FrontendPluginManager.prototype.describePluginSetting.call(fake as never, 'acme.notes', 'endpoint')
-    expect(info).toEqual({ pluginName: 'Acme Notes', settingTitle: 'Endpoint', type: 'string' })
+    expect(info).toEqual({
+      pluginName: 'Acme Notes', settingTitle: 'Endpoint', type: 'string', publisher: 'acme', nameShared: false,
+    })
     expect(JSON.stringify(info)).not.toContain(secretish)
     expect(storage).not.toHaveBeenCalled()
     expect(FrontendPluginManager.prototype.describePluginSetting.call(fake as never, 'acme.notes', 'nope')).toBeNull()
+  })
+
+  it('says when another installed package goes by the same name, and who published this one', () => {
+    const fake = {
+      pluginSettingsTarget: () => ({
+        settings: [{ key: 'endpoint', type: 'string', title: 'Endpoint', default: '' }],
+        snapshot: { pluginId: 'acme.notes', tier: 'active', packageVersion: '1.0.0' },
+      }),
+      descriptors: new Map([
+        ['acme.notes', { id: 'acme.notes', displayName: 'Notes', publisher: 'Acme Inc.' }],
+        ['other.notes', { id: 'other.notes', displayName: 'Notes' }],
+      ]),
+    }
+    expect(FrontendPluginManager.prototype.describePluginSetting.call(fake as never, 'acme.notes', 'endpoint'))
+      .toMatchObject({ pluginName: 'Notes', publisher: 'Acme Inc.', nameShared: true })
   })
 })

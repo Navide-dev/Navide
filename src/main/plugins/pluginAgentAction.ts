@@ -99,6 +99,10 @@ export interface PluginAgentActionDeps {
     pluginName: string
     settingTitle: string
     type: 'boolean' | 'string' | 'number' | 'enum'
+    /** Who published the package, and whether another installed package
+     *  goes by the same display name. */
+    publisher: string
+    nameShared: boolean
   } | null
   /** plan_set_pinned: pin or unpin one plan of a workspace in the Plans
    *  storage; null while that storage is unavailable. */
@@ -282,7 +286,10 @@ async function answerAgentSetting(
 function answerAgentSettingInfo(pluginId: string, key: string, deps: PluginAgentActionDeps): PluginAgentActionAnswer {
   const info = deps.describeSetting?.(pluginId, key) ?? null
   if (!info) return { ok: false, error: `${pluginId} has no setting ${key}`, error_code: 'NOT_INSTALLED' }
-  return { ok: true, settingInfo: true, pluginName: info.pluginName, settingTitle: info.settingTitle, type: info.type }
+  return {
+    ok: true, settingInfo: true, pluginName: info.pluginName, settingTitle: info.settingTitle, type: info.type,
+    publisher: info.publisher, nameShared: info.nameShared,
+  }
 }
 
 /** plan_set_pinned: one plan's pin in a workspace's Plans list, the same

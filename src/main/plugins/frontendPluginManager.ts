@@ -14373,15 +14373,27 @@ export class FrontendPluginManager {
 
   /** The names the confirmation card of an agent's setting change shows:
    *  the package's display name ('' when it has none) and the declared
-   *  setting's title and type. Never reads the value. */
+   *  setting's title and type; its publisher (the manifest's, else the id's
+   *  namespace Extensions shows) and whether another installed package goes
+   *  by the same display name, so the card can tell the two apart. Never
+   *  reads the value. */
   describePluginSetting(pluginId: string, key: string): {
     pluginName: string
     settingTitle: string
     type: PluginManifestV2Setting['type']
+    publisher: string
+    nameShared: boolean
   } | null {
     const setting = this.pluginSettingsTarget(pluginId)?.settings.find((candidate) => candidate.key === key)
     if (!setting) return null
-    return { pluginName: this.descriptors.get(pluginId)?.displayName ?? '', settingTitle: setting.title, type: setting.type }
+    const descriptor = this.descriptors.get(pluginId)
+    const pluginName = descriptor?.displayName ?? ''
+    const nameShared = pluginName !== '' && [...this.descriptors.values()]
+      .some((other) => other.id !== pluginId && other.displayName === pluginName)
+    return {
+      pluginName, settingTitle: setting.title, type: setting.type,
+      publisher: descriptor?.publisher || pluginId.split('.')[0] || '', nameShared,
+    }
   }
 
   /** One package's declared settings with the values in its own storage

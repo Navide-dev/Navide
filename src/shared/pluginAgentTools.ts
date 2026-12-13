@@ -995,6 +995,10 @@ export type PluginAgentActionAnswer =
   /** planPin: written; the workspace's pinned plans before and after. */
   | { ok: true; planPin: true; relPath: string; pinned: boolean; before: string[]; after: string[] }
   /** settingInfo: names only, never the setting's value. `pluginName` is ''
-   *  when the package has no display name. */
-  | { ok: true; settingInfo: true; pluginName: string; settingTitle: string; type: 'boolean' | 'string' | 'number' | 'enum' }
+   *  when the package has no display name; `nameShared` says another
+   *  installed package has the same one, and `publisher` tells them apart. */
+  | {
+    ok: true; settingInfo: true; pluginName: string; settingTitle: string; type: 'boolean' | 'string' | 'number' | 'enum'
+    publisher: string; nameShared: boolean
+  }
 export const PLUGIN_APPROVAL_TTL_MS = 15 * 60_000
