@@ -25,3 +25,13 @@ describe('goose — tool approval (1.63.0, local stand-in model)', () => {
     expect(reclaimBlockedBy(quietPane('goose', answered), THRESHOLD, NOW)).not.toBe('not-idle')
   })
 })
+
+// The rows alone, or the question without cliclack's live ◆ marker, are not
+// the select.
+describe('goose — menu text in an ordinary reply', () => {
+  it('is not an approval', () => {
+    const reply = 'goose: it will ask "Goose would like to call the above tool, do you allow?" '
+      + 'with ● Allow ○ Always Allow ○ Deny ○ Cancel.'
+    expect(matchAwaitingInput('goose', reply)).toBe(false)
+  })
+})
