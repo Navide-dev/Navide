@@ -148,12 +148,7 @@ async def test_an_agents_pairing_request_is_a_card_the_user_presses_in_a_chat(ac
 
 async def test_a_pairing_card_goes_to_a_direct_chat_never_to_a_group(acting, gate_hooks) -> None:  # noqa: F811
     env, _, _ = acting
-    from agent_team_backend.channels.manager import _bot_key
-
     change_gate.find_user_chat = env.m.find_change_chat
-    # Alice's chat as the manager remembers a direct one ("direct"; the fixture's is Telegram's own word).
-    env.store.remember_chat("telegram", _bot_key(env.m._adapters[("telegram", "default")]), "7", "alice",
-                            "direct", False, 2)
     await env.m.unbind("pane-1")
     assert (await env.m.bind("p-41", "lead", "telegram", "existing", "-100", ""))["ok"] is True
     assert (await env.m.bind("p-42", "dev", "telegram", "existing", "7", ""))["ok"] is True
