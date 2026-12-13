@@ -6659,13 +6659,38 @@ describe('built-in Plans, Git and Mini-IDE: disabled, never removed', () => {
         await expect(handlers.get('plugins:remove')!(null, { id })).rejects.toThrow(/cannot be removed/)
         await expect(handlers.get('plugins:remove')!(null, { id, nativeBackendData: 'delete' }))
           .rejects.toThrow(/cannot be removed/)
-        await expect(handlers.get('plugins:restoreFactoryPackage')!(null, { id })).rejects.toThrow(/cannot be removed/)
         expect(existsSync(join(root, id))).toBe(true)
         expect(new PluginCapabilityGrantStore(root).get(id, '1.0.0')).not.toBeNull()
       }
       expect(cleanupPluginStorage).not.toHaveBeenCalled()
       expect(onFactoryPackageRemoved).not.toHaveBeenCalled()
+      // Plans has no factory package to restore.
+      await expect(handlers.get('plugins:restoreFactoryPackage')!(null, { id: 'navide.plans' }))
+        .rejects.toThrow(/cannot be removed or restored/)
       expect(restoreFactoryPackage).not.toHaveBeenCalled()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('passes the Git recovery reinstall through to the Host factory restore, for its factory ids only', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'navide-builtin-restore-'))
+    const restoreFactoryPackage = vi.fn(async () => undefined)
+    try {
+      // The factory ids index.ts registers, which its restore handler accepts.
+      registerPluginIpc(new FrontendPluginManager(), root, () => true, TRUST_CONFIG, undefined, {
+        factoryPackageIds: ['navide.git', 'navide.mini-ide', 'navide.browser'],
+        restoreFactoryPackage,
+      })
+      const restore = handlers.get('plugins:restoreFactoryPackage')!
+      await expect(restore(null, { id: 'navide.git' })).resolves.toEqual({ ok: true })
+      await expect(restore(null, { id: 'navide.mini-ide' })).resolves.toEqual({ ok: true })
+      await expect(restore(null, { id: 'navide.browser' })).resolves.toEqual({ ok: true })
+      expect(restoreFactoryPackage.mock.calls).toEqual([['navide.git'], ['navide.mini-ide'], ['navide.browser']])
+      for (const id of ['navide.plans', 'navide.other']) {
+        await expect(restore(null, { id })).rejects.toThrow(/cannot be removed or restored/)
+      }
+      expect(restoreFactoryPackage).toHaveBeenCalledTimes(3)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
