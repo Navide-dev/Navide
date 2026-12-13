@@ -281,6 +281,8 @@ class RelayRequest:
     ticked: set[int] = field(default_factory=set)
     # Navide Guard would refuse a chat approval of this prompt: only deny is offered.
     local_only: bool = False
+    # Sent to a private chat: an allowlisted sender there answers it as the user.
+    direct: bool = False
 
 
 @dataclass(frozen=True)

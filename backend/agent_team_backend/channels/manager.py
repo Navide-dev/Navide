@@ -3435,6 +3435,13 @@ class ChannelManager:
         self._spawn(self._follow_up(request.pane_id, request.loc, route.child if route else ""))
         await self._reply(msg, notices.text(await self._lang(), "relay_prompt_changed"))
 
+    def _direct_answer(self, msg: InboundMessage, request: relay.RelayRequest) -> bool:
+        """The answer comes from an allowlisted sender in the private chat the
+        request went to: the user's own answer, which the chat relay lets through
+        where a group chat's would need the computer."""
+        return (request.direct and msg.is_direct and bool(msg.sender_id)
+                and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account))
+
     def _guard_vetoes(self, request: relay.RelayRequest, *, record: bool = True) -> bool:
         """Navide Guard on a remote approval: high/critical (or unscreenable)
         prompts need someone at the computer. Deterministic, never an LLM.
@@ -6430,6 +6437,7 @@ class ChannelManager:
         request = self.relay.create(pane_id, kind, options, loc, prompt=prompt,
                                     agent_key=str(info.get("agent") or ""),
                                     multi=any(relay.is_multi_select(o) for o in options))
+        request.direct = self._kind_at(loc) == "direct"
         if kind == "permission":
             # An 允許 the guard is bound to refuse would only look like a dead button; a plugin
             # chat never approves (its plugin alone says who spoke), only denies.
