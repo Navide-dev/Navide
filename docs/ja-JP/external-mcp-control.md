@@ -624,6 +624,19 @@ Navide プラグインの変更を依頼する、またはプラグインを無�
 
 エラーは `{ok: false, error, error_code}` で、`BAD_REQUEST`、`BUILTIN_PLUGIN`、`NOT_INSTALLED`、`NOT_FOUND`、`ACTION_FAILED`、`REGISTRY_UNAVAILABLE`、`HOST_UNAVAILABLE` のいずれかです。依頼、判断、結果、無効化、有効化はすべて、呼び出し元（pane 名、外部クライアント、Navide Host）とともに navide.db の `plugin_agent_actions` テーブルに記録されます。
 
+### Navide マーケットプレイスの開発者アカウント
+
+ユーザーの開発者アカウントを変更するツールで、すべて変更ゲートを通ります。ユーザーの指示（`user_instruction`）があればすぐ実行し、なければユーザーが Navide またはチャットでカードを確認します。トークン、署名鍵、そのフィンガープリントは返しません。
+
+| ツール | パラメータ | 動作 |
+|---|---|---|
+| `marketplace_developer_sign_in` | `scope="account"`、`user_instruction=""` | このコンピュータの Navide Cloud アカウントでサインインします。`scope="publish"` は公開権限をオンにし、名前空間はユーザーが Navide で選びます。すぐに `started: true` を返し、結果は `marketplace_developer_status` で確認します。このコンピュータで Navide Cloud にサインインしていなければ `NOT_SIGNED_IN` を返すので、Navide で一度サインインしてもらいます |
+| `marketplace_developer_key_register` | `replace=false`、`user_instruction=""` | 公開するプラグインに署名する鍵を作り（このコンピュータにだけ保存）、登録します。既存の鍵は `replace=true` でない限り残し、置き換えると古い鍵は使えなくなります |
+| `marketplace_developer_member_add` | `member_id`、`user_instruction=""` | 別の Navide Cloud アカウントがユーザーの名前空間で公開できるようにします。許可するかは Navide マーケットプレイスが決め、拒否された場合は理由を文章で返します |
+| `marketplace_developer_member_remove` | `member_id`、`user_instruction=""` | アカウントを名前空間から外し、その公開権限はすぐに失効します。1 つの指示で削除できる上限に数えます |
+
+サインアウトのツールはありません。サインアウトはユーザーの公開権限を終わらせるもので、ユーザー自身が「設定 → Navide マーケットプレイス → 開発者」で決めます。
+
 ### ローカルの Navide プラグインパッケージ：開く、確認する、パッケージ化する、ファイルからインストールする
 
 各ステップにツールがあり、「開く」と「入力する」は別々に使えます。ユーザーが自分で操作したいときは、agent は `_open` ツールを呼んで止まり、ユーザーを待ちます。ユーザーが agent に任せたいときは `plugins_install_file_fill` を呼びます（先に開く必要はありません）。どのツールもインストール、送信、切り替えは行いません。ユーザーがリクエストを承認し、「ファイルからインストール」と同じ同意ダイアログで確認したときだけインストールされます。開発者モードは引き続きユーザーだけが切り替えられ、plugin frame や環境変数からファイルをインストールすることもできません。

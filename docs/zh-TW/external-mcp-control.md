@@ -563,6 +563,19 @@ App 自己的固定錯誤文字（所有 `BAD_REQUEST`，以及 `HOST_UNAVAILABL
 
 錯誤是 `{ok: false, error, error_code}`，代碼為 `BAD_REQUEST`、`BUILTIN_PLUGIN`、`NOT_INSTALLED`、`NOT_FOUND`、`ACTION_FAILED`、`REGISTRY_UNAVAILABLE` 或 `HOST_UNAVAILABLE`。每一次請求、決定、結果、停用和啟用，都會連同呼叫端（分格名稱、外部用戶端或 Navide Host）記在 navide.db 的 `plugin_agent_actions` 表。
 
+### Navide 市集開發者帳號
+
+這些工具會變更使用者的開發者帳號，全部經過變更閘門：附上使用者的指令（`user_instruction`）就立刻執行，否則由使用者在 Navide 或聊天室確認卡片。不會回傳 token、簽章金鑰或它的指紋。
+
+| 工具 | 參數 | 作用 |
+|---|---|---|
+| `marketplace_developer_sign_in` | `scope="account"`、`user_instruction=""` | 用這台電腦上的 Navide Cloud 帳號登入。`scope="publish"` 開啟發布的權限，命名空間由使用者在 Navide 選。立刻回傳 `started: true`，結果用 `marketplace_developer_status` 查。使用者還沒在這台電腦登入 Navide Cloud 時回 `NOT_SIGNED_IN`，請他在 Navide 登入一次 |
+| `marketplace_developer_key_register` | `replace=false`、`user_instruction=""` | 建立發布外掛用的簽章金鑰（只存在這台電腦）並登錄。已有金鑰時保留，除非 `replace=true`，取代後舊金鑰失效 |
+| `marketplace_developer_member_add` | `member_id`、`user_instruction=""` | 讓另一個 Navide Cloud 帳號能在使用者的命名空間底下發布。是否允許由 Navide 市集決定，被拒絕時回傳白話原因 |
+| `marketplace_developer_member_remove` | `member_id`、`user_instruction=""` | 把帳號移出命名空間，對方的發布權限立即失效。計入一個指令可刪除的上限 |
+
+登出沒有對應的工具：登出會結束使用者的發布權限，只能由使用者在「設定 → Navide 市集 → 開發者」自己決定。
+
 ### 本機 Navide 外掛套件：開啟、檢查、打包、從檔案安裝
 
 每一步都有工具，「開啟」和「填寫」是兩個獨立動作，可以單獨使用。使用者想自己操作時，agent 呼叫 `_open` 工具後就停下來等；使用者要 agent 代勞時，agent 呼叫 `plugins_install_file_fill`（不必先開啟）。這些工具都不會安裝、送出或切換任何東西：只有使用者核准請求、並在和「從檔案安裝」相同的同意對話框確認後，才會安裝。開發者模式仍然只能由使用者自己切換；plugin frame 和環境變數仍然不能從檔案安裝。
