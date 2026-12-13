@@ -84,13 +84,13 @@ def test_group_chat_row_is_unchanged() -> None:
         ["deny", "deny", "allow"]
 
 
-def test_guard_switched_off_allows_a_private_chat_only() -> None:
-    assert not policy.enforced(False, "relay_dm")
-    assert policy.enforced(False, "relay")
+@pytest.mark.parametrize("source", ["relay_dm", "relay", "mcp_answer", "local", "remote", "agent"])
+def test_guard_switched_off_applies_no_level_anywhere(source) -> None:
+    assert not policy.enforced(False, source)
+    assert policy.enforced(True, source)
 
 
-def test_an_agent_answering_through_mcp_is_still_checked_with_guard_off() -> None:
-    assert policy.enforced(False, "mcp_answer")
+def test_an_agent_answering_through_mcp_is_checked_while_guard_is_on() -> None:
     assert [policy.decide(lv, "mcp_answer", tainted=False) for lv in ("critical", "high", "normal")] == \
         ["deny", "deny", "allow"]
 
@@ -129,12 +129,11 @@ async def test_private_chat_on_a_tainted_pane_allows_and_says_so(dm: Env, guard_
     assert dm.fake.answers == [("pane-1", {"kind": "permission", "choice": "allow"})]
 
 
-async def test_group_chat_still_refuses_with_guard_switched_off(env: Env, guard_store) -> None:
+async def test_group_chat_allows_with_guard_switched_off(env: Env, guard_store) -> None:
     guard_store.set_enabled(False)
     rid = await _request(env, CRITICAL)
     await env.inbound(f"yes {rid}")
-    assert env.fake.answers == []
-    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_NEEDS_LOCAL
+    assert env.fake.answers == [("pane-1", {"kind": "permission", "choice": "allow"})]
 
 
 async def test_private_chat_allows_with_guard_switched_off(dm: Env, guard_store) -> None:

@@ -59,8 +59,7 @@ async def test_remote_allow_of_dangerous_prompt_is_refused(env: Env, guard_store
     assert entry["source"] == "relay" and entry["action"] == "deny" and entry["pane_id"] == "pane-1"
 
 
-async def test_chat_approval_is_refused_even_with_guard_switched_off(env: Env, guard_store) -> None:
-    guard_store.set_enabled(False)
+async def test_chat_approval_is_refused_while_guard_is_on(env: Env, guard_store) -> None:
     rid = await _request(env, CRITICAL)
     await env.inbound(f"yes {rid}")
     assert env.fake.answers == []

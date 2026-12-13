@@ -16,8 +16,8 @@ A private-chat approval is the user's own answer to a prompt that is already
 asking: whether to ask at all is Guard's settings' call, and the risk, a taint
 or a command cut off on screen are only shown on the chat's card. The chat
 rows win over taint: a chat approval can never become "ask", because the person
-answering is not at the computer. Guard switched off allows a private chat; a group
-chat and an agent answering a prompt through MCP stay checked (see enforced()). Unparseable
+answering is not at the computer. Guard switched off allows from everywhere, a group
+chat and an agent answering through MCP included (see enforced()). Unparseable
 commands count as "high" on a tainted pane; only a whole-command glob allow
 lowers that (apply_taint_allow).
 
@@ -53,10 +53,12 @@ def effective_level(level: str, *, parseable: bool, tainted: bool) -> str:
 
 
 def enforced(enabled: bool, source: str) -> bool:
-    """Whether the matrix applies. The Guard switch turns it off everywhere
-    except for a group chat and an agent answering a prompt through MCP:
-    neither is the user's own answer, whatever the switch says."""
-    return enabled or source in ("relay", "mcp_answer")
+    """Whether the matrix applies: only while Guard is on. Switched off, it
+    allows from everywhere, a group chat and an agent answering through MCP
+    included; what is blocked then is the user's to set in Guard's settings.
+    (Refusals that do not come from a risk level, such as a command cut off
+    on screen or a prompt that changed, are not Guard's and stay.)"""
+    return enabled
 
 
 def decide(level: str, source: str, *, tainted: bool) -> str:

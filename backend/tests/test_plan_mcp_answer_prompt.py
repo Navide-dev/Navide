@@ -393,3 +393,30 @@ async def test_an_agent_cannot_press_a_row_the_cli_marks_permanent(monkeypatch) 
     assert refused["ok"] is False and refused["error_code"] == "permanent-allow-refused"
     allowed = await plan_mcp.cli_answer_prompt("worker", "1", await _fingerprint(), _ctx())
     assert allowed["ok"] is True
+
+
+
+async def test_with_guard_off_an_agent_may_approve_a_critical_prompt(monkeypatch, _clean) -> None:
+    _seed()
+    _clean.set_enabled(False)
+    window = _window(monkeypatch, prompt=CRITICAL)
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is True and window.sent
+
+
+async def test_with_guard_off_a_cut_box_still_needs_the_user(monkeypatch, _clean) -> None:
+    _seed()
+    _clean.set_enabled(False)
+    window = _window(monkeypatch)
+    window.status.update({"awaitingCommand": NORMAL, "awaitingCommandCut": True})
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is False and window.sent == []
+
+
+async def test_with_guard_off_an_agent_still_cannot_allow_permanently(monkeypatch, _clean) -> None:
+    _seed()
+    _clean.set_enabled(False)
+    options = ["Yes", "Yes, and don't ask again this session", "No"]
+    _window(monkeypatch, options=options)
+    result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
+    assert result["error_code"] == "permanent-allow-refused"
