@@ -5069,7 +5069,7 @@
           "slots": {
             "main": "<code>main</code> 永远是 CLI 舞台，不能搬、不能收。",
             "left": "<code>left</code> 可放：代理、流程、文件、Git、计划。",
-            "right": "<code>right</code> 可放：历史记录、时间、Tokens、调度、消息、预览。",
+            "right": "<code>right</code> 可放：历史记录、时间、Tokens、流程图、调度、消息、预览。",
             "updown": "<code>up</code> 与 <code>down</code> 可收历史记录、调度、消息。"
           },
           "p5": "每一槽有自己的标签页条和一颗收合箭头，收起来会变成 36px 宽的细轨（点细轨上的图标可以再展开）。槽的边界可以拖曳改大小。",
@@ -6493,7 +6493,7 @@
               },
               "rail": {
                 "label": "第 7 章 · 右侧栏与消息",
-                "text": "收合成轨道的右侧面板：历史、Token、调度、消息、预览。"
+                "text": "收合成轨道的右侧面板：历史、Token、流程图、调度、消息、预览。"
               }
             }
           },
@@ -8742,7 +8742,8 @@
     "region-unavailable": "{title} 无法使用",
     "view-mode-persona": "拟人 — 每个分格是办公室里的一个小人，看动作就知道它在做什么",
     "plugin-backend-crash-loop": "Navide 插件“{name}”一直崩溃，Navide 会继续重新启动它。",
-    "all-types": "所有类型"
+    "all-types": "所有类型",
+    "flow": "流程图"
   },
   "layout": {
     "expand": "展开面板",
@@ -14134,5 +14135,56 @@
     "reason-fresh": "原本的对话接不回来",
     "reason-failed-detail": "接回失败：{detail}",
     "reason-failed": "接回失败"
+  },
+  "pipelineFlow": {
+    "parallel": "{count} 步同时进行",
+    "load-failed": "读不到这条流程的步骤",
+    "reload": "重试",
+    "empty-starting": "流程正在启动",
+    "empty-title": "这里还没有运行过流程",
+    "empty-hint": "到「流程」标签页启动一条，运行到哪一步会显示在这里。",
+    "retry": "重跑这一步",
+    "retry-wait": "这一轮停下后才能重跑。",
+    "open-pane": "打开它的 pane",
+    "open-graph": "在大图打开",
+    "next-failure": "下一个失败的步骤",
+    "view": "查看方式",
+    "view-graph": "步骤",
+    "view-time": "时间",
+    "minutes": "分",
+    "headline": {
+      "gate": "{name}等你核准",
+      "failed-one": "{name}失败了",
+      "failed-in": "{name}有 {count} 项失败",
+      "failed-many": "{count} 步失败了",
+      "done": "全部完成",
+      "stopped": "流程没跑完就停了",
+      "finishing": "正在收尾",
+      "running": "正在运行{name}"
+    },
+    "sub": {
+      "done": "共 {total} 步，用时 {time}。",
+      "longest": "{name}用时最长。",
+      "total": "共 {total} 步。",
+      "step": "第 {n} 步，共 {total} 步。",
+      "passed": "{count} 步中已完成 {ok} 步。",
+      "gate-elsewhere": "请到运行这条流程的窗口核准。"
+    },
+    "count": {
+      "bad": "失败 {n}",
+      "live": "进行中 {n}",
+      "await": "等你核准 {n}",
+      "todo": "未开始 {n}",
+      "ok": "完成 {n}",
+      "off": "跳过 {n}"
+    },
+    "detail": {
+      "status": "状态",
+      "tries": "尝试次数",
+      "took": "用时",
+      "error": "完整错误",
+      "output": "产出",
+      "summary": "摘要"
+    }
   }
 }

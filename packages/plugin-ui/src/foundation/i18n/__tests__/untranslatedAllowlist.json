@@ -365,7 +365,8 @@
     "commander.swap.retire-failed",
     "commander.create.body-ambiguous",
     "resource.level.normal",
-    "pane.rich.prompt.no"
+    "pane.rich.prompt.no",
+    "pipelineFlow.minutes"
   ],
   "fr-FR": [
     "account.title",
@@ -799,7 +800,8 @@
     "commander.swap.done",
     "settings.localAccounts.plugins.count",
     "commander.create.body-ambiguous",
-    "updater.versions.col.version"
+    "updater.versions.col.version",
+    "pipelineFlow.minutes"
   ],
   "de-DE": [
     "account.title",
@@ -1166,7 +1168,8 @@
     "commander.swap.retire-failed",
     "commander.create.body-ambiguous",
     "resource.level.normal",
-    "updater.versions.col.version"
+    "updater.versions.col.version",
+    "pipelineFlow.detail.status"
   ],
   "pt-BR": [
     "account.title",
@@ -1548,7 +1551,9 @@
     "commander.swap.done-truncated",
     "commander.swap.retire-failed",
     "commander.create.body-ambiguous",
-    "resource.level.normal"
+    "resource.level.normal",
+    "pipelineFlow.minutes",
+    "pipelineFlow.detail.status"
   ],
   "ru-RU": [
     "account.title",

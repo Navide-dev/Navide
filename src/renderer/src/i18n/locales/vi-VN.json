@@ -5069,7 +5069,7 @@
           "slots": {
             "main": "<code>main</code> luôn là khu vực CLI — không thể di chuyển hay thu gọn.",
             "left": "<code>left</code> có thể chứa: Agents, Pipeline, Explorer, Git, Plans.",
-            "right": "<code>right</code> có thể chứa: Lịch sử, Thời gian, Token, Lịch, Tin nhắn, Xem trước.",
+            "right": "<code>right</code> có thể chứa: Lịch sử, Thời gian, Token, Sơ đồ, Lịch, Tin nhắn, Xem trước.",
             "updown": "<code>up</code> và <code>down</code> có thể chứa Lịch sử, Lịch và Tin nhắn."
           },
           "p5": "Mỗi vị trí có dải tab riêng và một mũi tên thu gọn; khi thu gọn, nó thành một dải rộng 36 px (nhấp vào một biểu tượng trên dải sẽ mở rộng lại). Có thể kéo ranh giới giữa các vị trí để đổi kích thước.",
@@ -6493,7 +6493,7 @@
               },
               "rail": {
                 "label": "Chương 7 · Dải bên phải và Tin nhắn",
-                "text": "Bảng bên phải thu gọn thành dải: Lịch sử, Token, Lịch, Tin nhắn, Xem trước."
+                "text": "Bảng bên phải thu gọn thành dải: Lịch sử, Token, Sơ đồ, Lịch, Tin nhắn, Xem trước."
               }
             }
           },
@@ -8742,7 +8742,8 @@
     "region-unavailable": "{title} không khả dụng",
     "view-mode-persona": "Nhân vật — mỗi ô là một người trong văn phòng; tư thế cho biết ô đang làm gì",
     "plugin-backend-crash-loop": "Plugin Navide “{name}” liên tục bị lỗi. Navide vẫn tiếp tục khởi động lại nó.",
-    "all-types": "mọi loại"
+    "all-types": "mọi loại",
+    "flow": "Sơ đồ"
   },
   "layout": {
     "expand": "Mở rộng bảng",
@@ -14134,5 +14135,56 @@
     "reason-fresh": "không mở lại được cuộc trò chuyện cũ",
     "reason-failed-detail": "không khởi động được: {detail}",
     "reason-failed": "không khởi động được"
+  },
+  "pipelineFlow": {
+    "parallel": "{count} bước chạy song song",
+    "load-failed": "Không tải được các bước của pipeline này",
+    "reload": "Thử lại",
+    "empty-starting": "Đang bắt đầu chạy",
+    "empty-title": "Chưa có pipeline nào chạy ở đây",
+    "empty-hint": "Hãy bắt đầu từ thẻ Pipeline, các bước sẽ hiện ở đây.",
+    "retry": "Chạy lại bước này",
+    "retry-wait": "Có thể chạy lại sau khi lượt chạy đã dừng.",
+    "open-pane": "Mở pane của bước",
+    "open-graph": "Mở sơ đồ đầy đủ",
+    "next-failure": "Bước thất bại tiếp theo",
+    "view": "Chế độ xem",
+    "view-graph": "Các bước",
+    "view-time": "Thời gian",
+    "minutes": "phút",
+    "headline": {
+      "gate": "{name} cần bạn phê duyệt",
+      "failed-one": "{name} thất bại",
+      "failed-in": "{name}: {count} mục thất bại",
+      "failed-many": "{count} bước thất bại",
+      "done": "Đã xong tất cả",
+      "stopped": "Lượt chạy dừng trước khi kết thúc",
+      "finishing": "Đang hoàn tất",
+      "running": "{name} đang chạy"
+    },
+    "sub": {
+      "done": "{total} bước trong {time}.",
+      "longest": "Lâu nhất: {name}.",
+      "total": "{total} bước.",
+      "step": "Bước {n} trên {total}.",
+      "passed": "Đã xong {ok} trên {count}.",
+      "gate-elsewhere": "Hãy phê duyệt trong cửa sổ đang chạy pipeline này."
+    },
+    "count": {
+      "bad": "{n} thất bại",
+      "live": "{n} đang chạy",
+      "await": "{n} chờ phê duyệt",
+      "todo": "{n} chưa bắt đầu",
+      "ok": "{n} đã xong",
+      "off": "{n} bỏ qua"
+    },
+    "detail": {
+      "status": "Trạng thái",
+      "tries": "Số lần thử",
+      "took": "Thời gian chạy",
+      "error": "Lỗi đầy đủ",
+      "output": "Đầu ra",
+      "summary": "Tóm tắt"
+    }
   }
 }
