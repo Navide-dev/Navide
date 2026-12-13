@@ -52,11 +52,15 @@ async function loadReport(): Promise<void> {
   loading.value = true
   try {
     const answer = await api()?.activityReport?.(props.pluginId)
-    if (!answer) error.value = t('pluginActivity.unavailable', { error: t('pluginActivity.notSupported') })
+    if (!answer) error.value = t('pluginActivity.unavailable')
     else if (answer.ok) report.value = answer.report
-    else error.value = t('pluginActivity.unavailable', { error: answer.error })
+    else {
+      console.warn('[plugin-activity] read failed:', answer.error)
+      error.value = t('pluginActivity.unavailable')
+    }
   } catch (err) {
-    error.value = t('pluginActivity.unavailable', { error: err instanceof Error ? err.message : String(err) })
+    console.warn('[plugin-activity] read failed:', err)
+    error.value = t('pluginActivity.unavailable')
   } finally {
     loading.value = false
   }

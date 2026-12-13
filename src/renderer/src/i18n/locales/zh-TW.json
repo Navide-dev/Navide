@@ -886,6 +886,18 @@
           "read": "讀 {count} 個檔案",
           "changed": "改 {count} 個檔案",
           "commands": "執行 {count} 個指令"
+        },
+        "list-sep": "、",
+        "todos": "{count} 項：{items}",
+        "todo-active": "{text}（進行中）",
+        "diff": {
+          "stat": "新增 {added} 行，刪除 {removed} 行",
+          "new-file": "新檔案 · {count} 行",
+          "switch": "顯示方式",
+          "view-diff": "差異",
+          "view-raw": "原始",
+          "show-rest": "顯示其餘 {count} 行",
+          "part": "第 {n} 處"
         }
       },
       "your-prompt": {
@@ -11999,8 +12011,7 @@
     "tab": "活動",
     "openOverview": "在揭露總覽查看",
     "loading": "正在讀取活動紀錄…",
-    "notSupported": "這個版本的 Navide 還不能讀取活動紀錄",
-    "unavailable": "目前無法取得活動紀錄：{error}",
+    "unavailable": "目前無法取得活動紀錄，請稍後再試。",
     "window": "最近 7 天的紀錄，存在這台電腦。",
     "totals": "{calls} 次呼叫、{denied} 次被拒、{errors} 次錯誤",
     "unknownSize": "未知",

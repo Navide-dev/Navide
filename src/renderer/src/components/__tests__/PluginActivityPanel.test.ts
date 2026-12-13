@@ -190,8 +190,11 @@ describe('PluginActivityPanel (D-f)', () => {
   })
 
   it('says why when the report is not available', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     mockPlugins({ activityReport: vi.fn().mockResolvedValue({ ok: false, error: 'Navide Host session is not ready' }) })
-    expect((await render()).get('.nv-activity-error').text()).toBe('Activity is not available right now: Navide Host session is not ready')
+    expect((await render()).get('.nv-activity-error').text()).toBe('Activity is not available right now. Please try again later.')
+    expect(warn).toHaveBeenCalledWith(expect.any(String), 'Navide Host session is not ready')
+    warn.mockRestore()
   })
 
   it.each(['en-US', 'zh-TW', 'ja-JP'] as const)('renders without a missing string (%s)', async (locale) => {

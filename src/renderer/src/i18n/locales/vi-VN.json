@@ -886,6 +886,18 @@
           "read": "Đọc {count} tệp",
           "changed": "Sửa {count} tệp",
           "commands": "Chạy {count} lệnh"
+        },
+        "list-sep": ", ",
+        "todos": "{count} mục: {items}",
+        "todo-active": "{text} (đang làm)",
+        "diff": {
+          "stat": "Thêm {added} dòng, xóa {removed} dòng",
+          "new-file": "Tệp mới · {count} dòng",
+          "switch": "Cách hiển thị",
+          "view-diff": "Thay đổi",
+          "view-raw": "Bản gốc",
+          "show-rest": "Hiện {count} dòng còn lại",
+          "part": "Chỗ thứ {n}"
         }
       },
       "your-prompt": {
@@ -11999,8 +12011,7 @@
     "tab": "Hoạt động",
     "openOverview": "Xem trong Tổng quan công khai thông tin",
     "loading": "Đang tải hoạt động…",
-    "notSupported": "phiên bản Navide này chưa đọc được hoạt động",
-    "unavailable": "Hiện không xem được hoạt động: {error}",
+    "unavailable": "Hiện không lấy được nhật ký hoạt động. Vui lòng thử lại sau.",
     "window": "Bản ghi 7 ngày gần nhất, lưu trên thiết bị này.",
     "totals": "{calls} lần gọi, {denied} bị từ chối, {errors} lỗi",
     "unknownSize": "không rõ",

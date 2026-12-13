@@ -886,6 +886,18 @@
           "read": "{count} archivo leído | {count} archivos leídos",
           "changed": "{count} archivo modificado | {count} archivos modificados",
           "commands": "{count} comando ejecutado | {count} comandos ejecutados"
+        },
+        "list-sep": ", ",
+        "todos": "{count} tarea: {items} | {count} tareas: {items}",
+        "todo-active": "{text} (en curso)",
+        "diff": {
+          "stat": "{added} líneas añadidas, {removed} líneas eliminadas",
+          "new-file": "Archivo nuevo · {count} línea | Archivo nuevo · {count} líneas",
+          "switch": "Mostrar el cambio como",
+          "view-diff": "Diferencias",
+          "view-raw": "Entrada original",
+          "show-rest": "Mostrar las otras {count} líneas",
+          "part": "Cambio {n}"
         }
       },
       "your-prompt": {
@@ -11999,8 +12011,7 @@
     "tab": "Actividad",
     "openOverview": "Ver en la vista general de declaraciones",
     "loading": "Cargando actividad…",
-    "notSupported": "esta versión de Navide aún no puede leer la actividad",
-    "unavailable": "La actividad no está disponible ahora mismo: {error}",
+    "unavailable": "La actividad no está disponible ahora. Inténtalo de nuevo más tarde.",
     "window": "Registros de los últimos 7 días, guardados en este dispositivo.",
     "totals": "{calls} llamadas, {denied} rechazadas, {errors} errores",
     "unknownSize": "desconocido",

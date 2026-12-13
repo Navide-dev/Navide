@@ -886,6 +886,18 @@
           "read": "{count} ファイルを読み取り",
           "changed": "{count} ファイルを変更",
           "commands": "{count} コマンドを実行"
+        },
+        "list-sep": "、",
+        "todos": "{count} 件：{items}",
+        "todo-active": "{text}（進行中）",
+        "diff": {
+          "stat": "{added} 行追加、{removed} 行削除",
+          "new-file": "新規ファイル · {count} 行",
+          "switch": "表示方法",
+          "view-diff": "差分",
+          "view-raw": "元の入力",
+          "show-rest": "残り {count} 行を表示",
+          "part": "{n} か所目"
         }
       },
       "your-prompt": {
@@ -11999,8 +12011,7 @@
     "tab": "アクティビティ",
     "openOverview": "開示の一覧で見る",
     "loading": "アクティビティを読み込んでいます…",
-    "notSupported": "この Navide はまだアクティビティを読み取れません",
-    "unavailable": "アクティビティを取得できません：{error}",
+    "unavailable": "現在アクティビティを取得できません。しばらくしてからもう一度お試しください。",
     "window": "このデバイスに保存された過去 7 日間の記録です。",
     "totals": "呼び出し {calls} 回、拒否 {denied} 回、エラー {errors} 回",
     "unknownSize": "不明",

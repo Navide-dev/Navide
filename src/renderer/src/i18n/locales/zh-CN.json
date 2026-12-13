@@ -886,6 +886,18 @@
           "read": "读取 {count} 个文件",
           "changed": "修改 {count} 个文件",
           "commands": "运行 {count} 条命令"
+        },
+        "list-sep": "、",
+        "todos": "{count} 项：{items}",
+        "todo-active": "{text}（进行中）",
+        "diff": {
+          "stat": "新增 {added} 行，删除 {removed} 行",
+          "new-file": "新文件 · {count} 行",
+          "switch": "显示方式",
+          "view-diff": "差异",
+          "view-raw": "原始",
+          "show-rest": "显示其余 {count} 行",
+          "part": "第 {n} 处"
         }
       },
       "your-prompt": {
@@ -11999,8 +12011,7 @@
     "tab": "活动",
     "openOverview": "在揭露总览查看",
     "loading": "正在读取活动记录…",
-    "notSupported": "这个版本的 Navide 还不能读取活动记录",
-    "unavailable": "目前无法取得活动记录：{error}",
+    "unavailable": "目前无法取得活动记录，请稍后再试。",
     "window": "最近 7 天的记录，存在这台电脑。",
     "totals": "{calls} 次调用、{denied} 次被拒、{errors} 次错误",
     "unknownSize": "未知",

@@ -886,6 +886,18 @@
           "read": "{count} fichier lu | {count} fichiers lus",
           "changed": "{count} fichier modifié | {count} fichiers modifiés",
           "commands": "{count} commande exécutée | {count} commandes exécutées"
+        },
+        "list-sep": ", ",
+        "todos": "{count} tâche : {items} | {count} tâches : {items}",
+        "todo-active": "{text} (en cours)",
+        "diff": {
+          "stat": "{added} lignes ajoutées, {removed} lignes supprimées",
+          "new-file": "Nouveau fichier · {count} ligne | Nouveau fichier · {count} lignes",
+          "switch": "Afficher la modification en",
+          "view-diff": "Différences",
+          "view-raw": "Saisie d’origine",
+          "show-rest": "Afficher les {count} autres lignes",
+          "part": "Modification {n}"
         }
       },
       "your-prompt": {
@@ -11999,8 +12011,7 @@
     "tab": "Activité",
     "openOverview": "Voir dans la vue d’ensemble des déclarations",
     "loading": "Chargement de l’activité…",
-    "notSupported": "cette version de Navide ne peut pas encore lire l’activité",
-    "unavailable": "L’activité est indisponible pour le moment : {error}",
+    "unavailable": "L’activité est indisponible pour le moment. Réessayez plus tard.",
     "window": "Enregistrements des 7 derniers jours, conservés sur cet appareil.",
     "totals": "{calls} appels, {denied} refusés, {errors} erreurs",
     "unknownSize": "inconnue",

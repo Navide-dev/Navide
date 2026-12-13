@@ -4,6 +4,7 @@
  * and long output clipped until asked for. Pure, so the view only renders.
  */
 import type { RichStep } from './richTurns'
+import { lineDiff, type DiffLine } from './acpPane'
 
 type TextStep = Extract<RichStep, { kind: 'text' }>
 type CallStep = Extract<RichStep, { kind: 'tool_call' }>
@@ -94,6 +95,106 @@ export function inputText(input: string): string {
     /* not JSON: shown as it is */
   }
   return input
+}
+
+/** A call's name as its card shows it: an MCP tool as "server · tool"
+ *  rather than "mcp__server__tool"; any other name as it is. */
+export function toolDisplayName(name: string): string {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name)
+  return m ? `${m[1]} · ${m[2]}` : name
+}
+
+/** What a header can say in words for a call whose input is a structure, not
+ *  a telling string: a to-do list (its items, the one in progress marked) or
+ *  questions for the user (their text). Null for anything else. */
+export type HeadSummary =
+  | { kind: 'todos'; items: { text: string; active: boolean }[] }
+  | { kind: 'questions'; texts: string[] }
+
+export function headSummary(input: string): HeadSummary | null {
+  let args: unknown
+  try {
+    args = JSON.parse(input)
+  } catch {
+    return null
+  }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return null
+  const { todos, questions } = args as Record<string, unknown>
+  if (Array.isArray(todos)) {
+    const items = todos
+      .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof (x as Record<string, unknown>).content === 'string')
+      .map((x) => ({ text: (x.content as string).trim(), active: x.status === 'in_progress' }))
+      .filter((x) => x.text)
+    return items.length ? { kind: 'todos', items } : null
+  }
+  if (Array.isArray(questions)) {
+    const texts = questions
+      .map((q) => (q && typeof q === 'object' ? (q as Record<string, unknown>).question : undefined))
+      .filter((q): q is string => typeof q === 'string' && !!q.trim())
+      .map((q) => q.trim())
+    return texts.length ? { kind: 'questions', texts } : null
+  }
+  return null
+}
+
+/** The header line for a structured summary, flattened and capped like
+ *  toolSummary; the words around it come from the caller (translated). */
+export function summaryLine(text: string): string {
+  return oneLine(text)
+}
+
+/** A file change as lines: each part of the change (one for Edit and Write,
+ *  one per edit for MultiEdit) with its removed, added and unchanged lines. */
+export interface EditDiff {
+  parts: DiffLine[][]
+  added: number
+  removed: number
+  /** Write: the whole file is new, so its lines are numbered. */
+  newFile: boolean
+}
+
+const EDIT_TOOLS = new Set(['edit', 'multiedit', 'write'])
+
+/** The change an Edit, MultiEdit or Write call makes, from its input; null
+ *  when the call is something else, its input was cut short or cannot be
+ *  read — the card then shows the input as it is. */
+export function editDiff(name: string, input: string, truncated?: boolean): EditDiff | null {
+  const tool = name.toLowerCase()
+  if (truncated || !EDIT_TOOLS.has(tool)) return null
+  let args: Record<string, unknown>
+  try {
+    const parsed: unknown = JSON.parse(input)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    args = parsed as Record<string, unknown>
+  } catch {
+    return null
+  }
+  const pair = (o: unknown): DiffLine[] | null => {
+    if (!o || typeof o !== 'object') return null
+    const { old_string: a, new_string: b } = o as Record<string, unknown>
+    return typeof a === 'string' && typeof b === 'string' ? lineDiff(a, b) : null
+  }
+  let parts: DiffLine[][]
+  if (tool === 'write') {
+    if (typeof args.content !== 'string') return null
+    parts = [lineDiff(null, args.content)]
+  } else if (tool === 'multiedit') {
+    if (!Array.isArray(args.edits) || !args.edits.length) return null
+    const all = args.edits.map(pair)
+    if (all.some((p) => !p)) return null
+    parts = all as DiffLine[][]
+  } else {
+    const one = pair(args)
+    if (!one) return null
+    parts = [one]
+  }
+  let added = 0
+  let removed = 0
+  for (const line of parts.flat()) {
+    if (line.op === '+') added++
+    else if (line.op === '-') removed++
+  }
+  return { parts, added, removed, newFile: tool === 'write' }
 }
 
 /** The first line with something on it, for a collapsed result's header. */

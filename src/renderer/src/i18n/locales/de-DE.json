@@ -886,6 +886,18 @@
           "read": "{count} Datei gelesen | {count} Dateien gelesen",
           "changed": "{count} Datei geändert | {count} Dateien geändert",
           "commands": "{count} Befehl ausgeführt | {count} Befehle ausgeführt"
+        },
+        "list-sep": ", ",
+        "todos": "{count} Eintrag: {items} | {count} Einträge: {items}",
+        "todo-active": "{text} (in Arbeit)",
+        "diff": {
+          "stat": "{added} Zeilen hinzugefügt, {removed} Zeilen entfernt",
+          "new-file": "Neue Datei · {count} Zeile | Neue Datei · {count} Zeilen",
+          "switch": "Änderung anzeigen als",
+          "view-diff": "Änderungen",
+          "view-raw": "Original-Eingabe",
+          "show-rest": "Die übrigen {count} Zeilen anzeigen",
+          "part": "Änderung {n}"
         }
       },
       "your-prompt": {
@@ -11999,8 +12011,7 @@
     "tab": "Aktivität",
     "openOverview": "In der Offenlegungsübersicht anzeigen",
     "loading": "Aktivität wird geladen …",
-    "notSupported": "diese Navide-Version kann noch keine Aktivität lesen",
-    "unavailable": "Aktivität ist gerade nicht verfügbar: {error}",
+    "unavailable": "Die Aktivität ist gerade nicht verfügbar. Bitte versuche es später erneut.",
     "window": "Einträge der letzten 7 Tage, auf diesem Gerät gespeichert.",
     "totals": "{calls} Aufrufe, {denied} abgelehnt, {errors} Fehler",
     "unknownSize": "unbekannt",

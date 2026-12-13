@@ -22,6 +22,8 @@ const PLURAL_KEYS = [
   'pane.rich.steps.summary.read',
   'pane.rich.steps.summary.changed',
   'pane.rich.steps.summary.commands',
+  'pane.rich.steps.todos',
+  'pane.rich.steps.diff.new-file',
   'pane.rich.your-prompt.show-all-lines',
   'plans.share.days',
   'settings.credentials.banner-high',

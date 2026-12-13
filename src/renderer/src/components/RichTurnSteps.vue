@@ -13,7 +13,10 @@ import { computed, inject, reactive, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { renderMarkdown, type RenderedMarkdown, type RichStep } from '../lib/richTurns'
-import { STEPS_WINDOW, clipOutput, firstLine, groupSteps, inputText, stepsSummary, toolSummary } from '../lib/richSteps'
+import {
+  STEPS_WINDOW, clipOutput, editDiff, firstLine, groupSteps, headSummary, inputText, stepsSummary, summaryLine, toolDisplayName, toolSummary,
+  type EditDiff,
+} from '../lib/richSteps'
 import RichLinkText from './RichLinkText.vue'
 import { richTurnsKey } from '../composables/useRichTurns'
 
@@ -88,6 +91,33 @@ watchEffect(() => {
 const openInput = reactive(new Set<string>())
 const openOutput = reactive(new Set<string>())
 const fullOutput = reactive(new Set<string>())
+// Edit, MultiEdit and Write cards: shown as removed and added lines; the
+// cards switched back to the input as written, and new files shown whole.
+const rawInput = reactive(new Set<string>())
+const fullFile = reactive(new Set<string>())
+const NEW_FILE_LINES = 8
+const diffs = computed(() => {
+  const out = new Map<string, EditDiff>()
+  for (const item of shown.value) {
+    if (item.kind !== 'tool' || !item.call) continue
+    const diff = editDiff(item.call.name, item.call.input, item.call.truncated)
+    if (diff) out.set(item.key, diff)
+  }
+  return out
+})
+function newFileLines(key: string, diff: EditDiff) {
+  const lines = diff.parts[0]
+  return fullFile.has(key) ? lines : lines.slice(0, NEW_FILE_LINES)
+}
+/** The header's one line: to-dos and questions in words, else the telling argument. */
+function callSummary(input: string): string {
+  const head = headSummary(input)
+  if (!head) return toolSummary(input)
+  const sep = t('pane.rich.steps.list-sep')
+  if (head.kind === 'questions') return summaryLine(head.texts.join(sep))
+  const items = head.items.map((i) => (i.active ? t('pane.rich.steps.todo-active', { text: i.text }) : i.text))
+  return summaryLine(t('pane.rich.steps.todos', { count: head.items.length, items: items.join(sep) }, head.items.length))
+}
 // The tool card's icon, by the tool's name: read, edit, search, run, other.
 const TOOL_ICONS: Record<string, string> = {
   Read: 'read',
@@ -166,13 +196,76 @@ function toggle(set: Set<string>, key: string): void {
           @click="toggle(openInput, item.key)"
         >
           <span class="rich-tool-caret" :class="{ open: openInput.has(item.key) }" aria-hidden="true">›</span>
-          <span class="rich-tool-name">{{ item.call.name || t('pane.rich.steps.tool') }}</span>
-          <span v-truncate class="rich-tool-summary"><RichLinkText :text="toolSummary(item.call.input)" /></span>
+          <span class="rich-tool-name">{{ item.call.name ? toolDisplayName(item.call.name) : t('pane.rich.steps.tool') }}</span>
+          <span v-truncate class="rich-tool-summary"><RichLinkText :text="callSummary(item.call.input)" /></span>
+          <span
+            v-if="diffs.get(item.key)?.newFile"
+            class="rich-diff-newfile"
+            data-testid="rich-diff-stat"
+            data-copy-skip
+          >{{ t('pane.rich.steps.diff.new-file', { count: diffs.get(item.key)!.added }, diffs.get(item.key)!.added) }}</span>
+          <span
+            v-else-if="diffs.get(item.key)"
+            class="rich-diff-stat"
+            data-testid="rich-diff-stat"
+            data-copy-skip
+            :aria-label="t('pane.rich.steps.diff.stat', { added: diffs.get(item.key)!.added, removed: diffs.get(item.key)!.removed })"
+          ><span class="rich-diff-added">+{{ diffs.get(item.key)!.added }}</span><span class="rich-diff-removed">−{{ diffs.get(item.key)!.removed }}</span></span>
           <span v-if="live && !item.result" class="rich-tool-running" data-testid="rich-tool-running">{{ t('pane.rich.steps.running') }}</span>
         </button>
         <div v-if="item.call && openInput.has(item.key)" class="rich-tool-body" data-testid="rich-tool-input">
-          <div class="rich-tool-label" data-copy-skip>{{ t('pane.rich.steps.input') }}</div>
-          <pre class="rich-tool-pre" data-step-raw="input"><RichLinkText :text="inputText(item.call.input)" /></pre>
+          <div v-if="diffs.get(item.key)" class="rich-diff-bar" data-copy-skip>
+            <div v-if="!rawInput.has(item.key)" class="rich-diff-spacer" />
+            <div v-else class="rich-tool-label">{{ t('pane.rich.steps.input') }}</div>
+            <div class="rich-diff-switch" role="group" :aria-label="t('pane.rich.steps.diff.switch')">
+              <button
+                type="button"
+                data-testid="rich-diff-show-diff"
+                :class="{ on: !rawInput.has(item.key) }"
+                :aria-pressed="!rawInput.has(item.key)"
+                @click="rawInput.delete(item.key)"
+              >{{ t('pane.rich.steps.diff.view-diff') }}</button>
+              <button
+                type="button"
+                data-testid="rich-diff-show-raw"
+                :class="{ on: rawInput.has(item.key) }"
+                :aria-pressed="rawInput.has(item.key)"
+                @click="rawInput.add(item.key)"
+              >{{ t('pane.rich.steps.diff.view-raw') }}</button>
+            </div>
+          </div>
+          <div v-if="diffs.get(item.key) && !rawInput.has(item.key)" class="rich-diff" data-testid="rich-diff">
+            <template v-if="diffs.get(item.key)!.newFile">
+              <div
+                v-for="(line, n) in newFileLines(item.key, diffs.get(item.key)!)"
+                :key="n"
+                class="rich-diff-row is-numbered"
+                data-op="+"
+              ><span class="rich-diff-num">{{ n + 1 }}</span><span class="rich-diff-op">+</span><span class="rich-diff-text">{{ line.text }}</span></div>
+              <button
+                v-if="diffs.get(item.key)!.parts[0].length > NEW_FILE_LINES"
+                type="button"
+                class="rich-diff-more"
+                data-testid="rich-diff-more"
+                @click="toggle(fullFile, item.key)"
+              >{{ fullFile.has(item.key) ? t('pane.rich.steps.show-less') : t('pane.rich.steps.diff.show-rest', { count: diffs.get(item.key)!.parts[0].length - NEW_FILE_LINES }) }}</button>
+            </template>
+            <template v-else>
+              <template v-for="(part, p) in diffs.get(item.key)!.parts" :key="p">
+                <div v-if="diffs.get(item.key)!.parts.length > 1" class="rich-diff-part">{{ t('pane.rich.steps.diff.part', { n: p + 1 }) }}</div>
+                <div
+                  v-for="(line, n) in part"
+                  :key="n"
+                  class="rich-diff-row"
+                  :data-op="line.op"
+                ><span class="rich-diff-op">{{ line.op === '-' ? '−' : line.op === '+' ? '+' : '' }}</span><span class="rich-diff-text">{{ line.text }}</span></div>
+              </template>
+            </template>
+          </div>
+          <template v-else>
+            <div v-if="!diffs.get(item.key)" class="rich-tool-label" data-copy-skip>{{ t('pane.rich.steps.input') }}</div>
+            <pre class="rich-tool-pre" data-step-raw="input"><RichLinkText :text="inputText(item.call.input)" /></pre>
+          </template>
           <p v-if="item.call.truncated" class="rich-step-cut" data-copy-skip>{{ t('pane.rich.steps.cut') }}</p>
         </div>
         <!-- Nothing readable came back: say so, with nothing to open. -->
@@ -439,4 +532,103 @@ function toggle(set: Set<string>, key: string): void {
   white-space: pre-wrap;
   word-break: break-word;
 }
+.rich-diff-stat {
+  flex: none;
+  display: inline-flex;
+  gap: 6px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.rich-diff-added { color: var(--success-fg); }
+.rich-diff-removed { color: var(--danger-fg); }
+.rich-diff-newfile {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--success-fg) 14%, transparent);
+  color: var(--success-fg);
+  font-size: var(--font-2xs);
+  font-weight: 600;
+}
+.rich-diff-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 2px 0 6px;
+}
+.rich-diff-switch {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+}
+.rich-diff-switch button {
+  height: 22px;
+  padding: 0 10px;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-2xs);
+  cursor: pointer;
+}
+.rich-diff-switch button + button { border-left: 1px solid var(--border-default); }
+.rich-diff-switch button.on { background: var(--bg-muted); color: var(--text-primary); font-weight: 600; }
+.rich-diff-switch button:focus-visible { outline: var(--focus-ring-brand); outline-offset: -2px; }
+.rich-diff {
+  max-height: 480px;
+  overflow: auto;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-sm);
+  background: var(--bg-base);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-xs);
+  line-height: 1.6;
+}
+.rich-diff-part {
+  padding: 2px 10px;
+  border-bottom: 1px solid var(--border-muted);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--font-2xs);
+  font-weight: 600;
+}
+.rich-diff-row + .rich-diff-part { border-top: 1px solid var(--border-muted); }
+.rich-diff-row {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rich-diff-row.is-numbered { grid-template-columns: 34px 18px 1fr; }
+.rich-diff-num {
+  padding-right: 6px;
+  color: var(--text-muted);
+  text-align: right;
+  user-select: none;
+}
+.rich-diff-op { text-align: center; user-select: none; }
+.rich-diff-row[data-op=' '] { color: var(--text-secondary); }
+.rich-diff-row[data-op='+'] { background: color-mix(in srgb, var(--success-fg) 14%, transparent); }
+.rich-diff-row[data-op='+'] .rich-diff-op { color: var(--success-fg); }
+.rich-diff-row[data-op='-'] { background: color-mix(in srgb, var(--danger-fg) 14%, transparent); }
+.rich-diff-row[data-op='-'] .rich-diff-op { color: var(--danger-fg); }
+.rich-diff-more {
+  display: block;
+  width: 100%;
+  padding: 3px 0;
+  border: none;
+  border-top: 1px solid var(--border-muted);
+  background: var(--bg-subtle);
+  color: var(--accent-focus);
+  font: inherit;
+  font-size: var(--font-2xs);
+  cursor: pointer;
+}
+.rich-diff-more:focus-visible { outline: var(--focus-ring-brand); outline-offset: -2px; }
 </style>

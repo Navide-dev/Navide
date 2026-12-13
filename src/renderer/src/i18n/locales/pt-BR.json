@@ -886,6 +886,18 @@
           "read": "{count} arquivo lido | {count} arquivos lidos",
           "changed": "{count} arquivo alterado | {count} arquivos alterados",
           "commands": "{count} comando executado | {count} comandos executados"
+        },
+        "list-sep": ", ",
+        "todos": "{count} tarefa: {items} | {count} tarefas: {items}",
+        "todo-active": "{text} (em andamento)",
+        "diff": {
+          "stat": "{added} linhas adicionadas, {removed} linhas removidas",
+          "new-file": "Arquivo novo · {count} linha | Arquivo novo · {count} linhas",
+          "switch": "Mostrar a mudança como",
+          "view-diff": "Diferenças",
+          "view-raw": "Entrada original",
+          "show-rest": "Mostrar as outras {count} linhas",
+          "part": "Mudança {n}"
         }
       },
       "your-prompt": {
@@ -11999,8 +12011,7 @@
     "tab": "Atividade",
     "openOverview": "Ver na Visão geral de divulgação",
     "loading": "Carregando a atividade…",
-    "notSupported": "este Navide ainda não consegue ler a atividade",
-    "unavailable": "A atividade não está disponível agora: {error}",
+    "unavailable": "A atividade não está disponível agora. Tente novamente mais tarde.",
     "window": "Registros dos últimos 7 dias, guardados neste dispositivo.",
     "totals": "{calls} chamadas, {denied} recusadas, {errors} erros",
     "unknownSize": "desconhecido",

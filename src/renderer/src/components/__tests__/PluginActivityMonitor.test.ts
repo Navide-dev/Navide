@@ -118,9 +118,13 @@ describe('PluginActivityMonitor (plan P1)', () => {
   })
 
   it('says why when the overview cannot be read, and still lists the plugins', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     mockPlugins({ activityOverview: vi.fn().mockResolvedValue({ ok: false, error: 'Navide Host session is not ready' }) })
     const w = await render()
-    expect(w.get('.nv-monitor-error').text()).toContain('Navide Host session is not ready')
+    expect(w.get('.nv-monitor-error').text()).toBe('Activity is not available right now. Please try again later.')
+    expect(w.get('.nv-monitor-error').text()).not.toContain('Navide Host session is not ready')
+    expect(warn).toHaveBeenCalledWith(expect.any(String), 'Navide Host session is not ready')
+    warn.mockRestore()
     expect(w.findAll('.nv-monitor-row')).toHaveLength(3)
   })
 

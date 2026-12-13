@@ -886,6 +886,18 @@
           "read": "Read {count} file | Read {count} files",
           "changed": "Changed {count} file | Changed {count} files",
           "commands": "Ran {count} command | Ran {count} commands"
+        },
+        "list-sep": ", ",
+        "todos": "{count} item: {items} | {count} items: {items}",
+        "todo-active": "{text} (in progress)",
+        "diff": {
+          "stat": "{added} lines added, {removed} lines removed",
+          "new-file": "New file · {count} line | New file · {count} lines",
+          "switch": "Show the change as",
+          "view-diff": "Changes",
+          "view-raw": "Original",
+          "show-rest": "Show the other {count} lines",
+          "part": "Change {n}"
         }
       },
       "your-prompt": {
@@ -11999,8 +12011,7 @@
     "tab": "Activity",
     "openOverview": "View in Disclosure Overview",
     "loading": "Loading activity…",
-    "notSupported": "this Navide cannot read activity yet",
-    "unavailable": "Activity is not available right now: {error}",
+    "unavailable": "Activity is not available right now. Please try again later.",
     "window": "Records of the last 7 days, kept on this device.",
     "totals": "{calls} calls, {denied} refused, {errors} errors",
     "unknownSize": "unknown",

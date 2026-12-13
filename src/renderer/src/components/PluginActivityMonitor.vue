@@ -67,13 +67,17 @@ async function load(): Promise<void> {
     disabledBuiltins.value = builtins
     resources.value = statuses
     globalStop.value = global
-    if (!answer) error.value = t('pluginActivity.unavailable', { error: t('pluginActivity.notSupported') })
+    if (!answer) error.value = t('pluginActivity.unavailable')
     else if (answer.ok) {
       activity.value = new Map(answer.overview.plugins.map((row) => [row.pluginId, row]))
       error.value = ''
-    } else error.value = t('pluginActivity.unavailable', { error: answer.error })
+    } else {
+      console.warn('[plugin-activity] read failed:', answer.error)
+      error.value = t('pluginActivity.unavailable')
+    }
   } catch (err) {
-    error.value = t('pluginActivity.unavailable', { error: err instanceof Error ? err.message : String(err) })
+    console.warn('[plugin-activity] read failed:', err)
+    error.value = t('pluginActivity.unavailable')
   } finally {
     loading.value = false
   }
