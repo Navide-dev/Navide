@@ -147,21 +147,56 @@ describe('useUiActionBus — ownership filtering', () => {
     expect((reply?.payload as { error: string }).error).toContain('/ws-a')
   })
 
-  // Starting a pipeline reads the window's own currentWorkspace too, and it is
-  // the most expensive action to get wrong: a run spawns a pane per stage slot
-  // and burns quota in whichever project the window happens to be showing.
-  it('refuses an addressed pipeline action naming a project it is not showing', async () => {
+  // Explicit-workspace pipeline actions (start / abort / next / gate_pass /
+  // gate_reject) forward req.workspace_path into args.workspacePath so a window
+  // holding multiple workspaces can drive a held background project without
+  // forcing the user to switch tabs — while still refusing any workspace this
+  // window does not hold at all.
+  it('runs an addressed ui.pipeline.start for a held-but-not-showing workspace and forwards workspacePath', async () => {
     const { backend, emit, sent } = createMockBackend()
     const currentWorkspace = ref('/ws-a')
-    const started: string[] = []
-    registerCommand('ui.pipeline.start', () => {
-      started.push(currentWorkspace.value)
+    const started: unknown[] = []
+    registerCommand('ui.pipeline.start', (args) => {
+      started.push(args)
       return { pipelineId: 'default' }
     })
-    useUiActionBus({ backend, currentWorkspace, buildSnapshot: () => ({}) })
+    useUiActionBus({
+      backend,
+      currentWorkspace,
+      ownsWorkspace: (p) => p === '/ws-a' || p === '/ws-held',
+      buildSnapshot: () => ({}),
+    })
 
     emit('ui.invoke.request', baseRequest({
       workspace_path: '/ws-held',
+      action: 'ui.pipeline.start',
+      args: { task: 'ship it' },
+      addressed: true,
+    }))
+    await flush()
+
+    expect(started).toEqual([{ task: 'ship it', workspacePath: '/ws-held', origin: 'agent' }])
+    const reply = sent.find((s) => s.type === 'ui.invoke.result')
+    expect(reply?.payload).toMatchObject({ request_id: 'req-1', ok: true })
+  })
+
+  it('refuses an addressed ui.pipeline.start naming a workspace this window does not hold', async () => {
+    const { backend, emit, sent } = createMockBackend()
+    const currentWorkspace = ref('/ws-a')
+    const started: unknown[] = []
+    registerCommand('ui.pipeline.start', (args) => {
+      started.push(args)
+      return { pipelineId: 'default' }
+    })
+    useUiActionBus({
+      backend,
+      currentWorkspace,
+      ownsWorkspace: (p) => p === '/ws-a',
+      buildSnapshot: () => ({}),
+    })
+
+    emit('ui.invoke.request', baseRequest({
+      workspace_path: '/ws-stranger',
       action: 'ui.pipeline.start',
       args: { task: 'ship it' },
       addressed: true,
@@ -173,13 +208,10 @@ describe('useUiActionBus — ownership filtering', () => {
     expect(reply?.payload).toMatchObject({ request_id: 'req-1', ok: false })
   })
 
-  // The other four pipeline controls read the window's own currentWorkspace
-  // exactly as start and abort do — next advances the stage of whatever run is
-  // on screen, reset kills every pane in it — so an addressed request naming a
-  // project this window merely holds must be refused rather than run against
-  // the one it is showing.
+  // The remaining pipeline controls (resume, reset, restart) still depend on
+  // the showing workspace's loaded state (or kill every pane in the window), so
+  // an addressed request naming a held-but-not-showing project is still refused.
   it.each([
-    'ui.pipeline.next',
     'ui.pipeline.resume',
     'ui.pipeline.reset',
     'ui.pipeline.restart',
@@ -230,15 +262,20 @@ describe('useUiActionBus — ownership filtering', () => {
     expect(reply?.payload).toMatchObject({ request_id: 'req-1', ok: true })
   })
 
-  it('refuses an addressed pipeline abort naming a project it is not showing', async () => {
+  it('runs an addressed pipeline abort/next for a held-but-not-showing workspace and forwards workspacePath', async () => {
     const { backend, emit, sent } = createMockBackend()
     const currentWorkspace = ref('/ws-a')
-    const aborted: string[] = []
-    registerCommand('ui.pipeline.abort', () => {
-      aborted.push(currentWorkspace.value)
+    const aborted: unknown[] = []
+    registerCommand('ui.pipeline.abort', (args) => {
+      aborted.push(args)
       return {}
     })
-    useUiActionBus({ backend, currentWorkspace, buildSnapshot: () => ({}) })
+    useUiActionBus({
+      backend,
+      currentWorkspace,
+      ownsWorkspace: (p) => p === '/ws-a' || p === '/ws-held',
+      buildSnapshot: () => ({}),
+    })
 
     emit('ui.invoke.request', baseRequest({
       workspace_path: '/ws-held',
@@ -247,9 +284,9 @@ describe('useUiActionBus — ownership filtering', () => {
     }))
     await flush()
 
-    expect(aborted).toEqual([])
+    expect(aborted).toEqual([{ workspacePath: '/ws-held' }])
     const reply = sent.find((s) => s.type === 'ui.invoke.result')
-    expect(reply?.payload).toMatchObject({ request_id: 'req-1', ok: false })
+    expect(reply?.payload).toMatchObject({ request_id: 'req-1', ok: true })
   })
 
   it('runs a workspace-scoped action addressed to the project it IS showing', async () => {
