@@ -518,3 +518,22 @@ async def test_a_ticked_free_text_box_without_text_asks_for_text(monkeypatch) ->
     assert result["error_code"] == "invalid-answer" and window.sent == []
     assert "text" in result["error"] and "not on the menu" not in result["error"]
 
+
+async def test_the_disclosure_shows_rows_cleaned_and_cut_and_the_audit_keeps_the_text(monkeypatch, _clean) -> None:
+    _seed()
+    long_row = "Use ‮main‬ " + "y" * 200
+    window = _window(monkeypatch, prompt="Which?", options=[long_row, "B", "Type something."], kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "1", await _fingerprint(), _ctx())
+    assert result["ok"] is True
+    for shown in (result["chosen"], result["disclosure"]):
+        assert "‮" not in shown and "y" * 200 not in shown
+    assert result["chosen"].startswith("Use main ")
+
+    window.sent.clear()
+    boxes = ["[ ] Lint ‮X‬", "[ ] Type something"]
+    window.status["awaitingOptions"] = boxes
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[1, 2],
+                                              text="z" * 600)
+    assert result["ok"] is True and "‮" not in result["disclosure"]
+    entry = next(e for e in _clean.audit_list(pane_id="pw") if "z" * 10 in e["excerpt"])
+    assert "z" * 500 in entry["excerpt"] and "z" * 501 not in entry["excerpt"]

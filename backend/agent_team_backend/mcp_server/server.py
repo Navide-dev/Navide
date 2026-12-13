@@ -5573,17 +5573,20 @@ def _caller_label(caller: _Caller) -> str:
 ANSWER_TEXT_MAX = 2000
 
 
-def _record_agent_answer(pane: Any, who: str, what: str, decision: Any, action: str) -> None:
+def _record_agent_answer(pane: Any, who: str, what: str, decision: Any, action: str, *,
+                         typed: str = "", note: str = "") -> None:
     """Write an agent's answer into the pane's Navide Guard audit trail — who
-    answered, what it pressed, and Guard's verdict — so it can be traced back
-    to an agent rather than passing for the user's own keypress."""
+    answered, what it pressed (and the text it typed, up to 500 characters),
+    and Guard's verdict — so it can be traced back to an agent rather than
+    passing for the user's own keypress."""
     from agent_team_backend.guard import runtime as guard_runtime
 
     try:
         guard_runtime.store().audit_add({
             "ts": time.time(), "pane_id": pane.pane_id, "vendor": pane.agent_key or "",
             "source": "agent", "tool": "answer_prompt",
-            "excerpt": f"answered by agent {who} via MCP: {what}"[:500],
+            "excerpt": f"answered by agent {who} via MCP: {what}"[:500]
+            + (f' with text "{typed[:500]}"' if typed else "") + note,
             "level": decision.level if decision is not None else "normal",
             "action": action,
             "rule_ids": list(decision.rule_ids) if decision is not None else [],
@@ -5591,6 +5594,11 @@ def _record_agent_answer(pane: Any, who: str, what: str, decision: Any, action: 
         })
     except Exception:  # noqa: BLE001 — the answer itself already stands
         _log.warning("cli_answer_prompt: audit write failed", exc_info=True)
+
+
+def _shown(text: str, limit: int = 80) -> str:
+    """``text`` cut for the disclosure line, marked when it was cut."""
+    return text if len(text) <= limit else text[:limit] + "…"
 
 
 def _answer_refusal(pane: Any, code: str, error: str, **extra: Any) -> dict[str, Any]:
@@ -5758,13 +5766,12 @@ async def cli_answer_prompt(
             pane, "invalid-answer",
             "text goes with a free-text row, and only there" if typed
             else f"option {choice} is not on the menu (1-{len(options)})", options=options)
-    chosen = options[int(choice) - 1] if choice.isdigit() and options else ""
+    chosen = _shown(relay.option_text(options[int(choice) - 1])) if choice.isdigit() and options else ""
     if picks:
-        what = "boxes " + ", ".join(f"{n} — {options[n - 1]}" for n in picks)
+        what = "boxes " + ", ".join(f"{n} — {_shown(relay.option_text(options[n - 1]))}" for n in picks)
     else:
         what = (f"option {choice} — {chosen}" if chosen else f"option {choice}") if choice.isdigit() else word
-    if typed:
-        what += f' with text "{typed[:80]}{"…" if len(typed) > 80 else ""}"'
+    shown_text = f' with text "{_shown(typed)}"' if typed else ""
     who = _caller_label(caller)
 
     decision = None
@@ -5777,7 +5784,7 @@ async def cli_answer_prompt(
         decision = relay.screen_approval(pane.pane_id, relay.screened_text(request, typed), pane.workspace_path,
                                          source="mcp_answer")
         if decision.action != "allow":
-            _record_agent_answer(pane, who, f"{what} (refused by Navide Guard)", decision, "deny")
+            _record_agent_answer(pane, who, what, decision, "deny", typed=typed, note=" (refused by Navide Guard)")
             return _answer_refusal(
                 pane, "guard-veto", "Navide Guard: approving this prompt needs the user at the computer",
                 guard={"level": decision.level, "reason": decision.reason, "rule_ids": list(decision.rule_ids)})
@@ -5790,11 +5797,12 @@ async def cli_answer_prompt(
                                          "expected": relay.expected_screen(request)})
     keys = sent_reply.get("result") if isinstance(sent_reply.get("result"), dict) else {}
     sent = bool(sent_reply.get("ok")) and keys.get("ok", True) is not False and bool(keys.get("sent"))
-    _record_agent_answer(pane, who, what if sent else f"{what} (not sent)", decision, "allow" if sent else "error")
+    _record_agent_answer(pane, who, what, decision, "allow" if sent else "error", typed=typed,
+                         note="" if sent else " (not sent)")
     out: dict[str, Any] = {
         "ok": sent, "target": pane.qualified_name, "sent": sent, "answer": payload,
         "answered_by_agent": True,
-        "disclosure": f"{pane.qualified_name}'s prompt was answered by agent {who}, not the user: {what}",
+        "disclosure": f"{pane.qualified_name}'s prompt was answered by agent {who}, not the user: {what}{shown_text}",
     }
     if chosen:
         out["chosen"] = chosen
