@@ -1300,7 +1300,7 @@ async def plan_rename(
     return await _gated_plan_change(
         ctx, workspace_path, user_instruction, "plan.rename", f"Rename plan {rel_path} to {new_name}",
         rel_path, "plans.rename", {"from": rel_path, "to": target},
-        {"new_name": new_name},
+        {"new_name": _PLAN_SUFFIX_RE.sub("", new_name)},
     )
 
 

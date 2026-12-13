@@ -143,7 +143,7 @@ def test_the_generic_plugin_proxy_never_serves_a_gated_plan_tool() -> None:
 
 
 @pytest.mark.parametrize(("tool", "args", "detail"), [
-    ("plan_rename", {"rel_path": PLAN, "new_name": "beta-notes_4d5e6f.html"}, {"new_name": "beta-notes_4d5e6f.html"}),
+    ("plan_rename", {"rel_path": PLAN, "new_name": "beta-notes_4d5e6f.html"}, {"new_name": "beta-notes"}),
     ("plan_edit_note", {"rel_path": PLAN, "note_id": "n1", "text": "new text"}, {"new_text": "new text"}),
     ("plan_edit_todo", {"rel_path": PLAN, "todo_id": "t1", "content": "do it"}, {"new_text": "do it"}),
 ])

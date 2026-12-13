@@ -162,7 +162,7 @@ PLAN_CASES = [
     ("plan.delete", "plan_delete", {}, ("", "")),
     ("plan.archive", "plan_set_archived", {"archived": False}, ("取消封存", "Unarchive")),
     ("plan.rename", "plan_rename", {"new_name": "beta-notes_4d5e6f.html"},
-     ("新名稱：beta-notes_4d5e6f.html", "New name: beta-notes_4d5e6f.html")),
+     ("新名稱：beta-notes", "New name: beta-notes")),
     ("plan_note.edit", "plan_edit_note", {"note_id": "n1", "text": "Fixed"}, ("新內容：Fixed", "New text: Fixed")),
     ("plan_note.delete", "plan_delete_note", {"note_id": "n1"},
      ("內容：Check the numbers", "Text: Check the numbers")),
