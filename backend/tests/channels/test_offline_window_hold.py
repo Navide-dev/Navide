@@ -60,3 +60,23 @@ async def test_window_that_never_comes_back_tells_the_chat_in_plain_words(env: E
     await _until(lambda: _said(env, "訊息還沒送到 Navide"))
     assert env.fake.delivered == []
     assert not _said(env, "is offline")
+
+
+async def test_held_messages_count_against_the_senders_rate(env: Env) -> None:
+    env.store.set_chat_rate_max(2)
+    state = _offline_window(env)
+    for text in ("one", "two", "three"):
+        await env.inbound(text)
+    state["live"] = True
+    await _until(lambda: len(env.fake.delivered) == 2)
+    assert [d[1] for d in env.fake.delivered] == ["one", "two"]
+    assert _said(env, "1 分鐘內傳了超過 2 則")
+
+
+async def test_a_full_hold_answers_the_next_message_as_not_delivered(env: Env, monkeypatch) -> None:
+    monkeypatch.setattr(mgr_mod, "OFFLINE_HOLD_MAX", 1, raising=False)
+    _offline_window(env)
+    await env.inbound("kept")
+    await env.inbound("overflow")
+    await _until(lambda: _said(env, "訊息還沒送到 Navide"))
+    assert len(env.m._offline_held.get("pane-1", [])) == 1

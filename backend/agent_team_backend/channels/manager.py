@@ -142,6 +142,7 @@ EMPTY_TURN_GRACE_S = 120.0
 # back (its grace is agent_messaging.OFFLINE_GRACE_S, 90 s), checking every OFFLINE_POLL_S.
 OFFLINE_HOLD_S = 100.0
 OFFLINE_POLL_S = 1.0
+OFFLINE_HOLD_MAX = 20  # per pane; past it a message is answered as not delivered
 # A CLI hook (Claude's Stop) reports a turn end before the conversation log is read, and
 # under load well before: its text comes from the log reader's turn end. Past this, the
 # status says the reply is being read; past EMPTY_TURN_GRACE_S the chat is told it will
@@ -3726,7 +3727,8 @@ class ChannelManager:
         """The pane is still there but its window disconnected (it may be reconnecting): keep
         the message, in order, and send it in once the window is back. True when held."""
         current = self._seams.resolve_pane(pane_id)
-        if msg.message_id in self._offline_retried or not current or self._seams.pane_live(current):
+        if msg.message_id in self._offline_retried or not current or self._seams.pane_live(current) \
+                or len(self._offline_held.get(pane_id, [])) >= OFFLINE_HOLD_MAX:
             return False
         self._park(msg)  # its channel_inbound row stays: a restart replays it
         held = self._offline_held.setdefault(pane_id, [])
@@ -3785,8 +3787,10 @@ class ChannelManager:
         if fresh and await self._repeat_paused(msg, pane_id, now):
             return False
         cap = self.store.chat_rate_max()
-        if fresh and cap is not None and len(sends) >= cap:
-            wait = math.ceil(sends[0] + CHAT_RATE_WINDOW_S - now)
+        # Held for a reconnecting window, a message counts against its sender's rate until it goes in.
+        held_n = sum(1 for m, _ in self._offline_held.get(pane_id, []) if m.sender_id == msg.sender_id)
+        if fresh and cap is not None and len(sends) + held_n >= cap:
+            wait = math.ceil(sends[0] + CHAT_RATE_WINDOW_S - now) if sends else math.ceil(CHAT_RATE_WINDOW_S)
             log.info("channels: %s -> pane %s: not delivered: rate limit", _loc_log(msg), pane_id)
             await self._reply(msg, notices.text(await self._lang(), "chat_rate", max=cap, wait=wait))
             return False
