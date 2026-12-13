@@ -5329,7 +5329,14 @@
             "plan_add_todo": "Adicionar uma tarefa a um plano existente",
             "plan_set_block": "Adicionar ou substituir uma figura (gráfico, fluxo, linha do tempo…) por id",
             "plan_remove_block": "Remover uma figura por id",
-            "plan_check_blocks": "Validar os dados das figuras sem gravar"
+            "plan_check_blocks": "Validar os dados das figuras sem gravar",
+            "plan_delete": "Excluir um plano",
+            "plan_set_archived": "Arquivar ou desarquivar um plano",
+            "plan_rename": "Renomear um plano",
+            "plan_edit_note": "Editar uma nota de revisão",
+            "plan_delete_note": "Excluir uma nota de revisão (de qualquer autor)",
+            "plan_edit_todo": "Editar o texto de uma tarefa",
+            "plan_delete_todo": "Excluir uma tarefa"
           },
           "note1": "Os planos são HTML que o agent escreve com essas ferramentas; você os lê e aprova na visualização Plans do Navide. O agent só começa a escrever código quando a fase avança para “Aprovado”.",
           "h2": "Workspace, orquestração de pipelines e configurações",

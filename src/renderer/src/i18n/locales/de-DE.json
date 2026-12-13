@@ -5329,7 +5329,14 @@
             "plan_add_todo": "Einem bestehenden Plan ein Todo hinzufügen",
             "plan_set_block": "Eine Abbildung (Diagramm, Ablauf, Zeitleiste …) per ID hinzufügen oder ersetzen",
             "plan_remove_block": "Eine Abbildung per ID entfernen",
-            "plan_check_blocks": "Abbildungsdaten prüfen, ohne zu schreiben"
+            "plan_check_blocks": "Abbildungsdaten prüfen, ohne zu schreiben",
+            "plan_delete": "Einen Plan löschen",
+            "plan_set_archived": "Einen Plan archivieren oder wiederherstellen",
+            "plan_rename": "Einen Plan umbenennen",
+            "plan_edit_note": "Eine Review-Notiz bearbeiten",
+            "plan_delete_note": "Eine Review-Notiz löschen (egal von wem)",
+            "plan_edit_todo": "Den Text eines Todos bearbeiten",
+            "plan_delete_todo": "Ein Todo löschen"
           },
           "note1": "Pläne sind HTML, das der Agent mit diesen Tools schreibt; Sie lesen und genehmigen sie in der Plans-Ansicht von Navide. Der Agent beginnt erst mit dem Schreiben von Code, wenn die Phase auf „Genehmigt“ weitergeschaltet wurde.",
           "h2": "Arbeitsbereich, Pipeline-Steuerung und Einstellungen",

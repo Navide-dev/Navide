@@ -5329,7 +5329,14 @@
             "plan_add_todo": "Thêm việc cần làm vào Plan có sẵn",
             "plan_set_block": "Thêm hoặc thay một hình (biểu đồ, lưu đồ, dòng thời gian…) theo id",
             "plan_remove_block": "Xóa một hình theo id",
-            "plan_check_blocks": "Kiểm tra dữ liệu hình mà không ghi"
+            "plan_check_blocks": "Kiểm tra dữ liệu hình mà không ghi",
+            "plan_delete": "Xóa một Plan",
+            "plan_set_archived": "Lưu trữ hoặc bỏ lưu trữ một Plan",
+            "plan_rename": "Đổi tên một Plan",
+            "plan_edit_note": "Sửa một ghi chú đánh giá",
+            "plan_delete_note": "Xóa một ghi chú đánh giá (của bất kỳ ai)",
+            "plan_edit_todo": "Sửa nội dung một việc cần làm",
+            "plan_delete_todo": "Xóa một việc cần làm"
           },
           "note1": "Plan là HTML mà agent viết bằng các công cụ này; bạn đọc và duyệt chúng trong chế độ xem Plans của Navide. Agent chỉ bắt đầu viết code khi giai đoạn đã chuyển sang “Đã duyệt”.",
           "h2": "Workspace, điều phối pipeline và cài đặt",
