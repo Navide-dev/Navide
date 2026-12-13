@@ -2000,6 +2000,8 @@ _SYNC_TEXT = {
         "skill_md": "SKILL.md 開頭：", "prompt": "內容開頭：", "yes": "是", "no": "否",
         "skill_full": "SKILL.md：", "prompt_full": "內容：",
         "only_first": "只顯示開頭 {n} 行，全文共 {m} 行，完整內容在附件",
+        "hidden": "有 {n} 處像金鑰的內容已遮住，完整內容在這台電腦的設定頁。",
+        "hidden_one": "有 1 處像金鑰的內容已遮住，完整內容在這台電腦的設定頁。",
         "runs": "提醒：核准後會在這台電腦執行這個指令。",
         "executable": "提醒：含可執行檔：{v}",
         "offline": "這台電腦沒有連上 Navide Cloud，這一項還在等核准。",
@@ -2024,6 +2026,8 @@ _SYNC_TEXT = {
         "skill_md": "SKILL.md begins:", "prompt": "It begins:", "yes": "yes", "no": "no",
         "skill_full": "SKILL.md:", "prompt_full": "Text:",
         "only_first": "Only the first {n} of {m} lines are shown; the full text is attached.",
+        "hidden": "{n} parts that look like keys are hidden; the settings page on this computer shows them in full.",
+        "hidden_one": "1 part that looks like a key is hidden; the settings page on this computer shows it in full.",
         "runs": "Note: once approved, this command runs on this computer.",
         "executable": "Note: contains executable files: {v}",
         "offline": "This computer is not connected to Navide Cloud; the item is still waiting.",
@@ -2046,15 +2050,31 @@ _SECRET_QUERY = re.compile(
     r"(?i)([?&;][a-z0-9_.-]*(?:key|token|secret|password|passwd|sig|signature|auth)=)[^&#\s]+")
 
 
-def scrub(text: str) -> str:
-    """``text`` with its secrets masked before it goes to a chat: every
-    registered one, what looks like one (``sk-…``, ``--api-key …``,
-    ``token=…``, a bearer token, a URL's password) and a credential's value
-    in a URL query. Run after ``clean`` and before any cut."""
+#: Where a secret was masked, until ``shown`` puts the card's own word there.
+#: A private-use character: ``clean`` keeps it, and no text brings one in.
+MASK = "\ue000"
+_KEPT = "\ue001"
+_HIDDEN = {"zh-TW": "‹已遮蔽›", "en": "‹hidden›"}
+
+
+def scrub(text: str) -> tuple[str, int]:
+    """``text`` with its secrets masked before it goes to a chat, and how many
+    spots were: every registered secret, what looks like one (``sk-…``,
+    ``--api-key …``, ``token=…``, a bearer token, a URL's password) and a
+    credential's value in a URL query. Each spot becomes ``MASK``, never
+    nothing. Run after ``clean`` and before any cut."""
     from .channels import redact
     from .guard.engine import redact as mask_patterns
 
-    return _SECRET_QUERY.sub(r"\1<redacted>", mask_patterns(redact.redact_text(text)))
+    # A "<redacted>" the text already had is set aside, so only new ones count.
+    held = text.replace(MASK, "").replace(_KEPT, "").replace(redact.REDACTED, _KEPT)
+    out = _SECRET_QUERY.sub(r"\1" + redact.REDACTED, mask_patterns(redact.redact_text(held)))
+    return out.replace(redact.REDACTED, MASK).replace(_KEPT, redact.REDACTED), out.count(redact.REDACTED)
+
+
+def shown(text: str, lang: str = "") -> str:
+    """``text`` with each masked spot marked in ``lang`` (‹hidden›)."""
+    return text.replace(MASK, _HIDDEN[_lang(lang)])
 
 
 def _sync_detail(item: dict[str, Any]) -> dict[str, Any]:
@@ -2085,14 +2105,23 @@ def _sync_item_lines(item: dict[str, Any], code: str) -> list[str]:
     t = _SYNC_TEXT[code]
     d = _sync_detail(item)
     lines: list[str] = []
+    # Spots masked on the card, plus those in its text (masked once, in
+    # sync_approval_cards, before the text was cut into its first lines).
+    hidden = [int(d.get("masked") or 0)]
+
+    def masked(value: str) -> str:
+        out, n = scrub(value)
+        hidden[0] += n
+        return shown(out, code)
+
     if d.get("command"):
-        lines.append(t["command"].format(v=scrub(clean(d["command"], None))))
+        lines.append(t["command"].format(v=masked(clean(d["command"], None))))
     if isinstance(d.get("args"), list) and d["args"]:
         # Joined first: "--api-key" and its value are two arguments.
-        lines.append(t["args"].format(v=scrub(" ".join(clean(a, None) for a in d["args"]))))
+        lines.append(t["args"].format(v=masked(" ".join(clean(a, None) for a in d["args"]))))
     for key in ("transport", "url", "cwd"):
         if d.get(key):
-            lines.append(t[key].format(v=scrub(clean(d[key], None))))
+            lines.append(t[key].format(v=masked(clean(d[key], None))))
     for key in ("env", "headers"):
         if isinstance(d.get(key), list) and d[key]:
             lines.append(t[key].format(v=", ".join(clean(n) for n in d[key])))
@@ -2116,13 +2145,15 @@ def _sync_item_lines(item: dict[str, Any], code: str) -> list[str]:
             lines.append(t["skill_md"] if skill else t["prompt"])
         else:
             lines.append(t["skill_full"] if skill else t["prompt_full"])
-        lines.extend("  " + scrub(clean(line, None)) for line in preview if str(line).strip())
+        lines.extend("  " + shown(clean(line, None), code) for line in preview if str(line).strip())
         if d.get("attached"):
             lines.append(t["only_first"].format(n=len(preview), m=d.get("total_lines", len(preview))))
     if d.get("command"):
         lines.append(t["runs"])
     if isinstance(d.get("executable"), list) and d["executable"]:
         lines.append(t["executable"].format(v=", ".join(clean(x) for x in d["executable"])))
+    if hidden[0]:
+        lines.append(t["hidden_one"] if hidden[0] == 1 else t["hidden"].format(n=hidden[0]))
     return lines
 
 

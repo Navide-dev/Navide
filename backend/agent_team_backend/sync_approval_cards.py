@@ -268,7 +268,9 @@ def _target(scope: str, item_id: str, record: dict[str, Any],
     if text:
         # Masked whole, before it is cut into the card's first lines: both the
         # card and the attachment carry only the masked text.
-        text = "\n".join(scrub(line) for line in _visible(text).splitlines())
+        masked = [scrub(line) for line in _visible(text).splitlines()]
+        text = "\n".join(line for line, _ in masked)
+        detail["masked"] = sum(n for _, n in masked)
         lines = text.splitlines()
         detail["total_lines"] = len(lines)
         if len(lines) > SYNC_PREVIEW_LINES and _takes_files(chat_ref):

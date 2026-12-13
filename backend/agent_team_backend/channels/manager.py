@@ -5836,14 +5836,18 @@ class ChannelManager:
         return callable(getattr(self._chat_adapter(chat_ref), "send_file", None))
 
     async def post_text_file(self, chat_ref: dict[str, Any], text: str, filename: str) -> bool:
-        """``text`` to the chat as a .txt file, redacted like every message and cut
-        to the platform's upload limit. False when it was not sent."""
+        """``text`` to the chat as a .txt file, redacted like every message, its
+        masked spots marked in the chat's language, and cut to the platform's
+        upload limit. False when it was not sent."""
+        from .. import change_gate_text
+
         adapter = self._chat_adapter(chat_ref)
         if not callable(getattr(adapter, "send_file", None)):
             return False
         loc = Location(str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT),
                        str(chat_ref.get("chat_id") or ""), str(chat_ref.get("thread_id") or ""))
-        data = redact.redact_text(self._for_chat(loc, text)).encode("utf-8")
+        lang = str(chat_ref.get("lang") or await self._lang())
+        data = change_gate_text.shown(redact.redact_text(self._for_chat(loc, text)), lang).encode("utf-8")
         limit = int(getattr(adapter, "upload_max_bytes", 0) or 0)
         if limit and len(data) > limit:
             data = data[:limit].decode("utf-8", "ignore").encode("utf-8")

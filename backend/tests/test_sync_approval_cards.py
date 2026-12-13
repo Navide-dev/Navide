@@ -320,7 +320,10 @@ async def test_the_attached_text_is_redacted(monkeypatch) -> None:
         return ["1"]
 
     adapter = SimpleNamespace(send_file=send_file, upload_max_bytes=0)
-    fake = SimpleNamespace(_chat_adapter=lambda ref: adapter, _for_chat=lambda loc, text: text)
+    async def lang() -> str:
+        return "en"
+
+    fake = SimpleNamespace(_chat_adapter=lambda ref: adapter, _for_chat=lambda loc, text: text, _lang=lang)
     sent = await manager_mod.ChannelManager.post_text_file(fake, dict(DM), f"key {SECRET} here", "prompt.txt")
     assert sent is True and got == [b"key <redacted> here"]
 
@@ -344,8 +347,8 @@ async def test_a_secret_in_the_args_command_or_url_never_reaches_the_chat(cards,
             assert value not in card, (lang, value)
     card = _card(gate_hooks)
     # What is not a secret is still shown whole.
-    assert "--api-key <redacted>" in card and "--token=<redacted>" in card
-    assert "https://mcp.example/v1?key=<redacted>&region=eu" in card
+    assert "--api-key ‹hidden› --token=‹hidden›" in card
+    assert "https://mcp.example/v1?key=‹hidden›&region=eu" in card
     window = change_gate_text.window_card(gate_hooks["chat"][-1][1], "en")
     assert all(value not in str(window) for value in (api_key, token, query))
 
@@ -366,7 +369,13 @@ async def test_a_secret_in_a_skills_files_is_masked_on_the_card_and_in_the_attac
     [(_, text, _)] = manager.sent
     for value in (in_md, in_file):
         assert value not in card and value not in text, value
-    assert "export API_TOKEN=<redacted>" in text and "echo ok" in text
+    # Marked where it was, in the chat's language once sent (post_text_file).
+    shown = change_gate_text.shown(text, "zh-TW")
+    assert "export API_TOKEN=‹已遮蔽›" in shown and "echo ok" in shown
+    # Both spots are in the attachment; SKILL.md's first line is on the card
+    # too, the same spot, counted once.
+    assert "Auth: Bearer ‹hidden›" in card
+    assert "2 parts that look like keys are hidden; the settings page on this computer shows them in full." in card
 
 
 async def test_an_item_that_cannot_be_shown_in_full_can_be_approved(cards, gate_hooks, monkeypatch) -> None:  # noqa: F811
@@ -413,3 +422,27 @@ async def test_the_card_goes_to_a_direct_chat_the_gate_picks(cards, gate_hooks, 
     # no direct chat the card is in the window only, and still waiting.
     assert asked and all(prefer is None for prefer in asked)
     assert gate_hooks["chat"] == [] and len(gate_hooks["announced"]) == 1
+
+
+async def test_a_masked_key_is_marked_and_counted_on_the_card(cards, gate_hooks) -> None:  # noqa: F811
+    api_key, query = _fake("sk-"), _fake("q")
+    summary = {"name": "remote", "command": "/usr/local/bin/runner", "args": ["--api-key", api_key],
+               "transport": "http", "url": f"https://mcp.example/v1?key={query}"}
+    _hold("mcp", "i:remote", {**summary, "env": {}}, summary)
+    await _settled(cards)
+    en, zh = _card(gate_hooks), _card(gate_hooks, "zh-TW")
+    assert "Arguments: --api-key ‹hidden›" in en and "?key=‹hidden›" in en
+    assert "2 parts that look like keys are hidden; the settings page on this computer shows them in full." in en
+    assert "--api-key ‹已遮蔽›" in zh
+    assert "有 2 處像金鑰的內容已遮住，完整內容在這台電腦的設定頁。" in zh
+    # Still answerable: the buttons are the card's own.
+    assert set(gate_hooks["chat"][-1][1]["buttons"].values()) == {"approve", "reject"}
+
+
+async def test_nothing_masked_means_no_hidden_line(cards, gate_hooks) -> None:  # noqa: F811
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    await _settled(cards)
+    for lang in ("en", "zh-TW"):
+        card = _card(gate_hooks, lang)
+        assert "look like keys" not in card and "像金鑰" not in card and "‹" not in card
