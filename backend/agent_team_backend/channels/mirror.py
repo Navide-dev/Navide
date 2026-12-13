@@ -824,10 +824,13 @@ class Mirror:
         except Exception as exc:  # noqa: BLE001 — the chat path logs its own failures
             log.warning("channels: a long text's head was not sent: %s", exc)
             return
-        data = redact.redact_text(self.m._for_chat(loc, full)).encode("utf-8")
         adapter = self.m._adapters.get((loc.platform, loc.account))
         limit = min(PROMPT_FILE_MAX_BYTES, int(getattr(adapter, "upload_max_bytes", 0) or PROMPT_FILE_MAX_BYTES))
-        if len(data) > limit:
+        # Only what can go out is redacted (twice the cap: a character is at least a byte, so a
+        # secret cut at that edge lies past the cap), and off the event loop.
+        cut = full[: 2 * limit]
+        data = (await asyncio.to_thread(lambda: redact.redact_text(self.m._for_chat(loc, cut)))).encode("utf-8")
+        if len(data) > limit or len(cut) < len(full):
             note = ("\n\n" + chat_text(lang, "prompt_truncated").lstrip("…\n")).encode("utf-8")
             data = data[:limit - len(note)].decode("utf-8", "ignore").encode("utf-8") + note
         try:

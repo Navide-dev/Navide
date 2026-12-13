@@ -848,3 +848,29 @@ async def test_outbox_passes_a_reply_target_only_when_given() -> None:
     await box.submit("plain", "o")
     await box.submit("quoted", "o", reply_to="42")
     assert calls == [("plain", {}), ("quoted", {"reply_to": "42"})]
+
+
+async def test_a_huge_prompt_is_cut_before_it_is_redacted_off_the_event_loop(env: Env, monkeypatch) -> None:
+    import threading
+
+    files: list[bytes] = []
+
+    async def send_file(loc, fh, filename, caption=None):
+        files.append(fh.read())
+        return ["f1"]
+
+    env.tg.send_file = send_file  # type: ignore[attr-defined]
+    calls: list[tuple[int, bool]] = []
+    real = redact.redact_text
+
+    def spy(text: str) -> str:
+        calls.append((len(text), threading.current_thread() is threading.main_thread()))
+        return real(text)
+
+    monkeypatch.setattr(redact, "redact_text", spy)
+    monkeypatch.setattr(mirror_mod, "PROMPT_FILE_MAX_BYTES", 30000)
+    env.m.mirror.on_local_prompt("pane-1", "q" * 500_000)
+    await _until(lambda: files)
+    big = [c for c in calls if c[0] > mirror_mod.PROMPT_HEAD_CHARS * 2]
+    assert big and all(n <= 60000 and not on_loop for n, on_loop in big)
+    assert files[0].decode().endswith("已截斷）")
