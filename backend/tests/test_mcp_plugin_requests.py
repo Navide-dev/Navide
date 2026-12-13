@@ -1613,3 +1613,43 @@ async def test_the_staged_version_stays_out_of_the_agents_installed_list(host, b
                        "stagedLocalVersion": "0.2.5"}]
     out = await mcp.plugins_list_installed(None)
     assert all("stagedLocalVersion" not in item for item in out["items"])
+
+
+# ── what waits for a late report does not wait for ever (review round 2, ③) ─
+
+
+async def test_a_window_that_never_reports_late_is_forgotten_after_a_request_lifetime(
+    host, broadcasts, audit, caller, confirmable, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    import time as real_time
+
+    from agent_team_backend import change_gate
+
+    window_a, window_b = _main_window("win-a-00000001"), _main_window("win-b-00000002")
+    first = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    skills_approvals.registry.claim_auto(first, "win-a-00000001", {"win-a-00000001"})
+    await _finish_in(window_b, first, "failed", "interrupted")
+    first_key = f"{skills_approvals.PLUGIN_AREA}:{first}"
+    assert skills_approvals.registry.awaits_late_finish(first)
+    assert first_key in change_gate._recovered  # noqa: SLF001
+
+    # Window A never reports; one request lifetime later nothing waits for it.
+    later = real_time.time() + contract.PLUGIN_APPROVAL_TTL_S + 1
+    monkeypatch.setattr(real_time, "time", lambda: later)
+    assert not skills_approvals.registry.awaits_late_finish(first)
+    refused = await _finish_in(window_a, first, "completed")
+    assert refused["error"]["code"] == "PLUGIN_APPROVAL_NOT_APPLYING"
+    # Another recovered request clears what had waited, and only that is kept.
+    rid = receipt("p-41")
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.3.0", "why", user_instruction=rid)
+    await change_gate.cards_sent()
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    second = out["approval_id"]
+    skills_approvals.registry.claim_auto(second, "win-a-00000001", {"win-a-00000001"})
+    await _finish_in(window_b, second, "failed", "interrupted")
+    assert set(skills_approvals.registry._settled_from) == {second}  # noqa: SLF001
+    assert set(change_gate._recovered) == {f"{skills_approvals.PLUGIN_AREA}:{second}"}  # noqa: SLF001
+
+
+def test_a_late_report_is_waited_for_as_long_as_a_plugin_request_lasts() -> None:
+    assert skills_approvals.LATE_FINISH_TTL_S == contract.PLUGIN_APPROVAL_TTL_S

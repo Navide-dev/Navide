@@ -585,8 +585,16 @@ def deferred(key: str) -> dict[str, Any] | None:
 
 
 #: Deferred changes another window settled for the one carrying them out
-#: (recovery), by key: what the chat was told, until that window reports.
+#: (recovery), by key: what the chat was told, until that window reports or
+#: ``until`` passes (skills_approvals.LATE_FINISH_TTL_S, as long as the
+#: registry waits for that report).
 _recovered: dict[str, dict[str, Any]] = {}
+
+
+def _forget_unreported() -> None:
+    now = time.time()
+    for key in [key for key, entry in _recovered.items() if entry["until"] <= now]:
+        del _recovered[key]
 
 
 async def finish_deferred(key: str, status: str, error: str | None = None, *,
@@ -604,8 +612,11 @@ async def finish_deferred(key: str, status: str, error: str | None = None, *,
     entry = _deferred.pop(key, None)
     if entry is None or status == "superseded":
         return  # superseded: a new request carries it on
+    _forget_unreported()
     if recovered:
-        _recovered[key] = {**entry, "told": status}
+        from .skills_approvals import LATE_FINISH_TTL_S
+
+        _recovered[key] = {**entry, "told": status, "until": time.time() + LATE_FINISH_TTL_S}
     if status == "completed":
         _queue_summary(entry["kind"], entry["actor"], entry["receipt"], [entry["item"]])
         return
@@ -633,6 +644,7 @@ async def finish_deferred(key: str, status: str, error: str | None = None, *,
 async def _correct(key: str, status: str, error: str | None) -> None:
     """The window that carried a recovered change out reports how it really
     went: a chat told otherwise hears it, once."""
+    _forget_unreported()
     entry = _recovered.pop(key, None)
     if entry is None or entry["told"] == status:
         return

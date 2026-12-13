@@ -102,6 +102,13 @@ class SkillApprovalError(SkillsStoreError):
         self.code = code
 
 
+#: How long a request another window settled waits for the window that was
+#: carrying it out to report (finish_plugin, ``finished_late``): as long as a
+#: plugin request waits for its decision. A window that has not reported by
+#: then is not waited for.
+LATE_FINISH_TTL_S = PLUGIN_APPROVAL_TTL_S
+
+
 class ApprovalRegistry:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -109,9 +116,10 @@ class ApprovalRegistry:
         # approval_id -> page-load id of the main window that approved a plugin
         # request and is carrying it out (B2-c); not part of the record shape.
         self._applying_by: dict[str, str] = {}
-        # approval_id -> that window, once another window settled the request
-        # (recovery): its own late result is still recorded, once.
-        self._settled_from: dict[str, str] = {}
+        # approval_id -> (that window, until when), once another window settled
+        # the request (recovery): its own late result is still recorded, once,
+        # for LATE_FINISH_TTL_S.
+        self._settled_from: dict[str, tuple[str, float]] = {}
 
     def _expire(self) -> None:
         """Caller holds the lock."""
@@ -119,6 +127,8 @@ class ApprovalRegistry:
         for record in self._records.values():
             if record["status"] == "pending" and record["expires_at"] <= now:
                 record["status"] = "expired"
+        for key in [key for key, (_, until) in self._settled_from.items() if until <= now]:
+            del self._settled_from[key]
         # Only skill records are pruned; plugin requests have no count limit.
         finished = [key for key, value in self._records.items()
                     if value["kind"] == "skill" and value["status"] in TERMINAL]
@@ -446,13 +456,14 @@ class ApprovalRegistry:
         and keeps what recovery had said under ``settled``. Once only.
         """
         with self._lock:
+            self._expire()
             record = self._records.get(approval_id)
             if record is None or record["kind"] == "skill":
                 raise SkillApprovalError("PLUGIN_APPROVAL_NOT_FOUND", "approval request not found")
             if (
                 window_id and status in {"completed", "failed"}
                 and record["status"] in {"completed", "failed"}
-                and self._settled_from.get(approval_id) == window_id
+                and self._settled_from.get(approval_id, ("",))[0] == window_id
             ):
                 del self._settled_from[approval_id]
                 record["settled"] = {"status": record["status"], "error": record["error"]}
@@ -468,13 +479,14 @@ class ApprovalRegistry:
             holder = self._applying_by.pop(approval_id, None)
             if holder and window_id != holder:
                 # Settled by another window: the holder may still report what it did.
-                self._settled_from[approval_id] = holder
+                self._settled_from[approval_id] = (holder, time.time() + LATE_FINISH_TTL_S)
             return copy.deepcopy(record)
 
     def awaits_late_finish(self, approval_id: str) -> bool:
         """Another window settled this request: the one that was carrying it
         out may still report what it did (finish_plugin, ``finished_late``)."""
         with self._lock:
+            self._expire()
             return approval_id in self._settled_from
 
     def _reset_for_test(self) -> None:
