@@ -107,3 +107,55 @@ describe('RichModelChip', () => {
     expect(none.w.find('[data-testid="rich-model"]').exists()).toBe(false)
   })
 })
+
+describe('RichModelChip – where its menu opens', () => {
+  // A narrow pane at the window's right edge: the chip sits near the edge and
+  // the menu (up to 320px wide) must stay on screen, its rows clickable.
+  const MENU_MAX = 320
+  function openAt(inTitleBar: boolean, rect: { left: number; right: number; top: number; bottom: number }) {
+    vi.stubGlobal('innerWidth', 1280)
+    vi.stubGlobal('innerHeight', 860)
+    const send = vi.fn(async (type: string) => ({
+      id: '1', type, ok: true, error: null, timestamp: '',
+      payload: type === 'pane.model_options' ? CLAUDE : { ok: true },
+    }))
+    const bridge = { paneId: 'p1', agentKey: ref('claude'), displayStatus: ref('idle') } as unknown as PaneInputBridge
+    wrapper = mount(RichModelChip, {
+      props: { inTitleBar },
+      global: { plugins: [i18n], stubs: { teleport: true }, provide: { [paneInputKey as symbol]: bridge, [paneSendKey as symbol]: send } },
+      attachTo: document.body,
+    })
+    return { w: wrapper, rect }
+  }
+  async function menuStyle(inTitleBar: boolean, rect: { left: number; right: number; top: number; bottom: number }) {
+    const { w } = openAt(inTitleBar, rect)
+    await flushPromises()
+    const root = w.find(inTitleBar ? '[data-testid="pane-model"]' : '[data-testid="rich-model"]').element as HTMLElement
+    root.getBoundingClientRect = () => ({ ...rect, width: rect.right - rect.left, height: rect.bottom - rect.top, x: rect.left, y: rect.top, toJSON: () => ({}) })
+    await w.find(inTitleBar ? '[data-testid="pane-model-chip"]' : '[data-testid="rich-model-chip"]').trigger('click')
+    return (w.find('[data-testid="rich-model-menu"]').element as HTMLElement).style
+  }
+  /** The farthest right the menu can reach, from where it is anchored. */
+  const rightEdge = (s: CSSStyleDeclaration) => (s.right ? 1280 - parseFloat(s.right) : parseFloat(s.left) + MENU_MAX)
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('stays inside the window for a title-bar chip near its right edge, aligned to the chip', async () => {
+    const s = await menuStyle(true, { left: 1150, right: 1230, top: 92, bottom: 112 })
+    expect(rightEdge(s)).toBeLessThanOrEqual(1280)
+    expect(s.right).toBe('50px')
+    expect(s.top).toBe('116px')
+  })
+
+  it('still opens rightwards from a title-bar chip with room to its right', async () => {
+    const s = await menuStyle(true, { left: 500, right: 580, top: 92, bottom: 112 })
+    expect(s.left).toBe('500px')
+    expect(s.top).toBe('116px')
+  })
+
+  it('leaves the chip under the input as it was: above the chip, from its left edge', async () => {
+    const s = await menuStyle(false, { left: 403, right: 486, top: 785, bottom: 807 })
+    expect(s.left).toBe('403px')
+    expect(s.bottom).toBe('79px')
+  })
+})

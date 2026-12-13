@@ -49,7 +49,10 @@ const root = ref<HTMLElement | null>(null)
 const menu = ref<HTMLElement | null>(null)
 /** Where the menu opens: above the chip, on the page (the dock scrolls and would cut it);
  *  below it in the title bar. */
-const menuPos = ref<{ left: number; bottom?: number; top?: number }>({ left: 0, bottom: 0 })
+const menuPos = ref<{ left?: number; right?: number; bottom?: number; top?: number }>({ left: 0, bottom: 0 })
+/** The menu's widest (its CSS max-width), for keeping it on screen. */
+const MENU_MAX_WIDTH = 320
+const VIEWPORT_MARGIN = 4
 const typedBox = ref<HTMLInputElement | null>(null)
 
 const idle = computed(() => bridge?.displayStatus.value === 'idle')
@@ -100,9 +103,14 @@ function toggle(): void {
   typed.value = ''
   const rect = root.value?.getBoundingClientRect()
   if (rect) {
-    menuPos.value = props.inTitleBar
-      ? { left: rect.left, top: rect.bottom + 4 }
-      : { left: rect.left, bottom: window.innerHeight - rect.top + 4 }
+    // A title-bar chip near the window's right edge (a narrow pane there)
+    // opens its menu leftwards, right-aligned with the chip, so it stays on screen.
+    const fitsRight = rect.left + MENU_MAX_WIDTH + VIEWPORT_MARGIN <= window.innerWidth
+    menuPos.value = !props.inTitleBar
+      ? { left: rect.left, bottom: window.innerHeight - rect.top + 4 }
+      : fitsRight
+        ? { left: rect.left, top: rect.bottom + 4 }
+        : { right: Math.max(VIEWPORT_MARGIN, window.innerWidth - rect.right), top: rect.bottom + 4 }
   }
   open.value = true
   document.addEventListener('mousedown', onOutside, true)
@@ -174,9 +182,10 @@ onBeforeUnmount(close)
       class="rich-model-menu"
       role="menu"
       data-testid="rich-model-menu"
-      :style="menuPos.top === undefined
-        ? { left: `${menuPos.left}px`, bottom: `${menuPos.bottom}px` }
-        : { left: `${menuPos.left}px`, top: `${menuPos.top}px` }"
+      :style="{
+        ...(menuPos.right === undefined ? { left: `${menuPos.left}px` } : { right: `${menuPos.right}px` }),
+        ...(menuPos.top === undefined ? { bottom: `${menuPos.bottom}px` } : { top: `${menuPos.top}px` }),
+      }"
       @keydown="onMenuKeydown"
     >
       <p v-if="!options.listed" class="rich-model-head">{{ $t('pane.rich.model.used') }}</p>
