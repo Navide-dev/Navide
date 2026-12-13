@@ -92,7 +92,7 @@ async def stalled_notice(session: Any, msg_id: str, msg_type: str, payload: dict
 
     manager = get_manager()
     if manager is not None:
-        await manager.notify_owner(
+        await manager.notify_main_bot(
             "pipeline_stalled", name=str(payload.get("name") or "")[:200], step=str(payload.get("step") or "")[:200],
         )
     await session.send_json(make_response(msg_id, msg_type, {"ok": True}))

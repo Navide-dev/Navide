@@ -25,7 +25,7 @@ def _binding(chat: str, pane_id: str) -> Any:
     return SimpleNamespace(location=lambda: loc, platform="telegram", pane_id=pane_id)
 
 
-def _manager(bindings: list[Any], owner_chats: list[Any], sent: list[tuple[str, str]]) -> Any:
+def _manager(bindings: list[Any], main_bot_chats: list[Any], sent: list[tuple[str, str]]) -> Any:
     async def send(location: Any, text: str) -> None:
         sent.append((location.name, text))
 
@@ -34,7 +34,7 @@ def _manager(bindings: list[Any], owner_chats: list[Any], sent: list[tuple[str, 
 
     fake = SimpleNamespace(
         store=SimpleNamespace(bindings=lambda: bindings),
-        _owner_chats=lambda: owner_chats,
+        _main_bot_chats=lambda: main_bot_chats,
         _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings),
         _seams=SimpleNamespace(resolve_pane=lambda p: p if p in LIVE else ""),
         mirror=SimpleNamespace(send=send),
