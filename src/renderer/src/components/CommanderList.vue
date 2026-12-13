@@ -6,8 +6,8 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { dispatchedNodes, useCommanders } from '../composables/useCommanders'
-import { COMMANDER_STATES, type CommanderState, type CommanderSummary, type CommanderTreeNode } from '../lib/commander'
-import { commanderStateClass } from '../lib/commanderView'
+import type { CommanderState, CommanderSummary, CommanderTreeNode } from '../lib/commander'
+import { COUNT_STATES, commanderStateClass } from '../lib/commanderView'
 
 export interface CommanderListPane {
   id: string
@@ -75,7 +75,7 @@ function commanderDot(c: CommanderSummary): string {
 function stateCounts(c: CommanderSummary): { state: CommanderState; count: number }[] {
   const tree = store.trees.value[c.id]
   const live = dispatchedNodes(tree).filter((n) => !n.closed_at)
-  return COMMANDER_STATES.filter((s) => s !== 'gone')
+  return COUNT_STATES
     .map((s) => ({ state: s, count: tree ? live.filter((n) => n.state === s).length : (c.dispatch_counts?.[s] ?? 0) }))
     .filter((x) => x.count > 0)
 }
