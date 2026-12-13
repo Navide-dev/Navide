@@ -678,6 +678,8 @@ class ChannelManager:
         self._factory_for = factory_for
         self._clock = clock
         self._app_errors: dict[tuple[str, str], float] = {}  # notify_app_error: last told
+        # A change card's message that carries its buttons, by request id (_drop_card_buttons).
+        self._card_buttons_at: dict[str, tuple[Location, str]] = {}
         self._started_at = clock()
         self._adapters: dict[BotKey, ChannelAdapter] = {}
         self._lease: dict[str, BotKey] = {}  # token fingerprint -> bot
@@ -5194,6 +5196,8 @@ class ChannelManager:
         from .. import change_gate_text
 
         lang = str(chat_ref.get("lang") or await self._lang())
+        # Sent again (/pending moved it): the card before loses its buttons, which answer nothing now.
+        await self._drop_card_buttons(str(request.get("request_id") or ""))
         buttons = sorted(request.get("buttons", {}).items(), key=lambda kv: kv[1] != "approve")
         rows = [(change_gate_text.s("approve" if d == "approve" else "reject", lang), CHANGE_CALLBACK_PREFIX + t)
                 for t, d in buttons]
@@ -5202,10 +5206,12 @@ class ChannelManager:
             for i, part in enumerate(parts):
                 last = rows if i == len(parts) - 1 else None
                 try:
-                    await self._post_to_chat(chat_ref, part, last, plain=True)
+                    ids = await self._post_to_chat(chat_ref, part, last, plain=True)
                 except Exception as exc:  # noqa: BLE001 — once more before giving up
                     log.warning("channels: a change card message failed, trying again: %s", exc)
-                    await self._post_to_chat(chat_ref, part, last, plain=True)
+                    ids = await self._post_to_chat(chat_ref, part, last, plain=True)
+                if last and ids and request.get("request_id"):
+                    self._card_buttons_at[str(request["request_id"])] = (self._chat_ref_loc(chat_ref), ids[-1])
             return True
         except Exception as exc:  # noqa: BLE001 — tell the chat how to have it again
             log.warning("channels: change card not sent in full: %s", exc)
@@ -5242,16 +5248,35 @@ class ChannelManager:
         """Tell the chat an instruction it gave was carried out."""
         await self._post_to_chat(chat_ref, text, None)
 
-    async def _post_to_chat(self, chat_ref: dict[str, Any], text: str,
-                            buttons: list[tuple[str, str]] | None, *, plain: bool = False) -> None:
-        platform, account = str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT)
-        adapter = self._adapters.get((platform, account))
-        if adapter is None:
+    @staticmethod
+    def _chat_ref_loc(chat_ref: dict[str, Any]) -> Location:
+        return Location(str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT),
+                        str(chat_ref.get("chat_id") or ""), str(chat_ref.get("thread_id") or ""))
+
+    async def _drop_card_buttons(self, request_id: str) -> None:
+        """Take the buttons off the message a change card last carried them on, if the
+        platform can (elsewhere they stay, answering nothing)."""
+        at = self._card_buttons_at.pop(request_id, None) if request_id else None
+        if at is None:
             return
+        loc, message_id = at
+        adapter = self._adapters.get((loc.platform, loc.account))
+        if adapter is None or not hasattr(adapter, "edit_buttons"):
+            return
+        try:
+            await adapter.edit_buttons(loc, message_id, [])
+        except Exception as exc:  # noqa: BLE001 — the old buttons are spent either way
+            log.warning("channels: taking the buttons off an old change card failed: %s", exc)
+
+    async def _post_to_chat(self, chat_ref: dict[str, Any], text: str,
+                            buttons: list[tuple[str, str]] | None, *, plain: bool = False) -> list[str]:
+        loc = self._chat_ref_loc(chat_ref)
+        adapter = self._adapters.get((loc.platform, loc.account))
+        if adapter is None:
+            return []
         if buttons and not adapter.capabilities.buttons:
             buttons = None  # the card is still in the window
-        loc = Location(platform, account, str(chat_ref.get("chat_id") or ""), str(chat_ref.get("thread_id") or ""))
-        await self.mirror.send(loc, text, buttons=buttons, plain=plain)
+        return await self.mirror.send(loc, text, buttons=buttons, plain=plain)
 
     async def _share_press(self, msg: InboundMessage) -> bool:
         """A revoke button; False leaves the press to be dropped as before."""

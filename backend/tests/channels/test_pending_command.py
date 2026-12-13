@@ -135,3 +135,27 @@ async def test_pending_in_a_group_stays_with_that_chat(env: Env) -> None:
     req.loc = dataclasses.replace(req.loc, chat_id="-555")  # another group
     await env.inbound("/pending")
     assert env.tg.texts()[-1] == mgr_mod.MSG_PENDING_NONE
+
+
+async def test_a_change_card_moved_again_takes_the_buttons_off_the_one_before(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+
+    async def apply(items):
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    change_gate.post_request_to_chat = env.m.post_change_request
+    try:
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.remove", "", [{"id": "j1", "label": "nightly"}], "/w", apply=apply)
+        await env.inbound("/pending", chat="7", thread="", direct=True)
+        await change_gate.cards_sent()
+        first = next(i for i, (_, t) in enumerate(env.tg.sent) if t in env.tg.buttons and "nightly" in t)
+        assert not env.tg.button_edits
+        await env.inbound("/pending", chat="7", thread="", direct=True)
+        await change_gate.cards_sent()
+        assert len(env.tg.button_edits) == 1 and env.tg.button_edits[0][1] == []
+        assert env.tg.button_edits[0][0] == str(first + 1)  # FakeAdapter ids count from 1
+    finally:
+        change_gate._reset_for_test()
