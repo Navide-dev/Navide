@@ -877,6 +877,10 @@ _RISK = {"zh-TW": {"label": "風險：{level}", "low": "低", "medium": "中", "
 _LOCAL_PATH = {"zh-TW": "檔案：{path}", "en": "File: {path}"}
 
 
+#: Every permission the card has no words for, on one line.
+_OTHER_CAPS = {"zh-TW": "其他權限：請到 Navide 查看", "en": "Other permissions: see Navide"}
+
+
 def capability_lines(detail: dict[str, Any], lang: str = "") -> list[str]:
     """A plugin item's disclosure (``{capabilities, risk, path?}``) as card lines."""
     code = _lang(lang)
@@ -886,6 +890,7 @@ def capability_lines(detail: dict[str, Any], lang: str = "") -> list[str]:
     level = str(detail.get("risk") or "")
     if level in _RISK[code]:
         lines.append(_RISK[code]["label"].format(level=_RISK[code][level]))
+    other = False
     for clause in detail.get("capabilities") or []:
         key = str(clause.get("key") or "")
         params = dict(clause.get("params") or {})
@@ -893,10 +898,15 @@ def capability_lines(detail: dict[str, Any], lang: str = "") -> list[str]:
             key = f"{key}.{params.get('access') or params.get('mode') or ''}"
         text = _CAPS[code].get(key)
         if text is None:
+            # No words for it here: still on the card, without its name.
+            other = True
             continue
-        shown = {k: ", ".join(map(str, v)) if isinstance(v, list) else v for k, v in params.items()}
+        # Values from the manifest, safe on one card line.
+        shown = {k: clean(", ".join(map(str, v)) if isinstance(v, list) else v, None) for k, v in params.items()}
         try:
             lines.append("· " + text.format(**shown))
         except (KeyError, IndexError):
             lines.append("· " + text.split("{")[0].rstrip("：: "))
+    if other:
+        lines.append("· " + _OTHER_CAPS[code])
     return lines

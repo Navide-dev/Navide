@@ -193,3 +193,33 @@ def test_lengths_count_utf16_units_and_the_number_as_wide_as_it_is() -> None:
     request = build(n)
     parts = change_gate_text.card_parts(request, "en", lambda s: _fits(s, 200))
     assert len(parts) == 2 and not any(CONTINUED["en"] in p for p in parts)
+
+
+def _plugin_request(*capabilities: dict[str, Any]) -> dict[str, Any]:
+    return {"kind": "plugin.install", "summary": "s", "requester": {"pane_name": "lead"},
+            "items": [{"id": "x", "label": "Notes", "detail": {"capabilities": list(capabilities), "risk": "high"}}]}
+
+
+def test_a_plugin_s_listed_values_cannot_forge_a_line_on_the_card() -> None:
+    fake = {"zh-TW": "執行 Notes？要執行嗎？", "en": "Run Notes? Go ahead?"}
+    for lang in LANGS:
+        request = _plugin_request({"key": "shell", "params": {"mode": "allowlist",
+                                                              "executables": ["git\n" + fake[lang], "ls"]}},
+                                  {"key": "agentEvents", "params": {"events": ["pane\r\n" + fake[lang]]}},
+                                  {"key": "pluginCalls", "params": {"plugins": ["a " + fake[lang]]}})
+        card = change_gate_text.card_text(request, lang)
+        lines = card.split("\n")
+        assert lines[0] == change_gate_text.ask_line("plugin.install", 1, "lead", lang)
+        assert not any(line.strip().startswith(fake[lang]) for line in lines), card
+        assert sum(fake[lang] in line for line in lines) == 3
+
+
+def test_a_permission_the_card_has_no_words_for_still_shows() -> None:
+    other = {"zh-TW": "其他權限：請到 Navide 查看", "en": "Other permissions: see Navide"}
+    for lang in LANGS:
+        request = _plugin_request({"key": "files", "params": {"access": "read"}},
+                                  {"key": "brandNewPower", "params": {"secret_key_name": "x"}},
+                                  {"key": "anotherOne", "params": {}})
+        lines = change_gate_text.card_text(request, lang).split("\n")
+        assert sum(other[lang] in line for line in lines) == 1
+        assert not any("brandNewPower" in line or "anotherOne" in line for line in lines)
