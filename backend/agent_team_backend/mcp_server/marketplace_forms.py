@@ -632,8 +632,14 @@ async def _member_change(ctx: Context, member_id: str, adding: bool, user_instru
         out = await _developer_action({"kind": kind.replace("_member.", "-member-"), "member_id": member})
         return {"ok": True, "members": out.get("members")} if out.get("ok") is True else out
 
-    return await _gated(caller, kind, f"{'Add' if adding else 'Remove'} publisher member {member}",
-                        {"id": f"developer/member/{member}", "label": member, "label_key": "cloud_account"}, "",
+    item: dict[str, Any] = {"id": f"developer/member/{member}", "label": member, "label_key": "cloud_account"}
+    if adding:
+        # The card names the namespace the account would publish under.
+        status = await _developer_answer({"kind": "developer-status"})
+        namespace = str(status.get("namespace") or "") if status.get("ok") is True else ""
+        if namespace:
+            item["detail"] = {"namespace": namespace}
+    return await _gated(caller, kind, f"{'Add' if adding else 'Remove'} publisher member {member}", item, "",
                         user_instruction, apply_one)
 
 
