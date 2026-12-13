@@ -93,11 +93,12 @@ export type PaneAnswer =
   | { kind: 'multi'; options: number[]; text?: string }
 
 /** What a step needs on screen before it goes in: `boldRow`, the boxed menu
- *  row drawn bold (droid's cursor), besides the same menu; or `screen`, the
+ *  row drawn bold (droid's cursor), or `ticked`, the boxes ticked on mcode's
+ *  multi-select page (0-based, ascending), besides the same menu; or `screen`, the
  *  screen a row opened, in its place: matched (whitespace collapsed) on the
  *  last SCREEN_CHECK_LINES lines, with the menu it came from (`gone`) no
  *  longer there. */
-export type StepCheck = { boldRow: number } | { screen: RegExp; gone: RegExp }
+export type StepCheck = { boldRow: number } | { screen: RegExp; gone: RegExp } | { ticked: number[] }
 
 export type AnswerKeys =
   /** `selected`: for opencode/kilo's choice row, the highlighted choice
@@ -239,6 +240,7 @@ function vendorShapedMenu(screen: string): string[] {
     () => parseQuestionTabs(screen)?.options ?? [],
     () => parseArrowMenu(screen).options,
     () => parseBoxedMenu(screen),
+    () => parseMcodeMulti(screen)?.options ?? [],
     () => parseBareNumberMenu(screen),
   ]) {
     const options = read()
@@ -252,6 +254,8 @@ function vendorShapedMenu(screen: string): string[] {
 function vendorMenu(agentKey: string, screen: string): string[] {
   if (ARROW_ROW_VENDORS.has(agentKey)) return parseArrowMenu(screen).options
   if (BOXED_ROW_VENDORS.has(agentKey)) return parseBoxedMenu(screen)
+  const multi = agentKey === 'mcode' ? parseMcodeMulti(screen) : null
+  if (multi) return multi.options
   if (BARE_NUMBER_VENDORS.has(agentKey)) return parseBareNumberMenu(screen)
   const page = QUESTION_TAB_VENDORS.has(agentKey) ? parseQuestionTabs(screen) : null
   if (page) return page.options
@@ -283,6 +287,59 @@ function parseBareNumberMenu(screen: string): string[] {
 const vendorPromptOnScreen = (vendors: Set<string>, screen: string): boolean => {
   const flat = screen.replace(/\s+/g, ' ')
   return AGENT_SPECS.some((s) => vendors.has(s.agentKey) && !!s.awaitingInput?.pattern.test(flat))
+}
+
+// mcode 0.4.12's multi-select Ask page, from its launcher chunk: rows
+// "→ ● 1  label" ("○" unticked, "→" the cursor) and an "o  Other…" row, in a
+// box over "↑↓ move · Space toggle · Enter send" ("next" before the last step).
+const MCODE_MULTI_FOOTER = /↑↓ move · Space toggle · Enter (?:send|next)\b/
+const MCODE_MULTI_ROW = /^(?:→\s+)?([●○])\s+(\d)\s+(\S.*?)$/
+const MCODE_MULTI_OTHER = /^(?:→\s+)?o\s+Other…$/
+const MCODE_PROMPT_LINE = /◆ Approval required|↑\/↓ choose · Enter confirm|↑↓ move · 1-\d+ select/
+
+/** The mcode multi-select page at the bottom of the screen, or null: its rows
+ *  as "[✓] label" / "[ ] label" (the shape the chat relay reads as a
+ *  multi-select menu) and the ticked ones. A page with rows scrolled out of
+ *  view ("… n more below") is not read, nor one under another mcode prompt. */
+export function parseMcodeMulti(screen: string): { options: string[]; ticked: number[] } | null {
+  const lines = screen.split('\n')
+  let at = lines.length - 1
+  while (at >= 0 && !MCODE_MULTI_FOOTER.test(lines[at])) at--
+  if (at < 0 || lines.slice(at + 1).some((l) => MCODE_PROMPT_LINE.test(l))) return null
+  const rows: { tick: boolean; n: number; label: string }[] = []
+  let top = false
+  for (let i = at - 1; i >= 0; i--) {
+    const line = lines[i].trim()
+    if (line.startsWith('╭')) {
+      top = true
+      break
+    }
+    const row = line.replace(/^│|│$/g, '').trim()
+    if (/^… \d+ more (?:above|below)$/.test(row)) return null
+    if (MCODE_MULTI_OTHER.test(row)) continue
+    const m = MCODE_MULTI_ROW.exec(row)
+    if (m) rows.unshift({ tick: m[1] === '●', n: Number(m[2]), label: m[3] })
+  }
+  if (!top || !rows.length || rows.some((r, i) => r.n !== i + 1)) return null
+  return {
+    options: rows.map((r) => `${r.tick ? '[✓]' : '[ ]'} ${r.label}`),
+    ticked: rows.flatMap((r, i) => (r.tick ? [i] : [])),
+  }
+}
+
+/** Between the toggles on mcode's multi-select page: the same rows and the
+ *  same prompt around them, the boxes and the cursor aside. */
+function sameMcodeMulti(before: string, screen: string): boolean {
+  const now = parseMcodeMulti(screen)
+  const was = parseMcodeMulti(before)
+  if (!now || !was) return false
+  const label = (o: string) => squash(o.replace(CHECKBOX, ''))
+  const prompt = (text: string) => squash(awaitingPromptText(text).replace(/→ /g, '  ').replace(/[●○](?= \d )/g, '○'))
+  return (
+    now.options.length === was.options.length &&
+    was.options.every((o, i) => label(o) === label(now.options[i])) &&
+    prompt(before) === prompt(screen)
+  )
 }
 
 /** The rows of the last box drawn above a BOXED_ROW_VENDORS menu's help line
@@ -521,6 +578,10 @@ const FOLLOW_UP_ROWS: { vendor: string; row: RegExp; screen: RegExp; gone: RegEx
  *  it says (and Enter once the screen a FOLLOW_UP_ROWS row opens is up); a
  *  permission refusal is Esc, the menu's own refusal. */
 function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, allowPermanent = false): AnswerKeys {
+  if (agentKey === 'mcode') {
+    const multi = parseMcodeMulti(screen)
+    if (multi || answer.kind === 'multi') return mcodeMultiKeys(multi, answer)
+  }
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     return { ok: false, error: `unsupported for ${agentKey}` }
   }
@@ -540,6 +601,34 @@ function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, 
   const follow = FOLLOW_UP_ROWS.find((f) => f.vendor === agentKey && f.row.test(options[n]))
   if (follow) return steps([String(n + 1), '\r'], [null, { screen: follow.screen, gone: follow.gone }])
   return { ok: true, keys: String(n + 1) }
+}
+
+/** mcode's multi-select page: the digit of each box that differs from the
+ *  answer (a digit toggles its box), then Enter. Each key goes in only once
+ *  the boxes show as the keys before it left them: Enter with no box ticked
+ *  would send the cursor's row alone. */
+function mcodeMultiKeys(page: { options: string[]; ticked: number[] } | null, answer: PaneAnswer): AnswerKeys {
+  if (!page) return { ok: false, error: 'this page takes one option' }
+  if (answer.kind !== 'multi') return { ok: false, error: 'this page takes the boxes to tick' }
+  if (answer.text !== undefined) return { ok: false, error: 'this page takes no typed answer with its boxes' }
+  const want = [...answer.options].sort((a, b) => a - b)
+  const count = page.options.length
+  if (!want.length || want.some((o, i) => !Number.isInteger(o) || o < 1 || o > count || o === want[i - 1])) {
+    return { ok: false, error: `options must be different rows of the menu (1–${count})` }
+  }
+  const target = new Set(want.map((o) => o - 1))
+  let now = new Set(page.ticked)
+  const keys: string[] = []
+  const checks: (StepCheck | null)[] = [null]
+  for (let i = 0; i < count; i++) {
+    if (now.has(i) === target.has(i)) continue
+    now = new Set(now)
+    if (now.has(i)) now.delete(i)
+    else now.add(i)
+    keys.push(String(i + 1))
+    checks.push({ ticked: [...now].sort((a, b) => a - b) })
+  }
+  return steps([...keys, '\r'], checks.slice(0, keys.length + 1))
 }
 
 /** A BOXED_ROW_VENDORS menu: the arrows from the bold row (`boldRow`) to the
@@ -733,6 +822,7 @@ export function stillOnMenu(before: string, displayStatus: string | undefined, s
   if (displayStatus !== 'awaiting') return false
   const page = parseQuestionTabs(before)
   if (page) return sameQuestionTab(page, parseQuestionTabs(screen))
+  if (parseMcodeMulti(before)) return sameMcodeMulti(before, screen)
   // A vendor-shaped menu (arrow, boxed or bare-number rows) has no numbered run
   // for the check below, which would then pass on any screen: the same rows
   // and the same prompt around them, the "→" mark aside, are required instead.
@@ -805,6 +895,18 @@ export async function writeAnswerSteps<R extends { ok: boolean }>(opts: {
       for (let t = 0; !seen && t < SCREEN_CHECK_TRIES; t++) {
         await new Promise((resolve) => setTimeout(resolve, opts.gapMs))
         seen = up(opts.read().screen)
+      }
+      if (!seen) return 'prompt-changed'
+    } else if (check && 'ticked' in check) {
+      // A toggle may take a redraw to show; the page must stay the same one.
+      const shows = (r: { displayStatus: string | undefined; screen: string }) => {
+        const t = stillOn(opts.menu, r.displayStatus, r.screen) ? parseMcodeMulti(r.screen)?.ticked : undefined
+        return !!t && t.length === check.ticked.length && t.every((x, k) => x === check.ticked[k])
+      }
+      let seen = shows({ displayStatus, screen })
+      for (let t = 0; !seen && t < SCREEN_CHECK_TRIES; t++) {
+        await new Promise((resolve) => setTimeout(resolve, opts.gapMs))
+        seen = shows(opts.read())
       }
       if (!seen) return 'prompt-changed'
     } else {

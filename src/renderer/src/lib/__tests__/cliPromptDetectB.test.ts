@@ -446,6 +446,78 @@ describe('mcode — approval box (mcode 0.4.12, from its package)', () => {
     expect(keys('mcode', box, option(2))).toMatchObject({ ok: false })
   })
 
+  // A multi-select Ask page (mcode 0.4.12's launcher chunk): a digit toggles
+  // its "○"/"●" box, Enter sends the ticked ones. Enter with none ticked
+  // would send the cursor's row, so every toggle is seen on screen first.
+  describe('a multi-select Ask page', () => {
+    const multi = fixture('mcode-0.4.12-ask-multi.composed.txt')
+    const ticked = (state: string) =>
+      multi.replace(/[○●](?= (\d) )/g, (_, d: string) => (state.includes(d) ? '●' : '○'))
+    const pick = (options: number[]): PaneAnswer => ({ kind: 'multi', options })
+
+    it('reads its rows as a multi-select menu, the ticked ones marked', () => {
+      expect(parseMenuOptions(multi)).toEqual(['[ ] Unit tests', '[✓] Lint', '[ ] Type check'])
+    })
+
+    it('keeps a pane on it waiting, so it is not reclaimed', () => {
+      expect(matchAwaitingInput('mcode', multi)).toBe(true)
+      expect(matchAwaitingInput('mcode', multi.slice(0, multi.indexOf('╭')))).toBe(false)
+    })
+
+    it('toggles the boxes that differ, then Enter, each seen on screen first', () => {
+      expect(keys('mcode', multi, pick([1, 3]))).toEqual({
+        ok: true,
+        keys: '123\r',
+        steps: ['1', '2', '3', '\r'],
+        checks: [null, { ticked: [0, 1] }, { ticked: [0] }, { ticked: [0, 2] }],
+      })
+      expect(keys('mcode', multi, pick([2]))).toEqual({ ok: true, keys: '\r', steps: ['\r'], checks: [null] })
+    })
+
+    it('goes on only while each toggle shows', async () => {
+      const answer = keys('mcode', multi, pick([1, 3]))
+      if (!answer.ok || !answer.steps) throw new Error('no steps')
+      const screens = [ticked('12'), ticked('1'), ticked('13')]
+      const sent: string[] = []
+      const run = (later: string[]) => {
+        sent.length = 0
+        let at = 0
+        return writeAnswerSteps({
+          steps: answer.steps!,
+          menu: multi,
+          read: () => ({ displayStatus: 'awaiting', screen: later[Math.min(at, later.length - 1)] }),
+          write: async (d: string) => {
+            sent.push(d)
+            at = sent.length - 1
+            return { ok: true }
+          },
+          gapMs: 0,
+          checks: answer.checks,
+        })
+      }
+      expect(await run(screens)).toEqual({ ok: true })
+      expect(sent).toEqual(['1', '2', '3', '\r'])
+      expect(await run([ticked('12'), ticked('12'), ticked('12')])).toBe('prompt-changed')
+      expect(sent).toEqual(['1', '2'])
+    })
+
+    it('refuses what the page cannot take', () => {
+      expect(keys('mcode', multi, pick([]))).toMatchObject({ ok: false })
+      expect(keys('mcode', multi, pick([4]))).toMatchObject({ ok: false })
+      expect(keys('mcode', multi, pick([1, 1]))).toMatchObject({ ok: false })
+      expect(keys('mcode', multi, { kind: 'multi', options: [1], text: 'smoke' })).toMatchObject({ ok: false })
+      expect(keys('mcode', multi, option(1))).toMatchObject({ ok: false })
+      expect(keys('mcode', multi, allow)).toMatchObject({ ok: false })
+      const ask = '  ? Overwrite?\n  › 1 Yes\n    2 No\n\n  ↑↓ move · 1-2 select · Enter send\n'
+      expect(keys('mcode', ask, pick([1]))).toMatchObject({ ok: false })
+    })
+
+    it('refuses a page whose rows run past the box', () => {
+      const cut = multi.replace('│   ○ 3  Type check', '│   … 2 more below ')
+      expect(keys('mcode', cut, pick([1]))).toMatchObject({ ok: false })
+    })
+  })
+
   // A question's option is its digit, whatever it says: only a permission
   // answer is a refusal, and Esc goes with that alone.
   it('answers a question row by its digit, a "No" row included', () => {
