@@ -1627,8 +1627,11 @@ export function registerPluginIpc(
     async (event, args: { id?: unknown } | null) => {
       assertAuthorized(event)
       const id = assertPluginRemovalTarget(pluginsRoot, args?.id)
-      // Built-ins are never removed any more, so there is nothing to restore.
-      if (isReservedPluginId(id)) throw new Error(`first-party plugin ${id} cannot be removed or restored`)
+      // Built-ins are never removed any more; only the Host's factory packages
+      // (the Git recovery panel's reinstall) are restored from their bundled bytes.
+      if (isReservedPluginId(id) && !options.factoryPackageIds?.includes(id)) {
+        throw new Error(`first-party plugin ${id} cannot be removed or restored`)
+      }
       if (!options.restoreFactoryPackage) throw new Error('factory package restore is unavailable')
       await options.restoreFactoryPackage(id)
       return { ok: true }
