@@ -95,4 +95,7 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
   user-select: text;
 }
+@container rich-view (min-width: 1400px) {
+  .rich-progress { max-width: 800px; }
+}
 </style>

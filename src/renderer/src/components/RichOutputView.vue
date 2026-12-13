@@ -491,6 +491,8 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   right: 0;
   bottom: 0;
   z-index: 2;
+  /* Wide-pane rules below measure the pane, not the window. */
+  container: rich-view / inline-size;
   display: flex;
   flex-direction: column;
   background: var(--bg-base);
@@ -527,6 +529,13 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   max-height: 60%;
   overflow-y: auto;
   padding: 0 24px;
+}
+/* The prompt card, live strip and input box share the conversation's column. */
+.rich-view .rich-dock > * {
+  box-sizing: border-box;
+  max-width: 880px;
+  margin-left: auto;
+  margin-right: auto;
 }
 /* The model chip and STOP sit inside the input box, at its bottom left. */
 .rich-meta {
@@ -859,4 +868,13 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
 .rich-reply :deep(.hljs-operator),
 .rich-reply :deep(.hljs-meta) { color: var(--syntax-operator); }
 .rich-reply :deep(.hljs-deletion) { color: var(--syntax-invalid); }
+/* A wide pane (one pane on a large screen): one step larger text, and a
+   column of about the same number of characters per line. */
+@container rich-view (min-width: 1400px) {
+  .rich-output { font-size: 15px; }
+  .rich-reply { line-height: 1.75; }
+  .rich-turn,
+  .rich-view .rich-dock > * { max-width: 800px; }
+  .rich-meta { max-width: calc(800px + 48px); }
+}
 </style>

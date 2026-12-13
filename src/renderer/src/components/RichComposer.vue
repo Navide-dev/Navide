@@ -357,4 +357,7 @@ onBeforeUnmount(() => clearInterval(poll))
 }
 .rich-composer-input:disabled { opacity: 0.6; cursor: not-allowed; }
 .rich-composer-input::placeholder { color: var(--text-secondary); }
+@container rich-view (min-width: 1400px) {
+  .rich-composer-input { font-size: 15px; }
+}
 </style>

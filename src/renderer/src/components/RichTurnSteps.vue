@@ -280,6 +280,9 @@ function toggle(set: Set<string>, key: string): void {
   color: var(--text-secondary);
   font-size: var(--font-md);
 }
+@container rich-view (min-width: 1400px) {
+  .rich-step-words { font-size: 15px; }
+}
 .rich-step-image {
   display: inline-flex;
   align-self: flex-start;
