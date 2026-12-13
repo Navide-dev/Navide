@@ -5120,15 +5120,20 @@ class ChannelManager:
 
     async def _change_press(self, msg: InboundMessage) -> None:
         """Approve or turn down an agent's change from its card. The token is
-        spent on the first press; a press by anyone not on the allowlist does nothing."""
+        spent on the first press; a press by anyone not on the allowlist does nothing,
+        and one in any chat but the card's own answers nothing."""
         from .. import change_gate, change_gate_text
 
         lang = await self._lang()
         token = msg.callback_data[len(CHANGE_CALLBACK_PREFIX):]
-        out = await change_gate.decide_by_button(token, self.counts_as_user(msg))
+        here = {"channel": msg.platform, "account": msg.account, "chat_id": msg.chat_id, "thread_id": msg.thread_id}
+        out = await change_gate.decide_by_button(token, self.counts_as_user(msg), pressed_in=here)
         if out.get("error_code") == "not-allowed":
             allowed = self.gate.is_allowed(msg.platform, msg.sender_id, msg.account)
             await self._reply(msg, change_gate_text.s("press_in_dm" if allowed else "press_not_listed", lang))
+            return
+        if out.get("error_code") == "wrong-chat":
+            await self._reply(msg, change_gate_text.s("wrong_chat", lang))
             return
         if not out.get("ok"):
             await self._reply(msg, change_gate_text.s("spent", lang))

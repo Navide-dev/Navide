@@ -3354,7 +3354,7 @@ async def test_an_unasked_card_answered_in_the_chat_closes_the_window_card(env: 
     sent, applied, rid = await _unasked(env)
     assert sent and sent[-1][1] in env.tg.buttons
     (_, approve), _ = env.tg.buttons[sent[-1][1]]
-    await env.inbound("", callback=approve, direct=True, chat="7", thread="")
+    await env.inbound("", callback=approve, direct=True, chat="42", thread="")
     assert applied == ["j1"]
     assert [(a["request_id"], a["status"]) for a in announced][-1] == (rid, "completed")
 
@@ -3416,3 +3416,16 @@ async def test_a_change_filed_with_no_receipt_through_run_reaches_the_users_dire
     assert out["status"] == "pending_confirmation"
     await change_gate.cards_sent()
     assert [loc.chat_id for loc, _ in env.tg.sent[before:]] == ["41"]
+
+
+async def test_a_card_button_pressed_in_another_chat_does_not_count(env: Env, gate_reset) -> None:
+    """A press counts only in the chat its card went to: a token carried to
+    another chat (a synced instruction, a forwarded card) carries nothing out."""
+    sent, tokens, applied = await _post_card(env, [{"id": "j1", "label": "Nightly"}])
+    approve = next(t for t, d in tokens if d == "approve")
+    before = len(env.tg.sent)
+    await env.inbound("", callback="nv4:cg:" + approve, direct=True, chat="8", thread="")
+    assert applied == [] and [text for _, text in env.tg.sent[before:]] == ["這張卡片不在這個聊天。"]
+    # In the card's own chat the same button still answers it.
+    await _press(env, approve)
+    assert applied == ["j1"]

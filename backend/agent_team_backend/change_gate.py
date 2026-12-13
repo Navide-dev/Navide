@@ -745,16 +745,28 @@ async def cards_sent() -> None:
         await asyncio.gather(*list(_card_sends.values()), return_exceptions=True)
 
 
-async def decide_by_button(token: str, presser_is_allowed: bool) -> dict[str, Any]:
+async def decide_by_button(token: str, presser_is_allowed: bool, *,
+                           pressed_in: dict[str, Any] | None) -> dict[str, Any]:
     """A chat button press. The token is spent on first use; a press by anyone
-    not on the allowlist does nothing."""
+    not on the allowlist does nothing, and a press anywhere but the chat the
+    card went to (``pressed_in``: the chat it came from) answers nothing."""
     if not presser_is_allowed:
         return {"ok": False, "error_code": "not-allowed", "error": "only people on the allowlist can answer this"}
     for rec in requests.pending():
         decision = rec.button_tokens.get(token)
         if decision is not None:
+            if not (rec.chat_ref and pressed_in and same_chat(rec.chat_ref, pressed_in)):
+                return {"ok": False, "error_code": "wrong-chat", "error": "this card is not in this chat"}
             return await decide(rec.request_id, decision == "approve")
     return {"ok": False, "error_code": "spent", "error": "this button was already used or has expired"}
+
+
+def same_chat(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Whether two chat refs name one chat (one thread of it)."""
+    def key(ref: dict[str, Any]) -> tuple[str, ...]:
+        return (str(ref.get("channel") or ""), str(ref.get("account") or "default"),
+                str(ref.get("chat_id") or ""), str(ref.get("thread_id") or ""))
+    return key(a) == key(b)
 
 
 async def wait(request_id: str, wait_s: float) -> dict[str, Any] | None:

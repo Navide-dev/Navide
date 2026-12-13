@@ -213,11 +213,11 @@ async def test_chat_button_is_single_use_and_allowlist_only(gate) -> None:
     await change_gate.cards_sent()  # the card goes out in the background
     buttons = gate["seen"]["chat"][-1][1]["buttons"]
     approve = next(t for t, d in buttons.items() if d == "approve")
-    stranger = await change_gate.decide_by_button(approve, presser_is_allowed=False)
+    stranger = await change_gate.decide_by_button(approve, presser_is_allowed=False, pressed_in=TG)
     assert stranger["error_code"] == "not-allowed" and applied == []
-    first = await change_gate.decide_by_button(approve, presser_is_allowed=True)
+    first = await change_gate.decide_by_button(approve, presser_is_allowed=True, pressed_in=TG)
     assert first["status"] == "completed" and len(applied) == 21
-    second = await change_gate.decide_by_button(approve, presser_is_allowed=True)
+    second = await change_gate.decide_by_button(approve, presser_is_allowed=True, pressed_in=TG)
     assert second["error_code"] == "spent" and len(applied) == 21
     assert out["status"] == "pending_confirmation"
 
@@ -308,7 +308,7 @@ async def test_settle_ends_a_pending_request_and_spends_its_buttons(gate) -> Non
     assert await change_gate.settle(out["request_id"], "completed") is True
     assert await change_gate.settle(out["request_id"], "rejected") is False
     approve = next(t for t, d in buttons.items() if d == "approve")
-    assert (await change_gate.decide_by_button(approve, presser_is_allowed=True))["error_code"] == "spent"
+    assert (await change_gate.decide_by_button(approve, presser_is_allowed=True, pressed_in=TG))["error_code"] == "spent"
     assert applied == [] and change_gate.requests.get(out["request_id"]).status == "completed"
     assert {r["status"] for r in change_gate.audit().recent()} == {"confirmed"}
 
@@ -406,3 +406,21 @@ async def test_the_other_trust_changes_are_still_refused(gate) -> None:
         rid = user_commands.issue("p1", "telegram", "do it", TG)
         d = await change_gate.authorize(_actor("p1", gate["ws"]), kind, "", [{"id": "a"}], gate["ws"], rid)
         assert d.decision == "refuse", kind
+
+
+async def test_a_button_answers_only_from_the_chat_its_card_went_to(gate) -> None:
+    async def apply(items):
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    d = await change_gate.authorize(_actor("p1", gate["ws"]), "scheduler.remove", "", [{"id": "j1"}], gate["ws"],
+                                    apply=apply, chat_ref=TG)
+    await change_gate.cards_sent()
+    token = next(t for t, v in change_gate.requests.get(d.request_id).button_tokens.items() if v == "approve")
+    elsewhere = {**TG, "chat_id": "43"}
+    out = await change_gate.decide_by_button(token, presser_is_allowed=True, pressed_in=elsewhere)
+    assert out["error_code"] == "wrong-chat" and change_gate.requests.get(d.request_id).status == "pending"
+    # A press from no chat at all answers no card either.
+    out = await change_gate.decide_by_button(token, presser_is_allowed=True, pressed_in=None)
+    assert out["error_code"] == "wrong-chat"
+    out = await change_gate.decide_by_button(token, presser_is_allowed=True, pressed_in=TG)
+    assert out["ok"] and out["status"] == "completed"

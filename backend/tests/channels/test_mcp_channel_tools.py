@@ -18,8 +18,7 @@ from agent_team_backend.channels.manager import _bot_key
 from agent_team_backend.mcp_server import channel_tools
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.plugins import agent_tools_contract as contract
-
-from tests.gate_hooks_support import button, gate_hooks, receipt  # noqa: F401 — gate_hooks is a fixture
+from tests.gate_hooks_support import button, gate_hooks, receipt, where  # noqa: F401 — gate_hooks is a fixture
 
 from .test_manager import Env, env, fast_timers  # noqa: F401 — fixtures shared with the manager suite
 
@@ -485,7 +484,7 @@ async def test_binding_another_workspaces_pane_to_a_let_in_dm_can_be_confirmed_i
     assert ref["chat_id"] == "42" and card["kind"] == "channel.bind"
     assert card["items"][0]["id"] == "telegram/default/7" and "far" in card["items"][0]["label"]
     assert gate_hooks["announced"] == []
-    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     assert pressed["ok"] is True and pressed["status"] == "completed", pressed
     assert bound == ["p-50"] and [b.pane_id for b in env.store.bindings()] == ["p-50"]
     status = await channel_tools.channels_request_status(out["id"], None)
@@ -525,7 +524,7 @@ async def test_a_chat_card_is_confirmed_without_a_main_window(acting, gate_hooks
     await change_gate.cards_sent()  # the card goes out in the background
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["kind"] == "channel.bind"
-    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     await change_gate.flush_all_summaries()
     assert pressed["ok"] is True and pressed["status"] == "completed", pressed
     assert [b.pane_id for b in env.store.bindings()] == ["p-50"]

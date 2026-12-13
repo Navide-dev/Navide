@@ -23,7 +23,7 @@ from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.plugins import agent_tools_contract as contract
 from agent_team_backend.plugins.audit_log import PluginAuditLog
 from agent_team_backend.plugins.external_content import EXTERNAL_CONTENT_START
-from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt  # noqa: F401 — gate_hooks is a fixture
+from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt, where  # noqa: F401 — gate_hooks is a fixture
 
 DIGEST = "ab" * 32
 STAGING = "cd" * 16
@@ -344,7 +344,7 @@ async def test_a_fill_the_gate_asks_about_shows_its_permissions_and_path_in_the_
     assert card["items"][0]["label"].startswith("Todo Scout ")  # the manifest's own name, cleaned
     detail = card["items"][0]["detail"]
     assert detail == {"capabilities": CLAUSES, "risk": "medium", "path": "/work/todo-scout.vsix"}
-    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     assert pressed["status"] == "completed", pressed
     record = skills_approvals.registry.get(out["approval_id"])
     assert record["status"] == "applying" and record["auto"] is True
