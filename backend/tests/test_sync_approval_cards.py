@@ -362,3 +362,31 @@ async def test_a_secret_in_a_skills_files_is_masked_on_the_card_and_in_the_attac
     for value in (in_md, in_file):
         assert value not in card and value not in text, value
     assert "export API_TOKEN=<redacted>" in text and "echo ok" in text
+
+
+async def test_an_item_that_cannot_be_shown_in_full_can_be_approved(cards, gate_hooks, monkeypatch) -> None:  # noqa: F811
+    adapter = FakeAdapter("mcp")
+    monkeypatch.setattr(server_link, "decide_sync_approval",
+                        lambda scope, item, approve, digest: sync_approvals.decide(adapter, item, approve, digest))
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    digest = sync_approvals.entry("mcp", "i:runner")["digest"]
+    assert sync_approvals.update_summary("mcp", "i:runner", digest, {"name": "runner", "truncated": True})
+    await _settled(cards)
+    assert _card(gate_hooks, "zh-TW").splitlines()[0] == "這一項的內容無法完整顯示。"
+    out = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    assert out["status"] == "completed" and out["results"][0]["ok"] is True, out
+    assert adapter.written == [("i:runner", payload)]
+
+
+def test_settings_can_approve_an_item_that_cannot_be_shown_in_full(account_key) -> None:  # noqa: F811
+    adapter = FakeAdapter("mcp")
+    payload, summary = _runner()
+    _hold("mcp", "runner", payload, summary)
+    digest = sync_approvals.entry("mcp", "runner")["digest"]
+    assert sync_approvals.update_summary("mcp", "runner", digest, {"name": "runner", "truncated": True})
+    (row,) = sync_approvals.listing()
+    assert row["displayable"] is False
+    # As Settings > Sync approves it (sync.approval.decide).
+    assert sync_approvals.decide(adapter, "runner", True, digest)["status"] == "applied"
+    assert adapter.written == [("runner", payload)]

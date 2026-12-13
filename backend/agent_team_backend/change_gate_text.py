@@ -2016,7 +2016,7 @@ _SYNC_TEXT = {
         "new": "{who} synced a new {what} “{name}”. Turn it on here?",
         "changed": "{who} synced a change to the {what} “{name}”. Apply it here?",
         "delete": "{who} deleted the {what} “{name}”. Delete it here too?",
-        "not_displayable": "This item cannot be shown in full.",
+        "not_displayable": "This item can't be shown in full.",
         "command": "Command: {v}", "args": "Arguments: {v}", "env": "Environment variables (names only): {v}",
         "headers": "Headers (names only): {v}", "transport": "Transport: {v}", "url": "URL: {v}",
         "cwd": "Working folder: {v}", "changes": "Changes: {v}", "files": "Files: {v}",

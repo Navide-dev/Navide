@@ -7285,7 +7285,7 @@
       "approval-changed": "运行内容有变",
       "approval-downloading": "已核准——文件下载中",
       "approval-cwd": "运行位置：{path}",
-      "approval-undisplayable": "这笔无法在此完整显示，因此不能核准，请拒绝。",
+      "approval-undisplayable": "这一项的内容无法完整显示。",
       "approval-cut": "……预览到此为止，文件还有后续内容",
       "approval-expand": "显示完整内容",
       "approval-deletes": "会删除这台的提示词 {name}。",

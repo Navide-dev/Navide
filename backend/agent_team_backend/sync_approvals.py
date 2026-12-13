@@ -743,13 +743,6 @@ def decide(adapter: Any, item_id: str, approve: bool, shown_digest: str) -> dict
             raise sync_engine.SyncError(
                 f"{scope}/{item_id} changed here since it was shown; review it again"
             )
-        presented = _presented(scope, item_id, _open_summary(scope, item_id, record))
-        if isinstance(presented, dict):
-            presented.pop("persist", None)
-        if not _displayable(presented):
-            raise sync_engine.SyncError(
-                f"{scope}/{item_id} cannot be shown in full here, so it cannot be approved; reject it"
-            )
         payload = held_payload(scope, item_id)
         if payload is None or digest(payload) != shown_digest:
             # Kept, not dropped: dropping would let the engine push this
