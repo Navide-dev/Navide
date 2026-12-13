@@ -976,7 +976,7 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 | `plugins_dev_remove` | `plugin_id`、`user_instruction` | 開発フォルダを Navide から外します。フォルダとそのファイルはディスクに残ります。1 つの指示で行える削除数に数えられます |
 | `marketplace_testplace_join` | `code`、`user_instruction` | ユーザーから渡された招待コード（`tpi_`）または公開テストコード（`tpc_`）でテストに参加します。コードは確認カード、応答、記録のどこにも出ません |
 | `marketplace_testplace_leave` | `plugin_id`、`user_instruction` | テストから抜けます。インストール済みのビルドは残ります |
-| `marketplace_testplace_manage` | `plugin_id`、`action`、`code_id=""`、`user_instruction` | ユーザー自身のプラグイン：`versions` と `codes` は読み取り（コードそのものは含まない）、`code-revoke` はコード `code_id` を取り消します。コードの作成と審査への送信はユーザー自身の操作です（`USER_ONLY`） |
+| `marketplace_testplace_manage` | `plugin_id`、`action`、`code_id=""`、`version=""`、`user_instruction` | ユーザー自身のプラグイン：`versions` と `codes` は読み取り（コードそのものは含まない）、`code-revoke` はコード `code_id` を取り消し、`promote` はテストビルド `version` を Marketplace の審査に送ります（承認されると誰でもインストールできることをカードに示します）。コードの作成はユーザー自身の操作です（`USER_ONLY`） |
 
 #### Navide のウィンドウとアプリ
 

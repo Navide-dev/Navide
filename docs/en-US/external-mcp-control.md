@@ -1122,7 +1122,7 @@ Each change is done by the same function as the window's own button.
 | `plugins_dev_remove` | `plugin_id`, `user_instruction` | Remove a developer folder from Navide; the folder and its files stay on disk. Counts toward the deletions one instruction may make |
 | `marketplace_testplace_join` | `code`, `user_instruction` | Join a test with an invite (`tpi_`) or public test code (`tpc_`) the user gave. The code is never shown on the card, returned or recorded |
 | `marketplace_testplace_leave` | `plugin_id`, `user_instruction` | Leave a test; the installed build stays |
-| `marketplace_testplace_manage` | `plugin_id`, `action`, `code_id=""`, `user_instruction` | For the user's own plugin: `versions` and `codes` read (never a code itself); `code-revoke` revokes code `code_id`. Creating a code and sending a build to review are the user's own presses (`USER_ONLY`) |
+| `marketplace_testplace_manage` | `plugin_id`, `action`, `code_id=""`, `version=""`, `user_instruction` | For the user's own plugin: `versions` and `codes` read (never a code itself); `code-revoke` revokes code `code_id`; `promote` sends test build `version` to Marketplace review, and the card says that once approved anyone can install it. Creating a code is the user's own press (`USER_ONLY`) |
 
 #### Navide window and app
 

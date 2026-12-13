@@ -46,6 +46,8 @@ def _gated(*args: Any, **kwargs: Any) -> Any:
 
 
 _TESTPLACE_CODE = re.compile(r"\btp[ic]_[A-Za-z0-9_-]+")
+#: A test build's version, as the Registry lists it (a path segment in its promote URL).
+_VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,127}")
 _TESTPLACE_ERROR = re.compile(r"TESTPLACE_ERROR \[([A-Z0-9_]+)\]")
 
 
@@ -514,16 +516,19 @@ async def marketplace_testplace_leave(plugin_id: str, ctx: Context, user_instruc
 
 @core.server.tool()
 async def marketplace_testplace_manage(plugin_id: str, action: str, ctx: Context, code_id: str = "",
-                                       user_instruction: str = "") -> dict:
+                                       version: str = "", user_instruction: str = "") -> dict:
     """Manage the tests of one of the user's own Navide plugins, as the
     developer page's Testplace manager does. plugin_id: <namespace>.<name>.
     action: "versions" (its test builds) and "codes" (its public test codes:
     id, state, max_testers, testers, created_at; never a code itself) are
     read-only; "code-revoke" (code_id) revokes a code: no one new can join
-    with it. Creating a code and sending a build to review are the user's own
-    presses in Navide and are refused here.
+    with it; "promote" (version, from "versions") sends that test build to
+    Navide Marketplace review: once approved, anyone can install it from the
+    Marketplace. Creating a code is the user's own press in Navide and is
+    refused here.
     Returns {ok, ...} for a read, {ok, status: "executed", resultId, state} for a
-    revoke (`resultId`: the code's id), or {ok: false, error, error_code}.
+    revoke (`resultId`: the code's id), {ok, status: "executed", version,
+    promotion_status} for a promote, or {ok: false, error, error_code}.
 
     user_instruction: the receipt id of the user's instruction that asked
     for this ("local" for what the user last typed into this pane). With a valid one it runs at once; without one the user is
@@ -539,12 +544,12 @@ async def marketplace_testplace_manage(plugin_id: str, action: str, ctx: Context
     if action in ("versions", "codes"):
         return await _host(caller, "testplaceManage", checked, {"op": action}, f"read the {action}")
     if action == "promote":
-        return _bad("sending a test build to review is the user's own press in Navide", "USER_ONLY")
+        return await _promote(caller, ctx, checked, version, user_instruction)
     if action == "code-create":
         return _bad("a test code is created on the Testplace manager in Navide, where it is shown to the user once",
                     "USER_ONLY")
     if action != "code-revoke":
-        return _bad('action must be "versions", "codes" or "code-revoke"')
+        return _bad('action must be "versions", "codes", "code-revoke" or "promote"')
     if not isinstance(code_id, str) or not code_id.strip().isdigit():
         return _bad("code_id is the id of a code (action: codes)")
 
@@ -557,4 +562,21 @@ async def marketplace_testplace_manage(plugin_id: str, action: str, ctx: Context
     return await _gated(caller, "testplace.code_revoke", f"Revoke test code #{code_id.strip()} of {checked}",
                         {"id": f"{checked}#{code_id.strip()}", "label": label,
                          "detail": {**told, "code_id": code_id.strip(), "revoke_note": True}},
+                        "", user_instruction, apply_one)
+
+
+async def _promote(caller: Any, ctx: Context, plugin_id: str, version: Any, user_instruction: str) -> dict:
+    checked = version.strip() if isinstance(version, str) else ""
+    if not _VERSION.fullmatch(checked):
+        return _bad("version is one of the plugin's test builds (action: versions)")
+
+    async def apply_one() -> dict[str, Any]:
+        return await _host(caller, "testplaceManage", plugin_id, {"op": "promote", "version": checked},
+                           "send the test build to review")
+
+    label, qualifier = await _shown_id(ctx, plugin_id)
+    told = {"qualifier": qualifier} if qualifier else {}
+    return await _gated(caller, "testplace.promote", f"Send {plugin_id} {checked} to Marketplace review",
+                        {"id": f"{plugin_id}@{checked}", "label": label,
+                         "detail": {**told, "version": checked, "promote_note": True}},
                         "", user_instruction, apply_one)

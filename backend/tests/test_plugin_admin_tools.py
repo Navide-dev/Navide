@@ -46,7 +46,7 @@ class FakeHost:
                                                              "members": ["acme.a", "acme.b"],
                                                              "installedByPack": ["acme.a"]}],
             "removedMembers": [], "devReloads": 0, "devFolders": [DEV], "joined": [], "left": [],
-            "revoked": [], "devDigest": "a" * 64, "devConsented": "a" * 64, "devFolder": "/Users/me/dev/devtool",
+            "revoked": [], "promoted": [], "devDigest": "a" * 64, "devConsented": "a" * 64, "devFolder": "/Users/me/dev/devtool",
             "devTrusted": True,
         }
         self.requests: list[dict[str, Any]] = []
@@ -100,6 +100,9 @@ class FakeHost:
             result = {}
         elif action == "testplaceManage" and args["op"] == "codes":
             result = {"codes": [{"id": 7, "state": "active", "max_testers": 5, "testers": 1, "created_at": None}]}
+        elif action == "testplaceManage" and args["op"] == "promote":
+            s["promoted"].append(args["version"])
+            result = {"version": args["version"], "state": "pending_review"}
         elif action == "testplaceManage" and args["op"] == "code-revoke":
             s["revoked"].append(args["codeId"])
             result = {"id": 7, "state": "revoked"}
@@ -186,6 +189,11 @@ def _cases(h: FakeHost) -> dict[str, Case]:
             lambda ui: tools.marketplace_testplace_manage(plugin_id=PLUGIN, action="code-revoke", code_id="7",
                                                           ctx=None, user_instruction=ui),
             lambda: s["revoked"] == ["7"]),
+        "marketplace_testplace_promote": Case(
+            "testplace.promote",
+            lambda ui: tools.marketplace_testplace_manage(plugin_id=PLUGIN, action="promote", version="1.2.0",
+                                                          ctx=None, user_instruction=ui),
+            lambda: s["promoted"] == ["1.2.0"]),
     }
 
 
@@ -193,10 +201,10 @@ CASE_NAMES = ["plugins_enable_all", "plugins_enable_all_user_stopped", "plugins_
               "plugins_set_prerelease",
               "plugins_set_notify_agents_off", "plugins_restart", "plugins_pack_remove", "plugins_dev_reload",
               "plugins_dev_remove", "marketplace_testplace_join", "marketplace_testplace_leave",
-              "marketplace_testplace_manage"]
+              "marketplace_testplace_manage", "marketplace_testplace_promote"]
 KINDS = ["plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on",
          "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove",
-         "testplace.join", "testplace.leave", "testplace.code_revoke"]
+         "testplace.join", "testplace.leave", "testplace.code_revoke", "testplace.promote"]
 
 
 @pytest.mark.parametrize("name", CASE_NAMES)
@@ -485,11 +493,34 @@ async def test_the_join_code_is_on_no_card_answer_or_audit_row(host, gate) -> No
     assert (await tools.marketplace_testplace_join(code="nothing here", ctx=None))["error_code"] == "BAD_CODE"
 
 
-@pytest.mark.parametrize("action", ["promote", "code-create"])
-async def test_publishing_and_creating_a_code_are_the_users_own_presses(host, gate, action: str) -> None:
-    out = await tools.marketplace_testplace_manage(plugin_id=PLUGIN, action=action, ctx=None,
+async def test_creating_a_code_is_the_users_own_press(host, gate) -> None:
+    out = await tools.marketplace_testplace_manage(plugin_id=PLUGIN, action="code-create", ctx=None,
                                                    user_instruction=_receipt())
     assert out["ok"] is False and out["error_code"] == "USER_ONLY"
+    assert host.requests == [] and gate["seen"]["announced"] == []
+
+
+async def test_sending_a_build_to_review_says_who_can_install_it_and_a_chat_button_confirms_it(host, gate) -> None:
+    out = await tools.marketplace_testplace_manage(plugin_id=PLUGIN, action="promote", version="1.2.0", ctx=None)
+    _pending(out, gate, "testplace.promote")
+    request = gate["seen"]["announced"][-1]
+    zh, en = change_gate_text.card_text(request, "zh-TW"), change_gate_text.card_text(request, "en")
+    assert "會把這個版本送進 Navide 市集審核；通過後所有人都能從市集安裝。" in zh and "1.2.0" in zh, zh
+    assert "Sends this version to Navide Marketplace review; once approved, anyone can install it from the " \
+           "Marketplace." in en and "1.2.0" in en, en
+    assert host.state["promoted"] == []
+    approve = await _chat_approve_button(out["request_id"])
+    assert (await change_gate.decide_by_button(approve, presser_is_allowed=True,
+                                               pressed_in={"channel": "telegram", "chat_id": "42"}))["status"] == "completed"
+    assert host.state["promoted"] == ["1.2.0"]
+    assert host.requests[-1]["args"] == {"op": "promote", "version": "1.2.0"}
+
+
+@pytest.mark.parametrize("version", ["", "  ", "1.2.0/../x", "v" * 129])
+async def test_a_build_to_review_needs_a_version(host, gate, version: str) -> None:
+    out = await tools.marketplace_testplace_manage(plugin_id=PLUGIN, action="promote", version=version, ctx=None,
+                                                   user_instruction=_receipt())
+    assert out["ok"] is False and out["error_code"] == "BAD_REQUEST", out
     assert host.requests == [] and gate["seen"]["announced"] == []
 
 

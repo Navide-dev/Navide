@@ -883,7 +883,7 @@ Navide 裡操作。
 | `plugins_dev_remove` | `plugin_id`、`user_instruction` | 從 Navide 移除開發資料夾；資料夾和裡面的檔案都留在磁碟上。計入一則指令可做的刪除數 |
 | `marketplace_testplace_join` | `code`、`user_instruction` | 用使用者給的邀請碼（`tpi_`）或公開測試碼（`tpc_`）加入測試。代碼不會出現在確認卡、回傳或紀錄裡 |
 | `marketplace_testplace_leave` | `plugin_id`、`user_instruction` | 退出測試；已安裝的版本會保留 |
-| `marketplace_testplace_manage` | `plugin_id`、`action`、`code_id=""`、`user_instruction` | 使用者自己的外掛：`versions`、`codes` 只讀取（不含代碼本身）；`code-revoke` 撤銷代碼 `code_id`。建立代碼與送審由使用者自己按（`USER_ONLY`） |
+| `marketplace_testplace_manage` | `plugin_id`、`action`、`code_id=""`、`version=""`、`user_instruction` | 使用者自己的外掛：`versions`、`codes` 只讀取（不含代碼本身）；`code-revoke` 撤銷代碼 `code_id`；`promote` 把測試版 `version` 送進市集審核，卡片會說明通過後所有人都能安裝。建立代碼由使用者自己按（`USER_ONLY`） |
 
 #### Navide 視窗與 App
 

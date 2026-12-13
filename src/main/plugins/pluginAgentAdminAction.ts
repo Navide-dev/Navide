@@ -39,7 +39,7 @@ export interface PluginAdminActionDeps {
   testplaceJoin(code: string): Promise<{ id: string }>
   testplaceLeave(pluginId: string): Promise<unknown>
   /** The same args object the `plugins:testplaceManage` handler takes. */
-  testplaceManage(args: { id: string; action: string; codeId?: string | number }): Promise<DeveloperCallResult>
+  testplaceManage(args: { id: string; action: string; codeId?: string | number; version?: string }): Promise<DeveloperCallResult>
 }
 
 export interface PluginAdminActionRequest<K extends PluginAdminActionKind = PluginAdminActionKind> {
@@ -58,8 +58,7 @@ const BOOLEAN_ARG: Partial<Record<PluginAdminActionKind, string>> = {
   prerelease: 'enabled',
   notifyAgents: 'allowed',
 }
-const TESTPLACE_OPS = ['versions', 'codes', 'code-revoke']
-const PROMOTE_REFUSED = "publishing a test build is the user's own button press in Navide"
+const TESTPLACE_OPS = ['versions', 'codes', 'code-revoke', 'promote']
 const CODE_CREATE_REFUSED = 'a test code is created on the Marketplace page, where it is shown to you once'
 const TESTPLACE_CODE_KEYS: Array<keyof PluginAdminTestplaceCode> = ['id', 'state', 'max_testers', 'testers', 'created_at']
 
@@ -109,11 +108,16 @@ function parseArgs(action: PluginAdminActionKind, args: Record<string, unknown>)
     // A created code is shown once and the Registry keeps only its hash, so
     // one an agent created could never be seen by anyone.
     if (op === 'code-create') throw new BadRequest(CODE_CREATE_REFUSED)
-    if (typeof op !== 'string' || !TESTPLACE_OPS.includes(op)) throw new BadRequest(PROMOTE_REFUSED)
+    if (typeof op !== 'string' || !TESTPLACE_OPS.includes(op)) throw new BadRequest()
     if (op === 'code-revoke') {
       const validId = (typeof codeId === 'string' && codeId.trim() !== '') || (typeof codeId === 'number' && Number.isSafeInteger(codeId))
       if (!hasExactKeys(args, ['op', 'codeId']) || !validId) throw new BadRequest()
       return { op, codeId: codeId as string | number }
+    }
+    if (op === 'promote') {
+      const { version } = args
+      if (!hasExactKeys(args, ['op', 'version']) || typeof version !== 'string' || !version.trim()) throw new BadRequest()
+      return { op, version }
     }
     if (!hasExactKeys(args, ['op'])) throw new BadRequest()
     return { op: op as 'versions' | 'codes' }
@@ -155,7 +159,12 @@ async function testplaceManageResult(
   pluginId: string,
   args: PluginAdminActionArgs['testplaceManage'],
 ): Promise<unknown> {
-  const called = await deps.testplaceManage({ id: pluginId, action: args.op, ...('codeId' in args ? { codeId: args.codeId } : {}) })
+  const called = await deps.testplaceManage({
+    id: pluginId,
+    action: args.op,
+    ...('codeId' in args ? { codeId: args.codeId } : {}),
+    ...('version' in args ? { version: args.version } : {}),
+  })
   if (!called.ok) throw new Error(`${called.code ?? `HTTP_${called.status}`}: ${called.message}`)
   const body = called.body
   switch (args.op) {
@@ -167,6 +176,8 @@ async function testplaceManageResult(
     }
     case 'code-revoke':
       return pick(body, ['id', 'state'])
+    case 'promote':
+      return pick(body, ['version', 'promotion_status'])
   }
 }
 

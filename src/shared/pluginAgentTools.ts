@@ -1055,11 +1055,12 @@ export interface PluginAdminActionArgs {
   devRemove: Record<string, never>
   testplaceJoin: { code: string }
   testplaceLeave: Record<string, never>
-  /** `promote` and `code-create` are never accepted: publishing a test build is
-   *  the user's own press, and a created code is shown only once, to the user. */
+  /** `code-create` is never accepted: a created code is shown only once, to
+   *  the user. `promote` comes only after the user approved its card. */
   testplaceManage:
     | { op: 'versions' | 'codes' }
     | { op: 'code-revoke'; codeId: string | number }
+    | { op: 'promote'; version: string }
 }
 
 export interface PluginAdminActionRequest {

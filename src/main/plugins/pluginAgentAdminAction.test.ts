@@ -178,14 +178,17 @@ describe('plugins admin actions', () => {
       expect(deps.testplaceManage).not.toHaveBeenCalled()
     })
 
-    it('never promotes a test build', async () => {
-      const deps = makeDeps()
-      for (const op of ['promote', 'anything']) {
-        await expect(answerPluginAdminAction(req('testplaceManage', ID, { op, version: '0.1.0' }), deps)).resolves.toEqual({
-          ok: false, error: "publishing a test build is the user's own button press in Navide", error_code: 'BAD_REQUEST',
-        })
+    it('sends the approved version to review and passes only its version and status on', async () => {
+      const deps = makeDeps({
+        testplaceManage: vi.fn(async () => ({ ok: true as const, status: 200, body: { version: '0.1.0', targets: ['x'], promotion_status: 'requested' } })),
+      })
+      await expect(answerPluginAdminAction(req('testplaceManage', ID, { op: 'promote', version: '0.1.0' }), deps)).resolves.toMatchObject({
+        ok: true, result: { version: '0.1.0', promotion_status: 'requested' },
+      })
+      expect(deps.testplaceManage).toHaveBeenCalledWith({ id: ID, action: 'promote', version: '0.1.0' })
+      for (const args of [{ op: 'promote' }, { op: 'promote', version: ' ' }, { op: 'promote', version: '0.1.0', extra: 1 }, { op: 'anything' }]) {
+        expect(parsePluginAdminActionRequest(req('testplaceManage', ID, args))).toBeNull()
       }
-      expect(deps.testplaceManage).not.toHaveBeenCalled()
     })
 
     it('answers ACTION_FAILED with the Registry refusal', async () => {

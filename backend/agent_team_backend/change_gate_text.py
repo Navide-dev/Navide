@@ -222,6 +222,7 @@ _VERBS = {
         "testplace.join": "已加入測試",
         "testplace.leave": "已退出測試",
         "testplace.code_revoke": "已撤銷公開測試代碼",
+        "testplace.promote": "已把測試版送進 Navide 市集審核",
         "app_update.download": "已開始下載 Navide 新版本",
         "app_update.install": "即將重新啟動 Navide 以安裝新版本",
         "app_update.settings": "已修改 Navide 的更新設定",
@@ -298,6 +299,7 @@ _VERBS = {
         "testplace.join": "Joined tests",
         "testplace.leave": "Left tests",
         "testplace.code_revoke": "Revoked public test codes",
+        "testplace.promote": "Sent test builds to Navide Marketplace review",
         "app_update.download": "Started downloading the new Navide version",
         "app_update.install": "Navide restarts shortly to install the new version",
         "app_update.settings": "Changed the Navide update settings",
@@ -883,6 +885,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                        "en": ("leave", "a", "test", "tests", "", "")},
     "testplace.code_revoke": {"zh-TW": ("撤銷", "個", "公開測試代碼", "", ""),
                              "en": ("revoke", "a", "public test code", "public test codes", "", "")},
+    "testplace.promote": {"zh-TW": ("把", "個", "測試版", "送進 Navide 市集審核", ""),
+                          "en": ("send", "a", "test build", "test builds", " to Navide Marketplace review", "")},
     "app_update.download": {"zh-TW": ("下載", "", "Navide 新版本", "", ""),
                            "en": ("download", "the", "new Navide version", "", "", "")},
     "app_update.install": {"zh-TW": ("重新啟動 Navide 以安裝", "", "新版本", "", ""),
@@ -1234,7 +1238,8 @@ _FIELDS = {
               "old_order": "原本：{v}", "beta_warning": "beta 版沒有經過完整驗證，可能比較不穩定。",
               "recent_note": "只會從最近的工作區清單移除，資料夾和裡面的檔案都不會動。", "resume_note": "把各開關恢復成停止前的狀態，並重新啟用這次停止的 Navide 外掛。",
               "reload_note": "如果在你核准前權限或背景程式有變動，就不會重新載入。", "folder_note": "只從 Navide 移除，資料夾和裡面的檔案都會留在電腦上。",
-              "leave_note": "已安裝的版本會保留，但不會再收到新的測試版。", "revoke_note": "之後沒有人能再用它加入；已加入的測試者保有存取權。"},
+              "leave_note": "已安裝的版本會保留，但不會再收到新的測試版。", "revoke_note": "之後沒有人能再用它加入；已加入的測試者保有存取權。",
+              "promote_note": "會把這個版本送進 Navide 市集審核；通過後所有人都能從市集安裝。"},
     "en": {"type": "Type: {v}", "action": "On import: {v}", "cli": "CLI: {v}", "provider": "Provider: {v}",
            "command": "Command: {v}", "url": "URL: {v}", "env": "Environment variables: {v} (values hidden)",
            "headers": "Headers: {v} (values hidden)", "schedule": "Schedule: {v}", "location": "Location: {v}",
@@ -1265,7 +1270,9 @@ _FIELDS = {
            "reload_note": "If its permissions or background program change before you approve, it is not reloaded.",
            "folder_note": "Only removed from Navide: the folder and its files stay on this computer.",
            "leave_note": "The installed build stays, but you will get no new test builds.",
-           "revoke_note": "No one new can join with it; testers who already joined keep their access."},
+           "revoke_note": "No one new can join with it; testers who already joined keep their access.",
+           "promote_note": "Sends this version to Navide Marketplace review; once approved, anyone can install it "
+                           "from the Marketplace."},
 }
 #: Fixed values a detail field can carry, in the window's words.
 _VALUES = {
@@ -1319,7 +1326,7 @@ _LABEL_VALUES = {"failover.policy": "mode", "share.export": "label", "plugin.res
                  "testplace.join": "label", "app_update.settings": "label", "app_update.channel_beta": "label"}
 #: Kinds whose detail is read through _FIELDS (gated_admin_tools,
 #: gated_system_tools, plugin_admin_tools, window_admin_tools).
-_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
+_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "testplace.promote", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
 #: What a masked value reads as (mcp_settings.REDACTED_SECRET).
 REDACTED = "***"
 
