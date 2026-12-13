@@ -10277,6 +10277,20 @@
     "limit": {
       "meter": "agent 啟用中 {n}",
       "create-burst": "{name} 在 10 分鐘內建立了 {n} 個排程（{time}）"
+    },
+    "tab": {
+      "jobs": "排程",
+      "deleted": "已刪除"
+    },
+    "deleted": {
+      "empty": "沒有已刪除的排程",
+      "restore": "復原",
+      "hours-left": "還可復原 {n} 小時",
+      "minutes-left": "還可復原 {n} 分鐘",
+      "toast-one": "已刪除排程「{name}」",
+      "toast-many": "已刪除 {n} 個排程",
+      "restore-failed": "無法復原「{name}」",
+      "restore-failed-many": "有 {n} 個排程無法復原"
     }
   },
   "turn-stats": {
@@ -14177,5 +14191,15 @@
     "reason-fresh": "原本的對話接不回來",
     "reason-failed-detail": "接回失敗：{detail}",
     "reason-failed": "接回失敗"
+  },
+  "change-card": {
+    "approve-count": "執行（{n} 項）",
+    "reject": "不要",
+    "hide-list": "收起清單",
+    "show-list": "展開清單",
+    "just-now": "剛剛",
+    "minutes-ago": "{n} 分鐘前",
+    "error-failed": "沒有執行成功。",
+    "error-send": "沒有送出，請再試一次。"
   }
 }

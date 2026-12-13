@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import change_gate
+from . import change_gate, change_gate_text
 from .ipc import make_error, make_event, make_response
 
 
@@ -18,7 +18,7 @@ def install() -> None:
     from . import app, channels
 
     async def announce(request: dict[str, Any]) -> None:
-        await app.broadcast_main_windows(make_event(change_gate.REQUEST_EVENT, request))
+        await app.broadcast_main_windows(make_event(change_gate.REQUEST_EVENT, with_card(request)))
 
     async def to_chat(chat_ref: dict[str, Any], request: dict[str, Any]) -> bool:
         manager = channels.get_manager()
@@ -38,6 +38,13 @@ def install() -> None:
     change_gate.notify_window = window
 
 
+def with_card(request: dict[str, Any]) -> dict[str, Any]:
+    """A request as a window receives it: with the confirmation card in the
+    chat card's own words, in both languages that card has."""
+    card = {lang: change_gate_text.window_card(request, lang) for lang in ("zh-TW", "en")}
+    return {**request, "card": card}
+
+
 async def _main_only(session: Any, msg_id: str, msg_type: str) -> bool:
     from . import app
 
@@ -50,7 +57,7 @@ async def _main_only(session: Any, msg_id: str, msg_type: str) -> bool:
 async def ws_request_list(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
     if not await _main_only(session, msg_id, msg_type):
         return
-    items = [rec.public() for rec in change_gate.requests.pending() if rec.window]
+    items = [with_card(rec.public()) for rec in change_gate.requests.pending() if rec.window]
     await session.send_json(make_response(msg_id, msg_type, {"ok": True, "requests": items}))
 
 

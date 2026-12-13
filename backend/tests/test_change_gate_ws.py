@@ -206,3 +206,62 @@ async def test_an_expired_request_is_audited_when_it_expires(env, monkeypatch) -
         if rows:
             break
     assert [(r["target_id"], r["status"]) for r in rows] == [("late", "expired")]
+
+
+async def test_a_window_gets_each_request_with_its_card_in_both_languages(env, monkeypatch) -> None:
+    sent: list[dict] = []
+
+    async def to_windows(event: dict) -> None:
+        sent.append(event)
+
+    monkeypatch.setattr(app_module, "broadcast_main_windows", to_windows)
+    change_gate_ws.install()
+
+    async def apply(items):
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    d = await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": env.ws},
+                                    "scheduler.remove", "", [{"id": "a", "label": "Nightly"}], env.ws,
+                                    apply=apply)
+    main = _Session(main=True)
+    await change_gate_ws.ws_request_list(main, "1", "change_gate.request.list", {})
+    listed = _payload(main)["requests"][0]
+    announced = [e["payload"] for e in sent if e.get("type") == change_gate.REQUEST_EVENT][-1]
+    for request in (listed, announced):
+        assert request["request_id"] == d.request_id
+        assert request["card"]["zh-TW"] == {"title": "lead 想刪除排程，要執行嗎？", "lines": [],
+                                            "items": [{"id": "a", "lines": ["Nightly"]}], "notes": [], "lead": []}
+        assert request["card"]["en"]["title"] == "lead wants to delete a schedule. Go ahead?"
+    # Audit and chat read the request without it.
+    assert "card" not in change_gate.requests.get(d.request_id).public()
+
+
+async def test_a_job_going_to_the_trash_is_announced_to_main_windows(env, monkeypatch) -> None:
+    """The window offers to bring it back; a plain delete is not announced."""
+    sent: list[dict] = []
+
+    async def to_main(event: dict) -> None:
+        sent.append(event)
+
+    monkeypatch.setattr(app_module, "broadcast_main_windows", to_main)
+    jobs = []
+    for name in ("nightly", "weekly"):
+        jobs.append((await env.service.upsert({
+            "name": name, "schedule": {"kind": "every", "every_ms": 600_000},
+            "action": {"kind": "message", "workspace": env.ws, "pane_name": "x", "text": "go"},
+        }))["job"])
+    assert (await env.service.remove(jobs[0]["id"], trash=True))["ok"]
+    assert (await env.service.remove(jobs[1]["id"]))["ok"]
+    assert (await env.service.remove("missing", trash=True))["ok"] is False
+    trashed = [e for e in sent if e.get("type") == sched_mod.TRASHED_EVENT]
+    assert [e["payload"] for e in trashed] == [{"id": jobs[0]["id"], "name": "nightly"}]
+
+
+async def test_the_deleted_summary_points_at_the_deleted_tab() -> None:
+    from agent_team_backend import change_gate_text
+
+    payload = {"kind": "scheduler.remove", "items": [{"id": "a", "label": "nightly"}]}
+    assert change_gate_text.summary_text(payload, "zh-TW").endswith(
+        "刪除的排程 24 小時內可以在排程面板的「已刪除」分頁復原。")
+    assert change_gate_text.summary_text(payload, "en").endswith(
+        "Deleted schedules can be restored from the Deleted tab of the Schedule panel for 24 hours.")

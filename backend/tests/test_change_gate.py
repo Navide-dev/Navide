@@ -367,3 +367,15 @@ async def test_a_pending_route_approved_before_its_area_request_never_runs_direc
     out = await change_gate.decide(routed.gate_id, True)
     assert direct == [] and via == []
     assert out["ok"] is False or not all(r.get("ok") for r in out.get("results") or [{}])
+
+
+async def test_a_card_decided_before_it_goes_out_is_not_sent(gate) -> None:
+    async def _noop_apply(items):
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    d = await change_gate.authorize(_actor("p1", gate["ws"]), "scheduler.remove", "", [{"id": "j1"}], gate["ws"],
+                                    apply=_noop_apply, chat_ref=TG)
+    # Decided in the window before the background send ran.
+    assert change_gate.requests.claim(d.request_id) is not None
+    await change_gate.cards_sent()
+    assert gate["seen"]["chat"] == []

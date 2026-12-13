@@ -10277,6 +10277,20 @@
     "limit": {
       "meter": "Tarefas de agent ativadas {n}",
       "create-burst": "{name} criou {n} tarefas em 10 minutos ({time})"
+    },
+    "tab": {
+      "jobs": "Agendamentos",
+      "deleted": "Excluídos"
+    },
+    "deleted": {
+      "empty": "Nenhum agendamento excluído",
+      "restore": "Restaurar",
+      "hours-left": "Pode restaurar por mais {n} h",
+      "minutes-left": "Pode restaurar por mais {n} min",
+      "toast-one": "Agendamento \"{name}\" excluído",
+      "toast-many": "{n} agendamentos excluídos",
+      "restore-failed": "Não foi possível restaurar \"{name}\"",
+      "restore-failed-many": "Não foi possível restaurar {n} agendamentos"
     }
   },
   "turn-stats": {
@@ -14177,5 +14191,15 @@
     "reason-fresh": "não foi possível reabrir a conversa",
     "reason-failed-detail": "não foi possível iniciar: {detail}",
     "reason-failed": "não foi possível iniciar"
+  },
+  "change-card": {
+    "approve-count": "Executar ({n})",
+    "reject": "Não",
+    "hide-list": "Ocultar lista",
+    "show-list": "Mostrar lista",
+    "just-now": "Agora mesmo",
+    "minutes-ago": "há {n} min",
+    "error-failed": "A alteração não foi aplicada.",
+    "error-send": "Não foi possível enviar. Tente de novo."
   }
 }

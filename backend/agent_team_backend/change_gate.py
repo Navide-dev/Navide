@@ -633,7 +633,10 @@ async def settle(request_id: str, status: str, error: str | None = None) -> bool
 
 async def _post_card(rec: _Request) -> None:
     """Send ``rec``'s card to its chat with a new pair of buttons; any pair
-    sent before no longer answers it."""
+    sent before no longer answers it. A request decided or expired before
+    its turn came sends nothing."""
+    if rec.status != "pending":
+        return
     rec.button_tokens = {secrets.token_urlsafe(12): "approve", secrets.token_urlsafe(12): "reject"}
     try:
         shown = await post_request_to_chat(rec.chat_ref, {**rec.public(), "buttons": dict(rec.button_tokens)})

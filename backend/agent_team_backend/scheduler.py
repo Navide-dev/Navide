@@ -191,6 +191,9 @@ NOT_OWNER = "SCHEDULER_NOT_OWNER"
 SYSTEM = "system"
 #: How long a job an agent deleted stays restorable.
 TRASH_KEEP_MS = 24 * 60 * 60 * 1000
+#: Sent to the main windows for each job that goes to the trash, so they can
+#: offer to bring it back: {id, name}.
+TRASHED_EVENT = "scheduler.trashed"
 #: The refusal code for any change to a system job made through the public API.
 SYSTEM_JOB = "SCHEDULER_SYSTEM_JOB"
 LIMIT = "SCHEDULER_LIMIT"
@@ -1364,6 +1367,13 @@ async def _broadcast_jobs(jobs: list[dict[str, Any]], exclude: Any = None) -> No
     await app.broadcast(make_event("scheduler.changed", {"jobs": jobs}), exclude=exclude)
 
 
+async def _broadcast_trashed(job: dict[str, Any]) -> None:
+    from . import app
+    from .ipc import make_event
+
+    await app.broadcast_main_windows(make_event(TRASHED_EVENT, {"id": job["id"], "name": job.get("name") or ""}))
+
+
 class SchedulerService:
     def __init__(
         self,
@@ -2043,6 +2053,11 @@ class SchedulerService:
         if entry is not None:
             entry[0].cancel()
         self.wake()
+        if trash:
+            try:
+                await _broadcast_trashed(job)
+            except Exception as err:  # noqa: BLE001 — the job is in the trash either way
+                log.warning("scheduler: trashed notice failed: %s", err)
         return {"ok": True}
 
     async def trashed(self) -> list[dict[str, Any]]:

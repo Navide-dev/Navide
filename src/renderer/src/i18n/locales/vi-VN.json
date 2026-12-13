@@ -10277,6 +10277,20 @@
     "limit": {
       "meter": "Tác vụ agent đang bật {n}",
       "create-burst": "{name} đã tạo {n} tác vụ trong 10 phút ({time})"
+    },
+    "tab": {
+      "jobs": "Lịch chạy",
+      "deleted": "Đã xóa"
+    },
+    "deleted": {
+      "empty": "Không có lịch chạy nào đã xóa",
+      "restore": "Khôi phục",
+      "hours-left": "Còn {n} giờ để khôi phục",
+      "minutes-left": "Còn {n} phút để khôi phục",
+      "toast-one": "Đã xóa lịch chạy \"{name}\"",
+      "toast-many": "Đã xóa {n} lịch chạy",
+      "restore-failed": "Không thể khôi phục \"{name}\"",
+      "restore-failed-many": "Không thể khôi phục {n} lịch chạy"
     }
   },
   "turn-stats": {
@@ -14177,5 +14191,15 @@
     "reason-fresh": "không mở lại được cuộc trò chuyện cũ",
     "reason-failed-detail": "không khởi động được: {detail}",
     "reason-failed": "không khởi động được"
+  },
+  "change-card": {
+    "approve-count": "Thực hiện ({n})",
+    "reject": "Không",
+    "hide-list": "Ẩn danh sách",
+    "show-list": "Hiện danh sách",
+    "just-now": "Vừa xong",
+    "minutes-ago": "{n} phút trước",
+    "error-failed": "Thay đổi chưa được thực hiện.",
+    "error-send": "Không gửi được. Hãy thử lại."
   }
 }
