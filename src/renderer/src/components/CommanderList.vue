@@ -6,7 +6,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTruncate } from '@navide/plugin-ui/foundation'
 import { dispatchedNodes, useCommanders } from '../composables/useCommanders'
-import type { CommanderState, CommanderSummary, CommanderTreeNode } from '../lib/commander'
+import { COMMANDER_STATES, type CommanderState, type CommanderSummary, type CommanderTreeNode } from '../lib/commander'
 import { commanderStateClass } from '../lib/commanderView'
 
 export interface CommanderListPane {
@@ -71,6 +71,15 @@ function commanderDot(c: CommanderSummary): string {
   return c.body_live ? 'is-idle' : 'is-gone'
 }
 
+/** Open dispatches per state, for the counts beside the commander's name. */
+function stateCounts(c: CommanderSummary): { state: CommanderState; count: number }[] {
+  const tree = store.trees.value[c.id]
+  const live = dispatchedNodes(tree).filter((n) => !n.closed_at)
+  return COMMANDER_STATES.filter((s) => s !== 'gone')
+    .map((s) => ({ state: s, count: tree ? live.filter((n) => n.state === s).length : (c.dispatch_counts?.[s] ?? 0) }))
+    .filter((x) => x.count > 0)
+}
+
 const unassigned = computed(() => {
   const owned = new Set<string>([...store.paneMarks.value.keys(), ...store.bodyPanes.value.keys()])
   return props.panes.filter((p) => !owned.has(p.id))
@@ -99,6 +108,16 @@ const unassigned = computed(() => {
             <span class="cmd-name" v-truncate>{{ c.name }}</span>
             <span class="cmd-sub" v-truncate>{{ subLine(c) }}</span>
           </span>
+          <span v-if="stateCounts(c).length" class="cmd-counts" data-testid="commander-counts">
+            <span
+              v-for="x in stateCounts(c)"
+              :key="x.state"
+              class="cmd-count"
+              :class="commanderStateClass(x.state)"
+              :title="t(`commander.state.${x.state}`)"
+            >{{ x.count }}</span>
+          </span>
+          <span v-else class="cmd-dot" :class="commanderDot(c)" aria-hidden="true"></span>
           <button
             v-if="rowsOf(c).length"
             class="cmd-fold"
@@ -106,14 +125,13 @@ const unassigned = computed(() => {
             :aria-expanded="!folded.has(c.id)"
             @click.stop="toggleFold(c.id)"
           >{{ folded.has(c.id) ? '▸' : '▾' }}</button>
-          <span class="cmd-dot" :class="commanderDot(c)" aria-hidden="true"></span>
         </div>
         <ul v-if="!folded.has(c.id)" class="cmd-children">
           <li
             v-for="{ node, depth } in rowsOf(c)"
             :key="node.pane_id"
             class="cmd-child"
-            :style="depth ? { paddingLeft: 28 + depth * 13 + 'px' } : undefined"
+            :style="depth ? { paddingLeft: 40 + depth * 16 + 'px' } : undefined"
             role="button"
             data-testid="commander-child"
             :title="node.task"
@@ -146,45 +164,67 @@ const unassigned = computed(() => {
 </template>
 
 <style scoped>
-.cmd-list { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; overflow-y: auto; min-height: 0; flex: 1; }
-.cmd-list-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 6px; }
-.cmd-list-title { font-size: var(--font-xs); color: var(--text-secondary); }
-.cmd-new { background: none; border: none; color: var(--accent-fg); font-size: var(--font-xs); cursor: pointer; padding: 2px 4px; }
-.cmd-new:hover { text-decoration: underline; }
+.cmd-list { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px 12px; overflow-y: auto; min-height: 0; flex: 1; }
+.cmd-list-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 2px 0; }
+.cmd-list-title { font-size: var(--font-2xs); font-weight: 600; color: var(--text-secondary); letter-spacing: 0.3px; }
+.cmd-new { display: inline-flex; align-items: center; height: 22px; box-sizing: border-box; background: var(--bg-base); border: 1px solid var(--border-default); border-radius: var(--radius-sm); color: var(--text-secondary); font-size: var(--font-2xs); cursor: pointer; padding: 0 8px; }
+.cmd-new:hover { background: var(--bg-subtle); color: var(--text-bright); }
 .cmd-error { color: var(--danger-fg); font-size: var(--font-xs); padding: 4px; }
-.cmd-empty { color: var(--text-muted); font-size: var(--font-xs); padding: 4px; line-height: var(--lh-base); }
-.cmd-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.cmd-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: var(--radius-md); cursor: pointer; }
-.cmd-row:hover, .cmd-item.active .cmd-row { background: var(--bg-muted); }
-.cmd-icon { width: 30px; height: 30px; border-radius: var(--radius-md); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-on-emphasis); font-size: var(--font-md); }
-.cmd-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.cmd-empty { color: var(--text-muted); font-size: var(--font-xs); padding: 12px; line-height: var(--lh-base); border: 1px dashed var(--border-default); border-radius: 10px; background: var(--bg-subtle); }
+.cmd-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+/* Each commander is a card in the sidebar card's frame: the amber commander stripe on its left edge. */
+.cmd-item {
+  background: linear-gradient(var(--commander-accent), var(--commander-accent)) left top / 3px 100% no-repeat, var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--shadow-overlay) 27%, transparent);
+  overflow: hidden;
+}
+.cmd-item.active { border-color: var(--attention-muted); }
+.cmd-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; cursor: pointer; }
+.cmd-row:hover, .cmd-item.active .cmd-row { background: color-mix(in srgb, var(--commander-accent) 6%, transparent); }
+.cmd-icon { width: 32px; height: 32px; border-radius: var(--radius-md); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-on-emphasis); font-size: var(--font-md); }
+.cmd-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .cmd-name { color: var(--text-bright); font-size: var(--font-sm); font-weight: 600; }
 .cmd-sub { color: var(--text-muted); font-size: var(--font-2xs); }
 .cmd-name, .cmd-sub, .cmd-child-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cmd-fold { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0 2px; font-size: var(--font-2xs); }
-.cmd-children { list-style: none; margin: 0 0 4px; padding: 0; }
-.cmd-child { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 28px; border-radius: var(--radius-sm); cursor: pointer; font-size: var(--font-xs); color: var(--text-primary); min-width: 0; }
+.cmd-counts { display: inline-flex; gap: 4px; flex-shrink: 0; }
+.cmd-count { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: var(--radius-sm); font-size: var(--font-2xs); font-weight: 600; font-variant-numeric: tabular-nums; background: color-mix(in srgb, currentColor 12%, transparent); }
+.cmd-count::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.cmd-fold { width: 20px; height: 20px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; background: none; border: none; border-radius: var(--radius-sm); color: var(--text-muted); cursor: pointer; padding: 0; font-size: var(--font-2xs); }
+.cmd-fold:hover { background: var(--bg-muted); }
+.cmd-row > .cmd-dot { width: 8px; height: 8px; }
+/* Dispatched panes under the card: a rail on the left ties them to the commander. */
+.cmd-children { position: relative; list-style: none; margin: 0; padding: 4px 0 6px; border-top: 1px solid var(--border-muted); }
+.cmd-children::before { content: ""; position: absolute; left: 30px; top: 8px; bottom: 12px; width: 1px; background: var(--border-muted); }
+.cmd-children:empty { display: none; }
+.cmd-child { position: relative; display: flex; align-items: center; gap: 8px; height: 28px; box-sizing: border-box; padding: 0 12px 0 40px; cursor: pointer; font-size: var(--font-xs); color: var(--text-primary); min-width: 0; }
 .cmd-child:hover { background: var(--bg-muted); }
-.cmd-unassigned { padding-left: 8px; }
+.cmd-child > .cmd-dot { position: relative; box-shadow: 0 0 0 2px var(--bg-elevated); }
+/* A pane its own dispatch opened: the inline padding indents it, the elbow joins it to the rail. */
+.cmd-children .cmd-child[style]::after { content: ""; position: absolute; left: 30px; top: 0; width: 14px; height: 14px; border-left: 1px solid var(--border-muted); border-bottom: 1px solid var(--border-muted); border-bottom-left-radius: var(--radius-sm); }
+.cmd-unassigned { padding-left: 12px; background: var(--bg-elevated); border: 1px solid var(--border-muted); border-radius: var(--radius-md); }
 .cmd-child-name { flex: 1; min-width: 0; }
-.cmd-section { font-size: var(--font-2xs); color: var(--text-muted); padding: 10px 4px 4px; }
+.cmd-section { font-size: var(--font-2xs); font-weight: 600; color: var(--text-secondary); letter-spacing: 0.3px; padding: 8px 2px 0; }
 </style>
 
 <style>
 /* Shared by the list, the detail modal, the sidebar rows and the pane header chips. */
 .cmd-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--text-muted); }
 .cmd-state-chip { flex-shrink: 0; font-size: var(--font-2xs); padding: 0 6px; border-radius: 999px; border: 1px solid currentColor; line-height: 16px; white-space: nowrap; }
-.cmd-dot.is-working, .cmd-state-chip.is-working { color: var(--success-fg); }
+/* The commander screens' own chips: 20px tall with a soft frame, like the pane header's status badge. */
+:is(.cmd-list, .cmd-detail, .cmd-dispatch-card) .cmd-state-chip { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 20px; line-height: 1; font-weight: 600; padding: 0 8px; border-radius: var(--radius-sm); border-color: color-mix(in srgb, currentColor 28%, transparent); }
+.cmd-dot.is-working, .cmd-state-chip.is-working, .cmd-count.is-working { color: var(--success-fg); }
 .cmd-dot.is-working { background: var(--success-fg); }
 .cmd-state-chip.is-working { background: var(--success-subtle); }
 .cmd-dot.is-waiting { background: var(--attention-fg); }
-.cmd-state-chip.is-waiting { color: var(--attention-fg); background: var(--attention-subtle); }
+.cmd-state-chip.is-waiting, .cmd-count.is-waiting { color: var(--attention-fg); background: var(--attention-subtle); }
 .cmd-dot.is-reported { background: var(--done-fg); }
-.cmd-state-chip.is-reported { color: var(--done-fg); background: color-mix(in srgb, var(--done-fg) 14%, transparent); }
+.cmd-state-chip.is-reported, .cmd-count.is-reported { color: var(--done-fg); background: color-mix(in srgb, var(--done-fg) 14%, transparent); }
 .cmd-dot.is-idle { background: var(--accent-fg); }
-.cmd-state-chip.is-idle { color: var(--accent-fg); background: var(--accent-subtle); }
+.cmd-state-chip.is-idle, .cmd-count.is-idle { color: var(--accent-fg); background: var(--accent-subtle); }
 .cmd-dot.is-stalled { background: var(--danger-fg); }
-.cmd-state-chip.is-stalled { color: var(--danger-fg); background: var(--danger-subtle); }
+.cmd-state-chip.is-stalled, .cmd-count.is-stalled { color: var(--danger-fg); background: var(--danger-subtle); }
 .cmd-dot.is-gone { background: var(--text-muted); }
 .cmd-state-chip.is-gone { color: var(--text-muted); background: transparent; }
 </style>
