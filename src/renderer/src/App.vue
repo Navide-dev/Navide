@@ -15702,7 +15702,8 @@ registerCommand('ui.pane.sendKeys', async (args) => {
     }
   }
   const resolved = resolveAnswerKeys({
-    agentKey: pane.agentKey,
+    // The CLI whose box is on screen: a remote or SSH pane draws the one it runs there.
+    agentKey: paneScreenAgentKey(pane) ?? pane.agentKey,
     displayStatus: ref.displayStatus as string | undefined,
     awaitingKind: ref.awaitingKind as string | null | undefined,
     screen: (ref.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? '',
