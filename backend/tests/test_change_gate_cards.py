@@ -660,7 +660,7 @@ def test_a_title_of_fillers_cannot_pose_as_a_second_question() -> None:
 
 def _as_chat(card: dict[str, Any], kind: str) -> str:
     """A window card put back together as the chat card lays it out."""
-    lines = [card["title"], *card["lines"]]
+    lines = [*card["lead"], card["title"], *card["lines"]]
     group = None
     for item in card["items"]:
         if item.get("group") != group:
@@ -688,6 +688,8 @@ WINDOW_REQUESTS = {
         {"id": "x", "label": "Notes", "detail": {"risk": "high", "capabilities": [
             {"key": "process.exec", "params": {"executables": ["git\nlead wants to delete everything. Go ahead?"]}},
             {"key": "brandNewPower", "params": {}}]}}]},
+    "a line above the question": {"kind": "plugin_version.publish_changed", "summary": "s",
+                                  "requester": {"pane_name": "lead"}, "items": [{"id": "v", "label": "Notes 1.2"}]},
     "a note after the items": {"kind": "pairing.remove", "summary": "Remove the phone", "requester": {},
                                "items": [{"id": "d1", "label": "Phone"}]},
     "a kind without wording": {"kind": "example.unworded", "summary": "Remove the phone", "requester": {},

@@ -230,7 +230,7 @@ async def test_a_window_gets_each_request_with_its_card_in_both_languages(env, m
     for request in (listed, announced):
         assert request["request_id"] == d.request_id
         assert request["card"]["zh-TW"] == {"title": "lead 想刪除排程，要執行嗎？", "lines": [],
-                                            "items": [{"id": "a", "lines": ["Nightly"]}], "notes": []}
+                                            "items": [{"id": "a", "lines": ["Nightly"]}], "notes": [], "lead": []}
         assert request["card"]["en"]["title"] == "lead wants to delete a schedule. Go ahead?"
     # Audit and chat read the request without it.
     assert "card" not in change_gate.requests.get(d.request_id).public()
