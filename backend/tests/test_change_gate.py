@@ -338,3 +338,28 @@ async def test_a_notice_first_kind_tells_the_chat_before_it_runs(gate) -> None:
     assert out["status"] == "executed"
     assert [step for step, _ in order] == ["summary", "apply"]
     assert "Helper (telegram)" in order[0][1] and "斷線" in order[0][1]
+
+
+async def test_a_pending_route_approved_before_its_area_request_never_runs_directly(gate) -> None:
+    from agent_team_backend import gate_bridge
+
+    gate_bridge._reset_for_test()
+    direct: list = []
+    via: list = []
+
+    async def via_area(area_id: str, items: list[dict]) -> list[dict]:
+        via.append(area_id)
+        return [{"id": i["id"], "ok": True} for i in items]
+
+    async def reject_area(area_id: str) -> None:
+        return None
+
+    rid = user_commands.issue("p-1", "telegram", "刪", TG)
+    routed = await gate_bridge.route(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
+                                     [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, area="plugins",
+                                     direct=_applier(direct), via_area=via_area, reject_area=reject_area)
+    assert routed is not None and routed.answer is None and routed.gate_id
+    # Approved in the chat before the area filed (or after it failed to file) its own request.
+    out = await change_gate.decide(routed.gate_id, True)
+    assert direct == [] and via == []
+    assert out["ok"] is False or not all(r.get("ok") for r in out.get("results") or [{}])

@@ -68,9 +68,14 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
 
     async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         area_id = routed._holder.get("id")
-        if area_id is None:
-            return await direct(items)
-        return await via_area(area_id, items)
+        if area_id is not None:
+            return await via_area(area_id, items)
+        if routed._holder.get("pending"):
+            # Approved before the area filed its own request (or after it
+            # failed to): carrying it out here would run it twice once that
+            # request is decided too.
+            return [{"id": i["id"], "ok": False, "error": "the request is not filed yet"} for i in items]
+        return await direct(items)
 
     async def on_reject() -> None:
         area_id = routed._holder.get("id")
@@ -82,6 +87,7 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
     if answer.get("status") != "pending_confirmation":
         routed.answer = answer
         return routed
+    routed._holder["pending"] = "1"
     routed.gate_id = str(answer.get("request_id") or "")
     return routed
 

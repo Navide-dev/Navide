@@ -672,17 +672,16 @@ def _bot_item(manager: Any, platform: str, account: str) -> tuple[str, dict[str,
 
 
 def _person_item(manager: Any, entries: list[dict[str, Any]], entry: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    """(label, detail) for a person on a card: their name, the platform and
-    the bot; when another person on that bot's list has the same name, the
-    card says so (never their id)."""
+    """(label, detail) for a person on a card: their name and the bot's
+    (the platform's when the bot has none); when another person on that
+    bot's list has the same name, the card says so (never their id)."""
     from agent_team_backend.change_gate_text import clean
 
     platform = str(entry.get("platform") or "")
     account = entry.get("account") or DEFAULT_ACCOUNT
     name = clean(entry.get("sender_name") or "")
     bot_name, _ = _bot_item(manager, platform, account)
-    detail: dict[str, Any] = {"qualifier": " · ".join(p for p in (_PLATFORM_NAMES.get(platform, platform),
-                                                                 clean(bot_name)) if p)}
+    detail: dict[str, Any] = {"qualifier": clean(bot_name) or _PLATFORM_NAMES.get(platform, platform)}
     if any(e is not entry and e.get("platform") == platform and (e.get("account") or DEFAULT_ACCOUNT) == account
            and clean(e.get("sender_name") or "") == name for e in entries):
         detail["same_name"] = True

@@ -593,8 +593,10 @@ async def test_removing_a_person_without_an_instruction_waits_for_the_users_yes(
     assert env.m.gate.is_allowed("telegram", "7", "default")
     [request] = gate_hooks["announced"]
     card = change_gate_text.card_text(request, "zh-TW")
-    assert card.split("\n")[0] == "lead 想從允許名單移除使用者，要執行嗎？"
-    assert "alice（Telegram" in card and "移除後，這個人無法再透過機器人下指令。" in card
+    assert card.split("\n")[0] == "lead 想從允許名單移除成員，要執行嗎？"
+    assert "\u2022 alice（default）" in card and "移除後，這個人無法再透過機器人下指令。" in card
+    assert change_gate_text.card_text(request, "en-US").split("\n")[0] == (
+        "lead wants to remove a member from the allowed list. Go ahead?")
     assert "Once removed, this person can no longer give commands through the bot." in change_gate_text.card_text(
         request, "en-US")
     decided = await change_gate.decide(request["request_id"], True)
@@ -634,3 +636,17 @@ async def test_approving_a_pairing_through_the_gate_is_still_refused(acting, gat
     out = await change_gate.run({"pane_id": "p-41"}, "pairing.approve", "", [{"id": "telegram/default/42"}],
                                 "", receipt("p-41"), apply)
     assert out["ok"] is False and out["code"] == "CHANGE_REFUSED", out
+
+
+def test_several_members_are_counted_and_each_names_its_bot() -> None:
+    from agent_team_backend import change_gate_text
+
+    items = [{"id": f"telegram/a/{i}", "label": name, "detail": {"qualifier": "Helper"}}
+             for i, name in enumerate(["王小明", "Ann", "Bob"])]
+    card = change_gate_text.card_text({"kind": "pairing.remove", "items": items,
+                                       "requester": {"pane_name": "lead"}}, "zh-TW").split("\n")
+    assert card[0] == "lead 想從允許名單移除 3 個成員，要執行嗎？"
+    assert card[1:4] == ["\u2022 王小明（Helper）", "\u2022 Ann（Helper）", "\u2022 Bob（Helper）"]
+    en = change_gate_text.card_text({"kind": "pairing.remove", "items": items, "requester": {"pane_name": "lead"}},
+                                    "en-US").split("\n")[0]
+    assert en == "lead wants to remove 3 members from the allowed list. Go ahead?"

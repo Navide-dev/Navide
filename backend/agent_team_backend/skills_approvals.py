@@ -352,10 +352,13 @@ class ApprovalRegistry:
             return [copy.deepcopy(r) for r in self._records.values()
                     if r["kind"] != "skill" and r["status"] in {"pending", "applying"}]
 
-    def claim(self, approval_id: str, status: str, *, plugin: bool = False) -> dict[str, Any]:
+    def claim(self, approval_id: str, status: str, *, plugin: bool = False, auto: bool = False) -> dict[str, Any]:
         """Move a pending request to `status`; any other state is refused.
 
         A skill decision never reaches a plugin request and the other way round.
+        ``auto`` marks a plugin request the user's own instruction (or a press
+        in a chat) approved, under the same lock: a request the window took
+        first is never marked.
         """
         prefix = "PLUGIN" if plugin else "SKILL"
         with self._lock:
@@ -368,6 +371,8 @@ class ApprovalRegistry:
                     f"{prefix}_APPROVAL_NOT_PENDING", f"approval request is already {record['status']}"
                 )
             record["status"] = status
+            if auto and plugin and record["kind"] in PLUGIN_KINDS:
+                record["auto"] = True
             return copy.deepcopy(record)
 
     def finish(self, approval_id: str, status: str, *, result: Any = None, error: str | None = None) -> None:
@@ -383,14 +388,6 @@ class ApprovalRegistry:
         with self._lock:
             if window_id:
                 self._applying_by[approval_id] = window_id
-
-    def set_auto(self, approval_id: str) -> None:
-        """Mark a plugin request the user's own instruction (or a press in a
-        chat) approved: a main window carries it out without asking again."""
-        with self._lock:
-            record = self._records.get(approval_id)
-            if record is not None and record["kind"] in PLUGIN_KINDS:
-                record["auto"] = True
 
     def claim_auto(self, approval_id: str, window_id: str, live: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
         """One main window takes an approved ``auto`` request to carry out;
@@ -533,7 +530,7 @@ async def announce_done(record: dict[str, Any], result: dict[str, Any]) -> None:
         await skills_events.notify_skills_changed(result["name"], "installed")
 
 
-async def decide_plugin(approval_id: str, approve: bool, *, window_id: str = "") -> dict[str, Any]:
+async def decide_plugin(approval_id: str, approve: bool, *, window_id: str = "", auto: bool = False) -> dict[str, Any]:
     """Apply the user's decision on an agent's plugin request.
 
     Approval moves it to `applying`. The main window then runs prepareInstall ->
@@ -547,7 +544,7 @@ async def decide_plugin(approval_id: str, approve: bool, *, window_id: str = "")
 
     from . import gate_bridge
 
-    final = registry.claim(approval_id, "applying" if approve else "rejected", plugin=True)
+    final = registry.claim(approval_id, "applying" if approve else "rejected", plugin=True, auto=auto and approve)
     if approve:
         # Recovery after a reload leaves alone what a still-open window is applying.
         registry.set_applying_by(approval_id, window_id)

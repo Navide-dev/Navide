@@ -920,6 +920,23 @@ async def test_a_telegram_install_the_gate_asks_about_is_confirmed_by_its_chat_b
     assert set(status) == STATUS_KEYS and status["status"] == "applying"
 
 
+async def test_a_chat_press_racing_the_windows_own_approval_never_marks_it_auto(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate
+
+    monkeypatch.setattr(app, "has_main_window", lambda: True)
+    rid = receipt("p-41")
+    move_pane("p-41", "dev", tmp_path / "elsewhere")
+    out = await mcp.marketplace_request_install(None, "nerdtechnic", "devmap", "0.2.0", "why", user_instruction=rid)
+    # The window approved it in its own dialog and is carrying it out; the gate
+    # has not heard yet when the chat button is pressed.
+    skills_approvals.registry.claim(out["approval_id"], "applying", plugin=True)
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_owner=True)
+    record = skills_approvals.registry.get(out["approval_id"])
+    assert record["status"] == "applying" and not record.get("auto")
+
+
 @pytest.mark.parametrize(("delete_data", "gate_kind"), [(True, "plugin.purge"), (False, "plugin.remove")])
 async def test_remove_on_the_users_instruction_names_whether_the_data_goes(
     host, broadcasts, audit, caller, gate_hooks, monkeypatch, delete_data: bool, gate_kind: str,
@@ -974,7 +991,12 @@ async def test_an_auto_request_is_claimed_by_one_live_main_window(host, broadcas
     with pytest.raises(skills_approvals.SkillApprovalError) as err:
         skills_approvals.registry.claim_auto(approval_id, "win-a")
     assert err.value.code == "PLUGIN_APPROVAL_NOT_CLAIMABLE"
-    skills_approvals.registry.set_auto(approval_id)
+    record = skills_approvals.registry.request_plugin(
+        kind="plugin-install", requester=requester, reason="", target={**target, "version": "9.9.9"}, card=None,
+        diff=None,
+    )
+    approval_id = record["approval_id"]
+    await skills_approvals.decide_plugin(approval_id, True, auto=True)
     assert skills_approvals.registry.claim_auto(approval_id, "win-a", {"win-a", "win-b"})["approval_id"] == approval_id
     assert skills_approvals.registry.applying_by(approval_id) == "win-a"
     with pytest.raises(skills_approvals.SkillApprovalError) as err:

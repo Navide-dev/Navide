@@ -312,8 +312,8 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "plugin.install_file": {"zh-TW": ("從本機檔案安裝", "個", "外掛", "", ""),
                             "en": ("install", "a", "plugin", "plugins", " from a local file", "")},
     "setting.set": {"zh-TW": ("修改", "項", "設定", "", ""), "en": ("change", "a", "setting", "settings", "", "")},
-    "pairing.remove": {"zh-TW": ("從允許名單移除", "位", "使用者", "", ""),
-                       "en": ("remove", "a", "person", "people", " from the allowed list", "")},
+    "pairing.remove": {"zh-TW": ("從允許名單移除", "個", "成員", "", ""),
+                       "en": ("remove", "a", "member", "members", " from the allowed list", "")},
 }
 _VERBS_WAY = {
     "zh-TW": {("plan.pin", True): "已釘選計畫", ("plan.pin", False): "已取消釘選計畫",

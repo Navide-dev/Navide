@@ -12473,8 +12473,7 @@ async def _plugin_gate(
         detail = {**(detail or {}), "qualifier": qualifier}
 
     async def approve(approval_id: str) -> dict[str, Any]:
-        skills_approvals.registry.set_auto(approval_id)
-        final = await skills_approvals.decide_plugin(approval_id, True)
+        final = await skills_approvals.decide_plugin(approval_id, True, auto=True)
         return {"id": plugin_id, "ok": True, "after": {"approval_id": approval_id, "status": final["status"]}}
 
     async def direct(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
