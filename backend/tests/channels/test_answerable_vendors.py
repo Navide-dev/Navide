@@ -16,3 +16,13 @@ def test_antigravity_asks_only_through_its_option_list() -> None:
 def test_neither_grants_for_good_on_allow() -> None:
     assert not {"antigravity", "goose"} & relay.PERMANENT_ALLOW_AGENTS
 
+
+def test_copilot_and_qwen_prompts_are_answerable_numbered_menus() -> None:
+    assert {"copilot", "qwen"} <= relay.ANSWERABLE_AGENTS
+    assert {"copilot", "qwen"} <= relay.MENU_AGENTS
+
+
+def test_remembering_a_folder_is_a_permanent_allow() -> None:
+    assert relay.is_permanent_allow("Yes, and remember this folder for future sessions")
+    assert relay.is_permanent_allow("Always allow in this project")
+    assert not relay.is_permanent_allow("Yes, allow once")

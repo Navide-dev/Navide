@@ -46,12 +46,12 @@ _BARE_ANSWER_RE = re.compile(rf"^\s*({_CHOICE})(?:\s+(.+?))?\s*$", re.IGNORECASE
 # Vendors whose prompts Navide can answer with keys. Keep in sync with MENU_VENDORS,
 # LINE_PROMPT_VENDORS, HOTKEY_VENDORS, CURSOR_MENU_VENDORS and SELECT_VENDORS in
 # src/renderer/src/lib/paneAnswerKeys.ts.
-ANSWERABLE_AGENTS = frozenset({"claude", "codex", "aider", "grok", "antigravity", "goose"})
+ANSWERABLE_AGENTS = frozenset({"claude", "codex", "aider", "grok", "antigravity", "goose", "copilot", "qwen"})
 
 # Vendors that ask only through a numbered menu, so a screen with no menu on it
 # holds nothing to answer. Keep in sync with MENU_VENDORS and CURSOR_MENU_VENDORS
 # in paneAnswerKeys.ts.
-MENU_AGENTS = frozenset({"claude", "codex", "antigravity"})
+MENU_AGENTS = frozenset({"claude", "codex", "antigravity", "copilot", "qwen"})
 
 # Vendors whose multi-select menus and free-text rows Navide can fill in.
 # Keep in sync with TEXT_MENU_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
@@ -67,7 +67,7 @@ PERMANENT_ALLOW_AGENTS = frozenset({"grok"})
 # Keep in sync with PERMANENT_ALLOW in src/renderer/src/lib/paneAnswerKeys.ts.
 _PERMANENT_ALLOW_RE = re.compile(
     r"\bdon['’]?t ask (?:me )?again\b|\bdo not ask (?:me )?again\b|\balways\b|\b(?:this|the) session\b"
-    r"|\bauto[- ]?accept|\bauto mode\b|\ballow all\b|\bpermanent"
+    r"|\bauto[- ]?accept|\bauto mode\b|\ballow all\b|\bpermanent|\bremember (?:this|the) folder\b"
     r"|不再詢問|不再询问|一律允許|一律允许|自動核准|自动批准|總是允許|总是允许|始終允許|始终允许"
     r"|本次工作階段|此工作階段|本次会话|此会话"
     r"|今後|以降|常に許可|次回から|このセッション",

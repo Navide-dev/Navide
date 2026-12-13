@@ -124,13 +124,16 @@ describe('vendor specific frontend session and prompt contracts', () => {
     ['grok', 'Do you trust the contents of this directory?\n/work\n  Yes, proceed   y\n  No, quit       n', true],
     // Its tool-approval select under GOOSE_MODE=approve, from a 1.55.0 PTY capture.
     ['goose', '◆  Goose would like to call the above tool, do you allow?\n│  ● Allow (Allow the tool call once)\n│  ○ Always Allow\n│  ○ Deny', true],
+    // Their approval boxes; fixtures in src/renderer/src/lib/__tests__/fixtures/cli-prompts.
+    ['copilot', 'Do you want to run this command?\n❯ 1. Yes\n  3. No, and tell Copilot what to do differently (Esc to stop)\n↑/↓ to navigate · enter to select · esc to cancel', false],
+    ['qwen', "Allow execution of: 'touch'?\n› 1. Yes, allow once\n  4. No, suggest changes (esc)", false],
   ] as const)('recognizes %s awaiting input without treating completed prose as a live prompt', (key, screen, clearsOnMiss) => {
     expect(matchAwaitingInput(key, screen)).toBe(true)
     expect(matchAwaitingInput(key, 'Task completed.')).toBe(false)
     expect(awaitingClearsOnMiss(key)).toBe(clearsOnMiss)
   })
 
-  it.each(['copilot', 'cursor', 'droid', 'kimi', 'opencode', 'kilo', 'pi', 'qwen', 'muse', 'mcode'])('does not invent a screen permission signal for %s', (key) => {
+  it.each(['cursor', 'droid', 'kimi', 'opencode', 'kilo', 'pi', 'muse', 'mcode'])('does not invent a screen permission signal for %s', (key) => {
     expect(hasAwaitingPattern(key)).toBe(false)
     expect(matchAwaitingInput(key, 'Would you like to run the following command?')).toBe(false)
   })

@@ -19,6 +19,8 @@
  * - antigravity: its ask_question list ("> 1. …", "3. Write-in...") moves
  *   with the arrows and takes Enter. The write-in row opens a text box and is
  *   left to the computer.
+ * - copilot, qwen: numbered approval boxes ("❯ 1. Yes", "› 1. Yes, allow
+ *   once") moved with the arrows and taken with Enter; Esc is their "No".
  * - goose: its tool approval is a cliclack select without numbers
  *   ("● Allow (Allow the tool call once)", "○ Always Allow", "○ Deny",
  *   "○ Cancel"). The
@@ -69,7 +71,7 @@ const LINE_PROMPT_VENDORS = new Set(['aider'])
 const HOTKEY_VENDORS = new Set(['grok'])
 // Vendors whose numbered menus are answered by moving the cursor and pressing
 // Enter; Esc is their "No".
-const CURSOR_MENU_VENDORS = new Set(['antigravity'])
+const CURSOR_MENU_VENDORS = new Set(['antigravity', 'copilot', 'qwen'])
 // Vendors whose approval is an unnumbered cliclack select ("● Allow", "○ Deny").
 const SELECT_VENDORS = new Set(['goose'])
 // Vendors whose "allow" is always permanent. Keep in sync with
@@ -79,8 +81,9 @@ const PERMANENT_ALLOW_VENDORS = new Set(['grok'])
 const ESC = '\x1b'
 const UP = '\x1b[A'
 const DOWN = '\x1b[B'
-const MENU_LINE = /^\s*(?:[❯›>]\s*)?(\d)\.\s+(.+?)\s*$/
-const CURSOR_LINE = /^\s*[❯›>]/
+// A box frame ("│ ❯ 1. Yes … │", copilot and qwen) is not part of the row.
+const MENU_LINE = /^\s*(?:│\s*)?(?:[❯›>]\s*)?(\d)\.\s+(.+?)\s*(?:│\s*)?$/
+const CURSOR_LINE = /^\s*(?:│\s*)?[❯›>]/
 const MENU_HEADING_LINES = 3
 // Keep in sync with _MULTI_SELECT_RE and _FREE_TEXT_RE in backend/agent_team_backend/channels/relay.py.
 const CHECKBOX = /^\s*(?:\[[^\]]?\]|[☐☑☒□■◻◼✓✔✗])/
@@ -98,6 +101,8 @@ const PERMANENT_ALLOW = new RegExp(
     '\\bauto mode\\b',
     '\\ballow all\\b',
     '\\bpermanent',
+    // copilot's folder trust: "Yes, and remember this folder for future sessions".
+    '\\bremember (?:this|the) folder\\b',
     '不再詢問|不再询问|一律允許|一律允许|自動核准|自动批准|總是允許|总是允许|始終允許|始终允许',
     '本次工作階段|此工作階段|本次会话|此会话',
     '今後|以降|常に許可|次回から|このセッション',
@@ -704,7 +709,8 @@ export function resolveAnswerKeys(input: {
 // antigravity's last row opens a text box ("3. Write-in..."): answered at the computer.
 const WRITE_IN = /^write-in\b/i
 
-/** A cursor menu (antigravity's ask_question list): arrows from the cursor row to the option, then Enter, one
+/** A cursor menu (antigravity's ask_question list, copilot's and qwen's
+ *  approval boxes): arrows from the cursor row to the option, then Enter, one
  *  key per step. "allow" is option 1 when it is a one-time "Yes"; "deny" is
  *  Esc when the menu has a "No". */
 function cursorMenuKeys(screen: string, answer: PaneAnswer & { kind: 'permission' | 'question' }): AnswerKeys {
