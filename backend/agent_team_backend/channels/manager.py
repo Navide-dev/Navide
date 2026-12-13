@@ -2924,11 +2924,20 @@ class ChannelManager:
         word = _command_word(command)
         fresh = word in _words(msg.platform, FRESH_WORDS)
         waking = fresh or word in _wake_words(msg.platform)
-        if not self._seams.windows_open() and not (
-                waking and await self._seams.open_window(binding.workspace_path) and self._seams.windows_open()):
-            # A wake asks the app for a window first; anything else is only told.
-            await self._reply(msg, wake.text(lang, "no_window"), buttons=unlink_buttons(lang), typed_hint=hint)
-            return
+        if not self._seams.windows_open():
+            # A wake asks the app for a window first (unless the wake limits refuse it
+            # anyway); anything else is only told.
+            key = binding.location().key()
+            refusal = self._wake_limits.refusal(key, lang) if waking else ""
+            if refusal:
+                await self._reply(msg, refusal)
+                return
+            if not (waking and await self._seams.open_window(binding.workspace_path)
+                    and self._seams.windows_open()):
+                if waking:
+                    self._wake_limits.window_failed(key)
+                await self._reply(msg, wake.text(lang, "no_window"), buttons=unlink_buttons(lang), typed_hint=hint)
+                return
         if waking:
             if not fresh and not binding.session_id:
                 # No conversation to resume: only a new one can be started.

@@ -115,6 +115,46 @@ async def test_the_window_seam_gives_up_without_a_host_or_a_window(monkeypatch) 
     assert await channels_pkg.open_window("/ws") is False
 
 
+async def test_concurrent_window_requests_for_one_workspace_share_one_ask(monkeypatch) -> None:
+    from agent_team_backend import app
+
+    sent: list[dict[str, Any]] = []
+
+    async def silent(event: dict[str, Any]) -> bool:
+        sent.append(event)
+        return True
+
+    monkeypatch.setattr(app, "unicast_host", silent)
+    monkeypatch.setattr(app, "live_main_window_ids", lambda: set())
+    monkeypatch.setattr(channels_pkg, "WINDOW_OPEN_WAIT_S", 0.05)
+    monkeypatch.setattr(channels_pkg, "WINDOW_OPEN_POLL_S", 0.01)
+    got = await asyncio.gather(*(channels_pkg.open_window("/ws") for _ in range(3)))
+    assert got == [False, False, False]
+    assert [e["type"] for e in sent] == [channels_pkg.WINDOW_OPEN_REQUEST]
+
+
+async def test_three_wakes_with_no_window_ask_the_app_once(env: Env, monkeypatch) -> None:
+    from agent_team_backend import app
+
+    sent: list[dict[str, Any]] = []
+
+    async def silent(event: dict[str, Any]) -> bool:
+        sent.append(event)
+        return True
+
+    monkeypatch.setattr(app, "unicast_host", silent)
+    monkeypatch.setattr(app, "live_main_window_ids", lambda: set())
+    monkeypatch.setattr(channels_pkg, "WINDOW_OPEN_WAIT_S", 0.05)
+    monkeypatch.setattr(channels_pkg, "WINDOW_OPEN_POLL_S", 0.01)
+    w = _install(env, windows_open=lambda: False, open_window=channels_pkg.open_window)
+    for _ in range(3):
+        await _press_wake(env, wait=False)
+    await env.m.wait_idle()
+    assert [e["type"] for e in sent if e["type"] == channels_pkg.WINDOW_OPEN_REQUEST] == [
+        channels_pkg.WINDOW_OPEN_REQUEST]
+    assert w.calls == []
+
+
 # ── "ask every time": the chat picks what comes back ─────────────────────────
 
 

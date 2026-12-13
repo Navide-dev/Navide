@@ -44,16 +44,30 @@ RESTORE_SCOPES = ("single", "page", "tab", "all", "fresh")
 
 _manager: ChannelManager | None = None
 _start_task: asyncio.Task[None] | None = None
+# workspace path -> the window ask in flight for it: concurrent wakes share one ask.
+_window_asks: dict[str, asyncio.Task[bool]] = {}
 
 
 async def open_window(workspace_path: str) -> bool:
     """Ask the app to open a Navide window onto ``workspace_path`` and wait for a window to
-    connect. False when no app is connected to ask, or no window came in time."""
+    connect. False when no app is connected to ask, or no window came in time. One ask per
+    workspace at a time: a second wake while one waits awaits that same answer."""
     from .. import app
-    from ..ipc import make_event
 
     if app.live_main_window_ids():
         return True
+    task = _window_asks.get(workspace_path)
+    if task is None:
+        task = asyncio.ensure_future(_ask_for_window(workspace_path))
+        _window_asks[workspace_path] = task
+        task.add_done_callback(lambda _: _window_asks.pop(workspace_path, None))
+    return await asyncio.shield(task)
+
+
+async def _ask_for_window(workspace_path: str) -> bool:
+    from .. import app
+    from ..ipc import make_event
+
     try:
         sent = await app.unicast_host(make_event(WINDOW_OPEN_REQUEST, {"workspace_path": workspace_path}))
     except Exception as exc:  # noqa: BLE001 — answered as no window

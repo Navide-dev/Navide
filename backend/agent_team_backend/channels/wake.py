@@ -730,3 +730,8 @@ class WakeLimits:
         if not counted:
             return
         self._until[key] = self.clock() + (COOLDOWN_S if succeeded else FAILED_COOLDOWN_S)
+
+    def window_failed(self, key: str) -> None:
+        """The app was asked for a window and none came: that asked for something, so it
+        cools down like a failed wake and a repeated wake does not ask again at once."""
+        self._until[key] = self.clock() + FAILED_COOLDOWN_S
