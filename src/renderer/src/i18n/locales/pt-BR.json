@@ -12127,7 +12127,7 @@
       }
     },
     "autoPauses": {
-      "heading": "Pausas automáticas",
+      "heading": "Avisos de comportamento incomum",
       "item": "{date} {rule} ({reason}): {value}, limite {threshold} · {detail} · {version}"
     }
   },
@@ -12180,9 +12180,9 @@
       "R5": "notificações demais aos painéis de agente"
     },
     "autoPause": {
-      "label": "Pausar por conta própria um plugin do Navide que se comporte de forma incomum",
-      "thresholds": "R1 mais de {toolCallsPerMinute} chamadas a ferramentas ou {capabilityCallsPerMinute} a capacidades por minuto · R2 uma visualização alcança um host não declarado ou recusado · R3 {consecutiveFailures} chamadas a ferramentas com falha seguidas, ou {restartsInTenMinutes} reinícios do backend em 10 minutos · R4 um backend acima de um limite de recursos · R5 mais de {notificationsPerMinute} notificações por minuto. Uma pausa é uma parada; ative o plugin do Navide de novo aqui.",
-      "toast": "O Navide pausou o plugin do Navide {id}: {reason}. Veja em Configurações → Plugins do Navide.",
+      "label": "Avisar quando um plugin do Navide se comportar de forma incomum",
+      "thresholds": "R1 mais de {toolCallsPerMinute} chamadas a ferramentas ou {capabilityCallsPerMinute} a capacidades por minuto · R2 uma visualização alcança um host não declarado ou recusado · R3 {consecutiveFailures} chamadas a ferramentas com falha seguidas, ou {restartsInTenMinutes} reinícios do backend em 10 minutos · R4 um backend acima de um limite de recursos · R5 mais de {notificationsPerMinute} notificações por minuto. Você só é avisado; o plugin continua rodando. A mesma regra do mesmo plugin é avisada no máximo uma vez a cada 10 minutos.",
+      "toast": "O plugin do Navide {id} está se comportando de forma incomum: {reason}. Ele continua rodando; veja em Configurações → Plugins do Navide e desative-o se precisar.",
       "badge": "Pausado ({rule})",
       "because": "Pausado pela regra {rule}: {reason}"
     },

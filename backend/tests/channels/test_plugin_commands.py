@@ -1,4 +1,4 @@
-"""/plugins status and /plugins stop <id> in a bound chat (plan P2): list and stop, never start."""
+"""/plugins status and /plugins stop <id> in a bound chat (plan P2): list, and stop with a Resume button."""
 
 from __future__ import annotations
 

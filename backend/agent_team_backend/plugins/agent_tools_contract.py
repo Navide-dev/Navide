@@ -823,8 +823,8 @@ class PluginApprovalDecision(TypedDict):
 # ── backend -> Host: plugins.agent_action (B2-c disable / enable) ───────────
 
 PLUGIN_AGENT_ACTION_REQUEST_EVENT = "plugins.agent_action.request"
-#: Plan P2, backend → Host: ``{request_id, action: "status" | "stop", plugin_id?}``
-#: from a chat's ``/plugins status`` or ``/plugins stop <id>``; it can stop, never start.
+#: Plan P2, backend → Host: ``{request_id, action: "status" | "stop" | "resume", plugin_id?}``
+#: from a chat's ``/plugins status`` or ``/plugins stop <id>``, or a chat notice's Resume.
 PLUGIN_STOP_REQUEST_EVENT = "plugins.stop.request"
 #: Host → backend: ``{request_id, ok, ...}``, the answer to one stop request.
 PLUGIN_STOP_RESULT_MESSAGE = "plugins.stop.result"
@@ -1040,7 +1040,7 @@ PLUGIN_AGENT_ACTION_AUDIT_ERROR_CODES = (
 PLUGIN_AGENT_ACTIONS_RETENTION_DAYS = PLUGIN_TOOL_CALLS_RETENTION_DAYS
 PLUGIN_AGENT_ACTIONS_MAX_ROWS = PLUGIN_TOOL_CALLS_MAX_ROWS
 
-#: Plan P5: each automatic pause, with the rule, the number that tripped it,
+#: Plan P5: each anomaly notice, with the rule, the number that tripped it,
 #: its threshold and a short detail (a host for R2, a resource item for R4);
 #: never a path or a command line. Its own schema component: if it cannot be
 #: created only this record is off.

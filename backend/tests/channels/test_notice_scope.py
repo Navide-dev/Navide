@@ -6,7 +6,7 @@ bot, each with a direct chat. Fake adapters and seams, no real bot."""
 from __future__ import annotations
 
 from agent_team_backend.channels import account_menu as am
-from agent_team_backend.channels import quick_menu
+from agent_team_backend.channels import notice_text, quick_menu
 from agent_team_backend.channels.base import Location
 from agent_team_backend.channels.manager import _bot_key
 
@@ -63,9 +63,10 @@ async def test_an_mcp_endpoint_notice_reaches_only_the_main_bot(env: Env) -> Non
 
 async def test_a_plugin_pause_notice_reaches_only_the_main_bot(env: Env) -> None:
     token, client = await _bots(env)
-    await env.m.notify_plugin_paused("acme.tool", "R3")
+    await env.m.notify_plugin_paused("acme.tool", "R3", 10, 10, "failures")
     text = quick_menu.text("zh-TW", "plugins_auto_paused", id="acme.tool",
                            reason=quick_menu.text("zh-TW", "plugins_rule_R3"))
+    text += "\n" + notice_text.text("zh-TW", "plugin_measure_failures", value="10", threshold="10")
     assert _told(env.tg, token, client, text=text) == [("default", ME)]
 
 

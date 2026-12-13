@@ -2,12 +2,12 @@
 // Plan P2: the status bar's Navide plugins item. Shown while a third-party
 // Navide plugin is installed; its popover lists them and stops one at once
 // (asked once more in place), the same stop as Settings → Navide Plugins.
-// It never starts a plugin: enabling stays in Settings, which shows what the
-// plugin was doing when it was stopped. Plugin ids are shown as plain text.
+// It does not start a plugin; enabling is in Settings, and a chat stop's
+// Resume button. Plugin ids are shown as plain text.
 // Plan P3: Stop all, and the item turns red while every third-party plugin
 // is stopped (kept across restarts); Resume all is in Settings only.
-// Plan P5: orange while a plugin is paused on an anomaly rule, and a toast for
-// each automatic pause.
+// Plan P5: a toast for each anomaly notice (the plugin keeps running); orange
+// while a plugin an earlier version paused on an anomaly rule stays off.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useNotify } from '@navide/plugin-ui/foundation'

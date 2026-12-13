@@ -77,6 +77,7 @@ vi.setConfig({ testTimeout: 30_000 })
 
 import { app as electronApp } from 'electron'
 import {
+  ANOMALY_NOTICE_INTERVAL_MS,
   MARKETPLACE_ICON_MAX_BYTES,
   MARKETPLACE_SCREENSHOT_MAX_BYTES,
   OFFICIAL_MARKETPLACE_URL,
@@ -1919,7 +1920,7 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
     }
   })
 
-  describe('P5: pausing a plugin on an anomaly rule', () => {
+  describe('P5: telling the user about an anomaly rule', () => {
     const quiet = { pluginId: 'acme.demo', toolCallsLastMinute: 0, capabilityCallsLastMinute: 0, consecutiveFailures: 0, lastToolCallAt: null, backendRestartsLast10Minutes: 0, hosts: [] as unknown[] }
 
     async function watched(row: Record<string, unknown>, extra: Record<string, unknown> = {}) {
@@ -1953,30 +1954,50 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
       return { manager, tick, record, reported, onPluginAutoPaused, overview, limit: () => limit!, agentAction: () => agentAction!, cleanup }
     }
 
-    it('R1: too many tool calls pause it as a stop the user owns, recorded and told', async () => {
+    it('R1: too many tool calls are recorded and told, and the plugin keeps running', async () => {
       const t = await watched({ toolCallsLastMinute: 61 })
-      const requester = { paneId: 'p-7', paneName: 'dev', workspace: '/w', callerKind: 'pane' as const }
       try {
         await t.tick()
-        expect(t.manager.isPluginDisabled('acme.demo')).toBe(true)
-        expect(t.record()).toMatchObject({ via: 'auto', rule: 'R1' })
+        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(t.record()).toBeUndefined()
         expect(t.reported).toHaveBeenCalledWith({ plugin_id: 'acme.demo', plugin_version: '1.0.0', rule: 'R1', value: 61, threshold: 60, detail: 'toolCalls' })
         expect(t.onPluginAutoPaused).toHaveBeenCalledWith({ pluginId: 'acme.demo', rule: 'R1', value: 61, threshold: 60, detail: 'toolCalls' })
-        await expect(t.agentAction()({ request_id: 'pa:1', action: 'enable', plugin_id: 'acme.demo', requester }))
-          .resolves.toMatchObject({ ok: false, error_code: 'APPROVAL_REQUIRED' })
       } finally {
         await t.cleanup()
       }
     })
 
-    it('R2: a new undeclared host pauses it; a declared one does not', async () => {
+    it('tells the same plugin and rule at most once per ten minutes', async () => {
+      const t = await watched({ toolCallsLastMinute: 61 })
+      const start = Date.now()
+      const now = vi.spyOn(Date, 'now').mockReturnValue(start)
+      try {
+        await t.tick()
+        now.mockReturnValue(start + ANOMALY_NOTICE_INTERVAL_MS - 1)
+        await t.tick()
+        expect(t.reported).toHaveBeenCalledTimes(1)
+        // Another rule of the same plugin is its own notice.
+        t.limit()('acme.demo')
+        expect(t.reported).toHaveBeenLastCalledWith(expect.objectContaining({ rule: 'R5' }))
+        now.mockReturnValue(start + ANOMALY_NOTICE_INTERVAL_MS)
+        await t.tick()
+        expect(t.reported).toHaveBeenCalledTimes(3)
+        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
+      } finally {
+        now.mockRestore()
+        await t.cleanup()
+      }
+    })
+
+    it('R2: a new undeclared host is told; a declared one is not', async () => {
       const t = await watched({ hosts: [{ host: 'api.acme.dev', refused: false, lastAt: Date.now() + 1 }] })
       try {
         await t.tick()
-        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(t.reported).not.toHaveBeenCalled()
         t.overview.mockResolvedValue({ schemaVersion: 1, generatedAt: 1, plugins: [{ ...quiet, hosts: [{ host: 'evil.io', refused: false, lastAt: Date.now() + 1 }] }] })
         await t.tick()
         expect(t.reported).toHaveBeenCalledWith(expect.objectContaining({ rule: 'R2', detail: 'evil.io' }))
+        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
       } finally {
         await t.cleanup()
       }
@@ -1986,7 +2007,7 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
       const t = await watched({ consecutiveFailures: 12, lastToolCallAt: 1 })
       try {
         await t.tick()
-        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(t.reported).not.toHaveBeenCalled()
         t.overview.mockResolvedValue({ schemaVersion: 1, generatedAt: 1, plugins: [{ ...quiet, backendRestartsLast10Minutes: 3 }] })
         await t.tick()
         expect(t.reported).toHaveBeenCalledWith(expect.objectContaining({ rule: 'R3', value: 3, threshold: 3, detail: 'restarts' }))
@@ -2007,24 +2028,24 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
       const u = await watched({})
       try {
         u.limit()('acme.demo')
-        await vi.waitFor(() => expect(u.record()).toMatchObject({ via: 'auto', rule: 'R5' }))
-        expect(u.manager.isPluginDisabled('acme.demo')).toBe(true)
+        await vi.waitFor(() => expect(u.reported).toHaveBeenCalledWith(expect.objectContaining({ rule: 'R5', detail: 'notifications' })))
+        expect(u.manager.isPluginDisabled('acme.demo')).toBe(false)
       } finally {
         await u.cleanup()
       }
     })
 
-    it('pauses nothing while the user turned it off, and nothing during a global stop', async () => {
+    it('tells nothing while the user turned it off', async () => {
       const t = await watched({ toolCallsLastMinute: 100 })
       try {
         expect(handlers.get('plugins:autoPauseState')!(null)).toMatchObject({ enabled: true, thresholds: { toolCallsPerMinute: 60 } })
         expect(handlers.get('plugins:setAutoPause')!(null, { enabled: false })).toMatchObject({ enabled: false })
         await t.tick()
-        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(t.reported).not.toHaveBeenCalled()
         expect(handlers.get('plugins:setAutoPause')!(null, { enabled: true })).toMatchObject({ enabled: true })
         await t.tick()
-        expect(t.manager.isPluginDisabled('acme.demo')).toBe(true)
         expect(t.reported).toHaveBeenCalledTimes(1)
+        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
       } finally {
         await t.cleanup()
       }
@@ -2309,6 +2330,22 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
         await expect(stopRequest()({ action: 'status' })).resolves.toEqual({
           ok: true, plugins: [{ id: 'acme.demo', version: '1.0.0', disabled: true }],
         })
+      } finally {
+        await manager.closeBackendPlugins()
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
+    it('a chat notice\'s Resume enables a stopped plugin as the user, like the Extensions switch', async () => {
+      const { root, manager, row, stopRequest } = await installed()
+      try {
+        await expect(stopRequest()({ action: 'resume', plugin_id: 'navide.plans' })).resolves.toMatchObject({ ok: false, error_code: 'NOT_INSTALLED' })
+        await expect(stopRequest()({ action: 'resume' })).resolves.toMatchObject({ ok: false, error_code: 'BAD_REQUEST' })
+        await stopRequest()({ action: 'stop', plugin_id: 'acme.demo' })
+        await expect(stopRequest()({ action: 'resume', plugin_id: 'acme.demo' })).resolves.toEqual({ ok: true, pluginId: 'acme.demo', changed: true })
+        expect(manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(row()).toMatchObject({ disabled: false })
+        await expect(stopRequest()({ action: 'resume', plugin_id: 'acme.demo' })).resolves.toEqual({ ok: true, pluginId: 'acme.demo', changed: false })
       } finally {
         await manager.closeBackendPlugins()
         rmSync(root, { recursive: true, force: true })

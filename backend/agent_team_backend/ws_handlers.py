@@ -14829,7 +14829,8 @@ async def plugins_auto_paused(session: "Session", msg_id: str, msg_type: str, pa
         plugin_id=payload["plugin_id"], plugin_version=payload["plugin_version"], rule=payload["rule"],
         value=payload["value"], threshold=payload["threshold"], detail=payload["detail"],
     )
-    await plugin_cmds.notify_auto_paused(payload["plugin_id"], payload["rule"])
+    await plugin_cmds.notify_auto_paused(payload["plugin_id"], payload["rule"], payload["value"], payload["threshold"],
+                                         payload["detail"])
     await session.send_json(make_response(msg_id, msg_type, {"ok": True}))
 
 

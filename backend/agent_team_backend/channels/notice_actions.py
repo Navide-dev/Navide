@@ -378,3 +378,76 @@ async def _webhook_reopen(manager: "ChannelManager", msg: "InboundMessage", args
     key = (f"webhook_{reason.replace('-', '_')}" if reason in ("pipeline-missing", "vendor-refused", "no-gate")
            else "failed")
     await manager._reply(msg, notice_text.text(lang, key), [reopen_button(lang, args["trigger_id"], args["name"])])
+
+
+# ── 33: a plugin acting unusually ─────────────────────────────────────────
+
+#: R4's byte-sized items; cpu is in cores, processes a count.
+_BYTES = {"memory", "disk", "stdoutPending"}
+
+
+def _size(n: float) -> str:
+    for unit, scale in (("GB", 1 << 30), ("MB", 1 << 20), ("KB", 1 << 10)):
+        if n >= scale:
+            return f"{n / scale:.1f} {unit}"
+    return f"{int(n)} B"
+
+
+def _number(n: float) -> str:
+    return str(int(n)) if float(n).is_integer() else f"{n:.1f}"
+
+
+def pause_measure(lang: str, rule: str, value: float, threshold: float, detail: str) -> str:
+    """What tripped the rule, as a number against its threshold (or the host it reached)."""
+    if rule == "R2":
+        return notice_text.text(lang, "plugin_measure_host", host=detail)
+    known = {"toolCalls", "capabilityCalls", "failures", "restarts", "notifications",
+             "memory", "disk", "stdoutPending", "cpu", "processes"}
+    fmt = _size if detail in _BYTES else _number
+    key = f"plugin_measure_{detail}" if detail in known else "plugin_measure_other"
+    return notice_text.text(lang, key, value=fmt(value), threshold=fmt(threshold), detail=detail)
+
+
+def disable_plugin_button(lang: str, plugin_id: str) -> tuple[str, str]:
+    return button(lang, "disable_plugin_button", "pd", plugin_id=plugin_id)
+
+
+def resume_plugin_button(lang: str, plugin_id: str) -> tuple[str, str]:
+    return button(lang, "resume_button", "pu", plugin_id=plugin_id)
+
+
+@action("pu")
+async def _plugin_resume(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """Enable a plugin the user stopped: the Host's Extensions switch, the user's own."""
+    from ..plugins import plugin_stop
+
+    plugin_id = args["plugin_id"]
+    answer = await plugin_stop.ask_host("resume", plugin_id)
+    if answer is None:
+        await manager._reply(msg, notice_text.text(lang, "no_window"))
+    elif answer.get("ok"):
+        await manager._reply(msg, notice_text.text(lang, "plugin_resumed", id=plugin_id))
+    elif answer.get("error_code") == "NOT_INSTALLED":
+        await manager._reply(msg, notice_text.text(lang, "plugin_not_installed", id=plugin_id))
+    else:
+        await manager._reply(msg, notice_text.text(lang, "plugin_resume_failed", id=plugin_id),
+                             [resume_plugin_button(lang, plugin_id)])
+
+
+@action("pd")
+async def _plugin_disable(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> None:
+    """Stop the plugin, as ``/plugins stop <id>`` does (the user's own, from the chat)."""
+    from ..plugins import plugin_stop
+
+    plugin_id = args["plugin_id"]
+    answer = await plugin_stop.ask_host("stop", plugin_id)
+    if answer is None:
+        await manager._reply(msg, notice_text.text(lang, "no_window"))
+    elif answer.get("ok"):
+        key = "plugins_stopped" if answer.get("changed") is True else "plugins_already_stopped"
+        await manager._reply(msg, quick_menu.text(lang, key, id=plugin_id), [resume_plugin_button(lang, plugin_id)])
+    elif answer.get("error_code") == "NOT_INSTALLED":
+        await manager._reply(msg, notice_text.text(lang, "plugin_not_installed", id=plugin_id))
+    else:
+        await manager._reply(msg, notice_text.text(lang, "plugin_disable_failed", id=plugin_id),
+                             [disable_plugin_button(lang, plugin_id)])

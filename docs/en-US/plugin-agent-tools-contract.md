@@ -1181,8 +1181,9 @@ switch, recorded with `via: "mcp"` and the plugin's activity at that moment
 ### 4.3.2 Backend → Host: `plugins.stop` (plan P2)
 
 A chat command in a bound Channels chat (`/plugins status`, `/plugins stop
-<id>`; the sender is one the user approved) reaches the Host as the event
-`plugins.stop.request` `{request_id, action: "status" | "stop" | "stop-all", plugin_id?, requester?}`
+<id>`; the sender is one the user approved), or the Resume button on a chat's
+automatic-pause notice, reaches the Host as the event
+`plugins.stop.request` `{request_id, action: "status" | "stop" | "resume" | "stop-all", plugin_id?, requester?}`
 over its authenticated session, and the Host answers with the message
 `plugins.stop.result` `{request_id, ok, ...}`; the backend waits 30 s.
 
@@ -1191,7 +1192,9 @@ over its authenticated session, and the Host answers with the message
 - `stop`: the user's own stop, `via: "telegram"`: `{ok: true, pluginId,
   changed}`, or `{ok: false, error_code: "NOT_INSTALLED" | "BAD_REQUEST" |
   "ACTION_FAILED" | "HOST_UNAVAILABLE", error}`. A bundled Navide plugin is
-  `NOT_INSTALLED` here. There is no `start`: enabling stays in the window.
+  `NOT_INSTALLED` here.
+- `resume`: the user's own enable, the Extensions page's Disabled switch turned
+  off: `{ok: true, pluginId, changed}` or the same errors as `stop`.
 - `stop-all` (plan P3): from a chat (`/plugins stop all`, no `requester`, the
   user's own, `via: "telegram"`) or from `plugins_disable_all` (with the
   `requester` the backend resolved from the MCP credential, an agent's stop,
@@ -1841,7 +1844,7 @@ detail lists, so it can be polled every few seconds. Records only.
 The page adds the Host's live numbers itself: the status from the installed
 list and the backend's resources from the watchdog (section 5.2).
 
-#### Automatic pauses (plan P5)
+#### Anomaly notices (plan P5)
 
 The Host checks every running third-party plugin every 30 s against fixed
 thresholds (0.2.40; one Settings switch, on by default, turns the checks off):
@@ -1855,15 +1858,18 @@ thresholds (0.2.40; one Settings switch, on by default, turns the checks off):
 | `R5` | a notification refused for the per-minute limit of `agentNotify.send` | the Host's limit |
 
 A shell command's destination is not recorded (only the executable and the
-subcommand), so `R2` does not judge `git push` or `git clone`. A pause is a
-stop (section 4.3.2) with `via: "auto"` and the `rule` in its record, owned by
-the user, so an agent cannot enable it again. Nothing is paused during a
-global stop. The Host then sends `plugins.auto_paused` (`PLUGIN_AUTO_PAUSED_MESSAGE`,
+subcommand), so `R2` does not judge `git push` or `git clone`. A rule that
+trips does not stop the plugin (2026-12-13): the user is told, and the chat
+notice offers Disable this plugin, a `stop` (section 4.3.2) of the user's own.
+The same plugin and rule are told at most once every 10 minutes, and nothing
+is told during a global stop. Records with `via: "auto"` from earlier versions,
+when a rule paused the plugin, still read as before. The Host sends
+`plugins.auto_paused` (`PLUGIN_AUTO_PAUSED_MESSAGE`,
 Host session only) `{plugin_id, plugin_version, rule, value, threshold, detail}`:
 `value` is the number that tripped the rule, `detail` a host (`R2`), a resource
 item (`R4`) or a fixed word. The backend writes it to `plugin_auto_pauses`
 (`PLUGIN_AUTO_PAUSES_DDL`, its own schema component; a removed plugin's rows
-are forgotten) and tells every bound direct chat. A report lists the last 30
+are forgotten) and tells the main bot's direct chats. A report lists the last 30
 days of them as `autoPauses[]`, newest first: `at`, `rule`, `value`,
 `threshold`, `detail`, `pluginVersion` (`[]` from an older backend).
 

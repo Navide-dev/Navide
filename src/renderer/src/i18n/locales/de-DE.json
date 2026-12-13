@@ -12127,7 +12127,7 @@
       }
     },
     "autoPauses": {
-      "heading": "Automatische Pausen",
+      "heading": "Hinweise auf ungewöhnliches Verhalten",
       "item": "{date} {rule} ({reason}): {value}, Schwellenwert {threshold} · {detail} · {version}"
     }
   },
@@ -12180,9 +12180,9 @@
       "R5": "zu viele Benachrichtigungen an Agent-Bereiche"
     },
     "autoPause": {
-      "label": "Ein Navide-Plugin bei ungewöhnlichem Verhalten selbst pausieren",
-      "thresholds": "R1 mehr als {toolCallsPerMinute} Tool-Aufrufe oder {capabilityCallsPerMinute} Capability-Aufrufe pro Minute · R2 eine Ansicht erreicht einen nicht deklarierten oder abgelehnten Host · R3 {consecutiveFailures} fehlgeschlagene Tool-Aufrufe in Folge oder {restartsInTenMinutes} Backend-Neustarts in 10 Minuten · R4 ein Backend über einem Ressourcen-Schwellenwert · R5 mehr als {notificationsPerMinute} Benachrichtigungen pro Minute. Eine Pause ist ein Stopp; aktivieren Sie das Navide-Plugin hier wieder.",
-      "toast": "Navide hat das Navide-Plugin {id} pausiert: {reason}. Prüfen Sie es unter Einstellungen → Navide-Plugins.",
+      "label": "Mich benachrichtigen, wenn sich ein Navide-Plugin ungewöhnlich verhält",
+      "thresholds": "R1 mehr als {toolCallsPerMinute} Tool-Aufrufe oder {capabilityCallsPerMinute} Capability-Aufrufe pro Minute · R2 eine Ansicht erreicht einen nicht deklarierten oder abgelehnten Host · R3 {consecutiveFailures} fehlgeschlagene Tool-Aufrufe in Folge oder {restartsInTenMinutes} Backend-Neustarts in 10 Minuten · R4 ein Backend über einem Ressourcen-Schwellenwert · R5 mehr als {notificationsPerMinute} Benachrichtigungen pro Minute. Sie werden nur benachrichtigt; das Plugin läuft weiter. Dieselbe Regel für dasselbe Plugin wird höchstens alle 10 Minuten einmal gemeldet.",
+      "toast": "Das Navide-Plugin {id} verhält sich ungewöhnlich: {reason}. Es läuft weiter; prüfen Sie es unter Einstellungen → Navide-Plugins und schalten Sie es bei Bedarf aus.",
       "badge": "Pausiert ({rule})",
       "because": "Pausiert nach Regel {rule}: {reason}"
     },

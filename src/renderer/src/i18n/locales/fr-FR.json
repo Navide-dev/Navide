@@ -12127,7 +12127,7 @@
       }
     },
     "autoPauses": {
-      "heading": "Pauses automatiques",
+      "heading": "Alertes de comportement inhabituel",
       "item": "{date} {rule} ({reason}) : {value}, seuil {threshold} · {detail} · {version}"
     }
   },
@@ -12180,9 +12180,9 @@
       "R5": "trop de notifications aux volets d’agent"
     },
     "autoPause": {
-      "label": "Mettre en pause de lui-même un plugin Navide au comportement inhabituel",
-      "thresholds": "R1 plus de {toolCallsPerMinute} appels d’outils ou {capabilityCallsPerMinute} appels de capacités par minute · R2 une vue joint un hôte non déclaré ou refusé · R3 {consecutiveFailures} appels d’outils échoués à la suite, ou {restartsInTenMinutes} redémarrages du backend en 10 minutes · R4 un backend au-dessus d’un seuil de ressources · R5 plus de {notificationsPerMinute} notifications par minute. Une pause est un arrêt ; réactivez le plugin Navide ici.",
-      "toast": "Navide a mis en pause le plugin Navide {id} : {reason}. Vérifiez-le dans Réglages → Plugins Navide.",
+      "label": "Me prévenir quand un plugin Navide a un comportement inhabituel",
+      "thresholds": "R1 plus de {toolCallsPerMinute} appels d’outils ou {capabilityCallsPerMinute} appels de capacités par minute · R2 une vue joint un hôte non déclaré ou refusé · R3 {consecutiveFailures} appels d’outils échoués à la suite, ou {restartsInTenMinutes} redémarrages du backend en 10 minutes · R4 un backend au-dessus d’un seuil de ressources · R5 plus de {notificationsPerMinute} notifications par minute. Vous êtes seulement prévenu, le plugin continue de tourner. La même règle pour le même plugin n’est signalée qu’une fois toutes les 10 minutes au plus.",
+      "toast": "Le plugin Navide {id} a un comportement inhabituel : {reason}. Il tourne toujours. Vérifiez-le dans Réglages → Plugins Navide et désactivez-le si besoin.",
       "badge": "En pause ({rule})",
       "because": "En pause selon la règle {rule} : {reason}"
     },

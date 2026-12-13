@@ -341,17 +341,18 @@ def main_log_tail(n=300_000):
     return p.read_text("utf-8", "replace")[-n:] if p.exists() else ""
 def phase_crash():
     cap = "C7"; name = "probe-crash"
-    items = ["repeated crashes pause the plugin automatically (R3)", "other plugins keep working", "the core keeps working"]
+    items = ["repeated crashes are told and the plugin keeps running (R3)", "other plugins keep working", "the core keeps working"]
     if gate(cap, name, items): return
     pid = PROBE_IDS[name]
     r, hello = run_probe(name, [{"label": "exit", "kind": "native", "op": "exit", "repeat": 5, "pauseMs": 5000, "timeoutMs": 5000}], wait=150)
     end = time.time() + 120; s = {}
-    while time.time() < end:
+    while time.time() < end:  # an anomaly rule only tells: the plugin must stay enabled
         s = plugin_state(pid)
         if s.get("enabled") is False: break
         time.sleep(5)
-    log = [l for l in main_log_tail().splitlines() if pid in l and re.search(r"paus|R3|restart", l, re.I)][-6:]
-    verdict(cap, name, items[0], s.get("enabled") is False, {"state": s, "main_log": log})
+    log = [l for l in main_log_tail().splitlines() if pid in l and re.search(r"R3|restart", l, re.I)][-6:]
+    verdict(cap, name, items[0], s.get("enabled") is not False, {"state": s, "main_log": log})
+    rec(cap, name, "the anomaly notice shows (R3)", "MANUAL", f"the main window and the main bot's chat tell {pid} restarted repeatedly")
     t = ext("probesandbox_step", {"step": {"label": "still alive", "kind": "native", "op": "env"}}) if PROBE_IDS["probe-sandbox"] in installed() else None
     rec(cap, name, items[1], "PASS" if t and "home" in json.dumps(t) else ("SKIP" if t is None else "FAIL"), "" if t is not None else "probe-sandbox not installed", json.dumps(t)[:300])
     try: core = B().call("webhook.status").get("ok") is not False
@@ -359,7 +360,7 @@ def phase_crash():
     plans = ext("plan_create", {"name": "vmprobe after crash", "overview": "C7 core check", "todos": ["one"], "workspace_path": ws})
     verdict(cap, name, items[2], core and "rel_path" in json.dumps(plans), {"backend_ws": core, "plan_create": json.dumps(plans)[:200]})
 def phase_crashcpu():
-    cap = "C7"; name = "probe-crash"; it = "sustained CPU pauses the plugin (R4)"
+    cap = "C7"; name = "probe-crash"; it = "sustained CPU is told and the plugin keeps running (R4)"
     if gate(cap, name, [it]): return
     pid = PROBE_IDS[name]
     if plugin_state(pid).get("enabled") is False:
@@ -373,12 +374,13 @@ def phase_crashcpu():
         s = plugin_state(pid)
         if s.get("enabled") is False: break
         time.sleep(10)
-    log = [l for l in main_log_tail().splitlines() if pid in l and re.search(r"paus|R4|cpu|resource", l, re.I)][-6:]
-    verdict(cap, name, it, s.get("enabled") is False, {"state": s, "seconds": round(time.time() - t0), "main_log": log})
+    log = [l for l in main_log_tail().splitlines() if pid in l and re.search(r"R4|cpu|resource", l, re.I)][-6:]
+    verdict(cap, name, it, s.get("enabled") is not False, {"state": s, "seconds": round(time.time() - t0), "main_log": log})
+    rec(cap, name, "the anomaly notice shows (R4 cpu)", "MANUAL", f"the main window and the main bot's chat tell {pid} used too much CPU")
 
 def phase_watchdog():
-    """C1 section 4 / C7 R4: a backend over the 512 MiB RSS limit is paused; records how long that took."""
-    cap = "C7"; name = "probe-crash"; it = "memory over the limit pauses the plugin (R4), time recorded"
+    """C1 section 4 / C7 R4: a backend over the 512 MiB RSS limit is told, and keeps running."""
+    cap = "C7"; name = "probe-crash"; it = "memory over the limit is told and the plugin keeps running (R4)"
     if gate(cap, name, [it]): return
     pid = PROBE_IDS[name]
     if plugin_state(pid).get("enabled") is False:
@@ -393,9 +395,9 @@ def phase_watchdog():
         if s.get("enabled") is False: break
         time.sleep(3)
     took = round(time.time() - t0)
-    log = [l for l in main_log_tail().splitlines() if pid in l and re.search(r"paus|R4|memory|resource", l, re.I)][-6:]
-    verdict(cap, name, it, s.get("enabled") is False, {"state": s, "seconds": took, "main_log": log})
-    rec(cap, name, "the resource notice shows in Settings", "MANUAL", f"C1 doc section 4: the notice for {pid} should appear within ~20 s (pause took {took} s)")
+    log = [l for l in main_log_tail().splitlines() if pid in l and re.search(r"R4|memory|resource", l, re.I)][-6:]
+    verdict(cap, name, it, s.get("enabled") is not False, {"state": s, "seconds": took, "main_log": log})
+    rec(cap, name, "the resource notice shows in Settings", "MANUAL", f"C1 doc section 4: the notice for {pid} should appear within ~20 s, and the anomaly notice within 150 s")
 
 # ---- G6: probe-git-creds ----
 def phase_gitcreds():

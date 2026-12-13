@@ -515,3 +515,57 @@ async def test_a_form_webhook_card_names_its_kind_and_no_key_reminder(dm: Env, h
     text = last(dm)
     assert notice_text.text("zh-TW", "webhook_kind_form") in text
     assert notice_text.text("zh-TW", "webhook_weak_key") not in text
+
+
+# ── 33: a plugin acting unusually ─────────────────────────────────────────
+
+
+@pytest.fixture
+def plugin_host(monkeypatch):
+    """plugin_stop.ask_host's answers, and what it was asked."""
+    from agent_team_backend.plugins import plugin_stop
+
+    fake: dict[str, Any] = {"asked": [], "answers": {}}
+
+    async def ask_host(action, plugin_id=None, *, requester=None):
+        fake["asked"].append((action, plugin_id))
+        return fake["answers"].get(action, {"ok": True, "pluginId": plugin_id, "changed": True})
+
+    monkeypatch.setattr(plugin_stop, "ask_host", ask_host)
+    return fake
+
+
+async def test_an_unusual_plugin_is_told_with_its_numbers_and_can_be_disabled_then_resumed(dm: Env, plugin_host) -> None:
+    from agent_team_backend.channels import quick_menu
+
+    await dm.m.notify_plugin_paused("acme.tool", "R1", 61, 60, "toolCalls")
+    text = last(dm)
+    assert text.startswith(quick_menu.text("zh-TW", "plugins_auto_paused", id="acme.tool",
+                                           reason=quick_menu.text("zh-TW", "plugins_rule_R1")))
+    assert notice_text.text("zh-TW", "plugin_measure_toolCalls", value="61", threshold="60") in text
+    assert "暫停" not in text and "設定" not in text
+    assert labels(dm, text) == [notice_text.text("zh-TW", "disable_plugin_button")]
+    await press(dm, card(dm, text)[0][1])
+    assert plugin_host["asked"] == [("stop", "acme.tool")]
+    assert last(dm) == quick_menu.text("zh-TW", "plugins_stopped", id="acme.tool")
+    assert labels(dm, last(dm)) == [notice_text.text("zh-TW", "resume_button")]
+    await press(dm, card(dm, last(dm))[0][1])
+    assert plugin_host["asked"][-1] == ("resume", "acme.tool")
+    assert last(dm) == notice_text.text("zh-TW", "plugin_resumed", id="acme.tool")
+
+
+async def test_a_resource_card_shows_sizes_and_a_resume_the_host_refuses_is_said(dm: Env, plugin_host) -> None:
+    await dm.m.notify_plugin_paused("acme.tool", "R4", 600 * 1024 * 1024, 512 * 1024 * 1024, "memory")
+    assert notice_text.text("zh-TW", "plugin_measure_memory", value="600.0 MB", threshold="512.0 MB") in last(dm)
+    await dm.m.notify_plugin_paused("acme.tool", "R2", 1, 0, "evil.io")
+    assert notice_text.text("zh-TW", "plugin_measure_host", host="evil.io") in last(dm)
+    from agent_team_backend.channels import notice_actions
+
+    resume = notice_actions.resume_plugin_button("zh-TW", "acme.tool")[1]
+    plugin_host["answers"]["resume"] = {"ok": False, "error_code": "NOT_INSTALLED"}
+    await press(dm, resume)
+    assert last(dm) == notice_text.text("zh-TW", "plugin_not_installed", id="acme.tool")
+    plugin_host["answers"]["resume"] = {"ok": False, "error_code": "ACTION_FAILED", "error": "boom"}
+    await press(dm, resume)
+    assert last(dm) == notice_text.text("zh-TW", "plugin_resume_failed", id="acme.tool")
+    assert "boom" not in last(dm)

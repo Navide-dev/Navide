@@ -4949,7 +4949,7 @@ class ChannelManager:
     async def _plugin_command(self, msg: InboundMessage, command: str, arg: str) -> bool:
         """``/plugins status`` or ``/plugins stop <id>`` (plan P2); False leaves the
         message to the usual pipeline. Only a bound chat, like ``/shares``: the
-        sender is already one the user approved. It can stop a plugin, never start one."""
+        sender is already one the user approved. A stop's reply offers Resume."""
         from ..plugins import plugin_stop
 
         if self._binding_for(msg) is None:
@@ -4979,7 +4979,8 @@ class ChannelManager:
                 await self._reply(msg, quick_menu.text(lang, "plugins_unavailable"))
         elif answer.get("ok") is True:
             key = "plugins_stopped" if answer.get("changed") is True else "plugins_already_stopped"
-            await self._reply(msg, redact.redact_text(quick_menu.text(lang, key, id=arg)))
+            await self._reply(msg, redact.redact_text(quick_menu.text(lang, key, id=arg)),
+                              [notice_actions.resume_plugin_button(lang, arg)])
         elif answer.get("error_code") == "NOT_INSTALLED":
             await self._reply(msg, redact.redact_text(quick_menu.text(lang, "plugins_stop_none", id=arg)))
         else:
@@ -5234,15 +5235,16 @@ class ChannelManager:
                 out.append(b)
         return out
 
-    async def notify_plugin_paused(self, plugin_id: str, rule: str) -> None:
-        """Plan P5: the main bot's direct chat, in the user's language."""
+    async def notify_plugin_paused(self, plugin_id: str, rule: str, value: float, threshold: float,
+                                   detail: str) -> None:
+        """Plan P5: a plugin tripped an anomaly rule and keeps running. The main bot's
+        direct chat hears which rule, the number against its threshold, and gets
+        Disable this plugin."""
         lang = await self._lang()
         text = quick_menu.text(lang, "plugins_auto_paused", id=plugin_id, reason=quick_menu.text(lang, f"plugins_rule_{rule}"))
-        for b in self._main_bot_chats():
-            try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
-            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
-                log.warning("channels: an automatic pause notice to %s failed: %s", b.platform, exc)
+        text += "\n" + notice_actions.pause_measure(lang, rule, value, threshold, detail)
+        await self._send_notice(self._main_bot_chats(), text, [notice_actions.disable_plugin_button(lang, plugin_id)],
+                                "a plugin anomaly notice")
 
     async def notify_main_bot(self, key: str, **fields: Any) -> None:
         """A notice (channels.notices `key`) about nothing pane-bound, such as a
