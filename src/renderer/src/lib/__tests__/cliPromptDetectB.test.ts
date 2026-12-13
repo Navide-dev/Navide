@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { matchAwaitingInput } from '../cliAwaitingInput'
 import { IDLE_RECLAIM_DEFAULT_MINUTES, reclaimBlockedBy, type ReclaimCandidate } from '../idleReclaim'
-import { parseMenuOptions, resolveAnswerKeys, type PaneAnswer } from '../paneAnswerKeys'
+import { parseMenuOptions, resolveAnswerKeys, stillOnMenu, type PaneAnswer } from '../paneAnswerKeys'
 
 // A permission prompt nobody detects reads as an idle pane, and an idle pane is
 // reclaimed after IDLE_RECLAIM_DEFAULT_MINUTES: the CLI is closed while it waits
@@ -246,5 +246,32 @@ describe('mcode — approval box (mcode 0.4.12, from its package)', () => {
 
   it('keeps a pane waiting on it from being reclaimed', () => {
     expect(reclaimBlockedBy(quietPane('mcode', box), THRESHOLD, NOW)).toBe('not-idle')
+  })
+})
+
+// An answer from a chat must press only what the vendor's own menu means:
+// never a key the screen text chose, never a row read off another shape.
+describe('answers from a chat stay on the vendor menu they were worked out on', () => {
+  const shell = fixture('cursor-2026.08.25-approval.composed.txt')
+  const box = fixture('droid-0.204.0-approval.composed.txt')
+
+  it('never sends a key other than y, n or Esc off an option hint', () => {
+    const later = shell.replace('Run Everything (shift+tab)', 'Run later (shift+tab)')
+    expect(keys('cursor', later, option(3))).toMatchObject({ ok: false })
+    const tabFirst = shell.replace('Run (once) (y)', 'Run now (tab)')
+    expect(keys('cursor', tabFirst, allow)).toMatchObject({ ok: false })
+  })
+
+  it('reads the vendor menu, not a numbered list higher up in the conversation', () => {
+    const listed = shell.replace(' > run the shell command', ' 1. Delete the build folder\n 2. Push to main\n > run the shell command')
+    expect(parseMenuOptions(listed)[0]).toBe('Run (once) (y)')
+    expect(keys('cursor', listed, option(1))).toEqual({ ok: true, keys: 'y' })
+  })
+
+  it('stops a multi-step answer when the box changed or went away between steps', () => {
+    expect(stillOnMenu(box, 'awaiting', box)).toBe(true)
+    expect(stillOnMenu(box, 'awaiting', box.replaceAll('navide-probe', 'other-probe'))).toBe(false)
+    expect(stillOnMenu(box, 'awaiting', box.slice(0, box.indexOf('╭')))).toBe(false)
+    expect(stillOnMenu(box, 'idle', box)).toBe(false)
   })
 })

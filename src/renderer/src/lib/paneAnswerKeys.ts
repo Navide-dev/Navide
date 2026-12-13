@@ -193,18 +193,35 @@ function permanentRow(scope: OptionScope | null | undefined, option: string): bo
 
 /** Numbered options at the bottom of the screen: the last run 1, 2, 3 … */
 export function parseMenuOptions(screen: string): string[] {
+  // A vendor's own menu shape first, while its prompt is on screen: a numbered
+  // list higher up in the conversation is not that menu.
+  const shaped = vendorShapedMenu(screen)
+  if (shaped.length) return shaped
   const options = parseMenu(screen).options
   if (options.length) return options
   // goose's approval is a select with no numbers: its rows, top to bottom.
   const select = readSelect(screen).rows
   if (select.length) return select
   // Claude's "Adding a new directory" dialog draws its two options unnumbered.
-  const startup = readStartupPrompt('claude', screen)?.options
-  if (startup) return startup
-  const arrow = parseArrowMenu(screen).options
-  if (arrow.length) return arrow
-  const boxed = parseBoxedMenu(screen)
-  return boxed.length ? boxed : parseBareNumberMenu(screen)
+  return readStartupPrompt('claude', screen)?.options ?? []
+}
+
+/** The rows of an arrow, boxed or bare-number menu on screen, [] for none. */
+function vendorShapedMenu(screen: string): string[] {
+  for (const read of [() => parseArrowMenu(screen).options, () => parseBoxedMenu(screen), () => parseBareNumberMenu(screen)]) {
+    const options = read()
+    if (options.length) return options
+  }
+  return []
+}
+
+/** The menu an answer to `agentKey` is worked out on: that vendor's own reader
+ *  only, never another vendor's shape. */
+function vendorMenu(agentKey: string, screen: string): string[] {
+  if (ARROW_ROW_VENDORS.has(agentKey)) return parseArrowMenu(screen).options
+  if (BOXED_ROW_VENDORS.has(agentKey)) return parseBoxedMenu(screen)
+  if (BARE_NUMBER_VENDORS.has(agentKey)) return parseBareNumberMenu(screen)
+  return parseMenu(screen).options
 }
 
 const BARE_NUMBER_ROW = /^(?:›\s*)?(\d)\s+(\S.*?)$/
@@ -284,13 +301,16 @@ function allowsPermanently(agentKey: string, options: readonly string[], n: numb
 }
 
 const HINT = /\(([^()]+)\)\s*$/
-const HINT_KEYS: Record<string, string> = { esc: '\x1b', tab: '\t', 'shift+tab': '\x1b[Z' }
+// The only keys an answer from here presses off an option's hint: tab and
+// shift+tab (cursor's allowlist and Run Everything) and any other key are
+// never sent, whatever the screen says.
+const HINT_KEYS: Record<string, string> = { y: 'y', n: 'n', esc: '\x1b' }
 const DENY_OPTION = /^(?:no|skip|abort|reject|deny|decline|cancel)\b/i
 
 /** The key an option names after its label ("(y)", "(esc or n)": the first). */
 function hintKey(option: string): string | null {
   const key = HINT.exec(option)?.[1].split(/\s+or\s+/)[0].trim().toLowerCase() ?? ''
-  return HINT_KEYS[key] ?? (/^[a-z]$/.test(key) ? key : null)
+  return HINT_KEYS[key] ?? null
 }
 
 /** A NUMBERED_MENU_VENDORS menu: the option's digit, or Esc for a refusal. */
@@ -298,7 +318,7 @@ function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer):
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     return { ok: false, error: `unsupported for ${agentKey}` }
   }
-  const options = parseMenuOptions(screen)
+  const options = vendorMenu(agentKey, screen)
   if (!options.length) return { ok: false, error: 'no option menu on screen' }
   if (answer.kind === 'permission' && answer.choice === 'deny') return { ok: true, keys: ESC }
   const n = answer.kind === 'permission' ? 0 : answer.option - 1
@@ -318,7 +338,7 @@ function topDownKeys(agentKey: string, screen: string, answer: PaneAnswer): Answ
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     return { ok: false, error: `unsupported for ${agentKey}` }
   }
-  const options = parseMenuOptions(screen)
+  const options = vendorMenu(agentKey, screen)
   if (!options.length) return { ok: false, error: 'no option menu on screen' }
   if (answer.kind === 'permission' && answer.choice === 'deny') return { ok: true, keys: ESC }
   const n = answer.kind === 'permission' ? 0 : answer.option - 1
@@ -337,7 +357,7 @@ function hintedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): A
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     return { ok: false, error: `unsupported for ${agentKey}` }
   }
-  const options = parseMenuOptions(screen)
+  const options = vendorMenu(agentKey, screen)
   if (!options.length) return { ok: false, error: 'no option menu on screen' }
   const press = (n: number): AnswerKeys => {
     if (allowsPermanently(agentKey, options, n)) {
@@ -347,7 +367,9 @@ function hintedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): A
     return key ? { ok: true, keys: key } : { ok: false, error: `option ${n + 1} names no key` }
   }
   if (answer.kind === 'permission') {
-    if (answer.choice === 'allow') return press(0)
+    if (answer.choice === 'allow') {
+      return hintKey(options[0]) === 'y' ? press(0) : { ok: false, error: 'the first option is not an allow' }
+    }
     const deny = options.findIndex((o) => DENY_OPTION.test(o))
     return deny < 0 ? { ok: false, error: 'the menu has no "No" option' } : press(deny)
   }
@@ -455,6 +477,15 @@ export function moves(from: number, to: number): string[] {
  *  Enter never land outside the box. */
 export function stillOnMenu(before: string, displayStatus: string | undefined, screen: string): boolean {
   if (displayStatus !== 'awaiting') return false
+  // A vendor-shaped menu (arrow, boxed or bare-number rows) has no numbered run
+  // for the check below, which would then pass on any screen: the same rows
+  // and the same prompt around them, the "→" mark aside, are required instead.
+  const shaped = vendorShapedMenu(before)
+  if (shaped.length) {
+    const prompt = (text: string) => squash(awaitingPromptText(text).replace(/→ /g, '  '))
+    const now = vendorShapedMenu(screen)
+    return now.length === shaped.length && shaped.every((o, i) => squash(o) === squash(now[i])) && prompt(before) === prompt(screen)
+  }
   const was = parseMenu(before)
   // goose's select has no numbers, so the numbered reader sees nothing on it.
   if (!was.options.length && readSelect(before).rows.length) return stillOnSelect(before, screen)
