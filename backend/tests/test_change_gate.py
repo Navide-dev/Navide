@@ -444,3 +444,48 @@ async def test_a_button_answers_only_from_the_chat_its_card_went_to(gate) -> Non
     assert out["error_code"] == "wrong-chat"
     out = await change_gate.decide_by_button(token, presser_is_allowed=True, pressed_in=TG)
     assert out["ok"] and out["status"] == "completed"
+
+
+# ── another machine's pairing and trust cards go to a direct chat only ─────
+
+
+DM_DEVICE_KINDS = ("device.approve_access", "device.confirm_pairing", "device.unpair", "device.rebuild_trust")
+GROUP = {"channel": "telegram", "chat_id": "-100", "lang": "zh-TW"}
+
+
+@pytest.mark.parametrize("kind", DM_DEVICE_KINDS)
+async def test_a_device_trust_card_asked_from_a_group_goes_to_a_direct_chat(gate, kind) -> None:
+    asked: list[Any] = []
+
+    async def user_chat(actor, prefer):
+        asked.append(prefer)
+        return TG
+
+    change_gate.find_user_chat = user_chat
+    await change_gate.authorize(_actor("p-1", gate["ws"]), kind, "", [{"id": "a"}], gate["ws"], chat_ref=GROUP)
+    await change_gate.cards_sent()
+    assert asked == [GROUP]  # the group is only a preference, kept when it is direct
+    assert [ref["chat_id"] for ref, _ in gate["seen"]["chat"]] == ["42"]
+
+
+@pytest.mark.parametrize("kind", DM_DEVICE_KINDS)
+async def test_a_device_trust_card_with_no_direct_chat_is_on_the_desktop_only(gate, kind) -> None:
+    async def user_chat(actor, prefer):
+        return None
+
+    change_gate.find_user_chat = user_chat
+    d = await change_gate.authorize(_actor("p-1", gate["ws"]), kind, "", [{"id": "a"}], gate["ws"], chat_ref=GROUP)
+    await change_gate.cards_sent()
+    assert gate["seen"]["chat"] == []
+    assert [r["request_id"] for r in gate["seen"]["announced"]] == [d.request_id]
+
+
+@pytest.mark.parametrize("kind", ["device.block", "device.unblock", "device.defer"])
+async def test_the_other_device_cards_still_go_where_they_were_asked(gate, kind) -> None:
+    async def user_chat(actor, prefer):
+        raise AssertionError("not looked for")
+
+    change_gate.find_user_chat = user_chat
+    await change_gate.authorize(_actor("p-1", gate["ws"]), kind, "", [{"id": "a"}], gate["ws"], chat_ref=GROUP)
+    await change_gate.cards_sent()
+    assert [ref["chat_id"] for ref, _ in gate["seen"]["chat"]] == ["-100"]

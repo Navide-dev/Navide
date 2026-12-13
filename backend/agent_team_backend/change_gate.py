@@ -60,7 +60,12 @@ TRUST_KINDS = (
 #: Kinds whose card goes to a direct chat only, never a group: the one the
 #: instruction came from when it is direct, else the user's (find_user_chat);
 #: with none, the window alone.
-DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
+DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat",
+                           # T9: letting another machine in, pairing it, and
+                           # what cannot be undone about it. Block, unblock and
+                           # "not now" go where they were asked, as other changes.
+                           "device.approve_access", "device.confirm_pairing",
+                           "device.unpair", "device.rebuild_trust"})
 #: Kinds only a press on their card carries out: a valid instruction still asks.
 BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
 #: Kinds under a trust area that are not the user's alone: taking a person off
