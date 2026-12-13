@@ -5749,6 +5749,9 @@ async def cli_answer_prompt(
                                "that choice allows more than this one prompt; only the user can make it")
     if free_row and not typed:
         return _answer_refusal(pane, "invalid-answer", f"option {choice} is a free-text row: pass text to type there")
+    free_box = next((n for n in picks if relay.is_free_text(options[n - 1])), 0)
+    if free_box and not typed:
+        return _answer_refusal(pane, "invalid-answer", f"box {free_box} is a free-text box: pass text to type there")
     payload = relay.answer_payload(request, choice, typed)
     if payload is None:
         return _answer_refusal(

@@ -510,3 +510,11 @@ async def test_text_longer_than_2000_is_refused_before_any_key(monkeypatch) -> N
     result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="x" * 2001)
     assert result["error_code"] == "invalid-answer" and "2000" in result["error"] and window.sent == []
 
+
+async def test_a_ticked_free_text_box_without_text_asks_for_text(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=BOXES, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[1, 3])
+    assert result["error_code"] == "invalid-answer" and window.sent == []
+    assert "text" in result["error"] and "not on the menu" not in result["error"]
+
