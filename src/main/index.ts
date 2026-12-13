@@ -1631,21 +1631,14 @@ async function promptDigestBlock(prompt: DigestBlockPrompt): Promise<DigestBlock
 
 // G8 (ii): a package allowed before 0.2.53 that declares `web` is asked
 // about the web port alone; "Don't allow" leaves its backend running.
-async function promptNativeBackendWebPort(prompt: NativeBackendWebPortPrompt): Promise<boolean> {
-  const { title, message, detail, buttons } = nativeBackendWebPortText(prompt, currentUiLocale())
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title,
-    message,
-    detail,
-    buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+// T4: asked on the confirmation card, the dialog's detail line by line.
+function promptNativeBackendWebPort(prompt: NativeBackendWebPortPrompt): Promise<boolean | null> {
+  const { detail } = nativeBackendWebPortText(prompt, currentUiLocale())
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.web_port',
+    plugin: { id: prompt.pluginId, name: prompt.name },
+    items: [{ id: prompt.pluginId, label: `${prompt.name} ${prompt.packageVersion}`, lines: detail.split('\n') }],
+  })
 }
 
 // T4: asked on the confirmation card (desktop and chat), not a native dialog.

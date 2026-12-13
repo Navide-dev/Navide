@@ -1123,7 +1123,7 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
   // G8 (i): a consent from before 0.2.53 never disclosed web; it stays valid
   // for the backend, and the web port waits for its own answer.
   describe('web port consent of a package allowed before 0.2.53', () => {
-    async function upgraded(promptWebPort: (prompt: unknown) => Promise<boolean>) {
+    async function upgraded(promptWebPort: (prompt: unknown) => Promise<boolean | null>) {
       const dispatch = vi.fn(async () => ({ spaces: [] }))
       const promptConsent = vi.fn(async () => true)
       const { instance } = controller({ promptConsent, promptWebPort, webPort: () => ({ dispatch }) })
@@ -1149,6 +1149,18 @@ describe.skipIf(POSIX_SANDBOX_SKIPPED)('package bridge', () => {
       await admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root))
       expect(promptWebPort).toHaveBeenCalledTimes(1)
       expect((await instance.status(spec)).webPort).toEqual({ allowed: true })
+    })
+
+    it('T4: no answer on the card closes the port this time only and saves nothing', async () => {
+      const promptWebPort = vi.fn(async (): Promise<boolean | null> => null)
+      const { instance, spec, admission, dispatch } = await upgraded(promptWebPort)
+      await expect(admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root)))
+        .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      expect(dispatch).not.toHaveBeenCalled()
+      expect((await instance.status(spec)).webPort).toEqual({ allowed: null })
+      promptWebPort.mockResolvedValue(true)
+      await expect(admission.bridgeDispatcher.dispatch(request('web', 'list'), context(root))).resolves.toEqual({ spaces: [] })
+      expect(promptWebPort).toHaveBeenCalledTimes(2)
     })
 
     it('refusing closes the web port only: the backend keeps running and Settings reopens it', async () => {

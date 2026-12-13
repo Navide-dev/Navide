@@ -1151,7 +1151,7 @@ export interface ThirdPartyBackendControllerOptions {
    *  null = no answer, which is not remembered as a "no". */
   promptWorkspaceWrite?: (prompt: NativeBackendWritePrompt) => Promise<boolean | null>
   /** G8: the separate question about the `web` Bridge port. */
-  promptWebPort?: (prompt: NativeBackendWebPortPrompt) => Promise<boolean>
+  promptWebPort?: (prompt: NativeBackendWebPortPrompt) => Promise<boolean | null>
   /** Host filesystem service port (the same service Plans uses). */
   filesystemPort?: () => PlansFilesystemPort | undefined
   /** Host shell broker port (the same broker a view's shell.run uses). */
@@ -2022,14 +2022,15 @@ export class ThirdPartyBackendController {
         packageVersion: spec.packageVersion,
         upload: spec.thirdParty.system.includes('fs'),
       }).then((answer) => {
-        // Only the user's answer is saved, never a dialog that failed.
-        this.store.setWebPort(spec.pluginId, answer)
+        // Only the user's answer is saved, never a dialog that failed or a
+        // card nobody answered (null).
+        if (answer !== null) this.store.setWebPort(spec.pluginId, answer)
         return answer
       }, () => false)
       this.pendingPrompts.set(key, pending)
       void pending.finally(() => this.pendingPrompts.delete(key))
     }
-    return pending
+    return (await pending) === true
   }
 
   /** G8 M1: the pane a third-party `web` call is made for. Its workspace is
