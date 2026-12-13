@@ -3348,7 +3348,7 @@
           "title": "Seguridad: Navide Guard y protección de comandos del terminal",
           "p1": "Ajustes ▸ {nav} gestiona dos barreras. Ambas son <strong>código fijo, nunca una AI</strong>.",
           "h1": "Navide Guard",
-          "p2": "Guard clasifica cada acción arriesgada de una CLI como {critical}, {high} o normal y la gestiona según <strong>de dónde venga la solicitud</strong>: de ti en este ordenador, de una aplicación de chat, de otro pane o dispositivo, o de un pane que ha recibido contenido externo. La tabla de decisiones de arriba es fija; una solicitud aprobada en un chat privado puede permitirse en cualquier nivel, y una aprobada en un chat de grupo se rechaza a partir de {high}.",
+          "p2": "Guard clasifica cada acción arriesgada de una CLI como {critical}, {high} o normal y la gestiona según <strong>de dónde venga la solicitud</strong>: de ti en este ordenador, de una aplicación de chat, de otro pane o dispositivo, o de un pane que ha recibido contenido externo. La tabla de decisiones de arriba es fija y solo se aplica con Guard activado: una solicitud aprobada en un chat privado puede permitirse en cualquier nivel (salvo que la bloquee una regla que hayas configurado tú), y una aprobada en un chat de grupo se rechaza a partir de {high}. Con Guard desactivado, se puede permitir desde cualquier lugar.",
           "items": {
             "builtin": "<strong>{builtin}</strong>: cada regla se puede poner en {critical}, {high} u «{off}». Subir el nivel tiene efecto inmediato; bajarlo o desactivarlo requiere confirmación, y diez reglas mínimas (leer, enviar o subir por una tubería credenciales, el llavero, descargar y ejecutar, borrar la raíz o la carpeta personal, formatear, escrituras directas en disco, escribir en el almacén de plugins de Navide) no pueden bajar de {high}.",
             "branches": "<strong>{branches}</strong>: hacer push forzado o eliminar estas ramas es {critical}; la comprobación de push forzado de la protección de comandos del terminal usa la misma lista. Quitar una rama requiere confirmación.",
@@ -4869,7 +4869,7 @@
             "bare": "Las solicitudes de permiso y las preguntas se publican en el chat de una en una. Si solo hay una abierta, un simple <code>1</code>–<code>9</code>, <code>yes</code> o <code>no</code> la responde; si hay varias, añade el id después de la respuesta (por ejemplo, <code>yes &lt;id&gt;</code>). Cualquier otro texto recibe una pista inmediata en lugar de quedarse esperando en una cola.",
             "which": "Solo Claude Code, Codex, Aider y Grok Build se pueden responder desde el chat; con otras CLI, con selección múltiple o con preguntas de texto libre se te pide que respondas en el ordenador, en lugar de mostrar botones que no hacen nada.",
             "never": "Las opciones permanentes como «no volver a preguntar», «permitir siempre» o «permitir en esta session» solo se ofrecen en un chat privado contigo, y solo cuando la propia solicitud de la CLI las incluye; cada botón indica qué deja pasar. Un chat de grupo <strong>nunca las pulsa</strong>.",
-            "guard": "Las solicitudes aprobadas desde un chat siguen pasando por Navide Guard. En un chat privado se puede permitir cualquier nivel, y la tarjeta indica primero lo arriesgada que es la acción, si el inicio del comando está recortado y si el pane ha leído contenido externo. En un chat de grupo, todo lo clasificado como crítico o alto, o lo que Guard no puede evaluar, debe confirmarse en el ordenador. Con Guard desactivado, un chat privado puede permitir cualquier cosa."
+            "guard": "Las solicitudes aprobadas desde un chat siguen pasando por Navide Guard. En un chat privado se puede permitir cualquier nivel; solo las reglas de bloqueo que configures tú siguen bloqueando. La tarjeta indica primero lo arriesgada que es la acción, si el inicio del comando está recortado y si el pane ha leído contenido externo. En un chat de grupo, todo lo clasificado como crítico o alto, o lo que Guard no puede evaluar, debe confirmarse en el ordenador. Todo esto solo se aplica con Guard activado; con Guard desactivado, se puede permitir desde cualquier lugar."
           },
           "h4": "El monitor de la barra de título",
           "p4": "El botón «{monitor}» de la barra de título lleva un punto de estado: rojo cuando un bot está bloqueado, amarillo mientras uno se reconecta, verde cuando todo va bien y sin punto cuando no hay ningún bot activado. Abre una lista de todos los panes vinculados a un chat, desde la que puedes saltar al pane o desconectarlo; los temas hijos automáticos se agrupan bajo su vinculación principal.",
@@ -11017,7 +11017,7 @@
     "unavailable": "Navide Guard aún no está disponible en este backend. Reinicia Navide después de actualizar.",
     "enabled": {
       "title": "Navide Guard",
-      "desc": "Detiene o pregunta antes de las acciones peligrosas de la CLI, con reglas fijas (nunca una AI) que miran lo arriesgada que es cada una y quién la pidió. Aunque esto esté desactivado, las aprobaciones de riesgo alto desde un chat de grupo siguen rechazándose, y la protección de comandos del terminal y la comprobación de respuestas a solicitudes mediante MCP siguen activas."
+      "desc": "Detiene o pregunta antes de las acciones peligrosas de la CLI, con reglas fijas (nunca una AI) que miran lo arriesgada que es cada una y quién la pidió. Aunque esto esté desactivado, la protección de comandos del terminal sigue activa."
     },
     "counts": {
       "critical": "Críticas {n}",
@@ -11062,14 +11062,14 @@
     },
     "vendors": {
       "title": "Qué CLI puede bloquear Guard",
-      "hint": "Guard solo puede detener una acción en las CLI que permiten a Navide revisar cada acción antes de ejecutarla. Las demás solo se pueden proteger rechazando las solicitudes de aprobación que llegan desde el chat y manteniendo activadas sus solicitudes de permiso.",
+      "hint": "Guard solo puede detener una acción en las CLI que permiten a Navide revisar cada acción antes de ejecutarla. Las demás dependen de sus propias solicitudes de permiso: mantenlas activadas. Con Guard activado, las solicitudes aprobadas desde un chat de grupo o respondidas por una AI en tu nombre se siguen revisando.",
       "block": "Se puede bloquear",
       "none": "No se puede bloquear",
       "unknown": "Desconocido"
     },
     "builtin": {
       "title": "Reglas integradas",
-      "hint": "Cómo clasifica Guard cada patrón que reconoce. Subir un nivel se aplica al momento; bajarlo o desactivarlo requiere confirmación. Las reglas marcadas como mínimo de seguridad bajan como mucho a Alta. La tabla de arriba (qué se pregunta, qué se deniega) no cambia. El nivel decide qué pregunta Guard; en un chat privado puedes permitir cualquier nivel.",
+      "hint": "Cómo clasifica Guard cada patrón que reconoce. Subir un nivel se aplica al momento; bajarlo o desactivarlo requiere confirmación. Las reglas marcadas como mínimo de seguridad bajan como mucho a Alta. La tabla de arriba (qué se pregunta, qué se deniega) no cambia. El nivel decide qué pregunta Guard; en un chat privado puedes permitir cualquier nivel, pero las reglas de bloqueo que configures tú siguen bloqueando.",
       "group": {
         "critical": "Críticas de forma predeterminada",
         "high": "Altas de forma predeterminada",
