@@ -401,7 +401,7 @@ class ChannelStore:
 
     def chats(self, platform: str, bot: str) -> list[dict[str, Any]]:
         return [{"chat_id": r["chat_id"], "title": r["title"], "kind": r["kind"],
-                 "supports_topics": bool(r["supports_topics"])}
+                 "supports_topics": bool(r["supports_topics"]), "last_seen": int(r["last_seen"])}
                 for r in self._rows("SELECT * FROM channel_chats WHERE platform = ? AND bot = ?"
                                     " ORDER BY last_seen DESC", (platform, bot))]
 

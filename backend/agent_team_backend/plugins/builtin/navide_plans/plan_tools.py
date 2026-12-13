@@ -902,7 +902,10 @@ async def plan_update_stage(
     # Every MCP caller is an agent here, a host-token one included (a CLI
     # config without a pane id carries the host token).
     if stage not in PAST_APPROVAL:
-        return await update()
+        result = await update()
+        if stage == "in-review":
+            _tell_in_review(caller, workspace_path, rel_path, result)
+        return result
     # Read where the change will be made (the Host's Plans backend, else the
     # local one): its failure is the call's failure, with the Host's code.
     plan = await _read_plan_via_host(caller, workspace_path, rel_path)
@@ -922,6 +925,36 @@ async def plan_update_stage(
 
 #: Stages a plan reaches only once the user approved it.
 PAST_APPROVAL = ("approved", "in-progress", "done")
+
+_REVIEW_NOTICES: set[asyncio.Task[None]] = set()
+
+
+def _tell_in_review(caller: Caller, workspace_path: str, rel_path: str, result: Any) -> None:
+    """An agent put a plan up for review: the user hears of it in their direct chats
+    (channels: notify_plan_in_review), off the tool call's path."""
+    if not isinstance(result, dict) or result.get("ok") is False or result.get("error"):
+        return
+    pane_id = caller.pane_id if caller.kind == "pane" else ""
+    task = asyncio.create_task(_notify_in_review(pane_id, workspace_path, rel_path))
+    _REVIEW_NOTICES.add(task)
+    task.add_done_callback(_REVIEW_NOTICES.discard)
+
+
+async def _notify_in_review(pane_id: str, workspace_path: str, rel_path: str) -> None:
+    try:
+        from agent_team_backend.channels import get_manager
+
+        manager = get_manager()
+        if manager is None:
+            return
+        plan = await asyncio.to_thread(_read_plan_sync, workspace_path, rel_path)
+        meta = plan.get("meta") or {}
+        await manager.notify_plan_in_review(
+            pane_id, title=str(meta.get("name") or plan.get("rel_path") or rel_path),
+            summary=str(meta.get("overview") or ""), html=str(plan.get("html") or "").encode("utf-8"),
+            stem=Path(str(plan.get("rel_path") or rel_path)).stem)
+    except Exception as exc:  # noqa: BLE001 — the stage changed; only the notice is lost
+        log.warning("plans: the review notice for %s was not sent: %s", rel_path, exc)
 
 
 async def _through_gate(

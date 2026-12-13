@@ -155,3 +155,29 @@ async def test_a_report_created_done_cannot_be_reopened_as_approved(env) -> None
         out = await plan_tools.plan_update_stage(report["rel_path"].rsplit("/", 1)[-1], stage, ctx=None,
                                                  workspace_path=str(env["ws"]))
         assert out["status"] == "pending_confirmation"
+
+
+async def test_an_agent_putting_a_plan_up_for_review_tells_the_user(env, monkeypatch) -> None:
+    import asyncio
+
+    import agent_team_backend.channels as channels_pkg
+
+    (env["ws"] / ".agent-team/plans/beta.html").write_text(_plan("draft"), encoding="utf-8")
+    told: list[tuple[str, str, str]] = []
+
+    class Manager:
+        async def notify_plan_in_review(self, pane_id, *, title, summary, html, stem):
+            told.append((pane_id, title, stem))
+            return 1
+
+    monkeypatch.setattr(channels_pkg, "get_manager", lambda: Manager())
+    await plan_tools.plan_update_stage("beta.html", "in-review", ctx=None, workspace_path=str(env["ws"]))
+    for _ in range(50):
+        if told:
+            break
+        await asyncio.sleep(0.02)
+    assert told == [("p-lead", "Beta", "beta")] and _meta(env)["stage"] == "in-review"
+    # Any other stage says nothing.
+    await plan_tools.plan_update_stage("beta.html", "draft", ctx=None, workspace_path=str(env["ws"]))
+    await asyncio.sleep(0.1)
+    assert len(told) == 1

@@ -135,7 +135,7 @@ def test_v2_seen_chats_survive_the_bot_migration_and_go_to_the_next_bot(tmp_path
     assert s.chats("telegram", "bot-a") == []
     assert s.adopt_chats("telegram", "bot-a") == 1
     assert s.chats("telegram", "bot-a") == [
-        {"chat_id": "-200", "title": "team", "kind": "group", "supports_topics": True}]
+        {"chat_id": "-200", "title": "team", "kind": "group", "supports_topics": True, "last_seen": 5}]
     assert s.adopt_chats("telegram", "bot-b") == 0  # adopted once, by the bot that ran first
     db.close()
 

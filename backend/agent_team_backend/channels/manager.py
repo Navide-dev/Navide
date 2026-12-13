@@ -5296,6 +5296,66 @@ class ChannelManager:
         return await self._send_notice(self._main_bot_chats(), text,
                                        [notice_actions.reopen_button(lang, trigger_id, name)], "a webhook notice")
 
+    def _user_dms_for(self, pane_id: str) -> list[Location]:
+        """Where a notice an agent caused goes, by place, not by who the user is: the
+        direct chats bound to ``pane_id`` or to the pane that opened it; failing that,
+        the main bot's direct chat a message last came in on. Groups never."""
+        parent = next((str(p.get("spawned_by") or "") for p in self._seams.pane_directory()
+                       if str(p.get("pane_id") or "") == pane_id), "") if pane_id else ""
+        want = {p for p in (pane_id, parent) if p}
+        seen: set[str] = set()
+        out: list[Location] = []
+        for b in self.store.bindings() if want else []:
+            key = b.location().key()
+            if key in seen or self._chat_kind(b) != "direct" or self._seams.resolve_pane(b.pane_id) not in want:
+                continue
+            seen.add(key)
+            out.append(b.location())
+        if out:
+            return out
+        latest: tuple[int, Location] | None = None
+        for (platform, account), adapter in self._adapters.items():
+            if account != DEFAULT_ACCOUNT:
+                continue
+            chat = next((c for c in self.store.chats(platform, _bot_key(adapter)) if c.get("kind") == "direct"), None)
+            if chat is not None and (latest is None or int(chat.get("last_seen") or 0) > latest[0]):
+                latest = (int(chat.get("last_seen") or 0),
+                          Location(platform, DEFAULT_ACCOUNT, str(chat["chat_id"]), "", str(chat.get("title") or "")))
+        return [latest[1]] if latest else []
+
+    async def notify_plan_in_review(self, pane_id: str, *, title: str, summary: str, html: bytes,
+                                    stem: str) -> int:
+        """An agent moved a plan to review: tell the user's direct chats (_user_dms_for), with
+        the plan as a PDF where the chat takes files. Returns how many chats it reached."""
+        lang = await self._lang()
+        text = notices.text(lang, "plan_in_review", title=title, summary=summary.strip()[:600]).rstrip()
+        chats = self._user_dms_for(pane_id)
+        sent = 0
+        for loc in chats:
+            try:
+                await self.mirror.send(loc, text)
+                sent += 1
+            except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
+                log.warning("channels: a plan review notice to %s failed: %s", loc.platform, exc)
+        takers = [(loc, a) for loc in chats
+                  if callable(getattr(a := self._adapters.get((loc.platform, loc.account)), "send_file", None))]
+        if not takers or not html:
+            return sent
+        async with pdf.converted(html, self._seams.pdf_root(), self._seams.render_pdf, pdf.TIMEOUT_S) as result:
+            if result.path is None:
+                log.info("channels: a plan in review went without its PDF: %s", result.failure)
+                return sent
+            for loc, adapter in takers:
+                limit = int(getattr(adapter, "upload_max_bytes", 0) or 0)
+                if limit and result.size > limit:
+                    continue
+                try:
+                    with open(result.path, "rb") as fh:
+                        await adapter.send_file(loc, fh, f"{stem}.pdf")
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("channels: a plan PDF to %s failed: %s", loc.platform, exc)
+        return sent
+
     async def notify_shipped_digest(self, text: str, workspace: str = "") -> int:
         """A workspace's daily Shipped Log digest (already masked by the plugin), to
         the direct chats bound to that workspace's panes; without a workspace, the
