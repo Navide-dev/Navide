@@ -66,6 +66,17 @@ _KIND_DEFAULT_NAMES = {
 }
 
 
+#: What a platform's send_file may show inline instead of as a plain file (outbound_kind).
+OUTBOUND_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+OUTBOUND_VIDEO_EXTENSIONS = (".mp4", ".m4v", ".mov", ".webm")
+
+
+def outbound_kind(filename: str) -> str:
+    """"image", "video" or "file", by ``filename``'s extension."""
+    ext = PurePath(filename).suffix.lower()
+    return "image" if ext in OUTBOUND_IMAGE_EXTENSIONS else "video" if ext in OUTBOUND_VIDEO_EXTENSIONS else "file"
+
+
 def media_root(data_dir: Path) -> Path:
     return data_dir / MEDIA_DIRNAME
 
