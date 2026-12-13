@@ -31,6 +31,7 @@ _AREA_VERBS = {
     "plugin.agent_write": {"zh-TW": "已允許 agent 使用會修改檔案的工具", "en": "Allowed agents to use a tool that changes files"},
     "plugin.backend_run": {"zh-TW": "已允許外掛執行背景程式", "en": "Allowed plugin to run its backend"},
     "plugin.web_port": {"zh-TW": "已允許外掛操作網頁", "en": "Allowed plugin to operate web pages"},
+    "plugin.browser_write": {"zh-TW": "已允許 agent 使用會操作網頁的工具", "en": "Allowed agents to use a tool that operates web pages"},
     "setting.set": {"zh-TW": "已修改設定", "en": "Changed setting"},
     "pairing.remove": {"zh-TW": "即將從允許名單移除", "en": "Removing from the allowed list"},
     "developer.sign_in": {"zh-TW": "已開始登入 Navide 市集", "en": "Started signing in to the Navide Marketplace"},
@@ -69,6 +70,13 @@ _NOTES = {
     "plugin_version.yank": {
         "zh-TW": "下架後，新的安裝都拿不到這個版本。",
         "en": "Once yanked, new installs can no longer get this version.",
+    },
+    "plugin.browser_write": {
+        "zh-TW": "這是 agent 自己提出的，不是你下的指令。這個工具會操作網頁（點擊、輸入、送出）。允許後，"
+                 "這個版本在這個工作區不會再問；外掛更新或要求新權限時會再問。可以在設定裡收回。",
+        "en": "An agent asked for this, not you. This tool operates web pages (clicks, types, submits). Once "
+              "allowed, this version is not asked again for this workspace; you are asked again after an update "
+              "or a new permission. You can take it back in Settings.",
     },
     "plugin.web_port": {
         "zh-TW": "你的回答會記下來，之後不會再問；可以在設定裡更改。",
@@ -498,6 +506,9 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "plugin.install_file": {"zh-TW": ("從本機檔案安裝", "個", "外掛", "", ""),
                             "en": ("install", "a", "plugin", "plugins", " from a local file", "")},
     "setting.set": {"zh-TW": ("修改", "項", "設定", "", ""), "en": ("change", "a", "setting", "settings", "", "")},
+    "plugin.browser_write": {"zh-TW": ("讓 agent 使用", "個", "會操作網頁的工具", "", ""),
+                             "en": ("let agents use", "a", "tool that operates web pages",
+                                    "tools that operate web pages", "", "")},
     "plugin.web_port": {"zh-TW": ("操作", "個", "網頁", "", ""),
                         "en": ("operate", "signed-in", "web pages", "web pages", "", "")},
     "plugin.backend_run": {"zh-TW": ("執行", "個", "外掛背景程式", "", ""),

@@ -33,7 +33,7 @@ DECIDED_EVENT = "change_gate.host.decided"
 #: change_gate_text.
 KINDS: frozenset[str] = frozenset({
     "plugin.workspace_write", "plugin.agent_write", "plugin.backend_run",
-    "plugin.web_port",
+    "plugin.web_port", "plugin.browser_write",
 })
 ITEMS_MAX = 50
 POLL_S = 0.25

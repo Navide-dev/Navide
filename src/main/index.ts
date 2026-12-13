@@ -79,7 +79,6 @@ import { BuiltinRemovedEarlierStore, migrateBuiltinRemovalsToDisabled, PluginDis
 import { createBuiltinSwitchReconciler } from './plugins/builtinSwitchReconciler'
 import { BUILTIN_PLUGIN_NAMES, builtinPluginDisabledMessage } from './plugins/frontendPluginManager'
 import { builtinPluginDisabledDialog } from './builtinPluginStrings'
-import { webAgentWritePrompt } from './browserAgentStrings'
 import {
   keybindingProposalPromptText,
   shareChatPromptText,
@@ -1673,27 +1672,14 @@ async function promptAgentToolWorkspaceWrite(prompt: AgentToolWritePrompt): Prom
   })
 }
 
-async function promptWebAgentToolWrite(prompt: AgentToolWritePrompt): Promise<boolean> {
-  const tool = `"${revealUnsafeLineText(prompt.tool.title)}" (${revealUnsafeLineText(prompt.tool.name)})`
-  const text = webAgentWritePrompt(
-    currentUiLocale(),
-    tool,
-    revealUnsafeLineText(prompt.name),
-    revealUnsafeLineText(prompt.packageVersion),
-  )
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title: text.title,
-    message: text.message,
-    detail: [prompt.workspacePath, text.origin].join('\n\n'),
-    buttons: text.buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return result.response === 1
+// T4: asked on the confirmation card, naming the tool and the workspace.
+function promptWebAgentToolWrite(prompt: AgentToolWritePrompt): Promise<boolean | null> {
+  return frontendPluginManager.askConsentCard({
+    kind: 'plugin.browser_write',
+    plugin: { id: prompt.pluginId, name: `${prompt.name} ${prompt.packageVersion}` },
+    workspace: prompt.workspacePath,
+    items: [{ id: prompt.tool.name, label: `${prompt.tool.title} (${prompt.tool.name})`, lines: [prompt.workspacePath] }],
+  })
 }
 
 // Installed package backends from the previous session: first-party ones
