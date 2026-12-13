@@ -40,3 +40,40 @@ async def test_a_window_left_crashed_says_to_reopen(clocked: Env) -> None:
     assert await env.m.notify_app_error("renderer.reload_limit", "[main] renderer gone kind=main")
     text = env.tg.sent[-1][1]
     assert "重新開啟" in text and "[main]" not in text
+
+
+async def test_a_toast_is_cleaned_before_it_reaches_the_chat(clocked: Env) -> None:
+    env = clocked
+    assert await env.m.notify_app_error("toast.error", "Could not\nsave‮ the [plan](https://x.test)")
+    text = env.tg.sent[-1][1]
+    assert "\n" not in text.split("：", 1)[-1] and "‮" not in text and "](" not in text
+
+
+@pytest.mark.parametrize("raw", [
+    "TypeError: Cannot read properties of undefined (reading 'id')",
+    "Request failed: HTTP 500 at /api/plans/save",
+    "ENOENT: no such file or directory, open '/Users/me/.agent-team/plans/x.html'",
+])
+async def test_a_developers_toast_is_told_in_plain_words_and_only_logged(clocked: Env, raw: str, caplog) -> None:
+    import logging
+
+    env = clocked
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.channels.manager"):
+        assert await env.m.notify_app_error("toast.error", raw)
+    text = env.tg.sent[-1][1]
+    assert "Navide" in text and "錯誤" in text and raw not in text
+    assert not any(word in text for word in ("Error", "HTTP", "ENOENT", "/Users", "undefined"))
+    assert raw in caplog.text
+
+
+async def test_a_pairing_requests_name_is_cleaned_in_the_global_pending(clocked: Env) -> None:
+    env = clocked
+    import time
+
+    from agent_team_backend.channels.store import PairingRequest
+
+    env.store.add_pairing(PairingRequest("telegram", "EEEEFFFF", "4242", "Eve\u202e\n[click](https://evil.test)",
+                                         "4242", int(time.time())))
+    await env.inbound("/pending", chat="7", thread="", direct=True)
+    said = "\n".join(t for _, t in env.tg.sent)
+    assert "Eve" in said and "‮" not in said and "](" not in said
