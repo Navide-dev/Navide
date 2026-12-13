@@ -32,6 +32,14 @@ export const SPEC = {
   // No turnEndInferredFromSilence: the reader closes a turn on an assistant
   // message's stopReason in openclaw-agent.sqlite, a record rather than a
   // timer. bracketedPaste / fullScreenTui not measured.
+  // The TUI's plugin approval, read from the npm build (2026.12.10,
+  // dist/tui-*.mjs), not from a signed-in pane: a pi-tui select under a
+  // "plugin approval: <title>" header, rows "Allow once  Approve this change",
+  // "Always allow …", "Deny …", the cursor row led by "→ ". Answered, the
+  // overlay closes and the log keeps "plugin approval: allowed once".
+  awaitingInput: {
+    pattern: /Allow once (?:→ )?Approve this change\b|plugin approval: .{0,600}?Allow once\b.{0,200}?\bDeny\b/,
+  },
   hint: 'generalist',
   kind: 'agent',
 } as const satisfies AgentSpec
