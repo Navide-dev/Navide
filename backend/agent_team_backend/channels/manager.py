@@ -5828,15 +5828,6 @@ class ChannelManager:
                 out.append(b)
         return out
 
-    def main_bot_chat_ref(self) -> dict[str, Any] | None:
-        """Where a card about no one pane goes (a record another device synced
-        in): the main bot's first direct chat, as a change gate ``chat_ref``.
-        None: there is none, and the card is in the window only."""
-        for b in self._main_bot_chats():
-            return {"channel": b.platform, "account": b.account, "chat_id": b.chat_id,
-                    "thread_id": b.thread_id}
-        return None
-
     def _chat_adapter(self, chat_ref: dict[str, Any]) -> Any:
         return self._adapters.get((str(chat_ref.get("channel") or ""), str(chat_ref.get("account") or DEFAULT_ACCOUNT)))
 

@@ -69,16 +69,17 @@ DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bin
                            "device.unpair", "device.rebuild_trust",
                            # The developer application carries the user's
                            # legal name and contact email.
-                           "developer.apply"})
+                           "developer.apply",
+                           "sync.approve_incoming"})
 #: Kinds only a press on their card carries out: a valid instruction still asks.
 BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
 #: Kinds under a trust area that are not the user's alone: taking a person off
 #: a bot's allowed list is an ordinary removal; letting one in is asked by a card
 #: only the user's press confirms. A record another device of the account synced
 #: in waits for the user's yes on a card like any other change
-#: (sync_approval_cards); what this machine syncs out stays trust. Other trust
-#: kinds stay refused.
-TRUST_EXCEPTIONS = ("pairing.remove", "sync.approve_incoming",
+#: (sync_approval_cards, a direct-chat-only kind); what this machine syncs out
+#: stays trust. Other trust kinds stay refused.
+TRUST_EXCEPTIONS = ("pairing.remove",
                     # T9: another machine's knock on a pane, answered on its card
                     # (remote_consent): no instruction ever comes with one.
                     "device.approve_access",

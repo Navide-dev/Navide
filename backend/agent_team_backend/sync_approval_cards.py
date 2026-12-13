@@ -3,9 +3,9 @@
 A skill, an MCP server or a prompt another device of the account synced in can
 change what runs here, so ``sync_approvals`` holds it until the user says yes.
 Settings > Sync lists the holds; this puts each one in front of the user as a
-change gate card as well (kind ``sync.approve_incoming``), in the main bot's
-direct chat and in the window, so it can be approved or turned down from
-Telegram without opening Navide.
+change gate card as well (kind ``sync.approve_incoming``), in the user's
+direct chat (never a group) and in the window, so it can be approved or turned
+down from Telegram without opening Navide.
 
 - A card is filed when a record starts waiting (``sync_approvals.hold``), and
   once per start for every record still waiting without a live card: a card
@@ -153,13 +153,16 @@ def _device_name(device_id: str) -> str:
         return ""
 
 
-def _chat_ref() -> dict[str, Any] | None:
-    """The main bot's direct chat. One spot, so the change gate's own
-    direct-chat-only kinds can take its place."""
-    from . import channels
-
-    manager = channels.get_manager()
-    return manager.main_bot_chat_ref() if manager is not None else None
+async def _card_chat(actor: dict[str, Any]) -> dict[str, Any] | None:
+    """The direct chat the change gate will put the card in (the kind is
+    direct-chat only, routed by find_user_chat), asked ahead only to know
+    whether the whole text can follow it as a file."""
+    if change_gate.find_user_chat is None:
+        return None
+    try:
+        return await change_gate.find_user_chat(dict(actor), None)
+    except Exception:  # noqa: BLE001 - the whole text then goes on the card
+        return None
 
 
 def _takes_files(chat_ref: dict[str, Any] | None) -> bool:
@@ -338,19 +341,22 @@ async def file_card(scope: str, item_id: str) -> bool:
         if old[0] == shown_digest and _live(old[1]):
             return False
         await change_gate.settle(old[1], "failed", "sync:moved_on")
-    chat_ref = _chat_ref()
-    target, attach = _target(scope, item_id, record, chat_ref)
-    device = target["detail"]["sync"]["device"]
+    device = _device_name(str(record.get("device") or ""))
     actor = {"kind": "sync", "pane_id": "", "pane_name": device, "workspace": ""}
+    target, attach = _target(scope, item_id, record, await _card_chat(actor))
+    # No chat_ref: the gate sends a direct-chat-only card to the user's
+    # direct chat itself, and never to a group.
     decision = await change_gate.authorize(
         actor, KIND, f"{scope} {target['label']}", [target], apply=_apply_for(scope, item_id, shown_digest),
-        chat_ref=chat_ref, on_reject=_reject_for(scope, item_id, shown_digest),
+        on_reject=_reject_for(scope, item_id, shown_digest),
     )
     if decision.decision != "request":
         log.warning("a synced record's card was not filed: %s", decision.reason)
         return False
     with _lock:
         _cards[(scope, item_id)] = (shown_digest, decision.request_id)
+    rec = change_gate.requests.get(decision.request_id)
+    chat_ref = rec.chat_ref if rec is not None else None
     if attach is not None and chat_ref:
         _schedule(_send_text_file(chat_ref, decision.request_id, *attach))
     return True

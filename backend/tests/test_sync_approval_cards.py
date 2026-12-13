@@ -36,7 +36,12 @@ async def cards(gate_hooks, account_key, monkeypatch):  # noqa: F811
     if mod is not None:
         mod._reset_for_test()
         monkeypatch.setattr(mod, "REPOST_DELAY_S", 3600.0)
-        monkeypatch.setattr(mod, "_chat_ref", lambda: dict(DM))
+        async def user_chat(actor: dict[str, Any], prefer: dict[str, Any] | None) -> dict[str, Any]:
+            asked.append(prefer)
+            return dict(DM)
+
+        asked: list[Any] = []
+        monkeypatch.setattr(change_gate, "find_user_chat", user_chat)
         monkeypatch.setattr(mod, "_device_name", lambda device_id: DEVICES.get(device_id, ""))
         mod.install()
     yield mod
@@ -114,7 +119,7 @@ async def test_go_ahead_applies_it_with_no_main_window(cards, gate_hooks, monkey
     payload, summary = _runner()
     _hold("mcp", "i:runner", payload, summary)
     await _settled(cards)
-    out = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    out = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=dict(DM))
     await _settled(cards)
     assert out["ok"] is True and out["status"] == "completed", out
     assert adapter.written == [("i:runner", payload)]
@@ -130,7 +135,7 @@ async def test_a_failed_go_ahead_says_why_and_the_hold_keeps_waiting(cards, gate
     payload, summary = _runner()
     _hold("mcp", "i:runner", payload, summary)
     await _settled(cards)
-    out = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    out = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=dict(DM))
     assert out["status"] == "completed" and out["results"][0]["ok"] is False, out
     assert change_gate_text.result_text(out, "zh-TW") == (
         "沒有套用：這台電腦沒有連上 Navide Cloud，這一項還在等核准。")
@@ -141,7 +146,7 @@ async def test_dont_rejects_it(cards, gate_hooks) -> None:  # noqa: F811
     payload, summary = _runner()
     _hold("mcp", "i:runner", payload, summary)
     await _settled(cards)
-    out = await change_gate.decide_by_button(button(gate_hooks, "reject"), presser_is_allowed=True)
+    out = await change_gate.decide_by_button(button(gate_hooks, "reject"), presser_is_allowed=True, pressed_in=dict(DM))
     await _settled(cards)
     assert out == {"ok": True, "status": "rejected"}
     assert sync_approvals.entry("mcp", "i:runner")["status"] == sync_approvals.REJECTED
@@ -191,7 +196,7 @@ async def test_a_decision_in_settings_ends_the_card(cards, gate_hooks) -> None: 
     digest = sync_approvals.entry("mcp", "i:runner")["digest"]
     sync_approvals.decide(FakeAdapter("mcp"), "i:runner", False, digest)
     await _settled(cards)
-    out = await change_gate.decide_by_button(token, presser_is_allowed=True)
+    out = await change_gate.decide_by_button(token, presser_is_allowed=True, pressed_in=dict(DM))
     assert out["ok"] is False and out["error_code"] == "spent", out
 
 
@@ -204,7 +209,7 @@ async def test_a_newer_version_replaces_the_card(cards, gate_hooks) -> None:  # 
     await _settled(cards)
     assert len(gate_hooks["chat"]) == 2
     assert "Arguments: --port 5000" in _card(gate_hooks)
-    assert (await change_gate.decide_by_button(first, presser_is_allowed=True))["error_code"] == "spent"
+    assert (await change_gate.decide_by_button(first, presser_is_allowed=True, pressed_in=dict(DM)))["error_code"] == "spent"
 
 
 async def test_records_still_waiting_are_carded_once_per_start(cards, gate_hooks) -> None:  # noqa: F811
@@ -374,7 +379,7 @@ async def test_an_item_that_cannot_be_shown_in_full_can_be_approved(cards, gate_
     assert sync_approvals.update_summary("mcp", "i:runner", digest, {"name": "runner", "truncated": True})
     await _settled(cards)
     assert _card(gate_hooks, "zh-TW").splitlines()[0] == "這一項的內容無法完整顯示。"
-    out = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
+    out = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=dict(DM))
     assert out["status"] == "completed" and out["results"][0]["ok"] is True, out
     assert adapter.written == [("i:runner", payload)]
 
@@ -390,3 +395,21 @@ def test_settings_can_approve_an_item_that_cannot_be_shown_in_full(account_key) 
     # As Settings > Sync approves it (sync.approval.decide).
     assert sync_approvals.decide(adapter, "runner", True, digest)["status"] == "applied"
     assert adapter.written == [("runner", payload)]
+
+
+async def test_the_card_goes_to_a_direct_chat_the_gate_picks(cards, gate_hooks, monkeypatch) -> None:  # noqa: F811
+    assert "sync.approve_incoming" in change_gate.DM_ONLY_KINDS
+    asked: list[Any] = []
+
+    async def user_chat(actor: dict[str, Any], prefer: dict[str, Any] | None) -> dict[str, Any] | None:
+        asked.append(prefer)
+        return None  # no direct chat the user can press a card in
+
+    monkeypatch.setattr(change_gate, "find_user_chat", user_chat)
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    await _settled(cards)
+    # No chat of its own is offered to the gate, so none can be a group; with
+    # no direct chat the card is in the window only, and still waiting.
+    assert asked and all(prefer is None for prefer in asked)
+    assert gate_hooks["chat"] == [] and len(gate_hooks["announced"]) == 1
