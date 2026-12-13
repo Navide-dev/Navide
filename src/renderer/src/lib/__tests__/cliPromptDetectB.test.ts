@@ -6,7 +6,7 @@ import { AGENT_SPECS } from '@navide/plugin-shell'
 
 import { matchAwaitingInput } from '../cliAwaitingInput'
 import { IDLE_RECLAIM_DEFAULT_MINUTES, reclaimBlockedBy, type ReclaimCandidate } from '../idleReclaim'
-import { parseMenuOptions, resolveAnswerKeys, stillOnMenu, type PaneAnswer } from '../paneAnswerKeys'
+import { boldMenuRow, parseMenuOptions, resolveAnswerKeys, stillOnMenu, writeAnswerSteps, type PaneAnswer } from '../paneAnswerKeys'
 
 // A permission prompt nobody detects reads as an idle pane, and an idle pane is
 // reclaimed after IDLE_RECLAIM_DEFAULT_MINUTES: the CLI is closed while it waits
@@ -130,18 +130,51 @@ describe('droid — approval box (droid 0.204.0, from its binary)', () => {
   // The box marks the selected row only in bold, so the cursor cannot be read:
   // Up as many times as there are rows always reaches the top (the menu does
   // not wrap), and Down from there reaches the row asked for.
-  it('answers from a chat by moving from the top row, whatever is selected', () => {
-    expect(keys('droid', box, allow)).toEqual({
-      ok: true,
-      keys: '\x1b[A\x1b[A\x1b[A\r',
-      steps: ['\x1b[A', '\x1b[A', '\x1b[A', '\r'],
-    })
-    expect(keys('droid', box, option(3))).toEqual({
-      ok: true,
-      keys: '\x1b[A\x1b[A\x1b[A\x1b[B\x1b[B\r',
-      steps: ['\x1b[A', '\x1b[A', '\x1b[A', '\x1b[B', '\x1b[B', '\r'],
-    })
-    expect(keys('droid', box, deny)).toEqual({ ok: true, keys: '\x1b' })
+  // droid marks the selected row only by drawing it bold: the terminal's own
+  // cells say which row that is. Without exactly one bold row nothing but the
+  // refusal (Esc) is sent, as nothing tells where the arrows would land.
+  const styled = (bold: string[]) =>
+    box.split('\n').map((line) => ({ runs: [{ text: line, style: bold.some((b) => line.includes(b)) ? 'font-weight:bold' : '' }] }))
+  const withBold = (answer: PaneAnswer, boldRow: number | null) =>
+    resolveAnswerKeys({ agentKey: 'droid', displayStatus: 'awaiting', awaitingKind: 'permission', screen: box, answer, boldRow })
+
+  it('reads the cursor off the one row drawn bold', () => {
+    expect(boldMenuRow(box, styled(['No, cancel']))).toBe(2)
+    expect(boldMenuRow(box, styled(['Yes, and always allow']))).toBe(1)
+  })
+
+  it('moves from a bold middle row to the one asked for, checking the bold row at each step', () => {
+    expect(withBold(allow, 1)).toEqual({ ok: true, keys: '\x1b[A\r', steps: ['\x1b[A', '\r'], checks: [null, { boldRow: 0 }] })
+    expect(withBold(option(3), 1)).toEqual({ ok: true, keys: '\x1b[B\r', steps: ['\x1b[B', '\r'], checks: [null, { boldRow: 2 }] })
+    expect(withBold(allow, 0)).toEqual({ ok: true, keys: '\r' })
+  })
+
+  it('with no bold row, only refuses', () => {
+    expect(boldMenuRow(box, styled([]))).toBeNull()
+    expect(withBold(allow, null)).toMatchObject({ ok: false })
+    expect(withBold(option(3), null)).toMatchObject({ ok: false })
+    expect(withBold(deny, null)).toEqual({ ok: true, keys: '\x1b' })
+    expect(keys('droid', box, allow)).toMatchObject({ ok: false })
+  })
+
+  it('with two bold rows, only refuses', () => {
+    expect(boldMenuRow(box, styled(['Yes, allow', 'No, cancel']))).toBeNull()
+  })
+
+  it('stops when the bold row is not where the last arrow put it', async () => {
+    const run = (bold: number | null) =>
+      writeAnswerSteps({
+        steps: ['\x1b[A', '\r'],
+        checks: [null, { boldRow: 0 }],
+        menu: box,
+        read: () => ({ displayStatus: 'awaiting', screen: box }),
+        readBoldRow: () => bold,
+        write: async () => ({ ok: true }),
+        gapMs: 0,
+      })
+    expect(await run(1)).toBe('prompt-changed')
+    expect(await run(null)).toBe('prompt-changed')
+    expect(await run(0)).toEqual({ ok: true })
   })
 
   it('never raises the autonomy level from here', () => {

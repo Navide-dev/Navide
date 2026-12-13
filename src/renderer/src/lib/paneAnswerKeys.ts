@@ -42,8 +42,10 @@
  *   cancels, which trusts nothing and stores nothing. "Trust" and "Trust
  *   parent folder" are stored for good; "(this session only)" is this run's.
  * - droid: a boxed menu ("Yes, allow" / "Yes, and always allow …" / "No,
- *   cancel") with no numbers, no cursor mark and no character keys: Up once per
- *   row reaches the top, Down the row asked for, Enter; Esc cancels.
+ *   cancel") with no numbers and no character keys, the selected row drawn
+ *   only in bold: the arrows from the bold row to the one asked for, the bold
+ *   row read again before each key, then Enter; Esc cancels. Without exactly
+ *   one bold row, only the refusal is sent.
  * - kimi: a numbered approval panel ("▶ 1. Approve once" … "3. Reject",
  *   "4. Reject with feedback"): the digit, Esc for a refusal; "Approve for this
  *   session" is a permanent allow. Its question dialog is answered a page at
@@ -90,10 +92,16 @@ export type PaneAnswer =
   | { kind: 'question'; option: number; text?: string }
   | { kind: 'multi'; options: number[]; text?: string }
 
+/** What a step needs on screen before it goes in, besides the same menu:
+ *  `boldRow`, the boxed menu row drawn bold (droid's cursor). */
+export interface StepCheck {
+  boldRow: number
+}
+
 export type AnswerKeys =
   /** `selected`: for opencode/kilo's choice row, the highlighted choice
    *  (CHOICE_ROW_LABELS) each step expects before it goes in. */
-  | { ok: true; keys: string; steps?: string[]; selected?: number[] }
+  | { ok: true; keys: string; steps?: string[]; selected?: number[]; checks?: (StepCheck | null)[] }
   | { ok: false; error: string; errorCode?: 'prompt-changed' }
 
 const MENU_VENDORS = new Set(['claude', 'codex'])
@@ -132,9 +140,8 @@ const ARROW_ROW_VENDORS = new Set(['cursor', 'pi'])
 // Of those, the ones whose options name no key: the arrows move from the "→"
 // row to the one asked for and Enter selects it.
 const ARROW_MENU_VENDORS = new Set(['pi'])
-// Vendors whose menu sits in a box and marks no row at all (droid draws the
-// selected one only in bold). Up once per row always reaches the top, as the
-// menu does not wrap, and Down from there reaches the row asked for.
+// Vendors whose menu sits in a box and marks the selected row only by drawing
+// it bold (droid): the terminal's cells say which row that is (boldMenuRow).
 const BOXED_ROW_VENDORS = new Set(['droid'])
 // Vendors whose numbered menu takes the digits, with no "Yes"/"No" wording to
 // go by: "allow" is option 1 and a refusing option is answered with Esc, the
@@ -505,9 +512,11 @@ function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer):
   return { ok: true, keys: String(n + 1) }
 }
 
-/** A BOXED_ROW_VENDORS menu: Up to the top row, Down to the one asked for,
- *  Enter; "deny" is Esc, the menu's own cancel. */
-function topDownKeys(agentKey: string, screen: string, answer: PaneAnswer): AnswerKeys {
+/** A BOXED_ROW_VENDORS menu: the arrows from the bold row (`boldRow`) to the
+ *  one asked for, each later key only while the bold row is where the last
+ *  arrow put it, then Enter; "deny" is Esc, the menu's own cancel. With no
+ *  bold row known, only the refusal is sent. */
+function boldRowKeys(agentKey: string, screen: string, answer: PaneAnswer, boldRow: number | null | undefined): AnswerKeys {
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     return { ok: false, error: `unsupported for ${agentKey}` }
   }
@@ -521,7 +530,43 @@ function topDownKeys(agentKey: string, screen: string, answer: PaneAnswer): Answ
   if (allowsPermanently(agentKey, options, n)) {
     return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
   }
-  return steps([...moves(options.length, 0), ...moves(0, n), '\r'])
+  if (typeof boldRow !== 'number' || boldRow < 0 || boldRow >= options.length) {
+    return { ok: false, error: 'the selected row cannot be told on screen; only a refusal can be sent' }
+  }
+  if (boldRow === n) return { ok: true, keys: '\r' }
+  const arrows = moves(boldRow, n)
+  const step = n > boldRow ? 1 : -1
+  return {
+    ...steps([...arrows, '\r']),
+    checks: [null, ...arrows.map((_, i) => ({ boldRow: boldRow + step * (i + 1) }))],
+  }
+}
+
+/** The one BOXED_ROW_VENDORS menu row drawn bold on screen, as an index into
+ *  the menu `screen` shows; null when none or more than one is. `rows` are
+ *  the terminal's styled rows (font-weight:bold marks a bold run). */
+export function boldMenuRow(
+  screen: string,
+  rows: readonly { runs: readonly { text: string; style: string }[] }[],
+): number | null {
+  const options = parseBoxedMenu(screen).map(squash)
+  if (!options.length) return null
+  const bold = new Set<number>()
+  for (const row of rows) {
+    const text = row.runs.map((r) => r.text).join('').trim()
+    if (!text.startsWith('│')) continue
+    if (!row.runs.some((r) => /font-weight:\s*bold/.test(r.style) && /\p{L}/u.test(r.text.replace(/│/g, '')))) continue
+    const inner = squash(text.replace(/^│|│$/g, ''))
+    options.forEach((o, i) => {
+      if (inner && (o === inner || o.startsWith(`${inner} `) || o.endsWith(` ${inner}`))) bold.add(i)
+    })
+  }
+  return bold.size === 1 ? [...bold][0] : null
+}
+
+/** Whether `agentKey`'s menu cursor is read off the terminal's bold cells. */
+export function readsBoldCursor(agentKey: string): boolean {
+  return BOXED_ROW_VENDORS.has(agentKey)
 }
 
 /** A HINTED_MENU_VENDORS menu: "allow" is the first option, "deny" the first
@@ -693,6 +738,10 @@ export async function writeAnswerSteps<R extends { ok: boolean }>(opts: {
   /** Checked right before step `index` goes in, the first included (the
    *  highlight on opencode/kilo's choice row); false stops the rest. */
   checkStep?: (index: number) => boolean
+  /** Each step's own check (AnswerKeys.checks), made as well. */
+  checks?: (StepCheck | null)[]
+  /** The bold menu row now, for a `boldRow` check. */
+  readBoldRow?: () => number | null
 }): Promise<R | 'prompt-changed'> {
   const stillOn = opts.stillOn ?? stillOnMenu
   const [first, ...rest] = opts.steps
@@ -704,6 +753,8 @@ export async function writeAnswerSteps<R extends { ok: boolean }>(opts: {
     const { displayStatus, screen } = opts.read()
     if (!stillOn(opts.menu, displayStatus, screen)) return 'prompt-changed'
     if (opts.checkStep && !opts.checkStep(i + 1)) return 'prompt-changed'
+    const check = opts.checks?.[i + 1]
+    if (check && opts.readBoldRow?.() !== check.boldRow) return 'prompt-changed'
     resp = await opts.write(data)
   }
   return resp
@@ -1105,6 +1156,8 @@ export function resolveAnswerKeys(input: {
   /** opencode/kilo: the highlighted choice (CHOICE_ROW_LABELS index), as read
    *  from the screen's colours; null when it cannot be told. */
   selectedChoice?: number | null
+  /** A BOXED_ROW_VENDORS menu's bold row (boldMenuRow), its cursor. */
+  boldRow?: number | null
 }): AnswerKeys {
   const { agentKey, answer } = input
   if (input.displayStatus !== 'awaiting') return { ok: false, error: 'pane is not awaiting' }
@@ -1158,7 +1211,7 @@ export function resolveAnswerKeys(input: {
     return { ok: false, error: 'no option menu on screen' }
   }
   if (HINTED_MENU_VENDORS.has(agentKey)) return hintedMenuKeys(agentKey, input.screen, answer)
-  if (BOXED_ROW_VENDORS.has(agentKey)) return topDownKeys(agentKey, input.screen, answer)
+  if (BOXED_ROW_VENDORS.has(agentKey)) return boldRowKeys(agentKey, input.screen, answer, input.boldRow)
   if (ARROW_MENU_VENDORS.has(agentKey)) return arrowMenuKeys(agentKey, input.screen, answer)
   const page = QUESTION_TAB_VENDORS.has(agentKey) ? parseQuestionTabs(input.screen) : null
   if (page) return questionTabKeys(agentKey, page, answer)
