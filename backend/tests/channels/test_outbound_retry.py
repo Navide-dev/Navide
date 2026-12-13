@@ -277,3 +277,93 @@ async def test_a_resend_that_fails_part_way_keeps_only_the_rest(env: Env, wall: 
     await env.m.outbound.run_due(everything=True)
     (row,) = env.store.due_outbound(float("inf"), 10)
     assert row["text"].startswith("y") and "x" not in row["text"] and row["tries"] == 1
+
+
+# Notices with buttons whose state lasts: a failed one is sent again as its words without
+# the buttons (each *_late text does not point at one), and given up when its time is up.
+def _late(lang: str, key: str, **fields):
+    from agent_team_backend.channels import notice_text, notices, quick_menu
+
+    for mod in (quick_menu, notices, notice_text):
+        if key in mod.STRINGS[lang]:
+            return mod.text(lang, key, **fields)
+    raise KeyError(key)
+
+
+KEPT_AS_TEXT = {
+    "mcp_disconnected": (lambda m: m.notify_mcp_disconnected("Build", pane_id="pane-dm"),
+                         lambda: _late("zh-TW", "mcp_disconnected_late", pane="Build"), 3600),
+    "plugin_paused": (lambda m: m.notify_plugin_paused("acme.lint", "R1", 61, 60, "toolCalls"),
+                      lambda: None, outbound.RETRY_FOR_S),
+    "webhook_paused": (lambda m: m.notify_webhook_paused(trigger_id="t1", name="CI", kind="github", count=60,
+                                                       weak_key=True),
+                       lambda: None, outbound.RETRY_FOR_S),
+    "schedule_disabled": (lambda m: m.notify_schedule_disabled(job_id="j1", name="Daily", target_pane_id="pane-x",
+                                                              owner_pane_id="", count=3),
+                          lambda: _late("zh-TW", "schedule_disabled_late", name="Daily", count=3), outbound.RETRY_FOR_S),
+    "schedule_runaway": (lambda m: m.notify_schedule_runaway(job_id="j1", name="Daily", target_pane_id="pane-x",
+                                                            owner_pane_id="", count=30),
+                         lambda: None, outbound.RETRY_FOR_S),
+    "schedule_not_sent": (lambda m: m.notify_schedule_not_sent(name="Daily", target_pane_id="pane-x", workspace="/w",
+                                                              job_id="j1"),
+                          lambda: None, outbound.RETRY_FOR_S),
+}
+
+
+@pytest.mark.parametrize("which", list(KEPT_AS_TEXT))
+async def test_a_lasting_notice_with_buttons_is_sent_again_as_text_without_them(env: Env, wall: Wall,
+                                                                               which: str) -> None:
+    notify, expected, _ = KEPT_AS_TEXT[which]
+    _main_dm(env)
+    _fail_next(env.tg)
+    await notify(env.m)
+    assert env.store.outbound_count() == 1
+    wall.t += 600
+    assert await env.m.outbound.run_due(everything=True) == 1
+    text = env.tg.sent[-1][1]
+    assert not env.tg.buttons.get(text)
+    assert not any(w in text for w in ("按下方", "按「", "可以按")), text
+    if (want := expected()) is not None:
+        assert text == want
+
+
+@pytest.mark.parametrize("which", list(KEPT_AS_TEXT))
+async def test_a_lasting_notice_kept_as_text_is_given_up_when_its_time_is_up(env: Env, wall: Wall,
+                                                                           which: str) -> None:
+    notify, _, keep_for = KEPT_AS_TEXT[which]
+    _main_dm(env)
+    _fail_next(env.tg)
+    await notify(env.m)
+    before = len(env.tg.sent)
+    wall.t += keep_for + 1
+    await env.m.outbound.run_due(everything=True)
+    assert env.store.outbound_count() == 0 and len(env.tg.sent) == before
+
+
+LATE_KEYS = ("mcp_disconnected_late", "plugins_auto_paused_late", "webhook_burst_paused_late",
+             "webhook_weak_key_late", "schedule_disabled_late", "schedule_runaway_late", "schedule_not_sent_late")
+
+
+@pytest.mark.parametrize("key", LATE_KEYS)
+def test_every_language_has_the_late_words_of_a_lasting_notice(key: str) -> None:
+    from agent_team_backend.channels import notice_text, notices, quick_menu
+
+    for lang in notices.STRINGS:
+        assert any(m.STRINGS.get(lang, {}).get(key) for m in (quick_menu, notices, notice_text)), (key, lang)
+
+
+async def test_an_update_notice_with_buttons_is_still_not_kept(env: Env, wall: Wall) -> None:
+    # The update check runs again and tells it anew; a late copy would repeat it.
+    _main_dm(env)
+    _fail_next(env.tg)
+    await env.m.notify_update_blocked(["Plans — draft"])
+    assert env.store.outbound_count() == 0
+
+
+def test_the_late_mcp_disconnected_words_never_ask_to_type_in_the_pane() -> None:
+    # Read in a chat, away from the computer: nothing it asks may need the computer.
+    from agent_team_backend.channels import quick_menu
+
+    for lang, strings in quick_menu.STRINGS.items():
+        late = strings["mcp_disconnected_late"]
+        assert "/mcp" not in late and "reconnect navide" not in late, lang

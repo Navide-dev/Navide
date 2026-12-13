@@ -5474,8 +5474,11 @@ class ChannelManager:
         text = quick_menu.text(lang, "plugins_auto_paused", id=clean(plugin_id),
                                reason=quick_menu.text(lang, f"plugins_rule_{rule}"))
         text += "\n" + notice_actions.pause_measure(lang, rule, value, threshold, detail)
+        kept = quick_menu.text(lang, "plugins_auto_paused_late", id=clean(plugin_id),
+                               reason=quick_menu.text(lang, f"plugins_rule_{rule}"))
+        kept += "\n" + notice_actions.pause_measure(lang, rule, value, threshold, detail)
         await self._send_notice(self._main_bot_chats(), text, [notice_actions.disable_plugin_button(lang, plugin_id)],
-                                "a plugin anomaly notice")
+                                "a plugin anomaly notice", kept_text=kept)
 
     async def notify_main_bot(self, key: str, **fields: Any) -> None:
         """A notice (channels.notices `key`) about nothing pane-bound, such as a
@@ -5499,10 +5502,13 @@ class ChannelManager:
         lang, name = await self._lang(), clean(name)
         label = notice_text.text(lang, "webhook_kind_form") if kind == "form" else {"github": "GitHub"}.get(kind, "Webhook")
         text = notices.text(lang, "webhook_burst_paused", name=name, kind=label, count=count)
+        kept = notices.text(lang, "webhook_burst_paused_late", name=name, kind=label, count=count)
         if weak_key:
             text += "\n" + notice_text.text(lang, "webhook_weak_key")
+            kept += "\n" + notice_text.text(lang, "webhook_weak_key_late")
         return await self._send_notice(self._main_bot_chats(), text,
-                                       [notice_actions.reopen_button(lang, trigger_id, name)], "a webhook notice")
+                                       [notice_actions.reopen_button(lang, trigger_id, name)], "a webhook notice",
+                                       kept_text=kept)
 
     def _user_dms_for(self, pane_id: str) -> list[Location]:
         """Where a notice an agent caused goes, by place, not by who the user is: the
@@ -5638,7 +5644,8 @@ class ChannelManager:
         text = notices.text(lang, "schedule_not_sent", name=name, reason=reason)
         buttons = [notice_actions.pick_pane_button(lang, job_id, name, enable=False)] if job_id else None
         sent = await self._send_notice(self._schedule_chats(target_pane_id, owner_pane_id), text, buttons,
-                                       "a schedule not-sent notice")
+                                       "a schedule not-sent notice",
+                                       kept_text=notices.text(lang, "schedule_not_sent_late", name=name, reason=reason))
         log.info("channels: schedule %r not sent to %s (%s); told %d chat(s) of %s",
                  name, target_pane_id, wake_code or "gone", sent, workspace)
         return sent
@@ -5672,6 +5679,7 @@ class ChannelManager:
             self._schedule_chats(target_pane_id, owner_pane_id),
             notice_text.text(lang, "schedule_disabled", name=name, count=count),
             [notice_actions.pick_pane_button(lang, job_id, name, enable=True)], "a schedule disabled notice",
+            kept_text=notice_text.text(lang, "schedule_disabled_late", name=name, count=count),
         )
 
     async def notify_schedule_runaway(self, *, job_id: str, name: str, target_pane_id: str,
@@ -5686,6 +5694,9 @@ class ChannelManager:
             notice_text.text(lang, "schedule_runaway", name=name, count=count,
                              minutes=scheduler.RUNAWAY_WINDOW_MS // 60_000, hold=scheduler.RUNAWAY_BACKOFF_MS // 60_000),
             [notice_actions.release_hold_button(lang, job_id, name)], "a schedule runaway notice",
+            kept_text=notice_text.text(lang, "schedule_runaway_late", name=name, count=count,
+                                       minutes=scheduler.RUNAWAY_WINDOW_MS // 60_000,
+                                       hold=scheduler.RUNAWAY_BACKOFF_MS // 60_000),
         )
 
     async def notify_cli_switch_failed(self, pane_id: str, code: str, *, restored: bool, current: str) -> int:
@@ -5976,11 +5987,16 @@ class ChannelManager:
 
         lang, pane = await self._lang(), clean(pane)
         buttons = [notice_actions.reconnect_button(lang, pane_id, workspace_path, pane)] if pane_id else None
+        # A lost connection lasts, so a failed notice of it is sent again within the hour as
+        # its words without the button (a never-connected one is told again by its sweep).
+        late = {"keep": outbound.URGENT_FOR_S, "kept_text": quick_menu.text(lang, "mcp_disconnected_late", pane=pane)} \
+            if key == "mcp_disconnected" else {}
         await self._notify_pane_chats(quick_menu.text(lang, key, pane=pane), pane_id, workspace_path,
-                                      parent_pane_id, buttons)
+                                      parent_pane_id, buttons, **late)
 
     async def _notify_pane_chats(self, text: str, pane_id: str, workspace_path: str, parent_pane_id: str,
-                                 buttons: list[tuple[str, str]] | None = None) -> int:
+                                 buttons: list[tuple[str, str]] | None = None, *,
+                                 keep: float = outbound.RETRY_FOR_S, kept_text: str = "") -> int:
         """Returns how many chats it reached."""
         parent = self._seams.resolve_pane(parent_pane_id) if parent_pane_id else ""
         seen: set[str] = set()
@@ -5995,7 +6011,7 @@ class ChannelManager:
                 continue
             seen.add(chat)
             chats.append(b)
-        return await self._send_notice(chats, text, buttons, "a pane notice")
+        return await self._send_notice(chats, text, buttons, "a pane notice", keep=keep, kept_text=kept_text)
 
     async def _send_notice(self, chats: list[Binding], text: str, buttons: list[tuple[str, str]] | None,
                            what: str, *, keep: float = outbound.RETRY_FOR_S, kept_text: str = "") -> int:
