@@ -64,4 +64,34 @@ describe('developer actions through the developer query', () => {
     })
     expect(JSON.stringify(answer)).not.toContain('OWNER_ONLY')
   })
+
+  it('reports a conflicting key without its fingerprint', async () => {
+    const { handle } = fakeAccount({
+      syncCloudAccount: vi.fn(async () => undefined),
+      state: vi.fn(() => ({
+        signedIn: { account: true, publisher: true }, cloudMemberId: 'm-1', publishAutoRenew: false, namespace: 'acme',
+        keyRegistered: false, keyFingerprint: FINGERPRINT, keyConflictFingerprint: FINGERPRINT,
+      })),
+      application: vi.fn(async () => ({ status: 200, body: { status: 'approved' } })),
+      members: vi.fn(async () => ({ status: 200, body: { your_role: 'owner', members: [] } })),
+    })
+    const answer = await handle({ kind: 'developer-status' })
+    expect(answer).toMatchObject({ ok: true, result: { key_registered: false, key_conflict: true } })
+    expect(JSON.stringify(answer)).not.toContain('k3y')
+  })
+
+  it('says too many tries, or the Registry\'s own reason, instead of "could not be reached"', async () => {
+    const busy = fakeAccount({ addMember: vi.fn(async () => ({ status: 429, body: {} })) })
+    expect(await busy.handle({ kind: 'developer-member-add', member_id: 'cloud-ann' }))
+      .toMatchObject({ ok: false, error: 'Too many tries. Try again in a bit.' })
+    const bad = fakeAccount({
+      removeMember: vi.fn(async () => ({ status: 400, body: { detail: { code: 'MEMBER_ID_INVALID', message: 'member id is too long' } } })),
+    })
+    expect(await bad.handle({ kind: 'developer-member-remove', member_id: 'cloud-ann' }))
+      .toMatchObject({ ok: false, error: 'the Navide Marketplace refused this request: member id is too long' })
+    const key = fakeAccount({ registerKey: vi.fn(async () => { throw new Error('the signing key was not registered (429): slow down') }) })
+    expect(await key.handle({ kind: 'developer-key-register', replace: false }))
+      .toMatchObject({ ok: false, error: 'Too many tries. Try again in a bit.' })
+  })
 })
+

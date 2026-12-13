@@ -73,8 +73,19 @@ function errorCodeFor(res: DeveloperCallResult & { ok: false }): string {
   return 'REGISTRY_UNAVAILABLE'
 }
 
+/** A refusal any Registry call can give: too many tries, or a request it
+ *  refused with its own short reason. null for any other answer. */
+function registryReason(status: number, message: string | undefined): string | null {
+  if (status === 429) return 'Too many tries. Try again in a bit.'
+  if (status !== 400) return null
+  const why = (message ?? '').trim().slice(0, 200)
+  return why ? `the Navide Marketplace refused this request: ${why}` : 'the Navide Marketplace refused this request'
+}
+
 /** Why the Registry did not change a member, in words for the user (never its code). */
 function memberRefusal(res: DeveloperCallResult & { ok: false }, adding: boolean): string {
+  const shared = registryReason(res.status, res.message)
+  if (shared) return shared
   if (res.status === 401) return 'the user has not turned on publishing rights in Navide yet'
   if (res.status === 403) return `the Navide Marketplace did not let this account ${adding ? 'add' : 'remove'} members`
   if (res.code === 'QUALIFICATION_REQUIRED') return 'that Navide Cloud account is not an approved developer yet'
@@ -223,6 +234,9 @@ export function createDeveloperQueryHandler(
         }
       } catch (error) {
         const text = error instanceof Error ? error.message : String(error)
+        const status = Number(/\((\d{3})\b/.exec(text)?.[1] ?? 0)
+        const shared = registryReason(status, text.split('): ').slice(1).join('): '))
+        if (shared) return { ok: false, error: shared, error_code: 'REGISTRY_UNAVAILABLE' }
         return /\(401\b/.test(text)
           ? { ok: false, error: 'the user has not turned on publishing rights in Navide yet', error_code: 'NOT_SIGNED_IN' }
           : { ok: false, error: 'the Navide Marketplace did not register the key; try again later', error_code: 'REGISTRY_UNAVAILABLE' }
@@ -276,7 +290,8 @@ export function createDeveloperQueryHandler(
           publish_auto_renew: state.publishAutoRenew,
           namespace: state.namespace,
           key_registered: state.keyRegistered,
-          key_conflict_fingerprint: state.keyConflictFingerprint,
+          // Whether another key is registered; never its fingerprint.
+          key_conflict: state.keyConflictFingerprint !== null,
           application: applicationView(res.body),
           members: membersRes?.ok ? membersView(membersRes.body) : null,
         },

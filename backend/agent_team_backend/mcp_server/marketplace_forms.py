@@ -52,7 +52,7 @@ _SECRET_TEXT = re.compile(
     r"\bnv[a-z]_[A-Za-z0-9_-]{8,}|-----BEGIN [A-Z ]*KEY-----[\s\S]*?(?:-----END [A-Z ]*KEY-----|\Z)"
 )
 #: A key whose normalised name contains one of these is dropped whatever its value.
-_SECRET_KEY_PARTS = ("token", "secret", "privatekey", "apikey", "password")
+_SECRET_KEY_PARTS = ("token", "secret", "privatekey", "apikey", "password", "fingerprint")
 _OPEN_NOTE = (
     "The form is open in Navide for the user to fill in. If the user wants to fill it in "
     "themselves, stop here and wait for them; nothing is sent until they press Submit."
@@ -254,7 +254,8 @@ async def marketplace_developer_status(ctx: Context) -> dict[str, Any]:
 
     Read-only. Returns {ok, signed_in: {account, publisher},
     via_navide_cloud, publish_auto_renew, namespace,
-    key_registered, application: {status, fields, field_sources, source,
+    key_registered, key_conflict (another key is registered; never its
+    fingerprint), application: {status, fields, field_sources, source,
     reason, submitted_at, decided_at} | null, members: {your_role, items:
     [{member_id, role, added_at}]} | null}. status is none, pending,
     approved, rejected or revoked; reason is the reviewer's when rejected or
@@ -465,9 +466,12 @@ _MEMBER_ID = re.compile(r"[^\s/]{1,128}")
 
 async def _developer_action(query: dict[str, Any]) -> dict[str, Any]:
     """One gated developer action, carried out by the Host: {ok, **result} or {ok: false, error}."""
+    from agent_team_backend.change_gate_text import clean
+
     answer = await _developer_answer(query)
     if answer.get("ok") is not True:
-        return {"ok": False, "error": str(answer.get("error") or "failed")}
+        # The Registry's own words can reach the card and the chat: cleaned.
+        return {"ok": False, "error": clean(str(answer.get("error") or "failed"), 300)}
     return answer
 
 

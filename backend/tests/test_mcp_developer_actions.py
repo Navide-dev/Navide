@@ -141,3 +141,11 @@ async def test_a_registry_refusal_reads_as_words(host, windows, caller, gate_hoo
                    "error_code": "REGISTRY_UNAVAILABLE"}
     out = await forms.marketplace_developer_member_add("cloud-ann", None, user_instruction=receipt("p-7"))
     assert out["ok"] is False and out["error"] == "the Navide Marketplace did not let this account add members"
+
+
+async def test_the_registrys_own_reason_is_cleaned(host, windows, caller, gate_hooks) -> None:
+    host.answer = {"ok": False, "error": "the Navide Marketplace refused this request: bad\u202e\nid",
+                   "error_code": "REGISTRY_UNAVAILABLE"}
+    out = await forms.marketplace_developer_member_add("cloud-ann", None, user_instruction=receipt("p-7"))
+    assert out["ok"] is False and "\u202e" not in out["error"] and "\n" not in out["error"]
+    assert out["error"].startswith("the Navide Marketplace refused this request: bad")

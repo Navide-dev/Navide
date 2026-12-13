@@ -355,3 +355,15 @@ def test_a_plugin_request_keeps_the_tainted_flag_of_any_requester() -> None:
     # The coalesced card names its first requester, and says a tainted pane asked too.
     assert again["approval_id"] == first["approval_id"] and again["requester"]["tainted"] is True
     skills_approvals.registry._reset_for_test()
+
+
+async def test_developer_status_never_hands_a_fingerprint_to_the_agent(host, windows, caller) -> None:
+    fingerprint = "SHA256:" + "f1n9" * 9  # built at run time
+    host.answer = {"ok": True, "result": {
+        "kind": "developer-status", "signed_in": {"account": True, "publisher": True}, "namespace": "acme",
+        "key_registered": False, "key_conflict_fingerprint": fingerprint, "key_conflict": True,
+        "application": {"status": "approved", "keyFingerprint": fingerprint},
+    }}
+    out = await forms.marketplace_developer_status(None)
+    assert out["ok"] is True and out["key_conflict"] is True
+    assert "f1n9" not in repr(out)
