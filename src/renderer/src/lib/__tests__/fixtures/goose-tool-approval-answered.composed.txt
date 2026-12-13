@@ -1,0 +1,7 @@
+─── shell | developer ──────────────────────────
+command: ls {{TMP}}/project
+
+◇  Goose would like to call the above tool, do you allow?
+│  Allow
+│
+README.md  src
