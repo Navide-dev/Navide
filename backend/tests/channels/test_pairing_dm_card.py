@@ -17,7 +17,7 @@ from agent_team_backend import change_gate, change_gate_text
 from agent_team_backend.channels.base import InboundMessage
 from agent_team_backend.mcp_server import channel_tools
 
-from tests.gate_hooks_support import gate_hooks, receipt  # noqa: F401 — gate_hooks is a fixture
+from tests.gate_hooks_support import button, gate_hooks, receipt  # noqa: F401 — gate_hooks is a fixture
 
 from .test_manager import Env, env, fast_timers  # noqa: F401 — fixtures shared with the manager suite
 from .test_mcp_channel_tools import acting, live  # noqa: F401 — fixtures
@@ -220,3 +220,24 @@ async def test_deciding_in_settings_closes_the_card(acting, gate_hooks, approved
     assert change_gate.requests.get(out["request_id"]).status == ("completed" if approved else "rejected")
     assert ("telegram", req.code) not in channel_tools._PAIRING_CARDS
     assert env.m.gate.is_allowed("telegram", "70417", "default") is approved
+
+
+async def test_someone_already_let_in_may_press_their_own_pairing_card(acting, gate_hooks) -> None:  # noqa: F811
+    """The commander's call (no owner tiers, permissions decide): someone on the main
+    bot's allowed list who asks another bot to let them in gets the card in their own
+    direct chat, and their own press counts."""
+    env, _, _ = acting
+    change_gate.find_user_chat = env.m.find_change_chat
+    await env.m.unbind("pane-1")
+    assert (await env.m.bind("p-41", "lead", "telegram", "existing", "7", ""))["ok"] is True
+    assert env.m.gate.is_allowed("telegram", "7", "default")
+    req = env.m.gate.request_pairing("telegram", "7", "alice", "7", account="bot-x").request
+    out = await channel_tools.file_pairing_card({"platform": "telegram", "account": "bot-x", "code": req.code,
+                                                 "label": "alice", "chat_id": "7"})
+    await change_gate.cards_sent()
+    ref = gate_hooks["chat"][-1][0]
+    assert (ref["account"], ref["chat_id"]) == ("default", "7")
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=ref)
+    assert pressed["ok"] is True, pressed
+    assert change_gate.requests.get(out["request_id"]).status == "completed"
+    assert env.m.gate.is_allowed("telegram", "7", "bot-x")
