@@ -14164,6 +14164,8 @@
   },
   "paneCliSwitch": {
     "menu": "Đổi CLI…",
+    "button": "Đổi CLI",
+    "button-tooltip": "Chuyển pane này cho CLI khác",
     "title": "Đổi CLI · {name}",
     "current": "Hiện tại: {agent}",
     "current-chip": "{label} (hiện tại)",

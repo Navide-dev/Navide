@@ -7,6 +7,7 @@ import type { PersonaRoom } from './lib/persona/personaModel'
 import TerminalPane from './components/TerminalPane.vue'
 import AcpPane from './components/AcpPane.vue'
 import { createAcpHost } from './lib/acpHost'
+import { paneCanSwitchCli } from './lib/paneCanSwitchCli'
 import { acpOnlyAgentSpec, acpSpawnInProgress, duringAcpSpawn } from './lib/acpOnlyAgents'
 import { useAcpPrefs } from './composables/useAcpPrefs'
 import WindowControls from './components/WindowControls.vue'
@@ -29145,7 +29146,7 @@ const cliSwitchPane = computed(() => panes.value.find((p) => p.id === cliSwitchP
 /** The right-clicked pane runs a CLI that could be switched (ui.pane.setCli's own gates decide the rest). */
 const ctxCanSwitchCli = computed(() => {
   const pane = paneCtxMenu.value ? panes.value.find((p) => p.id === paneCtxMenu.value!.paneId) : undefined
-  return !!pane && pane.agentKey !== 'terminal' && !pane.isLogin && pane.realized !== false
+  return !!pane && paneCanSwitchCli(pane)
 })
 
 /** "Ask several" from a pane (header button, right-click, ⌥⌘M on the
@@ -31958,6 +31959,7 @@ function paneIsCommander(p: ActivePane): boolean {
           @fix-login="fixPaneLogin(p.id)"
           @usage-limit-dismiss="dismissPaneUsageLimit(p.id)"
           @quota-switch-account="onQuotaSwitchAccount(p.id)"
+          :switch-cli="paneCanSwitchCli(p) ? () => { cliSwitchPaneId = p.id } : undefined"
           @toggle-account-follow="toggleAccountPin(p.id)"
           @toggle-mute="togglePaneMuted(p.id)"
           @toggle-readback="togglePaneReadback(p.id)"

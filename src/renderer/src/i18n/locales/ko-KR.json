@@ -14164,6 +14164,8 @@
   },
   "paneCliSwitch": {
     "menu": "CLI 전환…",
+    "button": "CLI 전환",
+    "button-tooltip": "이 pane을 다른 CLI에 넘겨요",
     "title": "CLI 전환 · {name}",
     "current": "현재: {agent}",
     "current-chip": "{label} (현재)",

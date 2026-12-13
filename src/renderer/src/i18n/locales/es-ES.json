@@ -14164,6 +14164,8 @@
   },
   "paneCliSwitch": {
     "menu": "Cambiar de CLI…",
+    "button": "Cambiar de CLI",
+    "button-tooltip": "Pasar este pane a otro CLI",
     "title": "Cambiar de CLI · {name}",
     "current": "Ahora: {agent}",
     "current-chip": "{label} (actual)",

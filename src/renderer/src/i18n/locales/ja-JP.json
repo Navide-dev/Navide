@@ -14164,6 +14164,8 @@
   },
   "paneCliSwitch": {
     "menu": "CLI を切り替え…",
+    "button": "CLI を切り替え",
+    "button-tooltip": "このペインを別の CLI に引き継ぎます",
     "title": "CLI の切り替え · {name}",
     "current": "現在：{agent}",
     "current-chip": "{label}（現在）",

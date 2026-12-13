@@ -30,6 +30,7 @@ import { helpKeysAll } from '../lib/helpKeys'
 import { invokeCommand, isMacPlatform } from '@navide/plugin-ui/shared'
 import RebuildIcon from './RebuildIcon.vue'
 import UsageBadge from './UsageBadge.vue'
+import ComposerChip from './ComposerChip.vue'
 import ApiKeyPaneChip from './accounts/ApiKeyPaneChip.vue'
 import RoutingChip from './RoutingChip.vue'
 import type { TaskRouting } from '../lib/taskRouting'
@@ -168,6 +169,9 @@ interface Props {
   /** Offer "switch account and resume" beside the quota badge. App.vue sets
    *  it only with the follow-switch flag on, for a pane that can move. */
   quotaSwitchOffered?: boolean
+  /** Open the Switch CLI dialog for this pane, as the pane menu does. Set
+   *  only where App.vue's paneCanSwitchCli offers it; the chips show then. */
+  switchCli?: () => void
   /** Runtime-only continue affordance — lit when this pane came back from a
    *  restore with `--resume`: the CLI reloaded its transcript but is parked at
    *  the prompt, so whatever it was doing is never picked up on its own. */
@@ -757,6 +761,8 @@ provide(paneInputKey, {
   relaunchInterrupted: computed(() => props.relaunchInterrupted ?? null),
   continueAvailable: showContinueButton,
   continueResume: () => emit('continue-resume'),
+  canSwitchCli: computed(() => !!props.switchCli),
+  switchCli: () => props.switchCli?.(),
 })
 
 // ── Agent pane ───────────────────────────────────────────────────────────────
@@ -1661,6 +1667,15 @@ onMounted(() => {
           :pane-profile-id="profileId"
           :pane-follow="accountFollow"
           @toggle-pane-follow="emit('toggle-account-follow')"
+        />
+        <ComposerChip
+          v-if="switchCli"
+          :label="$t('paneCliSwitch.button')"
+          :title="$t('paneCliSwitch.button-tooltip')"
+          interactive
+          data-testid="pane-switch-cli"
+          @click.stop="switchCli()"
+          @dblclick.stop
         />
         <ApiKeyPaneChip v-if="agentKey" :cli-profiles="cliProfiles" :profile-id="profileId" />
         <span

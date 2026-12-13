@@ -14164,6 +14164,8 @@
   },
   "paneCliSwitch": {
     "menu": "切换 CLI…",
+    "button": "切换 CLI",
+    "button-tooltip": "换成其他 CLI 接手这个分格",
     "title": "切换 CLI · {name}",
     "current": "当前：{agent}",
     "current-chip": "{label}（当前）",
