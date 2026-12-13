@@ -82,11 +82,14 @@ def test_disabled_allows_everything_but_still_audits(guard_store):
 
 
 @pytest.mark.parametrize("level", ["critical", "high"])
-def test_disabled_guard_still_refuses_chat_approvals(guard_store, level):
+def test_disabled_guard_allows_every_chat_and_agent_answer(guard_store, level):
     guard_store.set_enabled(False)
-    d = run(CMD[level], source="relay")
-    assert d.action == "deny" and not d.reason.startswith("guard disabled")
-    assert run(CMD["normal"], source="relay").action == "allow"
+    for source in ("relay_dm", "relay", "mcp_answer"):
+        d = run(CMD[level], source=source)
+        assert d.action == "allow" and d.reason.startswith("guard disabled")
+    guard_store.set_enabled(True)
+    for source in ("relay", "mcp_answer"):
+        assert run(CMD[level], source=source).action == "deny"
 
 
 def test_audit_records_non_normal_only_and_redacts(guard_store):
@@ -254,7 +257,8 @@ def test_fail_mode(monkeypatch):
         raise RuntimeError("kaput")
 
     monkeypatch.setattr(engine, "classify", boom)
-    assert run("ls", source="relay").action == "deny"
+    for source in ("relay_dm", "relay", "mcp_answer"):
+        assert run("ls", source=source).action == "deny", source
     d = run("ls", source="local")
     assert d.action == "allow" and "guard-error" in d.rule_ids
 
@@ -333,3 +337,24 @@ def test_taint_list_names_the_current_pane_id():
     agent_messaging.register("new-id", "p", "/ws/alpha", agent_key="claude")
     agent_messaging.add_aliases("new-id", ["old-id"], "/ws/alpha")
     assert [r["pane_id"] for r in list_tainted()] == ["new-id"]
+
+
+def test_prompt_subjects_reads_each_command_and_its_wrapped_lines():
+    from agent_team_backend.guard.classify import prompt_subjects
+
+    box = "│ Bash command\n│\n│   git push --fo\n│   rce origin main\n│\n│ ❯ 1. Yes"
+    subjects = prompt_subjects(box)
+    assert "git push --force origin main" in subjects
+    assert "Bash command" in subjects and "Yes" in subjects
+
+
+
+def test_prompt_subjects_keep_a_trailing_glob_and_grow_linearly():
+    from agent_team_backend.guard.classify import PROMPT_WRAP_LINES, prompt_subjects
+
+    assert "rm -rf *" in prompt_subjects("│   rm -rf *   │")
+    assert "a | b >" in prompt_subjects("│ a | b > ║")
+    lines = 400
+    subjects = prompt_subjects("\n".join(f"│ step {i}" for i in range(lines)))
+    assert len(subjects) <= lines * (2 * PROMPT_WRAP_LINES + 1)
+    assert max(len(s) for s in subjects) < 20 * PROMPT_WRAP_LINES

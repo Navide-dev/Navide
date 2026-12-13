@@ -57,9 +57,10 @@ async function run(op: () => Promise<{ ok: boolean; error?: string }>): Promise<
 
 // ── Policy matrix: mirrors the backend policy table (GUARD-CONTRACT.md). ─────
 const LEVELS: GuardLevel[] = ['critical', 'high', 'normal']
-type PolicyRow = 'local' | 'relay' | 'remote' | 'tainted'
+type PolicyRow = 'local' | 'relay_dm' | 'relay' | 'remote' | 'tainted'
 const POLICY: Record<PolicyRow, Record<GuardLevel, GuardAction | 'allow-audit'>> = {
   local: { critical: 'ask', high: 'allow-audit', normal: 'allow' },
+  relay_dm: { critical: 'allow-audit', high: 'allow-audit', normal: 'allow' },
   relay: { critical: 'deny', high: 'deny', normal: 'allow' },
   remote: { critical: 'ask', high: 'allow-audit', normal: 'allow' },
   tainted: { critical: 'ask', high: 'ask', normal: 'allow' },
@@ -130,6 +131,12 @@ function sourceText(source: string): string {
   const key = `guard.source.${source}`
   const text = t(key)
   return text === key ? source : text
+}
+
+// An approval's source: "relay" there is a group chat (a private chat is relay_dm);
+// a taint's "relay" is any chat message, so the taint list keeps sourceText.
+function approvalSourceText(source: string): string {
+  return sourceText(source === 'relay' ? 'relay_group' : source)
 }
 
 function formatTime(ts: number | null | undefined): string {
@@ -313,7 +320,7 @@ async function runTest(): Promise<void> {
         <form class="gd-form" @submit.prevent="runTest">
           <input v-model="testCommand" class="gd-input grow mono" name="command" autocomplete="off" spellcheck="false" :placeholder="t('guard.test.placeholder')" />
           <select v-model="testSource" class="gd-input" name="source" :aria-label="t('guard.policy.source')">
-            <option v-for="s in (['local', 'relay', 'remote', 'agent'] as const)" :key="s" :value="s">{{ sourceText(s) }}</option>
+            <option v-for="s in (['local', 'relay', 'remote', 'agent'] as const)" :key="s" :value="s">{{ approvalSourceText(s) }}</option>
           </select>
           <label class="gd-check"><input v-model="testTainted" type="checkbox" /> {{ t('guard.test.tainted') }}</label>
           <button type="submit" class="gd-btn primary sm" :disabled="busy || !store.available.value || !testCommand.trim()" data-testid="guard-test-run">{{ t('guard.test.run') }}</button>
@@ -359,7 +366,7 @@ async function runTest(): Promise<void> {
           <span class="gd-pill" :class="actionTone(entry.action)">{{ t(`guard.action.${entry.action}`) }}</span>
           <div class="gd-item-text">
             <code class="gd-code">{{ entry.excerpt }}</code>
-            <span class="gd-item-meta">{{ t(`guard.level.${entry.level}`) }} · {{ sourceText(entry.source) }} · {{ paneLabel(entry.pane_id) }}<template v-if="entry.vendor"> ({{ entry.vendor }})</template> · {{ formatTime(entry.ts) }}<template v-if="entry.tainted"> · {{ t('guard.pane.badge') }}</template></span>
+            <span class="gd-item-meta">{{ t(`guard.level.${entry.level}`) }} · {{ approvalSourceText(entry.source) }} · {{ paneLabel(entry.pane_id) }}<template v-if="entry.vendor"> ({{ entry.vendor }})</template> · {{ formatTime(entry.ts) }}<template v-if="entry.tainted"> · {{ t('guard.pane.badge') }}</template></span>
           </div>
         </div>
       </SettingsCard>

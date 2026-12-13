@@ -331,7 +331,10 @@ class SlackAdapter:
     ) -> list[str]:
         chunks = chunk_text(text, self.capabilities.text_limit) or [text or "…"]
         ids: list[str] = []
-        for i, chunk in enumerate(chunks):
+        for i, raw in enumerate(chunks):
+            # Read as mrkdwn: text off a pane (a relay card) must not ping
+            # <!channel> or draw a <url|link>.
+            chunk = _escape(raw)
             body = {**self._base_body(loc), "text": chunk}
             last = i == len(chunks) - 1
             if buttons and last and len(chunk) <= SECTION_LIMIT:
@@ -400,7 +403,7 @@ class SlackAdapter:
         # chat.update keeps any blocks it is not given, buttons included; an edit
         # replaces the message, so they go (Telegram drops them too).
         await self._write("chat.update", {"channel": loc.chat_id, "ts": message_id,
-                                          "text": text[:EDIT_LIMIT], "blocks": []})
+                                          "text": _escape(text)[:EDIT_LIMIT], "blocks": []})
 
     @staticmethod
     def _menu_blocks(text: str, rows: list[list[tuple[str, str]]]) -> list[dict[str, Any]]:

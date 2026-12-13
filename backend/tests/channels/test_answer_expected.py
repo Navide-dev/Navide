@@ -129,3 +129,10 @@ async def test_the_seam_without_expected_keeps_the_old_args(_pane, monkeypatch: 
     monkeypatch.setattr(plan_mcp, "_ui_request", window)
     await default_seams().answer("pw", {"kind": "permission", "choice": "deny"})
     assert window.sent == [{"paneId": "pw", "answer": {"kind": "permission", "choice": "deny"}}]
+
+
+async def test_the_seam_turns_a_permanent_answer_into_allow_permanent(_pane, monkeypatch: pytest.MonkeyPatch) -> None:
+    window = _Window({"ok": True, "sent": True})
+    monkeypatch.setattr(plan_mcp, "_ui_request", window)
+    await default_seams().answer("pw", {"kind": "question", "option": 2, "permanent": True})
+    assert window.sent == [{"paneId": "pw", "answer": {"kind": "question", "option": 2}, "allowPermanent": True}]

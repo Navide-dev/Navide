@@ -150,7 +150,7 @@ def default_seams() -> Seams:
             return {}
         reply = await mcp._ui_request(
             pane.workspace_path, "invoke", caller=mcp._pane_caller(pane.pane_id),
-            action="ui.pane.getStatus", args={"paneId": pane.pane_id},
+            action="ui.pane.getStatus", args={"paneId": pane.pane_id, "withCommand": True},
         )
         result = reply.get("result") or {}
         kind = str(result.get("awaitingKind") or "")
@@ -163,7 +163,12 @@ def default_seams() -> Seams:
         return {
             "kind": kind,
             "prompt": str(result.get("awaitingPrompt") or ""),
+            # The whole permission box from its start, and whether that start was off screen.
+            "command": str(result.get("awaitingCommand") or ""),
+            "command_cut": bool(result.get("awaitingCommandCut")),
             "options": [str(o) for o in options] if isinstance(options, list) else [],
+            # How long each option lasts, where the CLI's spec says (relay.option_scopes).
+            "option_scopes": result.get("awaitingOptionScopes"),
             # A window that does not report the vendor keeps the old behaviour.
             "answerable": not pane.agent_key or pane.agent_key in relay.ANSWERABLE_AGENTS,
             "agent": pane.agent_key or "",
@@ -202,7 +207,12 @@ def default_seams() -> Seams:
         refused = mcp._login_pane_input_refusal(pane.pane_id, pane.name)
         if refused is not None:
             return refused
-        args: dict[str, Any] = {"paneId": pane.pane_id, "answer": answer_payload}
+        # "permanent": the user's own answer in a private chat presses a "don't ask
+        # again" row; the window refuses one otherwise.
+        answer = {k: v for k, v in answer_payload.items() if k != "permanent"}
+        args: dict[str, Any] = {"paneId": pane.pane_id, "answer": answer}
+        if answer_payload.get("permanent"):
+            args["allowPermanent"] = True
         if expected is not None:
             # The window presses only while this same prompt is on screen, as for cli_answer_prompt.
             args["expected"] = expected

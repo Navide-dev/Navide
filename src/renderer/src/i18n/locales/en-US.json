@@ -3348,7 +3348,7 @@
           "title": "Security: Navide Guard and terminal command protection",
           "p1": "Settings ▸ {nav} manages two gates. Both are <strong>fixed code, never an AI</strong>.",
           "h1": "Navide Guard",
-          "p2": "Guard grades each risky CLI action as {critical}, {high} or normal, then handles it by <strong>where the request came from</strong>: you at this computer, a chat app, another pane or device, or a pane that has taken in outside content. The decision table at the top is fixed; requests approved from a chat are refused at high and above.",
+          "p2": "Guard grades each risky CLI action as {critical}, {high} or normal, then handles it by <strong>where the request came from</strong>: you at this computer, a chat app, another pane or device, or a pane that has taken in outside content. The decision table at the top is fixed and applies only while Guard is on: a request approved in a private chat can be allowed at every level (except where a block rule you set yourself applies), and one approved in a group chat is refused at high and above. With Guard off, a request can be allowed from anywhere.",
           "items": {
             "builtin": "<strong>{builtin}</strong>: each rule can be set to {critical}, {high} or \"{off}\". Raising takes effect at once; lowering or turning off needs a confirmation, and ten floor rules (reading, sending or pipe-uploading credentials, Keychain, download-and-run, deleting root or home, formatting, raw disk writes, writing into the Navide plugin store) can go no lower than {high}.",
             "branches": "<strong>{branches}</strong>: force-pushing or deleting these branches is {critical}; terminal command protection's force-push check uses the same list. Removing a branch needs a confirmation.",
@@ -4868,8 +4868,8 @@
           "answer": {
             "bare": "Permission prompts and questions are posted to the chat one at a time. When only one is open, a bare <code>1</code>–<code>9</code>, <code>yes</code> or <code>no</code> answers it; with several open, add the id after the answer (for example <code>yes &lt;id&gt;</code>). Any other text gets an immediate hint instead of waiting in a queue.",
             "which": "Only Claude Code, Codex, Aider and Grok Build can be answered from the chat; other CLIs, multi-select and free-text questions ask you to answer at the computer instead of showing buttons that do nothing.",
-            "never": "Permanent choices such as \"don't ask again\", \"always allow\" or \"allow for this session\" are <strong>never pressed from a chat</strong>.",
-            "guard": "Requests approved from a chat still go through Navide Guard: anything graded critical or high is refused, and so is anything Guard cannot judge; the chat is told the action needs confirming at the computer."
+            "never": "Permanent choices such as \"don't ask again\", \"always allow\" or \"allow for this session\" are offered only in a private chat with you, and only when the CLI's own prompt has them; each button says what it lets through. A group chat <strong>never presses them</strong>.",
+            "guard": "Requests approved from a chat still go through Navide Guard. In a private chat every level can be allowed; only block rules you set yourself still block. The card first says how risky it is, whether the start of the command is cut off, and whether the pane has read outside content. In a group chat, anything graded critical or high, or that Guard cannot judge, has to be confirmed at the computer. All of this applies only while Guard is on; with Guard off, a request can be allowed from anywhere."
           },
           "h4": "The titlebar monitor",
           "p4": "The titlebar's \"{monitor}\" button carries a status dot: red when a bot is blocked, yellow while one is reconnecting, green when they are fine, and no dot when no bot is enabled. It opens a list of every pane bound to a chat, where you can jump to the pane or disconnect it; automatic child topics are grouped under their parent binding.",
@@ -5389,7 +5389,7 @@
             "cli_get_status": "Check whether another pane is busy and when it was last active, plus two more things: the identity it was <strong>launched with</strong> (which CLI, which model, which reasoning effort, whether its login has expired or it has hit a usage limit), and that CLI's quota snapshot. The quota is a <strong>cached read that is never refreshed</strong> — the returned fetch time and stale flag are exactly how old it is, and a fresh number needs the quota tool. The identity describes launch time: a model switched by typing inside the CLI is invisible here",
             "cli_wait_idle": "Wait until another pane goes idle or the wait times out (120 seconds at most); a timeout says whether it is stuck on a permission prompt, still working, or unreachable",
             "cli_interrupt": "Send that CLI's interrupt key to a local pane; this is not the same as stopping it — it may only clear the input box, so check the result yourself",
-            "cli_answer_prompt": "Answer a local pane's permission prompt or option menu by pressing one choice; refuses permanent allows, Guard-flagged approvals and a changed prompt, and records the answer in the pane's Guard audit",
+            "cli_answer_prompt": "Answer a local pane's permission prompt or option menu by pressing one choice; refuses permanent allows, Guard-flagged approvals and a changed prompt, and records the AI's answer in the pane's Guard audit",
             "cli_close_agent": "Close another pane, the other half of cli_open_agent; this kills whatever it was doing and cannot be undone, so check with cli_get_status that it is not busy first",
             "cli_reclaim_agent": "Reclaim a finished pane: its CLI process ends and the pane stays as a click-to-resume card, the status bar's \"reclaim now\". A busy, focused or not-yet-resumable pane is refused with the reason; a window older than v0.2.16 answers reclaim-unsupported",
             "cli_message_log": "The history of messages I sent and received; once delivered a message disappears from inbox_summary and pending_incoming, and this is the only place left to find it",
@@ -11017,7 +11017,7 @@
     "unavailable": "Navide Guard is not available from this backend yet. Restart Navide after updating.",
     "enabled": {
       "title": "Navide Guard",
-      "desc": "Stops or asks before dangerous CLI actions, judged by fixed rules (never an AI) on how risky each one is and who asked for it. Even when this is off, high-risk approvals from a chat channel stay refused, and terminal command protection and the check on prompts answered through MCP keep working."
+      "desc": "Stops or asks before dangerous CLI actions, judged by fixed rules (never an AI) on how risky each one is and who asked for it. Even when this is off, terminal command protection keeps working."
     },
     "counts": {
       "critical": "Critical {n}",
@@ -11032,7 +11032,8 @@
       "levels": "Critical: deleting outside the workspace or home, disk/system commands, sudo, curl {'|'} sh, touching credentials, force-push to main, cloud teardown. High: rm -rf inside the workspace, git push / reset --hard, publishing packages, editing CI or git hooks.",
       "row": {
         "local": "You, on this computer",
-        "relay": "Approved from a chat app",
+        "relay_dm": "Approved in a private chat",
+        "relay": "Approved in a group chat",
         "remote": "Remote device, other pane or agent",
         "tainted": "Pane with external influence"
       }
@@ -11052,20 +11053,23 @@
     "source": {
       "local": "Local",
       "relay": "Chat app",
+      "relay_group": "Group chat",
+      "relay_dm": "Private chat",
+      "mcp_answer": "AI answering for you",
       "remote": "Remote",
       "agent": "Other agent",
       "plugin": "Navide plugin tool"
     },
     "vendors": {
       "title": "Which CLIs Guard can block",
-      "hint": "Guard can stop an action only in CLIs that let Navide check each action before it runs. For the others, the only protection is to refuse approval requests that come from chat and to keep their permission prompts on.",
+      "hint": "Guard can stop an action only in CLIs that let Navide check each action before it runs. The others rely on their own permission prompts, so keep those prompts on. While Guard is on, requests approved from a group chat or answered by AI for you are still checked.",
       "block": "Can be blocked",
       "none": "Cannot be blocked",
       "unknown": "Unknown"
     },
     "builtin": {
       "title": "Built-in rules",
-      "hint": "How Guard grades each pattern it recognises. Raising a level applies at once; lowering one or turning it off needs confirmation. Rules marked as a safety floor go down to High at most. The table above (what asks, what is denied) stays fixed.",
+      "hint": "How Guard grades each pattern it recognises. Raising a level applies at once; lowering one or turning it off needs confirmation. Rules marked as a safety floor go down to High at most. The table above (what asks, what is denied) stays fixed. A level decides what Guard asks about; in a private chat you can allow any level, but block rules you set yourself still block.",
       "group": {
         "critical": "Critical by default",
         "high": "High by default",

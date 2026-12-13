@@ -3348,7 +3348,7 @@
           "title": "Bảo mật: Navide Guard và bảo vệ lệnh terminal",
           "p1": "Cài đặt ▸ {nav} quản lý hai lớp chặn. Cả hai đều là <strong>mã cố định, không bao giờ là AI</strong>.",
           "h1": "Navide Guard",
-          "p2": "Guard xếp mỗi thao tác rủi ro của CLI vào mức {critical}, {high} hoặc bình thường, rồi xử lý theo <strong>nguồn gốc của yêu cầu</strong>: chính bạn tại máy tính này, một ứng dụng trò chuyện, một pane hay thiết bị khác, hoặc một pane đã nhận nội dung từ bên ngoài. Bảng quyết định ở trên cùng là cố định; các yêu cầu được chấp thuận từ cuộc trò chuyện sẽ bị từ chối từ mức {high} trở lên.",
+          "p2": "Guard xếp mỗi thao tác rủi ro của CLI vào mức {critical}, {high} hoặc bình thường, rồi xử lý theo <strong>nguồn gốc của yêu cầu</strong>: chính bạn tại máy tính này, một ứng dụng trò chuyện, một pane hay thiết bị khác, hoặc một pane đã nhận nội dung từ bên ngoài. Bảng quyết định ở trên cùng là cố định và chỉ áp dụng khi Guard bật: yêu cầu được chấp thuận trong trò chuyện riêng có thể được cho phép ở mọi mức (trừ khi bị quy tắc chặn do bạn tự đặt chặn lại), còn yêu cầu được chấp thuận trong nhóm trò chuyện sẽ bị từ chối từ mức {high} trở lên. Khi Guard tắt, có thể cho phép từ bất kỳ đâu.",
           "items": {
             "builtin": "<strong>{builtin}</strong>: mỗi quy tắc có thể đặt là {critical}, {high} hoặc “{off}”. Nâng mức có hiệu lực ngay; hạ mức hoặc tắt cần xác nhận, và mười quy tắc sàn (đọc, gửi hoặc tải lên qua pipe thông tin xác thực, chuỗi khóa, tải về rồi chạy, xóa thư mục gốc hoặc thư mục chính, định dạng ổ đĩa, ghi thẳng vào đĩa, ghi vào kho plugin Navide) không thể hạ dưới {high}.",
             "branches": "<strong>{branches}</strong>: force-push hoặc xóa các nhánh này là {critical}; bước kiểm tra force-push của bảo vệ lệnh terminal dùng cùng danh sách này. Gỡ một nhánh khỏi danh sách cần xác nhận.",
@@ -4868,8 +4868,8 @@
           "answer": {
             "bare": "Các yêu cầu cấp quyền và câu hỏi được đăng lên cuộc chat từng cái một. Khi chỉ có một cái đang mở, chỉ cần gõ <code>1</code>–<code>9</code>, <code>yes</code> hoặc <code>no</code> là trả lời; khi có nhiều cái, thêm id sau câu trả lời (ví dụ <code>yes &lt;id&gt;</code>). Mọi văn bản khác sẽ nhận gợi ý ngay thay vì nằm chờ trong hàng đợi.",
             "which": "Chỉ Claude Code, Codex, Aider và Grok Build mới trả lời được từ cuộc chat; với CLI khác, câu hỏi chọn nhiều và câu hỏi văn bản tự do, bạn sẽ được nhờ trả lời trên máy tính, thay vì hiện những nút không làm gì cả.",
-            "never": "Các lựa chọn lâu dài như “không hỏi lại”, “luôn cho phép” hay “cho phép trong session này” <strong>không bao giờ được nhấn từ cuộc chat</strong>.",
-            "guard": "Yêu cầu được duyệt từ cuộc chat vẫn đi qua Navide Guard: mọi thứ bị xếp mức nghiêm trọng hoặc cao đều bị từ chối, cả những gì Guard không đánh giá được cũng vậy; cuộc chat sẽ được báo rằng hành động cần xác nhận trên máy tính."
+            "never": "Các lựa chọn lâu dài như “không hỏi lại”, “luôn cho phép” hay “cho phép trong session này” chỉ được đưa ra trong trò chuyện riêng với bạn, và chỉ khi lời nhắc của chính CLI có các lựa chọn đó; mỗi nút đều ghi rõ nó cho phép điều gì. Nhóm trò chuyện <strong>không bao giờ nhấn chúng</strong>.",
+            "guard": "Yêu cầu được duyệt từ cuộc chat vẫn đi qua Navide Guard. Trong trò chuyện riêng, mọi mức đều có thể được cho phép; chỉ các quy tắc chặn do bạn tự đặt vẫn chặn như thường. Thẻ sẽ cho biết trước mức rủi ro, phần đầu lệnh có bị cắt không và pane đã đọc nội dung bên ngoài hay chưa. Trong nhóm trò chuyện, mọi thứ bị xếp mức nghiêm trọng hoặc cao, hoặc Guard không đánh giá được, đều phải xác nhận trên máy tính. Những điều trên chỉ áp dụng khi Guard bật; khi Guard tắt, có thể cho phép từ bất kỳ đâu."
           },
           "h4": "Bộ theo dõi trên thanh tiêu đề",
           "p4": "Nút “{monitor}” trên thanh tiêu đề có một chấm trạng thái: đỏ khi có bot bị chặn, vàng khi có bot đang kết nối lại, xanh khi mọi thứ ổn, và không có chấm khi không bot nào được bật. Nó mở danh sách mọi pane đang gắn với cuộc chat, từ đó bạn có thể chuyển tới pane hoặc ngắt kết nối; các chủ đề con tự động được nhóm dưới liên kết cha của chúng.",
@@ -5389,7 +5389,7 @@
             "cli_get_status": "Kiểm tra pane khác có đang bận không và lần hoạt động gần nhất, cùng hai điều khác: danh tính <strong>lúc nó được khởi chạy</strong> (CLI nào, model nào, mức nỗ lực nào, đăng nhập đã hết hạn chưa hay đã chạm giới hạn sử dụng chưa), và ảnh chụp hạn mức của CLI đó. Hạn mức là <strong>giá trị đọc từ bộ nhớ đệm, không bao giờ được làm mới</strong> — thời điểm lấy và cờ cũ trả về cho biết chính xác nó cũ đến đâu, còn muốn có số mới thì cần công cụ hạn mức. Danh tính mô tả lúc khởi chạy: model được đổi bằng cách gõ trong CLI sẽ không thấy ở đây",
             "cli_wait_idle": "Chờ đến khi pane khác rảnh hoặc hết thời gian chờ (tối đa 120 giây); khi hết giờ sẽ cho biết nó đang kẹt ở yêu cầu cấp quyền, vẫn đang làm, hay không liên lạc được",
             "cli_interrupt": "Gửi phím ngắt của CLI đó tới một pane cục bộ; việc này không giống dừng hẳn — có thể nó chỉ xóa ô nhập, nên hãy tự kiểm tra kết quả",
-            "cli_answer_prompt": "Trả lời yêu cầu cấp quyền hoặc menu lựa chọn của một pane cục bộ bằng cách nhấn một lựa chọn; từ chối quyền vĩnh viễn, phê duyệt bị Guard gắn cờ và yêu cầu đã thay đổi, đồng thời ghi câu trả lời vào nhật ký kiểm tra Guard của pane",
+            "cli_answer_prompt": "Trả lời yêu cầu cấp quyền hoặc menu lựa chọn của một pane cục bộ bằng cách nhấn một lựa chọn; từ chối quyền vĩnh viễn, phê duyệt bị Guard gắn cờ và yêu cầu đã thay đổi, đồng thời ghi câu trả lời của AI vào nhật ký kiểm tra Guard của pane",
             "cli_close_agent": "Đóng một pane khác, phần đối ứng của cli_open_agent; việc này dừng mọi thứ nó đang làm và không thể hoàn tác, nên hãy dùng cli_get_status kiểm tra trước rằng nó không bận",
             "cli_reclaim_agent": "Thu hồi một pane đã xong việc: tiến trình CLI của nó kết thúc và pane ở lại dưới dạng thẻ nhấp để tiếp tục, tức “thu hồi ngay” trên thanh trạng thái. Pane đang bận, đang được chọn hoặc chưa thể tiếp tục sẽ bị từ chối kèm lý do; cửa sổ cũ hơn v0.2.16 sẽ trả lời reclaim-unsupported",
             "cli_message_log": "Lịch sử tin nhắn tôi đã gửi và nhận; khi đã chuyển, tin nhắn biến khỏi inbox_summary và pending_incoming, và đây là nơi duy nhất còn tìm thấy nó",
@@ -11017,7 +11017,7 @@
     "unavailable": "Backend này chưa có Navide Guard. Hãy khởi động lại Navide sau khi cập nhật.",
     "enabled": {
       "title": "Navide Guard",
-      "desc": "Dừng hoặc hỏi trước các hành động nguy hiểm của CLI, theo quy tắc cố định (không bao giờ là AI) dựa trên mức rủi ro và ai đã yêu cầu. Kể cả khi mục này tắt, việc phê duyệt hành động rủi ro cao từ kênh trò chuyện vẫn bị từ chối, còn bảo vệ lệnh terminal và việc kiểm tra câu trả lời lời nhắc qua MCP vẫn hoạt động."
+      "desc": "Dừng hoặc hỏi trước các hành động nguy hiểm của CLI, theo quy tắc cố định (không bao giờ là AI) dựa trên mức rủi ro và ai đã yêu cầu. Kể cả khi mục này tắt, bảo vệ lệnh terminal vẫn hoạt động."
     },
     "counts": {
       "critical": "Nghiêm trọng {n}",
@@ -11032,7 +11032,8 @@
       "levels": "Nghiêm trọng: xóa bên ngoài workspace hoặc thư mục chính, lệnh ổ đĩa/hệ thống, sudo, curl {'|'} sh, động tới thông tin xác thực, force-push lên main, gỡ bỏ hạ tầng đám mây. Cao: rm -rf bên trong workspace, git push / reset --hard, phát hành gói, sửa CI hoặc git hook.",
       "row": {
         "local": "Bạn, trên máy tính này",
-        "relay": "Được phê duyệt từ ứng dụng trò chuyện",
+        "relay_dm": "Được phê duyệt trong trò chuyện riêng",
+        "relay": "Được phê duyệt trong nhóm trò chuyện",
         "remote": "Thiết bị từ xa, pane khác hoặc agent khác",
         "tainted": "Pane chịu ảnh hưởng bên ngoài"
       }
@@ -11052,20 +11053,23 @@
     "source": {
       "local": "Cục bộ",
       "relay": "Ứng dụng trò chuyện",
+      "relay_group": "Nhóm trò chuyện",
+      "relay_dm": "Trò chuyện riêng",
+      "mcp_answer": "AI trả lời thay bạn",
       "remote": "Từ xa",
       "agent": "Agent khác",
       "plugin": "Công cụ của plugin Navide"
     },
     "vendors": {
       "title": "Guard chặn được những CLI nào",
-      "hint": "Guard chỉ dừng được hành động trong các CLI cho phép Navide kiểm tra từng hành động trước khi chạy. Các CLI khác chỉ được bảo vệ bằng cách từ chối yêu cầu phê duyệt gửi từ trò chuyện và giữ bật lời nhắc cấp quyền của chúng.",
+      "hint": "Guard chỉ dừng được hành động trong các CLI cho phép Navide kiểm tra từng hành động trước khi chạy. Các CLI khác được bảo vệ bằng lời nhắc cấp quyền của chính chúng: hãy giữ lời nhắc bật. Khi Guard bật, các yêu cầu được phê duyệt từ nhóm trò chuyện hoặc do AI trả lời thay bạn vẫn được kiểm tra.",
       "block": "Chặn được",
       "none": "Không chặn được",
       "unknown": "Không rõ"
     },
     "builtin": {
       "title": "Quy tắc tích hợp sẵn",
-      "hint": "Cách Guard chấm mức cho từng mẫu nó nhận ra. Nâng mức có hiệu lực ngay; hạ mức hoặc tắt cần xác nhận. Các quy tắc được đánh dấu là mức sàn an toàn chỉ hạ được tối đa xuống Cao. Bảng ở trên (điều gì được hỏi, điều gì bị từ chối) giữ cố định.",
+      "hint": "Cách Guard chấm mức cho từng mẫu nó nhận ra. Nâng mức có hiệu lực ngay; hạ mức hoặc tắt cần xác nhận. Các quy tắc được đánh dấu là mức sàn an toàn chỉ hạ được tối đa xuống Cao. Bảng ở trên (điều gì được hỏi, điều gì bị từ chối) giữ cố định. Mức quyết định Guard sẽ hỏi điều gì; trong trò chuyện riêng, bạn có thể cho phép mọi mức, nhưng các quy tắc chặn do bạn tự đặt vẫn chặn như thường.",
       "group": {
         "critical": "Mặc định là Nghiêm trọng",
         "high": "Mặc định là Cao",

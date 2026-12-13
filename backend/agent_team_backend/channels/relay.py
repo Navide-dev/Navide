@@ -15,7 +15,9 @@ boxes ticked; the ticks live on the request, so they go with it. The text is typ
 nowhere else; the keys that do it are fixed (src/renderer/src/lib/paneAnswerKeys.ts).
 
 A permanent-allow option ("don't ask again", "always allow", "for this session" …)
-is never offered or accepted from chat: that choice is made at the computer.
+is offered and accepted only in a private chat, from an allowlisted sender, and only
+where the CLI's own menu has it: each gets a button named for its scope. A group
+chat never presses one.
 """
 
 from __future__ import annotations
@@ -94,6 +96,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "；自由輸入：回覆 {free} {id} <你的文字>",
         "hint_no_computer": "回覆 no {id}（允許請在電腦前操作）",
         "submit": "送出",
+        "risk_critical": "‼️ 極高風險：{what}",
+        "risk_high": "⚠️ 高風險：{what}",
+        "risk_unknown": "⚠️ 無法判斷完整風險",
+        "risk_user_deny": "符合你設定的禁止規則",
+        "risk_user_deny_blocked": "符合你設定的禁止規則，已擋下",
+        "cut": "✂️ 指令太長，開頭看不到，以下是看得到的部分。",
+        "held_clipped": "✂️ 指令被截掉了，這裡只顯示開頭，完整內容在上面的確認卡。",
+        "tainted": "🌐 這個分格讀過外部內容",
+        "scope_once": "只允許這次",
+        "scope_session": "這次工作階段不再問",
+        "scope_project": "這個專案不再問這類指令",
+        "scope_all_edits": "這次工作階段允許所有編輯",
+        "scope_auto_mode": "切換成自動模式",
+        "scope_trust_folder": "信任這個資料夾（之後不再問）",
+        "scope_always": "永遠允許",
+        "scope_always_row": "永遠允許：{option}",
     },
     "en-US": {
         "allow": "Allow", "deny": "Deny", "option": "Option {n}", "sep": ", ",
@@ -109,6 +127,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; free text: reply {free} {id} <your text>",
         "hint_no_computer": "Reply no {id} (to allow, use the computer)",
         "submit": "Submit",
+        "risk_critical": "‼️ Critical risk: {what}",
+        "risk_high": "⚠️ High risk: {what}",
+        "risk_unknown": "⚠️ The full risk cannot be judged",
+        "risk_user_deny": "Matches a block rule you set",
+        "risk_user_deny_blocked": "Matches a block rule you set and was blocked",
+        "cut": "✂️ The start of this command is cut off; this is the part that shows.",
+        "held_clipped": "✂️ The command is cut off here; the whole of it is on the card above.",
+        "tainted": "🌐 This pane has read outside content",
+        "scope_once": "Allow once",
+        "scope_session": "Don't ask again this session",
+        "scope_project": "Don't ask again for these in this project",
+        "scope_all_edits": "Allow all edits this session",
+        "scope_auto_mode": "Switch to auto mode",
+        "scope_trust_folder": "Trust this folder (won't ask again)",
+        "scope_always": "Always allow",
+        "scope_always_row": "Always allow: {option}",
     },
     "ja-JP": {
         "allow": "許可", "deny": "拒否", "option": "選択肢 {n}", "sep": "、",
@@ -124,6 +158,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "。自由入力：返信 {free} {id} <テキスト>",
         "hint_no_computer": "返信 no {id}（許可はコンピューターの前で行ってください）",
         "submit": "送信",
+        "risk_critical": "‼️ 極めて高いリスク：{what}",
+        "risk_high": "⚠️ 高リスク：{what}",
+        "risk_unknown": "⚠️ リスクを完全には判断できません",
+        "risk_user_deny": "あなたが設定した禁止ルールに一致",
+        "risk_user_deny_blocked": "あなたが設定した禁止ルールに一致したため、ブロックしました",
+        "cut": "✂️ コマンドが長く、先頭が見えません。以下は見えている部分です。",
+        "held_clipped": "✂️ コマンドはここでは途中までです。全文は上の確認カードにあります。",
+        "tainted": "🌐 この pane は外部の内容を読み込んでいます",
+        "scope_once": "今回だけ許可",
+        "scope_session": "このセッション中は確認しない",
+        "scope_project": "このプロジェクトでは同種のコマンドを確認しない",
+        "scope_all_edits": "このセッション中はすべての編集を許可",
+        "scope_auto_mode": "自動モードに切り替え",
+        "scope_trust_folder": "このフォルダーを信頼（以後確認しない）",
+        "scope_always": "常に許可",
+        "scope_always_row": "常に許可：{option}",
     },
     "zh-CN": {
         "allow": "允许", "deny": "拒绝", "option": "选项 {n}", "sep": "、",
@@ -139,6 +189,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "；自由输入：回复 {free} {id} <你的文字>",
         "hint_no_computer": "回复 no {id}（允许请在电脑前操作）",
         "submit": "发送",
+        "risk_critical": "‼️ 极高风险：{what}",
+        "risk_high": "⚠️ 高风险：{what}",
+        "risk_unknown": "⚠️ 无法判断完整风险",
+        "risk_user_deny": "符合你设置的禁止规则",
+        "risk_user_deny_blocked": "符合你设置的禁止规则，已拦下",
+        "cut": "✂️ 命令太长，开头看不到，以下是看得到的部分。",
+        "held_clipped": "✂️ 命令在这里被截断，完整内容在上面的确认卡。",
+        "tainted": "🌐 这个分格读过外部内容",
+        "scope_once": "只允许这次",
+        "scope_session": "本次会话不再询问",
+        "scope_project": "这个项目不再询问这类命令",
+        "scope_all_edits": "本次会话允许所有编辑",
+        "scope_auto_mode": "切换为自动模式",
+        "scope_trust_folder": "信任这个文件夹（之后不再询问）",
+        "scope_always": "始终允许",
+        "scope_always_row": "始终允许：{option}",
     },
     "ko-KR": {
         "allow": "허용", "deny": "거부", "option": "옵션 {n}", "sep": ", ",
@@ -154,6 +220,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; 직접 입력: 답장 {free} {id} <내용>",
         "hint_no_computer": "답장 no {id} (허용은 컴퓨터 앞에서 하세요)",
         "submit": "보내기",
+        "risk_critical": "‼️ 매우 높은 위험: {what}",
+        "risk_high": "⚠️ 높은 위험: {what}",
+        "risk_unknown": "⚠️ 전체 위험을 판단할 수 없어요",
+        "risk_user_deny": "직접 설정한 차단 규칙과 일치",
+        "risk_user_deny_blocked": "직접 설정한 차단 규칙과 일치해 차단했습니다",
+        "cut": "✂️ 명령이 길어 앞부분이 잘렸어요. 아래는 보이는 부분이에요.",
+        "held_clipped": "✂️ 명령이 여기서는 잘려 있어요. 전체 내용은 위의 확인 카드에 있어요.",
+        "tainted": "🌐 이 패널은 외부 콘텐츠를 읽었어요",
+        "scope_once": "이번만 허용",
+        "scope_session": "이번 세션에서는 다시 묻지 않기",
+        "scope_project": "이 프로젝트에서는 이런 명령을 다시 묻지 않기",
+        "scope_all_edits": "이번 세션 동안 모든 편집 허용",
+        "scope_auto_mode": "자동 모드로 전환",
+        "scope_trust_folder": "이 폴더 신뢰(다시 묻지 않음)",
+        "scope_always": "항상 허용",
+        "scope_always_row": "항상 허용: {option}",
     },
     "es-ES": {
         "allow": "Permitir", "deny": "Rechazar", "option": "Opción {n}", "sep": ", ",
@@ -169,6 +251,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; texto libre: responde {free} {id} <tu texto>",
         "hint_no_computer": "Responde no {id} (para permitirlo, usa el ordenador)",
         "submit": "Enviar",
+        "risk_critical": "‼️ Riesgo crítico: {what}",
+        "risk_high": "⚠️ Riesgo alto: {what}",
+        "risk_unknown": "⚠️ No se puede juzgar todo el riesgo",
+        "risk_user_deny": "Coincide con una regla de bloqueo que configuraste",
+        "risk_user_deny_blocked": "Coincide con una regla de bloqueo que configuraste y se bloqueó",
+        "cut": "✂️ El comando es largo y su inicio no se ve; esta es la parte visible.",
+        "held_clipped": "✂️ El comando está cortado aquí; completo está en la tarjeta de arriba.",
+        "tainted": "🌐 Este panel ha leído contenido externo",
+        "scope_once": "Permitir solo esta vez",
+        "scope_session": "No volver a preguntar en esta sesión",
+        "scope_project": "No volver a preguntar por estos en este proyecto",
+        "scope_all_edits": "Permitir todas las ediciones en esta sesión",
+        "scope_auto_mode": "Cambiar al modo automático",
+        "scope_trust_folder": "Confiar en esta carpeta (no volverá a preguntar)",
+        "scope_always": "Permitir siempre",
+        "scope_always_row": "Permitir siempre: {option}",
     },
     "fr-FR": {
         "allow": "Autoriser", "deny": "Refuser", "option": "Option {n}", "sep": ", ",
@@ -184,6 +282,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "\u00a0; texte libre\u00a0: répondez {free} {id} <votre texte>",
         "hint_no_computer": "Répondez no {id} (pour autoriser, utilisez l’ordinateur)",
         "submit": "Envoyer",
+        "risk_critical": "‼️ Risque critique\xa0: {what}",
+        "risk_high": "⚠️ Risque élevé\xa0: {what}",
+        "risk_unknown": "⚠️ Le risque complet ne peut pas être évalué",
+        "risk_user_deny": "Correspond à une règle de blocage que vous avez définie",
+        "risk_user_deny_blocked": "Correspond à une règle de blocage que vous avez définie ; bloqué",
+        "cut": "✂️ Le début de cette commande est coupé\xa0; voici la partie visible.",
+        "held_clipped": "✂️ La commande est coupée ici ; elle est complète sur la carte ci-dessus.",
+        "tainted": "🌐 Ce volet a lu du contenu externe",
+        "scope_once": "Autoriser cette fois",
+        "scope_session": "Ne plus demander pendant cette session",
+        "scope_project": "Ne plus demander pour ces commandes dans ce projet",
+        "scope_all_edits": "Autoriser toutes les modifications pendant cette session",
+        "scope_auto_mode": "Passer en mode automatique",
+        "scope_trust_folder": "Faire confiance à ce dossier (sans redemander)",
+        "scope_always": "Toujours autoriser",
+        "scope_always_row": "Toujours autoriser : {option}",
     },
     "de-DE": {
         "allow": "Erlauben", "deny": "Ablehnen", "option": "Option {n}", "sep": ", ",
@@ -199,6 +313,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; Freitext: antworte {free} {id} <dein Text>",
         "hint_no_computer": "Antworte no {id} (zum Erlauben den Computer verwenden)",
         "submit": "Senden",
+        "risk_critical": "‼️ Kritisches Risiko: {what}",
+        "risk_high": "⚠️ Hohes Risiko: {what}",
+        "risk_unknown": "⚠️ Das volle Risiko lässt sich nicht beurteilen",
+        "risk_user_deny": "Entspricht einer von dir festgelegten Sperrregel",
+        "risk_user_deny_blocked": "Entspricht einer von dir festgelegten Sperrregel und wurde blockiert",
+        "cut": "✂️ Der Anfang dieses Befehls ist abgeschnitten; das ist der sichtbare Teil.",
+        "held_clipped": "✂️ Der Befehl ist hier abgeschnitten; vollständig steht er auf der Karte oben.",
+        "tainted": "🌐 Dieser Bereich hat externe Inhalte gelesen",
+        "scope_once": "Nur dieses Mal erlauben",
+        "scope_session": "In dieser Sitzung nicht mehr fragen",
+        "scope_project": "In diesem Projekt bei solchen Befehlen nicht mehr fragen",
+        "scope_all_edits": "Alle Änderungen in dieser Sitzung erlauben",
+        "scope_auto_mode": "In den automatischen Modus wechseln",
+        "scope_trust_folder": "Diesem Ordner vertrauen (nicht mehr fragen)",
+        "scope_always": "Immer erlauben",
+        "scope_always_row": "Immer erlauben: {option}",
     },
     "pt-BR": {
         "allow": "Permitir", "deny": "Recusar", "option": "Opção {n}", "sep": ", ",
@@ -214,6 +344,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; texto livre: responda {free} {id} <seu texto>",
         "hint_no_computer": "Responda no {id} (para permitir, use o computador)",
         "submit": "Enviar",
+        "risk_critical": "‼️ Risco crítico: {what}",
+        "risk_high": "⚠️ Risco alto: {what}",
+        "risk_unknown": "⚠️ Não é possível avaliar todo o risco",
+        "risk_user_deny": "Corresponde a uma regra de bloqueio que você definiu",
+        "risk_user_deny_blocked": "Corresponde a uma regra de bloqueio que você definiu e foi bloqueado",
+        "cut": "✂️ O início deste comando foi cortado; esta é a parte visível.",
+        "held_clipped": "✂️ O comando está cortado aqui; completo está no cartão acima.",
+        "tainted": "🌐 Este painel leu conteúdo externo",
+        "scope_once": "Permitir só desta vez",
+        "scope_session": "Não perguntar de novo nesta sessão",
+        "scope_project": "Não perguntar de novo sobre estes neste projeto",
+        "scope_all_edits": "Permitir todas as edições nesta sessão",
+        "scope_auto_mode": "Mudar para o modo automático",
+        "scope_trust_folder": "Confiar nesta pasta (não pergunta de novo)",
+        "scope_always": "Sempre permitir",
+        "scope_always_row": "Sempre permitir: {option}",
     },
     "ru-RU": {
         "allow": "Разрешить", "deny": "Отклонить", "option": "Вариант {n}", "sep": ", ",
@@ -229,6 +375,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; свободный ввод: ответьте {free} {id} <ваш текст>",
         "hint_no_computer": "Ответьте no {id} (чтобы разрешить, используйте компьютер)",
         "submit": "Отправить",
+        "risk_critical": "‼️ Критический риск: {what}",
+        "risk_high": "⚠️ Высокий риск: {what}",
+        "risk_unknown": "⚠️ Полностью оценить риск нельзя",
+        "risk_user_deny": "Совпадает с заданным вами правилом запрета",
+        "risk_user_deny_blocked": "Совпадает с заданным вами правилом запрета, заблокировано",
+        "cut": "✂️ Начало команды обрезано; ниже видимая часть.",
+        "held_clipped": "✂️ Здесь команда обрезана; целиком она в карточке выше.",
+        "tainted": "🌐 Эта панель читала внешнее содержимое",
+        "scope_once": "Разрешить один раз",
+        "scope_session": "Не спрашивать до конца сеанса",
+        "scope_project": "Не спрашивать о таких командах в этом проекте",
+        "scope_all_edits": "Разрешить все правки до конца сеанса",
+        "scope_auto_mode": "Перейти в автоматический режим",
+        "scope_trust_folder": "Доверять этой папке (больше не спрашивать)",
+        "scope_always": "Всегда разрешать",
+        "scope_always_row": "Всегда разрешать: {option}",
     },
     "vi-VN": {
         "allow": "Cho phép", "deny": "Từ chối", "option": "Lựa chọn {n}", "sep": ", ",
@@ -244,6 +406,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "hint_single_free": "; nhập tự do: trả lời {free} {id} <nội dung>",
         "hint_no_computer": "Trả lời no {id} (muốn cho phép hãy dùng máy tính)",
         "submit": "Gửi",
+        "risk_critical": "‼️ Rủi ro cực cao: {what}",
+        "risk_high": "⚠️ Rủi ro cao: {what}",
+        "risk_unknown": "⚠️ Không thể đánh giá đầy đủ rủi ro",
+        "risk_user_deny": "Khớp với quy tắc chặn bạn đã đặt",
+        "risk_user_deny_blocked": "Khớp với quy tắc chặn bạn đã đặt nên đã bị chặn",
+        "cut": "✂️ Lệnh quá dài, không thấy phần đầu; dưới đây là phần nhìn thấy được.",
+        "held_clipped": "✂️ Lệnh bị cắt ở đây; nội dung đầy đủ nằm ở thẻ xác nhận bên trên.",
+        "tainted": "🌐 Ô này đã đọc nội dung bên ngoài",
+        "scope_once": "Chỉ cho phép lần này",
+        "scope_session": "Không hỏi lại trong phiên này",
+        "scope_project": "Không hỏi lại các lệnh này trong dự án này",
+        "scope_all_edits": "Cho phép mọi chỉnh sửa trong phiên này",
+        "scope_auto_mode": "Chuyển sang chế độ tự động",
+        "scope_trust_folder": "Tin cậy thư mục này (không hỏi lại)",
+        "scope_always": "Luôn cho phép",
+        "scope_always_row": "Luôn cho phép: {option}",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"
@@ -281,6 +459,20 @@ class RelayRequest:
     ticked: set[int] = field(default_factory=set)
     # Navide Guard would refuse a chat approval of this prompt: only deny is offered.
     local_only: bool = False
+    # The whole permission box as the card shows it and Guard screens it ("" = the
+    # prompt), and whether its start was cut off the screen.
+    command: str = ""
+    cut: bool = False
+    # Sent to a private chat: an allowlisted sender there may allow it at any level.
+    direct: bool = False
+    # What Guard read in it, for the card's first lines: level ("unknown" when it
+    # could not see all of it), the rule the level comes from, outside content.
+    level: str = "normal"
+    top_rule: str = ""
+    tainted: bool = False
+    # How long each option lasts, row for row, where the CLI's own spec says
+    # ("permanent" | "once" | None; empty: it says nothing). See option_scopes().
+    scopes: list[str | None] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -353,15 +545,37 @@ def is_free_text(option: str) -> bool:
     return bool(_FREE_TEXT_RE.match(_MULTI_SELECT_RE.sub("", option or "", count=1)))
 
 
-def refuses_permanent(request: RelayRequest, choice: str) -> bool:
-    """``choice`` would press a permanent-allow option (``yes`` presses option 1)."""
-    if request.kind == "permission":
+def option_scopes(raw: Any, options: list[str]) -> list[str | None]:
+    """The window's ``awaitingOptionScopes`` for ``options``: "permanent" (the row
+    lets later prompts through too), "once" (it does not) or None (not known: the
+    wording decides) per row. Anything that does not line up with the options
+    counts as said for none of them."""
+    if not isinstance(raw, list) or len(raw) != len(options):
+        return []
+    return [s if s in ("permanent", "once") else None for s in raw]
+
+
+def permanent_row(request: RelayRequest, n: int) -> bool:
+    """Option ``n`` (1-based) allows more than this one prompt: when the CLI's own
+    scope for it or its wording says so (either is enough)."""
+    scope = request.scopes[n - 1] if 0 < n <= len(request.scopes) else None
+    return scope == "permanent" or is_permanent_allow(request.options[n - 1])
+
+
+def refuses_permanent(request: RelayRequest, choice: str, *, permanent_ok: bool = False) -> bool:
+    """``choice`` would press a permanent-allow option (``yes`` presses option 1),
+    and ``permanent_ok`` (the user's own answer in a private chat) is not set."""
+    return not permanent_ok and presses_permanent(request, choice)
+
+
+def presses_permanent(request: RelayRequest, choice: str) -> bool:
+    """``choice`` presses a permanent-allow option (``yes`` presses option 1)."""
+    if request.kind == "permission" and choice in ("y", "n"):
         return choice == "y" and (
             request.agent_key in PERMANENT_ALLOW_AGENTS
-            or (bool(request.options) and is_permanent_allow(request.options[0]))
+            or (bool(request.options) and permanent_row(request, 1))
         )
-    return any(is_permanent_allow(request.options[n - 1])
-               for n in choice_numbers(choice) if 1 <= n <= len(request.options))
+    return any(permanent_row(request, n) for n in choice_numbers(choice) if 1 <= n <= len(request.options))
 
 
 _DENY_OPTION_RE = re.compile(r"^\s*(no|deny|reject|decline|cancel|abort|拒絕|取消|否)\b", re.IGNORECASE)
@@ -375,21 +589,78 @@ def is_deny(request: RelayRequest, answer: dict[str, Any]) -> bool:
     return 1 <= n <= len(request.options) and bool(_DENY_OPTION_RE.match(request.options[n - 1]))
 
 
-def screen_approval(pane_id: str, prompt: str, workspace: str, *, record: bool = True) -> Any:
-    """Navide Guard on an approval made away from the computer (chat, or an
-    agent through MCP): the guard Decision, whose action is "allow" only when
-    the prompt may be approved remotely. High/critical, unscreenable or empty
-    prompts need someone at the computer. Deterministic, never an LLM.
-    ``record=False`` previews it (which buttons to offer) without auditing it."""
+def screen_approval(pane_id: str, prompt: str, workspace: str, *, record: bool = True,
+                    source: str = "relay") -> Any:
+    """Navide Guard on an approval made away from the computer: the guard
+    Decision, whose action is "allow" only when the prompt may be approved from
+    there. ``source`` is "relay_dm" (a private chat: any level, the card warns),
+    "relay" (a group chat) or "mcp_answer" (an agent through MCP), where
+    high/critical, unscreenable or empty prompts need someone at the computer.
+    Deterministic, never an LLM. ``record=False`` previews it (which buttons to
+    offer) without auditing it."""
     from .. import guard
 
     if not prompt.strip():
-        # Nothing to screen: a remote approval fails closed.
-        return guard.Decision("deny", "normal", (), "no prompt on screen to screen", False)
+        # Nothing to screen: a group or agent approval fails closed; a private chat's card says so.
+        action = "allow" if source == "relay_dm" else "deny"
+        return guard.Decision(action, "normal", (), "no prompt on screen to screen", False)
     return guard.evaluate(
         pane_id=pane_id, vendor="", tool="prompt", tool_input={"text": prompt},
-        cwd=workspace, workspace=workspace, source="relay", record=record,
+        cwd=workspace, workspace=workspace, source=source, record=record,
     )
+
+
+def screened_text(request: RelayRequest) -> str:
+    """What Guard screens: the whole box, plus the prompt's lines if the box
+    somehow lacks them, so the check never sees less than before."""
+    if not request.command:
+        return request.prompt
+    if " ".join(request.prompt.split()) in " ".join(request.command.split()):
+        return request.command
+    return f"{request.command}\n{request.prompt}"
+
+
+def expected_screen(request: RelayRequest) -> dict[str, Any]:
+    """What the window must still show before it presses the keys: the prompt
+    and menu, and the whole box Guard screened when it was read from its start."""
+    expected: dict[str, Any] = {"prompt": request.prompt, "options": list(request.options)}
+    if request.command:
+        expected.update(command=request.command, commandCut=request.cut)
+    return expected
+
+
+def risk_lines(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[str]:
+    """The card's first lines: how risky Guard found it, whether the start of the
+    command was cut off, whether the pane took in outside content. Only warnings:
+    none of them decides whether the chat may answer."""
+    lines: list[str] = []
+    if request.level in ("critical", "high"):
+        what = rule_text(request.top_rule, lang)
+        if request.top_rule.startswith("user-deny:") and request.local_only:
+            what = text(lang, "risk_user_deny_blocked")
+        line = text(lang, f"risk_{request.level}", what=what)
+        lines.append(line.rstrip("：: \u00a0") if not request.top_rule else line)
+    elif request.level == "unknown":
+        lines.append(text(lang, "risk_unknown"))
+    if request.cut:
+        lines.append(text(lang, "cut"))
+    if request.tainted:
+        lines.append(text(lang, "tainted"))
+    return lines
+
+
+def rule_text(rule_id: str, lang: str = DEFAULT_LANGUAGE) -> str:
+    """What a Guard rule catches, in plain words; "" for no rule."""
+    if not rule_id:
+        return ""
+    if rule_id.startswith("user-deny:"):
+        return text(lang, "risk_user_deny")
+    from ..guard.builtin_rules import RULES_BY_ID
+    from .guard_rule_text import RULE_TEXT
+
+    words = RULE_TEXT.get(rule_id, {})
+    rule = RULES_BY_ID.get(rule_id)
+    return words.get(lang) or words.get("en-US") or (rule.description if rule else "")
 
 
 def same_prompt(a: str, b: str) -> bool:
@@ -404,7 +675,39 @@ def same_options(a: list[str], b: list[str]) -> bool:
 
 def _offered(request: RelayRequest) -> list[tuple[int, str]]:
     return [(i, opt) for i, opt in enumerate(request.options[:MAX_BUTTON_OPTIONS], 1)
-            if not is_permanent_allow(opt) and (not request.multi or is_multi_select(opt))]
+            if (request.direct or not permanent_row(request, i)) and (not request.multi or is_multi_select(opt))]
+
+
+def permanent_rows(request: RelayRequest) -> list[tuple[int, str]]:
+    """A permission menu's permanent-allow rows below its first, as offered in a
+    private chat (none anywhere else)."""
+    if not request.direct or request.kind != "permission":
+        return []
+    return [(i, opt) for i, opt in enumerate(request.options[:MAX_BUTTON_OPTIONS], 1)
+            if i > 1 and permanent_row(request, i)]
+
+
+# What a permanent-allow row lets through, read only from the CLI's own fixed wording
+# around it, anchored at both ends: a command or path the row quotes cannot make it read
+# narrower. A row no template fits is labelled "always", the widest.
+_SCOPES = (
+    (re.compile(r"^yes, (?:and )?(?:switch to|enable|turn on) auto mode$", re.IGNORECASE), "scope_auto_mode"),
+    (re.compile(r"^yes, allow all edits during this session(?: \([^()]*\))?$", re.IGNORECASE), "scope_all_edits"),
+    (re.compile(r"^yes, and don['’]t ask again (?:this session|for this command in this session)$", re.IGNORECASE),
+     "scope_session"),
+    (re.compile(r"^yes, and don['’]t ask again for .+ in this project$", re.IGNORECASE), "scope_project"),
+)
+
+
+def scope_label(option: str, lang: str = DEFAULT_LANGUAGE) -> str:
+    """A permanent-allow row's button: what it lets through, in the chat's language.
+    A row no template fits says "always" and then the row itself, so two such rows
+    (pi's "Trust" and "Trust parent folder (…)") stay told apart."""
+    from ..change_gate_text import clean
+
+    row = " ".join((option or "").split())
+    key = next((k for pattern, k in _SCOPES if pattern.match(row)), "")
+    return text(lang, key) if key else text(lang, "scope_always_row", option=clean(row, None))
 
 
 def _free_text_option(request: RelayRequest) -> int:
@@ -413,7 +716,7 @@ def _free_text_option(request: RelayRequest) -> int:
 
 
 def _allow_offered(request: RelayRequest) -> bool:
-    return not request.local_only and not refuses_permanent(request, "y")
+    return not request.local_only and not refuses_permanent(request, "y", permanent_ok=request.direct)
 
 
 def answer_payload(request: RelayRequest, choice: str, text: str = "") -> dict[str, Any] | None:
@@ -422,6 +725,10 @@ def answer_payload(request: RelayRequest, choice: str, text: str = "") -> dict[s
     if request.kind == "permission":
         if choice in ("y", "n") and not text:
             return {"kind": "permission", "choice": "allow" if choice == "y" else "deny"}
+        # A row of the menu by its number (a "don't ask again" row, say).
+        rows = choice_numbers(choice)
+        if len(rows) == 1 and not text and 1 <= rows[0] <= len(request.options):
+            return {"kind": "question", "option": rows[0]}
         return None
     numbers = choice_numbers(choice)
     if request.kind != "question" or not numbers:
@@ -457,13 +764,41 @@ def invalid_reply(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
     return text(lang, "invalid")
 
 
+#: Put before every line pasted from the screen, so none of them can pass for
+#: one of Navide's own lines (a risk line, say) on the card.
+_QUOTE = "│ "
+
+
+def option_text(option: str) -> str:
+    """A menu row read off the screen, safe on a card line or a button: cleaned
+    as change_gate_text.clean cleans a card value."""
+    from ..change_gate_text import clean
+
+    return clean(option, None)
+
+
+def screen_lines(pasted: str) -> list[str]:
+    """``pasted`` (a prompt or command read off the screen) as card lines: the
+    line breaks and each line's indentation kept, each line cleaned as
+    change_gate_text.clean cleans a card value (control and format characters,
+    bidi overrides and zero-width ones among them, and blank-looking fillers
+    gone; no Markdown link able to form), and quoted."""
+    from ..change_gate_text import clean
+
+    out = []
+    for line in pasted.strip("\n").split("\n"):
+        indent = len(line) - len(line.lstrip(" \t"))
+        out.append((_QUOTE + " " * indent + clean(line, None)).rstrip())
+    return out
+
+
 def prompt_text(request: RelayRequest, prompt: str, lang: str = DEFAULT_LANGUAGE) -> str:
-    lines = [text(lang, "prompt_head", kind=request.kind)]
+    lines = [*risk_lines(request, lang), text(lang, "prompt_head", kind=request.kind)]
     if prompt.strip():
-        lines.append(prompt.strip())
+        lines.extend(screen_lines(prompt))
     if request.kind == "question":
         for i, opt in _offered(request):
-            lines.append(f"{i}. {opt}")
+            lines.append(f"{i}. {option_text(opt)}")
         lines.append(answer_hint(request, lang))
     elif _allow_offered(request):
         lines.append(text(lang, "reply_yes_no", id=request.id))
@@ -511,13 +846,16 @@ HELD_PROMPT_MAX = 300
 
 def held_text(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
     """The prompt, its options and how to answer, for a warning that may be read
-    long after the prompt message itself scrolled away."""
-    prompt = request.prompt.strip()
-    if len(prompt) > HELD_PROMPT_MAX:
-        prompt = prompt[:HELD_PROMPT_MAX] + "…"
-    lines = [prompt] if prompt else []
+    long after the prompt message itself scrolled away: the card's risk lines,
+    the command (or prompt) cleaned and quoted as the card shows it, and a line
+    saying so when it is longer than this warning shows."""
+    shown = (request.command or request.prompt).strip()
+    clipped = len(shown) > HELD_PROMPT_MAX
+    lines = [*risk_lines(request, lang), *(screen_lines(shown[:HELD_PROMPT_MAX]) if shown else [])]
+    if clipped:
+        lines.append(text(lang, "held_clipped"))
     if request.kind == "question":
-        lines += [f"{i}. {opt}" for i, opt in _offered(request)]
+        lines += [f"{i}. {option_text(opt)}" for i, opt in _offered(request)]
     lines.append(answer_hint(request, lang))
     return "\n".join(lines)
 
@@ -525,18 +863,28 @@ def held_text(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
 def buttons_for(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tuple[str, str]]:
     if request.kind == "permission":
         deny = (text(lang, "deny"), f"{CALLBACK_PREFIX}{request.id}:n")
-        return [(text(lang, "allow"), f"{CALLBACK_PREFIX}{request.id}:y"), deny] if _allow_offered(request) else [deny]
+        if not _allow_offered(request):
+            return [deny]
+        rows = permanent_rows(request)
+        if request.direct and request.agent_key in PERMANENT_ALLOW_AGENTS:
+            allow = text(lang, "scope_trust_folder")  # its one "yes" trusts the folder for good
+        elif request.direct and request.options and permanent_row(request, 1):
+            allow = scope_label(request.options[0], lang)[:40]  # its "yes" lasts beyond this prompt
+        else:
+            allow = text(lang, "scope_once" if rows else "allow")
+        return [(allow, f"{CALLBACK_PREFIX}{request.id}:y"),
+                *[(scope_label(opt, lang)[:40], f"{CALLBACK_PREFIX}{request.id}:{i}") for i, opt in rows], deny]
     if request.multi:
         return []  # without toggle_buttons, several boxes are picked with a typed list
     # A free-text row needs its text, which a button cannot carry.
-    return [(f"{i}. {opt}"[:40], f"{CALLBACK_PREFIX}{request.id}:{i}") for i, opt in _offered(request)
+    return [(f"{i}. {option_text(opt)}"[:40], f"{CALLBACK_PREFIX}{request.id}:{i}") for i, opt in _offered(request)
             if not is_free_text(opt)]
 
 
 def toggle_buttons(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tuple[str, str]]:
     """A multi-select question's buttons: one per box, ticked or not, then submit.
     The free-text row needs its text, which a button cannot carry."""
-    boxes = [(f"{'✓' if i in request.ticked else '☐'} {i}. {_MULTI_SELECT_RE.sub('', opt, count=1).strip()}"[:40],
+    boxes = [(f"{'✓' if i in request.ticked else '☐'} {i}. {option_text(_MULTI_SELECT_RE.sub('', opt, count=1))}"[:40],
               f"{CALLBACK_PREFIX}{request.id}:t{i}") for i, opt in _offered(request) if not is_free_text(opt)]
     return [*boxes, (text(lang, "submit"), f"{CALLBACK_PREFIX}{request.id}:s")]
 

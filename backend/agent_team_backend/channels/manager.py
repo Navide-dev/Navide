@@ -3291,7 +3291,7 @@ class ChannelManager:
         for request in sorted(live, key=lambda r: r.created):
             minutes = int(max(self._clock() - request.created, 0) // 60)
             head = notices.text(lang, "pending_head", name=names.get(request.pane_id) or request.pane_id, minutes=minutes)
-            text = f"{head}\n{relay.prompt_text(request, request.prompt, lang)}"
+            text = f"{head}\n{relay.prompt_text(request, request.command or request.prompt, lang)}"
             buttons = _relay_buttons(adapter, request, lang)
             to = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id) if everywhere else request.loc
             try:
@@ -3363,15 +3363,22 @@ class ChannelManager:
             if not answer.choice:
                 await self._reply(msg, notices.text(lang, "relay_none_ticked"))
                 return
-        if relay.refuses_permanent(request, answer.choice):
+        # A "don't ask again" row is the user's to press, as at the computer: in their
+        # private chat only.
+        direct = self._direct_answer(msg, request)
+        if relay.refuses_permanent(request, answer.choice, permanent_ok=direct):
             await self._reply(msg, notices.text(lang, "relay_permanent"))
             return
         payload = relay.answer_payload(request, answer.choice, answer.text)
+        if payload is not None and relay.presses_permanent(request, answer.choice):
+            payload = {**payload, "permanent": True}
         if payload is None:
             await self._reply(msg, f"⚠️ {relay.answer_hint(request, lang)}" if request.kind == "permission"
                               else relay.invalid_reply(request, lang))
             return
-        if not relay.is_deny(request, payload) and (_plugin_cannot_approve(request) or self._guard_vetoes(request)):
+        # A private chat's allowlisted sender may allow it at any level (the card warned).
+        if not relay.is_deny(request, payload) and (
+                _plugin_cannot_approve(request) or self._guard_vetoes(request, direct=direct)):
             await self._reply(msg, notices.text(lang, "relay_needs_local"))
             return
         # Bind the answer to the prompt it was requested for: the screen may
@@ -3381,10 +3388,11 @@ class ChannelManager:
         except Exception:  # noqa: BLE001
             info = {}
         if not (relay.same_prompt(str(info.get("prompt") or ""), request.prompt)
+                and relay.same_prompt(str(info.get("command") or ""), request.command)
                 and relay.same_options([str(o) for o in info.get("options") or []], request.options)):
             await self._relay_prompt_changed(msg, request)
             return
-        expected = {"prompt": request.prompt, "options": list(request.options)}
+        expected = relay.expected_screen(request)
         try:
             result = await self._seams.answer(request.pane_id, payload, expected)
         except Exception as exc:  # noqa: BLE001
@@ -3435,17 +3443,27 @@ class ChannelManager:
         self._spawn(self._follow_up(request.pane_id, request.loc, route.child if route else ""))
         await self._reply(msg, notices.text(await self._lang(), "relay_prompt_changed"))
 
-    def _guard_vetoes(self, request: relay.RelayRequest, *, record: bool = True) -> bool:
-        """Navide Guard on a remote approval: high/critical (or unscreenable)
-        prompts need someone at the computer. Deterministic, never an LLM.
-        ``record=False`` only previews it, for the buttons a prompt offers."""
-        if not request.prompt.strip():
-            return True  # nothing to screen: a chat approval fails closed
+    def _direct_answer(self, msg: InboundMessage, request: relay.RelayRequest) -> bool:
+        """The answer comes from an allowlisted sender in the private chat the
+        request went to: the user's own answer, which the chat relay lets through
+        where a group chat's would need the computer."""
+        return (request.direct and msg.is_direct and bool(msg.sender_id)
+                and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account))
+
+    def _guard_vetoes(self, request: relay.RelayRequest, *, record: bool = True, direct: bool = False) -> bool:
+        """Navide Guard on a remote approval. In a group chat high/critical (or
+        unscreenable) prompts need someone at the computer; in a private chat
+        (``direct``) Guard only grades it for the card. Deterministic, never an
+        LLM. ``record=False`` only previews it, for the buttons a prompt offers."""
+        return self._screen(request, record=record, direct=direct).action != "allow"
+
+    def _screen(self, request: relay.RelayRequest, *, record: bool = True, direct: bool = False) -> Any:
         try:
             workspace = self._seams.pane_workspace(request.pane_id)
         except Exception:  # noqa: BLE001
             workspace = ""
-        return relay.screen_approval(request.pane_id, request.prompt, workspace, record=record).action != "allow"
+        return relay.screen_approval(request.pane_id, relay.screened_text(request), workspace,
+                                     record=record, source="relay_dm" if direct else "relay")
 
     async def _link_chat(self, msg: InboundMessage, code: str, target: str = "") -> None:
         """An invite code arrived. An allowed sender's chat is linked now; anyone else gets
@@ -6430,11 +6448,21 @@ class ChannelManager:
         request = self.relay.create(pane_id, kind, options, loc, prompt=prompt,
                                     agent_key=str(info.get("agent") or ""),
                                     multi=any(relay.is_multi_select(o) for o in options))
+        # The whole permission box, read from its start: the card shows it and Guard screens it.
+        request.command = str(info.get("command") or "")
+        request.cut = bool(info.get("command_cut"))
+        request.scopes = relay.option_scopes(info.get("option_scopes"), options)
+        request.direct = self._kind_at(loc) == "direct"
         if kind == "permission":
             # An 允許 the guard is bound to refuse would only look like a dead button; a plugin
             # chat never approves (its plugin alone says who spoke), only denies.
-            request.local_only = _plugin_cannot_approve(request) or self._guard_vetoes(request, record=False)
-        text = who + relay.prompt_text(request, prompt, lang)
+            decision = self._screen(request, direct=request.direct, record=False)
+            request.local_only = _plugin_cannot_approve(request) or decision.action != "allow"
+            seen = (request.command or request.prompt).strip()
+            request.level = "unknown" if not seen or (request.cut and decision.level == "normal") else decision.level
+            request.top_rule = getattr(decision, "top_rule", "")
+            request.tainted = bool(decision.tainted)
+        text = who + relay.prompt_text(request, request.command or prompt, lang)
         buttons = _relay_buttons(adapter, request, lang)
         try:
             ids = await self.mirror.send(loc, text, owner=pane_id, buttons=buttons or None)

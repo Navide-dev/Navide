@@ -65,7 +65,7 @@ import { acceptsRichTurns } from './lib/richTurns'
 import { revealPath } from './composables/hostShell'
 import { useSchedulerJobs } from './composables/useSchedulerJobs'
 import { agentVendorLabel, isAgentVendor } from './lib/agentIdentity'
-import { awaitingPromptText, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type PaneAnswer } from './lib/paneAnswerKeys'
+import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptText, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, optionScopesFor, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type ExpectedPrompt, type PaneAnswer } from './lib/paneAnswerKeys'
 import { claudeModelId, claudePickerLabel, liveModelCommand } from './lib/liveModelSwitch'
 import ResourceSummaryPanel, { type ResourceSummaryRow } from './components/ResourceSummaryPanel.vue'
 import ResourceManagerModal from './components/ResourceManagerModal.vue'
@@ -15653,13 +15653,25 @@ registerCommand('ui.pane.getStatus', (args) => {
   // Claude Code's account dialog marks its rows with no numbers.
   const mismatch = readAccountMismatch(paneScreenAgentKey(pane) ?? pane.agentKey, screen)
   const options = mismatch ? mismatch.options : parseMenuOptions(screen)
-  return { ...reply, awaitingPrompt: awaitingPromptText(screen), ...(options.length ? { awaitingOptions: options } : {}) }
+  // The chat relay asks for the whole permission box too (the card shows it, Guard screens it).
+  const command = !mismatch && (args as { withCommand?: boolean } | undefined)?.withCommand
+    ? awaitingCommandText(paneScreenAgentKey(pane) ?? pane.agentKey, (ref?.readScreenTail?.(AWAITING_COMMAND_LINES) as string | undefined) ?? '')
+    : null
+  // How long each row lasts, where the vendor says (AgentSpec.optionScopes); absent when it says nothing.
+  const scopes = mismatch ? [] : optionScopesFor(paneScreenAgentKey(pane) ?? pane.agentKey, options)
+  return {
+    ...reply,
+    awaitingPrompt: awaitingPromptText(screen),
+    ...(options.length ? { awaitingOptions: options } : {}),
+    ...(scopes.some((s) => s !== null) ? { awaitingOptionScopes: scopes } : {}),
+    ...(command ? { awaitingCommand: command.text, ...(command.cut ? { awaitingCommandCut: true } : {}) } : {}),
+  }
 })
 // Chat-channel permission relay: answer an awaiting pane with the vendor's own
 // keys only (lib/paneAnswerKeys). Refusals are results, not throws, so the
 // backend can relay the reason to the chat.
 registerCommand('ui.pane.sendKeys', async (args) => {
-  const a = (args ?? {}) as { paneId?: string; answer?: PaneAnswer; expected?: { prompt: string; options: string[] } }
+  const a = (args ?? {}) as { paneId?: string; answer?: PaneAnswer; expected?: ExpectedPrompt; allowPermanent?: boolean }
   if (!a.paneId) throw new Error(missingPaneIdMessage('ui.pane.sendKeys', args))
   const pane = panes.value.find((p) => p.id === a.paneId)
   if (!pane) throw unknownPaneIdError('ui.pane.sendKeys', a.paneId)
@@ -15690,13 +15702,17 @@ registerCommand('ui.pane.sendKeys', async (args) => {
     }
   }
   const resolved = resolveAnswerKeys({
-    agentKey: pane.agentKey,
+    // The CLI whose box is on screen: a remote or SSH pane draws the one it runs there.
+    agentKey: paneScreenAgentKey(pane) ?? pane.agentKey,
     displayStatus: ref.displayStatus as string | undefined,
     awaitingKind: ref.awaitingKind as string | null | undefined,
     screen: (ref.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? '',
     answer: a.answer,
     expected: a.expected,
+    commandScreen: a.expected?.command ? ((ref.readScreenTail?.(AWAITING_COMMAND_LINES) as string | undefined) ?? '') : undefined,
     navideDirs: (ref.navideDirs as unknown as string[] | undefined) ?? [],
+    // Set by the chat relay only, for the user's own answer in a private chat.
+    allowPermanent: a.allowPermanent === true,
   })
   if (!resolved.ok) {
     return { ok: false, sent: false, error: resolved.error, ...(resolved.errorCode ? { error_code: resolved.errorCode } : {}) }

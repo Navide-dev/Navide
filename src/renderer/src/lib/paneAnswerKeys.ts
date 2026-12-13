@@ -38,11 +38,14 @@
  * the text box the question offered, as one line with no control characters.
  *
  * A permanent-allow option ("don't ask again", "always allow", "for this
- * session" …) is never pressed from here: that choice is made at the computer.
+ * session" …) is pressed from here only with `allowPermanent`: the chat relay
+ * sets it for the user's own answer in a private chat; an agent's never does.
  */
 
 
 import { ADD_DIR_OPTIONS, decideStartupPrompt, readStartupPrompt, type StartupPrompt } from './startupPrompts'
+import { AGENT_SPECS } from '../platform/plugin-shell/agents'
+import type { OptionScope } from '../platform/plugin-shell/agents/types'
 export type PaneAnswer =
   | { kind: 'permission'; choice: 'allow' | 'deny' }
   | { kind: 'question'; option: number; text?: string }
@@ -93,6 +96,27 @@ const PERMANENT_ALLOW = new RegExp(
 /** True for an option that allows more than this one prompt. */
 export function isPermanentAllow(option: string): boolean {
   return PERMANENT_ALLOW.test(option)
+}
+
+/** The scope the vendor's spec gives each option (AgentSpec.optionScopes), row
+ *  for row; null for a row it gives none, and for every row when it has no
+ *  classifier or its answer does not line up with `options`. */
+export function optionScopesFor(agentKey: string | undefined, options: readonly string[]): (OptionScope | null)[] {
+  let scopes: unknown
+  try {
+    scopes = AGENT_SPECS.find((s) => s.agentKey === agentKey)?.optionScopes?.(options)
+  } catch {
+    scopes = undefined
+  }
+  if (!Array.isArray(scopes) || scopes.length !== options.length) return options.map(() => null)
+  return scopes.map((s) => (s === 'permanent' || s === 'once' ? s : null))
+}
+
+/** Whether a row allows more than this one prompt: the vendor's own scope
+ *  when it gives one, else the wording. */
+function permanentRow(scope: OptionScope | null | undefined, option: string): boolean {
+  // Either the CLI's own mark or the row's wording saying it lasts is enough.
+  return scope === 'permanent' || isPermanentAllow(option)
 }
 
 /** Numbered options at the bottom of the screen: the last run 1, 2, 3 … */
@@ -511,12 +535,69 @@ export function awaitingPromptText(screen: string): string {
   return text.length > 800 ? text.slice(-800) : text
 }
 
+/** Screen lines read for awaitingCommandText: enough for a long command's box. */
+export const AWAITING_COMMAND_LINES = 200
+const COMMAND_MAX = 8000
+// Where a menu vendor's permission box starts: a rule drawn across the pane from
+// its first column (Claude Code), or Codex's question above the command. A rule
+// inside the box (a command that prints one) is indented, so it is never a start.
+const BOX_RULE = /^[╭┌]?[─━═]{15,}[╮┐]?$/
+const BOX_QUESTION = /^\s*Would you like to (?:run|make|grant)\b/
+
+/** The permission box at the bottom of the screen, read from its start, for the
+ *  chat card and the Guard check on a chat approval: from the nearest box rule
+ *  (or Codex's question) above the menu to the end of the screen. `cut` when no
+ *  start is within `screen` (the start scrolled off) or the box is too long to
+ *  send; the text is then the part that shows. Other vendors draw no box: their
+ *  prompt reads as awaitingPromptText does. */
+export function awaitingCommandText(agentKey: string | undefined, screen: string): { text: string; cut: boolean } {
+  if (!MENU_VENDORS.has(agentKey ?? '')) return { text: awaitingPromptText(screen), cut: false }
+  const lines = screen.split('\n').map((l) => l.trimEnd())
+  let menu = lines.length
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = MENU_LINE.exec(lines[i])
+    if (m && m[1] === '1') {
+      menu = i
+      break
+    }
+  }
+  const widest = Math.max(0, ...lines.map((l) => l.length))
+  let start = -1
+  for (let i = Math.min(menu, lines.length) - 1; i >= 0; i--) {
+    if (BOX_RULE.test(lines[i]) && lines[i].length >= widest * 0.8) {
+      start = i + 1
+      break
+    }
+    if (BOX_QUESTION.test(lines[i])) {
+      start = i
+      break
+    }
+  }
+  const text = lines.slice(Math.max(start, 0)).filter((l) => l.trim()).join('\n').replace(AUTO_ANSWER_COUNTDOWN, '$1')
+  if (text.length > COMMAND_MAX) return { text: text.slice(-COMMAND_MAX), cut: true }
+  return { text, cut: start < 0 }
+}
+
 // Equal up to whitespace, as relay.same_prompt and the MCP prompt fingerprint
 // compare: a re-rendered screen re-wraps the same prompt.
 const squash = (text: string) => text.split(/\s+/).filter(Boolean).join(' ')
 
-function samePrompt(expected: { prompt: string; options: string[] }, screen: string): boolean {
+/** What the caller checked before answering. `command` (with `commandCut`) is
+ *  the whole box read from its start (awaitingCommandText), when it was read. */
+export interface ExpectedPrompt {
+  prompt: string
+  options: string[]
+  command?: string
+  commandCut?: boolean
+}
+
+function samePrompt(expected: ExpectedPrompt, screen: string, agentKey: string, commandScreen: string): boolean {
   const options = parseMenuOptions(screen)
+  if (expected.command) {
+    // The prompt's last lines can stay the same while the command above them changed.
+    const box = awaitingCommandText(agentKey, commandScreen)
+    if (squash(box.text) !== squash(expected.command) || box.cut !== (expected.commandCut === true)) return false
+  }
   return (
     squash(expected.prompt) === squash(awaitingPromptText(screen)) &&
     expected.options.length === options.length &&
@@ -533,14 +614,20 @@ export function resolveAnswerKeys(input: {
   /** The prompt and menu the caller checked the answer against (the MCP
    *  path's Guard screen); when given, the keys go in only while the same
    *  prompt is still on screen, so a prompt that replaced it is never answered. */
-  expected?: { prompt: string; options: string[] }
+  expected?: ExpectedPrompt
+  /** The screen's last AWAITING_COMMAND_LINES lines, where `expected.command`
+   *  is looked for; `screen` when not given. */
+  commandScreen?: string
   /** Folders the spawn handed this pane itself (`navide_dirs`): the only ones
    *  Claude's "Adding a new directory" dialog may be accepted for from here. */
   navideDirs?: readonly string[]
+  /** The user's own answer from a private chat: a permanent-allow option (and
+   *  Grok's folder trust) may be pressed, as at the computer. */
+  allowPermanent?: boolean
 }): AnswerKeys {
   const { agentKey, answer } = input
   if (input.displayStatus !== 'awaiting') return { ok: false, error: 'pane is not awaiting' }
-  if (input.expected && !samePrompt(input.expected, input.screen)) {
+  if (input.expected && !samePrompt(input.expected, input.screen, agentKey, input.commandScreen ?? input.screen)) {
     return { ok: false, error: 'the prompt on screen changed since it was checked', errorCode: 'prompt-changed' }
   }
   // A question answer only needs the menu on screen: claude's AskUserQuestion
@@ -555,7 +642,7 @@ export function resolveAnswerKeys(input: {
   }
   if (HOTKEY_VENDORS.has(agentKey)) {
     if (answer.kind !== 'permission') return { ok: false, error: `unsupported for ${agentKey}` }
-    if (answer.choice === 'allow' && PERMANENT_ALLOW_VENDORS.has(agentKey)) {
+    if (answer.choice === 'allow' && PERMANENT_ALLOW_VENDORS.has(agentKey) && !input.allowPermanent) {
       return { ok: false, error: 'trusting a folder allows permanently' }
     }
     return { ok: true, keys: answer.choice === 'allow' ? 'y' : 'n' }
@@ -574,10 +661,11 @@ export function resolveAnswerKeys(input: {
   }
   const options = parseMenuOptions(input.screen)
   if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  const scopes = optionScopesFor(agentKey, options)
   if (answer.kind === 'permission') {
     if (answer.choice === 'allow') {
       if (!/^yes\b/i.test(options[0])) return { ok: false, error: 'the first option is not "Yes"' }
-      if (isPermanentAllow(options[0])) return { ok: false, error: 'the first option allows permanently' }
+      if (permanentRow(scopes[0], options[0]) && !input.allowPermanent) return { ok: false, error: 'the first option allows permanently' }
       return { ok: true, keys: '1' }
     }
     if (!options.some((o) => /^no\b/i.test(o))) return { ok: false, error: 'the menu has no "No" option' }
@@ -587,7 +675,7 @@ export function resolveAnswerKeys(input: {
   if (!Number.isInteger(n) || n < 1 || n > 9 || n > options.length) {
     return { ok: false, error: `option ${n} is not on the menu (1–${options.length})` }
   }
-  if (isPermanentAllow(options[n - 1])) return { ok: false, error: `option ${n} allows permanently` }
+  if (permanentRow(scopes[n - 1], options[n - 1]) && !input.allowPermanent) return { ok: false, error: `option ${n} allows permanently` }
   return { ok: true, keys: String(n) }
 }
 

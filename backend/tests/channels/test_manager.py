@@ -127,6 +127,7 @@ class FakeSeams:
         self.secrets: dict[str, str | None] = {}
         self.kind = "permission"
         self.prompt = "Allow Bash(npm run build)?"
+        self.awaiting_extra: dict[str, Any] = {}  # more getStatus fields (command, command_cut)
         self.options: list[str] = []
         self.hook_msgs: dict[str, str] = {}
         self.agent = ""  # "" keeps the window-reports-no-vendor behaviour
@@ -185,7 +186,8 @@ class FakeSeams:
         return self.states.get(pane_id, {"exists": True, "busy": False, "display_status": "idle"})
 
     async def awaiting_info(self, pane_id: str) -> dict[str, Any]:
-        return {"kind": self.kind, "prompt": self.prompt, "options": self.options, "agent": self.agent}
+        return {"kind": self.kind, "prompt": self.prompt, "options": self.options, "agent": self.agent,
+                **self.awaiting_extra}
 
     async def limit_info(self, pane_id: str) -> dict[str, Any]:
         self.limit_probes += 1
