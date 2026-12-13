@@ -127,12 +127,10 @@ describe('droid — approval box (droid 0.204.0, from its binary)', () => {
     ])
   })
 
-  // The box marks the selected row only in bold, so the cursor cannot be read:
-  // Up as many times as there are rows always reaches the top (the menu does
-  // not wrap), and Down from there reaches the row asked for.
   // droid marks the selected row only by drawing it bold: the terminal's own
-  // cells say which row that is. Without exactly one bold row nothing but the
-  // refusal (Esc) is sent, as nothing tells where the arrows would land.
+  // cells say which row that is. Without exactly one bold row no key goes in
+  // for an allow or an option; a refusal the user chose is still Esc, the
+  // menu's own refusal, which lands whatever row is selected.
   const styled = (bold: string[]) =>
     box.split('\n').map((line) => ({ runs: [{ text: line, style: bold.some((b) => line.includes(b)) ? 'font-weight:bold' : '' }] }))
   const withBold = (answer: PaneAnswer, boldRow: number | null) =>
@@ -149,16 +147,24 @@ describe('droid — approval box (droid 0.204.0, from its binary)', () => {
     expect(withBold(allow, 0)).toEqual({ ok: true, keys: '\r' })
   })
 
-  it('with no bold row, only refuses', () => {
+  const unanswered = { ok: false, error: 'the screen cannot be read safely; nothing was answered' }
+
+  it('with no bold row, sends no key for an allow or an option', () => {
     expect(boldMenuRow(box, styled([]))).toBeNull()
-    expect(withBold(allow, null)).toMatchObject({ ok: false })
-    expect(withBold(option(3), null)).toMatchObject({ ok: false })
-    expect(withBold(deny, null)).toEqual({ ok: true, keys: '\x1b' })
-    expect(keys('droid', box, allow)).toMatchObject({ ok: false })
+    expect(withBold(allow, null)).toEqual(unanswered)
+    expect(withBold(option(3), null)).toEqual(unanswered)
+    expect(keys('droid', box, allow)).toEqual(unanswered)
   })
 
-  it('with two bold rows, only refuses', () => {
-    expect(boldMenuRow(box, styled(['Yes, allow', 'No, cancel']))).toBeNull()
+  it('with two bold rows, sends no key for an allow or an option', () => {
+    const boldRow = boldMenuRow(box, styled(['Yes, allow', 'No, cancel']))
+    expect(boldRow).toBeNull()
+    expect(withBold(allow, boldRow)).toEqual(unanswered)
+    expect(withBold(option(1), boldRow)).toEqual(unanswered)
+  })
+
+  it('still refuses with Esc when the user chose to refuse', () => {
+    expect(withBold(deny, null)).toEqual({ ok: true, keys: '\x1b' })
   })
 
   it('stops when the bold row is not where the last arrow put it', async () => {

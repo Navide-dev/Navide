@@ -545,7 +545,7 @@ function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, 
 /** A BOXED_ROW_VENDORS menu: the arrows from the bold row (`boldRow`) to the
  *  one asked for, each later key only while the bold row is where the last
  *  arrow put it, then Enter; "deny" is Esc, the menu's own cancel. With no
- *  bold row known, only the refusal is sent. */
+ *  bold row known, no key goes in but a refusal the user chose. */
 function boldRowKeys(
   agentKey: string,
   screen: string,
@@ -567,7 +567,7 @@ function boldRowKeys(
     return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
   }
   if (typeof boldRow !== 'number' || boldRow < 0 || boldRow >= options.length) {
-    return { ok: false, error: 'the selected row cannot be told on screen; only a refusal can be sent' }
+    return { ok: false, error: 'the screen cannot be read safely; nothing was answered' }
   }
   if (boldRow === n) return { ok: true, keys: '\r' }
   const arrows = moves(boldRow, n)
