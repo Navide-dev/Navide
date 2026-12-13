@@ -179,3 +179,25 @@ async def test_a_name_with_a_direction_override_reaches_the_card_cleaned(acting,
         assert "‮" not in text and "​" not in text, text
         assert "x" * 100 not in text  # cut to a name's length
     assert "‮" not in card["summary"] and "‮" not in card["requester"]["pane_name"]
+
+
+#: Words that send a reader to a place the card may not be (card, the user's DMs,
+#: Settings, one platform), in each language. A pairing notice is read by the person
+#: asking to come in, and the card may only be in the Navide window.
+_PLACE_WORDS = {
+    "zh-TW": ("卡片", "私訊裡", "私訊的", "上核准"), "zh-CN": ("卡片", "私信里", "私信的", "上批准"),
+    "en-US": ("card", "direct messages"), "ja-JP": ("カード",), "ko-KR": ("카드",), "es-ES": ("tarjeta",),
+    "fr-FR": ("carte",), "de-DE": ("Karte",), "pt-BR": ("cartão",), "ru-RU": ("карточк",), "vi-VN": ("thẻ",),
+}
+
+
+def test_a_pairing_notice_says_it_was_sent_for_approval_not_where_to_press() -> None:
+    from agent_team_backend.channels import notices
+
+    for lang, words in _PLACE_WORDS.items():
+        for key in ("approve_code", "approve_send_first", "link_pending", "pairing_needed"):
+            line = notices.text(lang, key, code="ABCD-EFGH")
+            for word in (*words, "Telegram", "Settings", "Navide"):
+                assert word not in line, (lang, key, word, line)
+            if lang.startswith("zh"):
+                assert "在 " not in line, (lang, key, line)  # no space left where a platform name was
