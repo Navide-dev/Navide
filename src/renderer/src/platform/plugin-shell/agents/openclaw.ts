@@ -36,9 +36,12 @@ export const SPEC = {
   // dist/tui-*.mjs), not from a signed-in pane: a pi-tui select under a
   // "plugin approval: <title>" header, rows "Allow once  Approve this change",
   // "Always allow …", "Deny …", the cursor row led by "→ ". Answered, the
-  // overlay closes and the log keeps "plugin approval: allowed once".
+  // overlay closes and the log keeps "plugin approval: allowed once". Only a
+  // row under the cursor counts, so neither that log line nor a reply naming
+  // the choices is a wait. The description is not required: a narrow pane may
+  // cut it, and a missed approval would let a message's Enter answer it.
   awaitingInput: {
-    pattern: /Allow once (?:→ )?Approve this change\b|plugin approval: .{0,600}?Allow once\b.{0,200}?\bDeny\b/,
+    pattern: /→ (?:Allow once|Always allow|Deny)\b/,
   },
   hint: 'generalist',
   kind: 'agent',

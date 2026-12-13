@@ -27,3 +27,17 @@ describe('openclaw — plugin approval (from its build)', () => {
     expect(reclaimBlockedBy(quietPane('openclaw', answered), THRESHOLD, NOW)).not.toBe('not-idle')
   })
 })
+
+// Only a select row under the cursor is the overlay. A reply naming the
+// choices, even right after an answered approval's log line, is not.
+describe('openclaw — menu text in an ordinary reply', () => {
+  it('still sees the overlay when a narrow pane cuts the descriptions', () => {
+    expect(matchAwaitingInput('openclaw', 'plugin approval: Rewrite branch history\n→ Allow once\n  Always allow\n  Deny')).toBe(true)
+  })
+
+  it('is not an approval, and the answered log line does not revive it', () => {
+    const reply = `${fixture('openclaw-plugin-approval-answered.composed.txt')}\n assistant\n`
+      + '   Next time you can pick Allow once, Always allow or Deny.\n'
+    expect(matchAwaitingInput('openclaw', reply)).toBe(false)
+  })
+})
