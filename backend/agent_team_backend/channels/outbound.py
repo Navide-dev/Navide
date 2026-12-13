@@ -2,7 +2,7 @@
 
 A mirrored message (``Mirror.post``) or a notice (``Mirror.send(keep=True)``) that the
 platform refused or never took is written to ``channel_outbound`` as the text that was
-going out, already redacted, with its buttons; never a file. A background loop sends
+going out, already redacted; never a file, never one with buttons. A background loop sends
 each one again with a growing delay (RETRY_BASE_S doubling, capped at RETRY_CAP_S), a
 restart sending everything kept before it at once. One that still fails after RETRY_MAX_TRIES tries
 or RETRY_FOR_S is dropped, and the main bot's direct chats are told how many did not
@@ -56,12 +56,13 @@ class OutboundRetry:
 
     def keep(self, loc: Location, text: str, owner: str = "",
              buttons: list[tuple[str, str]] | None = None) -> None:
-        """Remember a message that did not go out, to be sent again."""
-        if not text.strip():
+        """Remember a message that did not go out, to be sent again. One with buttons never
+        is: a button arriving late would answer a prompt or a card that has moved on."""
+        if not text.strip() or buttons:
             return
         now = self._wall()
         try:
-            self.m.store.add_outbound(loc, owner, text, buttons, now, now + next_delay(1))
+            self.m.store.add_outbound(loc, owner, text, now, now + next_delay(1))
         except Exception as exc:  # noqa: BLE001 — losing it is what happened before
             log.warning("channels: a message that was not sent could not be kept: %s", exc)
 
@@ -97,7 +98,7 @@ class OutboundRetry:
             try:
                 if box is None:
                     raise RuntimeError(f"{loc.platform} is not connected")
-                await box.submit(row["text"], row["owner"], row["buttons"])
+                await box.submit(row["text"], row["owner"])
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001

@@ -187,12 +187,13 @@ def _v11(cur: sqlite3.Cursor) -> None:
 
 def _v12(cur: sqlite3.Cursor) -> None:
     # Chat messages that did not go out, to be sent again (channels.outbound): the text as it
-    # was going out (already redacted), its buttons as JSON, never a file.
+    # was going out (already redacted). Never a file, never buttons (a button sent late would
+    # answer a question that has moved on).
     cur.execute(
         "CREATE TABLE IF NOT EXISTS channel_outbound ("
         " id INTEGER PRIMARY KEY AUTOINCREMENT, platform TEXT NOT NULL, account TEXT NOT NULL,"
         " chat_id TEXT NOT NULL, thread_id TEXT NOT NULL, owner TEXT NOT NULL, text TEXT NOT NULL,"
-        " buttons TEXT NOT NULL, tries INTEGER NOT NULL, next_at REAL NOT NULL, created_at REAL NOT NULL)"
+        " tries INTEGER NOT NULL, next_at REAL NOT NULL, created_at REAL NOT NULL)"
     )
 
 
@@ -281,20 +282,18 @@ class ChannelStore:
 
     # --- channel_outbound (channels.outbound) ------------------------------------------
 
-    def add_outbound(self, loc: Location, owner: str, text: str, buttons: list[tuple[str, str]] | None,
-                     now: float, next_at: float) -> int:
+    def add_outbound(self, loc: Location, owner: str, text: str, now: float, next_at: float) -> int:
+        """Keep a message's text to send again; a message with buttons is never kept."""
         with self._db.transaction() as cur:
             cur.execute(
-                "INSERT INTO channel_outbound (platform, account, chat_id, thread_id, owner, text, buttons,"
-                " tries, next_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
-                (loc.platform, loc.account, loc.chat_id, loc.thread_id, owner, text,
-                 json.dumps([list(b) for b in buttons or []]), next_at, now))
+                "INSERT INTO channel_outbound (platform, account, chat_id, thread_id, owner, text,"
+                " tries, next_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
+                (loc.platform, loc.account, loc.chat_id, loc.thread_id, owner, text, next_at, now))
             return int(cur.lastrowid or 0)
 
     def due_outbound(self, now: float, limit: int) -> list[dict[str, Any]]:
-        return [{**dict(r), "buttons": [tuple(b) for b in json.loads(r["buttons"] or "[]")] or None}
-                for r in self._rows("SELECT * FROM channel_outbound WHERE next_at <= ? ORDER BY id LIMIT ?",
-                                    (now, limit))]
+        return [dict(r) for r in self._rows("SELECT * FROM channel_outbound WHERE next_at <= ? ORDER BY id LIMIT ?",
+                                            (now, limit))]
 
     def bump_outbound(self, row_id: int, tries: int, next_at: float) -> None:
         self._exec("UPDATE channel_outbound SET tries = ?, next_at = ? WHERE id = ?", (tries, next_at, row_id))

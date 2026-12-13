@@ -155,3 +155,14 @@ async def test_pausing_a_commander_or_removing_a_bot_forgets_what_was_kept(env: 
         cur.execute("UPDATE channel_bindings SET commander_id = 'cmd-1' WHERE pane_id = 'pane-1'")
     env.store.set_commander_paused("cmd-1", True)
     assert env.store.outbound_count() == 0
+
+
+async def test_a_message_with_buttons_is_never_kept(env: Env, wall: Wall) -> None:
+    _fail_next(env.tg)
+    with pytest.raises(Exception):
+        await env.m.mirror.send(GROUP, "pick one", buttons=[("OK", "nv1:x:1")], keep=True)
+    env.m.outbound.keep(GROUP, "pick one", buttons=[("OK", "nv1:x:1")])
+    assert env.store.outbound_count() == 0
+    with env.db.transaction() as cur:  # nowhere to put them either
+        cols = [r[1] for r in cur.execute("PRAGMA table_info(channel_outbound)").fetchall()]
+    assert "buttons" not in cols
