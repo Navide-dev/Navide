@@ -1403,7 +1403,7 @@ async def test_a_rollback_whose_permissions_cannot_be_compared_says_so_and_still
     card = await _rollback_card(host, gate_hooks, monkeypatch, tmp_path)
     lines = change_gate_text.card_text(card, "zh-TW").split("\n")
     assert "  " + line in lines
-    assert ("  \u26a0\ufe0f 這個舊版已經不在市集上了" in lines) is (versions is not None)
+    assert ("  \u26a0\ufe0f 這個舊版已經不在 Navide Marketplace 上了" in lines) is (versions is not None)
     await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
     [record] = skills_approvals.registry.plugin_requests()
     assert record["kind"] == "plugin-rollback" and record["status"] == "applying" and record["auto"] is True
@@ -1653,3 +1653,31 @@ async def test_a_window_that_never_reports_late_is_forgotten_after_a_request_lif
 
 def test_a_late_report_is_waited_for_as_long_as_a_plugin_request_lasts() -> None:
     assert skills_approvals.LATE_FINISH_TTL_S == contract.PLUGIN_APPROVAL_TTL_S
+
+
+def test_plugin_cards_name_the_navide_marketplace_in_full() -> None:
+    """A plugin card never says a bare 市集 / Marketplace: the glossary names it
+    the Navide Marketplace, as the request dialog does."""
+    import re
+
+    from agent_team_backend import change_gate_text as text
+
+    def strings(value: object) -> list[str]:
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, dict):
+            return [s for v in value.values() for s in strings(v)]
+        if isinstance(value, (list, tuple)):
+            return [s for v in value for s in strings(v)]
+        return []
+
+    plugin_kinds = [k for k in (*text._NOTES, *text._LEADS) if k.startswith("plugin.")]
+    shown = strings([text._NOTES[k] for k in plugin_kinds if k in text._NOTES])
+    shown += strings([text._LEADS[k] for k in plugin_kinds if k in text._LEADS])
+    for table in (text._CAPS, text._RISK, text._OTHER_CAPS, text._UNSIGNED, text._UNLISTED, text._REPLACES,
+                  text._REPLACED_SOURCE, text._REPLACES_STAGED, text._WARNINGS, text._ROLLBACK,
+                  text._BUILTIN_PLUGIN_NOTES, text._BUILTIN_KEEPS_SECRETS):
+        shown += strings(table)
+    assert shown
+    bare = [s for s in shown if re.search(r"(?<!Navide )市集|(?<!Navide )Marketplace", s)]
+    assert bare == []

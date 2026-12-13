@@ -190,8 +190,8 @@ _NOTES = {
         "en": "Going ahead agrees to the permissions above and rolls it back.",
     },
     "plugin.install_file": {
-        "zh-TW": "本機檔案，沒有經過市集審查。按「執行」就等於同意上面列出的權限，接著就會安裝。",
-        "en": "A local file, not reviewed by the Marketplace. Going ahead agrees to the permissions above "
+        "zh-TW": "本機檔案，沒有經過 Navide Marketplace 審查。按「執行」就等於同意上面列出的權限，接著就會安裝。",
+        "en": "A local file, not reviewed by the Navide Marketplace. Going ahead agrees to the permissions above "
               "and installs it.",
     },
 }
@@ -1778,7 +1778,7 @@ _UNSIGNED = {"zh-TW": "沒有簽章，無法確認是誰發布的", "en": "Not s
 _UNLISTED = {"zh-TW": "拿不到這一版的權限清單", "en": "This version's permissions couldn't be listed"}
 #: The installed plugin of the same id the change puts another package in place of.
 _REPLACES = {"zh-TW": "會取代目前安裝的 {name}（來源：{source}）", "en": "Replaces the installed {name} (from {source})"}
-_REPLACED_SOURCE = {"zh-TW": {"local": "本機檔案", "marketplace": "市集"},
+_REPLACED_SOURCE = {"zh-TW": {"local": "本機檔案", "marketplace": "Navide Marketplace"},
                     "en": {"local": "a local file", "marketplace": "the Navide Marketplace"}}
 #: A local-file version installed but waiting for a restart, which the change takes the place of.
 _REPLACES_STAGED = {"zh-TW": "會取代等待重新啟動才生效的本機檔案版本 {version}",
@@ -1818,9 +1818,9 @@ _ADDED = {"zh-TW": "（新增）", "en": " (new)"}
 
 #: A rollback card: how the older version's permissions compare with the installed one's.
 _ROLLBACK = {
-    "zh-TW": {"delisted": "⚠️ 這個舊版已經不在市集上了", "unlisted": "拿不到舊版的權限清單，無法比較差異", "uncompared": "拿不到目前版本的權限清單，無法比較差異",
+    "zh-TW": {"delisted": "⚠️ 這個舊版已經不在 Navide Marketplace 上了", "unlisted": "拿不到舊版的權限清單，無法比較差異", "uncompared": "拿不到目前版本的權限清單，無法比較差異",
               "same": "和目前版本的權限相同", "dropped": "（退回後就沒有）"},
-    "en": {"delisted": "⚠️ The Marketplace no longer lists this older version",
+    "en": {"delisted": "⚠️ The Navide Marketplace no longer lists this older version",
            "unlisted": "The older version's permissions couldn't be listed, so they can't be compared",
            "uncompared": "The installed version's permissions couldn't be listed, so they can't be compared",
            "same": "The same permissions as the installed version", "dropped": " (gone after the rollback)"},

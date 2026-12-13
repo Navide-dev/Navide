@@ -384,7 +384,7 @@ def test_the_detail_of_a_file_without_a_disclosure_still_names_its_path() -> Non
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("source", "zh", "en"), [
-    ("marketplace", "會取代目前安裝的 Todo（來源：市集）", "Replaces the installed Todo (from the Navide Marketplace)"),
+    ("marketplace", "會取代目前安裝的 Todo（來源：Navide Marketplace）", "Replaces the installed Todo (from the Navide Marketplace)"),
     ("local-unsigned", "會取代目前安裝的 Todo（來源：本機檔案）", "Replaces the installed Todo (from a local file)"),
     ("local-signed", "會取代目前安裝的 Todo（來源：本機檔案）", "Replaces the installed Todo (from a local file)"),
 ])
