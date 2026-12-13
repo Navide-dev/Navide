@@ -22,10 +22,10 @@ export const SPEC = {
   // signed-in pane: options "Yes, allow once", "Yes, always allow `<cmd>`
   // commands in …", "No, deny", answered by number key; the row shape
   // ("❭ 1 …", no dot) is the sign-in picker's, the one list a signed-out
-  // install shows. Anchored on a numbered "Yes, " row under the cursor, or on
-  // the once row with a "No, " row after it.
+  // install shows. Anchored on the numbered row under the cursor only, so a
+  // reply listing the options is not a wait.
   awaitingInput: {
-    pattern: /[❭❯] \d Yes, |\b1 Yes, allow once\b.{0,800}?\b\d No, /,
+    pattern: /[❭❯] \d (?:Yes|No), /,
   },
   hint: 'generalist',
 } as const satisfies AgentSpec

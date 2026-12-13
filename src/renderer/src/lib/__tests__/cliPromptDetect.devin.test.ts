@@ -27,3 +27,11 @@ describe('devin — tool approval (from docs and binary)', () => {
     expect(reclaimBlockedBy(quietPane('devin', box), THRESHOLD, NOW)).toBe('not-idle')
   })
 })
+
+// A reply listing the options has no cursor row, so nothing is waiting.
+describe('devin — menu text in an ordinary reply', () => {
+  it('is not an approval', () => {
+    const reply = '⏺ Devin will ask: 1 Yes, allow once 2 Yes, allow `ls` commands (this session) 5 No, deny. Pick 1.'
+    expect(matchAwaitingInput('devin', reply)).toBe(false)
+  })
+})
