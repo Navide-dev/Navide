@@ -379,7 +379,7 @@ async def channels_pairing_reject(platform: str, code: str, ctx: Context) -> dic
 
 #: Where the request's confirmation card went: a chat (gate_bridge) or Navide.
 _REQUEST_NOTE_CHAT = (
-    "A confirmation card was sent in Telegram; waiting for the user to press it. Nothing happens "
+    "A confirmation card was sent in {where}; waiting for the user to press it. Nothing happens "
     "until they do. Follow it with channels_request_status(id, wait_s)."
 )
 _REQUEST_NOTE = (
@@ -809,7 +809,7 @@ async def _gated_request(caller: Any, gate_kind: str, kind: str, *, reason: str,
                                     ok=bool(routed.answer.get("ok")), error=str(routed.answer.get("error") or ""))
         return _scrub(routed.answer)
     answer = await _file_request(caller, kind, reason=reason, target=target,
-                                 needs_window=routed is None or not routed.in_chat)
+                                 chat_place=routed.chat_place if routed is not None else "")
     if routed is not None:
         if answer.get("ok"):
             routed.link(answer["id"])
@@ -823,22 +823,22 @@ def _item_result(item_id: str, ok: bool, error: Any, after: dict[str, Any]) -> d
 
 
 async def _file_request(caller: Any, kind: str, *, reason: str, target: dict[str, Any],
-                        draft: dict[str, Any] | None = None, needs_window: bool = True) -> dict[str, Any]:
+                        draft: dict[str, Any] | None = None, chat_place: str = "") -> dict[str, Any]:
     """File a request for the main window, record it, show it, answer the agent.
 
-    ``needs_window`` False: a chat can decide it too (gate_bridge), so it is
-    filed with no main window open."""
+    ``chat_place``: the chat its card went to (gate_bridge), which can decide
+    it too, so it is filed with no main window open."""
     from agent_team_backend import agent_window_actions, app
 
     who = core._caller_view(caller)
-    if needs_window and not app.has_main_window():
+    if not chat_place and not app.has_main_window():
         agent_window_actions.record(f"channels_request:{kind}", who, target, ok=False, error="no main window")
         return {"ok": False, "error": "no Navide main window is open to decide it", "error_code": "no-main-window"}
     record = agent_requests.registry.file(kind, who, reason, target, draft=draft)
     agent_window_actions.record(f"channels_request:{kind}", who, {**target, "request_id": record["id"]}, ok=True)
     await agent_requests.announce(record)
     answer = {"ok": True, "id": record["id"], "status": record["status"], "expires_at": record["expires_at"],
-              "note": _REQUEST_NOTE if needs_window else _REQUEST_NOTE_CHAT}
+              "note": _REQUEST_NOTE_CHAT.format(where=chat_place) if chat_place else _REQUEST_NOTE}
     if target.get("why"):
         answer["why"] = target["why"]
     return answer

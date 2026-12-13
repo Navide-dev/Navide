@@ -427,9 +427,10 @@ async def test_a_chat_card_is_confirmed_without_a_main_window(env: Env, gate_hoo
     move_pane("p-41", "lead", tmp_path / "elsewhere")
     out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
     assert set(out) == NEEDS_USER_KEYS and out["status"] == "needs-user", out
-    assert "main window" not in out["note"] and "Telegram" in out["note"], out["note"]
-    assert out["note"].startswith(changes.CARD_IN_CHAT_NOTE)
+    assert "main window" not in out["note"] and ("Telegram" in out["note"] or "the chat" in out["note"]), out["note"]
+    assert out["note"].startswith(changes.CARD_IN_CHAT_NOTE.format(where="Telegram"))
     assert RECLAIM not in env.ui.get()
+    await change_gate.cards_sent()  # the card goes out in the background
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["items"][0]["id"] == RECLAIM
     pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
@@ -452,3 +453,20 @@ async def test_a_request_no_chat_can_decide_is_still_refused_without_a_main_wind
     assert out["error_code"] == "no-main-window", out
     assert RECLAIM not in env.ui.get()
     assert changes.requests.pending() == [] and change_gate.requests.pending() == []
+
+
+@pytest.mark.parametrize(("channel", "place"), [("telegram", "Telegram"), ("discord", "Discord"),
+                                                 ("some-new-chat", "the chat"), ("", "")])
+def test_the_agent_is_told_which_chat_the_card_went_to(monkeypatch, channel: str, place: str) -> None:
+    from types import SimpleNamespace
+
+    from agent_team_backend import gate_bridge
+
+    # The card's chat is known from its chat_ref before any button exists.
+    rec = SimpleNamespace(chat_ref={"channel": channel} if channel else None, button_tokens={})
+    monkeypatch.setattr(change_gate.requests, "get", lambda gate_id: rec if gate_id == "g-1" else None)
+    routed = gate_bridge.Routed(gate_id="g-1", area="settings")
+    assert routed.in_chat is bool(channel)
+    assert routed.chat_place == place
+    if place:
+        assert changes.CARD_IN_CHAT_NOTE.format(where=place).startswith(f"A confirmation card was sent in {place};")

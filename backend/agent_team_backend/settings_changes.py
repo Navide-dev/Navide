@@ -297,13 +297,14 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
     await _announce_request(record)
     return {"ok": True, "status": "needs-user", "key": spec.key, "previous": old, "value": new,
             "approval_id": record["approval_id"], "expires_at": record["expires_at"],
-            "note": (CARD_IN_CHAT_NOTE if routed is not None and routed.in_chat else CARD_IN_NAVIDE_NOTE)
+            "note": (CARD_IN_CHAT_NOTE.format(where=routed.chat_place)
+                     if routed is not None and routed.in_chat else CARD_IN_NAVIDE_NOTE)
                     + " settings_request_status tells you whether it was confirmed or turned down."}
 
 
 #: What an agent is told about a tier b request: where its confirmation card
 #: went, so it never sends the user to a window that may not be open.
-CARD_IN_CHAT_NOTE = "A confirmation card was sent in Telegram; waiting for the user to press it."
+CARD_IN_CHAT_NOTE = "A confirmation card was sent in {where}; waiting for the user to press it."
 CARD_IN_NAVIDE_NOTE = "A confirmation card was sent in Navide; waiting for the user to press it."
 
 

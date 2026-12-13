@@ -518,9 +518,11 @@ async def test_a_chat_card_is_confirmed_without_a_main_window(acting, gate_hooks
                                             user_instruction=receipt("p-41"))
     assert set(out) == PENDING_KEYS and out["status"] == "pending", out
     # The agent is told where the card went, never sent to a main window.
-    assert "main window" not in out["note"] and "Telegram" in out["note"], out["note"]
-    assert out["note"] == channel_tools._REQUEST_NOTE_CHAT
+    # The card's chat is named (its platform, here Telegram), never a main window.
+    assert "main window" not in out["note"] and ("Telegram" in out["note"] or "the chat" in out["note"]), out["note"]
+    assert out["note"] == channel_tools._REQUEST_NOTE_CHAT.format(where="Telegram")
     assert env.store.bindings() == []
+    await change_gate.cards_sent()  # the card goes out in the background
     [(ref, card)] = gate_hooks["chat"]
     assert ref["chat_id"] == "42" and card["kind"] == "channel.bind"
     pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True)
