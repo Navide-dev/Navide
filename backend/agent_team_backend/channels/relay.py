@@ -769,6 +769,14 @@ def invalid_reply(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
 _QUOTE = "│ "
 
 
+def option_text(option: str) -> str:
+    """A menu row read off the screen, safe on a card line or a button: cleaned
+    as change_gate_text.clean cleans a card value."""
+    from ..change_gate_text import clean
+
+    return clean(option, None)
+
+
 def screen_lines(pasted: str) -> list[str]:
     """``pasted`` (a prompt or command read off the screen) as card lines: the
     line breaks and each line's indentation kept, each line cleaned as
@@ -790,7 +798,7 @@ def prompt_text(request: RelayRequest, prompt: str, lang: str = DEFAULT_LANGUAGE
         lines.extend(screen_lines(prompt))
     if request.kind == "question":
         for i, opt in _offered(request):
-            lines.append(f"{i}. {opt}")
+            lines.append(f"{i}. {option_text(opt)}")
         lines.append(answer_hint(request, lang))
     elif _allow_offered(request):
         lines.append(text(lang, "reply_yes_no", id=request.id))
@@ -847,7 +855,7 @@ def held_text(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> str:
     if clipped:
         lines.append(text(lang, "held_clipped"))
     if request.kind == "question":
-        lines += [f"{i}. {opt}" for i, opt in _offered(request)]
+        lines += [f"{i}. {option_text(opt)}" for i, opt in _offered(request)]
     lines.append(answer_hint(request, lang))
     return "\n".join(lines)
 
@@ -869,14 +877,14 @@ def buttons_for(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tup
     if request.multi:
         return []  # without toggle_buttons, several boxes are picked with a typed list
     # A free-text row needs its text, which a button cannot carry.
-    return [(f"{i}. {opt}"[:40], f"{CALLBACK_PREFIX}{request.id}:{i}") for i, opt in _offered(request)
+    return [(f"{i}. {option_text(opt)}"[:40], f"{CALLBACK_PREFIX}{request.id}:{i}") for i, opt in _offered(request)
             if not is_free_text(opt)]
 
 
 def toggle_buttons(request: RelayRequest, lang: str = DEFAULT_LANGUAGE) -> list[tuple[str, str]]:
     """A multi-select question's buttons: one per box, ticked or not, then submit.
     The free-text row needs its text, which a button cannot carry."""
-    boxes = [(f"{'✓' if i in request.ticked else '☐'} {i}. {_MULTI_SELECT_RE.sub('', opt, count=1).strip()}"[:40],
+    boxes = [(f"{'✓' if i in request.ticked else '☐'} {i}. {option_text(_MULTI_SELECT_RE.sub('', opt, count=1))}"[:40],
               f"{CALLBACK_PREFIX}{request.id}:t{i}") for i, opt in _offered(request) if not is_free_text(opt)]
     return [*boxes, (text(lang, "submit"), f"{CALLBACK_PREFIX}{request.id}:s")]
 

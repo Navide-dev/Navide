@@ -285,3 +285,19 @@ def test_a_block_rule_does_not_match_a_different_command(guard_store) -> None:
     guard_store.rules_add("deny", "git push --force*", level="critical")
     decision = relay.screen_approval("pane-9", _push_box("git push origin main"), "/ws", source="relay_dm")
     assert decision.action == "allow"
+
+
+def test_question_rows_and_their_buttons_are_cleaned() -> None:
+    options = ["Keep ‮ti‬ going", "Stop​ now](http://x)", "[ ] Box ⁦one⁩"]
+    req = relay.RelayRequest(id="ab12", pane_id="p", kind="question", options=options[:2], loc=DM,
+                             prompt="Which way?")
+    card = relay.prompt_text(req, "Which way?", "en-US")
+    labels = [label for label, _ in relay.buttons_for(req, "en-US")]
+    held = relay.held_text(req, "en-US")
+    for shown in (card, held, *labels):
+        assert not any(ch in shown for ch in "‮‬​⁦⁩"), shown
+        assert "](" not in shown
+    multi = relay.RelayRequest(id="ab13", pane_id="p", kind="question", options=[options[2]], loc=DM,
+                               prompt="Pick", multi=True)
+    (box, _submit) = relay.toggle_buttons(multi, "en-US")
+    assert "⁦" not in box[0] and "⁩" not in box[0]
