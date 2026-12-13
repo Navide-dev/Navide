@@ -68,6 +68,15 @@ export const SPEC = {
   awaitingInput: {
     pattern: /(?:⟩ 1\. Allow [^()]{1,160}\(y\)|\b1\. Allow [^()]{1,160}\(y\).{0,400}?⟩ \d\. ).{0,800}?\((?:esc|n)\)/,
   },
+  // "Allow this stage once" and every refusal last for this prompt only; an
+  // allow that names a session, project or always is remembered. The hint in
+  // brackets is dropped first, so "(y)" never reads as part of the wording.
+  optionScopes: (options) =>
+    options.map((o) => {
+      const row = o.replace(/\s*\([^()]*\)$/, '')
+      if (/^(?:Abort|Deny|Reject|Skip)\b/.test(row) || /^Allow\b.*\bonce$/.test(row)) return 'once'
+      return /^Allow\b.*\b(?:session|project|always)\b/i.test(row) ? 'permanent' : null
+    }),
   hint: 'generalist',
   // Quota failover, from muse 1.3.0's binary strings (vendor-owner source
   // read, not reproduced live): "usage limit reached" is its own error class,

@@ -326,23 +326,21 @@ describe('pi — project trust at launch (pi 0.84.0, captured from a real pane)'
   // The wording alone read these two the wrong way round: "Trust" says nothing
   // of being remembered, and "this session only" sounded like a session-wide
   // allow.
-  it('does not press a remembered trust from here, and does press a one-run one', () => {
+  it('does not press a remembered trust, nor a row whose wording reads as lasting', () => {
     expect(keys('pi', trust, allow)).toMatchObject({ ok: false })
     expect(keys('pi', trust, option(1))).toMatchObject({ ok: false })
     expect(keys('pi', trust, option(2))).toMatchObject({ ok: false })
-    expect(keys('pi', trust, option(3))).toEqual({
-      ok: true,
-      keys: '\x1b[B\x1b[B\r',
-      steps: ['\x1b[B', '\x1b[B', '\r'],
-    })
+    // Marked once, but "this session" in the wording still counts as lasting.
+    expect(keys('pi', trust, option(3))).toMatchObject({ ok: false })
+    expect(keys('pi', trust, option(5))).toMatchObject({ ok: false })
   })
 
   it('refuses with the menu own cancel, which stores nothing', () => {
     expect(keys('pi', trust, deny)).toEqual({ ok: true, keys: '\x1b' })
-    expect(keys('pi', trust, option(5))).toEqual({
+    expect(keys('pi', trust, option(4))).toEqual({
       ok: true,
-      keys: '\x1b[B\x1b[B\x1b[B\x1b[B\r',
-      steps: ['\x1b[B', '\x1b[B', '\x1b[B', '\x1b[B', '\r'],
+      keys: '\x1b[B\x1b[B\x1b[B\r',
+      steps: ['\x1b[B', '\x1b[B', '\x1b[B', '\r'],
     })
   })
 
@@ -355,6 +353,14 @@ describe('pi — project trust at launch (pi 0.84.0, captured from a real pane)'
 // each rule has to be bound to what only the live menu draws (its cursor row,
 // its box, the help line under it): an agent's reply that quotes the menu, or
 // what is left on screen once it was answered, must not read as a prompt.
+describe('muse option scopes', () => {
+  it('says which options are remembered: the captured once and abort are not', () => {
+    const scopes = AGENT_SPECS.find((s) => s.agentKey === 'muse')!.optionScopes!
+    expect(scopes(['Allow this stage once (y)', 'Abort the entire command (esc)'])).toEqual(['once', 'once'])
+    expect(scopes(['Allow for this session (a)', 'Something else'])).toEqual(['permanent', null])
+  })
+})
+
 describe('prose and answered menus are not prompts', () => {
   const notAPrompt = (key: string, screen: string) => expect(matchAwaitingInput(key, screen)).toBe(false)
 
