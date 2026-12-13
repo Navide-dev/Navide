@@ -216,3 +216,35 @@ describe('muse — approval box (muse 1.4.28, captured from a real pane)', () =>
     expect(reclaimBlockedBy(quietPane('muse', box), THRESHOLD, NOW)).toBe('not-idle')
   })
 })
+
+describe('mcode — approval box (mcode 0.4.12, from its package)', () => {
+  const box = fixture('mcode-0.4.12-approval.composed.txt')
+
+  it('detects the approval box', () => {
+    expect(matchAwaitingInput('mcode', box)).toBe(true)
+  })
+
+  it('does not take the conversation without the box for a prompt', () => {
+    expect(matchAwaitingInput('mcode', box.slice(0, box.indexOf('╭')))).toBe(false)
+    expect(matchAwaitingInput('mcode', 'Approval required: 1 Allow for this conversation')).toBe(false)
+  })
+
+  it('reads the numbered menu inside the box, without the hint under the cursor', () => {
+    expect(parseMenuOptions(box)).toEqual([
+      'Allow for this conversation',
+      'Always allow matching actions',
+      'Deny and guide MCode',
+    ])
+  })
+
+  // mcode offers no allow-once: both allows hold past this prompt.
+  it('refuses with Esc, and leaves both allows to a chat that may give them', () => {
+    expect(keys('mcode', box, deny)).toEqual({ ok: true, keys: '\x1b' })
+    expect(keys('mcode', box, allow)).toMatchObject({ ok: false })
+    expect(keys('mcode', box, option(2))).toMatchObject({ ok: false })
+  })
+
+  it('keeps a pane waiting on it from being reclaimed', () => {
+    expect(reclaimBlockedBy(quietPane('mcode', box), THRESHOLD, NOW)).toBe('not-idle')
+  })
+})

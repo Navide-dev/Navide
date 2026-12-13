@@ -44,6 +44,9 @@
  *   "4. Reject with feedback"): the digit, Esc for a refusal; "Approve for this
  *   session" is a permanent allow. Its question dialog ("→ [1] …") is detected
  *   but not answered from here.
+ * - mcode: a boxed approval menu, "› 1 Allow for this conversation", "2 Always
+ *   allow matching actions", "3 Deny and guide MCode": the digit, Esc for the
+ *   refusal. Both allows hold past this prompt; it has no allow-once.
  *
  * - claude's AskUserQuestion box also takes free text and multi-select answers
  *   (Claude Code 2.1.304's components): its "Other" row ("Type something.")
@@ -126,7 +129,9 @@ const BOXED_ROW_VENDORS = new Set(['droid'])
 // Vendors whose numbered menu takes the digits, with no "Yes"/"No" wording to
 // go by: "allow" is option 1 and a refusing option is answered with Esc, the
 // menu's own refusal (a digit there may open a box for a reason).
-const NUMBERED_MENU_VENDORS = new Set(['kimi'])
+const NUMBERED_MENU_VENDORS = new Set(['kimi', 'mcode'])
+// Vendors whose numbered rows carry no dot ("› 1 Allow …"), inside a box.
+const BARE_NUMBER_VENDORS = new Set(['mcode'])
 
 const ESC = '\x1b'
 const UP = '\x1b[A'
@@ -197,7 +202,29 @@ export function parseMenuOptions(screen: string): string[] {
   const startup = readStartupPrompt('claude', screen)?.options
   if (startup) return startup
   const arrow = parseArrowMenu(screen).options
-  return arrow.length ? arrow : parseBoxedMenu(screen)
+  if (arrow.length) return arrow
+  const boxed = parseBoxedMenu(screen)
+  return boxed.length ? boxed : parseBareNumberMenu(screen)
+}
+
+const BARE_NUMBER_ROW = /^(?:›\s*)?(\d)\s+(\S.*?)$/
+
+/** The last run 1, 2, 3 … of BARE_NUMBER_VENDORS rows, their box sides cut off;
+ *  the hint a row draws under the cursor is skipped. */
+function parseBareNumberMenu(screen: string): string[] {
+  if (!vendorPromptOnScreen(BARE_NUMBER_VENDORS, screen)) return []
+  let run: string[] = []
+  let best: string[] = []
+  for (const line of screen.split('\n')) {
+    const m = BARE_NUMBER_ROW.exec(line.trim().replace(/^│|│$/g, '').trim())
+    if (!m) continue
+    const n = Number(m[1])
+    if (n === 1) run = [m[2]]
+    else if (n === run.length + 1) run.push(m[2])
+    else continue
+    best = run
+  }
+  return best.length >= 2 ? [...best] : []
 }
 
 /** Whether one of `vendors`' prompts is on screen. */

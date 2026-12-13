@@ -49,7 +49,7 @@ _BARE_ANSWER_RE = re.compile(rf"^\s*({_CHOICE})(?:\s+(.+?))?\s*$", re.IGNORECASE
 # src/renderer/src/lib/paneAnswerKeys.ts.
 ANSWERABLE_AGENTS = frozenset({
     "claude", "codex", "aider", "grok", "antigravity", "goose", "copilot", "qwen", "opencode",
-    "kilo", "cursor", "droid", "kimi", "muse",
+    "kilo", "cursor", "droid", "kimi", "muse", "mcode",
 })
 
 # Vendors that ask only through a menu, so a screen with no menu on it holds
@@ -58,6 +58,7 @@ ANSWERABLE_AGENTS = frozenset({
 # paneAnswerKeys.ts.
 MENU_AGENTS = frozenset({
     "claude", "codex", "antigravity", "copilot", "qwen", "cursor", "droid", "kimi", "muse",
+    "mcode",
 })
 
 # Vendors whose multi-select menus and free-text rows Navide can fill in.
