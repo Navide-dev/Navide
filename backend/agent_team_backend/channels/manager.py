@@ -4936,13 +4936,13 @@ class ChannelManager:
 
     async def _change_press(self, msg: InboundMessage) -> None:
         """Approve or turn down an agent's change from its card. The token is
-        spent on the first press; a press by anyone but the user does nothing."""
+        spent on the first press; a press by anyone not on the allowlist does nothing."""
         from .. import change_gate, change_gate_text
 
         lang = await self._lang()
         token = msg.callback_data[len(CHANGE_CALLBACK_PREFIX):]
         out = await change_gate.decide_by_button(token, self.counts_as_user(msg))
-        if out.get("error_code") == "not-owner":
+        if out.get("error_code") == "not-allowed":
             return
         if not out.get("ok"):
             await self._reply(msg, change_gate_text.s("spent", lang))

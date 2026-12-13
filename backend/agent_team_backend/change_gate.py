@@ -631,11 +631,11 @@ async def settle(request_id: str, status: str, error: str | None = None) -> bool
     return True
 
 
-async def decide_by_button(token: str, presser_is_owner: bool) -> dict[str, Any]:
+async def decide_by_button(token: str, presser_is_allowed: bool) -> dict[str, Any]:
     """A chat button press. The token is spent on first use; a press by anyone
-    but the bound owner does nothing."""
-    if not presser_is_owner:
-        return {"ok": False, "error_code": "not-owner", "error": "only the owner can answer this"}
+    not on the allowlist does nothing."""
+    if not presser_is_allowed:
+        return {"ok": False, "error_code": "not-allowed", "error": "only people on the allowlist can answer this"}
     for rec in requests.pending():
         decision = rec.button_tokens.get(token)
         if decision is not None:

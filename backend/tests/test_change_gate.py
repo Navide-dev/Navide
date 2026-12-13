@@ -204,18 +204,18 @@ async def test_rejected_request_changes_nothing(gate) -> None:
     assert applied == [] and (await change_gate.wait(out["request_id"], 0))["status"] == "rejected"
 
 
-async def test_chat_button_is_single_use_and_owner_only(gate) -> None:
+async def test_chat_button_is_single_use_and_allowlist_only(gate) -> None:
     applied: list = []
     rid = user_commands.issue("p-1", "telegram", "刪", TG)
     out = await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.remove", "x",
                                 [{"id": f"a{i}"} for i in range(21)], gate["ws"], rid, _applier(applied))
     buttons = gate["seen"]["chat"][-1][1]["buttons"]
     approve = next(t for t, d in buttons.items() if d == "approve")
-    stranger = await change_gate.decide_by_button(approve, presser_is_owner=False)
-    assert stranger["error_code"] == "not-owner" and applied == []
-    first = await change_gate.decide_by_button(approve, presser_is_owner=True)
+    stranger = await change_gate.decide_by_button(approve, presser_is_allowed=False)
+    assert stranger["error_code"] == "not-allowed" and applied == []
+    first = await change_gate.decide_by_button(approve, presser_is_allowed=True)
     assert first["status"] == "completed" and len(applied) == 21
-    second = await change_gate.decide_by_button(approve, presser_is_owner=True)
+    second = await change_gate.decide_by_button(approve, presser_is_allowed=True)
     assert second["error_code"] == "spent" and len(applied) == 21
     assert out["status"] == "pending_confirmation"
 
@@ -304,7 +304,7 @@ async def test_settle_ends_a_pending_request_and_spends_its_buttons(gate) -> Non
     assert await change_gate.settle(out["request_id"], "completed") is True
     assert await change_gate.settle(out["request_id"], "rejected") is False
     approve = next(t for t, d in buttons.items() if d == "approve")
-    assert (await change_gate.decide_by_button(approve, presser_is_owner=True))["error_code"] == "spent"
+    assert (await change_gate.decide_by_button(approve, presser_is_allowed=True))["error_code"] == "spent"
     assert applied == [] and change_gate.requests.get(out["request_id"]).status == "completed"
     assert {r["status"] for r in change_gate.audit().recent()} == {"confirmed"}
 

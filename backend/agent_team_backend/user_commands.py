@@ -1,7 +1,7 @@
 """Receipts for instructions the user gave in person.
 
 When Navide puts a message into a CLI pane that it knows the user wrote — a
-Telegram message from the bound owner, or text the user submitted in the
+Telegram direct message from an allowlisted sender, or text the user submitted in the
 window — it issues a *receipt* for that pane and puts the receipt id into the
 message envelope. An agent acting on that instruction passes the id back as
 ``user_instruction`` on a change tool; :mod:`change_gate` checks it here and,
