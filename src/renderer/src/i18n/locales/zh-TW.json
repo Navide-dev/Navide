@@ -11055,7 +11055,7 @@
       "relay": "聊天室",
       "relay_group": "群組聊天室",
       "relay_dm": "私訊",
-      "mcp_answer": "agent 代答提示",
+      "mcp_answer": "AI 代為回答",
       "remote": "遠端",
       "agent": "其他 agent",
       "plugin": "Navide 外掛工具"

@@ -11055,7 +11055,7 @@
       "relay": "Chat-App",
       "relay_group": "Gruppenchat",
       "relay_dm": "Privater Chat",
-      "mcp_answer": "Agent beantwortet eine Abfrage",
+      "mcp_answer": "AI antwortet für Sie",
       "remote": "Entfernt",
       "agent": "Anderer Agent",
       "plugin": "Navide-Plug-in-Tool"

@@ -11055,7 +11055,7 @@
       "relay": "Application de chat",
       "relay_group": "Discussion de groupe",
       "relay_dm": "Discussion privée",
-      "mcp_answer": "Agent qui répond à une demande",
+      "mcp_answer": "IA qui répond à votre place",
       "remote": "Distant",
       "agent": "Autre agent",
       "plugin": "Outil de plugin Navide"

@@ -11055,7 +11055,7 @@
       "relay": "App de chat",
       "relay_group": "Chat de grupo",
       "relay_dm": "Chat privado",
-      "mcp_answer": "Agente que responde a una solicitud",
+      "mcp_answer": "AI que responde por ti",
       "remote": "Remoto",
       "agent": "Otro agent",
       "plugin": "Herramienta de complemento de Navide"

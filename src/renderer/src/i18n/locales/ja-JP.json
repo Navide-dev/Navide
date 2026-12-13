@@ -11055,7 +11055,7 @@
       "relay": "チャットアプリ",
       "relay_group": "グループチャット",
       "relay_dm": "個別チャット",
-      "mcp_answer": "エージェントによるプロンプトへの代理回答",
+      "mcp_answer": "AI による代理回答",
       "remote": "リモート",
       "agent": "他のエージェント",
       "plugin": "Navide プラグインのツール"

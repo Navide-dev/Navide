@@ -11055,7 +11055,7 @@
       "relay": "채팅 앱",
       "relay_group": "그룹 채팅",
       "relay_dm": "개인 채팅",
-      "mcp_answer": "agent가 대신 답한 프롬프트",
+      "mcp_answer": "AI가 대신 답함",
       "remote": "원격",
       "agent": "다른 agent",
       "plugin": "Navide 플러그인 도구"
