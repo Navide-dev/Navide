@@ -7595,7 +7595,8 @@ async def share_preview(session: "Session", msg_id: str, msg_type: str, payload:
         await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", "path must be a non-empty string"))
         return
     try:
-        result = await asyncio.to_thread(share_links.preview, path, kind, _ttl_of(payload))
+        result = await asyncio.to_thread(share_links.preview, path, kind, _ttl_of(payload),
+                                         with_text=payload.get("withText") is True)
     except share_links.ShareRefused as err:
         await session.send_json(make_error(msg_id, msg_type, "SHARE_REFUSED", str(err), {"reason": err.code}))
         return

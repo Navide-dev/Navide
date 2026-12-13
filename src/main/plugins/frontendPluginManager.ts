@@ -1462,6 +1462,9 @@ export interface ThirdPartyReviewHost {
     /** The document, for the dialog's Open document: the workspace and the
      *  path under its plans root, as ui.openPlansWindow passes them. */
     document: { workspacePath: string; relPath: string }
+    /** What is published: the masked text the preview's checksum is of, or
+     *  null from a backend that does not send it. */
+    content?: string | null
   }): Promise<'publish' | 'cancel' | 'unconfirmed'>
   confirmShareChat(prompt: {
     pluginId: string
@@ -9994,6 +9997,8 @@ export class FrontendPluginManager {
       const preview = await client.send('share.preview', {
         path: payload.path,
         kind: 'plan',
+        // T4: the masked text the checksum is of, for the card to show.
+        withText: true,
         ...(typeof payload.ttlSeconds === 'number' ? { ttlSeconds: payload.ttlSeconds } : {}),
       }, 60_000, { beforeDispatch })
       if (!preview.ok) return this.shareBackendError(preview)
@@ -10021,6 +10026,7 @@ export class FrontendPluginManager {
         ...(typeof payload.requireLogin === 'boolean' ? { requireLogin: payload.requireLogin } : {}),
         expiresAt: new Date(Date.now() + ttlSeconds * 1000).toISOString(),
         document,
+        content: typeof seen.text === 'string' ? seen.text : null,
       })
       if (answer === 'unconfirmed') {
         declined = true

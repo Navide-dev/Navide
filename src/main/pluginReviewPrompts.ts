@@ -69,6 +69,10 @@ interface Strings {
   keysMessage: (plugin: string, version: string) => string
   keysDetail: string
   keysButtons: [string, string]
+  flaggedLines: string
+  contentToPublish: string
+  warnedSummary: (count: number) => string
+  warnedLine: (line: number, category: string) => string
 }
 
 const STRINGS: HostStringTable<Strings> = {
@@ -95,6 +99,12 @@ const STRINGS: HostStringTable<Strings> = {
     keysMessage: (plugin, version) => `${plugin} ${version} wants to add these shortcuts for its own commands:`,
     keysDetail: 'None of these keys is used by Navide or by your own shortcuts. You can change or remove them in Settings → Shortcuts.',
     keysButtons: ['Don\'t add', 'Add'],
+    flaggedLines: 'Flagged lines:',
+    contentToPublish: 'What is published:',
+    warnedSummary: (count) => count === 1
+      ? '1 line may hold a secret and is not shown here.'
+      : `${count} lines may hold a secret and are not shown here.`,
+    warnedLine: (line, category) => `Line ${line} may hold a secret (${category}), so it isn't shown here; Allow publishes it as it is.`,
   },
   'zh-TW': {
     publishTitle: '發佈到 Navide Cloud',
@@ -119,6 +129,10 @@ const STRINGS: HostStringTable<Strings> = {
     keysMessage: (plugin, version) => `${plugin} ${version} 要為它自己的指令新增這些快捷鍵：`,
     keysDetail: '這些按鍵都沒有被 Navide 或你自訂的快捷鍵使用。之後可以到「設定 → 快捷鍵」修改或移除。',
     keysButtons: ['不新增', '新增'],
+    flaggedLines: '標出的幾行：',
+    contentToPublish: '要發佈的內容：',
+    warnedSummary: (count) => `有 ${count} 行可能含機密，沒有顯示在這裡。`,
+    warnedLine: (line, category) => `第 ${line} 行可能含機密（${category}），這裡不顯示原文；按「允許」會照原樣發佈這一行。`,
   },
   'ja-JP': {
     publishTitle: 'Navide Cloud に公開',
@@ -143,6 +157,10 @@ const STRINGS: HostStringTable<Strings> = {
     keysMessage: (plugin, version) => `${plugin} ${version} が、自分のコマンドに次のショートカットを追加しようとしています：`,
     keysDetail: 'どのキーも Navide やあなたのショートカットでは使われていません。「設定 → ショートカット」で変更や削除ができます。',
     keysButtons: ['追加しない', '追加'],
+    flaggedLines: '示された行：',
+    contentToPublish: '公開される内容：',
+    warnedSummary: (count) => `機密を含む可能性がある ${count} 行は、ここには表示していません。`,
+    warnedLine: (line, category) => `${line} 行目は機密を含む可能性があるため（${category}）、ここには表示しません。「許可」するとこの行はそのまま公開されます。`,
   },
 }
 
@@ -179,6 +197,51 @@ export function sharePublishPromptText(locale: SupportedLocale, prompt: SharePub
     openLabel: t.openDocument,
     ...(warned.length ? { checkboxLabel: t.warnedCheckbox } : {}),
   }
+}
+
+const REDACTED_LINE = '[redacted]'
+
+/** T4: the publish question on the confirmation card. Besides the dialog's
+ *  text, the card carries what is published, line by line, and each flagged
+ *  line. `source` is the masked text that is published (masked values are
+ *  already [redacted] in it), or null when the backend did not send it (the
+ *  card then says what the dialog said). A line with a masked finding shows
+ *  as [redacted] whole. A line Navide only warned about may hold a secret the
+ *  scan could not confirm, and a card can go to a chat: its text is never on
+ *  the card, only a line saying so, and a summary of them comes first. */
+export function sharePublishCardLines(
+  locale: SupportedLocale,
+  prompt: SharePublishPrompt,
+  source: string | null,
+): string[] {
+  const t = hostStrings(STRINGS, locale)
+  const text = sharePublishPromptText(locale, prompt)
+  const warned = new Map<number, string>()
+  for (const finding of prompt.findings) {
+    if (finding.action !== 'masked' && !warned.has(finding.line)) warned.set(finding.line, finding.category)
+  }
+  const lines = [
+    ...(warned.size ? [t.warnedSummary(warned.size)] : []),
+    text.message,
+    ...text.detail.split('\n'),
+  ]
+  if (source === null) return lines
+  const masked = new Set(prompt.findings.filter((finding) => finding.action === 'masked').map((finding) => finding.line))
+  const shown = source.split('\n').map((line, index) => {
+    const category = warned.get(index + 1)
+    if (category !== undefined) return t.warnedLine(index + 1, category)
+    return masked.has(index + 1) ? REDACTED_LINE : line
+  })
+  if (prompt.findings.length) {
+    lines.push('', t.flaggedLines)
+    for (const finding of prompt.findings) {
+      lines.push(finding.action === 'masked'
+        ? `L${finding.line} (${finding.category}): ${REDACTED_LINE}`
+        : t.warnedLine(finding.line, finding.category))
+    }
+  }
+  lines.push('', t.contentToPublish, ...shown)
+  return lines
 }
 
 export function shareChatPromptText(locale: SupportedLocale, prompt: ShareChatPrompt): PromptText {

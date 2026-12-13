@@ -82,8 +82,7 @@ import { builtinPluginDisabledDialog } from './builtinPluginStrings'
 import {
   keybindingProposalPromptText,
   shareChatPromptText,
-  shareNeedsWarnedConfirmation,
-  sharePublishPromptText,
+  sharePublishCardLines,
   type PromptText,
 } from './pluginReviewPrompts'
 import { writeKeybindingsFileAtomic } from './keybindingsFile'
@@ -4104,72 +4103,76 @@ frontendPluginManager.setOpenPlansWindowHandler((workspacePath, relPath) =>
 
 // A third-party package's share and keybinding writes, asked of the user each
 // time (API 1.5.0). Package text is shown with nothing hidden in it, after
-// where the package came from (card K3).
+// where the package came from (card K3). T4: asked on the confirmation card
+// (desktop and chat), not a native dialog.
 async function askThirdPartyReview(
   pluginId: string,
-  text: PromptText,
-): Promise<{ confirmed: boolean; checked: boolean; open: boolean }> {
+  pluginName: string,
+  kind: string,
+  label: string,
+  lines: string[],
+): Promise<boolean> {
   const source = agentApprovalSourceNote(
     installedPackageSource(frontendPluginManager.listInstalledPackages().find((pkg) => pkg.id === pluginId)),
   )
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    title: text.title,
-    message: text.message,
-    detail: [source, text.detail].filter(Boolean).join('\n\n'),
-    buttons: text.openLabel ? [...text.buttons, text.openLabel] : text.buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    ...(text.checkboxLabel ? { checkboxLabel: text.checkboxLabel, checkboxChecked: false } : {}),
-  }
-  const parent = nativeBackendDialogParent()
-  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
-  return {
-    confirmed: result.response === 1,
-    checked: result.checkboxChecked === true,
-    open: text.openLabel !== undefined && result.response === 2,
-  }
+  const answer = await frontendPluginManager.askConsentCard({
+    kind,
+    plugin: { id: pluginId, name: pluginName },
+    items: [{ id: kind, label, lines: source ? [source, ...lines] : lines }],
+  })
+  return answer === true
+}
+
+function promptLines(text: PromptText): string[] {
+  return [text.message, ...text.detail.split('\n')]
 }
 
 frontendPluginManager.setThirdPartyReviewHost({
   confirmSharePublish: async (prompt) => {
-    const text = sharePublishPromptText(currentUiLocale(), {
+    const shown = {
       ...prompt,
       pluginName: revealUnsafeLineText(prompt.pluginName),
       packageVersion: revealUnsafeLineText(prompt.packageVersion),
       fileName: revealUnsafeLineText(prompt.fileName),
       title: revealUnsafeLineText(prompt.title),
-    })
-    let answer = await askThirdPartyReview(prompt.pluginId, text)
-    // Open document first: the Plans window shows it, then the same question
-    // comes back. The scan and the checksum are the ones already taken, so a
-    // change made meanwhile is still refused at publish.
-    while (answer.open) {
-      await openPlanWindow(prompt.document.workspacePath, prompt.document.relPath)
-      answer = await askThirdPartyReview(prompt.pluginId, text)
     }
-    if (!answer.confirmed) return 'cancel'
-    return shareNeedsWarnedConfirmation(prompt.findings) && !answer.checked ? 'unconfirmed' : 'publish'
+    // The card carries what is published (the masked text the preview's
+    // checksum is of, so a change made meanwhile is refused at publish) and
+    // each flagged line, so Allow is the "I checked the flagged lines" the
+    // dialog's checkbox asked for, and there is no "open document first".
+    const lines = sharePublishCardLines(currentUiLocale(), shown, prompt.content ?? null)
+    const allowed = await askThirdPartyReview(
+      prompt.pluginId, prompt.pluginName, 'plugin.share_publish', `${shown.title} (${shown.fileName})`, lines,
+    )
+    return allowed ? 'publish' : 'cancel'
   },
-  confirmShareChat: async (prompt) => (await askThirdPartyReview(prompt.pluginId, shareChatPromptText(currentUiLocale(), {
-    pluginName: revealUnsafeLineText(prompt.pluginName),
-    title: revealUnsafeLineText(prompt.title),
-    chat: prompt.chat
-      ? { name: revealUnsafeLineText(prompt.chat.name), platform: revealUnsafeLineText(prompt.chat.platform) }
-      : null,
-  }))).confirmed,
+  confirmShareChat: async (prompt) => {
+    const text = shareChatPromptText(currentUiLocale(), {
+      pluginName: revealUnsafeLineText(prompt.pluginName),
+      title: revealUnsafeLineText(prompt.title),
+      chat: prompt.chat
+        ? { name: revealUnsafeLineText(prompt.chat.name), platform: revealUnsafeLineText(prompt.chat.platform) }
+        : null,
+    })
+    return askThirdPartyReview(prompt.pluginId, prompt.pluginName, 'plugin.share_chat', prompt.title, promptLines(text))
+  },
   readKeybindings: () => readKeybindingsFile(),
   writeKeybindings: (content) => writeKeybindingsFile(content),
-  confirmKeybindings: async (prompt) => (await askThirdPartyReview(prompt.pluginId, keybindingProposalPromptText(currentUiLocale(), {
-    pluginName: revealUnsafeLineText(prompt.pluginName),
-    packageVersion: revealUnsafeLineText(prompt.packageVersion),
-    additions: prompt.additions.map((addition) => ({
-      key: addition.key,
-      command: revealUnsafeLineText(addition.command),
-      title: revealUnsafeLineText(addition.title),
-    })),
-  }))).confirmed,
+  confirmKeybindings: async (prompt) => {
+    const text = keybindingProposalPromptText(currentUiLocale(), {
+      pluginName: revealUnsafeLineText(prompt.pluginName),
+      packageVersion: revealUnsafeLineText(prompt.packageVersion),
+      additions: prompt.additions.map((addition) => ({
+        key: addition.key,
+        command: revealUnsafeLineText(addition.command),
+        title: revealUnsafeLineText(addition.title),
+      })),
+    })
+    return askThirdPartyReview(
+      prompt.pluginId, prompt.pluginName, 'plugin.keybindings', `${prompt.pluginName} ${prompt.packageVersion}`,
+      promptLines(text),
+    )
+  },
 })
 
 // Manifest v2 plans are executed by the Host-owned adapters. In particular,

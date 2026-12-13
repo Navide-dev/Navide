@@ -4,6 +4,7 @@ import {
   shareChatPromptText,
   shareNeedsWarnedConfirmation,
   sharePublishPromptText,
+  sharePublishCardLines,
 } from './pluginReviewPrompts'
 
 const base = { pluginName: 'Acme Share', packageVersion: '1.2.0', fileName: 'feature.html', title: 'Feature', expiresAt: '2026-12-11T09:30:00.000Z' }
@@ -60,5 +61,47 @@ describe('third-party review prompts', () => {
 
   it('falls back to English for a locale without its own table', () => {
     expect(sharePublishPromptText('de-DE', { ...base, findings: [] }).title).toBe('Publish to Navide Cloud')
+  })
+})
+
+describe('sharePublishCardLines (T4)', () => {
+  const prompt = {
+    pluginName: 'Acme', packageVersion: '1.0.0', fileName: 'plan.html', title: 'Plan',
+    findings: [{ line: 2, category: 'api-key', action: 'masked' }, { line: 3, category: 'maybe', action: 'warned' }],
+    expiresAt: '2026-12-31T00:00:00.000Z',
+  }
+  const source = 'first\nKEY=hidden-value\nmaybe-secret-line\nlast'
+
+  it('carries what is published and each flagged line; neither a masked nor a warned line\'s text shows', () => {
+    const lines = sharePublishCardLines('en-US', prompt, source)
+    const warnedLine = 'Line 3 may hold a secret (maybe), so it isn\'t shown here; Allow publishes it as it is.'
+    expect(lines[0]).toBe('1 line may hold a secret and is not shown here.')
+    expect(lines).toContain(warnedLine)
+    expect(lines).toContain('L2 (api-key): [redacted]')
+    expect(lines.join('\n')).not.toContain('hidden-value')
+    expect(lines.join('\n')).not.toContain('maybe-secret-line')
+    const body = lines.slice(lines.indexOf('What is published:') + 1)
+    expect(body).toEqual(['first', '[redacted]', warnedLine, 'last'])
+    expect(lines.join('\n')).not.toContain('Open document first')
+    expect(sharePublishCardLines('zh-TW', prompt, source)).toContain(
+      '第 3 行可能含機密（maybe），這裡不顯示原文；按「允許」會照原樣發佈這一行。',
+    )
+  })
+
+  it('never puts a warned line\'s possible secret on the card', () => {
+    // Built at run time: no key-shaped literal in the repository.
+    const fake = ['sk', 'live', 'X'.repeat(8), String(Date.now())].join('_')
+    const lines = sharePublishCardLines('zh-TW', {
+      ...prompt, findings: [{ line: 2, category: 'high-entropy', action: 'warned' }],
+    }, `intro\napi = ${fake}\nend`)
+    expect(lines.join('\n')).not.toContain(fake)
+    expect(lines[0]).toBe('有 1 行可能含機密，沒有顯示在這裡。')
+  })
+
+  it('says what the dialog said when the document cannot be read', () => {
+    const lines = sharePublishCardLines('zh-TW', prompt, null)
+    expect(lines[0]).toBe('有 1 行可能含機密，沒有顯示在這裡。')
+    expect(lines[1]).toContain('Plan')
+    expect(lines).not.toContain('要發佈的內容：')
   })
 })
