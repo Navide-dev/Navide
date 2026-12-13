@@ -10277,6 +10277,20 @@
     "limit": {
       "meter": "Agent jobs enabled {n}",
       "create-burst": "{name} created {n} jobs within 10 minutes ({time})"
+    },
+    "tab": {
+      "jobs": "Schedules",
+      "deleted": "Deleted"
+    },
+    "deleted": {
+      "empty": "No deleted schedules",
+      "restore": "Restore",
+      "hours-left": "{n} h left to restore",
+      "minutes-left": "{n} min left to restore",
+      "toast-one": "Deleted schedule \"{name}\"",
+      "toast-many": "Deleted {n} schedules",
+      "restore-failed": "Couldn’t restore \"{name}\"",
+      "restore-failed-many": "Couldn’t restore {n} schedules"
     }
   },
   "turn-stats": {

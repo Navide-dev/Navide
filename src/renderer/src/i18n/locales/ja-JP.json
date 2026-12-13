@@ -10277,6 +10277,20 @@
     "limit": {
       "meter": "agent 有効 {n}",
       "create-burst": "{name} が 10 分間に {n} 件のジョブを作成しました（{time}）"
+    },
+    "tab": {
+      "jobs": "スケジュール",
+      "deleted": "削除済み"
+    },
+    "deleted": {
+      "empty": "削除したスケジュールはありません",
+      "restore": "元に戻す",
+      "hours-left": "あと {n} 時間は元に戻せます",
+      "minutes-left": "あと {n} 分は元に戻せます",
+      "toast-one": "スケジュール「{name}」を削除しました",
+      "toast-many": "{n} 件のスケジュールを削除しました",
+      "restore-failed": "「{name}」を元に戻せませんでした",
+      "restore-failed-many": "{n} 件のスケジュールを元に戻せませんでした"
     }
   },
   "turn-stats": {

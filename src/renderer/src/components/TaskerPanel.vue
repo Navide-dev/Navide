@@ -54,7 +54,8 @@ import {
 } from '../lib/taskerTimeline'
 import JobEditorModal from './JobEditorModal.vue'
 import SchedulerJobRow from './SchedulerJobRow.vue'
-import { vTruncate } from '@navide/plugin-ui/foundation'
+import { useNotify, vTruncate } from '@navide/plugin-ui/foundation'
+import { restoreLeftLabel } from '../lib/schedulerTrashToast'
 
 type Kind = 'crontab' | 'launchagent'
 type FoldGroup = Exclude<Group, 'timeline' | 'interval'>
@@ -324,6 +325,56 @@ function onSaved(): void {
   void jobsApi.refresh()
 }
 
+// ─────────────────────── Deleted tab ───────────────────────
+
+type PanelTab = 'jobs' | 'deleted'
+const tab = ref<PanelTab>('jobs')
+const notify = useNotify()
+
+interface TrashRow {
+  job: SchedulerJob
+  deleted_at: number
+  restore_until: number
+}
+/** Newest deletion first, as the backend sends it. */
+const trash = ref<TrashRow[]>([])
+const restoringId = ref<string | null>(null)
+/** A row leaves on its own once its time is up; `now` ticks every 30s. */
+const restorable = computed(() => trash.value.filter((row) => row.restore_until > jobsApi.now.value))
+let trashSeq = 0
+
+async function refreshTrash(): Promise<void> {
+  if (props.backend.status.value !== 'connected') return
+  const seq = ++trashSeq
+  try {
+    const resp = await props.backend.send<{ ok: boolean; trash?: TrashRow[] }>('scheduler.trash.list', {}, RPC_TIMEOUT_MS)
+    if (seq !== trashSeq) return
+    if (resp.ok && resp.payload && resp.payload.ok !== false) trash.value = resp.payload.trash ?? []
+  } catch {
+    /* the list stays as it was */
+  }
+}
+
+async function restoreTrashed(row: TrashRow): Promise<void> {
+  if (restoringId.value) return
+  restoringId.value = row.job.id
+  let ok = false
+  try {
+    const resp = await props.backend.send<{ ok: boolean }>('scheduler.trash.restore', { id: row.job.id }, RPC_TIMEOUT_MS)
+    ok = resp.ok && resp.payload?.ok !== false
+  } catch {
+    ok = false
+  } finally {
+    restoringId.value = null
+  }
+  if (!ok) notify.toast(t('scheduler.deleted.restore-failed', { name: jobsApi.displayName(row.job) }), { type: 'error' })
+  await refreshTrash()
+}
+
+watch(tab, (next) => {
+  if (next === 'deleted') void refreshTrash()
+})
+
 // ─────────────────────── Backend ───────────────────────
 
 /** Every executions RPC shells out, and the service allows each command 10s.
@@ -438,6 +489,7 @@ function confirmRemove(kind: Kind, key: string, target: string): void {
 }
 
 let offChanged: (() => void) | null = null
+let offTrash: (() => void)[] = []
 const closeMenu = (): void => {
   menuKey.value = null
 }
@@ -447,6 +499,13 @@ onMounted(() => {
   offChanged = props.backend.on('executions.changed', () => {
     void refresh()
   })
+  // The Deleted tab follows every change while it is shown. A delete made in
+  // this window is not in its own scheduler.changed, hence scheduler.trashed.
+  offTrash = ['scheduler.changed', 'scheduler.trashed'].map((type) =>
+    props.backend.on(type, () => {
+      if (tab.value === 'deleted') void refreshTrash()
+    })
+  )
   // A click anywhere else closes the open ⋯ menu (its own clicks stop here).
   window.addEventListener('click', closeMenu)
   // Show the cached scan first so a remount doesn't flash empty, then rescan
@@ -467,13 +526,23 @@ watch(
 
 onUnmounted(() => {
   offChanged?.()
+  for (const off of offTrash) off()
   window.removeEventListener('click', closeMenu)
 })
 </script>
 
 <template>
   <div class="tasker">
-    <div class="tk-bar">
+    <div class="tk-tabs" role="tablist">
+      <button type="button" role="tab" class="tk-tab" data-tab="jobs" :aria-selected="tab === 'jobs'" @click="tab = 'jobs'">
+        {{ t('scheduler.tab.jobs') }}
+      </button>
+      <button type="button" role="tab" class="tk-tab" data-tab="deleted" :aria-selected="tab === 'deleted'" @click="tab = 'deleted'">
+        {{ t('scheduler.tab.deleted') }}
+      </button>
+    </div>
+
+    <div v-show="tab === 'jobs'" class="tk-bar">
       <span class="tk-stamp" v-truncate>
         {{ scannedAtLabel ? t('executions.last-scan', { time: scannedAtLabel }) : '—' }}
       </span>
@@ -493,7 +562,7 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <div class="tk-body">
+    <div v-show="tab === 'jobs'" class="tk-body">
       <!-- ── One-line notices: errors never take more than a row ─────────── -->
       <p v-if="scanError" class="tk-hint tk-scan-error" :title="scanError">
         <span class="tk-hint-text" v-truncate>{{ t('executions.scan-failed', { message: scanError }) }}</span>
@@ -796,6 +865,30 @@ onUnmounted(() => {
       </template>
     </div>
 
+    <div v-if="tab === 'deleted'" class="tk-body" data-test="deleted-list">
+      <p v-if="!restorable.length" class="tk-empty nv-empty nv-empty--inline" data-test="deleted-empty">
+        {{ t('scheduler.deleted.empty') }}
+      </p>
+      <div v-for="row in restorable" :key="row.job.id" class="tk-item" :data-deleted-id="row.job.id">
+        <div class="tk-row">
+          <div class="tk-line1">
+            <span class="tk-name" v-truncate>{{ jobsApi.displayName(row.job) }}</span>
+            <button
+              class="tk-hint-btn"
+              data-test="restore"
+              :disabled="restoringId !== null"
+              @click="restoreTrashed(row)"
+            >
+              {{ t('scheduler.deleted.restore') }}
+            </button>
+          </div>
+          <div class="tk-line2 tk-line2--flush">
+            <span class="tk-desc" v-truncate>{{ restoreLeftLabel(tr, row.restore_until, jobsApi.now.value) }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <JobEditorModal
       :open="editorOpen"
       :job="editing"
@@ -814,6 +907,34 @@ onUnmounted(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+
+.tk-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border-muted);
+}
+.tk-tab {
+  appearance: none;
+  margin-bottom: -1px;
+  padding: 5px 8px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-2xs);
+  cursor: pointer;
+}
+.tk-tab:hover {
+  color: var(--text-primary);
+}
+.tk-tab[aria-selected='true'] {
+  color: var(--text-bright);
+  font-weight: 600;
+  border-bottom-color: var(--accent-emphasis, var(--text-bright));
 }
 
 .tk-bar {
@@ -924,6 +1045,10 @@ onUnmounted(() => {
 }
 .tk-hint-btn:hover {
   background: var(--bg-hover);
+}
+.tk-hint-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .tk-failing {
@@ -1165,6 +1290,9 @@ onUnmounted(() => {
   min-width: 0;
   margin-top: 2px;
   padding-left: 11px;
+}
+.tk-line2--flush {
+  padding-left: 0;
 }
 .tk-desc {
   flex: 1;

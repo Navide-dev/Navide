@@ -10277,6 +10277,20 @@
     "limit": {
       "meter": "Tác vụ agent đang bật {n}",
       "create-burst": "{name} đã tạo {n} tác vụ trong 10 phút ({time})"
+    },
+    "tab": {
+      "jobs": "Lịch chạy",
+      "deleted": "Đã xóa"
+    },
+    "deleted": {
+      "empty": "Không có lịch chạy nào đã xóa",
+      "restore": "Khôi phục",
+      "hours-left": "Còn {n} giờ để khôi phục",
+      "minutes-left": "Còn {n} phút để khôi phục",
+      "toast-one": "Đã xóa lịch chạy \"{name}\"",
+      "toast-many": "Đã xóa {n} lịch chạy",
+      "restore-failed": "Không thể khôi phục \"{name}\"",
+      "restore-failed-many": "Không thể khôi phục {n} lịch chạy"
     }
   },
   "turn-stats": {

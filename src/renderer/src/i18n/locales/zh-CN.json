@@ -10277,6 +10277,20 @@
     "limit": {
       "meter": "agent 激活中 {n}",
       "create-burst": "{name} 在 10 分钟内创建了 {n} 个计划任务（{time}）"
+    },
+    "tab": {
+      "jobs": "计划任务",
+      "deleted": "已删除"
+    },
+    "deleted": {
+      "empty": "没有已删除的计划任务",
+      "restore": "恢复",
+      "hours-left": "还可恢复 {n} 小时",
+      "minutes-left": "还可恢复 {n} 分钟",
+      "toast-one": "已删除计划任务「{name}」",
+      "toast-many": "已删除 {n} 个计划任务",
+      "restore-failed": "无法恢复「{name}」",
+      "restore-failed-many": "有 {n} 个计划任务无法恢复"
     }
   },
   "turn-stats": {

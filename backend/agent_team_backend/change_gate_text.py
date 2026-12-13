@@ -122,7 +122,7 @@ _VERBS = {
 _STRINGS = {
     "zh-TW": {
         "fallback": "已完成變更", "count": "（{n} 項）", "more": "另外 {n} 項", "by": " · {pane}",
-        "restore": "刪除的排程 24 小時內可以在排程面板復原。",
+        "restore": "刪除的排程 24 小時內可以在排程面板的「已刪除」分頁復原。",
         "card_title": "{pane} 想做這項變更，要執行嗎？", "approve": "執行", "reject": "不要",
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
         "part": "（{i}/{n}）", "continued": "（接上則）",
@@ -130,7 +130,7 @@ _STRINGS = {
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
-        "restore": "Deleted schedules can be restored from the Schedule panel for 24 hours.",
+        "restore": "Deleted schedules can be restored from the Deleted tab of the Schedule panel for 24 hours.",
         "card_title": "{pane} wants to make this change. Go ahead?", "approve": "Go ahead",
         "reject": "Don't", "decided_ok": "Done.", "decided_no": "Cancelled.",
         "spent": "This button was already used or has expired.",

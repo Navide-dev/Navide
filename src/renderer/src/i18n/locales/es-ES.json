@@ -10277,6 +10277,20 @@
     "limit": {
       "meter": "Tareas de agents activas {n}",
       "create-burst": "{name} creó {n} tareas en 10 minutos ({time})"
+    },
+    "tab": {
+      "jobs": "Programaciones",
+      "deleted": "Eliminadas"
+    },
+    "deleted": {
+      "empty": "No hay programaciones eliminadas",
+      "restore": "Restaurar",
+      "hours-left": "Se puede restaurar durante {n} h",
+      "minutes-left": "Se puede restaurar durante {n} min",
+      "toast-one": "Programación «{name}» eliminada",
+      "toast-many": "{n} programaciones eliminadas",
+      "restore-failed": "No se pudo restaurar «{name}»",
+      "restore-failed-many": "No se pudieron restaurar {n} programaciones"
     }
   },
   "turn-stats": {

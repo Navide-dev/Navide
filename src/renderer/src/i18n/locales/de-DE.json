@@ -10277,6 +10277,20 @@
     "limit": {
       "meter": "Aktivierte Agent-Aufträge {n}",
       "create-burst": "{name} hat in 10 Minuten {n} Aufträge erstellt ({time})"
+    },
+    "tab": {
+      "jobs": "Zeitpläne",
+      "deleted": "Gelöscht"
+    },
+    "deleted": {
+      "empty": "Keine gelöschten Zeitpläne",
+      "restore": "Wiederherstellen",
+      "hours-left": "Noch {n} Std. wiederherstellbar",
+      "minutes-left": "Noch {n} Min. wiederherstellbar",
+      "toast-one": "Zeitplan „{name}“ gelöscht",
+      "toast-many": "{n} Zeitpläne gelöscht",
+      "restore-failed": "„{name}“ konnte nicht wiederhergestellt werden",
+      "restore-failed-many": "{n} Zeitpläne konnten nicht wiederhergestellt werden"
     }
   },
   "turn-stats": {

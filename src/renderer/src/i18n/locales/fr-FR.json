@@ -10277,6 +10277,20 @@
     "limit": {
       "meter": "Tâches d’agent activées {n}",
       "create-burst": "{name} a créé {n} tâches en 10 minutes ({time})"
+    },
+    "tab": {
+      "jobs": "Planifications",
+      "deleted": "Supprimées"
+    },
+    "deleted": {
+      "empty": "Aucune planification supprimée",
+      "restore": "Restaurer",
+      "hours-left": "Restaurable encore {n} h",
+      "minutes-left": "Restaurable encore {n} min",
+      "toast-one": "Planification « {name} » supprimée",
+      "toast-many": "{n} planifications supprimées",
+      "restore-failed": "Impossible de restaurer « {name} »",
+      "restore-failed-many": "Impossible de restaurer {n} planifications"
     }
   },
   "turn-stats": {

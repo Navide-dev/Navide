@@ -10277,6 +10277,20 @@
     "limit": {
       "meter": "agent 작업 사용 중 {n}",
       "create-burst": "{name}이(가) 10분 동안 작업 {n}개를 만들었습니다({time})"
+    },
+    "tab": {
+      "jobs": "예약",
+      "deleted": "삭제됨"
+    },
+    "deleted": {
+      "empty": "삭제한 예약이 없어요",
+      "restore": "복원",
+      "hours-left": "{n}시간 동안 복원 가능",
+      "minutes-left": "{n}분 동안 복원 가능",
+      "toast-one": "예약 \"{name}\"을(를) 삭제했어요",
+      "toast-many": "예약 {n}개를 삭제했어요",
+      "restore-failed": "\"{name}\"을(를) 복원하지 못했어요",
+      "restore-failed-many": "예약 {n}개를 복원하지 못했어요"
     }
   },
   "turn-stats": {

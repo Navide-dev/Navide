@@ -10277,6 +10277,20 @@
     "limit": {
       "meter": "agent 啟用中 {n}",
       "create-burst": "{name} 在 10 分鐘內建立了 {n} 個排程（{time}）"
+    },
+    "tab": {
+      "jobs": "排程",
+      "deleted": "已刪除"
+    },
+    "deleted": {
+      "empty": "沒有已刪除的排程",
+      "restore": "復原",
+      "hours-left": "還可復原 {n} 小時",
+      "minutes-left": "還可復原 {n} 分鐘",
+      "toast-one": "已刪除排程「{name}」",
+      "toast-many": "已刪除 {n} 個排程",
+      "restore-failed": "無法復原「{name}」",
+      "restore-failed-many": "有 {n} 個排程無法復原"
     }
   },
   "turn-stats": {
