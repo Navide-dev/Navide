@@ -141,7 +141,9 @@ def ask_line(kind: str, count: int, pane: str = "", lang: str = "",
     counted = len(parts) > 1
     phrases = [_ask_phrase(k, n, code, counted) for k, n in parts]
     if code == "zh-TW":
-        return f"{subject} 想{'、'.join(phrases)}，要執行嗎？"
+        # A space only after a Latin name ("lead 想"), none after Chinese ("規劃想").
+        gap = " " if subject[-1].isascii() and subject[-1].isalnum() else ""
+        return f"{subject}{gap}想{'、'.join(phrases)}，要執行嗎？"
     joined = phrases[0] if len(phrases) == 1 else ", ".join(phrases[:-1]) + " and " + phrases[-1]
     return f"{subject} wants to {joined}. Go ahead?"
 
@@ -247,10 +249,10 @@ _VERBS_WAY = {
 _NAMES = {
     "zh-TW": {"default_account": "預設帳號", "untitled_link": "未命名的分享連結",
               "account_order": "帳號順序", "outside": "外部工具", "unnamed": "（未命名）",
-              "note_pos": "第 {n} 則留言", "todo_pos": "第 {n} 個待辦"},
+              "note_pos": "第 {n} 則留言", "todo_pos": "第 {n} 個待辦", "same_name": "有同名項目"},
     "en": {"default_account": "Default account", "untitled_link": "Untitled share link",
            "account_order": "Account order", "outside": "An outside tool", "unnamed": "(untitled)",
-           "note_pos": "note {n}", "todo_pos": "todo {n}"},
+           "note_pos": "note {n}", "todo_pos": "todo {n}", "same_name": "another has this name"},
 }
 _DETAIL = {
     "zh-TW": {
@@ -262,7 +264,7 @@ _DETAIL = {
         "action_message": "新的動作：傳送指令給分格「{v}」", "action_message_any": "新的動作：傳送指令給分格",
         "action_pipeline": "新的動作：啟動 Pipeline「{v}」", "action_pipeline_any": "新的動作：啟動 Pipeline",
         "action_text": "新的指令內容：{v}", "when": "新的時間：{v}", "until": "結束時間：{v}",
-        "enable": "啟用", "disable": "停用", "max_runs": "每日上限：{v} 次",
+        "enable": "啟用這個排程", "disable": "停用這個排程", "max_runs": "每日上限：{v} 次",
         "every_minutes": "每 {n} 分鐘", "every_hours": "每 {n} 小時", "daily_at": "每天 {time}",
         "weekly_at": "每{days} {time}", "day_separator": "、", "once_at": "只跑一次，{time}",
         "days_of_week": ("週一", "週二", "週三", "週四", "週五", "週六", "週日"),
@@ -282,7 +284,7 @@ _DETAIL = {
         "action_message_any": "New action: Send an instruction to a pane",
         "action_pipeline": "New action: Start pipeline \u201c{v}\u201d", "action_pipeline_any": "New action: Start a pipeline",
         "action_text": "New instruction: {v}", "when": "New time: {v}", "until": "End time: {v}",
-        "enable": "Enable", "disable": "Disable", "max_runs": "Daily limit: {v} runs",
+        "enable": "Enable this schedule", "disable": "Disable this schedule", "max_runs": "Daily limit: {v} runs",
         "every_minutes": "Every {n} min", "every_hours": "Every {n} h", "daily_at": "Daily at {time}",
         "weekly_at": "Every {days} at {time}", "day_separator": ", ", "once_at": "Once, at {time}",
         "days_of_week": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
@@ -334,6 +336,9 @@ def _with_hint(text: str, hint: Any, code: str) -> str:
 
 
 def _hint(hint: Any, code: str) -> str:
+    if isinstance(hint, dict) and hint.get("same_name") is True:
+        # Same name and nothing the list shows tells them apart.
+        return _NAMES[code]["same_name"]
     if isinstance(hint, dict):
         n, of = hint.get("pos"), hint.get("of")
         if isinstance(n, int) and not isinstance(n, bool) and f"{of}_pos" in _NAMES[code]:
@@ -347,7 +352,8 @@ def _value(value: Any, code: str) -> str:
         return _DETAIL[code]["on" if value else "off"]
     if isinstance(value, dict):
         key = value.get("label_key")
-        return _NAMES[code].get(key, "") if isinstance(key, str) else clean(value.get("label") or "")
+        name = _NAMES[code].get(key, "") if isinstance(key, str) else clean(value.get("label") or "")
+        return _with_hint(name, value.get("hint"), code) if name else ""
     return clean(value, DETAIL_MAX)
 
 

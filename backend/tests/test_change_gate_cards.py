@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import app, change_gate_text, server_link, share_links
+from agent_team_backend import app, change_gate_text, server_link, share_links, ws_handlers
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.mcp_server import ui_parity_tools as tools
 from agent_team_backend.plugins.builtin.navide_plans import plan_tools
@@ -243,11 +243,12 @@ def test_a_schedule_change_reads_as_the_schedule_panel_does() -> None:
     request = _request("scheduler.update", {"id": "job-1", "label": "Nightly report", "detail": detail})
     expected = {
         "zh-TW": ["• Nightly report", "  新名稱：Nightly", "  新的動作：傳送指令給分格「worker」",
-                  "  新的指令內容：Write the weekly report", "  新的時間：每週一、週三 09:00（UTC+08:00）", "  停用",
+                  "  新的指令內容：Write the weekly report", "  新的時間：每週一、週三 09:00（UTC+08:00）", "  停用這個排程",
                   "  每日上限：2 次"],
         "en": ["• Nightly report", "  New name: Nightly",
                "  New action: Send an instruction to pane \u201cworker\u201d", "  New instruction: Write the weekly report",
-               "  New time: Every Mon, Wed at 09:00 (UTC+08:00)", "  Disable", "  Daily limit: 2 runs"],
+               "  New time: Every Mon, Wed at 09:00 (UTC+08:00)", "  Disable this schedule",
+               "  Daily limit: 2 runs"],
     }
     for lang in LANGS:
         card = change_gate_text.card_text(request, lang)
@@ -361,6 +362,50 @@ async def test_revoking_same_named_links_shows_when_each_was_made(gate, same_nam
 async def test_extending_one_of_two_same_named_links_shows_when_it_was_made(gate, same_named_links) -> None:
     _pending(await tools.share_extend(link_id="cd" * 16, ctx=None, ttl_days=3), gate)
     assert _card(gate, "en").split("\n")[1].startswith("• Report (2026-12-0")
+
+
+def _signed_in(monkeypatch: pytest.MonkeyPatch, emails: dict[str, str]) -> None:
+    """The account list's identities, as the accounts view would answer."""
+    rows = {pid: {"email": email, "signedIn": True} for pid, email in emails.items()}
+    monkeypatch.setattr(ws_handlers, "_profile_account_view", lambda: {"identities": {"claude": rows}})
+
+
+async def test_two_accounts_of_one_cli_with_the_same_name_show_their_emails(gate, accounts, monkeypatch) -> None:
+    first = accounts["profile"]["id"]
+    second = accounts["store"].create(agent_key="claude", name="Work")["id"]
+    mail = {first: "ana" + "@" + "example.test", second: "bo" + "@" + "example.test"}
+    _signed_in(monkeypatch, mail)
+    _pending(await tools.cli_account_rename(agent="claude", profile_id=second, name="Home", ctx=None), gate)
+    assert _card(gate, "zh-TW").split("\n")[1] == f"• Work（{mail[second]}）"
+    assert _card(gate, "en").split("\n")[1] == f"• Work ({mail[second]})"
+    _pending(await tools.cli_account_reorder(agent="claude", slot_ids=[second, first, "__default__"], ctx=None), gate)
+    assert _card(gate, "zh-TW").split("\n")[1] == (
+        f"• 新順序：Work（{mail[second]}） → Work（{mail[first]}） → 預設帳號")
+    for lang in LANGS:
+        for hidden in (first, second):
+            assert hidden not in _card(gate, lang)
+
+
+async def test_same_named_accounts_with_no_email_to_tell_them_apart(gate, accounts, monkeypatch) -> None:
+    first = accounts["profile"]["id"]
+    second = accounts["store"].create(agent_key="claude", name="Work")["id"]
+    _signed_in(monkeypatch, {})
+    _pending(await tools.cli_account_rename(agent="claude", profile_id=first, name="Home", ctx=None), gate)
+    assert _card(gate, "zh-TW").split("\n")[1] == "• Work（有同名項目）"
+    assert _card(gate, "en").split("\n")[1] == "• Work (another has this name)"
+    _pending(await tools.cli_account_reorder(agent="claude", slot_ids=[first, second], ctx=None), gate)
+    assert _card(gate, "en").split("\n")[1] == (
+        "• New order: Work (another has this name) → Work (another has this name)")
+    for lang in LANGS:
+        assert first not in _card(gate, lang) and second not in _card(gate, lang)
+
+
+def test_a_chinese_pane_name_reads_without_a_space() -> None:
+    assert change_gate_text.ask_line("plan.delete", 1, "規劃", "zh-TW") == "規劃想刪除計畫，要執行嗎？"
+    assert change_gate_text.ask_line("plan.delete", 1, "lead", "zh-TW") == "lead 想刪除計畫，要執行嗎？"
+    assert change_gate_text.ask_line("plan.delete", 1, "worker2", "zh-TW") == "worker2 想刪除計畫，要執行嗎？"
+    assert change_gate_text.ask_line("scheduler.remove", 8, "", "zh-TW") == "外部工具想刪除 8 個排程，要執行嗎？"
+    assert change_gate_text.ask_line("plan.delete", 1, "規劃", "en") == "規劃 wants to delete a plan. Go ahead?"
 
 
 async def test_an_account_named_like_one_of_another_cli_shows_its_cli(gate, accounts) -> None:
@@ -508,7 +553,7 @@ def test_the_first_line_names_the_action_and_counts_more_than_one(kind: str) -> 
     else:
         # An account order is one change, whatever it ranks.
         assert many == one
-    assert outside["zh-TW"].startswith("外部工具 想") and outside["en"].startswith("An outside tool wants to ")
+    assert outside["zh-TW"].startswith("外部工具想") and outside["en"].startswith("An outside tool wants to ")
 
 
 def test_eight_deleted_schedules_are_counted_on_the_first_line() -> None:

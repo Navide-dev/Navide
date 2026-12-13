@@ -264,6 +264,7 @@ async def cli_account_rename(agent: str, profile_id: str, name: str, ctx: Contex
     return await _gated(caller, "account.rename", f"Rename {agent} account {label} to {name!r}",
                         {**_account_item(f"{agent}/{profile_id}", profile_id, before),
                          **_account_hint(store.list(), agent, profile_id, before),
+                         **_hinted((await _same_cli_hints(store.list(), agent, [profile_id])).get(profile_id)),
                          "detail": {"new_name": name}}, "",
                         user_instruction, apply_one)
 
@@ -287,17 +288,49 @@ def _account_shown(doc: dict[str, Any]) -> list[tuple[str, str, str]]:
     return out
 
 
+def _shown_as(profile_id: str, shown: str) -> str:
+    """What an account reads as on a card: its name, or which unnamed kind it is."""
+    from agent_team_backend.profiles_store import DEFAULT_SLOT_ID
+
+    return shown or ("\x00default" if profile_id == DEFAULT_SLOT_ID else "\x00unnamed")
+
+
 def _account_hint(doc: dict[str, Any], agent: str, profile_id: str, name: str) -> dict[str, Any]:
     """The CLI an account belongs to, when an account of another CLI is shown
     under the same name."""
-    from agent_team_backend.profiles_store import DEFAULT_SLOT_ID
-
-    def kind(pid: str, shown: str) -> str:
-        return shown or ("\x00default" if pid == DEFAULT_SLOT_ID else "\x00unnamed")
-
-    mine = kind(profile_id, name)
-    clash = any(a != agent and kind(pid, shown) == mine for a, pid, shown in _account_shown(doc))
+    mine = _shown_as(profile_id, name)
+    clash = any(a != agent and _shown_as(pid, shown) == mine for a, pid, shown in _account_shown(doc))
     return {"hint": _CLI_LABELS.get(agent, agent)} if clash else {}
+
+
+def _hinted(hint: Any) -> dict[str, Any]:
+    return {"hint": hint} if hint else {}
+
+
+async def _same_cli_hints(doc: dict[str, Any], agent: str, slot_ids: list[str]) -> dict[str, Any]:
+    """For each listed account that another account of the same CLI shares
+    its name with: the signed-in email Navide's account list shows on it, or
+    ``{"same_name": True}`` when no email tells them apart. Never an id."""
+    import asyncio
+
+    from agent_team_backend import ws_handlers
+
+    shown = {pid: _shown_as(pid, name) for a, pid, name in _account_shown(doc) if a == agent}
+    twins = {pid: [o for o in shown if o != pid and shown[o] == shown[pid]] for pid in slot_ids if pid in shown}
+    twins = {pid: others for pid, others in twins.items() if others}
+    if not twins:
+        return {}
+    try:
+        rows = (await asyncio.to_thread(ws_handlers._profile_account_view))["identities"].get(agent) or {}
+    except Exception:  # noqa: BLE001 - display-only; the card still tells them apart
+        rows = {}
+
+    def email(pid: str) -> str:
+        value = (rows.get(pid) or {}).get("email")
+        return value.strip() if isinstance(value, str) else ""
+
+    return {pid: email(pid) if email(pid) and all(email(o) != email(pid) for o in others) else {"same_name": True}
+            for pid, others in twins.items()}
 
 
 def _account_item(item_id: str, profile_id: str, name: str | None) -> dict[str, Any]:
@@ -357,8 +390,10 @@ async def cli_account_reorder(agent: str, slot_ids: list[str], ctx: Context, use
     from agent_team_backend.profiles_store import DEFAULT_SLOT_ID
 
     names = _account_names(store.list(), agent)
-    order = [{"label": names[i]} if names.get(i) else
-             {"label_key": "default_account"} if i == DEFAULT_SLOT_ID else {"label_key": "unnamed"}
+    hints = await _same_cli_hints(store.list(), agent, slot_ids)
+    order = [{**({"label": names[i]} if names.get(i) else
+                 {"label_key": "default_account"} if i == DEFAULT_SLOT_ID else {"label_key": "unnamed"}),
+              **_hinted(hints.get(i))}
              for i in slot_ids]
     return await _gated(caller, "account.reorder", f"Reorder {agent} accounts: {', '.join(slot_ids) or 'by quota'}",
                         {"id": f"{agent}/order", "label": "", "label_key": "account_order",

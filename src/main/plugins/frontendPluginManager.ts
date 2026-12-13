@@ -14387,8 +14387,11 @@ export class FrontendPluginManager {
     if (!setting) return null
     const descriptor = this.descriptors.get(pluginId)
     const pluginName = descriptor?.displayName ?? ''
-    const nameShared = pluginName !== '' && [...this.descriptors.values()]
-      .some((other) => other.id !== pluginId && other.displayName === pluginName)
+    // Compared as a person reads them: case, full-width and compatibility
+    // characters do not make another plugin's name a different one.
+    const folded = (name: string | undefined): string => (name ?? '').normalize('NFKC').toLowerCase().trim()
+    const nameShared = folded(pluginName) !== '' && [...this.descriptors.values()]
+      .some((other) => other.id !== pluginId && folded(other.displayName) === folded(pluginName))
     return {
       pluginName, settingTitle: setting.title, type: setting.type,
       publisher: descriptor?.publisher ?? '', nameShared,

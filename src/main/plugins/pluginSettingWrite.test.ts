@@ -85,4 +85,22 @@ describe('describePluginSetting: the names on an agent setting change card', () 
     expect(FrontendPluginManager.prototype.describePluginSetting.call(fake as never, 'acme.notes', 'endpoint'))
       .toMatchObject({ pluginName: 'Notes', publisher: 'Acme Inc.', nameShared: true })
   })
+
+  it('compares names as a person reads them: case and full-width letters do not tell them apart', () => {
+    const fake = {
+      pluginSettingsTarget: () => ({
+        settings: [{ key: 'endpoint', type: 'string', title: 'Endpoint', default: '' }],
+        snapshot: { pluginId: 'acme.notes', tier: 'active', packageVersion: '1.0.0' },
+      }),
+      descriptors: new Map([
+        ['acme.notes', { id: 'acme.notes', displayName: 'Acme Notes' }],
+        ['look.alike', { id: 'look.alike', displayName: '\uFF21\uFF23\uFF2D\uFF25 notes ' }],
+        ['other.tool', { id: 'other.tool', displayName: 'Acme Tasks' }],
+      ]),
+    }
+    const describe = (id: string) => FrontendPluginManager.prototype.describePluginSetting.call(fake as never, id, 'endpoint')
+    expect(describe('acme.notes')).toMatchObject({ pluginName: 'Acme Notes', nameShared: true })
+    expect(describe('look.alike')).toMatchObject({ nameShared: true })
+    expect(describe('other.tool')).toMatchObject({ nameShared: false })
+  })
 })
