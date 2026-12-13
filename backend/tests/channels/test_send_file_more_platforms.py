@@ -92,3 +92,56 @@ async def test_feishu_sends_an_unknown_kind_as_a_stream() -> None:
     api = _feishu_api()
     await _feishu(api).send_file(Location("feishu", "default", "oc_1"), io.BytesIO(b"x"), "notes.txt")
     assert b'name="file_type"\r\n\r\nstream' in form(api.to("/im/v1/files")[0])
+
+
+# --- DingTalk ----------------------------------------------------------------------
+
+
+def _dingtalk(api: Api):
+    from agent_team_backend.channels.dingtalk import DingTalkAdapter
+
+    ad = DingTalkAdapter("cid", "sec" + "ret", robot_code="robot1", base_url="https://dt.test",
+                         oapi_url="https://oapi.dt.test")
+    ad._client = api.client("https://dt.test")
+    return ad
+
+
+def _dingtalk_api(upload: Callable[[httpx.Request], httpx.Response] | None = None) -> Api:
+    return Api({
+        "/v1.0/oauth2/accessToken": ok({"accessToken": "at-" + "x", "expireIn": 7200}),
+        "/media/upload": upload or ok({"errcode": 0, "media_id": "@media1"}),
+        "/robot/groupMessages/send": ok({"processQueryKey": "q1"}),
+        "/robot/oToMessages/batchSend": ok({"processQueryKey": "q2"}),
+    })
+
+
+async def test_dingtalk_uploads_then_sends_a_sample_file_to_the_group() -> None:
+    api = _dingtalk_api()
+    ids = await _dingtalk(api).send_file(Location("dingtalk", "default", "cidGroup"), io.BytesIO(b"%PDF-"),
+                                         "report.pdf", CARD)
+    up = api.to("/media/upload")[0]
+    assert up.url.host == "oapi.dt.test" and up.url.params["type"] == "file"
+    assert up.url.params["access_token"] == "at-x" and b'name="media"; filename="report.pdf"' in form(up)
+    sent = [json.loads(r.content) for r in api.to("/robot/groupMessages/send")]
+    assert sent[0]["msgKey"] == "sampleFile" and sent[0]["openConversationId"] == "cidGroup"
+    assert json.loads(sent[0]["msgParam"]) == {"mediaId": "@media1", "fileName": "report.pdf", "fileType": "pdf"}
+    assert sent[1]["msgKey"] == "sampleMarkdown" and ids == ["q1", "q1"]
+
+
+async def test_dingtalk_sends_a_picture_to_a_direct_chat_as_an_image_upload() -> None:
+    api = _dingtalk_api()
+    await _dingtalk(api).send_file(Location("dingtalk", "default", "user:u1"), io.BytesIO(b"PNG"), "a.png")
+    assert api.to("/media/upload")[0].url.params["type"] == "image"
+    sent = json.loads(api.to("/robot/oToMessages/batchSend")[0].content)
+    assert sent["userIds"] == ["u1"] and sent["msgKey"] == "sampleFile"
+
+
+async def test_dingtalk_refused_upload_is_a_send_error() -> None:
+    import pytest
+
+    from agent_team_backend.channels.base import ChannelSendError
+
+    api = _dingtalk_api(ok({"errcode": 40004, "errmsg": "invalid media type"}))
+    with pytest.raises(ChannelSendError, match="40004"):
+        await _dingtalk(api).send_file(Location("dingtalk", "default", "cidGroup"), io.BytesIO(b"x"), "a.bin")
+    assert api.to("/robot/groupMessages/send") == []
