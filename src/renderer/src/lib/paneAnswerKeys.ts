@@ -204,13 +204,17 @@ export function parseMenuOptions(screen: string): string[] {
   // list higher up in the conversation is not that menu.
   const shaped = vendorShapedMenu(screen)
   if (shaped.length) return shaped
-  const options = parseMenu(screen).options
-  if (options.length) return options
+  const classic = classicMenu(screen)
+  if (classic.length) return classic
   // goose's approval is a select with no numbers: its rows, top to bottom.
-  const select = readSelect(screen).rows
-  if (select.length) return select
-  // Claude's "Adding a new directory" dialog draws its two options unnumbered.
-  return readStartupPrompt('claude', screen)?.options ?? []
+  return readSelect(screen).rows
+}
+
+/** claude's and codex's menus: the last numbered run, or Claude's unnumbered
+ *  "Adding a new directory" dialog. */
+function classicMenu(screen: string): string[] {
+  const options = parseMenu(screen).options
+  return options.length ? options : (readStartupPrompt('claude', screen)?.options ?? [])
 }
 
 /** The rows of an arrow, boxed or bare-number menu on screen, [] for none. */
@@ -228,7 +232,8 @@ function vendorMenu(agentKey: string, screen: string): string[] {
   if (ARROW_ROW_VENDORS.has(agentKey)) return parseArrowMenu(screen).options
   if (BOXED_ROW_VENDORS.has(agentKey)) return parseBoxedMenu(screen)
   if (BARE_NUMBER_VENDORS.has(agentKey)) return parseBareNumberMenu(screen)
-  return parseMenu(screen).options
+  if (HINTED_MENU_VENDORS.has(agentKey) || NUMBERED_MENU_VENDORS.has(agentKey)) return parseMenu(screen).options
+  return classicMenu(screen)
 }
 
 const BARE_NUMBER_ROW = /^(?:›\s*)?(\d)\s+(\S.*?)$/
@@ -506,11 +511,15 @@ export function stillOnMenu(before: string, displayStatus: string | undefined, s
   // A vendor-shaped menu (arrow, boxed or bare-number rows) has no numbered run
   // for the check below, which would then pass on any screen: the same rows
   // and the same prompt around them, the "→" mark aside, are required instead.
+  // Both checks hold where both apply, so a numbered list elsewhere on screen
+  // cannot stand in for the box, nor a quoted box for the numbered menu.
   const shaped = vendorShapedMenu(before)
   if (shaped.length) {
     const prompt = (text: string) => squash(awaitingPromptText(text).replace(/→ /g, '  '))
     const now = vendorShapedMenu(screen)
-    return now.length === shaped.length && shaped.every((o, i) => squash(o) === squash(now[i])) && prompt(before) === prompt(screen)
+    if (!(now.length === shaped.length && shaped.every((o, i) => squash(o) === squash(now[i])) && prompt(before) === prompt(screen))) {
+      return false
+    }
   }
   const was = parseMenu(before)
   // goose's select has no numbers, so the numbered reader sees nothing on it.
@@ -917,7 +926,7 @@ export interface ExpectedPrompt {
 }
 
 function samePrompt(expected: ExpectedPrompt, screen: string, agentKey: string, commandScreen: string): boolean {
-  const options = parseMenuOptions(screen)
+  const options = vendorMenu(agentKey, screen)
   if (expected.command) {
     // The prompt's last lines can stay the same while the command above them changed.
     const box = awaitingCommandText(agentKey, commandScreen)
@@ -1015,7 +1024,7 @@ export function resolveAnswerKeys(input: {
     const addDir = readStartupPrompt('claude', input.screen)
     if (addDir) return addDirKeys(addDir, answer, input.navideDirs ?? [])
   }
-  const options = parseMenuOptions(input.screen)
+  const options = classicMenu(input.screen)
   if (!options.length) return { ok: false, error: 'no option menu on screen' }
   const scopes = optionScopesFor(agentKey, options)
   if (answer.kind === 'permission') {

@@ -270,6 +270,17 @@ describe('answers from a chat stay on the vendor menu they were worked out on', 
     expect(keys('cursor', listed, option(1))).toEqual({ ok: true, keys: 'y' })
   })
 
+  it('answers claude on its own numbered menu, not on another vendor box quoted above it', () => {
+    const quoted = `${fixture('pi-0.84.0-project-trust.txt')}\n Do you want to proceed?\n ❯ 1. Yes\n   2. No, and tell Claude what to do differently (esc)\n`
+    expect(keys('claude', quoted, allow)).toEqual({ ok: true, keys: '1' })
+    expect(keys('claude', quoted, option(2))).toEqual({ ok: true, keys: '2' })
+  })
+
+  it('does not let a numbered list stand in for a box that went away', () => {
+    const listed = ` 1. Build\n 2. Test\n${box}`
+    expect(stillOnMenu(listed, 'awaiting', ' 1. Build\n 2. Test\n')).toBe(false)
+  })
+
   it('stops a multi-step answer when the box changed or went away between steps', () => {
     expect(stillOnMenu(box, 'awaiting', box)).toBe(true)
     expect(stillOnMenu(box, 'awaiting', box.replaceAll('navide-probe', 'other-probe'))).toBe(false)
