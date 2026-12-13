@@ -52,7 +52,11 @@ def _queries(host) -> list[dict[str, Any]]:
             and e["payload"]["query"]["kind"] != "developer-status"]
 
 
-@pytest.mark.parametrize(("kind", "call"), [c for c in CASES if c[0] != "developer-member-remove"])
+#: Once removed or yanked, there is no getting it back: asked even on the user's instruction.
+ALWAYS_ASKED = ("developer-member-remove", "publish-yank")
+
+
+@pytest.mark.parametrize(("kind", "call"), [c for c in CASES if c[0] not in ALWAYS_ASKED])
 async def test_the_users_instruction_runs_it_at_once(host, windows, caller, gate_hooks, kind, call) -> None:
     host.answer = _answers(kind)
     out = await call(user_instruction=receipt("p-7"))
@@ -61,9 +65,9 @@ async def test_the_users_instruction_runs_it_at_once(host, windows, caller, gate
     assert gate_hooks["announced"] == []
 
 
-async def test_removing_a_member_asks_even_on_the_users_instruction(host, windows, caller, gate_hooks) -> None:
-    # A removed member cannot be put back as they were: the user sees the card first.
-    kind, call = next(c for c in CASES if c[0] == "developer-member-remove")
+@pytest.mark.parametrize(("kind", "call"), [c for c in CASES if c[0] in ALWAYS_ASKED])
+async def test_what_cannot_be_taken_back_asks_even_on_the_users_instruction(
+        host, windows, caller, gate_hooks, kind, call) -> None:
     host.answer = _answers(kind)
     out = await call(user_instruction=receipt("p-7"))
     assert out["status"] == "pending_confirmation", out
@@ -177,10 +181,6 @@ async def test_the_registrys_own_reason_is_cleaned(host, windows, caller, gate_h
 
 async def test_a_yank_card_names_the_version_and_what_it_does(host, windows, caller, gate_hooks) -> None:
     host.answer = _answers("publish-yank")
-    out = await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "0.2.0", "broken build",
-                                                    user_instruction=receipt("p-7"))
-    assert out == {"ok": True, "yanked": True, "status": "executed"}
-    assert _queries(host) == [{"kind": "publish-yank", "namespace": "nerdtechnic", "name": "devmap", "version": "0.2.0"}]
     await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "0.3.0")
     [card] = gate_hooks["announced"]
     assert change_gate_text.card_text(card, "zh-TW").split("\n") == [

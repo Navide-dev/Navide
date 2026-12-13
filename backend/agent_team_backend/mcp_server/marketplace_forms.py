@@ -493,13 +493,12 @@ async def marketplace_publish_yank_fill(
     Use this when the user asked you to yank a version for them; you need not
     call marketplace_publish_yank_open first. Yanking withdraws the version
     from new installs on every target. `reason` is kept with the request.
-    Returns {ok, status: "executed", yanked: true}.
 
-    user_instruction: the receipt id of the user's instruction that asked
-    for this ("local" for what the user last typed into this pane). With a
-    valid one it runs at once; without one the user is asked to confirm, in
-    Navide or from a chat, and the answer is {ok: true, status:
-    "pending_confirmation", request_id}: follow it with change_request_status.
+    A yanked version is not brought back, so the user is always asked to
+    confirm, in Navide or from a chat, even with the receipt of their own
+    instruction (user_instruction): the answer is {ok: true, status:
+    "pending_confirmation", request_id}; follow it with change_request_status.
+    Once confirmed it is yanked ({ok, status: "executed", yanked: true}).
     """
     from agent_team_backend.mcp_server.ui_parity_tools import _caller, _gated
 
