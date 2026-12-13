@@ -1,0 +1,9 @@
+  ┃
+  ┃  △ Permission required
+  ┃    # Create the probe file
+  ┃
+  ┃  $ touch navide-probe.txt
+  ┃
+  ┃
+  ┃   Allow once   Allow always   Reject                   ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃

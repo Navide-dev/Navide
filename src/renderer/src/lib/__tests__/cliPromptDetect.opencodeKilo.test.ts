@@ -1,0 +1,94 @@
+// Permission prompts of opencode and kilo, read off fixtures.
+//
+// kilo-permission.txt is a real screen: kilo 7.4.22 run in a Navide terminal
+// pane with its permissions set to ask, its PTY bytes replayed through a
+// terminal emulator (2026-12-13). opencode-permission.from-source.txt is
+// assembled from opencode 1.15.12's own source, not run on a machine; kilo, an
+// opencode fork, draws the same prompt.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { matchAwaitingInput } from '../cliAwaitingInput'
+import { idleReclaimThresholdMs, reclaimBlockedBy, type ReclaimCandidate } from '../idleReclaim'
+import { resolveAnswerKeys, type PaneAnswer } from '../paneAnswerKeys'
+
+const ESC = '\x1b'
+function fixture(name: string): string {
+  return readFileSync(join(__dirname, 'fixtures', 'cli-prompts', name), 'utf8')
+}
+
+function resolve(agentKey: string, answer: PaneAnswer, screen: string, awaitingKind: string | null = answer.kind) {
+  return resolveAnswerKeys({ agentKey, displayStatus: 'awaiting', awaitingKind, screen, answer })
+}
+
+const NOW = 1_700_000_000_000
+
+/** A pane quiet for 31 minutes whose badge follows the screen watcher. */
+function quietPane(agentKey: string, screen: string): ReclaimCandidate {
+  return {
+    realized: true, restoring: false, focused: false, resumeSessionId: 'sess-1',
+    rebuilding: false, loopActive: false, preparationStatus: 'ready', injectionStatus: 'done',
+    spawnReportPending: false, hasRef: true,
+    displayStatus: matchAwaitingInput(agentKey, screen) ? 'awaiting' : 'idle',
+    hasDraft: false, lastTouchedAt: NOW - 31 * 60_000, managerRouting: false,
+    globalManagerRouting: false, stageWatched: false, hasQueuedMessages: false,
+    turnInFlight: false,
+  }
+}
+
+const CASES: { agent: string; prompt: string; idle: string }[] = [
+  {
+    agent: 'opencode',
+    prompt: 'opencode-permission.from-source.txt',
+    idle: '  ┃  Build · Model\n  ╹▀▀▀▀▀▀▀▀\n                tab agents  ctrl+p commands',
+  },
+  {
+    agent: 'kilo',
+    prompt: 'kilo-permission.txt',
+    idle: '  ┃  Code · Auto Free Kilo Gateway\n  ╹▀▀▀▀▀▀▀▀\n   ■■■⬝⬝⬝⬝⬝  esc interrupt        tab agents  ctrl+p commands',
+  },
+]
+
+describe.each(CASES)('$agent: a permission prompt on screen', ({ agent, prompt, idle }) => {
+  it('reads as awaiting', () => {
+    expect(matchAwaitingInput(agent, fixture(prompt))).toBe(true)
+  })
+
+  it('does not read the idle or busy screen as awaiting', () => {
+    expect(matchAwaitingInput(agent, idle)).toBe(false)
+  })
+
+  it('keeps the pane from the 30-minute idle sweep', () => {
+    const t = idleReclaimThresholdMs('30')
+    expect(reclaimBlockedBy(quietPane(agent, fixture(prompt)), t, NOW)).toBe('not-idle')
+    expect(reclaimBlockedBy(quietPane(agent, idle), t, NOW)).toBeNull()
+  })
+})
+
+describe.each(['opencode', 'kilo'])('%s', (agent) => {
+  const screen = fixture(agent === 'kilo' ? 'kilo-permission.txt' : 'opencode-permission.from-source.txt')
+
+  it('allow is Enter (a new prompt starts on "Allow once"); deny is Esc, the prompt\'s own Reject', () => {
+    expect(resolve(agent, { kind: 'permission', choice: 'allow' }, screen)).toEqual({ ok: true, keys: '\r' })
+    expect(resolve(agent, { kind: 'permission', choice: 'deny' }, screen)).toEqual({ ok: true, keys: ESC })
+  })
+
+  it('refuses without the prompt on screen, and for a question answer', () => {
+    expect(resolve(agent, { kind: 'permission', choice: 'allow' }, CASES[0].idle).ok).toBe(false)
+    expect(resolve(agent, { kind: 'question', option: 1 }, screen).ok).toBe(false)
+  })
+})
+// A pane read as awaiting gets no messages and is never reclaimed, so a prompt
+// pattern must hold only while the prompt itself is on screen: an agent reply
+// that quotes the prompt's words, or what is left once it was answered, must
+// not match.
+describe.each(['opencode', 'kilo'])('%s', (agent) => {
+  it('does not read a reply naming the three choices as awaiting', () => {
+    expect(matchAwaitingInput(agent, '  ┃  The prompt shows Allow once   Allow always   Reject; pick Allow once.')).toBe(false)
+  })
+
+  it('does not read an answered prompt as awaiting', () => {
+    expect(matchAwaitingInput(agent, '  ┃  $ touch navide-probe.txt\n     ▣  Build · Model\n                tab agents  ctrl+p commands')).toBe(false)
+  })
+})
+

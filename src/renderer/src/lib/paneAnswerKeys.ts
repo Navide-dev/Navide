@@ -21,6 +21,10 @@
  *   left to the computer.
  * - copilot, qwen: numbered approval boxes ("❯ 1. Yes", "› 1. Yes, allow
  *   once") moved with the arrows and taken with Enter; Esc is their "No".
+ * - opencode, kilo: a row of three choices without numbers ("Allow once
+ *   Allow always   Reject"). Enter takes the one a new prompt starts on,
+ *   "Allow once"; Esc is Reject. Enter on "Allow always" would only open its
+ *   own confirmation, never grant.
  * - goose: its tool approval is a cliclack select without numbers
  *   ("● Allow (Allow the tool call once)", "○ Always Allow", "○ Deny",
  *   "○ Cancel"). The
@@ -52,6 +56,7 @@
  */
 
 
+import { matchAwaitingInput } from './cliAwaitingInput'
 import { ADD_DIR_OPTIONS, decideStartupPrompt, readStartupPrompt, type StartupPrompt } from './startupPrompts'
 import { AGENT_SPECS } from '../platform/plugin-shell/agents'
 import type { OptionScope } from '../platform/plugin-shell/agents/types'
@@ -72,6 +77,10 @@ const HOTKEY_VENDORS = new Set(['grok'])
 // Vendors whose numbered menus are answered by moving the cursor and pressing
 // Enter; Esc is their "No".
 const CURSOR_MENU_VENDORS = new Set(['antigravity', 'copilot', 'qwen'])
+// Vendors whose permission prompt is a row of choices without numbers or a
+// text cursor ("Allow once   Allow always   Reject"): Enter takes the choice a
+// new prompt starts on, "Allow once"; Esc is its Reject.
+const CHOICE_ROW_VENDORS = new Set(['opencode', 'kilo'])
 // Vendors whose approval is an unnumbered cliclack select ("● Allow", "○ Deny").
 const SELECT_VENDORS = new Set(['goose'])
 // Vendors whose "allow" is always permanent. Keep in sync with
@@ -667,6 +676,11 @@ export function resolveAnswerKeys(input: {
   if (SELECT_VENDORS.has(agentKey)) {
     if (answer.kind !== 'permission') return { ok: false, error: `unsupported for ${agentKey}` }
     return selectKeys(input.screen, answer.choice)
+  }
+  if (CHOICE_ROW_VENDORS.has(agentKey)) {
+    if (answer.kind !== 'permission') return { ok: false, error: `unsupported for ${agentKey}` }
+    if (!matchAwaitingInput(agentKey, input.screen)) return { ok: false, error: 'no permission prompt on screen' }
+    return { ok: true, keys: answer.choice === 'allow' ? '\r' : ESC }
   }
   if (CURSOR_MENU_VENDORS.has(agentKey)) {
     if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {

@@ -22,6 +22,11 @@ def test_copilot_and_qwen_prompts_are_answerable_numbered_menus() -> None:
     assert {"copilot", "qwen"} <= relay.MENU_AGENTS
 
 
+def test_opencode_and_kilo_prompts_are_answerable_without_numbers() -> None:
+    assert {"opencode", "kilo"} <= relay.ANSWERABLE_AGENTS
+    assert not {"opencode", "kilo"} & relay.MENU_AGENTS
+
+
 def test_remembering_a_folder_is_a_permanent_allow() -> None:
     assert relay.is_permanent_allow("Yes, and remember this folder for future sessions")
     assert relay.is_permanent_allow("Always allow in this project")

@@ -38,6 +38,15 @@ export const SPEC = {
   fullScreenTui: true,
   // Same `/tui/*` channel as OpenCode (its upstream), password-protected here.
   pushChannel: { kind: 'tui-http', holdsInputBox: true },
+  // The permission prompt (verified on a real kilo 7.4.22 screen; opencode
+  // 1.15.12's source draws the same one): "△ Permission required" over a row
+  // of three choices, "Allow once   Allow always   Reject", with "⇆ select
+  // enter confirm" beside them. Anchored on that row and its "enter confirm"
+  // hint, which only exist while the prompt waits, so a reply naming the
+  // choices does not match: the TUI runs in the alternate screen and repaints it away.
+  awaitingInput: {
+    pattern: /Allow once Allow always Reject .{0,120}?enter confirm/,
+  },
   hint: 'generalist',
   // Quota failover: kilo.py reports a prepaid balance as a "credits" window
   // (its `balance` field is the datum) and/or a Kilo Pass "period" window —
