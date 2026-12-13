@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+import { AGENT_SPECS } from '@navide/plugin-shell'
+
 import { matchAwaitingInput } from '../cliAwaitingInput'
 import { IDLE_RECLAIM_DEFAULT_MINUTES, reclaimBlockedBy, type ReclaimCandidate } from '../idleReclaim'
 import { parseMenuOptions, resolveAnswerKeys, stillOnMenu, type PaneAnswer } from '../paneAnswerKeys'
@@ -273,5 +275,60 @@ describe('answers from a chat stay on the vendor menu they were worked out on', 
     expect(stillOnMenu(box, 'awaiting', box.replaceAll('navide-probe', 'other-probe'))).toBe(false)
     expect(stillOnMenu(box, 'awaiting', box.slice(0, box.indexOf('╭')))).toBe(false)
     expect(stillOnMenu(box, 'idle', box)).toBe(false)
+  })
+})
+
+describe('pi — project trust at launch (pi 0.84.0, captured from a real pane)', () => {
+  const trust = fixture('pi-0.84.0-project-trust.txt')
+  const OPTIONS = [
+    'Trust',
+    `Trust parent folder (${TMP})`,
+    'Trust (this session only)',
+    'Do not trust',
+    'Do not trust (this session only)',
+  ]
+
+  it('detects the trust menu', () => {
+    expect(matchAwaitingInput('pi', trust)).toBe(true)
+  })
+
+  it('does not take the folder question without its menu for a prompt', () => {
+    expect(matchAwaitingInput('pi', trust.slice(0, trust.indexOf(' → Trust')))).toBe(false)
+  })
+
+  it('reads the unnumbered menu', () => {
+    expect(parseMenuOptions(trust)).toEqual(OPTIONS)
+  })
+
+  it('says which options are remembered: trusting a folder is, a refusal never allows', () => {
+    const pi = AGENT_SPECS.find((s) => s.agentKey === 'pi')
+    expect(pi?.optionScopes?.(OPTIONS)).toEqual(['permanent', 'permanent', 'once', 'once', 'once'])
+  })
+
+  // The wording alone read these two the wrong way round: "Trust" says nothing
+  // of being remembered, and "this session only" sounded like a session-wide
+  // allow.
+  it('does not press a remembered trust from here, and does press a one-run one', () => {
+    expect(keys('pi', trust, allow)).toMatchObject({ ok: false })
+    expect(keys('pi', trust, option(1))).toMatchObject({ ok: false })
+    expect(keys('pi', trust, option(2))).toMatchObject({ ok: false })
+    expect(keys('pi', trust, option(3))).toEqual({
+      ok: true,
+      keys: '\x1b[B\x1b[B\r',
+      steps: ['\x1b[B', '\x1b[B', '\r'],
+    })
+  })
+
+  it('refuses with the menu own cancel, which stores nothing', () => {
+    expect(keys('pi', trust, deny)).toEqual({ ok: true, keys: '\x1b' })
+    expect(keys('pi', trust, option(5))).toEqual({
+      ok: true,
+      keys: '\x1b[B\x1b[B\x1b[B\x1b[B\r',
+      steps: ['\x1b[B', '\x1b[B', '\x1b[B', '\x1b[B', '\r'],
+    })
+  })
+
+  it('keeps a pane waiting on it from being reclaimed', () => {
+    expect(reclaimBlockedBy(quietPane('pi', trust), THRESHOLD, NOW)).toBe('not-idle')
   })
 })

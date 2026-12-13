@@ -37,6 +37,10 @@
  * - muse: a numbered approval box under a "⟩" cursor whose options name their
  *   keys ("1. Allow this stage once (y)", "2. Abort the entire command (esc)"):
  *   the key named is pressed, as for cursor.
+ * - pi: its project-trust menu at launch, unnumbered under a "→" cursor with
+ *   no keys of its own: the arrows move to the option, Enter selects; Esc
+ *   cancels, which trusts nothing and stores nothing. "Trust" and "Trust
+ *   parent folder" are stored for good; "(this session only)" is this run's.
  * - droid: a boxed menu ("Yes, allow" / "Yes, and always allow …" / "No,
  *   cancel") with no numbers, no cursor mark and no character keys: Up once per
  *   row reaches the top, Down the row asked for, Enter; Esc cancels.
@@ -121,7 +125,10 @@ const PERMANENT_ALLOW_VENDORS = new Set(['grok'])
 // (y)", "Skip … (esc or n)"): an answer presses that key, never a guessed digit.
 const HINTED_MENU_VENDORS = new Set(['cursor', 'muse'])
 // Vendors whose menu draws no numbers and marks the selected row with "→".
-const ARROW_ROW_VENDORS = new Set(['cursor'])
+const ARROW_ROW_VENDORS = new Set(['cursor', 'pi'])
+// Of those, the ones whose options name no key: the arrows move from the "→"
+// row to the one asked for and Enter selects it.
+const ARROW_MENU_VENDORS = new Set(['pi'])
 // Vendors whose menu sits in a box and marks no row at all (droid draws the
 // selected one only in bold). Up once per row always reaches the top, as the
 // menu does not wrap, and Down from there reaches the row asked for.
@@ -311,6 +318,25 @@ const DENY_OPTION = /^(?:no|skip|abort|reject|deny|decline|cancel)\b/i
 function hintKey(option: string): string | null {
   const key = HINT.exec(option)?.[1].split(/\s+or\s+/)[0].trim().toLowerCase() ?? ''
   return HINT_KEYS[key] ?? null
+}
+
+/** An ARROW_MENU_VENDORS menu: the arrows from the "→" row to the one asked
+ *  for, then Enter; "deny" is Esc, the menu's own cancel. */
+function arrowMenuKeys(agentKey: string, screen: string, answer: PaneAnswer): AnswerKeys {
+  if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
+    return { ok: false, error: `unsupported for ${agentKey}` }
+  }
+  const { options, cursor } = parseArrowMenu(screen)
+  if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  if (answer.kind === 'permission' && answer.choice === 'deny') return { ok: true, keys: ESC }
+  const n = answer.kind === 'permission' ? 0 : answer.option - 1
+  if (!Number.isInteger(n) || n < 0 || n >= options.length) {
+    return { ok: false, error: `option ${n + 1} is not on the menu (1–${options.length})` }
+  }
+  if (allowsPermanently(agentKey, options, n)) {
+    return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
+  }
+  return steps([...moves(cursor, n), '\r'])
 }
 
 /** A NUMBERED_MENU_VENDORS menu: the option's digit, or Esc for a refusal. */
@@ -975,6 +1001,7 @@ export function resolveAnswerKeys(input: {
   }
   if (HINTED_MENU_VENDORS.has(agentKey)) return hintedMenuKeys(agentKey, input.screen, answer)
   if (BOXED_ROW_VENDORS.has(agentKey)) return topDownKeys(agentKey, input.screen, answer)
+  if (ARROW_MENU_VENDORS.has(agentKey)) return arrowMenuKeys(agentKey, input.screen, answer)
   if (NUMBERED_MENU_VENDORS.has(agentKey)) return numberedMenuKeys(agentKey, input.screen, answer)
   if (!MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
