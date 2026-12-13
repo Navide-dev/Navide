@@ -102,13 +102,18 @@ async def test_share_extend_with_a_receipt_runs_at_once(gate, links) -> None:
     out = await tools.share_extend(link_id=LINK_ID, ctx=None, ttl_days=3, user_instruction=_receipt())
     _executed(out, "share.extend")
     assert out["expiresAt"] == "2026-12-20T00:00:00Z"
-    assert links == [("extend", {"linkId": LINK_ID, "ttlSeconds": 3 * 86400})]
+    assert _changes(links) == [("extend", {"linkId": LINK_ID, "ttlSeconds": 3 * 86400})]
+
+
+def _changes(links: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
+    """What was asked of the server beyond listing (which only names the link)."""
+    return [call for call in links if call[0] != "list"]
 
 
 async def test_share_extend_without_a_receipt_asks(gate, links) -> None:
     out = await tools.share_extend(link_id=LINK_ID, ctx=None, ttl_days=3)
     _pending(out, gate)
-    assert links == []
+    assert _changes(links) == []
 
 
 def _revoked(links: list[tuple[str, dict]]) -> list[str]:
@@ -275,10 +280,14 @@ def host(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
 
     async def unicast_host(event: dict[str, Any]) -> bool:
-        events.append(event)
         payload = event["payload"]
-        answer = {"ok": True, "setting": True, "pluginId": payload["plugin_id"], "key": payload["key"],
-                  "before": False, "value": payload["value"]}
+        if payload["action"] == "settingInfo":
+            answer = {"ok": True, "settingInfo": True, "pluginName": "Acme Notes", "settingTitle": "Autosave",
+                      "type": "boolean"}
+        else:
+            events.append(event)
+            answer = {"ok": True, "setting": True, "pluginId": payload["plugin_id"], "key": payload["key"],
+                      "before": False, "value": payload["value"]}
         asyncio.get_running_loop().call_soon(mcp.resolve_plugin_agent_action, payload["request_id"], answer)
         return True
 
@@ -378,7 +387,7 @@ async def test_an_external_caller_is_always_asked(gate, links, monkeypatch: pyte
     monkeypatch.setattr(mcp, "_resolve_caller", lambda ctx: mcp._Caller(kind="external"))
     out = await tools.share_extend(link_id=LINK_ID, ctx=None, ttl_days=3, user_instruction=receipt)
     _pending(out, gate)
-    assert links == []
+    assert _changes(links) == []
 
 
 def test_every_p3_change_has_its_own_summary_wording() -> None:

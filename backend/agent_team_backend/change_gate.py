@@ -362,8 +362,13 @@ async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: lis
 
 def _item(target: dict[str, Any]) -> dict[str, Any]:
     """One item as a request shows it. ``detail`` is what would change (new
-    values), so the user confirms the change itself and not only its name."""
-    return {"id": str(target.get("id") or ""), "label": str(target.get("label") or target.get("id") or ""),
+    values), so the user confirms the change itself and not only its name.
+    ``label_key`` names an item Navide gives the name of (a Default account,
+    an untitled link): its label stays empty rather than showing the id."""
+    named = isinstance(target.get("label_key"), str) and target["label_key"]
+    label = str(target.get("label") or ("" if named else target.get("id")) or "")
+    return {"id": str(target.get("id") or ""), "label": label,
+            **({"label_key": target["label_key"]} if named else {}),
             **({"workspace": target["workspace"]} if target.get("workspace") else {}),
             **({"detail": copy.deepcopy(target["detail"])} if target.get("detail") else {})}
 
@@ -437,7 +442,8 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
             after=res.get("after"), actor=actor, instruction=instruction,
             status="confirmed" if request_id else "executed", request_id=request_id,
         ))
-        done.append({"id": item["id"], "label": labels[item["id"]]})
+        done.append({"id": item["id"], "label": labels[item["id"]],
+                     **({"label_key": item["label_key"]} if item.get("label_key") else {})})
     if reserved:
         _release_deletes(receipt.root_id, len(items) - len(done))
     if done:

@@ -1185,17 +1185,50 @@ async def _plugin_plan_call(caller: Caller, workspace_path: str, name: str, argu
     return routed
 
 
+_PLAN_SUFFIX_RE = re.compile(r"_[0-9a-f]{6}\.html$")
+
+
+def _plan_card_sync(workspace_path: str, rel_path: str, part: tuple[str, str] | None) -> tuple[str, str]:
+    """The plan's title for the confirmation card (its file name without the
+    id suffix when it has none or cannot be read), and the text of the note
+    or todo ``part`` names, "" when there is none."""
+    fallback = _PLAN_SUFFIX_RE.sub("", rel_path.rsplit("/", 1)[-1])
+    try:
+        meta = _read_plan_sync(workspace_path, rel_path)["meta"]
+    except Exception:  # noqa: BLE001 - the names are only for the card
+        return fallback, ""
+    meta = meta if isinstance(meta, dict) else {}
+    title = str(meta.get("name") or "").strip() or fallback
+    text = ""
+    if part is not None:
+        field, key = ("reviewNotes", "text") if part[0] == "note" else ("todos", "content")
+        rows = meta.get(field) if isinstance(meta.get(field), list) else []
+        text = next((str(row.get(key) or "") for row in rows
+                     if isinstance(row, dict) and str(row.get("id") or "") == part[1]), "")
+    return title, text
+
+
+async def _plan_card(workspace_path: str, rel_path: str, part: tuple[str, str] | None = None) -> tuple[str, str]:
+    return await asyncio.to_thread(_plan_card_sync, workspace_path, rel_path, part)
+
+
 async def _gated_plan_change(
     ctx: Context, workspace_path: str, user_instruction: str, kind: str, summary: str,
-    target_id: str, label: str, method: str, arguments: dict[str, Any], detail: dict[str, Any] | None = None,
+    target_id: str, method: str, arguments: dict[str, Any], detail: dict[str, Any] | None = None,
+    current: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run one plan change through the change gate, then the Plans plugin.
-    ``detail`` is the new value, shown on the confirmation card."""
+    The confirmation card names the plan by its title; ``detail`` is the new
+    value, and ``current`` ("note" or "todo", id) adds the text being deleted."""
     from agent_team_backend import change_gate
 
     caller = resolve_caller(ctx)
     workspace_path = await caller_workspace(caller, workspace_path)
     actor = caller_actor(caller)
+    rel = str(arguments.get("rel_path") or arguments.get("from") or "")
+    label, current_text = await _plan_card(workspace_path, rel, current)
+    if current is not None and current_text:
+        detail = {**(detail or {}), "current_text": current_text}
 
     async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not items:
@@ -1235,7 +1268,7 @@ async def plan_delete(rel_path: str, ctx: Context, workspace_path: str = "", use
     """Delete a plan document (it goes to the system Trash)."""
     return await _gated_plan_change(
         ctx, workspace_path, user_instruction, "plan.delete", f"Delete plan {rel_path}",
-        rel_path, f"plan {rel_path}", "plans.delete", {"rel_path": rel_path},
+        rel_path, "plans.delete", {"rel_path": rel_path},
     )
 
 
@@ -1247,7 +1280,8 @@ async def plan_set_archived(
     verb = "Archive" if archived else "Unarchive"
     return await _gated_plan_change(
         ctx, workspace_path, user_instruction, "plan.archive", f"{verb} plan {rel_path}",
-        rel_path, f"plan {rel_path}", "plans.update_archive", {"rel_path": rel_path, "archived_at": archived_at},
+        rel_path, "plans.update_archive", {"rel_path": rel_path, "archived_at": archived_at},
+        {"archived": archived},
     )
 
 
@@ -1265,7 +1299,7 @@ async def plan_rename(
     target = f"{parent}/{new_name}" if parent else new_name
     return await _gated_plan_change(
         ctx, workspace_path, user_instruction, "plan.rename", f"Rename plan {rel_path} to {new_name}",
-        rel_path, f"plan {rel_path}", "plans.rename", {"from": rel_path, "to": target},
+        rel_path, "plans.rename", {"from": rel_path, "to": target},
         {"new_name": new_name},
     )
 
@@ -1278,7 +1312,7 @@ async def plan_edit_note(
     Notes an agent wrote cannot be edited, as in the Plans view."""
     return await _gated_plan_change(
         ctx, workspace_path, user_instruction, "plan_note.edit", f"Edit note {note_id} of {rel_path}",
-        f"{rel_path}#{note_id}", f"note {note_id} of {rel_path}", "plans.review_note_edit",
+        f"{rel_path}#{note_id}", "plans.review_note_edit",
         {"rel_path": rel_path, "note_id": note_id, "text": text}, {"new_text": text},
     )
 
@@ -1293,8 +1327,8 @@ async def plan_delete_note(
     counts toward the instruction's deletion limit."""
     return await _gated_plan_change(
         ctx, workspace_path, user_instruction, "plan_note.delete", f"Delete note {note_id} of {rel_path}",
-        f"{rel_path}#{note_id}", f"note {note_id} of {rel_path}", "plans.review_note_delete",
-        {"rel_path": rel_path, "note_id": note_id},
+        f"{rel_path}#{note_id}", "plans.review_note_delete",
+        {"rel_path": rel_path, "note_id": note_id}, current=("note", note_id),
     )
 
 
@@ -1304,7 +1338,7 @@ async def plan_edit_todo(
     """Change the text of one todo (its status is plan_update_todo's)."""
     return await _gated_plan_change(
         ctx, workspace_path, user_instruction, "plan_todo.edit", f"Edit todo {todo_id} of {rel_path}",
-        f"{rel_path}#{todo_id}", f"todo {todo_id} of {rel_path}", "plans.todo_edit",
+        f"{rel_path}#{todo_id}", "plans.todo_edit",
         {"rel_path": rel_path, "todo_id": todo_id, "content": content}, {"new_text": content},
     )
 
@@ -1315,8 +1349,8 @@ async def plan_delete_todo(
     """Delete one todo from a plan (its row and its entry)."""
     return await _gated_plan_change(
         ctx, workspace_path, user_instruction, "plan_todo.delete", f"Delete todo {todo_id} of {rel_path}",
-        f"{rel_path}#{todo_id}", f"todo {todo_id} of {rel_path}", "plans.todo_delete",
-        {"rel_path": rel_path, "todo_id": todo_id},
+        f"{rel_path}#{todo_id}", "plans.todo_delete",
+        {"rel_path": rel_path, "todo_id": todo_id}, current=("todo", todo_id),
     )
 
 
@@ -1380,9 +1414,10 @@ async def plan_set_pinned(
         return [{"id": items[0]["id"], **out}]
 
     verb = "Pin" if pinned else "Unpin"
+    label, _ = await _plan_card(workspace_path, rel_path)
     answer = await change_gate.run(
         actor, "plan.pin", f"{verb} plan {rel_path}",
-        [{"id": rel_path, "label": f"plan {rel_path}", "workspace": workspace_path}],
+        [{"id": rel_path, "label": label, "workspace": workspace_path, "detail": {"pinned": pinned}}],
         workspace_path, user_instruction or "", apply,
     )
     if answer.get("status") != "executed":

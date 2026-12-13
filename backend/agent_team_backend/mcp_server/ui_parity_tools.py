@@ -13,6 +13,7 @@ so the tools/list order before them stays unchanged.
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from mcp.server.fastmcp import Context
@@ -66,6 +67,12 @@ async def _gated(caller: Any, kind: str, summary: str, target: dict[str, Any], w
 # ── share links ─────────────────────────────────────────────────────────────
 
 
+def _link_item(link_id: str, title: Any) -> dict[str, Any]:
+    """A share link on the card: its title, or Navide's name for an untitled one."""
+    title = str(title or "").strip()
+    return {"id": link_id, "label": title} if title else {"id": link_id, "label": "", "label_key": "untitled_link"}
+
+
 @core.server.tool()
 async def share_extend(link_id: str, ctx: Context, ttl_days: int = 7, user_instruction: str = "") -> dict:
     """Extend one share link of this account, from now (requires Navide Cloud).
@@ -96,8 +103,18 @@ async def share_extend(link_id: str, ctx: Context, ttl_days: int = 7, user_instr
         out = await core._share_run(call)
         return {**out, "after": {"ttl_days": ttl_days}} if out.get("ok") else out
 
+    async def listing(client: Any) -> dict:
+        return {"links": await share_links.list_links(client)}
+
+    # The card names the link by its title; a failed lookup leaves it untitled.
+    try:
+        listed = await core._share_run(listing)
+    except Exception:  # noqa: BLE001 - the name is only for the card
+        listed = {}
+    title = next((row.get("title") for row in listed.get("links") or []
+                  if str(row.get("linkId") or row.get("link_id") or "") == link_id), "")
     return await _gated(caller, "share.extend", f"Extend share link {link_id} by {ttl_days} days",
-                        {"id": link_id, "label": f"share link {link_id}"}, "", user_instruction, apply_one)
+                        {**_link_item(link_id, title), "detail": {"days": ttl_days}}, "", user_instruction, apply_one)
 
 
 @core.server.tool()
@@ -127,8 +144,7 @@ async def share_revoke_all(ctx: Context, user_instruction: str = "") -> dict:
         return listed
     # One item per link, so the gate counts each toward the instruction's
     # deletion allowance and the user can untick any of them.
-    targets = [{"id": str(row.get("linkId") or row.get("link_id") or ""),
-                "label": f"share link {row.get('title') or row.get('linkId') or row.get('link_id')}"}
+    targets = [_link_item(str(row.get("linkId") or row.get("link_id") or ""), row.get("title"))
                for row in listed["links"]]
     targets = [t for t in targets if t["id"]]
     if not targets:
@@ -212,9 +228,30 @@ async def cli_account_rename(agent: str, profile_id: str, name: str, ctx: Contex
 
     label = before or profile_id
     return await _gated(caller, "account.rename", f"Rename {agent} account {label} to {name!r}",
-                        {"id": f"{agent}/{profile_id}", "label": f"{agent} account {label}",
+                        {**_account_item(f"{agent}/{profile_id}", profile_id, before),
                          "detail": {"new_name": name}}, "",
                         user_instruction, apply_one)
+
+
+def _account_item(item_id: str, profile_id: str, name: str | None) -> dict[str, Any]:
+    """An account on the card: its name, or Navide's name for the built-in
+    Default when the user gave it none; never the account's id."""
+    from agent_team_backend.profiles_store import DEFAULT_SLOT_ID
+
+    if name:
+        return {"id": item_id, "label": name}
+    if profile_id == DEFAULT_SLOT_ID:
+        return {"id": item_id, "label": "", "label_key": "default_account"}
+    return {"id": item_id, "label": "", "label_key": "unnamed"}
+
+
+def _account_names(doc: dict[str, Any], agent: str) -> dict[str, str]:
+    from agent_team_backend.profiles_store import DEFAULT_SLOT_ID
+
+    names = {str(p.get("id")): str(p.get("name") or "") for p in doc.get("profiles") or []
+             if p.get("agentKey") == agent}
+    names[DEFAULT_SLOT_ID] = str((doc.get("defaultNames") or {}).get(agent) or "")
+    return names
 
 
 @core.server.tool()
@@ -250,8 +287,15 @@ async def cli_account_reorder(agent: str, slot_ids: list[str], ctx: Context, use
         await _broadcast_profiles_changed("reorder")
         return {"ok": True, "slotOrder": order, "before": {"order": before}, "after": {"order": list(slot_ids)}}
 
+    from agent_team_backend.profiles_store import DEFAULT_SLOT_ID
+
+    names = _account_names(store.list(), agent)
+    order = [{"label": names[i]} if names.get(i) else
+             {"label_key": "default_account"} if i == DEFAULT_SLOT_ID else {"label_key": "unnamed"}
+             for i in slot_ids]
     return await _gated(caller, "account.reorder", f"Reorder {agent} accounts: {', '.join(slot_ids) or 'by quota'}",
-                        {"id": f"{agent}/order", "label": f"{agent} account order"}, "",
+                        {"id": f"{agent}/order", "label": "", "label_key": "account_order",
+                         "detail": {"new_order": order}}, "",
                         user_instruction, apply_one)
 
 
@@ -290,7 +334,8 @@ async def workspace_set_display_name(display_name: str, ctx: Context, workspace_
         return {"ok": True, "display_name": name, "before": {"name": before}, "after": {"name": name}}
 
     return await _gated(caller, "workspace.rename", f"Show {workspace} as {name!r}",
-                        {"id": workspace, "label": f"workspace {before or workspace}", "workspace": workspace,
+                        {"id": workspace, "label": before or os.path.basename(workspace.rstrip("/\\")) or workspace,
+                         "workspace": workspace,
                          "detail": {"new_name": name}},
                         workspace, user_instruction, apply_one)
 
@@ -341,7 +386,8 @@ async def cli_reorder_pane(target: core.PaneAddress, before: str, ctx: Context, 
         return {"ok": True, "pane_id": pane.pane_id, "before": before_id, "after": {"before": before_id}}
 
     return await _gated(caller, "pane.reorder", f"Move pane {pane.name} to the place of {current.name}",
-                        {"id": pane.pane_id, "label": f"pane {pane.name}", "workspace": pane.workspace_path},
+                        {"id": pane.pane_id, "label": pane.name, "workspace": pane.workspace_path,
+                         "detail": {"place_of": current.name}},
                         pane.workspace_path, user_instruction, apply_one)
 
 
@@ -383,6 +429,42 @@ async def _host_setting(caller: Any, plugin_id: str, key: str, value: Any) -> di
     return {"ok": False, "error": messages.get(code, f"Navide could not change {key} of {plugin_id}"), "error_code": code}
 
 
+#: How long the card waits for the Host to name a setting before it names it
+#: by its key: the question must never hold the card back.
+SETTING_INFO_TIMEOUT_S = 3.0
+
+
+async def _host_setting_label(caller: Any, plugin_id: str, key: str) -> str:
+    """"<plugin name> · <setting title>" from the installed manifest, as the
+    settings form shows them, or the key alone when the Host does not answer
+    in time, has no such setting or is not there. Never the setting's value."""
+    import secrets
+
+    from agent_team_backend import app, change_gate_text
+    from agent_team_backend.ipc import make_event
+    from agent_team_backend.pending_registry import TIMEOUT
+    from agent_team_backend.plugins import agent_tools_contract as contract
+
+    request_id = f"pa:{secrets.token_hex(16)}"
+    future = core._agent_action_pending.register(request_id)
+    try:
+        sent = await app.unicast_host(make_event(contract.PLUGIN_AGENT_ACTION_REQUEST_EVENT, {
+            "request_id": request_id, "action": "settingInfo", "plugin_id": plugin_id,
+            "requester": core._approval_requester(caller), "key": key,
+        }))
+        result = (await core._agent_action_pending.wait(request_id, future, timeout=SETTING_INFO_TIMEOUT_S)
+                  if sent else TIMEOUT)
+    except Exception:  # noqa: BLE001 - the name is only for the card
+        result = TIMEOUT
+    finally:
+        core._agent_action_pending.discard(request_id)
+    if result is TIMEOUT or not isinstance(result, dict) or result.get("settingInfo") is not True:
+        return change_gate_text.clean(key)
+    plugin = change_gate_text.clean(result.get("pluginName") or "", 40)
+    title = change_gate_text.clean(result.get("settingTitle") or "", 60) or change_gate_text.clean(key)
+    return f"{plugin} \u00b7 {title}" if plugin else title
+
+
 @core.server.tool()
 async def plugins_settings_set(namespace: str, name: str, key: str, value: bool | str | int | float,
                                ctx: Context, user_instruction: str = "") -> dict:
@@ -411,8 +493,9 @@ async def plugins_settings_set(namespace: str, name: str, key: str, value: bool 
     async def apply_one() -> dict[str, Any]:
         return await _host_setting(caller, plugin_id, key, value)
 
+    label = await _host_setting_label(caller, plugin_id, key)
     return await _gated(caller, "plugin.setting", f"Set {key} of {plugin_id} to {value!r}",
-                        {"id": f"{plugin_id}/{key}", "label": f"{plugin_id} setting {key}",
+                        {"id": f"{plugin_id}/{key}", "label": label,
                          "detail": {"new_value": value}}, "",
                         user_instruction, apply_one)
 
