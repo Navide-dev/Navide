@@ -6203,7 +6203,8 @@ class ChannelManager:
                                     minutes: int, expires_in: str, final: bool) -> int:
         """A stopped automatic continuation nobody acted on (a reminder), or its
         expiry (``final``): once per bound direct chat whose pane reported the
-        exhaustion. Text only. Returns the chats told."""
+        exhaustion. Where the chat has buttons, a Telegram one carries "switch
+        account": the /account menu, the same as typing it. Returns the chats told."""
         lang = await self._lang()
         agent = agent_key.capitalize()
         body = (account_menu.text(lang, "failover_stuck_expired", agent=agent, reason=reason)
@@ -6224,7 +6225,9 @@ class ChannelManager:
             adapter = self._adapters.get((loc.platform, loc.account))
             if adapter is None:
                 continue
-            if await self._notice(adapter, loc, redact.redact_text(body)):
+            buttons = ([(account_menu.text(lang, "open"), account_menu.OPEN_CALLBACK)]
+                       if adapter.capabilities.buttons and loc.platform == "telegram" else None)
+            if await self._notice(adapter, loc, redact.redact_text(body), buttons=buttons):
                 told += 1
         return told
 
