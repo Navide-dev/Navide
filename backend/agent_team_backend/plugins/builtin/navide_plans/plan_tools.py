@@ -1188,28 +1188,68 @@ async def _plugin_plan_call(caller: Caller, workspace_path: str, name: str, argu
 _PLAN_SUFFIX_RE = re.compile(r"_[0-9a-f]{6}\.html$")
 
 
-def _plan_card_sync(workspace_path: str, rel_path: str, part: tuple[str, str] | None) -> tuple[str, str]:
-    """The plan's title for the confirmation card (its file name without the
-    id suffix when it has none or cannot be read), and the text of the note
-    or todo ``part`` names, "" when there is none."""
-    fallback = _PLAN_SUFFIX_RE.sub("", rel_path.rsplit("/", 1)[-1])
+#: How many plans a card looks through for a same-named one.
+_PLAN_CARD_SCAN_MAX = 500
+
+
+def _plan_card_title(entry: dict[str, Any]) -> str:
+    """The title the Plans list shows for one listed plan."""
+    fallback = _PLAN_SUFFIX_RE.sub("", str(entry.get("rel_path") or "").rsplit("/", 1)[-1])
+    name = str(entry.get("name") or "").strip() if "kind" not in entry else ""
+    return name or fallback
+
+
+def _plan_card_sync(workspace_path: str, rel_path: str, part: tuple[str, str] | None) -> dict[str, Any]:
+    """What the confirmation card names a plan by: its title (its file name
+    without the id suffix when it has none or cannot be read) and, when
+    another plan in the workspace has the same title, its file name (or,
+    when that is the same too, when it was last changed); and the text of
+    the note or todo ``part`` names, with its place in the plan when another
+    one there reads the same. Nothing here is an id."""
+    file_name = rel_path.rsplit("/", 1)[-1]
+    card: dict[str, Any] = {"label": _PLAN_SUFFIX_RE.sub("", file_name), "text": ""}
     try:
         meta = _read_plan_sync(workspace_path, rel_path)["meta"]
     except Exception:  # noqa: BLE001 - the names are only for the card
-        return fallback, ""
+        return card
     meta = meta if isinstance(meta, dict) else {}
-    title = str(meta.get("name") or "").strip() or fallback
-    text = ""
+    card["label"] = str(meta.get("name") or "").strip() or card["label"]
+    try:
+        root = _plans_root(workspace_path)
+        if sum(1 for _ in root.glob("*.html")) <= _PLAN_CARD_SCAN_MAX:
+            others = [e for e in _list_plans_sync(workspace_path)
+                      if str(e.get("rel_path") or "").rsplit("/", 1)[-1] != file_name
+                      and _plan_card_title(e) == card["label"]]
+            if others:
+                shown = _PLAN_SUFFIX_RE.sub(".html", file_name)
+                if any(_PLAN_SUFFIX_RE.sub(".html", str(e.get("rel_path") or "").rsplit("/", 1)[-1]) == shown
+                       for e in others):
+                    mtime = (root / file_name).stat().st_mtime
+                    shown = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")
+                card["hint"] = shown
+    except Exception:  # noqa: BLE001 - without the hint the card still names the plan
+        pass
     if part is not None:
         field, key = ("reviewNotes", "text") if part[0] == "note" else ("todos", "content")
-        rows = meta.get(field) if isinstance(meta.get(field), list) else []
-        text = next((str(row.get(key) or "") for row in rows
-                     if isinstance(row, dict) and str(row.get("id") or "") == part[1]), "")
-    return title, text
+        rows = [row for row in (meta.get(field) if isinstance(meta.get(field), list) else [])
+                if isinstance(row, dict)]
+        for n, row in enumerate(rows, 1):
+            if str(row.get("id") or "") == part[1]:
+                card["text"] = str(row.get(key) or "")
+                if sum(1 for other in rows if str(other.get(key) or "") == card["text"]) > 1:
+                    card["text_hint"] = {"pos": n, "of": part[0]}
+                break
+    return card
 
 
-async def _plan_card(workspace_path: str, rel_path: str, part: tuple[str, str] | None = None) -> tuple[str, str]:
+async def _plan_card(workspace_path: str, rel_path: str, part: tuple[str, str] | None = None) -> dict[str, Any]:
     return await asyncio.to_thread(_plan_card_sync, workspace_path, rel_path, part)
+
+
+def _plan_item(target_id: str, workspace_path: str, card: dict[str, Any], detail: dict[str, Any] | None) -> dict[str, Any]:
+    return {"id": target_id, "label": card["label"], "workspace": workspace_path,
+            **({"hint": card["hint"]} if card.get("hint") else {}),
+            **({"detail": detail} if detail else {})}
 
 
 async def _gated_plan_change(
@@ -1226,9 +1266,10 @@ async def _gated_plan_change(
     workspace_path = await caller_workspace(caller, workspace_path)
     actor = caller_actor(caller)
     rel = str(arguments.get("rel_path") or arguments.get("from") or "")
-    label, current_text = await _plan_card(workspace_path, rel, current)
-    if current is not None and current_text:
-        detail = {**(detail or {}), "current_text": current_text}
+    card = await _plan_card(workspace_path, rel, current)
+    if current is not None and card["text"]:
+        detail = {**(detail or {}), "current_text": card["text"],
+                  **({"current_hint": card["text_hint"]} if card.get("text_hint") else {})}
 
     async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not items:
@@ -1241,7 +1282,7 @@ async def _gated_plan_change(
 
     answer = await change_gate.run(
         actor, kind, summary,
-        [{"id": target_id, "label": label, "workspace": workspace_path, **({"detail": detail} if detail else {})}],
+        [_plan_item(target_id, workspace_path, card, detail)],
         workspace_path, user_instruction or "", apply,
     )
     if answer.get("status") != "executed":
@@ -1414,10 +1455,10 @@ async def plan_set_pinned(
         return [{"id": items[0]["id"], **out}]
 
     verb = "Pin" if pinned else "Unpin"
-    label, _ = await _plan_card(workspace_path, rel_path)
+    card = await _plan_card(workspace_path, rel_path)
     answer = await change_gate.run(
         actor, "plan.pin", f"{verb} plan {rel_path}",
-        [{"id": rel_path, "label": label, "workspace": workspace_path, "detail": {"pinned": pinned}}],
+        [_plan_item(rel_path, workspace_path, card, {"pinned": pinned})],
         workspace_path, user_instruction or "", apply,
     )
     if answer.get("status") != "executed":

@@ -73,6 +73,41 @@ def _link_item(link_id: str, title: Any) -> dict[str, Any]:
     return {"id": link_id, "label": title} if title else {"id": link_id, "label": "", "label_key": "untitled_link"}
 
 
+def _link_id(row: dict[str, Any]) -> str:
+    return str(row.get("linkId") or row.get("link_id") or "")
+
+
+def _link_created(row: dict[str, Any]) -> str:
+    """When a link was made, as the Share list's Created column shows it."""
+    import datetime
+
+    raw = row.get("createdAt")
+    try:
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw > 0:
+            at = datetime.datetime.fromtimestamp(raw / 1000 if raw > 1e11 else raw)
+        elif isinstance(raw, str) and raw.strip():
+            at = datetime.datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+            at = at.astimezone() if at.tzinfo else at
+        else:
+            return ""
+    except (OverflowError, OSError, ValueError):
+        return ""
+    return at.strftime("%Y-%m-%d %H:%M")
+
+
+def _link_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every listed link on the card; two with the same title (or both
+    untitled) also show when each was made."""
+    titles = [str(row.get("title") or "").strip() for row in rows]
+    items = []
+    for row, title in zip(rows, titles):
+        item = _link_item(_link_id(row), title)
+        if titles.count(title) > 1 and _link_created(row):
+            item["hint"] = _link_created(row)
+        items.append(item)
+    return items
+
+
 @core.server.tool()
 async def share_extend(link_id: str, ctx: Context, ttl_days: int = 7, user_instruction: str = "") -> dict:
     """Extend one share link of this account, from now (requires Navide Cloud).
@@ -111,10 +146,10 @@ async def share_extend(link_id: str, ctx: Context, ttl_days: int = 7, user_instr
         listed = await core._share_run(listing)
     except Exception:  # noqa: BLE001 - the name is only for the card
         listed = {}
-    title = next((row.get("title") for row in listed.get("links") or []
-                  if str(row.get("linkId") or row.get("link_id") or "") == link_id), "")
+    rows = [row for row in listed.get("links") or [] if isinstance(row, dict)]
+    item = next((i for i in _link_items(rows) if i["id"] == link_id), _link_item(link_id, ""))
     return await _gated(caller, "share.extend", f"Extend share link {link_id} by {ttl_days} days",
-                        {**_link_item(link_id, title), "detail": {"days": ttl_days}}, "", user_instruction, apply_one)
+                        {**item, "detail": {"days": ttl_days}}, "", user_instruction, apply_one)
 
 
 @core.server.tool()
@@ -144,8 +179,7 @@ async def share_revoke_all(ctx: Context, user_instruction: str = "") -> dict:
         return listed
     # One item per link, so the gate counts each toward the instruction's
     # deletion allowance and the user can untick any of them.
-    targets = [_link_item(str(row.get("linkId") or row.get("link_id") or ""), row.get("title"))
-               for row in listed["links"]]
+    targets = _link_items([row for row in listed["links"] if isinstance(row, dict)])
     targets = [t for t in targets if t["id"]]
     if not targets:
         return {"ok": True, "status": "executed", "revoked": 0}
@@ -229,8 +263,41 @@ async def cli_account_rename(agent: str, profile_id: str, name: str, ctx: Contex
     label = before or profile_id
     return await _gated(caller, "account.rename", f"Rename {agent} account {label} to {name!r}",
                         {**_account_item(f"{agent}/{profile_id}", profile_id, before),
+                         **_account_hint(store.list(), agent, profile_id, before),
                          "detail": {"new_name": name}}, "",
                         user_instruction, apply_one)
+
+
+#: The CLI names Navide's account list shows (src/shared/aiCliProfiles.ts).
+_CLI_LABELS = {
+    "claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity CLI", "grok": "Grok CLI",
+    "kimi": "Kimi Code", "opencode": "OpenCode", "qwen": "Qwen Code", "kilo": "Kilo Code", "pi": "Pi",
+    "copilot": "Copilot CLI", "cursor": "Cursor CLI", "aider": "Aider", "muse": "Muse Code", "droid": "Droid",
+}
+
+
+def _account_shown(doc: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """Every account as (CLI, account id, the name it is shown under:
+    its name, or "" for an unnamed Default or account)."""
+    from agent_team_backend.profiles_store import DEFAULT_SLOT_ID
+
+    out = [(str(p.get("agentKey") or ""), str(p.get("id") or ""), str(p.get("name") or ""))
+           for p in doc.get("profiles") or [] if isinstance(p, dict)]
+    out += [(str(agent), DEFAULT_SLOT_ID, str(name or "")) for agent, name in (doc.get("defaultNames") or {}).items()]
+    return out
+
+
+def _account_hint(doc: dict[str, Any], agent: str, profile_id: str, name: str) -> dict[str, Any]:
+    """The CLI an account belongs to, when an account of another CLI is shown
+    under the same name."""
+    from agent_team_backend.profiles_store import DEFAULT_SLOT_ID
+
+    def kind(pid: str, shown: str) -> str:
+        return shown or ("\x00default" if pid == DEFAULT_SLOT_ID else "\x00unnamed")
+
+    mine = kind(profile_id, name)
+    clash = any(a != agent and kind(pid, shown) == mine for a, pid, shown in _account_shown(doc))
+    return {"hint": _CLI_LABELS.get(agent, agent)} if clash else {}
 
 
 def _account_item(item_id: str, profile_id: str, name: str | None) -> dict[str, Any]:
@@ -434,10 +501,12 @@ async def _host_setting(caller: Any, plugin_id: str, key: str, value: Any) -> di
 SETTING_INFO_TIMEOUT_S = 3.0
 
 
-async def _host_setting_label(caller: Any, plugin_id: str, key: str) -> str:
-    """"<plugin name> · <setting title>" from the installed manifest, as the
-    settings form shows them, or the key alone when the Host does not answer
-    in time, has no such setting or is not there. Never the setting's value."""
+async def _host_setting_label(caller: Any, plugin_id: str, key: str) -> dict[str, Any]:
+    """{label: "<plugin name> · <setting title>"} from the installed manifest,
+    as the settings form shows them, with hint: the publisher when another
+    installed plugin goes by the same name; or the key alone when the Host
+    does not answer in time, has no such setting or is not there. Never the
+    setting's value."""
     import secrets
 
     from agent_team_backend import app, change_gate_text
@@ -459,10 +528,13 @@ async def _host_setting_label(caller: Any, plugin_id: str, key: str) -> str:
     finally:
         core._agent_action_pending.discard(request_id)
     if result is TIMEOUT or not isinstance(result, dict) or result.get("settingInfo") is not True:
-        return change_gate_text.clean(key)
+        return {"label": change_gate_text.clean(key)}
     plugin = change_gate_text.clean(result.get("pluginName") or "", 40)
     title = change_gate_text.clean(result.get("settingTitle") or "", 60) or change_gate_text.clean(key)
-    return f"{plugin} \u00b7 {title}" if plugin else title
+    publisher = change_gate_text.clean(result.get("publisher") or "", 40)
+    # Another installed plugin goes by the same name: its publisher tells them apart.
+    hint = {"hint": publisher} if plugin and publisher and result.get("nameShared") is True else {}
+    return {"label": f"{plugin} \u00b7 {title}" if plugin else title, **hint}
 
 
 @core.server.tool()
@@ -493,9 +565,9 @@ async def plugins_settings_set(namespace: str, name: str, key: str, value: bool 
     async def apply_one() -> dict[str, Any]:
         return await _host_setting(caller, plugin_id, key, value)
 
-    label = await _host_setting_label(caller, plugin_id, key)
+    names = await _host_setting_label(caller, plugin_id, key)
     return await _gated(caller, "plugin.setting", f"Set {key} of {plugin_id} to {value!r}",
-                        {"id": f"{plugin_id}/{key}", "label": label,
+                        {"id": f"{plugin_id}/{key}", **names,
                          "detail": {"new_value": value}}, "",
                         user_instruction, apply_one)
 

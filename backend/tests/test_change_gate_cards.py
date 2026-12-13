@@ -39,10 +39,11 @@ def _card(gate: dict[str, Any], lang: str) -> str:
     return card
 
 
-def _check(card: str, lang: str, kind: str, *shown: str, hidden: tuple[str, ...] = ()) -> None:
+def _check(card: str, lang: str, kind: str, *shown: str, hidden: tuple[str, ...] = (),
+           heading: str = "") -> None:
     lines = card.split("\n")
     assert lines[0] == change_gate_text.s("card_title", lang, pane="lead"), card
-    assert lines[1] == change_gate_text._ASK[change_gate_text._lang(lang)][kind], card
+    assert lines[1] == (heading or change_gate_text._ASK[change_gate_text._lang(lang)][kind]), card
     for text in shown:
         assert text in card, (text, card)
     for text in ("{", "__default__", "p-1", "p-2", *hidden):
@@ -96,7 +97,10 @@ async def test_account_reorder(gate, accounts) -> None:
     _pending(await tools.cli_account_reorder(agent="claude", slot_ids=[pid, "__default__"], ctx=None), gate)
     for lang in LANGS:
         order = "新順序：Work → 預設帳號" if lang == "zh-TW" else "New order: Work → Default account"
-        _check(_card(gate, lang), lang, "account.reorder", order, hidden=(pid,))
+        card = _card(gate, lang)
+        _check(card, lang, "account.reorder", order, hidden=(pid,))
+        # The heading names what changes; the new order stands in the item's place.
+        assert card.split("\n")[2:] == [f"• {order}"], card
 
 
 async def test_workspace_rename(gate, workspace) -> None:
@@ -157,10 +161,12 @@ def plan_file(plugin, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     monkeypatch.setattr(plan_tools, "_read_plan_sync", lambda workspace, rel: {"rel_path": rel, "meta": meta})
 
 
+#: Pin and archive say which way they go in the heading, with no detail line.
+HEADINGS = {"plan.pin": ("釘選計畫", "Pin a plan"), "plan.archive": ("取消封存計畫", "Unarchive a plan")}
 PLAN_CASES = [
-    ("plan.pin", "plan_set_pinned", {"pinned": True}, ("釘選", "Pin")),
+    ("plan.pin", "plan_set_pinned", {"pinned": True}, ("", "")),
     ("plan.delete", "plan_delete", {}, ("", "")),
-    ("plan.archive", "plan_set_archived", {"archived": False}, ("取消封存", "Unarchive")),
+    ("plan.archive", "plan_set_archived", {"archived": False}, ("", "")),
     ("plan.rename", "plan_rename", {"new_name": "beta-notes_4d5e6f.html"},
      ("新名稱：beta-notes", "New name: beta-notes")),
     ("plan_note.edit", "plan_edit_note", {"note_id": "n1", "text": "Fixed"}, ("新內容：Fixed", "New text: Fixed")),
@@ -175,9 +181,11 @@ PLAN_CASES = [
 @pytest.mark.parametrize(("kind", "tool", "args", "detail"), PLAN_CASES)
 async def test_plan_changes(gate, plan_file, kind, tool, args, detail) -> None:
     _pending(await getattr(plan_tools, tool)(rel_path=PLAN, ctx=None, **args), gate)
-    for lang, shown in zip(LANGS, detail):
+    for n, (lang, shown) in enumerate(zip(LANGS, detail)):
         card = _card(gate, lang)
-        _check(card, lang, kind, "• Release plan [Go ahead]", shown, hidden=("_1a2b3c", "n1", "t1", "\x07", "]("))
+        heading = HEADINGS[kind][n] if kind in HEADINGS else ""
+        _check(card, lang, kind, "• Release plan [Go ahead]", shown, heading=heading,
+               hidden=("_1a2b3c", "n1", "t1", "\x07", "]("))
         assert len(card.split("\n")) == (4 if shown else 3), card
 
 
@@ -216,12 +224,147 @@ async def test_the_summary_after_a_change_names_the_item_as_the_card_did(gate, a
     assert change_gate_text.summary_text(payload, "en").split("\n")[1] == "• Default account"
 
 
-def test_a_schedule_changes_new_action_stays_on_the_card() -> None:
-    from agent_team_backend import change_gate_text
+def _request(kind: str, *items: dict[str, Any]) -> dict[str, Any]:
+    return {"kind": kind, "summary": "internal summary", "requester": {"pane_name": "lead"}, "items": list(items)}
 
-    request = {"kind": "scheduler.update", "summary": "", "requester": {"pane_name": "lead"},
-               "items": [{"id": "job-1", "label": "Nightly report",
-                          "detail": {"action": {"kind": "send", "text": "rm the build folder"}, "enabled": True}}]}
-    for lang in ("zh-TW", "en"):
+
+def test_a_schedule_change_reads_as_the_schedule_panel_does() -> None:
+    detail = {"name": "Nightly", "enabled": False,
+              "schedule": {"kind": "weekly", "days": [3, 1], "at": "09:00", "tz": "Asia/Taipei"},
+              "action": {"kind": "message", "workspace": "/Users/me/project", "pane_id": "p-9",
+                         "pane_name": "worker", "text": "Write the weekly report"},
+              "policy": {"max_runs_per_day": 2}}
+    request = _request("scheduler.update", {"id": "job-1", "label": "Nightly report", "detail": detail})
+    expected = {
+        "zh-TW": ["修改排程", "• Nightly report", "  新名稱：Nightly", "  新的動作：傳送指令給分格「worker」",
+                  "  新的指令內容：Write the weekly report", "  新的時間：每週一、週三 09:00", "  停用",
+                  "  每日上限：2 次"],
+        "en": ["Change a schedule", "• Nightly report", "  New name: Nightly",
+               "  New action: Send an instruction to pane \u201cworker\u201d", "  New instruction: Write the weekly report",
+               "  New time: Every Mon, Wed at 09:00", "  Disable", "  Daily limit: 2 runs"],
+    }
+    for lang in LANGS:
         card = change_gate_text.card_text(request, lang)
-        assert "rm the build folder" in card and "enabled" in card
+        assert card.split("\n")[1:] == expected[lang], card
+        for hidden in ("/Users/me", "p-9", "job-1", "Asia/Taipei", "{", "internal summary"):
+            assert hidden not in card, (hidden, card)
+
+
+def test_a_schedule_starting_a_pipeline_every_two_hours() -> None:
+    detail = {"schedule": {"kind": "every", "every_ms": 7_200_000, "anchor_ms": 1},
+              "action": {"kind": "pipeline_start", "workspace": "/w", "pipeline_id": "pl-1", "task": "Ship"}}
+    card = change_gate_text.card_text(_request("scheduler.update", {"id": "j", "label": "Ship", "detail": detail}),
+                                      "zh-TW")
+    assert "  新的動作：啟動 Pipeline" in card.split("\n") and "  新的指令內容：Ship" in card
+    assert "  新的時間：每 2 小時" in card.split("\n") and "pl-1" not in card
+
+
+def test_a_value_without_wording_shows_only_its_values() -> None:
+    detail = {"policy": {"catch_up": "skip", "heavy": True}, "colour": "teal"}
+    for lang in LANGS:
+        card = change_gate_text.card_text(_request("scheduler.update", {"id": "j", "label": "J", "detail": detail}),
+                                          lang)
+        on = "開啟" if lang == "zh-TW" else "On"
+        assert card.split("\n")[-1] == f"  teal \u00b7 skip \u00b7 {on}", card
+        for hidden in ("policy", "catch_up", "heavy", "colour", "{", ":"):
+            assert hidden not in card.split("\n", 1)[1], (hidden, card)
+
+
+def test_pin_and_unpin_in_one_card_are_two_groups() -> None:
+    request = _request("plan.pin", {"id": "a", "label": "Alpha", "detail": {"pinned": True}},
+                       {"id": "b", "label": "Beta", "detail": {"pinned": False}},
+                       {"id": "c", "label": "Gamma", "detail": {"pinned": True}})
+    assert change_gate_text.card_text(request, "zh-TW").split("\n")[1:] == [
+        "釘選計畫", "• Alpha", "• Gamma", "取消釘選計畫", "• Beta"]
+    assert change_gate_text.card_text(request, "en").split("\n")[1:] == [
+        "Pin a plan", "• Alpha", "• Gamma", "Unpin a plan", "• Beta"]
+    summary = change_gate_text.summary_text({"kind": "plan.archive", "pane_name": "lead", "items": [
+        {"id": "a", "label": "Alpha", "detail": {"archived": True}},
+        {"id": "b", "label": "Beta", "detail": {"archived": False}}]}, "zh-TW")
+    assert summary.split("\n") == ["已封存計畫 · lead", "• Alpha", "已取消封存計畫", "• Beta"]
+
+
+# ── same-named items get what tells them apart, never an id ─────────────────
+
+
+@pytest.fixture
+def two_beta_plans(plugin, tmp_path, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
+    root = tmp_path / ".agent-team" / "plans"
+    root.mkdir(parents=True)
+    notes = [{"id": "n1", "author": "ai", "text": "Check"}, {"id": "n2", "author": "ai", "text": "Check"}]
+    todos = [{"id": "t1", "content": "Ship", "status": "pending"},
+             {"id": "t2", "content": "Ship", "status": "pending"}]
+    for file_name in ("beta-notes_1a2b3c.html", "beta-draft_4d5e6f.html"):
+        meta = {"name": "beta", "stage": "draft", "reviewNotes": notes, "todos": todos}
+        import json
+
+        (root / file_name).write_text(
+            '<script type="application/json" id="plan-meta">' + json.dumps(meta) + "</script>", encoding="utf-8")
+    monkeypatch.setattr(plan_tools, "_plans_root", lambda workspace: root)
+    monkeypatch.setattr(plan_tools, "_plan_target", lambda workspace, rel: root / rel.rsplit("/", 1)[-1])
+    return root
+
+
+async def test_deleting_one_of_two_same_named_plans_names_its_file(gate, two_beta_plans) -> None:
+    _pending(await plan_tools.plan_delete(rel_path="beta-notes_1a2b3c.html", ctx=None), gate)
+    assert _card(gate, "zh-TW").split("\n")[2] == "• beta（beta-notes.html）"
+    assert _card(gate, "en").split("\n")[2] == "• beta (beta-notes.html)"
+
+
+async def test_same_named_plans_with_the_same_file_name_show_when_each_changed(gate, two_beta_plans) -> None:
+    (two_beta_plans / "beta-draft_4d5e6f.html").rename(two_beta_plans / "beta-notes_4d5e6f.html")
+    _pending(await plan_tools.plan_delete(rel_path="beta-notes_1a2b3c.html", ctx=None), gate)
+    item = _card(gate, "zh-TW").split("\n")[2]
+    assert item.startswith("• beta（20") and "_1a2b3c" not in item and "4d5e6f" not in item, item
+
+
+async def test_deleting_one_of_two_same_review_notes_names_its_place(gate, two_beta_plans) -> None:
+    _pending(await plan_tools.plan_delete_note(rel_path="beta-notes_1a2b3c.html", note_id="n2", ctx=None), gate)
+    assert _card(gate, "zh-TW").split("\n")[3] == "  內容：Check（第 2 則留言）"
+    assert _card(gate, "en").split("\n")[3] == "  Text: Check (note 2)"
+
+
+async def test_deleting_one_of_two_same_todos_names_its_place(gate, two_beta_plans) -> None:
+    _pending(await plan_tools.plan_delete_todo(rel_path="beta-notes_1a2b3c.html", todo_id="t1", ctx=None), gate)
+    assert _card(gate, "zh-TW").split("\n")[3] == "  內容：Ship（第 1 項待辦）"
+    assert _card(gate, "en").split("\n")[3] == "  Text: Ship (todo 1)"
+
+
+@pytest.fixture
+def same_named_links(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server_link, "link_state", lambda: server_link.STATE_CONNECTED)
+
+    async def list_links(client: Any) -> list[dict[str, Any]]:
+        return [{"linkId": LINK_ID, "title": "Report", "createdAt": "2026-12-01T01:00:00Z"},
+                {"linkId": "cd" * 16, "title": "Report", "createdAt": "2026-12-05T01:00:00Z"},
+                {"linkId": "ef" * 16, "title": "Other", "createdAt": "2026-12-06T01:00:00Z"}]
+
+    monkeypatch.setattr(share_links, "list_links", list_links)
+
+
+async def test_revoking_same_named_links_shows_when_each_was_made(gate, same_named_links) -> None:
+    _pending(await tools.share_revoke_all(ctx=None), gate)
+    lines = _card(gate, "zh-TW").split("\n")
+    assert lines[2].startswith("• Report（2026-12-0") and lines[3].startswith("• Report（2026-12-0"), lines
+    assert lines[2] != lines[3] and lines[4] == "• Other", lines
+    assert all(i not in "\n".join(lines) for i in (LINK_ID, "cd" * 16))
+
+
+async def test_extending_one_of_two_same_named_links_shows_when_it_was_made(gate, same_named_links) -> None:
+    _pending(await tools.share_extend(link_id="cd" * 16, ctx=None, ttl_days=3), gate)
+    assert _card(gate, "en").split("\n")[2].startswith("• Report (2026-12-0")
+
+
+async def test_an_account_named_like_one_of_another_cli_shows_its_cli(gate, accounts) -> None:
+    app.cli_profiles_store.set_default_name("codex", "Work")
+    pid = accounts["profile"]["id"]
+    _pending(await tools.cli_account_rename(agent="claude", profile_id=pid, name="Home", ctx=None), gate)
+    assert _card(gate, "zh-TW").split("\n")[2] == "• Work（Claude Code）"
+
+
+async def test_a_plugin_named_like_another_shows_its_publisher(gate, monkeypatch) -> None:
+    _setting_host(monkeypatch, {"ok": True, "settingInfo": True, "pluginName": "Notes", "settingTitle": "Autosave",
+                                "type": "boolean", "publisher": "Acme Inc.", "nameShared": True})
+    _pending(await tools.plugins_settings_set(namespace="acme", name="notes", key="autosave", value=True,
+                                              ctx=None), gate)
+    assert _card(gate, "en").split("\n")[2] == "• Notes · Autosave (Acme Inc.)"
