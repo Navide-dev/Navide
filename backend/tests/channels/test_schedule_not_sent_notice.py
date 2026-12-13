@@ -26,7 +26,7 @@ def _binding(chat: str, pane_id: str) -> Any:
 
 
 def _manager(bindings: list[Any], main_bot_chats: list[Any], sent: list[tuple[str, str]]) -> Any:
-    async def send(location: Any, text: str, buttons: Any = None) -> None:
+    async def send(location: Any, text: str, **_: Any) -> None:
         sent.append((location.name, text))
 
     async def ui_settings() -> dict[str, Any]:

@@ -572,8 +572,11 @@ class Outbox:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         on_sent: Callable[[list[str], str], None] | None = None,
+        on_failed: Callable[[str, list[tuple[str, str]] | None, str], None] | None = None,
     ) -> None:
         self._send = send
+        # A message nobody waits on that failed: kept to be sent again (channels.outbound).
+        self._on_failed = on_failed
         self._rate = max(per_min, 1.0) / 60.0
         self._burst = max(burst, 1)
         self._limit = limit
@@ -643,6 +646,8 @@ class Outbox:
                         first.future.set_exception(exc)
                 else:
                     log.warning("channels: mirrored message not sent: %s", exc)
+                    if self._on_failed is not None:
+                        self._on_failed(text, first.buttons, first.owner)
                 continue
             if first.future is not None and not first.future.done():
                 first.future.set_result(ids)
@@ -760,6 +765,7 @@ class Mirror:
                 send, per_min=float(getattr(adapter, "rate_per_min", DEFAULT_RATE_PER_MIN)),
                 limit=adapter.capabilities.text_limit,
                 on_sent=lambda ids, owner, key=key: self.owners.remember(key, ids, owner) if owner else None,
+                on_failed=lambda text, buttons, owner, loc=loc: self.m.outbound.keep(loc, text, owner, buttons),
             )
             self._outboxes[key] = box
         return box
@@ -774,14 +780,29 @@ class Mirror:
 
     async def send(self, loc: Location, text: str, *, owner: str = "",
                    buttons: list[tuple[str, str]] | None = None, reply_to: str = "",
-                   plain: bool = False) -> list[str]:
+                   plain: bool = False, keep: float = 0.0) -> list[str]:
         """Like ``post`` but awaited, for callers that need the message ids or the error.
         Goes through the same per-location queue, so it stays in order with mirrored messages.
-        ``reply_to`` quotes that message where the platform can; elsewhere it is ignored."""
+        ``reply_to`` quotes that message where the platform can; elsewhere it is ignored.
+        ``keep``: for a notice nobody retries itself, how many seconds it is worth sending
+        again if it fails (channels.outbound; 0: not kept). The error still reaches the caller."""
+        out = redact.redact_text(self.m._for_chat(loc, text))
         box = self._outbox(loc)
+        if keep > 0 and not buttons:
+            # Piece by piece, so a failure part way keeps only what is not in the chat yet.
+            from .outbound import send_pieces
+
+            if box is None:
+                left, exc = out, RuntimeError(f"{loc.platform} is not connected")
+            else:
+                ids, left, exc = await send_pieces(box, loc.platform, out, owner, reply_to=reply_to, plain=plain)
+            if exc is None:
+                return ids
+            self.m.outbound.keep(loc, left, owner, keep_for=keep)
+            raise exc
         if box is None:
             raise RuntimeError(f"{loc.platform} is not connected")
-        return await box.submit(redact.redact_text(self.m._for_chat(loc, text)), owner, buttons, reply_to, plain)
+        return await box.submit(out, owner, buttons, reply_to, plain)
 
     def label(self, route: Route, text: str) -> str:
         return f"{child_tag(route.child)} {text}" if route.child else text

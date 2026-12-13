@@ -45,14 +45,14 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, BinaryIO, Callable
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from . import proxy
+from . import media, proxy
 from .adapter_runtime import ReceiveLoop, error_text, send_request
 from .base import (
     STALL_WATCHDOG_S,
@@ -67,6 +67,9 @@ from .base import (
     backoff_delay,
 )
 from .text import TEXT_LIMITS, chunk_text
+
+if TYPE_CHECKING:
+    from .report import Caption
 
 log = logging.getLogger(__name__)
 
@@ -248,6 +251,7 @@ class FeishuAdapter:
         self.status = AdapterStatus()
         self._emit: Emit | None = None
         self._client: httpx.AsyncClient | None = None
+        self.upload_max_bytes = UPLOAD_MAX_BYTES
         self._loop = ReceiveLoop(
             "feishu", self.status, self._connect_once,
             stall_s=stall_timeout_s, delay=lambda n: backoff(n, random.random()),
@@ -493,17 +497,37 @@ class FeishuAdapter:
             return body.get("data") or {}
 
     async def _send_one(self, loc: Location, text: str) -> str:
-        content = json.dumps({"text": text}, ensure_ascii=False)
+        return await self._send_message(loc, "text", {"text": text})
+
+    async def _send_message(self, loc: Location, msg_type: str, body: dict[str, Any]) -> str:
+        content = json.dumps(body, ensure_ascii=False)
         msg_uuid = uuid.uuid4().hex
         if loc.thread_id:
             data = await self._api("POST", f"/open-apis/im/v1/messages/{loc.thread_id}/reply", json={
-                "msg_type": "text", "content": content, "reply_in_thread": True, "uuid": msg_uuid,
+                "msg_type": msg_type, "content": content, "reply_in_thread": True, "uuid": msg_uuid,
             })
         else:
             data = await self._api("POST", "/open-apis/im/v1/messages", params={"receive_id_type": "chat_id"},
-                                   json={"receive_id": loc.chat_id, "msg_type": "text", "content": content,
+                                   json={"receive_id": loc.chat_id, "msg_type": msg_type, "content": content,
                                          "uuid": msg_uuid})
         return str(data.get("message_id") or "")
+
+    async def send_file(self, loc: Location, fh: BinaryIO, filename: str,
+                        caption: Caption | None = None) -> list[str]:
+        """Upload the file (im/v1/images for a picture up to 10 MB, else im/v1/files), then
+        post it as an image or file message; the card follows as a text message."""
+        content = await asyncio.to_thread(fh.read)
+        if media.outbound_kind(filename) == "image" and len(content) <= IMAGE_MAX_BYTES:
+            data = await self._api("POST", "/open-apis/im/v1/images", data={"image_type": "message"},
+                                   files={"image": (filename, content)})
+            ids = [await self._send_message(loc, "image", {"image_key": str(data.get("image_key") or "")})]
+        else:
+            data = await self._api("POST", "/open-apis/im/v1/files", data={
+                "file_type": _feishu_file_type(filename), "file_name": filename}, files={"file": (filename, content)})
+            ids = [await self._send_message(loc, "file", {"file_key": str(data.get("file_key") or "")})]
+        if caption is not None:
+            ids.append(await self._send_one(loc, caption.plain()[: self.capabilities.text_limit]))
+        return ids
 
     async def send_text(
         self, loc: Location, text: str, *, buttons: list[tuple[str, str]] | None = None
@@ -527,6 +551,17 @@ class FeishuAdapter:
 
 
 MEDIA_MESSAGE_TYPES = {"image": "photo", "file": "document", "media": "video", "audio": "audio"}
+#: https://open.feishu.cn/document/server-docs/im-v1/file/create: files up to 30 MB,
+#: im/v1/images pictures up to 10 MB.
+UPLOAD_MAX_BYTES = 30 * 1024 * 1024
+IMAGE_MAX_BYTES = 10 * 1024 * 1024
+_FILE_TYPES = {".mp4": "mp4", ".pdf": "pdf", ".doc": "doc", ".docx": "doc", ".xls": "xls", ".xlsx": "xls",
+               ".ppt": "ppt", ".pptx": "ppt", ".opus": "opus"}
+
+
+def _feishu_file_type(filename: str) -> str:
+    """im/v1/files' file_type: a few known kinds, "stream" for anything else."""
+    return _FILE_TYPES.get("." + filename.rsplit(".", 1)[-1].lower() if "." in filename else "", "stream")
 
 
 def _message_text(msg: dict[str, Any]) -> str:

@@ -38,6 +38,8 @@ from urllib.parse import quote
 from . import account_menu, app_update, cli_menu, held, inbound, media, model_menu, notice_actions, notice_buttons, notice_text, notices, pdf, plugin_cmds, quick_menu, redact, relay, report, resend, share_cmds, shipped_cmds, status_card, wake
 from .. import error_ledger, prompt_skills
 from ..db_executor import run_in_db_thread
+from . import outbound
+from .outbound import OutboundRetry
 from .mirror import (
     SRC_LOCAL, Mirror, chat_text, normalize_verbosity, result_text, source_chat, status_word,
 )
@@ -107,6 +109,8 @@ TELEGRAM_MESSAGE_MAX = 4096
 # like the reclaim button; /update is its typed form.
 UPDATE_INSTALL_CALLBACK = "nv4:update"
 UPDATE_WORDS = {"/update"}
+#: Restarts Navide's tool service from any chat, as the notice's button does.
+RESTART_TOOLS_WORDS = {"/restart_tools"}
 # The queue-full notice's two buttons: switch the pane to an account with quota left
 # (the quota failover's own ranking) so what is queued goes out, or show the pane.
 QUEUE_SWITCH_CALLBACK = "nv4:qswitch"
@@ -762,6 +766,7 @@ class ChannelManager:
         self._parked: set[int] = set()
         self._last_turn_text: dict[str, str] = {}  # pane_id -> its last turn's text, for /status
         self.mirror = Mirror(self)
+        self.outbound = OutboundRetry(self)
 
     # --- lifecycle --------------------------------------------------------------
 
@@ -781,6 +786,7 @@ class ChannelManager:
                 if acct["enabled"]:
                     await self._start_bot(platform, account)
         self.mirror.schedule_sync()
+        self.outbound.start()  # messages kept from before a restart go out again
 
     async def stop(self) -> None:
         self._unregister_commander_hooks()
@@ -2704,6 +2710,13 @@ class ChannelManager:
         if plugin_cmd is not None and await self._plugin_command(msg, *plugin_cmd):
             self._not_to_pane(msg, "a plugin command")
             return
+        if (not msg.callback_data and _command_word(msg.text) in RESTART_TOOLS_WORDS
+                and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account)):
+            self._not_to_pane(msg, "/restart_tools")
+            # Its own task, so the chat is not held while the service restarts and a second
+            # /restart_tools meanwhile is told it is already restarting.
+            self._spawn(notice_actions.restart_tool_service(self, msg, await self._lang()))
+            return
         if not msg.callback_data and self._from_allowed_dm(msg) and (
                 _command_word(msg.text) in UPDATE_WORDS
                 or app_update.is_approval(msg.text, await self._lang())):
@@ -3741,7 +3754,8 @@ class ChannelManager:
                 await self.mirror.send(loc, text)
 
         if adapter is None or not callable(getattr(adapter, "send_file", None)):
-            await note(media.text(lang, "unsupported"))
+            # iMessage gives no delivery receipt for a file, so it sends none; say so by name.
+            await note(media.text(lang, "imessage_no_files" if loc.platform == "imessage" else "unsupported"))
             return
         # Where a pane's files usually come from; anything else is sent and logged.
         usual = [self._seams.pane_workspace(pending.owner), media.pane_dir(self._seams.media_root(), pending.owner)
@@ -5473,8 +5487,11 @@ class ChannelManager:
         text = quick_menu.text(lang, "plugins_auto_paused", id=clean(plugin_id),
                                reason=quick_menu.text(lang, f"plugins_rule_{rule}"))
         text += "\n" + notice_actions.pause_measure(lang, rule, value, threshold, detail)
+        kept = quick_menu.text(lang, "plugins_auto_paused_late", id=clean(plugin_id),
+                               reason=quick_menu.text(lang, f"plugins_rule_{rule}"))
+        kept += "\n" + notice_actions.pause_measure(lang, rule, value, threshold, detail)
         await self._send_notice(self._main_bot_chats(), text, [notice_actions.disable_plugin_button(lang, plugin_id)],
-                                "a plugin anomaly notice")
+                                "a plugin anomaly notice", kept_text=kept)
 
     async def notify_main_bot(self, key: str, **fields: Any) -> None:
         """A notice (channels.notices `key`) about nothing pane-bound, such as a
@@ -5484,7 +5501,7 @@ class ChannelManager:
         text = notices.text(lang, key, **fields)
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.RETRY_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a main-bot notice to %s failed: %s", b.platform, exc)
 
@@ -5498,10 +5515,13 @@ class ChannelManager:
         lang, name = await self._lang(), clean(name)
         label = notice_text.text(lang, "webhook_kind_form") if kind == "form" else {"github": "GitHub"}.get(kind, "Webhook")
         text = notices.text(lang, "webhook_burst_paused", name=name, kind=label, count=count)
+        kept = notices.text(lang, "webhook_burst_paused_late", name=name, kind=label, count=count)
         if weak_key:
             text += "\n" + notice_text.text(lang, "webhook_weak_key")
+            kept += "\n" + notice_text.text(lang, "webhook_weak_key_late")
         return await self._send_notice(self._main_bot_chats(), text,
-                                       [notice_actions.reopen_button(lang, trigger_id, name)], "a webhook notice")
+                                       [notice_actions.reopen_button(lang, trigger_id, name)], "a webhook notice",
+                                       kept_text=kept)
 
     def _user_dms_for(self, pane_id: str) -> list[Location]:
         """Where a notice an agent caused goes, by place, not by who the user is: the
@@ -5603,7 +5623,7 @@ class ChannelManager:
         sent = 0
         for b in self._workspace_chats(workspace) if workspace else self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.RETRY_FOR_S)
                 sent += 1
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a shipped-log digest to %s failed: %s", b.platform, exc)
@@ -5617,7 +5637,7 @@ class ChannelManager:
         sent = 0
         for b in self._workspace_chats(workspace) if workspace else self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.RETRY_FOR_S)
                 sent += 1
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a pane recovery notice to %s failed: %s", b.platform, exc)
@@ -5637,7 +5657,8 @@ class ChannelManager:
         text = notices.text(lang, "schedule_not_sent", name=name, reason=reason)
         buttons = [notice_actions.pick_pane_button(lang, job_id, name, enable=False)] if job_id else None
         sent = await self._send_notice(self._schedule_chats(target_pane_id, owner_pane_id), text, buttons,
-                                       "a schedule not-sent notice")
+                                       "a schedule not-sent notice",
+                                       kept_text=notices.text(lang, "schedule_not_sent_late", name=name, reason=reason))
         log.info("channels: schedule %r not sent to %s (%s); told %d chat(s) of %s",
                  name, target_pane_id, wake_code or "gone", sent, workspace)
         return sent
@@ -5671,6 +5692,7 @@ class ChannelManager:
             self._schedule_chats(target_pane_id, owner_pane_id),
             notice_text.text(lang, "schedule_disabled", name=name, count=count),
             [notice_actions.pick_pane_button(lang, job_id, name, enable=True)], "a schedule disabled notice",
+            kept_text=notice_text.text(lang, "schedule_disabled_late", name=name, count=count),
         )
 
     async def notify_schedule_runaway(self, *, job_id: str, name: str, target_pane_id: str,
@@ -5685,6 +5707,9 @@ class ChannelManager:
             notice_text.text(lang, "schedule_runaway", name=name, count=count,
                              minutes=scheduler.RUNAWAY_WINDOW_MS // 60_000, hold=scheduler.RUNAWAY_BACKOFF_MS // 60_000),
             [notice_actions.release_hold_button(lang, job_id, name)], "a schedule runaway notice",
+            kept_text=notice_text.text(lang, "schedule_runaway_late", name=name, count=count,
+                                       minutes=scheduler.RUNAWAY_WINDOW_MS // 60_000,
+                                       hold=scheduler.RUNAWAY_BACKOFF_MS // 60_000),
         )
 
     async def notify_cli_switch_failed(self, pane_id: str, code: str, *, restored: bool, current: str) -> int:
@@ -5716,7 +5741,7 @@ class ChannelManager:
         text = quick_menu.text(lang, "account_needs_login", account=account)
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an account sign-in notice to %s failed: %s", b.platform, exc)
 
@@ -5754,7 +5779,8 @@ class ChannelManager:
                 if buttons:
                     await self.mirror.send(b.location(), redact.redact_text(text), buttons=buttons)
                 else:
-                    await self.mirror.send(b.location(), redact.redact_text(text))
+                    # An account's state an hour on is likely stale: told soon or not at all.
+                    await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a sign-in notice to %s failed: %s", b.platform, exc)
 
@@ -5764,7 +5790,8 @@ class ChannelManager:
         back (mcp_server.health). A notice about no one pane: _main_bot_chats."""
         lang = await self._lang()
         await self._send_notice(self._main_bot_chats(), quick_menu.text(lang, "mcp_endpoint_down"),
-                                [notice_actions.restart_tools_button(lang)], "an MCP endpoint notice")
+                                [notice_actions.restart_tools_button(lang)], "an MCP endpoint notice",
+                                keep=outbound.URGENT_FOR_S, kept_text=quick_menu.text(lang, "mcp_endpoint_down_late"))
 
     async def notify_app_unresponsive(self, minutes: int) -> None:
         """The main bot's direct chat, in the user's language: the app's main
@@ -5777,7 +5804,7 @@ class ChannelManager:
             text += "\n\n" + quick_menu.text(lang, "app_unresponsive_reclaimable", panes=panes)
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: an unresponsive-app notice to %s failed: %s", b.platform, exc)
 
@@ -5825,7 +5852,7 @@ class ChannelManager:
             text += "\n" + quick_menu.text(lang, "disk_low_growth", folders=lines)
         for b in self._main_bot_chats():
             try:
-                await self.mirror.send(b.location(), redact.redact_text(text))
+                await self.mirror.send(b.location(), redact.redact_text(text), keep=outbound.URGENT_FOR_S)
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: a low-disk notice to %s failed: %s", b.platform, exc)
 
@@ -5973,11 +6000,16 @@ class ChannelManager:
 
         lang, pane = await self._lang(), clean(pane)
         buttons = [notice_actions.reconnect_button(lang, pane_id, workspace_path, pane)] if pane_id else None
+        # A lost connection lasts, so a failed notice of it is sent again within the hour as
+        # its words without the button (a never-connected one is told again by its sweep).
+        late = {"keep": outbound.URGENT_FOR_S, "kept_text": quick_menu.text(lang, "mcp_disconnected_late", pane=pane)} \
+            if key == "mcp_disconnected" else {}
         await self._notify_pane_chats(quick_menu.text(lang, key, pane=pane), pane_id, workspace_path,
-                                      parent_pane_id, buttons)
+                                      parent_pane_id, buttons, **late)
 
     async def _notify_pane_chats(self, text: str, pane_id: str, workspace_path: str, parent_pane_id: str,
-                                 buttons: list[tuple[str, str]] | None = None) -> int:
+                                 buttons: list[tuple[str, str]] | None = None, *,
+                                 keep: float = outbound.RETRY_FOR_S, kept_text: str = "") -> int:
         """Returns how many chats it reached."""
         parent = self._seams.resolve_pane(parent_pane_id) if parent_pane_id else ""
         seen: set[str] = set()
@@ -5992,23 +6024,29 @@ class ChannelManager:
                 continue
             seen.add(chat)
             chats.append(b)
-        return await self._send_notice(chats, text, buttons, "a pane notice")
+        return await self._send_notice(chats, text, buttons, "a pane notice", keep=keep, kept_text=kept_text)
 
     async def _send_notice(self, chats: list[Binding], text: str, buttons: list[tuple[str, str]] | None,
-                           what: str) -> int:
-        """Send one notice (masked) to each of ``chats``, with ``buttons`` when given.
+                           what: str, *, keep: float = outbound.RETRY_FOR_S, kept_text: str = "") -> int:
+        """Send one notice (masked) to each of ``chats``, with ``buttons`` when given; one
+        without buttons that does not go out is sent again for ``keep`` seconds (mirror.send).
+        One with buttons is never sent again as itself: given ``kept_text`` (its words without
+        pointing at a button), that is sent again instead, without the buttons.
         Returns how many it reached."""
         text = redact.redact_text(text)
         sent = 0
         for b in chats:
             try:
                 if buttons:
-                    await self.mirror.send(b.location(), text, buttons=buttons)
+                    await self.mirror.send(b.location(), text, buttons=buttons, keep=keep)
                 else:
-                    await self.mirror.send(b.location(), text)
+                    await self.mirror.send(b.location(), text, keep=keep)
                 sent += 1
             except Exception as exc:  # noqa: BLE001 — one chat failing must not stop the others
                 log.warning("channels: %s to %s failed: %s", what, b.platform, exc)
+                if buttons and kept_text and keep > 0:
+                    loc = b.location()
+                    self.outbound.keep(loc, redact.redact_text(self._for_chat(loc, kept_text)), keep_for=keep)
         return sent
 
     async def notify_routing_fallback(self, pane: str, pane_id: str, workspace_path: str, parent_pane_id: str,

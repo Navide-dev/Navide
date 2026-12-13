@@ -116,6 +116,7 @@ BOT_COMMANDS = [
     {"command": "diff", "description": "尚未提交的變更"},
     {"command": "shipped", "description": "最近上線了什麼"},
     {"command": "update", "description": "換到已下載的新版"},
+    {"command": "restart_tools", "description": "重新啟動 Navide 工具服務"},
 ]
 # BOT_COMMANDS's descriptions in each Navide language (zh-TW is BOT_COMMANDS itself).
 BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
@@ -136,6 +137,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "diff": "Uncommitted changes",
         "shipped": "What shipped recently",
         "update": "Install the downloaded update",
+        "restart_tools": "Restart Navide's tool service",
     },
     "ja-JP": {
         "pending": "確認待ちの pane を一覧表示",
@@ -153,6 +155,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "diff": "未コミットの変更",
         "shipped": "最近リリースされた変更",
         "update": "ダウンロード済みの新バージョンに更新",
+        "restart_tools": "Navide のツールサービスを再起動",
     },
     "zh-CN": {
         "pending": "列出等待确认的分格",
@@ -170,6 +173,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "diff": "尚未提交的变更",
         "shipped": "最近上线了什么",
         "update": "更新到已下载的新版本",
+        "restart_tools": "重启 Navide 工具服务",
     },
     "ko-KR": {
         "pending": "확인 대기 중인 pane 목록",
@@ -187,6 +191,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "diff": "커밋하지 않은 변경 사항",
         "shipped": "최근 배포된 변경",
         "update": "다운로드한 새 버전으로 업데이트",
+        "restart_tools": "Navide 도구 서비스 다시 시작",
     },
     "es-ES": {
         "pending": "Panes en espera de confirmación",
@@ -204,6 +209,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "diff": "Cambios sin confirmar",
         "shipped": "Qué se ha publicado últimamente",
         "update": "Instalar la actualización descargada",
+        "restart_tools": "Reiniciar el servicio de herramientas de Navide",
     },
     "fr-FR": {
         "pending": "Lister les panes en attente de confirmation",
@@ -221,6 +227,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "diff": "Modifications non validées",
         "shipped": "Ce qui a été mis en production récemment",
         "update": "Installer la mise à jour téléchargée",
+        "restart_tools": "Redémarrer le service d’outils de Navide",
     },
     "de-DE": {
         "pending": "Panes auflisten, die auf Bestätigung warten",
@@ -238,6 +245,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "diff": "Nicht committete Änderungen",
         "shipped": "Was zuletzt ausgeliefert wurde",
         "update": "Das heruntergeladene Update installieren",
+        "restart_tools": "Navides Werkzeugdienst neu starten",
     },
     "pt-BR": {
         "pending": "Panes aguardando confirmação",
@@ -255,6 +263,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "diff": "Alterações sem commit",
         "shipped": "O que foi entregue recentemente",
         "update": "Instalar a atualização baixada",
+        "restart_tools": "Reiniciar o serviço de ferramentas do Navide",
     },
     "ru-RU": {
         "pending": "Pane, ожидающие подтверждения",
@@ -272,6 +281,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "diff": "Незафиксированные изменения",
         "shipped": "Что недавно выпущено",
         "update": "Установить загруженное обновление",
+        "restart_tools": "Перезапустить службу инструментов Navide",
     },
     "vi-VN": {
         "pending": "Liệt kê các pane đang chờ xác nhận",
@@ -289,6 +299,7 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "diff": "Thay đổi chưa commit",
         "shipped": "Những gì vừa được phát hành",
         "update": "Cài bản cập nhật đã tải",
+        "restart_tools": "Khởi động lại dịch vụ công cụ của Navide",
     },
 }
 # Errors shown in Navide's channel settings, in the Navide language; the English

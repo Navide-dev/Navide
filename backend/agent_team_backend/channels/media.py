@@ -66,6 +66,17 @@ _KIND_DEFAULT_NAMES = {
 }
 
 
+#: What a platform's send_file may show inline instead of as a plain file (outbound_kind).
+OUTBOUND_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+OUTBOUND_VIDEO_EXTENSIONS = (".mp4", ".m4v", ".mov", ".webm")
+
+
+def outbound_kind(filename: str) -> str:
+    """"image", "video" or "file", by ``filename``'s extension."""
+    ext = PurePath(filename).suffix.lower()
+    return "image" if ext in OUTBOUND_IMAGE_EXTENSIONS else "video" if ext in OUTBOUND_VIDEO_EXTENSIONS else "file"
+
+
 def media_root(data_dir: Path) -> Path:
     return data_dir / MEDIA_DIRNAME
 
@@ -348,6 +359,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "card.failure.source_too_large": "HTML 檔太大",
         "card.failure.error": "轉檔出錯",
         "unsupported": "此平台尚不支援媒體",
+        "imessage_no_files": "iMessage 無法傳送檔案",
         "too_large": "⚠️ 檔案「{name}」超過 {limit} 上限，沒有收下",
         "download_failed": "⚠️ 檔案「{name}」下載失敗：{error}",
         "refused": "⚠️ 不傳送「{name}」：{reason}",
@@ -376,6 +388,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "card.failure.source_too_large": "the HTML file is too large",
         "card.failure.error": "the conversion failed",
         "unsupported": "This platform does not support media yet",
+        "imessage_no_files": "iMessage can't send files",
         "too_large": "⚠️ \"{name}\" is over the {limit} limit, so it was not received",
         "download_failed": "⚠️ \"{name}\" could not be downloaded: {error}",
         "refused": "⚠️ Not sending \"{name}\": {reason}",
@@ -404,6 +417,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "card.failure.source_too_large": "HTML ファイルが大きすぎます",
         "card.failure.error": "変換エラー",
         "unsupported": "このプラットフォームはまだメディアに対応していません",
+        "imessage_no_files": "iMessage ではファイルを送信できません",
         "too_large": "⚠️ ファイル「{name}」は上限 {limit} を超えているため、受け取りませんでした",
         "download_failed": "⚠️ ファイル「{name}」をダウンロードできませんでした：{error}",
         "refused": "⚠️「{name}」は送信しません：{reason}",
@@ -432,6 +446,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "card.failure.source_too_large": "HTML 文件太大",
         "card.failure.error": "转换出错",
         "unsupported": "此平台尚不支持媒体",
+        "imessage_no_files": "iMessage 无法发送文件",
         "too_large": "⚠️ 文件“{name}”超过 {limit} 上限，没有收下",
         "download_failed": "⚠️ 文件“{name}”下载失败：{error}",
         "refused": "⚠️ 不发送“{name}”：{reason}",
@@ -460,6 +475,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "card.failure.source_too_large": "HTML 파일이 너무 큼",
         "card.failure.error": "변환 실패",
         "unsupported": "이 플랫폼은 아직 미디어를 지원하지 않아요",
+        "imessage_no_files": "iMessage로는 파일을 보낼 수 없어요",
         "too_large": "⚠️ “{name}”이(가) {limit} 한도를 넘어서 받지 않았어요",
         "download_failed": "⚠️ “{name}”을(를) 다운로드하지 못했어요: {error}",
         "refused": "⚠️ “{name}”을(를) 보내지 않아요: {reason}",
@@ -488,6 +504,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "card.failure.source_too_large": "el archivo HTML es demasiado grande",
         "card.failure.error": "la conversión falló",
         "unsupported": "Esta plataforma aún no admite archivos multimedia",
+        "imessage_no_files": "iMessage no puede enviar archivos",
         "too_large": "⚠️ «{name}» supera el límite de {limit}, así que no se recibió",
         "download_failed": "⚠️ No se pudo descargar «{name}»: {error}",
         "refused": "⚠️ No se envía «{name}»: {reason}",
@@ -516,6 +533,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "card.failure.source_too_large": "le fichier HTML est trop volumineux",
         "card.failure.error": "la conversion a échoué",
         "unsupported": "Cette plateforme ne prend pas encore en charge les médias",
+        "imessage_no_files": "iMessage ne peut pas envoyer de fichiers",
         "too_large": "⚠️ «\u00a0{name}\u00a0» dépasse la limite de {limit}, il n’a donc pas été reçu",
         "download_failed": "⚠️ Impossible de télécharger «\u00a0{name}\u00a0»\u00a0: {error}",
         "refused": "⚠️ «\u00a0{name}\u00a0» n’est pas envoyé\u00a0: {reason}",
@@ -544,6 +562,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "card.failure.source_too_large": "die HTML-Datei ist zu groß",
         "card.failure.error": "die Konvertierung ist fehlgeschlagen",
         "unsupported": "Diese Plattform unterstützt noch keine Medien",
+        "imessage_no_files": "iMessage kann keine Dateien senden",
         "too_large": "⚠️ „{name}“ überschreitet das Limit von {limit} und wurde daher nicht empfangen",
         "download_failed": "⚠️ „{name}“ konnte nicht heruntergeladen werden: {error}",
         "refused": "⚠️ „{name}“ wird nicht gesendet: {reason}",
@@ -572,6 +591,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "card.failure.source_too_large": "o arquivo HTML é grande demais",
         "card.failure.error": "a conversão falhou",
         "unsupported": "Esta plataforma ainda não suporta mídia",
+        "imessage_no_files": "O iMessage não pode enviar arquivos",
         "too_large": "⚠️ “{name}” ultrapassa o limite de {limit}, então não foi recebido",
         "download_failed": "⚠️ Não foi possível baixar “{name}”: {error}",
         "refused": "⚠️ “{name}” não será enviado: {reason}",
@@ -600,6 +620,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "card.failure.source_too_large": "HTML-файл слишком большой",
         "card.failure.error": "преобразование не удалось",
         "unsupported": "Эта платформа пока не поддерживает медиафайлы",
+        "imessage_no_files": "iMessage не может отправлять файлы",
         "too_large": "⚠️ «{name}» превышает лимит {limit}, поэтому не принят",
         "download_failed": "⚠️ Не удалось скачать «{name}»: {error}",
         "refused": "⚠️ «{name}» не отправляется: {reason}",
@@ -628,6 +649,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "card.failure.source_too_large": "tệp HTML quá lớn",
         "card.failure.error": "chuyển đổi thất bại",
         "unsupported": "Nền tảng này chưa hỗ trợ tệp phương tiện",
+        "imessage_no_files": "iMessage không gửi được tệp",
         "too_large": "⚠️ “{name}” vượt giới hạn {limit}, nên không được nhận",
         "download_failed": "⚠️ Không tải xuống được “{name}”: {error}",
         "refused": "⚠️ Không gửi “{name}”: {reason}",

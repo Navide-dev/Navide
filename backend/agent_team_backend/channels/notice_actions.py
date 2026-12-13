@@ -88,14 +88,38 @@ def restart_tools_button(lang: str) -> tuple[str, str]:
     return button(lang, "restart_tools_button", "mt")
 
 
-@action("mt", refresh=_refresh_endpoint)
-async def _restart_tools(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
-    """The status bar's "Restart" of Navide's tool service (mcp_server.health.soft_restart)."""
+_RESTART_WHY = {"not-running": "restart_tools_why_not_running", "unsupported-platform": "restart_tools_why_unsupported",
+                "not-ready": "restart_tools_why_not_ready"}
+_restarting = False
+
+
+async def restart_tool_service(manager: "ChannelManager", msg: "InboundMessage", lang: str) -> bool | None:
+    """The status bar's "Restart" of Navide's tool service (mcp_server.health.soft_restart), for
+    the notice's button and /restart_tools alike: one at a time (a second ask while it runs is
+    told so), then how it went, a failure in plain words."""
+    global _restarting
     from ..mcp_server import health
 
-    result = await health.soft_restart("chat")
-    await manager._reply(msg, notice_text.text(lang, "restart_tools_ok" if result.get("ok") else "restart_tools_failed"))
-    return bool(result.get("ok"))
+    if _restarting:
+        await manager._reply(msg, notice_text.text(lang, "restart_tools_running"))
+        return None
+    _restarting = True
+    try:
+        await manager._reply(msg, notice_text.text(lang, "restart_tools_started"))
+        result = await health.soft_restart("chat")
+    finally:
+        _restarting = False
+    if result.get("ok"):
+        await manager._reply(msg, notice_text.text(lang, "restart_tools_ok"))
+        return True
+    why = _RESTART_WHY.get(str(result.get("reason") or ""), "restart_tools_why_other")
+    await manager._reply(msg, notice_text.text(lang, "restart_tools_failed") + "\n" + notice_text.text(lang, why))
+    return False
+
+
+@action("mt", refresh=_refresh_endpoint)
+async def _restart_tools(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
+    return await restart_tool_service(manager, msg, lang)
 
 
 @action("rs")
