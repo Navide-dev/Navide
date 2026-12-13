@@ -483,3 +483,23 @@ async def test_with_guard_off_an_agent_still_cannot_allow_permanently(monkeypatc
     _window(monkeypatch, options=options)
     result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
     assert result["error_code"] == "permanent-allow-refused"
+
+
+# --- what is typed is screened, capped and disclosed cleaned ------------------------
+
+
+async def test_guard_screens_the_text_typed_into_a_free_text_row(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="rm -rf ~")
+    assert result["error_code"] == "guard-veto" and window.sent == []
+
+
+async def test_with_guard_off_the_typed_text_goes_through(monkeypatch, _clean) -> None:
+    _seed()
+    _clean.set_enabled(False)
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="rm -rf ~")
+    assert result["ok"] is True
+    assert window.sent[0]["answer"] == {"kind": "question", "option": 3, "text": "rm -rf ~"}
+

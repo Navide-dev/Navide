@@ -5764,7 +5764,8 @@ async def cli_answer_prompt(
             # Guard cannot see the start of the command: an agent's approval needs the user.
             return _answer_refusal(pane, "guard-veto",
                                    "Navide Guard: the start of this command is off screen; approving it needs the user")
-        decision = relay.screen_approval(pane.pane_id, relay.screened_text(request), pane.workspace_path,
+        # The text typed into a free-text row is screened with the box: it goes into the pane too.
+        decision = relay.screen_approval(pane.pane_id, relay.screened_text(request, typed), pane.workspace_path,
                                          source="mcp_answer")
         if decision.action != "allow":
             _record_agent_answer(pane, who, f"{what} (refused by Navide Guard)", decision, "deny")

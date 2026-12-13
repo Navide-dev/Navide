@@ -316,3 +316,25 @@ async def test_a_block_rule_ending_in_a_glob_or_pipe_char_matches(dm: Env, guard
     assert _card(dm, rid).splitlines()[0].endswith("符合你設定的禁止規則，已擋下")
     await _dm_press(dm, f"nv1:{rid}:y")
     assert dm.fake.answers == []
+
+
+# --- the text typed into a free-text row is screened too ----------------------------
+
+FREE_MENU = ["A", "B", "Type something."]
+
+
+async def test_a_block_rule_of_your_own_refuses_the_text_you_type(dm: Env, guard_store) -> None:
+    guard_store.rules_add("deny", "rm -rf ~", level="critical")
+    rid = await _dm_request(dm, "Which?", options=FREE_MENU)
+    await dm.inbound(f"3 {rid} rm -rf ~", chat="7", thread="", direct=True)
+    assert dm.fake.answers == []
+    assert dm.tg.texts()[-1] == mgr_mod.notices.text("zh-TW", "relay_needs_local")
+
+
+async def test_with_guard_off_the_text_you_type_goes_through(dm: Env, guard_store) -> None:
+    guard_store.rules_add("deny", "rm -rf ~", level="critical")
+    guard_store.set_enabled(False)
+    rid = await _dm_request(dm, "Which?", options=FREE_MENU)
+    await dm.inbound(f"3 {rid} rm -rf ~", chat="7", thread="", direct=True)
+    await _until(lambda: dm.fake.answers)
+    assert dm.fake.answers == [("pane-1", {"kind": "question", "option": 3, "text": "rm -rf ~"})]
