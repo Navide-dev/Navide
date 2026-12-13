@@ -914,7 +914,7 @@ Navide 裡操作。
 
 | Tool | 參數 | 功能 |
 |---|---|---|
-| `cli_permission_settings` | `yolo`、`workspace_path` | 讀取或變更那個「讓 CLI 略過權限詢問」的全域開關。不帶參數呼叫就只是讀；給了 `yolo` 就是設定。回傳視窗自己的 `{ok, result, error}`，`result` 是 `{yolo, agents}`，`agents` 每個 CLI 廠商一筆 —— `{agent, mode, skipFlag}`。`ok` 為 false 帶 `error_code: "ui_no_window"` 代表沒有 Navide 視窗可以問 |
+| `cli_permission_settings` | `yolo`、`workspace_path`、`reason`、`user_instruction` | 讀取或變更那個「讓 CLI 略過權限詢問」的全域開關。不帶參數呼叫就只是讀；`yolo=false` 直接關掉。`yolo=true` 會當成 `settings_set("agentTeam.yolo", true)` 處理並回傳它的結果：帶使用者本人指令的收據就直接寫入，否則由使用者在確認卡上確認。已開著的分格要重開才會生效。回傳視窗自己的 `{ok, result, error}`，`result` 是 `{yolo, agents}`，`agents` 每個 CLI 廠商一筆 —— `{agent, mode, skipFlag}`。`ok` 為 false 帶 `error_code: "ui_no_window"` 代表沒有 Navide 視窗可以問 |
 
 「Yolo」是 Navide 對「Spawn 時傳給 CLI 的權限略過旗標」的稱呼（Claude 的
 `--dangerously-skip-permissions`，以及各廠商的對應旗標）。把它打開，意思是 Navide 起的
@@ -951,8 +951,8 @@ agent 能碰到的設定都列在同一份登錄表（`settings_registry.py`）�
 `reason` 必填，而且會顯示給使用者看。
 
 - **a 層**：只影響使用者自己的使用體驗、隨時改得回來（卡住程序提醒、測試 worker 上限、資源提醒等）。直接寫入。每個主視窗都會顯示誰把什麼從多少改成多少，附「復原」按鈕；變更記在設定稽核紀錄裡，用 `settings_reset` 帶 `change_id` 也能復原。
-- **b 層**：影響其他分格、成本、安全或外部服務（自動回收、同時執行的 CLI 上限、Navide 外掛上限、排程與 Pipeline 上限、聊天訊息頻率、訊息紀錄保留天數、Guard）。值不會變：主視窗會顯示標示「由 Agent 填寫」的草稿，使用者在那裡確認或拒絕。用 `settings_request_status` 追蹤。
-- **c 層**：信任、配對、金鑰與權限略過（yolo、各 CLI 的覆寫、信任的 SSH 主機與容器、裝置、憑證、App Lock）。任何工具都不能改，也絕不回傳值。要關掉 yolo，用 `cli_permission_settings` 帶 `yolo=false`；其他請用 `ui_invoke` 的 `ui.settings.open` 幫使用者打開設定頁。
+- **b 層**：影響其他分格、成本、安全或外部服務（自動回收、同時執行的 CLI 上限、Navide 外掛上限、排程與 Pipeline 上限、聊天訊息頻率、訊息紀錄保留天數、Guard、權限略過 `agentTeam.yolo` 與各 CLI 的 `agentTeam.cliPermission.<cli>`、Guard 允許例外 `guard.allow_prefixes`）。值不會變：主視窗會顯示標示「由 Agent 填寫」的草稿，使用者在那裡確認或拒絕。用 `settings_request_status` 追蹤。
+- **c 層**：信任、配對與金鑰（信任的 SSH 主機與容器、裝置、憑證、App Lock）。任何工具都不能改，也絕不回傳值；請用 `ui_invoke` 的 `ui.settings.open` 幫使用者打開設定頁。
 - **Guard**（`guard.enabled`）不論開或關都只能在電腦上切換：任何聊天軟體傳來的指令都會被拒絕（`not-from-a-chat`），使用者在分格裡打的指令會直接切換，沒有指令時由使用者在 Navide 視窗確認，不會送到聊天。
 
 有 `safer` 的設定依方向分層：往安全的方向改（降低上限、延長保留天數）會當成 a 層直接生效，反方向則要使用者確認。只有 CLI 分格可以改設定（否則回 `pane-caller-required`），紀錄才寫得出是哪個分格。請求存在記憶體裡，後端重啟就會清掉。這些工具只處理這台機器的設定。

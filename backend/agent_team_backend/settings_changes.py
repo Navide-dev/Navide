@@ -250,16 +250,22 @@ def human_only(spec: reg.Spec) -> dict[str, Any]:
     )
 
 
-async def _write(spec: reg.Spec, value: Any) -> None:
+async def _write(spec: reg.Spec, value: Any, base: Any = reg.MISSING) -> None:
+    """``base`` is the value the change was asked against: a list setting
+    then writes only what the change itself adds and drops."""
     assert spec.store is not None and spec.tier != "c"
-    await spec.store.write(value)
+    if spec.store.change is not None and base is not reg.MISSING:
+        await spec.store.change(base, value)
+    else:
+        await spec.store.write(value)
 
 
 async def _apply(spec: reg.Spec, old: Any, new: Any, *, tier: str, actor: dict[str, Any], reason: str,
-                 status: str, request_id: str | None = None, reverts: str | None = None) -> dict[str, Any]:
+                 status: str, request_id: str | None = None, reverts: str | None = None,
+                 base: Any = reg.MISSING) -> dict[str, Any]:
     from .db_executor import run_in_db_thread
 
-    await _write(spec, new)
+    await _write(spec, new, base)
     row = await run_in_db_thread(
         lambda: audit().add(key=spec.key, old=old, new=new, tier=tier, actor=actor, reason=reason,
                             status=status, request_id=request_id, reverts=reverts)
@@ -343,7 +349,7 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
         current = await reg.read(spec)
         try:
             row = await _apply(spec, current, new, tier="b", actor=actor, reason=reason, status="approved",
-                               reverts=reverts)
+                               reverts=reverts, base=old)
         except ValueError as err:
             return [{"id": spec.key, "ok": False, "error": str(err)}]
         return [{"id": spec.key, "ok": True, "before": current, "after": new, "change_id": row["id"]}]
@@ -409,7 +415,7 @@ async def revert_by_user(change_id: str) -> dict[str, Any]:
     old = await reg.read(spec)
     try:
         undo = await _apply(spec, old, row["old"], tier=row["tier"], actor={"kind": "user"},
-                            reason="undo", status="reverted", reverts=change_id)
+                            reason="undo", status="reverted", reverts=change_id, base=row["new"])
     except ValueError as err:
         return _refusal("invalid-value", str(err))
     return {"ok": True, "change_id": undo["id"], "value": row["old"]}
@@ -435,7 +441,7 @@ async def decide(approval_id: str, approve: bool) -> dict[str, Any]:
     try:
         row = await _apply(spec, old, record["value"], tier="b", actor=record["requester"],
                            reason=record["reason"], status="approved", request_id=approval_id,
-                           reverts=record["reverts"])
+                           reverts=record["reverts"], base=record["previous"])
     except ValueError as err:
         settled = requests.settle(approval_id, "failed", error=str(err))
         await _announce_request(settled or record)

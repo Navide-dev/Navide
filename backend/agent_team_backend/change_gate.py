@@ -55,8 +55,7 @@ _COMPONENT = "change_audit"
 #: Kind prefixes that are the user's alone. A kind is ``<area>.<verb>``;
 #: anything under these areas is refused before a receipt is even read.
 TRUST_KINDS = (
-    "pairing", "device", "credential", "password", "key", "app_lock", "yolo",
-    "sync", "bot_credential", "guard_allow",
+    "pairing", "device", "credential", "password", "key", "app_lock", "sync", "bot_credential",
 )
 #: Kinds whose card goes to a direct chat only, never a group: the one the
 #: instruction came from when it is direct, else the user's (find_user_chat);

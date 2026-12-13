@@ -1008,7 +1008,7 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 
 | Tool | パラメータ | 動作 |
 |---|---|---|
-| `cli_permission_settings` | `yolo`, `workspace_path` | CLI に権限プロンプトをスキップさせるグローバルスイッチを読む、または変更します。引数なしで呼べば読むだけ、`yolo` を渡せば設定します。ウィンドウ自身の応答 `{ok, result, error}` を返し、`result` は `{yolo, agents}`。`agents` は CLI ベンダーごとに一件で `{agent, mode, skipFlag}` です。`ok` が false で `error_code: "ui_no_window"` は、尋ねられる Navide ウィンドウが開いていなかったことを意味します |
+| `cli_permission_settings` | `yolo`, `workspace_path`, `reason`, `user_instruction` | CLI に権限プロンプトをスキップさせるグローバルスイッチを読む、または変更します。引数なしで呼べば読むだけ、`yolo=false` はすぐに切ります。`yolo=true` は `settings_set("agentTeam.yolo", true)` として扱われ、その応答を返します。ユーザー自身の指示のレシートがあればすぐ書き込み、なければユーザーがカードで確定します。開いているペインは再起動したときに反映されます。ウィンドウ自身の応答 `{ok, result, error}` を返し、`result` は `{yolo, agents}`。`agents` は CLI ベンダーごとに一件で `{agent, mode, skipFlag}` です。`ok` が false で `error_code: "ui_no_window"` は、尋ねられる Navide ウィンドウが開いていなかったことを意味します |
 
 「Yolo」は、Navide が Spawn 時に CLI へ渡す権限バイパスのフラグ（claude の
 `--dangerously-skip-permissions` と、各ベンダーの相当品）に対する Navide 側の呼び名です。
@@ -1051,8 +1051,8 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 `reason` は必須で、ユーザーに表示されます。
 
 - **tier a** — ユーザー自身の使い勝手だけに関わり、すぐ戻せるもの（停止したプロセスの通知、テスト worker の上限、リソースの通知など）。すぐに書き込みます。すべてのメインウィンドウに、誰が何をどの値からどの値に変えたかが「元に戻す」ボタン付きで表示され、変更は設定の監査記録に残ります。`settings_reset` に `change_id` を渡しても元に戻せます。
-- **tier b** — 他のペイン、コスト、セキュリティ、外部サービスに関わるもの（自動回収、同時に動かす CLI の上限、Navide プラグインの上限、スケジューラと Pipeline の上限、チャットのメッセージ頻度、メッセージログの保存期間、Guard）。値は変わりません。メインウィンドウに「エージェントが入力」と示した下書きが表示され、ユーザーがそこで確定か却下を選びます。`settings_request_status` で追ってください。
-- **tier c** — 信頼、ペアリング、鍵、権限のバイパス（yolo、CLI ごとの上書き、信頼済みの SSH ホストとコンテナ、デバイス、認証情報、App Lock）。どのツールも変更できず、値も一切返しません。yolo を切るには `cli_permission_settings` に `yolo=false` を渡します。それ以外は `ui_invoke` の `ui.settings.open` でユーザーのためにページを開いてください。
+- **tier b** — 他のペイン、コスト、セキュリティ、外部サービスに関わるもの（自動回収、同時に動かす CLI の上限、Navide プラグインの上限、スケジューラと Pipeline の上限、チャットのメッセージ頻度、メッセージログの保存期間、Guard、権限のバイパス `agentTeam.yolo` と CLI ごとの `agentTeam.cliPermission.<cli>`、Guard の許可プレフィックス `guard.allow_prefixes`）。値は変わりません。メインウィンドウに「エージェントが入力」と示した下書きが表示され、ユーザーがそこで確定か却下を選びます。`settings_request_status` で追ってください。
+- **tier c** — 信頼、ペアリング、鍵（信頼済みの SSH ホストとコンテナ、デバイス、認証情報、App Lock）。どのツールも変更できず、値も一切返しません。`ui_invoke` の `ui.settings.open` でユーザーのためにページを開いてください。
 - **Guard**（`guard.enabled`）はオンもオフもこのコンピューターでしか切り替えられません。どのチャットからの指示も断られ（`not-from-a-chat`）、ユーザーがペインに入力した指示ならすぐ切り替わり、指示がなければユーザーが Navide のウィンドウで確定します。チャットには送られません。
 
 `safer` を持つ設定は方向で階層が決まります。安全側への変更（上限を下げる、保存期間を延ばす）は tier a としてすぐ反映し、逆方向はユーザーの確認が必要です。変更できるのは CLI ペインだけで（それ以外は `pane-caller-required`）、記録にそのペインが残ります。依頼はメモリ上にあり、バックエンドを再起動すると消えます。これらのツールが扱うのはこのマシンの設定だけです。

@@ -242,12 +242,97 @@ async def test_c_tier_is_refused_on_every_path_and_shows_no_value(env: Env, spec
     assert "recent_changes" not in got
 
 
-async def test_yolo_on_is_refused_and_the_switch_is_untouched(env: Env) -> None:
+async def test_yolo_on_needs_the_user_and_off_is_written_at_once(env: Env) -> None:
+    # The switch is stored as "1" / "0", as the Settings page writes it.
     env.ui.set({"agentTeam.yolo": "0"})
-    for key in ("agentTeam.yolo", "agentTeam.cliPermission.claude"):
-        out = await tools.settings_set(key, True, "long batch", None)
-        assert out["error_code"] == "settings_human_only"
+    out = await tools.settings_set("agentTeam.yolo", True, "long batch", None)
+    assert out["status"] == "needs-user" and out["value"] is True and out["previous"] is False, out
     assert env.ui.get()["agentTeam.yolo"] == "0"
+    env.ui.set({"agentTeam.yolo": "1"})
+    out = await tools.settings_set("agentTeam.yolo", False, "the user asked", None)
+    assert out["status"] == "applied", out
+    assert env.ui.get()["agentTeam.yolo"] == "0"
+
+
+async def test_a_clis_own_permission_mode_is_a_setting_of_its_own(env: Env) -> None:
+    key = "agentTeam.cliPermission.claude"
+    out = await tools.settings_set(key, "force-on", "long batch", None)
+    assert out["status"] == "needs-user" and out["key"] == key and out["previous"] == "inherit", out
+    assert key not in env.ui.get()
+    out = await tools.settings_set(key, "force-off", "the user asked", None)
+    assert out["status"] == "applied" and env.ui.get()[key] == "force-off", out
+    assert (await tools.settings_set(key, "always", "r", None))["error_code"] == "invalid-value"
+    assert (await tools.settings_set("agentTeam.cliPermission.no such cli", "force-off", "r", None)
+            )["error_code"] == "unknown-setting"
+
+
+async def test_guard_allow_prefixes_widen_with_the_user_and_narrow_at_once(env: Env) -> None:
+    from agent_team_backend.guard import runtime
+
+    out = await tools.settings_set("guard.allow_prefixes", ["git status"], "the user asked", None)
+    assert out["status"] == "needs-user" and out["previous"] == [] and out["value"] == ["git status"], out
+    assert runtime.store().terminal_settings().allow_prefixes == ()
+    runtime.store().terminal_add_pattern("allow", "git log")
+    out = await tools.settings_set("guard.allow_prefixes", [], "the user asked", None)
+    assert out["status"] == "applied", out
+    assert runtime.store().terminal_settings().allow_prefixes == ()
+
+
+async def test_approving_an_allow_prefix_keeps_one_the_user_added_meanwhile(env: Env) -> None:
+    # The request adds "git push"; meanwhile the user adds "git fetch" in
+    # Settings. Approving it adds only what it asked for.
+    store = guard_runtime.store()
+    store.terminal_add_pattern("allow", "git log")
+    out = await tools.settings_set("guard.allow_prefixes", ["git log", "git push"], "the user asked", None)
+    assert out["status"] == "needs-user", out
+    store.terminal_add_pattern("allow", "git fetch")
+    assert (await changes.decide(out["approval_id"], True))["status"] == "completed"
+    assert set(store.terminal_settings().allow_prefixes) == {"git log", "git push", "git fetch"}
+
+
+async def test_undoing_an_allow_prefix_change_keeps_one_the_user_added_since(env: Env) -> None:
+    store = guard_runtime.store()
+    store.terminal_add_pattern("allow", "git log")
+    out = await tools.settings_set("guard.allow_prefixes", [], "the user asked", None)
+    assert out["status"] == "applied", out
+    store.terminal_add_pattern("allow", "git fetch")
+    assert (await changes.revert_by_user(out["change_id"]))["ok"] is True
+    assert set(store.terminal_settings().allow_prefixes) == {"git log", "git fetch"}
+
+
+async def test_turning_yolo_on_is_confirmed_on_a_chat_card(env: Env, gate_hooks, tmp_path) -> None:
+    env.main_window = False
+    env.ui.set({"agentTeam.yolo": "0"})
+    rid = receipt("p-41")
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set("agentTeam.yolo", True, "the user asked", None, user_instruction=rid)
+    assert out["status"] == "needs-user", out
+    await change_gate.cards_sent()  # the card goes out in the background
+    [(_ref, card)] = gate_hooks["chat"]
+    text = change_gate_text.card_text(card, "zh-TW")
+    assert "開啟後，所有 CLI 都不再詢問權限。" in text and "已開著的分格要重開才會生效。" in text, text
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    await change_gate.flush_all_summaries()
+    assert pressed["ok"] is True and pressed["status"] == "completed", pressed
+    assert env.ui.get()["agentTeam.yolo"] == "1"
+    [(_ref, text, _items)] = gate_hooks["summary"]
+    assert YOLO_ON_LINES & set(text.splitlines()), text
+
+
+YOLO_ON_LINES = {"已開啟 YOLO，所有 CLI 之後都不會再詢問權限。", "YOLO is on; no CLI will ask for permission from now on."}
+
+
+async def test_turning_yolo_on_on_the_users_instruction_says_what_it_means(env: Env, gate_hooks) -> None:
+    env.main_window = False
+    env.ui.set({"agentTeam.yolo": "0"})
+    out = await tools.settings_set("agentTeam.yolo", True, "the user asked", None, user_instruction=receipt("p-41"))
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert env.ui.get()["agentTeam.yolo"] == "1"
+    [(_ref, text, items)] = gate_hooks["summary"]
+    assert YOLO_ON_LINES & set(text.splitlines()), text
+    # The summary is a disclosure: the desktop shows it as one.
+    assert [i.get("disclose") for i in items] == [True]
 
 
 async def test_list_never_carries_a_trusted_list_or_key_value(env: Env) -> None:
@@ -305,7 +390,9 @@ def test_every_setting_has_a_tier_a_store_and_a_label() -> None:
     ("agentTeam.quotaResetResume", "b"),
     ("agentTeam.paneRescue.auto", "b"),
     ("channels.share_open_notify", "b"),
-    ("agentTeam.yolo", "c"),
+    ("agentTeam.yolo", "b"),
+    ("agentTeam.cliPermission.claude", "b"),
+    ("guard.allow_prefixes", "b"),
     ("credentials", "c"),
     ("devices.trust", "c"),
 ])

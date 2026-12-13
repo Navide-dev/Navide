@@ -1161,7 +1161,7 @@ refused on `ui_invoke` (`ui_dedicated_tool`).
 
 | Tool | Parameters | What it does |
 |---|---|---|
-| `cli_permission_settings` | `yolo`, `workspace_path` | Read, or change, the global switch that lets CLIs skip their permission prompts. Called with no argument it only reads; passing `yolo` sets it. Returns the window's own `{ok, result, error}`, `result` being `{yolo, agents}` with one `agents` entry per CLI vendor — `{agent, mode, skipFlag}`. `ok: false` with `error_code: "ui_no_window"` means no Navide window was open to ask |
+| `cli_permission_settings` | `yolo`, `workspace_path`, `reason`, `user_instruction` | Read, or change, the global switch that lets CLIs skip their permission prompts. Called with no argument it only reads; `yolo=false` turns it off at once. `yolo=true` is filed as `settings_set("agentTeam.yolo", true)` and answers as that does: with the receipt of the user's own instruction it is written at once, otherwise the user confirms it on a card. Panes already open take it when they restart. Returns the window's own `{ok, result, error}`, `result` being `{yolo, agents}` with one `agents` entry per CLI vendor — `{agent, mode, skipFlag}`. `ok: false` with `error_code: "ui_no_window"` means no Navide window was open to ask |
 
 "Yolo" is Navide's name for the permission-bypass flag it passes a CLI at spawn
 (claude's `--dangerously-skip-permissions`, and each vendor's equivalent).
@@ -1213,15 +1213,15 @@ is required, and it is shown to them.
   `change_id` undoes it.
 - **Tier b** — other panes, cost, security or outside services (automatic
   reclaim, the live CLI cap, Navide plugin limits, scheduler and pipeline
-  ceilings, the chat message rate, message log retention, Guard). Nothing
+  ceilings, the chat message rate, message log retention, Guard, the permission
+  bypass `agentTeam.yolo` and each CLI's `agentTeam.cliPermission.<cli>`, Guard's
+  allow prefixes `guard.allow_prefixes`). Nothing
   changes: the main window shows the draft, marked as filled in by an agent,
   and the user confirms or turns it down there. Follow it with
   `settings_request_status`.
-- **Tier c** — trust, pairing, keys and the permission bypass (yolo, per-CLI
-  overrides, trusted SSH hosts and containers, devices, credentials, App Lock).
-  No tool changes them and no value is ever returned. To turn yolo off, use
-  `cli_permission_settings` with `yolo=false`; for anything else, open the page
-  for the user with `ui_invoke` `ui.settings.open`.
+- **Tier c** — trust, pairing and keys (trusted SSH hosts and containers,
+  devices, credentials, App Lock). No tool changes them and no value is ever
+  returned; open the page for the user with `ui_invoke` `ui.settings.open`.
 - **Guard** (`guard.enabled`) is switched only on this computer, on or off:
   an instruction from any chat is refused (`not-from-a-chat`), the user's
   instruction typed into your pane switches it at once, and without one the

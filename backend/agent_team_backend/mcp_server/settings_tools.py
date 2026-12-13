@@ -118,7 +118,7 @@ async def settings_get(key: str, ctx: Context) -> dict[str, Any]:
 
 
 @core.server.tool()
-async def settings_set(key: str, value: int | bool | str | None, reason: str, ctx: Context,
+async def settings_set(key: str, value: int | bool | str | list[str] | None, reason: str, ctx: Context,
                        user_instruction: str = "") -> dict[str, Any]:
     """Change one setting for the user. Ask the user first, in your conversation.
 

@@ -314,3 +314,34 @@ def test_a_plugin_failure_reason_reads_as_the_windows_own_notice() -> None:
                        ("en", "src/renderer/src/i18n/locales/en-US.json")):
         shown = json.loads((root / file).read_text(encoding="utf-8"))["plugin-request"]["auto"]["reason"]
         assert change_gate_text._FAILURE_REASONS[code] == shown
+
+
+def test_widening_the_permission_bypass_says_what_it_means_and_when() -> None:
+    yolo = {"kind": "setting.set", "items": [_setting("agentTeam.yolo", False, True)], "summary": "", "actor": "p"}
+    text = change_gate_text.card_text(yolo, "zh-TW")
+    assert "開啟後，所有 CLI 都不再詢問權限。" in text and "已開著的分格要重開才會生效。" in text, text
+    one = {"kind": "setting.set", "items": [_setting("agentTeam.cliPermission.claude", "inherit", "force-on")],
+           "summary": "", "actor": "p"}
+    text = change_gate_text.card_text(one, "zh-TW")
+    assert "claude" in text and "跟隨全域 → 一律略過" in text and "已開著的分格要重開才會生效。" in text, text
+    assert "force-on" not in text and "inherit" not in text
+
+
+def test_widening_guard_allow_prefixes_lists_the_added_ones() -> None:
+    req = {"kind": "setting.set", "items": [_setting("guard.allow_prefixes", ["git log"], ["git log", "git push"])],
+           "summary": "", "actor": "p"}
+    zh = change_gate_text.card_text(req, "zh-TW")
+    assert "新增：git push" in zh and "新增：git log" not in zh, zh
+    assert "Added: git push" in change_gate_text.card_text(req, "en-US")
+
+
+@pytest.mark.parametrize(("lang", "line"), [
+    ("zh-TW", "已開啟 YOLO，所有 CLI 之後都不會再詢問權限。"),
+    ("en", "YOLO is on; no CLI will ask for permission from now on."),
+])
+def test_the_summary_after_turning_yolo_on_says_what_it_means(lang: str, line: str) -> None:
+    def summary(old: bool, new: bool) -> list[str]:
+        item = {"id": "agentTeam.yolo", "name": "YOLO", "detail": {"setting": "agentTeam.yolo", "from": old, "to": new}}
+        return change_gate_text.summary_text({"kind": "setting.set", "items": [item]}, lang).splitlines()
+    assert line in summary(False, True)
+    assert line not in summary(True, False)

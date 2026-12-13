@@ -7102,7 +7102,7 @@ def _human_only_refusal(action: str, args: dict[str, Any] | None) -> dict[str, A
         # panes, from the backend (webhook_service._stop_run).
         error = "ui.pane.reclaim with force is the backend's, for a stopped webhook run's panes"
     elif action == "ui.settings.yolo" and (args or {}).get("yolo") is True:
-        error = "請在 Settings 由使用者切換: turning the permission bypass on is the user's call"
+        error = "turning the permission bypass on goes through cli_permission_settings(yolo=true), which asks the user"
     else:
         return None
     return {"ok": False, "result": None, "error": error, "error_code": "ui_human_only"}
@@ -11516,7 +11516,8 @@ async def evolve_report(
 
 @server.tool()
 async def cli_permission_settings(
-    ctx: Context, yolo: bool | None = None, workspace_path: str = ""
+    ctx: Context, yolo: bool | None = None, workspace_path: str = "", reason: str = "",
+    user_instruction: str = "",
 ) -> dict[str, Any]:
     """Read, or change, the global switch that lets CLIs skip their permission prompts.
 
@@ -11532,10 +11533,14 @@ async def cli_permission_settings(
     already running keep the flags they were launched with, so turning it off
     does not reach back into a pane that is already going.
 
-    `yolo=true` is REFUSED (ok false, error_code "ui_human_only"): with it on,
-    the CLIs Navide starts stop asking before they edit files, run shell
-    commands or make network calls in the user's workspace. Only the user can
-    switch it on, in Settings. Ask them if your work needs it.
+    `yolo=true` is the user's call: with it on, the CLIs Navide starts stop
+    asking before they edit files, run shell commands or make network calls in
+    the user's workspace. It is filed as settings_set("agentTeam.yolo", true)
+    and returns what settings_set returns: with `user_instruction` (the receipt
+    of the user's own message asking for it) it is written at once, otherwise
+    the user gets a confirmation card (status "needs-user"; follow it with
+    settings_request_status). `reason` is shown to them. Panes already open
+    keep their flags until they are restarted.
 
     Returns {ok, result, error}; `result` is {yolo, agents}. `yolo` is the
     global switch. `agents` is one entry per CLI vendor — {agent, mode,
@@ -11571,10 +11576,13 @@ async def cli_permission_settings(
     # Read-only unless the caller actually passed a value: an args dict that
     # always carried the key would turn every read into a write of whatever
     # the default happened to serialise to.
+    if yolo:
+        from . import settings_tools
+
+        return await settings_tools.settings_set(
+            "agentTeam.yolo", True, reason, ctx, user_instruction=user_instruction,
+        )
     args: dict[str, Any] = {} if yolo is None else {"yolo": bool(yolo)}
-    refusal = _human_only_refusal("ui.settings.yolo", args)
-    if refusal is not None:
-        return refusal
     # Soft resolve: unlike the pipeline tools this must not refuse a caller who
     # has no workspace, because the setting does not belong to one. With
     # nothing to address, is_global sends it to any one open window.

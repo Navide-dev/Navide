@@ -479,6 +479,8 @@ def s(key: str, lang: str = "", **kw: Any) -> str:
 _SETTING_DONE: dict[tuple[str, Any], dict[str, str]] = {
     ("guard.enabled", False): {"zh-TW": "已關閉 Guard，之後所有動作都不會再詢問。",
                                "en": "Guard is off; nothing will ask first from now on."},
+    ("agentTeam.yolo", True): {"zh-TW": "已開啟 YOLO，所有 CLI 之後都不會再詢問權限。",
+                               "en": "YOLO is on; no CLI will ask for permission from now on."},
 }
 
 
@@ -1338,6 +1340,30 @@ _BIND_ON_APPROVE = {"zh-TW": "允許後也會把對方的聊天室綁到分格�
                     "en": "Once allowed, their chat is also bound to the pane \u201c{pane}\u201d ({asker} asked)"}
 
 
+#: What a setting's new value means, under its line: (key, new value) -> words.
+_SETTING_NOTES: dict[tuple[str, Any], dict[str, str]] = {
+    ("agentTeam.yolo", True): {"zh-TW": "開啟後，所有 CLI 都不再詢問權限。",
+                               "en": "Once on, no CLI asks for permission."},
+    ("agentTeam.cliPermission", "force-on"): {"zh-TW": "開啟後，這個 CLI 不再詢問權限。",
+                                              "en": "Once on, this CLI no longer asks for permission."},
+}
+#: A permission setting is fixed into a pane's command when it starts.
+_RESTART_NOTE = {"zh-TW": "已開著的分格要重開才會生效。", "en": "Panes already open take it when they restart."}
+_SETTING_ADDED = {"zh-TW": "新增：", "en": "Added: "}
+
+
+def _setting_note_lines(key: str, old: Any, new: Any, code: str) -> list[str]:
+    """What a setting's new value means, under its line."""
+    if isinstance(new, list):
+        added = [clean(v) for v in new if not isinstance(old, list) or v not in old]
+        return [_SETTING_ADDED[code] + ("、" if code == "zh-TW" else ", ").join(added)] if added else []
+    base = "agentTeam.cliPermission" if key.startswith("agentTeam.cliPermission.") else key
+    lines = [note[code]] if isinstance(new, (bool, str)) and (note := _SETTING_NOTES.get((base, new))) else []
+    if base in ("agentTeam.yolo", "agentTeam.cliPermission"):
+        lines.append(_RESTART_NOTE[code])
+    return lines
+
+
 def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
     """The lines under an item: a plugin's disclosure, or what would change
     (nothing more when the item's own line already words it)."""
@@ -1345,6 +1371,8 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
         return []
     # The desktop card's "Open document" button, never a line of the card.
     detail = {k: v for k, v in detail.items() if k != "open_document"}
+    if detail.get("setting"):
+        return _setting_note_lines(str(detail["setting"]), detail.get("from"), detail.get("to"), code)
     if set(detail) == {"namespace"}:
         return [_NAMESPACE_LINE[code].format(ns=clean(detail["namespace"]))]
     if detail.get("bind_pane"):
