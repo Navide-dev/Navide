@@ -875,7 +875,7 @@ export type MarketplaceDeveloperQuery =
   /** O3: publish at once when the Host's Registry is this computer's; else `{loopback: false}`. */
   | { kind: 'publish-direct'; path: string; target: string }
   /** Change-gated developer actions: the gate already has the user's yes. */
-  | { kind: 'developer-sign-in'; scope: 'account' | 'publish' }
+  | { kind: 'developer-sign-in'; scope: 'account' | 'publish'; namespace?: string }
   | { kind: 'developer-key-register'; replace: boolean }
   | { kind: 'developer-member-add'; member_id: string }
   | { kind: 'developer-member-remove'; member_id: string }

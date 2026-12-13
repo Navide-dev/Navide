@@ -35,7 +35,7 @@ def _answers(kind: str) -> dict[str, Any]:
 
 
 CASES = [
-    ("developer-sign-in", lambda **kw: forms.marketplace_developer_sign_in(None, "publish", **kw)),
+    ("developer-sign-in", lambda **kw: forms.marketplace_developer_sign_in(None, "publish", "acme", **kw)),
     ("developer-key-register", lambda **kw: forms.marketplace_developer_key_register(None, **kw)),
     ("developer-member-add", lambda **kw: forms.marketplace_developer_member_add("cloud-ann", None, **kw)),
     ("developer-member-remove", lambda **kw: forms.marketplace_developer_member_remove("cloud-ann", None, **kw)),
@@ -76,17 +76,24 @@ async def test_a_no_never_reaches_the_host(host, windows, caller, gate_hooks, ki
 
 async def test_sign_in_only_starts_and_names_its_scope(host, windows, caller, gate_hooks) -> None:
     host.answer = _answers("developer-sign-in")
-    out = await forms.marketplace_developer_sign_in(None, "publish", user_instruction=receipt("p-7"))
+    out = await forms.marketplace_developer_sign_in(None, "publish", "acme", user_instruction=receipt("p-7"))
     assert out == {"ok": True, "started": True, "status": "executed"}
-    assert _queries(host) == [{"kind": "developer-sign-in", "scope": "publish"}]
+    assert _queries(host) == [{"kind": "developer-sign-in", "scope": "publish", "namespace": "acme"}]
     assert (await forms.marketplace_developer_sign_in(None, "admin"))["error_code"] == "BAD_REQUEST"
+    assert (await forms.marketplace_developer_sign_in(None, "publish"))["error_code"] == "BAD_REQUEST"
+    await forms.marketplace_developer_sign_in(None, "publish", "acme")
+    [card] = gate_hooks["announced"]
+    assert change_gate_text.card_text(card, "zh-TW").split("\n") == [
+        "publisher 想開始登入 Navide 市集，要執行嗎？", "\u2022 發布外掛的權限，命名空間 acme",
+        "會用這台電腦上的 Navide Cloud 帳號完成登入。"]
+    assert "\u2022 Rights to publish plugins, namespace acme" in change_gate_text.card_text(card, "en-US")
 
 
 async def test_the_key_is_never_shown_anywhere(host, windows, caller, gate_hooks) -> None:
     host.answer = _answers("developer-key-register")
     out = await forms.marketplace_developer_key_register(None, user_instruction=receipt("p-7"))
     await change_gate.flush_all_summaries()
-    assert out["ok"] is True and "Developer page" in out["message"]
+    assert out == {"ok": True, "status": "executed", "message": "Created; marketplace_developer_status now shows key_registered."}
     pending = await forms.marketplace_developer_key_register(None, replace=True)
     [card] = gate_hooks["announced"]
     shown = json.dumps([out, gate_hooks["summary"], card, change_gate.audit().recent(),

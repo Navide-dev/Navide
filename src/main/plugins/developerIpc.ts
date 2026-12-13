@@ -211,6 +211,10 @@ export function createDeveloperQueryHandler(
     if (query.kind === 'developer-sign-in') {
       const scope = query.scope === 'publish' ? 'publish' : query.scope === 'account' ? 'account' : null
       if (!scope) return { ok: false, error: 'scope must be account or publish', error_code: 'BAD_REQUEST' }
+      const namespace = typeof query.namespace === 'string' ? query.namespace : ''
+      if (scope === 'publish' && !NAME_PART.test(namespace)) {
+        return { ok: false, error: 'name the namespace to publish under', error_code: 'BAD_REQUEST' }
+      }
       // Only through Navide Cloud: a browser sign-in needs the user at this computer.
       if (!(await account.cloudAccount())) {
         return {
@@ -219,8 +223,9 @@ export function createDeveloperQueryHandler(
           error_code: 'NOT_SIGNED_IN',
         }
       }
-      // Started, not awaited; the status tool shows the outcome.
-      void account.signIn(scope, { noBrowser: true }).catch(() => undefined)
+      // Started, not awaited (the user already said yes on the card); the
+      // status tool shows the outcome.
+      void account.signIn(scope, { namespace: scope === 'publish' ? namespace : undefined }).catch(() => undefined)
       return { ok: true, result: { kind: 'developer-sign-in', started: true } }
     }
     if (query.kind === 'developer-key-register') {

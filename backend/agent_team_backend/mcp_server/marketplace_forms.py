@@ -271,8 +271,9 @@ async def marketplace_developer_status(ctx: Context) -> dict[str, Any]:
 
     next_step says what the user does next: "sign-in" (with NOT_SIGNED_IN),
     "apply" (marketplace_developer_application_open or _fill), "wait-for-review",
-    "register-key" (turn on publishing rights in Settings > Navide Marketplace >
-    Developer, a one-time confirm), "publish" (marketplace_publish_open or _fill), or null when
+    "register-key" (marketplace_developer_sign_in with scope "publish", then
+    marketplace_developer_key_register; the user confirms each, from a chat
+    too), "publish" (marketplace_publish_open or _fill), or null when
     the developer status was revoked; guide is the page that explains every
     step, to give the user.
     """
@@ -476,18 +477,20 @@ async def _developer_action(query: dict[str, Any]) -> dict[str, Any]:
 
 
 @server.tool()
-async def marketplace_developer_sign_in(ctx: Context, scope: str = "account", user_instruction: str = "") -> dict[str, Any]:
+async def marketplace_developer_sign_in(ctx: Context, scope: str = "account", namespace: str = "",
+                                        user_instruction: str = "") -> dict[str, Any]:
     """Sign the user in to the Navide Marketplace developer account, through
     their Navide Cloud account on this computer.
 
     `scope` "account" signs in the developer account; "publish" turns on the
-    rights to publish plugins, where the user picks the namespace in Navide.
-    It starts the sign-in and does not wait; check how it went with
-    marketplace_developer_status. When the user has not signed in to Navide
-    Cloud on this computer, the answer is NOT_SIGNED_IN: they do that once
-    in Navide, and after that this works from a chat too. Returns {ok,
-    status: "executed", started: true}. Signing out is not offered to agents: it ends the user's
-    publishing rights, which only they decide.
+    rights to publish plugins under `namespace` (required then: ask the user
+    which of their namespaces). It starts the sign-in and does not wait;
+    check how it went with marketplace_developer_status. When the user has
+    not signed in to Navide Cloud on this computer, the answer is
+    NOT_SIGNED_IN: they do that once in Navide, and after that this works
+    from a chat too. Returns {ok, status: "executed", started: true}.
+    Signing out is not offered to agents: it ends the user's publishing
+    rights, which only they decide.
 
     user_instruction: the receipt id of the user's instruction that asked
     for this ("local" for what the user last typed into this pane). With a
@@ -502,12 +505,16 @@ async def marketplace_developer_sign_in(ctx: Context, scope: str = "account", us
         return failure
     if scope not in ("account", "publish"):
         return _marketplace_error("BAD_REQUEST", "scope must be account or publish")
+    if scope == "publish" and not _TARGET.fullmatch(namespace or ""):
+        return _marketplace_error("BAD_REQUEST", "name the namespace to publish under")
+    query = {"kind": "developer-sign-in", "scope": scope, **({"namespace": namespace} if scope == "publish" else {})}
 
     async def apply_one() -> dict[str, Any]:
-        return await _developer_action({"kind": "developer-sign-in", "scope": scope})
+        return await _developer_action(query)
 
-    return await _gated(caller, "developer.sign_in", f"Sign in to the Navide Marketplace ({scope})",
-                        {"id": f"developer/sign-in/{scope}", "label_key": f"developer_{scope}"}, "",
+    target = ({"id": f"developer/sign-in/publish/{namespace}", "label": namespace, "label_key": "developer_publish"}
+              if scope == "publish" else {"id": "developer/sign-in/account", "label_key": "developer_account"})
+    return await _gated(caller, "developer.sign_in", f"Sign in to the Navide Marketplace ({scope})", target, "",
                         user_instruction, apply_one)
 
 
@@ -544,8 +551,7 @@ async def marketplace_developer_key_register(ctx: Context, replace: bool = False
                                           "replace=true (the old key stops working)"}
         if out.get("registered") is not True:
             return {"ok": False, "error": "the Navide Marketplace did not register the key; try again later"}
-        return {"ok": True, "message": "Created. The user can see it on the Developer page "
-                                       "(Settings > Navide Marketplace > Developer)."}
+        return {"ok": True, "message": "Created; marketplace_developer_status now shows key_registered."}
 
     key = "developer_key_replace" if replace else "developer_key_new"
     return await _gated(caller, "developer_key.register", "Register the key for publishing plugins",

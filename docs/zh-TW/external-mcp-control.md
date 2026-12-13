@@ -569,7 +569,7 @@ App 自己的固定錯誤文字（所有 `BAD_REQUEST`，以及 `HOST_UNAVAILABL
 
 | 工具 | 參數 | 作用 |
 |---|---|---|
-| `marketplace_developer_sign_in` | `scope="account"`、`user_instruction=""` | 用這台電腦上的 Navide Cloud 帳號登入。`scope="publish"` 開啟發布的權限，命名空間由使用者在 Navide 選。立刻回傳 `started: true`，結果用 `marketplace_developer_status` 查。使用者還沒在這台電腦登入 Navide Cloud 時回 `NOT_SIGNED_IN`，請他在 Navide 登入一次 |
+| `marketplace_developer_sign_in` | `scope="account"`、`namespace=""`、`user_instruction=""` | 用這台電腦上的 Navide Cloud 帳號登入。`scope="publish"` 開啟在 `namespace` 底下發布的權限（此時必填），卡片上會寫出命名空間。立刻回傳 `started: true`，結果用 `marketplace_developer_status` 查。使用者還沒在這台電腦登入 Navide Cloud 時回 `NOT_SIGNED_IN`，請他在 Navide 登入一次 |
 | `marketplace_developer_key_register` | `replace=false`、`user_instruction=""` | 建立發布外掛用的簽章金鑰（只存在這台電腦）並登錄。已有金鑰時保留，除非 `replace=true`，取代後舊金鑰失效 |
 | `marketplace_developer_member_add` | `member_id`、`user_instruction=""` | 讓另一個 Navide Cloud 帳號能在使用者的命名空間底下發布。是否允許由 Navide 市集決定，被拒絕時回傳白話原因 |
 | `marketplace_developer_member_remove` | `member_id`、`user_instruction=""` | 把帳號移出命名空間，對方的發布權限立即失效。計入一個指令可刪除的上限 |
