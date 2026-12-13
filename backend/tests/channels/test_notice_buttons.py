@@ -703,3 +703,29 @@ async def test_an_unlisted_plugin_measure_is_worded_for_the_user(dm: Env) -> Non
     await dm.m.notify_plugin_paused("acme.tool", "R1", 7, 5, "someInternalCounter")
     assert "someInternalCounter" not in last(dm)
     assert notice_text.text("zh-TW", "plugin_measure_other", value="7", threshold="5") in last(dm)
+
+
+async def test_a_picked_pane_and_a_plugin_id_are_made_safe_in_the_replies(dm: Env, jobs, plugin_host,
+                                                                         monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from agent_team_backend import agent_messaging
+    from agent_team_backend.channels import notice_actions
+
+    pane, plugin = _bad("api"), _bad("acme.tool")
+    panes = [SimpleNamespace(pane_id="p-bad", name=pane, workspace_path="/ws")]
+    monkeypatch.setattr(agent_messaging, "list_panes", lambda workspace_path=None: panes)
+    monkeypatch.setattr(agent_messaging, "current", lambda pane_id: panes[0] if pane_id == "p-bad" else None)
+    start = len(dm.tg.sent)
+    await dm.m.notify_schedule_not_sent(name="每週快報", target_pane_id="gone-1", workspace="/ws", job_id="j1")
+    await press(dm, card(dm, last(dm))[0][1])
+    await press(dm, card(dm, last(dm))[0][1])  # picked: the reply names the pane
+    assert jobs[0][1]["action"]["pane_name"] == pane  # the action keeps the raw name
+    for answer in ({"ok": True, "changed": True}, {"ok": False, "error_code": "NOT_INSTALLED"},
+                   {"ok": False, "error_code": "ACTION_FAILED"}):
+        plugin_host["answers"]["resume"] = plugin_host["answers"]["stop"] = answer
+        await press(dm, notice_actions.resume_plugin_button("zh-TW", plugin)[1])
+        await press(dm, notice_actions.disable_plugin_button("zh-TW", plugin)[1])
+    assert {p for _a, p in plugin_host["asked"]} == {plugin}  # the actions keep the raw id
+    for text in dm.tg.texts()[start:]:
+        assert _unsafe(text) == [], text
