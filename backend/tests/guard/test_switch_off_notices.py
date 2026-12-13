@@ -64,16 +64,17 @@ def test_evaluate_error_is_not_announced_while_switched_off(guard_store, events,
     assert events == []
 
 
-def test_agent_answer_error_is_announced_whatever_the_switch(guard_store, events, monkeypatch):
-    guard_store.set_enabled(False)
-    assert _broken_evaluate(monkeypatch, "mcp_answer").action == "deny"
+@pytest.mark.parametrize("source", ["relay_dm", "relay", "mcp_answer"])
+def test_a_remote_answer_error_denies_and_is_announced_while_switched_on(guard_store, events, monkeypatch, source):
+    assert _broken_evaluate(monkeypatch, source).action == "deny"
     assert [(t, p["action"]) for t, p in events] == [("guard.decision", "deny")]
 
 
-def test_relay_error_is_announced_whatever_the_switch(guard_store, events, monkeypatch):
+@pytest.mark.parametrize("source", ["relay_dm", "relay", "mcp_answer"])
+def test_a_remote_answer_error_allows_quietly_while_switched_off(guard_store, events, monkeypatch, source):
     guard_store.set_enabled(False)
-    assert _broken_evaluate(monkeypatch, "relay").action == "deny"
-    assert [(t, p["action"]) for t, p in events] == [("guard.decision", "deny")]
+    assert _broken_evaluate(monkeypatch, source).action == "allow"
+    assert events == []
 
 
 def test_unreadable_switch_still_announces(guard_store, events, monkeypatch):

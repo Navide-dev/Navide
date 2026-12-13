@@ -257,7 +257,8 @@ def test_fail_mode(monkeypatch):
         raise RuntimeError("kaput")
 
     monkeypatch.setattr(engine, "classify", boom)
-    assert run("ls", source="relay").action == "deny"
+    for source in ("relay_dm", "relay", "mcp_answer"):
+        assert run("ls", source=source).action == "deny", source
     d = run("ls", source="local")
     assert d.action == "allow" and "guard-error" in d.rule_ids
 

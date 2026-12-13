@@ -110,11 +110,12 @@ def evaluate(
         return _evaluate(pane_id=pane_id, vendor=vendor, tool=tool, tool_input=tool_input,
                          cwd=cwd, workspace=workspace, source=source, record=record)
     except Exception as err:  # noqa: BLE001
-        # Fail mode (Phase 0 decision): a group-chat or agent answer denies,
-        # everything else allows with a visible warning so a guard bug never
-        # wedges every CLI (a private chat allows whatever the level anyway).
+        # Fail mode: while Guard is on, an approval from away from the computer
+        # (a private or group chat, an agent through MCP) that could not be
+        # screened is refused; the CLI's own hooks allow with a visible warning
+        # so a guard bug never wedges every CLI. Guard off allows everything.
         log.warning("guard: evaluate failed (%s): %s", source, err, exc_info=True)
-        closed = source in ("relay", "mcp_answer")
+        closed = source in policy.REMOTE_ANSWER_SOURCES and not switched_off()
         action = "deny" if closed else "allow"
         reason = f"Navide Guard error, {'denied' if action == 'deny' else 'allowed'}: {err}"
         if record and (closed or not switched_off()):
