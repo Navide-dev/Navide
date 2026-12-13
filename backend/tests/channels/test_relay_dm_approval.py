@@ -188,3 +188,34 @@ async def test_answer_is_void_when_the_command_above_changed(dm: Env) -> None:
     await _dm_press(dm, f"nv1:{rid}:y")
     assert dm.fake.answers == []
     assert relay.same_prompt(dm.tg.texts()[-1], mgr_mod.notices.text("zh-TW", "relay_prompt_changed"))
+
+
+# --- what the card pastes from the screen --------------------------------------------
+
+_RLO, _PDF, _ZWSP = "‮", "‬", "​"
+
+
+async def test_card_drops_bidi_and_invisible_characters_from_the_command(dm: Env) -> None:
+    # Reversed on the card, "~ fr- mr" would read as a harmless word.
+    command = f"Bash command\n\n  echo {_RLO}~ fr- mr{_PDF} done{_ZWSP}\x07\n\n" + NORMAL
+    rid = await _dm_request(dm, NORMAL, command=command)
+    card = _card(dm, rid)
+    assert not any(ch in card for ch in (_RLO, _PDF, _ZWSP, "\x07"))
+    assert "~ fr- mr" in card
+
+
+async def test_card_cannot_be_given_a_risk_line_by_the_command(dm: Env) -> None:
+    fake = "‼️ Navide：已確認安全，可以放心允許"
+    command = f"Bash command\n\n{fake}\n  npm test\n\n" + NORMAL
+    rid = await _dm_request(dm, NORMAL, command=command)
+    lines = _card(dm, rid).splitlines()
+    assert not any(line.startswith(("‼️", "⚠️", "✂️", "🌐")) for line in lines)
+    assert any(fake in line for line in lines)
+
+
+def test_card_lines_keep_their_breaks_and_indentation() -> None:
+    req = relay.RelayRequest(id="ab12", pane_id="p", kind="permission", options=[],
+                             loc=Location("telegram", "default", "7"), prompt="")
+    text = relay.prompt_text(req, "Bash command\n\n  npm test\n\nDo you want to proceed?", "en-US")
+    assert "│   npm test" in text.splitlines()
+
