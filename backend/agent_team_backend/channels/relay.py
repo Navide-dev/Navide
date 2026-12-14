@@ -59,6 +59,10 @@ MENU_AGENTS = frozenset({"claude", "codex", "antigravity", "copilot", "qwen"})
 # Keep in sync with TEXT_MENU_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
 TEXT_MENU_AGENTS = frozenset({"claude"})
 
+# Vendors whose free-text rows Navide can type into: claude's, and agy's
+# "Write-in..." row (src/renderer/src/lib/paneAnswerKeys.ts writeInKeys).
+FREE_TEXT_AGENTS = frozenset({"claude", "antigravity"})
+
 # Vendors whose one answerable prompt grants for good: Grok Build keeps a
 # trusted folder in its trust store, which grok.folder-trust shares with every
 # Grok pane. Its "allow" is a permanent allow, only the user's to give (#442's
