@@ -35,6 +35,16 @@ What the phone sends and expects. JSON text frames over one WebSocket.
    first four bytes as a big-endian integer, mod 1,000,000. The desktop key
    comes from the camera, so a relay that substitutes the phone key makes the
    digits differ.
+   - Scanned in the app (the user points the camera at their own screen): the
+     phone shows the digits with "Check that your computer shows the same six
+     digits" (zh-TW 「請確認電腦上顯示的六位數和這裡一樣」).
+   - Opened from outside the app (a `navide://pair` link from the camera app,
+     a browser or another app): anyone can make such a link, name included,
+     for a computer of their own. The phone does not show the digits; it asks
+     "Enter the six digits shown on your computer" (zh-TW
+     「輸入電腦上顯示的六位數」) and goes on only when they match its own. Until
+     then an approval that arrives is held, never stored; a wrong entry, or
+     leaving, ends the pairing and drops the approval.
 4. The user presses Trust on the desktop. The phone receives
    `{type:"mobile.pair.approved", phoneId, token, deviceName, signature}`, where
    `signature` is the desktop's Ed25519 signature over
@@ -328,9 +338,20 @@ in the clear. The frame that reports the link made (`action.result` with
 back in `mobile.confirm.answer.result`; the phone finds that request (and its
 private key) by the `confirmId` the action's result gave it.
 
+`sealed` also carries `sig`, the computer's Ed25519 signature (pairing key,
+base64url) over
+`navide/mobile-share-sealed/v1, deviceId, phoneId, reqId, replyKey, epk, nonce, sha256hex(ct)`
+joined with `\n` (`epk` and `nonce` as base64url text, `ct` hashed as raw
+bytes): `replyKey` is public, so without it a relay could seal a link of its
+own. The phone verifies `sig` with the key it pinned when pairing, then
+opens `ct`, then keeps the link only if it is `https://share.navide.dev/s/…`
+(scheme `https`, host exactly `share.navide.dev`, path starting `/s/`);
+anything else is dropped and not shown.
+
 Both private keys are dropped after use; the phone keeps its own only until
-the result arrives or the card expires. The phone shows "Copy link" only
-after `ct` opens.
+the result arrives or the card expires. "Copy link" is a row of its own
+under "Create share link" (tapping the row copies), shown only after the
+link passed every check above.
 
 ### Confirmation cards
 
