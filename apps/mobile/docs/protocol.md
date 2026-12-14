@@ -50,13 +50,65 @@ What the phone sends and expects. JSON text frames over one WebSocket.
 - Removal on the desktop: `{type:"mobile.revoked"}` or close code 4401. The
   app deletes its stored credential and returns to the pairing screen.
 
-## TODO (v2)
+## v2 (in progress)
 
-- Bind the approval signature to `phoneId` and an `expiresAt` as well
-  (`navide/mobile-approval/v2`). This changes the phone, the desktop and the
-  server together, so it ships as one protocol version bump.
+All times are integer milliseconds since the epoch. All frames below need a
+session (`mobile.hello` answered by `mobile.ready`). `sha256hex(x)` is the
+lowercase hex SHA-256 of the UTF-8 bytes of `x` (of the empty string when `x`
+is absent). Signatures are Ed25519 by the phone's pairing key, base64url, over
+the UTF-8 bytes of the newline-joined string shown; the desktop verifies them
+with the key it stored when it trusted the phone.
+
+### Approval signature v2
+
+`mobile.pair.approved` may carry `signatureVersion: 2` and `expiresAt`. The
+signature then covers
+`"navide/mobile-approval/v2\n<desktopId>\n<phoneId>\n<phoneKey>\n<phoneNonce>\n<expiresAt>"`.
+The phone checks that `phoneId` is the one in the frame and that `expiresAt`
+has not passed. v1 approvals stay accepted for now.
+
+### Dispatch (A3)
+
+Phone → `{type:"mobile.dispatch", msgKey, deviceId, workspace, paneName, text, mode, sentAt, sig}`
+with `mode` `"queue"` or `"interrupt"`, `text` at most 64 KiB, and `sig` over
+`navide/mobile-dispatch/v1, msgKey, phoneId, deviceId, workspace, paneName, mode, sentAt, sha256hex(text)`.
+
+Replies: `{type:"mobile.dispatch.result", msgKey, state, reason?}` with `state`
+`pending` (sent first), then one of `delivered`, `queued`, `failed`,
+`rejected`. Reasons the phone knows: `not_found`, `ambiguous`, `stale`,
+`replay`, `bad_signature`, `busy`. Errors: `{type:"error", code, msgKey}` with
+`code` `desktop_offline`, `not_found`, `rate_limited` or `bad_request`.
+`{type:"mobile.dispatch.get", msgKey}` asks for the latest result again.
+
+### Prompts and approvals (A5)
+
+`{type:"mobile.prompt", deviceId, workspace, paneName, promptId, kind, title, body, options:[{id,label}], allowText}`
+— `kind` `"permission"` or `"question"`; text has secrets masked. All open
+prompts are sent again after `mobile.ready`.
+`{type:"mobile.prompt.cleared", deviceId, promptId}` removes one.
+
+Phone → `{type:"mobile.prompt.answer", deviceId, promptId, optionId?, text?, sentAt, sig}`
+with `sig` over
+`navide/mobile-answer/v1, promptId, phoneId, deviceId, optionId or "", sentAt, sha256hex(text)`.
+Reply: `{type:"mobile.prompt.answer.result", promptId, state}` with `state`
+`delivered`, `gone`, `rejected` or `desktop_offline`.
+
+### Quota and recent work
+
+`{type:"mobile.quota", deviceId, items:[{agentKey, label, percent, resetsAt}]}`
+(`percent` 0–100 used, `resetsAt` ms or null), after `mobile.ready` and on change.
+
+`{type:"mobile.event", event}` and `{type:"mobile.events.list"}` →
+`{type:"mobile.events", events:[…]}`, each event
+`{id, deviceId, workspace, paneName, kind:"completed"|"failed", at, title}`.
+
+### Push
+
+`{type:"mobile.push.register", pushToken, platform:"ios"|"android"}` →
+`{type:"mobile.push.registered"}`. A push carries only the pane name and the
+kind of event, in `data`:
+`{kind:"awaiting"|"completed"|"dispatch", awaitingKind?, deviceId, workspace, paneName}`.
 
 ## Not in v1
 
-Push notifications (`registerPushToken` is a placeholder), dispatching
-work, answering prompts, and pane output.
+Push notifications, dispatching work, answering prompts, and pane output.

@@ -61,5 +61,50 @@
     "demoRevoke": "Simulate removal (demo)",
     "demoMode": "Demo mode: showing fictional panes, not your computers.",
     "version": "Version {version}"
+  },
+  "pane": {
+    "placeholder": "What should it do?",
+    "send": "Send",
+    "sentTitle": "What you sent",
+    "emptySent": "Type what you need below. The pane on your computer gets it as soon as you send.",
+    "busyHint": "This pane is working. How should this be sent?",
+    "mode": {
+      "queue": "After it finishes",
+      "interrupt": "Interrupt and send"
+    },
+    "offline": "This pane is offline, so nothing can be sent right now.",
+    "closed": "This pane has been closed.",
+    "tooLong": "This is too long. Shorten it and send again.",
+    "stateWithReason": "{state}: {reason}",
+    "state": {
+      "pending": "Sending",
+      "delivered": "Delivered",
+      "queued": "Queued; the pane gets it when it finishes",
+      "failed": "Not sent",
+      "rejected": "Your computer refused this message",
+      "offline": "Your computer is offline; not sent"
+    },
+    "reason": {
+      "not_found": "this pane could not be found",
+      "ambiguous": "another pane has the same name; rename one on your computer",
+      "stale": "please send it again",
+      "replay": "please send it again",
+      "bad_signature": "this phone's pairing is no longer valid; pair it again",
+      "rate_limited": "too many messages; try again shortly",
+      "busy": "the pane is busy; try again shortly"
+    }
+  },
+  "prompt": {
+    "textPlaceholder": "Or type a reply",
+    "reply": "Reply",
+    "onComputer": "Answer this one on your computer.",
+    "state": {
+      "pending": "Sending…",
+      "delivered": "Answered. The pane carries on.",
+      "gone": "This question is no longer open; it may have been answered on your computer.",
+      "rejected": "Your computer did not accept this answer. Handle it there.",
+      "offline": "Your computer is offline; not sent.",
+      "failed": "Not sent. Try again."
+    }
   }
 }

@@ -1,4 +1,4 @@
-import { SectionList, StyleSheet, Text, View } from 'react-native'
+import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native'
 import type { ConnectionState } from '../../connection/transport.ts'
 import { statusLabel, t } from '../../i18n/index.ts'
 import { paneKey, paneState, type DesktopRoster, type PaneSummary } from '../../types/pane.ts'
@@ -6,7 +6,7 @@ import { useTheme, type Theme } from '../../ui/theme.ts'
 
 interface Section {
   title: string
-  data: { key: string; pane: PaneSummary }[]
+  data: { key: string; deviceId: string; pane: PaneSummary }[]
 }
 
 /** Panes grouped by computer and workspace; the ones waiting on you first. */
@@ -21,14 +21,22 @@ function sections(roster: DesktopRoster[]): Section[] {
       )
       out.push({
         title: roster.length > 1 ? `${d.deviceName} · ${workspace}` : workspace,
-        data: sorted.map((pane) => ({ key: paneKey(d.deviceId, pane), pane })),
+        data: sorted.map((pane) => ({ key: paneKey(d.deviceId, pane), deviceId: d.deviceId, pane })),
       })
     }
   }
   return out
 }
 
-export function PanesScreen({ roster, connection }: { roster: DesktopRoster[]; connection: ConnectionState }) {
+export function PanesScreen({
+  roster,
+  connection,
+  onOpen,
+}: {
+  roster: DesktopRoster[]
+  connection: ConnectionState
+  onOpen: (key: string) => void
+}) {
   const theme = useTheme()
   const s = styles(theme)
   return (
@@ -40,14 +48,14 @@ export function PanesScreen({ roster, connection }: { roster: DesktopRoster[]; c
         contentContainerStyle={{ padding: 16, gap: 8 }}
         ListEmptyComponent={connection === 'online' ? <Text style={s.empty}>{t('panes.empty')}</Text> : undefined}
         renderSectionHeader={({ section }) => <Text style={s.section}>{section.title}</Text>}
-        renderItem={({ item }) => <PaneRow pane={item.pane} />}
+        renderItem={({ item }) => <PaneRow pane={item.pane} onPress={() => onOpen(item.key)} />}
         stickySectionHeadersEnabled={false}
       />
     </View>
   )
 }
 
-function PaneRow({ pane }: { pane: PaneSummary }) {
+function PaneRow({ pane, onPress }: { pane: PaneSummary; onPress: () => void }) {
   const theme = useTheme()
   const s = styles(theme)
   const state = paneState(pane)
@@ -59,9 +67,10 @@ function PaneRow({ pane }: { pane: PaneSummary }) {
         : t('panes.needsApproval')
       : statusLabel(pane.status)
   return (
-    <View
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
       style={[s.row, state === 'attention' && { borderColor: color, borderWidth: 2 }]}
-      accessible
       accessibilityLabel={`${pane.name}, ${t(`panes.state.${state}`)}, ${detail}`}
     >
       <View style={[s.dot, { backgroundColor: color }]} />
@@ -75,7 +84,7 @@ function PaneRow({ pane }: { pane: PaneSummary }) {
         </Text>
       </View>
       <Text style={[s.badge, { color }]}>{t(`panes.state.${state}`)}</Text>
-    </View>
+    </Pressable>
   )
 }
 

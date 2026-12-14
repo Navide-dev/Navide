@@ -4,6 +4,8 @@ export type PaneEventKind = 'done' | 'approval' | 'question'
 
 export interface PaneEvent {
   id: string
+  /** The pane it is about, to open it from the notification. */
+  paneKey: string
   kind: PaneEventKind
   deviceName: string
   paneName: string
@@ -43,6 +45,7 @@ export function diffRosters(
       if (kind) {
         events.push({
           id: `${key}\u0000${now}\u0000${kind}`,
+          paneKey: key,
           kind,
           deviceName: d.deviceName,
           paneName: p.name,

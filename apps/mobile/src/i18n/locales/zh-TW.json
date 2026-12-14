@@ -61,5 +61,50 @@
     "demoRevoke": "模擬被移除（示範）",
     "demoMode": "示範模式：顯示的是虛構的分格，不是你的電腦。",
     "version": "版本 {version}"
+  },
+  "pane": {
+    "placeholder": "要它做什麼？",
+    "send": "送出",
+    "sentTitle": "你送出的訊息",
+    "emptySent": "在下方輸入要交代的事，送出後電腦上的這個分格就會收到。",
+    "busyHint": "這個分格正在工作，要怎麼送？",
+    "mode": {
+      "queue": "等它做完再送",
+      "interrupt": "打斷並送出"
+    },
+    "offline": "這個分格目前離線，暫時不能送出。",
+    "closed": "這個分格已經關閉。",
+    "tooLong": "內容太長，請縮短後再送。",
+    "stateWithReason": "{state}：{reason}",
+    "state": {
+      "pending": "傳送中",
+      "delivered": "已送達",
+      "queued": "排隊中，分格做完就會收到",
+      "failed": "沒有送出",
+      "rejected": "電腦拒絕了這則訊息",
+      "offline": "電腦離線，沒有送出"
+    },
+    "reason": {
+      "not_found": "找不到這個分格",
+      "ambiguous": "有同名的分格，請先在電腦上改名",
+      "stale": "請再送一次",
+      "replay": "請再送一次",
+      "bad_signature": "這台手機的配對已失效，請重新配對",
+      "rate_limited": "送得太頻繁，請稍後再試",
+      "busy": "分格正在忙，請稍後再試"
+    }
+  },
+  "prompt": {
+    "textPlaceholder": "或直接輸入回覆",
+    "reply": "回覆",
+    "onComputer": "這個問題要在電腦上回答。",
+    "state": {
+      "pending": "傳送中…",
+      "delivered": "已回覆，分格會接著做。",
+      "gone": "這個問題已經不在了，可能已在電腦上回答。",
+      "rejected": "電腦沒有接受這個回覆，請在電腦上處理。",
+      "offline": "電腦離線，沒有送出。",
+      "failed": "沒有送出，請再試一次。"
+    }
   }
 }

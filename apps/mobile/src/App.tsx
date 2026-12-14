@@ -1,13 +1,15 @@
 import { StatusBar } from 'expo-status-bar'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, BackHandler, Pressable, Text, View } from 'react-native'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import { EventBanner, NotificationsScreen } from './features/notifications/NotificationsScreen.tsx'
 import { PairingScreen } from './features/pairing/PairingScreen.tsx'
+import { PaneScreen } from './features/panes/PaneScreen.tsx'
 import { PanesScreen } from './features/panes/PanesScreen.tsx'
 import { SettingsScreen } from './features/settings/SettingsScreen.tsx'
 import { t } from './i18n/index.ts'
 import { useTheme } from './ui/theme.ts'
+import { paneKey } from './types/pane.ts'
 import { useNavide } from './useNavide.ts'
 
 type Tab = 'panes' | 'notifications' | 'settings'
@@ -26,7 +28,27 @@ function Root() {
   const theme = useTheme()
   const app = useNavide()
   const [tab, setTab] = useState<Tab>('panes')
+  /** The pane open in the panes tab, by paneKey. */
+  const [openPane, setOpenPane] = useState<string | null>(null)
   const { latest, dismissLatest } = app
+
+  useEffect(() => {
+    if (!openPane) return
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setOpenPane(null)
+      return true
+    })
+    return () => sub.remove()
+  }, [openPane])
+
+  const open = (() => {
+    if (!openPane) return null
+    for (const d of app.roster) {
+      const pane = d.panes.find((p) => paneKey(d.deviceId, p) === openPane)
+      if (pane) return { deviceId: d.deviceId, deviceName: d.deviceName, pane }
+    }
+    return null
+  })()
 
   useEffect(() => {
     if (!latest) return
@@ -44,21 +66,48 @@ function Root() {
       {app.phase === 'paired' && (
         <>
           <View style={{ flex: 1 }}>
-            {tab === 'panes' && <PanesScreen roster={app.roster} connection={app.connection} />}
-            {tab === 'notifications' && <NotificationsScreen events={app.events} />}
-            {tab === 'settings' && <SettingsScreen credential={app.credential} onUnpair={() => void app.unpair()} />}
-          </View>
-          {latest && tab !== 'notifications' && (
-            <View style={{ position: 'absolute', top: 0, left: 0, right: 0 }}>
-              <EventBanner
-                event={latest}
-                onPress={() => {
-                  dismissLatest()
-                  setTab('notifications')
+            {tab === 'panes' && !openPane && (
+              <PanesScreen roster={app.roster} connection={app.connection} onOpen={setOpenPane} />
+            )}
+            {tab === 'panes' && openPane && (
+              <PaneScreen
+                pane={open?.pane ?? null}
+                deviceName={open?.deviceName ?? ''}
+                connection={app.connection}
+                sent={app.sent.filter((m) => m.paneKey === openPane)}
+                prompts={app.prompts.filter(
+                  (p) => open && p.deviceId === open.deviceId && p.workspace === open.pane.workspace && p.paneName === open.pane.name,
+                )}
+                answers={app.answers}
+                onSend={(text, mode) => open && void app.send(open.deviceId, open.pane, text, mode)}
+                onAnswer={(prompt, choice) => void app.answer(prompt, choice)}
+                onBack={() => setOpenPane(null)}
+              />
+            )}
+            {tab === 'notifications' && (
+              <NotificationsScreen
+                events={app.events}
+                onOpen={(key) => {
+                  setOpenPane(key)
+                  setTab('panes')
                 }}
               />
-            </View>
-          )}
+            )}
+            {tab === 'settings' && <SettingsScreen credential={app.credential} onUnpair={() => void app.unpair()} />}
+            {latest && tab !== 'notifications' && (
+              <View style={{ position: 'absolute', top: 0, left: 0, right: 0 }}>
+                <EventBanner
+                  event={latest}
+                  onPress={() => {
+                    dismissLatest()
+                    if (latest.kind === 'done') return setTab('notifications')
+                    setOpenPane(latest.paneKey)
+                    setTab('panes')
+                  }}
+                />
+              </View>
+            )}
+          </View>
           <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: theme.border, backgroundColor: theme.card }}>
             {TABS.map((name) => (
               <Pressable

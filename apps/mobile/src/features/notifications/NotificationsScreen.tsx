@@ -11,7 +11,7 @@ function eventColor(theme: Theme, e: PaneEvent): string {
   return e.kind === 'done' ? theme.state.idle : theme.state.attention
 }
 
-export function NotificationsScreen({ events }: { events: PaneEvent[] }) {
+export function NotificationsScreen({ events, onOpen }: { events: PaneEvent[]; onOpen: (paneKey: string) => void }) {
   const theme = useTheme()
   const s = styles(theme)
   return (
@@ -22,7 +22,7 @@ export function NotificationsScreen({ events }: { events: PaneEvent[] }) {
       ListHeaderComponent={<Text style={s.hint}>{t('notifications.openWhileRunning')}</Text>}
       ListEmptyComponent={<Text style={s.empty}>{t('notifications.empty')}</Text>}
       renderItem={({ item }) => (
-        <View style={s.row}>
+        <Pressable accessibilityRole="button" onPress={() => onOpen(item.paneKey)} style={s.row}>
           <View style={[s.bar, { backgroundColor: eventColor(theme, item) }]} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>{eventTitle(item)}</Text>
@@ -31,7 +31,7 @@ export function NotificationsScreen({ events }: { events: PaneEvent[] }) {
               {new Date(item.at).toLocaleTimeString()}
             </Text>
           </View>
-        </View>
+        </Pressable>
       )}
     />
   )

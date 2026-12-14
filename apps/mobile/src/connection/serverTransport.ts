@@ -1,13 +1,26 @@
 import { approvalMessage, codeHash, codeProof, pairingCode } from '../features/pairing/sas.ts'
 import type { PairOffer } from '../features/pairing/offer.ts'
-import { verify, type PhoneKeys } from '../identity/keys.ts'
+import { answerMessage, dispatchMessage } from '../features/dispatch/signing.ts'
+import { parsePrompt, type AnswerState } from '../features/prompts/prompt.ts'
+import { sign, verify, type PhoneKeys } from '../identity/keys.ts'
 import { newNonce, type Credential } from '../identity/store.ts'
 import { pickPaneSummary, type DesktopRoster } from '../types/pane.ts'
 import { reconnectDelay } from './backoff.ts'
 import { Emitter } from './emitter.ts'
 import { pairErrorCode } from './pairErrors.ts'
 import { isAllowedServerUrl } from './serverUrl.ts'
-import { PairError, type PairSession, type Transport, type TransportEvent } from './transport.ts'
+import {
+  PairError,
+  type AnswerRequest,
+  type DispatchRequest,
+  type DispatchState,
+  type PairSession,
+  type Transport,
+  type TransportEvent,
+} from './transport.ts'
+
+const DISPATCH_STATES = new Set<DispatchState>(['pending', 'delivered', 'queued', 'failed', 'rejected'])
+const ANSWER_STATES = new Set<AnswerState>(['delivered', 'gone', 'rejected', 'offline'])
 
 /**
  * Heartbeat interval. It has to stay well under the idle timeout of the load
@@ -176,6 +189,42 @@ export class ServerTransport implements Transport {
         this.emitter.emit({ type: 'roster', desktops: parseRoster(f.desktops) })
       } else if (f.type === 'mobile.revoked') {
         this.revoked()
+      } else if (f.type === 'mobile.dispatch.result' && typeof f.msgKey === 'string') {
+        const state = f.state as DispatchState
+        if (DISPATCH_STATES.has(state)) {
+          this.emitter.emit({
+            type: 'dispatch',
+            msgKey: f.msgKey,
+            state,
+            reason: typeof f.reason === 'string' ? f.reason : undefined,
+          })
+        }
+      } else if (f.type === 'mobile.prompt') {
+        const prompt = parsePrompt(f)
+        if (prompt) this.emitter.emit({ type: 'prompt', prompt })
+      } else if (f.type === 'mobile.prompt.cleared' && typeof f.deviceId === 'string' && typeof f.promptId === 'string') {
+        this.emitter.emit({ type: 'promptCleared', deviceId: f.deviceId, promptId: f.promptId })
+      } else if (f.type === 'mobile.prompt.answer.result' && typeof f.promptId === 'string') {
+        // The server says desktop_offline; the app calls that state "offline".
+        const state = (f.state === 'desktop_offline' ? 'offline' : f.state) as AnswerState
+        if (ANSWER_STATES.has(state)) {
+          this.emitter.emit({
+            type: 'answer',
+            promptId: f.promptId,
+            state,
+            reason: typeof f.reason === 'string' ? f.reason : undefined,
+          })
+        }
+      } else if (f.type === 'error' && typeof f.promptId === 'string') {
+        this.emitter.emit({ type: 'answer', promptId: f.promptId, state: 'failed', reason: String(f.code ?? '') })
+      } else if (f.type === 'error' && typeof f.msgKey === 'string') {
+        const code = typeof f.code === 'string' ? f.code : 'bad_request'
+        this.emitter.emit({
+          type: 'dispatch',
+          msgKey: f.msgKey,
+          state: code === 'desktop_offline' ? 'offline' : 'failed',
+          reason: code,
+        })
       }
     }
     ws.onclose = (ev) => {
@@ -183,6 +232,32 @@ export class ServerTransport implements Transport {
       if (ev.code === CLOSE_REVOKED) return this.revoked()
       this.scheduleReconnect()
     }
+  }
+
+  dispatch(request: DispatchRequest, keys: PhoneKeys): void {
+    const ws = this.socket
+    const credential = this.credential
+    if (!ws || ws.readyState !== WebSocket.OPEN || !credential) {
+      this.emitter.emit({ type: 'dispatch', msgKey: request.msgKey, state: 'offline' })
+      return
+    }
+    const sentAt = Date.now()
+    const sig = sign(keys, dispatchMessage({ ...request, phoneId: credential.phoneId, sentAt }))
+    ws.send(JSON.stringify({ type: 'mobile.dispatch', ...request, sentAt, sig }))
+    this.emitter.emit({ type: 'dispatch', msgKey: request.msgKey, state: 'pending' })
+  }
+
+  answer(request: AnswerRequest, keys: PhoneKeys): void {
+    const ws = this.socket
+    const credential = this.credential
+    if (!ws || ws.readyState !== WebSocket.OPEN || !credential) {
+      this.emitter.emit({ type: 'answer', promptId: request.promptId, state: 'offline' })
+      return
+    }
+    const sentAt = Date.now()
+    const sig = sign(keys, answerMessage({ ...request, phoneId: credential.phoneId, sentAt }))
+    ws.send(JSON.stringify({ type: 'mobile.prompt.answer', ...request, sentAt, sig }))
+    this.emitter.emit({ type: 'answer', promptId: request.promptId, state: 'pending' })
   }
 
   /** Called when the app returns to the foreground: skip the backoff wait. */

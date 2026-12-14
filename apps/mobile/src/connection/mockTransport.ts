@@ -1,10 +1,19 @@
 import { pairingCode } from '../features/pairing/sas.ts'
 import type { PairOffer } from '../features/pairing/offer.ts'
-import type { PhoneKeys } from '../identity/keys.ts'
+import { sign, type PhoneKeys } from '../identity/keys.ts'
+import { answerMessage, dispatchMessage } from '../features/dispatch/signing.ts'
+import type { Prompt } from '../features/prompts/prompt.ts'
 import { newNonce, type Credential } from '../identity/store.ts'
 import type { DesktopRoster, PaneSummary } from '../types/pane.ts'
 import { Emitter } from './emitter.ts'
-import { PairError, type PairSession, type Transport, type TransportEvent } from './transport.ts'
+import {
+  PairError,
+  type AnswerRequest,
+  type DispatchRequest,
+  type PairSession,
+  type Transport,
+  type TransportEvent,
+} from './transport.ts'
 
 /**
  * A stand-in server for development: no network, fictional names. Pairing is
@@ -39,10 +48,40 @@ const SCRIPT: PaneSummary[][] = [
   ],
 ]
 
+/** Fictional prompts for the panes the script parks on the user. */
+const PROMPTS: Record<string, Omit<Prompt, 'deviceId' | 'workspace' | 'paneName' | 'promptId'>> = {
+  Refactor: {
+    kind: 'permission',
+    title: 'Run this command?',
+    body: 'npm run build',
+    options: [
+      { id: 'yes', label: 'Yes' },
+      { id: 'always', label: "Yes, and don't ask again for this command" },
+      { id: 'no', label: 'No' },
+    ],
+    allowText: false,
+  },
+  'API tests': {
+    kind: 'question',
+    title: 'Which database should the tests use?',
+    body: 'The suite can run against SQLite or the PostgreSQL container.',
+    options: [
+      { id: '1', label: 'SQLite (faster)' },
+      { id: '2', label: 'PostgreSQL (same as production)' },
+    ],
+    allowText: true,
+  },
+}
+
 export class MockTransport implements Transport {
   private emitter = new Emitter()
   private timer: ReturnType<typeof setInterval> | null = null
   private step = 0
+  /** Open prompts by pane name. A pane with one stays waiting until it is answered. */
+  private prompts = new Map<string, Prompt>()
+  /** Panes answered while the script still has them waiting. */
+  private answered = new Set<string>()
+  private deviceId = 'mock-desktop'
 
   subscribe(listener: (event: TransportEvent) => void): () => void {
     return this.emitter.subscribe(listener)
@@ -77,8 +116,10 @@ export class MockTransport implements Transport {
     this.disconnect()
     this.emitter.emit({ type: 'state', state: 'connecting' })
     const deviceId = credential.desktops[0]?.deviceId ?? 'mock-desktop'
+    this.deviceId = deviceId
     const publish = () => {
-      const roster: DesktopRoster[] = [{ deviceId, deviceName: 'Studio Mac', panes: SCRIPT[this.step % SCRIPT.length] }]
+      const panes = SCRIPT[this.step % SCRIPT.length].map((p) => this.withPrompt(p))
+      const roster: DesktopRoster[] = [{ deviceId, deviceName: 'Studio Mac', panes }]
       this.step++
       this.emitter.emit({ type: 'roster', desktops: roster })
     }
@@ -92,9 +133,66 @@ export class MockTransport implements Transport {
   disconnect(): void {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    this.prompts.clear()
+    this.answered.clear()
   }
 
   resume(): void {}
+
+  /** Keeps a pane waiting while its prompt is open, and opens one when the script parks it. */
+  private withPrompt(pane: PaneSummary): PaneSummary {
+    const open = this.prompts.get(pane.name)
+    if (open) return { ...pane, status: 'awaiting', awaitingKind: open.kind }
+    if (pane.status !== 'awaiting') {
+      this.answered.delete(pane.name)
+      return pane
+    }
+    if (this.answered.has(pane.name)) return { ...pane, status: 'running', awaitingKind: null }
+    const template = PROMPTS[pane.name]
+    if (!template) return pane
+    const prompt: Prompt = {
+      ...template,
+      deviceId: this.deviceId,
+      workspace: pane.workspace,
+      paneName: pane.name,
+      promptId: newNonce(),
+    }
+    this.prompts.set(pane.name, prompt)
+    this.emitter.emit({ type: 'prompt', prompt })
+    return { ...pane, awaitingKind: prompt.kind }
+  }
+
+  answer(request: AnswerRequest, keys: PhoneKeys): void {
+    sign(keys, answerMessage({ ...request, phoneId: 'mock-phone', sentAt: Date.now() }))
+    this.emitter.emit({ type: 'answer', promptId: request.promptId, state: 'pending' })
+    const entry = [...this.prompts.values()].find((p) => p.promptId === request.promptId)
+    setTimeout(() => {
+      if (!entry) return this.emitter.emit({ type: 'answer', promptId: request.promptId, state: 'gone' })
+      this.prompts.delete(entry.paneName)
+      this.answered.add(entry.paneName)
+      this.emitter.emit({ type: 'answer', promptId: request.promptId, state: 'delivered' })
+      this.emitter.emit({ type: 'promptCleared', deviceId: entry.deviceId, promptId: entry.promptId })
+    }, 700)
+  }
+
+  /**
+   * Signs like the real transport, then answers: a busy pane queues the text
+   * in "queue" mode, everything else is delivered.
+   */
+  dispatch(request: DispatchRequest, keys: PhoneKeys): void {
+    const sentAt = Date.now()
+    sign(keys, dispatchMessage({ ...request, phoneId: 'mock-phone', sentAt }))
+    const emit = (state: 'pending' | 'queued' | 'delivered') =>
+      this.emitter.emit({ type: 'dispatch', msgKey: request.msgKey, state })
+    emit('pending')
+    const pane = SCRIPT[(this.step + SCRIPT.length - 1) % SCRIPT.length].find((p) => p.name === request.paneName)
+    if (pane?.status === 'running' && request.mode === 'queue') {
+      setTimeout(() => emit('queued'), 600)
+      setTimeout(() => emit('delivered'), 3_000)
+    } else {
+      setTimeout(() => emit('delivered'), 600)
+    }
+  }
 
   /** Development only: behave as if the desktop removed this phone. */
   simulateRevoke(): void {
