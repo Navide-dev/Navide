@@ -50,7 +50,7 @@ def _command(vault, name: str, secret: str) -> str:
 def fits(vault, name: str, secret: str) -> bool:
     """Whether ``write`` would accept *secret* under *name* for its size. Pure:
     runs nothing. True wherever there is no Keychain line to fit in."""
-    if not vault._is_macos:
+    if not vault._app_secrets_in_keychain:
         return True
     return len(_command(vault, name, secret).encode("utf-8")) <= SECURITY_LINE_MAX_BYTES
 
@@ -61,7 +61,7 @@ def write(vault, name: str, secret: str | None) -> None:
     one swaps both."""
     # Erasing, and every platform without a Keychain, never reach
     # `_keychain_write`, so the vault's method is used as it is.
-    if secret is None or not vault._is_macos:
+    if secret is None or not vault._app_secrets_in_keychain:
         vault.write_app_secret(name, secret)
         return
     service = vault.app_secret_service(name)

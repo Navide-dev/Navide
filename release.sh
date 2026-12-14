@@ -243,6 +243,7 @@ echo "=== Building release artifacts ==="
 CSC_IDENTITY_AUTO_DISCOVERY=false pnpm dist
 # The dev-only web mode (NAVIDE_DEV_WEB=1) must never reach a release build.
 node scripts/check-no-dev-web.mjs out
+node scripts/check-no-dev-web.mjs backend/dist/agent_team_backend
 
 unexpected_changes="$(
   git status --porcelain --untracked-files=all \

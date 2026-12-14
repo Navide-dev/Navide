@@ -194,6 +194,9 @@ a = Analysis(
         # Dev-only; never needed at runtime.
         'pytest',
         'pytest_asyncio',
+        # Dev web mode's file vault: never in a release build.
+        # scripts/check-no-dev-web.mjs fails the build if it is.
+        'agent_team_backend.dev_web_vault',
     ],
     noarchive=False,
 )
