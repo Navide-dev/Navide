@@ -59,7 +59,7 @@ final class WidgetTests: XCTestCase {
         let shared = UserDefaults(suiteName: WidgetSnapshot.appGroup)
         let before = defaults.string(forKey: AppLanguage.storageKey)
         defer {
-            defaults.set(before, forKey: AppLanguage.storageKey)
+            if let before { defaults.set(before, forKey: AppLanguage.storageKey) } else { defaults.removeObject(forKey: AppLanguage.storageKey) }
             shareLanguageWithWidgets()
         }
         defaults.set(AppLanguage.english.rawValue, forKey: AppLanguage.storageKey)

@@ -19,9 +19,9 @@ enum AppLanguage: String, CaseIterable {
     /// Each language is named in itself, as language pickers do.
     var label: String {
         switch self {
-        case .system: return L("settings_local_language_system")
-        case .english: return "English"
-        case .traditionalChinese: return "繁體中文"
+        case .system: return L("settings_local_language_follow_phone")
+        case .english: return L("settings_local_language_en")
+        case .traditionalChinese: return L("settings_local_language_zh_tw")
         }
     }
 
@@ -66,7 +66,13 @@ enum NotifyKind: String, CaseIterable {
     case approval, question, done
 
     var storageKey: String { "navide.notify.\(rawValue)" }
-    var label: String { L("settings_local_notify_\(rawValue)") }
+    var label: String {
+        switch self {
+        case .approval: return L("settings_local_notify_approvals")
+        case .question: return L("settings_local_notify_questions")
+        case .done: return L("settings_local_notify_finished")
+        }
+    }
 
     /// On unless turned off.
     var enabled: Bool { UserDefaults.standard.object(forKey: storageKey) as? Bool ?? true }
@@ -87,7 +93,15 @@ enum TextSize: String, CaseIterable {
 
     static let storageKey = "navide.textSize"
 
-    var label: String { L("settings_local_textSize_\(rawValue)") }
+    var label: String {
+        switch self {
+        case .system: return L("settings_local_text_size_system")
+        case .small: return L("settings_local_text_size_small")
+        case .standard: return L("settings_local_text_size_standard")
+        case .large: return L("settings_local_text_size_large")
+        case .extraLarge: return L("settings_local_text_size_extra_large")
+        }
+    }
 
     /// Nil follows the phone's text size.
     var dynamicTypeSize: DynamicTypeSize? {

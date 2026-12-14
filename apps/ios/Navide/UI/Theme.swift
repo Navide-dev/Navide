@@ -74,7 +74,7 @@ enum Appearance: String, CaseIterable {
 
     static let storageKey = "navide.appearance"
 
-    var label: String { L("settings_appearance_\(rawValue)") }
+    var label: String { L("settings_local_appearance_\(rawValue)") }
 
     /// Nil follows the system setting.
     var colorScheme: ColorScheme? {

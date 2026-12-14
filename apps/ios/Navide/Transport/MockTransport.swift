@@ -257,7 +257,7 @@ final class MockTransport: Transport {
     private var settingsFrame: JSONObject?
     private var settingsRev: Int64 = 1
     /// Open demo cards: what each one changes when approved.
-    private var pendingCards: [String: (card: ConfirmCard, id: String, rowId: String, value: SettingValue)] = [:]
+    private var pendingCards: [String: (card: ConfirmCard, id: String, rowId: String, fieldId: String, value: SettingValue)] = [:]
 
     private func demoCatalog() -> JSONObject {
         if let f = settingsFrame { return f }
@@ -279,16 +279,16 @@ final class MockTransport: Transport {
     }
 
     /// Writes a value into the demo catalog and pushes it as a change.
-    private func applyDemo(id: String, rowId: String, value: SettingValue) {
+    private func applyDemo(id: String, rowId: String, fieldId: String, value: SettingValue) {
         guard var catalog = parseCatalog(demoCatalog()), var item = catalog.item(id) else { return }
         settingsRev += 1
         var update = SettingUpdate(id: id, value: value, writable: item.writable)
         if item.type == .list {
             if case .strings(let order) = value, rowId.isEmpty {
                 item.rows = order.compactMap { r in item.rows.first { $0.rowId == r } }
-            } else if let i = item.rows.firstIndex(where: { $0.rowId == rowId }), let field = item.fields.first {
-                item.rows[i].values[field.id] = value
-                if field.id == "label", case .string(let label) = value {
+            } else if let i = item.rows.firstIndex(where: { $0.rowId == rowId }) {
+                item.rows[i].values[fieldId] = value
+                if fieldId == "label" || fieldId == "name", case .string(let label) = value {
                     item.rows[i] = SettingRow(rowId: rowId, label: label, detail: item.rows[i].detail, values: item.rows[i].values, actions: item.rows[i].actions)
                 }
             }
@@ -310,27 +310,28 @@ final class MockTransport: Transport {
                 self.after(0.3) { self.emitFrame(f) }
             case .set(let reqId, _, let id, let rowId, let value):
                 let listId = rowId.isEmpty ? id : String(id.split(separator: ".").dropLast().joined(separator: "."))
+                let fieldId = rowId.isEmpty ? "" : String(id.split(separator: ".").last ?? "")
                 guard let item = parseCatalog(self.demoCatalog())?.item(listId), item.writable else {
                     return self.after(0.3) { self.emitFrame(self.result(reqId, "refused", ["reason": "read_only"])) }
                 }
                 if item.tier == .a || value == .bool(false) {
                     self.after(0.3) {
-                        self.applyDemo(id: listId, rowId: rowId, value: value)
+                        self.applyDemo(id: listId, rowId: rowId, fieldId: fieldId, value: value)
                         self.emitFrame(self.result(reqId, "applied", ["value": value.jsonObject]))
                     }
                     return
                 }
                 let confirmId = newNonce()
-                let card = ConfirmCard(deviceId: self.deviceId, confirmId: confirmId, title: "要變更這項設定嗎？", body: "",
-                                       items: [SettingOption(value: id, label: "\(item.label)：\(demoText(item.value, item)) → \(demoText(value, item))")],
+                let card = ConfirmCard(deviceId: self.deviceId, confirmId: confirmId, title: "Change this setting?", body: "",
+                                       items: [SettingOption(value: id, label: "\(item.label): \(demoText(item.value, item)) → \(demoText(value, item))")],
                                        expiresAt: nowMillis() + 600_000)
-                self.pendingCards[confirmId] = (card, listId, rowId, value)
+                self.pendingCards[confirmId] = (card, listId, rowId, fieldId, value)
                 self.after(0.3) {
                     self.emitFrame(self.result(reqId, "needs_confirm", ["confirmId": confirmId]))
                     self.emitter.emit(.confirmOpened(card))
                 }
             case .action(let reqId, _, let actionId, _):
-                let message = actionId == "updates.check" ? "已是最新版本" : nil
+                let message = actionId == "updates.check" ? "Up to date" : nil
                 self.after(0.5) {
                     var f: JSONObject = ["type": "mobile.settings.action.result", "reqId": reqId, "state": "done"]
                     if let message { f["message"] = message }
@@ -342,7 +343,7 @@ final class MockTransport: Transport {
                 }
                 self.after(0.4) {
                     let approved = decision == .approve
-                    if approved { self.applyDemo(id: pending.id, rowId: pending.rowId, value: pending.value) }
+                    if approved { self.applyDemo(id: pending.id, rowId: pending.rowId, fieldId: pending.fieldId, value: pending.value) }
                     self.emitFrame(["type": "mobile.confirm.answer.result", "reqId": reqId, "confirmId": card.confirmId, "state": approved ? "approved" : "rejected"])
                     self.emitter.emit(.confirmCleared(deviceId: card.deviceId, confirmId: card.confirmId, outcome: approved ? "approved" : "rejected"))
                 }
@@ -362,10 +363,10 @@ final class MockTransport: Transport {
 /// A value as the demo computer words it on a card.
 private func demoText(_ v: SettingValue, _ item: SettingItem) -> String {
     switch v {
-    case .bool(let b): return b ? "開啟" : "關閉"
+    case .bool(let b): return b ? "On" : "Off"
     case .int(let i): return String(i)
     case .string(let s): return (item.options + item.words).first { $0.value == s }?.label ?? s
-    case .null: return "—"
+    case .null: return "Not set"
     case .strings(let l): return l.joined(separator: ", ")
     }
 }

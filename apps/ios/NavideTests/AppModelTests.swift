@@ -162,9 +162,9 @@ final class AppModelTests: XCTestCase {
         // A list: rename a row field and reorder.
         model.setSetting(d, id: rowFieldId("cli_profiles", "label"), rowId: "r1", value: .string("Main"))
         await waitUntil { model.settings[d]?.item("cli_profiles")?.rows.first?.label == "Main" }
-        model.setSetting(d, id: "cli_profiles", value: .strings(["r2", "r1"]))
+        model.setSetting(d, id: "cli_profiles", value: .strings(["r2", "r1", "r3"]))
         await waitUntil { model.settings[d]?.item("cli_profiles")?.rows.first?.rowId == "r2" }
-        XCTAssertEqual(model.settings[d]?.item("cli_profiles")?.rows.map(\.rowId), ["r2", "r1"])
+        XCTAssertEqual(model.settings[d]?.item("cli_profiles")?.rows.map(\.rowId), ["r2", "r1", "r3"])
 
         // An action reports its message.
         model.runAction(d, actionId: "updates.check")

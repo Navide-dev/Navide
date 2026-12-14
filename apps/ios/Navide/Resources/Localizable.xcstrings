@@ -1577,74 +1577,6 @@
         }
       }
     },
-    "settings_appearance": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appearance"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "外觀"
-          }
-        }
-      }
-    },
-    "settings_appearance_dark": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dark"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "深色"
-          }
-        }
-      }
-    },
-    "settings_appearance_light": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Light"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "淺色"
-          }
-        }
-      }
-    },
-    "settings_appearance_system": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跟隨系統"
-          }
-        }
-      }
-    },
     "settings_clear": {
       "extractionState": "manual",
       "localizations": {
@@ -1781,6 +1713,74 @@
         }
       }
     },
+    "settings_local_appearance": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appearance"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外觀"
+          }
+        }
+      }
+    },
+    "settings_local_appearance_dark": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色"
+          }
+        }
+      }
+    },
+    "settings_local_appearance_light": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "淺色"
+          }
+        }
+      }
+    },
+    "settings_local_appearance_system": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System default"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟隨系統"
+          }
+        }
+      }
+    },
     "settings_local_language": {
       "extractionState": "manual",
       "localizations": {
@@ -1798,13 +1798,30 @@
         }
       }
     },
-    "settings_local_language_system": {
+    "settings_local_language_en": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Same as phone"
+            "value": "English"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English"
+          }
+        }
+      }
+    },
+    "settings_local_language_follow_phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow phone"
           }
         },
         "zh-Hant": {
@@ -1815,7 +1832,24 @@
         }
       }
     },
-    "settings_local_notify": {
+    "settings_local_language_zh_tw": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繁體中文"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繁體中文"
+          }
+        }
+      }
+    },
+    "settings_local_notification_kinds": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1832,7 +1866,7 @@
         }
       }
     },
-    "settings_local_notify_approval": {
+    "settings_local_notify_approvals": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1849,7 +1883,7 @@
         }
       }
     },
-    "settings_local_notify_done": {
+    "settings_local_notify_finished": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1866,7 +1900,7 @@
         }
       }
     },
-    "settings_local_notify_question": {
+    "settings_local_notify_questions": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1883,7 +1917,7 @@
         }
       }
     },
-    "settings_local_readAloud": {
+    "settings_local_read_replies_aloud": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1900,7 +1934,7 @@
         }
       }
     },
-    "settings_local_readAloud_preview": {
+    "settings_local_read_replies_aloud_preview": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1917,7 +1951,7 @@
         }
       }
     },
-    "settings_local_readAloud_rate": {
+    "settings_local_read_replies_aloud_rate": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1934,7 +1968,7 @@
         }
       }
     },
-    "settings_local_readAloud_sample": {
+    "settings_local_read_replies_aloud_sample": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1951,7 +1985,7 @@
         }
       }
     },
-    "settings_local_readAloud_voice": {
+    "settings_local_read_replies_aloud_voice": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1964,23 +1998,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "聲音"
-          }
-        }
-      }
-    },
-    "settings_local_section": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This phone"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "這支手機"
           }
         }
       }
@@ -2002,7 +2019,7 @@
         }
       }
     },
-    "settings_local_textSize": {
+    "settings_local_text_size": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2019,7 +2036,7 @@
         }
       }
     },
-    "settings_local_textSize_extraLarge": {
+    "settings_local_text_size_extra_large": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2036,7 +2053,7 @@
         }
       }
     },
-    "settings_local_textSize_large": {
+    "settings_local_text_size_large": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2053,7 +2070,7 @@
         }
       }
     },
-    "settings_local_textSize_small": {
+    "settings_local_text_size_small": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2070,7 +2087,7 @@
         }
       }
     },
-    "settings_local_textSize_standard": {
+    "settings_local_text_size_standard": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2087,19 +2104,36 @@
         }
       }
     },
-    "settings_local_textSize_system": {
+    "settings_local_text_size_system": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Same as phone"
+            "value": "Follow phone"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
             "value": "跟隨手機"
+          }
+        }
+      }
+    },
+    "settings_local_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這支手機"
           }
         }
       }

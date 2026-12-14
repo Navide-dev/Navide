@@ -22,8 +22,8 @@ struct SettingsView: View {
                     ForEach(model.confirms, id: \.confirmId) { ConfirmCardView(card: $0) }
                 }
             }
-            Section(L("settings_local_section")) {
-                Picker(L("settings_appearance"), selection: $appearance) {
+            Section(L("settings_local_title")) {
+                Picker(L("settings_local_appearance"), selection: $appearance) {
                     ForEach(Appearance.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 Picker(L("settings_local_language"), selection: $language) {
@@ -33,13 +33,13 @@ struct SettingsView: View {
                     NotificationCenter.default.post(name: .navideLanguageChanged, object: nil)
                     shareLanguageWithWidgets()
                 }
-                NavigationLink(L("settings_local_notify")) { NotifyKindsView() }
+                NavigationLink(L("settings_local_notification_kinds")) { NotifyKindsView() }
                 Toggle(L("settings_local_sound"), isOn: $sound)
                 Toggle(L("settings_local_vibration"), isOn: $vibration)
-                Picker(L("settings_local_textSize"), selection: $textSize) {
+                Picker(L("settings_local_text_size"), selection: $textSize) {
                     ForEach(TextSize.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                NavigationLink(L("settings_local_readAloud")) { ReadAloudView() }
+                NavigationLink(L("settings_local_read_replies_aloud")) { ReadAloudView() }
             }
             ForEach(desktops, id: \.deviceId) { d in
                 Section(d.deviceName) {
@@ -104,7 +104,7 @@ struct NotifyKindsView: View {
         List {
             ForEach(NotifyKind.allCases, id: \.self) { NotifyToggle(kind: $0) }
         }
-        .navigationTitle(L("settings_local_notify"))
+        .navigationTitle(L("settings_local_notification_kinds"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -130,20 +130,20 @@ struct ReadAloudView: View {
     var body: some View {
         let voices = ReplyReader.voices()
         List {
-            Toggle(L("settings_local_readAloud"), isOn: $enabled)
+            Toggle(L("settings_local_read_replies_aloud"), isOn: $enabled)
             if enabled {
-                Picker(L("settings_local_readAloud_voice"), selection: $voice) {
-                    Text(L("settings_local_language_system")).tag("")
+                Picker(L("settings_local_read_replies_aloud_voice"), selection: $voice) {
+                    Text(L("settings_local_language_follow_phone")).tag("")
                     ForEach(voices, id: \.identifier) { Text($0.name).tag($0.identifier) }
                 }
                 VStack(alignment: .leading) {
-                    Text(L("settings_local_readAloud_rate"))
+                    Text(L("settings_local_read_replies_aloud_rate"))
                     Slider(value: $rate, in: 0...1)
                 }
-                Button(L("settings_local_readAloud_preview")) { ReplyReader.shared.speak(L("settings_local_readAloud_sample")) }
+                Button(L("settings_local_read_replies_aloud_preview")) { ReplyReader.shared.speak(L("settings_local_read_replies_aloud_sample")) }
             }
         }
-        .navigationTitle(L("settings_local_readAloud"))
+        .navigationTitle(L("settings_local_read_replies_aloud"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
