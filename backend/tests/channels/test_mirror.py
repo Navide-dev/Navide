@@ -200,7 +200,7 @@ async def test_full_verbosity_mirrors_local_prompt_text_and_labels_the_result(en
     await _until(lambda: "🖥 你：順便也改註冊頁的同一個判斷" in env.tg.texts())
     await _until(lambda: _status_seen(env))
     env.turn_complete("pane-1", "註冊頁已同步修正。")
-    await _until(lambda: "✅ 完成 · 🖥 本機\n註冊頁已同步修正。" in env.tg.texts())
+    await _until(lambda: "✅ 完成 · 🤖 pane-1\n註冊頁已同步修正。" in env.tg.texts())
     assert any(t.startswith("✅ 完成") for _, t in env.tg.edits)  # the status message closed in place
 
 
@@ -228,7 +228,7 @@ async def test_minimal_verbosity_sends_only_the_result(env: Env) -> None:
     await asyncio.sleep(0.15)
     assert env.tg.texts() == [] and env.tg.typing == 0 and env.tg.edits == []
     env.turn_complete("pane-1", "done")
-    await _until(lambda: "✅ 完成 · 🖥 本機\ndone" in env.tg.texts())
+    await _until(lambda: "✅ 完成 · 🤖 pane-1\ndone" in env.tg.texts())
 
 
 async def test_replies_level_sends_only_answers_to_what_the_chat_started(env: Env) -> None:
@@ -272,7 +272,7 @@ async def test_local_prompt_text_is_redacted(env: Env) -> None:
 
 async def test_a_turn_nobody_announced_is_still_mirrored_as_local(env: Env) -> None:
     env.turn_complete("pane-1", "result from a turn we never saw start")
-    await _until(lambda: "✅ 完成 · 🖥 本機\nresult from a turn we never saw start" in env.tg.texts())
+    await _until(lambda: "✅ 完成 · 🤖 pane-1\nresult from a turn we never saw start" in env.tg.texts())
 
 
 async def test_unbound_pane_activity_goes_nowhere(env: Env) -> None:
@@ -295,7 +295,8 @@ async def test_delegation_text_is_mirrored_in_full_mode_with_source_on_the_resul
     env.m.mirror.on_message_rows([_row("u1", "planner", "main", "跑登入測試，失敗就回報")])
     await _until(lambda: "🤖 planner → main：跑登入測試，失敗就回報" in env.tg.texts())
     env.turn_complete("pane-1", "測試通過")
-    await _until(lambda: "✅ 完成 · 🤖 planner\n測試通過" in env.tg.texts())
+    # The header names the pane that wrote the reply, not the one that asked for it.
+    await _until(lambda: "✅ 完成 · 🤖 main\n測試通過" in env.tg.texts())
 
 
 async def test_delegation_is_deduplicated_and_skips_chat_and_failed_rows(env: Env) -> None:
@@ -336,6 +337,36 @@ async def test_turn_answering_the_chat_mid_turn_is_not_labelled_with_an_old_dele
     await _until(lambda: _said(env, "confirm: b?"))
     reply = next(t for t in env.tg.texts() if "confirm: b?" in t)
     assert "🤖 planner" not in reply and "💬 alice" in reply
+
+
+async def test_a_reply_is_headed_by_its_writer_not_by_the_pane_that_last_sent_to_it(env: Env) -> None:
+    # A pane sent to "main" while main's own earlier turn was running; that turn then
+    # answered the chat. Its header names main, not the pane whose message sits queued.
+    _use_directory(env, [_pane("pane-1", "main"), _pane("pane-9", "reviewer")])
+    env.m.mirror.on_message_rows([_row("u1", "reviewer", "main", "report")])
+    await _until(lambda: "🤖 reviewer → main：report" in env.tg.texts())
+    env.m.on_pane_activity("pane-1", {
+        "event_type": "turn_complete", "ts_monotonic": 0.0,
+        "text": "---MSG-START--- to: telegram:alice\nstatus update\n---MSG-END---"})
+    await _until(lambda: _said(env, "status update"))
+    reply = next(t for t in env.tg.texts() if "status update" in t)
+    assert "🤖 main" in reply and "reviewer" not in reply
+
+
+async def test_a_sender_noted_during_a_run_does_not_head_a_later_turn(env: Env) -> None:
+    # A second pane sent to main while a delegated run was going: once that run ended, a
+    # later turn nobody asked for is still headed by main, never by that second pane.
+    _use_directory(env, [_pane("pane-1", "main"), _pane("pane-9", "planner"), _pane("pane-8", "other")])
+    env.m.mirror.on_message_rows([_row("u1", "planner", "main", "first")])
+    await _until(lambda: "🤖 planner → main：first" in env.tg.texts())
+    env.m.mirror.on_message_rows([_row("u2", "other", "main", "second")])
+    await _until(lambda: "🤖 other → main：second" in env.tg.texts())
+    env.turn_complete("pane-1", "done first")
+    await _until(lambda: _said(env, "done first"))
+    env.turn_complete("pane-1", "later words")
+    await _until(lambda: _said(env, "later words"))
+    reply = next(t for t in env.tg.texts() if "later words" in t)
+    assert "🤖 main" in reply and "other" not in reply
 
 
 async def test_standard_verbosity_hides_delegation_text(env: Env) -> None:
@@ -432,7 +463,7 @@ async def test_without_threads_child_results_ride_the_parent_chat_with_a_prefix(
     assert [b for b in env.store.bindings() if b.auto] == []
     long_text = "T" * 900
     env.turn_complete("pane-2", long_text)
-    await _until(lambda: any(t.startswith(f"{mirror_mod.child_tag('tester')} ✅ 完成 · 🖥 本機\n") for t in env.tg.texts()))
+    await _until(lambda: any(t.startswith(f"{mirror_mod.child_tag('tester')} ✅ 完成 · 🤖 tester\n") for t in env.tg.texts()))
     # Full verbosity: the whole text, chunked by the platform limit rather than summarised.
     assert sum(t.count("T") for t in env.tg.texts()) == 900
     _set_verbosity(env, "standard")
