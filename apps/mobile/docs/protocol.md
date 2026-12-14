@@ -121,7 +121,8 @@ phone is offline are pushed and sent after the next `mobile.ready`.
 The phone answers every `mobile.reply` with `{type:"mobile.reply.ack", replyId}`,
 including one it already has: a reply is kept and sent again after each
 `mobile.ready` until it is acknowledged (and pushed if not acknowledged within
-60 s), so the phone keeps only one copy per `replyId`.
+60 s), so the phone keeps only one copy per `replyId`. The ack has no answer; one
+without a `replyId` gets `{type:"error", code:"bad_request"}`.
 
 ### Quota and recent work
 
@@ -138,6 +139,7 @@ including one it already has: a reply is kept and sent again after each
 `{type:"mobile.push.registered"}`. A push carries only the pane name and the
 kind of event, in `data`:
 `{kind:"awaiting"|"completed"|"dispatch"|"reply", awaitingKind?, eventKind?, state?, deviceId, workspace, paneName}`.
+A new confirmation card (Settings) is pushed once with `data` `{kind:"confirm", deviceId}` only.
 `mobile.push.register` may carry `locale` (`"zh-TW"` or `"en-US"`) for the push text.
 
 ## Settings (v2)
