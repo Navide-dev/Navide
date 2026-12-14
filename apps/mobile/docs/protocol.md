@@ -82,16 +82,43 @@ Replies: `{type:"mobile.dispatch.result", msgKey, state, reason?}` with `state`
 
 ### Prompts and approvals (A5)
 
-`{type:"mobile.prompt", deviceId, workspace, paneName, promptId, kind, title, body, options:[{id,label}], allowText}`
-— `kind` `"permission"` or `"question"`; text has secrets masked. All open
-prompts are sent again after `mobile.ready`.
+`{type:"mobile.prompt", deviceId, workspace, paneName, promptId, kind, title, body, options:[{id,label}], allowText, multiSelect, allowKeys}`
+— `kind` `"permission"` or `"question"`; text has secrets masked; a missing
+flag means false. `multiSelect`: the options are checkboxes (pick one or more,
+then send). `allowKeys`: the phone may send raw keys when no option fits. All
+open prompts are sent again after `mobile.ready`.
 `{type:"mobile.prompt.cleared", deviceId, promptId}` removes one.
 
-Phone → `{type:"mobile.prompt.answer", deviceId, promptId, optionId?, text?, sentAt, sig}`
-with `sig` over
-`navide/mobile-answer/v1, promptId, phoneId, deviceId, optionId or "", sentAt, sha256hex(text)`.
-Reply: `{type:"mobile.prompt.answer.result", promptId, state}` with `state`
-`delivered`, `gone`, `rejected` or `desktop_offline`.
+Phone → `{type:"mobile.prompt.answer", deviceId, promptId, choice, optionIds?, text?, keys?, sentAt, sig}`:
+
+| `choice`  | carries | allowed when |
+|-----------|---------|--------------|
+| `option`  | `optionIds` with exactly one offered id | always |
+| `options` | `optionIds`, 1–10 distinct offered ids | `multiSelect` |
+| `text`    | `text` | `allowText` |
+| `keys`    | `keys`, 1–32 tokens: `Up` `Down` `Left` `Right` `Enter` `Tab` `Space` `Escape` `Backspace`, or one printable character | `allowKeys` |
+
+`sig` is over
+`navide/mobile-answer/v2, promptId, phoneId, deviceId, choice, optionIds joined by ",", sentAt, sha256hex(payloadText), promptDigest`
+where `payloadText` is `text` for `text`, the keys joined by single spaces for
+`keys`, and empty otherwise, and
+`promptDigest = sha256hex(title + "\n" + body + "\n" + options.map(id + "\t" + label).join("\n") + "\n" + flags)`
+with `flags` the three characters for `multiSelect`, `allowText`, `allowKeys`
+(`"1"` or `"0"` each). The desktop rebuilds the digest from the prompt it
+published and refuses an answer to anything else.
+
+Reply: `{type:"mobile.prompt.answer.result", promptId, state, reason?}` with
+`state` `delivered`, `gone`, `rejected` (reasons include `stale`, `replay`,
+`changed`, `bad_signature`) or `desktop_offline`. A malformed answer gets
+`{type:"error", code:"bad_request", promptId}`.
+
+### Replies from a pane
+
+When a pane answers something this phone sent it:
+`{type:"mobile.reply", deviceId, workspace, paneName, replyId, inReplyTo, text, at}`
+(`inReplyTo` is the dispatch `msgKey`, or empty). Replies that arrive while the
+phone is offline are pushed and sent after the next `mobile.ready`; each
+`replyId` arrives once.
 
 ### Quota and recent work
 
@@ -107,7 +134,8 @@ Reply: `{type:"mobile.prompt.answer.result", promptId, state}` with `state`
 `{type:"mobile.push.register", pushToken, platform:"ios"|"android"}` →
 `{type:"mobile.push.registered"}`. A push carries only the pane name and the
 kind of event, in `data`:
-`{kind:"awaiting"|"completed"|"dispatch", awaitingKind?, deviceId, workspace, paneName}`.
+`{kind:"awaiting"|"completed"|"dispatch"|"reply", awaitingKind?, eventKind?, state?, deviceId, workspace, paneName}`.
+`mobile.push.register` may carry `locale` (`"zh-TW"` or `"en-US"`) for the push text.
 
 ## Not in v1
 

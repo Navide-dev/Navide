@@ -17,8 +17,11 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+import asyncio
+
 from agent_team_backend import agent_messaging, app, device_signing, mobile_pairing, server_link
 from agent_team_backend.channels import relay
+from agent_team_backend.mcp_server import server as mcp
 
 DEVICE = "dev-mine"
 PHONE = "ph-1"
@@ -327,7 +330,7 @@ async def test_answers_with_bad_signatures_or_replays_are_rejected(link, phone_k
 async def test_an_option_that_was_not_offered_is_rejected(link, phone_key) -> None:
     prompt_id = await _open_prompt(link)
     await link._on_mobile_prompt_answer(_answer(phone_key, prompt_id, "9"))
-    assert _answer_results(link) == [{"promptId": prompt_id, "state": "rejected"}]
+    assert _answer_results(link) == [{"promptId": prompt_id, "state": "rejected", "reason": "bad_request"}]
 
 
 # ---- approval signature v2 ------------------------------------------------------
@@ -367,3 +370,323 @@ async def test_an_expired_v2_request_is_not_approved(link) -> None:
     reply = await link.approve_mobile_pair("req-1")
     assert reply["ok"] is False
     assert not [t for t, _ in link.sent if t == "mobile.pair.approve"]
+
+
+# ---- strict, canonical signatures and replay keys ---------------------------------
+
+
+async def test_a_padded_or_non_canonical_signature_is_rejected(link, phone_key) -> None:
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    padded = _dispatch(phone_key, msgKey="m-1")
+    padded["sig"] += "=="
+    good = _dispatch(phone_key, msgKey="m-2")
+    # 86 characters carry 516 bits for 512: the last one's low bits are spare,
+    # so a different last character can decode to the same 64 bytes.
+    last = good["sig"][-1]
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    twin = alphabet[alphabet.index(last) ^ 1]
+    assert mobile_pairing.from_b64url(good["sig"][:-1] + twin) == mobile_pairing.from_b64url(good["sig"])
+    spelled = dict(good, sig=good["sig"][:-1] + twin)
+    await link._on_mobile_dispatch(padded)
+    await link._on_mobile_dispatch(spelled)
+    assert [(r["state"], r["reason"]) for r in _results(link)] == [("rejected", "bad_signature")] * 2
+    await link._on_mobile_dispatch(good)
+    assert _results(link)[-1]["state"] == "delivered"
+
+
+async def test_the_same_msg_key_from_another_phone_is_not_a_replay(link, phone_key) -> None:
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    other = Ed25519PrivateKey.generate()
+    raw = other.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    mobile_pairing.add_trusted("ph-2", "iPad", mobile_pairing.b64url(raw))
+    await link._on_mobile_dispatch(_dispatch(phone_key))
+    await link._on_mobile_dispatch(_dispatch(other, phoneId="ph-2"))
+    assert [r["state"] for r in _results(link)] == ["delivered", "delivered"]
+
+
+# ---- dispatch behind an open prompt ------------------------------------------------
+
+
+async def test_a_bare_answer_while_a_prompt_is_open_is_refused(link, phone_key) -> None:
+    await _open_prompt(link)
+    await link._on_mobile_dispatch(_dispatch(phone_key, text="2"))
+    assert _results(link)[-1] == {"msgKey": "m-1", "state": "rejected", "reason": "prompt_open"}
+    assert link._mobile_seams.delivered == []
+
+
+async def test_other_text_waits_until_the_prompt_clears(link, phone_key, monkeypatch) -> None:
+    monkeypatch.setattr(server_link, "MOBILE_HELD_POLL_S", 0.01)
+    await _open_prompt(link)
+    task = asyncio.create_task(
+        link._on_mobile_dispatch(_dispatch(phone_key, text="also add a test", mode="interrupt"))
+    )
+    await asyncio.sleep(0.05)
+    assert [r["state"] for r in _results(link)] == ["queued"]
+    assert link._mobile_seams.delivered == [] and link._mobile_seams.interrupted == []
+    agent_messaging.set_busy("p1", True, "running", "")
+    await task
+    assert [r["state"] for r in _results(link)] == ["queued", "delivered"]
+    assert link._mobile_seams.interrupted == ["p1"]
+
+
+# ---- v2 answers ---------------------------------------------------------------------
+
+
+def _answer_v2(key: Ed25519PrivateKey, link, prompt_id: str, choice: str, option_ids=(),
+               text: str = "", keys=(), digest: str | None = None) -> dict[str, Any]:
+    prompt = next(p for p in link._mobile_prompts.values() if p.prompt_id == prompt_id)
+    digest = mobile_pairing.prompt_digest(prompt.payload) if digest is None else digest
+    frame: dict[str, Any] = {
+        "promptId": prompt_id, "phoneId": PHONE, "deviceId": DEVICE, "choice": choice,
+        "optionIds": list(option_ids), "sentAt": int(time.time() * 1000),
+    }
+    if text:
+        frame["text"] = text
+    if keys:
+        frame["keys"] = list(keys)
+    payload_text = text if choice == "text" else " ".join(keys) if choice == "keys" else ""
+    message = mobile_pairing.answer_message_v2(
+        prompt_id, PHONE, DEVICE, choice, list(option_ids), frame["sentAt"], payload_text, digest
+    )
+    frame["sig"] = mobile_pairing.b64url(key.sign(message))
+    return frame
+
+
+MULTI = {
+    "kind": "question",
+    "prompt": "Which checks?",
+    "options": ["[ ] Lint", "[✔] Tests", "[ ] Docs", "Type something"],
+    "answerable": True,
+    "agent": "claude",
+}
+
+
+async def _open(link, info: dict[str, Any], agent_key: str = "claude") -> dict:
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key=agent_key)
+    agent_messaging.set_busy("p1", False, "awaiting", "question")
+    link._mobile_seams.info["p1"] = info
+    await link._sync_mobile_prompts()
+    return _published(link)[-1]
+
+
+async def test_a_multi_select_prompt_is_published_with_its_boxes(link, phone_key) -> None:
+    published = await _open(link, MULTI)
+    assert published["multiSelect"] is True and published["allowKeys"] is False
+    assert published["options"] == [
+        {"id": "1", "label": "Lint"}, {"id": "2", "label": "Tests"}, {"id": "3", "label": "Docs"}
+    ]
+    await link._on_mobile_prompt_answer(
+        _answer_v2(phone_key, link, published["promptId"], "options", ["3", "1"])
+    )
+    assert _answer_results(link) == [{"promptId": published["promptId"], "state": "delivered"}]
+    assert link._mobile_seams.answered[0][1] == {"kind": "multi", "options": [1, 3]}
+
+
+async def test_a_v1_answer_cannot_answer_a_multi_select_prompt(link, phone_key) -> None:
+    published = await _open(link, MULTI)
+    await link._on_mobile_prompt_answer(_answer(phone_key, published["promptId"], "1"))
+    assert _answer_results(link)[-1]["state"] == "rejected"
+    assert link._mobile_seams.answered == []
+
+
+async def test_v2_option_and_text_answers(link, phone_key) -> None:
+    published = await _open(link, QUESTION)
+    await link._on_mobile_prompt_answer(_answer_v2(phone_key, link, published["promptId"], "option", ["2"]))
+    assert link._mobile_seams.answered[-1][1] == {"kind": "question", "option": 2}
+    published = await _open(link, dict(QUESTION, prompt="Another?"))
+    await link._on_mobile_prompt_answer(
+        _answer_v2(phone_key, link, published["promptId"], "text", text="only e2e")
+    )
+    assert link._mobile_seams.answered[-1][1] == {"kind": "question", "option": 3, "text": "only e2e"}
+    assert [r["state"] for r in _answer_results(link)] == ["delivered", "delivered"]
+
+
+async def test_an_answer_signed_over_another_prompt_is_refused(link, phone_key) -> None:
+    published = await _open(link, QUESTION)
+    stale = mobile_pairing.sha256hex("what the phone showed before")
+    frame = _answer_v2(phone_key, link, published["promptId"], "option", ["1"], digest=stale)
+    await link._on_mobile_prompt_answer(frame)
+    await link._on_mobile_prompt_answer(dict(frame, promptDigest=stale))
+    assert [(r["state"], r.get("reason")) for r in _answer_results(link)] == [
+        ("rejected", "bad_signature"), ("rejected", "changed"),
+    ]
+    assert link._mobile_seams.answered == []
+
+
+class FakeTerminals:
+    def __init__(self) -> None:
+        self.written: list[tuple[str, str]] = []
+
+    def live_session_ids_for_pane(self, pane_id):
+        return ["t1"] if pane_id == "p1" else []
+
+    def write(self, session_id, data):
+        self.written.append((session_id, data))
+        return 0
+
+
+@pytest.fixture
+def terminals(monkeypatch) -> FakeTerminals:
+    fake = FakeTerminals()
+    monkeypatch.setattr(app, "get_terminals", lambda: fake)
+    monkeypatch.setattr(server_link, "MOBILE_KEY_GAP_S", 0)
+    return fake
+
+
+UNMAPPED = {
+    "kind": "permission",
+    "prompt": "Run the migration?",
+    "options": ["Yes, run it", "No"],
+    "answerable": False,
+    "agent": "gemini",
+}
+
+
+async def test_a_prompt_without_a_key_mapping_takes_raw_keys(link, phone_key, terminals) -> None:
+    published = await _open(link, UNMAPPED, agent_key="gemini")
+    assert published["allowKeys"] is True and published["multiSelect"] is False
+    assert [o["label"] for o in published["options"]] == ["Yes, run it", "No"]
+    await link._on_mobile_prompt_answer(
+        _answer_v2(phone_key, link, published["promptId"], "keys", keys=["Down", "Enter"])
+    )
+    assert _answer_results(link) == [{"promptId": published["promptId"], "state": "delivered"}]
+    assert terminals.written == [("t1", "\x1b[B"), ("t1", "\r")]
+
+
+async def test_keys_are_refused_where_a_permanent_allow_line_shows(link, phone_key, terminals) -> None:
+    published = await _open(
+        link, dict(UNMAPPED, options=["Allow once", "Allow always", "Deny"]), agent_key="gemini"
+    )
+    await link._on_mobile_prompt_answer(
+        _answer_v2(phone_key, link, published["promptId"], "keys", keys=["Enter"])
+    )
+    assert _answer_results(link) == [
+        {"promptId": published["promptId"], "state": "rejected", "reason": "permanent_allow"}
+    ]
+    assert terminals.written == []
+
+
+async def test_bad_keys_are_refused(link, phone_key, terminals) -> None:
+    published = await _open(link, UNMAPPED, agent_key="gemini")
+    for keys in (["Ctrl-C"], ["ab"], ["\x03"], ["Enter"] * 33):
+        await link._on_mobile_prompt_answer(
+            _answer_v2(phone_key, link, published["promptId"], "keys", keys=keys)
+        )
+    assert {r["state"] for r in _answer_results(link)} == {"rejected"}
+    assert terminals.written == []
+
+
+# ---- replies to the phone -----------------------------------------------------------
+
+
+def _replies(link) -> list[dict]:
+    return [p for t, p in link.sent if t == "mobile.reply.publish"]
+
+
+async def test_a_panes_msg_block_to_the_phone_goes_back_to_that_phone(link, phone_key) -> None:
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    await link._on_mobile_dispatch(_dispatch(phone_key))
+    sender = link._mobile_seams.delivered[0][2]
+    assert sender == "mobile:Pixel"
+    turn = (
+        f"---MSG-START--- to: {sender}\nAll tests pass.\n---MSG-END---\n"
+        "---MSG-START--- to: telegram:alice\nnot for the phone\n---MSG-END---"
+    )
+    link._on_turn_end("p1", turn + "\n\n" + turn)
+    await asyncio.sleep(0)
+    await asyncio.gather(*list(link._tasks))
+    [reply] = _replies(link)
+    assert reply["phoneId"] == PHONE and reply["inReplyTo"] == "m-1"
+    assert (reply["workspace"], reply["paneName"], reply["text"]) == ("alpha", "worker", "All tests pass.")
+    assert reply["replyId"] and isinstance(reply["at"], int)
+
+
+async def test_a_long_reply_is_cut_with_an_ellipsis(link, phone_key) -> None:
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    await link._on_mobile_dispatch(_dispatch(phone_key))
+    await link.publish_mobile_reply("p1", "mobile:Pixel", "字" * 40_000)
+    text = _replies(link)[0]["text"]
+    assert text.endswith("…") and len(text.encode("utf-8")) <= server_link.MOBILE_REPLY_MAX
+
+
+async def test_a_reply_to_an_unknown_phone_is_dropped(link) -> None:
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    reply = await link.publish_mobile_reply("p1", "mobile:Nobody", "hi")
+    assert reply["ok"] is False and _replies(link) == []
+
+
+async def test_cli_send_to_a_phone_sender_publishes_the_reply(link, phone_key, monkeypatch) -> None:
+    monkeypatch.setattr(server_link, "_link", link)
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    await link._on_mobile_dispatch(_dispatch(phone_key))
+    caller = mcp._Caller(kind="pane", pane_id="p1")
+    sent = await mcp._send(caller, "mobile:Pixel", "done")
+    assert sent == {"ok": True, "target": "mobile:Pixel", "sent_to_phone": True}
+    assert _replies(link)[0]["text"] == "done"
+    monkeypatch.setattr(server_link, "_link", None)
+    assert (await mcp._send(caller, "mobile:Pixel", "done"))["error_code"] == "no-link"
+
+
+# ---- publish limits -----------------------------------------------------------------
+
+
+async def test_a_prompt_is_trimmed_to_the_publish_limits(link, phone_key) -> None:
+    info = dict(
+        QUESTION,
+        prompt="T " * 150 + "\n" + "B " * 2500,
+        options=[f"Option {i} " + "x" * 300 for i in range(1, 13)],
+    )
+    published = await _open(link, info)
+    assert len(published["title"]) == server_link.MOBILE_TITLE_MAX and published["title"].endswith("…")
+    assert len(published["body"]) == server_link.MOBILE_BODY_MAX
+    assert len(published["options"]) <= server_link.MOBILE_OPTIONS_MAX
+    assert all(len(o["label"]) <= server_link.MOBILE_LABEL_MAX for o in published["options"])
+
+
+async def test_a_prompt_refused_as_needing_redaction_is_not_offered_again(link, phone_key) -> None:
+    link.replies["mobile.prompt.publish"] = {
+        "ok": False, "error": {"code": "BAD_REQUEST", "message": "no", "details": {"reason": "needs_redaction"}},
+    }
+    await _open(link, QUESTION)
+    await link._sync_mobile_prompts()
+    link._mobile_prompts_sent.clear()
+    await link._sync_mobile_prompts()
+    assert len(_published(link)) == 1
+
+
+async def test_no_more_than_the_open_prompt_cap_is_published(link, phone_key, monkeypatch) -> None:
+    monkeypatch.setattr(server_link, "MOBILE_OPEN_PROMPTS_MAX", 2)
+    for i in range(3):
+        agent_messaging.register(f"p{i}", f"w{i}", "/ws/alpha", agent_key="claude")
+        agent_messaging.set_busy(f"p{i}", False, "awaiting", "question")
+        link._mobile_seams.info[f"p{i}"] = QUESTION
+    await link._sync_mobile_prompts()
+    assert len(_published(link)) == 2
+
+
+async def test_secrets_are_masked_before_publishing_and_the_digest(link, phone_key) -> None:
+    commit = "".join(f"{b:02x}" for b in os.urandom(20))  # 40 hex: letters and digits
+    key = "sk-" + "a1B2" * 8  # made up here, not a credential
+    info = dict(QUESTION, prompt=f"Push {commit}?\nUse {key} for the call.")
+    published = await _open(link, info)
+    assert commit not in published["title"] + published["body"]
+    assert key not in published["body"]
+    assert published["title"] == "Push ••••?" and published["body"] == "Use •••• for the call."
+    prompt = next(iter(link._mobile_prompts.values()))
+    assert mobile_pairing.prompt_digest(published) == mobile_pairing.prompt_digest(prompt.payload)
+    assert mobile_pairing.prompt_digest(published) == mobile_pairing.sha256hex(
+        "Push ••••?\nUse •••• for the call.\n"
+        + "\n".join(f"{o['id']}\t{o['label']}" for o in published["options"])
+        + "\n010"
+    )
+
+
+async def test_a_too_long_refusal_is_not_retried(link, phone_key) -> None:
+    link.replies["mobile.prompt.publish"] = {
+        "ok": False,
+        "error": {"code": "BAD_REQUEST", "message": "no", "details": {"reason": "too_long", "field": "body"}},
+    }
+    await _open(link, QUESTION)
+    link._mobile_prompts_sent.clear()
+    await link._sync_mobile_prompts()
+    assert len(_published(link)) == 1

@@ -54,6 +54,8 @@ _APPROVAL_DOMAIN = "navide/mobile-approval/v1"
 _APPROVAL_V2_DOMAIN = "navide/mobile-approval/v2"
 _DISPATCH_DOMAIN = "navide/mobile-dispatch/v1"
 _ANSWER_DOMAIN = "navide/mobile-answer/v1"
+_ANSWER_V2_DOMAIN = "navide/mobile-answer/v2"
+_SIGNATURE_LEN = 64
 _KEY_LEN = 32
 _MAX_NAME = 80
 
@@ -438,6 +440,42 @@ def answer_message(
     ).encode("utf-8")
 
 
+def answer_message_v2(
+    prompt_id: str, phone_id: str, device_id: str, choice: str, option_ids: list[str],
+    sent_at: int, payload_text: str, digest: str,
+) -> bytes:
+    """The v2 answer: also binds the kind of answer and the prompt as the
+    phone displayed it (``prompt_digest``)."""
+    return "\n".join(
+        [_ANSWER_V2_DOMAIN, prompt_id, phone_id, device_id, choice, ",".join(option_ids),
+         str(sent_at), sha256hex(payload_text), digest]
+    ).encode("utf-8")
+
+
+def prompt_digest(payload: dict[str, Any]) -> str:
+    """What a v2 answer binds: the published prompt's title, body, options and
+    answer modes, exactly as they went to the phone."""
+    flags = "".join(
+        "1" if payload.get(k) else "0" for k in ("multiSelect", "allowText", "allowKeys")
+    )
+    options = "\n".join(f"{o['id']}\t{o['label']}" for o in payload.get("options") or [])
+    return sha256hex(f"{payload.get('title', '')}\n{payload.get('body', '')}\n{options}\n{flags}")
+
+
+def _strict_signature(sig: Any) -> bytes | None:
+    """The 64 signature bytes of a canonical unpadded base64url string, or None.
+    Anything else (padding, other alphabets, trailing bits) is not one."""
+    if not isinstance(sig, str) or not sig:
+        return None
+    try:
+        raw = base64.b64decode(sig + "=" * (-len(sig) % 4), altchars=b"-_", validate=True)
+    except (ValueError, TypeError):
+        return None
+    if len(raw) != _SIGNATURE_LEN or b64url(raw) != sig:
+        return None
+    return raw
+
+
 def trusted_phone(phone_id: str) -> dict[str, Any] | None:
     if not phone_id:
         return None
@@ -455,11 +493,12 @@ def check_signed(
     Blocking (reads the trusted list); call it off the event loop.
     """
     phone = trusted_phone(phone_id)
-    if phone is None or device_id != own_device_id or not isinstance(sig, str) or not sig:
+    raw_sig = _strict_signature(sig)
+    if phone is None or device_id != own_device_id or raw_sig is None:
         return "bad_signature"
     try:
         Ed25519PublicKey.from_public_bytes(from_b64url(str(phone.get("publicKey") or ""))).verify(
-            from_b64url(sig), message
+            raw_sig, message
         )
     except (InvalidSignature, ValueError, TypeError):
         return "bad_signature"
