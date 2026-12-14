@@ -822,7 +822,7 @@ Navide 裡操作。
 - 刪除機器人時，會先通知聊天再執行，因為那個聊天可能會跟著機器人一起斷線。
 - 不論帶什麼都只能由使用者在主視窗決定：放人進來（`channels_pairing_approve_request`）、新增機器人、
   綁定沒有人被放行過的聊天室或群組、刪除外掛的金鑰（`plugins_disable(clear_secrets)`）、tier c 設定，
-  以及關閉 Guard。表單類 Tool（開發者申請、上架、下架、Testplace 邀請的 `*_fill`）仍要等使用者按送出。
+  以及沒有指令時切換 Guard。表單類 Tool（開發者申請、上架、下架、Testplace 邀請的 `*_fill`）仍要等使用者按送出。
 #### 帳號、MCP Server、指示檔、Skills 與群組對話
 
 這些 Tool 變更使用者在 Navide 視窗裡管理的東西。每個都接受選用的 `user_instruction`，並經過上面那道關卡：指令可用時立即執行，回傳 `{ok: true, status: "executed", ...}` 與下表列出的欄位；沒有指令時先由使用者確認。每次變更都會連同變更前後一起記錄；MCP Server 的 env 與 header 值一律不回傳、不記錄。
@@ -914,7 +914,7 @@ Navide 裡操作。
 
 | Tool | 參數 | 功能 |
 |---|---|---|
-| `cli_permission_settings` | `yolo`、`workspace_path` | 讀取或變更那個「讓 CLI 略過權限詢問」的全域開關。不帶參數呼叫就只是讀；給了 `yolo` 就是設定。回傳視窗自己的 `{ok, result, error}`，`result` 是 `{yolo, agents}`，`agents` 每個 CLI 廠商一筆 —— `{agent, mode, skipFlag}`。`ok` 為 false 帶 `error_code: "ui_no_window"` 代表沒有 Navide 視窗可以問 |
+| `cli_permission_settings` | `yolo`、`workspace_path`、`reason`、`user_instruction` | 讀取或變更那個「讓 CLI 略過權限詢問」的全域開關。不帶參數呼叫就只是讀；`yolo=false` 直接關掉。`yolo=true` 會當成 `settings_set("agentTeam.yolo", true)` 處理並回傳它的結果：帶使用者本人指令的收據就直接寫入，否則由使用者在確認卡上確認。已開著的分格要重開才會生效。回傳視窗自己的 `{ok, result, error}`，`result` 是 `{yolo, agents}`，`agents` 每個 CLI 廠商一筆 —— `{agent, mode, skipFlag}`。`ok` 為 false 帶 `error_code: "ui_no_window"` 代表沒有 Navide 視窗可以問 |
 
 「Yolo」是 Navide 對「Spawn 時傳給 CLI 的權限略過旗標」的稱呼（Claude 的
 `--dangerously-skip-permissions`，以及各廠商的對應旗標）。把它打開，意思是 Navide 起的
@@ -951,10 +951,11 @@ agent 能碰到的設定都列在同一份登錄表（`settings_registry.py`）�
 `reason` 必填，而且會顯示給使用者看。
 
 - **a 層**：只影響使用者自己的使用體驗、隨時改得回來（卡住程序提醒、測試 worker 上限、資源提醒等）。直接寫入。每個主視窗都會顯示誰把什麼從多少改成多少，附「復原」按鈕；變更記在設定稽核紀錄裡，用 `settings_reset` 帶 `change_id` 也能復原。
-- **b 層**：影響其他分格、成本、安全或外部服務（自動回收、同時執行的 CLI 上限、Navide 外掛上限、排程與 Pipeline 上限、聊天訊息頻率、訊息紀錄保留天數、Guard）。值不會變：主視窗會顯示標示「由 Agent 填寫」的草稿，使用者在那裡確認或拒絕。用 `settings_request_status` 追蹤。
-- **c 層**：信任、配對、金鑰與權限略過（yolo、各 CLI 的覆寫、信任的 SSH 主機與容器、裝置、憑證、App Lock）。任何工具都不能改，也絕不回傳值。要關掉 yolo，用 `cli_permission_settings` 帶 `yolo=false`；其他請用 `ui_invoke` 的 `ui.settings.open` 幫使用者打開設定頁。
+- **b 層**：影響其他分格、成本、安全或外部服務（自動回收、同時執行的 CLI 上限、Navide 外掛上限、排程與 Pipeline 上限、聊天訊息頻率、訊息紀錄保留天數、Guard、權限略過 `agentTeam.yolo` 與各 CLI 的 `agentTeam.cliPermission.<cli>`、Guard 允許例外 `guard.allow_prefixes`）。值不會變：主視窗會顯示標示「由 Agent 填寫」的草稿，使用者在那裡確認或拒絕。用 `settings_request_status` 追蹤。
+- **c 層**：信任、配對與金鑰（信任的 SSH 主機與容器、裝置、憑證、App Lock）。任何工具都不能改，也絕不回傳值；請用 `ui_invoke` 的 `ui.settings.open` 幫使用者打開設定頁。
+- **Guard**（`guard.enabled`）不論開或關都只能在電腦上切換：任何聊天軟體傳來的指令都會被拒絕（`not-from-a-chat`），使用者在分格裡打的指令會直接切換，沒有指令時由使用者在 Navide 視窗確認，不會送到聊天。
 
-有 `safer` 的設定依方向分層：往安全的方向改（降低上限、延長保留天數、打開 Guard）會當成 a 層直接生效，反方向則要使用者確認。只有 CLI 分格可以改設定（否則回 `pane-caller-required`），紀錄才寫得出是哪個分格。請求存在記憶體裡，後端重啟就會清掉。這些工具只處理這台機器的設定。
+有 `safer` 的設定依方向分層：往安全的方向改（降低上限、延長保留天數）會當成 a 層直接生效，反方向則要使用者確認。只有 CLI 分格可以改設定（否則回 `pane-caller-required`），紀錄才寫得出是哪個分格。請求存在記憶體裡，後端重啟就會清掉。這些工具只處理這台機器的設定。
 
 ### 介面上已有的變更
 
@@ -983,12 +984,13 @@ agent 能碰到的設定都列在同一份登錄表（`settings_registry.py`）�
 | `devices_unpair` | `device_id`、`user_instruction` | 取消和另一台電腦的配對並通知它；封鎖不受影響。不能是這台電腦（`forbidden`） |
 | `devices_defer` | `device_id`、`user_instruction` | 對等待決定的已配對電腦說「暫不處理」；它能使用的範圍不變 |
 | `devices_rebuild_trust` | `user_instruction` | 這台電腦讀不到信任紀錄時重新開始；所有配對都會清除 |
+| `guard_rules_change` | `action` 與它的參數、`reason`、`user_instruction` | 照設定 → 安全的做法改 Guard 的一條規則。`action` 是 `rules.add`（`kind`、`pattern`、`level`、`note`）、`rules.remove`（`id`）、`terminal.set_category`（`id`、`enabled`）、`add_pattern`（`kind`、`pattern`）、`remove_pattern`（`id`）、`add_exemption`（`rule`、`pattern`）、`builtin.set_level`（`id`、`level`）或 `branches.remove`（`name`）。讓 Guard 更嚴的變更直接寫入（`status: "applied"`）；放寬 Guard 的變更以 `guard_allow.<action>` 走變更閘門。它不會開關 Guard |
 | `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | 修改使用者寫的審閱備註 |
 | `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | 刪除一則審閱備註 |
 | `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | 修改一個待辦的文字（狀態仍用 `plan_update_todo`） |
 | `plan_delete_todo` | `rel_path`, `todo_id`, `workspace_path=""`, `user_instruction` | 刪除一個待辦 |
 
-這裡的 `plan_*` 工具由 Plans 外掛 1.4.0 以上執行；外掛較舊時回 `PLUGIN_UPDATE_REQUIRED`，什麼都不改。跟這台機器信任什麼有關的變更（配對、裝置、憑證、金鑰、App Lock、同步、Guard 允許前綴），就算帶憑據也一律拒絕：只能由使用者本人在視窗裡改。
+這裡的 `plan_*` 工具由 Plans 外掛 1.4.0 以上執行；外掛較舊時回 `PLUGIN_UPDATE_REQUIRED`，什麼都不改。跟這台機器信任什麼有關的變更（配對、裝置、憑證、金鑰、App Lock、同步），就算帶憑據也一律拒絕：只能由使用者本人在視窗裡改。
 
 ## Resources
 

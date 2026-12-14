@@ -55,8 +55,7 @@ _COMPONENT = "change_audit"
 #: Kind prefixes that are the user's alone. A kind is ``<area>.<verb>``;
 #: anything under these areas is refused before a receipt is even read.
 TRUST_KINDS = (
-    "pairing", "device", "credential", "password", "key", "app_lock", "yolo",
-    "sync", "bot_credential", "guard_allow",
+    "pairing", "device", "credential", "password", "key", "app_lock", "sync", "bot_credential",
 )
 #: Kinds whose card goes to a direct chat only, never a group: the one the
 #: instruction came from when it is direct, else the user's (find_user_chat);
@@ -466,7 +465,9 @@ def _item(target: dict[str, Any]) -> dict[str, Any]:
             **({"label_key": target["label_key"]} if named else {}),
             **({"hint": copy.deepcopy(target["hint"])} if target.get("hint") else {}),
             **({"workspace": target["workspace"]} if target.get("workspace") else {}),
-            **({"detail": copy.deepcopy(target["detail"])} if target.get("detail") else {})}
+            **({"detail": copy.deepcopy(target["detail"])} if target.get("detail") else {}),
+            # The summary after it is a disclosure (change_gate.executed).
+            **({"disclose": True} if target.get("disclose") is True else {})}
 
 
 #: Kinds whose old value is kept for the audit only. A plugin setting may be
@@ -564,6 +565,7 @@ def _shown(item: dict[str, Any]) -> dict[str, Any]:
     return {"id": item["id"], "label": item["label"],
             **({"label_key": item["label_key"]} if item.get("label_key") else {}),
             **({"hint": copy.deepcopy(item["hint"])} if item.get("hint") else {}),
+            **({"disclose": True} if item.get("disclose") is True else {}),
             **_summary_detail(item)}
 
 _pending_summaries: dict[str, dict[str, Any]] = {}

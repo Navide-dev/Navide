@@ -1058,8 +1058,8 @@ the request can also be approved or declined in that chat.
 - Main-window only, whatever you pass: letting a person in
   (`channels_pairing_approve_request`), adding a bot, binding a chat nobody was
   let in from or a group chat, deleting a plugin's secrets
-  (`plugins_disable(clear_secrets)`), the tier c settings, and turning Guard
-  off. The form tools (`*_fill` for the developer application, publishing,
+  (`plugins_disable(clear_secrets)`), the tier c settings, and Guard when there
+  is no instruction. The form tools (`*_fill` for the developer application, publishing,
   yanking and Testplace invites) still wait for the user to press Submit.
 #### Accounts, MCP servers, instruction files, skills and group chats
 
@@ -1161,7 +1161,7 @@ refused on `ui_invoke` (`ui_dedicated_tool`).
 
 | Tool | Parameters | What it does |
 |---|---|---|
-| `cli_permission_settings` | `yolo`, `workspace_path` | Read, or change, the global switch that lets CLIs skip their permission prompts. Called with no argument it only reads; passing `yolo` sets it. Returns the window's own `{ok, result, error}`, `result` being `{yolo, agents}` with one `agents` entry per CLI vendor — `{agent, mode, skipFlag}`. `ok: false` with `error_code: "ui_no_window"` means no Navide window was open to ask |
+| `cli_permission_settings` | `yolo`, `workspace_path`, `reason`, `user_instruction` | Read, or change, the global switch that lets CLIs skip their permission prompts. Called with no argument it only reads; `yolo=false` turns it off at once. `yolo=true` is filed as `settings_set("agentTeam.yolo", true)` and answers as that does: with the receipt of the user's own instruction it is written at once, otherwise the user confirms it on a card. Panes already open take it when they restart. Returns the window's own `{ok, result, error}`, `result` being `{yolo, agents}` with one `agents` entry per CLI vendor — `{agent, mode, skipFlag}`. `ok: false` with `error_code: "ui_no_window"` means no Navide window was open to ask |
 
 "Yolo" is Navide's name for the permission-bypass flag it passes a CLI at spawn
 (claude's `--dangerously-skip-permissions`, and each vendor's equivalent).
@@ -1213,18 +1213,22 @@ is required, and it is shown to them.
   `change_id` undoes it.
 - **Tier b** — other panes, cost, security or outside services (automatic
   reclaim, the live CLI cap, Navide plugin limits, scheduler and pipeline
-  ceilings, the chat message rate, message log retention, Guard). Nothing
+  ceilings, the chat message rate, message log retention, Guard, the permission
+  bypass `agentTeam.yolo` and each CLI's `agentTeam.cliPermission.<cli>`, Guard's
+  allow prefixes `guard.allow_prefixes`). Nothing
   changes: the main window shows the draft, marked as filled in by an agent,
   and the user confirms or turns it down there. Follow it with
   `settings_request_status`.
-- **Tier c** — trust, pairing, keys and the permission bypass (yolo, per-CLI
-  overrides, trusted SSH hosts and containers, devices, credentials, App Lock).
-  No tool changes them and no value is ever returned. To turn yolo off, use
-  `cli_permission_settings` with `yolo=false`; for anything else, open the page
-  for the user with `ui_invoke` `ui.settings.open`.
+- **Tier c** — trust, pairing and keys (trusted SSH hosts and containers,
+  devices, credentials, App Lock). No tool changes them and no value is ever
+  returned; open the page for the user with `ui_invoke` `ui.settings.open`.
+- **Guard** (`guard.enabled`) is switched only on this computer, on or off:
+  an instruction from any chat is refused (`not-from-a-chat`), the user's
+  instruction typed into your pane switches it at once, and without one the
+  user confirms it in Navide's window, never in a chat.
 
 A setting with `safer` is tiered by direction: a change toward the safer end
-(a lower cap, a longer retention, Guard on) is applied at once as tier a, and a
+(a lower cap, a longer retention) is applied at once as tier a, and a
 change the other way needs the user. A change is made by a CLI pane
 (`pane-caller-required` otherwise), so the record can name it. Requests live in
 memory: a backend restart forgets them. These tools reach this machine's
@@ -1270,6 +1274,7 @@ fields listed below.
 | `devices_unpair` | `device_id`, `user_instruction` | Unpair another machine and tell it; a block stays. Not this machine (`forbidden`) |
 | `devices_defer` | `device_id`, `user_instruction` | "Not now" for a paired machine waiting on a decision; what it may reach does not change |
 | `devices_rebuild_trust` | `user_instruction` | Start the record of trusted machines over when this machine can no longer read it; every pairing is lost |
+| `guard_rules_change` | `action`, its arguments, `reason`, `user_instruction` | Change one of Guard's rules as Settings → Security does. `action` is `rules.add` (`kind`, `pattern`, `level`, `note`), `rules.remove` (`id`), `terminal.set_category` (`id`, `enabled`), `add_pattern` (`kind`, `pattern`), `remove_pattern` (`id`), `add_exemption` (`rule`, `pattern`), `builtin.set_level` (`id`, `level`) or `branches.remove` (`name`). A stricter change is written at once (`status: "applied"`); one that loosens Guard goes through the change gate as `guard_allow.<action>`. It never turns Guard on or off |
 | `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | Change the text of a review note the user wrote |
 | `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | Delete one review note |
 | `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | Change the text of one todo (its status stays `plan_update_todo`'s) |
@@ -1278,7 +1283,7 @@ fields listed below.
 The `plan_*` tools here are carried out by the Plans plugin 1.4.0 or later;
 with an older one they answer `PLUGIN_UPDATE_REQUIRED` and change nothing.
 Changes to what this machine trusts (pairing, devices, credentials, keys,
-App Lock, sync, Guard allow prefixes) are refused even with an instruction:
+App Lock, sync) are refused even with an instruction:
 only the user makes them, in the window.
 
 ## Resources

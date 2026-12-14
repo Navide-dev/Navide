@@ -199,8 +199,8 @@ async def test_receipts_that_do_not_hold_become_requests(gate, monkeypatch, case
 
 
 @pytest.mark.parametrize("kind", ["pairing.allow", "device.trust", "credential.update", "password.set",
-                                  "key.rotate", "app_lock.disable", "yolo.enable", "sync.enable",
-                                  "bot_credential.set", "guard_allow.add"])
+                                  "key.rotate", "app_lock.disable", "sync.enable",
+                                  "bot_credential.set"])
 async def test_trust_kinds_are_refused_even_with_a_receipt(gate, kind) -> None:
     applied: list = []
     rid = user_commands.issue("p-1", "local", "do it")
@@ -621,3 +621,12 @@ async def _chat_approve_button(request_id: str) -> str:
     assert await change_gate.resend_in_chat(lambda ref: ref is rec.chat_ref) >= 1
     await change_gate.cards_sent()
     return next(t for t, d in rec.button_tokens.items() if d == "approve")
+
+
+def test_the_permission_bypass_and_guard_loosening_are_ordinary_kinds() -> None:
+    # Whether they are allowed is Guard's call and the user's press on the
+    # card, not a refusal before the card.
+    assert not change_gate.is_trust_kind("yolo.enable")
+    assert not change_gate.is_trust_kind("guard_allow.add_pattern")
+    for kind in ("credential.update", "password.set", "key.rotate", "app_lock.disable", "bot_credential.set"):
+        assert change_gate.is_trust_kind(kind)

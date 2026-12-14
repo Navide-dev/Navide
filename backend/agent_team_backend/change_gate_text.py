@@ -17,6 +17,15 @@ CONTINUED_INDENT = "  "
 #: Kinds from the older request registries (gate_bridge): what the summary
 #: says once done, and a line the user must know first.
 _AREA_VERBS = {
+    # guard_rules_change: the changes that loosen Guard (mcp_server/guard_tools.py).
+    "guard_allow.rules.add": {"zh-TW": "已新增 Guard 允許規則", "en": "Added Guard allow rules"},
+    "guard_allow.rules.remove": {"zh-TW": "已移除 Guard 封鎖規則", "en": "Removed Guard deny rules"},
+    "guard_allow.terminal.set_category": {"zh-TW": "已關閉終端機指令檢查", "en": "Turned off terminal command checks"},
+    "guard_allow.add_pattern": {"zh-TW": "已新增終端機允許指令", "en": "Added terminal allow patterns"},
+    "guard_allow.remove_pattern": {"zh-TW": "已移除終端機封鎖指令", "en": "Removed terminal block patterns"},
+    "guard_allow.add_exemption": {"zh-TW": "已新增終端機例外", "en": "Added terminal exemptions"},
+    "guard_allow.builtin.set_level": {"zh-TW": "已調低 Guard 內建規則等級", "en": "Lowered built-in Guard rules"},
+    "guard_allow.branches.remove": {"zh-TW": "已移除受保護分支", "en": "Removed protected branches"},
     "channel_bot.remove": {"zh-TW": "即將刪除機器人", "en": "Removing bot"},
     "channel.bind": {"zh-TW": "已綁定聊天室", "en": "Bound chat"},
     "channel.bind_group": {"zh-TW": "已綁定群組聊天室", "en": "Bound group chat"},
@@ -475,6 +484,33 @@ def s(key: str, lang: str = "", **kw: Any) -> str:
     return _STRINGS[_lang(lang)][key].format(**kw)
 
 
+# What a carried-out change means, said once under the summary the user reads.
+_SETTING_DONE: dict[tuple[str, Any], dict[str, str]] = {
+    ("guard.enabled", False): {"zh-TW": "已關閉 Guard，之後所有動作都不會再詢問。",
+                               "en": "Guard is off; nothing will ask first from now on."},
+    ("agentTeam.yolo", True): {"zh-TW": "已開啟 YOLO，所有 CLI 之後都不會再詢問權限。",
+                               "en": "YOLO is on; no CLI will ask for permission from now on."},
+}
+
+
+def discloses(key: str, value: Any) -> bool:
+    """Whether the summary after setting ``key`` to ``value`` says what it
+    means, so it is shown as a disclosure."""
+    return (key, value) in _SETTING_DONE
+
+
+def _setting_done_lines(items: list[Any], code: str) -> list[str]:
+    lines: list[str] = []
+    for item in items:
+        detail = item.get("detail") if isinstance(item, dict) else None
+        if not isinstance(detail, dict) or not detail.get("setting"):
+            continue
+        done = _SETTING_DONE.get((str(detail["setting"]), detail.get("to")))
+        if done and done[code] not in lines:
+            lines.append(done[code])
+    return lines
+
+
 def summary_text(payload: dict[str, Any], lang: str = "") -> str:
     code = _lang(lang)
     kind = str(payload.get("kind") or "")
@@ -505,6 +541,8 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
         lines.append(s("restore", code))
     if kind in _NOTES and kind not in _CARD_ONLY_NOTES:
         lines.append(_NOTES[kind][code])
+    if kind == "setting.set":
+        lines.extend(_setting_done_lines(items, code))
     return "\n".join(lines)
 
 
@@ -889,6 +927,24 @@ def _verb(kind: str, item: dict[str, Any], code: str) -> str:
 #: ways (pin and unpin). An empty measure word is a change that is never
 #: counted (an account order).
 _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
+    "guard_allow.rules.add": {"zh-TW": ("新增", "條", "Guard 允許規則", "", ""),
+                              "en": ("add", "a", "Guard allow rule", "Guard allow rules", "", "")},
+    "guard_allow.rules.remove": {"zh-TW": ("移除", "條", "Guard 封鎖規則", "", ""),
+                                 "en": ("remove", "a", "Guard deny rule", "Guard deny rules", "", "")},
+    "guard_allow.terminal.set_category": {
+        "zh-TW": ("關閉", "項", "終端機指令檢查", "", ""),
+        "en": ("turn off", "a", "terminal command check", "terminal command checks", "", "")},
+    "guard_allow.add_pattern": {"zh-TW": ("新增", "條", "終端機允許指令", "", ""),
+                                "en": ("add", "a", "terminal allow pattern", "terminal allow patterns", "", "")},
+    "guard_allow.remove_pattern": {"zh-TW": ("移除", "條", "終端機封鎖指令", "", ""),
+                                   "en": ("remove", "a", "terminal block pattern", "terminal block patterns", "", "")},
+    "guard_allow.add_exemption": {"zh-TW": ("新增", "條", "終端機例外", "", ""),
+                                  "en": ("add", "a", "terminal exemption", "terminal exemptions", "", "")},
+    "guard_allow.builtin.set_level": {
+        "zh-TW": ("調低", "條", "Guard 內建規則的等級", "", ""),
+        "en": ("lower", "a", "built-in Guard rule", "built-in Guard rules", "", "")},
+    "guard_allow.branches.remove": {"zh-TW": ("移除", "個", "受保護分支", "", ""),
+                                    "en": ("remove", "a", "protected branch", "protected branches", "", "")},
     "share.extend": {"zh-TW": ("延長", "個", "分享連結", "的期限", ""),
                      "en": ("extend", "a", "share link", "share links", "", "")},
     "share.purge": {"zh-TW": ("撤銷", "個", "分享連結", "", ""),
@@ -1311,6 +1367,30 @@ _BIND_ON_APPROVE = {"zh-TW": "允許後也會把對方的聊天室綁到分格�
                     "en": "Once allowed, their chat is also bound to the pane \u201c{pane}\u201d ({asker} asked)"}
 
 
+#: What a setting's new value means, under its line: (key, new value) -> words.
+_SETTING_NOTES: dict[tuple[str, Any], dict[str, str]] = {
+    ("agentTeam.yolo", True): {"zh-TW": "開啟後，所有 CLI 都不再詢問權限。",
+                               "en": "Once on, no CLI asks for permission."},
+    ("agentTeam.cliPermission", "force-on"): {"zh-TW": "開啟後，這個 CLI 不再詢問權限。",
+                                              "en": "Once on, this CLI no longer asks for permission."},
+}
+#: A permission setting is fixed into a pane's command when it starts.
+_RESTART_NOTE = {"zh-TW": "已開著的分格要重開才會生效。", "en": "Panes already open take it when they restart."}
+_SETTING_ADDED = {"zh-TW": "新增：", "en": "Added: "}
+
+
+def _setting_note_lines(key: str, old: Any, new: Any, code: str) -> list[str]:
+    """What a setting's new value means, under its line."""
+    if isinstance(new, list):
+        added = [clean(v) for v in new if not isinstance(old, list) or v not in old]
+        return [_SETTING_ADDED[code] + ("、" if code == "zh-TW" else ", ").join(added)] if added else []
+    base = "agentTeam.cliPermission" if key.startswith("agentTeam.cliPermission.") else key
+    lines = [note[code]] if isinstance(new, (bool, str)) and (note := _SETTING_NOTES.get((base, new))) else []
+    if base in ("agentTeam.yolo", "agentTeam.cliPermission"):
+        lines.append(_RESTART_NOTE[code])
+    return lines
+
+
 def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
     """The lines under an item: a plugin's disclosure, or what would change
     (nothing more when the item's own line already words it)."""
@@ -1318,6 +1398,8 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
         return []
     # The desktop card's "Open document" button, never a line of the card.
     detail = {k: v for k, v in detail.items() if k != "open_document"}
+    if detail.get("setting"):
+        return _setting_note_lines(str(detail["setting"]), detail.get("from"), detail.get("to"), code)
     if set(detail) == {"namespace"}:
         return [_NAMESPACE_LINE[code].format(ns=clean(detail["namespace"]))]
     if detail.get("bind_pane"):

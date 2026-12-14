@@ -103,6 +103,7 @@ MCP_TOOLS = [
     "group_read",
     "group_say",
     "group_summary",
+    "guard_rules_change",
     "marketplace_detail",
     "marketplace_developer_application_fill",
     "marketplace_developer_application_open",
