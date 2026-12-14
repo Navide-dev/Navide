@@ -142,3 +142,9 @@ async def test_a_bare_word_elsewhere_is_still_just_a_message(env: Env, ui) -> No
     await asyncio.sleep(0.05)
     assert ui["calls"] == []
 
+
+def test_the_late_disconnected_notice_points_at_reconnect() -> None:
+    # Read away from the computer: it names the chat's own command for that pane.
+    for lang, strings in quick_menu.STRINGS.items():
+        late = strings["mcp_disconnected_late"]
+        assert "/reconnect {pane}" in late and "/mcp" not in late, lang
