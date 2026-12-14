@@ -69,12 +69,16 @@ DM_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bin
                            "device.unpair", "device.rebuild_trust",
                            # The developer application carries the user's
                            # legal name and contact email.
-                           "developer.apply"})
+                           "developer.apply",
+                           "sync.approve_incoming"})
 #: Kinds only a press on their card carries out: a valid instruction still asks.
 BUTTON_ONLY_KINDS = frozenset({"pairing.approve", "channel.bind_group", "channel.bind_new_chat"})
 #: Kinds under a trust area that are not the user's alone: taking a person off
 #: a bot's allowed list is an ordinary removal; letting one in is asked by a card
-#: only the user's press confirms. Other trust kinds stay refused.
+#: only the user's press confirms. A record another device of the account synced
+#: in waits for the user's yes on a card like any other change
+#: (sync_approval_cards, a direct-chat-only kind); what this machine syncs out
+#: stays trust. Other trust kinds stay refused.
 TRUST_EXCEPTIONS = ("pairing.remove",
                     # T9: another machine's knock on a pane, answered on its card
                     # (remote_consent): no instruction ever comes with one.
@@ -801,6 +805,11 @@ async def settle(request_id: str, status: str, error: str | None = None) -> bool
     return True
 
 
+#: async (request) -> None, each time its card reached a chat (sent again by
+#: /pending to another chat as well): what follows the card there.
+card_posted: list[Callable[[_Request], Awaitable[None]]] = []
+
+
 async def _post_card(rec: _Request) -> None:
     """Send ``rec``'s card to its chat with a new pair of buttons; any pair
     sent before no longer answers it. A request decided or expired before
@@ -816,6 +825,12 @@ async def _post_card(rec: _Request) -> None:
     if shown is False:
         # Nothing reached the chat: no button there may answer it.
         rec.button_tokens = {}
+        return
+    for hook in list(card_posted):
+        try:
+            await hook(rec)
+        except Exception as err:  # noqa: BLE001 — the card itself is there
+            log.warning("change_gate: what follows a card failed: %s", err)
 
 
 async def resend_in_chat(here: Callable[[dict[str, Any]], bool]) -> int:

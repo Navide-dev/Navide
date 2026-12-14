@@ -3163,6 +3163,29 @@ async def test_a_card_that_still_fails_says_how_to_resend_and_keeps_its_buttons(
         change_gate._reset_for_test()
 
 
+async def test_a_change_that_crashes_is_told_as_not_applied_without_its_error(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        detail = "boom at " + "/Users/" + "someone/.ssh/id"
+
+        async def apply(chosen):
+            raise RuntimeError(detail)
+
+        ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+        change_gate.post_request_to_chat = env.m.post_change_request
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.update", "", _long_items(1), "/w", apply=apply, chat_ref=ref)
+        await change_gate.cards_sent()
+        rec = change_gate.requests.pending()[-1]
+        await _press(env, next(t for t, d in rec.button_tokens.items() if d == "approve"))
+        reply = env.tg.sent[-1][1]
+        assert reply == "沒有套用。" and "boom" not in reply
+    finally:
+        change_gate._reset_for_test()
+
+
 async def test_resend_sends_the_whole_card_again_and_spends_the_old_buttons(env: Env) -> None:
     from agent_team_backend import change_gate
 
@@ -3522,6 +3545,20 @@ async def test_a_developer_application_card_with_no_direct_chat_stays_in_the_win
     env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
     sent, _, rid = await _unasked(env, kind="developer.apply", chat_ref=_at("-100"))
     assert sent == [] and change_gate.requests.get(rid).status == "pending"
+
+
+async def test_a_synced_records_card_never_goes_to_a_group(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    sync = {"kind": "sync", "pane_id": "", "pane_name": "Studio Mac", "workspace": ""}
+    _chat(env, "-100", "group", seen=9)
+    env.store.bind("pane-2", Location("telegram", "default", "-100", ""))
+    sent, _, rid = await _unasked(env, sync, kind="sync.approve_incoming")
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
+    _chat(env, "42", "direct", seen=5)
+    env.store.bind("pane-8", Location("telegram", "default", "42", ""))
+    sent, _, _ = await _unasked(env, sync, kind="sync.approve_incoming")
+    assert {chat for chat, _ in sent} == {"42"}
 
 
 async def test_a_change_filed_with_no_receipt_through_run_reaches_the_users_direct_chat(env: Env, gate_reset) -> None:

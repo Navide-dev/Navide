@@ -329,6 +329,7 @@ _VERBS = {
         "workspace.pin": "已在最近的工作區固定",
         "workspace.unpin": "已在最近的工作區取消固定",
         "workspace.remove": "已從最近的工作區移除",
+        "sync.approve_incoming": "已套用同步來的項目",
         **{k: v["zh-TW"] for k, v in _AREA_VERBS.items()},
     },
     "en": {
@@ -406,6 +407,7 @@ _VERBS = {
         "workspace.pin": "Pinned recent workspaces",
         "workspace.unpin": "Unpinned recent workspaces",
         "workspace.remove": "Removed workspaces from the recent list",
+        "sync.approve_incoming": "Applied synced item",
         **{k: v["en"] for k, v in _AREA_VERBS.items()},
     },
 }
@@ -424,6 +426,7 @@ _STRINGS = {
         "wrong_chat": "這張卡片不在這個聊天。",
         "part": "（{i}/{n}）", "continued": "（接上則）",
         "resend_hint": "卡片沒送完整，回覆「重送」就會重新送一次。",
+        "decided_failed": "沒有套用：{reason}", "not_applied": "沒有套用。",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -440,6 +443,7 @@ _STRINGS = {
         "wrong_chat": "This card isn't in this chat.",
         "part": "({i}/{n}) ", "continued": "(continued)",
         "resend_hint": "The card was not sent in full. Reply \"resend\" to have it sent again.",
+        "decided_failed": "Not applied: {reason}", "not_applied": "Not applied.",
     },
 }
 
@@ -683,6 +687,9 @@ def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
             if len(groups) > 1:
                 entry["group"] = _ASKS[way][code][-1]
             items.append(entry)
+    if kind == SYNC_KIND and len(head) > 1:
+        # A synced record that cannot be shown in full says so above its question.
+        return {"lead": head[:-1], "title": head[-1], "lines": [], "items": items, "notes": []}
     return {"lead": _card_lead(kind, request, code),
             "title": head[0], "lines": [line for line in head[1:] if line], "items": items,
             "notes": _closing(request, kind, code)}
@@ -706,6 +713,8 @@ def _closing(request: dict[str, Any], kind: str, code: str) -> list[str]:
 def _card_head(request: dict[str, Any], code: str) -> tuple[str, list[str], list[tuple[str, list[dict[str, Any]]]]]:
     """A card's kind, its lines above the items, and its items by way."""
     kind = str(request.get("kind") or "")
+    if kind == SYNC_KIND:
+        return kind, _sync_head(request, code), [("", request.get("items") or [])]
     pane = clean((request.get("requester") or {}).get("pane_name") or "")
     items = _labelled(request.get("items") or [], kind, code)
     groups = _groups(items, lambda item: _way_kind(kind, item))
@@ -729,6 +738,8 @@ def _unasked(head: list[str], request: dict[str, Any], pane: str, code: str) -> 
 def _item_lines(kind: str, item: dict[str, Any], code: str) -> list[str]:
     """One item's lines on a card: its name, then the new value it asks for
     (only the new value for a kind whose first line names the item)."""
+    if kind == SYNC_KIND:
+        return [_sync_label(item, code)[0], *_sync_item_lines(item, code)]
     details = _item_detail_lines(item.get("detail"), code, kind)
     return details if kind in _NO_ITEM_NAME else [_name(item, code), *details]
 
@@ -1966,3 +1977,227 @@ def capability_lines(detail: dict[str, Any], lang: str = "", kind: str = "") -> 
     if other:
         lines.append("· " + _OTHER_CAPS[code].format(n=other))
     return lines
+
+
+# ── records another device synced in (sync_approval_cards) ─────────────────
+
+SYNC_KIND = "sync.approve_incoming"
+_SYNC_WHAT = {
+    "zh-TW": {"mcp": "MCP 伺服器", "skills": "技能", "skill-files": "技能", "prompts": "提示詞"},
+    "en": {"mcp": "MCP server", "skills": "skill", "skill-files": "skill", "prompts": "prompt"},
+}
+_SYNC_TEXT = {
+    "zh-TW": {
+        "from": "另一台裝置「{device}」", "from_unknown": "另一台裝置",
+        "new": "{who}同步來一個{what}「{name}」，要在這台啟用嗎？",
+        "changed": "{who}同步來{what}「{name}」的變更，要在這台套用嗎？",
+        "delete": "{who}要刪除{what}「{name}」，要在這台也刪除嗎？",
+        "not_displayable": "這一項的內容無法完整顯示。",
+        "command": "指令：{v}", "args": "參數：{v}", "env": "環境變數（只列名稱）：{v}",
+        "headers": "標頭（只列名稱）：{v}", "transport": "連線方式：{v}", "url": "網址：{v}",
+        "cwd": "工作目錄：{v}", "changes": "這次改了：{v}", "files": "檔案：{v} 個",
+        "targets": "套用到：{v}", "all_targets": "套用到：所有 CLI", "enabled": "啟用：{v}",
+        "skill_md": "SKILL.md 開頭：", "prompt": "內容開頭：", "yes": "是", "no": "否",
+        "skill_full": "SKILL.md：", "prompt_full": "內容：",
+        "only_first": "只顯示開頭 {n} 行，全文共 {m} 行，完整內容在附件",
+        "hidden": "有 {n} 處像金鑰的內容已遮住，完整內容在這台電腦的設定頁。",
+        "hidden_one": "有 1 處像金鑰的內容已遮住，完整內容在這台電腦的設定頁。",
+        "partial": "部分內容沒有顯示，核准會套用完整內容。",
+        "runs": "提醒：核准後會在這台電腦執行這個指令。",
+        "executable": "提醒：含可執行檔：{v}",
+        "offline": "這台電腦沒有連上 Navide Cloud，這一項還在等核准。",
+        "moved_on": "有更新的版本，請看新的確認卡。",
+        "local_changed": "這台的版本在詢問之後改過了，這一項已經不適用。",
+        "cannot_show": "這一項的內容無法完整顯示，沒有套用，可以到設定的同步頁拒絕。",
+        "not_written": "這台沒能寫入這一項，它還在等核准。",
+        "deferred": "已核准，檔案下載完成後就會套用。",
+        "fields": {"command": "指令", "args": "參數", "env": "環境變數", "headers": "標頭",
+                   "transport": "連線方式", "url": "網址", "cwd": "工作目錄", "enabled": "啟用"},
+    },
+    "en": {
+        "from": "Your device “{device}”", "from_unknown": "Another device",
+        "new": "{who} synced a new {what} “{name}”. Turn it on here?",
+        "changed": "{who} synced a change to the {what} “{name}”. Apply it here?",
+        "delete": "{who} deleted the {what} “{name}”. Delete it here too?",
+        "not_displayable": "This item can't be shown in full.",
+        "command": "Command: {v}", "args": "Arguments: {v}", "env": "Environment variables (names only): {v}",
+        "headers": "Headers (names only): {v}", "transport": "Transport: {v}", "url": "URL: {v}",
+        "cwd": "Working folder: {v}", "changes": "Changes: {v}", "files": "Files: {v}",
+        "targets": "For: {v}", "all_targets": "For: every CLI", "enabled": "On: {v}",
+        "skill_md": "SKILL.md begins:", "prompt": "It begins:", "yes": "yes", "no": "no",
+        "skill_full": "SKILL.md:", "prompt_full": "Text:",
+        "only_first": "Only the first {n} of {m} lines are shown; the full text is attached.",
+        "hidden": "{n} parts that look like keys are hidden; the settings page on this computer shows them in full.",
+        "hidden_one": "1 part that looks like a key is hidden; the settings page on this computer shows it in full.",
+        "partial": "Part of this item isn't shown; approving applies all of it.",
+        "runs": "Note: once approved, this command runs on this computer.",
+        "executable": "Note: contains executable files: {v}",
+        "offline": "This computer is not connected to Navide Cloud; the item is still waiting.",
+        "moved_on": "A newer version arrived; see its new card.",
+        "local_changed": "The copy on this computer changed since you were asked; this no longer applies.",
+        "cannot_show": "This item cannot be shown in full, so it was not applied. You can turn it down "
+                       "in Settings > Sync.",
+        "not_written": "This computer could not write it; it is still waiting.",
+        "deferred": "Approved. It is applied once its files finish downloading.",
+        "fields": {"command": "command", "args": "arguments", "env": "environment variables",
+                   "headers": "headers", "transport": "transport", "url": "URL", "cwd": "working folder",
+                   "enabled": "on/off"},
+    },
+}
+#: First lines of SKILL.md or a prompt a card shows.
+SYNC_PREVIEW_LINES = 5
+
+#: Where a secret was masked, until ``shown`` puts the card's own word there.
+#: A private-use character: ``clean`` keeps it, and no text brings one in.
+MASK = "\ue000"
+_KEPT = "\ue001"
+_HIDDEN = {"zh-TW": "‹已遮蔽›", "en": "‹hidden›"}
+
+
+def scrub(text: str) -> tuple[str, int]:
+    """``text`` with its secrets masked before it goes to a chat, and how many
+    spots were: what redact_secret_strict masks (registered secrets, a
+    private key block, a credential's JSON or URL query value, ``-k``'s value,
+    a long base64 run) and the guard's patterns (``sk-…``, ``--api-key …``,
+    ``token=…``, a bearer token, a URL's password). Each spot becomes
+    ``MASK``, never nothing. Run on the whole text, after ``clean`` and
+    before any cut."""
+    from .channels import redact
+    from .guard.engine import redact as mask_patterns
+
+    # A "<redacted>" the text already had is set aside, so only new ones count.
+    held = text.replace(MASK, "").replace(_KEPT, "").replace(redact.REDACTED, _KEPT)
+    out = mask_patterns(redact.redact_secret_strict(held))
+    return out.replace(redact.REDACTED, MASK).replace(_KEPT, redact.REDACTED), out.count(redact.REDACTED)
+
+
+def shown(text: str, lang: str = "") -> str:
+    """``text`` with each masked spot marked in ``lang`` (‹hidden›)."""
+    return text.replace(MASK, _HIDDEN[_lang(lang)])
+
+
+def drop_invisible(text: Any) -> str:
+    """``text`` without what draws as nothing (zero-width and other format
+    characters, bidi controls, blank fillers): taken out, not made spaces, so
+    a key split by them is whole again where the masking looks for it."""
+    return "".join(ch for ch in str(text if text is not None else "")
+                   if unicodedata.category(ch) != "Cf" and ord(ch) not in _BIDI and ch not in _FILLERS)
+
+
+def _sync_label(item: dict[str, Any], code: str) -> tuple[str, int]:
+    """A synced record's name for its card, masked, and how many spots were."""
+    out, n = scrub(clean(drop_invisible(item.get("label") or ""), None))
+    return clean(shown(out, code)), n
+
+
+def _sync_detail(item: dict[str, Any]) -> dict[str, Any]:
+    d = (item.get("detail") or {}).get("sync") if isinstance(item.get("detail"), dict) else None
+    return d if isinstance(d, dict) else {}
+
+
+def _sync_head(request: dict[str, Any], code: str) -> list[str]:
+    """A synced record's question: the device it came from and what it is,
+    after a line saying so when it cannot be shown in full."""
+    t = _SYNC_TEXT[code]
+    item = (request.get("items") or [{}])[0]
+    d = _sync_detail(item)
+    device = clean(d.get("device") or "")
+    who = t["from"].format(device=device) if device else t["from_unknown"]
+    what = _SYNC_WHAT[code].get(str(d.get("scope") or ""), _SYNC_WHAT[code]["mcp"])
+    if code == "zh-TW" and what[:1].isascii():
+        what = " " + what  # 「一個 MCP 伺服器」: a space before a Latin word, as elsewhere
+    change = str(d.get("change") or "new")
+    head = [t.get(change, t["new"]).format(who=who, what=what, name=_sync_label(item, code)[0])]
+    return [t["not_displayable"], *head] if d.get("displayable") is False else head
+
+
+def _sync_item_lines(item: dict[str, Any], code: str) -> list[str]:
+    """Every field of a synced record that decides what runs here, in full
+    (env and header names only), then what to keep in mind. Reminders only:
+    nothing here stops an approval."""
+    t = _SYNC_TEXT[code]
+    d = _sync_detail(item)
+    lines: list[str] = []
+    # Spots masked on the card, plus those in its text (masked once, in
+    # sync_approval_cards, before the text was cut into its first lines).
+    hidden = [int(d.get("masked") or 0) + _sync_label(item, code)[1]]
+
+    def masked(value: str) -> str:
+        out, n = scrub(value)
+        hidden[0] += n
+        return shown(out, code)
+
+    if d.get("command"):
+        lines.append(t["command"].format(v=masked(clean(drop_invisible(d["command"]), None))))
+    if isinstance(d.get("args"), list) and d["args"]:
+        # Joined first: "--api-key" and its value are two arguments.
+        lines.append(t["args"].format(v=masked(" ".join(clean(drop_invisible(a), None) for a in d["args"]))))
+    for key in ("transport", "url", "cwd"):
+        if d.get(key):
+            lines.append(t[key].format(v=masked(clean(drop_invisible(d[key]), None))))
+    for key in ("env", "headers"):
+        if isinstance(d.get(key), list) and d[key]:
+            lines.append(t[key].format(v=", ".join(clean(n) for n in d[key])))
+    if isinstance(d.get("changes"), list) and d["changes"]:
+        words = [t["fields"].get(k, clean(k)) for k in d["changes"]]
+        lines.append(t["changes"].format(v=", ".join(dict.fromkeys(words))))
+    if isinstance(d.get("files"), int):
+        lines.append(t["files"].format(v=d["files"]))
+    if "targets" in d:
+        targets = d.get("targets")
+        lines.append(t["targets"].format(v=", ".join(clean(x) for x in targets)) if isinstance(targets, list)
+                     else t["all_targets"])
+    if isinstance(d.get("enabled"), bool):
+        lines.append(t["enabled"].format(v=t["yes"] if d["enabled"] else t["no"]))
+    preview = d.get("preview") if isinstance(d.get("preview"), list) else []
+    if preview:
+        skill = str(d.get("scope")) in ("skills", "skill-files")
+        # Its first lines with the whole text attached, or (a chat that takes no
+        # file) the whole text here, as many messages as it needs.
+        if d.get("attached"):
+            lines.append(t["skill_md"] if skill else t["prompt"])
+        else:
+            lines.append(t["skill_full"] if skill else t["prompt_full"])
+        lines.extend("  " + shown(clean(line, None), code) for line in preview if str(line).strip())
+        if d.get("attached"):
+            lines.append(t["only_first"].format(n=len(preview), m=d.get("total_lines", len(preview))))
+    if d.get("command"):
+        lines.append(t["runs"])
+    if isinstance(d.get("executable"), list) and d["executable"]:
+        lines.append(t["executable"].format(v=", ".join(clean(x) for x in d["executable"])))
+    if hidden[0]:
+        lines.append(t["hidden_one"] if hidden[0] == 1 else t["hidden"].format(n=hidden[0]))
+    if hidden[0] or d.get("attached") or d.get("displayable") is False:
+        # Cut, masked or not shown in full: once, whichever it is.
+        lines.append(t["partial"])
+    return lines
+
+
+def failure_text(error: Any, lang: str = "") -> str:
+    """What a chat is told when an approved change was not carried out. A
+    synced record's reason comes as a code (``sync:<why>``) and is worded;
+    any other error is told only as not applied, never in its own words."""
+    code = _lang(lang)
+    text = str(error or "")
+    if not text.startswith("sync:"):
+        return s("not_applied", code)
+    reason = _SYNC_TEXT[code].get(text[len("sync:"):]) or _SYNC_TEXT[code]["not_written"]
+    return s("decided_failed", code, reason=reason)
+
+
+def result_text(out: dict[str, Any], lang: str = "") -> str:
+    """What a chat is told once a card's button was pressed and the change
+    ran: done, not applied (and why), or a synced record approved whose files
+    are still downloading."""
+    code = _lang(lang)
+    if out.get("error_code") == "apply-failed":
+        return s("not_applied", code)  # it crashed: not "cancelled", and not its error text
+    if out.get("status") != "completed":
+        return s("decided_no", code)
+    results = [r for r in out.get("results") or [] if isinstance(r, dict)]
+    failed = [r for r in results if not r.get("ok")]
+    if failed:
+        return failure_text(failed[0].get("error"), code)
+    if any((r.get("after") or {}).get("status") == "approved" for r in results):
+        return _SYNC_TEXT[code]["deferred"]
+    return s("decided_ok", code)

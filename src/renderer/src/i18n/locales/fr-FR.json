@@ -7285,7 +7285,7 @@
       "approval-changed": "ce qui s’exécute a changé",
       "approval-downloading": "approuvé – fichiers en cours de téléchargement",
       "approval-cwd": "s’exécute dans : {path}",
-      "approval-undisplayable": "Cet enregistrement ne peut pas être affiché en entier ici ; il ne peut donc pas être approuvé. Rejetez-le.",
+      "approval-undisplayable": "Cet élément ne peut pas être affiché en entier ; approuver applique tout son contenu.",
       "approval-cut": "… aperçu coupé ici ; le fichier continue",
       "approval-expand": "Tout afficher",
       "approval-deletes": "Supprimerait le prompt {name} ici.",

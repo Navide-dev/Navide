@@ -7285,7 +7285,7 @@
       "approval-changed": "Ausgeführtes hat sich geändert",
       "approval-downloading": "genehmigt – Dateien werden heruntergeladen",
       "approval-cwd": "läuft in: {path}",
-      "approval-undisplayable": "Dieser Eintrag kann hier nicht vollständig angezeigt und daher nicht genehmigt werden. Lehnen Sie ihn ab.",
+      "approval-undisplayable": "Dieser Eintrag kann nicht vollständig angezeigt werden; beim Genehmigen wird er vollständig übernommen.",
       "approval-cut": "… Vorschau hier abgeschnitten; die Datei geht weiter",
       "approval-expand": "Vollständig anzeigen",
       "approval-deletes": "Würde den Prompt {name} hier löschen.",

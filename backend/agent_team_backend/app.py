@@ -3948,6 +3948,10 @@ async def _start_log_watcher() -> None:
     from . import change_gate_ws
 
     change_gate_ws.install()
+    # A synced record waiting for approval gets a card too (sync_approval_cards).
+    from . import sync_approval_cards
+
+    sync_approval_cards.install()
     # An automatic quota switch is recorded and told to the chats (failover_notice).
     failover_notice.install()
     # The panes it moved are checked after it, and a stuck one rebuilt once.

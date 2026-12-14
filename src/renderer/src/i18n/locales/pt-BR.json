@@ -7285,7 +7285,7 @@
       "approval-changed": "o que é executado mudou",
       "approval-downloading": "aprovado: baixando arquivos",
       "approval-cwd": "executado em: {path}",
-      "approval-undisplayable": "Este registro não pode ser exibido por completo aqui, então não pode ser aprovado. Rejeite-o.",
+      "approval-undisplayable": "Este item não pode ser exibido por completo; ao aprová-lo, ele é aplicado inteiro.",
       "approval-cut": "… a pré-visualização termina aqui; o arquivo continua",
       "approval-expand": "Mostrar tudo",
       "approval-deletes": "Excluiria o prompt {name} aqui.",

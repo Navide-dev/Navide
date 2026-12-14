@@ -264,6 +264,13 @@ def round_is_current() -> bool:
     return began is None or began[0].generation == began[1]
 
 
+#: The device a record being applied was pushed from (its ``deviceId``), for
+#: the time ``adapter.apply`` runs on a pull: a record held for approval
+#: (``sync_approvals.hold``) remembers it, so its card can name the device.
+#: Set and reset around the one call, on the worker thread that makes it.
+SOURCE_DEVICE: contextvars.ContextVar[str] = contextvars.ContextVar("sync_source_device", default="")
+
+
 class DeferItem(Exception):
     """Raised by an adapter's ``apply`` when a record cannot land yet — its
     files are still on their way. The pull stops just short of that row, the
@@ -1703,6 +1710,7 @@ class SyncEngine:
             # agreed hash stays empty: this machine holds nothing for it.
             if self._backing_off(scope, item_id):
                 raise _HoldPull(rev, item_id)
+            token = SOURCE_DEVICE.set(device)
             try:
                 held = adapter.apply(item_id, remote) is not False
                 self._defers.pop((scope, item_id), None)
@@ -1715,6 +1723,8 @@ class SyncEngine:
                 # The class only: an adapter's message may quote the payload.
                 log.warning("%s refused %s (%s)", scope, item_id, type(err).__name__)
                 held = False
+            finally:
+                SOURCE_DEVICE.reset(token)
             if not held and not _sensitive(adapter):
                 # A refusal of an ordinary scope records nothing. Writing the
                 # rev down with an empty hash read, on the next push, as "this
