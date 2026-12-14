@@ -1,0 +1,92 @@
+import XCTest
+@testable import Navide
+
+/// Expected values were produced by the TypeScript client (apps/mobile) from the
+/// same inputs (the Android PairingCryptoTest vectors). The keys come from
+/// obviously fake fixed seeds (1..32 and 0xa0..0xbf), never real keys.
+final class PairingCryptoTests: XCTestCase {
+    private let desk = PhoneKeys(secretKey: (0..<32).map { UInt8($0 + 1) })
+    private let phone = PhoneKeys(secretKey: (0..<32).map { UInt8(0xa0 + $0) })
+    // The desktop vectors' fake public keys: bytes 0..31 and 32..63, built at run time.
+    private let bytes0to31 = toBase64Url((0..<32).map { UInt8($0) })
+    private let bytes32to63 = toBase64Url((32..<64).map { UInt8($0) })
+
+    func testPublicKeysMatchTypeScript() {
+        XCTAssertEqual(desk.publicKey, "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ")
+        XCTAssertEqual(phone.publicKey, "T9CZzNR9eJPf6ewkQU7LDZtUICMqrTDZHEZb4zy-ZcQ")
+    }
+
+    func testPairingCodeMatchesDesktopVector() {
+        XCTAssertEqual(pairingCode(desktopKey: bytes0to31, phoneKey: bytes32to63, desktopNonce: "desktop-nonce", phoneNonce: "phone-nonce"), "888618")
+        XCTAssertEqual(pairingCode(desktopKey: desk.publicKey, phoneKey: phone.publicKey, desktopNonce: "desk-nonce", phoneNonce: "phone-nonce-1"), "019212")
+        XCTAssertEqual(pairingCode(desktopKey: String(repeating: "A", count: 43), phoneKey: phone.publicKey, desktopNonce: "mock-nonce", phoneNonce: "xyz"), "534850")
+    }
+
+    func testCodeProofMatchesDesktopVector() {
+        XCTAssertEqual(codeProof(code: "one-time-code", phoneKey: bytes32to63, phoneNonce: "phone-nonce"), "jGKtwg-i10QOa8Gjvuz2b5wPYccyYdz44ECVwOsuRTM")
+        XCTAssertEqual(codeProof(code: "ABCD-1234", phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1"), "YtLB7PfLV-X2ldDFIaZ_h_EGHItyvOFcXuhH8FHGSnM")
+    }
+
+    func testCodeHashIsHexSha256() {
+        XCTAssertEqual(codeHash("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        XCTAssertEqual(codeHash("ABCD-1234"), "01ce39a48e5f5e14ef4a9074f5dfce4eea6d27d766ce554f6a9f92cf078e936b")
+    }
+
+    func testApprovalV1SignatureFromTypeScriptVerifies() {
+        let tsSig = "W_DLE4RR-0T07ChzgGa-5A-1g_wYJh8_i-ylAXQC0j9UZsRzToE-k9z_CKYJReXEQ3XC2wlGazlHCCfVxRlOAA"
+        let msg = approvalMessage(desktopId: "desk-1", phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1")
+        XCTAssertEqual(desk.sign(msg), tsSig)
+        XCTAssertTrue(verifySignature(publicKey: desk.publicKey, message: msg, signature: tsSig))
+        XCTAssertFalse(verifySignature(publicKey: desk.publicKey, message: approvalMessage(desktopId: "desk-2", phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1"), signature: tsSig))
+        XCTAssertFalse(verifySignature(publicKey: phone.publicKey, message: msg, signature: tsSig))
+        XCTAssertFalse(verifySignature(publicKey: desk.publicKey, message: msg, signature: "not-a-signature"))
+    }
+
+    func testApprovalV2SignatureFromTypeScriptVerifies() {
+        let tsSig = "gDn66XOYKs8hUBZGZmlgzjGz49x2GcEMMhG_jbxByoxPKQ6nL0ix0aaE4hP_jK8fbvXSy2fDZR-uiA8mO__YDw"
+        let msg = approvalMessageV2(desktopId: "desk-1", phoneId: "phone-9", phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", expiresAt: 1_900_000_000_000)
+        XCTAssertEqual(desk.sign(msg), tsSig)
+        XCTAssertTrue(verifySignature(publicKey: desk.publicKey, message: msg, signature: tsSig))
+    }
+
+    private var offer: PairOffer { PairOffer(desktopId: "desk-1", desktopKey: desk.publicKey, desktopNonce: "desk-nonce", code: "ABCD-1234") }
+
+    private func approved(_ sig: String, _ version: Int?, phoneId: String = "phone-9", expiresAt: Int64? = nil) -> JSONObject {
+        var f: JSONObject = ["type": "mobile.pair.approved", "phoneId": phoneId, "token": "fake-" + "token", "deviceName": "Desk", "signature": sig]
+        if let version { f["signatureVersion"] = version }
+        if let expiresAt { f["expiresAt"] = expiresAt }
+        // Round-trip through JSON so the values have the types a real frame has.
+        return parseFrame(encodeFrame(f))!
+    }
+
+    func testAcceptsV1Approval() {
+        let sig = desk.sign(approvalMessage(desktopId: "desk-1", phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1"))
+        let c = acceptApproval(offer: offer, phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", frame: approved(sig, nil), now: 0)
+        XCTAssertEqual(c?.phoneId, "phone-9")
+        XCTAssertEqual(c?.desktops.first?.deviceName, "Desk")
+        XCTAssertEqual(c?.desktops.first?.signingKey, desk.publicKey)
+        // A signature for another nonce is refused.
+        XCTAssertNil(acceptApproval(offer: offer, phoneKey: phone.publicKey, phoneNonce: "other-nonce", frame: approved(sig, nil), now: 0))
+    }
+
+    func testAcceptsV2ApprovalOnlyBeforeExpiryAndForTheSignedPhoneId() {
+        let exp: Int64 = 1_900_000_000_000
+        let sig = desk.sign(approvalMessageV2(desktopId: "desk-1", phoneId: "phone-9", phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", expiresAt: exp))
+        XCTAssertNotNil(acceptApproval(offer: offer, phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", frame: approved(sig, 2, expiresAt: exp), now: exp - 1))
+        XCTAssertNil(acceptApproval(offer: offer, phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", frame: approved(sig, 2, expiresAt: exp), now: exp))
+        XCTAssertNil(acceptApproval(offer: offer, phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", frame: approved(sig, 2, phoneId: "phone-x", expiresAt: exp), now: 0))
+        XCTAssertNil(acceptApproval(offer: offer, phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", frame: approved(sig, 2), now: 0))
+        // A v2 signature presented as v1 does not verify.
+        XCTAssertNil(acceptApproval(offer: offer, phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", frame: approved(sig, nil, expiresAt: exp), now: 0))
+        XCTAssertNil(acceptApproval(offer: offer, phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", frame: approved(sig, 3, expiresAt: exp), now: 0))
+    }
+
+    func testServerErrorCodesMapToPairingErrors() {
+        XCTAssertEqual(pairErrorCode("rate_limited", accepted: false), .rateLimited)
+        XCTAssertEqual(pairErrorCode("invalid_code", accepted: false), .invalidCode)
+        XCTAssertEqual(pairErrorCode("desktop_offline", accepted: false), .desktopOffline)
+        XCTAssertEqual(pairErrorCode("something_new", accepted: false), .network)
+        XCTAssertEqual(pairErrorCode("expired", accepted: false), .expired)
+        XCTAssertEqual(pairErrorCode("expired", accepted: true), .timedOut)
+    }
+}

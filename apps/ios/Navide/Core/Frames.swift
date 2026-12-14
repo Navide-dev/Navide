@@ -1,0 +1,184 @@
+import Foundation
+
+enum ConnectionState: Equatable {
+    case connecting, online, reconnecting, offline
+}
+
+enum DispatchState: String, CaseIterable, Equatable {
+    case pending, delivered, queued, failed, rejected, offline
+}
+
+enum TransportEvent: Equatable {
+    case state(ConnectionState)
+    case roster([DesktopRoster])
+    /// A desktop removed this phone. The app forgets its credential.
+    case revoked
+    case dispatch(msgKey: String, state: DispatchState, reason: String?)
+    case promptOpened(Prompt)
+    case promptCleared(deviceId: String, promptId: String)
+    case answer(promptId: String, state: AnswerState, reason: String?)
+    case reply(PaneReply)
+}
+
+struct AnswerRequest {
+    let deviceId: String
+    let promptId: String
+    let answer: AnswerChoice
+    /// promptDigest() of the prompt being answered.
+    let digest: String
+}
+
+struct DispatchRequest {
+    let msgKey: String
+    let deviceId: String
+    let workspace: String
+    let paneName: String
+    let text: String
+    let mode: DispatchMode
+}
+
+enum PairErrorCode: String, Error {
+    case rateLimited = "rate-limited"
+    case invalidCode = "invalid-code"
+    case expired
+    /// The request was not answered on the computer in time.
+    case timedOut = "timed-out"
+    /// The computer the code came from is not online right now.
+    case desktopOffline = "desktop-offline"
+    case rejected
+    case badApproval = "bad-approval"
+    case network
+}
+
+private let pairErrors: [String: PairErrorCode] = [
+    "rate_limited": .rateLimited,
+    "invalid_code": .invalidCode,
+    "expired": .expired,
+    "desktop_offline": .desktopOffline,
+]
+
+/// An error frame as a pairing failure. `expired` after the request was
+/// accepted means nobody answered it on the computer, not a stale code.
+func pairErrorCode(_ code: String?, accepted: Bool) -> PairErrorCode {
+    let mapped = code.flatMap { pairErrors[$0] } ?? .network
+    return mapped == .expired && accepted ? .timedOut : mapped
+}
+
+/// Exponential backoff with full jitter: 1s, 2s, 4s ... capped at 30s (milliseconds).
+func reconnectDelay(attempt: Int, random: () -> Double = { Double.random(in: 0..<1) }) -> Int64 {
+    let ceiling = min(30_000.0, 1_000.0 * Double(1 << min(attempt, 5)))
+    return Int64((500 + random() * (ceiling - 500)).rounded())
+}
+
+/// Only an encrypted connection is accepted. A development build may also use
+/// ws:// so it can reach a server running on the developer's own machine.
+func isAllowedServerUrl(_ url: String, dev: Bool) -> Bool { url.hasPrefix("wss://") || (dev && url.hasPrefix("ws://")) }
+
+func parseRoster(_ raw: Any?) -> [DesktopRoster] {
+    guard let list = raw as? [Any] else { return [] }
+    return list.compactMap { d in
+        guard let r = d as? JSONObject, let deviceId = str(r["deviceId"]), let panes = r["panes"] as? [Any] else { return nil }
+        return DesktopRoster(deviceId: deviceId, deviceName: str(r["deviceName"]) ?? deviceId, panes: panes.compactMap(pickPaneSummary))
+    }
+}
+
+private let answerStates: [String: AnswerState] = [
+    "delivered": .delivered,
+    "gone": .gone,
+    "rejected": .rejected,
+    // The server says desktop_offline; the app calls that state offline.
+    "desktop_offline": .offline,
+    "offline": .offline,
+]
+
+/// What a session frame means to the app, or nil for frames it ignores.
+func sessionEvent(_ f: JSONObject, now: Int64 = nowMillis()) -> TransportEvent? {
+    let type = str(f["type"])
+    switch type {
+    case "mobile.ready":
+        return .state(.online)
+    case "mobile.roster":
+        return .roster(parseRoster(f["desktops"]))
+    case "mobile.revoked":
+        return .revoked
+    case "mobile.dispatch.result":
+        guard let msgKey = str(f["msgKey"]),
+              let state = DispatchState(rawValue: str(f["state"]) ?? ""), state != .offline else { return nil }
+        return .dispatch(msgKey: msgKey, state: state, reason: str(f["reason"]))
+    case "mobile.prompt":
+        return parsePrompt(f).map { .promptOpened($0) }
+    case "mobile.prompt.cleared":
+        guard let deviceId = str(f["deviceId"]), let promptId = str(f["promptId"]) else { return nil }
+        return .promptCleared(deviceId: deviceId, promptId: promptId)
+    case "mobile.prompt.answer.result":
+        guard let promptId = str(f["promptId"]), let state = answerStates[str(f["state"]) ?? ""] else { return nil }
+        return .answer(promptId: promptId, state: state, reason: str(f["reason"]))
+    case "mobile.reply":
+        let replyId = str(f["replyId"]) ?? "", deviceId = str(f["deviceId"]) ?? "", paneName = str(f["paneName"]) ?? ""
+        guard let text = str(f["text"]), !replyId.isEmpty, !deviceId.isEmpty, !paneName.isEmpty else { return nil }
+        return .reply(PaneReply(
+            replyId: replyId,
+            deviceId: deviceId,
+            workspace: str(f["workspace"]) ?? "",
+            paneName: paneName,
+            inReplyTo: str(f["inReplyTo"]) ?? "",
+            text: text,
+            at: millis(f["at"]) ?? now
+        ))
+    case "error":
+        if let promptId = str(f["promptId"]) {
+            return .answer(promptId: promptId, state: .failed, reason: primitiveText(f["code"]))
+        }
+        if let msgKey = str(f["msgKey"]) {
+            let code = str(f["code"]) ?? "bad_request"
+            return .dispatch(msgKey: msgKey, state: code == "desktop_offline" ? .offline : .failed, reason: code)
+        }
+        return nil
+    default:
+        return nil
+    }
+}
+
+/// A primitive's text (strings, numbers, booleans), empty otherwise.
+private func primitiveText(_ v: Any?) -> String {
+    if let s = v as? String { return s }
+    if let n = v as? NSNumber { return CFGetTypeID(n) == CFBooleanGetTypeID() ? (n.boolValue ? "true" : "false") : n.stringValue }
+    return ""
+}
+
+func dispatchFrame(_ r: DispatchRequest, sentAt: Int64, sig: String) -> String {
+    encodeFrame([
+        "type": "mobile.dispatch",
+        "msgKey": r.msgKey,
+        "deviceId": r.deviceId,
+        "workspace": r.workspace,
+        "paneName": r.paneName,
+        "text": r.text,
+        "mode": r.mode.rawValue,
+        "sentAt": sentAt,
+        "sig": sig,
+    ])
+}
+
+func answerFrame(_ r: AnswerRequest, sentAt: Int64, sig: String) -> String {
+    var f: JSONObject = [
+        "type": "mobile.prompt.answer",
+        "deviceId": r.deviceId,
+        "promptId": r.promptId,
+        "choice": r.answer.wire,
+        "sentAt": sentAt,
+        "sig": sig,
+    ]
+    switch r.answer {
+    case .option:
+        f["optionIds"] = r.answer.chosenIds
+    case .options(let ids, let text):
+        f["optionIds"] = ids
+        if let text, !text.isEmpty { f["text"] = text }
+    case .text(let text):
+        f["text"] = text
+    case .keys(let keys):
+        f["keys"] = keys
+    }
+    return encodeFrame(f)
+}

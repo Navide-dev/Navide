@@ -1,0 +1,13 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Navide uses the camera to scan the pairing code." } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "Navide 需要使用相機來掃描配對碼。" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

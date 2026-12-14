@@ -1,0 +1,266 @@
+import Foundation
+
+/// Heartbeat interval. It has to stay well under the idle timeout of the load
+/// balancer in front of the server, or a quiet connection is cut silently.
+private let heartbeatMs: Int64 = 20_000
+/// No frame at all for this long means the socket is dead even if open.
+private let staleMs: Int64 = 50_000
+/// Close code the server uses after this phone was removed on a desktop.
+private let closeRevoked = 4401
+
+/// The real connection: one WebSocket to the Navide server. All state lives on
+/// one serial queue; callbacks from a socket that is no longer current are ignored.
+final class ServerTransport: Transport {
+    private let url: URL
+    private let session = URLSession(configuration: .default)
+    private let queue = DispatchQueue(label: "dev.navide.transport")
+    private let emitter = Emitter()
+
+    private var socket: URLSessionWebSocketTask?
+    private var socketOpen = false
+    private var credential: Credential?
+    private var attempt = 0
+    private var retry: DispatchWorkItem?
+    private var heartbeat: DispatchSourceTimer?
+    private var lastFrameAt: Int64 = 0
+
+    init(url: URL) { self.url = url }
+
+    func subscribe(_ listener: @escaping (TransportEvent) -> Void) -> () -> Void { emitter.subscribe(listener) }
+
+    func pair(offer: PairOffer, keys: PhoneKeys, deviceName: String) async throws -> PairSession {
+        let phoneNonce = newNonce()
+        let pending = Deferred<Void>()
+        let approved = Deferred<Credential>()
+        let accepted = Locked(false)
+        let ws = session.webSocketTask(with: url)
+        func fail(_ code: PairErrorCode) {
+            pending.complete(.failure(code))
+            approved.complete(.failure(code))
+        }
+        func receive() {
+            ws.receive { result in
+                guard case .success(let message) = result else { return fail(.network) }
+                guard case .string(let text) = message, let f = parseFrame(text) else { return receive() }
+                switch str(f["type"]) {
+                case "mobile.pair.pending":
+                    accepted.set(true)
+                    pending.complete(.success(()))
+                case "error":
+                    fail(pairErrorCode(str(f["code"]), accepted: accepted.get()))
+                    ws.cancel(with: .normalClosure, reason: nil)
+                    return
+                case "mobile.pair.rejected":
+                    fail(.rejected)
+                    ws.cancel(with: .normalClosure, reason: nil)
+                    return
+                case "mobile.pair.approved":
+                    if let c = acceptApproval(offer: offer, phoneKey: keys.publicKey, phoneNonce: phoneNonce, frame: f, now: nowMillis()) {
+                        approved.complete(.success(c))
+                    } else {
+                        fail(.badApproval)
+                    }
+                    ws.cancel(with: .normalClosure, reason: nil)
+                    return
+                default:
+                    break
+                }
+                receive()
+            }
+        }
+        ws.resume()
+        let redeem = encodeFrame([
+            "type": "mobile.pair.redeem",
+            "codeHash": codeHash(offer.code),
+            "proof": codeProof(code: offer.code, phoneKey: keys.publicKey, phoneNonce: phoneNonce),
+            "desktopId": offer.desktopId,
+            "phoneKey": keys.publicKey,
+            "phoneNonce": phoneNonce,
+            "deviceName": deviceName,
+        ])
+        ws.send(.string(redeem)) { if $0 != nil { fail(.network) } }
+        receive()
+        do {
+            try await withTaskCancellationHandler {
+                try await pending.value()
+            } onCancel: {
+                ws.cancel(with: .normalClosure, reason: nil)
+                fail(.network)
+            }
+        } catch {
+            ws.cancel(with: .normalClosure, reason: nil)
+            throw error
+        }
+        return PairSession(
+            code: pairingCode(desktopKey: offer.desktopKey, phoneKey: keys.publicKey, desktopNonce: offer.desktopNonce, phoneNonce: phoneNonce),
+            wait: { try await approved.value() },
+            cancel: {
+                ws.cancel(with: .normalClosure, reason: nil)
+                fail(.network)
+            }
+        )
+    }
+
+    func connect(_ credential: Credential) {
+        queue.async {
+            self.credential = credential
+            self.attempt = 0
+            self.open()
+        }
+    }
+
+    func disconnect() {
+        queue.async {
+            self.credential = nil
+            self.teardown()
+            self.emitter.emit(.state(.offline))
+        }
+    }
+
+    /// Called when the app returns to the foreground: skip the backoff wait.
+    func resume() {
+        queue.async {
+            if self.credential != nil && !(self.socket != nil && self.socketOpen) {
+                self.attempt = 0
+                self.open()
+            }
+        }
+    }
+
+    func dispatch(_ request: DispatchRequest, keys: PhoneKeys) {
+        queue.async {
+            guard let ws = self.socket, self.socketOpen, let c = self.credential else {
+                return self.emitter.emit(.dispatch(msgKey: request.msgKey, state: .offline, reason: nil))
+            }
+            let sentAt = nowMillis()
+            let sig = keys.sign(dispatchMessage(DispatchFields(
+                msgKey: request.msgKey, phoneId: c.phoneId, deviceId: request.deviceId, workspace: request.workspace,
+                paneName: request.paneName, mode: request.mode, sentAt: sentAt, text: request.text
+            )))
+            ws.send(.string(dispatchFrame(request, sentAt: sentAt, sig: sig))) { _ in }
+            self.emitter.emit(.dispatch(msgKey: request.msgKey, state: .pending, reason: nil))
+        }
+    }
+
+    func answer(_ request: AnswerRequest, keys: PhoneKeys) {
+        queue.async {
+            guard let ws = self.socket, self.socketOpen, let c = self.credential else {
+                return self.emitter.emit(.answer(promptId: request.promptId, state: .offline, reason: nil))
+            }
+            let sentAt = nowMillis()
+            let sig = keys.sign(answerMessage(AnswerFields(
+                promptId: request.promptId, phoneId: c.phoneId, deviceId: request.deviceId, sentAt: sentAt,
+                answer: request.answer, digest: request.digest
+            )))
+            ws.send(.string(answerFrame(request, sentAt: sentAt, sig: sig))) { _ in }
+            self.emitter.emit(.answer(promptId: request.promptId, state: .pending, reason: nil))
+        }
+    }
+
+    // MARK: - Session socket (all on `queue`)
+
+    private func open() {
+        guard let c = credential else { return }
+        teardown()
+        emitter.emit(.state(attempt == 0 ? .connecting : .reconnecting))
+        let ws = session.webSocketTask(with: url)
+        socket = ws
+        socketOpen = false
+        ws.resume()
+        let hello = encodeFrame(["type": "mobile.hello", "phoneId": c.phoneId, "token": c.token])
+        ws.send(.string(hello)) { [weak self] error in
+            guard let self else { return }
+            self.queue.async {
+                guard self.socket === ws else { return }
+                if error != nil { return self.closed(ws) }
+                self.socketOpen = true
+                self.lastFrameAt = nowMillis()
+                self.startHeartbeat(ws)
+            }
+        }
+        receive(ws)
+    }
+
+    private func receive(_ ws: URLSessionWebSocketTask) {
+        ws.receive { [weak self] result in
+            guard let self else { return }
+            self.queue.async {
+                guard self.socket === ws else { return }
+                switch result {
+                case .failure:
+                    self.closed(ws)
+                case .success(let message):
+                    self.lastFrameAt = nowMillis()
+                    if case .string(let text) = message, let f = parseFrame(text), let event = sessionEvent(f) {
+                        switch event {
+                        case .revoked:
+                            return self.revoked()
+                        case .state:
+                            self.attempt = 0
+                            self.emitter.emit(event)
+                        default:
+                            self.emitter.emit(event)
+                        }
+                    }
+                    self.receive(ws)
+                }
+            }
+        }
+    }
+
+    private func closed(_ ws: URLSessionWebSocketTask) {
+        if ws.closeCode.rawValue == closeRevoked { revoked() } else { scheduleReconnect() }
+    }
+
+    private func startHeartbeat(_ ws: URLSessionWebSocketTask) {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .milliseconds(Int(heartbeatMs)), repeating: .milliseconds(Int(heartbeatMs)))
+        timer.setEventHandler { [weak self] in
+            guard let self, self.socket === ws else { return }
+            if nowMillis() - self.lastFrameAt > staleMs {
+                self.scheduleReconnect()
+            } else {
+                ws.send(.string("{\"type\":\"ping\"}")) { _ in }
+            }
+        }
+        heartbeat = timer
+        timer.resume()
+    }
+
+    private func revoked() {
+        credential = nil
+        teardown()
+        emitter.emit(.revoked)
+    }
+
+    private func scheduleReconnect() {
+        teardown()
+        guard credential != nil else { return }
+        emitter.emit(.state(.reconnecting))
+        let delay = reconnectDelay(attempt: attempt)
+        attempt += 1
+        let work = DispatchWorkItem { [weak self] in self?.open() }
+        retry = work
+        queue.asyncAfter(deadline: .now() + .milliseconds(Int(delay)), execute: work)
+    }
+
+    private func teardown() {
+        retry?.cancel()
+        heartbeat?.cancel()
+        retry = nil
+        heartbeat = nil
+        let ws = socket
+        socket = nil
+        socketOpen = false
+        ws?.cancel(with: .normalClosure, reason: nil)
+    }
+}
+
+/// A value guarded by a lock, for flags touched from socket callbacks.
+final class Locked<T>: @unchecked Sendable {
+    private var value: T
+    private let lock = NSLock()
+    init(_ value: T) { self.value = value }
+    func get() -> T { lock.lock(); defer { lock.unlock() }; return value }
+    func set(_ v: T) { lock.lock(); value = v; lock.unlock() }
+}

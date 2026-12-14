@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Empty: the demo computer. Set NAVIDE_SERVER_URL=wss://… to use the real server. -->
+	<key>NavideServerURL</key>
+	<string>$(NAVIDE_SERVER_URL)</string>
+</dict>
+</plist>

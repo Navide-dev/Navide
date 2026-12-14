@@ -1,0 +1,122 @@
+import Foundation
+
+/// What the desktop's "Mobile App" page puts in its QR code. It carries no
+/// account credential: a one-time code that expires within minutes, the
+/// desktop's id, its public signing key and a nonce. The key arrives out of
+/// band (the camera), so the relay cannot substitute it.
+struct PairOffer: Equatable, CustomStringConvertible {
+    let desktopId: String
+    let desktopKey: String
+    let desktopNonce: String
+    let code: String
+
+    var description: String { "PairOffer(desktopId=\(desktopId))" }
+}
+
+private let offerPrefix = "navide://pair?"
+
+/// Form decoding like URLSearchParams: `+` is a space, then percent escapes. Nil on a broken escape.
+private func formDecode(_ s: String) -> String? {
+    s.replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+}
+
+/// Query string parsing with URLSearchParams semantics: first value wins.
+private func query(_ text: String) -> [String: String]? {
+    var out: [String: String] = [:]
+    for part in text.split(separator: "&", omittingEmptySubsequences: true) {
+        let s = String(part)
+        let k: String, v: String
+        if let eq = s.firstIndex(of: "=") {
+            k = String(s[..<eq])
+            v = String(s[s.index(after: eq)...])
+        } else {
+            k = s
+            v = ""
+        }
+        guard let name = formDecode(k), let value = formDecode(v) else { return nil }
+        if out[name] == nil { out[name] = value }
+    }
+    return out
+}
+
+func parseOffer(_ text: String) -> PairOffer? {
+    guard text.hasPrefix(offerPrefix), let q = query(String(text.dropFirst(offerPrefix.count))) else { return nil }
+    guard q["v"] == "1" else { return nil }
+    let desktopId = q["d"] ?? "", desktopKey = q["k"] ?? "", desktopNonce = q["n"] ?? "", code = q["c"] ?? ""
+    if desktopId.isEmpty || code.isEmpty || desktopNonce.isEmpty { return nil }
+    guard let key = fromBase64Url(desktopKey), key.count == 32 else { return nil }
+    return PairOffer(desktopId: desktopId, desktopKey: desktopKey, desktopNonce: desktopNonce, code: code)
+}
+
+private let sasDomain = "navide/mobile-pair/v1"
+private let proofDomain = "navide/mobile-proof/v1"
+
+/// What the phone sends instead of the pairing code itself.
+func codeHash(_ code: String) -> String { hex(sha256(utf8(code))) }
+
+/// Proves this phone read the QR code, for this phone's key and nonce, without
+/// sending the code: the desktop recomputes it from the code it made.
+func codeProof(code: String, phoneKey: String, phoneNonce: String) -> String {
+    toBase64Url(hmacSha256(key: utf8(code), message: utf8(proofDomain) + (fromBase64Url(phoneKey) ?? []) + utf8(phoneNonce)))
+}
+
+/// The six digits both screens show. They are derived from both public keys
+/// and both nonces, so a relay that swapped the phone's key on the way to the
+/// desktop makes the two screens disagree.
+func pairingCode(desktopKey: String, phoneKey: String, desktopNonce: String, phoneNonce: String) -> String {
+    let d = sha256(
+        utf8(sasDomain) + (fromBase64Url(desktopKey) ?? []) + (fromBase64Url(phoneKey) ?? []) + utf8(desktopNonce) + utf8(phoneNonce)
+    )
+    let n = (UInt32(d[0]) << 24) | (UInt32(d[1]) << 16) | (UInt32(d[2]) << 8) | UInt32(d[3])
+    let s = String(n % 1_000_000)
+    return String(repeating: "0", count: 6 - s.count) + s
+}
+
+/// The exact bytes the desktop signs when the user presses "Trust" (v1).
+func approvalMessage(desktopId: String, phoneKey: String, phoneNonce: String) -> [UInt8] {
+    utf8("navide/mobile-approval/v1\n\(desktopId)\n\(phoneKey)\n\(phoneNonce)")
+}
+
+/// v2 also binds the issued phone id and an expiry.
+func approvalMessageV2(desktopId: String, phoneId: String, phoneKey: String, phoneNonce: String, expiresAt: Int64) -> [UInt8] {
+    utf8("navide/mobile-approval/v2\n\(desktopId)\n\(phoneId)\n\(phoneKey)\n\(phoneNonce)\n\(expiresAt)")
+}
+
+struct PairedDesktop: Codable, Equatable {
+    let deviceId: String
+    let deviceName: String
+    let signingKey: String
+}
+
+/// What a desktop issued when it trusted this phone.
+struct Credential: Codable, Equatable, CustomStringConvertible {
+    let phoneId: String
+    let token: String
+    let desktops: [PairedDesktop]
+
+    var description: String { "Credential(phoneId=\(phoneId), desktops=\(desktops.count))" }
+}
+
+/// Checks a `mobile.pair.approved` frame against the key from the QR code
+/// before anything is stored. v1 signs desktopId, phoneKey and phoneNonce; v2
+/// also binds the issued phoneId and an expiry that must not have passed.
+/// Returns nil when the approval must be refused.
+func acceptApproval(offer: PairOffer, phoneKey: String, phoneNonce: String, frame f: JSONObject, now: Int64) -> Credential? {
+    guard let signature = str(f["signature"]), let token = str(f["token"]), let phoneId = str(f["phoneId"]) else { return nil }
+    let message: [UInt8]
+    switch millis(f["signatureVersion"]) {
+    case nil, 1:
+        message = approvalMessage(desktopId: offer.desktopId, phoneKey: phoneKey, phoneNonce: phoneNonce)
+    case 2:
+        guard let expiresAt = millis(f["expiresAt"]), expiresAt > now else { return nil }
+        message = approvalMessageV2(desktopId: offer.desktopId, phoneId: phoneId, phoneKey: phoneKey, phoneNonce: phoneNonce, expiresAt: expiresAt)
+    default:
+        return nil
+    }
+    guard verifySignature(publicKey: offer.desktopKey, message: message, signature: signature) else { return nil }
+    return Credential(
+        phoneId: phoneId,
+        token: token,
+        desktops: [PairedDesktop(deviceId: offer.desktopId, deviceName: str(f["deviceName"]) ?? offer.desktopId, signingKey: offer.desktopKey)]
+    )
+}
