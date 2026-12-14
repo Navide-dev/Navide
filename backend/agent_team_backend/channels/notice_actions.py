@@ -40,6 +40,13 @@ def reconnect_button(lang: str, pane_id: str, workspace_path: str, pane: str) ->
     return button(lang, "reconnect_button", "rc", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
 
 
+def reconnect_pane_button(pane_id: str, workspace_path: str, pane: str) -> tuple[str, str]:
+    """Reconnect, labelled with the pane it is for: one of /reconnect's list."""
+    from . import notice_buttons
+
+    return f"🔌 {pane}", notice_buttons.REGISTRY.issue("rc", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
+
+
 def rescue_buttons(lang: str, pane_id: str, workspace_path: str, pane: str, *,
                    first: bool = False) -> list[tuple[str, str]]:
     """Bring the pane back, or reclaim it (its card and conversation stay)."""
@@ -50,18 +57,39 @@ def rescue_buttons(lang: str, pane_id: str, workspace_path: str, pane: str, *,
     ]
 
 
+def rebuild_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> tuple[str, str]:
+    return button(lang, "rebuild_button", "rb", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
+
+
 def reclaim_button(lang: str, pane_id: str, workspace_path: str, pane: str) -> tuple[str, str]:
     return button(lang, "reclaim_button", "rk", pane_id=pane_id, workspace_path=workspace_path, pane=pane)
 
 
+_reconnecting: set[str] = set()
+
+
 @action("rc")
 async def _reconnect(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
-    """The same in-place reconnect Navide retries on its own (app._auto_reconnect_mcp)."""
-    pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
-    reply = await _ui(ws, "ui.pane.reconnectMcp", {"paneId": pane_id}, route_pane_id=pane_id)
+    return await reconnect_pane(manager, msg, lang, args["pane_id"], args["workspace_path"], args["pane"])
+
+
+async def reconnect_pane(manager: "ChannelManager", msg: "InboundMessage", lang: str, pane_id: str, ws: str,
+                         pane: str) -> bool | None:
+    """The same in-place reconnect Navide retries on its own (app._auto_reconnect_mcp), for
+    the notice's Reconnect button and /reconnect alike: one at a time per pane (a second ask
+    while it runs is told so), then how it went."""
+    if pane_id in _reconnecting:
+        await manager._reply(msg, notice_text.text(lang, "reconnect_running", pane=pane))
+        return None
+    _reconnecting.add(pane_id)
+    try:
+        await manager._reply(msg, notice_text.text(lang, "reconnect_started", pane=pane))
+        reply = await _ui(ws, "ui.pane.reconnectMcp", {"paneId": pane_id}, route_pane_id=pane_id)
+    finally:
+        _reconnecting.discard(pane_id)
     result = reply.get("result") if reply.get("ok") else None
     if not isinstance(result, dict):
-        await manager._reply(msg, notice_text.text(lang, "no_window" if _unanswered(reply) else "failed"))
+        await manager._reply(msg, notice_text.text(lang, "reconnect_no_window" if _unanswered(reply) else "failed"))
         return
     if result.get("sent") is True:
         await manager._reply(msg, notice_text.text(lang, "reconnect_sent", pane=pane))
@@ -71,7 +99,10 @@ async def _reconnect(manager: "ChannelManager", msg: "InboundMessage", args: dic
         await manager._reply(msg, notice_text.text(lang, "reconnect_not_running", pane=pane),
                              [reclaim_button(lang, pane_id, ws, pane)])
     elif reason == "unsupported-cli":
-        await manager._reply(msg, notice_text.text(lang, "reconnect_unsupported", pane=pane))
+        # Only Claude Code takes `/mcp reconnect navide`; any other CLI dials Navide's tools
+        # anew when it restarts on its own conversation (the window's Reconnect does the same).
+        await manager._reply(msg, notice_text.text(lang, "reconnect_unsupported", pane=pane),
+                             [rebuild_button(lang, pane_id, ws, pane)])
     else:  # busy, held, or the type-in failed: worth another press
         await manager._reply(msg, notice_text.text(lang, "reconnect_busy", pane=pane),
                              [reconnect_button(lang, pane_id, ws, pane)])
@@ -140,6 +171,27 @@ async def _rescue(manager: "ChannelManager", msg: "InboundMessage", args: dict[s
     why = quick_menu.rescue_problems_text(lang, row["needs_user"] or row["problems"]) or "-"
     await manager._reply(msg, notice_text.text(lang, "rescue_not_yet", pane=pane, why=why),
                          rescue_buttons(lang, now, ws, pane))
+
+
+@action("rb")
+async def _rebuild(manager: "ChannelManager", msg: "InboundMessage", args: dict[str, Any], lang: str) -> bool | None:
+    """Restart the pane's CLI on its own conversation, as cli_rebuild_pane does (ui.pane.rebuild,
+    its guards unchanged: a busy or asking pane is not restarted)."""
+    pane_id, ws, pane = args["pane_id"], args["workspace_path"], args["pane"]
+    reply = await _ui(ws, "ui.pane.rebuild", {"paneId": pane_id}, route_pane_id=pane_id)
+    payload = reply.get("result") if reply.get("ok") else None
+    if not isinstance(payload, dict):
+        await manager._reply(msg, notice_text.text(lang, "no_window" if _unanswered(reply) else "failed"))
+        return
+    row = next((r for r in payload.get("results") or [] if isinstance(r, dict) and r.get("paneId") == pane_id), {})
+    if row.get("ok"):
+        await manager._reply(msg, notice_text.text(lang, "rebuild_ok", pane=pane))
+        return True
+    if row.get("reason") in ("pane-busy", "pane-awaiting"):
+        await manager._reply(msg, notice_text.text(lang, "rebuild_busy", pane=pane),
+                             [rebuild_button(lang, pane_id, ws, pane)])
+        return
+    await manager._reply(msg, notice_text.text(lang, "failed"))
 
 
 @action("rk")
