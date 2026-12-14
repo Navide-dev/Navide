@@ -137,6 +137,209 @@ kind of event, in `data`:
 `{kind:"awaiting"|"completed"|"dispatch"|"reply", awaitingKind?, eventKind?, state?, deviceId, workspace, paneName}`.
 `mobile.push.register` may carry `locale` (`"zh-TW"` or `"en-US"`) for the push text.
 
+## Settings (v2)
+
+The phone shows the computer's settings in the order of its Settings window and
+changes the ones marked writable. A paired phone is the user in person and is
+decided like the user's own private chat: the computer applies, asks on a
+card, or refuses exactly as it would for that chat, and adds no rules of its
+own. Settings that only the computer may change arrive read-only.
+
+Phone-local preferences (appearance, app language, notification kinds, sound,
+vibration, text size, reading replies aloud) stay on the phone and have no
+frames. `mobile.hello` carries the app language as `locale` (one of the
+desktop's languages, e.g. `"zh-TW"`, `"en-US"`, `"ja-JP"`); the computer
+words every label in it, falling back to its own display language, then
+`en-US`.
+
+All frames need a session and name the computer by `deviceId` (from
+`mobile.roster`). Phone → desktop frames carry `reqId` (1–64 characters, new
+for every frame); the answer echoes it. Any of them may be answered with
+`{type:"error", code, reqId}`, `code` one of `desktop_offline`,
+`rate_limited`, `bad_request`.
+
+### Catalog
+
+`{type:"mobile.settings.list", reqId, deviceId}` →
+`{type:"mobile.settings.catalog", reqId, deviceId, rev, sections:[Section]}`
+
+- `Section` `{id, label, groups:[{id, label, items:[Item]}]}`. Sections and
+  groups come in the Settings window's order; one with nothing for the phone
+  is left out. `id`s are the window's (table below).
+- `Item` `{id, label, help?, type, value, writable, tier, …}`. `help` is the
+  row's own hint, when the window has one. `tier` is `"a"` (applied at once),
+  `"b"` (asked on a card) or `"c"` (read-only). `writable` false means no
+  frame changes it; the phone shows it greyed, without a reason line.
+- `type` and the fields it adds:
+
+| `type`   | value | extra fields |
+|----------|-------|--------------|
+| `bool`   | `true`/`false` | |
+| `enum`   | a string | `options:[{value, label}]` |
+| `int`    | integer or `null` | `min`, `max`, `unit?`, `nullable?` |
+| `limit`  | integer or one of `words` | `min`, `max`, `unit?`, `words:[{value, label}]` |
+| `text`   | string | `maxLength` |
+| `color`  | a palette key | `options:[{value, label, hex}]` |
+| `state`  | a string to show | (always read-only: on/off, connected…) |
+| `action` | — | `confirmText?` (shown before sending), `actionId` |
+| `list`   | — | `rows:[Row]`, `reorder` (bool), `fields:[Item]` per row |
+
+`Row` is `{rowId, label, detail?, values:{fieldId: value}, actions:[actionId]}`.
+A field of a row is set with its `rowId`. `unit` is one of `minutes`,
+`hours`, `seconds`, `days`, `ms`, `MB`, `GB`; the phone formats it.
+
+`{type:"mobile.settings.get", reqId, deviceId, ids:[id]}` →
+`{type:"mobile.settings.values", reqId, deviceId, rev, items:[{id, value, writable, rows?}]}`
+re-reads some items (at most 50 ids).
+
+The computer pushes
+`{type:"mobile.settings.changed", deviceId, rev, items:[{id, value, writable, rows?}]}`
+whenever a value changes anywhere (the window, an agent, another phone).
+`rev` increases with every change; a phone that sees a gap, or reconnects,
+sends `mobile.settings.list` again. The catalog is not pushed unasked.
+
+### Changing a setting
+
+Phone → `{type:"mobile.settings.set", reqId, deviceId, id, rowId, valueJson, sentAt, sig}`
+
+- `valueJson` is the new value as JSON text (`true`, `30`, `"auto"`,
+  `null`, `["r2","r1"]` for a new row order); `rowId` is `""` outside a list.
+- `sig` is over
+  `navide/mobile-settings-set/v1, reqId, phoneId, deviceId, id, rowId, sentAt, sha256hex(valueJson)`.
+
+Reply: `{type:"mobile.settings.set.result", reqId, state, value?, confirmId?, reason?}`
+
+| `state` | meaning |
+|---------|---------|
+| `applied` | written; `value` is what is now in force |
+| `unchanged` | it already had that value |
+| `needs_confirm` | a card (`confirmId`) was sent to this phone; nothing changed yet |
+| `refused` | not written; `reason` below |
+
+Reasons: `read_only`, `unknown`, `invalid_value`, `blocked` (the user's own
+security settings refused it), `no_window` (needs the Navide window open on
+the computer), `stale`, `replay`, `bad_signature`, `failed`.
+
+Tier rules (the computer's, unchanged): tier `a` is applied at once; a tier
+`b` change toward the safer end (a lower cap, a switch turned off where off is
+safer, a longer retention) counts as tier `a`; any other tier `b` change gets a
+confirmation card; tier `c` is refused with `read_only`. Every applied change
+appears in the window's change history and can be undone there.
+
+### Actions
+
+Phone → `{type:"mobile.settings.action", reqId, deviceId, actionId, rowId, argsJson, sentAt, sig}`
+(`argsJson` `"{}"` unless the action says otherwise), `sig` over
+`navide/mobile-settings-action/v1, reqId, phoneId, deviceId, actionId, rowId, sentAt, sha256hex(argsJson)`.
+
+Reply: `{type:"mobile.settings.action.result", reqId, state, confirmId?, reason?, message?}`
+with `state` `done`, `started` (a result follows as `mobile.settings.changed`),
+`needs_confirm` or `refused` (reasons as above). `message` is a short line
+for the user, already worded (e.g. "Up to date").
+
+### Confirmation cards
+
+A card is what the user's private chat would get with buttons:
+`{type:"mobile.confirm", deviceId, confirmId, title, body, items:[{id, label}], expiresAt}`.
+`items` are the changes, each worded as `Setting: old → new`. All open cards are
+sent again after `mobile.ready`; `{type:"mobile.confirm.cleared", deviceId, confirmId, outcome}`
+(`outcome` `approved`, `rejected`, `expired`, `decided_elsewhere`) removes one.
+A card can be decided in the window on the computer too; the first decision wins.
+
+Phone → `{type:"mobile.confirm.answer", reqId, deviceId, confirmId, decision, sentAt, sig}`
+with `decision` `"approve"` or `"reject"`, `sig` over
+`navide/mobile-confirm/v1, confirmId, phoneId, deviceId, decision, sentAt, confirmDigest`,
+`confirmDigest = sha256hex(title + "\n" + body + "\n" + items.map(id + "\t" + label).join("\n") + "\n" + expiresAt)`.
+The computer rebuilds the digest from the card it sent and refuses any other.
+
+Reply: `{type:"mobile.confirm.answer.result", reqId, confirmId, state, reason?}`
+with `state` `approved`, `rejected`, `gone` (already decided or expired) or
+`refused` (`stale`, `replay`, `changed`, `bad_signature`).
+
+### Checks on every signed frame
+
+As for dispatch and answers: the signature by the phone's pairing key,
+`deviceId` this computer, `sentAt` within five minutes of the computer's
+clock, and the replay key (`settings:<phoneId>:<reqId>` for set and action,
+`confirm:<phoneId>:<confirmId>` for an answer) never seen before. One answer
+per card: the replay key is the card, not the request.
+
+### What the phone can change
+
+Section ids and order follow the window's sidebar. Labels are the window's
+label keys (`settings.*`, `usage.*`, `channels.*` …) in the phone's language.
+"new" = not yet one of the computer's checked settings and must be added with
+the tier shown.
+
+**general** (Settings → General)
+
+| Group | Item | Key / call | Tier |
+|-------|------|------------|------|
+| general-behavior | Account switch when the quota runs out (off/notify/auto) | `quota_failover.set_policy` — new | b |
+| | Continue right after a loop switches account | `agentTeam.loopFailoverResume` — new | b |
+| | Continue when the quota is back | `agentTeam.quotaResetResume` | b |
+| | Pinned panes follow a Claude account switch | `agentTeam.accounts.followSwitch` — new | b |
+| | Bring stopped panes back automatically | `agentTeam.paneRescue.auto` | b |
+| | Resume sessions after the background service restarts | `agentTeam.autoResumeOnReconnect` — new | b |
+| | Resume working panes after restarting Navide | `agentTeam.resumeInterruptedOnLaunch` | b |
+| | Quota badge, refresh interval | `agentTeam.usageBadge.enabled`, `.refreshSec` — new | a |
+| resource-limits | Reclaim now (action) | renderer-only today — new backend call | b |
+| | Reclaim idle panes / idle CLIs / after | `agentTeam.resources.autoReclaimIdlePanes`, `agentTeam.idleReclaim`, `agentTeam.idleReclaimMinutes` | b |
+| | Reclaim when memory is short / minimum idle | `agentTeam.resources.autoReclaim`, `.idleMinutes` | b |
+| | Live CLI cap (mode, number) | `agentTeam.resources.maxLiveClisMode`, `.maxLiveClis` | b |
+| | Alert when resources are critical | `agentTeam.resources.alerts` | a |
+| scheduler | Four limits | `scheduler.settings.*` | b (lower = a) |
+| message-log | Keep messages for | `agent_message_log.retention_days` | b (longer = a) |
+| pipelines | Four limits | `pipeline.limits.*` | b (lower = a) |
+
+**statusBadges** — each status's name (text) and color, reset one / all:
+`agentTeam.statusBadges` — new, a. **appLock** — Lock now (action, a; needs
+the window); App Lock's own settings are read-only.
+
+**accounts** — list of CLI accounts. Rename (a, `cli_profiles.rename`),
+reorder (a, `cli_profiles.reorder`), new panes use this account's folder (a,
+`cli_profiles.set_pane_default`), re-detect quota (action, a, `usage.refresh`),
+switch to this account (b, `cli_profiles.set_default`), delete (b, card always,
+`cli_profiles.delete`). All new to the checked list.
+
+**cliAgents** — list of CLIs: show in menu and order (`agentTeam.cliAgents.*`,
+the all-projects default only), default model and effort
+(`agentTeam.cliModel.<cli>`), push channels (`pushChannelsDisabled`). New, a.
+
+**agents** — name and color (`agent-team:agent-identities`). New, a. The rest
+of the page is not on the phone.
+
+**taskRouting** — categories, each a list of candidates `{cli, account,
+model, effort}` in order, all-projects layer only (`task_routing.save`). New,
+b (it decides which account spends).
+
+**webhooks** — each trigger on/off (`webhook.trigger.enable`). New; on is b,
+off is a.
+
+**channels** — connection switch (`channels.set_global_enabled`; on b, off a),
+messages per minute (`channels.chat_rate_max`, b, lower = a), each bot on/off
+(`channels.set_enabled`; on b, off a), rename (a), remove (b, card always),
+bindings list with unbind (b) and mirror detail (a,
+`channels.set_binding_options`).
+
+**crossDevice** (Navide Cloud) — Sync now (action, a, `sync.now`), connection
+(`state`), share links: list, revoke (a, `share.revoke`).
+
+**updates** — Check for updates, Download (actions, a), Install and restart
+(action, b). All three need the window.
+
+**Read-only (`writable:false`, type `state`)** — Guard on/off and its rules
+count, terminal command protection, skip permission prompts (all and per
+CLI), App Lock on/off and auto-lock, external MCP and browser control,
+webhooks accepting outside calls and unattended mode, chat allow lists and
+pairing, credentials and keys (count only), Navide Cloud sync scope, trusted
+devices, Navide plugin permissions. Only a state or a count is ever sent:
+never a list's contents, a key, a token or a rule's text.
+
+Not on the phone: editor, layout, keybindings, terminal, analyzer, MCP and
+skills installs, memory, Navide plugin limits, session archive, experimental,
+update channel.
+
 ## Not in v1
 
 Push notifications, dispatching work, answering prompts, and pane output.
