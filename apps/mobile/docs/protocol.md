@@ -83,6 +83,11 @@ What the phone sends and expects. JSON text frames over one WebSocket.
   for the phone's current pairing (no clock is compared, so a frame from an
   earlier pairing never removes a later one), then removes the phone from
   Accounts → Mobile app and revokes its key; anything else changes nothing.
+  Either way it answers the relay with `mobile.unpair.ack {phoneId}`; the
+  relay sends the frame again on each reconnect until then (kept 30 days).
+  After `accepted` the relay ends the phone's credential (a later `hello`
+  gets 4401) and closes the connection with code 1000, reason `unpaired`,
+  without `mobile.revoked`.
   The phone clears that computer's data right away, whether or not the
   computer is online. If the phone has no connection, it keeps only what it
   needs to send the frame (credential and the signed frame) and sends it on
