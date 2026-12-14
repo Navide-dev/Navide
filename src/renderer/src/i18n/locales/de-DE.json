@@ -7805,7 +7805,7 @@
         "server": "Server"
       },
       "mobile": {
-        "title": "Mobile App",
+        "title": "Smartphone-App",
         "intro": "Koppeln Sie ein Smartphone mit diesem Rechner, um Ihre Bereiche in der Navide-App zu verfolgen.",
         "sees-title": "Was dieses Smartphone sieht",
         "sees": "Bereichsnamen, welche CLI in jedem Bereich läuft, ihren Status, ob sie auf Sie wartet (Freigabe oder Frage) und den Namen des Arbeitsbereichs. Niemals Terminalausgaben, Dateipfade, Zugangsdaten oder API-Schlüssel.",
