@@ -817,7 +817,7 @@ class Mirror:
         if route is None or not shows(route.binding.verbosity, "minimal"):
             return
         verbosity = route.binding.verbosity
-        self.m._begin_run(pane_id, route, SRC_LOCAL)
+        self.m._begin_run(pane_id, route)
         lang = self.m.chat_lang  # sync path: the language last read, not a settings read on the loop
         if shows(verbosity, "full"):
             loc = route.binding.location()
@@ -896,7 +896,6 @@ class Mirror:
     def _mirror_delegation(self, sender: str, recipient: str, content: str, src: dict[str, Any] | None,
                            dst: dict[str, Any], directory: dict[str, dict[str, Any]]) -> None:
         dst_id = str(dst["pane_id"])
-        self.m._note_source(dst_id, source_pane(sender))
         sent: set[str] = set()
         for pane in ([dst_id] + ([str(src["pane_id"])] if src else [])):
             route = self.route(pane, directory)
@@ -907,7 +906,7 @@ class Mirror:
                 continue
             sent.add(loc.key())
             if pane == dst_id:
-                self.m._begin_run(dst_id, route, source_pane(sender))
+                self.m._begin_run(dst_id, route)
             if shows(route.binding.verbosity, "full"):
                 self.post(loc, f"🤖 {sender} → {recipient}：{content}", pane)
 

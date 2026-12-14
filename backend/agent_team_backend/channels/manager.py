@@ -41,7 +41,7 @@ from ..db_executor import run_in_db_thread
 from . import outbound
 from .outbound import OutboundRetry
 from .mirror import (
-    SRC_LOCAL, Mirror, chat_text, normalize_verbosity, result_text, source_chat, status_word,
+    Mirror, chat_text, normalize_verbosity, result_text, source_chat, source_pane, status_word,
 )
 from .base import (RETRY_AFTER_CAP_S, ChannelAdapter, ChannelSendError, InboundMessage, Location, MediaTooLarge,
                    is_shared_sender)
@@ -802,7 +802,6 @@ class ChannelManager:
         self._awaiting_failures: dict[str, int] = {}
         self._awaiting_shown: dict[str, _Shown] = {}
         self._awaiting_busy: set[str] = set()  # panes whose prompt is being read or relayed
-        self._turn_source: dict[str, str] = {}
         # The Navide language as last read, for the few sync paths that cannot await a read.
         self.chat_lang = prompt_skills.DEFAULT_LANGUAGE
         self._wake_limits = wake.WakeLimits(clock=clock)
@@ -2020,7 +2019,6 @@ class ChannelManager:
             self._drop_pending(pane_id)
             self._retire_relay(pane_id, "relay_pane_gone")
             self._known_panes.discard(pane_id)
-            self._turn_source.pop(pane_id, None)
             self._hook_replied.pop(pane_id, None)
             self._last_turn_text.pop(pane_id, None)
             return
@@ -2117,8 +2115,6 @@ class ChannelManager:
     def _close_run(self, pane_id: str, pending: _Pending) -> None:
         """The turn ``pending`` waited on has ended: the run is over, whatever answers it."""
         self._pending.pop(pane_id, None)
-        if self._turn_source.get(pane_id) == pending.source:
-            del self._turn_source[pane_id]  # spent on this run: a later unclaimed turn is not its
         if pending.task:
             pending.task.cancel()
         self._retire_relay(pane_id, "relay_turn_ended")
@@ -2293,7 +2289,7 @@ class ChannelManager:
             if _chat_msg_bodies(text):
                 log.warning("channels: %s addressed a chat in an MSG block but is not connected to one", pane_id)
             return
-        source = self._turn_source.pop(pane_id, "") or SRC_LOCAL
+        source = self._writer(pane_id)
         armed = self._pending.get(pane_id)
         if armed is not None and armed.chat and armed.loc == route.binding.location() \
                 and _chat_msg_bodies(text):
@@ -2313,21 +2309,19 @@ class ChannelManager:
             silent=level == "replies" or (rides_parent and level == "minimal"),
         )
 
-    def _begin_run(self, pane_id: str, route: Any, source: str) -> None:
+    def _begin_run(self, pane_id: str, route: Any) -> None:
         """A local prompt or delegation started a turn: watch it like a chat message's."""
-        self._note_source(pane_id, source)
         if pane_id in self._pending:
             return
-        pending = self._pending_for(pane_id, route, source)
+        pending = self._pending_for(pane_id, route, self._writer(pane_id))
         pending.armed_at = pending.started = self._clock()
         self._pending[pane_id] = pending
         pending.task = self._spawn(self._while_running(pane_id, pending))
 
-    def _note_source(self, pane_id: str, source: str) -> None:
-        pending = self._pending.get(pane_id)
-        if pending is not None and pending.chat:
-            return  # the chat's run keeps its label; a delegation meanwhile does not take it over
-        self._turn_source[pane_id] = source
+    def _writer(self, pane_id: str) -> str:
+        """The header of a turn no chat message started: the pane that wrote it. Never
+        whoever last sent to it, which a message still queued would otherwise put there."""
+        return source_pane(self._pane_name(pane_id))
 
     async def _send_reply(self, pending: _Pending, text: str) -> None:
         """Post a finished turn to the chat. A pane answering a chat writes MSG blocks

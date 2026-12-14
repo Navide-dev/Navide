@@ -689,7 +689,7 @@ async def test_outbound_after_turn_complete_only(env: Env) -> None:
     # Still queued: a turn ending now is the one the message is waiting behind. It is
     # not this message's reply, but the bound chat still hears it, from the keyboard.
     env.turn_complete("pane-1", "not the reply")
-    await _until(lambda: "✅ 完成 · 🖥 本機\nnot the reply" in env.tg.texts())
+    await _until(lambda: "✅ 完成 · 🤖 pane-1\nnot the reply" in env.tg.texts())
     env.fake.verdicts["k1"] = {"status": "delivered"}
     await _until(lambda: _status_posted(env))
     env.turn_complete("pane-1", "the **answer**")
@@ -700,7 +700,7 @@ async def test_outbound_after_turn_complete_only(env: Env) -> None:
     assert env.tg.typing >= 1
     # A later turn with no new message is relayed too, as a local turn.
     env.turn_complete("pane-1", "unsolicited")
-    await _until(lambda: "✅ 完成 · 🖥 本機\nunsolicited" in env.tg.texts())
+    await _until(lambda: "✅ 完成 · 🤖 pane-1\nunsolicited" in env.tg.texts())
 
 
 async def test_long_reply_is_chunked(env: Env) -> None:
