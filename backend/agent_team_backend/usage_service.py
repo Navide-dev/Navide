@@ -14,13 +14,14 @@ provider's own usage surface — no login flow, no credential writes:
   ``GET https://api.kimi.com/coding/v1/usages``
 - grok:   ``~/.grok/auth.json`` + ``grok agent stdio`` JSON-RPC
   method ``x.ai/billing``
-- antigravity: refresh token from macOS Keychain ``gemini``/``antigravity``
-  (stale-file fallback ``~/.gemini/antigravity-cli/antigravity-oauth-token``)
-  -> in-memory Google OAuth refresh ->
+- antigravity: ``agy usage --json`` (agy 1.5.22+) — the CLI asks under its own
+  identity. With NAVIDE_ANTIGRAVITY_CLIENT_ID/_SECRET set (Antigravity's OAuth
+  client credentials, which this app neither ships nor stores) the quota is
+  read directly instead: refresh token from macOS Keychain
+  ``gemini``/``antigravity`` (stale-file fallback
+  ``~/.gemini/antigravity-cli/antigravity-oauth-token``) -> in-memory Google
+  OAuth refresh ->
   ``POST https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary``.
-  Minting the token needs Antigravity's OAuth client credentials, which this
-  app neither ships nor stores: set NAVIDE_ANTIGRAVITY_CLIENT_ID/_SECRET to
-  enable the quota read. Unset, the account still reports as signed in.
 - opencode: ``~/.local/share/opencode/auth.json`` is an aggregator (a map of
   providerID -> credential); each supported entry is mapped to that
   provider's own usage endpoint: ``minimax-coding-plan`` ->
@@ -66,9 +67,9 @@ provider's own usage surface — no login flow, no credential writes:
 
 Every credential file is read-only here; token refresh is left to the CLI
 that owns the file (refreshing ourselves would rotate the CLI's tokens).
-antigravity is the one exception: Google's refresh grant returns no new
-refresh token (verified), so a fresh access token is minted in memory
-without rotating anything the CLI owns.
+antigravity's opt-in direct read is the one exception: Google's refresh grant
+returns no new refresh token (verified), so a fresh access token is minted in
+memory without rotating anything the CLI owns.
 Snapshots are normalized to one shape so the frontend never sees provider
 quirks (epoch seconds, used/limit ratios, cent amounts are converted here):
 
@@ -111,6 +112,9 @@ log = logging.getLogger(__name__)
 # read costs a full Claude Code start, so it deliberately does not follow the
 # poll interval; the badge's refresh button clears it via `request_refresh`.
 CLAUDE_CLI_READ_INTERVAL = 900.0
+# The same for another CLI whose usage read starts the CLI (``agy usage``): a
+# snapshot flagged ``costlyRead`` waits this long before the next read.
+CLI_USAGE_READ_INTERVAL = 900.0
 # Claude OAuth tokens are never minted here. Anthropic rotates refresh tokens,
 # so every exchange invalidates the previous one: whenever this app refreshed a
 # credential the CLI also owns, one of the two ended up holding a dead token and
@@ -1621,8 +1625,11 @@ class UsageService:
                 log.warning("usage poll failed for %s: %s", provider, err)
                 snap = _snapshot(provider, "error", error=str(err))
             retry_after = snap.pop("retryAfterSec", None)
+            costly = snap.pop("costlyRead", False)
             cooldown = retry_after if snap["status"] == "rate-limited" else \
                 (RATE_LIMIT_COOLDOWN if snap["status"] == "unavailable" else None)
+            if costly:
+                cooldown = max(cooldown or 0, CLI_USAGE_READ_INTERVAL)
             if cooldown:
                 self._blocked_until[provider] = time.monotonic() + cooldown
             if self._agent_epochs.get(provider, 0) != agent_epochs.get(provider, 0):

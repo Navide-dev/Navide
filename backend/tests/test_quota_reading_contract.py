@@ -42,6 +42,16 @@ async def test_untrusted_report_cannot_veto_a_healthy_slot(h):
     assert slot not in h.service._ledger_vetoes("codex", [slot])
 
 
+@pytest.mark.parametrize(("kind", "vetoed"), [("weekly", True), ("weekly-model", False), ("session-model", False)])
+async def test_only_a_spent_account_window_vetoes_a_slot(h, kind, vetoed):
+    slot = h.profile("antigravity", "Second")
+    reading = snap("antigravity", [window(kind, 100, 3600)], fetched_at=h.clock.now())
+    h.ledger.observe("antigravity", slot, reading, now=h.clock.now())
+    cycles = h.ledger.cycles("antigravity", slot, now=h.clock.now())
+    assert any(c.get("exhausted_at") for c in cycles)
+    assert (slot in h.service._ledger_vetoes("antigravity", [slot])) is vetoed
+
+
 @pytest.mark.usefixtures("claude_hot")
 async def test_missing_weekly_window_cannot_confirm_switched_claude_account(h):
     await h.service.set_policy("auto")

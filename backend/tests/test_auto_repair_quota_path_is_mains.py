@@ -172,12 +172,24 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: read-only check whether a chat holds its usage-limit notice while a switch
 #: carries on. No auto-repair change; detection, ranking, the budget, the swap
 #: and the audit row are unchanged.
+#: Both modules were updated deliberately for Antigravity quotas read through
+#: `agy usage --json`, which are per model group ("-model" kinds).
+#: quota_failover: _ledger_vetoes skips open cycles of a "-model" window, as
+#: _binding_windows already does for readings, so one spent model group no
+#: longer excludes the account from the candidates. This also applies to
+#: claude's weekly-model. usage_service: only the docstring and comments about
+#: the antigravity fetcher changed. Detection, the ranking order, the budget
+#: and the swap are unchanged.
+#: usage_service: a reading flagged ``costlyRead`` by a vendor other than
+#: claude (``agy usage`` starts the CLI) now waits CLI_USAGE_READ_INTERVAL
+#: before the next read, as claude's panel read already does. The poll order,
+#: what is read and the failover notices are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
-        "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
+        "46e269c9b88402dfbb2c27df56b8cc180e6c757a601d08effd8f78d98f194762", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "43a3e258f95045d182d9d4d72fcbfd4a2abe7fe76773dc38aad7fee64e309c01", frozenset(),
+        "f767fd3d5ec9073d89ffb75ac0dc3236fe20ba9c82d0ea912059cbd2aff3fc58", frozenset(),
     ),
 }
 
