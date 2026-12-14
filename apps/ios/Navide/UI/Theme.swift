@@ -67,3 +67,21 @@ struct ConnectionBanner: View {
         }
     }
 }
+
+/// The user's choice in Settings → Appearance, kept across launches.
+enum Appearance: String, CaseIterable {
+    case system, light, dark
+
+    static let storageKey = "navide.appearance"
+
+    var label: String { L("settings_appearance_\(rawValue)") }
+
+    /// Nil follows the system setting.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}

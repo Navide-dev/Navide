@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
 
     var body: some View {
         List {
@@ -16,6 +17,11 @@ struct SettingsView: View {
                 Text(L("settings_pairedWith"))
             } footer: {
                 Text(L("settings_unpairHint"))
+            }
+            Section {
+                Picker(L("settings_appearance"), selection: $appearance) {
+                    ForEach(Appearance.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
             }
             Section {
                 Button(L("settings_unpair"), role: .destructive) { model.unpair() }

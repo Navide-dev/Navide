@@ -24,7 +24,24 @@ final class ServerTransport: Transport {
     private var heartbeat: DispatchSourceTimer?
     private var lastFrameAt: Int64 = 0
 
-    init(url: URL) { self.url = url }
+    init(url: URL) {
+        self.url = url
+        // A new language is sent with a fresh hello; the desktop then republishes open prompts in it.
+        localeObserver = NotificationCenter.default.addObserver(forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async {
+                guard self.credential != nil else { return }
+                self.attempt = 0
+                self.open()
+            }
+        }
+    }
+
+    deinit {
+        if let localeObserver { NotificationCenter.default.removeObserver(localeObserver) }
+    }
+
+    private var localeObserver: NSObjectProtocol?
 
     func subscribe(_ listener: @escaping (TransportEvent) -> Void) -> () -> Void { emitter.subscribe(listener) }
 
@@ -167,7 +184,7 @@ final class ServerTransport: Transport {
         socket = ws
         socketOpen = false
         ws.resume()
-        let hello = encodeFrame(["type": "mobile.hello", "phoneId": c.phoneId, "token": c.token])
+        let hello = helloFrame(phoneId: c.phoneId, token: c.token, locale: helloLocale())
         ws.send(.string(hello)) { [weak self] error in
             guard let self else { return }
             self.queue.async {

@@ -111,6 +111,13 @@ final class ModelTests: XCTestCase {
         XCTAssertNil(millis(frame(#"{"a":2.5}"#)["a"]))
         XCTAssertNil(millis(frame(#"{"a":"2"}"#)["a"]))
         XCTAssertNil(millis(frame(#"{"a":true}"#)["a"]))
+        // Out-of-range numbers from a hostile frame are refused, not a crash.
+        XCTAssertNil(millis(frame(#"{"a":1e300}"#)["a"]))
+        XCTAssertNil(millis(frame(#"{"a":-1e300}"#)["a"]))
+        XCTAssertNil(millis(frame(#"{"a":99999999999999999999999}"#)["a"]))
+        XCTAssertNil(sessionEvent(frame(#"{"type":"mobile.reply","deviceId":"d","paneName":"n","replyId":"r","text":"t","at":1e300}"#), now: 9).flatMap { e -> Int64? in
+            if case .reply(let r) = e { return r.at == 9 ? nil : r.at } else { return 0 }
+        })
     }
 
     func testSessionFramesBecomeEvents() {

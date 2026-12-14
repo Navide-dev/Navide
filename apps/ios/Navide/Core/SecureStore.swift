@@ -11,8 +11,12 @@ struct SecureStore {
     private static let credentialKey = "navide.phone.credential"
 
     func loadOrCreateKeys() -> PhoneKeys {
-        if let secret = read(Self.secretKey), secret.count == 32 { return PhoneKeys(secretKey: secret) }
-        let secret = randomBytes(32)
+        if var secret = read(Self.secretKey) {
+            defer { wipe(&secret) }
+            if secret.count == 32 { return PhoneKeys(secretKey: secret) }
+        }
+        var secret = randomBytes(32)
+        defer { wipe(&secret) }
         write(Self.secretKey, secret)
         return PhoneKeys(secretKey: secret)
     }
@@ -59,7 +63,8 @@ struct SecureStore {
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, var data = out as? Data else { return nil }
+        defer { data.resetBytes(in: 0..<data.count) }
         return [UInt8](data)
     }
 

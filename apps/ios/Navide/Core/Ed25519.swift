@@ -1,4 +1,5 @@
 import CryptoKit
+import Foundation
 
 /// Deterministic Ed25519 (RFC 8032), ported from TweetNaCl.
 ///
@@ -174,17 +175,31 @@ enum Ed25519 {
 
     /// The 32-byte public key of a 32-byte seed.
     static func publicKey(seed: [UInt8]) -> [UInt8] {
-        pack(scalarBase(Array(expand(seed)[0..<32])))
+        var d = expand(seed)
+        defer { wipe(&d) }
+        var a = Array(d[0..<32])
+        defer { wipe(&a) }
+        return pack(scalarBase(a))
     }
 
     /// The 64-byte signature of `message`; the same inputs always give the same bytes.
+    /// Every buffer here that holds the seed or a value derived from it is zeroed before returning.
     static func sign(seed: [UInt8], message: [UInt8]) -> [UInt8] {
-        let d = expand(seed)
-        let pk = pack(scalarBase(Array(d[0..<32])))
-        let r = reduce(sha512(Array(d[32..<64]) + message))
+        var d = expand(seed)
+        var a = Array(d[0..<32])
+        var prefixed = Array(d[32..<64]) + message
+        var r = reduce(sha512(prefixed))
+        var x = [Int64](repeating: 0, count: 64)
+        defer {
+            wipe(&d)
+            wipe(&a)
+            wipe(&prefixed)
+            wipe(&r)
+            wipe(&x)
+        }
+        let pk = pack(scalarBase(a))
         let big = pack(scalarBase(r))
         let h = reduce(sha512(big + pk + message))
-        var x = [Int64](repeating: 0, count: 64)
         for i in 0..<32 { x[i] = Int64(r[i]) }
         for i in 0..<32 {
             for j in 0..<32 { x[i + j] += Int64(h[i]) * Int64(d[j]) }
@@ -199,18 +214,46 @@ enum Ed25519 {
     }
 }
 
-/// The phone's Ed25519 pairing key. `secretKey` is the 32-byte seed.
-struct PhoneKeys: CustomStringConvertible {
-    let secretKey: [UInt8]
+/// Overwrites a buffer with zeros in a way the optimizer may not drop.
+func wipe(_ bytes: inout [UInt8]) {
+    bytes.withUnsafeMutableBytes { b in
+        if let base = b.baseAddress { _ = memset_s(base, b.count, 0, b.count) }
+    }
+}
+
+func wipe(_ values: inout [Int64]) {
+    values.withUnsafeMutableBytes { b in
+        if let base = b.baseAddress { _ = memset_s(base, b.count, 0, b.count) }
+    }
+}
+
+/// The phone's Ed25519 pairing key. The 32-byte seed lives in memory this
+/// object allocates itself and is zeroed when the object goes away, so the app
+/// keeps it only while a signature is being made (see AppModel.phoneKeys()).
+final class PhoneKeys: CustomStringConvertible {
+    private let seed: UnsafeMutableRawBufferPointer
     /// base64url of the 32-byte public key.
     let publicKey: String
 
     init(secretKey: [UInt8]) {
-        self.secretKey = secretKey
-        publicKey = toBase64Url(Ed25519.publicKey(seed: secretKey))
+        precondition(secretKey.count == 32, "an Ed25519 seed is 32 bytes")
+        seed = UnsafeMutableRawBufferPointer.allocate(byteCount: 32, alignment: 1)
+        seed.copyBytes(from: secretKey)
+        var copy = Array(seed)
+        defer { wipe(&copy) }
+        publicKey = toBase64Url(Ed25519.publicKey(seed: copy))
     }
 
-    func sign(_ message: [UInt8]) -> String { toBase64Url(Ed25519.sign(seed: secretKey, message: message)) }
+    deinit {
+        _ = memset_s(seed.baseAddress!, seed.count, 0, seed.count)
+        seed.deallocate()
+    }
+
+    func sign(_ message: [UInt8]) -> String {
+        var copy = Array(seed)
+        defer { wipe(&copy) }
+        return toBase64Url(Ed25519.sign(seed: copy, message: message))
+    }
 
     var description: String { "PhoneKeys(\(publicKey))" }
 }

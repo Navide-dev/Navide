@@ -55,6 +55,48 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(store.loadCredential())
     }
 
+    func testABusyPaneQueuesOrIsInterrupted() async throws {
+        let mock = MockTransport()
+        let model = AppModel(transport: mock, store: store)
+        let session = try await model.startPairing(mockOffer)
+        model.paired(try await session.approved())
+        await waitUntil { !model.roster.isEmpty }
+        let desk = try XCTUnwrap(model.roster.first)
+        let docs = try XCTUnwrap(desk.panes.first { $0.name == "Docs writer" })
+        XCTAssertEqual(paneState(docs), .busy)
+
+        model.send(deviceId: desk.deviceId, pane: docs, text: "after this", mode: .queue)
+        let queued = try XCTUnwrap(model.sent.first?.msgKey)
+        await waitUntil { model.sent.first { $0.msgKey == queued }?.state == .queued }
+        XCTAssertEqual(model.sent.first { $0.msgKey == queued }?.state, .queued)
+
+        model.send(deviceId: desk.deviceId, pane: docs, text: "stop and do this", mode: .interrupt)
+        let now = try XCTUnwrap(model.sent.first?.msgKey)
+        XCTAssertEqual(model.sent.first?.mode, .interrupt)
+        await waitUntil { model.sent.first { $0.msgKey == now }?.state == .delivered }
+        XCTAssertEqual(model.sent.first { $0.msgKey == now }?.state, .delivered)
+    }
+
+    func testAnswersArePermanentOptionsAndKeys() async throws {
+        let mock = MockTransport()
+        mock.stepSeconds = 0.2
+        let model = AppModel(transport: mock, store: store)
+        let session = try await model.startPairing(mockOffer)
+        model.paired(try await session.approved())
+        await waitUntil { model.prompts.contains { $0.paneName == "Migrations" } }
+        let migrations = try XCTUnwrap(model.prompts.first { $0.paneName == "Migrations" })
+        XCTAssertTrue(migrations.allowKeys)
+        model.answer(migrations, .keys(["Down", "Enter"]))
+        await waitUntil { model.answers[migrations.promptId]?.state == .delivered }
+        XCTAssertEqual(model.answers[migrations.promptId]?.state, .delivered)
+
+        await waitUntil(20) { model.prompts.contains { $0.paneName == "Refactor" } }
+        let refactor = try XCTUnwrap(model.prompts.first { $0.paneName == "Refactor" })
+        model.answer(refactor, .option("always"))
+        await waitUntil { model.answers[refactor.promptId]?.state == .delivered }
+        XCTAssertEqual(model.answers[refactor.promptId]?.state, .delivered)
+    }
+
     func testPairingErrorsFromTheDemoComputer() async {
         let model = AppModel(transport: MockTransport(), store: store)
         do {

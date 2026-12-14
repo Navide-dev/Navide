@@ -146,6 +146,19 @@ private func primitiveText(_ v: Any?) -> String {
     return ""
 }
 
+/// The phone's preferred language as a BCP 47 tag (at most 35 characters), sent in
+/// `mobile.hello` so the desktop writes the text it generates for prompts in it.
+func helloLocale(_ preferred: [String] = Locale.preferredLanguages) -> String? {
+    guard let tag = preferred.first, !tag.isEmpty else { return nil }
+    return String(tag.prefix(35))
+}
+
+func helloFrame(phoneId: String, token: String, locale: String?) -> String {
+    var f: JSONObject = ["type": "mobile.hello", "phoneId": phoneId, "token": token]
+    if let locale { f["locale"] = locale }
+    return encodeFrame(f)
+}
+
 func dispatchFrame(_ r: DispatchRequest, sentAt: Int64, sig: String) -> String {
     encodeFrame([
         "type": "mobile.dispatch",

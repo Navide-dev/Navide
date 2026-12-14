@@ -31,7 +31,6 @@ final class AppModel {
     var demo: MockTransport? { transport as? MockTransport }
     let statusLabels = StatusLabels()
     @ObservationIgnored private let store: SecureStore
-    @ObservationIgnored private var keys: PhoneKeys?
 
     private(set) var phase: Phase = .loading
     private(set) var credential: Credential?
@@ -105,12 +104,9 @@ final class AppModel {
         }
     }
 
-    private func phoneKeys() -> PhoneKeys {
-        if let keys { return keys }
-        let k = store.loadOrCreateKeys()
-        keys = k
-        return k
-    }
+    /// Read from the Keychain for each use and not kept: the transport signs
+    /// and drops it, and the seed is zeroed when the object is released.
+    private func phoneKeys() -> PhoneKeys { store.loadOrCreateKeys() }
 
     func startPairing(_ offer: PairOffer) async throws -> PairSession {
         try await transport.pair(offer: offer, keys: phoneKeys(), deviceName: UIDevice.current.name)

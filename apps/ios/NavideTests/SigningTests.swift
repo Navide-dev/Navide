@@ -96,4 +96,12 @@ final class SigningTests: XCTestCase {
         XCTAssertFalse(textTooLong(String(repeating: "a", count: 64 * 1024)))
         XCTAssertTrue(textTooLong(String(repeating: "中", count: 22 * 1024)))
     }
+
+    func testHelloCarriesThePhoneLanguage() {
+        let f = parseFrame(helloFrame(phoneId: "p", token: "fake-" + "token", locale: helloLocale(["zh-Hant-TW", "en-US"])))!
+        XCTAssertEqual(f["type"] as? String, "mobile.hello")
+        XCTAssertEqual(f["locale"] as? String, "zh-Hant-TW")
+        XCTAssertNil(parseFrame(helloFrame(phoneId: "p", token: "t", locale: helloLocale([])))!["locale"])
+        XCTAssertEqual(helloLocale([String(repeating: "x", count: 50)])?.count, 35)
+    }
 }

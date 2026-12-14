@@ -7,7 +7,8 @@ import Foundation
 /// `-NavideOpenPane <name>` opens that pane once it appears,
 /// `-NavideDemoStep <seconds>` speeds up the demo script,
 /// `-NavidePairDemo YES` starts pairing with the demo computer on the pairing screen,
-/// `-NavideFreshStart YES` forgets the stored credential first.
+/// `-NavideFreshStart YES` forgets the stored credential first,
+/// `-NavideDemoSend <text>` sends that text to the pane opened with `-NavideOpenPane` (demo computer only).
 /// Release builds ignore all of them.
 enum LaunchOptions {
     #if DEBUG
@@ -25,6 +26,7 @@ enum LaunchOptions {
         }
     }()
     static var openPane: String? = defaults.string(forKey: "NavideOpenPane")
+    static var demoSend: String? = defaults.string(forKey: "NavideDemoSend")
     #else
     static let demoPaired = false
     static let freshStart = false
@@ -32,5 +34,6 @@ enum LaunchOptions {
     static let demoStep = 0.0
     static let tab: Tab? = nil
     static var openPane: String?
+    static var demoSend: String?
     #endif
 }

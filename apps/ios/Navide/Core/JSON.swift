@@ -16,10 +16,9 @@ func str(_ v: Any?) -> String? { v as? String }
 /// An integer number of milliseconds, or nil (strings, booleans and fractions are not).
 func millis(_ v: Any?) -> Int64? {
     guard let n = v as? NSNumber, !isBool(n) else { return nil }
-    let d = n.doubleValue
-    guard d.isFinite, d == d.rounded(.down) else { return nil }
-    if CFNumberIsFloatType(n) { return Int64(d) }
-    return n.int64Value
+    if !CFNumberIsFloatType(n), !(n is NSDecimalNumber) { return n.int64Value }
+    // Fractions, infinities and values outside Int64 are not milliseconds (and must not trap).
+    return Int64(exactly: n.doubleValue)
 }
 
 /// A JSON `true` (or the string "true", as a strict boolean parse of the value reads it).

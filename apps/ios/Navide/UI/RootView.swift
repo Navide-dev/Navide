@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum Tab: Hashable { case panes, notifications, settings }
 
@@ -24,14 +25,17 @@ private struct PairedView: View {
     @State private var tab: Tab = LaunchOptions.tab ?? .panes
     /// The pane open in the panes tab, by paneKey.
     @State private var path: [String] = []
+    /// The tab bar steps aside while the keyboard is up, so the composer stays right above it.
+    @State private var keyboardUp = false
 
     var body: some View {
         TabView(selection: $tab) {
             NavigationStack(path: $path) {
                 PanesView { path = [$0] }
                     .withBanner(model.latest, open: open)
+                    .tabBar(hidden: keyboardUp)
                     .navigationDestination(for: String.self) { key in
-                        PaneView(paneKey: key).withBanner(model.latest, open: open)
+                        PaneView(paneKey: key).withBanner(model.latest, open: open).tabBar(hidden: keyboardUp)
                     }
             }
             .tabItem { Label(L("tabs_panes"), systemImage: "list.bullet") }
@@ -48,12 +52,14 @@ private struct PairedView: View {
             .tag(Tab.notifications)
 
             NavigationStack {
-                SettingsView().withBanner(model.latest, open: open)
+                SettingsView().withBanner(model.latest, open: open).tabBar(hidden: keyboardUp)
             }
             .tabItem { Label(L("tabs_settings"), systemImage: "gearshape") }
             .tag(Tab.settings)
         }
         .tint(NavideColor.accent)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .task(id: model.latest?.id) {
             guard model.latest != nil else { return }
             try? await Task.sleep(nanoseconds: bannerSeconds * 1_000_000_000)
@@ -81,6 +87,10 @@ private struct PairedView: View {
 }
 
 private extension View {
+    func tabBar(hidden: Bool) -> some View {
+        toolbar(hidden ? .hidden : .visible, for: .tabBar)
+    }
+
     /// The in-app banner for the newest event, shown below the navigation bar so it never covers Back.
     func withBanner(_ event: PaneEvent?, open: @escaping (PaneEvent) -> Void) -> some View {
         safeAreaInset(edge: .top, spacing: 0) {
