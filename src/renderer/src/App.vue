@@ -523,7 +523,7 @@ import {
 import { accountDisplayName, accountLabel } from './lib/accountLabel'
 import { createSignInConfirm, runAgentSignIn, SIGN_IN_PANE_INPUT_REFUSAL } from './lib/agentSignIn'
 import { runAgentAccountSwitch, switchRequester } from './lib/agentAccountSwitch'
-import { channelAccountMenu, type ChannelAccountDeps } from './lib/channelAccountSwitch'
+import { channelAccountMenu, channelQuotaWindows, type ChannelAccountDeps } from './lib/channelAccountSwitch'
 import { runAgentPaneAccountSwitch } from './lib/agentPaneAccountSwitch'
 import { createAccountSwitchQueue } from './lib/accountSwitchQueue'
 import { publishQueuedAccountSwitches, setQueuedAccountSwitchCanceller } from './composables/useQueuedAccountSwitches'
@@ -16752,7 +16752,7 @@ const channelAccountDeps: ChannelAccountDeps = {
   },
   usage: (agentKey, profileId) => {
     const snap = accountUsageFor(agentKey, profileId)
-    return { remaining: remainingPercent(snap), stale: snap?.stale === true }
+    return { remaining: remainingPercent(snap), stale: snap?.stale === true, windows: channelQuotaWindows(snap) }
   },
   fixedCount: () => panes.value.filter((p) => paneAccountFixed(p)).length,
   // The chat's bound pane, for its "switch only this pane" toggle (plan tg_6e9f17).

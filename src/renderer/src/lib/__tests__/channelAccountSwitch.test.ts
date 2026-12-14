@@ -36,9 +36,9 @@ describe('channelAccountMenu', () => {
       activeId: 'p-work',
       fixedCount: 6,
       rows: [
-        { id: '__default__', label: 'Default', groupLabel: '', builtin: true, remaining: 80, stale: true, signedOut: false, active: false, apiKey: false },
-        { id: 'p-work', label: 'Work', groupLabel: 'Work', builtin: false, remaining: 2, stale: false, signedOut: false, active: true, apiKey: false },
-        { id: 'p-two', label: 'Account 2', groupLabel: 'Account 2', builtin: false, remaining: null, stale: false, signedOut: true, active: false, apiKey: false },
+        { id: '__default__', label: 'Default', groupLabel: '', builtin: true, remaining: 80, stale: true, signedOut: false, active: false, apiKey: false, windows: [] },
+        { id: 'p-work', label: 'Work', groupLabel: 'Work', builtin: false, remaining: 2, stale: false, signedOut: false, active: true, apiKey: false, windows: [] },
+        { id: 'p-two', label: 'Account 2', groupLabel: 'Account 2', builtin: false, remaining: null, stale: false, signedOut: true, active: false, apiKey: false, windows: [] },
       ],
     })
   })

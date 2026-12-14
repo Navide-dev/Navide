@@ -28,9 +28,11 @@ import secrets
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from . import quick_menu
+from .text import TEXT_LIMITS
 from .. import prompt_skills
 
 CALLBACK_PREFIX = "nv6:"
@@ -46,6 +48,25 @@ SWITCH_AGENT = "claude"
 DEFAULT_ID = "__default__"
 _CALLBACK_RE = re.compile(rf"^nv6:([{TOKEN_ALPHABET}]{{{TOKEN_LENGTH}}})$")
 _EMAIL_RE = re.compile(r"([^\s@]{1,3})[^\s@]*@([^\s@]+)")
+# The menu's text stays within one Telegram message (4096, less the headroom text.py keeps).
+BODY_MAX = TEXT_LIMITS["telegram"]
+
+# When a weekly window resets, in each chat language's own date and time order: the
+# pattern and the weekday names Monday first. Fields: mo/d (month, day), HH/MM (24-hour,
+# zero-padded), h/ap (12-hour clock), wd (weekday).
+_DATE_FORMATS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "zh-TW": ("{mo}/{d}（週{wd}）{HH}:{MM}", tuple("一二三四五六日")),
+    "zh-CN": ("{mo}/{d}（周{wd}）{HH}:{MM}", tuple("一二三四五六日")),
+    "ja-JP": ("{mo}/{d}（{wd}）{HH}:{MM}", tuple("月火水木金土日")),
+    "ko-KR": ("{mo}/{d}({wd}) {HH}:{MM}", tuple("월화수목금토일")),
+    "en-US": ("{wd} {mo}/{d}, {h}:{MM} {ap}", ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")),
+    "es-ES": ("{wd} {d}/{mo}, {HH}:{MM}", ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")),
+    "fr-FR": ("{wd} {d}/{mo} à {HH}:{MM}", ("lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim.")),
+    "de-DE": ("{wd}, {d}.{mo}., {HH}:{MM}", ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")),
+    "pt-BR": ("{wd}, {d}/{mo}, {HH}:{MM}", ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")),
+    "ru-RU": ("{wd}, {d}.{mo2}, {HH}:{MM}", ("пн", "вт", "ср", "чт", "пт", "сб", "вс")),
+    "vi-VN": ("{wd}, {d}/{mo}, {HH}:{MM}", ("T2", "T3", "T4", "T5", "T6", "T7", "CN")),
+}
 
 STRINGS: dict[str, dict[str, str]] = {
     "zh-TW": {
@@ -97,6 +118,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "ok_follow": "✅ 「{pane}」已恢復跟著全部分格切換。",
         "queued_pane": "⏳ 「{pane}」正在工作，做完這一段就換成 {to}；換好會再通知。",
         "pane_needs_login": "「{to}」還不能只給單一分格使用，需要先在 Navide 視窗登入一次；沒有切換。",
+        "q_session": "5 小時剩 {pct}",
+        "q_session_reset": "5 小時剩 {pct}（{reset}後重置）",
+        "q_weekly": "每週剩 {pct}",
+        "q_weekly_reset": "每週剩 {pct}（{when} 重置）",
+        "q_model": "{model} 每週剩 {pct}",
+        "q_unknown": "額度未知",
+        "q_in_hm": "{hours} 小時 {minutes} 分",
+        "q_in_m": "{minutes} 分",
+        "q_sep": "・",
+        "q_more": "還有 {count} 個帳號",
     },
     "en-US": {
         "open": "🔁 Switch account",
@@ -147,6 +178,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "ok_follow": "✅ \"{pane}\" follows every account switch again.",
         "queued_pane": "⏳ \"{pane}\" is working; it moves to {to} once this turn ends. You will be told when it is done.",
         "pane_needs_login": "\"{to}\" cannot run a single pane yet: sign it in once in the Navide window. Nothing was switched.",
+        "q_session": "5-hour {pct} left",
+        "q_session_reset": "5-hour {pct} left (resets in {reset})",
+        "q_weekly": "weekly {pct} left",
+        "q_weekly_reset": "weekly {pct} left (resets {when})",
+        "q_model": "{model} weekly {pct} left",
+        "q_unknown": "quota unknown",
+        "q_in_hm": "{hours} h {minutes} min",
+        "q_in_m": "{minutes} min",
+        "q_sep": " · ",
+        "q_more": "{count} more account(s)",
     },
     "ja-JP": {
         "open": "🔁 アカウント切替",
@@ -197,6 +238,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "ok_follow": "✅ 「{pane}」は再び全体の切り替えに従います。",
         "queued_pane": "⏳ 「{pane}」は作業中です。このターンが終わると {to} に切り替わり、終わったらお知らせします。",
         "pane_needs_login": "「{to}」はまだ一つのペインだけでは使えません。Navide ウィンドウで一度サインインしてください。切り替えていません。",
+        "q_session": "5 時間 残り {pct}",
+        "q_session_reset": "5 時間 残り {pct}（{reset}後にリセット）",
+        "q_weekly": "週間 残り {pct}",
+        "q_weekly_reset": "週間 残り {pct}（{when} にリセット）",
+        "q_model": "{model} 週間 残り {pct}",
+        "q_unknown": "残量不明",
+        "q_in_hm": "{hours} 時間 {minutes} 分",
+        "q_in_m": "{minutes} 分",
+        "q_sep": "・",
+        "q_more": "ほかに {count} 個のアカウント",
     },
     "zh-CN": {
         "open": "🔁 切换账号",
@@ -247,6 +298,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "ok_follow": "✅ “{pane}”已恢复跟着全部分格切换。",
         "queued_pane": "⏳ “{pane}”正在工作，做完这一段就换成 {to}；换好会再通知。",
         "pane_needs_login": "“{to}”还不能只给单一分格使用，需要先在 Navide 窗口登录一次；没有切换。",
+        "q_session": "5 小时剩 {pct}",
+        "q_session_reset": "5 小时剩 {pct}（{reset}后重置）",
+        "q_weekly": "每周剩 {pct}",
+        "q_weekly_reset": "每周剩 {pct}（{when} 重置）",
+        "q_model": "{model} 每周剩 {pct}",
+        "q_unknown": "额度未知",
+        "q_in_hm": "{hours} 小时 {minutes} 分",
+        "q_in_m": "{minutes} 分",
+        "q_sep": "・",
+        "q_more": "还有 {count} 个账号",
     },
     "ko-KR": {
         "open": "🔁 계정 전환",
@@ -297,6 +358,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "ok_follow": "✅ \"{pane}\"은(는) 다시 전체 계정 전환을 따라가요.",
         "queued_pane": "⏳ \"{pane}\"이(가) 작업 중이에요. 이번 차례가 끝나면 {to}(으)로 바뀌고, 끝나면 알려 드릴게요.",
         "pane_needs_login": "\"{to}\"은(는) 아직 한 창에만 쓸 수 없어요. Navide 창에서 한 번 로그인해 주세요. 전환하지 않았어요.",
+        "q_session": "5시간 {pct} 남음",
+        "q_session_reset": "5시간 {pct} 남음({reset} 후 초기화)",
+        "q_weekly": "주간 {pct} 남음",
+        "q_weekly_reset": "주간 {pct} 남음({when} 초기화)",
+        "q_model": "{model} 주간 {pct} 남음",
+        "q_unknown": "할당량 알 수 없음",
+        "q_in_hm": "{hours}시간 {minutes}분",
+        "q_in_m": "{minutes}분",
+        "q_sep": " · ",
+        "q_more": "계정 {count}개 더 있음",
     },
     "es-ES": {
         "open": "🔁 Cambiar cuenta",
@@ -347,6 +418,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "ok_follow": "✅ «{pane}» vuelve a seguir cada cambio de cuenta.",
         "queued_pane": "⏳ «{pane}» está trabajando; pasará a {to} cuando termine este turno. Te avisaremos al terminar.",
         "pane_needs_login": "«{to}» aún no puede usarse en un solo panel: inicia sesión una vez en la ventana de Navide. No se cambió nada.",
+        "q_session": "5 horas: queda {pct}",
+        "q_session_reset": "5 horas: queda {pct} (se restablece dentro de {reset})",
+        "q_weekly": "semanal: queda {pct}",
+        "q_weekly_reset": "semanal: queda {pct} (se restablece el {when})",
+        "q_model": "{model} semanal: queda {pct}",
+        "q_unknown": "cuota desconocida",
+        "q_in_hm": "{hours} h {minutes} min",
+        "q_in_m": "{minutes} min",
+        "q_sep": " · ",
+        "q_more": "{count} cuenta(s) más",
     },
     "fr-FR": {
         "open": "🔁 Changer de compte",
@@ -397,6 +478,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "ok_follow": "✅ « {pane} » suit de nouveau chaque changement de compte.",
         "queued_pane": "⏳ « {pane} » travaille ; il passera à {to} à la fin de ce tour. Vous serez prévenu une fois terminé.",
         "pane_needs_login": "« {to} » ne peut pas encore servir à un seul panneau : connectez-le une fois dans la fenêtre Navide. Rien n’a été changé.",
+        "q_session": "5 heures\u00a0: reste {pct}",
+        "q_session_reset": "5 heures\u00a0: reste {pct} (réinitialisé dans {reset})",
+        "q_weekly": "semaine\u00a0: reste {pct}",
+        "q_weekly_reset": "semaine\u00a0: reste {pct} (réinitialisé le {when})",
+        "q_model": "{model} semaine\u00a0: reste {pct}",
+        "q_unknown": "quota inconnu",
+        "q_in_hm": "{hours} h {minutes} min",
+        "q_in_m": "{minutes} min",
+        "q_sep": " · ",
+        "q_more": "{count} compte(s) de plus",
     },
     "de-DE": {
         "open": "🔁 Konto wechseln",
@@ -447,6 +538,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "ok_follow": "✅ „{pane}“ folgt wieder jedem Kontowechsel.",
         "queued_pane": "⏳ „{pane}“ arbeitet gerade; nach diesem Durchgang wechselt es zu {to}. Du bekommst Bescheid, wenn es fertig ist.",
         "pane_needs_login": "„{to}“ lässt sich noch nicht für einen einzelnen Bereich nutzen: Melde es einmal im Navide-Fenster an. Es wurde nichts gewechselt.",
+        "q_session": "5 Std. noch {pct}",
+        "q_session_reset": "5 Std. noch {pct} (wird in {reset} zurückgesetzt)",
+        "q_weekly": "Woche noch {pct}",
+        "q_weekly_reset": "Woche noch {pct} (wird am {when} zurückgesetzt)",
+        "q_model": "{model} Woche noch {pct}",
+        "q_unknown": "Kontingent unbekannt",
+        "q_in_hm": "{hours} Std. {minutes} Min.",
+        "q_in_m": "{minutes} Min.",
+        "q_sep": " · ",
+        "q_more": "{count} weitere Konten",
     },
     "pt-BR": {
         "open": "🔁 Trocar conta",
@@ -497,6 +598,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "ok_follow": "✅ \"{pane}\" volta a seguir cada troca de conta.",
         "queued_pane": "⏳ \"{pane}\" está trabalhando; passa para {to} quando este turno terminar. Você será avisado ao concluir.",
         "pane_needs_login": "\"{to}\" ainda não pode ser usada em um único painel: entre nela uma vez na janela do Navide. Nada foi trocado.",
+        "q_session": "5 horas: resta {pct}",
+        "q_session_reset": "5 horas: resta {pct} (redefine em {reset})",
+        "q_weekly": "semanal: resta {pct}",
+        "q_weekly_reset": "semanal: resta {pct} (redefine em {when})",
+        "q_model": "{model} semanal: resta {pct}",
+        "q_unknown": "cota desconhecida",
+        "q_in_hm": "{hours} h {minutes} min",
+        "q_in_m": "{minutes} min",
+        "q_sep": " · ",
+        "q_more": "mais {count} conta(s)",
     },
     "ru-RU": {
         "open": "🔁 Сменить аккаунт",
@@ -547,6 +658,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "ok_follow": "✅ «{pane}» снова переключается вместе со всеми.",
         "queued_pane": "⏳ «{pane}» сейчас работает; перейдёт на {to}, когда закончит этот ход. Мы сообщим, когда всё будет готово.",
         "pane_needs_login": "«{to}» пока нельзя использовать для одной панели: один раз войдите в него в окне Navide. Ничего не переключено.",
+        "q_session": "5 часов: осталось {pct}",
+        "q_session_reset": "5 часов: осталось {pct} (сброс через {reset})",
+        "q_weekly": "неделя: осталось {pct}",
+        "q_weekly_reset": "неделя: осталось {pct} (сброс {when})",
+        "q_model": "{model} неделя: осталось {pct}",
+        "q_unknown": "квота неизвестна",
+        "q_in_hm": "{hours} ч {minutes} мин",
+        "q_in_m": "{minutes} мин",
+        "q_sep": " · ",
+        "q_more": "Ещё аккаунтов: {count}",
     },
     "vi-VN": {
         "open": "🔁 Đổi tài khoản",
@@ -597,6 +718,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "ok_follow": "✅ \"{pane}\" lại theo mỗi lần chuyển tài khoản.",
         "queued_pane": "⏳ \"{pane}\" đang làm việc; sẽ chuyển sang {to} khi xong lượt này. Bạn sẽ được báo khi hoàn tất.",
         "pane_needs_login": "\"{to}\" chưa dùng riêng cho một pane được: hãy đăng nhập một lần trong cửa sổ Navide. Chưa chuyển gì.",
+        "q_session": "5 giờ còn {pct}",
+        "q_session_reset": "5 giờ còn {pct} (đặt lại sau {reset})",
+        "q_weekly": "hằng tuần còn {pct}",
+        "q_weekly_reset": "hằng tuần còn {pct} (đặt lại lúc {when})",
+        "q_model": "{model} hằng tuần còn {pct}",
+        "q_unknown": "chưa rõ hạn mức",
+        "q_in_hm": "{hours} giờ {minutes} phút",
+        "q_in_m": "{minutes} phút",
+        "q_sep": " · ",
+        "q_more": "còn {count} tài khoản nữa",
     },
 }
 
@@ -605,6 +736,55 @@ def text(lang: str, key: str, **kw: Any) -> str:
     table = STRINGS.get(lang) or STRINGS[prompt_skills.DEFAULT_LANGUAGE]
     template = table.get(key) or STRINGS[prompt_skills.DEFAULT_LANGUAGE][key]
     return template.format(**kw) if kw else template
+
+
+def _now() -> datetime:
+    """The local time a menu is worded at (tests replace it)."""
+    return datetime.now().astimezone()
+
+
+def _parse_time(raw: Any) -> datetime | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        t = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo is not None else None
+
+
+def _in(lang: str, until: datetime, now: datetime) -> str:
+    """How long until ``until``, in hours and minutes (whole minutes, rounded down)."""
+    minutes = max(0, int((until - now).total_seconds() // 60))
+    hours, minutes = divmod(minutes, 60)
+    return text(lang, "q_in_hm", hours=hours, minutes=minutes) if hours else text(lang, "q_in_m", minutes=minutes)
+
+
+def _date(lang: str, when: datetime, now: datetime) -> str:
+    pattern, weekdays = _DATE_FORMATS.get(lang) or _DATE_FORMATS[prompt_skills.DEFAULT_LANGUAGE]
+    t = when.astimezone(now.tzinfo)
+    return pattern.format(mo=t.month, mo2=f"{t.month:02d}", d=t.day, HH=f"{t.hour:02d}", MM=f"{t.minute:02d}",
+                          h=(t.hour % 12) or 12, ap="AM" if t.hour < 12 else "PM", wd=weekdays[t.weekday()])
+
+
+@dataclass
+class QuotaWindow:
+    """One window of an account's reading, as the usage card shows it."""
+
+    kind: str  # session | weekly | weekly-model
+    remaining: float
+    resets_at: datetime | None = None
+    label: str = ""  # weekly-model: the model it counts
+
+    @classmethod
+    def from_window(cls, raw: Any) -> QuotaWindow | None:
+        if not isinstance(raw, dict) or raw.get("kind") not in ("session", "weekly", "weekly-model"):
+            return None
+        rem = raw.get("remaining")
+        if not isinstance(rem, (int, float)) or isinstance(rem, bool):
+            return None
+        return cls(kind=str(raw["kind"]), remaining=float(rem), resets_at=_parse_time(raw.get("resetsAt")),
+                   label=str(raw.get("label") or ""))
 
 
 def mask_email(label: str) -> str:
@@ -631,6 +811,8 @@ class AccountRow:
     # An API key the user lets agents use: billed per use, and a switch moves only the
     # bound pane onto it.
     api_key: bool = False
+    # The five-hour, weekly and per-model weekly windows of the reading ([] = none).
+    windows: list[QuotaWindow] = field(default_factory=list)
 
     @classmethod
     def from_window(cls, raw: dict[str, Any]) -> AccountRow:
@@ -643,6 +825,7 @@ class AccountRow:
             active=raw.get("active") is True, builtin=raw.get("builtin") is True,
             group_label=mask_email(str(raw["groupLabel"])) if isinstance(raw.get("groupLabel"), str) else None,
             api_key=raw.get("apiKey") is True,
+            windows=[w for w in map(QuotaWindow.from_window, raw.get("windows") or []) if w is not None],
         )
 
     def name(self, lang: str, *, group: bool = False) -> str:
@@ -660,6 +843,36 @@ class AccountRow:
         else:
             figure = ("~" if self.stale else "") + f"{round(self.remaining)}%"
         return f"{'✓ ' if self.active else ''}{_label(self.name(lang, group=group))} · {figure}"
+
+    def detail(self, lang: str, now: datetime, *, group: bool = False) -> str:
+        """The account's line in the menu's text: each window's remaining % with when it
+        resets (five-hour: how long until; weekly: the local date and time), per-model
+        weekly windows only when the reading has them; "~" on a stale reading. A reading
+        with neither window keeps the badge's figure; none at all says the quota is unknown."""
+        head = f"{'✓ ' if self.active else ''}{_label(self.name(lang, group=group))} · "
+        if self.api_key:
+            return head + text(lang, "api_key")
+        if self.signed_out:
+            return head + text(lang, "signed_out")
+        mark = "~" if self.stale else ""
+        parts: list[str] = []
+        for kind in ("session", "weekly"):
+            w = next((w for w in self.windows if w.kind == kind), None)
+            if w is None:
+                continue
+            pct = f"{mark}{round(w.remaining)}%"
+            if w.resets_at is None:
+                parts.append(text(lang, f"q_{kind}", pct=pct))
+            elif kind == "session":
+                parts.append(text(lang, "q_session_reset", pct=pct, reset=_in(lang, w.resets_at, now)))
+            else:
+                parts.append(text(lang, "q_weekly_reset", pct=pct, when=_date(lang, w.resets_at, now)))
+        if not parts:  # a CLI whose reading has neither window: the badge's figure, if any
+            figure = text(lang, "q_unknown") if self.remaining is None else f"{mark}{round(self.remaining)}%"
+            return head + figure
+        parts.extend(text(lang, "q_model", model=_label(w.label), pct=f"{mark}{round(w.remaining)}%")
+                     for w in self.windows if w.kind == "weekly-model" and w.label)
+        return head + text(lang, "q_sep").join(parts)
 
 
 def parse_callback(data: str) -> str | None:
@@ -682,6 +895,11 @@ def parse_command(body: str) -> int | None | bool:
     if len(parts) == 1:
         return None
     return int(parts[1]) if parts[1].isdigit() else False
+
+
+def _units(s: str) -> int:
+    """Length as Telegram counts it (UTF-16 code units)."""
+    return len(s.encode("utf-16-le")) // 2
 
 
 def _label(s: str) -> str:
@@ -774,10 +992,14 @@ class AccountMenus:
         self.freeze(menu)
         self._menus.pop(menu.id, None)
 
-    def body(self, menu: Menu, *, group: bool = False, numbered: bool = False) -> str:
-        """The menu's text. A group chat gets the numbered list and no way to switch; a
-        chat without buttons gets the numbered list and how to switch by typing."""
+    def body(self, menu: Menu, *, group: bool = False, numbered: bool = False,
+             now: datetime | None = None) -> str:
+        """The menu's text: every account's quota line (the current one too). A group chat
+        gets the lines numbered and no way to switch; a chat without buttons gets them
+        numbered and how to switch by typing. Cut to BODY_MAX with a "N more" line, never
+        cutting the current account."""
         lang = menu.lang
+        now = now or _now()
         only_pane = bool(menu.pane_name) and menu.scope == "pane" and not group and not numbered
         title = "title_group" if group else "title_pane" if only_pane else "title"
         lines = [text(lang, title, current=_label(menu.current_label(group=group)), agent=menu.agent_label)]
@@ -786,11 +1008,19 @@ class AccountMenus:
         if menu.pane_name and not group and not numbered:
             lines.append(text(lang, "scope_pane", pane=_label(menu.pane_name)) if menu.scope == "pane"
                          else text(lang, "scope_all"))
-        if group or numbered:
-            lines.extend(f"{i}. {r.shown(lang, group=group)}" for i, r in enumerate(menu.rows, 1))
-        if numbered and not group:
-            lines.append(text(lang, "list_hint"))
-        return "\n".join(lines)
+        accounts = [(f"{i}. " if group or numbered else "") + r.detail(lang, now, group=group)
+                    for i, r in enumerate(menu.rows, 1)]
+        tail = [text(lang, "list_hint")] if numbered and not group else []
+        keep = list(range(len(accounts)))
+        while True:
+            more = [text(lang, "q_more", count=len(accounts) - len(keep))] if len(keep) < len(accounts) else []
+            out = "\n".join([*lines, *(accounts[i] for i in keep), *more, *tail])
+            if _units(out) <= BODY_MAX:
+                return out
+            cut = next((i for i in reversed(keep) if not menu.rows[i].active), None)
+            if cut is None:
+                return out
+            keep.remove(cut)
 
     def render(self, menu: Menu) -> tuple[str, list[list[tuple[str, str]]]]:
         """The menu's body and one button per account it switches to, on fresh tokens; with a
