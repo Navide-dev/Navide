@@ -95,7 +95,10 @@ What the phone sends and expects. JSON text frames over one WebSocket.
   that credential is refused with 4401 (the relay already ended it). A
   closed connection by itself, whatever its code or reason, proves nothing
   (a network drop or a relay restart look the same): the phone keeps the
-  frame and sends it again on its next connection.
+  frame and sends it again on its next connection. If the relay cannot
+  store it, it answers `{type:"error", code:"unavailable", reqId}` and keeps
+  the connection and credential as they were; the phone keeps the frame and
+  may send it again.
   The phone clears that computer's data right away, whether or not the
   computer is online. If the phone has no connection, it keeps only what it
   needs to send the frame (credential and the signed frame) and sends it on
