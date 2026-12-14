@@ -247,7 +247,10 @@ The phone verifies `sig` before parsing `body`, and drops a frame that fails,
 or whose `rev` is lower than the newest it has shown for that computer
 (a lower `rev` in an answer to its own `reqId` is still taken). Labels,
 `confirmText`, options and read-only state are shown only from a verified
-`body`.
+`body`; when nothing verified is at hand the settings of that computer are not
+shown, only "Can't confirm this computer's settings" (zh-TW
+「無法確認這台電腦的設定內容」). The key is the one the phone pinned when it
+paired, never one sent later.
 
 ### Changing a setting
 
