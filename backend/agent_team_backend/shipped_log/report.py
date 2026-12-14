@@ -228,21 +228,39 @@ def _source(item: dict[str, Any]) -> str:
     return " ".join(parts) + " · " + "+".join(item["bases"])
 
 
+#: The longest excerpt or setting line a chat list shows.
+CHAT_TEXT_MAX = 80
+
+
+def chat_text(text: str) -> str:
+    """``text`` as a chat list shows it: anything credential-shaped masked
+    (the strict reading), then made safe on one line, then cut, in that order."""
+    from agent_team_backend.change_gate_text import clean
+    from agent_team_backend.channels.redact import redact_secret_strict
+
+    shown = clean(redact_secret_strict(str(text or "")), None)
+    return shown if len(shown) <= CHAT_TEXT_MAX else shown[:CHAT_TEXT_MAX - 1] + "…"
+
+
 def render_text(report: dict[str, Any], lang: str, *, for_chat: bool, now: datetime | None = None) -> str:
     """One line per item: ``time｜plain line｜source · basis``.
 
-    ``for_chat`` is what leaves the machine: a sensitive item and a detected
-    command are each folded into one count line and no ref is shown. Locally
-    a sensitive item keeps its summary but never its ref.
+    ``for_chat`` is what leaves the machine: a sensitive item shows only its
+    time and setting name, never its summary or ref, and the detected commands are listed last,
+    numbered oldest first, with how to confirm or ignore one by replying.
+    Locally a sensitive item keeps its summary but never its ref.
     """
     start = report["since"][:16].replace("T", " ")
     detected = [i for i in report["items"] if i["kind"] == "detected"]
-    shown = [i for i in report["items"] if not (for_chat and (i["sensitive"] or i["kind"] == "detected"))]
-    hidden = sum(1 for i in report["items"] if for_chat and i["sensitive"] and i["kind"] != "detected")
+    shown = [i for i in report["items"] if not (for_chat and i["kind"] == "detected")]
     if not report["items"]:
         return messages.text(lang, "empty", start=start)
     lines = [messages.text(lang, "head", start=start, count=report["count"])]
     for item in shown:
+        if for_chat and item["sensitive"]:
+            lines.append(messages.text(lang, "sensitive_line", time=_time(item["at"], now),
+                                       label=chat_text(item.get("config_label") or item["source_kind"])))
+            continue
         if item["kind"] == "detected":
             summary = messages.text(lang, "kind_detected", rule=item["rule"]) + f" {item['summary']}"
         elif item["kind"] != "recorded" and not item.get("edited"):
@@ -251,10 +269,12 @@ def render_text(report: dict[str, Any], lang: str, *, for_chat: bool, now: datet
         else:
             summary = item["summary"]
         lines.append(messages.text(lang, "line", time=_time(item["at"], now), text=summary, source=_source(item)))
-    if hidden:
-        lines.append(messages.text(lang, "sensitive_count", count=hidden))
     if for_chat and detected:
-        lines.append(messages.text(lang, "pending_detections", count=len(detected)))
+        lines.append(messages.text(lang, "pending_head", count=len(detected)))
+        lines.extend(messages.text(lang, "pending_line", n=n, time=_time(item["at"], now),
+                                   excerpt=chat_text(item["summary"]))
+                     for n, item in enumerate(detected, 1))
+        lines.append(messages.text(lang, "pending_reply"))
     if report["omitted"]:
         lines.append(messages.text(lang, "omitted", count=report["omitted"]))
     return "\n".join(lines)

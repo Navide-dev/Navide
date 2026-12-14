@@ -413,7 +413,11 @@ MAIN_PLAN_SKILLS_TOOLS_SHA256 = "9a0cca03248dd6d47af52147fe58ee1bf32544fa5db540c
 #: pin 6b200031…) for the full version: ship_log_config_register and
 #: ship_log_config_list are new, ship_log_record's ref names a registered
 #: setting and ship_log_report reports the hook basis and pending_detections.
-SHIPPED_LOG_TOOLS_SHA256 = "78109418e0170fadef2b35897e3122c8ddc2eea82f2d48a3ab86048fdf172903"
+#: Re-pinned in 0.2.58 (previous pin 78109418…): ship_log_detection is new
+#: (confirm or ignore a detected deploy command through the change gate), and
+#: ship_log_record says a sensitive entry reaches a chat as its time and
+#: setting name only.
+SHIPPED_LOG_TOOLS_SHA256 = "6d5c088421a45592b1e0c147a3247b89142786efa2f1510ed8caaba89a1647d6"
 
 PERMISSIONS = {
     "system": ["fs", "ui"],

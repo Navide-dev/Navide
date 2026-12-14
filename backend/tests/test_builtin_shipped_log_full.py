@@ -144,7 +144,8 @@ async def test_detections_are_hints_counted_apart(book: ShipLogLedger, workspace
 
     chat = ship_report.render_text(built, "zh-TW", for_chat=True, now=T0)
     local = ship_report.render_text(built, "zh-TW", for_chat=False, now=T0)
-    assert "npm publish" not in chat and "1 筆偵測到的部署指令待確認" in chat
+    assert "1 筆偵測到的部署指令待確認" in chat and "  1. 11-10 " in chat and "npm publish --access public" in chat
+    assert "請在 Navide" not in chat and "./deploy.sh" not in chat and "docker push" not in chat
     assert "偵測到部署指令（待確認）：npm-publish npm publish --access public" in local
 
 

@@ -139,8 +139,9 @@ async def test_a_run_sends_the_masked_chat_rendering(env) -> None:
     assert scopes == [digest._canonical(env.ws)]  # only that workspace's chats
     assert text.startswith("📋 proj｜每日上線摘要")
     assert _fake_email() not in text and "o***@dealpilot.example" in text
-    assert "SMTP relay switched" not in text and "正式機設定變更 1 筆" in text
-    assert "npm publish" not in text and "1 筆偵測到的部署指令待確認" in text
+    assert "SMTP relay switched" not in text and "正式機設定變更｜config" in text
+    assert "1 筆偵測到的部署指令待確認" in text and "  1. " in text and "npm publish" in text
+    assert "請在 Navide" not in text and "記 1：" in text
     assert "Too old" not in text
 
 

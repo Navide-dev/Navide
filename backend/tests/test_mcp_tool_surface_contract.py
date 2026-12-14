@@ -226,6 +226,7 @@ MCP_TOOLS = [
     "share_revoke_all",
     "ship_log_config_list",
     "ship_log_config_register",
+    "ship_log_detection",
     "ship_log_record",
     "ship_log_report",
     "skills_create",

@@ -282,6 +282,8 @@ _VERBS = {
         "skill.restore": "已將技能移回原本的 CLI 資料夾",
         "group_chat.create": "已建立群組頻道",
         "commander.create": "已建立指揮官",
+        "ship_log.detection_confirm": "AI 已依你的回覆記進上線紀錄",
+        "ship_log.detection_dismiss": "已忽略偵測到的部署指令",
         "group_chat.update": "已修改群組頻道",
         "group_chat.members": "已調整群組頻道成員",
         "group_chat.delete": "已刪除群組頻道",
@@ -361,6 +363,8 @@ _VERBS = {
         "skill.restore": "Moved skills back to their CLI folder",
         "group_chat.create": "Created group chats",
         "commander.create": "Created commanders",
+        "ship_log.detection_confirm": "AI added it to the shipped log from your reply",
+        "ship_log.detection_dismiss": "Ignored detected deploy commands",
         "group_chat.update": "Changed group chats",
         "group_chat.members": "Changed group chat members",
         "group_chat.delete": "Deleted group chats",
@@ -1043,6 +1047,11 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                          "en": ("create", "a", "group chat", "group chats", "", "")},
     "commander.create": {"zh-TW": ("建立", "位", "指揮官", "", ""),
                          "en": ("create", "a", "commander", "commanders", "", "")},
+    "ship_log.detection_confirm": {"zh-TW": ("把", "筆", "偵測到的部署指令", "記進上線紀錄", ""),
+                                   "en": ("add", "a", "detected deploy command", "detected deploy commands",
+                                          " to the shipped log", "")},
+    "ship_log.detection_dismiss": {"zh-TW": ("忽略", "筆", "偵測到的部署指令", "", ""),
+                                   "en": ("ignore", "a", "detected deploy command", "detected deploy commands", "", "")},
     "group_chat.update": {"zh-TW": ("修改", "個", "群組頻道", "的設定", ""),
                          "en": ("change", "a", "group chat", "group chats", "", "")},
     "group_chat.members": {"zh-TW": ("調整", "個", "群組頻道", "的成員", ""),
@@ -1154,14 +1163,14 @@ _NAMES = {
               "pane_hint": "分格「{name}」", "next_run_hint": "下次執行：{time}",
               "developer_account": "開發者帳號", "developer_application": "開發者申請", "developer_publish": "發布外掛的權限，命名空間 {id}",
               "developer_key_new": "新的金鑰", "developer_key_replace": "取代目前的金鑰，舊金鑰會失效",
-              "cloud_account": "Navide Cloud 帳號 {id}"},
+              "cloud_account": "Navide Cloud 帳號 {id}", "detected_deploy": "偵測到的部署指令"},
     "en": {"default_account": "Default account", "untitled_link": "Untitled share link",
            "outside": "An outside tool", "unnamed": "(untitled)",
            "note_pos": "note {n}", "todo_pos": "todo {n}", "same_name": "another has this name",
            "pane_hint": "pane \u201c{name}\u201d", "next_run_hint": "next run: {time}",
            "developer_account": "Developer account", "developer_application": "Developer application", "developer_publish": "Rights to publish plugins, namespace {id}",
            "developer_key_new": "A new key", "developer_key_replace": "Replaces the current key; the old key stops working",
-           "cloud_account": "Navide Cloud account {id}"},
+           "cloud_account": "Navide Cloud account {id}", "detected_deploy": "Detected deploy command"},
 }
 _DETAIL = {
     "zh-TW": {
@@ -1513,7 +1522,7 @@ _FIELDS = {
               "keys_dropped_unstored": "有 {v} 項金鑰沒有存過，不會儲存；要用的話請在這台電腦的 Navide 填入。",
               "hidden_args": "第 {v} 個參數的值不顯示", "publisher": "發佈者：{v}",
               "version": "版本：{v}", "folder": "資料夾：{v}", "plugin_source": "來源：{v}", "turn": "改成：{v}", "uninstall_members": "一併解除安裝：{v}",
-              "keep_members": "保留：{v}", "code_id": "公開測試代碼：#{v}", "duty": "職責：{v}", "account": "帳號：{v}", "model": "模型：{v}", "effort": "推理強度：{v}", "body_pane": "當成指揮官的分格：{v}", "masked_keys": "已遮掉 {v} 項金鑰，匯入的人要自己補上。", "unattended_warning": "外部送來的訊息會直接讓 agent 開工，不會先問你。",
+              "keep_members": "保留：{v}", "code_id": "公開測試代碼：#{v}", "duty": "職責：{v}", "account": "帳號：{v}", "model": "模型：{v}", "effort": "推理強度：{v}", "body_pane": "當成指揮官的分格：{v}", "shipped_line": "上線說明：{v}", "detected_at": "時間：{v}", "masked_keys": "已遮掉 {v} 項金鑰，匯入的人要自己補上。", "unattended_warning": "外部送來的訊息會直接讓 agent 開工，不會先問你。",
               "public_warning": "任何拿到網址的人都能填寫並觸發。", "network_warning": "這個外掛可以連到任何網站。",
               "notify_warning": "這個外掛可以把訊息送進 agent。", "resume": "會恢復：{v}",
               "also_resume": "也會恢復你自己停掉的：{v}", "current_version": "目前版本：{v}", "update_settings": "{v}",
@@ -1540,7 +1549,7 @@ _FIELDS = {
            "hidden_args": "hidden_args", "publisher": "Publisher: {v}",
            "version": "Version: {v}", "folder": "Folder: {v}", "plugin_source": "Source: {v}", "turn": "Change to: {v}",
            "uninstall_members": "Also uninstall: {v}", "keep_members": "Keep: {v}",
-           "code_id": "Public test code: #{v}", "duty": "Duty: {v}", "account": "Account: {v}", "model": "Model: {v}", "effort": "Effort: {v}", "body_pane": "Pane that becomes the commander: {v}", "masked_keys": "{v} keys were masked; whoever imports it adds them back.",
+           "code_id": "Public test code: #{v}", "duty": "Duty: {v}", "account": "Account: {v}", "model": "Model: {v}", "effort": "Effort: {v}", "body_pane": "Pane that becomes the commander: {v}", "shipped_line": "What shipped: {v}", "detected_at": "Time: {v}", "masked_keys": "{v} keys were masked; whoever imports it adds them back.",
            "unattended_warning": "Messages sent from outside start the agent right away, without asking you.",
            "public_warning": "Anyone who has the URL can fill in the form and trigger it.",
            "network_warning": "This plugin can connect to any website.",
@@ -1609,7 +1618,7 @@ _LABEL_VALUES = {"failover.policy": "mode", "share.export": "label", "plugin.res
                  "testplace.join": "label", "app_update.settings": "label", "app_update.channel_beta": "label"}
 #: Kinds whose detail is read through _FIELDS (gated_admin_tools,
 #: gated_system_tools, plugin_admin_tools, window_admin_tools).
-_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "commander.create", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "testplace.promote", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
+_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "commander.create", "ship_log.detection_confirm", "ship_log.detection_dismiss", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "testplace.promote", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
 #: What a masked value reads as (mcp_settings.REDACTED_SECRET).
 REDACTED = "***"
 
