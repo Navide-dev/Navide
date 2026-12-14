@@ -69,4 +69,19 @@ class PairingGateTest {
         g.approved(credential)
         assertEquals(1, stored.size)
     }
+
+    @Test
+    fun aWrongEntryAndAnApprovalAtTheSameMomentStoreNothing() {
+        repeat(500) {
+            val got = java.util.Collections.synchronizedList(mutableListOf<Any>())
+            val g = dev.navide.mobile.pairing.PairingGate("042917", entryRequired = true) { got.add(it) }
+            val start = java.util.concurrent.CountDownLatch(1)
+            val a = Thread { start.await(); g.approved(credential) }
+            val b = Thread { start.await(); g.enter("000000") }
+            a.start(); b.start(); start.countDown(); a.join(); b.join()
+            assertTrue(got.isEmpty())
+            assertFalse(g.enter("042917"))
+            assertTrue(got.isEmpty())
+        }
+    }
 }

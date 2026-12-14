@@ -10,6 +10,9 @@ import dev.navide.mobile.identity.Credential
  * navide://pair link (anyone can make one) must first have the user type the
  * digits shown on the computer; until they match [code], an approval that
  * arrives is only held here, in memory. A wrong entry or [end] drops it.
+ * Whether digits are needed is fixed by how the pairing began, never by the
+ * screen shown, and the calls are serialized, so an approval arriving at the
+ * same moment as a wrong entry is never stored.
  */
 class PairingGate(
     private val code: String,
@@ -23,6 +26,7 @@ class PairingGate(
         private set
 
     /** The approval arrived; stored now only once the digits matched. */
+    @Synchronized
     fun approved(credential: Credential) {
         if (ended) return
         if (matched) {
@@ -34,6 +38,7 @@ class PairingGate(
     }
 
     /** The user's six digits. A wrong entry ends the pairing; returns whether they matched. */
+    @Synchronized
     fun enter(digits: String): Boolean {
         if (ended) return false
         if (digits != code) {
@@ -48,6 +53,7 @@ class PairingGate(
     }
 
     /** The user left or the pairing failed: drop anything held. */
+    @Synchronized
     fun end() {
         ended = true
         held = null
