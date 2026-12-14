@@ -1096,3 +1096,36 @@ describe('useCliProfiles – a pane reports its account dir login expired', () =
     scope.stop()
   })
 })
+
+describe('createCliAccountSwitchHandler — a chat confirms an unverifiable live drift', () => {
+  const DRIFT: SetDefaultResult = { ok: false, code: 'LIVE_DRIFT', message: 'drift', liveDrift: { verified: false, currentSlotId: '__default__', epoch: 4, liveFingerprint: 'fp-1' } }
+  const caps = () => ({
+    confirm: vi.fn(async () => true),
+    agentLabel: (k: string) => k,
+    startLogin: vi.fn(),
+  })
+  const unattended = (liveIsCurrent?: string) => ({ restartRunning: async () => true, asClick: true, ...(liveIsCurrent ? { liveIsCurrent } : {}) })
+
+  it('resends with the assumption, without a dialog, for the account the chat confirmed', async () => {
+    const setDefault = vi.fn<(...a: unknown[]) => Promise<SetDefaultResult>>()
+      .mockResolvedValueOnce(DRIFT).mockResolvedValueOnce({ ok: true })
+    const c = caps()
+    const res = await createCliAccountSwitchHandler({ setDefault }, c)('kilo', 'p1', { unattended: unattended('__default__') })
+    expect(res).toEqual({ ok: true })
+    expect(c.confirm).not.toHaveBeenCalled()
+    expect(setDefault).toHaveBeenNthCalledWith(2, 'kilo', 'p1', {
+      assumeLiveIsCurrent: { expectedCurrentSlotId: '__default__', expectedEpoch: 4, liveFingerprint: 'fp-1' },
+    })
+  })
+
+  it('resends nothing when the chat confirmed another account, or nothing at all', async () => {
+    for (const vouched of ['p-other', undefined]) {
+      const setDefault = vi.fn<(...a: unknown[]) => Promise<SetDefaultResult>>().mockResolvedValueOnce(DRIFT)
+      const c = caps()
+      const res = await createCliAccountSwitchHandler({ setDefault }, c)('kilo', 'p1', { unattended: unattended(vouched) })
+      expect(res).toMatchObject({ ok: false, code: 'LIVE_DRIFT' })
+      expect(setDefault).toHaveBeenCalledTimes(1)
+      expect(c.confirm).not.toHaveBeenCalled()
+    }
+  })
+})

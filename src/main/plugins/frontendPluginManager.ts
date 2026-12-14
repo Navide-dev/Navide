@@ -23,6 +23,7 @@ import { recordMainFault } from '../error-ledger'
 import { PDF_RENDER_REQUEST, handlePdfRenderRequest } from '../channel-pdf'
 import { PROXY_RESOLVE_REQUEST, handleProxyResolveRequest } from '../channel-proxy'
 import { APP_UPDATE_ACTION_REQUEST, APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateActionRequest, handleAppUpdateInstallRequest, handleAppUpdateRequest, type AppUpdateActions, type AppUpdateHost } from '../app-update-host'
+import { WINDOW_OPEN_REQUEST, handleWindowOpenRequest } from '../window-open-host'
 import { validateSupportedLocale, type SupportedLocale } from '../hostLocale'
 import { webPolicyDeniedMessage } from '../browserAgentStrings'
 import { composePluginFrameQuery } from './pluginContributionQuery'
@@ -11058,6 +11059,12 @@ export class FrontendPluginManager {
         const host = this.appUpdateHost
         if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
         void handleAppUpdateRequest(client, payload, host)
+      })
+      client.on(WINDOW_OPEN_REQUEST, (payload) => {
+        // Only the backend this Host authenticated to may open a window.
+        const shell = this.hostShellHandlers
+        if (this.wsClient !== client || !this.hostSessionRegistered || !shell) return
+        handleWindowOpenRequest(payload, (workspacePath) => shell.openWorkspace(workspacePath))
       })
       client.connect(this.backendWsUrl)
     }

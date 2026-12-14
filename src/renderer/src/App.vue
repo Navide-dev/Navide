@@ -373,6 +373,7 @@ import {
   type RestoreSessionTrigger,
   type WorkspaceRestoreSession,
 } from './lib/resumeBehavior'
+import { RESTORE_ANSWER_EVENT, createRestoreAnswers, parseRestoreAnswer } from './lib/restoreScopeAnswers'
 import { registryBusy } from './lib/paneBusyReport'
 import {
   UPDATE_RESTART_CONTINUE_WAIT_MS,
@@ -13939,8 +13940,23 @@ interface RestoreScopePrompt {
 const restoreScopePrompt = ref<RestoreScopePrompt | null>(null)
 const showRestoreScopeModal = computed(() => restoreScopePrompt.value !== null)
 
+// A scope the user already picked on a chat's card answers the question in its place.
+const restoreAnswers = createRestoreAnswers((p) => p.replace(/\/+$/, ''))
+backend.on(RESTORE_ANSWER_EVENT, (raw) => {
+  const answer = parseRestoreAnswer(raw)
+  if (!answer || !isLocalWorkspace(answer.workspacePath)) return
+  const current = restoreScopePrompt.value
+  if (current && current.workspacePath.replace(/\/+$/, '') === answer.workspacePath.replace(/\/+$/, '')) {
+    settleRestoreScope(answer.selection)
+    return
+  }
+  restoreAnswers.hold(answer.workspacePath, answer.selection)
+})
+
 function askRestoreScope(workspacePath: string, count: number): Promise<RestoreScopeSelection> {
   if (!isLocalWorkspace(workspacePath)) return Promise.resolve(null)
+  const answered = restoreAnswers.take(workspacePath)
+  if (answered) return Promise.resolve(answered)
   return new Promise((resolve) => {
     const current = restoreScopePrompt.value
     if (current?.workspacePath === workspacePath) {
@@ -14300,14 +14316,17 @@ function verifiedHotSwitchedPanes(agentKey: string, proofs: HotSwitchedPane[] | 
     paneRefs[proof.paneId]?.sessionId === proof.termId)
 }
 
+// The switch whose new-conversation dialog is on screen, if any.
+let newConversationDialog: string | null = null
 quotaFailover.initQuotaFailover(backend, {
   ownsPane: (paneId) => panes.value.some((p) => p.id === paneId && p.realized),
   paneReadiness: quotaPaneReadiness,
   onTransactionClosed: forgetFailoverInterrupted,
   restartPane: quotaRestartPane,
   openNewConversation: quotaOpenNewConversation,
-  confirmNewConversation: (tx) =>
-    notifyRestore.confirm(
+  confirmNewConversation: (tx) => {
+    newConversationDialog = tx.id
+    return notifyRestore.confirm(
       i18n.global.t('announce.quota.confirm-new-conversation-body', {
         agent: agentSpecs.find((s) => s.agentKey === tx.agentKey)?.label ?? tx.agentKey,
         target: accountLabel(cliProfilesApi, tx.agentKey, tx.toSlotId === '__default__' ? null : tx.toSlotId, i18n.global.t),
@@ -14317,7 +14336,14 @@ quotaFailover.initQuotaFailover(backend, {
         confirmText: i18n.global.t('announce.quota.confirm-new-conversation-confirm'),
         cancelText: i18n.global.t('announce.quota.confirm-new-conversation-cancel'),
       },
-    ),
+    ).finally(() => {
+      if (newConversationDialog === tx.id) newConversationDialog = null
+    })
+  },
+  // Answered from a chat card: the first answer won, so this dialog closes unanswered.
+  dismissNewConversation: (txId) => {
+    if (newConversationDialog === txId) notifyRestore.resolveDialog(false)
+  },
   confirmLiveIsCurrent: (agentKey, currentSlotId, targetSlotId) => {
     const agent = agentSpecs.find((s) => s.agentKey === agentKey)?.label ?? agentKey
     const label = (slotId: string): string =>

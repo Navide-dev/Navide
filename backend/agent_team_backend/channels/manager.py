@@ -112,6 +112,10 @@ APP_TOAST_KEYS = frozenset({
     "pane.plans.archive-item-failed",
     "pane.terminal.open-file-failed",
 })
+# The restore-scope card a wake gets with the resume setting "ask every time":
+# nv4:wks:<token>:<choice>, one card's buttons answering once.
+WAKE_SCOPE_PREFIX = "nv4:wks:"
+WAKE_SCOPE_CHOICES = ("single", "page", "tab", "all", "fresh")
 #: Telegram's longest message, counted on the text as sent.
 TELEGRAM_MESSAGE_MAX = 4096
 # The update-downloaded notice's button (app_update): restart to update. Main-bot direct chats only,
@@ -440,6 +444,12 @@ class Seams:
     wake_target: Callable[[str], dict[str, str]] = lambda _pane_id: {}
     # () -> whether any Navide window is connected
     windows_open: Callable[[], bool] = lambda: True
+    # workspace_path -> asks the app to open a window onto it and waits for one to connect;
+    # False when none came
+    open_window: Callable[[str], Awaitable[bool]] = lambda _ws: _no_window_opened()
+    # (workspace_path, session_id) -> whether waking that conversation runs on an API key
+    # billed by use. Blocking
+    wake_paid: Callable[[str, str], bool] = lambda _ws, _sid: False
     # pane_id -> whether it runs in a connected window: False for a restore placeholder
     # not yet opened, or a pane whose window closed (still registered, waiting out its grace)
     pane_live: Callable[[str], bool] = lambda _pane_id: True
@@ -478,7 +488,9 @@ class Seams:
     # (pane_id, profile_id, from_id, who, on_settled=None, *, scope="all") -> {status:
     # "switched" | "switched-signed-out" | "switched-pane", from, to, fixedCount} or {status:
     # "stale" | "needs-window" | "refused" | ..., code?}; the window's own switch, audited as
-    # from `who`; scope "pane" / "follow" acts on the bound pane only
+    # from `who`; scope "pane" / "follow" acts on the bound pane only. "needs-window": the
+    # window would have asked the user (a live sign-in it cannot check); live_is_current=<the
+    # account the user vouches is live> runs it again with that answer
     switch_account: Callable[..., Awaitable[dict[str, Any]]] = lambda *_a, **_k: _no_account()
     # pane_id -> what /status shows of one pane (channels.status_card): {agent, agent_label?,
     # model?, effort?, status?, prompt?, last?: {type, text?, age_seconds}, account?: {name,
@@ -541,6 +553,10 @@ async def _no_tools() -> list[str] | None:
 
 async def _no_wake() -> dict[str, Any]:
     return {"ok": False, "code": "no-window", "started": False}
+
+
+async def _no_window_opened() -> bool:
+    return False
 
 
 async def _no_resume() -> dict[str, Any]:
@@ -790,6 +806,8 @@ class ChannelManager:
         self._wake_limits = wake.WakeLimits(clock=clock)
         # location -> (kept at, message): what reached a pane that was not online, for its wake
         self._wake_kept: dict[str, list[tuple[float, InboundMessage]]] = {}
+        # Open restore-scope cards: token -> (the card's chat, the wake it answers).
+        self._wake_scopes: dict[str, tuple[str, InboundMessage, float]] = {}
         # Messages held, in order, for a pane whose window disconnected (see _hold_for_window).
         self._offline_held: dict[str, list[tuple[InboundMessage, Binding, float]]] = {}  # + held at
         self._offline_retried: set[str] = set()
@@ -2715,6 +2733,10 @@ class ChannelManager:
             self._not_to_pane(msg, "an unlink kept")
             await self._reply(msg, wake.text(await self._lang(), "unlink_kept"))
             return
+        if msg.callback_data.startswith(WAKE_SCOPE_PREFIX):
+            self._not_to_pane(msg, "a restore-scope button")
+            await self._wake_scope_press(msg)
+            return
         if msg.callback_data in _CALLBACK_COMMANDS:
             # Then on through the binding checks below, as if the command had been typed.
             msg = dataclasses.replace(msg, text=_CALLBACK_COMMANDS[msg.callback_data], callback_data="")
@@ -2908,13 +2930,29 @@ class ChannelManager:
             # seen online since), or no conversation and no CLI to start a new one in.
             await self._reply(msg, wake.text(lang, "offline"), buttons=offer, typed_hint=hint)
             return
-        if not self._seams.windows_open():
-            await self._reply(msg, wake.text(lang, "no_window"), buttons=unlink_buttons(lang), typed_hint=hint)
-            return
+        if offer == wake_buttons(lang) and await asyncio.to_thread(
+                self._seams.wake_paid, binding.workspace_path, binding.session_id):
+            # The wake button says it spends the paid API key.
+            offer = [(wake.text(lang, "button_paid"), WAKE_CALLBACK), *offer[1:]]
         command = quick_menu.strip_mention(msg.text, self._identity(msg))
         word = _command_word(command)
         fresh = word in _words(msg.platform, FRESH_WORDS)
-        if fresh or word in _wake_words(msg.platform):
+        waking = fresh or word in _wake_words(msg.platform)
+        if not self._seams.windows_open():
+            # A wake asks the app for a window first (unless the wake limits refuse it
+            # anyway); anything else is only told.
+            key = binding.location().key()
+            refusal = self._wake_limits.refusal(key, lang) if waking else ""
+            if refusal:
+                await self._reply(msg, refusal)
+                return
+            if not (waking and await self._seams.open_window(binding.workspace_path)
+                    and self._seams.windows_open()):
+                if waking:
+                    self._wake_limits.window_failed(key)
+                await self._reply(msg, wake.text(lang, "no_window"), buttons=unlink_buttons(lang), typed_hint=hint)
+                return
+        if waking:
             if not fresh and not binding.session_id:
                 # No conversation to resume: only a new one can be started.
                 await self._reply(msg, wake.text(lang, "fresh_only", name=self._binding_name(binding)),
@@ -2933,9 +2971,11 @@ class ChannelManager:
         await self._reply(msg, wake.text(lang, "offline_wake", minutes=int(wake.STASH_TTL_S // 60)),
                           buttons=offer, typed_hint=hint)
 
-    async def _wake(self, msg: InboundMessage, binding: Binding, lang: str, *, fresh: bool = False) -> None:
+    async def _wake(self, msg: InboundMessage, binding: Binding, lang: str, *, fresh: bool = False,
+                    restore: str = "", elsewhere: bool = False) -> None:
         """Wake the binding's pane back onto its conversation, or (``fresh``) open a new
-        conversation in the same CLI and workspace, and drive that pane from the chat."""
+        conversation in the same CLI and workspace, and drive that pane from the chat.
+        ``restore``: the restore scope picked on the chat's card (resume setting "ask")."""
         key = binding.location().key()
         refusal = self._wake_limits.refusal(key, lang)
         if refusal:
@@ -2946,9 +2986,13 @@ class ChannelManager:
         try:
             await self._reply(msg, wake.text(lang, "waking"))
             try:
+                extra: dict[str, Any] = {"restore": restore} if restore else {}
+                if elsewhere:
+                    extra["elsewhere"] = True
                 result = (await self._seams.wake_fresh(binding.pane_id, binding.workspace_path, binding.agent,
-                                                       self._binding_name(binding)) if fresh else
-                          await self._seams.wake(binding.pane_id, binding.workspace_path, binding.session_id))
+                                                       self._binding_name(binding), **extra) if fresh else
+                          await self._seams.wake(binding.pane_id, binding.workspace_path, binding.session_id,
+                                                 **extra))
             except Exception as exc:  # noqa: BLE001 — answered as a failed wake
                 log.warning("channels: waking %s failed: %s", binding.pane_id, exc)
                 result = {"ok": False, "code": "error", "started": True}
@@ -2964,6 +3008,12 @@ class ChannelManager:
             await self._changed()
             await self._reply(msg, wake.text(lang, "moved_to_open", name=str(result.get("open_pane_name") or open_pane)))
             await self._deliver_kept(msg, self._binding_for(msg) or binding, open_pane, lang)
+            return
+        if result.get("code") == "session-open-elsewhere" and open_pane and not elsewhere \
+                and await self._ask_wake_elsewhere(msg, binding, lang):
+            await self._reply(msg, wake.text(lang, "elsewhere_confirm"))
+            return
+        if result.get("code") == "ask-refused" and not restore and await self._ask_wake_scope(msg, lang):
             return
         if not result.get("ok"):
             code = str(result.get("code") or "")
@@ -2999,6 +3049,70 @@ class ChannelManager:
         if result.get("paid"):
             await self._reply(msg, wake.text(lang, "woke_paid"))
         await self._deliver_kept(msg, current, pane_id, lang)
+
+    @staticmethod
+    def _card_location(msg: InboundMessage) -> Location:
+        """Where a card only the user may answer goes: this chat when it is a direct one,
+        else (Telegram) the sender's own direct chat, so the press counts as theirs."""
+        if msg.is_direct or msg.platform != "telegram":
+            return Location(msg.platform, msg.account, msg.chat_id, msg.thread_id, "")
+        return Location(msg.platform, msg.account, msg.sender_id, "", "")
+
+    async def _ask_wake_scope(self, msg: InboundMessage, lang: str) -> bool:
+        """The resume setting "ask every time": the chat gets the window's question, every
+        choice it offers plus Cancel. False when no card could be shown."""
+        adapter = self._adapters.get((msg.platform, msg.account))
+        if adapter is None or not adapter.capabilities.buttons:
+            return False
+        loc = self._card_location(msg)
+        token = secrets.token_urlsafe(8)
+        buttons = [(wake.text(lang, f"scope_{c}"), f"{WAKE_SCOPE_PREFIX}{token}:{c}")
+                   for c in (*WAKE_SCOPE_CHOICES, "cancel")]
+        if not await self._notice(adapter, loc, wake.text(lang, "ask_scope"), buttons=buttons):
+            return False
+        self._wake_scopes[token] = (loc.key(), msg, self._clock())
+        return True
+
+    async def _ask_wake_elsewhere(self, msg: InboundMessage, binding: Binding, lang: str) -> bool:
+        """The conversation is open in another pane that another chat drives: a card asks
+        whether to wake it here anyway; approving wakes it past the other pane."""
+        from .. import change_gate
+
+        async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            current = self._binding_for(msg) or binding
+            await self._wake(msg, current, lang, elsewhere=True)
+            return [{"id": i["id"], "ok": True} for i in items]
+
+        name = self._binding_name(binding)
+        loc = self._card_location(msg)
+        decision = await change_gate.authorize(
+            {"kind": "channel", "pane_id": binding.pane_id, "pane_name": name,
+             "workspace": binding.workspace_path},
+            "pane.wake_elsewhere", "", [{"id": binding.pane_id, "label": name}], apply=apply, window=False,
+            chat_ref={"channel": loc.platform, "account": loc.account, "chat_id": loc.chat_id,
+                      "thread_id": loc.thread_id, "lang": lang})
+        return decision.decision == "request"
+
+    async def _wake_scope_press(self, msg: InboundMessage) -> None:
+        """A press on the restore-scope card: the user's own, in the chat it was sent to, once.
+        A scope wakes again with it; Cancel wakes nothing."""
+        token, _, choice = msg.callback_data[len(WAKE_SCOPE_PREFIX):].rpartition(":")
+        pending = self._wake_scopes.get(token)
+        if pending is None or pending[0] != msg.location_key() or not self.counts_as_user(msg):
+            return
+        del self._wake_scopes[token]
+        lang = await self._lang()
+        if self._clock() - pending[2] > wake.SCOPE_CARD_TTL_S:
+            await self._reply(msg, notices.text(lang, "relay_expired"))
+            return
+        if choice not in WAKE_SCOPE_CHOICES:
+            await self._reply(msg, wake.text(lang, "scope_cancelled"))
+            return
+        asked = pending[1]
+        binding = self._binding_for(asked)
+        if binding is None:
+            return
+        await self._wake(asked, binding, lang, fresh=choice == "fresh", restore=choice)
 
     def _set_kept(self, key: str, kept: list[tuple[float, InboundMessage]]) -> None:
         """Keep ``kept`` for ``key`` (none: forget it). Each one's channel_inbound row is parked,
@@ -3678,7 +3792,7 @@ class ChannelManager:
         info = await self._seams.account_menu(pane_id)
         status = str(info.get("status") or "")
         if status == "unsupported":
-            agent = str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?")
+            agent = self._cli_label(str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?"))
             await self._reply(msg, account_menu.text(lang, "unsupported", agent=agent))
             return
         if status != "ok":
@@ -3686,7 +3800,8 @@ class ChannelManager:
             return
         rows = [account_menu.AccountRow.from_window(r) for r in info.get("rows") or [] if isinstance(r, dict)]
         if len(rows) < 2:
-            await self._reply(msg, account_menu.text(lang, "no_accounts"))
+            await self._reply(msg, account_menu.text(lang, "no_accounts",
+                                                     agent=self._cli_label(str(info.get("agentKey") or ""))))
             return
         fixed = info.get("fixedCount")
         menu = self.accounts.create(
@@ -3694,6 +3809,7 @@ class ChannelManager:
             agent_key=str(info.get("agentKey") or ""), active_id=str(info.get("activeId") or account_menu.DEFAULT_ID),
             rows=rows, fixed_count=fixed if isinstance(fixed, int) and not isinstance(fixed, bool) else 0,
         )
+        menu.agent_label = self._cli_label(menu.agent_key)
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         if self._kind_at(loc) != "direct":
             # As /account: a group chat sees the accounts, never switches them.
@@ -4788,7 +4904,7 @@ class ChannelManager:
         info = await self._seams.account_menu(pane_id)
         status = str(info.get("status") or "")
         if status == "unsupported":
-            agent = str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?")
+            agent = self._cli_label(str(info.get("agentKey") or self._seams.pane_agent(pane_id) or "?"))
             await self._reply(msg, account_menu.text(lang, "unsupported", agent=agent))
             return
         if status != "ok":
@@ -4796,7 +4912,8 @@ class ChannelManager:
             return
         rows = [account_menu.AccountRow.from_window(r) for r in info.get("rows") or [] if isinstance(r, dict)]
         if len(rows) < 2:
-            await self._reply(msg, account_menu.text(lang, "no_accounts"))
+            await self._reply(msg, account_menu.text(lang, "no_accounts",
+                                                     agent=self._cli_label(str(info.get("agentKey") or ""))))
             return
         fixed = info.get("fixedCount")
         menu = self.accounts.create(
@@ -4804,6 +4921,7 @@ class ChannelManager:
             agent_key=str(info.get("agentKey") or ""), active_id=str(info.get("activeId") or account_menu.DEFAULT_ID),
             rows=rows, fixed_count=fixed if isinstance(fixed, int) and not isinstance(fixed, bool) else 0,
         )
+        menu.agent_label = self._cli_label(menu.agent_key)
         pane = info.get("pane")
         if isinstance(pane, dict) and str(pane.get("name") or "").strip():
             menu.pane_name = str(pane["name"]).strip()
@@ -4826,6 +4944,17 @@ class ChannelManager:
             await self._reply(msg, redact.redact_text(self.accounts.body(menu, numbered=True)))
             return
         await self._account_show(msg, menu)
+
+    def _cli_label(self, agent_key: str) -> str:
+        """The CLI's name in the account menu's text: claude keeps the name the menu has
+        always used; another CLI is named as Navide names it."""
+        if agent_key == account_menu.SWITCH_AGENT:
+            return "Claude"
+        try:
+            labels = self._seams.cli_labels()
+        except Exception:  # noqa: BLE001 — the key is still a name
+            labels = {}
+        return str(labels.get(agent_key) or agent_key or "CLI")
 
     async def _account_show(self, msg: InboundMessage, menu: account_menu.Menu) -> None:
         adapter = self._adapters.get((msg.platform, msg.account))
@@ -4919,7 +5048,8 @@ class ChannelManager:
         lang = menu.lang
         to_label = menu.label_of(target)
         self.accounts.close(menu)
-        await self._account_settle(msg, menu, account_menu.text(lang, "switching", to=to_label))
+        await self._account_settle(msg, menu, account_menu.text(lang, "switching", to=to_label,
+                                                                agent=menu.agent_label))
 
         async def settled(answer: dict[str, Any]) -> None:
             # A queued switch ended: its own message, the queued one stays as it was.
@@ -4930,9 +5060,51 @@ class ChannelManager:
             result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled)
         else:
             result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled, scope=scope)
-        body = self._account_result(result, menu, to_label, scope)
+        if str(result.get("status") or "") == "needs-window" and await self._account_confirm(
+                msg, pane_id, menu, target, to_label, scope):
+            body = account_menu.text(lang, "confirm_below", to=account_menu.mask_email(to_label))
+        else:
+            body = self._account_result(result, menu, to_label, scope)
         if not await self._account_settle(msg, menu, body):
             await self._reply(msg, redact.redact_text(body))
+
+    async def _account_confirm(self, msg: InboundMessage, pane_id: str, menu: account_menu.Menu,
+                               target: str, to_label: str, scope: str) -> bool:
+        """A switch the window would have asked about (the live sign-in changed and
+        cannot be checked): a confirmation card naming the account, whose approve runs
+        the same switch once more with the user's word that the live sign-in is still
+        the menu's current account. False when no card could be filed."""
+        from .. import change_gate
+
+        who = self._model_who(msg)
+
+        async def settled(answer: dict[str, Any]) -> None:
+            await self._reply(msg, redact.redact_text(self._account_result(answer, menu, to_label, scope)))
+
+        async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            extra: dict[str, Any] = {"live_is_current": menu.active_id}
+            if scope != "all":
+                extra["scope"] = scope
+            result = await self._seams.switch_account(pane_id, target, menu.active_id, who, settled, **extra)
+            await self._reply(msg, redact.redact_text(self._account_result(result, menu, to_label, scope)))
+            ok = str(result.get("status") or "") in ("switched", "switched-signed-out", "switched-pane", "queued")
+            return [{"id": i["id"], "ok": ok} for i in items]
+
+        decision = await change_gate.authorize(
+            {"kind": "channel", "pane_id": pane_id, "pane_name": menu.pane_name or self._pane_name(pane_id),
+             "workspace": self._seams.pane_workspace(pane_id)},
+            "account.switch", "", [{"id": target, "label": account_menu.mask_email(to_label)}],
+            apply=apply, chat_ref=self._card_ref(msg, menu.lang), window=False)
+        return decision.decision == "request"
+
+    @staticmethod
+    def _card_ref(msg: InboundMessage, lang: str) -> dict[str, Any]:
+        """Where a confirmation card for this chat's request goes: this chat when it is a
+        direct one, else the sender's own Telegram direct chat (its id is the sender's), so
+        the press counts as the user's (counts_as_user)."""
+        chat, thread = (msg.chat_id, msg.thread_id) if msg.is_direct or msg.platform != "telegram" \
+            else (msg.sender_id, "")
+        return {"channel": msg.platform, "account": msg.account, "chat_id": chat, "thread_id": thread, "lang": lang}
 
     @staticmethod
     def _account_result(result: dict[str, Any], menu: account_menu.Menu, to_label: str,
@@ -4956,8 +5128,9 @@ class ChannelManager:
                 return account_menu.text(lang, "pane_needs_login", to=to_shown)
         if status in ("switched", "switched-signed-out"):
             from_label = account_menu.mask_email(menu.current_label() or str(result.get("from") or ""))
-            lines = [account_menu.text(lang, "ok", to=to_shown, **{"from": from_label}) if status == "switched"
-                     else account_menu.text(lang, "ok_signed_out", to=to_shown)]
+            lines = [account_menu.text(lang, "ok", to=to_shown, agent=menu.agent_label, **{"from": from_label})
+                     if status == "switched"
+                     else account_menu.text(lang, "ok_signed_out", to=to_shown, agent=menu.agent_label)]
             if menu.fixed_count:
                 lines.append(account_menu.text(lang, "fixed", count=menu.fixed_count))
             lines.append(account_menu.text(lang, "audited"))
@@ -4967,7 +5140,7 @@ class ChannelManager:
         if status == "queued":
             waiting = result.get("waiting")
             count = waiting if isinstance(waiting, int) and not isinstance(waiting, bool) else "?"
-            return account_menu.text(lang, "queued", count=count, to=to_shown)
+            return account_menu.text(lang, "queued", count=count, to=to_shown, agent=menu.agent_label)
         if status == "superseded":
             return account_menu.text(lang, "superseded", to=to_shown)
         if status in ("stale", "already-active", "unknown-profile"):
@@ -4975,7 +5148,7 @@ class ChannelManager:
         if status == "needs-user":
             return account_menu.text(lang, "needs_user", code=str(result.get("code") or status))
         if status in ("unsupported", "api-key-account"):
-            return account_menu.text(lang, "unsupported", agent=menu.agent_key or "?")
+            return account_menu.text(lang, "unsupported", agent=menu.agent_label or "?")
         if status == "unavailable":
             return account_menu.text(lang, "unavailable")
         if status in ("no-window", "pane-gone", ""):
@@ -6231,7 +6404,8 @@ class ChannelManager:
                                     minutes: int, expires_in: str, final: bool) -> int:
         """A stopped automatic continuation nobody acted on (a reminder), or its
         expiry (``final``): once per bound direct chat whose pane reported the
-        exhaustion. Text only. Returns the chats told."""
+        exhaustion. Where the chat has buttons, a Telegram one carries "switch
+        account": the /account menu, the same as typing it. Returns the chats told."""
         lang = await self._lang()
         agent = agent_key.capitalize()
         body = (account_menu.text(lang, "failover_stuck_expired", agent=agent, reason=reason)
@@ -6252,16 +6426,20 @@ class ChannelManager:
             adapter = self._adapters.get((loc.platform, loc.account))
             if adapter is None:
                 continue
-            if await self._notice(adapter, loc, redact.redact_text(body)):
+            buttons = ([(account_menu.text(lang, "open"), account_menu.OPEN_CALLBACK)]
+                       if adapter.capabilities.buttons and loc.platform == "telegram" else None)
+            if await self._notice(adapter, loc, redact.redact_text(body), buttons=buttons):
                 told += 1
         return told
 
     async def notify_switch_interrupted(self, *, pane_ids: list[str], pane: str, to_label: str,
                                         to_builtin: bool = False) -> int:
         """An account switch restarted a pane in the middle of a turn (plan fb667e,
-        scheme A): once per bound direct chat of that pane, text only. ``pane_ids``
-        names the pane before and after its restart, so a binding not yet re-keyed
-        still matches. Returns the chats told."""
+        scheme A): once per bound direct chat of that pane. Where the chat has
+        buttons, "continue" types the chat-language word into the pane, as if sent
+        from the chat (the resend button's path). ``pane_ids`` names the pane before
+        and after its restart, so a binding not yet re-keyed still matches. Returns
+        the chats told."""
         lang = await self._lang()
         to_row = account_menu.AccountRow(id="", label=account_menu.mask_email(to_label), builtin=to_builtin)
         body = account_menu.text(lang, "switch_interrupted", pane=pane, to=to_row.name(lang))
@@ -6279,9 +6457,55 @@ class ChannelManager:
             adapter = self._adapters.get((loc.platform, loc.account))
             if adapter is None:
                 continue
-            if await self._notice(adapter, loc, redact.redact_text(body)):
+            buttons = None
+            text = body
+            if adapter.capabilities.buttons:
+                _, data = self.resend_buttons.button(loc.key(), account_menu.text(lang, "continue_text"), lang)
+                buttons = [(account_menu.text(lang, "continue_button"), data)]
+            else:
+                text = account_menu.text(lang, "switch_interrupted_window", pane=pane, to=to_row.name(lang))
+            if await self._notice(adapter, loc, redact.redact_text(text), buttons=buttons):
                 told += 1
         return told
+
+    async def ask_new_conversation(self, *, agent_key: str, pane_ids: list[str], to_label: str,
+                                   confirm: Callable[[], Awaitable[None]],
+                                   cancel: Callable[[], Awaitable[None]]) -> list[str]:
+        """A switch onto ``agent_key`` cannot resume its panes' conversations and waits
+        for the user: one confirmation card per bound direct chat of those panes.
+        Approve runs ``confirm``, turning it down runs ``cancel``; the window asks the
+        same question and the first answer wins. Returns the request ids filed."""
+        from .. import change_gate
+
+        lang = await self._lang()
+        named = {pid for pid in pane_ids if pid}
+        filed: list[str] = []
+        seen: set[str] = set()
+        for b in self.store.bindings():
+            loc = b.location()
+            if loc.key() in seen or self._chat_kind(b) != "direct":
+                continue
+            bound = self._seams.resolve_pane(b.pane_id)
+            if not ((bound and bound in named) or b.pane_id in named):
+                continue
+            seen.add(loc.key())
+            if (loc.platform, loc.account) not in self._adapters:
+                continue
+
+            async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                await confirm()
+                return [{"id": i["id"], "ok": True} for i in items]
+
+            decision = await change_gate.authorize(
+                {"kind": "channel", "pane_id": b.pane_id, "pane_name": self._pane_name(b.pane_id),
+                 "workspace": self._seams.pane_workspace(b.pane_id), "agent_key": agent_key},
+                "pane.new_conversation", "", [{"id": b.pane_id, "label": account_menu.mask_email(to_label)}],
+                apply=apply, on_reject=cancel, window=False,
+                chat_ref={"channel": loc.platform, "account": loc.account, "chat_id": loc.chat_id,
+                          "thread_id": loc.thread_id, "lang": lang})
+            if decision.decision == "request" and decision.request_id:
+                filed.append(decision.request_id)
+        return filed
 
     async def notify_share_created(self, link: dict[str, Any]) -> None:
         chat_id = str(link.get("chatId") or "")

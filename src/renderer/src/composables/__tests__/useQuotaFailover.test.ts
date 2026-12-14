@@ -253,7 +253,7 @@ describe('useQuotaFailover (fake backend)', () => {
     responder = (type) => {
       if (type === 'quota_failover.get_state') return state()
       if (type === 'quota_failover.candidates') return { candidates: [] }
-      if (type === 'quota_failover.ack' || type === 'quota_failover.settle' || type === 'quota_failover.cancel' || type === 'quota_failover.confirm' || type === 'quota_failover.switch') return { transaction: transaction() }
+      if (type === 'quota_failover.ack' || type === 'quota_failover.settle' || type === 'quota_failover.cancel' || type === 'quota_failover.cancel_confirmation' || type === 'quota_failover.confirm' || type === 'quota_failover.switch') return { transaction: transaction() }
       if (type === 'quota_failover.set_policy') return state({ policy: { mode: 'auto', updatedAt: T0 } })
       return {}
     }
@@ -609,7 +609,31 @@ describe('useQuotaFailover (fake backend)', () => {
 
     hooks.confirmNewConversation.mockResolvedValueOnce(false)
     await api.actOn({ kind: 'quota-switch', incidentId: 'inc-1', agentKey: 'claude', epoch: 7, slotId: 'slot-b', label: 'b', tier: 'unknown' })
-    expect(sentOf('quota_failover.cancel')).toEqual([{ transaction_id: 'tx-c' }])
+    // The dialog's "no" only cancels while the question is still open: once a
+    // chat said yes, the backend refuses it instead of undoing the switch.
+    expect(sentOf('quota_failover.cancel_confirmation')).toEqual([{ transaction_id: 'tx-c' }])
+    expect(sentOf('quota_failover.cancel')).toEqual([])
+  })
+
+  it('a new-conversation question answered from a chat closes the dialog and sends nothing', async () => {
+    const awaiting = transaction({ id: 'tx-c', state: 'awaiting-confirmation', confirmation: 'required', switchMode: 'manual', restartStrategy: 'new-conversation' })
+    responder = (type) => (type === 'quota_failover.switch' ? { transaction: awaiting } : { transaction: awaiting })
+    let answer: (ok: boolean) => void = () => undefined
+    hooks.confirmNewConversation.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve }))
+    const dismissed: string[] = []
+    hooks.dismissNewConversation = (txId: string) => { dismissed.push(txId); answer(false) }
+    const acting = api.actOn({ kind: 'quota-switch', incidentId: 'inc-1', agentKey: 'claude', epoch: 7, slotId: 'slot-b', label: 'b', tier: 'unknown' })
+    await flush()
+    expect(hooks.confirmNewConversation).toHaveBeenCalledTimes(1)
+    // Still waiting: another state broadcast leaves the dialog alone.
+    emit('quota_failover.changed', state({ transactions: [awaiting] }))
+    expect(dismissed).toEqual([])
+    // The chat's answer moved the switch on.
+    emit('quota_failover.changed', state({ transactions: [{ ...awaiting, confirmation: 'confirmed', state: 'preparing' }] }))
+    await acting
+    expect(dismissed).toEqual(['tx-c'])
+    expect(sentOf('quota_failover.confirm')).toEqual([])
+    expect(sentOf('quota_failover.cancel')).toEqual([])
   })
 
   it('an accepted confirmation the backend then refuses is reported, not swallowed', async () => {

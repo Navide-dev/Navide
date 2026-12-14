@@ -232,7 +232,8 @@ async def test_stop_on_an_offline_pane_is_not_kept(env: Env) -> None:
     ({"ok": False, "code": "window-not-ready", "started": True}, _zh("failed", reason=_zh("reason_window"))),
     ({"ok": False, "code": "session-open-elsewhere", "started": False}, _zh("open_elsewhere")),
     ({"ok": False, "code": "key-account-unclear", "started": False}, _zh("key_account")),
-    ({"ok": False, "code": "ask-refused", "started": False}, _zh("unresumable", reason=_zh("reason_ask"))),
+    # "Ask every time": the chat asks the window's question instead (test_wake_from_chat).
+    ({"ok": False, "code": "ask-refused", "started": False}, _zh("ask_scope")),
 ])
 async def test_a_refused_wake_says_why_and_sends_nothing(env: Env, result, expected) -> None:
     fw = _wakeable(env)

@@ -219,7 +219,9 @@ async def test_a_conversation_open_in_a_pane_another_chat_drives_is_not_taken(en
                  "open_pane_id": "live-2", "open_pane_name": "api-2"}
     await _close(env)
     await env.inbound("", callback=WAKE_CALLBACK)
-    assert env.tg.texts()[-1].startswith(_zh("open_elsewhere"))
+    # Not followed there: the person is asked on a card whether to wake it anyway
+    # (test_wake_from_chat).
+    assert env.tg.texts()[-1] == _zh("elsewhere_confirm")
     assert next(b for b in env.store.bindings() if b.chat_id == "-100").pane_id == "pane-1"
 
 
