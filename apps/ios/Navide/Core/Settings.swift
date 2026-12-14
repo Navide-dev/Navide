@@ -78,6 +78,14 @@ struct SettingRow: Equatable {
     var actions: [RowAction]
 }
 
+/// Something an action can be run on, e.g. a file to share: title, kind and time only.
+struct SettingChoice: Equatable {
+    let value: String
+    let label: String
+    var kind: String?
+    var modifiedAt: Int64?
+}
+
 struct SettingItem: Equatable {
     let id: String
     let label: String
@@ -98,6 +106,7 @@ struct SettingItem: Equatable {
     var rows: [SettingRow] = []
     var reorder = false
     var fields: [SettingItem] = []
+    var choices: [SettingChoice] = []
 }
 
 struct SettingGroup: Equatable {
@@ -172,6 +181,10 @@ func parseSettingItem(_ raw: Any?) -> SettingItem? {
     item.rows = parseRows(r["rows"])
     item.reorder = flag(r["reorder"])
     item.fields = ((r["fields"] as? [Any]) ?? []).compactMap(parseSettingItem)
+    item.choices = ((r["choices"] as? [Any]) ?? []).compactMap { o in
+        guard let c = o as? JSONObject, let value = str(c["value"]), let label = str(c["label"]) else { return nil }
+        return SettingChoice(value: value, label: label, kind: str(c["kind"]), modifiedAt: millis(c["modifiedAt"]))
+    }
     if type == .action && (item.actionId ?? "").isEmpty { return nil }
     return item
 }
@@ -270,12 +283,12 @@ func confirmMessage(confirmId: String, phoneId: String, deviceId: String, decisi
 enum SettingsRequest: Equatable {
     case list(reqId: String, deviceId: String)
     case set(reqId: String, deviceId: String, id: String, rowId: String, value: SettingValue)
-    case action(reqId: String, deviceId: String, actionId: String, rowId: String)
+    case action(reqId: String, deviceId: String, actionId: String, rowId: String, argsJson: String = "{}")
     case confirm(reqId: String, card: ConfirmCard, decision: ConfirmDecision)
 
     var reqId: String {
         switch self {
-        case .list(let r, _), .set(let r, _, _, _, _), .action(let r, _, _, _), .confirm(let r, _, _): return r
+        case .list(let r, _), .set(let r, _, _, _, _), .action(let r, _, _, _, _), .confirm(let r, _, _): return r
         }
     }
 
@@ -291,8 +304,7 @@ enum SettingsRequest: Equatable {
             let sig = sign(settingsSetMessage(reqId: reqId, phoneId: phoneId, deviceId: deviceId, id: id, rowId: rowId, sentAt: sentAt, valueJson: valueJson))
             return encodeFrame(["type": "mobile.settings.set", "reqId": reqId, "deviceId": deviceId, "id": id, "rowId": rowId,
                                 "valueJson": valueJson, "sentAt": sentAt, "sig": sig])
-        case .action(let reqId, let deviceId, let actionId, let rowId):
-            let argsJson = "{}"
+        case .action(let reqId, let deviceId, let actionId, let rowId, let argsJson):
             let sig = sign(settingsActionMessage(reqId: reqId, phoneId: phoneId, deviceId: deviceId, actionId: actionId, rowId: rowId, sentAt: sentAt, argsJson: argsJson))
             return encodeFrame(["type": "mobile.settings.action", "reqId": reqId, "deviceId": deviceId, "actionId": actionId, "rowId": rowId,
                                 "argsJson": argsJson, "sentAt": sentAt, "sig": sig])
@@ -314,6 +326,14 @@ struct SettingsResult: Equatable {
     var confirmId: String?
     var reason: String?
     var message: String?
+    /// A share link sealed to this phone (share.create).
+    var sealed: SealedLink?
+}
+
+/// The create action's id and its arguments: the file chosen and this request's one-time reply key.
+let shareCreateAction = "share.create"
+func shareArgsJson(target: String, replyKey: String) -> String {
+    encodeFrame(["target": target, "replyKey": replyKey])
 }
 
 /// A catalog, values or changed frame as it arrives: the computer's signed
@@ -356,7 +376,8 @@ func settingsEvent(_ f: JSONObject) -> TransportEvent? {
     case "mobile.settings.set.result", "mobile.settings.action.result", "mobile.confirm.answer.result":
         guard let reqId = str(f["reqId"]), let state = str(f["state"]) else { return nil }
         return .settingsResult(SettingsResult(reqId: reqId, state: state, value: f["value"] == nil ? nil : SettingValue(json: f["value"]),
-                                              confirmId: str(f["confirmId"]), reason: str(f["reason"]), message: str(f["message"])))
+                                              confirmId: str(f["confirmId"]), reason: str(f["reason"]), message: str(f["message"]),
+                                              sealed: SealedLink(json: f["sealed"])))
     case "mobile.confirm":
         return parseConfirm(f).map { .confirmOpened($0) }
     case "mobile.confirm.cleared":

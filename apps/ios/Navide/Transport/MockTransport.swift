@@ -274,6 +274,8 @@ final class MockTransport: Transport {
     private var settingsRev: Int64 = 1
     /// Open demo cards: what each one changes when approved.
     private var pendingCards: [String: (card: ConfirmCard, id: String, rowId: String, fieldId: String, value: SettingValue)] = [:]
+    /// Open demo share cards: the action's reqId, the file and the phone's reply key.
+    private var pendingShares: [String: (reqId: String, label: String, replyKey: String)] = [:]
 
     private func demoCatalog() -> JSONObject {
         if let f = settingsFrame { return f }
@@ -345,12 +347,40 @@ final class MockTransport: Transport {
                     self.emitFrame(self.result(reqId, "needs_confirm", ["confirmId": confirmId]))
                     self.emitter.emit(.confirmOpened(card))
                 }
-            case .action(let reqId, _, let actionId, _):
+            case .action(let reqId, _, let actionId, _, let argsJson) where actionId == shareCreateAction:
+                // Tier b: the demo computer asks first, then seals the link to the phone's key.
+                let args = (try? JSONSerialization.jsonObject(with: Data(argsJson.utf8))) as? JSONObject ?? [:]
+                let choices = parseCatalog(self.demoCatalog())?.item(shareCreateAction)?.choices ?? []
+                guard let target = str(args["target"]), let replyKey = str(args["replyKey"]),
+                      let choice = choices.first(where: { $0.value == target }) else {
+                    return self.after(0.3) { self.emitFrame(["type": "mobile.settings.action.result", "reqId": reqId, "state": "failed", "reason": "bad_request"]) }
+                }
+                let confirmId = newNonce()
+                let card = ConfirmCard(deviceId: self.deviceId, confirmId: confirmId, title: "Create a share link?", body: "",
+                                       items: [SettingOption(value: target, label: choice.label)], expiresAt: nowMillis() + 600_000)
+                self.pendingShares[confirmId] = (reqId, choice.label, replyKey)
+                self.after(0.3) {
+                    self.emitFrame(["type": "mobile.settings.action.result", "reqId": reqId, "state": "needs_confirm", "confirmId": confirmId])
+                    self.emitter.emit(.confirmOpened(card))
+                }
+            case .action(let reqId, _, let actionId, _, _):
                 let message = actionId == "updates.check" ? "Up to date" : nil
                 self.after(0.5) {
                     var f: JSONObject = ["type": "mobile.settings.action.result", "reqId": reqId, "state": "done"]
                     if let message { f["message"] = message }
                     self.emitFrame(f)
+                }
+            case .confirm(let reqId, let card, let decision) where self.pendingShares[card.confirmId] != nil:
+                let share = self.pendingShares.removeValue(forKey: card.confirmId)!
+                self.after(0.4) {
+                    let approved = decision == .approve
+                    var f: JSONObject = ["type": "mobile.confirm.answer.result", "reqId": reqId, "confirmId": card.confirmId, "state": approved ? "approved" : "rejected"]
+                    if approved, let sealed = sealShareLink("https://example.com/s/demo-" + newNonce().prefix(8), replyKey: share.replyKey,
+                                                            reqId: share.reqId, phoneId: mockPhone, deviceId: self.deviceId) {
+                        f["sealed"] = ["epk": sealed.epk, "nonce": sealed.nonce, "ct": sealed.ct]
+                    }
+                    self.emitFrame(f)
+                    self.emitter.emit(.confirmCleared(deviceId: card.deviceId, confirmId: card.confirmId, outcome: approved ? "approved" : "rejected"))
                 }
             case .confirm(let reqId, let card, let decision):
                 guard let pending = self.pendingCards.removeValue(forKey: card.confirmId) else {

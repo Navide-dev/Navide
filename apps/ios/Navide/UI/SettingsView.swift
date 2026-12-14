@@ -85,7 +85,11 @@ struct SettingsView: View {
                 let parts = set.split(separator: "=", maxSplits: 1).map(String.init)
                 if parts.count == 2, let n = Int64(parts[1]) { model.setSetting(d, id: parts[0], value: .int(n)) }
             }
+            if let target = LaunchOptions.demoShare, model.demo != nil { model.createShareLink(d, target: target) }
             debugSection = LaunchOptions.settingsSection
+        }
+        .onChange(of: model.confirms.count) { _, _ in
+            if LaunchOptions.demoApprove, model.demo != nil, let card = model.confirms.first { model.answerConfirm(card, .approve) }
         }
         .navigationDestination(isPresented: Binding(get: { debugSection != nil }, set: { if !$0 { debugSection = nil } })) {
             if let d = model.credential?.desktops.first?.deviceId, let s = debugSection {

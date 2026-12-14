@@ -137,6 +137,35 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.answers["p1"]?.state, .failed)
     }
 
+    func testAShareLinkComesBackSealedAndOpensOnlyAfterApproval() async throws {
+        let mock = MockTransport()
+        mock.stepSeconds = 60
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+        model.paired(try await model.startPairing(mockOffer).approved())
+        await waitUntil { model.connection == .online }
+        let d = try XCTUnwrap(model.credential?.desktops.first?.deviceId)
+        model.loadSettings(d)
+        await waitUntil { model.settings[d] != nil }
+        let create = try XCTUnwrap(model.settings[d]?.item(shareCreateAction))
+        XCTAssertEqual(create.choices.count, 3)
+        let key = settingKey(d, shareCreateAction)
+
+        // Rejected: no link.
+        model.createShareLink(d, target: create.choices[0].value)
+        await waitUntil { !model.confirms.isEmpty }
+        model.answerConfirm(try XCTUnwrap(model.confirms.first), .reject)
+        await waitUntil { model.confirms.isEmpty && model.settingResults[key]?.state == "rejected" }
+        XCTAssertNil(model.shareLinks[key])
+
+        // Approved: the link arrives sealed to this request's key and opens here.
+        model.createShareLink(d, target: create.choices[1].value)
+        await waitUntil { !model.confirms.isEmpty }
+        XCTAssertNil(model.shareLinks[key])
+        model.answerConfirm(try XCTUnwrap(model.confirms.first), .approve)
+        await waitUntil { model.shareLinks[key] != nil }
+        XCTAssertTrue(try XCTUnwrap(model.shareLinks[key]).hasPrefix("https://example.com/s/demo-"))
+    }
+
     func testSettingsFromTheDemoComputer() async throws {
         let mock = MockTransport()
         mock.stepSeconds = 60

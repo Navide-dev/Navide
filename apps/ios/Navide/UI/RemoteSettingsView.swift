@@ -101,7 +101,11 @@ struct SettingsSectionView: View {
         .navigationBarTitleDisplayMode(.inline)
         #if DEBUG
         .navigationDestination(isPresented: $listShown) {
-            if let openList { SettingListView(deviceId: deviceId, listId: openList) }
+            if let openList, let item = model.settings[deviceId]?.item(openList), !item.choices.isEmpty {
+                ShareChoicesView(deviceId: deviceId, item: item)
+            } else if let openList {
+                SettingListView(deviceId: deviceId, listId: openList)
+            }
         }
         .onAppear { if openList != nil { listShown = true } }
         #endif
@@ -121,6 +125,9 @@ struct SettingRowView: View {
             if let help = item.help { Text(help).font(.footnote).foregroundStyle(.secondary) }
             if let r = model.settingResults[settingKey(deviceId, item.actionId ?? item.id)], let text = settingResultText(r) {
                 Text(text).font(.footnote).foregroundStyle(r.state == "refused" || r.state == "failed" ? NavideColor.danger : .secondary)
+            }
+            if let link = model.shareLinks[settingKey(deviceId, item.actionId ?? item.id)] {
+                CopyLinkButton(link: link)
             }
         }
         .disabled(!item.writable && item.type != .state && item.type != .list)
@@ -150,6 +157,10 @@ struct SettingRowView: View {
             }
         case .state:
             LabeledContent(item.label, value: settingText(item.value, item))
+        case .action where !item.choices.isEmpty:
+            NavigationLink(item.label) {
+                ShareChoicesView(deviceId: deviceId, item: item)
+            }
         case .action:
             Button(item.label) {
                 if item.confirmText != nil { confirming = true } else { model.runAction(deviceId, actionId: item.actionId ?? "") }
@@ -380,5 +391,48 @@ extension Color {
         if h.hasPrefix("#") { h.removeFirst() }
         guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
         self.init(red: Double((v >> 16) & 0xff) / 255, green: Double((v >> 8) & 0xff) / 255, blue: Double(v & 0xff) / 255)
+    }
+}
+
+/// What an action can be run on (the files a share link can be made for): pick one to run it.
+struct ShareChoicesView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let deviceId: String
+    let item: SettingItem
+
+    var body: some View {
+        List(Array(item.choices.enumerated()), id: \.offset) { _, choice in
+            Button {
+                model.createShareLink(deviceId, target: choice.value)
+                dismiss()
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(choice.label).foregroundStyle(.primary)
+                    if let at = choice.modifiedAt {
+                        Text(Date(timeIntervalSince1970: Double(at) / 1000), format: .dateTime.year().month().day().hour().minute())
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .navigationTitle(item.label)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Shown once a share link made from this phone has been opened.
+struct CopyLinkButton: View {
+    let link: String
+    @State private var copied = false
+
+    var body: some View {
+        Button(copied ? L("settings_share_copied") : L("settings_share_copy")) {
+            UIPasteboard.general.string = link
+            copied = true
+        }
+        // Its own tap target, not the row's (the row opens the choices).
+        .buttonStyle(.borderless)
+        .font(.footnote)
     }
 }

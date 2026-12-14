@@ -13,6 +13,8 @@ import Foundation
 /// `-NavideSettingsSection <id>` opens that section of the computer's settings,
 /// `-NavideSettingsList <id>` opens that list setting inside it,
 /// `-NavideDemoSet <id>=<number>` changes that setting once the settings are loaded (demo computer only).
+/// `-NavideDemoShare <choice>` asks the demo computer for a share link to that choice once the settings are loaded,
+/// `-NavideDemoApprove YES` approves the demo computer's cards as they open,
 /// `-NavidePairLink <url>` opens that navide://pair link at launch, as the Camera app would.
 /// Compiled into debug builds only: a release build contains none of this, nor any code that reads it.
 #if DEBUG
@@ -26,6 +28,8 @@ enum LaunchOptions {
     static let settingsSection = defaults.string(forKey: "NavideSettingsSection")
     static let settingsList = defaults.string(forKey: "NavideSettingsList")
     static let demoSet = defaults.string(forKey: "NavideDemoSet")
+    static let demoShare = defaults.string(forKey: "NavideDemoShare")
+    static let demoApprove = defaults.bool(forKey: "NavideDemoApprove")
     static let pairLink = defaults.string(forKey: "NavidePairLink").flatMap(URL.init(string:))
     static let tab: Tab? = {
         switch defaults.string(forKey: "NavideTab") {

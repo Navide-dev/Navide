@@ -1161,6 +1161,35 @@
               ],
               "reorder": false,
               "fields": []
+            },
+            {
+              "id": "share.create",
+              "label": "Create share link",
+              "type": "action",
+              "value": null,
+              "writable": true,
+              "tier": "b",
+              "actionId": "share.create",
+              "choices": [
+                {
+                  "value": "plan:release-0-2-57",
+                  "label": "Release plan",
+                  "kind": "plan",
+                  "modifiedAt": 1797220800000
+                },
+                {
+                  "value": "plan:mobile-settings",
+                  "label": "Mobile settings",
+                  "kind": "plan",
+                  "modifiedAt": 1797134400000
+                },
+                {
+                  "value": "report:e2e-pairing",
+                  "label": "Pairing test report",
+                  "kind": "report",
+                  "modifiedAt": 1797048000000
+                }
+              ]
             }
           ]
         }

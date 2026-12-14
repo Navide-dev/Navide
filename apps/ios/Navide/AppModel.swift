@@ -54,6 +54,12 @@ final class AppModel {
     private var settingsReads: Set<String> = []
     /// The highest rev taken from each computer: a change at or below it is old or replayed.
     private var takenRevs: [String: Int64] = [:]
+    /// share.create requests waiting for their link: the one-time key, by the action's reqId.
+    private var shareKeys: [String: (key: ShareReplyKey, deviceId: String)] = [:]
+    /// A share request that needed a card: the card's id to the action's reqId.
+    private var shareCards: [String: String] = [:]
+    /// Links made from this phone, opened, by the create action's setting key. Memory only.
+    private(set) var shareLinks: [String: String] = [:]
     /// The last result for a setting, an action or a card, by settingKey / confirmId.
     private(set) var settingResults: [String: SettingsResult] = [:]
     /// Changes waiting for the user's decision.
@@ -183,10 +189,13 @@ final class AppModel {
             guard let key = requestKeys[result.reqId] else { return }
             if !["pending"].contains(result.state) { requestKeys[result.reqId] = nil }
             settingResults[key] = result
+            takeShareResult(result, key: key)
         case .confirmOpened(let card):
             confirms = confirms.filter { $0.confirmId != card.confirmId } + [card]
-        case .confirmCleared(_, let confirmId, _):
+        case .confirmCleared(_, let confirmId, let outcome):
             confirms = confirms.filter { $0.confirmId != confirmId }
+            // A share card that ends without approval: its key is no longer needed.
+            if outcome != "approved", let reqId = shareCards.removeValue(forKey: confirmId) { shareKeys[reqId] = nil }
         case .revoked:
             revoked = true
             unpair()
@@ -254,6 +263,36 @@ final class AppModel {
         sendSigned(.action(reqId: newNonce(), deviceId: deviceId, actionId: actionId, rowId: rowId), key: settingKey(deviceId, actionId, rowId))
     }
 
+    /// Asks the computer for a share link to `target`; it comes back sealed to a key made for this request.
+    func createShareLink(_ deviceId: String, target: String) {
+        let reqId = newNonce(), key = ShareReplyKey()
+        shareKeys[reqId] = (key, deviceId)
+        shareLinks[settingKey(deviceId, shareCreateAction)] = nil
+        sendSigned(.action(reqId: reqId, deviceId: deviceId, actionId: shareCreateAction, rowId: "",
+                           argsJson: shareArgsJson(target: target, replyKey: key.publicKey)),
+                   key: settingKey(deviceId, shareCreateAction))
+    }
+
+    /// A result for a share request: open the link, or let the key go once nothing more can come.
+    private func takeShareResult(_ result: SettingsResult, key: String) {
+        // A card answer names the card; the link is sealed for the action's reqId.
+        let reqId = shareKeys[result.reqId] != nil ? result.reqId : shareCards[key]
+        guard let reqId, let pending = shareKeys[reqId] else { return }
+        if result.state == "needs_confirm", let confirmId = result.confirmId {
+            shareCards[confirmId] = reqId
+            return
+        }
+        if result.state == "pending" { return }
+        // The create row shows how its request ended, card or not.
+        settingResults[settingKey(pending.deviceId, shareCreateAction)] = result
+        shareKeys[reqId] = nil
+        shareCards = shareCards.filter { $0.value != reqId }
+        if let sealed = result.sealed, let phoneId = credential?.phoneId,
+           let url = pending.key.open(sealed, reqId: reqId, phoneId: phoneId, deviceId: pending.deviceId) {
+            shareLinks[settingKey(pending.deviceId, shareCreateAction)] = url
+        }
+    }
+
     func answerConfirm(_ card: ConfirmCard, _ decision: ConfirmDecision) {
         sendSigned(.confirm(reqId: newNonce(), card: card, decision: decision), key: card.confirmId)
     }
@@ -294,6 +333,9 @@ final class AppModel {
         settings = [:]
         unconfirmedSettings = []
         takenRevs = [:]
+        shareKeys = [:]
+        shareCards = [:]
+        shareLinks = [:]
         settingResults = [:]
         confirms = []
         requestKeys = [:]
