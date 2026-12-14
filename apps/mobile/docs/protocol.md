@@ -67,6 +67,23 @@ What the phone sends and expects. JSON text frames over one WebSocket.
   immediately when the app returns to the foreground.
 - Removal on the desktop: `{type:"mobile.revoked"}` or close code 4401. The
   app deletes its stored credential and returns to the pairing screen.
+- Unpairing on the phone: for each paired computer the phone sends
+  `{type:"mobile.unpair", reqId, deviceId, sentAt, sig}`, `sig` the phone's
+  Ed25519 signature (its pairing key) over
+  `navide/mobile-unpair/v1, reqId, phoneId, deviceId, sentAt` joined with
+  `\n`. The relay answers `{type:"mobile.unpair.accepted", reqId, deviceId}`
+  once it holds the frame; from then on it routes nothing between that phone
+  and that computer, and it forwards the frame (stamped with `phoneId`) when
+  the computer is online or the next time it connects, keeping it until the
+  computer has it. The computer checks `sig` against the phone key it stored
+  at pairing and the clock (±10 min against `sentAt`, or any age when held
+  by the relay), then removes the phone from Accounts → Mobile app and
+  revokes its key; a bad signature changes nothing.
+  The phone clears that computer's data right away, whether or not the
+  computer is online. If the phone has no connection, it keeps only what it
+  needs to send the frame (credential and the signed frame) and sends it on
+  its next connection, then deletes those too; the app shows the computer as
+  removed meanwhile.
 
 ## v2 (in progress)
 
