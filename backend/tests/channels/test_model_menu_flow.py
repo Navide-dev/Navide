@@ -421,3 +421,21 @@ async def test_a_queued_switch_never_agreed_to_restart_says_how(env: Env, monkey
     await _until(lambda: len(switches.calls) == 2)
     assert switches.restarts == [False, False]
     await _until(lambda: any("這次沒有切換" in t for t in env.tg.texts()))
+
+
+
+RESTART_NOTE = "換模型會重新啟動分格，對話會接著進行。"
+
+
+async def test_the_model_step_says_a_switch_restarts_a_cli_that_cannot_switch_in_place(env: Env) -> None:
+    _setup(env, {"pane-1": {"agent_key": "qwen", "model": "qwen3-coder", "supports_model": True,
+                            "efforts": [], "known": ["qwen3-coder"]}})
+    await env.inbound("/model")
+    assert RESTART_NOTE in env.tg.menus[-1][1]
+
+
+async def test_the_model_step_of_claude_says_nothing_of_a_restart(env: Env) -> None:
+    _setup(env)
+    _listing(env, [{"ok": False, "error_code": "pane-busy"}])
+    await env.inbound("/model")
+    assert RESTART_NOTE not in env.tg.menus[-1][1]

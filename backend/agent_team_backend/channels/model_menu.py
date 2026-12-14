@@ -81,6 +81,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "先前排隊要把 {pane} 切到 {model} 的請求，已由新的取代。",
         "timeout": "⌛ 等了 {minutes} 分鐘 {pane} 仍未閒置，沒有切到 {model}。",
         "list_hint": "回覆 /model <編號> <模型> 切換，例如：/model 1 sonnet",
+        "restart_note": "換模型會重新啟動分格，對話會接著進行。",
     },
     "en-US": {
         "open": "🧠 Switch model",
@@ -112,6 +113,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "The queued switch of {pane} to {model} was replaced by a newer one.",
         "timeout": "⌛ {pane} was still busy after {minutes} minutes; it was not switched to {model}.",
         "list_hint": "Reply /model <number> <model> to switch, e.g. /model 1 sonnet",
+        "restart_note": "Changing the model restarts the pane; the conversation continues.",
     },
     "ja-JP": {
         "open": "🧠 モデル切替",
@@ -143,6 +145,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "{pane} を {model} に切り替える予約は、新しい予約に置き換えられました。",
         "timeout": "⌛ {minutes} 分待っても {pane} は待機状態にならず、{model} には切り替えていません。",
         "list_hint": "/model <番号> <モデル> で切り替え。例：/model 1 sonnet",
+        "restart_note": "モデルを変えるとペインが再起動します。会話はそのまま続きます。",
     },
     "zh-CN": {
         "open": "🧠 切换模型",
@@ -174,6 +177,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "先前排队要把 {pane} 切到 {model} 的请求，已由新的取代。",
         "timeout": "⌛ 等了 {minutes} 分钟 {pane} 仍未闲置，没有切到 {model}。",
         "list_hint": "回复 /model <编号> <模型> 切换，例如：/model 1 sonnet",
+        "restart_note": "更换模型会重新启动分格，对话会接着进行。",
     },
     "ko-KR": {
         "open": "🧠 모델 전환",
@@ -205,6 +209,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "{pane}을(를) {model}(으)로 바꾸려던 대기 요청은 새 요청으로 대체됐어요.",
         "timeout": "⌛ {minutes}분을 기다려도 {pane}이(가) 유휴 상태가 아니어서 {model}(으)로 전환하지 않았어요.",
         "list_hint": "/model <번호> <모델>로 답하면 전환돼요. 예: /model 1 sonnet",
+        "restart_note": "모델을 바꾸면 패널이 다시 시작되고 대화는 이어집니다.",
     },
     "es-ES": {
         "open": "🧠 Cambiar modelo",
@@ -236,6 +241,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "El cambio en cola de {pane} a {model} se sustituyó por uno más reciente.",
         "timeout": "⌛ {pane} seguía ocupado tras {minutes} minutos; no se cambió a {model}.",
         "list_hint": "Responde /model <número> <modelo> para cambiar, p. ej. /model 1 sonnet",
+        "restart_note": "Cambiar el modelo reinicia el panel; la conversación continúa.",
     },
     "fr-FR": {
         "open": "🧠 Changer de modèle",
@@ -267,6 +273,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "Le changement en attente de {pane} vers {model} a été remplacé par un plus récent.",
         "timeout": "⌛ {pane} était encore occupé après {minutes} minutes ; il n’est pas passé à {model}.",
         "list_hint": "Répondez /model <numéro> <modèle> pour changer, par ex. /model 1 sonnet",
+        "restart_note": "Changer de modèle redémarre le panneau ; la conversation continue.",
     },
     "de-DE": {
         "open": "🧠 Modell wechseln",
@@ -298,6 +305,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "Der wartende Wechsel von {pane} zu {model} wurde durch einen neueren ersetzt.",
         "timeout": "⌛ {pane} war nach {minutes} Minuten noch beschäftigt; es wurde nicht auf {model} umgestellt.",
         "list_hint": "Antworte /model <Nummer> <Modell> zum Wechseln, z. B. /model 1 sonnet",
+        "restart_note": "Ein anderes Modell startet den Bereich neu; das Gespräch geht weiter.",
     },
     "pt-BR": {
         "open": "🧠 Trocar modelo",
@@ -329,6 +337,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "A troca na fila de {pane} para {model} foi substituída por uma mais nova.",
         "timeout": "⌛ {pane} ainda estava ocupado após {minutes} minutos; não trocou para {model}.",
         "list_hint": "Responda /model <número> <modelo> para trocar, por ex. /model 1 sonnet",
+        "restart_note": "Mudar o modelo reinicia o painel; a conversa continua.",
     },
     "ru-RU": {
         "open": "🧠 Сменить модель",
@@ -360,6 +369,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "Ожидавшая смена {pane} на {model} заменена более новой.",
         "timeout": "⌛ {pane} была занята и через {minutes} минут; на {model} не переключена.",
         "list_hint": "Ответьте /model <номер> <модель>, например /model 1 sonnet",
+        "restart_note": "Смена модели перезапустит панель; разговор продолжится.",
     },
     "vi-VN": {
         "open": "🧠 Đổi mô hình",
@@ -391,6 +401,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "Yêu cầu đổi {pane} sang {model} đang chờ đã được thay bằng yêu cầu mới.",
         "timeout": "⌛ Sau {minutes} phút {pane} vẫn bận; chưa đổi sang {model}.",
         "list_hint": "Trả lời /model <số> <mô hình> để đổi, ví dụ /model 1 sonnet",
+        "restart_note": "Đổi mô hình sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
     },
 }
 
@@ -412,6 +423,7 @@ class PaneRow:
     efforts: tuple[str, ...] = ()
     models: tuple[tuple[str, str], ...] = ()  # (model id, label)
     supports_model: bool = True
+    restarts: bool = False  # a switch restarts the pane (VendorSpec.live_model_switch)
 
 
 # A claude model id as claude's /model picker names its row: "claude-opus-5-5" is "Opus 5.5"
@@ -629,6 +641,8 @@ class ModelMenus:
             rows.append([button(on + text(lang, "effort_button"), "effort-step")])
         body = text(lang, "pick_model", pane=row.name, agent=row.agent_key,
                     current=dict(row.models).get(row.model, row.model) or text(lang, "default"))
+        if row.restarts:
+            body += "\n" + text(lang, "restart_note")
         if not row.models:
             n = menu.panes.index(row) + 1
             body += "\n" + text(lang, "no_models", pane=row.name, agent=row.agent_key, n=n)
