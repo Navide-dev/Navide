@@ -119,12 +119,14 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
     return routed
 
 
-async def settled(area: str, area_id: str, status: str, error: str | None = None) -> None:
-    """The area's request was decided, finished or lapsed: end the gate's."""
+async def settled(area: str, area_id: str, status: str, error: str | None = None, *,
+                  no_record: bool = False) -> None:
+    """The area's request was decided, finished or lapsed: end the gate's.
+    ``no_record``: applied, but no change record was kept."""
     with _lock:
         gate_id = _links.pop(f"{area}:{area_id}", None)
     if gate_id:
-        await change_gate.settle(gate_id, status, error)
+        await change_gate.settle(gate_id, status, error, no_record=no_record)
 
 
 def on_finish(area: str, area_id: str, hook: Callable[[str, str | None, Any], Awaitable[bool]]) -> None:

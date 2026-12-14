@@ -448,6 +448,7 @@ _STRINGS = {
         "elsewhere_failed": "這項變更已經在電腦上核准，但沒能套用。",
         "elsewhere_rejected": "這項變更已經在電腦上拒絕。",
         "still_working": "電腦還在處理，有結果會再通知你。",
+        "no_record": "已套用，但沒有留下變更紀錄。",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -469,6 +470,7 @@ _STRINGS = {
         "elsewhere_failed": "This change was approved on the computer but could not be applied.",
         "elsewhere_rejected": "This change was turned down on the computer.",
         "still_working": "The computer is still working on this; you'll get the result when it's done.",
+        "no_record": "Applied, but no change record was kept.",
     },
 }
 
@@ -562,6 +564,8 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
         lines.append(_NOTES[kind][code])
     if kind == "setting.set":
         lines.extend(_setting_done_lines(items, code))
+    if any(item.get("no_record") is True for item in items):
+        lines.append(s("no_record", code))  # nothing in the record to undo it from
     return "\n".join(lines)
 
 
@@ -2337,10 +2341,12 @@ REJECTED_ELSEWHERE = "rejected-elsewhere"
 STILL_WORKING = "still-working"
 
 
-def decided_elsewhere_text(status: str, lang: str = "") -> str:
+def decided_elsewhere_text(status: str, lang: str = "", no_record: bool = False) -> str:
     """What a chat whose answer came too late is told once the computer's
-    decision is done (``status``: completed, failed or rejected)."""
-    return s(f"elsewhere_{status}", lang)
+    decision is done (``status``: completed, failed or rejected);
+    ``no_record``: applied, but no change record was kept."""
+    text = s(f"elsewhere_{status}", lang)
+    return text + "\n" + s("no_record", lang) if no_record and status == "completed" else text
 
 
 def failure_text(error: Any, lang: str = "") -> str:

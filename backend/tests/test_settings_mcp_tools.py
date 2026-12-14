@@ -868,6 +868,88 @@ async def test_a_cancelled_approval_is_settled_by_whether_the_value_was_written(
         (changes.REQUEST_EVENT, record["status"])]
 
 
+NO_RECORD = {"zh-TW": "已套用，但沒有留下變更紀錄。", "en": "Applied, but no change record was kept."}
+
+
+class _BrokenAudit:
+    def add(self, **kwargs: Any) -> dict[str, Any]:
+        raise RuntimeError("database is locked")
+
+
+async def test_an_audit_failure_after_the_write_is_completed_with_no_record(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None)
+    monkeypatch.setattr(changes, "audit", lambda: _BrokenAudit())
+    env.events.clear()
+    decided = await changes.decide(out["approval_id"], True)
+    assert decided == {"ok": True, "status": "completed", "change_id": None, "no_record": True}, decided
+    record = changes.requests.get(out["approval_id"])
+    assert (record["status"], record["change_id"], record["no_record"]) == ("completed", None, True)
+    assert env.ui.get()[RECLAIM] is False
+    [event] = env.events
+    assert event["type"] == changes.REQUEST_EVENT
+    assert (event["payload"]["status"], event["payload"]["no_record"]) == ("completed", True)
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+async def test_a_chat_approval_whose_audit_failed_says_no_record_was_kept(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path, lang: str,
+) -> None:
+    env.main_window = False
+    rid = user_commands.issue("p-41", "telegram", "do it", {**TG, "lang": lang})
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    await change_gate.cards_sent()
+    monkeypatch.setattr(changes, "audit", lambda: _BrokenAudit())
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True,
+                                                 pressed_in=where(gate_hooks))
+    await change_gate.flush_all_summaries()
+    assert change_gate_text.result_text(pressed, lang) == change_gate_text.s("decided_ok", lang), pressed
+    assert changes.requests.get(out["approval_id"])["status"] == "completed"
+    assert env.ui.get()[RECLAIM] is False
+    [(_ref, text, _items)] = gate_hooks["summary"]
+    assert text.splitlines()[-1] == NO_RECORD[lang], text
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+async def test_a_cancel_after_the_write_before_the_audit_says_no_record_was_kept(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path, lang: str,
+) -> None:
+    from agent_team_backend import db_executor
+
+    rid = user_commands.issue("p-41", "telegram", "do it", {**TG, "lang": lang})
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    await change_gate.cards_sent()
+    real, go = db_executor.run_in_db_thread, asyncio.Event()
+
+    async def held_audit(fn: Any, *args: Any, **kwargs: Any) -> Any:
+        if getattr(fn, "__qualname__", "").startswith("_apply."):
+            await go.wait()  # the value is written; its audit row is not yet
+        return await real(fn, *args, **kwargs)
+
+    monkeypatch.setattr(db_executor, "run_in_db_thread", held_audit)
+    window = asyncio.ensure_future(changes.decide(out["approval_id"], True))
+    for _ in range(20):
+        await asyncio.sleep(0.01)
+    # The chat turns it down while the computer is carrying it out.
+    pressed = await change_gate.decide_by_button(button(gate_hooks, "reject"), presser_is_allowed=True,
+                                                 pressed_in=where(gate_hooks))
+    assert pressed["error_code"] == "not-pending", pressed
+    env.events.clear()
+    window.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await window
+    await change_gate.flush_all_summaries()
+    record = changes.requests.get(out["approval_id"])
+    assert (record["status"], record["change_id"], record["no_record"]) == ("completed", None, True)
+    assert env.ui.get()[RECLAIM] is False
+    assert [(e["payload"]["status"], e["payload"]["no_record"]) for e in env.events] == [("completed", True)]
+    [(_ref, text, _items)] = gate_hooks["summary"]
+    assert text == ON_THE_COMPUTER[(lang, "completed")] + "\n" + NO_RECORD[lang], text
+
+
 # ── no main window: a change the user can decide in a chat still goes through ─
 
 
