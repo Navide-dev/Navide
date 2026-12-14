@@ -172,9 +172,9 @@ def test_a_first_row_that_lasts_is_named_for_its_scope_in_a_private_chat() -> No
 # --- only a sender who counts as the user in person (counts_as_user) ---------------
 
 
-async def test_an_imessage_private_chat_never_presses_them(env: Env) -> None:
-    """iMessage takes SMS too, whose sender number can be forged: a sender on its
-    list is not the user in person (counts_as_user), so no "don't ask again"."""
+async def _imessage_request(env: Env):
+    """pane-1 bound to an iMessage private chat with a number on its list, and a
+    "don't ask again" menu relayed there."""
     import time
 
     from .test_manager import _relay_id, _relay_posted
@@ -196,6 +196,28 @@ async def test_an_imessage_private_chat_never_presses_them(env: Env) -> None:
     await _until(lambda: env.m.relay._by_id)
     rid = _relay_id(env)
     await _until(lambda: any(rid in t for t in im.texts()) and _relay_posted(env))
+    return im, sms, rid
+
+
+async def test_an_imessage_private_chat_never_presses_them(env: Env) -> None:
+    """iMessage takes SMS too, whose sender number can be forged: a sender on its
+    list is not the user in person (counts_as_user), so no "don't ask again"."""
+    im, sms, rid = await _imessage_request(env)
     await env.inbound(f"2 {rid}", platform="imessage", sender=sms, chat=sms, thread="", direct=True)
     assert env.fake.answers == []
     assert im.texts()[-1] == mgr_mod.MSG_RELAY_PERMANENT
+
+
+async def test_an_imessage_card_does_not_list_them(env: Env) -> None:
+    im, _sms, rid = await _imessage_request(env)
+    card = next(t for t in im.texts() if rid in t)
+    assert [label for label, _ in im.buttons.get(card, [])] in ([], ["允許", "拒絕"])
+    assert "這次工作階段不再問" not in card
+
+
+@pytest.mark.parametrize("lang", sorted(mgr_mod.notices.STRINGS))
+def test_the_refusal_says_where_to_press_not_to_go_to_the_computer(lang) -> None:
+    said = mgr_mod.notices.text(lang, "relay_permanent")
+    for word in ("電腦", "电脑", "computer", "Computer", "コンピューター", "컴퓨터", "ordenador", "ordinateur",
+                 "computador", "компьютер", "máy tính"):
+        assert word not in said

@@ -90,6 +90,15 @@ CHANGE_CALLBACK_PREFIX = "nv4:cg:"
 #: Platforms whose direct messages from an allowed sender count as the user
 #: in person (``counts_as_user``): the ones with buttons to answer a card.
 USER_PLATFORMS = ("telegram", "discord", "slack")
+
+
+def user_chat(platform: str, direct: bool) -> bool:
+    """Whether a chat is one where the user can be speaking in person: a direct
+    chat on a USER_PLATFORMS platform. counts_as_user adds the sender's check;
+    a relay card offers its "don't ask again" rows only in such a chat."""
+    return platform in USER_PLATFORMS and direct
+
+
 #: Error diagnostics that also go to the main bot's direct chats (notify_app_error).
 APP_ERROR_CODES = ("toast.error", "renderer.reload_limit")
 APP_RELOAD_GAVE_UP = "renderer.reload_limit"
@@ -3912,7 +3921,7 @@ class ChannelManager:
         Discord or Slack from a sender on that bot's allowlist; group chats
         never count.
         """
-        return (msg.platform in USER_PLATFORMS and msg.is_direct and bool(msg.sender_id)
+        return (user_chat(msg.platform, msg.is_direct) and bool(msg.sender_id)
                 and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account))
 
     async def _deliver(self, msg: InboundMessage, binding: Binding, pane_id: str, *,
@@ -6545,7 +6554,9 @@ class ChannelManager:
         request.command = str(info.get("command") or "")
         request.cut = bool(info.get("command_cut"))
         request.scopes = relay.option_scopes(info.get("option_scopes"), options)
-        request.direct = self._kind_at(loc) == "direct"
+        # Offered the "don't ask again" rows only where an answer can count as the
+        # user's own (user_chat, as counts_as_user decides it for the answer).
+        request.direct = user_chat(loc.platform, self._kind_at(loc) == "direct")
         if kind == "permission":
             # An 允許 the guard is bound to refuse would only look like a dead button; a plugin
             # chat never approves (its plugin alone says who spoke), only denies.
