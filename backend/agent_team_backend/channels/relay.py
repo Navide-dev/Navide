@@ -61,13 +61,15 @@ MENU_AGENTS = frozenset({
     "mcode", "pi",
 })
 
-# Vendors whose multi-select menus and free-text rows Navide can fill in.
-# Keep in sync with TEXT_MENU_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
-TEXT_MENU_AGENTS = frozenset({"claude"})
+# Vendors whose multi-select menus and free-text rows Navide can fill in:
+# claude's (TEXT_MENU_VENDORS), kimi's question dialog (questionTabKeys) and
+# mcode's Ask pages (mcodeMultiKeys), in src/renderer/src/lib/paneAnswerKeys.ts.
+TEXT_MENU_AGENTS = frozenset({"claude", "kimi", "mcode"})
 
-# Vendors whose free-text rows Navide can type into: claude's, and agy's
-# "Write-in..." row (src/renderer/src/lib/paneAnswerKeys.ts writeInKeys).
-FREE_TEXT_AGENTS = frozenset({"claude", "antigravity"})
+# Vendors whose free-text rows Navide can type into: claude's, agy's
+# "Write-in..." row (writeInKeys), kimi's "Other" (questionTabKeys) and mcode's
+# "Other…" (typedOther), in src/renderer/src/lib/paneAnswerKeys.ts.
+FREE_TEXT_AGENTS = frozenset({"claude", "antigravity", "kimi", "mcode"})
 
 # Vendors whose one answerable prompt grants for good: Grok Build keeps a
 # trusted folder in its trust store, which grok.folder-trust shares with every

@@ -279,7 +279,10 @@ pytestmark = pytest.mark.asyncio
 #: what they list. No other tool changed.
 #: Re-pinned for 0.2.57 (previous pin 3d629218…): cli_answer_prompt types
 #: into antigravity's "Write-in..." row too. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "d5dfeb8438dd51964868009ea9e270f6a152e83b406401efa99ec2ff08b7cbb0"
+#: Re-pinned for 0.2.57 (previous pin d5dfeb84…): cli_answer_prompt ticks
+#: kimi's and mcode's boxes and types into their "Other" rows too. No other
+#: tool changed.
+MAIN_TOOLS_LIST_SHA256 = "944f683ccce05381d3ff8ed4dec34a8e678439eefb85762ebc53f5418f935320"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -659,7 +662,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.57 cli_answer_prompt options and text (previous pin 9c6ba19e…).
 #: Re-pinned with MAIN for the 0.2.57 gated admin tools (previous pin 0bb08a22…).
 #: Re-pinned with MAIN for 0.2.57 cli_answer_prompt antigravity Write-in (previous pin edf90694…).
-ACP_ON_TOOLS_LIST_SHA256 = "31a20cf74c88faa64d38e35753be7bc93eef17f5539c1d45497d018ce33fe467"
+#: Re-pinned with MAIN for 0.2.57 cli_answer_prompt kimi and mcode questions (previous pin 31a20cf7…).
+ACP_ON_TOOLS_LIST_SHA256 = "9ae17a130c8ef6944a608b03033d41d2e20233721d63f1f4fae0067d98557b76"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
