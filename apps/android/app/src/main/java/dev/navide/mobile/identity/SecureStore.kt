@@ -7,8 +7,8 @@ import dev.navide.mobile.crypto.fromBase64Url
 import dev.navide.mobile.crypto.toBase64Url
 import dev.navide.mobile.unpair.PendingUnpair
 import dev.navide.mobile.unpair.UnpairStore
-import dev.navide.mobile.unpair.decodePendingUnpair
-import dev.navide.mobile.unpair.encodePendingUnpair
+import dev.navide.mobile.unpair.decodePendingUnpairs
+import dev.navide.mobile.unpair.encodePendingUnpairs
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -59,16 +59,16 @@ class SecureStore(context: Context) : UnpairStore {
     }
 
     /** In one write: the pending unpair record in, the credential and the kept conversations out. */
-    override fun replacePairing(pending: PendingUnpair) {
-        prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpair(pending).toByteArray(Charsets.UTF_8)))
+    override fun replacePairing(pending: List<PendingUnpair>) {
+        prefs.edit().putString(PENDING_UNPAIR, seal(encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8)))
             .remove(CREDENTIAL).remove(HISTORY).commit()
     }
 
-    override fun loadPendingUnpair(): PendingUnpair? = decodePendingUnpair(read(PENDING_UNPAIR)?.toString(Charsets.UTF_8))
+    override fun loadPendingUnpairs(): List<PendingUnpair> = decodePendingUnpairs(read(PENDING_UNPAIR)?.toString(Charsets.UTF_8))
 
-    override fun savePendingUnpair(pending: PendingUnpair?) {
-        if (pending == null) prefs.edit().remove(PENDING_UNPAIR).commit()
-        else write(PENDING_UNPAIR, encodePendingUnpair(pending).toByteArray(Charsets.UTF_8))
+    override fun savePendingUnpairs(pending: List<PendingUnpair>) {
+        if (pending.isEmpty()) prefs.edit().remove(PENDING_UNPAIR).commit()
+        else write(PENDING_UNPAIR, encodePendingUnpairs(pending).toByteArray(Charsets.UTF_8))
     }
 
     private fun write(name: String, plain: ByteArray) {

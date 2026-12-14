@@ -14,14 +14,16 @@ import dev.navide.mobile.unpair.UNPAIR_TIMEOUT_MS
 import dev.navide.mobile.unpair.UnpairOutcome
 import dev.navide.mobile.unpair.UnpairStore
 import dev.navide.mobile.unpair.Unpairer
-import dev.navide.mobile.unpair.decodePendingUnpair
-import dev.navide.mobile.unpair.encodePendingUnpair
+import dev.navide.mobile.unpair.UnpairReply
+import dev.navide.mobile.unpair.decodePendingUnpairs
+import dev.navide.mobile.unpair.encodePendingUnpairs
 import dev.navide.mobile.unpair.signUnpair
 import dev.navide.mobile.unpair.unpairFrame
 import dev.navide.mobile.unpair.unpairMessage
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -40,19 +42,20 @@ class UnpairTest {
     private var n = 0
     private val newReqId = { "req-${++n}" }
 
-    /** A store like SecureStore: the credential, the kept conversations and the pending record. */
+    /** A store like SecureStore: the credential, the kept conversations and the pending records. */
     private class FakeStore : UnpairStore {
         var credential: String? = "credential"
         var history: String? = "history"
-        var pending: PendingUnpair? = null
-        override fun replacePairing(pending: PendingUnpair) {
+        var records: List<PendingUnpair> = emptyList()
+        val pending: PendingUnpair? get() = records.singleOrNull()
+        override fun replacePairing(pending: List<PendingUnpair>) {
             credential = null
             history = null
-            this.pending = pending
+            records = pending
         }
-        override fun loadPendingUnpair() = pending
-        override fun savePendingUnpair(pending: PendingUnpair?) {
-            this.pending = pending
+        override fun loadPendingUnpairs() = records
+        override fun savePendingUnpairs(pending: List<PendingUnpair>) {
+            records = pending
         }
     }
 
@@ -120,13 +123,15 @@ class UnpairTest {
     @Test
     fun theRecordKeepsOnlyTheCredentialToConnectAndTheFrames() {
         val p = signUnpair(credential, phone, 1, newReqId)
-        val o = Json.parseToJsonElement(encodePendingUnpair(p)).jsonObject
+        val o = Json.parseToJsonElement(encodePendingUnpairs(listOf(p))).jsonArray.single().jsonObject
         assertEquals(setOf("phoneId", "token", "frames"), o.keys)
-        val raw = encodePendingUnpair(p)
+        val raw = encodePendingUnpairs(listOf(p))
         assertFalse(raw.contains("Studio"))
         assertFalse(raw.contains("key-a"))
-        assertEquals(p, decodePendingUnpair(raw))
-        assertNull(decodePendingUnpair("not json"))
+        assertEquals(listOf(p), decodePendingUnpairs(raw))
+        assertEquals(emptyList<PendingUnpair>(), decodePendingUnpairs("not json"))
+        // The first stored form, a single record, still reads.
+        assertEquals(listOf(p), decodePendingUnpairs(Json.encodeToString(p)))
     }
 
     @Test
@@ -140,7 +145,7 @@ class UnpairTest {
         assertNull(store.history)
         assertEquals(2, store.pending!!.frames.size)
         assertEquals("token-1", store.pending!!.token)
-        assertEquals("pair-a", decodePendingUnpair(encodePendingUnpair(store.pending!!))!!.frames[0].pairingId)
+        assertEquals("pair-a", decodePendingUnpairs(encodePendingUnpairs(store.records)).single().frames[0].pairingId)
         assertEquals(UNPAIR_TIMEOUT_MS, sender.timeout)
     }
 
@@ -187,5 +192,108 @@ class UnpairTest {
         assertEquals(listOf("dev-2"), store.pending!!.frames.map { it.deviceId })
         u.forget(listOf("dev-2"))
         assertNull(store.pending)
+    }
+
+    private fun single(deviceId: String, phoneId: String, token: String) =
+        Credential(phoneId, token, listOf(PairedDesktop(deviceId, deviceId, "k", "pair-$deviceId")))
+
+    @Test
+    fun eachComputersRecordIsSentWithItsOwnPhoneIdAndToken() = runBlocking {
+        val store = FakeStore()
+        val sender = FakeSender(offline)
+        val u = Unpairer(store, sender)
+        // Unpaired from A while offline, paired with B, then unpaired from B.
+        u.begin(single("dev-a", "phone-a", "token-a"), phone, 1, newReqId)
+        u.flush()
+        u.begin(single("dev-b", "phone-b", "token-b"), phone, 2, newReqId)
+        assertEquals(listOf("phone-a" to "token-a", "phone-b" to "token-b"), store.records.map { it.phoneId to it.token })
+        for (r in store.records) {
+            val f = r.frames.single()
+            assertTrue(verify(phone.publicKey, unpairMessage(f.reqId, r.phoneId, f.deviceId, f.pairingId, f.sentAt), f.sig))
+        }
+
+        // Only B's relay is reachable: A's record stays.
+        sender.sent.clear()
+        sender.answer = { p -> if (p.phoneId == "phone-b") acceptAll(p) else UnpairOutcome(emptySet()) }
+        u.flush()
+        assertEquals(listOf("phone-a", "phone-b"), sender.sent.map { it.phoneId })
+        assertEquals(listOf("phone-a"), store.records.map { it.phoneId })
+        sender.answer = acceptAll
+        u.flush()
+        assertTrue(store.records.isEmpty())
+    }
+
+    /** Runs one connection's events through [UnpairReply], then a flush with what it saw. */
+    private fun afterConnection(events: (UnpairReply, PendingUnpair) -> Unit): List<PendingUnpair> = runBlocking {
+        val p = signUnpair(single("dev-a", "phone-a", "token-a"), phone, 1, newReqId)
+        val r = UnpairReply(p)
+        events(r, p)
+        val store = FakeStore().apply { records = listOf(p) }
+        Unpairer(store) { _, _ -> r.outcome() }.flush()
+        store.records
+    }
+
+    private fun UnpairReply.session(): List<String> {
+        onHelloSent()
+        return onFrame("mobile.ready", null, null)
+    }
+
+    @Test
+    fun acceptedWithItsReqIdAndDeviceIdDeletesTheFrame() {
+        val left = afterConnection { r, p ->
+            val sent = r.session()
+            assertEquals("mobile.unpair", parseFrame(sent.single())!!["type"].str())
+            val f = p.frames.single()
+            // Another frame's reqId, or this reqId for another computer, is not this frame's answer.
+            r.onFrame("mobile.unpair.accepted", "someone-else", f.deviceId)
+            r.onFrame("mobile.unpair.accepted", f.reqId, "dev-other")
+            assertFalse(r.done)
+            r.onFrame("mobile.unpair.accepted", f.reqId, f.deviceId)
+            assertTrue(r.done)
+            // The relay then closes with 1000 "unpaired".
+            r.onClose(1000)
+        }
+        assertTrue(left.isEmpty())
+    }
+
+    @Test
+    fun acceptedForAnotherComputerKeepsTheFrame() {
+        val left = afterConnection { r, p ->
+            r.session()
+            r.onFrame("mobile.unpair.accepted", p.frames.single().reqId, "dev-other")
+            r.onClose(1000)
+        }
+        assertEquals(1, left.size)
+    }
+
+    @Test
+    fun closedWith1000WithoutAcceptedKeepsTheFrame() {
+        val left = afterConnection { r, _ ->
+            r.session()
+            r.onClose(1000)
+        }
+        assertEquals(1, left.size)
+    }
+
+    @Test
+    fun aNetworkErrorKeepsTheFrame() {
+        assertEquals(1, afterConnection { r, _ -> r.onClose(0) }.size)
+        assertEquals(1, afterConnection { r, _ -> r.session(); r.onClose(1006) }.size)
+    }
+
+    @Test
+    fun aHelloRefusedWith4401DeletesTheFrame() {
+        val left = afterConnection { r, _ ->
+            r.onHelloSent()
+            r.onClose(4401)
+        }
+        assertTrue(left.isEmpty())
+    }
+
+    @Test
+    fun nothingElseDeletesTheFrame() {
+        // 4401 before any hello went out, and mobile.revoked, are not the signals.
+        assertEquals(1, afterConnection { r, _ -> r.onClose(4401) }.size)
+        assertEquals(1, afterConnection { r, _ -> r.session(); r.onFrame("mobile.revoked", null, null); r.onClose(1000) }.size)
     }
 }

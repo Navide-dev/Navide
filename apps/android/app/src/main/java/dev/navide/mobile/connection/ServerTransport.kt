@@ -22,8 +22,7 @@ import dev.navide.mobile.settings.settingsActionMessage
 import dev.navide.mobile.settings.settingsSetMessage
 import dev.navide.mobile.unpair.PendingUnpair
 import dev.navide.mobile.unpair.UnpairOutcome
-import dev.navide.mobile.unpair.unpairFrame
-import java.util.Collections
+import dev.navide.mobile.unpair.UnpairReply
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -278,44 +277,41 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
     }
 
     override suspend fun unpair(pending: PendingUnpair, locale: String, timeoutMs: Long): UnpairOutcome {
-        val accepted = Collections.synchronizedSet(HashSet<String>())
-        val ours = pending.frames.map { it.reqId }.toSet()
-        val done = CompletableDeferred<Boolean>()
+        val reply = UnpairReply(pending)
+        val done = CompletableDeferred<Unit>()
         val ws = client.newWebSocket(
             Request.Builder().url(url).build(),
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     webSocket.send(helloFrame(pending.phoneId, pending.token, locale))
+                    reply.onHelloSent()
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     val f = parseFrame(text) ?: return
-                    when (f["type"].str()) {
-                        "mobile.ready" -> pending.frames.forEach { webSocket.send(unpairFrame(it)) }
-                        "mobile.unpair.accepted" -> {
-                            f["reqId"].str()?.takeIf { it in ours }?.let(accepted::add)
-                            if (accepted.containsAll(ours)) done.complete(false)
-                        }
-                        "mobile.revoked" -> done.complete(true)
-                    }
+                    reply.onFrame(f["type"].str(), f["reqId"].str(), f["deviceId"].str()).forEach(webSocket::send)
+                    if (reply.done) done.complete(Unit)
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                    done.complete(code == CLOSE_REVOKED)
+                    reply.onClose(code)
+                    done.complete(Unit)
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    done.complete(code == CLOSE_REVOKED)
+                    reply.onClose(code)
+                    done.complete(Unit)
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    done.complete(false)
+                    reply.onClose(0)
+                    done.complete(Unit)
                 }
             },
         )
         try {
-            val revoked = withTimeoutOrNull(timeoutMs) { done.await() } ?: false
-            return UnpairOutcome(synchronized(accepted) { accepted.toSet() }, revoked)
+            withTimeoutOrNull(timeoutMs) { done.await() }
+            return reply.outcome()
         } finally {
             if (!ws.close(1000, null)) ws.cancel()
         }
