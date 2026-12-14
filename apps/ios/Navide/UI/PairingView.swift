@@ -206,10 +206,13 @@ struct PairingView: View {
                 step = fromLink ? .enterCode(s.code) : .waiting(s.code)
                 let credential = try await s.approved()
                 session = nil
-                // From a link the approval waits for the typed digits; it is stored only once they match.
-                if gate == nil {
+                // Ended meanwhile (wrong digits, Cancel, left): nothing is stored.
+                guard !Task.isCancelled else { return }
+                if !fromLink {
                     model.paired(credential)
                 } else if let ready = gate?.approved(credential) {
+                    // From a link: stored only once the typed digits matched; a missing gate (the
+                    // pairing ended) or unmatched digits never store it.
                     model.paired(ready)
                 }
             } catch is CancellationError {
