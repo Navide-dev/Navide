@@ -108,3 +108,30 @@ async def test_account_has_a_switch_cli_button_beside_switch_model(env: Env) -> 
     assert (cli_menu.text("zh-TW", "open"), cli_menu.OPEN_CALLBACK) in row
     await _press(env, cli_menu.OPEN_CALLBACK)
     assert [label for label, _ in _buttons(env)][:2] == ["Codex", "Gemini CLI"]
+
+
+
+async def test_mattermost_account_has_no_switch_cli_link_to_name(env: Env) -> None:
+    # Mattermost has no buttons: /account there is the typed list, so the "Switch CLI" link
+    # (and a typed hint naming it) never reaches it; cli_menu.OPEN_CALLBACK needs no bare form
+    # in manager._MATTERMOST_BARE.
+    from agent_team_backend.channels.base import Location
+
+    from .test_wake import _real_capabilities
+
+    _setup(env)
+    assert (await env.m.configure("mattermost", {}, {"token": "tok-mm"}))["ok"]
+    env.store.add_allow("mattermost", "7", "alice", 1)
+    env.store.bind("pane-2", Location("mattermost", "default", "c1", "", "ops"), verbosity="full")
+    env.adapters["mattermost"].capabilities = _real_capabilities("mattermost")
+
+    async def read(pane_id: str) -> dict[str, Any]:
+        return {"status": "ok", "agentKey": "claude", "activeId": "__default__", "rows": [
+            {"id": "__default__", "label": "Default", "remaining": 10, "active": True},
+            {"id": "p-work", "label": "Work", "remaining": 62}]}
+
+    env.m._seams.account_menu = read
+    await env.inbound("/account", platform="mattermost", chat="c1", thread="", direct=True)
+    reply = env.adapters["mattermost"].texts()[-1]
+    assert "/account 2" in reply
+    assert "/cli" not in reply and cli_menu.text("zh-TW", "open").split(" ", 1)[-1] not in reply
