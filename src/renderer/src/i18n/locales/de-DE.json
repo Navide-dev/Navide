@@ -904,6 +904,7 @@
       },
       "model": {
         "default": "Standardmodell",
+        "default-is": "Standard ({model})",
         "switching": "Wird gewechselt…",
         "title": "Modell wechseln",
         "wait": "Zum Wechseln das Ende dieser Runde abwarten",
@@ -913,6 +914,7 @@
         "effort": "Denkaufwand",
         "effort-default": "Unverändert",
         "effort-restart": "Ein anderer Denkaufwand startet den Bereich neu; das Gespräch geht weiter.",
+        "restart": "Ein anderes Modell startet den Bereich neu; das Gespräch geht weiter.",
         "error": "Nicht zu {model} gewechselt",
         "error-busy": "Der Bereich arbeitet noch; nach dieser Runde wechseln",
         "error-unsupported": "Diese CLI kann {model} nicht verwenden"
@@ -14164,6 +14166,8 @@
   },
   "paneCliSwitch": {
     "menu": "CLI wechseln…",
+    "button": "CLI wechseln",
+    "button-tooltip": "Diesen Bereich an ein anderes CLI übergeben",
     "title": "CLI wechseln · {name}",
     "current": "Aktuell: {agent}",
     "current-chip": "{label} (aktuell)",

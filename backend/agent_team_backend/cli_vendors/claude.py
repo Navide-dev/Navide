@@ -1983,6 +1983,7 @@ SPEC = VendorSpec(
     supports_model=True,
     supports_effort=True,
     known_efforts=('low', 'medium', 'high', 'xhigh', 'max'),
+    live_model_switch=True,
     skills_supported=True,
     # --add-dir adds another project directory, and Claude Code discovers a
     # project's skills below .claude/skills — so the view has to carry that

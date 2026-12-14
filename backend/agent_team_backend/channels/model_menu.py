@@ -41,8 +41,10 @@ _CALLBACK_RE = re.compile(rf"^nv5:([{TOKEN_ALPHABET}]{{{TOKEN_LENGTH}}})$")
 # claude's /model picker rows, by the alias the picker matches to one row of each family.
 # Mirrors claudePickerLabel's families in src/renderer/src/lib/liveModelSwitch.ts (a guard
 # test keeps the two in step).
-CLAUDE_MODELS: tuple[tuple[str, str], ...] = (
-    ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"), ("fable", "Fable"),
+CLAUDE_MODELS: tuple[tuple[str, str, str], ...] = (
+    # (alias, family, the family's current model: the row the alias picks)
+    ("opus", "Opus", "claude-opus-5-5"), ("sonnet", "Sonnet", "claude-sonnet-5-5"),
+    ("haiku", "Haiku", "claude-haiku-5-5"), ("fable", "Fable", "claude-fable-5-2"),
 )
 MODELS_PER_ROW = 2
 EFFORTS_PER_ROW = 3
@@ -79,6 +81,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "先前排隊要把 {pane} 切到 {model} 的請求，已由新的取代。",
         "timeout": "⌛ 等了 {minutes} 分鐘 {pane} 仍未閒置，沒有切到 {model}。",
         "list_hint": "回覆 /model <編號> <模型> 切換，例如：/model 1 sonnet",
+        "restart_note": "換模型會重新啟動分格，對話會接著進行。",
     },
     "en-US": {
         "open": "🧠 Switch model",
@@ -110,6 +113,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "The queued switch of {pane} to {model} was replaced by a newer one.",
         "timeout": "⌛ {pane} was still busy after {minutes} minutes; it was not switched to {model}.",
         "list_hint": "Reply /model <number> <model> to switch, e.g. /model 1 sonnet",
+        "restart_note": "Changing the model restarts the pane; the conversation continues.",
     },
     "ja-JP": {
         "open": "🧠 モデル切替",
@@ -141,6 +145,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "{pane} を {model} に切り替える予約は、新しい予約に置き換えられました。",
         "timeout": "⌛ {minutes} 分待っても {pane} は待機状態にならず、{model} には切り替えていません。",
         "list_hint": "/model <番号> <モデル> で切り替え。例：/model 1 sonnet",
+        "restart_note": "モデルを変えるとペインが再起動します。会話はそのまま続きます。",
     },
     "zh-CN": {
         "open": "🧠 切换模型",
@@ -172,6 +177,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "先前排队要把 {pane} 切到 {model} 的请求，已由新的取代。",
         "timeout": "⌛ 等了 {minutes} 分钟 {pane} 仍未闲置，没有切到 {model}。",
         "list_hint": "回复 /model <编号> <模型> 切换，例如：/model 1 sonnet",
+        "restart_note": "更换模型会重新启动分格，对话会接着进行。",
     },
     "ko-KR": {
         "open": "🧠 모델 전환",
@@ -203,6 +209,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "{pane}을(를) {model}(으)로 바꾸려던 대기 요청은 새 요청으로 대체됐어요.",
         "timeout": "⌛ {minutes}분을 기다려도 {pane}이(가) 유휴 상태가 아니어서 {model}(으)로 전환하지 않았어요.",
         "list_hint": "/model <번호> <모델>로 답하면 전환돼요. 예: /model 1 sonnet",
+        "restart_note": "모델을 바꾸면 패널이 다시 시작되고 대화는 이어집니다.",
     },
     "es-ES": {
         "open": "🧠 Cambiar modelo",
@@ -234,6 +241,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "El cambio en cola de {pane} a {model} se sustituyó por uno más reciente.",
         "timeout": "⌛ {pane} seguía ocupado tras {minutes} minutos; no se cambió a {model}.",
         "list_hint": "Responde /model <número> <modelo> para cambiar, p. ej. /model 1 sonnet",
+        "restart_note": "Cambiar el modelo reinicia el panel; la conversación continúa.",
     },
     "fr-FR": {
         "open": "🧠 Changer de modèle",
@@ -265,6 +273,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "Le changement en attente de {pane} vers {model} a été remplacé par un plus récent.",
         "timeout": "⌛ {pane} était encore occupé après {minutes} minutes ; il n’est pas passé à {model}.",
         "list_hint": "Répondez /model <numéro> <modèle> pour changer, par ex. /model 1 sonnet",
+        "restart_note": "Changer de modèle redémarre le panneau ; la conversation continue.",
     },
     "de-DE": {
         "open": "🧠 Modell wechseln",
@@ -296,6 +305,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "Der wartende Wechsel von {pane} zu {model} wurde durch einen neueren ersetzt.",
         "timeout": "⌛ {pane} war nach {minutes} Minuten noch beschäftigt; es wurde nicht auf {model} umgestellt.",
         "list_hint": "Antworte /model <Nummer> <Modell> zum Wechseln, z. B. /model 1 sonnet",
+        "restart_note": "Ein anderes Modell startet den Bereich neu; das Gespräch geht weiter.",
     },
     "pt-BR": {
         "open": "🧠 Trocar modelo",
@@ -327,6 +337,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "A troca na fila de {pane} para {model} foi substituída por uma mais nova.",
         "timeout": "⌛ {pane} ainda estava ocupado após {minutes} minutos; não trocou para {model}.",
         "list_hint": "Responda /model <número> <modelo> para trocar, por ex. /model 1 sonnet",
+        "restart_note": "Mudar o modelo reinicia o painel; a conversa continua.",
     },
     "ru-RU": {
         "open": "🧠 Сменить модель",
@@ -358,6 +369,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "Ожидавшая смена {pane} на {model} заменена более новой.",
         "timeout": "⌛ {pane} была занята и через {minutes} минут; на {model} не переключена.",
         "list_hint": "Ответьте /model <номер> <модель>, например /model 1 sonnet",
+        "restart_note": "Смена модели перезапустит панель; разговор продолжится.",
     },
     "vi-VN": {
         "open": "🧠 Đổi mô hình",
@@ -389,6 +401,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "replaced": "Yêu cầu đổi {pane} sang {model} đang chờ đã được thay bằng yêu cầu mới.",
         "timeout": "⌛ Sau {minutes} phút {pane} vẫn bận; chưa đổi sang {model}.",
         "list_hint": "Trả lời /model <số> <mô hình> để đổi, ví dụ /model 1 sonnet",
+        "restart_note": "Đổi mô hình sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
     },
 }
 
@@ -410,14 +423,76 @@ class PaneRow:
     efforts: tuple[str, ...] = ()
     models: tuple[tuple[str, str], ...] = ()  # (model id, label)
     supports_model: bool = True
+    restarts: bool = False  # a switch restarts the pane (VendorSpec.live_model_switch)
 
 
-def model_options(agent_key: str, current: str, known: list[str]) -> tuple[tuple[str, str], ...]:
-    """What the model step offers: claude's picker families; for any other CLI, the
+# A claude model id as claude's /model picker names its row: "claude-opus-5-5" is "Opus 5.5"
+# (claudePickerLabel in src/renderer/src/lib/liveModelSwitch.ts; a dated id names the same row).
+_CLAUDE_ID_RE = re.compile(r"^claude-(opus|sonnet|haiku|fable)-(\d+)-(\d+)(?:-\d{8})?$")
+
+
+def _claude_name(model: str) -> str | None:
+    hit = _CLAUDE_ID_RE.match((model or "").strip().lower())
+    return f"{hit.group(1).title()} {hit.group(2)}.{hit.group(3)}" if hit else None
+
+
+def model_label(agent_key: str, model: str, hints: list[str] | tuple[str, ...] = ()) -> str:
+    """A model's name, version included, as /model and the window's model chip show it:
+    a claude id as its picker row. An alias takes the version of the first hint of its
+    family (the model the pane answered on, the ones this workspace used), else its
+    family's current model (CLAUDE_MODELS). Any other name is shown as it is."""
+    m = (model or "").strip()
+    if agent_key != "claude":
+        return m
+    named = _claude_name(m)
+    if named:
+        return named
+    row = next((r for r in CLAUDE_MODELS if r[0] == m.lower()), None)
+    if row is None:
+        return m
+    _, family, latest = row
+    for hint in hints:
+        named = _claude_name(hint)
+        if named and named.startswith(family + " "):
+            return named
+    return _claude_name(latest) or family
+
+
+# The rows a CLI's own /model picker listed when last read (the chat's /model reads them),
+# by CLI, in memory only: the window's model chip offers them without opening the picker.
+_picker_rows: dict[str, tuple[tuple[str, str], ...]] = {}
+
+
+def remember_picker_rows(agent_key: str, rows: tuple[tuple[str, str], ...]) -> None:
+    _picker_rows[agent_key] = tuple(rows)
+
+
+def picker_rows(agent_key: str) -> tuple[tuple[str, str], ...]:
+    return _picker_rows.get(agent_key, ())
+
+
+def current_row(rows: tuple[tuple[str, str], ...], model: str, running: str) -> str:
+    """The row id a pane runs on: its recorded model's row, the Default row for a pane
+    opened on none, or the row named like an alias resolved by the model it answered on."""
+    ids = [i for i, _ in rows]
+    m = (model or "").strip()
+    if m in ids:
+        return m
+    if not m or m.lower() == "default":
+        return "default" if "default" in ids else m
+    want = model_label("claude", m, [running])
+    return next((i for i, label in rows if label == want), m)
+
+
+def model_options(agent_key: str, current: str, known: list[str],
+                  running: str = "") -> tuple[tuple[str, str], ...]:
+    """What the model step offers: claude's picker families, each named with the version
+    the pane answered on or this workspace used, else its current one; for any other CLI, the
     models this workspace's panes of the same CLI were opened or switched on (no
     maintained per-vendor list — it would go stale). The current one is kept first."""
     if agent_key == "claude":
-        return CLAUDE_MODELS
+        hints = [running, current, *known]
+        return tuple((m, model_label(agent_key, m, hints)) for m, _, _ in CLAUDE_MODELS)
     seen: list[str] = []
     for m in [current, *known]:
         m = (m or "").strip()
@@ -566,6 +641,8 @@ class ModelMenus:
             rows.append([button(on + text(lang, "effort_button"), "effort-step")])
         body = text(lang, "pick_model", pane=row.name, agent=row.agent_key,
                     current=dict(row.models).get(row.model, row.model) or text(lang, "default"))
+        if row.restarts:
+            body += "\n" + text(lang, "restart_note")
         if not row.models:
             n = menu.panes.index(row) + 1
             body += "\n" + text(lang, "no_models", pane=row.name, agent=row.agent_key, n=n)

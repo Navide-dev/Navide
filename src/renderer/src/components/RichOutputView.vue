@@ -22,6 +22,7 @@ import RichPromptText from './RichPromptText.vue'
 import RichProgressCard from './RichProgressCard.vue'
 import RichModelChip from './RichModelChip.vue'
 import ComposerMeta from './ComposerMeta.vue'
+import ComposerChip from './ComposerChip.vue'
 
 const props = defineProps<{
   turns: readonly RichTurn[]
@@ -472,6 +473,15 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
     <!-- Outside the dock's scroller: a tall prompt never pushes these out of view. -->
     <ComposerMeta class="rich-meta">
       <RichModelChip />
+      <ComposerChip
+        v-if="input?.canSwitchCli?.value"
+        class="rich-switch-cli"
+        :label="$t('paneCliSwitch.button')"
+        :title="$t('paneCliSwitch.button-tooltip')"
+        interactive
+        data-testid="rich-switch-cli"
+        @click.stop="input.switchCli?.()"
+      />
       <button
         v-if="input && working"
         type="button"
@@ -555,6 +565,7 @@ async function onClick(e: MouseEvent, out: RenderedMarkdown | null): Promise<voi
   mask: var(--chip-icon) center / contain no-repeat;
   --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Crect x='9.5' y='9.5' width='5' height='5' rx='1'/%3E%3Cpath d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'/%3E%3C/svg%3E");
 }
+.rich-meta :deep(.composer-chip.rich-switch-cli)::before { --chip-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h13l-3-3'/%3E%3Cpath d='M20 16H7l3 3'/%3E%3C/svg%3E"); }
 .rich-dock:empty { display: none; }
 .rich-stop {
   flex: none;

@@ -71,7 +71,7 @@ async def test_one_pane_switches_in_two_presses_and_says_how(env: Env) -> None:
     await env.inbound("/model")
     assert env.fake.delivered == []  # never typed into the CLI
     labels = [label for label, _ in _buttons(env)]
-    assert labels[:4] == ["✓ Opus", "Sonnet", "Haiku", "Fable"]
+    assert labels[:4] == ["✓ Opus 5.5", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2"]
     await _press(env, _data(_buttons(env), "Sonnet"))
     assert switches.calls == [("pane-1", "sonnet", "", "telegram:alice")]
     # The menu's buttons are gone and the result is its own message.
@@ -174,7 +174,7 @@ async def test_an_effort_restarts_and_the_new_id_is_reported(env: Env) -> None:
     assert switches.calls == [("pane-1", "opus", "high", "telegram:alice")]
     assert switches.restarts == [True]  # the effort step said it restarts
     report = env.tg.texts()[-1]
-    assert "Opus · high" in report and mm.text("zh-TW", "restarted") in report
+    assert "Opus 5.5 · high" in report and mm.text("zh-TW", "restarted") in report
     assert "pane-1" not in report and "pane-9" not in report and "restart" not in report
 
 
@@ -319,13 +319,25 @@ async def test_a_claude_pane_offers_the_exact_models_its_own_picker_lists(env: E
     assert switches.restarts == [False]  # never restarted unasked
     report = next(t for t in env.tg.texts() if "✅" in t)
     assert "Opus 5.5" in report
+    # Kept for the window's model chip, which never opens the picker itself.
+    assert mm.picker_rows("claude") == tuple((m["id"], m["label"]) for m in PICKER)
+    mm.remember_picker_rows("claude", ())
 
 
 async def test_without_a_picker_list_the_families_are_offered(env: Env) -> None:
     _setup(env)
     _listing(env, [{"ok": False, "error_code": "pane-busy"}])
     await env.inbound("/model")
-    assert [label for label, _ in _buttons(env)][:4] == ["✓ Opus", "Sonnet", "Haiku", "Fable"]
+    assert [label for label, _ in _buttons(env)][:4] == ["✓ Opus 5.5", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2"]
+
+
+async def test_the_families_carry_the_version_the_pane_answered_on(env: Env) -> None:
+    _setup(env, {"pane-1": {"agent_key": "claude", "model": "opus", "supports_model": True,
+                            "efforts": [], "known": [], "running": "claude-opus-5-5"}})
+    _listing(env, [{"ok": False, "error_code": "pane-busy"}])
+    await env.inbound("/model")
+    assert [label for label, _ in _buttons(env)][:4] == ["✓ Opus 5.5", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2"]
+    assert "Opus 5.5" in env.tg.menus[-1][1]
 
 
 async def test_a_switch_that_needs_a_restart_asks_first_and_keeps_the_pane(env: Env) -> None:
@@ -409,3 +421,21 @@ async def test_a_queued_switch_never_agreed_to_restart_says_how(env: Env, monkey
     await _until(lambda: len(switches.calls) == 2)
     assert switches.restarts == [False, False]
     await _until(lambda: any("這次沒有切換" in t for t in env.tg.texts()))
+
+
+
+RESTART_NOTE = "換模型會重新啟動分格，對話會接著進行。"
+
+
+async def test_the_model_step_says_a_switch_restarts_a_cli_that_cannot_switch_in_place(env: Env) -> None:
+    _setup(env, {"pane-1": {"agent_key": "qwen", "model": "qwen3-coder", "supports_model": True,
+                            "efforts": [], "known": ["qwen3-coder"]}})
+    await env.inbound("/model")
+    assert RESTART_NOTE in env.tg.menus[-1][1]
+
+
+async def test_the_model_step_of_claude_says_nothing_of_a_restart(env: Env) -> None:
+    _setup(env)
+    _listing(env, [{"ok": False, "error_code": "pane-busy"}])
+    await env.inbound("/model")
+    assert RESTART_NOTE not in env.tg.menus[-1][1]

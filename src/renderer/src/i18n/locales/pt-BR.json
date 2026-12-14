@@ -904,6 +904,7 @@
       },
       "model": {
         "default": "Modelo padrão",
+        "default-is": "Padrão ({model})",
         "switching": "Trocando…",
         "title": "Trocar modelo",
         "wait": "Espere este turno terminar para trocar",
@@ -913,6 +914,7 @@
         "effort": "Esforço",
         "effort-default": "Sem mudança",
         "effort-restart": "Mudar o esforço reinicia o painel; a conversa continua.",
+        "restart": "Mudar o modelo reinicia o painel; a conversa continua.",
         "error": "Não trocou para {model}",
         "error-busy": "O painel está ocupado; troque depois deste turno",
         "error-unsupported": "Esta CLI não pode usar {model}"
@@ -14164,6 +14166,8 @@
   },
   "paneCliSwitch": {
     "menu": "Trocar de CLI…",
+    "button": "Trocar de CLI",
+    "button-tooltip": "Passar este pane para outro CLI",
     "title": "Trocar de CLI · {name}",
     "current": "Atual: {agent}",
     "current-chip": "{label} (atual)",

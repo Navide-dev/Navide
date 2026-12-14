@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
-import { i18n } from '@navide/plugin-ui/foundation'
+import { i18n, isTruncated } from '@navide/plugin-ui/foundation'
 import RichModelChip from '../RichModelChip.vue'
 import { paneInputKey, type PaneInputBridge } from '../../composables/usePaneInputBridge'
 import { paneSendKey } from '../../composables/usePaneSend'
@@ -105,5 +105,164 @@ describe('RichModelChip', () => {
     const none = mountChip({ ...GOOSE, supports_model: false, model: '' })
     await flushPromises()
     expect(none.w.find('[data-testid="rich-model"]').exists()).toBe(false)
+  })
+})
+
+describe('RichModelChip – the name it shows', () => {
+  // The backend names the model as the chat's /model does (model_menu.model_label).
+  const NAMED = {
+    ...CLAUDE, model: 'opus', effort: 'high', label: 'Opus 5.5', current: 'claude-opus-5-5',
+    models: [
+      { id: 'default', label: 'Default (recommended)' },
+      { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+      { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
+    ],
+  }
+  function mountIn(inTitleBar: boolean, options: Record<string, unknown>) {
+    const send = vi.fn(async (type: string) => ({
+      id: '1', type, ok: true, error: null, timestamp: '',
+      payload: type === 'pane.model_options' ? options : { ok: true },
+    }))
+    const bridge = { paneId: 'p1', agentKey: ref('claude'), displayStatus: ref('idle') } as unknown as PaneInputBridge
+    wrapper = mount(RichModelChip, {
+      props: { inTitleBar },
+      global: { plugins: [i18n], stubs: { teleport: true }, provide: { [paneInputKey as symbol]: bridge, [paneSendKey as symbol]: send } },
+      attachTo: document.body,
+    })
+    return { w: wrapper, send }
+  }
+  const titleChip = (w: VueWrapper) => w.find('[data-testid="pane-model-chip"]')
+
+  it('names the model in the title bar as the chat /model does, not "Switch model"', async () => {
+    const { w } = mountIn(true, NAMED)
+    await flushPromises()
+    expect(titleChip(w).find('.composer-chip-label').text()).toBe('Opus 5.5 · high')
+    expect(titleChip(w).attributes('title')).toBe('Switch model')
+  })
+
+  it('names the same model under the input, and lists the rows word for word', async () => {
+    const { w } = mountIn(false, NAMED)
+    await flushPromises()
+    expect(chip(w).find('.composer-chip-label').text()).toBe('Opus 5.5 · high')
+    await chip(w).trigger('click')
+    expect(w.findAll('[data-testid="rich-model-item"]').map((i) => i.text()))
+      .toEqual(['Default (recommended)', '✓Opus 5.5', 'Sonnet 5.5'])
+  })
+
+  it('names the model the default is, or just the default when it is not known yet', async () => {
+    const known = mountIn(true, { ...NAMED, model: '', effort: '', label: '', default_label: 'Opus 5.5', current: 'default' })
+    await flushPromises()
+    expect(titleChip(known.w).find('.composer-chip-label').text()).toBe('Default (Opus 5.5)')
+    known.w.unmount()
+    const unknown = mountIn(true, { ...NAMED, model: '', effort: '', label: '', default_label: '', current: 'default' })
+    await flushPromises()
+    expect(titleChip(unknown.w).find('.composer-chip-label').text()).toBe('Default model')
+  })
+
+  it('opening the menu types nothing into the pane', async () => {
+    const { w, send } = mountIn(true, NAMED)
+    await flushPromises()
+    await titleChip(w).trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="rich-model-menu"]').exists()).toBe(true)
+    expect(send.mock.calls.map((c) => c[0])).toEqual(['pane.model_options'])
+  })
+
+  it('cuts a long name short in a narrow pane instead of widening the title bar', async () => {
+    const { w } = mountIn(true, { ...NAMED, label: 'Opus 5.5 (1M context, extended thinking)' })
+    await flushPromises()
+    expect(w.find('[data-testid="pane-model"]').classes()).toContain('in-title-bar')
+    const label = titleChip(w).find('.composer-chip-label')
+    expect(label.text()).toBe('Opus 5.5 (1M context, extended thinking) · high')
+    // v-truncate on the clipping box: cut off, the full name shows on hover.
+    const el = label.element as HTMLElement
+    expect(el.hasAttribute('data-truncate')).toBe(true)
+    Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 400 })
+    Object.defineProperty(el, 'clientWidth', { configurable: true, value: 120 })
+    expect(isTruncated(el)).toBe(true)
+  })
+})
+
+describe('RichModelChip – a switch that restarts the pane', () => {
+  // pane.model_options `restarts`: the CLI cannot switch in place (not claude or codex).
+  const QWEN = {
+    agent_key: 'qwen', model: 'qwen3-coder', effort: '', supports_model: true, efforts: [],
+    models: [{ id: 'qwen3-coder', label: 'qwen3-coder' }], listed: false, restarts: true,
+  }
+  const note = (w: VueWrapper) => w.find('[data-testid="rich-model-restart-note"]')
+
+  it('says so in the menu of a CLI that restarts', async () => {
+    const { w } = mountChip(QWEN)
+    await flushPromises()
+    await chip(w).trigger('click')
+    expect(note(w).text()).toBe('Changing the model restarts the pane; the conversation continues.')
+  })
+
+  it('says nothing of the kind for claude, which switches in place', async () => {
+    const { w } = mountChip({ ...CLAUDE, restarts: false })
+    await flushPromises()
+    await chip(w).trigger('click')
+    expect(note(w).exists()).toBe(false)
+  })
+
+  it('says it once when a new effort would restart the pane too', async () => {
+    const { w } = mountChip({ ...QWEN, efforts: ['low', 'high'] })
+    await flushPromises()
+    await chip(w).trigger('click')
+    await w.findAll('[data-testid="rich-model-effort"]')[2].trigger('click')
+    expect(w.findAll('.rich-model-note').length).toBe(1)
+    expect(note(w).exists()).toBe(true)
+  })
+})
+
+describe('RichModelChip – where its menu opens', () => {
+  // A narrow pane at the window's right edge: the chip sits near the edge and
+  // the menu (up to 320px wide) must stay on screen, its rows clickable.
+  const MENU_MAX = 320
+  function openAt(inTitleBar: boolean, rect: { left: number; right: number; top: number; bottom: number }) {
+    vi.stubGlobal('innerWidth', 1280)
+    vi.stubGlobal('innerHeight', 860)
+    const send = vi.fn(async (type: string) => ({
+      id: '1', type, ok: true, error: null, timestamp: '',
+      payload: type === 'pane.model_options' ? CLAUDE : { ok: true },
+    }))
+    const bridge = { paneId: 'p1', agentKey: ref('claude'), displayStatus: ref('idle') } as unknown as PaneInputBridge
+    wrapper = mount(RichModelChip, {
+      props: { inTitleBar },
+      global: { plugins: [i18n], stubs: { teleport: true }, provide: { [paneInputKey as symbol]: bridge, [paneSendKey as symbol]: send } },
+      attachTo: document.body,
+    })
+    return { w: wrapper, rect }
+  }
+  async function menuStyle(inTitleBar: boolean, rect: { left: number; right: number; top: number; bottom: number }) {
+    const { w } = openAt(inTitleBar, rect)
+    await flushPromises()
+    const root = w.find(inTitleBar ? '[data-testid="pane-model"]' : '[data-testid="rich-model"]').element as HTMLElement
+    root.getBoundingClientRect = () => ({ ...rect, width: rect.right - rect.left, height: rect.bottom - rect.top, x: rect.left, y: rect.top, toJSON: () => ({}) })
+    await w.find(inTitleBar ? '[data-testid="pane-model-chip"]' : '[data-testid="rich-model-chip"]').trigger('click')
+    return (w.find('[data-testid="rich-model-menu"]').element as HTMLElement).style
+  }
+  /** The farthest right the menu can reach, from where it is anchored. */
+  const rightEdge = (s: CSSStyleDeclaration) => (s.right ? 1280 - parseFloat(s.right) : parseFloat(s.left) + MENU_MAX)
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('stays inside the window for a title-bar chip near its right edge, aligned to the chip', async () => {
+    const s = await menuStyle(true, { left: 1150, right: 1230, top: 92, bottom: 112 })
+    expect(rightEdge(s)).toBeLessThanOrEqual(1280)
+    expect(s.right).toBe('50px')
+    expect(s.top).toBe('116px')
+  })
+
+  it('still opens rightwards from a title-bar chip with room to its right', async () => {
+    const s = await menuStyle(true, { left: 500, right: 580, top: 92, bottom: 112 })
+    expect(s.left).toBe('500px')
+    expect(s.top).toBe('116px')
+  })
+
+  it('leaves the chip under the input as it was: above the chip, from its left edge', async () => {
+    const s = await menuStyle(false, { left: 403, right: 486, top: 785, bottom: 807 })
+    expect(s.left).toBe('403px')
+    expect(s.bottom).toBe('79px')
   })
 })

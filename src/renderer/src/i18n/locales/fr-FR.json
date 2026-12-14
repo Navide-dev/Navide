@@ -904,6 +904,7 @@
       },
       "model": {
         "default": "Modèle par défaut",
+        "default-is": "Par défaut ({model})",
         "switching": "Changement…",
         "title": "Changer de modèle",
         "wait": "Attendez la fin de ce tour pour changer",
@@ -913,6 +914,7 @@
         "effort": "Niveau d’effort",
         "effort-default": "Inchangé",
         "effort-restart": "Changer l’effort redémarre le panneau ; la conversation continue.",
+        "restart": "Changer de modèle redémarre le panneau ; la conversation continue.",
         "error": "Pas de passage à {model}",
         "error-busy": "Le panneau est occupé ; changez après ce tour",
         "error-unsupported": "Cette CLI ne peut pas utiliser {model}"
@@ -14164,6 +14166,8 @@
   },
   "paneCliSwitch": {
     "menu": "Changer de CLI…",
+    "button": "Changer de CLI",
+    "button-tooltip": "Confier ce pane à un autre CLI",
     "title": "Changer de CLI · {name}",
     "current": "Actuelle : {agent}",
     "current-chip": "{label} (actuel)",
