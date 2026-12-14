@@ -50,8 +50,8 @@ final class AppModel {
     /// The phone key could not be read to sign the unpair notices (the phone is locked).
     private(set) var unpairFailed = false
     private let makeTransport: () -> Transport
-    private var unpairSender: Transport?
-    private var unpairUnsubscribe: (() -> Void)?
+    /// One connection per old credential still to send its unpair notices, by phoneId.
+    private var unpairSenders: [String: (transport: Transport, unsubscribe: () -> Void)] = [:]
     private(set) var settings: [String: SettingsCatalog] = [:]
     /// Computers whose settings failed verification with nothing verified to show.
     private(set) var unconfirmedSettings: Set<String> = []
@@ -101,7 +101,7 @@ final class AppModel {
             phase = .unpaired
             widgets.update(.unpaired)
         }
-        if let pending = store.loadPendingUnpair() { sendUnpair(pending) }
+        for pending in store.loadPendingUnpairs() { sendUnpair(pending) }
     }
 
     func handle(_ event: TransportEvent) {
@@ -333,13 +333,14 @@ final class AppModel {
     /// the phone keeps only the old credential and the signed frames, and sends them when it can.
     func unpairFromPhone() {
         guard let c = credential else { return unpair() }
-        guard let keys = try? phoneKeys() else {
+        // The notices are signed when sent; checked here so a locked phone clears nothing yet.
+        guard (try? phoneKeys()) != nil else {
             unpairFailed = true
             return
         }
         unpairFailed = false
-        let pending = PendingUnpair(credential: c, notices: unpairNotices(c, keys: keys))
-        store.savePendingUnpair(pending)
+        let pending = PendingUnpair(credential: c)
+        store.savePendingUnpairs(store.loadPendingUnpairs().filter { $0.credential.phoneId != c.phoneId } + [pending])
         unpair()
         sendUnpair(pending)
     }
@@ -347,37 +348,45 @@ final class AppModel {
     /// Opens a connection of its own with the old credential (a new pairing may use the main one)
     /// and sends the notices each time it is ready, until the relay has accepted them all.
     private func sendUnpair(_ pending: PendingUnpair) {
-        stopUnpairSender()
+        let phoneId = pending.credential.phoneId
+        stopUnpairSender(phoneId)
         var left = pending
         let sender = makeTransport()
-        unpairSender = sender
-        unpairUnsubscribe = sender.subscribe { [weak self] event in
+        let unsubscribe = sender.subscribe { [weak self] event in
             MainActor.assumeIsolated {
-                guard let self, self.unpairSender === sender else { return }
+                guard let self, self.unpairSenders[phoneId]?.transport === sender else { return }
                 switch event {
                 case .state(.online):
-                    sender.sendSigned(left.notices.map(\.frame))
+                    // Signed now, with the time it is sent.
+                    guard let keys = try? self.phoneKeys() else { return }
+                    sender.sendSigned(left.notices.map { unpairFrame($0, phoneId: phoneId, keys: keys) })
                 case .unpairAccepted(let reqId):
                     left.notices.removeAll { $0.reqId == reqId }
-                    self.store.savePendingUnpair(left)
-                    if left.notices.isEmpty { self.stopUnpairSender() }
+                    self.keepPendingUnpair(left)
+                    if left.notices.isEmpty { self.stopUnpairSender(phoneId) }
                 case .revoked:
-                    // The phone is already removed there: nothing left to tell.
-                    self.store.savePendingUnpair(nil)
-                    self.stopUnpairSender()
+                    // The relay closed the session as unpaired, or the phone was already removed
+                    // there: this credential is void, nothing left to send with it.
+                    left.notices = []
+                    self.keepPendingUnpair(left)
+                    self.stopUnpairSender(phoneId)
                 default:
                     break
                 }
             }
         }
+        unpairSenders[phoneId] = (sender, unsubscribe)
         sender.connect(pending.credential)
     }
 
-    private func stopUnpairSender() {
-        unpairUnsubscribe?()
-        unpairUnsubscribe = nil
-        unpairSender?.disconnect()
-        unpairSender = nil
+    private func keepPendingUnpair(_ pending: PendingUnpair) {
+        store.savePendingUnpairs(store.loadPendingUnpairs().map { $0.credential.phoneId == pending.credential.phoneId ? pending : $0 })
+    }
+
+    private func stopUnpairSender(_ phoneId: String) {
+        guard let s = unpairSenders.removeValue(forKey: phoneId) else { return }
+        s.unsubscribe()
+        s.transport.disconnect()
     }
 
     func unpair() {

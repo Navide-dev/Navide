@@ -132,7 +132,7 @@ final class MockTransport: Transport {
                 approved.complete(.success(Credential(
                     phoneId: mockPhone,
                     token: "mock",
-                    desktops: [PairedDesktop(deviceId: offer.desktopId, deviceName: demoComputer, signingKey: offer.desktopKey)]
+                    desktops: [PairedDesktop(deviceId: offer.desktopId, deviceName: demoComputer, signingKey: offer.desktopKey, pairingId: newNonce())]
                 )))
             }
         }

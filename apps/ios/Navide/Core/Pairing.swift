@@ -119,6 +119,9 @@ struct PairedDesktop: Codable, Equatable {
     let deviceId: String
     let deviceName: String
     let signingKey: String
+    /// This pairing, as the computer named it; an unpair notice only counts for it.
+    /// Nil for a phone paired before the computer sent one.
+    var pairingId: String? = nil
 }
 
 /// What a desktop issued when it trusted this phone.
@@ -150,7 +153,8 @@ func acceptApproval(offer: PairOffer, phoneKey: String, phoneNonce: String, fram
     return Credential(
         phoneId: phoneId,
         token: token,
-        desktops: [PairedDesktop(deviceId: offer.desktopId, deviceName: offer.desktopName ?? cleanDesktopName(str(f["deviceName"])) ?? offer.desktopId, signingKey: offer.desktopKey)]
+        desktops: [PairedDesktop(deviceId: offer.desktopId, deviceName: offer.desktopName ?? cleanDesktopName(str(f["deviceName"])) ?? offer.desktopId, signingKey: offer.desktopKey,
+                               pairingId: str(f["pairingId"]))]
     )
 }
 

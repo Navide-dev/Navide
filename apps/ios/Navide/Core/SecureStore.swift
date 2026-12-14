@@ -79,14 +79,16 @@ struct SecureStore {
     /// Used on unpair and when a desktop removes this phone. The phone key stays.
     func clearCredential() { _ = keychain.delete(base(Self.credentialKey)) }
 
-    /// Unpair notices not yet held by the relay, with the credential needed to send them.
-    func loadPendingUnpair() -> PendingUnpair? {
-        guard case .found(let raw) = read(Self.unpairKey) else { return nil }
-        return try? JSONDecoder().decode(PendingUnpair.self, from: Data(raw))
+    /// Unpair notices not yet held by the relay, one entry per old credential (each computer
+    /// gives the phone its own), with what is needed to send them.
+    func loadPendingUnpairs() -> [PendingUnpair] {
+        guard case .found(let raw) = read(Self.unpairKey) else { return [] }
+        return (try? JSONDecoder().decode([PendingUnpair].self, from: Data(raw))) ?? []
     }
 
-    func savePendingUnpair(_ pending: PendingUnpair?) {
-        guard let pending, !pending.notices.isEmpty, let data = try? JSONEncoder().encode(pending) else {
+    func savePendingUnpairs(_ pending: [PendingUnpair]) {
+        let left = pending.filter { !$0.notices.isEmpty }
+        guard !left.isEmpty, let data = try? JSONEncoder().encode(left) else {
             _ = keychain.delete(base(Self.unpairKey))
             return
         }

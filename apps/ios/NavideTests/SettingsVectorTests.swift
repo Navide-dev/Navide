@@ -21,10 +21,17 @@ final class SettingsVectorTests: XCTestCase {
         let seed = bytes(try XCTUnwrap(str(file["seedHex"])))
         XCTAssertEqual(toBase64Url(Ed25519.publicKey(seed: seed)), str(file["publicKey"]))
         let cases = try XCTUnwrap(file["cases"] as? [JSONObject])
-        XCTAssertEqual(cases.count, 16)
+        XCTAssertEqual(cases.count, 17)
         for c in cases {
             let name = str(c["name"]) ?? "?"
             let i = try XCTUnwrap(c["inputs"] as? JSONObject, name)
+            if str(c["kind"]) == "unpair" {
+                let message = unpairMessage(reqId: str(i["reqId"])!, phoneId: str(i["phoneId"])!, deviceId: str(i["deviceId"])!,
+                                            pairingId: try XCTUnwrap(str(i["pairingId"]), name), sentAt: try XCTUnwrap(millis(i["sentAt"]), name))
+                XCTAssertEqual(String(decoding: message, as: UTF8.self), str(c["message"]), name)
+                XCTAssertEqual(toBase64Url(Ed25519.sign(seed: seed, message: message)), str(c["signature"]), name)
+                continue
+            }
             if str(c["kind"]) == "shareSeal" {
                 // The phone's reply key is the bytes first, first+1, … (32 of them).
                 let first = try XCTUnwrap((i["replyPrivateFirstByte"] as? NSNumber)?.intValue, name)

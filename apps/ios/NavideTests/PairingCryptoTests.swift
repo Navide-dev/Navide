@@ -65,8 +65,16 @@ final class PairingCryptoTests: XCTestCase {
         XCTAssertEqual(c?.phoneId, "phone-9")
         XCTAssertEqual(c?.desktops.first?.deviceName, "Desk")
         XCTAssertEqual(c?.desktops.first?.signingKey, desk.publicKey)
+        XCTAssertNil(c?.desktops.first?.pairingId)
         // A signature for another nonce is refused.
         XCTAssertNil(acceptApproval(offer: offer, phoneKey: phone.publicKey, phoneNonce: "other-nonce", frame: approved(sig, nil), now: 0))
+    }
+
+    func testThePairingIdIsKeptWithTheComputer() {
+        let sig = desk.sign(approvalMessage(desktopId: "desk-1", phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1"))
+        var frame = approved(sig, nil)
+        frame["pairingId"] = "pair-" + String(9)
+        XCTAssertEqual(acceptApproval(offer: offer, phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", frame: frame, now: 0)?.desktops.first?.pairingId, "pair-9")
     }
 
     func testTheStoredComputerNameIsCleaned() {

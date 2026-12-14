@@ -277,18 +277,18 @@ final class AppModelTests: XCTestCase {
         // Cleared at once; only the old credential and the signed notices are kept.
         XCTAssertNil(model.credential)
         XCTAssertNil(store.loadCredential())
-        let pending = try XCTUnwrap(store.loadPendingUnpair())
+        let pending = try XCTUnwrap(store.loadPendingUnpairs().first)
         XCTAssertEqual(pending.credential, old)
         XCTAssertEqual(pending.notices.map(\.deviceId), ["d1", "d2"])
         let sender = try XCTUnwrap(senders.last)
         XCTAssertEqual(sender.connectedWith, old)
         XCTAssertTrue(sender.signedSent.isEmpty)
 
-        // Sent once the session is ready; each one the relay accepts is dropped.
+        // Sent once the session is ready, signed then; each one the relay accepts is dropped.
         sender.listener?(.state(.online))
-        XCTAssertEqual(sender.signedSent, pending.notices.map(\.frame))
+        XCTAssertEqual(sender.signedSent.compactMap { str(parseFrame($0)?["reqId"]) }, pending.notices.map(\.reqId))
         sender.listener?(.unpairAccepted(reqId: pending.notices[0].reqId))
-        XCTAssertEqual(store.loadPendingUnpair()?.notices.map(\.deviceId), ["d2"])
+        XCTAssertEqual(store.loadPendingUnpairs().first?.notices.map(\.deviceId), ["d2"])
 
         // A restart sends what is left, then keeps nothing.
         let restarted = AppModel(transport: StatusTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}),
@@ -296,11 +296,31 @@ final class AppModelTests: XCTestCase {
         let again = try XCTUnwrap(senders.last)
         XCTAssertFalse(again === sender)
         again.listener?(.state(.online))
-        XCTAssertEqual(again.signedSent, [pending.notices[1].frame])
+        XCTAssertEqual(again.signedSent.compactMap { str(parseFrame($0)?["reqId"]) }, [pending.notices[1].reqId])
         again.listener?(.unpairAccepted(reqId: pending.notices[1].reqId))
-        XCTAssertNil(store.loadPendingUnpair())
+        XCTAssertTrue(store.loadPendingUnpairs().isEmpty)
         XCTAssertTrue(again.disconnected)
         withExtendedLifetime(restarted) {}
+    }
+
+    func testEachOldCredentialKeepsItsOwnNoticesUntilItsSessionCloses() throws {
+        var senders: [StatusTransport] = []
+        let make: () -> Transport = { let t = StatusTransport(); senders.append(t); return t }
+        let model = AppModel(transport: StatusTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}),
+                             conversation: conversationStore, makeTransport: make)
+        // Unpaired from A while offline, paired with B, unpaired from B: both are still to be told.
+        model.paired(Credential(phoneId: "pa", token: "fake-" + "a", desktops: [PairedDesktop(deviceId: "A", deviceName: "A", signingKey: "k")]))
+        model.unpairFromPhone()
+        model.paired(Credential(phoneId: "pb", token: "fake-" + "b", desktops: [PairedDesktop(deviceId: "B", deviceName: "B", signingKey: "k")]))
+        model.unpairFromPhone()
+        XCTAssertEqual(Set(store.loadPendingUnpairs().map(\.credential.phoneId)), ["pa", "pb"])
+        XCTAssertEqual(senders.compactMap(\.connectedWith?.phoneId), ["pa", "pb"])
+
+        // The relay closes B's session as unpaired: B is done, A is kept.
+        senders[1].listener?(.revoked)
+        XCTAssertEqual(store.loadPendingUnpairs().map(\.credential.phoneId), ["pa"])
+        XCTAssertTrue(senders[1].disconnected)
+        XCTAssertFalse(senders[0].disconnected)
     }
 
     func testSettingsAreShownOnlyWhenSignedByThePairedComputer() throws {

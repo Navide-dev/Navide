@@ -257,7 +257,9 @@ final class ServerTransport: Transport {
     }
 
     private func closed(_ ws: URLSessionWebSocketTask) {
-        if ws.closeCode.rawValue == closeRevoked { revoked() } else { scheduleReconnect() }
+        // 4401, or the relay closing a session it unpaired (1000 "unpaired"): the credential is void.
+        let unpaired = ws.closeCode == .normalClosure && ws.closeReason.map { String(decoding: $0, as: UTF8.self) } == "unpaired"
+        if ws.closeCode.rawValue == closeRevoked || unpaired { revoked() } else { scheduleReconnect() }
     }
 
     private func startHeartbeat(_ ws: URLSessionWebSocketTask) {
