@@ -576,9 +576,25 @@ describe('mcode — approval box (mcode 0.4.12, from its package)', () => {
       })
     })
 
-    // mcode reopens the typing screen with what was typed there before
-    // ("> draft"): text pasted after it would send words the user never said.
-    const draft = typing.replace('│ >      ', '│ > half ')
+    // mcode reopens the typing screen with what was typed there before, in
+    // its input row (no prompt mark) right above the rule: text pasted after
+    // it would send words the user never said.
+    const lines = typing.split('\n')
+    const inputAt = lines.findIndex((l) => l.startsWith('├')) - 1
+    const draft = lines.map((l, i) => (i === inputAt ? l.replace('│      ', '│ half ') : l)).join('\n')
+
+    it('reads the input row right above the rule: blank is empty, anything else a draft', async () => {
+      expect(lines[inputAt].slice(1, -1).trim()).toBe('')
+      const answer = keys('mcode', single, other(3, 'ship it'))
+      expect((await run(single, answer, typing)).sent).toEqual(['3', paste('ship it'), '\r'])
+      expect((await run(single, answer, draft)).sent).toEqual(['3', '\x1b'])
+    })
+
+    it('takes only the "Esc back" typing screen, where Esc goes back to the menu', async () => {
+      const answer = keys('mcode', single, other(3, 'ship it'))
+      const cancel = typing.replace('Esc back  ', 'Esc cancel')
+      expect(await run(single, answer, cancel)).toEqual({ resp: 'prompt-changed', sent: ['3'] })
+    })
 
     it('leaves a half-typed draft alone, back on the menu, and says so', async () => {
       const answer = keys('mcode', single, other(3, 'ship it'))
@@ -589,7 +605,8 @@ describe('mcode — approval box (mcode 0.4.12, from its package)', () => {
 
     it('types nothing when the input row cannot be read', async () => {
       const answer = keys('mcode', single, other(3, 'ship it'))
-      const unread = typing.replace(/│ > +│\n/, '')
+      // No row of the box above the rule: only its title.
+      const unread = lines.filter((l, i) => i > inputAt || !l.startsWith('│')).join('\n')
       expect(await run(single, answer, unread)).toEqual({ resp: 'prompt-changed', sent: ['3', '\x1b'] })
     })
 

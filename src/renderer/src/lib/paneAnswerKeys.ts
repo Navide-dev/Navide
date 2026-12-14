@@ -664,7 +664,9 @@ function mcodeMultiKeys(page: { options: string[]; ticked: number[]; other: bool
 // mcode's typing screen, which "Other…" opens: its help line under the box's
 // rule, with the menu it came from gone.
 const MCODE_TYPING: StepCheck = {
-  screen: /├─+┤ │ Type your answer · Enter (?:send|next) · Esc (?:back|cancel)\b/,
+  // "Esc back" only: with "Esc cancel" (no menu behind it) Esc asks to drop
+  // the whole question.
+  screen: /├─+┤ │ Type your answer · Enter (?:send|next) · Esc back\b/,
   gone: /↑↓ move · (?:1-\d+ select|Space toggle)\b/,
 }
 const OTHER_NEEDS_TEXT: AnswerKeys = { ok: false, error: 'the "Other…" row takes the text to type' }
@@ -700,17 +702,17 @@ function mcodeClearDraftKeys(
   return steps([key, '\x05', '\x15', ESC], [null, MCODE_TYPING, MCODE_TYPING, { ...MCODE_TYPING, empty: { back: ESC } }])
 }
 
-/** The text in mcode's typing screen's input row ("> text" above its rule),
- *  '' when it is empty, null when no such row shows. */
+/** The text in mcode's typing screen's input row, '' when it is empty, null
+ *  when it cannot be read. mcode 0.4.12 draws that input with no prompt mark
+ *  (prompt ""), as the box's last row, right above the "├─┤" rule over the
+ *  help line. */
 function mcodeTypedText(screen: string): string | null {
   const lines = screen.split('\n')
   let at = lines.length - 1
   while (at >= 0 && !/Type your answer · Enter (?:send|next)\b/.test(lines[at])) at--
-  for (let i = at - 1; i >= 0 && !lines[i].trim().startsWith('╭'); i--) {
-    const m = /^>(?:\s(.*))?$/.exec(lines[i].trim().replace(/^│|│$/g, '').trim())
-    if (m) return (m[1] ?? '').trim()
-  }
-  return null
+  if (at < 2 || !/^├─+┤$/.test(lines[at - 1].trim())) return null
+  const row = lines[at - 2].trim()
+  return /^│.*│$/.test(row) ? row.slice(1, -1).trim() : null
 }
 
 /** A BOXED_ROW_VENDORS menu: the arrows from the bold row (`boldRow`) to the
