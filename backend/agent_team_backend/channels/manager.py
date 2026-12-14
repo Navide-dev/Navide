@@ -181,6 +181,9 @@ TYPING_EVERY_S = 4.0
 AWAITING_PROBE_EVERY_S = 5.0
 AWAITING_RETRY_MAX = 3  # relay attempts per awaiting prompt before giving up
 LIMIT_PROBE_EVERY_S = 15.0  # a running chat run asks the window whether its CLI hit a usage limit
+# Probes that may hold the usage-limit notice while a quota switch can still carry the pane
+# on; the next one sends it anyway, so the chat is never left without an answer.
+LIMIT_HOLD_MAX = 2
 RUN_TICK_S = 0.5
 # Claude can write one message as two end_turn lines, thinking only and then the text; across
 # 3912 such splits in local transcripts the text came 1.9 s later at the median, 26.6 s at p99
@@ -415,6 +418,9 @@ class Seams:
     # pane_id -> {until: ms | None, buffer: str}: the pane's usage-limit reading and screen
     # tail, via the UI probe; read-only, never a quota fetch
     limit_info: Callable[[str], Awaitable[dict[str, Any]]] = lambda _pane_id: _no_limit()
+    # agent_key -> whether an automatic quota switch is under way or can still move its panes
+    # to another account (quota_failover.holds_limit_notice); False holds nothing
+    limit_hold: Callable[[str], Awaitable[bool]] = lambda _agent_key: _no_hold()
     # pane_id -> {login_expired: bool}: whether the pane's CLI reports an expired login, via
     # the UI probe; {} (never held) when the window does not say
     cli_health: Callable[[str], Awaitable[dict[str, Any]]] = lambda _pane_id: _no_health()
@@ -531,6 +537,10 @@ async def _no_limit() -> dict[str, Any]:
 
 async def _no_health() -> dict[str, Any]:
     return {}
+
+
+async def _no_hold() -> bool:
+    return False
 
 
 async def _no_cancel() -> str:
@@ -683,6 +693,7 @@ class _Pending:
     silent: bool = False  # no result either (replies, or a child at minimal verbosity)
     owner: str = ""  # pane whose messages these are, for reply-to routing
     limit_noticed: bool = False  # the chat was told this run's pane hit a usage limit
+    limit_deferred: int = 0  # probes that held the notice while a quota switch could carry on
     next_limit_probe: float = 0.0
     # The queued message whose place in the pane's queue the status message shows, and the
     # line last shown; cleared once a message of this chat goes in.
@@ -6555,7 +6566,9 @@ class ChannelManager:
         chat whose pane was moved by the switch. Where the chat has
         buttons, a claude switch carries "switch back": a one-row /account menu, so the
         press goes the /account way (owner and chat checked, the active account
-        re-checked by the window, written to account_switch_log). Returns the chats told."""
+        re-checked by the window, written to account_switch_log). Any other chat with an
+        open run on a moved pane (a group, say) hears one "carrying on" line instead.
+        Returns the chats told."""
         lang = await self._lang()
         from_row = account_menu.AccountRow(id=from_id, label=account_menu.mask_email(from_label or from_id),
                                            builtin=from_builtin)
@@ -6567,6 +6580,7 @@ class ChannelManager:
         moved = set(pane_ids)
         told = 0
         seen: set[str] = set()
+        heard: set[str] = set()  # chats the switch notice reached
         for b in self.store.bindings():
             loc = b.location()
             if loc.key() in seen or self._chat_kind(b) != "direct":
@@ -6592,6 +6606,24 @@ class ChannelManager:
                 buttons = [row[0] for row in rows]
             if await self._notice(adapter, loc, redact.redact_text(body), buttons=buttons):
                 told += 1
+                heard.add(loc.key())
+        if needs_login:
+            return told
+        # Every other chat with an open run on a moved pane (a group, say) hears it carries
+        # on: the correction of a "wait for the reset" it may have been told.
+        line = redact.redact_text(account_menu.text(lang, "failover_carry_on", to=shown_to))
+        for pane_id, pending in list(self._pending.items()):
+            if pane_id not in moved:
+                continue
+            pending.limit_noticed = False
+            pending.limit_deferred = 0
+            loc = pending.loc
+            if loc.key() in heard:
+                continue
+            adapter = self._adapters.get((loc.platform, loc.account))
+            if adapter is not None and await self._notice(adapter, loc, line):
+                told += 1
+                heard.add(loc.key())
         return told
 
     async def notify_failover_stuck(self, *, agent_key: str, pane_ids: list[str], reason: str,
@@ -6926,6 +6958,15 @@ class ChannelManager:
         menu = bool(_LIMIT_MENU_RE.search(screen))
         if until is None and not menu:
             return
+        if pending.limit_deferred < LIMIT_HOLD_MAX:
+            # A quota switch may carry the pane on: hold "wait for the reset" a little.
+            try:
+                hold = await self._seams.limit_hold(self._seams.pane_agent(pane_id) or "claude")
+            except Exception:  # noqa: BLE001 — unknown, so the chat hears the limit
+                hold = False
+            if hold:
+                pending.limit_deferred += 1
+                return
         pending.limit_noticed = True
         if until is not None:
             t = time.localtime(until / 1000)
