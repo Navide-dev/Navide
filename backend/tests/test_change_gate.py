@@ -335,7 +335,7 @@ async def test_window_summary_carries_the_chat_summary_text(gate, monkeypatch) -
     payload = event["payload"]
     bare = {k: v for k, v in payload.items() if k not in ("text",)}
     assert payload["text"] == {"zh-TW": summary_text(bare, "zh-TW"), "en": summary_text(bare, "en")}
-    assert payload["text"]["en"] and payload["disclose"] is False
+    assert payload["text"]["en"] and "disclose" not in payload
 
 
 def test_window_text_keeps_the_lines_a_reload_gave() -> None:
@@ -361,30 +361,25 @@ async def test_local_instruction_in_a_chat_bound_pane_reaches_chat_and_window(ga
     assert note["source"] == "local" and note["items"] == [{"id": "j", "label": "nightly"}]
 
 
+async def test_a_failing_chat_summary_still_reaches_the_window(gate, monkeypatch) -> None:
+    async def broken_chat(*_args) -> None:
+        raise RuntimeError("chat down")
+
+    monkeypatch.setattr(change_gate, "post_summary_to_chat", broken_chat)
+    rid = user_commands.issue("p-1", "local", "暫停它", TG)
+    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.disable", "x", [{"id": "j", "label": "nightly"}],
+                          gate["ws"], rid, _applier([]))
+    await change_gate.flush_all_summaries()
+    (note,) = gate["seen"]["window"]
+    assert note["source"] == "local" and note["items"] == [{"id": "j", "label": "nightly"}]
+
+
 async def test_chat_instruction_summary_goes_to_the_chat_only(gate) -> None:
     rid = user_commands.issue("p-1", "telegram", "暫停它", TG)
     await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.disable", "x", [{"id": "j", "label": "nightly"}],
                           gate["ws"], rid, _applier([]))
     await change_gate.flush_all_summaries()
     assert len(gate["seen"]["summary"]) == 1 and gate["seen"]["window"] == []
-
-
-async def test_disclose_reaches_the_window_payload(gate) -> None:
-    rid = user_commands.issue("p-1", "local", "關掉")
-    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.disable", "x",
-                          [{"id": "j", "label": "nightly"}, {"id": "k", "label": "guard", "disclose": True}],
-                          gate["ws"], rid, _applier([]))
-    await change_gate.flush_all_summaries()
-    (note,) = gate["seen"]["window"]
-    assert note["disclose"] is True
-
-
-async def test_summary_without_disclose_is_not_marked(gate) -> None:
-    rid = user_commands.issue("p-1", "local", "暫停它")
-    await change_gate.run(_actor("p-1", gate["ws"]), "scheduler.disable", "x", [{"id": "j", "label": "nightly"}],
-                          gate["ws"], rid, _applier([]))
-    await change_gate.flush_all_summaries()
-    assert gate["seen"]["window"][-1]["disclose"] is False
 
 
 def test_local_means_the_last_line_typed_into_this_pane() -> None:

@@ -444,16 +444,13 @@ def _item(target: dict[str, Any]) -> dict[str, Any]:
     values), so the user confirms the change itself and not only its name.
     ``label_key`` names an item Navide gives the name of (a Default account,
     an untitled link): its label stays empty rather than showing the id.
-    ``hint`` tells it apart from a same-named one (never an id).
-    ``disclose: True`` marks a change the user must not miss (Guard turned
-    off, new permissions): the window's notice for it stays until dismissed."""
+    ``hint`` tells it apart from a same-named one (never an id)."""
     named = isinstance(target.get("label_key"), str) and target["label_key"]
     label = str(target.get("label") or ("" if named else target.get("id")) or "")
     return {"id": str(target.get("id") or ""), "label": label,
             **({"label_key": target["label_key"]} if named else {}),
             **({"hint": copy.deepcopy(target["hint"])} if target.get("hint") else {}),
             **({"workspace": target["workspace"]} if target.get("workspace") else {}),
-            **({"disclose": True} if target.get("disclose") is True else {}),
             **({"detail": copy.deepcopy(target["detail"])} if target.get("detail") else {})}
 
 
@@ -528,7 +525,6 @@ def _shown(item: dict[str, Any]) -> dict[str, Any]:
     return {"id": item["id"], "label": item["label"],
             **({"label_key": item["label_key"]} if item.get("label_key") else {}),
             **({"hint": copy.deepcopy(item["hint"])} if item.get("hint") else {}),
-            **({"disclose": True} if item.get("disclose") is True else {}),
             **_summary_detail(item)}
 
 _pending_summaries: dict[str, dict[str, Any]] = {}
@@ -543,10 +539,9 @@ def _queue_summary(kind: str, actor: dict[str, Any], receipt: user_commands.Rece
             "kind": kind, "actor": dict(actor), "items": [],
             "chat_ref": dict(receipt.chat_ref) if receipt else {}, "task": None,
             "instruction": receipt.text if receipt else "",
-            "source": receipt.source if receipt else "agent", "disclose": False,
+            "source": receipt.source if receipt else "agent",
         }
     entry["items"].extend(done)
-    entry["disclose"] = entry["disclose"] or any(i.get("disclose") is True for i in done)
     if entry["task"] is not None:
         entry["task"].cancel()
     entry["task"] = asyncio.get_running_loop().create_task(_flush_later(key))
@@ -568,21 +563,23 @@ async def flush_summary(key: str) -> None:
     payload = {"kind": entry["kind"], "items": entry["items"], "count": len(entry["items"]),
                "pane_id": entry["actor"].get("pane_id", ""), "pane_name": entry["actor"].get("pane_name", ""),
                "workspace": entry["actor"].get("workspace", ""),
-               "instruction": entry["instruction"], "source": entry["source"],
-               "disclose": entry["disclose"]}
-    try:
-        ref = entry["chat_ref"]
-        to_chat = bool(ref.get("channel")) and post_summary_to_chat is not None
-        if to_chat:
+               "instruction": entry["instruction"], "source": entry["source"]}
+    ref = entry["chat_ref"]
+    to_chat = bool(ref.get("channel")) and post_summary_to_chat is not None
+    if to_chat:
+        try:
             from .change_gate_text import summary_text
 
             await post_summary_to_chat(ref, summary_text(payload, ref.get("lang", "")), entry["items"])
-        # An instruction typed into the pane is answered in the window too,
-        # even when the pane is bound to a chat.
-        if (not to_chat or entry["source"] == "local") and notify_window is not None:
+        except Exception as err:  # noqa: BLE001 — the change is done; only the notice failed
+            log.warning("change_gate: chat summary failed: %s", err)
+    # An instruction typed into the pane is answered in the window too,
+    # even when the pane is bound to a chat, and even when the chat failed.
+    if (not to_chat or entry["source"] == "local") and notify_window is not None:
+        try:
             await notify_window(payload)
-    except Exception as err:  # noqa: BLE001 — the change is done; only the notice failed
-        log.warning("change_gate: summary failed: %s", err)
+        except Exception as err:  # noqa: BLE001 — the change is done; only the notice failed
+            log.warning("change_gate: window summary failed: %s", err)
 
 
 async def flush_all_summaries() -> None:
