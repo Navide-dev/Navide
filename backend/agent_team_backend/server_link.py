@@ -5000,11 +5000,21 @@ class ServerLink:
         """A phone removed this computer on its side. Signed by the phone's
         pairing key; a frame that does not check out changes nothing. The
         relay already routes nothing between the two, so the phone is removed
-        here even when the server's revoke does not answer ok."""
+        here even when the server's revoke does not answer ok. Whatever the
+        outcome, the relay is told the frame was handled, or it sends it again
+        on every reconnect."""
         data = payload if isinstance(payload, dict) else {}
         phone_id = str(data.get("phoneId") or "")
+        if not phone_id:
+            return
+        try:
+            await self._unpair_phone(phone_id, data)
+        finally:
+            await self._carry("mobile.unpair.ack", {"phoneId": phone_id})
+
+    async def _unpair_phone(self, phone_id: str, data: dict[str, Any]) -> None:
         req_id = data.get("reqId")
-        if not phone_id or not isinstance(req_id, str) or not 1 <= len(req_id) <= mobile_settings.REQ_ID_MAX:
+        if not isinstance(req_id, str) or not 1 <= len(req_id) <= mobile_settings.REQ_ID_MAX:
             return
         verdict = await asyncio.to_thread(
             mobile_pairing.check_unpair, phone_id, str(data.get("deviceId") or ""), self._device_id,

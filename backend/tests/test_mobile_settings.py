@@ -1224,7 +1224,7 @@ async def test_a_signed_unpair_removes_the_phone_like_the_window_does(link, phon
     assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == [OTHER]
     assert list(mobile_pairing.load_senders()) == ["mobile:b"]
     assert sorted(link._mobile_settings.cards) == ["all", "theirs"]
-    assert ("mobile.devices.revoke", {"phoneId": PHONE}) in link.sent
+    assert link.sent == [("mobile.devices.revoke", {"phoneId": PHONE}), ("mobile.unpair.ack", {"phoneId": PHONE})]
     assert [e.get("type") for e in announced] == ["p2p.mobile.changed"]
 
 
@@ -1262,17 +1262,17 @@ async def test_an_unpair_that_does_not_check_out_changes_nothing(link, phone_key
     link._mobile_settings.cards[card.confirm_id] = card
     mobile_pairing._write_senders({"mobile:a": {"phoneId": PHONE, "lastMsgKeys": {}}})
     await link._on_mobile_unpair(make(phone_key))
+    assert link.sent == [("mobile.unpair.ack", {"phoneId": PHONE})] and announced == []
     assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == [PHONE]
     assert list(mobile_pairing.load_senders()) == ["mobile:a"]
     assert list(link._mobile_settings.cards) == ["mine"]
-    assert link.sent == [] and announced == []
 
 
 async def test_an_unpair_from_an_untrusted_phone_changes_nothing(link, phone_key, announced) -> None:
     stranger = Ed25519PrivateKey.generate()
     await link._on_mobile_unpair(_unpair_frame(stranger, phone_id="ph-stranger"))
     assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == [PHONE]
-    assert link.sent == [] and announced == []
+    assert link.sent == [("mobile.unpair.ack", {"phoneId": "ph-stranger"})] and announced == []
 
 
 async def test_the_old_pairings_unpair_does_not_remove_the_phone_once_it_paired_again(link, announced) -> None:
@@ -1287,7 +1287,7 @@ async def test_the_old_pairings_unpair_does_not_remove_the_phone_once_it_paired_
     for again in (frame, _unpair_frame(key, req_id="u-2", pairing_id=frame["pairingId"])):
         await link._on_mobile_unpair(again)
     assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == [PHONE]
-    assert link.sent == []
+    assert link.sent == [("mobile.unpair.ack", {"phoneId": PHONE})] * 2
 
 
 async def test_the_same_unpair_twice_is_handled_once(link, phone_key, announced) -> None:
@@ -1297,6 +1297,33 @@ async def test_the_same_unpair_twice_is_handled_once(link, phone_key, announced)
     assert mobile_pairing.check_unpair(*args) == "replay"
 
 
+async def test_a_replayed_unpair_is_acknowledged_again(link, phone_key, announced, monkeypatch) -> None:
+    frame = _unpair_frame(phone_key)
+    real = mobile_pairing.remove_trusted
+    monkeypatch.setattr(mobile_pairing, "remove_trusted", lambda _phone_id: False)  # still trusted: a true replay
+    await link._on_mobile_unpair(frame)
+    link.sent.clear()
+    await link._on_mobile_unpair(frame)
+    assert link.sent == [("mobile.unpair.ack", {"phoneId": PHONE})]
+    monkeypatch.setattr(mobile_pairing, "remove_trusted", real)
+
+
+async def test_an_unpair_without_a_usable_req_id_is_acknowledged(link, phone_key, announced) -> None:
+    await link._on_mobile_unpair({**_unpair_frame(phone_key), "reqId": ""})
+    assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == [PHONE]
+    assert link.sent == [("mobile.unpair.ack", {"phoneId": PHONE})]
+
+
+async def test_the_ack_is_sent_even_when_handling_fails(link, phone_key, announced, monkeypatch) -> None:
+    def broken(*_args: Any) -> str:
+        raise OSError("disk")
+
+    monkeypatch.setattr(mobile_pairing, "check_unpair", broken)
+    with pytest.raises(OSError):
+        await link._on_mobile_unpair(_unpair_frame(phone_key))
+    assert link.sent == [("mobile.unpair.ack", {"phoneId": PHONE})]
+
+
 async def test_a_phone_paired_before_pairing_ids_is_never_matched(link, announced) -> None:
     key = Ed25519PrivateKey.generate()
     raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
@@ -1304,7 +1331,7 @@ async def test_a_phone_paired_before_pairing_ids_is_never_matched(link, announce
     for pairing_id in ("", "no-pairing"):
         await link._on_mobile_unpair(_unpair_frame(key, pairing_id=pairing_id))
     assert [p["phoneId"] for p in mobile_pairing.load_trusted()] == [PHONE]
-    assert link.sent == [] and announced == []
+    assert link.sent == [("mobile.unpair.ack", {"phoneId": PHONE})] * 2 and announced == []
 
 
 async def test_an_unpair_frame_reaches_its_handler(link, phone_key, announced) -> None:
@@ -1314,6 +1341,11 @@ async def test_an_unpair_frame_reaches_its_handler(link, phone_key, announced) -
             break
         await asyncio.sleep(0.01)
     assert mobile_pairing.load_trusted() == []
+    for _ in range(100):
+        if ("mobile.unpair.ack", {"phoneId": PHONE}) in link.sent:
+            break
+        await asyncio.sleep(0.01)
+    assert link.sent[-1] == ("mobile.unpair.ack", {"phoneId": PHONE})
 
 
 async def test_removing_a_phone_in_the_window_drops_its_held_cards(link, phone_key, announced) -> None:
