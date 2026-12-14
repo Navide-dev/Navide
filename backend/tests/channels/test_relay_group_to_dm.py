@@ -109,12 +109,52 @@ async def test_a_platform_without_buttons_is_told_so_and_gets_no_card(named: Env
     assert _sent_to(named, "-100")[-1] == notices.text("zh-TW", "relay_dm_no_buttons")
 
 
-async def test_without_a_private_chat_it_says_the_card_is_in_the_window(env: Env) -> None:
+async def test_without_a_private_chat_it_says_to_write_to_the_bot_first(env: Env) -> None:
     rid = await _request(env, HIGH)
     await env.inbound(f"yes {rid}")
     assert env.fake.answers == [] and _dm_request(env) is None
-    assert env.tg.texts()[-1] == notices.text("zh-TW", "relay_sent_to_window")
-    assert "電腦" not in env.tg.texts()[-1]
+    assert env.tg.texts()[-1] == notices.text("zh-TW", "relay_dm_first")
+    assert env.m.relay.get(rid) is not None  # left to be pressed again, or answered elsewhere
+
+
+async def test_a_card_that_does_not_reach_the_private_chat_says_to_press_again(named: Env, monkeypatch) -> None:
+    rid = await _request(named, HIGH)
+    send = named.m.mirror.send
+
+    async def failing(loc, text, **kw):
+        if loc.chat_id == "7":
+            raise RuntimeError("down")
+        return await send(loc, text, **kw)
+
+    monkeypatch.setattr(named.m.mirror, "send", failing)
+    await _press(named, f"nv1:{rid}:y")
+    assert named.fake.answers == [] and _dm_request(named) is None
+    assert _sent_to(named, "-100")[-1] == notices.text("zh-TW", "relay_dm_send_failed")
+    assert named.m.relay.get(rid) is not None
+
+
+async def test_a_refusal_in_the_private_chat_that_is_no_rule_of_yours_says_guard_did_not_clear_it(
+    named: Env, monkeypatch,
+) -> None:
+    from agent_team_backend import guard
+
+    rid = await _request(named, HIGH)
+    monkeypatch.setattr(named.m, "_screen", lambda request, **kw: guard.Decision("deny", "high", (), "x", False))
+    await _press(named, f"nv1:{rid}:y")
+    assert named.fake.answers == [] and _dm_request(named) is None
+    assert _sent_to(named, "-100")[-1] == notices.text("zh-TW", "relay_needs_local")
+    assert named.m.relay.get(rid) is not None
+
+
+WINDOW = ("視窗", "窗口", "window", "Window", "ウィンドウ", "창", "ventana", "fenêtre", "Fenster", "janela", "окно",
+          "cửa sổ")
+
+
+@pytest.mark.parametrize("key", ["relay_dm_first", "relay_dm_send_failed", "relay_needs_local"])
+@pytest.mark.parametrize("lang", sorted(notices.STRINGS))
+def test_no_reply_sends_the_user_to_the_window_or_the_computer(lang, key) -> None:
+    said = notices.text(lang, key)
+    assert not any(word in said for word in WINDOW + COMPUTER), said
 
 
 async def test_a_block_rule_holds_in_the_private_chat_and_says_why(named: Env, guard_store) -> None:

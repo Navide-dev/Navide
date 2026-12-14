@@ -40,8 +40,8 @@ async def test_a_group_chat_can_update_but_not_skip_for_good(env: Env) -> None:
     assert "3" not in _pressable(env, rid)
     await env.inbound(f"3 {rid}")
     assert env.fake.answers == []
-    # Chosen in a group, it goes to a private chat to be confirmed (none here: the window).
-    assert env.tg.texts()[-1] == mgr_mod.notices.text("zh-TW", "relay_sent_to_window")
+    # Chosen in a group, it goes to a private chat to be confirmed (none yet: write to the bot first).
+    assert env.tg.texts()[-1] == mgr_mod.notices.text("zh-TW", "relay_dm_first")
     await env.inbound(f"1 {rid}")
     await _until(lambda: env.fake.answers)
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 1})]

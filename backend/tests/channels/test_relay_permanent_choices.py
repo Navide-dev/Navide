@@ -74,13 +74,13 @@ async def test_private_chat_offers_grok_folder_trust(dm: Env) -> None:
 
 async def test_group_chat_never_offers_or_presses_them(env: Env) -> None:
     """Pressed by name in a group, a row that lasts goes to a private chat to be
-    confirmed (here there is none, so it stays for the window)."""
+    confirmed (here there is none yet, so it says to write to the bot first)."""
     env.fake.awaiting_extra = {"options": CLAUDE_MENU, "agent": "claude"}
     rid = await _request(env, NORMAL)
     assert [label for label, _ in env.tg.buttons[_card(env, rid)]] == ["允許", "拒絕"]
     await env.inbound(f"2 {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == mgr_mod.notices.text("zh-TW", "relay_sent_to_window")
+    assert env.tg.texts()[-1] == mgr_mod.notices.text("zh-TW", "relay_dm_first")
 
 
 async def test_group_chat_sends_grok_folder_trust_to_a_private_chat(env: Env) -> None:

@@ -55,7 +55,7 @@ async def test_remote_allow_of_dangerous_prompt_is_refused(env: Env, guard_store
     rid = await _request(env, prompt)
     await env.inbound(f"yes {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == notices.text("zh-TW", "relay_sent_to_window") == "↪ 已送到 Navide 視窗確認"
+    assert env.tg.texts()[-1] == notices.text("zh-TW", "relay_dm_first") == "⚠️ 請先私訊這個 bot 任一則訊息，再按一次「到私訊確認」"
     (entry,) = guard_store.audit_list()
     assert entry["source"] == "relay" and entry["action"] == "deny" and entry["pane_id"] == "pane-1"
 
@@ -64,7 +64,7 @@ async def test_chat_approval_is_refused_while_guard_is_on(env: Env, guard_store)
     rid = await _request(env, CRITICAL)
     await env.inbound(f"yes {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == notices.text("zh-TW", "relay_sent_to_window")
+    assert env.tg.texts()[-1] == notices.text("zh-TW", "relay_dm_first")
 
 
 async def test_remote_deny_always_goes_through(env: Env) -> None:
@@ -82,7 +82,7 @@ async def test_remote_allow_of_normal_prompt_goes_through(env: Env) -> None:
 async def test_question_menu_on_dangerous_prompt(env: Env) -> None:
     rid = await _request(env, CRITICAL, kind="question", options=["Run it", "No, cancel"])
     await _press(env, f"nv1:{rid}:1")
-    assert env.fake.answers == [] and env.tg.texts()[-1] == notices.text("zh-TW", "relay_sent_to_window")
+    assert env.fake.answers == [] and env.tg.texts()[-1] == notices.text("zh-TW", "relay_dm_first")
     rid = await _request_again(env)
     await _press(env, f"nv1:{rid}:2")
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
@@ -124,7 +124,7 @@ async def test_unknown_prompt_cannot_be_approved_remotely(env: Env) -> None:
     refused (relay fails closed), deny still goes through."""
     rid = await _request(env, "")
     await env.inbound(f"yes {rid}")
-    assert env.fake.answers == [] and env.tg.texts()[-1] == notices.text("zh-TW", "relay_sent_to_window")
+    assert env.fake.answers == [] and env.tg.texts()[-1] == notices.text("zh-TW", "relay_dm_first")
     rid = await _request_again(env)
     await env.inbound(f"no {rid}")
     assert env.fake.answers == [("pane-1", {"kind": "permission", "choice": "deny"})]
@@ -139,7 +139,7 @@ async def test_guard_error_fails_closed_for_relay(env: Env, monkeypatch) -> None
     monkeypatch.setattr(engine, "classify", boom)
     rid = await _request(env, NORMAL)
     await env.inbound(f"yes {rid}")
-    assert env.fake.answers == [] and env.tg.texts()[-1] == notices.text("zh-TW", "relay_sent_to_window")
+    assert env.fake.answers == [] and env.tg.texts()[-1] == notices.text("zh-TW", "relay_dm_first")
 
 
 @pytest.mark.parametrize("prompt", [CRITICAL, HIGH, ""])

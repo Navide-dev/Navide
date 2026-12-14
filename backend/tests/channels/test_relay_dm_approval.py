@@ -118,7 +118,7 @@ async def test_group_chat_still_refuses_a_high_prompt(env: Env, guard_store) -> 
     rid = await _request(env, HIGH)
     await env.inbound(f"yes {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == notices.text("zh-TW", "relay_sent_to_window")
+    assert env.tg.texts()[-1] == notices.text("zh-TW", "relay_dm_first")
 
 
 async def test_private_chat_on_a_tainted_pane_allows_and_says_so(dm: Env, guard_store, monkeypatch) -> None:

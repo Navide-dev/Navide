@@ -3639,8 +3639,8 @@ class ChannelManager:
         """A group chat may not allow ``request``: send its card to the private chat of
         the one who asked to (allowlisted, on a bot whose buttons can be pressed; the
         caller keeps to platforms whose private chat counts as the user's, ``user_chat``), where
-        their answer counts. The group hears where it went; it is never told to go to
-        the computer. Without such a chat the prompt stays for the Navide window."""
+        their answer counts. The group hears where it went, or what to do first; the
+        group's card stays answerable either way."""
         adapter = self._adapters.get((msg.platform, msg.account))
         if not msg.sender_id or not self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
             await self._reply(msg, notices.text(lang, "relay_dm_not_allowed"))
@@ -3651,7 +3651,9 @@ class ChannelManager:
         chats = self.store.chats(msg.platform, _bot_key(adapter))
         chat = next((c for c in chats if _direct_sender(msg.platform, c) == msg.sender_id), None)
         if chat is None:
-            await self._reply(msg, notices.text(lang, "relay_sent_to_window"))
+            # Not yet written to in private (or, on Discord and Slack, not since senders
+            # were kept): the card stays answerable for when they have.
+            await self._reply(msg, notices.text(lang, "relay_dm_first"))
             return
         dm = Location(msg.platform, msg.account, str(chat["chat_id"]), "", str(chat.get("title") or ""))
         for old in self.relay.for_pane(request.pane_id):
@@ -3666,7 +3668,7 @@ class ChannelManager:
             self.relay.take(card.id)
             rule = _block_rule(decision)
             if not rule:
-                await self._reply(msg, notices.text(lang, "relay_sent_to_window"))
+                await self._reply(msg, notices.text(lang, "relay_needs_local"))
                 return
             text, buttons = notices.text(lang, "relay_dm_user_deny", rule=rule), None
         else:
@@ -3684,7 +3686,7 @@ class ChannelManager:
         except Exception as exc:  # noqa: BLE001
             log.warning("channels: relay card to %s failed: %s", dm.key(), exc)
             self.relay.take(card.id)
-            await self._reply(msg, notices.text(lang, "relay_sent_to_window"))
+            await self._reply(msg, notices.text(lang, "relay_dm_send_failed"))
             return
         if ids and buttons:
             card.message_id = ids[-1]
