@@ -287,7 +287,8 @@ final class AppModel {
         settingResults[settingKey(pending.deviceId, shareCreateAction)] = result
         shareKeys[reqId] = nil
         shareCards = shareCards.filter { $0.value != reqId }
-        if let sealed = result.sealed, let phoneId = credential?.phoneId,
+        // A link only comes with a made link: done at once, or approved on a card.
+        if ["done", "approved"].contains(result.state), let sealed = result.sealed, let phoneId = credential?.phoneId,
            let url = pending.key.open(sealed, reqId: reqId, phoneId: phoneId, deviceId: pending.deviceId) {
             shareLinks[settingKey(pending.deviceId, shareCreateAction)] = url
         }
