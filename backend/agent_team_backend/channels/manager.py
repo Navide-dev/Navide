@@ -5512,6 +5512,9 @@ class ChannelManager:
         if out.get("error_code") == "wrong-chat":
             await self._reply(msg, change_gate_text.s("wrong_chat", lang))
             return
+        if out.get("error_code") == "apply-failed":
+            await self._reply(msg, change_gate_text.result_text(out, lang))
+            return
         if not out.get("ok"):
             await self._reply(msg, change_gate_text.s("spent", lang))
             return

@@ -14,8 +14,9 @@ down from Telegram without opening Navide.
   decides what runs here in full; env and header names, never their values.
 - Pressing "Go ahead" decides the hold the way the window does
   (``server_link.decide_sync_approval``): no window is needed. When that fails
-  (no Navide Cloud connection, the copy here changed) the card says why and
-  the hold keeps waiting. "Don't" rejects it. No answer leaves it waiting.
+  (no Navide Cloud connection, the copy here changed) the chat is told why,
+  the hold keeps waiting and its card is filed again. "Don't" rejects it. No
+  answer leaves it waiting.
 - A hold decided in Settings, replaced by a newer record or dropped by a local
   edit ends its card, so nobody presses a stale one.
 """
@@ -41,8 +42,17 @@ REPOST_DELAY_S = 20.0
 
 _loop: asyncio.AbstractEventLoop | None = None
 _lock = threading.Lock()
-#: (scope, item_id) -> (the hold's digest, the gate request id of its card).
-_cards: dict[tuple[str, str], tuple[str, str]] = {}
+#: (scope, item_id) -> (the hold's digest, the gate request id of its card;
+#: None while it is being filed, so a second filing at once sends nothing).
+_cards: dict[tuple[str, str], tuple[str, str | None]] = {}
+#: Request id -> the text sent as a file after its card, and its name.
+_attachments: dict[str, tuple[str, str]] = {}
+#: Request id -> the chat that file went to: sent again only where the card moved.
+_attached_to: dict[str, dict[str, Any]] = {}
+#: How long a failed approval's card waits for the gate to finish with it
+#: before it is filed again (rounds of REFILE_STEP_S).
+REFILE_ROUNDS = 500
+REFILE_STEP_S = 0.01
 _reposted = False
 _tasks: set[asyncio.Future[Any]] = set()
 _repost_task: asyncio.Task[None] | None = None
@@ -54,6 +64,8 @@ def install(loop: asyncio.AbstractEventLoop | None = None) -> None:
     _loop = loop or asyncio.get_running_loop()
     if _on_change not in sync_approvals.listeners:
         sync_approvals.listeners.append(_on_change)
+    if _on_card_posted not in change_gate.card_posted:
+        change_gate.card_posted.append(_on_card_posted)
     global _repost_task
     _repost_task = _loop.create_task(_repost_later())
 
@@ -116,8 +128,9 @@ def _live(request_id: str) -> bool:
 async def _end_card(scope: str, item_id: str, event: str) -> None:
     with _lock:
         card = _cards.pop((scope, item_id), None)
-    if card is None:
-        return
+    if card is None or card[1] is None:
+        return  # none, or still being filed (file_card ends it once it is)
+    _forget(card[1])
     status = {"approved": "completed", "rejected": "rejected"}.get(event, "failed")
     await change_gate.settle(card[1], status, None if status != "failed" else "sync:moved_on")
 
@@ -172,16 +185,43 @@ def _takes_files(chat_ref: dict[str, Any] | None) -> bool:
     return bool(chat_ref) and manager is not None and manager.takes_files(chat_ref)
 
 
-async def _send_text_file(chat_ref: dict[str, Any], request_id: str, text: str, filename: str) -> None:
-    """The whole text after its card (the card goes in the background)."""
+async def _on_card_posted(rec: Any) -> None:
+    """The whole text after its card, in the chat the card is in now: once
+    there, and again only when /pending moved the card to another chat."""
     from . import channels
 
-    sending = change_gate._card_sends.get(request_id)  # noqa: SLF001 - same package
-    if sending is not None:
-        await asyncio.wait({sending})
+    attach = _attachments.get(rec.request_id)
+    if attach is None or not rec.chat_ref:
+        return
+    sent_to = _attached_to.get(rec.request_id)
+    if sent_to is not None and change_gate.same_chat(sent_to, rec.chat_ref):
+        return
     manager = channels.get_manager()
-    if manager is not None:
-        await manager.post_text_file(chat_ref, text, filename)
+    if manager is not None and await manager.post_text_file(rec.chat_ref, *attach):
+        _attached_to[rec.request_id] = dict(rec.chat_ref)
+
+
+def _forget(request_id: str | None) -> None:
+    if request_id:
+        _attachments.pop(request_id, None)
+        _attached_to.pop(request_id, None)
+
+
+def _refile(scope: str, item_id: str) -> None:
+    """File the card again once the gate is done with the one just pressed:
+    a failed answer leaves the hold waiting, and a card is how it is answered
+    from the chat (not the window alone)."""
+    async def run() -> None:
+        with _lock:
+            card = _cards.get((scope, item_id))
+        request_id = card[1] if card is not None else None
+        for _ in range(REFILE_ROUNDS):
+            if request_id is None or not _live(request_id):
+                break
+            await asyncio.sleep(REFILE_STEP_S)
+        await file_card(scope, item_id)
+
+    _schedule(run())
 
 
 def _skill_text(scope: str, item_id: str, summary: dict[str, Any]) -> str:
@@ -268,9 +308,7 @@ def _target(scope: str, item_id: str, record: dict[str, Any],
     if text:
         # Masked whole, before it is cut into the card's first lines: both the
         # card and the attachment carry only the masked text.
-        masked = [scrub(line) for line in _visible(text).splitlines()]
-        text = "\n".join(line for line, _ in masked)
-        detail["masked"] = sum(n for _, n in masked)
+        text, detail["masked"] = scrub(_visible(text))
         lines = text.splitlines()
         detail["total_lines"] = len(lines)
         if len(lines) > SYNC_PREVIEW_LINES and _takes_files(chat_ref):
@@ -294,11 +332,16 @@ def _apply_for(scope: str, item_id: str, shown_digest: str):
         try:
             out = await asyncio.to_thread(decide)
         except ConnectionError:
-            return [{"id": item_id, "ok": False, "error": "sync:offline"}]
+            error = "sync:offline"
         except sync_engine.SyncError as err:
-            return [{"id": item_id, "ok": False, "error": _why(str(err))}]
-        status = str(out.get("status") or "")
-        return [{"id": item_id, "ok": True, "after": {"status": status}}]
+            error = _why(str(err))
+        except Exception as err:  # noqa: BLE001 - told as not written, in the user's words
+            log.warning("approving a synced record failed: %s", err)
+            error = "sync:not_written"
+        else:
+            return [{"id": item_id, "ok": True, "after": {"status": str(out.get("status") or "")}}]
+        _refile(scope, item_id)  # the hold keeps waiting: so does a card for it
+        return [{"id": item_id, "ok": False, "error": error}]
 
     return apply
 
@@ -323,8 +366,9 @@ def _reject_for(scope: str, item_id: str, shown_digest: str):
 
         try:
             await asyncio.to_thread(decide)
-        except sync_engine.SyncError as err:
+        except Exception as err:  # noqa: BLE001 - the hold keeps waiting, and so does a card
             log.info("a synced record's card was turned down, but %s", err)
+            _refile(scope, item_id)
 
     return on_reject
 
@@ -337,11 +381,16 @@ async def file_card(scope: str, item_id: str) -> bool:
     if record is None or record.get("status") != sync_approvals.PENDING:
         return False
     shown_digest = str(record.get("digest") or "")
+    key = (scope, item_id)
     with _lock:
-        old = _cards.get((scope, item_id))
-    if old is not None:
-        if old[0] == shown_digest and _live(old[1]):
+        old = _cards.get(key)
+        if old is not None and old[0] == shown_digest and (old[1] is None or _live(old[1])):
             return False
+        # Claimed before anything is awaited: a filing at the same moment (the
+        # start's, and the hold's own) sees it and sends nothing.
+        _cards[key] = (shown_digest, None)
+    if old is not None and old[1] is not None:
+        _forget(old[1])
         await change_gate.settle(old[1], "failed", "sync:moved_on")
     device = _device_name(str(record.get("device") or ""))
     actor = {"kind": "sync", "pane_id": "", "pane_name": device, "workspace": ""}
@@ -352,15 +401,21 @@ async def file_card(scope: str, item_id: str) -> bool:
         actor, KIND, f"{scope} {target['label']}", [target], apply=_apply_for(scope, item_id, shown_digest),
         on_reject=_reject_for(scope, item_id, shown_digest),
     )
+    with _lock:
+        claimed = _cards.get(key) == (shown_digest, None)
+        if claimed and decision.decision == "request":
+            _cards[key] = (shown_digest, decision.request_id)
+        elif claimed:
+            del _cards[key]
     if decision.decision != "request":
         log.warning("a synced record's card was not filed: %s", decision.reason)
         return False
-    with _lock:
-        _cards[(scope, item_id)] = (shown_digest, decision.request_id)
-    rec = change_gate.requests.get(decision.request_id)
-    chat_ref = rec.chat_ref if rec is not None else None
-    if attach is not None and chat_ref:
-        _schedule(_send_text_file(chat_ref, decision.request_id, *attach))
+    if not claimed:
+        # Decided, dropped or replaced while this card was being filed.
+        await change_gate.settle(decision.request_id, "failed", "sync:moved_on")
+        return False
+    if attach is not None:
+        _attachments[decision.request_id] = attach  # sent once the card is in its chat
     return True
 
 
@@ -373,6 +428,8 @@ def _reset_for_test() -> None:
     _reposted = False
     with _lock:
         _cards.clear()
+    _attachments.clear()
+    _attached_to.clear()
     _tasks.clear()
     if _on_change in sync_approvals.listeners:
         sync_approvals.listeners.remove(_on_change)

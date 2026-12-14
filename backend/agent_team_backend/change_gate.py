@@ -805,6 +805,11 @@ async def settle(request_id: str, status: str, error: str | None = None) -> bool
     return True
 
 
+#: async (request) -> None, each time its card reached a chat (sent again by
+#: /pending to another chat as well): what follows the card there.
+card_posted: list[Callable[[_Request], Awaitable[None]]] = []
+
+
 async def _post_card(rec: _Request) -> None:
     """Send ``rec``'s card to its chat with a new pair of buttons; any pair
     sent before no longer answers it. A request decided or expired before
@@ -820,6 +825,12 @@ async def _post_card(rec: _Request) -> None:
     if shown is False:
         # Nothing reached the chat: no button there may answer it.
         rec.button_tokens = {}
+        return
+    for hook in list(card_posted):
+        try:
+            await hook(rec)
+        except Exception as err:  # noqa: BLE001 — the card itself is there
+            log.warning("change_gate: what follows a card failed: %s", err)
 
 
 async def resend_in_chat(here: Callable[[dict[str, Any]], bool]) -> int:

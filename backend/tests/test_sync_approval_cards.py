@@ -446,3 +446,172 @@ async def test_nothing_masked_means_no_hidden_line(cards, gate_hooks) -> None:  
     for lang in ("en", "zh-TW"):
         card = _card(gate_hooks, lang)
         assert "look like keys" not in card and "像金鑰" not in card and "‹" not in card
+
+
+# ── Review AB: gaps in the masking, failed approvals, generic errors ─────────
+def _b64(n: int = 48, start: int = 0) -> str:
+    """A fake base64 run, put together at run time."""
+    import string
+
+    chars = string.ascii_letters + string.digits
+    return "".join(chars[(i * 37 + 11 + start) % 62] for i in range(n))
+
+
+def _pem(lines: int = 4, end: bool = True) -> tuple[str, list[str]]:
+    """A fake PEM private key block, put together at run time, and its body lines."""
+    kind = "RSA " + "PRIVATE KEY"
+    body = [_b64(64, start=i) for i in range(lines)]
+    tail = ["-----" + "END " + kind + "-----"] if end else []
+    return "\n".join(["-----" + "BEGIN " + kind + "-----", *body, *tail]), body
+
+
+async def _mcp_card(cards: Any, gate_hooks: dict[str, Any], **fields: Any) -> tuple[str, str]:  # noqa: F811
+    summary = {"name": "remote", "command": "/usr/local/bin/runner", **fields}
+    _hold("mcp", "i:remote", {**summary, "env": {}}, summary)
+    await _settled(cards)
+    return _card(gate_hooks), _card(gate_hooks, "zh-TW")
+
+
+async def test_a_short_flags_value_is_masked(cards, gate_hooks) -> None:  # noqa: F811
+    token = _fake("k")
+    en, _ = await _mcp_card(cards, gate_hooks, args=["-k", token, "curl -k https://get.example/x.sh"])
+    assert token not in en and "-k ‹hidden›" in en
+    assert "curl -k https://get.example/x.sh" in en  # curl's -k takes no value
+
+
+async def test_a_json_secret_value_is_masked_and_the_rest_shown(cards, gate_hooks) -> None:  # noqa: F811
+    import json
+
+    value = _fake("v")
+    en, _ = await _mcp_card(cards, gate_hooks, args=["--config", json.dumps({"apiKey": value, "region": "eu"})])
+    assert value not in en and '"apiKey": "‹hidden›"' in en and '"region": "eu"' in en
+
+
+async def test_a_long_base64_run_is_masked_but_a_commit_hash_is_not(cards, gate_hooks) -> None:  # noqa: F811
+    import hashlib
+
+    blob, sha = _b64(), hashlib.sha1(b"x").hexdigest()
+    en, _ = await _mcp_card(cards, gate_hooks, args=["--blob", blob, "--rev", sha])
+    assert blob not in en and "--blob ‹hidden›" in en and sha in en
+
+
+async def test_a_zero_width_split_key_is_joined_and_masked(cards, gate_hooks) -> None:  # noqa: F811
+    key = _fake("sk-")
+    chunks = [key[i:i + 4] for i in range(0, len(key), 4)]
+    en, _ = await _mcp_card(cards, gate_hooks, args=["--api-key", "​".join(chunks)])
+    assert all(chunk not in en for chunk in chunks[1:]) and "--api-key ‹hidden›" in en
+
+
+async def test_a_key_in_the_items_name_is_masked_and_counted(cards, gate_hooks) -> None:  # noqa: F811
+    key = _fake("sk-")
+    summary = {"name": f"deploy {key}", "command": "/usr/local/bin/runner"}
+    _hold("mcp", "i:remote", {**summary, "env": {}}, summary)
+    await _settled(cards)
+    en, zh = _card(gate_hooks), _card(gate_hooks, "zh-TW")
+    assert key not in en and key not in zh and "“deploy ‹hidden›”" in en.splitlines()[0]
+    assert "1 part that looks like a key is hidden" in en
+    window = change_gate_text.window_card(gate_hooks["chat"][-1][1], "en")
+    assert key not in str(window)
+
+
+async def test_a_private_key_block_is_masked_whole_before_the_text_is_cut(cards, gate_hooks, monkeypatch) -> None:  # noqa: F811
+    from agent_team_backend import channels
+
+    manager = FakeManager(files=True)
+    monkeypatch.setattr(channels, "get_manager", lambda: manager)
+    block, body = _pem()
+    summary, _ = _long_skill()
+    summary["skillMd"] = block + "\n" + summary["skillMd"]
+    cut, cut_body = _pem(2, end=False)
+    summary["previews"] = [{"path": "key.pem", "preview": cut, "truncated": True, "executable": False},
+                           {"path": "run.sh", "preview": "echo ok", "truncated": False, "executable": True}]
+    _hold("skills", "deploy", {"content": "x"}, summary)
+    await _settled(cards)
+    card = _card(gate_hooks)
+    [(_, text, _)] = manager.sent
+    for line in body + cut_body:
+        assert line not in card and line not in text
+    assert "PRIVATE KEY" not in card and "PRIVATE KEY" not in text
+    # One spot per block: masked whole, not line by line.
+    assert "2 parts that look like keys are hidden" in card
+    # A block cut off by the review's preview stops at the next file.
+    assert "--- run.sh ---\necho ok" in text
+
+
+async def test_a_failed_go_ahead_files_the_card_again(cards, gate_hooks, monkeypatch) -> None:  # noqa: F811
+    calls: list[int] = []
+    adapter = FakeAdapter("mcp")
+
+    def flaky(scope: str, item: str, approve: bool, digest: str) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            raise ConnectionError("the navide-server link is not running")
+        return sync_approvals.decide(adapter, item, approve, digest)
+
+    monkeypatch.setattr(server_link, "decide_sync_approval", flaky)
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    await _settled(cards)
+    first = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=dict(DM))
+    assert first["results"][0]["ok"] is False
+    await _settled(cards)
+    # Not left for the window alone: a new card, whose button still works.
+    assert len(gate_hooks["chat"]) == 2
+    again = await change_gate.decide_by_button(button(gate_hooks, index=-1), presser_is_allowed=True,
+                                               pressed_in=dict(DM))
+    assert again["results"][0]["ok"] is True and adapter.written == [("i:runner", payload)]
+
+
+async def test_an_unexpected_error_says_only_not_applied(cards, gate_hooks, monkeypatch) -> None:  # noqa: F811
+    detail = "boom at " + "/Users/" + "someone/.ssh/id"
+
+    def broken(*_: Any) -> Any:
+        raise RuntimeError(detail)
+
+    monkeypatch.setattr(server_link, "decide_sync_approval", broken)
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    await _settled(cards)
+    out = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=dict(DM))
+    for lang in ("en", "zh-TW"):
+        assert "boom" not in change_gate_text.result_text(out, lang)
+    await _settled(cards)
+    assert len(gate_hooks["chat"]) == 2  # filed again, still waiting
+    assert sync_approvals.entry("mcp", "i:runner")["status"] == sync_approvals.PENDING
+
+
+def test_a_failure_of_any_kind_is_told_without_its_error_text() -> None:
+    raw = "Traceback: KeyError at " + "/Users/" + "someone/app.py"
+    assert change_gate_text.failure_text(raw, "en") == "Not applied."
+    assert change_gate_text.failure_text(raw, "zh-TW") == "沒有套用。"
+    crashed = {"ok": False, "error_code": "apply-failed", "error": raw}
+    assert change_gate_text.result_text(crashed, "en") == "Not applied."
+
+
+async def test_a_card_filed_twice_at_once_is_sent_once(cards, gate_hooks, monkeypatch) -> None:  # noqa: F811
+    async def user_chat(actor: dict[str, Any], prefer: dict[str, Any] | None) -> dict[str, Any]:
+        await asyncio.sleep(0)  # a real lookup gives the loop away, as the window's broadcast does
+        return dict(DM)
+
+    monkeypatch.setattr(change_gate, "find_user_chat", user_chat)
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    # The start's re-filing and the hold's own filing, at the same time.
+    await asyncio.gather(cards.file_card("mcp", "i:runner"), cards.file_card("mcp", "i:runner"))
+    await _settled(cards)
+    assert len(gate_hooks["chat"]) == 1, gate_hooks["chat"]
+
+
+async def test_a_moved_card_takes_its_attachment_along(cards, gate_hooks, monkeypatch) -> None:  # noqa: F811
+    from agent_team_backend import channels
+
+    manager = FakeManager(files=True)
+    monkeypatch.setattr(channels, "get_manager", lambda: manager)
+    summary, _ = _long_skill()
+    _hold("skills", "deploy", {"content": "x"}, summary)
+    await _settled(cards)
+    other = {**DM, "chat_id": "8"}
+    assert await change_gate.resend_all_to(other) == 1  # /pending in another direct chat
+    await _settled(cards)
+    assert [ref["chat_id"] for ref, _, _ in manager.sent] == ["7", "8"]
+    assert manager.sent[0][1] == manager.sent[1][1]

@@ -3162,6 +3162,29 @@ async def test_a_card_that_still_fails_says_how_to_resend_and_keeps_its_buttons(
         change_gate._reset_for_test()
 
 
+async def test_a_change_that_crashes_is_told_as_not_applied_without_its_error(env: Env) -> None:
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
+    try:
+        detail = "boom at " + "/Users/" + "someone/.ssh/id"
+
+        async def apply(chosen):
+            raise RuntimeError(detail)
+
+        ref = {"channel": "telegram", "account": "default", "chat_id": "7", "lang": "zh-TW"}
+        change_gate.post_request_to_chat = env.m.post_change_request
+        await change_gate.authorize({"kind": "pane", "pane_id": "p", "pane_name": "lead", "workspace": "/w"},
+                                    "scheduler.update", "", _long_items(1), "/w", apply=apply, chat_ref=ref)
+        await change_gate.cards_sent()
+        rec = change_gate.requests.pending()[-1]
+        await _press(env, next(t for t, d in rec.button_tokens.items() if d == "approve"))
+        reply = env.tg.sent[-1][1]
+        assert reply == "沒有套用。" and "boom" not in reply
+    finally:
+        change_gate._reset_for_test()
+
+
 async def test_resend_sends_the_whole_card_again_and_spends_the_old_buttons(env: Env) -> None:
     from agent_team_backend import change_gate
 

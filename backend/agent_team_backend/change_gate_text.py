@@ -426,7 +426,7 @@ _STRINGS = {
         "wrong_chat": "這張卡片不在這個聊天。",
         "part": "（{i}/{n}）", "continued": "（接上則）",
         "resend_hint": "卡片沒送完整，回覆「重送」就會重新送一次。",
-        "decided_failed": "沒有套用：{reason}",
+        "decided_failed": "沒有套用：{reason}", "not_applied": "沒有套用。",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -443,7 +443,7 @@ _STRINGS = {
         "wrong_chat": "This card isn't in this chat.",
         "part": "({i}/{n}) ", "continued": "(continued)",
         "resend_hint": "The card was not sent in full. Reply \"resend\" to have it sent again.",
-        "decided_failed": "Not applied: {reason}",
+        "decided_failed": "Not applied: {reason}", "not_applied": "Not applied.",
     },
 }
 
@@ -739,7 +739,7 @@ def _item_lines(kind: str, item: dict[str, Any], code: str) -> list[str]:
     """One item's lines on a card: its name, then the new value it asks for
     (only the new value for a kind whose first line names the item)."""
     if kind == SYNC_KIND:
-        return [clean(item.get("label") or ""), *_sync_item_lines(item, code)]
+        return [_sync_label(item, code)[0], *_sync_item_lines(item, code)]
     details = _item_detail_lines(item.get("detail"), code, kind)
     return details if kind in _NO_ITEM_NAME else [_name(item, code), *details]
 
@@ -2045,11 +2045,6 @@ _SYNC_TEXT = {
 #: First lines of SKILL.md or a prompt a card shows.
 SYNC_PREVIEW_LINES = 5
 
-#: A URL query value that is a credential by its name (?key=, &access_token=).
-_SECRET_QUERY = re.compile(
-    r"(?i)([?&;][a-z0-9_.-]*(?:key|token|secret|password|passwd|sig|signature|auth)=)[^&#\s]+")
-
-
 #: Where a secret was masked, until ``shown`` puts the card's own word there.
 #: A private-use character: ``clean`` keeps it, and no text brings one in.
 MASK = "\ue000"
@@ -2059,22 +2054,38 @@ _HIDDEN = {"zh-TW": "‹已遮蔽›", "en": "‹hidden›"}
 
 def scrub(text: str) -> tuple[str, int]:
     """``text`` with its secrets masked before it goes to a chat, and how many
-    spots were: every registered secret, what looks like one (``sk-…``,
-    ``--api-key …``, ``token=…``, a bearer token, a URL's password) and a
-    credential's value in a URL query. Each spot becomes ``MASK``, never
-    nothing. Run after ``clean`` and before any cut."""
+    spots were: what redact_text masks (registered secrets, a private key
+    block, a credential's JSON or URL query value, ``-k``'s value, a long
+    base64 run) and the guard's patterns (``sk-…``, ``--api-key …``,
+    ``token=…``, a bearer token, a URL's password). Each spot becomes
+    ``MASK``, never nothing. Run on the whole text, after ``clean`` and
+    before any cut."""
     from .channels import redact
     from .guard.engine import redact as mask_patterns
 
     # A "<redacted>" the text already had is set aside, so only new ones count.
     held = text.replace(MASK, "").replace(_KEPT, "").replace(redact.REDACTED, _KEPT)
-    out = _SECRET_QUERY.sub(r"\1" + redact.REDACTED, mask_patterns(redact.redact_text(held)))
+    out = mask_patterns(redact.redact_text(held))
     return out.replace(redact.REDACTED, MASK).replace(_KEPT, redact.REDACTED), out.count(redact.REDACTED)
 
 
 def shown(text: str, lang: str = "") -> str:
     """``text`` with each masked spot marked in ``lang`` (‹hidden›)."""
     return text.replace(MASK, _HIDDEN[_lang(lang)])
+
+
+def drop_invisible(text: Any) -> str:
+    """``text`` without what draws as nothing (zero-width and other format
+    characters, bidi controls, blank fillers): taken out, not made spaces, so
+    a key split by them is whole again where the masking looks for it."""
+    return "".join(ch for ch in str(text if text is not None else "")
+                   if unicodedata.category(ch) != "Cf" and ord(ch) not in _BIDI and ch not in _FILLERS)
+
+
+def _sync_label(item: dict[str, Any], code: str) -> tuple[str, int]:
+    """A synced record's name for its card, masked, and how many spots were."""
+    out, n = scrub(clean(drop_invisible(item.get("label") or ""), None))
+    return clean(shown(out, code)), n
 
 
 def _sync_detail(item: dict[str, Any]) -> dict[str, Any]:
@@ -2094,7 +2105,7 @@ def _sync_head(request: dict[str, Any], code: str) -> list[str]:
     if code == "zh-TW" and what[:1].isascii():
         what = " " + what  # 「一個 MCP 伺服器」: a space before a Latin word, as elsewhere
     change = str(d.get("change") or "new")
-    head = [t.get(change, t["new"]).format(who=who, what=what, name=clean(item.get("label") or ""))]
+    head = [t.get(change, t["new"]).format(who=who, what=what, name=_sync_label(item, code)[0])]
     return [t["not_displayable"], *head] if d.get("displayable") is False else head
 
 
@@ -2107,7 +2118,7 @@ def _sync_item_lines(item: dict[str, Any], code: str) -> list[str]:
     lines: list[str] = []
     # Spots masked on the card, plus those in its text (masked once, in
     # sync_approval_cards, before the text was cut into its first lines).
-    hidden = [int(d.get("masked") or 0)]
+    hidden = [int(d.get("masked") or 0) + _sync_label(item, code)[1]]
 
     def masked(value: str) -> str:
         out, n = scrub(value)
@@ -2115,13 +2126,13 @@ def _sync_item_lines(item: dict[str, Any], code: str) -> list[str]:
         return shown(out, code)
 
     if d.get("command"):
-        lines.append(t["command"].format(v=masked(clean(d["command"], None))))
+        lines.append(t["command"].format(v=masked(clean(drop_invisible(d["command"]), None))))
     if isinstance(d.get("args"), list) and d["args"]:
         # Joined first: "--api-key" and its value are two arguments.
-        lines.append(t["args"].format(v=masked(" ".join(clean(a, None) for a in d["args"]))))
+        lines.append(t["args"].format(v=masked(" ".join(clean(drop_invisible(a), None) for a in d["args"]))))
     for key in ("transport", "url", "cwd"):
         if d.get(key):
-            lines.append(t[key].format(v=masked(clean(d[key], None))))
+            lines.append(t[key].format(v=masked(clean(drop_invisible(d[key]), None))))
     for key in ("env", "headers"):
         if isinstance(d.get(key), list) and d[key]:
             lines.append(t[key].format(v=", ".join(clean(n) for n in d[key])))
@@ -2159,14 +2170,13 @@ def _sync_item_lines(item: dict[str, Any], code: str) -> list[str]:
 
 def failure_text(error: Any, lang: str = "") -> str:
     """What a chat is told when an approved change was not carried out. A
-    synced record's reason comes as a code (``sync:<why>``); anything else is
-    the error itself, on one line."""
+    synced record's reason comes as a code (``sync:<why>``) and is worded;
+    any other error is told only as not applied, never in its own words."""
     code = _lang(lang)
     text = str(error or "")
-    if text.startswith("sync:"):
-        reason = _SYNC_TEXT[code].get(text[len("sync:"):]) or _SYNC_TEXT[code]["not_written"]
-    else:
-        reason = clean(text)
+    if not text.startswith("sync:"):
+        return s("not_applied", code)
+    reason = _SYNC_TEXT[code].get(text[len("sync:"):]) or _SYNC_TEXT[code]["not_written"]
     return s("decided_failed", code, reason=reason)
 
 
@@ -2175,6 +2185,8 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
     ran: done, not applied (and why), or a synced record approved whose files
     are still downloading."""
     code = _lang(lang)
+    if out.get("error_code") == "apply-failed":
+        return s("not_applied", code)  # it crashed: not "cancelled", and not its error text
     if out.get("status") != "completed":
         return s("decided_no", code)
     results = [r for r in out.get("results") or [] if isinstance(r, dict)]
