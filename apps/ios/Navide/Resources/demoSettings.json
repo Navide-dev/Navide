@@ -1,0 +1,339 @@
+{
+ "type": "mobile.settings.catalog",
+ "rev": 1,
+ "sections": [
+  {
+   "id": "general",
+   "label": "一般",
+   "groups": [
+    {
+     "id": "general-behavior",
+     "label": "額度與接回",
+     "items": [
+      {
+       "id": "quota_failover.policy",
+       "label": "額度耗盡時的帳號切換",
+       "type": "enum",
+       "value": "notify",
+       "writable": true,
+       "tier": "b",
+       "options": [
+        {
+         "value": "off",
+         "label": "關閉"
+        },
+        {
+         "value": "notify",
+         "label": "通知"
+        },
+        {
+         "value": "auto",
+         "label": "自動"
+        }
+       ]
+      },
+      {
+       "id": "agentTeam.quotaResetResume",
+       "label": "額度恢復後自動繼續",
+       "type": "bool",
+       "value": true,
+       "writable": true,
+       "tier": "b"
+      },
+      {
+       "id": "agentTeam.paneRescue.auto",
+       "label": "自動接回停住的分格",
+       "type": "bool",
+       "value": true,
+       "writable": true,
+       "tier": "b"
+      },
+      {
+       "id": "agentTeam.usageBadge.refreshSec",
+       "label": "額度徽章重新整理間隔",
+       "type": "int",
+       "value": 300,
+       "writable": true,
+       "tier": "a",
+       "min": 60,
+       "max": 3600,
+       "unit": "seconds"
+      }
+     ]
+    },
+    {
+     "id": "resource-limits",
+     "label": "資源",
+     "items": [
+      {
+       "id": "resources.reclaimNow",
+       "label": "立即回收",
+       "type": "action",
+       "value": null,
+       "writable": true,
+       "tier": "b",
+       "actionId": "resources.reclaimNow",
+       "confirmText": "現在回收所有閒置的分格？"
+      },
+      {
+       "id": "agentTeam.idleReclaim",
+       "label": "自動回收閒置分格",
+       "type": "bool",
+       "value": false,
+       "writable": true,
+       "tier": "b"
+      },
+      {
+       "id": "agentTeam.idleReclaimMinutes",
+       "label": "閒置多久後回收",
+       "type": "int",
+       "value": 30,
+       "writable": true,
+       "tier": "b",
+       "min": 5,
+       "max": 240,
+       "unit": "minutes",
+       "help": "分格閒置超過這段時間就回收。"
+      },
+      {
+       "id": "agentTeam.resources.maxLiveClis",
+       "label": "同時執行的 CLI 上限",
+       "type": "limit",
+       "value": 8,
+       "writable": true,
+       "tier": "b",
+       "min": 1,
+       "max": 32,
+       "words": [
+        {
+         "value": "auto",
+         "label": "自動"
+        },
+        {
+         "value": "off",
+         "label": "不限制"
+        }
+       ]
+      },
+      {
+       "id": "agentTeam.resources.alerts",
+       "label": "危急時 Telegram 告警",
+       "type": "bool",
+       "value": true,
+       "writable": true,
+       "tier": "a"
+      }
+     ]
+    },
+    {
+     "id": "message-log",
+     "label": "訊息",
+     "items": [
+      {
+       "id": "agent_message_log.retention_days",
+       "label": "訊息保留天數",
+       "type": "int",
+       "value": 30,
+       "writable": true,
+       "tier": "b",
+       "min": 1,
+       "max": 365,
+       "unit": "days"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "appLock",
+   "label": "App Lock",
+   "groups": [
+    {
+     "id": "app-lock",
+     "label": "",
+     "items": [
+      {
+       "id": "appLock.enabled",
+       "label": "App Lock",
+       "type": "state",
+       "value": "已開啟",
+       "writable": false,
+       "tier": "c"
+      },
+      {
+       "id": "appLock.lockNow",
+       "label": "立即鎖定",
+       "type": "action",
+       "value": null,
+       "writable": true,
+       "tier": "a",
+       "actionId": "appLock.lockNow"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "accounts",
+   "label": "帳號",
+   "groups": [
+    {
+     "id": "cli-accounts",
+     "label": "",
+     "items": [
+      {
+       "id": "cli_profiles",
+       "label": "CLI 帳號",
+       "type": "list",
+       "value": null,
+       "writable": true,
+       "tier": "a",
+       "reorder": true,
+       "fields": [
+        {
+         "id": "label",
+         "label": "名稱",
+         "type": "text",
+         "value": "",
+         "writable": true,
+         "tier": "a",
+         "maxLength": 40
+        }
+       ],
+       "rows": [
+        {
+         "rowId": "r1",
+         "label": "工作",
+         "detail": "Claude · 使用中",
+         "values": {
+          "label": "工作"
+         },
+         "actions": [
+          {
+           "actionId": "cli_profiles.set_default",
+           "label": "切換到這個帳號"
+          },
+          {
+           "actionId": "usage.refresh",
+           "label": "重新偵測額度"
+          }
+         ]
+        },
+        {
+         "rowId": "r2",
+         "label": "個人",
+         "detail": "Claude",
+         "values": {
+          "label": "個人"
+         },
+         "actions": [
+          {
+           "actionId": "cli_profiles.set_default",
+           "label": "切換到這個帳號"
+          },
+          {
+           "actionId": "usage.refresh",
+           "label": "重新偵測額度"
+          },
+          {
+           "actionId": "cli_profiles.delete",
+           "label": "刪除",
+           "confirmText": "刪除「個人」這個帳號？"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "channels",
+   "label": "聊天室",
+   "groups": [
+    {
+     "id": "channels-main",
+     "label": "",
+     "items": [
+      {
+       "id": "channels.global_enabled",
+       "label": "聊天室連線",
+       "type": "bool",
+       "value": true,
+       "writable": true,
+       "tier": "b"
+      },
+      {
+       "id": "channels.chat_rate_max",
+       "label": "每分鐘訊息上限",
+       "type": "int",
+       "value": 20,
+       "writable": true,
+       "tier": "b",
+       "min": 1,
+       "max": 120
+      },
+      {
+       "id": "channels.allowlist",
+       "label": "允許清單",
+       "type": "state",
+       "value": "3 個",
+       "writable": false,
+       "tier": "c"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "security",
+   "label": "安全",
+   "groups": [
+    {
+     "id": "guard",
+     "label": "",
+     "items": [
+      {
+       "id": "guard.enabled",
+       "label": "Guard",
+       "type": "state",
+       "value": "已開啟",
+       "writable": false,
+       "tier": "c"
+      },
+      {
+       "id": "guard.yolo",
+       "label": "略過權限提示",
+       "type": "state",
+       "value": "關閉",
+       "writable": false,
+       "tier": "c"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "updates",
+   "label": "更新",
+   "groups": [
+    {
+     "id": "updates-main",
+     "label": "",
+     "items": [
+      {
+       "id": "updates.check",
+       "label": "檢查更新",
+       "type": "action",
+       "value": null,
+       "writable": true,
+       "tier": "a",
+       "actionId": "updates.check"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

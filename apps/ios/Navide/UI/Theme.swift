@@ -3,12 +3,12 @@ import UIKit
 
 /// The localized string for a catalog key (same keys as the Android strings), with `%1$@`-style arguments.
 func L(_ key: String, _ args: String...) -> String {
-    let format = NSLocalizedString(key, comment: "")
+    let format = NSLocalizedString(key, bundle: textBundle, comment: "")
     return args.isEmpty ? format : String(format: format, arguments: args.map { $0 as CVarArg })
 }
 
 /// The locale the app's text is shown in, for the desktop's status words.
-var appLocale: Locale { Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en") }
+var appLocale: Locale { Locale(identifier: AppLanguage.current.lproj ?? Bundle.main.preferredLocalizations.first ?? "en") }
 
 private func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {
     func ui(_ hex: UInt32) -> UIColor {

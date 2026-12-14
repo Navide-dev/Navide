@@ -1,0 +1,343 @@
+import Foundation
+
+// The computer's settings as the phone sees them (protocol.md, "Settings (v2)").
+
+/// A setting's value as it travels: JSON null, a bool, an integer, a string, or a list of strings (a row order).
+enum SettingValue: Equatable {
+    case null
+    case bool(Bool)
+    case int(Int64)
+    case string(String)
+    case strings([String])
+
+    init?(json raw: Any?) {
+        switch raw {
+        case nil, is NSNull: self = .null
+        case let n as NSNumber where CFGetTypeID(n) == CFBooleanGetTypeID(): self = .bool(n.boolValue)
+        case let n as NSNumber:
+            guard let i = millis(n) else { return nil }
+            self = .int(i)
+        case let s as String: self = .string(s)
+        case let a as [Any]:
+            let list = a.compactMap { $0 as? String }
+            guard list.count == a.count else { return nil }
+            self = .strings(list)
+        default: return nil
+        }
+    }
+
+    var jsonObject: Any {
+        switch self {
+        case .null: return NSNull()
+        case .bool(let b): return b
+        case .int(let i): return i
+        case .string(let s): return s
+        case .strings(let l): return l
+        }
+    }
+
+    /// The value as JSON text, the `valueJson` a set frame carries and signs.
+    var jsonText: String {
+        let data = try? JSONSerialization.data(withJSONObject: [jsonObject], options: [.fragmentsAllowed, .withoutEscapingSlashes])
+        let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? "[null]"
+        return String(text.dropFirst().dropLast())
+    }
+
+    var boolValue: Bool? { if case .bool(let b) = self { return b } else { return nil } }
+    var intValue: Int64? { if case .int(let i) = self { return i } else { return nil } }
+    var stringValue: String? { if case .string(let s) = self { return s } else { return nil } }
+}
+
+enum SettingType: String {
+    case bool, `enum`, int, limit, text, color, state, action, list
+}
+
+enum SettingTier: String {
+    case a, b, c
+}
+
+struct SettingOption: Equatable {
+    let value: String
+    let label: String
+    /// Colors only.
+    var hex: String?
+}
+
+/// An action on one row of a list.
+struct RowAction: Equatable {
+    let actionId: String
+    let label: String
+    var confirmText: String?
+}
+
+struct SettingRow: Equatable {
+    let rowId: String
+    let label: String
+    var detail: String?
+    var values: [String: SettingValue]
+    var actions: [RowAction]
+}
+
+struct SettingItem: Equatable {
+    let id: String
+    let label: String
+    var help: String?
+    let type: SettingType
+    var value: SettingValue
+    var writable: Bool
+    let tier: SettingTier
+    var options: [SettingOption] = []
+    var min: Int64?
+    var max: Int64?
+    var unit: String?
+    var nullable = false
+    var words: [SettingOption] = []
+    var maxLength: Int?
+    var confirmText: String?
+    var actionId: String?
+    var rows: [SettingRow] = []
+    var reorder = false
+    var fields: [SettingItem] = []
+}
+
+struct SettingGroup: Equatable {
+    let id: String
+    let label: String
+    var items: [SettingItem]
+}
+
+struct SettingSection: Equatable {
+    let id: String
+    let label: String
+    var groups: [SettingGroup]
+}
+
+struct SettingsCatalog: Equatable {
+    let deviceId: String
+    var rev: Int64
+    var sections: [SettingSection]
+}
+
+/// A changed value pushed by the computer or re-read with mobile.settings.get.
+/// The id a set frame uses for one field of a list row (with the row's rowId).
+func rowFieldId(_ listId: String, _ fieldId: String) -> String { "\(listId).\(fieldId)" }
+
+struct SettingUpdate: Equatable {
+    let id: String
+    let value: SettingValue
+    let writable: Bool
+    var rows: [SettingRow]?
+}
+
+private func parseOptions(_ raw: Any?) -> [SettingOption] {
+    let list = raw as? [Any] ?? []
+    return list.compactMap { o -> SettingOption? in
+        guard let r = o as? JSONObject, let value = str(r["value"]), let label = str(r["label"]) else { return nil }
+        return SettingOption(value: value, label: label, hex: str(r["hex"]))
+    }
+}
+
+private func parseRows(_ raw: Any?) -> [SettingRow] {
+    ((raw as? [Any]) ?? []).compactMap { o in
+        guard let r = o as? JSONObject, let rowId = str(r["rowId"]), !rowId.isEmpty, let label = str(r["label"]) else { return nil }
+        var values: [String: SettingValue] = [:]
+        for (k, v) in (r["values"] as? JSONObject) ?? [:] {
+            if let sv = SettingValue(json: v) { values[k] = sv }
+        }
+        let actions: [RowAction] = ((r["actions"] as? [Any]) ?? []).compactMap { a in
+            guard let o = a as? JSONObject, let id = str(o["actionId"]), !id.isEmpty, let label = str(o["label"]) else { return nil }
+            return RowAction(actionId: id, label: label, confirmText: str(o["confirmText"]))
+        }
+        return SettingRow(rowId: rowId, label: label, detail: str(r["detail"]), values: values, actions: actions)
+    }
+}
+
+/// One item, or nil when it is malformed or of a type this app does not know.
+func parseSettingItem(_ raw: Any?) -> SettingItem? {
+    guard let r = raw as? JSONObject, let id = str(r["id"]), !id.isEmpty, let label = str(r["label"]),
+          let type = SettingType(rawValue: str(r["type"]) ?? "") else { return nil }
+    let tier = SettingTier(rawValue: str(r["tier"]) ?? "") ?? .c
+    // Anything not plainly writable is read-only; a state never is.
+    let writable = flag(r["writable"]) && tier != .c && type != .state
+    var item = SettingItem(id: id, label: label, help: str(r["help"]), type: type, value: SettingValue(json: r["value"]) ?? .null, writable: writable, tier: tier)
+    item.options = parseOptions(r["options"])
+    item.min = millis(r["min"])
+    item.max = millis(r["max"])
+    item.unit = str(r["unit"])
+    item.nullable = flag(r["nullable"])
+    item.words = parseOptions(r["words"])
+    item.maxLength = millis(r["maxLength"]).map { Int($0) }
+    item.confirmText = str(r["confirmText"])
+    item.actionId = str(r["actionId"])
+    item.rows = parseRows(r["rows"])
+    item.reorder = flag(r["reorder"])
+    item.fields = ((r["fields"] as? [Any]) ?? []).compactMap(parseSettingItem)
+    if type == .action && (item.actionId ?? "").isEmpty { return nil }
+    return item
+}
+
+func parseCatalog(_ f: JSONObject) -> SettingsCatalog? {
+    guard let deviceId = str(f["deviceId"]), let rev = millis(f["rev"]), let sections = f["sections"] as? [Any] else { return nil }
+    return SettingsCatalog(deviceId: deviceId, rev: rev, sections: sections.compactMap { s in
+        guard let r = s as? JSONObject, let id = str(r["id"]), let label = str(r["label"]) else { return nil }
+        let groups: [SettingGroup] = ((r["groups"] as? [Any]) ?? []).compactMap { g in
+            guard let gr = g as? JSONObject, let gid = str(gr["id"]) else { return nil }
+            return SettingGroup(id: gid, label: str(gr["label"]) ?? "", items: ((gr["items"] as? [Any]) ?? []).compactMap(parseSettingItem))
+        }.filter { !$0.items.isEmpty }
+        return groups.isEmpty ? nil : SettingSection(id: id, label: label, groups: groups)
+    })
+}
+
+func parseSettingUpdates(_ raw: Any?) -> [SettingUpdate] {
+    ((raw as? [Any]) ?? []).compactMap { o in
+        guard let r = o as? JSONObject, let id = str(r["id"]), let value = SettingValue(json: r["value"]) else { return nil }
+        return SettingUpdate(id: id, value: value, writable: flag(r["writable"]), rows: r["rows"] == nil ? nil : parseRows(r["rows"]))
+    }
+}
+
+extension SettingsCatalog {
+    /// The catalog with pushed values applied. Read-only items stay read-only.
+    func applying(_ updates: [SettingUpdate], rev: Int64) -> SettingsCatalog {
+        var c = self
+        c.rev = rev
+        let byId = Dictionary(updates.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        for s in c.sections.indices {
+            for g in c.sections[s].groups.indices {
+                for i in c.sections[s].groups[g].items.indices {
+                    let item = c.sections[s].groups[g].items[i]
+                    guard let u = byId[item.id] else { continue }
+                    c.sections[s].groups[g].items[i].value = u.value
+                    c.sections[s].groups[g].items[i].writable = u.writable && item.tier != .c && item.type != .state
+                    if let rows = u.rows { c.sections[s].groups[g].items[i].rows = rows }
+                }
+            }
+        }
+        return c
+    }
+
+    func item(_ id: String) -> SettingItem? {
+        for s in sections { for g in s.groups { if let i = g.items.first(where: { $0.id == id }) { return i } } }
+        return nil
+    }
+}
+
+/// A change waiting for the user's decision, as their private chat would get it.
+struct ConfirmCard: Equatable {
+    let deviceId: String
+    let confirmId: String
+    let title: String
+    let body: String
+    let items: [SettingOption]
+    let expiresAt: Int64
+
+    /// What an answer signs; the computer rebuilds it from the card it sent.
+    var digest: String {
+        sha256hex(title + "\n" + body + "\n" + items.map { $0.value + "\t" + $0.label }.joined(separator: "\n") + "\n" + String(expiresAt))
+    }
+}
+
+func parseConfirm(_ f: JSONObject) -> ConfirmCard? {
+    guard let deviceId = str(f["deviceId"]), !deviceId.isEmpty, let confirmId = str(f["confirmId"]), !confirmId.isEmpty,
+          let title = str(f["title"]), let expiresAt = millis(f["expiresAt"]) else { return nil }
+    let items: [SettingOption] = ((f["items"] as? [Any]) ?? []).compactMap { o in
+        guard let r = o as? JSONObject, let id = str(r["id"]), let label = str(r["label"]) else { return nil }
+        return SettingOption(value: id, label: label)
+    }
+    return ConfirmCard(deviceId: deviceId, confirmId: confirmId, title: title, body: str(f["body"]) ?? "", items: items, expiresAt: expiresAt)
+}
+
+// MARK: - Signed messages
+
+func settingsSetMessage(reqId: String, phoneId: String, deviceId: String, id: String, rowId: String, sentAt: Int64, valueJson: String) -> [UInt8] {
+    utf8(["navide/mobile-settings-set/v1", reqId, phoneId, deviceId, id, rowId, String(sentAt), sha256hex(valueJson)].joined(separator: "\n"))
+}
+
+func settingsActionMessage(reqId: String, phoneId: String, deviceId: String, actionId: String, rowId: String, sentAt: Int64, argsJson: String) -> [UInt8] {
+    utf8(["navide/mobile-settings-action/v1", reqId, phoneId, deviceId, actionId, rowId, String(sentAt), sha256hex(argsJson)].joined(separator: "\n"))
+}
+
+enum ConfirmDecision: String {
+    case approve, reject
+}
+
+func confirmMessage(confirmId: String, phoneId: String, deviceId: String, decision: ConfirmDecision, sentAt: Int64, digest: String) -> [UInt8] {
+    utf8(["navide/mobile-confirm/v1", confirmId, phoneId, deviceId, decision.rawValue, String(sentAt), digest].joined(separator: "\n"))
+}
+
+// MARK: - Requests, results and frames
+
+/// What the phone asks of a computer's settings.
+enum SettingsRequest: Equatable {
+    case list(reqId: String, deviceId: String)
+    case set(reqId: String, deviceId: String, id: String, rowId: String, value: SettingValue)
+    case action(reqId: String, deviceId: String, actionId: String, rowId: String)
+    case confirm(reqId: String, card: ConfirmCard, decision: ConfirmDecision)
+
+    var reqId: String {
+        switch self {
+        case .list(let r, _), .set(let r, _, _, _, _), .action(let r, _, _, _), .confirm(let r, _, _): return r
+        }
+    }
+
+    var signed: Bool { if case .list = self { return false } else { return true } }
+
+    /// The frame for this request; `phoneId` and `sign` are needed for every request but a list.
+    func frame(phoneId: String, sentAt: Int64, sign: ([UInt8]) -> String) -> String {
+        switch self {
+        case .list(let reqId, let deviceId):
+            return encodeFrame(["type": "mobile.settings.list", "reqId": reqId, "deviceId": deviceId])
+        case .set(let reqId, let deviceId, let id, let rowId, let value):
+            let valueJson = value.jsonText
+            let sig = sign(settingsSetMessage(reqId: reqId, phoneId: phoneId, deviceId: deviceId, id: id, rowId: rowId, sentAt: sentAt, valueJson: valueJson))
+            return encodeFrame(["type": "mobile.settings.set", "reqId": reqId, "deviceId": deviceId, "id": id, "rowId": rowId,
+                                "valueJson": valueJson, "sentAt": sentAt, "sig": sig])
+        case .action(let reqId, let deviceId, let actionId, let rowId):
+            let argsJson = "{}"
+            let sig = sign(settingsActionMessage(reqId: reqId, phoneId: phoneId, deviceId: deviceId, actionId: actionId, rowId: rowId, sentAt: sentAt, argsJson: argsJson))
+            return encodeFrame(["type": "mobile.settings.action", "reqId": reqId, "deviceId": deviceId, "actionId": actionId, "rowId": rowId,
+                                "argsJson": argsJson, "sentAt": sentAt, "sig": sig])
+        case .confirm(let reqId, let card, let decision):
+            let sig = sign(confirmMessage(confirmId: card.confirmId, phoneId: phoneId, deviceId: card.deviceId, decision: decision, sentAt: sentAt, digest: card.digest))
+            return encodeFrame(["type": "mobile.confirm.answer", "reqId": reqId, "deviceId": card.deviceId, "confirmId": card.confirmId,
+                                "decision": decision.rawValue, "sentAt": sentAt, "sig": sig])
+        }
+    }
+}
+
+/// How a set, an action or a card answer ended. `state` is the computer's word
+/// (`applied`, `unchanged`, `needs_confirm`, `refused`, `done`, `started`,
+/// `approved`, `rejected`, `gone`), or `pending`, `offline`, `failed` on the phone.
+struct SettingsResult: Equatable {
+    let reqId: String
+    let state: String
+    var value: SettingValue?
+    var confirmId: String?
+    var reason: String?
+    var message: String?
+}
+
+/// Settings frames as transport events, or nil for anything else.
+func settingsEvent(_ f: JSONObject) -> TransportEvent? {
+    switch str(f["type"]) {
+    case "mobile.settings.catalog":
+        return parseCatalog(f).map { .settingsCatalog($0) }
+    case "mobile.settings.values", "mobile.settings.changed":
+        guard let deviceId = str(f["deviceId"]), let rev = millis(f["rev"]) else { return nil }
+        return .settingsChanged(deviceId: deviceId, rev: rev, items: parseSettingUpdates(f["items"]), reread: str(f["type"]) == "mobile.settings.values")
+    case "mobile.settings.set.result", "mobile.settings.action.result", "mobile.confirm.answer.result":
+        guard let reqId = str(f["reqId"]), let state = str(f["state"]) else { return nil }
+        return .settingsResult(SettingsResult(reqId: reqId, state: state, value: f["value"] == nil ? nil : SettingValue(json: f["value"]),
+                                              confirmId: str(f["confirmId"]), reason: str(f["reason"]), message: str(f["message"])))
+    case "mobile.confirm":
+        return parseConfirm(f).map { .confirmOpened($0) }
+    case "mobile.confirm.cleared":
+        guard let deviceId = str(f["deviceId"]), let confirmId = str(f["confirmId"]) else { return nil }
+        return .confirmCleared(deviceId: deviceId, confirmId: confirmId, outcome: str(f["outcome"]) ?? "")
+    case "error":
+        guard let reqId = str(f["reqId"]) else { return nil }
+        let code = str(f["code"]) ?? "bad_request"
+        return .settingsResult(SettingsResult(reqId: reqId, state: code == "desktop_offline" ? "offline" : "failed", reason: code))
+    default:
+        return nil
+    }
+}

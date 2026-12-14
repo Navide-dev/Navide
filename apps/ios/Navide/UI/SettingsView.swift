@@ -1,27 +1,63 @@
 import SwiftUI
 
+/// Settings: this phone first, then each paired computer's settings by section.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
+    @AppStorage(AppLanguage.storageKey) private var language: AppLanguage = .system
+    @AppStorage(TextSize.storageKey) private var textSize: TextSize = .system
+    @AppStorage(Feedback.soundKey) private var sound = true
+    @AppStorage(Feedback.vibrationKey) private var vibration = true
+    /// Debug only: the section opened by a launch argument.
+    @State private var debugSection: String?
 
     var body: some View {
+        let desktops = model.credential?.desktops ?? []
         List {
             if model.demo != nil {
                 Section { } footer: { Text(L("settings_demoMode")) }
             }
+            if !model.confirms.isEmpty {
+                Section(L("settings_confirm_section")) {
+                    ForEach(model.confirms, id: \.confirmId) { ConfirmCardView(card: $0) }
+                }
+            }
+            Section(L("settings_local_section")) {
+                Picker(L("settings_appearance"), selection: $appearance) {
+                    ForEach(Appearance.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                Picker(L("settings_local_language"), selection: $language) {
+                    ForEach(AppLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .onChange(of: language) { _, _ in NotificationCenter.default.post(name: .navideLanguageChanged, object: nil) }
+                NavigationLink(L("settings_local_notify")) { NotifyKindsView() }
+                Toggle(L("settings_local_sound"), isOn: $sound)
+                Toggle(L("settings_local_vibration"), isOn: $vibration)
+                Picker(L("settings_local_textSize"), selection: $textSize) {
+                    ForEach(TextSize.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                NavigationLink(L("settings_local_readAloud")) { ReadAloudView() }
+            }
+            ForEach(desktops, id: \.deviceId) { d in
+                Section(d.deviceName) {
+                    if let catalog = model.settings[d.deviceId] {
+                        ForEach(Array(catalog.sections.enumerated()), id: \.offset) { _, s in
+                            NavigationLink(s.label) { SettingsSectionView(deviceId: d.deviceId, sectionId: s.id) }
+                        }
+                    } else {
+                        Text(model.connection == .online ? L("settings_loading") : L("settings_offline"))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
             Section {
-                ForEach(model.credential?.desktops ?? [], id: \.deviceId) { d in
+                ForEach(desktops, id: \.deviceId) { d in
                     Text(d.deviceName).font(.body.weight(.semibold))
                 }
             } header: {
                 Text(L("settings_pairedWith"))
             } footer: {
                 Text(L("settings_unpairHint"))
-            }
-            Section {
-                Picker(L("settings_appearance"), selection: $appearance) {
-                    ForEach(Appearance.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
             }
             Section {
                 Button(L("settings_unpair"), role: .destructive) { model.unpair() }
@@ -33,5 +69,78 @@ struct SettingsView: View {
             }
         }
         .navigationTitle(L("tabs_settings"))
+        .onAppear(perform: loadMissing)
+        .onChange(of: model.connection) { _, _ in loadMissing() }
+        .onChange(of: model.settings.isEmpty) { _, empty in
+            guard !empty, let d = model.credential?.desktops.first?.deviceId else { return }
+            if let set = LaunchOptions.demoSet, model.demo != nil {
+                let parts = set.split(separator: "=", maxSplits: 1).map(String.init)
+                if parts.count == 2, let n = Int64(parts[1]) { model.setSetting(d, id: parts[0], value: .int(n)) }
+            }
+            debugSection = LaunchOptions.settingsSection
+        }
+        .navigationDestination(isPresented: Binding(get: { debugSection != nil }, set: { if !$0 { debugSection = nil } })) {
+            if let d = model.credential?.desktops.first?.deviceId, let s = debugSection {
+                SettingsSectionView(deviceId: d, sectionId: s, openList: LaunchOptions.settingsList)
+            }
+        }
+    }
+
+    /// Asks each computer for its settings the first time they are needed.
+    private func loadMissing() {
+        guard model.connection == .online else { return }
+        for d in model.credential?.desktops ?? [] where model.settings[d.deviceId] == nil {
+            model.loadSettings(d.deviceId)
+        }
+    }
+}
+
+/// Which kinds of news make a banner, a sound and a vibration.
+struct NotifyKindsView: View {
+    var body: some View {
+        List {
+            ForEach(NotifyKind.allCases, id: \.self) { NotifyToggle(kind: $0) }
+        }
+        .navigationTitle(L("settings_local_notify"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct NotifyToggle: View {
+    let kind: NotifyKind
+    @AppStorage private var on: Bool
+
+    init(kind: NotifyKind) {
+        self.kind = kind
+        _on = AppStorage(wrappedValue: true, kind.storageKey)
+    }
+
+    var body: some View { Toggle(kind.label, isOn: $on) }
+}
+
+/// Reading the panes' replies aloud: on/off, voice, speed, and a preview.
+struct ReadAloudView: View {
+    @AppStorage(ReplyReader.enabledKey) private var enabled = false
+    @AppStorage(ReplyReader.voiceKey) private var voice = ""
+    @AppStorage(ReplyReader.rateKey) private var rate = 0.5
+
+    var body: some View {
+        let voices = ReplyReader.voices()
+        List {
+            Toggle(L("settings_local_readAloud"), isOn: $enabled)
+            if enabled {
+                Picker(L("settings_local_readAloud_voice"), selection: $voice) {
+                    Text(L("settings_local_language_system")).tag("")
+                    ForEach(voices, id: \.identifier) { Text($0.name).tag($0.identifier) }
+                }
+                VStack(alignment: .leading) {
+                    Text(L("settings_local_readAloud_rate"))
+                    Slider(value: $rate, in: 0...1)
+                }
+                Button(L("settings_local_readAloud_preview")) { ReplyReader.shared.speak(L("settings_local_readAloud_sample")) }
+            }
+        }
+        .navigationTitle(L("settings_local_readAloud"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -10,6 +10,9 @@ import Foundation
 /// `-NavideFreshStart YES` forgets the stored credential first,
 /// `-NavideWidgetPreview YES` shows the widget faces for the current panes instead of the tabs,
 /// `-NavideDemoSend <text>` sends that text to the pane opened with `-NavideOpenPane` (demo computer only).
+/// `-NavideSettingsSection <id>` opens that section of the computer's settings,
+/// `-NavideSettingsList <id>` opens that list setting inside it,
+/// `-NavideDemoSet <id>=<number>` changes that setting once the settings are loaded (demo computer only).
 /// Release builds ignore all of them.
 enum LaunchOptions {
     #if DEBUG
@@ -19,6 +22,9 @@ enum LaunchOptions {
     static let pairDemo = defaults.bool(forKey: "NavidePairDemo")
     static let demoStep = defaults.double(forKey: "NavideDemoStep")
     static let widgetPreview = defaults.bool(forKey: "NavideWidgetPreview")
+    static let settingsSection = defaults.string(forKey: "NavideSettingsSection")
+    static let settingsList = defaults.string(forKey: "NavideSettingsList")
+    static let demoSet = defaults.string(forKey: "NavideDemoSet")
     static let tab: Tab? = {
         switch defaults.string(forKey: "NavideTab") {
         case "notifications": return .notifications
@@ -35,6 +41,9 @@ enum LaunchOptions {
     static let pairDemo = false
     static let demoStep = 0.0
     static let widgetPreview = false
+    static let settingsSection: String? = nil
+    static let settingsList: String? = nil
+    static let demoSet: String? = nil
     static let tab: Tab? = nil
     static var openPane: String?
     static var demoSend: String?

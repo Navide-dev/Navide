@@ -133,5 +133,43 @@ final class AppModelTests: XCTestCase {
         model.answer(prompt, .option("1"))
         XCTAssertEqual(model.answers["p1"]?.state, .failed)
     }
+
+    func testSettingsFromTheDemoComputer() async throws {
+        let mock = MockTransport()
+        mock.stepSeconds = 60
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}))
+        model.paired(try await model.startPairing(mockOffer).approved())
+        await waitUntil { model.connection == .online }
+        let d = try XCTUnwrap(model.credential?.desktops.first?.deviceId)
+        model.loadSettings(d)
+        await waitUntil { model.settings[d] != nil }
+        let catalog = try XCTUnwrap(model.settings[d])
+        XCTAssertFalse(try XCTUnwrap(catalog.item("guard.enabled")).writable)
+
+        // Tier a: applied at once.
+        model.setSetting(d, id: "agentTeam.resources.alerts", value: .bool(false))
+        await waitUntil { model.settings[d]?.item("agentTeam.resources.alerts")?.value == .bool(false) }
+        XCTAssertEqual(model.settings[d]?.item("agentTeam.resources.alerts")?.value, .bool(false))
+
+        // Tier b: a card, answered on the phone.
+        model.setSetting(d, id: "agent_message_log.retention_days", value: .int(90))
+        await waitUntil { !model.confirms.isEmpty }
+        XCTAssertEqual(model.settingResults[settingKey(d, "agent_message_log.retention_days")]?.state, "needs_confirm")
+        model.answerConfirm(try XCTUnwrap(model.confirms.first), .approve)
+        await waitUntil { model.confirms.isEmpty }
+        XCTAssertEqual(model.settings[d]?.item("agent_message_log.retention_days")?.value, .int(90))
+
+        // A list: rename a row field and reorder.
+        model.setSetting(d, id: rowFieldId("cli_profiles", "label"), rowId: "r1", value: .string("Main"))
+        await waitUntil { model.settings[d]?.item("cli_profiles")?.rows.first?.label == "Main" }
+        model.setSetting(d, id: "cli_profiles", value: .strings(["r2", "r1"]))
+        await waitUntil { model.settings[d]?.item("cli_profiles")?.rows.first?.rowId == "r2" }
+        XCTAssertEqual(model.settings[d]?.item("cli_profiles")?.rows.map(\.rowId), ["r2", "r1"])
+
+        // An action reports its message.
+        model.runAction(d, actionId: "updates.check")
+        await waitUntil { model.settingResults[settingKey(d, "updates.check")]?.state == "done" }
+        XCTAssertNotNil(model.settingResults[settingKey(d, "updates.check")]?.message)
+    }
 }
 

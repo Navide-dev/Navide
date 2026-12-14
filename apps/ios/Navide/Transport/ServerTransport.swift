@@ -27,7 +27,7 @@ final class ServerTransport: Transport {
     init(url: URL) {
         self.url = url
         // A new language is sent with a fresh hello; the desktop then republishes open prompts in it.
-        localeObserver = NotificationCenter.default.addObserver(forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: nil) { [weak self] _ in
+        let reopen: (Notification) -> Void = { [weak self] _ in
             guard let self else { return }
             self.queue.async {
                 guard self.credential != nil else { return }
@@ -35,13 +35,17 @@ final class ServerTransport: Transport {
                 self.open()
             }
         }
+        localeObserver = NotificationCenter.default.addObserver(forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: nil, using: reopen)
+        languageObserver = NotificationCenter.default.addObserver(forName: .navideLanguageChanged, object: nil, queue: nil, using: reopen)
     }
 
     deinit {
         if let localeObserver { NotificationCenter.default.removeObserver(localeObserver) }
+        if let languageObserver { NotificationCenter.default.removeObserver(languageObserver) }
     }
 
     private var localeObserver: NSObjectProtocol?
+    private var languageObserver: NSObjectProtocol?
 
     func subscribe(_ listener: @escaping (TransportEvent) -> Void) -> () -> Void { emitter.subscribe(listener) }
 
@@ -174,6 +178,16 @@ final class ServerTransport: Transport {
         }
     }
 
+    func settings(_ request: SettingsRequest, keys: PhoneKeys?) {
+        queue.async {
+            guard let ws = self.socket, self.socketOpen, let c = self.credential, keys != nil || !request.signed else {
+                return self.emitter.emit(.settingsResult(SettingsResult(reqId: request.reqId, state: "offline")))
+            }
+            let frame = request.frame(phoneId: c.phoneId, sentAt: nowMillis()) { keys?.sign($0) ?? "" }
+            ws.send(.string(frame)) { _ in }
+        }
+    }
+
     // MARK: - Session socket (all on `queue`)
 
     private func open() {
@@ -184,7 +198,7 @@ final class ServerTransport: Transport {
         socket = ws
         socketOpen = false
         ws.resume()
-        let hello = helloFrame(phoneId: c.phoneId, token: c.token, locale: helloLocale())
+        let hello = helloFrame(phoneId: c.phoneId, token: c.token, locale: appHelloLocale())
         ws.send(.string(hello)) { [weak self] error in
             guard let self else { return }
             self.queue.async {

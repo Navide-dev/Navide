@@ -29,6 +29,9 @@ protocol Transport: AnyObject {
     func dispatch(_ request: DispatchRequest, keys: PhoneKeys)
     /// Answer a prompt, signed with this phone's key. Results arrive as `.answer`.
     func answer(_ request: AnswerRequest, keys: PhoneKeys)
+    /// Read or change a computer's settings, or answer a confirmation card.
+    /// `keys` is needed for every request but a list. Results arrive as `.settingsResult`.
+    func settings(_ request: SettingsRequest, keys: PhoneKeys?)
 }
 
 /// Fans events out to listeners on the main queue.

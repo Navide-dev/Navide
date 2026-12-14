@@ -163,6 +163,7 @@ final class MockTransport: Transport {
 
     private func stop() {
         generation += 1
+        pendingCards.removeAll()
         open.removeAll()
         answered.removeAll()
     }
@@ -250,6 +251,105 @@ final class MockTransport: Transport {
         }
     }
 
+    // MARK: - Settings
+
+    /// The demo computer's settings, kept as a catalog frame and changed in place.
+    private var settingsFrame: JSONObject?
+    private var settingsRev: Int64 = 1
+    /// Open demo cards: what each one changes when approved.
+    private var pendingCards: [String: (card: ConfirmCard, id: String, rowId: String, value: SettingValue)] = [:]
+
+    private func demoCatalog() -> JSONObject {
+        if let f = settingsFrame { return f }
+        let url = Bundle.main.url(forResource: "demoSettings", withExtension: "json")
+        var f = url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? JSONObject } ?? [:]
+        f["deviceId"] = deviceId
+        settingsFrame = f
+        return f
+    }
+
+    private func emitFrame(_ f: JSONObject) {
+        if let e = settingsEvent(f) { emitter.emit(e) }
+    }
+
+    private func result(_ reqId: String, _ state: String, _ extra: JSONObject = [:]) -> JSONObject {
+        var f: JSONObject = ["type": "mobile.settings.set.result", "reqId": reqId, "state": state]
+        f.merge(extra) { _, new in new }
+        return f
+    }
+
+    /// Writes a value into the demo catalog and pushes it as a change.
+    private func applyDemo(id: String, rowId: String, value: SettingValue) {
+        guard var catalog = parseCatalog(demoCatalog()), var item = catalog.item(id) else { return }
+        settingsRev += 1
+        var update = SettingUpdate(id: id, value: value, writable: item.writable)
+        if item.type == .list {
+            if case .strings(let order) = value, rowId.isEmpty {
+                item.rows = order.compactMap { r in item.rows.first { $0.rowId == r } }
+            } else if let i = item.rows.firstIndex(where: { $0.rowId == rowId }), let field = item.fields.first {
+                item.rows[i].values[field.id] = value
+                if field.id == "label", case .string(let label) = value {
+                    item.rows[i] = SettingRow(rowId: rowId, label: label, detail: item.rows[i].detail, values: item.rows[i].values, actions: item.rows[i].actions)
+                }
+            }
+            update = SettingUpdate(id: id, value: .null, writable: item.writable, rows: item.rows)
+        }
+        catalog = catalog.applying([update], rev: settingsRev)
+        settingsFrame = settingsFrameJSON(catalog)
+        emitter.emit(.settingsChanged(deviceId: deviceId, rev: settingsRev, items: [update], reread: false))
+    }
+
+    func settings(_ request: SettingsRequest, keys: PhoneKeys?) {
+        queue.async {
+            _ = request.frame(phoneId: mockPhone, sentAt: nowMillis()) { keys?.sign($0) ?? "" }
+            switch request {
+            case .list(let reqId, _):
+                var f = self.demoCatalog()
+                f["reqId"] = reqId
+                f["rev"] = self.settingsRev
+                self.after(0.3) { self.emitFrame(f) }
+            case .set(let reqId, _, let id, let rowId, let value):
+                let listId = rowId.isEmpty ? id : String(id.split(separator: ".").dropLast().joined(separator: "."))
+                guard let item = parseCatalog(self.demoCatalog())?.item(listId), item.writable else {
+                    return self.after(0.3) { self.emitFrame(self.result(reqId, "refused", ["reason": "read_only"])) }
+                }
+                if item.tier == .a || value == .bool(false) {
+                    self.after(0.3) {
+                        self.applyDemo(id: listId, rowId: rowId, value: value)
+                        self.emitFrame(self.result(reqId, "applied", ["value": value.jsonObject]))
+                    }
+                    return
+                }
+                let confirmId = newNonce()
+                let card = ConfirmCard(deviceId: self.deviceId, confirmId: confirmId, title: "要變更這項設定嗎？", body: "",
+                                       items: [SettingOption(value: id, label: "\(item.label)：\(demoText(item.value, item)) → \(demoText(value, item))")],
+                                       expiresAt: nowMillis() + 600_000)
+                self.pendingCards[confirmId] = (card, listId, rowId, value)
+                self.after(0.3) {
+                    self.emitFrame(self.result(reqId, "needs_confirm", ["confirmId": confirmId]))
+                    self.emitter.emit(.confirmOpened(card))
+                }
+            case .action(let reqId, _, let actionId, _):
+                let message = actionId == "updates.check" ? "已是最新版本" : nil
+                self.after(0.5) {
+                    var f: JSONObject = ["type": "mobile.settings.action.result", "reqId": reqId, "state": "done"]
+                    if let message { f["message"] = message }
+                    self.emitFrame(f)
+                }
+            case .confirm(let reqId, let card, let decision):
+                guard let pending = self.pendingCards.removeValue(forKey: card.confirmId) else {
+                    return self.after(0.3) { self.emitFrame(["type": "mobile.confirm.answer.result", "reqId": reqId, "confirmId": card.confirmId, "state": "gone"]) }
+                }
+                self.after(0.4) {
+                    let approved = decision == .approve
+                    if approved { self.applyDemo(id: pending.id, rowId: pending.rowId, value: pending.value) }
+                    self.emitFrame(["type": "mobile.confirm.answer.result", "reqId": reqId, "confirmId": card.confirmId, "state": approved ? "approved" : "rejected"])
+                    self.emitter.emit(.confirmCleared(deviceId: card.deviceId, confirmId: card.confirmId, outcome: approved ? "approved" : "rejected"))
+                }
+            }
+        }
+    }
+
     /// Demo only: behave as if the desktop removed this phone.
     func simulateRevoke() {
         queue.async {
@@ -257,4 +357,44 @@ final class MockTransport: Transport {
             self.emitter.emit(.revoked)
         }
     }
+}
+
+/// A value as the demo computer words it on a card.
+private func demoText(_ v: SettingValue, _ item: SettingItem) -> String {
+    switch v {
+    case .bool(let b): return b ? "開啟" : "關閉"
+    case .int(let i): return String(i)
+    case .string(let s): return (item.options + item.words).first { $0.value == s }?.label ?? s
+    case .null: return "—"
+    case .strings(let l): return l.joined(separator: ", ")
+    }
+}
+
+/// A catalog back as the frame the demo keeps (so a later list returns the changed values).
+private func settingsFrameJSON(_ c: SettingsCatalog) -> JSONObject {
+    func opts(_ o: [SettingOption]) -> [JSONObject] { o.map { var d: JSONObject = ["value": $0.value, "label": $0.label]; if let h = $0.hex { d["hex"] = h }; return d } }
+    func item(_ i: SettingItem) -> JSONObject {
+        var d: JSONObject = ["id": i.id, "label": i.label, "type": i.type.rawValue, "value": i.value.jsonObject, "writable": i.writable, "tier": i.tier.rawValue,
+                             "options": opts(i.options), "words": opts(i.words), "nullable": i.nullable, "reorder": i.reorder, "fields": i.fields.map(item),
+                             "rows": i.rows.map { r -> JSONObject in
+                                 var row: JSONObject = ["rowId": r.rowId, "label": r.label, "values": r.values.mapValues { $0.jsonObject },
+                                                        "actions": r.actions.map { a -> JSONObject in
+                                                            var o: JSONObject = ["actionId": a.actionId, "label": a.label]
+                                                            if let c = a.confirmText { o["confirmText"] = c }
+                                                            return o
+                                                        }]
+                                 if let detail = r.detail { row["detail"] = detail }
+                                 return row
+                             }]
+        if let h = i.help { d["help"] = h }
+        if let m = i.min { d["min"] = m }
+        if let m = i.max { d["max"] = m }
+        if let u = i.unit { d["unit"] = u }
+        if let m = i.maxLength { d["maxLength"] = m }
+        if let t = i.confirmText { d["confirmText"] = t }
+        if let a = i.actionId { d["actionId"] = a }
+        return d
+    }
+    return ["type": "mobile.settings.catalog", "deviceId": c.deviceId, "rev": c.rev,
+            "sections": c.sections.map { s in ["id": s.id, "label": s.label, "groups": s.groups.map { g in ["id": g.id, "label": g.label, "items": g.items.map(item)] }] }]
 }

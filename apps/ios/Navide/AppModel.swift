@@ -45,8 +45,16 @@ final class AppModel {
     /// What became of each answer this phone sent, by promptId.
     private(set) var answers: [String: AnswerStatus] = [:]
     private(set) var replies: [PaneReply] = []
+    /// Each computer's settings, by deviceId, once asked for.
+    private(set) var settings: [String: SettingsCatalog] = [:]
+    /// The last result for a setting, an action or a card, by settingKey / confirmId.
+    private(set) var settingResults: [String: SettingsResult] = [:]
+    /// Changes waiting for the user's decision.
+    private(set) var confirms: [ConfirmCard] = []
 
     @ObservationIgnored private var previous: [DesktopRoster]?
+    /// Which setting, action or card each request in flight is about.
+    @ObservationIgnored private var requestKeys: [String: String] = [:]
     @ObservationIgnored private var unsubscribe: (() -> Void)?
 
     init(transport: Transport = createTransport(), store: SecureStore = SecureStore(), widgets: WidgetSync = WidgetSync()) {
@@ -74,8 +82,12 @@ final class AppModel {
                 // A fresh connection starts a fresh baseline, so a reconnect never
                 // replays changes that happened while the phone was away.
                 previous = nil
-                // Open prompts are sent again once the connection is ready.
+                // Open prompts and cards are sent again once the connection is ready.
                 prompts = []
+                confirms = []
+            } else {
+                // A reconnect reads the settings again (changes may have been missed).
+                for deviceId in settings.keys { loadSettings(deviceId) }
             }
         case .roster(let desktops):
             let fresh = diffRosters(previous, desktops)
@@ -84,7 +96,11 @@ final class AppModel {
             widgets.update(widgetSnapshot(roster: desktops, paired: credential != nil))
             if !fresh.isEmpty {
                 events = Array((fresh.reversed() + events).prefix(maxEvents))
-                latest = fresh.first
+                // The banner, sound and vibration only for the kinds the user keeps on.
+                if let shown = fresh.first(where: { $0.kind.notifyKind.enabled }) {
+                    latest = shown
+                    Feedback.play()
+                }
             }
         case .dispatch(let msgKey, let state, let reason):
             sent = sent.map { m in
@@ -101,11 +117,58 @@ final class AppModel {
         case .answer(let promptId, let state, let reason):
             answers[promptId] = AnswerStatus(state: state, reason: reason)
         case .reply(let reply):
+            let isNew = !replies.contains { $0.replyId == reply.replyId }
             replies = addReply(replies, reply)
+            if isNew && ReplyReader.enabled { ReplyReader.shared.speak(reply.text) }
+        case .settingsCatalog(let catalog):
+            settings[catalog.deviceId] = catalog
+        case .settingsChanged(let deviceId, let rev, let items, let reread):
+            guard let current = settings[deviceId] else { return }
+            if !reread && rev != current.rev + 1 && rev > current.rev {
+                // A gap: something was missed, read everything again.
+                loadSettings(deviceId)
+            } else if rev >= current.rev || reread {
+                settings[deviceId] = current.applying(items, rev: max(rev, current.rev))
+            }
+        case .settingsResult(let result):
+            guard let key = requestKeys[result.reqId] else { return }
+            if !["pending"].contains(result.state) { requestKeys[result.reqId] = nil }
+            settingResults[key] = result
+        case .confirmOpened(let card):
+            confirms = confirms.filter { $0.confirmId != card.confirmId } + [card]
+        case .confirmCleared(_, let confirmId, _):
+            confirms = confirms.filter { $0.confirmId != confirmId }
         case .revoked:
             revoked = true
             unpair()
         }
+    }
+
+    // MARK: - Settings
+
+    func loadSettings(_ deviceId: String) {
+        transport.settings(.list(reqId: newNonce(), deviceId: deviceId), keys: nil)
+    }
+
+    private func sendSigned(_ request: SettingsRequest, key: String) {
+        requestKeys[request.reqId] = key
+        settingResults[key] = SettingsResult(reqId: request.reqId, state: "pending")
+        guard let keys = try? phoneKeys() else {
+            return handle(.settingsResult(SettingsResult(reqId: request.reqId, state: "failed", reason: keyUnavailableReason)))
+        }
+        transport.settings(request, keys: keys)
+    }
+
+    func setSetting(_ deviceId: String, id: String, rowId: String = "", value: SettingValue) {
+        sendSigned(.set(reqId: newNonce(), deviceId: deviceId, id: id, rowId: rowId, value: value), key: settingKey(deviceId, id, rowId))
+    }
+
+    func runAction(_ deviceId: String, actionId: String, rowId: String = "") {
+        sendSigned(.action(reqId: newNonce(), deviceId: deviceId, actionId: actionId, rowId: rowId), key: settingKey(deviceId, actionId, rowId))
+    }
+
+    func answerConfirm(_ card: ConfirmCard, _ decision: ConfirmDecision) {
+        sendSigned(.confirm(reqId: newNonce(), card: card, decision: decision), key: card.confirmId)
     }
 
     /// Read from the Keychain for each use and not kept: the transport signs
@@ -140,6 +203,10 @@ final class AppModel {
         prompts = []
         answers = [:]
         replies = []
+        settings = [:]
+        settingResults = [:]
+        confirms = []
+        requestKeys = [:]
         phase = .unpaired
         widgets.update(.unpaired)
     }
@@ -169,3 +236,6 @@ final class AppModel {
         transport.answer(AnswerRequest(deviceId: prompt.deviceId, promptId: prompt.promptId, answer: choice, digest: prompt.digest), keys: keys)
     }
 }
+
+/// Where a setting's (or an action's) last result is kept.
+func settingKey(_ deviceId: String, _ id: String, _ rowId: String = "") -> String { "\(deviceId)\u{0}\(id)\u{0}\(rowId)" }

@@ -18,6 +18,12 @@ enum TransportEvent: Equatable {
     case promptCleared(deviceId: String, promptId: String)
     case answer(promptId: String, state: AnswerState, reason: String?)
     case reply(PaneReply)
+    case settingsCatalog(SettingsCatalog)
+    /// Pushed changes, or the answer to a re-read (`reread`).
+    case settingsChanged(deviceId: String, rev: Int64, items: [SettingUpdate], reread: Bool)
+    case settingsResult(SettingsResult)
+    case confirmOpened(ConfirmCard)
+    case confirmCleared(deviceId: String, confirmId: String, outcome: String)
 }
 
 struct AnswerRequest {
@@ -138,9 +144,9 @@ func sessionEvent(_ f: JSONObject, now: Int64 = nowMillis()) -> TransportEvent? 
             let code = str(f["code"]) ?? "bad_request"
             return .dispatch(msgKey: msgKey, state: code == "desktop_offline" ? .offline : .failed, reason: code)
         }
-        return nil
+        return settingsEvent(f)
     default:
-        return nil
+        return settingsEvent(f)
     }
 }
 

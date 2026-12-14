@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-enum Tab: Hashable { case panes, notifications, settings }
+enum Tab: String, Hashable { case panes, notifications, settings }
 
 private let bannerSeconds: UInt64 = 5
 
@@ -26,7 +26,8 @@ struct RootView: View {
 
 private struct PairedView: View {
     @Environment(AppModel.self) private var model
-    @State private var tab: Tab = LaunchOptions.tab ?? .panes
+    // Scene storage, so a language change (which redraws everything) stays on the same tab.
+    @SceneStorage("navide.tab") private var tab: Tab = LaunchOptions.tab ?? .panes
     /// The pane open in the panes tab, by paneKey.
     @State private var path: [String] = []
     /// The tab bar steps aside while the keyboard is up, so the composer stays right above it.
@@ -59,6 +60,7 @@ private struct PairedView: View {
                 SettingsView().withBanner(model.latest, open: open).tabBar(hidden: keyboardUp)
             }
             .tabItem { Label(L("tabs_settings"), systemImage: "gearshape") }
+            .badge(model.confirms.count)
             .tag(Tab.settings)
         }
         .tint(NavideColor.accent)
@@ -69,6 +71,7 @@ private struct PairedView: View {
             try? await Task.sleep(nanoseconds: bannerSeconds * 1_000_000_000)
             if !Task.isCancelled { model.dismissLatest() }
         }
+        .onAppear { if let t = LaunchOptions.tab { tab = t } }
         .onOpenURL { url in
             // A widget was tapped: open its pane, or the overview.
             tab = .panes

@@ -1,0 +1,380 @@
+import SwiftUI
+
+// The computer's settings on the phone: one page per section, rows by type.
+
+/// A value with its unit, worded for the phone.
+func settingText(_ value: SettingValue, _ item: SettingItem) -> String {
+    switch value {
+    case .null: return L("settings_none")
+    case .bool(let b): return b ? L("settings_on") : L("settings_off")
+    case .int(let i):
+        let n = String(i)
+        guard let unit = item.unit else { return n }
+        let key = "settings_unit_\(unit)"
+        let format = L(key)
+        return format == key ? "\(n) \(unit)" : L(key, n)
+    case .string(let s): return (item.options + item.words).first { $0.value == s }?.label ?? s
+    case .strings(let l): return l.joined(separator: ", ")
+    }
+}
+
+private let refusedReasons: Set<String> = ["read_only", "unknown", "invalid_value", "blocked", "no_window", "stale", "rate_limited"]
+
+/// The line under a row after a change or an action, or nil when there is nothing to say.
+func settingResultText(_ r: SettingsResult) -> String? {
+    switch r.state {
+    case "pending": return L("settings_state_pending")
+    case "needs_confirm": return L("settings_state_needsConfirm")
+    case "applied", "unchanged", "approved": return nil
+    case "done", "started": return r.message ?? L("settings_state_done")
+    case "offline": return L("settings_state_offline")
+    case "rejected": return L("settings_state_rejected")
+    case "gone": return L("settings_state_gone")
+    default:
+        if r.reason == keyUnavailableReason { return L("pane_reason_key_unavailable") }
+        if let reason = r.reason, refusedReasons.contains(reason) { return L("settings_reason_\(reason)") }
+        if r.reason == "changed" { return L("settings_reason_changed") }
+        return L("settings_state_failed")
+    }
+}
+
+/// A change waiting for the user's decision: the same card the private chat would get.
+struct ConfirmCardView: View {
+    @Environment(AppModel.self) private var model
+    let card: ConfirmCard
+
+    var body: some View {
+        let result = model.settingResults[card.confirmId]
+        let sending = result?.state == "pending"
+        VStack(alignment: .leading, spacing: 8) {
+            Text(card.title).font(.headline)
+            if !card.body.isEmpty { Text(card.body).font(.subheadline).foregroundStyle(.secondary) }
+            ForEach(Array(card.items.enumerated()), id: \.offset) { _, item in
+                Text(item.label).font(.subheadline)
+            }
+            HStack {
+                Button(L("settings_confirm_reject")) { model.answerConfirm(card, .reject) }
+                    .buttonStyle(.bordered)
+                Button(L("settings_confirm_approve")) { model.answerConfirm(card, .approve) }
+                    .buttonStyle(.borderedProminent)
+            }
+            .disabled(sending)
+            if let r = result, let text = settingResultText(r) {
+                Text(text).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// One section of a computer's settings.
+struct SettingsSectionView: View {
+    @Environment(AppModel.self) private var model
+    let deviceId: String
+    let sectionId: String
+    /// Debug only: a list to open at once.
+    var openList: String?
+    @State private var listShown = false
+
+    var body: some View {
+        let section = model.settings[deviceId]?.sections.first { $0.id == sectionId }
+        let cards = model.confirms.filter { $0.deviceId == deviceId }
+        List {
+            if !cards.isEmpty {
+                Section(L("settings_confirm_section")) {
+                    ForEach(cards, id: \.confirmId) { ConfirmCardView(card: $0) }
+                }
+            }
+            ForEach(Array((section?.groups ?? []).enumerated()), id: \.offset) { _, group in
+                Section {
+                    ForEach(Array(group.items.enumerated()), id: \.offset) { _, item in
+                        SettingRowView(deviceId: deviceId, item: item)
+                    }
+                } header: {
+                    if !group.label.isEmpty { Text(group.label) }
+                }
+            }
+        }
+        .navigationTitle(section?.label ?? "")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $listShown) {
+            if let openList { SettingListView(deviceId: deviceId, listId: openList) }
+        }
+        .onAppear { if openList != nil { listShown = true } }
+    }
+}
+
+/// One setting, drawn by its type; greyed when the phone cannot change it.
+struct SettingRowView: View {
+    @Environment(AppModel.self) private var model
+    let deviceId: String
+    let item: SettingItem
+    @State private var confirming = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            control
+            if let help = item.help { Text(help).font(.footnote).foregroundStyle(.secondary) }
+            if let r = model.settingResults[settingKey(deviceId, item.actionId ?? item.id)], let text = settingResultText(r) {
+                Text(text).font(.footnote).foregroundStyle(r.state == "refused" || r.state == "failed" ? NavideColor.danger : .secondary)
+            }
+        }
+        .disabled(!item.writable && item.type != .state && item.type != .list)
+    }
+
+    private func set(_ value: SettingValue) { model.setSetting(deviceId, id: item.id, value: value) }
+
+    @ViewBuilder private var control: some View {
+        switch item.type {
+        case .bool:
+            Toggle(item.label, isOn: Binding(get: { item.value.boolValue ?? false }, set: { set(.bool($0)) }))
+        case .enum:
+            Picker(item.label, selection: Binding(get: { item.value.stringValue ?? "" }, set: { set(.string($0)) })) {
+                ForEach(Array(item.options.enumerated()), id: \.offset) { _, o in Text(o.label).tag(o.value) }
+            }
+        case .color:
+            Picker(item.label, selection: Binding(get: { item.value.stringValue ?? "" }, set: { set(.string($0)) })) {
+                ForEach(Array(item.options.enumerated()), id: \.offset) { _, o in
+                    Label { Text(o.label) } icon: { Image(systemName: "circle.fill").foregroundStyle(Color(hex: o.hex) ?? .gray) }.tag(o.value)
+                }
+            }
+        case .int, .limit, .text:
+            NavigationLink {
+                ValueEditor(item: item) { set($0) }
+            } label: {
+                LabeledContent(item.label, value: settingText(item.value, item))
+            }
+        case .state:
+            LabeledContent(item.label, value: settingText(item.value, item))
+        case .action:
+            Button(item.label) {
+                if item.confirmText != nil { confirming = true } else { model.runAction(deviceId, actionId: item.actionId ?? "") }
+            }
+            .confirmationDialog(item.confirmText ?? "", isPresented: $confirming, titleVisibility: .visible) {
+                Button(item.label) { model.runAction(deviceId, actionId: item.actionId ?? "") }
+            }
+        case .list:
+            NavigationLink {
+                SettingListView(deviceId: deviceId, listId: item.id)
+            } label: {
+                LabeledContent(item.label, value: String(item.rows.count))
+            }
+        }
+    }
+}
+
+/// Number, limit or text: edited on its own page and sent with Save.
+struct ValueEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let item: SettingItem
+    var title: String?
+    let onSave: (SettingValue) -> Void
+
+    @State private var text = ""
+    @State private var word: String?
+
+    var body: some View {
+        Form {
+            if item.type == .limit {
+                Section {
+                    ForEach(Array(item.words.enumerated()), id: \.offset) { _, w in
+                        Button { word = w.value } label: {
+                            HStack {
+                                Text(w.label)
+                                Spacer()
+                                if word == w.value { Image(systemName: "checkmark") }
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                    Button { word = nil } label: {
+                        HStack {
+                            Text(L("settings_custom"))
+                            Spacer()
+                            if word == nil { Image(systemName: "checkmark") }
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                }
+            }
+            if item.type != .limit || word == nil {
+                Section {
+                    TextField(item.label, text: $text)
+                        .keyboardType(item.type == .text ? .default : .numberPad)
+                } footer: {
+                    if let hint { Text(hint) }
+                }
+            }
+            if item.nullable {
+                Section { Button(L("settings_clear")) { save(.null) } }
+            }
+        }
+        .navigationTitle(title ?? item.label)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(L("settings_save")) { if let v = value { save(v) } }.disabled(value == nil)
+            }
+        }
+        .onAppear {
+            switch item.value {
+            case .int(let i): text = String(i)
+            case .string(let s) where item.type == .limit: word = s
+            case .string(let s): text = s
+            default: break
+            }
+            if item.type == .limit, word == nil, item.value.intValue == nil { word = item.words.first?.value }
+        }
+    }
+
+    private var hint: String? {
+        if item.type == .text { return item.maxLength.map { L("settings_maxLength", String($0)) } }
+        guard let lo = item.min, let hi = item.max else { return nil }
+        return L("settings_range", settingText(.int(lo), item), settingText(.int(hi), item))
+    }
+
+    /// The value to send, or nil while what is typed is not allowed.
+    private var value: SettingValue? {
+        if item.type == .limit, let word { return .string(word) }
+        if item.type == .text {
+            if let max = item.maxLength, text.count > max { return nil }
+            return .string(text)
+        }
+        guard let n = Int64(text.trimmingCharacters(in: .whitespaces)) else { return nil }
+        if let lo = item.min, n < lo { return nil }
+        if let hi = item.max, n > hi { return nil }
+        return .int(n)
+    }
+
+    private func save(_ v: SettingValue) {
+        onSave(v)
+        dismiss()
+    }
+}
+
+/// A list setting (accounts, bots…): its rows, reordered in Edit when allowed.
+struct SettingListView: View {
+    @Environment(AppModel.self) private var model
+    let deviceId: String
+    let listId: String
+
+    var body: some View {
+        let item = model.settings[deviceId]?.item(listId)
+        List {
+            if let item {
+                Section {
+                    ForEach(item.rows, id: \.rowId) { row in
+                        NavigationLink {
+                            SettingRowEditor(deviceId: deviceId, listId: listId, rowId: row.rowId)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.label)
+                                if let d = row.detail { Text(d).font(.footnote).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                    .onMove(perform: item.reorder && item.writable ? { from, to in
+                        var ids = item.rows.map(\.rowId)
+                        ids.move(fromOffsets: from, toOffset: to)
+                        model.setSetting(deviceId, id: listId, value: .strings(ids))
+                    } : nil)
+                } footer: {
+                    if let r = model.settingResults[settingKey(deviceId, listId)], let text = settingResultText(r) { Text(text) }
+                }
+            }
+        }
+        .navigationTitle(item?.label ?? "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if item?.reorder == true && item?.writable == true { EditButton() }
+        }
+    }
+}
+
+/// One row of a list: its fields and its actions.
+struct SettingRowEditor: View {
+    @Environment(AppModel.self) private var model
+    let deviceId: String
+    let listId: String
+    let rowId: String
+    @State private var confirming: RowAction?
+
+    var body: some View {
+        let list = model.settings[deviceId]?.item(listId)
+        let row = list?.rows.first { $0.rowId == rowId }
+        List {
+            if let list, let row {
+                if !list.fields.isEmpty {
+                    Section {
+                        ForEach(Array(list.fields.enumerated()), id: \.offset) { _, field in
+                            fieldRow(list: list, row: row, field: field)
+                        }
+                    }
+                }
+                if !row.actions.isEmpty {
+                    Section {
+                        ForEach(Array(row.actions.enumerated()), id: \.offset) { _, a in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Button(a.label) {
+                                    if a.confirmText != nil { confirming = a } else { model.runAction(deviceId, actionId: a.actionId, rowId: rowId) }
+                                }
+                                if let r = model.settingResults[settingKey(deviceId, a.actionId, rowId)], let text = settingResultText(r) {
+                                    Text(text).font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .disabled(!list.writable)
+                }
+            }
+        }
+        .navigationTitle(row?.label ?? "")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(confirming?.confirmText ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible) {
+            if let a = confirming {
+                Button(a.label, role: .destructive) { model.runAction(deviceId, actionId: a.actionId, rowId: rowId) }
+            }
+        }
+    }
+
+    @ViewBuilder private func fieldRow(list: SettingItem, row: SettingRow, field: SettingItem) -> some View {
+        let id = rowFieldId(listId, field.id)
+        var current = field
+        let _ = current.value = row.values[field.id] ?? field.value
+        let _ = current.writable = field.writable && list.writable
+        VStack(alignment: .leading, spacing: 4) {
+            switch field.type {
+            case .bool:
+                Toggle(field.label, isOn: Binding(get: { current.value.boolValue ?? false },
+                                                  set: { model.setSetting(deviceId, id: id, rowId: rowId, value: .bool($0)) }))
+            case .enum, .color:
+                Picker(field.label, selection: Binding(get: { current.value.stringValue ?? "" },
+                                                       set: { model.setSetting(deviceId, id: id, rowId: rowId, value: .string($0)) })) {
+                    ForEach(Array(field.options.enumerated()), id: \.offset) { _, o in Text(o.label).tag(o.value) }
+                }
+            case .int, .limit, .text:
+                NavigationLink {
+                    ValueEditor(item: current) { model.setSetting(deviceId, id: id, rowId: rowId, value: $0) }
+                } label: {
+                    LabeledContent(field.label, value: settingText(current.value, current))
+                }
+            default:
+                LabeledContent(field.label, value: settingText(current.value, current))
+            }
+            if let r = model.settingResults[settingKey(deviceId, id, rowId)], let text = settingResultText(r) {
+                Text(text).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .disabled(!current.writable)
+    }
+}
+
+extension Color {
+    /// "#RRGGBB" or "RRGGBB".
+    init?(hex: String?) {
+        guard var h = hex else { return nil }
+        if h.hasPrefix("#") { h.removeFirst() }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+        self.init(red: Double((v >> 16) & 0xff) / 255, green: Double((v >> 8) & 0xff) / 255, blue: Double(v & 0xff) / 255)
+    }
+}
