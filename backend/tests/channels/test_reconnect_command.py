@@ -42,7 +42,8 @@ def ui(env: Env, monkeypatch) -> dict[str, Any]:
 
 
 def _texts(env: Env) -> list[str]:
-    return env.tg.texts()
+    # The command runs as its own task: until its first reply there is no text at all.
+    return env.tg.texts() or [""]
 
 
 async def _say(env: Env, text: str, **kw: Any) -> None:
