@@ -559,6 +559,19 @@ def _relay_buttons(adapter: ChannelAdapter, request: relay.RelayRequest, lang: s
     return relay.buttons_for(request, lang)
 
 
+def _direct_sender(platform: str, chat: dict[str, Any]) -> str:
+    """Who a remembered direct chat is with; "" for a group or an unknown sender. A
+    Telegram private chat's id is the person's own, so a row remembered before
+    senders were kept still names them; on Discord and Slack the id is a channel's,
+    and such a row waits for the next message to learn its sender."""
+    if chat.get("kind") != "direct":
+        return ""
+    if chat.get("sender_id"):
+        return str(chat["sender_id"])
+    chat_id = str(chat.get("chat_id") or "")
+    return chat_id if platform == "telegram" and chat_id.isdigit() else ""
+
+
 def _plugin_cannot_approve(request: relay.RelayRequest) -> bool:
     """A permission prompt mirrored to a Navide plugin's chat is answered at the computer
     (TA-4, shape 1): the plugin is the only witness of who spoke there, so an approval
@@ -5539,15 +5552,14 @@ class ChannelManager:
     def _card_chat(self, loc: Location) -> bool:
         """Whether a change card may go to ``loc``: a direct chat, with someone on the
         bot's allowed list, on a platform whose card buttons can be pressed. Who the
-        chat is with is its remembered sender (on Discord and Slack a direct chat's id
-        is a channel's); one whose sender is unknown takes no card."""
+        chat is with is :func:`_direct_sender`; one whose sender is unknown takes no card."""
         adapter = self._adapters.get((loc.platform, loc.account))
         if adapter is None or not adapter.capabilities.buttons:
             return False
         chat = next((c for c in self.store.chats(loc.platform, _bot_key(adapter))
                      if c["chat_id"] == loc.chat_id), None)
-        return (chat is not None and chat.get("kind") == "direct" and bool(chat.get("sender_id"))
-                and self.gate.is_allowed(loc.platform, str(chat["sender_id"]), loc.account))
+        who = _direct_sender(loc.platform, chat) if chat is not None else ""
+        return bool(who) and self.gate.is_allowed(loc.platform, who, loc.account)
 
     @staticmethod
     def _chat_ref(b: Binding) -> dict[str, Any]:
@@ -5654,9 +5666,8 @@ class ChannelManager:
                 continue
             # Checked against who the direct chat is with (on Discord and Slack its id is a
             # channel's); one whose sender is unknown or no longer allowed hears nothing.
-            chat = next((c for c in self.store.chats(platform, _bot_key(adapter)) if c.get("kind") == "direct"
-                         and c.get("sender_id")
-                         and self.gate.is_allowed(platform, str(c["sender_id"]), DEFAULT_ACCOUNT)), None)
+            chat = next((c for c in self.store.chats(platform, _bot_key(adapter)) if _direct_sender(platform, c)
+                         and self.gate.is_allowed(platform, _direct_sender(platform, c), DEFAULT_ACCOUNT)), None)
             if chat is not None and (latest is None or int(chat.get("last_seen") or 0) > latest[0]):
                 latest = (int(chat.get("last_seen") or 0),
                           Location(platform, DEFAULT_ACCOUNT, str(chat["chat_id"]), "", str(chat.get("title") or "")))

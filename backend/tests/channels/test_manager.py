@@ -3425,6 +3425,50 @@ async def test_an_unasked_card_reaches_a_direct_chat_whose_id_is_not_the_persons
     assert [loc.chat_id for loc, _ in ad.sent] == ["D61"]
 
 
+async def test_a_telegram_private_chat_remembered_without_its_sender_still_takes_a_card(
+    env: Env, gate_reset,
+) -> None:
+    """A row remembered before senders were kept: a Telegram private chat's id is the
+    person's own, so the card still reaches it."""
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "41", "alice", "direct", False, 9)  # noqa: SLF001
+    env.store.add_allow("telegram", "41", "alice", 1)
+    env.store.bind("pane-2", Location("telegram", "default", "41", ""))
+    sent, _, _ = await _unasked(env)
+    assert [chat for chat, _ in sent] == ["41"]
+
+
+async def test_the_main_bot_fallback_finds_a_telegram_private_chat_remembered_without_its_sender(env: Env) -> None:
+    env.store.unbind("pane-1")
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "41", "alice", "direct", False, 9)  # noqa: SLF001
+    env.store.add_allow("telegram", "41", "alice", 1)
+    assert [loc.chat_id for loc in env.m._user_dms_for("pane-9")] == ["41"]  # noqa: SLF001
+
+
+async def test_a_group_remembered_without_a_sender_is_never_taken_for_a_private_chat(env: Env, gate_reset) -> None:
+    from agent_team_backend import change_gate
+
+    env.store.unbind("pane-1")
+    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "-1005", "dev", "group", True, 9)  # noqa: SLF001
+    env.store.add_allow("telegram", "-1005", "dev", 1)
+    env.store.bind("pane-2", Location("telegram", "default", "-1005", ""))
+    sent, _, rid = await _unasked(env)
+    assert sent == [] and change_gate.requests.get(rid).status == "pending"
+    assert env.m._user_dms_for("pane-9") == []  # noqa: SLF001
+
+
+@pytest.mark.parametrize("platform", ["discord", "slack"])
+async def test_a_private_chat_off_telegram_remembered_without_its_sender_waits_for_its_next_message(
+    env: Env, gate_reset, platform: str,
+) -> None:
+    assert (await env.m.configure(platform, {}, {"token": "tok-" + "P"}))["ok"]
+    ad = env.adapters[platform]
+    env.store.remember_chat(platform, mgr_mod._bot_key(ad), "61", "alice", "direct", False, 9)  # noqa: SLF001
+    env.store.add_allow(platform, "61", "alice", 1)
+    env.store.bind("pane-2", Location(platform, "default", "61", ""))
+    await _unasked(env)
+    assert ad.sent == []
+
+
 async def test_an_unasked_card_stays_in_the_window_when_no_direct_chat_can_press(env: Env, gate_reset) -> None:
     from agent_team_backend import change_gate
 
