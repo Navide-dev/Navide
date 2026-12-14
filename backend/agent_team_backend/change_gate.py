@@ -226,6 +226,9 @@ class _Request:
     #: async () -> None, run when the user turns the request down here; False:
     #: it was already being carried out elsewhere, so the turning down did not take.
     on_reject: Callable[[], Awaitable[bool | None]] | None = None
+    #: Turned down in its chat while the computer was carrying it out: that
+    #: chat hears how it went once it is settled.
+    rejected_too_late: bool = False
 
     def public(self) -> dict[str, Any]:
         return {
@@ -769,6 +772,7 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
             if taken is False:
                 # Its buttons stay spent; the side carrying it out settles it.
                 rec.status = "pending"
+                rec.rejected_too_late = True
                 return {"ok": False, "error_code": "not-pending", "error": "the request is being carried out"}
         rec.status = "rejected"
         await run_in_db_thread(_audit_items, rec, "rejected")
@@ -815,6 +819,16 @@ async def settle(request_id: str, status: str, error: str | None = None) -> bool
 
     await run_in_db_thread(_audit_items, rec, "confirmed" if status == "completed" else status)
     await _announce(rec)
+    ref = dict(rec.chat_ref or {})
+    if rec.rejected_too_late and status in ("completed", "failed") and ref.get("channel") \
+            and post_summary_to_chat is not None:
+        from .change_gate_text import decided_elsewhere_text
+
+        try:
+            await post_summary_to_chat(ref, decided_elsewhere_text(status, ref.get("lang", "")),
+                                       [_shown(i) for i in rec.items])
+        except Exception as err:  # noqa: BLE001 — only the notice failed
+            log.warning("change_gate: outcome notice failed: %s", err)
     return True
 
 

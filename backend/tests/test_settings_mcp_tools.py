@@ -733,6 +733,68 @@ async def test_a_chat_reject_and_a_window_approve_at_once_do_not_tell_the_chat_i
     assert change_gate.requests.get(gate_request.request_id).status == "completed"
 
 
+ON_THE_COMPUTER = {
+    ("zh-TW", "completed"): "這項變更已經在電腦上核准並套用。",
+    ("en", "completed"): "This change was approved and applied on the computer.",
+    ("zh-TW", "failed"): "這項變更已經在電腦上核准，但沒能套用。",
+    ("en", "failed"): "This change was approved on the computer but could not be applied.",
+    ("zh-TW", "rejected"): "這項變更已經在電腦上拒絕。",
+    ("en", "rejected"): "This change was turned down on the computer.",
+}
+
+
+@pytest.mark.parametrize("outcome", ["completed", "failed"])
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+async def test_a_chat_reject_that_came_too_late_hears_how_the_window_approval_went(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path, lang: str, outcome: str,
+) -> None:
+    rid = user_commands.issue("p-41", "telegram", "do it", {**TG, "lang": lang})
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    await change_gate.cards_sent()
+    _slow_read(monkeypatch)
+    if outcome == "failed":
+        async def broken(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            raise ValueError("out of range")
+
+        monkeypatch.setattr(changes, "_apply", broken)
+    _, pressed = await asyncio.gather(
+        changes.decide(out["approval_id"], True),
+        change_gate.decide_by_button(button(gate_hooks, "reject"), presser_is_allowed=True,
+                                     pressed_in=where(gate_hooks)),
+    )
+    await change_gate.flush_all_summaries()
+    assert pressed["error_code"] == "not-pending", pressed
+    assert changes.requests.get(out["approval_id"])["status"] == outcome
+    [(ref, text, _items)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42"
+    assert text == ON_THE_COMPUTER[(lang, outcome)]
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+async def test_a_chat_approve_that_lost_to_a_window_reject_is_told_why(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path, lang: str,
+) -> None:
+    from agent_team_backend import app
+
+    rid = user_commands.issue("p-41", "telegram", "do it", {**TG, "lang": lang})
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    await change_gate.cards_sent()
+
+    async def slow_broadcast(event: dict) -> None:
+        await asyncio.sleep(0)  # the window's reject is still telling the windows
+
+    monkeypatch.setattr(app, "broadcast_main_windows", slow_broadcast)
+    rejected, pressed = await asyncio.gather(
+        changes.decide(out["approval_id"], False),
+        change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks)),
+    )
+    assert rejected == {"ok": True, "status": "rejected"}
+    assert RECLAIM not in env.ui.get()
+    assert change_gate_text.result_text(pressed, lang) == ON_THE_COMPUTER[(lang, "rejected")], pressed
+
+
 # ── no main window: a change the user can decide in a chat still goes through ─
 
 

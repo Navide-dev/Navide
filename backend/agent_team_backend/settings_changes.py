@@ -373,6 +373,8 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
             record = await wait(approval_id, REQUEST_WAIT_MAX_S)
             if record is not None and record["status"] == "completed":
                 out = {"ok": True, "status": "completed", "change_id": record["change_id"]}
+            elif record is not None and record["status"] == "rejected":
+                out = {"ok": False, "error": REJECTED_ELSEWHERE}
             elif record is not None:
                 out = {"ok": False, "error": f"the request is {record['status']}"}
         if out.get("ok") and out.get("status") == "completed":
@@ -383,7 +385,7 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
         # False: another decider is applying it, so this turning down did not take.
         return (await decide(approval_id, False)).get("error_code") != "not-pending"
 
-    from .change_gate_text import discloses
+    from .change_gate_text import REJECTED_ELSEWHERE, discloses
 
     routed = await gate_bridge.route(
         gate_actor, "setting.set", "",
