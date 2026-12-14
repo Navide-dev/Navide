@@ -69,6 +69,7 @@ from . import (
     device_signing,
     device_trust,
     mobile_pairing,
+    mobile_settings,
     org_peers,
     osplat,
     pane_policy,
@@ -312,6 +313,18 @@ MOBILE_SECRET_PATTERNS = [
 ]
 #: Prompts open on the server for this device at once.
 MOBILE_OPEN_PROMPTS_MAX = 50
+#: Phone dispatches remembered for mobile.dispatch.status, newest last.
+MOBILE_DISPATCH_RECORDS_MAX = 2000
+#: Most msgKeys one mobile.dispatch.status may ask about.
+MOBILE_STATUS_KEYS_MAX = 50
+#: Inbound settings frames -> the MobileSettings method that answers them.
+_MOBILE_SETTINGS_FRAMES = {
+    "mobile.settings.list": "on_list",
+    "mobile.settings.get": "on_get",
+    "mobile.settings.set": "on_set",
+    "mobile.settings.action": "on_action",
+    "mobile.confirm.answer": "on_confirm_answer",
+}
 
 #: Hold keys for a relayed message the far side has not answered yet, as
 #: cli_check_message reports them. They tell "its pane is mid-turn, the message
@@ -765,6 +778,8 @@ class _MobilePrompt:
     payload: dict[str, Any]
     #: The server refused it as needing redaction: not offered again.
     refused: bool = False
+    #: The language its labels were worded in (mobile_settings.prompt_language).
+    lang: str = ""
 
     def matches(self, entry: agent_messaging.RegisteredPane, info: dict[str, Any]) -> bool:
         from .channels import relay
@@ -822,7 +837,7 @@ def _cut(text: str, limit: int) -> str:
 
 
 def _build_mobile_prompt(
-    entry: agent_messaging.RegisteredPane, info: dict[str, Any], seams: Any
+    entry: agent_messaging.RegisteredPane, info: dict[str, Any], seams: Any, lang: str = ""
 ) -> _MobilePrompt | None:
     """The phone's view of a pane's prompt, read the way the chat relay reads
     it (channels.manager._relay_awaiting), or None when there is nothing a
@@ -871,7 +886,7 @@ def _build_mobile_prompt(
         ]
         free = relay._free_text_option(request)  # noqa: SLF001
     else:
-        lang = prompt_skills.language(seams.ui_settings())
+        lang = lang or prompt_skills.language(seams.ui_settings())
         shown = [(data.rsplit(":", 1)[1], label) for label, data in relay.buttons_for(request, lang)]
         free = relay._free_text_option(request)  # noqa: SLF001
     if _utf16_len(entry.workspace_label) > MOBILE_NAME_MAX or _utf16_len(entry.name) > MOBILE_NAME_MAX:
@@ -884,6 +899,7 @@ def _build_mobile_prompt(
         workspace_path=entry.workspace_path,
         request=request,
         free_option=free,
+        lang=lang,
         payload={
             "promptId": prompt_id,
             "workspace": entry.workspace_label,
@@ -1170,6 +1186,16 @@ class ServerLink:
         # backend restart still finds its phone; read on first use.
         # sender -> {"phoneId", "lastMsgKeys": {pane_id: msgKey}}.
         self._mobile_senders: dict[str, dict[str, Any]] | None = None
+        # Phones' settings frames and confirmation cards (mobile_settings).
+        self._mobile_settings = mobile_settings.MobileSettings(
+            carry=lambda verb, payload: self._carry(verb, payload),
+            device_id=lambda: self._device_id,
+            connected=lambda: self._ws is not None and self._authenticated,
+        )
+        self._mobile_settings_running = False
+        # (phoneId, msgKey) -> {"key": the delivery record's key, "state", "reason"}:
+        # what mobile.dispatch.status answers, only ever to the phone that sent it.
+        self._mobile_dispatches: dict[tuple[str, str], dict[str, str]] = {}
         self._device_id = ""
         #: Whether the id being claimed replaces one the server just refused.
         #: Anything else overwriting a recorded id is how an identity is lost.
@@ -1429,6 +1455,10 @@ class ServerLink:
                 self._sync_backoff_s = 0.0
                 self._sync_cap = SESSIONS_SYNC_MAX
                 self._mobile_prompts_sent.clear()
+                self._mobile_settings.on_connected()
+                if not self._mobile_settings_running:
+                    self._mobile_settings_running = True
+                    self._spawn(self._mobile_settings.run())
                 self._roster_dirty.set()
                 # Any policy.changed pushed while this device was away was
                 # missed, so the cached revision cannot be trusted after a
@@ -1572,6 +1602,17 @@ class ServerLink:
             return
         if msg_type == "mobile.prompt.answer":
             self._spawn(self._on_mobile_prompt_answer(message.get("payload")))
+            return
+        if msg_type == "mobile.dispatch.status":
+            self._spawn(self._on_mobile_dispatch_status(message.get("payload")))
+            return
+        if msg_type == "mobile.phone.locale":
+            self._on_mobile_phone_locale(message.get("payload"))
+            return
+        settings_frame = _MOBILE_SETTINGS_FRAMES.get(msg_type)
+        if settings_frame is not None:
+            payload = message.get("payload")
+            self._spawn(self._on_mobile_settings_frame(settings_frame, payload if isinstance(payload, dict) else {}))
             return
         log.debug("navide-server event %r is not wired yet; ignoring it", msg_type)
 
@@ -4818,7 +4859,7 @@ class ServerLink:
         return {
             "ok": True,
             "payload": {
-                "qr": mobile_pairing.offer_text(self._device_id, offer, key),
+                "qr": mobile_pairing.offer_text(self._device_id, offer, key, self._device_name),
                 "expiresAt": offer.expires_at,
             },
         }
@@ -4973,6 +5014,9 @@ class ServerLink:
             await self._mobile_dispatch_result(msg_key, "failed", REASON_RECEIVER_ERROR)
 
     async def _mobile_dispatch_result(self, msg_key: str, state: str, reason: str = "") -> None:
+        for (_phone, key), record in self._mobile_dispatches.items():
+            if key == msg_key:
+                record["state"], record["reason"] = state, reason[:64]
         payload: dict[str, Any] = {"msgKey": msg_key, "state": state}
         if reason:
             payload["reason"] = reason[:64]  # the server's cap
@@ -5012,6 +5056,10 @@ class ServerLink:
             log.warning("refusing phone dispatch %s: %s", msg_key, verdict)
             await self._mobile_dispatch_result(msg_key, "rejected", verdict)
             return
+        self._mobile_dispatches.pop((phone_id, msg_key), None)
+        self._mobile_dispatches[(phone_id, msg_key)] = {"key": "", "state": "pending", "reason": ""}
+        while len(self._mobile_dispatches) > MOBILE_DISPATCH_RECORDS_MAX:
+            del self._mobile_dispatches[next(iter(self._mobile_dispatches))]
         # The same workspace word and pane name the roster published.
         matches = [
             e
@@ -5062,6 +5110,9 @@ class ServerLink:
             senders[sender]["lastMsgKeys"][pane.pane_id] = msg_key
             await asyncio.to_thread(mobile_pairing.save_senders, senders)
         key = str(handed.get("msg_key") or "")
+        record = self._mobile_dispatches.get((phone_id, msg_key))
+        if record is not None:
+            record["key"] = key
         verdict_row = await seams.await_verdict(key, MOBILE_FIRST_VERDICT_S)
         if verdict_row.get("status") == "queued":
             # Waiting behind a busy pane: say so now, and the outcome later.
@@ -5079,6 +5130,72 @@ class ServerLink:
             await self._mobile_dispatch_result(
                 msg_key, "failed", _reason_key(str(verdict_row.get("reason") or "")) or "refused"
             )
+
+    async def _on_mobile_dispatch_status(self, payload: Any) -> None:
+        """Where the phone's own dispatches stand. Read-only and unsigned: it
+        only ever reports on messages this phone sent; anything else is
+        ``unknown``."""
+        data = payload if isinstance(payload, dict) else {}
+        phone_id, req_id, keys = data.get("phoneId"), data.get("reqId"), data.get("msgKeys")
+        if not isinstance(phone_id, str) or not phone_id or not isinstance(req_id, str) or not req_id:
+            return
+        if (
+            not isinstance(keys, list)
+            or not 1 <= len(keys) <= MOBILE_STATUS_KEYS_MAX
+            or not all(isinstance(k, str) and k for k in keys)
+        ):
+            await self._carry("mobile.dispatch.statuses",
+                              {"phoneId": phone_id, "reqId": req_id, "items": [], "error": "bad_request"})
+            return
+        items = [self._mobile_dispatch_state(phone_id, key) for key in dict.fromkeys(keys)]
+        await self._carry("mobile.dispatch.statuses", {"phoneId": phone_id, "reqId": req_id, "items": items})
+
+    def _mobile_dispatch_state(self, phone_id: str, msg_key: str) -> dict[str, str]:
+        from .mcp_server import server as mcp
+
+        record = self._mobile_dispatches.get((phone_id, msg_key))
+        if record is None:
+            return {"msgKey": msg_key, "state": "unknown"}
+        state, reason = record["state"], record["reason"]
+        entry = mcp._mcp_message_status.get(record["key"]) if record["key"] else None  # noqa: SLF001
+        if entry is not None:
+            status = str(entry.get("status") or "")
+            if status in ("delivered", "unconfirmed"):
+                state, reason = "delivered", ""
+            elif status == "queued":
+                state, reason = "queued", ""
+            elif status:
+                state, reason = "failed", _reason_key(str(entry.get("reason") or "")) or status
+        if state == "pending":
+            state = "queued"
+        out = {"msgKey": msg_key, "state": state}
+        if reason and state in ("failed", "rejected"):
+            out["reason"] = reason[:64]
+        return out
+
+    # ---- phone settings (mobile_settings) ---------------------------------
+
+    def _on_mobile_phone_locale(self, payload: Any) -> None:
+        """The relay names a phone's language on its hello and on reconnect."""
+        data = payload if isinstance(payload, dict) else {}
+        phone_id = data.get("phoneId")
+        if not isinstance(phone_id, str) or not phone_id:
+            return
+        if mobile_settings.set_phone_locale(phone_id, data.get("locale")):
+            # The prompts' language may follow: the next pass re-publishes them.
+            self._roster_dirty.set()
+
+    async def _on_mobile_settings_frame(self, method: str, data: dict[str, Any]) -> None:
+        try:
+            await getattr(self._mobile_settings, method)(data)
+        except Exception:  # noqa: BLE001 - a spawned task's error is otherwise lost
+            log.exception("could not handle a phone's %s", method)
+
+    async def _mobile_prompt_language(self, seams: Any) -> str:
+        from . import prompt_skills
+
+        trusted = [p["phoneId"] for p in await asyncio.to_thread(mobile_pairing.load_trusted)]
+        return mobile_settings.prompt_language(trusted, prompt_skills.language(seams.ui_settings()))
 
     async def _held_by_mobile_prompt(self, pane_id: str) -> bool:
         """Whether text for ``pane_id`` waits on its prompt, by the chat relay's
@@ -5203,6 +5320,7 @@ class ServerLink:
         for pane_id in [p for p in self._mobile_prompts if p not in awaiting]:
             await self._clear_mobile_prompt(pane_id)
         seams = self._seams()
+        lang = await self._mobile_prompt_language(seams)
         for pane_id, entry in awaiting.items():
             try:
                 info = await seams.awaiting_info(pane_id)
@@ -5210,13 +5328,15 @@ class ServerLink:
                 log.debug("reading the prompt of %s failed: %s", pane_id, err)
                 continue
             current = self._mobile_prompts.get(pane_id)
-            if current is not None and current.matches(entry, info):
+            # A prompt worded in another language than the phones now read is
+            # published again (a new digest), as a changed prompt would be.
+            if current is not None and current.matches(entry, info) and current.lang == lang:
                 if current.prompt_id not in self._mobile_prompts_sent and not current.refused:
                     await self._publish_mobile_prompt(current)
                 continue
             if current is not None:
                 await self._clear_mobile_prompt(pane_id)
-            built = await asyncio.to_thread(_build_mobile_prompt, entry, info, seams)
+            built = await asyncio.to_thread(_build_mobile_prompt, entry, info, seams, lang)
             if built is not None:
                 self._mobile_prompts[pane_id] = built
                 await self._publish_mobile_prompt(built)
@@ -6198,6 +6318,21 @@ async def publish_mobile_reply(pane_id: str, sender: str, text: str) -> dict[str
     return await _link.publish_mobile_reply(pane_id, sender, text)
 
 
+async def _on_settings_event(event: str, record: dict[str, Any]) -> None:
+    """A settings request filed or settled, or a change applied: the paired
+    phones' cards and values follow (mobile_settings)."""
+    link = _link
+    if link is not None:
+        await link._mobile_settings.on_settings_event(event, record)  # noqa: SLF001 - same module
+
+
+def _on_ui_settings_changed(_keys: set[str]) -> None:
+    """Any write to the settings document, from any thread: phones re-read."""
+    link, loop = _link, _listener_loop
+    if link is not None and loop is not None:
+        link._mobile_settings.mark_dirty_threadsafe(loop)  # noqa: SLF001 - same module
+
+
 async def start() -> None:
     """Start the process's one link, unless no server is configured."""
     global _link, _listener_loop
@@ -6206,6 +6341,12 @@ async def start() -> None:
     _listener_loop = asyncio.get_running_loop()
     if _on_pane_activity not in app.pane_activity_listeners:
         app.pane_activity_listeners.append(_on_pane_activity)
+    from . import settings_changes, ui_settings
+
+    if _on_settings_event not in settings_changes.listeners:
+        settings_changes.listeners.append(_on_settings_event)
+    if _on_ui_settings_changed not in ui_settings.change_listeners:
+        ui_settings.change_listeners.append(_on_ui_settings_changed)
     link = ServerLink()
     if await link.start():
         _link = link

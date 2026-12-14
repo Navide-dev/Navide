@@ -16273,6 +16273,11 @@ handler(channels_app_update.UPDATER_RESULT_TYPE)(channels_app_update.handle_resu
 handler(channels_app_update.ABANDONED_TYPE)(channels_app_update.handle_abandoned)
 handler(channels_app_update.OUTCOME_TYPE)(channels_app_update.handle_outcome)
 
+# Lock now from a paired phone (app_lock_host.py): the Host's answer to a lock request.
+from . import app_lock_host  # noqa: E402
+
+handler(app_lock_host.RESULT_TYPE)(app_lock_host.handle_result)
+
 # Chat platforms a Navide plugin provides (channels/plugin_bridge.py): the Host's
 # announcements, inbound messages, status and answers. Host session only.
 from .channels import plugin_bridge as channels_plugin_bridge  # noqa: E402

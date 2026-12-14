@@ -89,6 +89,26 @@ def test_the_qr_text_is_what_the_phone_parses() -> None:
     assert query["c"] == offer.code
     assert offer.code_hash == hashlib.sha256(offer.code.encode()).hexdigest()
     assert offer.expires_at == pytest.approx(time.time() + 300, abs=5)
+    assert "name" not in query  # no name given: the parameter is left out
+
+
+def _qr_name(name: str) -> str | None:
+    offer = mobile_pairing.create_offer()
+    text = mobile_pairing.offer_text("dev-mine", offer, mobile_pairing.desktop_key_raw(), name)
+    return parse_qs(urlsplit(text).query).get("name", [None])[0]
+
+
+def test_the_qr_carries_the_computers_name() -> None:
+    assert _qr_name("Neil's MacBook Pro & 工作機") == "Neil's MacBook Pro & 工作機"
+
+
+def test_a_long_computer_name_is_cut() -> None:
+    assert _qr_name("x" * 100) == "x" * mobile_pairing.OFFER_NAME_MAX
+
+
+def test_control_and_bidi_characters_are_dropped_from_the_name() -> None:
+    assert _qr_name("Mac\u202e\u0000 \t\n  mini\u200f") == "Mac mini"
+    assert _qr_name(" \u202e\u0007 ") is None
 
 
 # ---- offers and requests ------------------------------------------------------

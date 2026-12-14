@@ -41,6 +41,13 @@ AREA = "settings"
 #: Tier b changes the user's instruction does not carry: they lower this
 #: machine's protection (Guard off), so only the main window decides them.
 MAIN_WINDOW_ONLY = ("guard.enabled",)
+#: Actor kind of a paired phone (mobile_settings): decided like the user's own
+#: private chat, so its tier b changes are confirmed on a card on the phone and
+#: need no main window.
+PHONE_ACTOR = "phone"
+#: Called with (event, record) after every applied change (CHANGED_EVENT) and
+#: every request announcement (REQUEST_EVENT); paired phones listen here.
+listeners: list[Any] = []
 
 
 def _create_schema(cur: Any) -> None:
@@ -205,6 +212,17 @@ async def _announce_change(row: dict[str, Any], spec: reg.Spec) -> None:
     from . import app
 
     await app.broadcast_main_windows(make_event(CHANGED_EVENT, {**row, "setting": _label(spec)}))
+    await _notify(CHANGED_EVENT, row)
+
+
+async def _notify(event: str, record: dict[str, Any]) -> None:
+    import logging
+
+    for listener in list(listeners):
+        try:
+            await listener(event, copy.deepcopy(record))
+        except Exception:  # noqa: BLE001 - a listener never stops the change
+            logging.getLogger(__name__).exception("settings listener failed on %s", event)
 
 
 async def _announce_request(record: dict[str, Any]) -> None:
@@ -214,6 +232,7 @@ async def _announce_request(record: dict[str, Any]) -> None:
     await app.broadcast_main_windows(
         make_event(REQUEST_EVENT, {**record, "setting": _label(spec) if spec else None})
     )
+    await _notify(REQUEST_EVENT, record)
     if record["status"] in FINAL:
         from . import gate_bridge
 
@@ -263,7 +282,7 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
     spec = reg.lookup(key)
     if spec is None:
         return _refusal("unknown-setting", f"no setting {key!r}; settings_list shows them")
-    if spec.tier == "c":
+    if spec.tier == "c" or (actor.get("kind") == PHONE_ACTOR and spec.key in MAIN_WINDOW_ONLY):
         return human_only(spec)
     try:
         new = reg.coerce(spec, value)
@@ -287,7 +306,8 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
                               user_instruction=user_instruction, gate_actor=gate_actor)
         if routed.answer is not None:
             return routed.answer
-    if not app.has_main_window() and not (routed is not None and routed.in_chat):
+    on_phone = actor.get("kind") == PHONE_ACTOR
+    if not app.has_main_window() and not on_phone and not (routed is not None and routed.in_chat):
         if routed is not None:
             await routed.abandon("no main window")
         return _refusal("no-main-window", "no Navide main window is open for the user to confirm this change")

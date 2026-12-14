@@ -28,6 +28,9 @@ log = logging.getLogger("agent_team_backend.ui_settings")
 SETTINGS_FILE = "ui_settings.json"
 _KV_KEY = "ui_settings"
 _MAX_FILE_SIZE = 524_288  # 512 KB sanity cap on the legacy import (matches projects.py)
+#: Called with the changed keys after every write that changed something, on
+#: the writing thread (often the DB thread): a listener must be thread-safe.
+change_listeners: list[Any] = []
 
 
 class UiSettingsStore:
@@ -93,7 +96,13 @@ class UiSettingsStore:
                     return {}
                 self._db.kv_set(_KV_KEY, current, now=int(time.time()))
                 self._write_mirror(current)
-            return delta
+        if delta:
+            for listener in list(change_listeners):
+                try:
+                    listener(set(delta))
+                except Exception:  # noqa: BLE001 - a listener never fails the write
+                    log.exception("ui settings change listener failed")
+        return delta
 
     def _write_mirror(self, data: dict[str, Any]) -> None:
         """Atomic best-effort rewrite of the Electron bootstrap mirror file."""

@@ -22,6 +22,7 @@ import type { PluginCommandEntry, PluginCommandRunResult, PluginCommandTarget, P
 import { recordMainFault } from '../error-ledger'
 import { PDF_RENDER_REQUEST, handlePdfRenderRequest } from '../channel-pdf'
 import { PROXY_RESOLVE_REQUEST, handleProxyResolveRequest } from '../channel-proxy'
+import { APP_LOCK_REQUEST, handleAppLockRequest, type AppLockHost } from '../app-lock-host'
 import { APP_UPDATE_ACTION_REQUEST, APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateActionRequest, handleAppUpdateInstallRequest, handleAppUpdateRequest, type AppUpdateActions, type AppUpdateHost } from '../app-update-host'
 import { WINDOW_OPEN_REQUEST, handleWindowOpenRequest } from '../window-open-host'
 import { validateSupportedLocale, type SupportedLocale } from '../hostLocale'
@@ -3618,6 +3619,13 @@ export class FrontendPluginManager {
   /** The updater, for restart to update from the owner's chat (app-update-host.ts). */
   setAppUpdateHost(host: (AppUpdateHost & AppUpdateActions) | null): void {
     this.appUpdateHost = host
+  }
+
+  private appLockHost: AppLockHost | null = null
+
+  /** App Lock, for "Lock now" from a paired phone (app-lock-host.ts). */
+  setAppLockHost(host: AppLockHost | null): void {
+    this.appLockHost = host
   }
 
   /** One updater event for the backend, best effort: dropped while no Host
@@ -11059,6 +11067,12 @@ export class FrontendPluginManager {
         const host = this.appUpdateHost
         if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
         void handleAppUpdateRequest(client, payload, host)
+      })
+      client.on(APP_LOCK_REQUEST, (payload) => {
+        // Only the backend this Host authenticated to may lock the app.
+        const host = this.appLockHost
+        if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
+        void handleAppLockRequest(client, payload, host)
       })
       client.on(WINDOW_OPEN_REQUEST, (payload) => {
         // Only the backend this Host authenticated to may open a window.

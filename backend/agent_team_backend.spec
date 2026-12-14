@@ -51,6 +51,9 @@ a = Analysis(
         ('agent_team_backend/prompt_skill_seed.json', 'agent_team_backend'),
         # Model prices for the cost ledger, read via Path(__file__) by cost_ledger.py.
         ('agent_team_backend/cost_pricing.json', 'agent_team_backend'),
+        # The window's labels a paired phone sees, read via Path(__file__) by
+        # mobile_settings.py (generated from the renderer's locale files).
+        ('agent_team_backend/mobile_settings_labels.json', 'agent_team_backend'),
         # Skills shipped with Navide, read via Path(__file__) by
         # skills_installer.py for a `navide:<folder>` source.
         # test_pyinstaller_spec.py fails when a file there is not listed.

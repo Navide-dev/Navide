@@ -1,0 +1,578 @@
+"""A paired phone viewing and changing this computer's settings
+(apps/mobile/docs/protocol.md, "Settings (v2)"): signatures (shared vectors),
+the catalog and its labels, tiers, Guard refused, confirmation cards both
+ways, the phone's language, and the phone's dispatch status.
+
+Phone keys are generated per test or taken from the shared vectors' fake
+seed; nothing here is a real credential.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+from agent_team_backend import agent_messaging, app, mobile_pairing, mobile_settings, server_link
+from agent_team_backend import settings_changes as changes
+from agent_team_backend import settings_registry as reg
+from agent_team_backend.agent_message_log import AgentMessageLog
+from agent_team_backend.db import Database
+from agent_team_backend.guard import runtime as guard_runtime
+from agent_team_backend.guard.store import GuardStore
+from agent_team_backend.mcp_server import server as mcp
+from agent_team_backend.ui_settings import UiSettingsStore
+
+DEVICE = "dev-mine"
+PHONE = "ph-1"
+OTHER = "ph-2"
+VECTORS = Path(__file__).resolve().parents[2] / "apps/android/app/src/test/resources/settings-signing-vectors.json"
+
+
+# ── shared signing vectors ────────────────────────────────────────────────
+
+
+def _vector_cases() -> list[dict[str, Any]]:
+    return json.loads(VECTORS.read_text("utf-8"))["cases"]
+
+
+@pytest.mark.parametrize("case", _vector_cases(), ids=lambda c: c["name"])
+def test_every_shared_vector_verifies(case: dict[str, Any]) -> None:
+    i = case["inputs"]
+    if case["kind"] == "set":
+        message = mobile_pairing.settings_set_message(
+            i["reqId"], i["phoneId"], i["deviceId"], i["id"], i["rowId"], i["sentAt"], i["valueJson"])
+    elif case["kind"] == "action":
+        message = mobile_pairing.settings_action_message(
+            i["reqId"], i["phoneId"], i["deviceId"], i["actionId"], i["rowId"], i["sentAt"], i["argsJson"])
+    else:
+        digest = mobile_pairing.confirm_digest(i["title"], i["body"], i["items"], i["expiresAt"])
+        assert digest == case["confirmDigest"]
+        message = mobile_pairing.confirm_message(
+            i["confirmId"], i["phoneId"], i["deviceId"], i["decision"], i["sentAt"], digest)
+    assert message.decode("utf-8") == case["message"]
+    key = Ed25519PublicKey.from_public_bytes(mobile_pairing.from_b64url(case["publicKey"]))
+    key.verify(mobile_pairing.from_b64url(case["signature"]), message)
+
+
+# ── fixtures ──────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    db = Database(tmp_path / "navide.db")
+    ui = UiSettingsStore(path=tmp_path / "ui_settings.json", db=db)
+    state = SimpleNamespace(main_window=True, window_events=[])
+
+    async def broadcast_main_windows(event: dict) -> None:
+        state.window_events.append(event)
+
+    async def broadcast(event: dict, **_kwargs: Any) -> None:
+        return None
+
+    async def purge() -> None:
+        return None
+
+    policy = {"mode": "notify"}
+
+    async def set_policy(mode: str) -> dict:
+        policy["mode"] = mode
+        return {}
+
+    monkeypatch.setattr(app, "database", db)
+    monkeypatch.setattr(app, "ui_settings_store", ui)
+    monkeypatch.setattr(app, "agent_message_log", AgentMessageLog(db=db))
+    monkeypatch.setattr(app, "purge_expired_messages", purge)
+    monkeypatch.setattr(app, "broadcast_main_windows", broadcast_main_windows)
+    monkeypatch.setattr(app, "broadcast", broadcast)
+    monkeypatch.setattr(app, "has_main_window", lambda: state.main_window)
+    monkeypatch.setattr(app, "quota_failover",
+                        SimpleNamespace(policy_mode=lambda: policy["mode"], set_policy=set_policy), raising=False)
+    monkeypatch.setattr(guard_runtime, "_store", GuardStore(db))
+    changes._set_audit_for_test(changes.SettingsAudit(db))
+    changes.requests._reset_for_test()
+    mobile_pairing._reset_for_test()
+    mobile_settings._reset_for_test()
+    agent_messaging._reset_for_test()
+    ui.set({"agent-team:language": "en-US"})
+    yield state
+    changes._set_audit_for_test(None)
+    changes.requests._reset_for_test()
+    mobile_pairing._reset_for_test()
+    mobile_settings._reset_for_test()
+    agent_messaging._reset_for_test()
+
+
+def _trust(phone_id: str, name: str = "Pixel") -> Ed25519PrivateKey:
+    key = Ed25519PrivateKey.generate()
+    raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    mobile_pairing.add_trusted(phone_id, name, mobile_pairing.b64url(raw))
+    return key
+
+
+@pytest.fixture
+def phone_key(env) -> Ed25519PrivateKey:
+    return _trust(PHONE)
+
+
+@pytest.fixture
+def link(env, monkeypatch):
+    link = server_link.ServerLink(connect=lambda url: None, config_loader=lambda: None)
+    link._device_id = DEVICE
+    link._ws = object()
+    link._authenticated = True
+    link.sent = []  # type: ignore[attr-defined]
+    link.replies = {}  # type: ignore[attr-defined]
+
+    async def fake_carry(msg_type: str, payload: dict) -> dict:
+        link.sent.append((msg_type, payload))  # type: ignore[attr-defined]
+        return link.replies.get(msg_type, {"ok": True, "payload": {}})  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(link, "_carry", fake_carry)
+    monkeypatch.setattr(server_link, "_link", link)
+    monkeypatch.setattr(changes, "listeners", [server_link._on_settings_event])
+    yield link
+    for card in list(link._mobile_settings.cards.values()):
+        if card.timer is not None:
+            card.timer.cancel()
+
+
+def _sent(link, verb: str) -> list[dict]:
+    return [p for t, p in link.sent if t == verb]
+
+
+def _set_frame(key: Ed25519PrivateKey, item_id: str, value_json: str, *, req_id: str = "r-1",
+               row_id: str = "", phone_id: str = PHONE, **overrides: Any) -> dict[str, Any]:
+    frame = {"reqId": req_id, "phoneId": phone_id, "deviceId": DEVICE, "id": item_id, "rowId": row_id,
+             "valueJson": value_json, "sentAt": int(time.time() * 1000)}
+    frame.update(overrides)
+    message = mobile_pairing.settings_set_message(
+        frame["reqId"], frame["phoneId"], frame["deviceId"], frame["id"], frame["rowId"], frame["sentAt"],
+        frame["valueJson"])
+    frame.setdefault("sig", mobile_pairing.b64url(key.sign(message)))
+    return frame
+
+
+def _action_frame(key: Ed25519PrivateKey, action_id: str, *, req_id: str = "a-1", row_id: str = "",
+                  args_json: str = "{}") -> dict[str, Any]:
+    frame = {"reqId": req_id, "phoneId": PHONE, "deviceId": DEVICE, "actionId": action_id, "rowId": row_id,
+             "argsJson": args_json, "sentAt": int(time.time() * 1000)}
+    message = mobile_pairing.settings_action_message(
+        req_id, PHONE, DEVICE, action_id, row_id, frame["sentAt"], args_json)
+    frame["sig"] = mobile_pairing.b64url(key.sign(message))
+    return frame
+
+
+def _answer_frame(key: Ed25519PrivateKey, card: dict[str, Any], decision: str, *, phone_id: str = PHONE,
+                  req_id: str = "c-1") -> dict[str, Any]:
+    sent_at = int(time.time() * 1000)
+    digest = mobile_pairing.confirm_digest(card["title"], card["body"], card["items"], card["expiresAt"])
+    message = mobile_pairing.confirm_message(card["confirmId"], phone_id, DEVICE, decision, sent_at, digest)
+    return {"reqId": req_id, "phoneId": phone_id, "deviceId": DEVICE, "confirmId": card["confirmId"],
+            "decision": decision, "sentAt": sent_at, "sig": mobile_pairing.b64url(key.sign(message))}
+
+
+async def _value(key: str) -> Any:
+    spec = reg.lookup(key)
+    assert spec is not None
+    return await reg.read(spec)
+
+
+# ── locale ────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(("tag", "lang"), [
+    ("zh-Hant-TW", "zh-TW"), ("zh-TW", "zh-TW"), ("zh-HK", "zh-TW"), ("zh-Hant", "zh-TW"),
+    ("zh-Hans-CN", "zh-CN"), ("zh-CN", "zh-CN"), ("zh-Hans", "zh-CN"),
+    ("en-GB", "en-US"), ("ja", "ja-JP"), ("pt-PT", "pt-BR"), ("vi-VN", "vi-VN"),
+    ("it-IT", ""), ("", ""), (None, ""), ("x" * 36, ""),
+])
+def test_a_phone_locale_maps_to_a_desktop_language(tag: Any, lang: str) -> None:
+    assert mobile_settings.map_locale(tag) == lang
+
+
+def test_prompts_follow_the_phones_only_when_they_agree() -> None:
+    mobile_settings._reset_for_test()
+    mobile_settings.set_phone_locale(PHONE, "zh-Hant-TW")
+    assert mobile_settings.prompt_language([PHONE, OTHER], "en-US") == "zh-TW"  # OTHER never reported
+    mobile_settings.set_phone_locale(OTHER, "zh-TW")
+    assert mobile_settings.prompt_language([PHONE, OTHER], "en-US") == "zh-TW"
+    mobile_settings.set_phone_locale(OTHER, "ja-JP")
+    assert mobile_settings.prompt_language([PHONE, OTHER], "en-US") == "en-US"
+    # A phone no longer trusted does not count.
+    assert mobile_settings.prompt_language([PHONE], "en-US") == "zh-TW"
+    mobile_settings._reset_for_test()
+
+
+def test_the_labels_file_matches_the_renderer_locales() -> None:
+    if not mobile_settings.LOCALES_DIR.is_dir():
+        pytest.skip("no renderer locales in this checkout")
+    stored = json.loads(mobile_settings.LABELS_PATH.read_text("utf-8"))
+    assert stored == mobile_settings.build_labels(), (
+        "regenerate: uv --project backend run python -m agent_team_backend.mobile_settings")
+
+
+# ── catalog ───────────────────────────────────────────────────────────────
+
+
+def _find(sections: list[dict], item_id: str) -> dict:
+    for section in sections:
+        for group in section["groups"]:
+            for item in group["items"]:
+                if item["id"] == item_id:
+                    return item
+    raise AssertionError(f"{item_id} not in the catalog")
+
+
+async def test_the_catalog_is_worded_in_the_phones_language(link, phone_key) -> None:
+    await link._mobile_settings.on_list({"reqId": "l-1", "phoneId": PHONE, "deviceId": DEVICE, "locale": "zh-Hant-TW"})
+    zh = _sent(link, "mobile.settings.catalog")[-1]
+    assert zh["phoneId"] == PHONE and zh["reqId"] == "l-1" and isinstance(zh["rev"], int)
+    assert [s["id"] for s in zh["sections"]][0] == "general"
+    policy = _find(zh["sections"], "quota_failover.policy")
+    assert policy["label"] == "額度耗盡時的帳號切換" and policy["tier"] == "b" and policy["writable"]
+    assert policy["options"][1] == {"value": "notify", "label": "通知我"}
+
+    await link._mobile_settings.on_list({"reqId": "l-2", "phoneId": PHONE, "deviceId": DEVICE, "locale": "en-US"})
+    en = _sent(link, "mobile.settings.catalog")[-1]
+    assert _find(en["sections"], "quota_failover.policy")["label"] == "Account switch when quota runs out"
+    alerts = _find(en["sections"], "agentTeam.resources.alerts")
+    assert alerts["type"] == "bool" and alerts["tier"] == "a" and alerts["value"] is True
+    guard = _find(en["sections"], "guard.enabled")
+    assert guard == {"id": "guard.enabled", "label": "Navide Guard", "type": "state", "value": "On",
+                     "writable": False, "tier": "c"}
+    cap = _find(en["sections"], "agentTeam.resources.liveCliCap")
+    assert cap["type"] == "limit" and cap["value"] == "auto" and [w["value"] for w in cap["words"]] == ["auto", "unlimited"]
+    assert len(json.dumps(en).encode()) < mobile_settings.CATALOG_MAX_BYTES
+
+
+async def test_an_unknown_locale_falls_back_to_the_desktop_language(link, phone_key) -> None:
+    app.ui_settings_store.set({"agent-team:language": "zh-TW"})
+    await link._mobile_settings.on_list({"reqId": "l-1", "phoneId": PHONE, "deviceId": DEVICE, "locale": "it-IT"})
+    sections = _sent(link, "mobile.settings.catalog")[-1]["sections"]
+    assert _find(sections, "agentTeam.resources.alerts")["label"] == mobile_settings.text(
+        "settings.limits.resource-alerts", "zh-TW")
+
+
+async def test_an_untrusted_phone_gets_no_catalog(link) -> None:
+    await link._mobile_settings.on_list({"reqId": "l-1", "phoneId": "stranger", "deviceId": DEVICE})
+    assert _sent(link, "mobile.settings.catalog") == []
+
+
+async def test_get_rereads_some_items(link, phone_key) -> None:
+    await link._mobile_settings.on_get({"reqId": "g-1", "phoneId": PHONE, "deviceId": DEVICE,
+                                        "ids": ["agentTeam.resources.alerts", "nope"]})
+    values = _sent(link, "mobile.settings.values")[-1]
+    assert values["items"] == [{"id": "agentTeam.resources.alerts", "value": True, "writable": True}]
+
+
+async def test_a_change_anywhere_is_pushed(link, phone_key) -> None:
+    ms = link._mobile_settings
+    await ms.push_changes()  # baseline
+    rev = ms.rev
+    app.ui_settings_store.set({"agentTeam.resources.alerts": False})
+    await ms.push_changes()
+    changed = _sent(link, "mobile.settings.changed")
+    assert changed[-1]["rev"] == rev + 1
+    assert changed[-1]["items"] == [{"id": "agentTeam.resources.alerts", "value": False, "writable": True}]
+    assert "phoneId" not in changed[-1]
+
+
+# ── set: checks and tiers ─────────────────────────────────────────────────
+
+
+def _results(link) -> list[dict]:
+    return _sent(link, "mobile.settings.set.result")
+
+
+async def test_tier_a_is_applied(link, phone_key) -> None:
+    await link._mobile_settings.on_set(_set_frame(phone_key, "agentTeam.resources.alerts", "false"))
+    assert _results(link)[-1] == {"phoneId": PHONE, "reqId": "r-1", "state": "applied", "value": False}
+    assert await _value("agentTeam.resources.alerts") is False
+    row = changes.audit().recent()[0]
+    assert row["actor"]["kind"] == "phone" and row["actor"]["phoneId"] == PHONE
+
+
+async def test_the_same_value_is_unchanged(link, phone_key) -> None:
+    await link._mobile_settings.on_set(_set_frame(phone_key, "agentTeam.resources.alerts", "true"))
+    assert _results(link)[-1]["state"] == "unchanged"
+
+
+@pytest.mark.parametrize("mutate", ["bad_signature", "stale", "replay", "wrong_device"])
+async def test_a_bad_frame_is_refused(link, phone_key, mutate: str) -> None:
+    ms = link._mobile_settings
+    if mutate == "bad_signature":
+        frame = _set_frame(phone_key, "agentTeam.resources.alerts", "false", sig=mobile_pairing.b64url(b"x" * 64))
+        want = "bad_signature"
+    elif mutate == "stale":
+        frame = _set_frame(phone_key, "agentTeam.resources.alerts", "false", sentAt=int(time.time() * 1000) - 10 * 60_000)
+        want = "stale"
+    elif mutate == "wrong_device":
+        frame = _set_frame(phone_key, "agentTeam.resources.alerts", "false", deviceId="someone-else")
+        want = "bad_signature"
+    else:
+        await ms.on_set(_set_frame(phone_key, "agentTeam.resources.alerts", "true"))
+        frame = _set_frame(phone_key, "agentTeam.resources.alerts", "false")  # same reqId
+        want = "replay"
+    await ms.on_set(frame)
+    assert _results(link)[-1] == {"phoneId": PHONE, "reqId": "r-1", "state": "refused", "reason": want}
+    assert await _value("agentTeam.resources.alerts") is True
+
+
+async def test_guard_is_never_switched_from_a_phone(link, phone_key) -> None:
+    await link._mobile_settings.on_set(_set_frame(phone_key, "guard.enabled", "false"))
+    assert _results(link)[-1] == {"phoneId": PHONE, "reqId": "r-1", "state": "refused", "reason": "read_only"}
+    assert await _value("guard.enabled") is True
+    assert changes.requests.pending() == [] and _sent(link, "mobile.confirm") == []
+
+
+async def test_settings_changes_refuses_guard_from_a_phone_actor_too(env) -> None:
+    out = await changes.propose("guard.enabled", False, actor={"kind": "phone", "phoneId": PHONE}, reason="x")
+    assert out["error_code"] == "settings_human_only"
+
+
+@pytest.mark.parametrize(("item_id", "reason"), [
+    ("agentTeam.yolo", "read_only"),       # a read-only state
+    ("sync.connection", "read_only"),
+    ("credentials", "unknown"),            # tier c, not on the phone at all
+    ("ui.settings.set", "unknown"),
+    ("agentTeam.voiceInputEnabled", "unknown"),  # a registry setting the phone does not show
+])
+async def test_read_only_and_unknown_items_are_refused(link, phone_key, item_id: str, reason: str) -> None:
+    await link._mobile_settings.on_set(_set_frame(phone_key, item_id, "true"))
+    assert _results(link)[-1]["reason"] == reason
+
+
+async def test_an_invalid_value_is_refused(link, phone_key) -> None:
+    await link._mobile_settings.on_set(_set_frame(phone_key, "agentTeam.resources.alerts", "\"yes\""))
+    assert _results(link)[-1]["reason"] == "invalid_value"
+    await link._mobile_settings.on_set(_set_frame(phone_key, "agentTeam.resources.alerts", "{", req_id="r-2"))
+    assert _results(link)[-1]["reason"] == "invalid_value"
+
+
+async def test_a_safer_tier_b_change_applies_directly(link, phone_key) -> None:
+    await link._mobile_settings.on_set(_set_frame(phone_key, "agent_message_log.retention_days", "3650"))
+    assert _results(link)[-1]["state"] == "applied"
+
+
+# ── tier b: confirmation cards ────────────────────────────────────────────
+
+
+async def _needs_confirm(link, key: Ed25519PrivateKey) -> dict[str, Any]:
+    await link._mobile_settings.on_set(_set_frame(key, "quota_failover.policy", "\"auto\""))
+    result = _results(link)[-1]
+    assert result["state"] == "needs_confirm", result
+    card = _sent(link, "mobile.confirm")[-1]
+    assert card["confirmId"] == result["confirmId"] and card["phoneId"] == PHONE
+    return card
+
+
+async def test_tier_b_sends_a_card_and_approving_applies(link, phone_key, env) -> None:
+    env.main_window = False  # the phone's own card needs no window
+    card = await _needs_confirm(link, phone_key)
+    assert card["items"][0]["label"] == "Account switch when quota runs out: Notify me → Switch automatically"
+    assert card["expiresAt"] <= int(time.time() * 1000) + mobile_settings.CARD_TTL_MAX_MS
+    assert await _value("quota_failover.policy") == "notify"
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
+    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "approved"
+    assert await _value("quota_failover.policy") == "auto"
+    assert _sent(link, "mobile.confirm.cleared")[-1] == {"confirmId": card["confirmId"], "outcome": "approved"}
+    # The window's card for the same request is settled too.
+    assert changes.requests.pending() == []
+
+
+async def test_rejecting_leaves_it(link, phone_key) -> None:
+    card = await _needs_confirm(link, phone_key)
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "reject"))
+    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "rejected"
+    assert await _value("quota_failover.policy") == "notify"
+    assert _sent(link, "mobile.confirm.cleared")[-1]["outcome"] == "rejected"
+
+
+async def test_the_window_deciding_first_clears_the_phone_card(link, phone_key) -> None:
+    card = await _needs_confirm(link, phone_key)
+    approval_id = changes.requests.pending()[0]["approval_id"]
+    await changes.decide(approval_id, True)
+    assert _sent(link, "mobile.confirm.cleared")[-1] == {"confirmId": card["confirmId"], "outcome": "decided_elsewhere"}
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "reject"))
+    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "gone"
+    assert await _value("quota_failover.policy") == "auto"
+
+
+async def test_an_answer_is_bound_to_the_card(link, phone_key) -> None:
+    card = await _needs_confirm(link, phone_key)
+    forged = _answer_frame(phone_key, {**card, "title": "something else"}, "approve")
+    await link._mobile_settings.on_confirm_answer(forged)
+    assert _sent(link, "mobile.confirm.answer.result")[-1] == {
+        "phoneId": PHONE, "reqId": "c-1", "confirmId": card["confirmId"], "state": "refused", "reason": "bad_signature"}
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
+    # One answer per card: a second one is a replay or gone.
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve", req_id="c-2"))
+    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "gone"
+
+
+async def test_an_agents_request_goes_to_every_phone(link, phone_key, env) -> None:
+    other_key = _trust(OTHER, "iPad")
+    out = await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
+    assert out["status"] == "needs-user"
+    card = _sent(link, "mobile.confirm")[-1]
+    assert "phoneId" not in card and "lead" in card["body"]
+    await link._mobile_settings.on_confirm_answer(_answer_frame(other_key, card, "approve", phone_id=OTHER))
+    assert await _value("quota_failover.policy") == "auto"
+    assert _sent(link, "mobile.confirm.cleared")[-1]["outcome"] == "approved"
+
+
+async def test_an_agents_card_follows_the_phones_language(link, phone_key) -> None:
+    mobile_settings.set_phone_locale(PHONE, "zh-Hant-TW")
+    await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
+    card = _sent(link, "mobile.confirm")[-1]
+    assert card["title"] == mobile_settings.text("settings-agent.title", "zh-TW")
+    assert card["items"][0]["label"] == "額度耗盡時的帳號切換: 通知我 → 自動切換"
+
+
+async def test_no_card_without_a_paired_phone(link, env) -> None:
+    await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
+    assert _sent(link, "mobile.confirm") == []
+
+
+# ── actions ───────────────────────────────────────────────────────────────
+
+
+async def test_an_unknown_action_is_refused(link, phone_key) -> None:
+    await link._mobile_settings.on_action(_action_frame(phone_key, "guard.set_enabled"))
+    assert _sent(link, "mobile.settings.action.result")[-1] == {
+        "phoneId": PHONE, "reqId": "a-1", "state": "refused", "reason": "unknown"}
+
+
+async def test_lock_now_goes_to_the_host(link, phone_key, monkeypatch) -> None:
+    from agent_team_backend import app_lock_host
+
+    async def request_lock() -> dict:
+        return {"ok": True, "locked": True}
+
+    monkeypatch.setattr(app_lock_host, "request_lock", request_lock)
+    await link._mobile_settings.on_action(_action_frame(phone_key, "appLock.lockNow"))
+    assert _sent(link, "mobile.settings.action.result")[-1]["state"] == "done"
+
+
+async def test_an_action_without_a_host_answers_no_window(link, phone_key, monkeypatch) -> None:
+    from agent_team_backend.channels import app_update
+
+    async def no_host(action: str, patch: Any = None) -> dict:
+        return {"ok": False, "error": "no-host"}
+
+    monkeypatch.setattr(app_update, "request_updater", no_host)
+    await link._mobile_settings.on_action(_action_frame(phone_key, "updates.check"))
+    assert _sent(link, "mobile.settings.action.result")[-1]["reason"] == "no_window"
+
+
+async def test_a_tier_b_action_with_confirm_text_asks_on_a_card(link, phone_key, monkeypatch) -> None:
+    from agent_team_backend.channels import app_update
+
+    installs: list[int] = []
+
+    async def install() -> dict:
+        installs.append(1)
+        return {"ok": True}
+
+    monkeypatch.setattr(app_update, "request_install", install)
+    monkeypatch.setattr(app_update, "current_state", lambda: {"availableVersion": "9.9.9"})
+    catalog_item = mobile_settings.action_by_id("updates.install")
+    assert catalog_item is not None and catalog_item.confirm
+    await link._mobile_settings.on_action(_action_frame(phone_key, "updates.install"))
+    result = _sent(link, "mobile.settings.action.result")[-1]
+    assert result["state"] == "needs_confirm" and installs == []
+    card = _sent(link, "mobile.confirm")[-1]
+    assert card["confirmId"] == result["confirmId"] and "9.9.9" in card["body"]
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
+    assert installs == [1]
+
+
+# ── prompts in the phones' language ───────────────────────────────────────
+
+
+async def test_a_new_phone_language_republishes_open_prompts(link, phone_key, monkeypatch) -> None:
+    from agent_team_backend.channels import relay
+
+    monkeypatch.setattr(relay, "screen_approval", lambda *a, **k: SimpleNamespace(action="allow"))
+
+    class Seams:
+        async def awaiting_info(self, pane_id):
+            return {"prompt": "Allow running ls?", "options": ["Yes", "Yes, and don't ask again", "No"],
+                    "agent": "claude", "kind": "permission"}
+
+        def ui_settings(self):
+            return {"agent-team:language": "en-US"}
+
+    link._mobile_seams = Seams()
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    monkeypatch.setattr(server_link, "_pane_status", lambda e: "awaiting")
+    await link._sync_mobile_prompts()
+    first = _sent(link, "mobile.prompt.publish")
+    assert len(first) == 1
+    await link._sync_mobile_prompts()
+    assert len(_sent(link, "mobile.prompt.publish")) == 1  # nothing changed
+    link._on_mobile_phone_locale({"phoneId": PHONE, "locale": "zh-Hant-TW"})
+    await link._sync_mobile_prompts()
+    published = _sent(link, "mobile.prompt.publish")
+    assert len(published) == 2 and published[1]["promptId"] != published[0]["promptId"]
+    assert _sent(link, "mobile.prompt.clear")[-1] == {"promptId": published[0]["promptId"]}
+    assert link._mobile_prompts["p1"].lang == "zh-TW"
+
+
+# ── dispatch status ───────────────────────────────────────────────────────
+
+
+async def test_dispatch_status_reports_only_the_phones_own_messages(link, phone_key, monkeypatch) -> None:
+    link._mobile_dispatches[(PHONE, "m-done")] = {"key": "k-done", "state": "pending", "reason": ""}
+    link._mobile_dispatches[(PHONE, "m-wait")] = {"key": "k-wait", "state": "queued", "reason": ""}
+    link._mobile_dispatches[(PHONE, "m-fail")] = {"key": "k-fail", "state": "pending", "reason": ""}
+    link._mobile_dispatches[(PHONE, "m-rej")] = {"key": "", "state": "rejected", "reason": "not_found"}
+    link._mobile_dispatches[(OTHER, "m-theirs")] = {"key": "k-theirs", "state": "delivered", "reason": ""}
+    monkeypatch.setattr(mcp, "_mcp_message_status", {
+        "k-done": {"status": "delivered"}, "k-wait": {"status": "queued"},
+        "k-fail": {"status": "failed", "reason": "pane is gone"}, "k-theirs": {"status": "delivered"},
+    })
+    await link._on_mobile_dispatch_status({"reqId": "s-1", "phoneId": PHONE, "deviceId": DEVICE,
+                                           "msgKeys": ["m-done", "m-wait", "m-fail", "m-rej", "m-theirs", "m-none"]})
+    reply = _sent(link, "mobile.dispatch.statuses")[-1]
+    assert reply["phoneId"] == PHONE and reply["reqId"] == "s-1"
+    by_key = {i["msgKey"]: i for i in reply["items"]}
+    assert by_key["m-done"] == {"msgKey": "m-done", "state": "delivered"}
+    assert by_key["m-wait"] == {"msgKey": "m-wait", "state": "queued"}
+    assert by_key["m-fail"]["state"] == "failed" and by_key["m-fail"]["reason"]
+    assert by_key["m-rej"] == {"msgKey": "m-rej", "state": "rejected", "reason": "not_found"}
+    assert by_key["m-theirs"] == {"msgKey": "m-theirs", "state": "unknown"}
+    assert by_key["m-none"] == {"msgKey": "m-none", "state": "unknown"}
+
+
+async def test_dispatch_status_with_too_many_keys_is_a_bad_request(link, phone_key) -> None:
+    await link._on_mobile_dispatch_status({"reqId": "s-1", "phoneId": PHONE, "deviceId": DEVICE,
+                                           "msgKeys": [f"m-{i}" for i in range(51)]})
+    reply = _sent(link, "mobile.dispatch.statuses")[-1]
+    assert reply["items"] == [] and reply["error"] == "bad_request"
+
+
+async def test_a_dispatch_is_recorded_for_its_phone(link, phone_key, monkeypatch) -> None:
+    class Seams:
+        async def deliver(self, pane_id, text, sender, key=""):
+            return {"ok": True, "msg_key": key}
+
+        async def await_verdict(self, key, timeout):
+            return {"status": "delivered"}
+
+    link._mobile_seams = Seams()
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    sent_at = int(time.time() * 1000)
+    message = mobile_pairing.dispatch_message("m-1", PHONE, DEVICE, "alpha", "worker", "queue", sent_at, "hi")
+    await link._on_mobile_dispatch({"msgKey": "m-1", "phoneId": PHONE, "deviceId": DEVICE, "workspace": "alpha",
+                                    "paneName": "worker", "text": "hi", "mode": "queue", "sentAt": sent_at,
+                                    "sig": mobile_pairing.b64url(phone_key.sign(message))})
+    assert link._mobile_dispatch_state(PHONE, "m-1") == {"msgKey": "m-1", "state": "delivered"}
+    assert link._mobile_dispatch_state(OTHER, "m-1") == {"msgKey": "m-1", "state": "unknown"}

@@ -27,6 +27,7 @@ import logging
 import secrets
 import threading
 import time
+import unicodedata
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,6 +56,9 @@ _APPROVAL_V2_DOMAIN = "navide/mobile-approval/v2"
 _DISPATCH_DOMAIN = "navide/mobile-dispatch/v1"
 _ANSWER_DOMAIN = "navide/mobile-answer/v1"
 _ANSWER_V2_DOMAIN = "navide/mobile-answer/v2"
+_SETTINGS_SET_DOMAIN = "navide/mobile-settings-set/v1"
+_SETTINGS_ACTION_DOMAIN = "navide/mobile-settings-action/v1"
+_CONFIRM_DOMAIN = "navide/mobile-confirm/v1"
 _SIGNATURE_LEN = 64
 _KEY_LEN = 32
 _MAX_NAME = 80
@@ -271,18 +275,33 @@ def active_offer() -> Offer | None:
         return _offer
 
 
-def offer_text(device_id: str, offer: Offer, desktop_key: bytes) -> str:
-    """What the QR code says. Read by the phone's ``parseOffer``."""
-    query = urlencode(
-        [
-            ("v", "1"),
-            ("d", device_id),
-            ("k", b64url(desktop_key)),
-            ("n", offer.nonce),
-            ("c", offer.code),
-        ]
-    )
-    return f"navide://pair?{query}"
+#: The longest computer name a QR code carries.
+OFFER_NAME_MAX = 64
+
+
+def offer_name(name: str) -> str:
+    """The computer's name as the QR code carries it: control, format (bidi)
+    and other invisible characters dropped, whitespace collapsed, at most
+    OFFER_NAME_MAX characters."""
+    # Whitespace controls (tab, newline) become spaces; other C* characters go.
+    kept = "".join(" " if ch.isspace() else ch for ch in name if ch.isspace() or unicodedata.category(ch)[0] != "C")
+    return " ".join(kept.split())[:OFFER_NAME_MAX].strip()
+
+
+def offer_text(device_id: str, offer: Offer, desktop_key: bytes, name: str = "") -> str:
+    """What the QR code says. Read by the phone's ``parseOffer``. ``name`` is
+    the computer's name, shown on the phone; it proves nothing."""
+    fields = [
+        ("v", "1"),
+        ("d", device_id),
+        ("k", b64url(desktop_key)),
+        ("n", offer.nonce),
+        ("c", offer.code),
+    ]
+    shown = offer_name(name)
+    if shown:
+        fields.append(("name", shown))
+    return f"navide://pair?{urlencode(fields)}"
 
 
 # ---- requests --------------------------------------------------------------------
@@ -525,6 +544,44 @@ def prompt_digest(payload: dict[str, Any]) -> str:
     )
     options = "\n".join(f"{o['id']}\t{o['label']}" for o in payload.get("options") or [])
     return sha256hex(f"{payload.get('title', '')}\n{payload.get('body', '')}\n{options}\n{flags}")
+
+
+def settings_set_message(
+    req_id: str, phone_id: str, device_id: str, item_id: str, row_id: str, sent_at: int,
+    value_json: str,
+) -> bytes:
+    """The exact bytes a phone signs to change a setting; ``value_json`` is
+    hashed as sent, never re-serialized."""
+    return "\n".join(
+        [_SETTINGS_SET_DOMAIN, req_id, phone_id, device_id, item_id, row_id, str(sent_at),
+         sha256hex(value_json)]
+    ).encode("utf-8")
+
+
+def settings_action_message(
+    req_id: str, phone_id: str, device_id: str, action_id: str, row_id: str, sent_at: int,
+    args_json: str,
+) -> bytes:
+    """The exact bytes a phone signs to run a settings action."""
+    return "\n".join(
+        [_SETTINGS_ACTION_DOMAIN, req_id, phone_id, device_id, action_id, row_id, str(sent_at),
+         sha256hex(args_json)]
+    ).encode("utf-8")
+
+
+def confirm_digest(title: str, body: str, items: list[dict[str, str]], expires_at: int) -> str:
+    """What a confirmation answer binds: the card exactly as it went to the phone."""
+    joined = "\n".join(f"{i['id']}\t{i['label']}" for i in items)
+    return sha256hex(f"{title}\n{body}\n{joined}\n{expires_at}")
+
+
+def confirm_message(
+    confirm_id: str, phone_id: str, device_id: str, decision: str, sent_at: int, digest: str
+) -> bytes:
+    """The exact bytes a phone signs to answer a confirmation card."""
+    return "\n".join(
+        [_CONFIRM_DOMAIN, confirm_id, phone_id, device_id, decision, str(sent_at), digest]
+    ).encode("utf-8")
 
 
 def _strict_signature(sig: Any) -> bytes | None:
