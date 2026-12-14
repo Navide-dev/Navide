@@ -149,3 +149,56 @@ def test_the_late_disconnected_notice_points_at_reconnect() -> None:
     for lang, strings in quick_menu.STRINGS.items():
         late = strings["mcp_disconnected_late"]
         assert "/reconnect {pane}" in late and "/mcp" not in late, lang
+
+
+# A CLI that cannot reconnect in place (only Claude Code takes `/mcp reconnect navide`) is
+# offered a restart on its own conversation instead (ui.pane.rebuild, as cli_rebuild_pane),
+# never sent to the computer to type /mcp.
+@pytest.fixture
+def other_cli(env: Env, ui, monkeypatch) -> dict[str, Any]:
+    answers: dict[str, dict[str, Any]] = {
+        "ui.pane.reconnectMcp": {"ok": True, "result": {"sent": False, "reason": "unsupported-cli"}},
+        "ui.pane.rebuild": {"ok": True, "result": {"results": [{"paneId": "p-build", "ok": True, "rebuilt": True}]}},
+    }
+
+    async def _ui(ws: str, action: str, args: dict[str, Any], route_pane_id: str = "") -> dict[str, Any]:
+        ui["calls"].append((ws, action, args["paneId"]))
+        return answers[action]
+
+    monkeypatch.setattr(notice_actions, "_ui", _ui)
+    return answers
+
+
+async def test_a_cli_that_cannot_reconnect_is_offered_a_restart_not_sent_to_type(env: Env, ui, other_cli) -> None:
+    await _say(env, "/reconnect Build")
+    await _until(lambda: len(ui["calls"]) == 1 and "Build" in _texts(env)[-1])
+    text = _texts(env)[-1]
+    assert text == notice_text.text("zh-TW", "reconnect_unsupported", pane="Build")
+    assert [label for label, _ in env.tg.buttons.get(text, [])] == [notice_text.text("zh-TW", "rebuild_button")]
+
+
+async def test_its_restart_rebuilds_the_pane_on_its_own_conversation(env: Env, ui, other_cli) -> None:
+    await _say(env, "/reconnect Build")
+    await _until(lambda: env.tg.buttons.get(_texts(env)[-1]))
+    data = env.tg.buttons[_texts(env)[-1]][0][1]
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=data)
+    await _until(lambda: _texts(env)[-1] == notice_text.text("zh-TW", "rebuild_ok", pane="Build"))
+    assert ui["calls"][-1] == ("/ws/b", "ui.pane.rebuild", "p-build")
+
+
+async def test_a_busy_pane_is_not_restarted_and_can_be_asked_again(env: Env, ui, other_cli) -> None:
+    other_cli["ui.pane.rebuild"] = {"ok": True, "result": {"results": [
+        {"paneId": "p-build", "ok": False, "rebuilt": False, "reason": "pane-busy"}]}}
+    await _say(env, "/reconnect Build")
+    await _until(lambda: env.tg.buttons.get(_texts(env)[-1]))
+    await env.inbound("", chat=ME, thread="", direct=True, sender=ME, callback=env.tg.buttons[_texts(env)[-1]][0][1])
+    await _until(lambda: _texts(env)[-1] == notice_text.text("zh-TW", "rebuild_busy", pane="Build"))
+    assert [label for label, _ in env.tg.buttons.get(_texts(env)[-1], [])] == [
+        notice_text.text("zh-TW", "rebuild_button")]
+
+
+def test_no_language_tells_to_type_mcp_in_the_pane() -> None:
+    for lang, strings in notice_text.STRINGS.items():
+        assert "/mcp" not in strings["reconnect_unsupported"], lang
+        for key in ("rebuild_button", "rebuild_ok", "rebuild_busy"):
+            assert strings.get(key), (lang, key)
