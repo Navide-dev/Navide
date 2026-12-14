@@ -346,13 +346,13 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
         return [{"id": spec.key, "ok": True, "before": current, "after": new, "change_id": row["id"]}]
 
     async def via_area(approval_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        out = await decide(approval_id, True)
+        out = await decide(approval_id, True, decider=DECIDER_CHAT)
         if out.get("ok") and out.get("status") == "completed":
             return [{"id": spec.key, "ok": True, "before": old, "after": new, "change_id": out["change_id"]}]
         return [{"id": spec.key, "ok": False, "error": str(out.get("error") or "not applied")}]
 
     async def reject_area(approval_id: str) -> None:
-        await decide(approval_id, False)
+        await decide(approval_id, False, decider=DECIDER_CHAT)
 
     routed = await gate_bridge.route(
         gate_actor, "setting.set", "",
@@ -409,13 +409,24 @@ async def revert_by_user(change_id: str) -> dict[str, Any]:
     return {"ok": True, "change_id": undo["id"], "value": row["old"]}
 
 
-async def decide(approval_id: str, approve: bool) -> dict[str, Any]:
-    """A main window approves or turns down a tier b request."""
+#: Who decides a tier b request: a main window (the default), the user's own
+#: chat through the change gate, or a paired phone's card.
+DECIDER_WINDOW = "window"
+DECIDER_CHAT = "chat"
+DECIDER_PHONE = "phone"
+
+
+async def decide(approval_id: str, approve: bool, *, decider: str = DECIDER_WINDOW) -> dict[str, Any]:
+    """A main window approves or turns down a tier b request; a chat or a phone
+    may too, except for a MAIN_WINDOW_ONLY setting, which only a main window
+    decides (the request stays pending)."""
     record = requests.get(approval_id)
     if record is None:
         return _refusal("unknown-request", "no such request (a restart forgets them)")
     if record["status"] != "pending":
         return _refusal("not-pending", f"the request is {record['status']}")
+    if decider != DECIDER_WINDOW and record["key"] in MAIN_WINDOW_ONLY:
+        return _refusal("main-window-only", "only the Navide main window decides this change")
     if not approve:
         settled = requests.settle(approval_id, "rejected")
         await _announce_request(settled or record)
@@ -437,6 +448,16 @@ async def decide(approval_id: str, approve: bool) -> dict[str, Any]:
     settled = requests.settle(approval_id, "completed", change_id=row["id"])
     await _announce_request(settled or record)
     return {"ok": True, "status": "completed", "change_id": row["id"]}
+
+
+async def withdraw(approval_id: str, error: str) -> bool:
+    """Settle a pending request as failed without applying it (its requester
+    could not be shown the card); every window drops it."""
+    settled = requests.settle(approval_id, "failed", error=error)
+    if settled is None:
+        return False
+    await _announce_request(settled)
+    return True
 
 
 def public_request(record: dict[str, Any]) -> dict[str, Any]:

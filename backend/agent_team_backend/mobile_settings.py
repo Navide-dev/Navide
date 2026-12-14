@@ -116,7 +116,9 @@ def prompt_language(trusted_ids: list[str], desktop: str) -> str:
 
 
 def _reset_for_test() -> None:
+    global _lock_status
     _phone_langs.clear()
+    _lock_status = (0.0, {})
     _load_labels.cache_clear()
 
 
@@ -247,6 +249,41 @@ async def _cloud_state(lang: str) -> str:
     return text("settings-agent.on" if connected else "settings-agent.off", lang)
 
 
+_lock_status: tuple[float, dict[str, Any]] = (0.0, {})
+
+
+async def _app_lock_status() -> dict[str, Any]:
+    """App Lock's state from the Host, read once for all its rows of a catalog."""
+    global _lock_status
+    from . import app_lock_host
+
+    at, cached = _lock_status
+    if time.monotonic() - at < 2.0:
+        return cached
+    answer = await app_lock_host.request_status()
+    status = answer if answer.get("ok") else {}
+    _lock_status = (time.monotonic(), status)
+    return status
+
+
+def _lock_flag(name: str) -> Reader:
+    async def read(lang: str) -> str | None:
+        status = await _app_lock_status()
+        return _on_off(status.get(name) is True, lang) if status else None
+
+    return read
+
+
+async def _lock_idle(lang: str) -> str | None:
+    status = await _app_lock_status()
+    if not status:
+        return None
+    minutes = status.get("idleMinutes")
+    if not isinstance(minutes, int) or minutes <= 0:
+        return _on_off(False, lang)
+    return text("usage.settings-refresh-minutes", lang, n=minutes)
+
+
 def _updater_message(answer: dict[str, Any], lang: str) -> str:
     state = answer.get("state") if isinstance(answer.get("state"), dict) else {}
     status = state.get("status")
@@ -363,7 +400,14 @@ CATALOG: tuple[Section, ...] = (
     )),
     Section("appLock", "settings.nav.appLock", (
         Group("appLock", "settings.app-lock.section-lock", (
+            State("appLock.enabled", "settings.app-lock.enabled", _lock_flag("enabled")),
             Action("appLock.lockNow", "settings.app-lock.lock-now", "a", _lock_now),
+        )),
+        Group("appLock-auto", "settings.app-lock.section-auto", (
+            State("appLock.idle", "settings.app-lock.idle", _lock_idle),
+            State("appLock.onScreenLock", "settings.app-lock.on-screen-lock", _lock_flag("lockOnScreenLock")),
+            State("appLock.onSuspend", "settings.app-lock.on-suspend", _lock_flag("lockOnSuspend")),
+            State("appLock.onStart", "settings.app-lock.on-start", _lock_flag("lockOnStart")),
         )),
     )),
     Section("cliAgents", "settings.nav.cliAgents", (
@@ -425,7 +469,7 @@ def label_keys() -> list[str]:
         "settings-agent.title", "settings-agent.body", "settings-agent.an-agent", "settings-agent.on",
         "settings-agent.off", "settings-agent.no-limit", "settings-agent.auto", "updater.available",
         "updater.downloading", "updater.downloaded", "updater.error", "updater.up-to-date",
-        "updater.restart-confirm-body",
+        "updater.restart-confirm-body", "settings-agent.decide-failed",
     ]
     for section in CATALOG:
         keys.append(section.label)
@@ -446,6 +490,25 @@ def label_keys() -> list[str]:
 
 def _phone_tier(spec: reg.Spec) -> str:
     return "c" if spec.key in PHONE_READ_ONLY else spec.tier
+
+
+def phone_decidable(key: str) -> bool:
+    """Whether a phone may decide a settings request for ``key``: a tier b
+    setting the phone's catalog shows as writable, never one only the main
+    window decides."""
+    from . import settings_changes
+
+    item = item_by_id(key)
+    spec = reg.lookup(key)
+    return (
+        isinstance(item, Setting)
+        and spec is not None
+        and spec.key == key
+        and spec.store is not None
+        and spec.tier == "b"
+        and _phone_tier(spec) == "b"
+        and key not in settings_changes.MAIN_WINDOW_ONLY
+    )
 
 
 def _options(item: Setting, lang: str) -> list[dict[str, Any]]:
@@ -579,6 +642,8 @@ class Card:
     phone_id: str = ""
     #: Set once a phone decided it: the outcome the other phones are told.
     outcome: str = ""
+    #: Why the relay did not take it, when it did not.
+    error: str = ""
     timer: asyncio.Task | None = field(default=None, repr=False)
 
     def digest(self) -> str:
@@ -612,6 +677,8 @@ class MobileSettings:
         self.rev = int(time.time() * 1000)
         self.cards: dict[str, Card] = {}
         self._last_values: dict[str, dict[str, Any]] | None = None
+        # approval id -> why the relay refused the card of a phone's own request.
+        self._card_failures: dict[str, str] = {}
         self._dirty = asyncio.Event()
 
     # -- relay frames --------------------------------------------------------
@@ -707,19 +774,28 @@ class MobileSettings:
         actor = {"kind": settings_changes.PHONE_ACTOR, "phoneId": phone_id,
                  "name": str(phone.get("deviceName") or ""), "lang": lang}
         out = await settings_changes.propose(spec.key, value, actor=actor, reason="phone")
-        return self._propose_result(out)
+        result = self._propose_result(out, lang)
+        withdrawn = result.pop("withdraw", "")
+        if withdrawn:
+            await settings_changes.withdraw(withdrawn, "the confirmation card could not reach the phone")
+        return result
 
-    def _propose_result(self, out: dict[str, Any]) -> dict[str, Any]:
+    def _propose_result(self, out: dict[str, Any], lang: str) -> dict[str, Any]:
         if out.get("ok"):
             status = out.get("status")
             if status == "applied":
                 return {"state": "applied", "value": out.get("value")}
             if status == "unchanged":
                 return {"state": "unchanged", "value": out.get("value")}
-            card = next((c for c in self.cards.values() if c.approval_id == out.get("approval_id")), None)
-            if card is None:
-                return {"state": "refused", "reason": "failed"}
-            return {"state": "needs_confirm", "confirmId": card.confirm_id}
+            approval_id = str(out.get("approval_id") or "")
+            card = next((c for c in self.cards.values() if c.approval_id == approval_id), None)
+            if card is not None:
+                return {"state": "needs_confirm", "confirmId": card.confirm_id}
+            # The phone's own request without its card: withdrawn, not left
+            # waiting in the window for an answer the phone can never give.
+            why = self._card_failures.pop(approval_id, "refused")
+            return {"state": "refused", "reason": "failed", "withdraw": approval_id,
+                    "message": text("settings-agent.decide-failed", lang, error=why)}
         code = out.get("error_code")
         reason = {"unknown-setting": "unknown", "invalid-value": "invalid_value",
                   "settings_human_only": "read_only", "no-main-window": "no_window"}.get(code, "failed")
@@ -790,11 +866,18 @@ class MobileSettings:
     async def _publish(self, card: Card) -> bool:
         now_ms = int(time.time() * 1000)
         card.expires_at = min(card.expires_at, now_ms + CARD_TTL_MAX_MS)
-        if len(self.cards) >= OPEN_CARDS_MAX or not self._connected():
+        if len(self.cards) >= OPEN_CARDS_MAX:
+            card.error = "too_many_cards"
+            return False
+        if not self._connected():
+            card.error = "offline"
             return False
         reply = await self._send("mobile.confirm", card.payload())
         if not reply.get("ok"):
-            return False  # NOT_FOUND (no phone) included: never retried
+            # NOT_FOUND (no phone) included: never retried.
+            error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+            card.error = str(error.get("code") or "refused").lower()[:32]
+            return False
         self.cards[card.confirm_id] = card
         card.timer = asyncio.ensure_future(self._expire_later(card))
         return True
@@ -827,7 +910,9 @@ class MobileSettings:
         approval_id = record.get("approval_id")
         card = next((c for c in self.cards.values() if c.approval_id == approval_id), None)
         if record.get("status") == "pending":
-            if card is None:
+            # Only what a phone may decide becomes a card: a request for a
+            # setting the main window alone decides stays in the window.
+            if card is None and phone_decidable(str(record.get("key") or "")):
                 await self._request_card(record)
             return
         if card is not None:
@@ -858,7 +943,8 @@ class MobileSettings:
                     body=text("settings-agent.body", lang, caller=caller), items=[{"id": key, "label": line}],
                     expires_at=int(float(record.get("expires_at") or time.time()) * 1000),
                     approval_id=str(record.get("approval_id") or ""), phone_id=phone_id)
-        await self._publish(card)
+        if not await self._publish(card) and phone_id:
+            self._card_failures[card.approval_id] = card.error or "refused"
 
     async def on_confirm_answer(self, data: dict[str, Any]) -> None:
         phone_id, req_id = str(data.get("phoneId") or ""), data.get("reqId")
@@ -891,8 +977,11 @@ class MobileSettings:
         if card.approval_id:
             from . import settings_changes
 
+            record = settings_changes.requests.get(card.approval_id)
+            if record is not None and not phone_decidable(str(record.get("key") or "")):
+                return "refused", "changed"
             card.outcome = "approved" if approve else "rejected"
-            out = await settings_changes.decide(card.approval_id, approve)
+            out = await settings_changes.decide(card.approval_id, approve, decider=settings_changes.DECIDER_PHONE)
             if not out.get("ok"):
                 card.outcome = ""
                 if out.get("error_code") in ("unknown-request", "not-pending"):

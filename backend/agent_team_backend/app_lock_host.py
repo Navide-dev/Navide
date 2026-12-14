@@ -1,6 +1,7 @@
 """Lock now from a paired phone, without a window: the request goes to the
 Electron Host on its authenticated socket (src/main/app-lock-host.ts), which
-runs the same lock the "Lock Now" menu item runs. There is no unlock request."""
+runs the same lock the "Lock Now" menu item runs, and reads App Lock's state
+for the phone's read-only rows. There is no unlock request."""
 
 from __future__ import annotations
 
@@ -22,12 +23,23 @@ _pending: PendingRegistry[dict[str, Any]] = PendingRegistry()
 
 async def request_lock() -> dict[str, Any]:
     """``{"ok": bool, "locked": bool}`` from the Host, or ``error: "no-host"``."""
+    return await _ask({})
+
+
+async def request_status() -> dict[str, Any]:
+    """App Lock's state, read only: ``{"ok", "enabled", "idleMinutes",
+    "lockOnScreenLock", "lockOnSuspend", "lockOnStart", "locked"}``, or
+    ``error: "no-host"``."""
+    return await _ask({"action": "status"})
+
+
+async def _ask(extra: dict[str, Any]) -> dict[str, Any]:
     from . import app
 
     request_id = f"lock:{secrets.token_hex(16)}"
     future = _pending.register(request_id)
     try:
-        if not await app.unicast_host(make_event(REQUEST_TYPE, {"request_id": request_id})):
+        if not await app.unicast_host(make_event(REQUEST_TYPE, {"request_id": request_id, **extra})):
             return {"ok": False, "error": "no-host"}
         answer = await _pending.wait(request_id, future, timeout=ANSWER_TIMEOUT_S)
     finally:

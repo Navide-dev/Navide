@@ -576,3 +576,38 @@ async def test_a_dispatch_is_recorded_for_its_phone(link, phone_key, monkeypatch
                                     "sig": mobile_pairing.b64url(phone_key.sign(message))})
     assert link._mobile_dispatch_state(PHONE, "m-1") == {"msgKey": "m-1", "state": "delivered"}
     assert link._mobile_dispatch_state(OTHER, "m-1") == {"msgKey": "m-1", "state": "unknown"}
+
+
+# ── what only the main window decides never reaches a phone ───────────────
+
+
+async def test_an_agents_guard_request_sends_no_card(link, phone_key) -> None:
+    out = await changes.propose("guard.enabled", False, actor={"kind": "pane", "pane": "lead"}, reason="r")
+    assert out["status"] == "needs-user"
+    refused = await changes.propose("agentTeam.yolo", True, actor={"kind": "pane", "pane": "lead"}, reason="r")
+    assert refused["error_code"] == "settings_human_only"
+    assert _sent(link, "mobile.confirm") == []
+    assert [r["key"] for r in changes.requests.pending()] == ["guard.enabled"]
+
+
+async def test_a_forged_phone_answer_to_a_guard_request_is_refused(link, phone_key) -> None:
+    await changes.propose("guard.enabled", False, actor={"kind": "pane", "pane": "lead"}, reason="r")
+    approval_id = changes.requests.pending()[0]["approval_id"]
+    # A card the computer never sent, bound to the Guard request.
+    card = mobile_settings.Card(confirm_id="forged", title="t", body="b", items=[],
+                                expires_at=int(time.time() * 1000) + 60_000, approval_id=approval_id)
+    link._mobile_settings.cards[card.confirm_id] = card
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card.payload(), "approve"))
+    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "refused"
+    assert changes.requests.get(approval_id)["status"] == "pending"
+    assert await _value("guard.enabled") is True
+
+
+@pytest.mark.parametrize("decider", [changes.DECIDER_PHONE, changes.DECIDER_CHAT])
+async def test_only_the_main_window_decides_a_main_window_only_setting(env, decider: str) -> None:
+    await changes.propose("guard.enabled", False, actor={"kind": "pane", "pane": "lead"}, reason="r")
+    approval_id = changes.requests.pending()[0]["approval_id"]
+    out = await changes.decide(approval_id, True, decider=decider)
+    assert out["error_code"] == "main-window-only"
+    assert changes.requests.get(approval_id)["status"] == "pending"
+    assert (await changes.decide(approval_id, True))["status"] == "completed"

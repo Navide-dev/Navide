@@ -7032,7 +7032,7 @@ app.whenReady().then(async () => {
   })
   onUpdaterStateChanged((state) => frontendPluginManager.sendAppUpdateEvent(APP_UPDATE_STATE, appUpdateStatePayload(state)))
   // Lock now from a paired phone: lock only, never unlock.
-  frontendPluginManager.setAppLockHost({ lock: () => appLock.lock(), isLocked: () => appLock.isLocked() })
+  frontendPluginManager.setAppLockHost({ lock: () => appLock.lock(), isLocked: () => appLock.isLocked(), status: () => appLock.status() })
   // Install another version / reattach data: both quit so a post-quit script
   // can replace the app or move data, and the user already agreed to that.
   registerVersionSwitchIpc({

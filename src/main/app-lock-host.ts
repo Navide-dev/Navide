@@ -3,8 +3,11 @@
  *
  * The backend asks with `app.lock.request` on the Host socket and main answers
  * `app.lock.result` after running the same lock the "Lock Now" menu item runs.
- * There is no unlock request: a phone can only lock.
+ * `action: "status"` reads, without changing anything, whether App Lock is on
+ * and when it locks by itself. There is no unlock request: a phone can only lock.
  */
+import type { AppLockSettings } from '../shared/appLock'
+
 export const APP_LOCK_REQUEST = 'app.lock.request'
 export const APP_LOCK_RESULT = 'app.lock.result'
 
@@ -16,6 +19,7 @@ export interface AppLockHost {
   /** Lock every window; false when App Lock is off or already locked. */
   lock: () => boolean
   isLocked: () => boolean
+  status: () => { settings: AppLockSettings, locked: boolean }
 }
 
 export async function handleAppLockRequest(client: AppLockClient, payload: unknown, host: AppLockHost): Promise<void> {
@@ -26,9 +30,22 @@ export async function handleAppLockRequest(client: AppLockClient, payload: unkno
   if (requestId === null) return
   let response: Record<string, unknown>
   try {
-    host.lock()
-    const locked = host.isLocked()
-    response = locked ? { ok: true, locked } : { ok: false, locked, error_code: 'NOT_ENABLED' }
+    if (record.action === 'status') {
+      const { settings, locked } = host.status()
+      response = {
+        ok: true,
+        locked,
+        enabled: settings.enabled,
+        idleMinutes: settings.idleMinutes,
+        lockOnScreenLock: settings.lockOnScreenLock,
+        lockOnSuspend: settings.lockOnSuspend,
+        lockOnStart: settings.lockOnStart,
+      }
+    } else {
+      host.lock()
+      const locked = host.isLocked()
+      response = locked ? { ok: true, locked } : { ok: false, locked, error_code: 'NOT_ENABLED' }
+    }
   } catch {
     response = { ok: false, error_code: 'ACTION_FAILED' }
   }
