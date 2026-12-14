@@ -121,12 +121,16 @@ const CLAUDE_TRUST_MENU = new RegExp(
     + `(?:${FOOTER}(${TRUST_TAIL}))?$`,
 )
 // Any other vendor's trust menu (Codex: "› 1. Trust and continue / 2. Open
-// restricted"): two or more numbered rows, the cursor on one when it can be
-// read, at the very bottom of the screen, a footer at most after them.
-const NUMBERED_TRUST_MENU = new RegExp(
-  `(?:(?:[❯›>] ?)?\\d ?\\. ?[^\\s${OUTPUT_MARKS}][^${OUTPUT_MARKS}]{0,120}? ?){2,9}?`
-    + `(?:${FOOTER}${TRUST_TAIL}|${loose('Press enter to continue')}${TRUST_TAIL})?$`,
-)
+// restricted"): two to nine numbered rows, the cursor on one when it can be
+// read, at the very bottom of the screen, a footer at most after them. Read
+// row by row from the bottom (numberedTrustMenuAt), not as one pattern: a
+// pattern with a repeated row inside backtracks exponentially on a long
+// numbered list that is not a menu.
+const OUTPUT_MARK = new RegExp(`[${OUTPUT_MARKS}]`)
+const TRUST_MENU_END = new RegExp(`(?:${FOOTER}|${loose('Press enter to continue')})${TRUST_TAIL}$`)
+const NUMBERED_ROW = new RegExp(`(?:[❯›>] ?)?\\d ?\\. ?(?=[^\\s${OUTPUT_MARKS}])`, 'g')
+const NUMBERED_ROW_TEXT = 121
+const NUMBERED_MENU_ROWS = 9
 // How far above its menu the trust question may be: the dialog's own body.
 const TRUST_QUESTION_REACH = 600
 /** A menu option as read (a wrapped one has spaces in it), by its own name. */
@@ -288,11 +292,32 @@ function inkBlockNames(rows: string[], target: string): boolean {
 // Whatever an allowlist rule says, these are a person's call.
 const SENSITIVE = /\b(?:sign(?:ed)?[ -]?in|log[ -]?in|logout|api[ -]?key|token|account|billing|payment|purchase|subscri\w*|upgrade|credits?|delete|remove|uninstall|overwrite|bypass|dangerously|permissions?)\b/i
 
+/** Where the numbered menu at the very bottom of `text` (collapsed) starts,
+ *  or -1. One pass over the text: the footer is cut off, then rows are taken
+ *  from the last one up while each is a menu row. */
+function numberedTrustMenuAt(text: string): number {
+  const end = TRUST_MENU_END.exec(text)
+  const body = (end ? text.slice(0, end.index) : text).trimEnd()
+  const rows = [...body.matchAll(NUMBERED_ROW)]
+  let from = body.length
+  let start = -1
+  let count = 0
+  for (let i = rows.length - 1; i >= 0 && count < NUMBERED_MENU_ROWS; i--) {
+    const at = rows[i].index ?? 0
+    const row = body.slice(at + rows[i][0].length, from).trimEnd()
+    if (!row || row.length > NUMBERED_ROW_TEXT || OUTPUT_MARK.test(row)) break
+    start = from = at
+    count++
+  }
+  return count >= 2 ? start : -1
+}
+
 /** Whether `text` (collapsed) ends in a folder-trust menu with its question at
  *  most TRUST_QUESTION_REACH before it. */
 function trustMenuAtBottom(agentKey: string, text: string): boolean {
-  const menu = (agentKey === 'claude' ? CLAUDE_TRUST_MENU.exec(text) : null) ?? NUMBERED_TRUST_MENU.exec(text)
-  if (!menu) return false
+  const claude = agentKey === 'claude' ? CLAUDE_TRUST_MENU.exec(text) : null
+  const menu = claude ? { index: claude.index } : { index: numberedTrustMenuAt(text) }
+  if (menu.index < 0) return false
   const asked = Math.max(...WORKSPACE_TRUST.map((re) => {
     const all = [...text.matchAll(new RegExp(re.source, 'gi'))]
     return all.length ? (all[all.length - 1].index ?? -1) : -1

@@ -80,3 +80,34 @@ describe('the rescue watch and a trust prompt', () => {
     expect(running.needsUser).toEqual([])
   })
 })
+
+// The numbered-menu reader runs on the renderer's main thread for every pane
+// in the rescue sweep, so it must take time in line with the screen: a long
+// numbered list is read in one pass, whether or not it is a trust menu.
+describe('a long numbered list is read in linear time', () => {
+  const rows = (n: number): string[] => Array.from({ length: n }, (_, i) => `   ${i + 1}. option number ${i + 1} of the list`)
+  const asked = ' Trust this folder? Codex can read, edit, and run files here.'
+  const timed = (screen: string): { ms: number; read: ReturnType<typeof readStartupPrompt> } => {
+    const t = performance.now()
+    const read = readStartupPrompt('codex', screen)
+    return { ms: performance.now() - t, read }
+  }
+
+  it.each([16, 64])('%i rows that later output follows: not a menu, read fast', (n) => {
+    const { ms, read } = timed([asked, '', ...rows(n), '⏺ Done.'].join('\n'))
+    expect(read).toBeNull()
+    expect(ms).toBeLessThan(100)
+  })
+
+  it('16 rows at the bottom, the question within reach: the menu, read fast', () => {
+    const { ms, read } = timed([asked, '', ...rows(16)].join('\n'))
+    expect(read?.kind).toBe('workspace-trust')
+    expect(ms).toBeLessThan(100)
+  })
+
+  it('64 rows at the bottom: the question is too far above for a dialog, read fast', () => {
+    const { ms, read } = timed([asked, '', ...rows(64)].join('\n'))
+    expect(read).toBeNull()
+    expect(ms).toBeLessThan(100)
+  })
+})
