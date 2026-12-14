@@ -14,13 +14,14 @@ provider's own usage surface — no login flow, no credential writes:
   ``GET https://api.kimi.com/coding/v1/usages``
 - grok:   ``~/.grok/auth.json`` + ``grok agent stdio`` JSON-RPC
   method ``x.ai/billing``
-- antigravity: refresh token from macOS Keychain ``gemini``/``antigravity``
-  (stale-file fallback ``~/.gemini/antigravity-cli/antigravity-oauth-token``)
-  -> in-memory Google OAuth refresh ->
+- antigravity: ``agy usage --json`` (agy 1.5.22+) — the CLI asks under its own
+  identity. With NAVIDE_ANTIGRAVITY_CLIENT_ID/_SECRET set (Antigravity's OAuth
+  client credentials, which this app neither ships nor stores) the quota is
+  read directly instead: refresh token from macOS Keychain
+  ``gemini``/``antigravity`` (stale-file fallback
+  ``~/.gemini/antigravity-cli/antigravity-oauth-token``) -> in-memory Google
+  OAuth refresh ->
   ``POST https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary``.
-  Minting the token needs Antigravity's OAuth client credentials, which this
-  app neither ships nor stores: set NAVIDE_ANTIGRAVITY_CLIENT_ID/_SECRET to
-  enable the quota read. Unset, the account still reports as signed in.
 - opencode: ``~/.local/share/opencode/auth.json`` is an aggregator (a map of
   providerID -> credential); each supported entry is mapped to that
   provider's own usage endpoint: ``minimax-coding-plan`` ->
@@ -66,9 +67,9 @@ provider's own usage surface — no login flow, no credential writes:
 
 Every credential file is read-only here; token refresh is left to the CLI
 that owns the file (refreshing ourselves would rotate the CLI's tokens).
-antigravity is the one exception: Google's refresh grant returns no new
-refresh token (verified), so a fresh access token is minted in memory
-without rotating anything the CLI owns.
+antigravity's opt-in direct read is the one exception: Google's refresh grant
+returns no new refresh token (verified), so a fresh access token is minted in
+memory without rotating anything the CLI owns.
 Snapshots are normalized to one shape so the frontend never sees provider
 quirks (epoch seconds, used/limit ratios, cent amounts are converted here):
 

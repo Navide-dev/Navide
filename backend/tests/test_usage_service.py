@@ -763,12 +763,27 @@ def test_normalize_antigravity_groups_ranked_tightest_first():
     assert plan is None
     assert [w["usedPercent"] for w in windows] == [75.0, 50.0, 0.0]
     assert windows[0]["label"] == "Gemini Models — Weekly Limit"
-    assert windows[0]["kind"] == "weekly"
+    assert windows[0]["kind"] == "weekly-model"
     assert windows[0]["resetsAt"] == "2026-07-30T06:18:23Z"
     assert windows[1]["label"] == "Claude and GPT models — Weekly Limit"
-    session = next(w for w in windows if w["kind"] == "session")
+    session = next(w for w in windows if w["kind"] == "session-model")
     assert session["usedPercent"] == 0.0
     assert session["resetsAt"] == "2026-07-28T20:23:12Z"
+
+
+def test_antigravity_one_spent_group_is_not_a_spent_account():
+    from agent_team_backend import quota_failover
+
+    windows, _ = us.normalize_antigravity({"groups": [
+        {"displayName": "Gemini Models", "buckets": [
+            {"displayName": "Weekly Limit", "window": "weekly", "remainingFraction": 0.95}]},
+        {"displayName": "Claude and GPT models", "buckets": [
+            {"displayName": "Weekly Limit", "window": "weekly", "remainingFraction": 0},
+            {"displayName": "Five Hour Limit", "window": "5h", "remainingFraction": 0}]},
+    ]})
+    assert [w["usedPercent"] for w in windows] == [100.0, 100.0, 5.0]
+    assert not quota_failover.snapshot_exhausted(
+        us._snapshot("antigravity", "ok", windows=windows))
 
 
 def test_normalize_antigravity_missing_fraction_means_untouched():
@@ -776,7 +791,7 @@ def test_normalize_antigravity_missing_fraction_means_untouched():
         "groups": [{"displayName": "G", "buckets": [
             {"bucketId": "b", "displayName": "B", "window": "weekly"}]}],
     })
-    assert windows == [{"kind": "weekly", "label": "G — B",
+    assert windows == [{"kind": "weekly-model", "label": "G — B",
                         "usedPercent": 0.0, "resetsAt": None}]
 
 
@@ -1112,27 +1127,105 @@ def _with_antigravity_refresh_token(monkeypatch, token="1//rt"):
 
 async def test_fetch_antigravity_no_credentials(monkeypatch):
     _with_antigravity_refresh_token(monkeypatch, token=None)
+    _with_antigravity_oauth_config(monkeypatch)
     snap = await us.fetch_antigravity(Path("/nonexistent"))
     assert snap["status"] == "no-credentials"
 
 
-async def test_fetch_antigravity_needs_operator_supplied_oauth_config(monkeypatch):
-    """Enabling this provider is a deliberate act, not something a build ships.
+def _fake_agy_usage(monkeypatch, output: bytes | Exception, returncode: int = 0) -> list:
+    """Stand in for `agy usage --json`; returns the recorded argv tuples. The
+    stored credential must stay unread on this path."""
+    argvs: list = []
 
-    Minting the access token needs Antigravity's own OAuth client credentials.
-    This app neither bundles nor stores them, so with the environment unset the
-    account still reads as signed in and the quota says why it is missing —
-    without any request going out."""
-    _with_antigravity_refresh_token(monkeypatch)
+    async def refuse_read(home):
+        raise AssertionError("the CLI path must not read the CLI's credentials")
+
+    async def fake_exec(*argv, **kwargs):
+        assert kwargs["stdin"] == asyncio.subprocess.DEVNULL  # never wait for input
+        argvs.append(argv)
+        return SimpleNamespace(returncode=returncode)
+
+    async def fake_communicate(proc, timeout):
+        if isinstance(output, Exception):
+            raise output
+        return output
+
+    monkeypatch.setattr(antigravity_vendor, "read_antigravity_credentials", refuse_read)
     monkeypatch.setattr(antigravity_vendor, "ANTIGRAVITY_CLIENT_ID", "")
     monkeypatch.setattr(antigravity_vendor, "ANTIGRAVITY_CLIENT_SECRET", "")
+    monkeypatch.setattr(antigravity_vendor.osplat.paths, "resolve_program", lambda name: name)
+    monkeypatch.setattr(
+        antigravity_vendor.osplat.paths, "launch_argv", lambda binary, args: [binary, *args])
+    monkeypatch.setattr(antigravity_vendor.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(antigravity_vendor, "_communicate_or_kill", fake_communicate)
+    return argvs
+
+
+async def test_fetch_antigravity_asks_the_cli_without_oauth_config(monkeypatch):
+    """Nothing to configure: the CLI reports its own quota, and this app sends
+    no request of its own."""
     calls = _fake_httpx(monkeypatch, {})
+    # Shape printed by agy 1.5.30.
+    argvs = _fake_agy_usage(monkeypatch, b'warning on stderr\n{"level": "info"}\n' + json.dumps({
+        "status": "SUCCESS",
+        "command": {"name": "usage", "data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"id": "gemini-weekly", "name": "Weekly Limit Remaining",
+                 "window": "weekly", "remaining_fraction": 0.95,
+                 "reset_time": "2026-12-20T06:54:20Z"},
+                {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h"},
+            ]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"id": "3p-weekly", "name": "Weekly Limit Remaining",
+                 "window": "weekly", "remaining_fraction": 0.5,
+                 "reset_time": "2026-12-18T18:05:19Z"},
+                {"id": "3p-5h", "name": "Five Hour Limit Remaining",
+                 "window": "5h", "remaining_fraction": 1},
+            ]},
+        ]}},
+    }).encode())
 
     snap = await us.fetch_antigravity(Path("/x"))
 
-    assert snap["status"] == "unavailable"
-    assert snap["error"] == antigravity_vendor.ANTIGRAVITY_NEEDS_OAUTH_CONFIG
+    assert argvs == [("agy", "usage", "--json")]
     assert calls == []
+    assert snap["status"] == "ok"
+    # Tightest first; the bucket without a figure is left out, not shown as full.
+    assert snap["windows"] == [
+        {"kind": "weekly-model", "label": "Claude and GPT models — Weekly Limit",
+         "usedPercent": 50.0, "resetsAt": "2026-12-18T18:05:19Z"},
+        {"kind": "weekly-model", "label": "Gemini Models — Weekly Limit",
+         "usedPercent": 5.0, "resetsAt": "2026-12-20T06:54:20Z"},
+        {"kind": "session-model", "label": "Claude and GPT models — Five Hour Limit",
+         "usedPercent": 0.0, "resetsAt": None},
+    ]
+
+
+@pytest.mark.parametrize("output", [
+    b"", b"unknown command", b"[]", b'{"command": null}',
+    b'{"command": {"data": {"groups": [1, {"buckets": [2]}, {"buckets": null}]}}}',
+])
+async def test_fetch_antigravity_cli_without_a_quota_says_what_it_needs(monkeypatch, output):
+    _fake_agy_usage(monkeypatch, output)
+    snap = await us.fetch_antigravity(Path("/x"))
+    assert snap["status"] == "unavailable"
+    assert snap["error"] == antigravity_vendor.ANTIGRAVITY_USAGE_FAILED
+
+
+async def test_fetch_antigravity_cli_signed_out_reads_as_no_credentials(monkeypatch):
+    _fake_agy_usage(
+        monkeypatch, b"Error: Please sign in to view account usage.\n", returncode=1)
+    snap = await us.fetch_antigravity(Path("/x"))
+    assert snap["status"] == "no-credentials"
+
+
+async def test_fetch_antigravity_cli_timeout_and_missing_binary(monkeypatch):
+    _fake_agy_usage(monkeypatch, asyncio.TimeoutError())
+    snap = await us.fetch_antigravity(Path("/x"))
+    assert (snap["status"], snap["error"]) == ("unavailable", "`agy usage` timed out")
+    monkeypatch.setattr(antigravity_vendor.osplat.paths, "resolve_program", lambda name: None)
+    snap = await us.fetch_antigravity(Path("/x"))
+    assert (snap["status"], snap["error"]) == ("unavailable", "agy CLI not found")
 
 
 def _with_antigravity_oauth_config(monkeypatch):
@@ -1163,7 +1256,7 @@ async def test_fetch_antigravity_reads_the_quota_when_configured(monkeypatch):
     assert snap["status"] == "ok"
     assert snap["planType"] == "Antigravity"
     assert snap["windows"] == [{
-        "kind": "weekly", "label": "Gemini Models — Weekly Limit",
+        "kind": "weekly-model", "label": "Gemini Models — Weekly Limit",
         "usedPercent": 77.4, "resetsAt": "2026-07-30T06:18:23Z",
     }]
     quota_kwargs = next(kw for url, kw in calls if url == antigravity_vendor.ANTIGRAVITY_QUOTA_URL)
