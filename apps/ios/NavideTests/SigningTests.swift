@@ -104,4 +104,20 @@ final class SigningTests: XCTestCase {
         XCTAssertNil(parseFrame(helloFrame(phoneId: "p", token: "t", locale: helloLocale([])))!["locale"])
         XCTAssertEqual(helloLocale([String(repeating: "x", count: 50)])?.count, 35)
     }
+
+    func testEveryReplyIsAcknowledgedByItsId() throws {
+        let ack = try XCTUnwrap(replyAckFrame(for: ["type": "mobile.reply", "replyId": "r1", "deviceId": "d", "paneName": "p", "text": "hi"]))
+        let f = try XCTUnwrap(parseFrame(ack))
+        XCTAssertEqual(str(f["type"]), "mobile.reply.ack")
+        XCTAssertEqual(str(f["replyId"]), "r1")
+        XCTAssertEqual(f.count, 2)
+        XCTAssertNil(replyAckFrame(for: ["type": "mobile.reply", "text": "no id"]))
+        XCTAssertNil(replyAckFrame(for: ["type": "mobile.prompt", "replyId": "r1"]))
+    }
+
+    func testARepeatedReplyIsKeptOnce() {
+        let r = PaneReply(replyId: "r1", deviceId: "d", workspace: "w", paneName: "p", inReplyTo: "", text: "hi", at: 1)
+        XCTAssertEqual(addReply(addReply([], r), r), [r])
+    }
 }
+

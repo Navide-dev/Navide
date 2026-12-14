@@ -153,4 +153,15 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(labels.label("waiting", locale: Locale(identifier: "en")), "not opened")
         XCTAssertEqual(labels.label("brand-new", locale: Locale(identifier: "en")), "brand-new")
     }
+
+    func testAReplySitsAboveTheMessageItAnswersWhateverTheClocks() {
+        struct S { let key: String; let at: Int64 }
+        let reply = PaneReply(replyId: "r1", deviceId: "d", workspace: "w", paneName: "p", inReplyTo: "s2", text: "ok", at: 25)
+        let items = conversation([S(key: "s1", at: 10), S(key: "s2", at: 30)], [reply], key: \.key, at: \.at)
+        XCTAssertEqual(items.map(\.key), ["reply:r1", "s2", "s1"])
+        // A reply to nothing on this phone keeps its own time.
+        let loose = PaneReply(replyId: "r2", deviceId: "d", workspace: "w", paneName: "p", inReplyTo: "", text: "hi", at: 20)
+        XCTAssertEqual(conversation([S(key: "s1", at: 10), S(key: "s2", at: 30)], [loose], key: \.key, at: \.at).map(\.key), ["s2", "reply:r2", "s1"])
+    }
 }
+

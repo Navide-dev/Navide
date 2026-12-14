@@ -3,10 +3,10 @@ import Observation
 import UIKit
 
 private let maxEvents = 100
-private let maxSent = 50
+private let maxSent = 100
 
 /// Text the phone sent to a pane, with what became of it.
-struct SentMessage: Equatable {
+struct SentMessage: Equatable, Codable {
     let msgKey: String
     let paneKey: String
     let text: String
@@ -32,6 +32,7 @@ final class AppModel {
     let statusLabels = StatusLabels()
     @ObservationIgnored private let store: SecureStore
     @ObservationIgnored private let widgets: WidgetSync
+    @ObservationIgnored private let conversationStore: ConversationStore
 
     private(set) var phase: Phase = .loading
     private(set) var credential: Credential?
@@ -57,15 +58,20 @@ final class AppModel {
     @ObservationIgnored private var requestKeys: [String: String] = [:]
     @ObservationIgnored private var unsubscribe: (() -> Void)?
 
-    init(transport: Transport = createTransport(), store: SecureStore = SecureStore(), widgets: WidgetSync = WidgetSync()) {
+    init(transport: Transport = createTransport(), store: SecureStore = SecureStore(), widgets: WidgetSync = WidgetSync(),
+         conversation: ConversationStore = ConversationStore()) {
         self.transport = transport
         self.store = store
         self.widgets = widgets
+        self.conversationStore = conversation
         unsubscribe = transport.subscribe { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
         }
         if let c = store.loadCredential() {
             credential = c
+            let saved = conversation.load()
+            sent = saved.sent
+            replies = saved.replies
             phase = .paired
             transport.connect(c)
         } else {
@@ -110,6 +116,7 @@ final class AppModel {
                 m.reason = reason
                 return m
             }
+            saveConversation()
         case .promptOpened(let prompt):
             prompts = prompts.filter { $0.promptId != prompt.promptId } + [prompt]
         case .promptCleared(let deviceId, let promptId):
@@ -119,6 +126,7 @@ final class AppModel {
         case .reply(let reply):
             let isNew = !replies.contains { $0.replyId == reply.replyId }
             replies = addReply(replies, reply)
+            saveConversation()
             if isNew && ReplyReader.enabled { ReplyReader.shared.speak(reply.text) }
         case .settingsCatalog(let catalog):
             settings[catalog.deviceId] = catalog
@@ -142,6 +150,27 @@ final class AppModel {
             revoked = true
             unpair()
         }
+    }
+
+    private func saveConversation() { conversationStore.save(.init(sent: sent, replies: replies)) }
+
+    // MARK: - Pairing links
+
+    /// A widget link waiting for the tabs to open it.
+    var openLink: URL?
+
+    /// A pairing offer opened as a navide://pair link, waiting for the pairing screen.
+    private(set) var linkedOffer: PairOffer?
+
+    /// The same offer a scan would give; ignored once paired or when it is not an offer.
+    func offerLink(_ url: URL) {
+        guard phase != .paired, let offer = parseOffer(url.absoluteString) else { return }
+        linkedOffer = offer
+    }
+
+    func takeLinkedOffer() -> PairOffer? {
+        defer { linkedOffer = nil }
+        return linkedOffer
     }
 
     // MARK: - Settings
@@ -203,6 +232,7 @@ final class AppModel {
         prompts = []
         answers = [:]
         replies = []
+        conversationStore.clear()
         settings = [:]
         settingResults = [:]
         confirms = []
@@ -218,6 +248,7 @@ final class AppModel {
     func send(deviceId: String, pane: PaneSummary, text: String, mode: DispatchMode) {
         let msgKey = newNonce()
         sent = Array(([SentMessage(msgKey: msgKey, paneKey: paneKey(deviceId, pane), text: text, mode: mode, state: .pending, at: nowMillis())] + sent).prefix(maxSent))
+        saveConversation()
         guard let keys = try? phoneKeys() else {
             handle(.dispatch(msgKey: msgKey, state: .failed, reason: keyUnavailableReason))
             return

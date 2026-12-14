@@ -9,16 +9,27 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        switch model.phase {
-        case .loading:
-            ProgressView()
-        case .unpaired:
-            PairingView(notice: model.revoked ? L("settings_revoked") : nil)
-        case .paired:
-            if LaunchOptions.widgetPreview {
-                WidgetPreview()
+        Group {
+            switch model.phase {
+            case .loading:
+                ProgressView()
+            case .unpaired:
+                PairingView(notice: model.revoked ? L("settings_revoked") : nil)
+            case .paired:
+                if LaunchOptions.widgetPreview {
+                    WidgetPreview()
+                } else {
+                    PairedView()
+                }
+            }
+        }
+        // navide://pair (a QR code scanned with the Camera app) pairs like a scan in the app;
+        // navide://pane links come from the widgets.
+        .onOpenURL { url in
+            if url.host == "pair" {
+                model.offerLink(url)
             } else {
-                PairedView()
+                model.openLink = url
             }
         }
     }
@@ -72,8 +83,10 @@ private struct PairedView: View {
             if !Task.isCancelled { model.dismissLatest() }
         }
         .onAppear { if let t = LaunchOptions.tab { tab = t } }
-        .onOpenURL { url in
+        .onChange(of: model.openLink) { _, url in
             // A widget was tapped: open its pane, or the overview.
+            guard let url else { return }
+            model.openLink = nil
             tab = .panes
             path = WidgetLink.paneKey(from: url).map { [$0] } ?? []
         }

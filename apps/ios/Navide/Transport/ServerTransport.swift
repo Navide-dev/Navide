@@ -222,6 +222,9 @@ final class ServerTransport: Transport {
                     self.closed(ws)
                 case .success(let message):
                     self.lastFrameAt = nowMillis()
+                    if case .string(let text) = message, let f = parseFrame(text), let ack = replyAckFrame(for: f) {
+                        ws.send(.string(ack)) { _ in }
+                    }
                     if case .string(let text) = message, let f = parseFrame(text), let event = sessionEvent(f) {
                         switch event {
                         case .revoked:

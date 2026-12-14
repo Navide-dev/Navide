@@ -50,7 +50,11 @@ struct PairingView: View {
         }
         .tint(NavideColor.accent)
         .onDisappear { session?.cancel() }
-        .onAppear { if LaunchOptions.pairDemo, model.demo != nil, step == .start { begin(mockOffer) } }
+        .onAppear {
+            if LaunchOptions.pairDemo, model.demo != nil, step == .start { begin(mockOffer) }
+            takeLink()
+        }
+        .onChange(of: model.linkedOffer) { _, _ in takeLink() }
     }
 
     private var scanner: some View {
@@ -171,6 +175,17 @@ struct PairingView: View {
                 step = .error(L(errorKey((error as? PairErrorCode) ?? .network)))
             }
         }
+    }
+
+    /// A navide://pair link: the same flow as a scan, unless a pairing is already under way.
+    private func takeLink() {
+        switch step {
+        case .start, .scan, .error: break
+        default: return
+        }
+        guard let offer = model.takeLinkedOffer() else { return }
+        scanned = true
+        begin(offer)
     }
 
     private func cancel() {

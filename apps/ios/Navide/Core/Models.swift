@@ -107,7 +107,7 @@ func parsePrompt(_ raw: JSONObject) -> Prompt? {
 }
 
 /// A pane's reply to something this phone sent it.
-struct PaneReply: Equatable {
+struct PaneReply: Equatable, Codable {
     let replyId: String
     let deviceId: String
     let workspace: String
@@ -146,12 +146,20 @@ enum ConversationItem<T> {
     }
 }
 
-/// Newest first. Ties keep sent items before replies, like a stable sort of the joined list.
+/// Newest first. A reply never sorts before the message it answers: its time is
+/// the computer's clock and the message's this phone's, so a quick reply could
+/// otherwise read as older than its question when the two clocks differ.
+/// Ties keep sent items before replies, like a stable sort of the joined list.
 func conversation<T>(_ sent: [T], _ replies: [PaneReply], key: (T) -> String, at: (T) -> Int64) -> [ConversationItem<T>] {
+    let sentAt = Dictionary(sent.map { (key($0), at($0)) }, uniquingKeysWith: { first, _ in first })
+    func order(_ item: ConversationItem<T>) -> Int64 {
+        guard case .reply(let r) = item, let asked = sentAt[r.inReplyTo] else { return item.at }
+        return max(item.at, asked &+ 1)
+    }
     let all: [ConversationItem<T>] = sent.map { .sent(key: key($0), at: at($0), message: $0) } + replies.map { .reply($0) }
-    return all.enumerated().sorted { a, b in
-        a.element.at != b.element.at ? a.element.at > b.element.at : a.offset < b.offset
-    }.map(\.element)
+    return all.enumerated().map { ($0.offset, $0.element, order($0.element)) }.sorted { a, b in
+        a.2 != b.2 ? a.2 > b.2 : a.0 < b.0
+    }.map(\.1)
 }
 
 /// The replies that belong to one pane.

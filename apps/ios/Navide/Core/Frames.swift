@@ -4,7 +4,7 @@ enum ConnectionState: Equatable {
     case connecting, online, reconnecting, offline
 }
 
-enum DispatchState: String, CaseIterable, Equatable {
+enum DispatchState: String, CaseIterable, Equatable, Codable {
     case pending, delivered, queued, failed, rejected, offline
 }
 
@@ -162,6 +162,13 @@ private func primitiveText(_ v: Any?) -> String {
 func helloLocale(_ preferred: [String] = Locale.preferredLanguages) -> String? {
     guard let tag = preferred.first, !tag.isEmpty else { return nil }
     return String(tag.prefix(35))
+}
+
+/// Every mobile.reply is acknowledged, repeats included (the server resends unacknowledged
+/// replies after each mobile.ready; the app keeps one copy per replyId).
+func replyAckFrame(for f: JSONObject) -> String? {
+    guard str(f["type"]) == "mobile.reply", let replyId = str(f["replyId"]), !replyId.isEmpty else { return nil }
+    return encodeFrame(["type": "mobile.reply.ack", "replyId": replyId])
 }
 
 func helloFrame(phoneId: String, token: String, locale: String?) -> String {

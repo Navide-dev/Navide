@@ -10,7 +10,10 @@ final class AppModelTests: XCTestCase {
         store = SecureStore(service: "dev.navide.mobile.tests.\(UUID().uuidString)")
     }
 
+    private var conversationStore = ConversationStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("conversation-\(UUID().uuidString).json"))
+
     override func tearDown() async throws {
+        conversationStore.clear()
         store.clearAll()
     }
 
@@ -22,7 +25,7 @@ final class AppModelTests: XCTestCase {
     func testDemoPairingRosterPromptsAndRevoke() async throws {
         let mock = MockTransport()
         mock.stepSeconds = 0.2
-        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}))
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
         XCTAssertEqual(model.phase, .unpaired)
 
         let session = try await model.startPairing(mockOffer)
@@ -57,7 +60,7 @@ final class AppModelTests: XCTestCase {
 
     func testABusyPaneQueuesOrIsInterrupted() async throws {
         let mock = MockTransport()
-        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}))
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
         let session = try await model.startPairing(mockOffer)
         model.paired(try await session.approved())
         await waitUntil { !model.roster.isEmpty }
@@ -80,7 +83,7 @@ final class AppModelTests: XCTestCase {
     func testAnswersArePermanentOptionsAndKeys() async throws {
         let mock = MockTransport()
         mock.stepSeconds = 0.2
-        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}))
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
         let session = try await model.startPairing(mockOffer)
         model.paired(try await session.approved())
         await waitUntil { model.prompts.contains { $0.paneName == "Migrations" } }
@@ -98,7 +101,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testPairingErrorsFromTheDemoComputer() async {
-        let model = AppModel(transport: MockTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}))
+        let model = AppModel(transport: MockTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
         do {
             _ = try await model.startPairing(PairOffer(desktopId: "x", desktopKey: mockOffer.desktopKey, desktopNonce: "n", code: "rate-limited"))
             XCTFail("expected an error")
@@ -116,7 +119,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testALockedPhoneSendsNothingAndSaysSo() async {
-        let model = AppModel(transport: MockTransport(), store: SecureStore(service: "s", keychain: LockedKeychain()), widgets: WidgetSync(save: { _ in }, reload: {}))
+        let model = AppModel(transport: MockTransport(), store: SecureStore(service: "s", keychain: LockedKeychain()), widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
         do {
             _ = try await model.startPairing(mockOffer)
             XCTFail("paired without a key")
@@ -137,7 +140,7 @@ final class AppModelTests: XCTestCase {
     func testSettingsFromTheDemoComputer() async throws {
         let mock = MockTransport()
         mock.stepSeconds = 60
-        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}))
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
         model.paired(try await model.startPairing(mockOffer).approved())
         await waitUntil { model.connection == .online }
         let d = try XCTUnwrap(model.credential?.desktops.first?.deviceId)
@@ -170,6 +173,41 @@ final class AppModelTests: XCTestCase {
         model.runAction(d, actionId: "updates.check")
         await waitUntil { model.settingResults[settingKey(d, "updates.check")]?.state == "done" }
         XCTAssertNotNil(model.settingResults[settingKey(d, "updates.check")]?.message)
+    }
+
+    func testSentMessagesAndRepliesSurviveARestartAndGoOnUnpair() async throws {
+        let mock = MockTransport()
+        mock.stepSeconds = 60
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+        model.paired(try await model.startPairing(mockOffer).approved())
+        await waitUntil { model.connection == .online && !model.roster.isEmpty }
+        let d = try XCTUnwrap(model.roster.first)
+        let pane = try XCTUnwrap(d.panes.first { $0.name == "API tests" })
+        model.send(deviceId: d.deviceId, pane: pane, text: "run the suite", mode: .queue)
+        await waitUntil { !model.replies.isEmpty }
+        model.transport.disconnect()
+
+        let again = AppModel(transport: MockTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+        XCTAssertEqual(again.sent.map(\.text), ["run the suite"])
+        XCTAssertEqual(again.sent.first?.state, .delivered)
+        XCTAssertEqual(again.replies.map(\.inReplyTo), [model.sent.first?.msgKey])
+        again.unpair()
+        XCTAssertEqual(conversationStore.load(), ConversationStore.Saved(sent: [], replies: []))
+    }
+
+    func testAPairLinkStartsPairingOnlyWhileUnpaired() async throws {
+        let model = AppModel(transport: MockTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+        model.offerLink(try XCTUnwrap(URL(string: "https://example.com/pair")))
+        XCTAssertNil(model.linkedOffer)
+        let link = try XCTUnwrap(URL(string: "navide://pair?v=1&d=desk&k=" + String(repeating: "A", count: 43) + "&n=nonce&c=code"))
+        model.offerLink(link)
+        XCTAssertEqual(model.linkedOffer?.desktopId, "desk")
+        XCTAssertEqual(model.takeLinkedOffer()?.code, "code")
+        XCTAssertNil(model.linkedOffer)
+
+        model.paired(try await model.startPairing(mockOffer).approved())
+        model.offerLink(link)
+        XCTAssertNil(model.linkedOffer)
     }
 }
 
