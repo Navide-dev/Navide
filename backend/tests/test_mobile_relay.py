@@ -444,7 +444,7 @@ def _answer_v2(key: Ed25519PrivateKey, link, prompt_id: str, choice: str, option
         frame["text"] = text
     if keys:
         frame["keys"] = list(keys)
-    payload_text = text if choice == "text" else " ".join(keys) if choice == "keys" else ""
+    payload_text = text if choice in ("text", "options") else " ".join(keys) if choice == "keys" else ""
     message = mobile_pairing.answer_message_v2(
         prompt_id, PHONE, DEVICE, choice, list(option_ids), frame["sentAt"], payload_text, digest
     )
@@ -553,17 +553,16 @@ async def test_a_prompt_without_a_key_mapping_takes_raw_keys(link, phone_key, te
     assert terminals.written == [("t1", "\x1b[B"), ("t1", "\r")]
 
 
-async def test_keys_are_refused_where_a_permanent_allow_line_shows(link, phone_key, terminals) -> None:
+async def test_keys_go_through_even_where_a_permanent_allow_line_shows(link, phone_key, terminals) -> None:
+    # The phone is the user's own: only their Guard may stop an answer.
     published = await _open(
         link, dict(UNMAPPED, options=["Allow once", "Allow always", "Deny"]), agent_key="gemini"
     )
     await link._on_mobile_prompt_answer(
-        _answer_v2(phone_key, link, published["promptId"], "keys", keys=["Enter"])
+        _answer_v2(phone_key, link, published["promptId"], "keys", keys=["Down", "Enter"])
     )
-    assert _answer_results(link) == [
-        {"promptId": published["promptId"], "state": "rejected", "reason": "permanent_allow"}
-    ]
-    assert terminals.written == []
+    assert _answer_results(link) == [{"promptId": published["promptId"], "state": "delivered"}]
+    assert terminals.written == [("t1", "\x1b[B"), ("t1", "\r")]
 
 
 async def test_bad_keys_are_refused(link, phone_key, terminals) -> None:
@@ -690,3 +689,223 @@ async def test_a_too_long_refusal_is_not_retried(link, phone_key) -> None:
     link._mobile_prompts_sent.clear()
     await link._sync_mobile_prompts()
     assert len(_published(link)) == 1
+
+
+# ---- multi-select free text -------------------------------------------------------
+
+
+MULTI_FREE = {
+    "kind": "question",
+    "prompt": "Which checks?",
+    "options": ["[ ] Lint", "[ ] Tests", "[ ] Type something"],
+    "answerable": True,
+    "agent": "claude",
+}
+
+
+async def test_a_multi_select_free_text_row_is_the_text_field(link, phone_key) -> None:
+    published = await _open(link, MULTI_FREE)
+    assert published["multiSelect"] is True and published["allowText"] is True
+    assert [o["id"] for o in published["options"]] == ["1", "2"]
+    await link._on_mobile_prompt_answer(
+        _answer_v2(phone_key, link, published["promptId"], "options", ["2"], text="docs too")
+    )
+    assert link._mobile_seams.answered[-1][1] == {"kind": "multi", "options": [2, 3], "text": "docs too"}
+    published = await _open(link, dict(MULTI_FREE, prompt="Again?"))
+    await link._on_mobile_prompt_answer(
+        _answer_v2(phone_key, link, published["promptId"], "options", [], text="only this")
+    )
+    assert link._mobile_seams.answered[-1][1] == {"kind": "multi", "options": [3], "text": "only this"}
+    assert [r["state"] for r in _answer_results(link)] == ["delivered", "delivered"]
+
+
+async def test_an_empty_multi_select_answer_is_refused(link, phone_key) -> None:
+    published = await _open(link, MULTI_FREE)
+    await link._on_mobile_prompt_answer(_answer_v2(phone_key, link, published["promptId"], "options", []))
+    # The free-text row is not a checkbox: its id is not accepted as one.
+    await link._on_mobile_prompt_answer(_answer_v2(phone_key, link, published["promptId"], "options", ["3"]))
+    assert [r["state"] for r in _answer_results(link)] == ["rejected", "rejected"]
+    assert link._mobile_seams.answered == []
+
+
+async def test_text_is_refused_where_a_multi_select_has_no_text_row(link, phone_key) -> None:
+    published = await _open(link, MULTI)
+    assert published["allowText"] is False
+    await link._on_mobile_prompt_answer(
+        _answer_v2(phone_key, link, published["promptId"], "options", ["1"], text="extra")
+    )
+    assert _answer_results(link)[-1]["state"] == "rejected"
+
+
+# ---- the sender list survives a restart ----------------------------------------------
+
+
+def _fresh_link(monkeypatch) -> Any:
+    fresh = server_link.ServerLink(connect=lambda url: None, config_loader=lambda: None)
+    fresh._device_id = DEVICE
+    fresh._ws = object()
+    fresh._authenticated = True
+    fresh.sent = []  # type: ignore[attr-defined]
+
+    async def fake_carry(msg_type: str, payload: dict) -> dict:
+        fresh.sent.append((msg_type, payload))  # type: ignore[attr-defined]
+        return {"ok": True, "payload": {}}
+
+    monkeypatch.setattr(fresh, "_carry", fake_carry)
+    return fresh
+
+
+async def test_a_reply_after_a_restart_still_finds_its_phone(link, phone_key, monkeypatch) -> None:
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    await link._on_mobile_dispatch(_dispatch(phone_key))
+    stored = mobile_pairing.load_senders()
+    assert stored == {"mobile:Pixel": {"phoneId": PHONE, "lastMsgKeys": {"p1": "m-1"}}}
+    raw = mobile_pairing.senders_path().read_text()
+    assert "publicKey" not in raw and "token" not in raw
+    restarted = _fresh_link(monkeypatch)
+    await restarted.publish_mobile_reply("p1", "mobile:Pixel", "done")
+    [(msg_type, reply)] = restarted.sent
+    assert msg_type == "mobile.reply.publish"
+    assert (reply["phoneId"], reply["inReplyTo"]) == (PHONE, "m-1")
+
+
+async def test_removing_a_phone_drops_its_senders(link, phone_key, monkeypatch) -> None:
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    await link._on_mobile_dispatch(_dispatch(phone_key))
+    await link.revoke_mobile_device(PHONE)
+    assert mobile_pairing.load_senders() == {}
+    reply = await link.publish_mobile_reply("p1", "mobile:Pixel", "done")
+    assert reply["ok"] is False and _replies(link) == []
+    restarted = _fresh_link(monkeypatch)
+    assert (await restarted.publish_mobile_reply("p1", "mobile:Pixel", "done"))["ok"] is False
+
+
+def test_the_sender_list_is_capped(monkeypatch) -> None:
+    monkeypatch.setattr(mobile_pairing, "SENDERS_MAX", 3)
+    mobile_pairing.add_trusted(PHONE, "Pixel", mobile_pairing.b64url(os.urandom(32)))
+    senders = {f"mobile:p{i}": {"phoneId": PHONE, "lastMsgKeys": {}} for i in range(5)}
+    mobile_pairing.save_senders(senders)
+    assert list(mobile_pairing.load_senders()) == ["mobile:p2", "mobile:p3", "mobile:p4"]
+
+
+# ---- sender names never collide; replies only where the phone wrote ------------------
+
+
+async def test_phones_with_the_same_name_get_distinct_senders(link) -> None:
+    ids = ["phone-aaaaaa1", "phone-aaaaaa2", "phone-aaaaaa3"]
+    for phone_id in ids:
+        mobile_pairing.add_trusted(phone_id, "Pixel", mobile_pairing.b64url(os.urandom(32)))
+    names = [await link._mobile_sender(phone_id, "Pixel") for phone_id in ids]
+    assert names == ["mobile:Pixel", "mobile:Pixel-phone-", "mobile:Pixel-phone-aaaaaa3"]
+    stored = mobile_pairing.load_senders()
+    assert {name: stored[name]["phoneId"] for name in names} == dict(zip(names, ids))
+    # Asking again changes nothing: no phone takes another's name.
+    assert [await link._mobile_sender(phone_id, "Pixel") for phone_id in ids] == names
+
+
+async def test_a_reply_goes_only_to_a_phone_that_wrote_to_that_pane(link, phone_key) -> None:
+    agent_messaging.register("p1", "worker", "/ws/alpha", agent_key="claude")
+    agent_messaging.register("p2", "other", "/ws/alpha", agent_key="claude")
+    await link._on_mobile_dispatch(_dispatch(phone_key))
+    reply = await link.publish_mobile_reply("p2", "mobile:Pixel", "not asked")
+    assert reply["ok"] is False and _replies(link) == []
+
+
+# ---- raw keys: Guard, one submit key last, prompt checked per key -----------------
+
+
+UNMAPPED_QUESTION = dict(UNMAPPED, prompt="Pick a branch", options=["main", "dev"])
+
+
+async def test_keys_need_the_guard_even_on_a_question(link, phone_key, terminals, monkeypatch) -> None:
+    monkeypatch.setattr(relay, "screen_approval", lambda *a, **k: SimpleNamespace(action="deny"))
+    published = await _open(link, UNMAPPED_QUESTION, agent_key="gemini")
+    assert published["kind"] == "question"
+    await link._on_mobile_prompt_answer(
+        _answer_v2(phone_key, link, published["promptId"], "keys", keys=["Down", "Enter"])
+    )
+    assert _answer_results(link)[-1] == {
+        "promptId": published["promptId"], "state": "rejected", "reason": "needs_computer"
+    }
+    assert terminals.written == []
+    # A lone Escape is a refusal, which needs no leave.
+    await link._on_mobile_prompt_answer(
+        _answer_v2(phone_key, link, published["promptId"], "keys", keys=["Escape"])
+    )
+    assert _answer_results(link)[-1]["state"] == "delivered"
+    assert terminals.written == [("t1", "\x1b")]
+
+
+async def test_any_valid_key_sequence_goes_through(link, phone_key, terminals) -> None:
+    published = await _open(link, UNMAPPED_QUESTION, agent_key="gemini")
+    await link._on_mobile_prompt_answer(
+        _answer_v2(phone_key, link, published["promptId"], "keys", keys=["Enter", "y", "Down", "Enter"])
+    )
+    assert _answer_results(link)[-1]["state"] == "delivered"
+    assert [data for _, data in terminals.written] == ["\r", "y", "\x1b[B", "\r"]
+
+
+async def test_keys_stop_when_the_prompt_changes(link, phone_key, terminals) -> None:
+    published = await _open(link, UNMAPPED_QUESTION, agent_key="gemini")
+    original_write = terminals.write
+
+    def write_then_change(session_id, data):
+        link._mobile_seams.info["p1"] = dict(UNMAPPED_QUESTION, prompt="Delete the branch?")
+        return original_write(session_id, data)
+
+    terminals.write = write_then_change  # type: ignore[method-assign]
+    await link._on_mobile_prompt_answer(
+        _answer_v2(phone_key, link, published["promptId"], "keys", keys=["Down", "Down", "Enter"])
+    )
+    assert _answer_results(link)[-1] == {
+        "promptId": published["promptId"], "state": "rejected", "reason": "changed"
+    }
+    assert terminals.written == [("t1", "\x1b[B")]
+
+
+async def test_with_guard_off_keys_are_not_screened(link, phone_key, terminals, monkeypatch) -> None:
+    from agent_team_backend.guard import engine
+
+    monkeypatch.setattr(relay, "screen_approval", lambda *a, **k: SimpleNamespace(action="deny"))
+    monkeypatch.setattr(engine, "switched_off", lambda: True)
+    published = await _open(link, UNMAPPED, agent_key="gemini")
+    await link._on_mobile_prompt_answer(
+        _answer_v2(phone_key, link, published["promptId"], "keys", keys=["Enter"])
+    )
+    assert _answer_results(link)[-1]["state"] == "delivered"
+
+
+def _fake(n: int, alphabet: str = "aB3dE5gH7j") -> str:
+    """A made-up run of ``n`` characters (letters and digits both)."""
+    return "".join(alphabet[i % len(alphabet)] for i in range(n))
+
+
+def test_every_detector_pattern_is_masked_until_none_matches() -> None:
+    # Built at run time; none of these is a credential.
+    samples = [
+        "-----BEGIN " + "RSA PRIVATE KEY-----\n" + _fake(64) + "\n-----END RSA PRIVATE KEY-----",
+        "-----BEGIN " + "PRIVATE KEY-----\n" + _fake(30),
+        "sk-" + "ant-" + _fake(24),
+        "gh" + "p_" + _fake(24),
+        "github" + "_pat_" + _fake(24),
+        "gl" + "pat-" + _fake(20),
+        "xo" + "xb-" + _fake(12),
+        "AK" + "IA" + "ABCDEFGH23456789",
+        "AI" + "za" + _fake(35),
+        "ey" + "J" + _fake(10) + "." + _fake(10) + "." + _fake(10),
+        "nv" + "m_" + _fake(24),
+        "bearer " + _fake(16),
+        "API_" + "KEY=" + '"' + _fake(12) + '"',
+        "db_pass" + "word: " + _fake(8),
+        _fake(44),
+    ]
+    assert len(samples) >= len(server_link.MOBILE_SECRET_PATTERNS)
+    for pattern in server_link.MOBILE_SECRET_PATTERNS:
+        assert any(pattern.search(f"before {s} after") for s in samples), pattern.pattern
+    for sample in samples:
+        text = f"before {sample} after"
+        masked = server_link._mask_secrets(text)
+        assert masked != text and server_link.MOBILE_MASK in masked
+        for pattern in server_link.MOBILE_SECRET_PATTERNS:
+            assert pattern.sub("", masked) == masked, (sample[:12], pattern.pattern)
+    assert server_link._mask_secrets("token: " + _fake(8)) == "token: ••••"

@@ -283,25 +283,30 @@ MOBILE_LABEL_MAX = 200
 MOBILE_OPTIONS_MAX = 10
 MOBILE_NAME_MAX = 512  # workspace and paneName: addresses, never cut
 MOBILE_MASK = "••••"
-#: Mirrors the server relay's secret detector, which refuses a prompt that
-#: matches any of these: each match is masked whole before publishing.
+#: The server relay's secret detector, ported one for one (server e728ae0;
+#: re.ASCII for JS's ASCII \b and \s). The relay refuses a prompt that any of
+#: them would change, so each is masked before publishing: the whole match,
+#: except the name:value pattern, whose value group alone is masked (the
+#: relay's value excludes "•", so "token: ••••" passes).
+_MOBILE_NAME_VALUE = re.compile(
+    r"\b([A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|private[_-]?key|access[_-]?key)"
+    r"[A-Za-z0-9_.-]*)(\s*[:=]\s*[\"']?)([^\s\"'&,;•]{4,})",
+    re.ASCII | re.IGNORECASE,
+)
 MOBILE_SECRET_PATTERNS = [
-    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)", re.DOTALL),
-    re.compile(r"sk-[A-Za-z0-9_-]{16,}"),
-    re.compile(r"gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+"),
-    re.compile(r"glpat-[A-Za-z0-9_-]+|xox[abprs]-[A-Za-z0-9-]+"),
-    re.compile(r"(?:AKIA|ASIA)[A-Z0-9]{16}"),
-    re.compile(r"AIza[A-Za-z0-9_-]{35}"),
-    re.compile(r"eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"),
-    re.compile(r"nv[ms]_[A-Za-z0-9_-]{20,}"),
-    re.compile(r"(?:Bearer|Basic)\s+\S{12,}"),
-    re.compile(
-        r"[A-Za-z0-9_-]*(?:api_key|secret|token|password|passwd|pwd|private_key|access_key)"
-        r"[A-Za-z0-9_-]*\s*[:=]\s*\S{4,}",
-        re.IGNORECASE,
-    ),
-    # Any 40+ run with letters and digits both (git hashes included).
-    re.compile(r"[A-Za-z0-9_-]{40,}"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.ASCII),
+    re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}", re.ASCII),
+    re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}", re.ASCII),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}", re.ASCII),
+    re.compile(r"\bglpat-[A-Za-z0-9_-]{16,}", re.ASCII),
+    re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}", re.ASCII),
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", re.ASCII),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b", re.ASCII),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", re.ASCII),
+    re.compile(r"\bnv[ms]_[A-Za-z0-9_-]{20,}", re.ASCII),
+    re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}", re.ASCII | re.IGNORECASE),
+    _MOBILE_NAME_VALUE,
+    re.compile(r"\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{40,}", re.ASCII),
 ]
 #: Prompts open on the server for this device at once.
 MOBILE_OPEN_PROMPTS_MAX = 50
@@ -770,15 +775,19 @@ class _MobilePrompt:
         )
 
 
-def _mask_secrets(text: str) -> str:
-    def long_run(match: re.Match[str]) -> str:
-        run = match.group(0)
-        mixed = any(c.isalpha() for c in run) and any(c.isdigit() for c in run)
-        return MOBILE_MASK if mixed else run
+def _valid_keys(keys: list[str]) -> bool:
+    return 0 < len(keys) <= MOBILE_KEYS_MAX and all(
+        k in MOBILE_KEYS or (len(k) == 1 and k.isprintable()) for k in keys
+    )
 
-    for pattern in MOBILE_SECRET_PATTERNS[:-1]:
-        text = pattern.sub(MOBILE_MASK, text)
-    return MOBILE_SECRET_PATTERNS[-1].sub(long_run, text)
+
+def _mask_secrets(text: str) -> str:
+    for pattern in MOBILE_SECRET_PATTERNS:
+        if pattern is _MOBILE_NAME_VALUE:
+            text = pattern.sub(lambda m: f"{m.group(1)}{m.group(2)}{MOBILE_MASK}", text)
+        else:
+            text = pattern.sub(MOBILE_MASK, text)
+    return text
 
 
 def _utf16_len(text: str) -> int:
@@ -835,12 +844,13 @@ def _build_mobile_prompt(
         shown = [(str(i), opt) for i, opt in enumerate(options, 1)]
     elif request.multi:
         # One checkbox per box the chat relay would offer (permanent-allow
-        # rows left out); the free-text row needs typing, which a box cannot.
+        # rows left out); the free-text row is the text field (allowText).
         shown = [
             (str(i), relay._MULTI_SELECT_RE.sub("", opt, count=1).strip())  # noqa: SLF001
             for i, opt in relay._offered(request)  # noqa: SLF001
             if not relay.is_free_text(opt)
         ]
+        free = relay._free_text_option(request)  # noqa: SLF001
     else:
         lang = prompt_skills.language(seams.ui_settings())
         shown = [(data.rsplit(":", 1)[1], label) for label, data in relay.buttons_for(request, lang)]
@@ -1137,9 +1147,10 @@ class ServerLink:
         self._mobile_seams: Any = None
         # "mobile:<phone name>" sender -> the phone id it stands for, minted
         # when a phone's text is delivered, so a pane's answer finds the phone.
-        self._mobile_senders: dict[str, str] = {}
-        # (pane_id, phone_id) -> the msgKey that phone last sent that pane.
-        self._mobile_last_msg: dict[tuple[str, str], str] = {}
+        # Kept on disk (mobile_pairing.load_senders) so a reply after a
+        # backend restart still finds its phone; read on first use.
+        # sender -> {"phoneId", "lastMsgKeys": {pane_id: msgKey}}.
+        self._mobile_senders: dict[str, dict[str, Any]] | None = None
         self._device_id = ""
         #: Whether the id being claimed replaces one the server just refused.
         #: Anything else overwriting a recorded id is how an identity is lost.
@@ -4911,6 +4922,7 @@ class ServerLink:
         if not reply.get("ok"):
             return reply
         await asyncio.to_thread(mobile_pairing.remove_trusted, phone_id)
+        self._mobile_senders = None  # its senders went with it; read again
         await self._announce_mobile_changed()
         return {"ok": True, "payload": {}}
 
@@ -5019,18 +5031,17 @@ class ServerLink:
                     msg_key, "failed", str(interrupted.get("error_code") or "interrupt-failed")
                 )
                 return
-        handed = await seams.deliver(
-            pane.pane_id,
-            text,
-            self._mobile_sender(phone_id, str(phone.get("deviceName") or "")),
-            f"mobile:{msg_key}",
-        )
+        sender = await self._mobile_sender(phone_id, str(phone.get("deviceName") or ""))
+        handed = await seams.deliver(pane.pane_id, text, sender, f"mobile:{msg_key}")
         if not handed.get("ok"):
             await self._mobile_dispatch_result(
                 msg_key, "failed", str(handed.get("error_code") or "refused")
             )
             return
-        self._mobile_last_msg[(pane.pane_id, phone_id)] = msg_key
+        senders = await self._senders()
+        if sender in senders:
+            senders[sender]["lastMsgKeys"][pane.pane_id] = msg_key
+            await asyncio.to_thread(mobile_pairing.save_senders, senders)
         key = str(handed.get("msg_key") or "")
         verdict_row = await seams.await_verdict(key, MOBILE_FIRST_VERDICT_S)
         if verdict_row.get("status") == "queued":
@@ -5076,14 +5087,33 @@ class ServerLink:
                 return True
         return False
 
-    def _mobile_sender(self, phone_id: str, device_name: str) -> str:
+    async def _senders(self) -> dict[str, dict[str, Any]]:
+        if self._mobile_senders is None:
+            self._mobile_senders = await asyncio.to_thread(mobile_pairing.load_senders)
+        return self._mobile_senders
+
+    async def _mobile_sender(self, phone_id: str, device_name: str) -> str:
         """The sender a phone's text is delivered under, "mobile:<phone name>";
         a name another phone already holds gets the phone id's start."""
-        sender = f"mobile:{' '.join((device_name or phone_id).split())}"
-        holder = self._mobile_senders.get(sender)
-        if holder is not None and holder != phone_id:
-            sender = f"{sender}-{phone_id[:6]}"
-        self._mobile_senders[sender] = phone_id
+        senders = await self._senders()
+
+        def free(name: str) -> bool:
+            # Never another phone's: taking its name would send its replies here.
+            return name not in senders or senders[name]["phoneId"] == phone_id
+
+        base = f"mobile:{' '.join((device_name or phone_id).split())}"
+        candidates = [base, f"{base}-{phone_id[:6]}", f"{base}-{phone_id}"]
+        sender = next((c for c in candidates if free(c)), "")
+        n = 2
+        while not sender:
+            sender = f"{base}-{phone_id}-{n}" if free(f"{base}-{phone_id}-{n}") else ""
+            n += 1
+        # One sender per phone: a renamed phone keeps its reply records.
+        own = next((s for s, e in senders.items() if e["phoneId"] == phone_id), None)
+        entry = senders.pop(own) if own is not None else {"phoneId": phone_id, "lastMsgKeys": {}}
+        senders.pop(sender, None)
+        senders[sender] = entry  # last used goes last; the cap drops the first
+        await asyncio.to_thread(mobile_pairing.save_senders, senders)
         return sender
 
     def _on_turn_end(self, pane_id: str, text: str) -> None:
@@ -5103,10 +5133,18 @@ class ServerLink:
         """Send a pane's answer to the phone behind ``sender``."""
         from .channels import redact
 
-        phone_id = self._mobile_senders.get(sender)
+        entry = (await self._senders()).get(sender)
         pane = agent_messaging.current(pane_id)
+        phone_id = entry["phoneId"] if entry is not None else ""
+        # Only to a phone still trusted that sent this very pane a message.
+        if phone_id and (
+            pane is None
+            or pane.pane_id not in entry["lastMsgKeys"]
+            or not await asyncio.to_thread(mobile_pairing.trusted_phone, phone_id)
+        ):
+            phone_id = ""
         if not phone_id or pane is None:
-            log.info("dropping a reply to %s: no phone sent this machine anything under that name", sender)
+            log.info("dropping a reply to %s: no trusted phone under that name sent this pane anything", sender)
             return {"ok": False, "error": {"code": "MOBILE_UNKNOWN_SENDER",
                                            "message": f"no phone is known as {sender}"}}
         body = redact.redact_text(text)
@@ -5120,7 +5158,7 @@ class ServerLink:
                 "phoneId": phone_id,
                 "workspace": pane.workspace_label,
                 "paneName": pane.name,
-                "inReplyTo": self._mobile_last_msg.get((pane.pane_id, phone_id), ""),
+                "inReplyTo": entry["lastMsgKeys"][pane.pane_id],
                 "text": body,
                 "at": int(time.time() * 1000),
             },
@@ -5268,7 +5306,9 @@ class ServerLink:
             claimed = data.get("promptDigest")
             if isinstance(claimed, str) and claimed != digest:
                 return "rejected", "changed"
-            payload_text = raw_text if kind == "text" else " ".join(keys) if kind == "keys" else ""
+            payload_text = (
+                raw_text if kind in ("text", "options") else " ".join(keys) if kind == "keys" else ""
+            )
             message = mobile_pairing.answer_message_v2(
                 prompt_id, phone_id, device_id, kind, option_ids, sent_at, payload_text, digest
             )
@@ -5281,13 +5321,20 @@ class ServerLink:
             if kind == "option" and len(option_ids) == 1 and option_ids[0] in offered \
                     and not published["multiSelect"] and not published["allowKeys"]:
                 choice = option_ids[0]
-            elif kind == "options" and published["multiSelect"] and option_ids \
-                    and len(set(option_ids)) == len(option_ids) and set(option_ids) <= set(offered):
-                choice = ",".join(sorted(option_ids, key=int))
-            elif kind == "text" and published["allowText"] and relay.answer_text(raw_text):
+            elif kind == "options" and published["multiSelect"] \
+                    and len(set(option_ids)) == len(option_ids) and set(option_ids) <= set(offered) \
+                    and (option_ids or relay.answer_text(raw_text)) \
+                    and (published["allowText"] or not raw_text):
+                # The free-text row is ticked along with the text, as the chat
+                # relay's "1,3 <id> <text>" does; the keys come from the same
+                # multi-select machinery.
+                text = relay.answer_text(raw_text)
+                rows = [int(o) for o in option_ids] + ([prompt.free_option] if text else [])
+                choice = ",".join(str(n) for n in sorted(rows))
+            elif kind == "text" and published["allowText"] and not published["multiSelect"] \
+                    and relay.answer_text(raw_text):
                 choice, text = str(prompt.free_option), relay.answer_text(raw_text)
-            elif kind == "keys" and published["allowKeys"] and 0 < len(keys) <= MOBILE_KEYS_MAX \
-                    and all(k in MOBILE_KEYS or (len(k) == 1 and k.isprintable()) for k in keys):
+            elif kind == "keys" and published["allowKeys"] and _valid_keys(keys):
                 return await self._type_mobile_keys(prompt, keys)
             else:
                 return "rejected", "bad_request"
@@ -5319,8 +5366,14 @@ class ServerLink:
         )
 
     async def _guard_allows(self, prompt: "_MobilePrompt") -> bool:
+        """The user's own Navide Guard on a phone approval. The phone is the
+        user's private chat, so with Guard switched off nothing is screened
+        (the chat relay screens a shared chat even then)."""
         from .channels import relay
+        from .guard import engine
 
+        if engine.switched_off():
+            return True
         screened = await asyncio.to_thread(
             relay.screen_approval, prompt.request.pane_id, prompt.request.prompt, prompt.workspace_path
         )
@@ -5342,11 +5395,9 @@ class ServerLink:
     async def _type_mobile_keys(self, prompt: "_MobilePrompt", keys: list[str]) -> tuple[str, str]:
         """Raw keystrokes for a prompt Navide has no key mapping for.
 
-        Nothing can tell where the cursor lands, so a prompt that shows a
-        permanent-allow line anywhere (menu or text) refuses keys outright, and
-        a permission prompt needs Navide Guard's leave like any approval."""
+        Raw keys cannot be told apart as approve or deny, so every answer but
+        a lone Escape goes past the user's Navide Guard like an approval."""
         from . import app
-        from .channels import relay
         from .mcp_server import server as mcp
 
         request = prompt.request
@@ -5355,18 +5406,16 @@ class ServerLink:
             return "gone", ""
         if pane.agent_key == "terminal" or mcp._login_pane_input_refusal(pane.pane_id, pane.name):
             return "rejected", "bad_request"
-        lines = [*request.options, *request.prompt.splitlines()]
-        if any(relay.is_permanent_allow(line) for line in lines):
-            return "rejected", "permanent_allow"
-        if request.kind == "permission" and not await self._guard_allows(prompt):
+        if keys != ["Escape"] and not await self._guard_allows(prompt):
             return "rejected", "needs_computer"
-        if not await self._prompt_still_shown(prompt):
-            return "gone", ""
         terminals = app.get_terminals()
         sessions = terminals.live_session_ids_for_pane(pane.pane_id)
         if len(sessions) != 1:
             return "rejected", "not_sent"
         for key in keys:
+            # Each key lands on the prompt the phone saw, or none does.
+            if not await self._prompt_still_shown(prompt):
+                return "rejected", "changed"
             terminals.write(sessions[0], MOBILE_KEYS.get(key, key))
             await asyncio.sleep(MOBILE_KEY_GAP_S)
         return "delivered", ""

@@ -94,14 +94,14 @@ Phone → `{type:"mobile.prompt.answer", deviceId, promptId, choice, optionIds?,
 | `choice`  | carries | allowed when |
 |-----------|---------|--------------|
 | `option`  | `optionIds` with exactly one offered id | always |
-| `options` | `optionIds`, 1–10 distinct offered ids | `multiSelect` |
+| `options` | `optionIds`, 0–10 distinct offered ids, and `text` for the free-text row when `allowText`; at least one of the two | `multiSelect` |
 | `text`    | `text` | `allowText` |
 | `keys`    | `keys`, 1–32 tokens: `Up` `Down` `Left` `Right` `Enter` `Tab` `Space` `Escape` `Backspace`, or one printable character | `allowKeys` |
 
 `sig` is over
 `navide/mobile-answer/v2, promptId, phoneId, deviceId, choice, optionIds joined by ",", sentAt, sha256hex(payloadText), promptDigest`
-where `payloadText` is `text` for `text`, the keys joined by single spaces for
-`keys`, and empty otherwise, and
+where `payloadText` is `text` for `text` and `options` (empty when absent), the
+keys joined by single spaces for `keys`, and empty otherwise, and
 `promptDigest = sha256hex(title + "\n" + body + "\n" + options.map(id + "\t" + label).join("\n") + "\n" + flags)`
 with `flags` the three characters for `multiSelect`, `allowText`, `allowKeys`
 (`"1"` or `"0"` each). The desktop rebuilds the digest from the prompt it

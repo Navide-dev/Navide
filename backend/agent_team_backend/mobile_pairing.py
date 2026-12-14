@@ -60,6 +60,13 @@ _KEY_LEN = 32
 _MAX_NAME = 80
 
 TRUSTED_FILENAME = "mobile-phones.json"
+#: Which "mobile:<name>" sender stands for which phone, and the msgKey each
+#: phone last sent each pane, so replies survive a restart. No key, no token.
+SENDERS_FILENAME = "mobile-senders.json"
+#: Senders kept; the least recently used go first.
+SENDERS_MAX = 200
+#: Panes remembered per sender.
+SENDER_PANES_MAX = 50
 
 #: How far a phone frame's ``sentAt`` may be from this machine's clock.
 MAX_SKEW_MS = 5 * 60 * 1000
@@ -403,10 +410,68 @@ def remove_trusted(phone_id: str) -> bool:
     with _lock:
         phones = load_trusted()
         kept = [p for p in phones if p.get("phoneId") != phone_id]
+        senders = load_senders()
+        remaining = {s: e for s, e in senders.items() if e["phoneId"] != phone_id}
+        if len(remaining) != len(senders):
+            _write_senders(remaining)
         if len(kept) == len(phones):
             return False
         _save_trusted(kept)
     return True
+
+
+# ---- reply senders ----------------------------------------------------------------
+
+
+def senders_path() -> Path:
+    return trusted_path().parent / SENDERS_FILENAME
+
+
+def load_senders() -> dict[str, dict[str, Any]]:
+    """sender -> {"phoneId", "lastMsgKeys": {pane_id: msgKey}}, oldest first."""
+    try:
+        raw = json.loads(secret_files.read_private(senders_path()).decode("utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        log.warning("phone sender list %s is unreadable (%s)", senders_path(), exc)
+        return {}
+    rows = raw.get("senders") if isinstance(raw, dict) else None
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        sender, phone_id, keys = row.get("sender"), row.get("phoneId"), row.get("lastMsgKeys")
+        if isinstance(sender, str) and sender and isinstance(phone_id, str) and phone_id:
+            last = {str(k): str(v) for k, v in keys.items()} if isinstance(keys, dict) else {}
+            out[sender] = {"phoneId": phone_id, "lastMsgKeys": last}
+    return out
+
+
+def _write_senders(senders: dict[str, dict[str, Any]]) -> None:
+    rows = [
+        {
+            "sender": sender,
+            "phoneId": entry["phoneId"],
+            "lastMsgKeys": dict(list(entry["lastMsgKeys"].items())[-SENDER_PANES_MAX:]),
+        }
+        for sender, entry in list(senders.items())[-SENDERS_MAX:]
+    ]
+    payload = json.dumps({"version": 1, "senders": rows}, ensure_ascii=False)
+    secret_files.write_private(senders_path(), payload.encode("utf-8"))
+
+
+def save_senders(senders: dict[str, dict[str, Any]]) -> None:
+    """Write the list, capped and without phones no longer trusted (a copy
+    read before a removal must not bring them back); ``senders`` is trimmed
+    to what was kept."""
+    with _lock:
+        trusted = {p["phoneId"] for p in load_trusted()}
+        for sender in [s for s, e in senders.items() if e["phoneId"] not in trusted]:
+            del senders[sender]
+        for sender in list(senders)[:-SENDERS_MAX]:
+            del senders[sender]
+        _write_senders(senders)
 
 
 # ---- signed phone frames (v2) ----------------------------------------------------
