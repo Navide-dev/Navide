@@ -139,7 +139,8 @@ DIFF_TEXT_MAX = 3500
 #: The /verbosity menu's buttons: "nv4:verb:<level>", typed as "/verbosity <level>".
 VERBOSITY_CALLBACK_PREFIX = "nv4:verb:"
 # Typed bare on Mattermost, as MATTERMOST_WAKE_WORD is.
-_MATTERMOST_BARE = {WAKE_CALLBACK, FRESH_CALLBACK, UNLINK_CALLBACK, UNLINK_CONFIRM_CALLBACK}
+_MATTERMOST_BARE = {WAKE_CALLBACK, FRESH_CALLBACK, UNLINK_CALLBACK, UNLINK_CONFIRM_CALLBACK,
+                    model_menu.OPEN_CALLBACK, account_menu.OPEN_CALLBACK, cli_menu.OPEN_CALLBACK}
 _CALLBACK_COMMANDS = {CANCEL_CALLBACK: "/cancel", STOP_CALLBACK: "stop", RESUME_CALLBACK: "/resume",
                       PROMPTS_CALLBACK: "/prompts", SKILLS_CALLBACK: "/skills", MCP_CALLBACK: "/mcp",
                       WAKE_CALLBACK: "/wake", model_menu.OPEN_CALLBACK: "/model",
@@ -2913,17 +2914,17 @@ class ChannelManager:
             self._not_to_pane(msg, "a verbosity command")
             await self._verbosity_command(msg, binding, pane_id, arg.strip().lower())
             return
-        model_cmd = model_menu.parse_command(command)
+        model_cmd = model_menu.parse_command(command, _words(msg.platform, model_menu.WORDS))
         if model_cmd is not None:
             self._not_to_pane(msg, "a model command")
             await self._model_command(msg, binding, pane_id, model_cmd)
             return
-        cli_cmd = cli_menu.parse_command(command)
+        cli_cmd = cli_menu.parse_command(command, _words(msg.platform, cli_menu.WORDS))
         if cli_cmd is not None:
             self._not_to_pane(msg, "a cli command")
             await self._cli_command(msg, pane_id, cli_cmd)
             return
-        account_cmd = account_menu.parse_command(command)
+        account_cmd = account_menu.parse_command(command, _words(msg.platform, account_menu.WORDS))
         if account_cmd is not False:
             self._not_to_pane(msg, "an account command")
             await self._account_command(msg, binding, pane_id, account_cmd)
@@ -3967,7 +3968,7 @@ class ChannelManager:
         if self._kind_at(loc) != "direct":
             # As /account: a group chat sees the accounts, never switches them.
             self.accounts.close(menu)
-            await self._reply(msg, redact.redact_text(self.accounts.body(menu, group=True)))
+            await self._reply(msg, redact.redact_text(self.accounts.body(menu, group=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
             return
         try:
             ranked = await self._seams.failover_candidates(menu.agent_key)
@@ -4692,12 +4693,12 @@ class ChannelManager:
             return
         if model:
             if index is not None and not 1 <= index <= len(rows):
-                await self._reply(msg, self._model_list(rows, lang))
+                await self._reply(msg, self._model_list(rows, lang, msg.platform))
                 return
             await self._model_switch(msg, rows[(index or 1) - 1], model, effort, lang, root_pane_id=pane_id)
             return
         if not self._menu_buttons(msg):
-            await self._reply(msg, self._model_list(rows, lang))
+            await self._reply(msg, self._model_list(rows, lang, msg.platform))
             return
         menu = self.models.create(location_key=msg.location_key(), sender_id=msg.sender_id, lang=lang,
                                   root_pane_id=pane_id, panes=rows)
@@ -4729,13 +4730,13 @@ class ChannelManager:
             row.model = current
 
     @staticmethod
-    def _model_list(rows: list[model_menu.PaneRow], lang: str) -> str:
+    def _model_list(rows: list[model_menu.PaneRow], lang: str, platform: str) -> str:
         lines = [model_menu.text(lang, "pick_pane")]
         for i, r in enumerate(rows, 1):
             models = ", ".join(m for m, _ in r.models)
             lines.append(f"{i}. {r.name} · {r.agent_key} · {r.model or model_menu.text(lang, 'default')}"
                          + (f" — {models}" if models else ""))
-        lines.append(model_menu.text(lang, "list_hint"))
+        lines.append(model_menu.text(lang, "list_hint", cmd=_typed_command(model_menu.OPEN_CALLBACK, platform)))
         return "\n".join(lines)
 
     async def _model_show(self, msg: InboundMessage, menu: model_menu.Menu, body: str | None = None) -> None:
@@ -4963,7 +4964,8 @@ class ChannelManager:
                     continue
                 # Up to 15 minutes may have passed: the switch is made only on what holds now.
                 if not await self._model_still_allowed(msg, pane_id):
-                    await self._reply(msg, model_menu.text(lang, "expired"))
+                    await self._reply(msg, model_menu.text(
+                        lang, "expired", cmd=_typed_command(model_menu.OPEN_CALLBACK, msg.platform)))
                     return
                 result = await self._seams.set_model(pane_id, model, effort, self._model_who(msg),
                                                      restart=restart)
@@ -4972,7 +4974,8 @@ class ChannelManager:
                 if not result.get("ok") and result.get("error_code") == "needs-restart":
                     # Never agreed to a restart and nobody is there to ask: the chat says how to.
                     await self._reply(msg, model_menu.text(lang, "needs_restart_retry", pane=row.name,
-                                                           model=self._model_name(row, model)))
+                                                           model=self._model_name(row, model),
+                                                           cmd=_typed_command(model_menu.OPEN_CALLBACK, msg.platform)))
                     return
                 await self._model_report(msg, row, model, effort, result, lang)
                 return
@@ -5042,7 +5045,8 @@ class ChannelManager:
             return
         if group or row is None:
             head = [cli_menu.text(lang, "unknown")] if choice and row is None else []
-            await self._reply(msg, "\n".join([*head, cli_menu.body(lang, current, rows, group=group)]))
+            cmd = _typed_command(cli_menu.OPEN_CALLBACK, msg.platform)
+            await self._reply(msg, "\n".join([*head, cli_menu.body(lang, current, rows, group=group, cmd=cmd)]))
             return
         key, label = row
         await self._reply(msg, cli_menu.text(lang, "working", label=label))
@@ -5148,18 +5152,18 @@ class ChannelManager:
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         if self._kind_at(loc) != "direct":
             self.accounts.close(menu)
-            await self._reply(msg, redact.redact_text(self.accounts.body(menu, group=True)))
+            await self._reply(msg, redact.redact_text(self.accounts.body(menu, group=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
             return
         if index is not None:
             if not 1 <= index <= len(rows) or rows[index - 1].id == menu.active_id:
                 self.accounts.close(menu)
-                await self._reply(msg, redact.redact_text(self.accounts.body(menu, numbered=True)))
+                await self._reply(msg, redact.redact_text(self.accounts.body(menu, numbered=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
                 return
             await self._account_switch(msg, pane_id, menu, rows[index - 1].id)
             return
         if not self._menu_buttons(msg):
             self.accounts.close(menu)
-            await self._reply(msg, redact.redact_text(self.accounts.body(menu, numbered=True)))
+            await self._reply(msg, redact.redact_text(self.accounts.body(menu, numbered=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
             return
         await self._account_show(msg, menu)
 
