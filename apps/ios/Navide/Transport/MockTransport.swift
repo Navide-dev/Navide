@@ -251,6 +251,13 @@ final class MockTransport: Transport {
         }
     }
 
+    /// The demo computer delivered everything.
+    func dispatchStatus(reqId: String, deviceId: String, msgKeys: [String]) {
+        after(0.3) {
+            self.emitter.emit(.dispatchStatuses(reqId: reqId, items: msgKeys.map { DispatchStatus(msgKey: $0, state: .delivered) }))
+        }
+    }
+
     // MARK: - Settings
 
     /// The demo computer's settings, kept as a catalog frame and changed in place.

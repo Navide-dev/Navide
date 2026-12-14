@@ -56,6 +56,10 @@ final class AppModel {
     @ObservationIgnored private var previous: [DesktopRoster]?
     /// Which setting, action or card each request in flight is about.
     @ObservationIgnored private var requestKeys: [String: String] = [:]
+    /// Messages that were still sending when the app last closed, until the computer says what became of them.
+    @ObservationIgnored private var restoredSending = Set<String>()
+    /// Which messages each status question asked about.
+    @ObservationIgnored private var statusQueries: [String: [String]] = [:]
     @ObservationIgnored private var unsubscribe: (() -> Void)?
 
     init(transport: Transport = createTransport(), store: SecureStore = SecureStore(), widgets: WidgetSync = WidgetSync(),
@@ -72,6 +76,7 @@ final class AppModel {
             let saved = conversation.load()
             sent = saved.sent
             replies = saved.replies
+            restoredSending = Set(saved.sent.filter { $0.state == .pending }.map(\.msgKey))
             phase = .paired
             transport.connect(c)
         } else {
@@ -94,6 +99,7 @@ final class AppModel {
             } else {
                 // A reconnect reads the settings again (changes may have been missed).
                 for deviceId in settings.keys { loadSettings(deviceId) }
+                askAboutRestoredSending()
             }
         case .roster(let desktops):
             let fresh = diffRosters(previous, desktops)
@@ -138,6 +144,19 @@ final class AppModel {
             } else if rev >= current.rev || reread {
                 settings[deviceId] = current.applying(items, rev: max(rev, current.rev))
             }
+        case .dispatchStatuses(let reqId, let items):
+            statusQueries[reqId] = nil
+            for item in items {
+                restoredSending.remove(item.msgKey)
+                handle(.dispatch(msgKey: item.msgKey, state: item.state, reason: item.reason))
+            }
+        case .settingsResult(let result) where statusQueries[result.reqId] != nil:
+            // An error to a status question: an offline computer leaves them unsure.
+            let keys = statusQueries.removeValue(forKey: result.reqId) ?? []
+            guard result.reason == "desktop_offline" else { return }
+            for key in keys where restoredSending.remove(key) != nil {
+                handle(.dispatch(msgKey: key, state: .unsure, reason: nil))
+            }
         case .settingsResult(let result):
             guard let key = requestKeys[result.reqId] else { return }
             if !["pending"].contains(result.state) { requestKeys[result.reqId] = nil }
@@ -149,6 +168,21 @@ final class AppModel {
         case .revoked:
             revoked = true
             unpair()
+        }
+    }
+
+    /// Asks each computer about the messages still shown as sending since before the restart.
+    private func askAboutRestoredSending() {
+        let waiting = sent.filter { restoredSending.contains($0.msgKey) && $0.state == .pending }
+        let byDevice = Dictionary(grouping: waiting) { String($0.paneKey.split(separator: "\u{0}", omittingEmptySubsequences: false).first ?? "") }
+        for (deviceId, messages) in byDevice {
+            let keys = messages.map(\.msgKey)
+            for start in stride(from: 0, to: keys.count, by: maxStatusKeys) {
+                let chunk = Array(keys[start..<min(start + maxStatusKeys, keys.count)])
+                let reqId = newNonce()
+                statusQueries[reqId] = chunk
+                transport.dispatchStatus(reqId: reqId, deviceId: deviceId, msgKeys: chunk)
+            }
         }
     }
 

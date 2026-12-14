@@ -6,6 +6,23 @@ enum ConnectionState: Equatable {
 
 enum DispatchState: String, CaseIterable, Equatable, Codable {
     case pending, delivered, queued, failed, rejected, offline
+    /// Set on the phone only: after a restart the computer had no record of it, or was offline.
+    case unsure
+}
+
+/// One message's state as the computer recorded it (mobile.dispatch.statuses).
+struct DispatchStatus: Equatable {
+    let msgKey: String
+    let state: DispatchState
+    var reason: String?
+}
+
+/// At most this many msgKeys per mobile.dispatch.status.
+let maxStatusKeys = 50
+
+/// The read-only question asked after a restart about messages still shown as sending.
+func dispatchStatusFrame(reqId: String, deviceId: String, msgKeys: [String]) -> String {
+    encodeFrame(["type": "mobile.dispatch.status", "reqId": reqId, "deviceId": deviceId, "msgKeys": msgKeys])
 }
 
 enum TransportEvent: Equatable {
@@ -24,6 +41,8 @@ enum TransportEvent: Equatable {
     case settingsResult(SettingsResult)
     case confirmOpened(ConfirmCard)
     case confirmCleared(deviceId: String, confirmId: String, outcome: String)
+    /// The computer's record of messages asked about after a restart.
+    case dispatchStatuses(reqId: String, items: [DispatchStatus])
 }
 
 struct AnswerRequest {
@@ -114,7 +133,7 @@ func sessionEvent(_ f: JSONObject, now: Int64 = nowMillis()) -> TransportEvent? 
         return .revoked
     case "mobile.dispatch.result":
         guard let msgKey = str(f["msgKey"]),
-              let state = DispatchState(rawValue: str(f["state"]) ?? ""), state != .offline else { return nil }
+              let state = DispatchState(rawValue: str(f["state"]) ?? ""), state != .offline, state != .unsure else { return nil }
         return .dispatch(msgKey: msgKey, state: state, reason: str(f["reason"]))
     case "mobile.prompt":
         return parsePrompt(f).map { .promptOpened($0) }
@@ -124,6 +143,15 @@ func sessionEvent(_ f: JSONObject, now: Int64 = nowMillis()) -> TransportEvent? 
     case "mobile.prompt.answer.result":
         guard let promptId = str(f["promptId"]), let state = answerStates[str(f["state"]) ?? ""] else { return nil }
         return .answer(promptId: promptId, state: state, reason: str(f["reason"]))
+    case "mobile.dispatch.statuses":
+        guard let reqId = str(f["reqId"]) else { return nil }
+        let items: [DispatchStatus] = ((f["items"] as? [Any]) ?? []).compactMap { o in
+            guard let r = o as? JSONObject, let msgKey = str(r["msgKey"]), let word = str(r["state"]) else { return nil }
+            if word == "unknown" { return DispatchStatus(msgKey: msgKey, state: .unsure) }
+            guard let state = DispatchState(rawValue: word), [.delivered, .queued, .failed, .rejected].contains(state) else { return nil }
+            return DispatchStatus(msgKey: msgKey, state: state, reason: str(r["reason"]))
+        }
+        return .dispatchStatuses(reqId: reqId, items: items)
     case "mobile.reply":
         let replyId = str(f["replyId"]) ?? "", deviceId = str(f["deviceId"]) ?? "", paneName = str(f["paneName"]) ?? ""
         guard let text = str(f["text"]), !replyId.isEmpty, !deviceId.isEmpty, !paneName.isEmpty else { return nil }

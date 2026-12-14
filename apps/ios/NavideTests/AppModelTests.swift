@@ -209,5 +209,60 @@ final class AppModelTests: XCTestCase {
         model.offerLink(link)
         XCTAssertNil(model.linkedOffer)
     }
+
+    /// Records status questions and lets the test answer them.
+    private final class StatusTransport: Transport {
+        var listener: ((TransportEvent) -> Void)?
+        var asked: [(reqId: String, deviceId: String, msgKeys: [String])] = []
+        func pair(offer: PairOffer, keys: PhoneKeys, deviceName: String) async throws -> PairSession { throw PairErrorCode.network }
+        func connect(_ credential: Credential) {}
+        func disconnect() {}
+        func subscribe(_ listener: @escaping (TransportEvent) -> Void) -> () -> Void { self.listener = listener; return {} }
+        func resume() {}
+        func dispatch(_ request: DispatchRequest, keys: PhoneKeys) {}
+        func answer(_ request: AnswerRequest, keys: PhoneKeys) {}
+        func settings(_ request: SettingsRequest, keys: PhoneKeys?) {}
+        func dispatchStatus(reqId: String, deviceId: String, msgKeys: [String]) { asked.append((reqId, deviceId, msgKeys)) }
+    }
+
+    private func sending(_ key: String, _ device: String, _ state: DispatchState = .pending) -> SentMessage {
+        SentMessage(msgKey: key, paneKey: "\(device)\u{0}w\u{0}p", text: key, mode: .queue, state: state, at: 1)
+    }
+
+    func testAfterARestartTheComputerSaysWhatBecameOfSendingMessages() throws {
+        store.saveCredential(Credential(phoneId: "p", token: "fake-" + "t", desktops: [PairedDesktop(deviceId: "d1", deviceName: "A", signingKey: "k")]))
+        let many = (0..<55).map { sending("m\($0)", "d1") }
+        conversationStore.save(.init(sent: many + [sending("x", "d2"), sending("done", "d1", .delivered)], replies: []))
+        let t = StatusTransport()
+        let model = AppModel(transport: t, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+        model.handle(.state(.online))
+
+        // One question per computer, at most 50 keys each; delivered ones are not asked about.
+        XCTAssertEqual(t.asked.map(\.msgKeys.count).sorted(), [1, 5, 50])
+        XCTAssertFalse(t.asked.flatMap(\.msgKeys).contains("done"))
+
+        let d1 = t.asked.filter { $0.deviceId == "d1" }
+        let first = try XCTUnwrap(d1.first { $0.msgKeys.count == 50 })
+        model.handle(.dispatchStatuses(reqId: first.reqId, items: [
+            DispatchStatus(msgKey: "m0", state: .delivered),
+            DispatchStatus(msgKey: "m1", state: .failed, reason: "not_found"),
+            DispatchStatus(msgKey: "m2", state: .unsure),
+        ]))
+        let state = { (k: String) in model.sent.first { $0.msgKey == k }?.state }
+        XCTAssertEqual(state("m0"), .delivered)
+        XCTAssertEqual(state("m1"), .failed)
+        XCTAssertEqual(state("m2"), .unsure)
+
+        // An offline computer: its messages become unsure.
+        let d2 = try XCTUnwrap(t.asked.first { $0.deviceId == "d2" })
+        model.handle(.settingsResult(SettingsResult(reqId: d2.reqId, state: "offline", reason: "desktop_offline")))
+        XCTAssertEqual(state("x"), .unsure)
+
+        // Asked once: a later reconnect does not ask about answered ones again.
+        t.asked = []
+        model.handle(.state(.online))
+        XCTAssertFalse(t.asked.flatMap(\.msgKeys).contains("m0"))
+        XCTAssertFalse(t.asked.flatMap(\.msgKeys).contains("x"))
+    }
 }
 

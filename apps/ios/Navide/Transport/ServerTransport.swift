@@ -178,6 +178,13 @@ final class ServerTransport: Transport {
         }
     }
 
+    func dispatchStatus(reqId: String, deviceId: String, msgKeys: [String]) {
+        queue.async {
+            guard let ws = self.socket, self.socketOpen else { return }
+            ws.send(.string(dispatchStatusFrame(reqId: reqId, deviceId: deviceId, msgKeys: msgKeys))) { _ in }
+        }
+    }
+
     func settings(_ request: SettingsRequest, keys: PhoneKeys?) {
         queue.async {
             guard let ws = self.socket, self.socketOpen, let c = self.credential, keys != nil || !request.signed else {

@@ -999,6 +999,23 @@
         }
       }
     },
+    "pane_state_unsure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not sure it arrived"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不確定有沒有送到"
+          }
+        }
+      }
+    },
     "pane_tooLong": {
       "extractionState": "manual",
       "localizations": {

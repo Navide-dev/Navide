@@ -20,6 +20,7 @@ func sentStateText(_ m: SentMessage) -> String {
     case .failed: base = L("pane_state_failed")
     case .rejected: base = L("pane_state_rejected")
     case .offline: base = L("pane_state_offline")
+    case .unsure: base = L("pane_state_unsure")
     }
     guard let reason = m.reason.flatMap({ dispatchReasons[$0] }) else { return base }
     return L("pane_stateWithReason", base, L(reason))

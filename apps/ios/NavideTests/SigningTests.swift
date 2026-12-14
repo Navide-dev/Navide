@@ -119,5 +119,21 @@ final class SigningTests: XCTestCase {
         let r = PaneReply(replyId: "r1", deviceId: "d", workspace: "w", paneName: "p", inReplyTo: "", text: "hi", at: 1)
         XCTAssertEqual(addReply(addReply([], r), r), [r])
     }
+
+    func testDispatchStatusFrames() throws {
+        let f = try XCTUnwrap(parseFrame(dispatchStatusFrame(reqId: "q", deviceId: "d", msgKeys: ["a", "b"])))
+        XCTAssertEqual(str(f["type"]), "mobile.dispatch.status")
+        XCTAssertEqual(f["msgKeys"] as? [String], ["a", "b"])
+        XCTAssertNil(f["sig"])
+        let reply: JSONObject = ["type": "mobile.dispatch.statuses", "reqId": "q", "deviceId": "d", "items": [
+            ["msgKey": "a", "state": "queued"], ["msgKey": "b", "state": "unknown"], ["msgKey": "c", "state": "failed", "reason": "busy"],
+            ["msgKey": "d", "state": "unsure"], ["msgKey": "e", "state": "pending"],
+        ]]
+        XCTAssertEqual(sessionEvent(reply), .dispatchStatuses(reqId: "q", items: [
+            DispatchStatus(msgKey: "a", state: .queued), DispatchStatus(msgKey: "b", state: .unsure), DispatchStatus(msgKey: "c", state: .failed, reason: "busy"),
+        ]))
+        // The phone-only state never comes from the computer.
+        XCTAssertNil(sessionEvent(["type": "mobile.dispatch.result", "msgKey": "a", "state": "unsure"]))
+    }
 }
 

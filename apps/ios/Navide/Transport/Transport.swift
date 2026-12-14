@@ -32,6 +32,8 @@ protocol Transport: AnyObject {
     /// Read or change a computer's settings, or answer a confirmation card.
     /// `keys` is needed for every request but a list. Results arrive as `.settingsResult`.
     func settings(_ request: SettingsRequest, keys: PhoneKeys?)
+    /// Ask a computer what became of messages sent before a restart. Unsigned (read-only).
+    func dispatchStatus(reqId: String, deviceId: String, msgKeys: [String])
 }
 
 /// Fans events out to listeners on the main queue.
