@@ -1,12 +1,17 @@
 package dev.navide.mobile
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import dev.navide.mobile.ui.AppRoot
+import dev.navide.mobile.ui.Appearance
 import dev.navide.mobile.ui.NavideTheme
 
 class MainActivity : ComponentActivity() {
@@ -15,7 +20,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { NavideTheme { AppRoot(vm) } }
+        setContent {
+            val dark = when (vm.appearance) {
+                Appearance.System -> isSystemInDarkTheme()
+                Appearance.Light -> false
+                Appearance.Dark -> true
+            }
+            // System bar icons follow the app's theme, not only the system's.
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                    SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
+                )
+                onDispose {}
+            }
+            NavideTheme(dark) { AppRoot(vm) }
+        }
         if (savedInstanceState == null) vm.offerLink(intent?.dataString)
     }
 
@@ -24,6 +44,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         vm.offerLink(intent.dataString)
+    }
+
+    private companion object {
+        /** The scrims enableEdgeToEdge() uses by default. */
+        val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+        val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
     }
 
     /** Back in the foreground: reconnect now instead of waiting out the backoff. */

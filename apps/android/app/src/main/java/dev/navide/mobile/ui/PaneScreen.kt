@@ -77,6 +77,7 @@ private fun sentStateText(m: SentMessage): String {
             DispatchState.Failed -> R.string.pane_state_failed
             DispatchState.Rejected -> R.string.pane_state_rejected
             DispatchState.Offline -> R.string.pane_state_offline
+            DispatchState.Unknown -> R.string.pane_state_unknown
         },
     )
     val reason = DISPATCH_REASONS[m.reason] ?: return base
@@ -176,7 +177,7 @@ fun PaneScreen(
                         }
                         is SentItem<*> -> {
                             val m = item.message as SentMessage
-                            val bad = m.state == DispatchState.Failed || m.state == DispatchState.Rejected || m.state == DispatchState.Offline
+                            val bad = m.state == DispatchState.Failed || m.state == DispatchState.Rejected || m.state == DispatchState.Offline || m.state == DispatchState.Unknown
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                                 Column(Modifier.widthIn(max = 300.dp).card(c).padding(12.dp)) {
                                     Text(m.text, color = c.text, fontSize = 15.sp)

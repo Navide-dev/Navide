@@ -184,6 +184,15 @@ class MockTransport : Transport {
 
     override fun resume() = Unit
 
+    override fun ackReply(replyId: String) = Unit
+
+    /** The demo computer has every message on record as delivered. */
+    override fun dispatchStatus(reqId: String, deviceId: String, msgKeys: List<String>) {
+        scope.launch {
+            emitter.emit(TransportEvent.DispatchStatuses(reqId, deviceId, msgKeys.map { DispatchStatus(it, DispatchState.Delivered) }))
+        }
+    }
+
     private fun stop() {
         running?.cancel()
         running = null

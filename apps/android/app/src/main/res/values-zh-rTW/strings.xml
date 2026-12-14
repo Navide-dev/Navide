@@ -12,6 +12,7 @@
     <string name="pairing_allowCamera">允許使用相機</string>
     <string name="pairing_notNavideCode">這不是 Navide 的配對碼。</string>
     <string name="pairing_cancel">取消</string>
+    <string name="pairing_linkConnect">連線</string>
     <string name="pairing_connecting">正在聯絡你的電腦…</string>
     <string name="pairing_waitingTitle">請在電腦上確認</string>
     <string name="pairing_waitingBody">確認電腦上顯示同樣的六位數字，再在電腦上選「信任這台手機」。</string>
@@ -65,6 +66,7 @@
     <string name="pane_state_failed">沒有送出</string>
     <string name="pane_state_rejected">電腦拒絕了這則訊息</string>
     <string name="pane_state_offline">電腦離線，沒有送出</string>
+    <string name="pane_state_unknown">不確定有沒有送到</string>
     <string name="pane_reason_not_found">找不到這個分格</string>
     <string name="pane_reason_ambiguous">有同名的分格，請先在電腦上改名</string>
     <string name="pane_reason_stale">請再送一次</string>

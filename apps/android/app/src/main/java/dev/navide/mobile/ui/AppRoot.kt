@@ -134,7 +134,7 @@ private fun Paired(vm: NavideViewModel) {
                     openPane = it
                     tab = Tab.Panes
                 }
-                else -> SettingsScreen(vm.credential, vm.demo, vm::unpair)
+                else -> SettingsScreen(vm.credential, vm.demo, vm.appearance, vm::chooseAppearance, vm::unpair)
             }
             if (banner != null && !paneOpen) Box(Modifier.align(Alignment.TopCenter)) { banner() }
         }

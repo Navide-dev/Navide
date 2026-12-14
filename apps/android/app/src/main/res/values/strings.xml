@@ -13,6 +13,7 @@
     <string name="pairing_allowCamera">Allow camera</string>
     <string name="pairing_notNavideCode">This is not a Navide pairing code.</string>
     <string name="pairing_cancel">Cancel</string>
+    <string name="pairing_linkConnect">Connect</string>
     <string name="pairing_connecting">Contacting your computer…</string>
     <string name="pairing_waitingTitle">Confirm on your computer</string>
     <string name="pairing_waitingBody">Check that your computer shows the same six digits, then choose Trust this phone there.</string>
@@ -66,6 +67,7 @@
     <string name="pane_state_failed">Not sent</string>
     <string name="pane_state_rejected">Your computer refused this message</string>
     <string name="pane_state_offline">Your computer is offline; not sent</string>
+    <string name="pane_state_unknown">Not sure it arrived</string>
     <string name="pane_reason_not_found">this pane could not be found</string>
     <string name="pane_reason_ambiguous">another pane has the same name; rename one on your computer</string>
     <string name="pane_reason_stale">please send it again</string>

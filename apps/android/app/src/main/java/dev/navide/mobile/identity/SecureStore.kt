@@ -14,8 +14,8 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.serialization.json.Json
 
 /**
- * Everything this phone keeps — its private key and the credential a desktop
- * issued — is encrypted with an AES-GCM key that lives in Android Keystore and
+ * Everything this phone keeps — its private key, the credential a desktop
+ * issued and its conversations — is encrypted with an AES-GCM key that lives in Android Keystore and
  * never leaves the device. App data is excluded from backup and transfer.
  */
 class SecureStore(context: Context) {
@@ -42,9 +42,16 @@ class SecureStore(context: Context) {
         write(CREDENTIAL, Json.encodeToString(credential).toByteArray(Charsets.UTF_8))
     }
 
-    /** Used on unpair and when a desktop removes this phone. The phone key stays. */
+    /** The conversations kept on this phone, as JSON; null when none or unreadable. */
+    fun loadHistory(): String? = read(HISTORY)?.toString(Charsets.UTF_8)
+
+    fun saveHistory(json: String) {
+        write(HISTORY, json.toByteArray(Charsets.UTF_8))
+    }
+
+    /** Used on unpair and when a desktop removes this phone; the kept conversations go too. The phone key stays. */
     fun clearCredential() {
-        prefs.edit().remove(CREDENTIAL).commit()
+        prefs.edit().remove(CREDENTIAL).remove(HISTORY).commit()
     }
 
     private fun write(name: String, plain: ByteArray) {
@@ -89,5 +96,6 @@ class SecureStore(context: Context) {
         const val IV_BYTES = 12
         const val SECRET_KEY = "navide.phone.secret"
         const val CREDENTIAL = "navide.phone.credential"
+        const val HISTORY = "navide.phone.history"
     }
 }

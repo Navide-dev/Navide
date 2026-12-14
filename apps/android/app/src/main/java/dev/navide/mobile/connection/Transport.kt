@@ -16,7 +16,13 @@ enum class ConnectionState { Connecting, Online, Reconnecting, Offline }
 
 enum class DispatchState(val wire: String) {
     Pending("pending"), Delivered("delivered"), Queued("queued"), Failed("failed"), Rejected("rejected"), Offline("offline"),
+
+    /** Asked after a restart, the computer had no answer: it may or may not have arrived. */
+    Unknown("unknown"),
 }
+
+/** One item of a mobile.dispatch.statuses answer. */
+data class DispatchStatus(val msgKey: String, val state: DispatchState, val reason: String? = null)
 
 sealed interface TransportEvent {
     data class State(val state: ConnectionState) : TransportEvent
@@ -29,6 +35,10 @@ sealed interface TransportEvent {
     data class PromptCleared(val deviceId: String, val promptId: String) : TransportEvent
     data class Answer(val promptId: String, val state: AnswerState, val reason: String? = null) : TransportEvent
     data class Reply(val reply: PaneReply) : TransportEvent
+    data class DispatchStatuses(val reqId: String, val deviceId: String, val items: List<DispatchStatus>) : TransportEvent
+
+    /** `{type:"error", code, reqId}`: a request that carried a reqId was not answered. */
+    data class RequestError(val reqId: String, val code: String) : TransportEvent
 }
 
 data class AnswerRequest(
@@ -87,6 +97,12 @@ interface Transport {
 
     /** Answer a prompt, signed with this phone's key. Results arrive as [TransportEvent.Answer]. */
     fun answer(request: AnswerRequest, keys: PhoneKeys)
+
+    /** Ask a computer what became of messages still shown as sending. Answers arrive as [TransportEvent.DispatchStatuses]. */
+    fun dispatchStatus(reqId: String, deviceId: String, msgKeys: List<String>)
+
+    /** Tell the relay this reply is kept, so it stops resending it. */
+    fun ackReply(replyId: String)
 }
 
 class Emitter {

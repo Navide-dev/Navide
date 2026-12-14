@@ -51,6 +51,15 @@ private val ANSWER_STATES = mapOf(
     "offline" to AnswerState.Offline,
 )
 
+/** The computer's own delivery record for a message, as mobile.dispatch.statuses reports it. */
+private val STATUS_STATES = mapOf(
+    "delivered" to DispatchState.Delivered,
+    "queued" to DispatchState.Queued,
+    "failed" to DispatchState.Failed,
+    "rejected" to DispatchState.Rejected,
+    "unknown" to DispatchState.Unknown,
+)
+
 /** What a session frame means to the app, or null for frames it ignores. */
 fun sessionEvent(f: JsonObject, now: Long = System.currentTimeMillis()): TransportEvent? {
     val type = f["type"].str()
@@ -60,7 +69,7 @@ fun sessionEvent(f: JsonObject, now: Long = System.currentTimeMillis()): Transpo
         type == "mobile.revoked" -> TransportEvent.Revoked
         type == "mobile.dispatch.result" -> {
             val msgKey = f["msgKey"].str() ?: return null
-            val state = DispatchState.entries.firstOrNull { it.wire == f["state"].str() && it != DispatchState.Offline }
+            val state = DispatchState.entries.firstOrNull { it.wire == f["state"].str() && it != DispatchState.Offline && it != DispatchState.Unknown }
                 ?: return null
             TransportEvent.Dispatch(msgKey, state, f["reason"].str())
         }
@@ -93,6 +102,16 @@ fun sessionEvent(f: JsonObject, now: Long = System.currentTimeMillis()): Transpo
                 ),
             )
         }
+        type == "mobile.dispatch.statuses" -> {
+            val reqId = f["reqId"].str() ?: return null
+            val items = (f["items"] as? JsonArray).orEmpty().mapNotNull { raw ->
+                val o = raw as? JsonObject ?: return@mapNotNull null
+                val msgKey = o["msgKey"].str() ?: return@mapNotNull null
+                val state = STATUS_STATES[o["state"].str()] ?: return@mapNotNull null
+                DispatchStatus(msgKey, state, o["reason"].str())
+            }
+            TransportEvent.DispatchStatuses(reqId, f["deviceId"].str().orEmpty(), items)
+        }
         type == "error" && f["promptId"].str() != null ->
             TransportEvent.Answer(f["promptId"].str()!!, AnswerState.Failed, (f["code"] as? JsonPrimitive)?.content.orEmpty())
         type == "error" && f["msgKey"].str() != null -> {
@@ -103,9 +122,25 @@ fun sessionEvent(f: JsonObject, now: Long = System.currentTimeMillis()): Transpo
                 code,
             )
         }
+        type == "error" && f["reqId"].str() != null -> TransportEvent.RequestError(f["reqId"].str()!!, f["code"].str().orEmpty())
         else -> null
     }
 }
+
+/** Messages a status request may name at once. */
+const val MAX_STATUS_KEYS = 50
+
+fun dispatchStatusFrame(reqId: String, deviceId: String, msgKeys: List<String>): String = buildJsonObject {
+    put("type", "mobile.dispatch.status")
+    put("reqId", reqId)
+    put("deviceId", deviceId)
+    putJsonArray("msgKeys") { msgKeys.forEach { add(JsonPrimitive(it)) } }
+}.toString()
+
+fun replyAckFrame(replyId: String): String = buildJsonObject {
+    put("type", "mobile.reply.ack")
+    put("replyId", replyId)
+}.toString()
 
 fun dispatchFrame(r: DispatchRequest, sentAt: Long, sig: String): String = buildJsonObject {
     put("type", "mobile.dispatch")

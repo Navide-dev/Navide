@@ -2,6 +2,7 @@ package dev.navide.mobile.model
 
 import dev.navide.mobile.dispatch.PromptOption
 import dev.navide.mobile.dispatch.promptDigest
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -58,6 +59,7 @@ fun parsePrompt(raw: JsonObject): Prompt? {
 }
 
 /** A pane's reply to something this phone sent it. */
+@Serializable
 data class PaneReply(
     val replyId: String,
     val deviceId: String,

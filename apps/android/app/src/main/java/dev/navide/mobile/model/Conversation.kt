@@ -2,9 +2,28 @@ package dev.navide.mobile.model
 
 const val MAX_REPLIES = 100
 
-/** Keeps each replyId once, newest first, at most [max]. */
+/** Keeps the first [max] items of each pane; the list is newest first. */
+fun <T> capPerPane(list: List<T>, max: Int, pane: (T) -> String): List<T> {
+    val counts = HashMap<String, Int>()
+    return list.filter { item ->
+        val n = counts.getOrDefault(pane(item), 0)
+        counts[pane(item)] = n + 1
+        n < max
+    }
+}
+
+fun replyPaneKey(reply: PaneReply): String = "${reply.deviceId}\u0000${reply.workspace}\u0000${reply.paneName}"
+
+/** Keeps each replyId once, newest first, at most [max] per pane. */
 fun addReply(list: List<PaneReply>, reply: PaneReply, max: Int = MAX_REPLIES): List<PaneReply> =
-    if (list.any { it.replyId == reply.replyId }) list else (listOf(reply) + list).take(max)
+    if (list.any { it.replyId == reply.replyId }) list else capPerPane(listOf(reply) + list, max, ::replyPaneKey)
+
+/**
+ * Adds a reply and always acknowledges it, also when it is a copy already kept:
+ * the relay resends a reply until the phone acknowledges it.
+ */
+fun receiveReply(list: List<PaneReply>, reply: PaneReply, ack: (String) -> Unit): List<PaneReply> =
+    addReply(list, reply).also { ack(reply.replyId) }
 
 /** One line of a pane's conversation: something this phone sent, or the pane's reply. */
 sealed interface ConversationItem {

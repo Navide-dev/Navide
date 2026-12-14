@@ -60,11 +60,13 @@ val DarkColors = NavideColors(
     offline = Color(0xFF7A7A82),
 )
 
+/** This phone's theme choice, in the order the Settings screen lists it. */
+enum class Appearance { System, Light, Dark }
+
 val LocalNavideColors = staticCompositionLocalOf { LightColors }
 
 @Composable
-fun NavideTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun NavideTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val c = if (dark) DarkColors else LightColors
     val scheme = if (dark) {
         darkColorScheme(

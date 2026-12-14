@@ -199,6 +199,20 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
         }
     }
 
+    override fun dispatchStatus(reqId: String, deviceId: String, msgKeys: List<String>) {
+        exec.execute {
+            val ws = socket
+            if (ws != null && socketOpen) ws.send(dispatchStatusFrame(reqId, deviceId, msgKeys))
+        }
+    }
+
+    override fun ackReply(replyId: String) {
+        exec.execute {
+            val ws = socket
+            if (ws != null && socketOpen) ws.send(replyAckFrame(replyId))
+        }
+    }
+
     private fun open() {
         val c = credential ?: return
         teardown()

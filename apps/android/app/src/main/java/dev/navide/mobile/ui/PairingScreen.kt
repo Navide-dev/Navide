@@ -50,6 +50,9 @@ import kotlinx.coroutines.launch
 private sealed interface Step {
     data object Start : Step
     data object Scan : Step
+
+    /** A navide://pair link waits for the user to choose Connect. */
+    data class Confirm(val offer: PairOffer) : Step
     data object Contacting : Step
     data class Waiting(val code: String) : Step
     data class Error(val message: Int) : Step
@@ -100,12 +103,13 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
         }
     }
 
-    // A navide://pair link: the same flow as a scan, unless a pairing is already under way.
+    // A navide://pair link never pairs on its own: it asks first, and only from the start or an
+    // error, so it cannot take over a scan or a pairing under way (it is dropped then).
     val linked = vm.linkedOffer
     LaunchedEffect(linked) {
-        if (linked != null && (step == Step.Start || step == Step.Scan || step is Step.Error)) {
-            vm.takeLinkedOffer()?.let { scanned = true; begin(it) }
-        }
+        if (linked == null) return@LaunchedEffect
+        val offer = vm.takeLinkedOffer()
+        if (offer != null && (step == Step.Start || step is Step.Error)) step = Step.Confirm(offer)
     }
 
     fun cancel() {
@@ -165,6 +169,15 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
             Step.Scan -> {
                 body(stringResource(R.string.pairing_cameraNeeded), false)
                 NavButton(stringResource(R.string.pairing_allowCamera), { askCamera.launch(Manifest.permission.CAMERA) })
+                NavButton(stringResource(R.string.pairing_cancel), { step = Step.Start }, quiet = true)
+            }
+            is Step.Confirm -> {
+                title(stringResource(R.string.pairing_title))
+                Text(s.offer.desktopId, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+                NavButton(stringResource(R.string.pairing_linkConnect), {
+                    scanned = true
+                    begin(s.offer)
+                })
                 NavButton(stringResource(R.string.pairing_cancel), { step = Step.Start }, quiet = true)
             }
             Step.Contacting -> {

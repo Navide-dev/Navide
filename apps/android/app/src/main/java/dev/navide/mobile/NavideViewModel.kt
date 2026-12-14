@@ -1,6 +1,7 @@
 package dev.navide.mobile
 
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -27,7 +28,9 @@ import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.SecureStore
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
-import dev.navide.mobile.model.addReply
+import dev.navide.mobile.model.capPerPane
+import dev.navide.mobile.model.receiveReply
+import dev.navide.mobile.ui.Appearance
 import dev.navide.mobile.model.PaneReply
 import dev.navide.mobile.model.PaneSummary
 import dev.navide.mobile.model.Prompt
@@ -41,11 +44,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 
 private const val MAX_EVENTS = 100
-private const val MAX_SENT = 50
+private const val MAX_SENT = 100
+private const val APPEARANCE = "appearance"
 
 /** Text the phone sent to a pane, with what became of it. */
+@Serializable
 data class SentMessage(
     val msgKey: String,
     val paneKey: String,
@@ -69,6 +75,21 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private val main = Handler(Looper.getMainLooper())
     private val keyLock = Mutex()
     private var keys: PhoneKeys? = null
+    private val local = app.getSharedPreferences("navide.local", Context.MODE_PRIVATE)
+
+    /** History writes and the unpair wipe run in order, one at a time. */
+    private val historyIo = Dispatchers.IO.limitedParallelism(1)
+    private var keepHistory = false
+
+    /** Status requests for messages restored as sending, until the first session is ready. */
+    private var statusPending: List<Pair<String, List<String>>> = emptyList()
+    private val statusAsked = mutableMapOf<String, List<String>>()
+
+    /** This phone's own look; not shared with the computer. */
+    var appearance by mutableStateOf(
+        Appearance.entries.firstOrNull { it.name == local.getString(APPEARANCE, null) } ?: Appearance.System,
+    )
+        private set
 
     var phase by mutableStateOf(Phase.Loading)
         private set
@@ -102,6 +123,11 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val c = withContext(Dispatchers.IO) { store.loadCredential() }
             if (c != null) {
+                val h = withContext(historyIo) { decodeHistory(store.loadHistory()) }
+                sent = h.sent
+                replies = h.replies
+                statusPending = statusRequests(h.sent)
+                keepHistory = true
                 credential = c
                 phase = Phase.Paired
                 transport.connect(c)
@@ -115,6 +141,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         when (event) {
             is TransportEvent.State -> {
                 connection = event.state
+                if (event.state == ConnectionState.Online) askStatuses()
                 if (event.state != ConnectionState.Online) {
                     // A fresh connection starts a fresh baseline, so a reconnect never
                     // replays changes that happened while the phone was away.
@@ -132,18 +159,62 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                     latest = fresh.first()
                 }
             }
-            is TransportEvent.Dispatch -> sent = sent.map {
-                if (it.msgKey == event.msgKey) it.copy(state = event.state, reason = event.reason) else it
+            is TransportEvent.Dispatch -> {
+                sent = sent.map {
+                    if (it.msgKey == event.msgKey) it.copy(state = event.state, reason = event.reason) else it
+                }
+                saveHistory()
             }
             is TransportEvent.PromptOpened -> prompts = prompts.filter { it.promptId != event.prompt.promptId } + event.prompt
             is TransportEvent.PromptCleared -> prompts = prompts.filterNot { it.promptId == event.promptId && it.deviceId == event.deviceId }
             is TransportEvent.Answer -> answers = answers + (event.promptId to AnswerStatus(event.state, event.reason))
-            is TransportEvent.Reply -> replies = addReply(replies, event.reply)
+            is TransportEvent.Reply -> {
+                val acks = mutableListOf<String>()
+                replies = receiveReply(replies, event.reply) { acks += it }
+                // Acknowledged only once kept, so a reply is never lost between the two.
+                saveHistory { acks.forEach(transport::ackReply) }
+            }
+            is TransportEvent.DispatchStatuses -> if (statusAsked.remove(event.reqId) != null) {
+                sent = applyStatuses(sent, event.items)
+                saveHistory()
+            }
+            is TransportEvent.RequestError -> {
+                val keys = statusAsked.remove(event.reqId)
+                if (keys != null && event.code == "desktop_offline") {
+                    sent = markUnknown(sent, keys)
+                    saveHistory()
+                }
+            }
             TransportEvent.Revoked -> {
                 revoked = true
                 unpair()
             }
         }
+    }
+
+    /** Once per launch: ask each computer about the messages that were still sending when the app stopped. */
+    private fun askStatuses() {
+        val requests = statusPending
+        statusPending = emptyList()
+        for ((deviceId, msgKeys) in requests) {
+            val reqId = newNonce()
+            statusAsked[reqId] = msgKeys
+            transport.dispatchStatus(reqId, deviceId, msgKeys)
+        }
+    }
+
+    private fun saveHistory(then: () -> Unit = {}) {
+        if (!keepHistory) return
+        val raw = encodeHistory(History(sent, replies))
+        viewModelScope.launch {
+            withContext(historyIo) { store.saveHistory(raw) }
+            then()
+        }
+    }
+
+    fun chooseAppearance(value: Appearance) {
+        appearance = value
+        local.edit().putString(APPEARANCE, value.name).apply()
     }
 
     private suspend fun keys(): PhoneKeys = keyLock.withLock {
@@ -171,6 +242,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     fun paired(c: Credential) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { store.saveCredential(c) }
+            keepHistory = true
             revoked = false
             credential = c
             phase = Phase.Paired
@@ -180,9 +252,12 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
 
     fun unpair() {
         transport.disconnect()
+        keepHistory = false
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { store.clearCredential() }
+            withContext(historyIo) { store.clearCredential() }
             previous = null
+            statusPending = emptyList()
+            statusAsked.clear()
             credential = null
             roster = emptyList()
             events = emptyList()
@@ -205,8 +280,11 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val k = keys()
             val msgKey = newNonce()
-            sent = (listOf(SentMessage(msgKey, paneKey(deviceId, pane), text, mode, DispatchState.Pending, at = System.currentTimeMillis())) + sent)
-                .take(MAX_SENT)
+            sent = capPerPane(
+                listOf(SentMessage(msgKey, paneKey(deviceId, pane), text, mode, DispatchState.Pending, at = System.currentTimeMillis())) + sent,
+                MAX_SENT,
+            ) { it.paneKey }
+            saveHistory()
             transport.dispatch(DispatchRequest(msgKey, deviceId, pane.workspace, pane.name, text, mode), k)
         }
     }
