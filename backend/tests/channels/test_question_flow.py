@@ -198,9 +198,9 @@ async def test_an_unanswerable_vendor_gets_a_notice_without_buttons(env: Env) ->
 
     env.m._seams.awaiting_info = info
     await _awaiting(env)
-    await _until(lambda: any("分格在等確認，請在電腦上回答" in t for t, _ in sent))
-    notice = next((t, b) for t, b in sent if "請在電腦上回答" in t)
-    assert notice == ("分格在等確認，請在電腦上回答", None)
+    await _until(lambda: any("分格在等確認，但這個工具的確認沒辦法從聊天按" in t for t, _ in sent))
+    notice = next((t, b) for t, b in sent if "沒辦法從聊天按" in t)
+    assert notice == ("分格在等確認，但這個工具的確認沒辦法從聊天按", None)
     assert env.m.relay._by_id == {}
 
 
@@ -452,11 +452,11 @@ async def test_a_bare_answer_with_nothing_to_answer_is_not_queued(env: Env) -> N
 
     env.m._seams.awaiting_info = info
     await _awaiting(env)
-    await _until(lambda: any("請在電腦上回答" in t for t in env.tg.texts()))
+    await _until(lambda: any("沒辦法從聊天按" in t for t in env.tg.texts()))
     delivered = len(env.fake.delivered)
     await env.inbound("1")
     assert len(env.fake.delivered) == delivered and env.fake.answers == []
-    assert "請在電腦上回答" in env.tg.texts()[-1] and "沒有送出" in env.tg.texts()[-1]
+    assert "沒辦法從聊天按" in env.tg.texts()[-1] and "沒有送出" in env.tg.texts()[-1]
 
 
 async def test_a_prompt_left_by_a_status_change_is_settled_in_the_chat(env: Env) -> None:

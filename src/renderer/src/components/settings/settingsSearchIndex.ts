@@ -130,6 +130,7 @@ export const SETTINGS_ROW_INDEX: readonly SettingsRowEntry[] = [
   { tab: 'channels', title: 'channels.global.title', description: 'channels.global.desc' },
   { tab: 'channels', title: 'channels.shareOpenNotify.title', description: 'channels.shareOpenNotify.desc' },
   { tab: 'channels', title: 'channels.chatRate.title', description: 'channels.chatRate.desc' },
+  { tab: 'channels', title: 'channels.chatLanguage.title', description: 'channels.chatLanguage.desc' },
   { tab: 'webhooks', title: 'webhooks.enabled.title', description: 'webhooks.enabled.desc' },
   { tab: 'webhooks', title: 'webhooks.host.title', description: 'webhooks.host.desc' },
   { tab: 'webhooks', section: 'webhooks.triggers', title: 'webhooks.unattended.title' },

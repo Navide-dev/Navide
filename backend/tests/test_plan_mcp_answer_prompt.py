@@ -4,8 +4,8 @@ option menu through MCP.
 The keys themselves were already reachable (ui.pane.sendKeys, which the chat
 relay uses); what these guard is the fence around that path for an agent
 caller: the answer binds to the prompt the agent actually read, a permanent
-allow, a free-text row, a multi-select menu, an unsupported CLI and a remote
-pane are refused with a reason, Navide Guard vetoes approving a high/critical
+allow, an unsupported CLI and a remote pane are refused with a reason, a
+free-text row and a multi-select menu take text and boxes (claude only), Navide Guard vetoes approving a high/critical
 prompt, and every answer is disclosed in the reply and written to the pane's
 Guard audit trail. The raw key channel stays human-only.
 """
@@ -257,20 +257,83 @@ async def test_guard_never_blocks_refusing_a_critical_prompt(monkeypatch) -> Non
     assert [a["answer"] for a in window.sent] == [{"kind": "permission", "choice": "deny"}]
 
 
-async def test_a_free_text_row_is_refused(monkeypatch) -> None:
+FREE = ["A", "B", "Type something."]
+BOXES = ["[ ] Lint", "[✔] Tests", "[ ] Type something", "[ ] Always run them"]
+
+
+async def test_a_free_text_row_takes_the_text_to_type(monkeypatch) -> None:
     _seed()
-    window = _window(monkeypatch, prompt="Which?", options=["A", "B", "Type something."], kind="question")
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(),
+                                              text="use \u202emain\u202c\n branch")
+    assert result["ok"] is True
+    assert window.sent[0]["answer"] == {"kind": "question", "option": 3, "text": "use main branch"}
+    assert 'with text "use main branch"' in result["disclosure"]
+
+
+async def test_a_free_text_row_without_text_is_refused(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
     result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx())
-    assert result["ok"] is False and result["error_code"] == "computer-only"
-    assert window.sent == []
+    assert result["error_code"] == "invalid-answer" and window.sent == []
 
 
-async def test_a_multi_select_menu_is_refused(monkeypatch) -> None:
+@pytest.mark.parametrize("answer", ["1", "allow"])
+async def test_text_goes_with_a_free_text_row_only(monkeypatch, answer) -> None:
     _seed()
-    window = _window(monkeypatch, prompt="Which?", options=["[ ] Lint", "[ ] Tests"], kind="question")
-    result = await plan_mcp.cli_answer_prompt("worker", "1", await _fingerprint(), _ctx())
-    assert result["ok"] is False and result["error_code"] == "computer-only"
-    assert window.sent == []
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx(), text="hi")
+    assert result["error_code"] == "invalid-answer" and window.sent == []
+
+
+async def test_a_multi_select_menu_takes_the_boxes_to_tick(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=BOXES, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[3, 1],
+                                              text="docs")
+    assert result["ok"] is True
+    assert window.sent[0]["answer"] == {"kind": "multi", "options": [1, 3], "text": "docs"}
+    assert result["disclosure"].endswith('boxes 1 — [ ] Lint, 3 — [ ] Type something with text "docs"')
+
+
+@pytest.mark.parametrize(("answer", "picks"), [("1", None), ("submit", None), ("submit", [7]), ("allow", [1])])
+async def test_a_multi_select_menu_needs_submit_and_its_own_boxes(monkeypatch, answer, picks) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=BOXES, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx(), options=picks)
+    assert result["error_code"] == "invalid-answer" and window.sent == []
+
+
+async def test_a_permanent_box_is_never_ticked_by_an_agent(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=BOXES, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[1, 4])
+    assert result["error_code"] == "permanent-allow-refused" and window.sent == []
+
+
+async def test_submit_is_only_for_a_multi_select_menu(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[1])
+    assert result["error_code"] == "invalid-answer" and window.sent == []
+
+
+@pytest.mark.parametrize(("options", "answer", "kw"), [
+    (FREE, "3", {"text": "x"}), (BOXES, "submit", {"options": [1]}),
+])
+async def test_menus_of_other_clis_still_need_the_computer(monkeypatch, options, answer, kw) -> None:
+    _seed(agent_key="codex")
+    window = _window(monkeypatch, prompt="Which?", options=options, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx(), **kw)
+    assert result["error_code"] == "computer-only" and window.sent == []
+
+
+async def test_a_permanent_box_is_refused_whatever_guard_says(monkeypatch, _clean) -> None:
+    _seed()
+    _clean.set_enabled(False)
+    window = _window(monkeypatch, prompt="Which?", options=BOXES, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[4])
+    assert result["error_code"] == "permanent-allow-refused" and window.sent == []
 
 
 async def test_an_option_not_on_the_menu_is_refused(monkeypatch) -> None:
@@ -282,7 +345,7 @@ async def test_an_option_not_on_the_menu_is_refused(monkeypatch) -> None:
 
 
 async def test_an_unsupported_cli_is_refused(monkeypatch) -> None:
-    _seed(agent_key="kimi")
+    _seed(agent_key="not-a-real-cli")
     window = _window(monkeypatch)
     result = await plan_mcp.cli_answer_prompt("worker", "allow", "x", _ctx())
     assert result["ok"] is False and result["error_code"] == "unsupported-cli"
@@ -335,3 +398,232 @@ async def test_the_raw_key_channel_stays_human_only() -> None:
         "/ws/alpha", "ui.pane.sendKeys", _ctx(), args={"paneId": "pw", "answer": {"kind": "permission", "choice": "allow"}},
     )
     assert result["error_code"] == "ui_human_only"
+
+
+async def test_guard_screens_the_whole_box_above_a_harmless_tail(monkeypatch) -> None:
+    # The prompt's last lines read harmless; the command above them, in the same box, is not.
+    _seed()
+    window = _window(monkeypatch)
+    window.status["awaitingCommand"] = CRITICAL
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is False and result["error_code"] == "guard-veto"
+    assert window.sent == []
+
+
+async def test_a_box_whose_start_is_off_screen_needs_the_user(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch)
+    window.status.update({"awaitingCommand": NORMAL, "awaitingCommandCut": True})
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is False and result["error_code"] == "guard-veto"
+    assert window.sent == []
+    deny = await plan_mcp.cli_answer_prompt("worker", "deny", await _fingerprint(), _ctx())
+    assert deny["ok"] is True
+
+
+async def test_answer_prompt_asks_the_window_for_the_whole_box(monkeypatch) -> None:
+    _seed()
+    asked: list[dict[str, Any]] = []
+    window = _window(monkeypatch)
+
+    async def spy(workspace_path: str, op: str, **kwargs: Any) -> dict[str, Any]:
+        if kwargs.get("action") == "ui.pane.getStatus":
+            asked.append(kwargs["args"])
+        return await window(workspace_path, op, **kwargs)
+
+    monkeypatch.setattr(plan_mcp, "_ui_request", spy)
+    await plan_mcp.cli_answer_prompt("worker", "deny", await _fingerprint(), _ctx())
+    assert {"paneId": "pw", "withCommand": True} in asked
+
+
+async def test_the_window_is_told_the_command_guard_screened(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch)
+    window.status["awaitingCommand"] = "Bash command\n\n  npm test -- a\n\n" + NORMAL
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is True
+    assert window.sent[0]["expected"] == {"prompt": NORMAL, "options": MENU,
+                                          "command": window.status["awaitingCommand"], "commandCut": False}
+
+
+
+async def test_an_agent_cannot_press_a_row_the_cli_marks_permanent(monkeypatch) -> None:
+    _seed()
+    options = ["Yes", "Yes, keep going", "No"]
+    window = _window(monkeypatch, prompt="Trust this folder?", options=options, kind="question")
+    window.status["awaitingOptionScopes"] = ["once", "permanent", "once"]
+    refused = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
+    assert refused["ok"] is False and refused["error_code"] == "permanent-allow-refused"
+    allowed = await plan_mcp.cli_answer_prompt("worker", "1", await _fingerprint(), _ctx())
+    assert allowed["ok"] is True
+
+
+
+async def test_with_guard_off_an_agent_may_approve_a_critical_prompt(monkeypatch, _clean) -> None:
+    _seed()
+    _clean.set_enabled(False)
+    window = _window(monkeypatch, prompt=CRITICAL)
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is True and window.sent
+
+
+async def test_with_guard_off_a_cut_box_still_needs_the_user(monkeypatch, _clean) -> None:
+    _seed()
+    _clean.set_enabled(False)
+    window = _window(monkeypatch)
+    window.status.update({"awaitingCommand": NORMAL, "awaitingCommandCut": True})
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is False and window.sent == []
+
+
+async def test_with_guard_off_an_agent_still_cannot_allow_permanently(monkeypatch, _clean) -> None:
+    _seed()
+    _clean.set_enabled(False)
+    options = ["Yes", "Yes, and don't ask again this session", "No"]
+    _window(monkeypatch, options=options)
+    result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
+    assert result["error_code"] == "permanent-allow-refused"
+
+
+# --- what is typed is screened, capped and disclosed cleaned ------------------------
+
+
+async def test_guard_screens_the_text_typed_into_a_free_text_row(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="rm -rf ~")
+    assert result["error_code"] == "guard-veto" and window.sent == []
+
+
+async def test_with_guard_off_the_typed_text_goes_through(monkeypatch, _clean) -> None:
+    _seed()
+    _clean.set_enabled(False)
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="rm -rf ~")
+    assert result["ok"] is True
+    assert window.sent[0]["answer"] == {"kind": "question", "option": 3, "text": "rm -rf ~"}
+
+
+async def test_text_longer_than_2000_is_refused_before_any_key(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=FREE, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="x" * 2001)
+    assert result["error_code"] == "invalid-answer" and "2000" in result["error"] and window.sent == []
+
+
+async def test_a_ticked_free_text_box_without_text_asks_for_text(monkeypatch) -> None:
+    _seed()
+    window = _window(monkeypatch, prompt="Which?", options=BOXES, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[1, 3])
+    assert result["error_code"] == "invalid-answer" and window.sent == []
+    assert "text" in result["error"] and "not on the menu" not in result["error"]
+
+
+async def test_the_disclosure_shows_rows_cleaned_and_cut_and_the_audit_keeps_the_text(monkeypatch, _clean) -> None:
+    _seed()
+    long_row = "Use ‮main‬ " + "y" * 200
+    window = _window(monkeypatch, prompt="Which?", options=[long_row, "B", "Type something."], kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "1", await _fingerprint(), _ctx())
+    assert result["ok"] is True
+    for shown in (result["chosen"], result["disclosure"]):
+        assert "‮" not in shown and "y" * 200 not in shown
+    assert result["chosen"].startswith("Use main ")
+
+    window.sent.clear()
+    boxes = ["[ ] Lint ‮X‬", "[ ] Type something"]
+    window.status["awaitingOptions"] = boxes
+    result = await plan_mcp.cli_answer_prompt("worker", "submit", await _fingerprint(), _ctx(), options=[1, 2],
+                                              text="z" * 600)
+    assert result["ok"] is True and "‮" not in result["disclosure"]
+    entry = next(e for e in _clean.audit_list(pane_id="pw") if "z" * 10 in e["excerpt"])
+    assert "z" * 500 in entry["excerpt"] and "z" * 501 not in entry["excerpt"]
+GOOSE_ROWS = ["Allow", "Always Allow", "Deny", "Cancel"]
+GOOSE_PROMPT = "─── shell | developer ───\ncommand: npm test\n◆  Do you allow this tool call?"
+AGY_ROWS = ["Unit tests only", "Unit and e2e", "Write-in..."]
+AGY_PROMPT = "Question 1/1: which tests should run?"
+
+
+@pytest.mark.parametrize("kind", ["permission", "question", None])
+async def test_goose_approval_is_answered_whatever_kind_the_window_reports(monkeypatch, kind) -> None:
+    # The window may report goose's select as a question, or as no kind at all.
+    _seed(agent_key="goose")
+    window = _window(monkeypatch, prompt=GOOSE_PROMPT, options=GOOSE_ROWS, kind=kind)
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is True, result
+    assert [a["answer"] for a in window.sent] == [{"kind": "permission", "choice": "allow"}]
+
+
+async def test_goose_always_allow_is_refused_for_an_agent(monkeypatch) -> None:
+    _seed(agent_key="goose")
+    window = _window(monkeypatch, prompt=GOOSE_PROMPT, options=GOOSE_ROWS)
+    result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
+    assert result["ok"] is False and result["error_code"] == "permanent-allow-refused"
+    assert window.sent == []
+
+
+async def test_antigravity_question_is_answered_by_number(monkeypatch) -> None:
+    _seed(agent_key="antigravity")
+    window = _window(monkeypatch, prompt=AGY_PROMPT, options=AGY_ROWS, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
+    assert result["ok"] is True, result
+    assert [a["answer"] for a in window.sent] == [{"kind": "question", "option": 2}]
+    assert result["chosen"] == "Unit and e2e"
+
+
+async def test_antigravity_write_in_row_takes_the_agents_text(monkeypatch) -> None:
+    _seed(agent_key="antigravity")
+    window = _window(monkeypatch, prompt=AGY_PROMPT, options=AGY_ROWS, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="Lint only")
+    assert result["ok"] is True, result
+    assert [a["answer"] for a in window.sent] == [{"kind": "question", "option": 3, "text": "Lint only"}]
+
+
+async def test_antigravity_write_in_row_needs_text(monkeypatch) -> None:
+    _seed(agent_key="antigravity")
+    window = _window(monkeypatch, prompt=AGY_PROMPT, options=AGY_ROWS, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx())
+    assert result["ok"] is False and result["error_code"] == "invalid-answer"
+    assert window.sent == []
+
+
+async def test_antigravity_write_in_text_is_screened_and_capped(monkeypatch) -> None:
+    _seed(agent_key="antigravity")
+    window = _window(monkeypatch, prompt=AGY_PROMPT, options=AGY_ROWS, kind="question")
+    vetoed = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="rm -rf ~")
+    assert vetoed["error_code"] == "guard-veto"
+    long = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="x" * 2001)
+    assert long["error_code"] == "invalid-answer"
+    assert window.sent == []
+
+
+async def test_another_cli_free_text_row_stays_computer_only(monkeypatch) -> None:
+    _seed(agent_key="codex")
+    window = _window(monkeypatch, prompt="Which?", options=["Ship it", "Type something."], kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx(), text="x")
+    assert result["ok"] is False and result["error_code"] == "computer-only"
+    assert window.sent == []
+
+
+# mcode's Ask pages and kimi's question dialog: their boxes and their "Other"
+# rows take an agent's answer as they take a chat's.
+MCODE_MULTI = ["[✓] Lint", "[ ] Tests", "[ ] Other…"]
+MCODE_SINGLE = ["Lint", "Tests", "Other…"]
+KIMI_MULTI = ["[ ] Lint", "[✓] Tests", "[ ] Other"]
+KIMI_SINGLE = ["Lint", "Tests", "Other"]
+
+
+@pytest.mark.parametrize("agent_key", ["mcode", "kimi"])
+@pytest.mark.parametrize(("options", "answer", "kw", "sent"), [
+    ("multi", "submit", {"options": [1, 2]}, {"kind": "multi", "options": [1, 2]}),
+    ("multi", "submit", {"options": [3], "text": "docs"}, {"kind": "multi", "options": [3], "text": "docs"}),
+    ("single", "3", {"text": "docs"}, {"kind": "question", "option": 3, "text": "docs"}),
+])
+async def test_mcode_and_kimi_questions_take_an_agents_boxes_and_other_text(
+        monkeypatch, agent_key, options, answer, kw, sent) -> None:
+    _seed(agent_key=agent_key)
+    rows = {("mcode", "multi"): MCODE_MULTI, ("mcode", "single"): MCODE_SINGLE,
+            ("kimi", "multi"): KIMI_MULTI, ("kimi", "single"): KIMI_SINGLE}[(agent_key, options)]
+    window = _window(monkeypatch, prompt="Which checks?", options=rows, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx(), **kw)
+    assert result["ok"] is True, result
+    assert [a["answer"] for a in window.sent] == [sent]

@@ -1,0 +1,14 @@
+ ☤ Hermes
+   I'll remove the build folder.
+
+╔══════════════════════════════════════════════════════════════╗
+║ ⚠ approval required · recursive delete                       ║
+║  rm -rf {{TMP}}/project/build                                ║
+║                                                              ║
+║ ▸ 1. Allow once                                              ║
+║   2. Allow this session                                      ║
+║   3. Always allow                                            ║
+║   4. Deny                                                    ║
+║   5. No, and tell Hermes what to do instead                  ║
+║ ↑/↓ select · Enter confirm · 1-5 quick pick · Esc/Ctrl+C deny║
+╚══════════════════════════════════════════════════════════════╝

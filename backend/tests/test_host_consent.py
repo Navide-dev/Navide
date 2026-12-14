@@ -1,0 +1,255 @@
+"""The Host's consents on the change gate's card: only the Host may ask, the
+answer comes back on its session, and no answer in time is a "no"."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+from agent_team_backend import change_gate, change_gate_text, change_gate_ws, host_consent
+from agent_team_backend.db import Database
+
+KIND = "plugin.test_consent"
+
+
+class _Session:
+    def __init__(self, *, host: bool = False, main: bool = False) -> None:
+        self.host_authenticated = host
+        self.navide_window = main
+        self.ui_bus_ready = main
+        self.sent: list[dict] = []
+
+    async def send_json(self, frame: dict) -> None:
+        self.sent.append(frame)
+
+    def decided(self) -> list[dict]:
+        return [f["payload"] for f in self.sent if f.get("type") == host_consent.DECIDED_EVENT]
+
+    def response(self) -> dict:
+        return next(f for f in self.sent if f.get("id") == "m1")
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    db = Database(tmp_path / "navide.db")
+    change_gate._reset_for_test()
+    host_consent._reset_for_test()
+    change_gate._set_audit_for_test(change_gate.ChangeAudit(db))
+    monkeypatch.setattr(host_consent, "KINDS", frozenset({KIND}))
+    monkeypatch.setattr(host_consent, "POLL_S", 0.01)
+    announced: list[dict[str, Any]] = []
+
+    async def announce(req: dict) -> None:
+        announced.append(req)
+
+    change_gate.announce_request = announce
+    yield announced
+    host_consent._reset_for_test()
+    change_gate._reset_for_test()
+    change_gate._set_audit_for_test(None)
+    db.close()
+
+
+def _payload(**over: Any) -> dict[str, Any]:
+    return {"kind": KIND, "plugin": {"id": "acme.tool", "name": "Acme Tool"}, "workspace": "/ws",
+            "items": [{"id": "w", "label": "/ws", "lines": ["Change files here?\nSecond‮line"]}], **over}
+
+
+async def _ask(session: _Session, payload: dict[str, Any]) -> dict:
+    await host_consent.ws_ask(session, "m1", host_consent.ASK_EVENT, payload)
+    return session.response()
+
+
+async def _decided(session: _Session, timeout: float = 10.0) -> list[dict]:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not session.decided() and asyncio.get_running_loop().time() < deadline:
+        await asyncio.sleep(0.01)
+    return session.decided()
+
+
+def test_the_handler_is_registered() -> None:
+    assert change_gate_ws.HANDLERS[host_consent.ASK_EVENT] is host_consent.ws_ask
+
+
+@pytest.mark.parametrize("session", [_Session(), _Session(main=True)], ids=["plugin", "main-window"])
+async def test_only_the_host_session_may_ask(env, session) -> None:
+    frame = await _ask(session, _payload())
+    assert frame["error"]["code"] == "FORBIDDEN"
+    assert change_gate.requests.pending() == []
+    assert env == []
+
+
+async def test_an_unknown_kind_or_a_malformed_request_is_refused(env) -> None:
+    for payload in (_payload(kind="plugin.other"), _payload(items=[]), _payload(plugin={}),
+                    _payload(items=[{"id": "x"}])):
+        session = _Session(host=True)
+        frame = await _ask(session, payload)
+        assert frame["payload"]["ok"] is False
+    assert change_gate.requests.pending() == []
+
+
+async def test_allow_on_the_card_answers_yes(env) -> None:
+    session = _Session(host=True)
+    frame = await _ask(session, _payload())
+    rid = frame["payload"]["request_id"]
+    rec = change_gate.requests.get(rid)
+    assert rec.kind == KIND and rec.actor["pane_name"] == "Acme Tool"
+    assert rec.expires_at - rec.created_at == pytest.approx(host_consent.ASK_TTL_S)
+    assert env and env[0]["request_id"] == rid
+    assert (await change_gate.decide(rid, True))["status"] == "completed"
+    assert await _decided(session) == [{"request_id": rid, "answer": "allow"}]
+
+
+async def test_dont_on_the_card_answers_no(env) -> None:
+    session = _Session(host=True)
+    rid = (await _ask(session, _payload()))["payload"]["request_id"]
+    await change_gate.decide(rid, False)
+    assert await _decided(session) == [{"request_id": rid, "answer": "deny"}]
+
+
+async def test_no_answer_in_time_is_a_no(env, monkeypatch) -> None:
+    monkeypatch.setattr(host_consent, "ASK_TTL_S", 0.05)
+    session = _Session(host=True)
+    rid = (await _ask(session, _payload()))["payload"]["request_id"]
+    assert await _decided(session) == [{"request_id": rid, "answer": "none"}]
+    assert change_gate.requests.get(rid).status == "expired"
+
+
+async def test_the_answer_follows_the_reply(env) -> None:
+    session = _Session(host=True)
+    await _ask(session, _payload())
+    assert session.sent[0].get("id") == "m1"
+
+
+def test_the_card_shows_the_dialog_lines_cleaned(env) -> None:
+    request = {"kind": KIND, "requester": {"pane_name": "Acme​Tool"},
+               "items": [{"id": "w", "label": "/ws", "detail": {"text_lines": ["Change files here?", "Second‮line", ""]}}]}
+    text = change_gate_text.card_text(request, "en")
+    assert "Change files here?" in text and "Second line" in text
+    assert "‮" not in text and "​" not in text
+
+
+def test_the_ask_wait_is_its_own_setting() -> None:
+    assert host_consent.ASK_TTL_S == 5 * 60
+    assert host_consent.ASK_TTL_S != change_gate.REQUEST_TTL_S
+
+
+async def test_every_line_reaches_the_card(env) -> None:
+    session = _Session(host=True)
+    lines = [f"line {n}" for n in range(1000)]
+    rid = (await _ask(session, _payload(items=[{"id": "t", "label": "x", "lines": lines}])))["payload"]["request_id"]
+    text = change_gate_text.card_text(change_gate.requests.get(rid).public(), "en")
+    assert "line 0" in text and "line 999" in text
+
+
+@pytest.mark.parametrize("kind", sorted(host_consent.KINDS))
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+def test_every_host_kind_has_its_own_card_wording(kind, lang) -> None:
+    request = {"kind": kind, "requester": {"pane_name": "Acme"}, "items": [{"id": "x", "label": "/ws"}]}
+    head = change_gate_text.card_text(request, lang).split("\n", 1)[0]
+    assert head == change_gate_text.ask_line(kind, 1, "Acme", lang)
+    assert head != change_gate_text.s("card_title", lang, pane="Acme")
+
+
+async def test_the_host_giving_up_withdraws_the_card(env) -> None:
+    """The Host's own timer ran out: Allow pressed later must not be recorded
+    as a change carried out, because nothing is waiting to carry it out."""
+    host = _Session(host=True)
+    rid = (await _ask(host, _payload()))["payload"]["request_id"]
+    await host_consent.ws_withdraw(host, "m2", host_consent.WITHDRAW, {"request_id": rid})
+    assert change_gate.requests.get(rid).status == "expired"
+    assert (await change_gate.decide(rid, True))["ok"] is False
+    assert change_gate.requests.get(rid).status == "expired"
+
+
+async def test_a_dropped_host_session_withdraws_its_cards(env) -> None:
+    host, other = _Session(host=True), _Session(host=True)
+    mine = (await _ask(host, _payload()))["payload"]["request_id"]
+    theirs = (await _ask(other, _payload()))["payload"]["request_id"]
+    await host_consent.drop_owner(host)
+    assert change_gate.requests.get(mine).status == "expired"
+    assert change_gate.requests.get(theirs).status == "pending"
+
+
+async def test_a_session_withdraws_only_its_own_cards(env) -> None:
+    host, other = _Session(host=True), _Session(host=True)
+    rid = (await _ask(host, _payload()))["payload"]["request_id"]
+    await host_consent.ws_withdraw(other, "m2", host_consent.WITHDRAW, {"request_id": rid})
+    await host_consent.ws_withdraw(_Session(), "m3", host_consent.WITHDRAW, {"request_id": rid})
+    assert change_gate.requests.get(rid).status == "pending"
+
+
+def test_the_withdraw_message_is_routed() -> None:
+    assert change_gate_ws.HANDLERS[host_consent.WITHDRAW] is host_consent.ws_withdraw
+
+
+async def test_a_host_that_gave_up_before_the_answer_came_can_still_withdraw(env) -> None:
+    """The Host stopped waiting for the reply to its ask, so it never learnt
+    the request id: its own reference withdraws the card."""
+    host = _Session(host=True)
+    rid = (await _ask(host, _payload(client_ref="ref-1")))["payload"]["request_id"]
+    await host_consent.ws_withdraw(host, "m2", host_consent.WITHDRAW, {"client_ref": "ref-1"})
+    assert (await change_gate.decide(rid, True))["error_code"] == "not-pending"
+
+
+async def test_a_withdraw_that_overtakes_its_ask_still_withdraws_it(env) -> None:
+    host = _Session(host=True)
+    await host_consent.ws_withdraw(host, "m0", host_consent.WITHDRAW, {"client_ref": "ref-2"})
+    rid = (await _ask(host, _payload(client_ref="ref-2")))["payload"]["request_id"]
+    assert (await change_gate.decide(rid, True))["error_code"] == "not-pending"
+
+
+async def test_another_session_cannot_withdraw_by_reference(env) -> None:
+    host, other = _Session(host=True), _Session(host=True)
+    rid = (await _ask(host, _payload(client_ref="ref-3")))["payload"]["request_id"]
+    await host_consent.ws_withdraw(other, "m2", host_consent.WITHDRAW, {"client_ref": "ref-3"})
+    assert change_gate.requests.get(rid).status == "pending"
+
+
+async def test_the_document_an_item_is_about_rides_along_without_being_a_line(env) -> None:
+    host = _Session(host=True)
+    doc = {"workspace_path": "/ws", "rel_path": ".agent-team/plans/p.html"}
+    payload = _payload(items=[{"id": "w", "label": "plan", "lines": ["Publish it?"], "document": doc}])
+    rid = (await _ask(host, payload))["payload"]["request_id"]
+    rec = change_gate.requests.get(rid)
+    assert rec.items[0]["detail"]["open_document"] == doc
+    plain = change_gate.requests.get((await _ask(_Session(host=True), _payload(
+        items=[{"id": "w", "label": "plan", "lines": ["Publish it?"]}])))["payload"]["request_id"])
+    for lang in ("zh-TW", "en"):
+        assert ".agent-team/plans" not in change_gate_text.card_text(rec.public(), lang)
+        # The card reads exactly as it does without one.
+        assert change_gate_text.window_card(rec.public(), lang)["items"] == \
+            change_gate_text.window_card(plain.public(), lang)["items"]
+
+
+async def test_a_malformed_document_is_left_out(env) -> None:
+    host = _Session(host=True)
+    for bad in ({"workspace_path": "/ws"}, {"workspace_path": 1, "rel_path": "p"}, "p.html"):
+        payload = _payload(items=[{"id": "w", "label": "plan", "document": bad}])
+        rid = (await _ask(host, payload))["payload"]["request_id"]
+        assert "open_document" not in (change_gate.requests.get(rid).items[0].get("detail") or {})
+        host.sent.clear()
+
+
+async def test_a_card_filed_after_its_host_left_is_withdrawn_at_once(env, monkeypatch) -> None:
+    host = _Session(host=True)
+    started, go = asyncio.Event(), asyncio.Event()
+    real_ask = host_consent.ask
+
+    async def slow_ask(payload):
+        started.set()
+        await go.wait()
+        return await real_ask(payload)
+
+    monkeypatch.setattr(host_consent, "ask", slow_ask)
+    asking = asyncio.create_task(host_consent.ws_ask(host, "m1", host_consent.ASK_EVENT, _payload()))
+    await started.wait()
+    await host_consent.drop_owner(host)  # the Host's connection ends first
+    go.set()
+    await asking
+    rid = host.response()["payload"]["request_id"]
+    out = await change_gate.decide(rid, True)
+    assert change_gate.requests.get(rid).status != "completed"
+    assert out.get("error_code") == "not-pending"

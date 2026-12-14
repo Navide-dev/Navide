@@ -132,6 +132,33 @@ export function wasLiveAtLastLaunch(saved: { last_live_launch?: string }, previo
     saved.last_live_launch === previousLaunchId
 }
 
+/** Whether a workspace the window holds but is not showing runs its cold
+ *  restore at launch ('restore') or, as before, on the first switch to it
+ *  ('on-switch'). An update restart brings every workspace back; otherwise only
+ *  'auto' with 'always' does, because it needs no on-screen tab or focus to
+ *  pick from and no question to ask. */
+export function heldWorkspaceRestoreMode(opts: {
+  updateRestart: boolean
+  scope: RestoreScope
+  behavior: ResumeBehavior
+}): 'restore' | 'on-switch' {
+  if (opts.updateRestart) return 'restore'
+  return opts.scope === 'auto' && opts.behavior === 'always' ? 'restore' : 'on-switch'
+}
+
+/** The placeholders an update restart brings back. The workspace on screen
+ *  takes all of them; a held one (`liveOnly`) only those live at the last
+ *  close — a reclaimed placeholder stays one and is not counted as missing.
+ *  Every held workspace at once otherwise started ~150 CLIs on 2026-12-11. */
+export function updateRestartPendingIds(
+  pendingPaneIds: readonly string[],
+  opts: { liveOnly: boolean; liveAtLastLaunchIds: ReadonlySet<string> },
+): string[] {
+  return opts.liveOnly
+    ? pendingPaneIds.filter((id) => opts.liveAtLastLaunchIds.has(id))
+    : [...pendingPaneIds]
+}
+
 /** sessionStorage key: per workspace, the launch in which this window last ran
  *  a cold restore. sessionStorage outlives a window reload and nothing else. */
 export const COLD_RESTORE_LAUNCH_STORAGE_KEY = 'agentTeam.coldRestoreLaunch'
@@ -329,6 +356,35 @@ export async function runWithConcurrency(
   }
   const workers = Math.max(1, Math.min(limit, ids.length))
   await Promise.all(Array.from({ length: workers }, () => worker()))
+}
+
+/** At most `limit` holders at once, the rest wait in arrival order. For starts that
+ *  arrive one by one (a message's ui.pane.open) rather than as a known batch, which
+ *  runWithConcurrency covers. `acquire` resolves to this holder's release; calling
+ *  it more than once releases once. */
+export function createStartingSlots(limit: number): { acquire(): Promise<() => void> } {
+  let active = 0
+  const waiting: Array<() => void> = []
+  const grant = (): (() => void) => {
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      const next = waiting.shift()
+      if (next) next()
+      else active -= 1
+    }
+  }
+  return {
+    acquire(): Promise<() => void> {
+      if (active < limit) {
+        active += 1
+        return Promise.resolve(grant())
+      }
+      // The releaser hands its slot straight over, so `active` stays put.
+      return new Promise((resolve) => waiting.push(() => resolve(grant())))
+    },
+  }
 }
 
 /** Remove a hand-written `--session-id <uuid>` (or `--session-id=<uuid>`) from a

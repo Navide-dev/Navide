@@ -10,6 +10,7 @@ from agent_team_backend.channels.pairing import (
     MAX_PENDING,
     SenderGate,
     new_code,
+    person_label,
 )
 from agent_team_backend.channels.store import ChannelStore, PairingRequest
 from agent_team_backend.db import Database
@@ -42,7 +43,7 @@ def test_migration_is_idempotent(tmp_path) -> None:
     db = Database(tmp_path / "n.db")
     ChannelStore(db)
     ChannelStore(db)
-    assert db.schema_version("channels") == 10
+    assert db.schema_version("channels") == 12
     db.close()
 
 
@@ -131,11 +132,12 @@ def test_v2_seen_chats_survive_the_bot_migration_and_go_to_the_next_bot(tmp_path
         cur.execute("INSERT INTO channel_chats (platform, chat_id, title, kind, supports_topics, last_seen)"
                     " VALUES ('telegram', '-200', 'team', 'group', 1, 5)")
     s = ChannelStore(db)
-    assert db.schema_version("channels") == 10
+    assert db.schema_version("channels") == 12
     assert s.chats("telegram", "bot-a") == []
     assert s.adopt_chats("telegram", "bot-a") == 1
     assert s.chats("telegram", "bot-a") == [
-        {"chat_id": "-200", "title": "team", "kind": "group", "supports_topics": True}]
+        {"chat_id": "-200", "title": "team", "kind": "group", "supports_topics": True, "last_seen": 5,
+         "sender_id": ""}]
     assert s.adopt_chats("telegram", "bot-b") == 0  # adopted once, by the bot that ran first
     db.close()
 
@@ -174,7 +176,7 @@ def test_v5_keeps_every_v4_account_and_binding_as_default(tmp_path) -> None:
         cur.execute("INSERT INTO channel_allow VALUES ('telegram', '7', 'alice', 3)")
         cur.execute("INSERT INTO channel_pairing_requests VALUES ('telegram', 'K7Q2M9XA', '42', 'neil', '42', 4)")
     s = ChannelStore(db)
-    assert db.schema_version("channels") == 10
+    assert db.schema_version("channels") == 12
     assert s.accounts() == {("telegram", "default"): {"enabled": False, "config": {"group": "-100"}}}
     [b] = s.bindings()
     assert (b.pane_id, b.location().key(), b.verbosity) == ("p1", "telegram:default:-100:5", "full")
@@ -241,8 +243,36 @@ def test_v7_keeps_v6_allowlist_rows_with_no_source(tmp_path) -> None:
     with db.transaction() as cur:
         cur.execute("INSERT INTO channel_allow VALUES ('telegram', 'default', '7', 'alice', 3)")
     s = ChannelStore(db)
-    assert db.schema_version("channels") == 10
+    assert db.schema_version("channels") == 12
     assert s.list_allow("telegram") == [{"platform": "telegram", "account": "default", "sender_id": "7",
                                          "sender_name": "alice", "added_at": 3, "source": None}]
     assert s.is_allowed("telegram", "7")
     db.close()
+
+
+def test_a_pairing_card_names_the_sender_by_name_and_username_never_the_id(store) -> None:
+    gate = SenderGate(store, now=Clock())
+    req = gate.request_pairing("telegram", "70417", "ann_l", "70417", username="ann_l", display="Ann Lee").request
+    assert gate.label(req) == "Ann Lee @ann_l"
+    assert "70417" not in gate.label(req)
+    # No display name: the handle alone; a platform without the split: its name.
+    assert person_label("ann_l", "ann_l") == "@ann_l"
+    plain = gate.request_pairing("discord", "88", "Bo", "88").request
+    assert gate.label(plain) == "Bo"
+    # Settled: the name it was asked under goes with it.
+    gate.approve("telegram", req.code)
+    gate.request_pairing("discord", "89", "Cy", "89")
+    assert ("telegram", req.code) not in gate._names
+
+
+def test_a_self_chosen_name_cannot_pass_for_a_username() -> None:
+    from agent_team_backend.channels.pairing import person_label
+
+    # Only the platform's own username is shown as @handle; a display name or a
+    # first name the person typed loses its "@", so it cannot fake one.
+    assert "@" not in person_label("Neil @neil_real", "", "")
+    assert "@" not in person_label("x", "", "Neil @neil_real")
+    for lookalike in ("\uff20", "\ufe6b"):  # fullwidth and small at signs
+        assert not {"@", lookalike} & set(person_label("x", "", f"Neil {lookalike}neil_real"))
+    label = person_label("x", "ann_l", "Neil @neil_real")
+    assert label.endswith(" @ann_l") and label.count("@") == 1, label

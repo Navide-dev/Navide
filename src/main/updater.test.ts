@@ -347,6 +347,29 @@ describe('initUpdater lifecycle', () => {
     expect(seen).toEqual(expect.arrayContaining(['available', 'downloaded', 'installing']))
   })
 
+  it('shares settings with the window: the exported setter is the one the ipc handler runs', async () => {
+    vi.resetModules()
+    const updater = await import('./updater')
+    expect(updater.getUpdaterSettings()).toBeNull()
+    updater.initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    const result = updater.setUpdaterSettings({ channel: 'beta' })
+    expect(result).toMatchObject({ ok: true, settings: { channel: 'beta' } })
+    expect(h.autoUpdater.allowPrerelease).toBe(true)
+    expect(await h.ipcHandlers.get('updater:get-settings')!()).toEqual(updater.getUpdaterSettings())
+    const viaIpc = await h.ipcHandlers.get('updater:set-settings')!({}, { channel: 'stable' } as Partial<UpdaterSettings>) as UpdateSettingsResult
+    expect(viaIpc.settings.channel).toBe('stable')
+    expect(updater.getUpdaterSettings()?.channel).toBe('stable')
+  })
+
+  it('checks through the exported function like the window does', async () => {
+    vi.resetModules()
+    const updater = await import('./updater')
+    updater.initUpdater({ enabled: true, currentVersion: '1.0.0' })
+    h.autoUpdater.checkForUpdates.mockClear()
+    await updater.checkForUpdate()
+    expect(h.autoUpdater.checkForUpdates).toHaveBeenCalledOnce()
+  })
+
   it('hands back the waived quit confirmation when the install is refused outright', async () => {
     // Nothing downloaded: install() rejects its precondition and the app stays
     // up. Without the rollback, every later Cmd+Q would skip the user's

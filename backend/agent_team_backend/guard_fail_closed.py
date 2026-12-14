@@ -3,7 +3,9 @@
 Everywhere else Guard fails open on purpose, so a bug in it never wedges every
 CLI, and a pane that does not bypass permissions has the CLI's own prompt
 behind it anyway. An unattended webhook pane has neither a person nor that
-prompt, so for it alone a hook that cannot decide refuses the call.
+prompt, so for it alone a hook that cannot decide refuses the call. With Guard
+switched off there is nothing to decide: the call goes through, as in every
+other pane (the user chose so; the settings page says it).
 
 Nothing shared changes. Navide starts such a pane with `ENV` set and one more
 PreToolUse hook of its own (`hook_command`), carried by that pane's launch; the
@@ -141,7 +143,7 @@ async def respond(vendor: str, payload: Any, *, pane_id: str, cwd: str, workspac
     if not pane_id:
         return deny(vendor, "the pane is unknown")
     if switched_off():
-        return deny(vendor, "Guard is off")
+        return {}
     try:
         decision = await asyncio.wait_for(
             asyncio.get_running_loop().run_in_executor(

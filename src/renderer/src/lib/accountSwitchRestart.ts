@@ -1,4 +1,5 @@
 import { FOLLOW_SWITCH_AGENT } from './accountFollowSwitch'
+import { screenShowsLimitMenu } from './claudeLimitMenu'
 
 /**
  * One pane's restart for a forced account switch (plan fb667e, scheme A).
@@ -92,4 +93,78 @@ export async function waitForSwitchRestartSlot(deps: {
   while (deps.settling() >= SWITCH_RESTART_PARALLEL && deps.now() - start < SWITCH_RESTART_SLOT_WAIT_MS) {
     await deps.sleep(SWITCH_RESTART_SLOT_POLL_MS)
   }
+}
+
+export interface SwitchRestartRequest {
+  /** Panes seen at their usage limit by the switches this round answers. */
+  limited: Map<string, number | null>
+  /** When the latest of those switches arrived: a pane whose restart began
+   *  after it already runs on the newest account. */
+  since: number
+}
+
+/**
+ * Switches in quick succession (three from a chat within a minute) answer
+ * with one restart per pane, onto the last account chosen: a switch that
+ * arrives while a round runs does not start a round of its own; one follow-up
+ * round runs right after, for every switch that came in meanwhile. Nothing is
+ * delayed or throttled — the running round keeps restarting at full speed,
+ * and its later restarts already land on the newest account.
+ */
+export function createSwitchRestartCoalescer(
+  run: (agentKey: string, req: SwitchRestartRequest) => Promise<void>,
+  now: () => number = Date.now,
+) {
+  const running = new Set<string>()
+  const queued = new Map<string, SwitchRestartRequest>()
+
+  async function request(agentKey: string, limited: ReadonlyMap<string, number | null>): Promise<void> {
+    const since = now()
+    if (running.has(agentKey)) {
+      const prior = queued.get(agentKey)
+      queued.set(agentKey, { limited: new Map([...(prior?.limited ?? []), ...limited]), since })
+      return
+    }
+    running.add(agentKey)
+    try {
+      let next: SwitchRestartRequest | undefined = { limited: new Map(limited), since }
+      while (next) {
+        await run(agentKey, next)
+        next = queued.get(agentKey)
+        queued.delete(agentKey)
+      }
+    } finally {
+      running.delete(agentKey)
+      queued.delete(agentKey)
+    }
+  }
+
+  return { request }
+}
+
+/** Restart order after a switch: panes the limit stopped first (their work is
+ *  what waits on the switch), then panes a chat is bound to (someone is
+ *  reading them), then the rest; otherwise in the order given. */
+export function orderSwitchRestarts<T>(
+  items: readonly T[],
+  rank: { atLimit: (item: T) => boolean; chatBound: (item: T) => boolean },
+): T[] {
+  const tier = (item: T): number => (rank.atLimit(item) ? 0 : rank.chatBound(item) ? 1 : 2)
+  return items
+    .map((item, index) => ({ item, index, tier: tier(item) }))
+    .sort((a, b) => a.tier - b.tier || a.index - b.index)
+    .map((x) => x.item)
+}
+
+/** The screen's last lines judged for the limit: the limit sentence sits just
+ *  above the prompt box. Anything higher up is history. */
+export const LIMIT_SCREEN_TAIL_LINES = 12
+
+/** The pane's screen shows it stopped at its limit: Claude's limit menu, or
+ *  the limit sentence (`sentenceHit`, the limit detector) among the last
+ *  non-empty lines. */
+export function screenShowsLimit(screen: string, sentenceHit: (tail: string) => boolean): boolean {
+  if (screenShowsLimitMenu(screen)) return true
+  const tail = screen.split('\n').filter((line) => line.trim() !== '').slice(-LIMIT_SCREEN_TAIL_LINES).join('\n')
+  return tail !== '' && sentenceHit(tail)
 }

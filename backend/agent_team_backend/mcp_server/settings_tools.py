@@ -70,10 +70,10 @@ async def settings_list(ctx: Context, category: str = "", tier: str = "", query:
 
     Tier a settings only affect the user's own experience: settings_set
     changes them at once. Tier b ones (other panes, cost, security) need the
-    user's confirmation in the Navide main window. Tier c ones (trust,
+    user's confirmation on a confirmation card. Tier c ones (trust,
     pairing, keys, the permission bypass) are the user's alone: no value is
     shown and no tool changes them. A setting with `safer` is tiered by
-    direction: a change toward the safer end (a lower cap, Guard on) is
+    direction: a change toward the safer end (a lower cap) is
     applied at once. Returns {ok, settings: [{key, title, category, tier,
     scope, settings_path, description, type, range, unit, default, value,
     safer, agent_access}]}.
@@ -118,7 +118,8 @@ async def settings_get(key: str, ctx: Context) -> dict[str, Any]:
 
 
 @core.server.tool()
-async def settings_set(key: str, value: int | bool | str | None, reason: str, ctx: Context) -> dict[str, Any]:
+async def settings_set(key: str, value: int | bool | str | list[str] | None, reason: str, ctx: Context,
+                       user_instruction: str = "") -> dict[str, Any]:
     """Change one setting for the user. Ask the user first, in your conversation.
 
     `reason` is required and is shown to the user. The value is checked
@@ -128,37 +129,50 @@ async def settings_set(key: str, value: int | bool | str | None, reason: str, ct
       window shows the change with an undo button. Returns {ok, status:
       "applied", previous, value, change_id}; settings_reset with change_id
       undoes it.
-    - Tier b: nothing changes yet. The main window shows the draft and the
-      user confirms or turns it down. Returns {ok, status: "needs-user",
+    - Tier b: nothing changes yet. The user gets a confirmation card and
+      confirms or turns it down. Returns {ok, status: "needs-user",
       approval_id, expires_at}; follow it with settings_request_status.
     - Tier c: {ok: false, error_code: "settings_human_only", settings_path};
       open that page for the user with ui_invoke ui.settings.open.
+
+    `user_instruction`: the receipt of the user's own instruction to make
+    this change (see change_request_status). With a valid one a tier b
+    change is written at once: {ok, status: "executed", results: [{id, ok,
+    change_id}]}. Guard (guard.enabled), on or off, is switched only on this
+    computer: an instruction from any chat is refused (error_code
+    "not-from-a-chat"); the user's instruction typed into your pane here
+    switches it at once; without one the user confirms it in Navide's window,
+    never in a chat.
 
     Other answers: status "unchanged" (already that value), error_code
     "unknown-setting", "invalid-value" (with range), "no-main-window",
     "pane-caller-required", "reason-required".
     """
-    actor, _, failure = _pane_actor(ctx, reason)
+    actor, caller, failure = _pane_actor(ctx, reason)
     if failure is not None:
         return failure
-    return await changes.propose(key, value, actor=actor, reason=reason.strip())
+    return await changes.propose(key, value, actor=actor, reason=reason.strip(),
+                                 user_instruction=user_instruction, gate_actor=core._scheduler_actor(caller))
 
 
 @core.server.tool()
-async def settings_reset(reason: str, ctx: Context, key: str = "", change_id: str = "") -> dict[str, Any]:
+async def settings_reset(reason: str, ctx: Context, key: str = "", change_id: str = "",
+                         user_instruction: str = "") -> dict[str, Any]:
     """Put a setting back to its default (`key`), or undo one change (`change_id`).
 
     `reason` is required. The change back is tiered like settings_set: back
     toward a safer or tier a value it applies at once, otherwise the user
     confirms it. Answers as settings_set; undoing a change already undone
-    is {ok: false, error_code: "already-reverted"}.
+    is {ok: false, error_code: "already-reverted"}. `user_instruction` as
+    in settings_set.
     """
-    actor, _, failure = _pane_actor(ctx, reason)
+    actor, caller, failure = _pane_actor(ctx, reason)
     if failure is not None:
         return failure
     if not key and not change_id:
         return {"ok": False, "error": "give key or change_id", "error_code": "bad-request"}
-    return await changes.reset(key, change_id, actor=actor, reason=reason.strip())
+    return await changes.reset(key, change_id, actor=actor, reason=reason.strip(),
+                               user_instruction=user_instruction, gate_actor=core._scheduler_actor(caller))
 
 
 @core.server.tool()

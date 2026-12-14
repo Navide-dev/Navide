@@ -199,7 +199,7 @@ async def test_report_text_folds_sensitive_items_for_the_chat_only(book: ShipLog
 
     assert "新增 invoices export" in chat
     assert "SMTP relay switched" not in chat and "ops-42" not in chat
-    assert "正式機設定變更 1 筆" in chat
+    assert "正式機設定變更｜config" in chat
     assert "SMTP relay switched" in local and "ops-42" not in local
 
 

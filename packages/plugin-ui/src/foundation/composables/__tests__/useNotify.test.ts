@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { useNotify } from '../useNotify'
+import { setErrorToastListener, useNotify } from '../useNotify'
 
 const n = useNotify()
 
@@ -11,6 +11,22 @@ describe('useNotify', () => {
   })
 
   // ── Toast ─────────────────────────────────────────────────────────────────
+  it('reports every error toast to the listener, and only error toasts', () => {
+    const seen: Array<[string, string | undefined]> = []
+    setErrorToastListener((message, title) => { seen.push([message, title]) })
+    try {
+      n.toast('saved', { type: 'success' })
+      n.toast('could not save', { type: 'error', title: 'Plans' })
+      n.toast('plain error', { type: 'error' })
+      expect(seen).toEqual([['could not save', 'Plans'], ['plain error', undefined]])
+      setErrorToastListener(() => { throw new Error('ledger down') })
+      n.toast('still shown', { type: 'error' })
+      expect(n.toasts.value.some((t) => t.message === 'still shown')).toBe(true)
+    } finally {
+      setErrorToastListener(null)
+    }
+  })
+
   it('toast pushes onto the queue with default info type', () => {
     n.toast('hello')
     expect(n.toasts.value).toHaveLength(1)

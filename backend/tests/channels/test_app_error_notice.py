@@ -1,0 +1,128 @@
+"""Errors the app shows reach the main bot's direct chats, the same one once per 10 minutes
+(channels.manager.notify_app_error)."""
+
+from __future__ import annotations
+
+import pytest
+
+from agent_team_backend.channels import manager as mgr_mod
+from agent_team_backend.channels.base import Location
+
+from .test_manager import Env, FakeClock, _make_env
+
+
+@pytest.fixture
+async def clocked(tmp_path):
+    clock = FakeClock()
+    e = await _make_env(tmp_path, clock)
+    e.clock_ = clock
+    e.store.remember_chat("telegram", mgr_mod._bot_key(e.tg), "7", "me", "direct", False, 1)  # noqa: SLF001
+    e.store.bind("pane-dm", Location("telegram", "default", "7", "", "me"), verbosity="replies")
+    yield e
+    await e.m.stop()
+    e.db.close()
+
+
+KEY = {"report_key": "pane.plans.delete-item-failed", "locale": "zh-TW"}
+
+
+async def test_an_error_is_told_once_per_ten_minutes(clocked: Env) -> None:
+    env = clocked
+    assert await env.m.notify_app_error("toast.error", "Could not save the plan", **KEY)
+    loc, text = env.tg.sent[-1]
+    assert loc.chat_id == "7" and "Could not save the plan" in text and "錯誤" in text
+    assert not await env.m.notify_app_error("toast.error", "Could not save the plan", **KEY)
+    assert await env.m.notify_app_error("toast.error", "Another one", **KEY)
+    env.clock_.t += mgr_mod.APP_ERROR_REPEAT_S + 1
+    assert await env.m.notify_app_error("toast.error", "Could not save the plan", **KEY)
+    assert sum("Could not save the plan" in t for _, t in env.tg.sent) == 2
+
+
+async def test_a_window_left_crashed_says_to_reopen(clocked: Env) -> None:
+    env = clocked
+    assert await env.m.notify_app_error("renderer.reload_limit", "[main] renderer gone kind=main")
+    text = env.tg.sent[-1][1]
+    assert "重新開啟" in text and "[main]" not in text
+
+
+async def test_a_toast_is_cleaned_before_it_reaches_the_chat(clocked: Env) -> None:
+    env = clocked
+    assert await env.m.notify_app_error("toast.error", "Could not\nsave\u202e the [plan](https://x.test)", **KEY)
+    text = env.tg.sent[-1][1]
+    assert "\n" not in text.split("：", 1)[-1] and "\u202e" not in text and "](" not in text
+
+
+#: What reviewers saw reach the chat as itself: nothing in a toast without a known key does.
+LEAKED = [
+    "connect ECONNREFUSED 127.0.0.1:8765",
+    "ETIMEDOUT",
+    "EACCES: permission denied",
+    "spawn EPERM",
+    "SQLITE_BUSY: database is locked",
+    "Failed to fetch",
+    "fetch failed",
+    "ws closed 1006",
+    "ui.pane.reconnectMcp timed out",
+    "mcp_manager.reload: timeout",
+    "pipeline_start failed: PipelineAlreadyRunning",
+    "unknown-pane-id",
+    "ok=false error_code=NOT_FOUND",
+    "agentTeam.yolo is locked",
+    "runs/…/pipeline.log not found",
+    "No such file or directory: 'runs/x/pipeline.log'",
+]
+
+
+@pytest.mark.parametrize("raw", LEAKED)
+async def test_a_toast_without_a_known_key_is_told_in_plain_words_and_only_logged(clocked: Env, raw: str,
+                                                                                caplog) -> None:
+    import logging
+
+    env = clocked
+    with caplog.at_level(logging.INFO, logger="agent_team_backend.channels.manager"):
+        assert await env.m.notify_app_error("toast.error", raw)
+    text = env.tg.sent[-1][1]
+    assert text == "⚠️ Navide 出現一個錯誤，剛才的動作可能沒有完成"
+    assert raw in caplog.text
+
+
+@pytest.mark.parametrize("raw", LEAKED[:3])
+async def test_an_unknown_key_or_another_language_is_plain_words_too(clocked: Env, raw: str) -> None:
+    env = clocked
+    await env.m.notify_app_error("toast.error", raw, report_key="no.such.key", locale="zh-TW")
+    assert raw not in env.tg.sent[-1][1]
+    await env.m.notify_app_error("toast.error", raw + " again", report_key=KEY["report_key"], locale="en-US")
+    assert raw not in env.tg.sent[-1][1]
+
+
+#: Ordinary words a known toast carries: sent as they are, never mistaken for internals.
+KEPT = [
+    "上傳 450 個檔案時有 3 個失敗",
+    "已刪除 404 號工單的附件",
+    "Retry in 500 ms",
+    "專案 [草稿] 無法開啟",
+    "<notes.md>",
+    "/Users/me/Projects/客戶 A/報告",
+    "外掛「Error Lens」",
+    "分格「Build-Error-Fix」",
+]
+
+
+@pytest.mark.parametrize("words", KEPT)
+async def test_a_known_toast_reaches_the_chat_in_its_own_words(clocked: Env, words: str) -> None:
+    env = clocked
+    assert await env.m.notify_app_error("toast.error", words, **KEY)
+    assert env.tg.sent[-1][1] == f"⚠️ Navide 出現錯誤：{words}"
+
+
+async def test_a_pairing_requests_name_is_cleaned_in_the_global_pending(clocked: Env) -> None:
+    env = clocked
+    import time
+
+    from agent_team_backend.channels.store import PairingRequest
+
+    env.store.add_pairing(PairingRequest("telegram", "EEEEFFFF", "4242", "Eve\u202e\n[click](https://evil.test)",
+                                         "4242", int(time.time())))
+    await env.inbound("/pending", chat="7", thread="", direct=True)
+    said = "\n".join(t for _, t in env.tg.sent)
+    assert "Eve" in said and "‮" not in said and "](" not in said

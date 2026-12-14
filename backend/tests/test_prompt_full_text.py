@@ -11,7 +11,7 @@ from agent_team_backend import app as app_module
 from agent_team_backend.cli_vendors.claude import ClaudeLogReader
 from agent_team_backend.log_readers.attribution import AttributedUsage
 from agent_team_backend.log_readers.base import (
-    FULL_PROMPT_MAX_CHARS,
+    MIRROR_PROMPT_MAX_CHARS,
     USER_PROMPT_MAX_CHARS,
     ActivityEvent,
     user_prompt_text,
@@ -23,7 +23,8 @@ def test_user_prompt_text_is_capped_for_everyone_but_carries_the_long_copy() -> 
     text = user_prompt_text(raw)
     assert text == "字" * USER_PROMPT_MAX_CHARS and len(text) == USER_PROMPT_MAX_CHARS
     assert text.full == "字" * 3000
-    assert user_prompt_text("x" * 40000).full == "x" * FULL_PROMPT_MAX_CHARS
+    assert user_prompt_text("x" * 40000).full == "x" * 40000  # the mirror sends it whole as a .txt
+    assert user_prompt_text("x" * (MIRROR_PROMPT_MAX_CHARS + 5)).full == "x" * MIRROR_PROMPT_MAX_CHARS
     assert user_prompt_text("<command-name>x</command-name>") == ""
     assert user_prompt_text("   ") == ""
     assert json.dumps({"t": text}) == json.dumps({"t": "字" * USER_PROMPT_MAX_CHARS}, ensure_ascii=True)

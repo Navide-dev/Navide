@@ -72,6 +72,42 @@ def _owner(ctx: Context) -> str:
     return f"pane:{caller.pane_id}" if caller.kind == "pane" else caller.kind
 
 
+def _gate_actor(ctx: Context) -> dict[str, Any]:
+    from agent_team_backend.mcp_server import server as core
+
+    return core._scheduler_actor(resolve_caller(ctx))
+
+
+async def _gated(ctx: Context, kind: str, name: str, user_instruction: str, record: dict[str, Any],
+                 installer: Any, label: str = "") -> Any:
+    """Put a skill change through the change gate (gate_bridge); None without
+    ``user_instruction``. ``record`` holds what skills_approvals.carry_out
+    needs, so the user's own instruction installs without a request."""
+    from agent_team_backend import gate_bridge, skills_approvals
+
+    async def direct(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        status, result, error = await skills_approvals.carry_out(record, installer)
+        if status != "installed":
+            return [{"id": name, "ok": False, "error": error or "not installed"}]
+        await skills_approvals.announce_done(record, result)
+        return [{"id": name, "ok": True, "after": {"targets": record.get("targets")}}]
+
+    async def via_area(approval_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        final = await skills_approvals.decide(approval_id, True, installer)
+        if final.get("status") == "installed":
+            return [{"id": name, "ok": True, "after": {"targets": record.get("targets")}}]
+        return [{"id": name, "ok": False, "error": str(final.get("error") or final.get("status"))}]
+
+    async def reject_area(approval_id: str) -> None:
+        await skills_approvals.decide(approval_id, False, installer)
+
+    actor = _gate_actor(ctx)
+    return await gate_bridge.route(
+        actor, kind, "", [{"id": name, "label": label or name}], str(actor.get("workspace") or ""), user_instruction,
+        area=skills_approvals.AREA, direct=direct, via_area=via_area, reject_area=reject_area,
+    )
+
+
 def _error(err: Exception) -> dict[str, Any]:
     code = "SKILLS_STORE_ERROR"
     details: dict[str, Any] = {}
@@ -226,6 +262,7 @@ async def skills_install(
     expected_digest: str,
     targets: list[str] | None,
     ctx: Context,
+    user_instruction: str = "",
 ) -> dict[str, Any]:
     """Ask the user to approve installing the exact reviewed preview.
 
@@ -242,6 +279,11 @@ async def skills_install(
     secrets, is add-only, and existing panes may need reopening. Enabled
     Skills sync can copy managed content and delivery settings to the user's
     other devices.
+
+    `user_instruction`: the receipt of the user's own instruction to install
+    it (see change_request_status). A valid one installs at once: {ok,
+    status: "executed", results}. Otherwise the request above is filed and,
+    when the instruction came from a chat, can be confirmed there too.
     """
     from agent_team_backend import app
     from agent_team_backend.ipc import make_event
@@ -256,7 +298,21 @@ async def skills_install(
         )
         if "receipt" in checked:
             return {**checked["receipt"], **context, "ok": True, "status": "installed"}
-        record = registry.request(owner=owner, targets=targets, preview=checked["preview"])
+        preview = checked["preview"]
+        routed = await _gated(ctx, "skill.install", preview["name"], user_instruction, {
+            "preview_id": preview["preview_id"], "expected_digest": preview["digest"], "owner": owner,
+            "targets": targets,
+        }, installer)
+        if routed is not None and routed.answer is not None:
+            return {**context, **routed.answer}
+        try:
+            record = registry.request(owner=owner, targets=targets, preview=preview)
+        except Exception as err:
+            if routed is not None:
+                await routed.abandon(str(err))
+            raise
+        if routed is not None:
+            routed.link(record["approval_id"])
         await app.broadcast(make_event("skills.install_approval_request", public(record)))
         return {
             **context,
@@ -313,7 +369,7 @@ def _delivery_context() -> dict[str, Any]:
 
 def _set_delivery(
     identity: str, targets: list[str] | None, expected_revision: str, enabled: bool | None,
-    owner: str,
+    owner: str, defer: bool = False,
 ) -> dict[str, Any]:
     from agent_team_backend.skills_approvals import registry
 
@@ -333,11 +389,14 @@ def _set_delivery(
                 {"targets": listing.get("native_targets", {}).get(row["real_path"], []), "enabled": None}
                 if native else {"targets": row.get("targets"), "enabled": row.get("enabled", True)}
             )
-            record = registry.request_delivery(
-                owner=owner, skill_id=identity, name=row["name"], real_path=where["real_path"],
-                targets=None if targets is None else list(targets), enabled=enabled,
-                expected_revision=expected_revision, current=current,
-            )
+            ask = dict(owner=owner, skill_id=identity, name=row["name"], real_path=where["real_path"],
+                       targets=None if targets is None else list(targets), enabled=enabled,
+                       expected_revision=expected_revision, current=current)
+            if defer:
+                # The caller puts it through the change gate first (user_instruction).
+                return {**context, "id": identity, "name": row["name"], "changed": False,
+                        "status": "widens", "ask": ask}
+            record = registry.request_delivery(**ask)
             return {**context, "id": identity, "name": record["name"], "changed": False,
                     "status": "pending_approval", "approval": record}
         result = store.set_delivery(
@@ -354,6 +413,7 @@ async def skills_set_delivery(
     expected_revision: str,
     ctx: Context,
     enabled: bool | None = None,
+    user_instruction: str = "",
 ) -> dict[str, Any]:
     """Change a listed skill's delivery; widening it waits for the user.
 
@@ -371,16 +431,36 @@ async def skills_set_delivery(
     the change was applied). Repeating the call returns the same pending
     request; one the user rejected returns SKILL_APPROVAL_REJECTED. This
     configures future sessions; current-session loading is unknown.
+
+    `user_instruction`: the receipt of the user's own instruction to make
+    this change (see change_request_status). A valid one applies a widening
+    change at once: {ok, status: "executed", results}.
     """
     from agent_team_backend import app
     from agent_team_backend.ipc import make_event
-    from agent_team_backend.skills_approvals import public
+    from agent_team_backend.skills_approvals import public, registry
 
     try:
         owner = _owner(ctx)
         result = await asyncio.to_thread(
-            _set_delivery, skill_id, targets, expected_revision, enabled, owner
+            _set_delivery, skill_id, targets, expected_revision, enabled, owner, bool(user_instruction)
         )
+        if result["status"] == "widens":
+            ask = result.pop("ask")
+            routed = await _gated(ctx, "skill.delivery", ask["name"], user_instruction, {
+                "action": "delivery", "name": ask["name"], "real_path": ask["real_path"],
+                "targets": ask["targets"], "expected_revision": ask["expected_revision"],
+                "enabled": ask["enabled"],
+            }, None, label=ask["name"] + (f" → {', '.join(ask['targets'])}" if ask["targets"] else ""))
+            if routed.answer is not None:
+                return {**{k: v for k, v in result.items() if k != "status"}, **routed.answer}
+            try:
+                record = await asyncio.to_thread(lambda: registry.request_delivery(**ask))
+            except Exception as err:
+                await routed.abandon(str(err))
+                raise
+            routed.link(record["approval_id"])
+            result = {**result, "status": "pending_approval", "approval": record}
         if result["status"] == "pending_approval":
             record = result.pop("approval")
             await app.broadcast(make_event("skills.install_approval_request", public(record)))

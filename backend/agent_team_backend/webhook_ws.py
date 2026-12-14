@@ -39,13 +39,6 @@ _start_task: asyncio.Task[None] | None = None
 _reconcile_lock: tuple[asyncio.AbstractEventLoop, asyncio.Lock] | None = None
 
 
-def _guard_on() -> bool:
-    """Cached, for the listener's thread. Unknown counts as off."""
-    from .guard import runtime
-
-    return runtime.enabled_cached() is True
-
-
 def _service() -> webhook_service.WebhookService:
     service = webhook_service.current()
     if service is None:
@@ -55,13 +48,10 @@ def _service() -> webhook_service.WebhookService:
 
 async def startup() -> None:
     """Build the service (empty tables on a machine that never used this) and
-    bring the listener back if it was on. Reads the Guard switch once, so the
-    cached value the listener consults exists."""
+    bring the listener back if it was on."""
     from . import app
-    from .guard import runtime
 
     def build() -> webhook_service.WebhookService:
-        runtime.store().enabled()
         return webhook_service.WebhookService(
             store=webhook_triggers.WebhookStore(app.database),
             db=app.database,
@@ -211,7 +201,6 @@ async def _reconcile() -> None:
             accept=service.accept,
             on_audit=service.audit,
             loop=asyncio.get_running_loop(),
-            guard_enabled=_guard_on,
             on_burst=_paused_for_burst,
         )
         listener.update(snapshot)
@@ -264,7 +253,6 @@ async def _status() -> dict[str, Any]:
             {"attempt": _failed_starts, "max": len(RETRY_DELAYS_S) + 1, "next_at": int(_next_retry_at)}
             if _retry_task is not None else None
         ),
-        "guard_enabled": _guard_on(),
         "key_protection": webhook_keystore.protection(),
         "unattended_supported": guard_fail_closed.unattended_supported(),
         "triggers": await asyncio.to_thread(service.store.list),
@@ -280,9 +268,6 @@ async def webhook_settings_set(session: Any, msg_id: str, msg_type: str, payload
     from . import app
 
     enabled = payload.get("enabled") is True
-    if enabled and not _guard_on():
-        await session.send_json(make_error(msg_id, msg_type, "GUARD_OFF", "webhooks need Navide Guard on"))
-        return
     stored = await asyncio.to_thread(webhook_triggers.listener_settings, app.database)
     host = str(payload.get("public_host", stored["public_host"]) or "")
     try:
@@ -306,8 +291,21 @@ def _stop_for_new_settings() -> None:
         listener.stop()
 
 
-async def webhook_trigger_create(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
-    """A new, disabled trigger. Its key is in this answer and nowhere else."""
+class WebhookRefused(Exception):
+    """A trigger change that did not happen: ``code`` and ``message`` are
+    what the window's handler answers with, ``details`` its error details."""
+
+    def __init__(self, code: str, message: str, details: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.details = details
+
+
+async def create_trigger(payload: dict) -> tuple[dict[str, Any], str, str]:
+    """A new, disabled trigger from webhook.trigger.create's payload:
+    (trigger, its key or GitHub secret, binding problem). Raises
+    :class:`WebhookRefused` (webhook.trigger.create, pipeline_webhook_create)."""
     service = _service()
     try:
         trigger, token = await asyncio.to_thread(
@@ -325,27 +323,23 @@ async def webhook_trigger_create(session: Any, msg_id: str, msg_type: str, paylo
             ),
         )
     except (webhook_triggers.WebhookInvalid, TypeError, ValueError) as err:
-        await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", str(err)))
-        return
+        raise WebhookRefused("BAD_REQUEST", str(err)) from err
     if trigger["kind"] == "github":
         try:
             token = await asyncio.to_thread(_arm_github, service, trigger, payload.get("events"))
-        except webhook_keystore.KeyUnavailable:
+        except webhook_keystore.KeyUnavailable as err:
             await asyncio.to_thread(service.store.delete, trigger["id"])
-            await session.send_json(make_error(msg_id, msg_type, "KEY_UNAVAILABLE", "the key store cannot be reached"))
-            return
+            raise WebhookRefused("KEY_UNAVAILABLE", "the key store cannot be reached") from err
         except webhook_triggers.WebhookInvalid as err:
             await asyncio.to_thread(service.store.delete, trigger["id"])
-            await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", str(err)))
-            return
+            raise WebhookRefused("BAD_REQUEST", str(err)) from err
         trigger = next(t for t in await asyncio.to_thread(service.store.list) if t["id"] == trigger["id"])
     if trigger["kind"] == "form":
         try:
             fields = webhook_form.normalize_fields(payload.get("fields"))
         except webhook_form.FormInvalid as err:
             await asyncio.to_thread(service.store.delete, trigger["id"])
-            await session.send_json(make_error(msg_id, msg_type, "BAD_REQUEST", str(err)))
-            return
+            raise WebhookRefused("BAD_REQUEST", str(err)) from err
         public = payload.get("form_public") is True
         await asyncio.to_thread(service.store.set_form, trigger["id"], fields, public)
         if public:
@@ -354,6 +348,16 @@ async def webhook_trigger_create(session: Any, msg_id: str, msg_type: str, paylo
     problem = await asyncio.to_thread(service.binding_problem, trigger)
     if trigger["no_gate_ack"]:
         service.audit([{"trigger_id": trigger["id"], "outcome": "no-gate-acknowledged", "status": 0}])
+    return trigger, token, problem
+
+
+async def webhook_trigger_create(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """A new, disabled trigger. Its key is in this answer and nowhere else."""
+    try:
+        trigger, token, problem = await create_trigger(payload)
+    except WebhookRefused as err:
+        await session.send_json(make_error(msg_id, msg_type, err.code, err.message, err.details))
+        return
     await session.send_json(make_response(msg_id, msg_type, {"trigger": trigger, "token": token, "problem": problem}))
 
 
@@ -367,54 +371,74 @@ def _arm_github(service: webhook_service.WebhookService, trigger: dict[str, Any]
     return secret
 
 
-async def webhook_trigger_enable(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+def weak_key(trigger: dict[str, Any]) -> bool:
+    """Turning this trigger on needs the user to know its secret's key is a file only
+    permissions protect (a GitHub trigger on Linux)."""
+    return trigger["kind"] == "github" and webhook_keystore.protection() == "file"
+
+
+async def set_trigger_enabled(
+    trigger_id: str, enabled: bool, *, weak_key_acknowledged: bool = False,
+) -> tuple[str, str, dict[str, Any]] | None:
+    """Turn a trigger on or off, the window's switch and a chat notice's Reopen alike.
+    Turning one on needs a pipeline it may start. None when done,
+    else (code, message, details) saying why not."""
     service = _service()
-    trigger_id, enabled = str(payload.get("id") or ""), payload.get("enabled") is True
     if enabled:
-        if not _guard_on():
-            await session.send_json(make_error(msg_id, msg_type, "GUARD_OFF", "webhooks need Navide Guard on"))
-            return
         trigger = next((t for t in await asyncio.to_thread(service.store.list) if t["id"] == trigger_id), None)
         if trigger is None:
-            await session.send_json(make_error(msg_id, msg_type, "NOT_FOUND", "no such trigger"))
-            return
+            return "NOT_FOUND", "no such trigger", {}
         problem = await asyncio.to_thread(service.binding_problem, trigger)
         if problem:
-            await session.send_json(make_error(msg_id, msg_type, "BINDING_REFUSED", problem, {"reason": problem}))
-            return
-        if (
-            trigger["kind"] == "github"
-            and webhook_keystore.protection() == "file"
-            and payload.get("weak_key_acknowledged") is not True
-        ):
+            return "BINDING_REFUSED", problem, {"reason": problem}
+        if weak_key(trigger) and not weak_key_acknowledged:
             # Said at the moment it matters, not only in the docs.
-            await session.send_json(make_error(
-                msg_id, msg_type, "WEAK_KEY_ACK_REQUIRED", "on Linux the secret's key is a file only permissions protect",
-            ))
-            return
+            return "WEAK_KEY_ACK_REQUIRED", "on Linux the secret's key is a file only permissions protect", {}
     try:
         await asyncio.to_thread(service.store.set_enabled, trigger_id, enabled)
     except webhook_triggers.WebhookNotFound:
-        await session.send_json(make_error(msg_id, msg_type, "NOT_FOUND", "no such trigger"))
-        return
+        return "NOT_FOUND", "no such trigger", {}
     await reconcile()
+    return None
+
+
+async def webhook_trigger_enable(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    trigger_id, enabled = str(payload.get("id") or ""), payload.get("enabled") is True
+    refused = await set_trigger_enabled(
+        trigger_id, enabled, weak_key_acknowledged=payload.get("weak_key_acknowledged") is True,
+    )
+    if refused is not None:
+        code, message, details = refused
+        if details:
+            await session.send_json(make_error(msg_id, msg_type, code, message, details))
+        else:
+            await session.send_json(make_error(msg_id, msg_type, code, message))
+        return
     await session.send_json(make_response(msg_id, msg_type, await _status()))
+
+
+async def set_trigger_unattended(trigger_id: str, unattended: bool) -> None:
+    """Per trigger and off by default. Both directions go in the audit trail.
+    Raises :class:`WebhookRefused` (webhook.trigger.set_unattended,
+    pipeline_webhook_set_unattended)."""
+    service = _service()
+    if unattended and not guard_fail_closed.unattended_supported():
+        raise WebhookRefused("UNATTENDED_UNSUPPORTED", "not on this platform yet")
+    try:
+        await asyncio.to_thread(service.store.set_unattended, trigger_id, unattended)
+    except webhook_triggers.WebhookNotFound as err:
+        raise WebhookRefused("NOT_FOUND", "no such trigger") from err
+    service.audit([{"trigger_id": trigger_id, "outcome": "unattended-on" if unattended else "unattended-off", "status": 0}])
+    await reconcile()
 
 
 async def webhook_trigger_set_unattended(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
     """Per trigger and off by default. Both directions go in the audit trail."""
-    service = _service()
-    trigger_id, unattended = str(payload.get("id") or ""), payload.get("unattended") is True
-    if unattended and not guard_fail_closed.unattended_supported():
-        await session.send_json(make_error(msg_id, msg_type, "UNATTENDED_UNSUPPORTED", "not on this platform yet"))
-        return
     try:
-        await asyncio.to_thread(service.store.set_unattended, trigger_id, unattended)
-    except webhook_triggers.WebhookNotFound:
-        await session.send_json(make_error(msg_id, msg_type, "NOT_FOUND", "no such trigger"))
+        await set_trigger_unattended(str(payload.get("id") or ""), payload.get("unattended") is True)
+    except WebhookRefused as err:
+        await session.send_json(make_error(msg_id, msg_type, err.code, err.message, err.details))
         return
-    service.audit([{"trigger_id": trigger_id, "outcome": "unattended-on" if unattended else "unattended-off", "status": 0}])
-    await reconcile()
     await session.send_json(make_response(msg_id, msg_type, await _status()))
 
 
@@ -435,22 +459,30 @@ async def webhook_trigger_update(session: Any, msg_id: str, msg_type: str, paylo
     await session.send_json(make_response(msg_id, msg_type, await _status()))
 
 
-async def webhook_trigger_rotate(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+async def rotate_trigger(trigger_id: str) -> str:
+    """A new key (or GitHub secret) for a trigger; the old one stops working.
+    Raises :class:`WebhookRefused` (webhook.trigger.rotate, pipeline_webhook_rotate)."""
     service = _service()
-    trigger_id = str(payload.get("id") or "")
     try:
         trigger = next((t for t in await asyncio.to_thread(service.store.list) if t["id"] == trigger_id), None)
         if trigger is not None and trigger["kind"] == "github":
             token = await asyncio.to_thread(_rotate_github, service, trigger_id)
         else:
             token = await asyncio.to_thread(service.store.rotate, trigger_id)
-    except webhook_keystore.KeyUnavailable:
-        await session.send_json(make_error(msg_id, msg_type, "KEY_UNAVAILABLE", "the key store cannot be reached"))
-        return
-    except webhook_triggers.WebhookNotFound:
-        await session.send_json(make_error(msg_id, msg_type, "NOT_FOUND", "no such trigger"))
-        return
+    except webhook_keystore.KeyUnavailable as err:
+        raise WebhookRefused("KEY_UNAVAILABLE", "the key store cannot be reached") from err
+    except webhook_triggers.WebhookNotFound as err:
+        raise WebhookRefused("NOT_FOUND", "no such trigger") from err
     await reconcile()
+    return token
+
+
+async def webhook_trigger_rotate(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    try:
+        token = await rotate_trigger(str(payload.get("id") or ""))
+    except WebhookRefused as err:
+        await session.send_json(make_error(msg_id, msg_type, err.code, err.message, err.details))
+        return
     await session.send_json(make_response(msg_id, msg_type, {"token": token}))
 
 

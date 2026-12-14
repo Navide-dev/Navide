@@ -31,6 +31,7 @@ from .. import prompt_skills
 CALLBACK_PREFIX = "nv5:"
 # The /status button: opens a fresh menu for whoever presses it (handled as a typed /model).
 OPEN_CALLBACK = "nv5:open"
+WORDS = {"/model"}
 # The quick menu's alphabet: letters and digits that read unambiguously.
 TOKEN_ALPHABET = quick_menu.TOKEN_ALPHABET
 TOKEN_LENGTH = 10
@@ -41,8 +42,10 @@ _CALLBACK_RE = re.compile(rf"^nv5:([{TOKEN_ALPHABET}]{{{TOKEN_LENGTH}}})$")
 # claude's /model picker rows, by the alias the picker matches to one row of each family.
 # Mirrors claudePickerLabel's families in src/renderer/src/lib/liveModelSwitch.ts (a guard
 # test keeps the two in step).
-CLAUDE_MODELS: tuple[tuple[str, str], ...] = (
-    ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"), ("fable", "Fable"),
+CLAUDE_MODELS: tuple[tuple[str, str, str], ...] = (
+    # (alias, family, the family's current model: the row the alias picks)
+    ("opus", "Opus", "claude-opus-5-5"), ("sonnet", "Sonnet", "claude-sonnet-5-5"),
+    ("haiku", "Haiku", "claude-haiku-5-5"), ("fable", "Fable", "claude-fable-5-2"),
 )
 MODELS_PER_ROW = 2
 EFFORTS_PER_ROW = 3
@@ -59,17 +62,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "back": "◀ 換分格",
         "cancel": "✖ 取消",
         "cancelled": "已取消切換模型。",
-        "not_owner": "只有開這份選單的人能按。要切換請自己傳 /model。",
-        "expired": "這份選單已過期或分格已變動，請重傳 /model。",
+        "not_owner": "只有開這份選單的人能按。要切換請自己傳 {cmd}。",
+        "expired": "這份選單已過期或分格已變動，請重傳 {cmd}。",
         "no_panes": "這個聊天室沒有可以切換模型的分格。",
-        "no_models": "{pane}（{agent}）沒有可選的模型清單，請打字：/model {n} <模型 id>",
+        "no_models": "{pane}（{agent}）沒有可選的模型清單，請打字：{cmd} {n} <模型 id>",
         "unsupported": "{pane}（{agent}）不能切換模型。",
         "switching": "⏳ 正在把 {pane} 切到 {model}…",
         "ok": "✅ {pane} 已切到 {model}。",
         "restarted": "分格已重開，名稱、對話與聊天綁定都保留。",
         "needs_restart": "🔄 {pane} 要重開分格才能切到 {model}，名稱、對話與聊天綁定都會保留。要重開嗎？",
         "restart_button": "🔄 重開並切換",
-        "needs_restart_retry": "{pane} 要重開分格才能切到 {model}，這次沒有切換。要切換請再傳 /model。",
+        "needs_restart_retry": "{pane} 要重開分格才能切到 {model}，這次沒有切換。要切換請再傳 {cmd}。",
         "audited": "已寫入 Navide Guard 稽核。",
         "failed": "❌ {pane} 沒有切到 {model}：{error}",
         "busy": "⏳ {pane} 正在執行中，沒有中斷它。",
@@ -78,7 +81,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "queued": "⏳ 等 {pane} 閒置後切到 {model}（最多等 {minutes} 分鐘）。",
         "replaced": "先前排隊要把 {pane} 切到 {model} 的請求，已由新的取代。",
         "timeout": "⌛ 等了 {minutes} 分鐘 {pane} 仍未閒置，沒有切到 {model}。",
-        "list_hint": "回覆 /model <編號> <模型> 切換，例如：/model 1 sonnet",
+        "list_hint": "回覆 {cmd} <編號> <模型> 切換，例如：{cmd} 1 sonnet",
+        "restart_note": "換模型會重新啟動分格，對話會接著進行。",
     },
     "en-US": {
         "open": "🧠 Switch model",
@@ -90,17 +94,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "back": "◀ Other pane",
         "cancel": "✖ Cancel",
         "cancelled": "Model switch cancelled.",
-        "not_owner": "Only the person who opened this menu can use it. Send /model to open your own.",
-        "expired": "This menu expired or its panes changed. Send /model again.",
+        "not_owner": "Only the person who opened this menu can use it. Send {cmd} to open your own.",
+        "expired": "This menu expired or its panes changed. Send {cmd} again.",
         "no_panes": "This chat has no pane whose model can be switched.",
-        "no_models": "{pane} ({agent}) has no model list to pick from. Type: /model {n} <model id>",
+        "no_models": "{pane} ({agent}) has no model list to pick from. Type: {cmd} {n} <model id>",
         "unsupported": "{pane} ({agent}) cannot switch its model.",
         "switching": "⏳ Switching {pane} to {model}…",
         "ok": "✅ {pane} is now on {model}.",
         "restarted": "The pane restarted; its name, conversation and chat binding are kept.",
         "needs_restart": "🔄 {pane} has to restart to switch to {model}; its name, conversation and chat binding are kept. Restart it?",
         "restart_button": "🔄 Restart and switch",
-        "needs_restart_retry": "{pane} has to restart to switch to {model}, so it was not switched. Send /model again to switch.",
+        "needs_restart_retry": "{pane} has to restart to switch to {model}, so it was not switched. Send {cmd} again to switch.",
         "audited": "Recorded in the Navide Guard audit log.",
         "failed": "❌ {pane} did not switch to {model}: {error}",
         "busy": "⏳ {pane} is working; it was not interrupted.",
@@ -109,7 +113,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "queued": "⏳ {pane} switches to {model} once idle (waiting up to {minutes} minutes).",
         "replaced": "The queued switch of {pane} to {model} was replaced by a newer one.",
         "timeout": "⌛ {pane} was still busy after {minutes} minutes; it was not switched to {model}.",
-        "list_hint": "Reply /model <number> <model> to switch, e.g. /model 1 sonnet",
+        "list_hint": "Reply {cmd} <number> <model> to switch, e.g. {cmd} 1 sonnet",
+        "restart_note": "Changing the model restarts the pane; the conversation continues.",
     },
     "ja-JP": {
         "open": "🧠 モデル切替",
@@ -121,17 +126,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "back": "◀ 別のペイン",
         "cancel": "✖ キャンセル",
         "cancelled": "モデルの切り替えを取り消しました。",
-        "not_owner": "このメニューを開いた人だけが押せます。切り替えるには自分で /model を送ってください。",
-        "expired": "このメニューは期限切れか、ペインが変わりました。/model をもう一度送ってください。",
+        "not_owner": "このメニューを開いた人だけが押せます。切り替えるには自分で {cmd} を送ってください。",
+        "expired": "このメニューは期限切れか、ペインが変わりました。{cmd} をもう一度送ってください。",
         "no_panes": "このチャットにはモデルを切り替えられるペインがありません。",
-        "no_models": "{pane}（{agent}）には選べるモデル一覧がありません。入力してください：/model {n} <モデル id>",
+        "no_models": "{pane}（{agent}）には選べるモデル一覧がありません。入力してください：{cmd} {n} <モデル id>",
         "unsupported": "{pane}（{agent}）はモデルを切り替えられません。",
         "switching": "⏳ {pane} を {model} に切り替え中…",
         "ok": "✅ {pane} を {model} に切り替えました。",
         "restarted": "ペインを再起動しました。名前・会話・チャットの連携はそのままです。",
         "needs_restart": "🔄 {pane} を {model} に切り替えるにはペインの再起動が必要です。名前・会話・チャットの連携はそのままです。再起動しますか？",
         "restart_button": "🔄 再起動して切替",
-        "needs_restart_retry": "{pane} を {model} に切り替えるには再起動が必要なため、切り替えていません。切り替えるには /model をもう一度送ってください。",
+        "needs_restart_retry": "{pane} を {model} に切り替えるには再起動が必要なため、切り替えていません。切り替えるには {cmd} をもう一度送ってください。",
         "audited": "Navide Guard の監査ログに記録しました。",
         "failed": "❌ {pane} を {model} に切り替えられませんでした：{error}",
         "busy": "⏳ {pane} は実行中です。中断はしていません。",
@@ -140,7 +145,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "queued": "⏳ {pane} が待機状態になったら {model} に切り替えます（最大 {minutes} 分）。",
         "replaced": "{pane} を {model} に切り替える予約は、新しい予約に置き換えられました。",
         "timeout": "⌛ {minutes} 分待っても {pane} は待機状態にならず、{model} には切り替えていません。",
-        "list_hint": "/model <番号> <モデル> で切り替え。例：/model 1 sonnet",
+        "list_hint": "{cmd} <番号> <モデル> で切り替え。例：{cmd} 1 sonnet",
+        "restart_note": "モデルを変えるとペインが再起動します。会話はそのまま続きます。",
     },
     "zh-CN": {
         "open": "🧠 切换模型",
@@ -152,17 +158,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "back": "◀ 换分格",
         "cancel": "✖ 取消",
         "cancelled": "已取消切换模型。",
-        "not_owner": "只有打开这份菜单的人能按。要切换请自己发 /model。",
-        "expired": "这份菜单已过期或分格已变动，请重发 /model。",
+        "not_owner": "只有打开这份菜单的人能按。要切换请自己发 {cmd}。",
+        "expired": "这份菜单已过期或分格已变动，请重发 {cmd}。",
         "no_panes": "这个聊天室没有可以切换模型的分格。",
-        "no_models": "{pane}（{agent}）没有可选的模型列表，请输入：/model {n} <模型 id>",
+        "no_models": "{pane}（{agent}）没有可选的模型列表，请输入：{cmd} {n} <模型 id>",
         "unsupported": "{pane}（{agent}）不能切换模型。",
         "switching": "⏳ 正在把 {pane} 切到 {model}…",
         "ok": "✅ {pane} 已切到 {model}。",
         "restarted": "分格已重开，名称、对话与聊天绑定都保留。",
         "needs_restart": "🔄 {pane} 要重开分格才能切到 {model}，名称、对话与聊天绑定都会保留。要重开吗？",
         "restart_button": "🔄 重开并切换",
-        "needs_restart_retry": "{pane} 要重开分格才能切到 {model}，这次没有切换。要切换请再发 /model。",
+        "needs_restart_retry": "{pane} 要重开分格才能切到 {model}，这次没有切换。要切换请再发 {cmd}。",
         "audited": "已写入 Navide Guard 审计。",
         "failed": "❌ {pane} 没有切到 {model}：{error}",
         "busy": "⏳ {pane} 正在执行中，没有中断它。",
@@ -171,7 +177,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "queued": "⏳ 等 {pane} 闲置后切到 {model}（最多等 {minutes} 分钟）。",
         "replaced": "先前排队要把 {pane} 切到 {model} 的请求，已由新的取代。",
         "timeout": "⌛ 等了 {minutes} 分钟 {pane} 仍未闲置，没有切到 {model}。",
-        "list_hint": "回复 /model <编号> <模型> 切换，例如：/model 1 sonnet",
+        "list_hint": "回复 {cmd} <编号> <模型> 切换，例如：{cmd} 1 sonnet",
+        "restart_note": "更换模型会重新启动分格，对话会接着进行。",
     },
     "ko-KR": {
         "open": "🧠 모델 전환",
@@ -183,17 +190,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "back": "◀ 다른 pane",
         "cancel": "✖ 취소",
         "cancelled": "모델 전환을 취소했어요.",
-        "not_owner": "이 메뉴를 연 사람만 누를 수 있어요. 직접 /model을 보내 주세요.",
-        "expired": "이 메뉴가 만료됐거나 pane이 바뀌었어요. /model을 다시 보내 주세요.",
+        "not_owner": "이 메뉴를 연 사람만 누를 수 있어요. 직접 {cmd}을 보내 주세요.",
+        "expired": "이 메뉴가 만료됐거나 pane이 바뀌었어요. {cmd}을 다시 보내 주세요.",
         "no_panes": "이 채팅에는 모델을 바꿀 수 있는 pane이 없어요.",
-        "no_models": "{pane}({agent})에는 고를 모델 목록이 없어요. 입력하세요: /model {n} <모델 id>",
+        "no_models": "{pane}({agent})에는 고를 모델 목록이 없어요. 입력하세요: {cmd} {n} <모델 id>",
         "unsupported": "{pane}({agent})은(는) 모델을 바꿀 수 없어요.",
         "switching": "⏳ {pane}을(를) {model}(으)로 전환하는 중…",
         "ok": "✅ {pane}이(가) {model}(으)로 전환됐어요.",
         "restarted": "pane을 다시 시작했어요. 이름, 대화, 채팅 연결은 그대로예요.",
         "needs_restart": "🔄 {pane}을(를) {model}(으)로 바꾸려면 pane을 다시 시작해야 해요. 이름, 대화, 채팅 연결은 그대로예요. 다시 시작할까요?",
         "restart_button": "🔄 재시작하고 전환",
-        "needs_restart_retry": "{pane}을(를) {model}(으)로 바꾸려면 다시 시작해야 해서 전환하지 않았어요. 전환하려면 /model을 다시 보내 주세요.",
+        "needs_restart_retry": "{pane}을(를) {model}(으)로 바꾸려면 다시 시작해야 해서 전환하지 않았어요. 전환하려면 {cmd}을 다시 보내 주세요.",
         "audited": "Navide Guard 감사 기록에 남겼어요.",
         "failed": "❌ {pane}을(를) {model}(으)로 전환하지 못했어요: {error}",
         "busy": "⏳ {pane}이(가) 작업 중이에요. 중단하지 않았어요.",
@@ -202,7 +209,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "queued": "⏳ {pane}이(가) 유휴 상태가 되면 {model}(으)로 전환해요(최대 {minutes}분).",
         "replaced": "{pane}을(를) {model}(으)로 바꾸려던 대기 요청은 새 요청으로 대체됐어요.",
         "timeout": "⌛ {minutes}분을 기다려도 {pane}이(가) 유휴 상태가 아니어서 {model}(으)로 전환하지 않았어요.",
-        "list_hint": "/model <번호> <모델>로 답하면 전환돼요. 예: /model 1 sonnet",
+        "list_hint": "{cmd} <번호> <모델>로 답하면 전환돼요. 예: {cmd} 1 sonnet",
+        "restart_note": "모델을 바꾸면 패널이 다시 시작되고 대화는 이어집니다.",
     },
     "es-ES": {
         "open": "🧠 Cambiar modelo",
@@ -214,17 +222,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "back": "◀ Otro pane",
         "cancel": "✖ Cancelar",
         "cancelled": "Cambio de modelo cancelado.",
-        "not_owner": "Solo quien abrió este menú puede usarlo. Envía /model para abrir el tuyo.",
-        "expired": "Este menú caducó o sus panes cambiaron. Envía /model de nuevo.",
+        "not_owner": "Solo quien abrió este menú puede usarlo. Envía {cmd} para abrir el tuyo.",
+        "expired": "Este menú caducó o sus panes cambiaron. Envía {cmd} de nuevo.",
         "no_panes": "Este chat no tiene ningún pane cuyo modelo se pueda cambiar.",
-        "no_models": "{pane} ({agent}) no tiene lista de modelos. Escribe: /model {n} <id del modelo>",
+        "no_models": "{pane} ({agent}) no tiene lista de modelos. Escribe: {cmd} {n} <id del modelo>",
         "unsupported": "{pane} ({agent}) no puede cambiar de modelo.",
         "switching": "⏳ Cambiando {pane} a {model}…",
         "ok": "✅ {pane} usa ahora {model}.",
         "restarted": "El pane se reinició; conserva su nombre, la conversación y el enlace con el chat.",
         "needs_restart": "🔄 {pane} tiene que reiniciarse para cambiar a {model}; conserva su nombre, la conversación y el enlace con el chat. ¿Reiniciarlo?",
         "restart_button": "🔄 Reiniciar y cambiar",
-        "needs_restart_retry": "{pane} tiene que reiniciarse para cambiar a {model}, así que no se cambió. Envía /model de nuevo para cambiarlo.",
+        "needs_restart_retry": "{pane} tiene que reiniciarse para cambiar a {model}, así que no se cambió. Envía {cmd} de nuevo para cambiarlo.",
         "audited": "Registrado en la auditoría de Navide Guard.",
         "failed": "❌ {pane} no cambió a {model}: {error}",
         "busy": "⏳ {pane} está trabajando; no se interrumpió.",
@@ -233,7 +241,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "queued": "⏳ {pane} cambiará a {model} cuando quede libre (espera hasta {minutes} minutos).",
         "replaced": "El cambio en cola de {pane} a {model} se sustituyó por uno más reciente.",
         "timeout": "⌛ {pane} seguía ocupado tras {minutes} minutos; no se cambió a {model}.",
-        "list_hint": "Responde /model <número> <modelo> para cambiar, p. ej. /model 1 sonnet",
+        "list_hint": "Responde {cmd} <número> <modelo> para cambiar, p. ej. {cmd} 1 sonnet",
+        "restart_note": "Cambiar el modelo reinicia el panel; la conversación continúa.",
     },
     "fr-FR": {
         "open": "🧠 Changer de modèle",
@@ -245,17 +254,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "back": "◀ Autre pane",
         "cancel": "✖ Annuler",
         "cancelled": "Changement de modèle annulé.",
-        "not_owner": "Seule la personne qui a ouvert ce menu peut s’en servir. Envoyez /model pour ouvrir le vôtre.",
-        "expired": "Ce menu a expiré ou ses panes ont changé. Renvoyez /model.",
+        "not_owner": "Seule la personne qui a ouvert ce menu peut s’en servir. Envoyez {cmd} pour ouvrir le vôtre.",
+        "expired": "Ce menu a expiré ou ses panes ont changé. Renvoyez {cmd}.",
         "no_panes": "Ce chat n’a aucun pane dont on peut changer le modèle.",
-        "no_models": "{pane} ({agent}) n’a pas de liste de modèles. Tapez : /model {n} <id du modèle>",
+        "no_models": "{pane} ({agent}) n’a pas de liste de modèles. Tapez : {cmd} {n} <id du modèle>",
         "unsupported": "{pane} ({agent}) ne peut pas changer de modèle.",
         "switching": "⏳ Passage de {pane} à {model}…",
         "ok": "✅ {pane} utilise maintenant {model}.",
         "restarted": "Le pane a redémarré ; il garde son nom, la conversation et le lien avec le chat.",
         "needs_restart": "🔄 {pane} doit redémarrer pour passer à {model} ; il garde son nom, la conversation et le lien avec le chat. Le redémarrer ?",
         "restart_button": "🔄 Redémarrer et changer",
-        "needs_restart_retry": "{pane} doit redémarrer pour passer à {model} : il n’a donc pas changé. Renvoyez /model pour changer.",
+        "needs_restart_retry": "{pane} doit redémarrer pour passer à {model} : il n’a donc pas changé. Renvoyez {cmd} pour changer.",
         "audited": "Consigné dans l’audit de Navide Guard.",
         "failed": "❌ {pane} n’est pas passé à {model} : {error}",
         "busy": "⏳ {pane} travaille ; il n’a pas été interrompu.",
@@ -264,7 +273,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "queued": "⏳ {pane} passera à {model} une fois libre (attente de {minutes} minutes au plus).",
         "replaced": "Le changement en attente de {pane} vers {model} a été remplacé par un plus récent.",
         "timeout": "⌛ {pane} était encore occupé après {minutes} minutes ; il n’est pas passé à {model}.",
-        "list_hint": "Répondez /model <numéro> <modèle> pour changer, par ex. /model 1 sonnet",
+        "list_hint": "Répondez {cmd} <numéro> <modèle> pour changer, par ex. {cmd} 1 sonnet",
+        "restart_note": "Changer de modèle redémarre le panneau ; la conversation continue.",
     },
     "de-DE": {
         "open": "🧠 Modell wechseln",
@@ -276,17 +286,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "back": "◀ Anderes pane",
         "cancel": "✖ Abbrechen",
         "cancelled": "Modellwechsel abgebrochen.",
-        "not_owner": "Nur wer dieses Menü geöffnet hat, kann es benutzen. Sende /model für ein eigenes.",
-        "expired": "Dieses Menü ist abgelaufen oder seine panes haben sich geändert. Sende /model erneut.",
+        "not_owner": "Nur wer dieses Menü geöffnet hat, kann es benutzen. Sende {cmd} für ein eigenes.",
+        "expired": "Dieses Menü ist abgelaufen oder seine panes haben sich geändert. Sende {cmd} erneut.",
         "no_panes": "Dieser Chat hat kein pane, dessen Modell sich wechseln lässt.",
-        "no_models": "{pane} ({agent}) hat keine Modellliste. Tippe: /model {n} <Modell-id>",
+        "no_models": "{pane} ({agent}) hat keine Modellliste. Tippe: {cmd} {n} <Modell-id>",
         "unsupported": "{pane} ({agent}) kann sein Modell nicht wechseln.",
         "switching": "⏳ {pane} wechselt zu {model}…",
         "ok": "✅ {pane} läuft jetzt auf {model}.",
         "restarted": "Das pane wurde neu gestartet; Name, Gespräch und Chat-Verknüpfung bleiben erhalten.",
         "needs_restart": "🔄 {pane} muss für {model} neu starten; Name, Gespräch und Chat-Verknüpfung bleiben erhalten. Neu starten?",
         "restart_button": "🔄 Neu starten und wechseln",
-        "needs_restart_retry": "{pane} muss für {model} neu starten und wurde deshalb nicht umgestellt. Sende /model erneut, um zu wechseln.",
+        "needs_restart_retry": "{pane} muss für {model} neu starten und wurde deshalb nicht umgestellt. Sende {cmd} erneut, um zu wechseln.",
         "audited": "Im Navide-Guard-Audit festgehalten.",
         "failed": "❌ {pane} wurde nicht auf {model} umgestellt: {error}",
         "busy": "⏳ {pane} arbeitet gerade; es wurde nicht unterbrochen.",
@@ -295,7 +305,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "queued": "⏳ {pane} wechselt zu {model}, sobald es frei ist (höchstens {minutes} Minuten).",
         "replaced": "Der wartende Wechsel von {pane} zu {model} wurde durch einen neueren ersetzt.",
         "timeout": "⌛ {pane} war nach {minutes} Minuten noch beschäftigt; es wurde nicht auf {model} umgestellt.",
-        "list_hint": "Antworte /model <Nummer> <Modell> zum Wechseln, z. B. /model 1 sonnet",
+        "list_hint": "Antworte {cmd} <Nummer> <Modell> zum Wechseln, z. B. {cmd} 1 sonnet",
+        "restart_note": "Ein anderes Modell startet den Bereich neu; das Gespräch geht weiter.",
     },
     "pt-BR": {
         "open": "🧠 Trocar modelo",
@@ -307,17 +318,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "back": "◀ Outro pane",
         "cancel": "✖ Cancelar",
         "cancelled": "Troca de modelo cancelada.",
-        "not_owner": "Só quem abriu este menu pode usá-lo. Envie /model para abrir o seu.",
-        "expired": "Este menu expirou ou os panes mudaram. Envie /model de novo.",
+        "not_owner": "Só quem abriu este menu pode usá-lo. Envie {cmd} para abrir o seu.",
+        "expired": "Este menu expirou ou os panes mudaram. Envie {cmd} de novo.",
         "no_panes": "Este chat não tem pane cujo modelo possa ser trocado.",
-        "no_models": "{pane} ({agent}) não tem lista de modelos. Digite: /model {n} <id do modelo>",
+        "no_models": "{pane} ({agent}) não tem lista de modelos. Digite: {cmd} {n} <id do modelo>",
         "unsupported": "{pane} ({agent}) não pode trocar de modelo.",
         "switching": "⏳ Trocando {pane} para {model}…",
         "ok": "✅ {pane} agora usa {model}.",
         "restarted": "O pane reiniciou; o nome, a conversa e o vínculo com o chat foram mantidos.",
         "needs_restart": "🔄 {pane} precisa reiniciar para trocar para {model}; o nome, a conversa e o vínculo com o chat são mantidos. Reiniciar?",
         "restart_button": "🔄 Reiniciar e trocar",
-        "needs_restart_retry": "{pane} precisa reiniciar para trocar para {model}, então não foi trocado. Envie /model de novo para trocar.",
+        "needs_restart_retry": "{pane} precisa reiniciar para trocar para {model}, então não foi trocado. Envie {cmd} de novo para trocar.",
         "audited": "Registrado na auditoria do Navide Guard.",
         "failed": "❌ {pane} não trocou para {model}: {error}",
         "busy": "⏳ {pane} está trabalhando; não foi interrompido.",
@@ -326,7 +337,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "queued": "⏳ {pane} troca para {model} quando ficar livre (espera de até {minutes} minutos).",
         "replaced": "A troca na fila de {pane} para {model} foi substituída por uma mais nova.",
         "timeout": "⌛ {pane} ainda estava ocupado após {minutes} minutos; não trocou para {model}.",
-        "list_hint": "Responda /model <número> <modelo> para trocar, por ex. /model 1 sonnet",
+        "list_hint": "Responda {cmd} <número> <modelo> para trocar, por ex. {cmd} 1 sonnet",
+        "restart_note": "Mudar o modelo reinicia o painel; a conversa continua.",
     },
     "ru-RU": {
         "open": "🧠 Сменить модель",
@@ -338,17 +350,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "back": "◀ Другая pane",
         "cancel": "✖ Отмена",
         "cancelled": "Смена модели отменена.",
-        "not_owner": "Пользоваться меню может только тот, кто его открыл. Отправьте /model, чтобы открыть своё.",
-        "expired": "Меню устарело или его pane изменились. Отправьте /model ещё раз.",
+        "not_owner": "Пользоваться меню может только тот, кто его открыл. Отправьте {cmd}, чтобы открыть своё.",
+        "expired": "Меню устарело или его pane изменились. Отправьте {cmd} ещё раз.",
         "no_panes": "В этом чате нет pane, у которой можно сменить модель.",
-        "no_models": "У {pane} ({agent}) нет списка моделей. Введите: /model {n} <id модели>",
+        "no_models": "У {pane} ({agent}) нет списка моделей. Введите: {cmd} {n} <id модели>",
         "unsupported": "{pane} ({agent}) не может сменить модель.",
         "switching": "⏳ Переключаю {pane} на {model}…",
         "ok": "✅ {pane} теперь на {model}.",
         "restarted": "Pane перезапущена; имя, разговор и привязка к чату сохранены.",
         "needs_restart": "🔄 Чтобы перейти на {model}, {pane} нужно перезапустить; имя, разговор и привязка к чату сохранятся. Перезапустить?",
         "restart_button": "🔄 Перезапустить и сменить",
-        "needs_restart_retry": "Чтобы перейти на {model}, {pane} нужно перезапустить, поэтому модель не сменена. Отправьте /model ещё раз.",
+        "needs_restart_retry": "Чтобы перейти на {model}, {pane} нужно перезапустить, поэтому модель не сменена. Отправьте {cmd} ещё раз.",
         "audited": "Записано в журнал аудита Navide Guard.",
         "failed": "❌ {pane} не переключена на {model}: {error}",
         "busy": "⏳ {pane} работает; её не прерывали.",
@@ -357,7 +369,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "queued": "⏳ {pane} переключится на {model}, когда освободится (ожидание до {minutes} минут).",
         "replaced": "Ожидавшая смена {pane} на {model} заменена более новой.",
         "timeout": "⌛ {pane} была занята и через {minutes} минут; на {model} не переключена.",
-        "list_hint": "Ответьте /model <номер> <модель>, например /model 1 sonnet",
+        "list_hint": "Ответьте {cmd} <номер> <модель>, например {cmd} 1 sonnet",
+        "restart_note": "Смена модели перезапустит панель; разговор продолжится.",
     },
     "vi-VN": {
         "open": "🧠 Đổi mô hình",
@@ -369,17 +382,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "back": "◀ Pane khác",
         "cancel": "✖ Hủy",
         "cancelled": "Đã hủy đổi mô hình.",
-        "not_owner": "Chỉ người mở menu này mới bấm được. Hãy gửi /model để mở menu của bạn.",
-        "expired": "Menu này đã hết hạn hoặc các pane đã thay đổi. Hãy gửi lại /model.",
+        "not_owner": "Chỉ người mở menu này mới bấm được. Hãy gửi {cmd} để mở menu của bạn.",
+        "expired": "Menu này đã hết hạn hoặc các pane đã thay đổi. Hãy gửi lại {cmd}.",
         "no_panes": "Cuộc trò chuyện này không có pane nào đổi được mô hình.",
-        "no_models": "{pane} ({agent}) không có danh sách mô hình. Hãy gõ: /model {n} <id mô hình>",
+        "no_models": "{pane} ({agent}) không có danh sách mô hình. Hãy gõ: {cmd} {n} <id mô hình>",
         "unsupported": "{pane} ({agent}) không đổi được mô hình.",
         "switching": "⏳ Đang đổi {pane} sang {model}…",
         "ok": "✅ {pane} đã chuyển sang {model}.",
         "restarted": "Pane đã khởi động lại; tên, cuộc trò chuyện và liên kết với chat vẫn giữ nguyên.",
         "needs_restart": "🔄 {pane} cần khởi động lại để đổi sang {model}; tên, cuộc trò chuyện và liên kết với chat vẫn giữ nguyên. Khởi động lại?",
         "restart_button": "🔄 Khởi động lại và đổi",
-        "needs_restart_retry": "{pane} cần khởi động lại để đổi sang {model} nên chưa đổi. Hãy gửi lại /model để đổi.",
+        "needs_restart_retry": "{pane} cần khởi động lại để đổi sang {model} nên chưa đổi. Hãy gửi lại {cmd} để đổi.",
         "audited": "Đã ghi vào nhật ký kiểm tra Navide Guard.",
         "failed": "❌ {pane} chưa đổi sang {model}: {error}",
         "busy": "⏳ {pane} đang làm việc; không bị ngắt.",
@@ -388,7 +401,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "queued": "⏳ {pane} sẽ đổi sang {model} khi rảnh (chờ tối đa {minutes} phút).",
         "replaced": "Yêu cầu đổi {pane} sang {model} đang chờ đã được thay bằng yêu cầu mới.",
         "timeout": "⌛ Sau {minutes} phút {pane} vẫn bận; chưa đổi sang {model}.",
-        "list_hint": "Trả lời /model <số> <mô hình> để đổi, ví dụ /model 1 sonnet",
+        "list_hint": "Trả lời {cmd} <số> <mô hình> để đổi, ví dụ {cmd} 1 sonnet",
+        "restart_note": "Đổi mô hình sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
     },
 }
 
@@ -396,6 +410,8 @@ STRINGS: dict[str, dict[str, str]] = {
 def text(lang: str, key: str, **kw: Any) -> str:
     table = STRINGS.get(lang) or STRINGS[prompt_skills.DEFAULT_LANGUAGE]
     template = table.get(key) or STRINGS[prompt_skills.DEFAULT_LANGUAGE][key]
+    if "{cmd}" in template:
+        kw.setdefault("cmd", "/model")
     return template.format(**kw) if kw else template
 
 
@@ -410,14 +426,76 @@ class PaneRow:
     efforts: tuple[str, ...] = ()
     models: tuple[tuple[str, str], ...] = ()  # (model id, label)
     supports_model: bool = True
+    restarts: bool = False  # a switch restarts the pane (VendorSpec.live_model_switch)
 
 
-def model_options(agent_key: str, current: str, known: list[str]) -> tuple[tuple[str, str], ...]:
-    """What the model step offers: claude's picker families; for any other CLI, the
+# A claude model id as claude's /model picker names its row: "claude-opus-5-5" is "Opus 5.5"
+# (claudePickerLabel in src/renderer/src/lib/liveModelSwitch.ts; a dated id names the same row).
+_CLAUDE_ID_RE = re.compile(r"^claude-(opus|sonnet|haiku|fable)-(\d+)-(\d+)(?:-\d{8})?$")
+
+
+def _claude_name(model: str) -> str | None:
+    hit = _CLAUDE_ID_RE.match((model or "").strip().lower())
+    return f"{hit.group(1).title()} {hit.group(2)}.{hit.group(3)}" if hit else None
+
+
+def model_label(agent_key: str, model: str, hints: list[str] | tuple[str, ...] = ()) -> str:
+    """A model's name, version included, as /model and the window's model chip show it:
+    a claude id as its picker row. An alias takes the version of the first hint of its
+    family (the model the pane answered on, the ones this workspace used), else its
+    family's current model (CLAUDE_MODELS). Any other name is shown as it is."""
+    m = (model or "").strip()
+    if agent_key != "claude":
+        return m
+    named = _claude_name(m)
+    if named:
+        return named
+    row = next((r for r in CLAUDE_MODELS if r[0] == m.lower()), None)
+    if row is None:
+        return m
+    _, family, latest = row
+    for hint in hints:
+        named = _claude_name(hint)
+        if named and named.startswith(family + " "):
+            return named
+    return _claude_name(latest) or family
+
+
+# The rows a CLI's own /model picker listed when last read (the chat's /model reads them),
+# by CLI, in memory only: the window's model chip offers them without opening the picker.
+_picker_rows: dict[str, tuple[tuple[str, str], ...]] = {}
+
+
+def remember_picker_rows(agent_key: str, rows: tuple[tuple[str, str], ...]) -> None:
+    _picker_rows[agent_key] = tuple(rows)
+
+
+def picker_rows(agent_key: str) -> tuple[tuple[str, str], ...]:
+    return _picker_rows.get(agent_key, ())
+
+
+def current_row(rows: tuple[tuple[str, str], ...], model: str, running: str) -> str:
+    """The row id a pane runs on: its recorded model's row, the Default row for a pane
+    opened on none, or the row named like an alias resolved by the model it answered on."""
+    ids = [i for i, _ in rows]
+    m = (model or "").strip()
+    if m in ids:
+        return m
+    if not m or m.lower() == "default":
+        return "default" if "default" in ids else m
+    want = model_label("claude", m, [running])
+    return next((i for i, label in rows if label == want), m)
+
+
+def model_options(agent_key: str, current: str, known: list[str],
+                  running: str = "") -> tuple[tuple[str, str], ...]:
+    """What the model step offers: claude's picker families, each named with the version
+    the pane answered on or this workspace used, else its current one; for any other CLI, the
     models this workspace's panes of the same CLI were opened or switched on (no
     maintained per-vendor list — it would go stale). The current one is kept first."""
     if agent_key == "claude":
-        return CLAUDE_MODELS
+        hints = [running, current, *known]
+        return tuple((m, model_label(agent_key, m, hints)) for m, _, _ in CLAUDE_MODELS)
     seen: list[str] = []
     for m in [current, *known]:
         m = (m or "").strip()
@@ -461,18 +539,21 @@ def parse_callback(data: str) -> str | None:
     return m.group(1) if m else None
 
 
-def parse_command(body: str) -> tuple[int | None, str, str] | None:
+def parse_command(body: str, words: set[str] = WORDS) -> tuple[int | None, str, str] | None:
     """``/model [n] [model] [effort]`` (``body`` already stripped of an @mention) as
-    (1-based pane number or None, model, effort); None when it is not /model."""
+    (1-based pane number or None, model, effort); None when it is not /model. ``words``
+    may add the bare word (Mattermost)."""
     parts = (body or "").strip().split()
     if not parts:
         return None
     head = parts[0].lower()
     if "@" in head:
         head = head.split("@", 1)[0]
-    if head != "/model" or len(parts) > 4:
+    if head not in words or len(parts) > 4:
         return None
     rest = parts[1:]
+    if head not in WORDS and rest and not rest[0].isdigit():
+        return None  # bare, only "model" or "model <n> ...": "model is wrong" is for the pane
     index: int | None = None
     if rest and rest[0].isdigit():
         index = int(rest[0])
@@ -566,6 +647,8 @@ class ModelMenus:
             rows.append([button(on + text(lang, "effort_button"), "effort-step")])
         body = text(lang, "pick_model", pane=row.name, agent=row.agent_key,
                     current=dict(row.models).get(row.model, row.model) or text(lang, "default"))
+        if row.restarts:
+            body += "\n" + text(lang, "restart_note")
         if not row.models:
             n = menu.panes.index(row) + 1
             body += "\n" + text(lang, "no_models", pane=row.name, agent=row.agent_key, n=n)

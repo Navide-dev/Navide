@@ -23,6 +23,7 @@ from agent_team_backend.db import Database
 # which needs marketplace_forms complete (importing marketplace_forms first is a cycle).
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.mcp_server import marketplace_forms as forms
+from agent_team_backend.mcp_server import testplace_tools as testplace
 from agent_team_backend.plugins import agent_tools_contract as contract
 from agent_team_backend.plugins.audit_log import PluginAuditLog
 
@@ -41,14 +42,15 @@ class FakeHost:
 
     def __init__(self) -> None:
         self.events: list[dict[str, Any]] = []
-        self.answer: dict[str, Any] = {"ok": False, "error": "unset", "error_code": "HOST_UNAVAILABLE"}
+        # A dict answers every query; a function answers each query by its own.
+        self.answer: Any = {"ok": False, "error": "unset", "error_code": "HOST_UNAVAILABLE"}
 
     async def unicast_host(self, event: dict[str, Any]) -> bool:
         self.events.append(event)
         if event["type"] == contract.MARKETPLACE_DEVELOPER_REQUEST_EVENT:
-            asyncio.get_running_loop().call_soon(
-                forms.resolve_developer_query, event["payload"]["request_id"], dict(self.answer),
-            )
+            query = event["payload"]["query"]
+            answer = self.answer(query) if callable(self.answer) else dict(self.answer)
+            asyncio.get_running_loop().call_soon(forms.resolve_developer_query, event["payload"]["request_id"], answer)
         return True
 
 
@@ -158,31 +160,6 @@ async def test_open_needs_a_main_window(host, windows, caller, monkeypatch) -> N
 # ── fill ────────────────────────────────────────────────────────────────────
 
 
-async def test_application_fill_files_a_draft_and_sends_nothing(host, windows, audit, caller) -> None:
-    fields = {"applicant_type": "individual", "legal_name": LEGAL_NAME, "contact_email": "ada@example.test",
-              "agreed_terms": True}
-    out = await forms.marketplace_developer_application_fill(None, fields, "The user asked me to apply.")
-    assert set(out) == {"ok", "approval_id", "status", "expires_at", "note"}
-    assert out["status"] == "pending"
-    record = skills_approvals.registry.get(out["approval_id"])
-    assert record["kind"] == "developer-application"
-    assert record["draft"] == {"fields": fields, "field_sources": {k: "agent-draft" for k in fields}}
-    assert record["expires_at"] == pytest.approx(record["created_at"] + contract.FORM_APPROVAL_TTL_S)
-    assert [(e["type"], e["to"]) for e in windows] == [(contract.PLUGIN_APPROVAL_REQUEST_EVENT, "main-windows")]
-    # Nothing reached the Host, so nothing reached the Registry.
-    assert host.events == []
-    status = await mcp.marketplace_request_status(None, out["approval_id"])
-    assert status["status"] == "pending" and status["kind"] == "developer-application"
-
-
-async def test_a_second_draft_replaces_the_pending_one(host, windows, audit, caller) -> None:
-    first = await forms.marketplace_developer_application_fill(None, {"legal_name": "A"}, "")
-    second = await forms.marketplace_developer_application_fill(None, {"legal_name": "B", "country": "TW"}, "again")
-    assert first["approval_id"] == second["approval_id"]
-    record = skills_approvals.registry.get(first["approval_id"])
-    assert record["draft"]["fields"] == {"legal_name": "B", "country": "TW"}
-
-
 async def test_application_fill_checks_field_names_and_types(host, windows, caller) -> None:
     out = await forms.marketplace_developer_application_fill(None, {"password": "x"}, "")
     assert out["error_code"] == "BAD_REQUEST" and "password" in out["error"]
@@ -212,30 +189,20 @@ async def test_publish_fill_publishes_at_once_only_when_the_host_says_loopback(h
     {"ok": True, "result": {"kind": "publish-direct", "loopback": "yes"}},
     {"ok": True, "result": {"kind": "developer-status", "loopback": True}},
 ])
-async def test_publish_fill_to_the_marketplace_needs_the_users_submit(host, windows, audit, caller, answer) -> None:
-    host.answer = answer
+async def test_publish_fill_to_the_marketplace_needs_the_users_yes(host, windows, audit, caller, answer) -> None:
+    inspected = {"ok": True, "result": {"kind": "publish-inspect", "id": "nerdtechnic.devmap", "version": "0.3.0",
+                                        "digest": "sha256:d1", "target": "universal", "disclosure": None}}
+    host.answer = lambda query: dict(answer) if query["kind"] == "publish-direct" else inspected
     out = await forms.marketplace_publish_fill(None, "/tmp/devmap-0.3.0-universal.vsix", "", "")
-    assert out["ok"] is True and out["status"] == "pending" and "approval_id" in out
-    [record] = skills_approvals.registry.plugin_requests()
-    assert record["kind"] == "plugin-publish"
+    assert out["ok"] is True and out["status"] == "pending_confirmation", out
+    # The package was read for the card; nothing was signed or uploaded.
+    assert [e["payload"]["query"]["kind"] for e in host.events] == ["publish-direct", "publish-inspect"]
 
 
-async def test_publish_and_yank_fill_record_their_target(host, windows, audit, caller) -> None:
-    host.answer = {"ok": True, "result": {"kind": "publish-direct", "loopback": False}}
-    out = await forms.marketplace_publish_fill(None, "/tmp/x-1.0.0-darwin-arm64.vsix", "darwin-arm64", "release")
-    record = skills_approvals.registry.get(out["approval_id"])
-    assert record["kind"] == "plugin-publish"
-    assert record["draft"]["fields"] == {"path": "/tmp/x-1.0.0-darwin-arm64.vsix", "target": "darwin-arm64"}
-    out = await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "0.2.0", "broken build")
-    record = skills_approvals.registry.get(out["approval_id"])
-    assert record["kind"] == "plugin-yank"
-    assert record["target"]["id"] == "nerdtechnic.devmap" and record["target"]["version"] == "0.2.0"
+async def test_publish_fill_refuses_what_is_not_a_package(host, windows, audit, caller) -> None:
     bad = await forms.marketplace_publish_fill(None, "/tmp/x.zip")
     assert bad["error_code"] == "BAD_REQUEST"
-    bad = await forms.marketplace_publish_yank_fill(None, "nerdtechnic", "devmap", "latest")
-    assert bad["error_code"] == "BAD_REQUEST"
-    # Only the loopback question reached the Host; nothing was uploaded.
-    assert [e["payload"]["query"]["kind"] for e in host.events] == ["publish-direct"]
+    assert host.events == []
 
 
 def test_form_kinds_and_card_kinds_stay_apart() -> None:
@@ -314,7 +281,7 @@ async def test_nothing_secret_or_personal_is_logged_or_audited(host, windows, au
     assert out["ok"] is True and "token" not in out
     assert LEGAL_NAME not in caplog.text and FAKE_TOKEN not in caplog.text
     rows = audit.recent_agent_actions()
-    assert rows and LEGAL_NAME not in repr(rows) and FAKE_TOKEN not in repr(rows)
+    assert LEGAL_NAME not in repr(rows) and FAKE_TOKEN not in repr(rows)
 
 
 # ── S8-M1: a tainted pane's request says so (disclosure, never a restriction) ──
@@ -324,7 +291,7 @@ async def test_a_tainted_panes_draft_carries_the_flag_and_is_still_filed(host, w
     from agent_team_backend.guard import taint
 
     monkeypatch.setattr(taint, "is_tainted", lambda pane_id: pane_id == "p-7")
-    out = await forms.marketplace_developer_application_fill(None, {"legal_name": "A"}, "")
+    out = await testplace.marketplace_testplace_invite_fill(None, "acme", "todo", ["ada@example.test"])
     assert out["ok"] is True and out["status"] == "pending"
     record = skills_approvals.registry.get(out["approval_id"])
     assert record["requester"]["tainted"] is True
@@ -337,7 +304,7 @@ async def test_a_clean_panes_requester_keeps_its_shape(host, windows, audit, cal
     from agent_team_backend.guard import taint
 
     monkeypatch.setattr(taint, "is_tainted", lambda pane_id: False)
-    out = await forms.marketplace_developer_application_fill(None, {"legal_name": "A"}, "")
+    out = await testplace.marketplace_testplace_invite_fill(None, "acme", "todo", ["ada@example.test"])
     record = skills_approvals.registry.get(out["approval_id"])
     assert set(record["requester"]) == {"paneId", "paneName", "workspace", "callerKind"}
 
@@ -355,3 +322,15 @@ def test_a_plugin_request_keeps_the_tainted_flag_of_any_requester() -> None:
     # The coalesced card names its first requester, and says a tainted pane asked too.
     assert again["approval_id"] == first["approval_id"] and again["requester"]["tainted"] is True
     skills_approvals.registry._reset_for_test()
+
+
+async def test_developer_status_never_hands_a_fingerprint_to_the_agent(host, windows, caller) -> None:
+    fingerprint = "SHA256:" + "f1n9" * 9  # built at run time
+    host.answer = {"ok": True, "result": {
+        "kind": "developer-status", "signed_in": {"account": True, "publisher": True}, "namespace": "acme",
+        "key_registered": False, "key_conflict_fingerprint": fingerprint, "key_conflict": True,
+        "application": {"status": "approved", "keyFingerprint": fingerprint},
+    }}
+    out = await forms.marketplace_developer_status(None)
+    assert out["ok"] is True and out["key_conflict"] is True
+    assert "f1n9" not in repr(out)

@@ -157,3 +157,28 @@ async def test_a_refused_plan_save_carries_the_plans_error_code(monkeypatch: pyt
                                                    "group_chat.save_conclusion", {"id": "g", "segment_id": "s"})
     assert sent[0]["error"]["code"] == "PLAN_FAILED"
     assert sent[0]["error"]["details"] == {"reason": "host_unavailable"}
+
+
+# ── a reclaimed member (0.2.57) ───────────────────────────────────────────
+
+
+def test_pane_info_tells_a_placeholder_from_an_offline_pane() -> None:
+    agent_messaging.register("pc", "sleeper", "/ws/alpha", agent_key="claude", realized=False)
+    info = group_chat_ws._pane_info("pc")
+    assert info is not None and info["online"] is False and info["placeholder"] is True
+    assert group_chat_ws._pane_info("p1")["placeholder"] is False  # type: ignore[index]
+
+
+async def test_the_open_seam_is_a_throttled_message_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend.mcp_server import server as mcp
+
+    agent_messaging.register("pc", "sleeper", "/ws/alpha", agent_key="claude", realized=False)
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_open(entry: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append((entry.pane_id, kwargs))
+        return {"ok": True, "realized": True, "reason": "opened", "pane": entry}
+
+    monkeypatch.setattr(mcp, "_open_placeholder", fake_open)
+    assert await group_chat_ws._open("pc") is True
+    assert calls == [("pc", {"throttle": True})]

@@ -34,6 +34,8 @@ export const SPEC = {
   // (420 logs, agy 1.1.8 through 1.1.13): the option-list footer, the question
   // header, and the write-in row every list ends with. The footer alone would
   // do most days; the other two cover a screen tail that scrolled it off.
+  // Those two also need the list's cursor row ("> 1."): a reply that
+  // mentions a question number or the write-in row is not the list.
   //
   // What is deliberately NOT here: the permission box. Its strings exist in
   // the binary but appear in none of the captures, because Navide launches
@@ -44,7 +46,7 @@ export const SPEC = {
   // this list only — the constantly repainted footer says `esc to cancel`, the
   // slash-command completer says `tab Complete`, and /model says `esc Go Back`.
   awaitingInput: {
-    pattern: /↑\/↓ Navigate · enter Select · esc Skip|Question \d+\/\d+:|\d+\. Write-in\.\.\./,
+    pattern: /↑\/↓ Navigate · enter Select · esc Skip|Question \d+\/\d+: .{0,400}?> \d+\. |> \d+\.(?: .{0,400}? \d+\.)? Write-in\.\.\./,
   },
   hint: 'generalist'
 } as const satisfies AgentSpec

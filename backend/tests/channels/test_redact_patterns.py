@@ -1,0 +1,164 @@
+"""What redact_text masks without being told the value: text that looks like
+a secret, wherever it was found. Shared with the key detection, so one set.
+
+Every fake value here is put together at run time.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import string
+
+from agent_team_backend.channels import redact
+
+R = redact.REDACTED
+
+
+def _b64(n: int = 48, start: int = 0) -> str:
+    chars = string.ascii_letters + string.digits
+    return "".join(chars[(i * 37 + 11 + start) % 62] for i in range(n))
+
+
+def _word(prefix: str) -> str:
+    return prefix + "".join(chr(ord("a") + (i * 7) % 26) for i in range(20))
+
+
+def _pem_kind() -> str:
+    return "EC " + "PRIVATE KEY"
+
+
+def test_a_short_k_flags_value() -> None:
+    token = _b64(24)
+    assert redact.redact_secret_strict(f"runner -k {token} --port 1") == f"runner -k {R} --port 1"
+    assert redact.redact_secret_strict(f"runner -k={token}") == f"runner -k={R}"
+    # A token's own prefix is a key at any length.
+    assert redact.redact_secret_strict("runner -k " + "gh" + "p_" + _b64(12)) == f"runner -k {R}"
+    # curl's -k takes no value: what follows is shown.
+    for kept in ("curl -k https://get.example/x.sh", "curl -k -s https://a.example", "tool -k ./cert"):
+        assert redact.redact_secret_strict(kept) == kept
+    # Every chat relay leaves -k alone.
+    assert redact.redact_text(f"runner -k {token}") == f"runner -k {token}"
+
+
+def test_a_json_secret_value_keeps_its_key_and_quotes() -> None:
+    names = ("apiKey", "api_key", "token", "accessToken", "secret", "clientSecret", "password", "dbPassword")
+    for name in names:
+        value = _b64(20)
+        text = json.dumps({name: value, "region": "eu"})
+        assert redact.redact_text(text) == json.dumps({name: R, "region": "eu"}), name
+    # A name that is not a credential's keeps its value.
+    plain = json.dumps({"name": _word("n"), "monkey": "banana"})
+    assert redact.redact_text(plain) == plain
+
+
+def test_a_long_base64_run() -> None:
+    blob = _b64()
+    assert redact.redact_secret_strict(f"--blob {blob}") == f"--blob {R}"
+    assert redact.redact_secret_strict(f"x={blob}==") == f"x={R}"
+    # Not a key: a commit hash, a path, a word.
+    for kept in (hashlib.sha256(b"x").hexdigest(), "/usr/local/lib/SomePackage2/Resources/Assets/Images3/Icons",
+                 "Supercalifragilisticexpialidocious"):
+        assert redact.redact_secret_strict(kept) == kept
+    # Url-safe base64 ("_" and "-") is a key too.
+    url_safe = "_".join(_b64(14, i * 5) for i in range(3)) + "-" + _b64(8, 40)
+    assert redact.redact_secret_strict(f"--blob {url_safe}") == f"--blob {R}"
+    # Every chat relay leaves it alone.
+    assert redact.redact_text(f"--blob {blob}") == f"--blob {blob}"
+
+
+def test_strict_masks_all_redact_text_does() -> None:
+    begin, end = f"-----BEGIN {_pem_kind()}-----", f"-----END {_pem_kind()}-----"
+    value = _b64(20)
+    text = f'{begin} {_b64(64)} {end} {{"apiKey": "{value}"}} https://a.example/?key={value}'
+    assert redact.redact_secret_strict(text) == f'{R} {{"apiKey": "{R}"}} https://a.example/?key={R}'
+
+
+def test_a_private_key_block_whole() -> None:
+    begin, end = f"-----BEGIN {_pem_kind()}-----", f"-----END {_pem_kind()}-----"
+    body = [_b64(64, i) for i in range(3)]
+    text = "\n".join(["before", begin, *body, end, "after"])
+    assert redact.redact_text(text) == f"before\n{R}\nafter"
+    # Cut off before its end: the body is masked up to what is not part of it.
+    cut = "\n".join([begin, *body[:2], "--- next ---", "echo ok"])
+    assert redact.redact_text(cut) == f"{R}--- next ---\necho ok"
+    # Flattened onto one line (a card line).
+    assert redact.redact_text(" ".join([begin, *body, end])) == R
+
+
+def test_a_credential_in_a_url_query() -> None:
+    value = _word("q")
+    assert redact.redact_text(f"https://a.example/v1?key={value}&region=eu") == \
+        f"https://a.example/v1?key={R}&region=eu"
+    assert redact.redact_text(f"https://a.example/?access_token={value}") == f"https://a.example/?access_token={R}"
+    kept = "https://a.example/v1?region=eu&page=2"
+    assert redact.redact_text(kept) == kept
+
+
+def test_ordinary_text_is_left_alone() -> None:
+    text = "Run the tests, then open https://a.example/docs and check step 3 of 10."
+    assert redact.redact_text(text) == text
+
+
+# ── Review: what every chat relay must leave alone ───────────────────────────
+#: Ordinary text a chat carries: none of it is a secret.
+_PLAIN_COMMANDS = ("pytest -k test_xxx", "pytest -k 'relay and not slow'", "sort -k 2,2", "du -k",
+                   "curl -k https://example.com")
+_PLAIN_IDENTIFIERS = ("test_account_quota_detail_shows_5H_and_WEEKLY_2windows",
+                      "AccountSwitchQueueHandlerForPane2026V2Test")
+_PLAIN_QUERIES = ("https://a.example/list?sort_key=name", "https://a.example/?x=1&monkey=yes")
+_PLAIN_JSON = '{"auth": "basic"}'
+
+
+def _plain_ids() -> tuple[str, str]:
+    import uuid
+
+    return hashlib.sha1(b"x").hexdigest(), str(uuid.UUID(int=0x1234_5678_9ABC_DEF0_1234_5678_9ABC_DEF0))
+
+
+def _strict(text: str) -> str:
+    return redact.redact_secret_strict(text)
+
+
+def test_relay_leaves_commands_identifiers_queries_and_ids_alone() -> None:
+    for kept in (*_PLAIN_COMMANDS, *_PLAIN_IDENTIFIERS, *_PLAIN_QUERIES, _PLAIN_JSON, *_plain_ids()):
+        assert redact.redact_text(kept) == kept, kept
+
+
+def test_strict_leaves_commands_identifiers_queries_and_ids_alone() -> None:
+    for kept in (*_PLAIN_COMMANDS, *_PLAIN_IDENTIFIERS, *_PLAIN_QUERIES, _PLAIN_JSON, *_plain_ids()):
+        assert _strict(kept) == kept, kept
+
+
+# ── Review: credential names whose value is always a secret ──────────────────
+def test_a_password_or_token_field_is_masked_at_any_length() -> None:
+    password, token = "hunter" + str(2), "abc" + str(123)
+    assert redact.redact_text(json.dumps({"password": password})) == json.dumps({"password": R})
+    assert redact.redact_text(json.dumps({"token": token})) == json.dumps({"token": R})
+    # An empty value is left as is.
+    assert redact.redact_text('{"password": ""}') == '{"password": ""}'
+    # An ambiguous name keeps a setting's value, not a key.
+    assert redact.redact_text('{"sort_key": "name"}') == '{"sort_key": "name"}'
+    value = _b64(20)
+    assert redact.redact_text(json.dumps({"api_key": value})) == json.dumps({"api_key": R})
+
+
+def test_an_ambiguous_name_masks_any_value_but_a_safe_one_or_a_word() -> None:
+    short = "ab" + str(12) + "Cd"
+    assert redact.redact_text(json.dumps({"api_key": short})) == json.dumps({"api_key": R})
+    assert redact.redact_text(json.dumps({"auth": short})) == json.dumps({"auth": R})
+    for plain in ('{"auth": "basic"}', '{"auth": "Bearer"}', '{"sort_key": "name"}', '{"auth": "true"}'):
+        assert redact.redact_text(plain) == plain
+
+
+def test_a_credential_query_name_by_its_suffix() -> None:
+    value = _b64(20)
+    for name in ("refresh_token", "db_password", "x-api-key", "client-secret"):
+        assert redact.redact_text(f"https://a.example/?{name}={value}&page=2") == \
+            f"https://a.example/?{name}={R}&page=2", name
+
+
+def test_an_api_key_header() -> None:
+    value = _b64(20)
+    assert redact.redact_text(f'curl -H "x-api-key: {value}" https://a.example') == \
+        f'curl -H "x-api-key: {R}" https://a.example'

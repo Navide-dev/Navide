@@ -9,8 +9,8 @@ import { vTruncate } from '@navide/plugin-ui/foundation'
 import { dispatchedNodes, useCommanders, type CommanderDetailData } from '../composables/useCommanders'
 import { useDialogFocus } from '../composables/useDialogFocus'
 import CommanderSwapDialog from './CommanderSwapDialog.vue'
-import { COMMANDER_STATES, type CommanderSwapResult, type CommanderTreeNode } from '../lib/commander'
-import { commanderStateClass, formatCommanderTime, workspaceName } from '../lib/commanderView'
+import type { CommanderSwapResult, CommanderTreeNode } from '../lib/commander'
+import { COUNT_STATES, commanderStateClass, formatCommanderTime, workspaceName } from '../lib/commanderView'
 
 const props = defineProps<{
   agentLabel: (agentKey: string) => string
@@ -86,7 +86,9 @@ watch(open, (v) => { if (v) void nextTick(place) }, { immediate: true })
 onMounted(() => window.addEventListener('resize', place))
 onBeforeUnmount(() => window.removeEventListener('resize', place))
 
-useDialogFocus(root)
+// Focus lands on the dialog itself, so a destructive first button never opens looking selected;
+// Tab still reaches every control.
+useDialogFocus(root, () => root.value)
 
 function close(): void {
   store.detailId.value = ''
@@ -181,8 +183,13 @@ const stalled = computed(() => liveNodes.value.filter((n) => n.state === 'stalle
 
 const logRows = computed(() => [...nodes.value].sort((a, b) => b.opened_at - a.opened_at))
 
+function kindLabel(kind: string): string {
+  return kind === 'channel_binding' ? t('commander.drawer.kind-chat')
+    : kind === 'scheduler_job' ? t('commander.drawer.kind-schedule') : kind
+}
+
 const counts = computed(() =>
-  COMMANDER_STATES.filter((s) => s !== 'gone')
+  COUNT_STATES
     .map((s) => ({ state: s, count: liveNodes.value.filter((n) => n.state === s).length }))
     .filter((x) => x.count > 0)
 )
@@ -216,14 +223,16 @@ const counts = computed(() =>
         </div>
         <div class="cd-actions">
           <button
-            class="cd-btn"
+            class="cd-btn cd-btn--quiet"
+            :class="{ 'cd-btn--danger': confirming === 'downgrade' }"
             data-testid="commander-downgrade"
             :disabled="store.busy.value || !commander.body"
             :title="t('commander.detail.downgrade-hint')"
             @click="act('downgrade')"
           >{{ confirming === 'downgrade' ? t('commander.detail.confirm-again') : t('commander.detail.downgrade') }}</button>
           <button
-            class="cd-btn"
+            class="cd-btn cd-btn--quiet cd-btn--group-end"
+            :class="{ 'cd-btn--danger': confirming === 'archive' }"
             data-testid="commander-archive"
             :disabled="store.busy.value"
             :title="t('commander.detail.archive-hint')"
@@ -262,43 +271,43 @@ const counts = computed(() =>
 
       <div class="cd-body">
         <!-- Overview -->
-        <div v-if="tab === 'overview'" class="cd-grid">
-          <section class="cd-card">
-            <h3>{{ t('commander.detail.identity') }}</h3>
-            <dl class="cd-kv">
-              <dt>{{ t('commander.detail.cli') }}</dt>
-              <dd>{{ agentLabel(commander.agent_key) }} <span class="cd-pill">{{ t('commander.detail.model') }}：{{ commander.model || t('commander.detail.model-default') }}</span></dd>
-              <dt>{{ t('commander.detail.account') }}</dt>
-              <dd>{{ commander.account_id || t('commander.detail.account-default') }}</dd>
-              <dt>{{ t('commander.detail.body') }}</dt>
-              <dd>{{ commander.body && commander.body_live ? `${workspaceName(commander.body.workspace)} / ${paneName?.(commander.body.pane_id) || commander.body.pane_id}` : t('commander.detail.body-none') }}</dd>
-              <dt>{{ t('commander.detail.skills') }}</dt>
-              <dd><span v-for="s in commander.skills" :key="s" class="cd-pill">{{ s }}</span><span v-if="!commander.skills.length" class="cd-muted">{{ t('commander.detail.none') }}</span></dd>
-              <dt>{{ t('commander.detail.mcp') }}</dt>
-              <dd><span v-for="s in commander.mcp" :key="s" class="cd-pill">{{ s }}</span><span v-if="!commander.mcp.length" class="cd-muted">{{ t('commander.detail.none') }}</span></dd>
-              <dt>{{ t('commander.detail.memory') }}</dt>
-              <dd>{{ t('commander.detail.memory-size', { count: memoryLines }) }} <span class="cd-muted">{{ t('commander.detail.memory-note') }}</span></dd>
-            </dl>
+        <div v-if="tab === 'overview'" class="cd-stack">
+          <section class="cd-card cd-card--dispatch">
+            <h3>{{ t('commander.detail.dispatch-title') }}</h3>
+            <div v-if="counts.length" class="cd-chips">
+              <span v-for="c in counts" :key="c.state" class="cmd-state-chip cd-stat" :class="commanderStateClass(c.state)">{{ t(`commander.state.${c.state}`) }} <b class="cd-stat-n">{{ c.count }}</b></span>
+            </div>
+            <p v-else class="cd-muted">{{ t('commander.detail.dispatch-none') }}</p>
+            <p class="cd-note">{{ t('commander.detail.dispatch-note', { minutes: commander.stall_minutes }) }}</p>
           </section>
-          <div class="cd-col">
+          <div class="cd-grid">
+            <section class="cd-card">
+              <h3>{{ t('commander.detail.identity') }}</h3>
+              <dl class="cd-kv">
+                <dt>{{ t('commander.detail.cli') }}</dt>
+                <dd>{{ agentLabel(commander.agent_key) }} <span class="cd-pill">{{ t('commander.detail.model') }}：{{ commander.model || t('commander.detail.model-default') }}</span></dd>
+                <dt>{{ t('commander.detail.account') }}</dt>
+                <dd>{{ commander.account_id || t('commander.detail.account-default') }}</dd>
+                <dt>{{ t('commander.detail.body') }}</dt>
+                <dd>{{ commander.body && commander.body_live ? `${workspaceName(commander.body.workspace)} / ${paneName?.(commander.body.pane_id) || commander.body.pane_id}` : t('commander.detail.body-none') }}</dd>
+                <dt>{{ t('commander.detail.skills') }}</dt>
+                <dd><span v-for="s in commander.skills" :key="s" class="cd-pill">{{ s }}</span><span v-if="!commander.skills.length" class="cd-muted">{{ t('commander.detail.none') }}</span></dd>
+                <dt>{{ t('commander.detail.mcp') }}</dt>
+                <dd><span v-for="s in commander.mcp" :key="s" class="cd-pill">{{ s }}</span><span v-if="!commander.mcp.length" class="cd-muted">{{ t('commander.detail.none') }}</span></dd>
+                <dt>{{ t('commander.detail.memory') }}</dt>
+                <dd>{{ t('commander.detail.memory-size', { count: memoryLines }) }} <span class="cd-muted">{{ t('commander.detail.memory-note') }}</span></dd>
+              </dl>
+            </section>
             <section class="cd-card">
               <h3>{{ t('commander.detail.bindings-title') }}</h3>
               <ul v-if="commander.bindings.length" class="cd-bindings">
                 <li v-for="b in commander.bindings" :key="`${b.kind}:${b.ref_id}`">
-                  <span class="cd-kind">{{ b.kind }}</span>
+                  <span class="cd-kind">{{ kindLabel(b.kind) }}</span>
                   <span class="cd-binding-label" v-truncate>{{ b.label }}</span>
                   <span class="cd-binding-state" :class="{ paused: b.paused }">{{ b.paused ? t('commander.detail.binding-paused') : t('commander.detail.binding-active') }}</span>
                 </li>
               </ul>
               <p v-else class="cd-muted">{{ t('commander.detail.bindings-empty') }}</p>
-            </section>
-            <section class="cd-card">
-              <h3>{{ t('commander.detail.dispatch-title') }}</h3>
-              <div v-if="counts.length" class="cd-chips">
-                <span v-for="c in counts" :key="c.state" class="cmd-state-chip" :class="commanderStateClass(c.state)">{{ t(`commander.state.${c.state}`) }} {{ c.count }}</span>
-              </div>
-              <p v-else class="cd-muted">{{ t('commander.detail.dispatch-none') }}</p>
-              <p class="cd-note">{{ t('commander.detail.dispatch-note', { minutes: commander.stall_minutes }) }}</p>
             </section>
           </div>
         </div>
@@ -327,7 +336,7 @@ const counts = computed(() =>
           <h3>{{ t('commander.detail.bindings-title') }}</h3>
           <ul v-if="commander.bindings.length" class="cd-bindings">
             <li v-for="b in commander.bindings" :key="`${b.kind}:${b.ref_id}`">
-              <span class="cd-kind">{{ b.kind }}</span>
+              <span class="cd-kind">{{ kindLabel(b.kind) }}</span>
               <span class="cd-binding-label" v-truncate>{{ b.label }}<span v-if="b.target" class="cd-muted"> · {{ b.target }}</span></span>
               <span class="cd-binding-state" :class="{ paused: b.paused }">{{ b.paused ? t('commander.detail.binding-paused') : t('commander.detail.binding-active') }}</span>
             </li>
@@ -344,7 +353,7 @@ const counts = computed(() =>
               <span class="cmd-state-chip" :class="headClass" data-testid="commander-head-state">{{ headLabel }}</span>
             </div>
             <ul v-if="treeRows.length" class="cd-tree">
-              <li v-for="{ node, depth, parent } in treeRows" :key="node.pane_id" :style="{ paddingLeft: 18 + depth * 18 + 'px' }" data-testid="commander-tree-row">
+              <li v-for="{ node, depth, parent } in treeRows" :key="node.pane_id" :class="{ 'cd-tree-sub': depth > 0 }" :style="{ paddingLeft: 18 + depth * 18 + 'px', '--cd-tree-indent': 4 + depth * 18 + 'px' }" data-testid="commander-tree-row">
                 <span class="cmd-dot" :class="commanderStateClass(node.state)" aria-hidden="true"></span>
                 <span class="cd-tree-name" v-truncate :title="node.task">{{ node.name || node.pane_id }}<span v-if="depth && parent" class="cd-muted">{{ t('commander.detail.dispatched-by', { name: parent }) }}</span></span>
                 <span class="cmd-state-chip cd-tree-chip" :class="commanderStateClass(node.state)">{{ t(`commander.state.${node.state}`) }}</span>
@@ -393,7 +402,8 @@ const counts = computed(() =>
   z-index: calc(var(--z-modal) + 100);
   background: var(--bg-base);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow-overlay) 35%, transparent);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -404,55 +414,82 @@ const counts = computed(() =>
   color: var(--text-primary);
 }
 .cmd-detail--full { inset: var(--titlebar-height, 0px) 0 0 0; }
-.cd-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 18px 20px 12px; }
-.cd-icon { width: 44px; height: 44px; border-radius: var(--radius-md); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-on-emphasis); font-size: var(--font-lg); }
-.cd-icon--sm { width: 20px; height: 20px; font-size: var(--font-2xs); border-radius: var(--radius-xs); }
+.cd-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; padding: 20px 24px 12px; }
+.cd-icon { width: 44px; height: 44px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-on-emphasis); font-size: var(--font-lg); }
+.cd-icon--sm { width: 20px; height: 20px; font-size: var(--font-2xs); border-radius: var(--radius-sm); }
 .cd-title { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .cd-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cd-name { font-size: var(--font-lg); font-weight: 700; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cd-duty { color: var(--text-secondary); font-size: var(--font-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-duty { color: var(--text-muted); font-size: var(--font-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cd-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
-.cd-btn { background: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 5px 12px; font-size: var(--font-xs); cursor: pointer; white-space: nowrap; }
-.cd-btn:hover:not(:disabled) { background: var(--bg-muted); }
+.cd-btn { height: 28px; box-sizing: border-box; background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 0 12px; font-size: var(--font-xs); cursor: pointer; white-space: nowrap; box-shadow: 0 1px 0 color-mix(in srgb, var(--shadow-overlay) 6%, transparent); }
+.cd-btn:hover:not(:disabled) { background: var(--bg-subtle); }
 .cd-btn:disabled { opacity: 0.5; cursor: default; }
 .cd-btn--primary { background: var(--accent-emphasis); border-color: var(--accent-emphasis); color: var(--text-on-emphasis); }
 .cd-btn--primary:hover:not(:disabled) { background: var(--accent-emphasis); filter: brightness(1.08); }
-.cd-close { background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: var(--font-md); padding: 2px 6px; }
-.cd-error { color: var(--danger-fg); font-size: var(--font-xs); padding: 0 20px 6px; }
-.cd-notice { color: var(--success-fg); font-size: var(--font-xs); padding: 0 20px 6px; }
-.cd-tabs { display: flex; gap: 4px; padding: 0 16px; border-bottom: 1px solid var(--border-muted); overflow-x: auto; }
-.cd-tabs button { white-space: nowrap; flex-shrink: 0; background: none; border: none; border-bottom: 2px solid transparent; color: var(--text-secondary); padding: 8px 12px; font-size: var(--font-sm); cursor: pointer; }
-.cd-tabs button.active { color: var(--text-bright); border-bottom-color: var(--accent-fg); }
-.cd-body { flex: 1; overflow: auto; padding: 16px 20px; min-height: 0; }
+/* Downgrade and archive close a commander out: quiet text buttons, framed in red on hover and
+   while they wait for the second click. A rule after them splits them from the everyday actions. */
+.cd-btn--quiet { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-secondary); }
+.cd-btn--quiet:hover:not(:disabled), .cd-btn--danger { color: var(--danger-fg); background: var(--danger-subtle); border-color: color-mix(in srgb, var(--danger-fg) 30%, transparent); }
+.cd-btn--danger:hover:not(:disabled) { background: var(--danger-subtle); }
+.cd-btn--group-end { position: relative; margin-right: 9px; }
+.cd-btn--group-end::after { content: ""; position: absolute; right: -9px; top: 4px; bottom: 4px; width: 1px; background: var(--border-default); }
+.cd-btn:focus:not(:focus-visible), .cd-close:focus:not(:focus-visible) { outline: none; }
+.cd-btn:focus-visible, .cd-close:focus-visible, .cd-tabs button:focus-visible { outline: 2px solid var(--brand-indigo); outline-offset: 2px; }
+.cd-close { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; background: none; border: none; border-radius: var(--radius-sm); color: var(--text-muted); cursor: pointer; font-size: var(--font-md); padding: 0; }
+.cd-close:hover { background: var(--bg-muted); }
+.cd-error { color: var(--danger-fg); font-size: var(--font-xs); padding: 0 24px 6px; }
+.cd-notice { color: var(--success-fg); font-size: var(--font-xs); padding: 0 24px 6px; }
+.cd-tabs { display: flex; gap: 20px; padding: 0 24px; border-bottom: 1px solid var(--border-muted); overflow-x: auto; }
+.cd-tabs button { white-space: nowrap; flex-shrink: 0; background: none; border: none; border-bottom: 2px solid transparent; color: var(--text-muted); padding: 8px 0; font-size: var(--font-sm); cursor: pointer; }
+.cd-tabs button.active { color: var(--text-bright); font-weight: 600; border-bottom-color: var(--brand-indigo); }
+.cd-body { flex: 1; overflow: auto; padding: 20px 24px; min-height: 0; background: var(--bg-subtle); }
 .cd-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 @media (max-width: 1100px) { .cd-grid { grid-template-columns: minmax(0, 1fr); } }
-.cd-col, .cd-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.cd-card { background: var(--bg-subtle); border: 1px solid var(--border-muted); border-radius: var(--radius-md); padding: 14px 16px; min-width: 0; }
-.cd-card h3 { margin: 0 0 12px; font-size: var(--font-xs); font-weight: 600; color: var(--text-secondary); }
-.cd-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 24px; margin: 0; font-size: var(--font-xs); }
-.cd-kv dt { color: var(--text-secondary); }
+.cd-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.cd-card { background: var(--bg-elevated); border: 1px solid var(--border-muted); border-radius: 10px; padding: 16px; min-width: 0; box-shadow: 0 1px 3px color-mix(in srgb, var(--shadow-overlay) 18%, transparent); }
+.cd-card h3 { margin: 0 0 12px; font-size: var(--font-2xs); font-weight: 600; color: var(--text-secondary); letter-spacing: 0.3px; }
+.cd-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px 24px; margin: 0; font-size: var(--font-xs); }
+.cd-kv dt { color: var(--text-muted); }
 .cd-kv dd { margin: 0; color: var(--text-primary); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.cd-pill { border: 1px solid var(--border-default); border-radius: 999px; padding: 0 8px; font-size: var(--font-2xs); color: var(--text-secondary); line-height: 18px; }
+.cd-pill { display: inline-flex; align-items: center; height: 20px; box-sizing: border-box; background: var(--bg-subtle); border: 1px solid var(--border-muted); border-radius: var(--radius-sm); padding: 0 8px; font-size: var(--font-2xs); color: var(--text-secondary); }
 .cd-muted { color: var(--text-muted); font-size: var(--font-2xs); }
-.cd-note { color: var(--text-secondary); font-size: var(--font-2xs); margin: 10px 0 0; line-height: var(--lh-base); }
+.cd-note { color: var(--text-muted); font-size: var(--font-2xs); margin: 10px 0 0; line-height: var(--lh-base); }
 .cd-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Dispatch status leads the overview: one tile per state, the number first and large. */
+.cd-card--dispatch .cd-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 1100px) { .cd-card--dispatch .cd-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cmd-state-chip.cd-stat { height: auto; justify-content: flex-start; gap: 8px; padding: 10px 12px; border-radius: var(--radius-md); font-size: var(--font-xs); }
+.cd-stat-n { order: -1; font-size: 20px; line-height: 1; font-variant-numeric: tabular-nums; }
 .cd-bindings, .cd-tree, .cd-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.cd-bindings li { display: flex; align-items: center; gap: 10px; font-size: var(--font-xs); min-width: 0; }
-.cd-kind { flex-shrink: 0; font-size: var(--font-2xs); color: var(--accent-fg); background: var(--accent-subtle); border-radius: var(--radius-xs); padding: 1px 8px; }
+.cd-bindings li { display: flex; align-items: center; gap: 10px; min-height: 24px; font-size: var(--font-xs); min-width: 0; }
+.cd-kind { flex-shrink: 0; display: inline-flex; align-items: center; height: 20px; box-sizing: border-box; font-size: var(--font-2xs); color: var(--accent-fg); background: var(--accent-subtle); border-radius: var(--radius-sm); padding: 0 8px; }
 .cd-binding-label { flex: 1; min-width: 0; }
 .cd-binding-state { flex-shrink: 0; font-size: var(--font-2xs); color: var(--success-fg); }
 .cd-binding-state.paused { color: var(--text-muted); }
 .cd-label { font-size: var(--font-xs); color: var(--text-secondary); display: block; margin-bottom: 6px; }
 .cd-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
 .cd-row .cd-label { margin: 0; }
-.cd-textarea, .cd-input { width: 100%; box-sizing: border-box; background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 6px 8px; font: inherit; font-size: var(--font-xs); }
+.cd-textarea, .cd-input { width: 100%; box-sizing: border-box; background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 8px 12px; font: inherit; font-size: var(--font-xs); }
+.cd-textarea:focus, .cd-input:focus { outline: none; border-color: var(--brand-indigo); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-indigo) 14%, transparent); }
 .cd-input--num { width: 80px; }
 .cd-memory { margin: 0; white-space: pre-wrap; font-size: var(--font-2xs); color: var(--text-primary); max-height: 360px; overflow: auto; }
-.cd-tree-root { display: flex; align-items: center; gap: 8px; font-size: var(--font-sm); color: var(--text-bright); margin-bottom: 10px; }
-.cd-tree li { display: grid; grid-template-columns: 8px minmax(0, 1.2fr) 120px minmax(0, 1.4fr) max-content; align-items: center; gap: 10px; font-size: var(--font-xs); }
+.cd-tree-root { display: flex; align-items: center; gap: 8px; font-size: var(--font-sm); color: var(--text-bright); margin-bottom: 8px; }
+/* Two lines per dispatch: name and state, then the task in grey; Go to pane on the right. */
+.cd-tree { gap: 0; }
+.cd-tree li { position: relative; display: grid; grid-template-columns: 8px minmax(0, 1fr) max-content; grid-template-rows: auto auto; column-gap: 10px; row-gap: 2px; align-items: center; padding-top: 8px; padding-bottom: 8px; border-top: 1px solid var(--border-muted); font-size: var(--font-xs); }
+.cd-tree li:first-child { border-top: 0; }
+.cd-tree li > .cmd-dot { grid-row: 1; grid-column: 1; }
+.cd-tree-name { grid-row: 1; grid-column: 2; min-width: 0; padding-right: 84px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-tree-name .cd-muted { font-weight: 400; margin-left: 6px; }
+.cd-tree-chip { grid-row: 1; grid-column: 2; justify-self: end; }
+.cd-tree-task { grid-row: 2; grid-column: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-tree li > .cd-btn { grid-row: 1 / span 2; grid-column: 3; height: 24px; padding: 0 10px; font-size: var(--font-2xs); }
+.cd-tree li.cd-tree-sub::before { content: ""; position: absolute; left: var(--cd-tree-indent, 22px); top: -1px; width: 12px; height: 22px; border-left: 1px solid var(--border-default); border-bottom: 1px solid var(--border-default); border-bottom-left-radius: var(--radius-sm); }
 .cd-tree-name, .cd-log-name { color: var(--text-primary); }
-.cd-tree-chip { text-align: center; }
-.cd-stall { display: flex; align-items: center; gap: 12px; border: 1px solid var(--danger-fg); background: var(--danger-subtle); border-radius: var(--radius-md); padding: 10px 14px; font-size: var(--font-xs); }
+.cd-stall { display: flex; align-items: center; gap: 12px; border: 1px solid color-mix(in srgb, var(--danger-fg) 35%, transparent); background: var(--danger-subtle); border-radius: 10px; padding: 10px 14px; font-size: var(--font-xs); }
 .cd-stall-text { flex: 1; color: var(--text-primary); }
-.cd-log li { display: grid; grid-template-columns: 8px minmax(0, 1fr) max-content max-content minmax(0, 1.5fr); align-items: center; gap: 12px; font-size: var(--font-xs); }
+.cd-log { gap: 0; }
+.cd-log li { display: grid; grid-template-columns: 8px minmax(0, 1fr) max-content max-content minmax(0, 1.5fr); align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border-muted); font-size: var(--font-xs); }
+.cd-log li:first-child { border-top: 0; }
 </style>

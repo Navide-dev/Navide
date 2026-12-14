@@ -42,7 +42,6 @@ export interface WebhookStatus {
   listening: boolean
   port: number
   error: string
-  guard_enabled: boolean
   key_protection: 'keychain' | 'dpapi' | 'file'
   unattended_supported: boolean
   triggers: WebhookTrigger[]

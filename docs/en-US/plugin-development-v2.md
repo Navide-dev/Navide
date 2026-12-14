@@ -1297,16 +1297,17 @@ they were and enables the plugins the global stop disabled (a plugin removed
 or enabled meanwhile is skipped). Resume all is the user's alone; an agent can
 stop, never resume, and a user's Stop all takes over what an agent's stopped.
 
-**Automatic pauses** (0.2.40). Navide also pauses a running third-party
-plugin on its own when it behaves unusually: more than 60 agent tool calls or
+**Anomaly notices** (0.2.40; notify-only since 0.2.57). Navide tells the
+user when a running third-party plugin behaves unusually: more than 60 agent tool calls or
 600 capability calls a minute (R1), a view reaching a host the manifest does
 not declare or a refused one (R2), 10 failed tool calls in a row or 3 backend
 restarts in 10 minutes (R3), a backend over a resource threshold (R4), or
-going over the 6-a-minute notification limit (R5). A pause is a stop recorded
-with its rule; it shows in the plugin's Activity with the number that tripped
-it, in a notice in the main window and in each bound chat, and the status
-bar's Navide plugins item turns orange. The thresholds are fixed in 0.2.40 and
-shown on the Activity monitor, whose switch turns automatic pauses off.
+going over the 6-a-minute notification limit (R5). The plugin keeps running:
+the notice shows in the plugin's Activity with the number that tripped it, in
+the main window and in the main bot's chat, which offers to disable the
+plugin. The same plugin and rule are told at most once every 10 minutes. The
+thresholds are fixed in 0.2.40 and shown on the Activity monitor, whose switch
+turns these notices off.
 
 Publishing a package with a backend from a self-service namespace requires an
 administrator to allowlist the publisher and a verified publisher domain
@@ -1799,9 +1800,10 @@ qualification lapses. Versions a member published before it was removed (or
 lost its qualification) stay in the namespace, and the owner decides whether
 to yank them. The namespace still has one signing key, the owner's:
 a publisher signs with it (one key per member is not in 0.2.40). In Navide the
-owner manages members in Settings → Navide Marketplace → Developer; that is the
-only place, by the user's own action. An agent reads the members through
-`marketplace_developer_status` and cannot change them. Finer roles (maintainer,
+owner manages members in Settings → Navide Marketplace → Developer. An agent
+reads the members through `marketplace_developer_status`, and adds or removes
+one with `marketplace_developer_member_add` / `_remove` only with the user's
+instruction or their yes on the confirmation card. Finer roles (maintainer,
 contributor) are not in 0.2.40.
 
 Views activate when the Host opens their contribution. There is no top-level
@@ -2459,7 +2461,7 @@ view) come from `@navide/plugin-contracts`.
 |---|---|---|
 | `web.list` | `{}` → `{views: WebViewInfo[]}` | Every view of this package |
 | `web.create` | `{space, url?}` → `{viewId}` | User gesture. `owner` and `control` start as `user`. A package has at most the user's limit of live views (see below); past that it is `RESOURCE_LIMIT` |
-| `web.attach` | `{viewId, rect: {x, y, width, height}}` → `{ok}` | Draws the view over the caller's own view at `rect`, in coordinates relative to that view and clamped inside it. Several views may be attached at once, each at its own `rect` (a tiled grid), up to the user's limit per package (see below); attaching one more is `RESOURCE_LIMIT`. Calling it again for an attached view moves it; a view attached to another of the package's views moves there |
+| `web.attach` | `{viewId, rect: {x, y, width, height}}` → `{ok}` | Draws the view over the caller's own view at `rect`, in coordinates relative to that view and clamped inside it. Only a view declared with `location: "window"` can host a web view; called from any other view, such as a left panel, it answers `CAPABILITY_DENIED`. To show a web view from a panel, open a window view with `ui.openPluginWindow` and attach there. When the attach is refused this way, a web view the user's side created (`owner: "user"`) that was never attached anywhere is closed; one attached before, and an agent's view, keep running. Several views may be attached at once, each at its own `rect` (a tiled grid), up to the user's limit per package (see below); attaching one more is `RESOURCE_LIMIT`. Calling it again for an attached view moves it; a view attached to another of the package's views moves there |
 | `web.detach` | `{viewId}` → `{ok}` | Takes the view off screen; it keeps running |
 | `web.navigate` | `{viewId, url?, action?}` → `{ok}` | Exactly one of `url` or `action` (`back`, `forward`, `reload`, `stop`). A user action: on an agent-owned view, `control` passes to `user` |
 | `web.setOwner` | `{viewId, owner: "agent" \| "user"}` → `{ok}` | User gesture; hands a space to an agent or takes it back |

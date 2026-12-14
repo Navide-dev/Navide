@@ -37,14 +37,14 @@ import json
 import logging
 import random
 import time
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, BinaryIO, Callable
 from urllib.parse import quote_plus
 
 import httpx
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosed
 
-from . import proxy
+from . import media, proxy
 from .adapter_runtime import ReceiveLoop, ReconnectNow, error_text, send_request, ws_keepalive
 from .base import (
     STALL_WATCHDOG_S,
@@ -60,9 +60,16 @@ from .base import (
 )
 from .text import TEXT_LIMITS, chunk_text
 
+if TYPE_CHECKING:
+    from .report import Caption
+
 log = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL = "https://api.dingtalk.com"
+# Robot files go up through the older API host, with the same app access token
+# (https://open.dingtalk.com/document/orgapp/upload-media-files): 20 MB a file.
+OAPI_BASE_URL = "https://oapi.dingtalk.com"
+UPLOAD_MAX_BYTES = 20 * 1024 * 1024
 BOT_MESSAGE_TOPIC = "/v1.0/im/bot/messages/get"
 # chat_id prefix for single chats: they are addressed by the user's staff id, not
 # the conversation id, so a Location survives restarts without a lookup.
@@ -88,6 +95,7 @@ class DingTalkAdapter:
         account: str = "default",
         robot_code: str = "",
         base_url: str = DEFAULT_BASE_URL,
+        oapi_url: str = OAPI_BASE_URL,
         backoff: Callable[[int, float], float] = backoff_delay,
         stall_timeout_s: float = STALL_WATCHDOG_S,
         ping_interval_s: float = 30.0,
@@ -97,6 +105,8 @@ class DingTalkAdapter:
         self._robot_code = robot_code.strip() or self._client_id
         self.account = account
         self._base = base_url.rstrip("/")
+        self._oapi = oapi_url.rstrip("/")
+        self.upload_max_bytes = UPLOAD_MAX_BYTES
         self._ping_interval_s = ping_interval_s
         self.status = AdapterStatus()
         self._emit: Emit | None = None
@@ -289,6 +299,45 @@ class DingTalkAdapter:
                     "robotCode": self._robot_code, "openConversationId": loc.chat_id, **msg,
                 })
             ids.append(str(result.get("processQueryKey") or ""))
+        return ids
+
+    async def _robot_send(self, loc: Location, msg: dict[str, Any]) -> str:
+        if loc.chat_id.startswith(DM_PREFIX):
+            result = await self._post("/v1.0/robot/oToMessages/batchSend", {
+                "robotCode": self._robot_code, "userIds": [loc.chat_id[len(DM_PREFIX):]], **msg,
+            })
+        else:
+            result = await self._post("/v1.0/robot/groupMessages/send", {
+                "robotCode": self._robot_code, "openConversationId": loc.chat_id, **msg,
+            })
+        return str(result.get("processQueryKey") or "")
+
+    async def send_file(self, loc: Location, fh: BinaryIO, filename: str,
+                        caption: Caption | None = None) -> list[str]:
+        """Upload to media/upload (as an image, a video or a file by its kind), then send it as
+        the robot's sampleFile message; the report card follows as text."""
+        content = await asyncio.to_thread(fh.read)
+        kind = {"image": "image", "video": "video"}.get(media.outbound_kind(filename), "file")
+        for refreshed in (False, True):
+            token = await self._access_token(force=refreshed)
+            resp = await send_request(self._http(), "POST", f"{self._oapi}/media/upload",
+                                      params={"access_token": token, "type": kind}, auth_statuses=(),
+                                      files={"media": (filename, content)})
+            try:
+                body = resp.json()
+            except ValueError:
+                body = {}
+            # 40014/42001: the token was refused, so the upload did not happen; one retry is safe.
+            if body.get("errcode") in (40014, 42001) and not refreshed:
+                continue
+            if resp.status_code >= 400 or body.get("errcode") not in (0, None) or not body.get("media_id"):
+                raise ChannelSendError(f"HTTP {resp.status_code} errcode {body.get('errcode')}: {body.get('errmsg', '')}")
+            break
+        ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "file"
+        ids = [await self._robot_send(loc, {"msgKey": "sampleFile", "msgParam": json.dumps(
+            {"mediaId": str(body["media_id"]), "fileName": filename, "fileType": ext}, ensure_ascii=False)})]
+        if caption is not None:
+            ids += await self.send_text(loc, caption.plain())
         return ids
 
     async def edit_text(self, loc: Location, message_id: str, text: str) -> None:

@@ -492,10 +492,10 @@ Skills 工作流另提供經使用者授權的安裝與投遞變更；mutation a
 | `skills_install` | `preview_id`, `expected_digest`, `targets` | 申請只新增 prepared bytes；使用者在 Navide 視窗核准前不寫入任何檔案，agent 無法代為同意。回傳 `status: "pending_approval"` 與 `approval_id`（重複呼叫沿用同一筆待核准請求）；核准同時視為首次共用根寫入的同意。不重讀或下載來源，Digest 必須相同。任何同名受管、原生或使用者項目都拒絕；重試收據仍保留時，成功重送只回傳原結果，不重複寫入。最多 8 份有效準備，另保留最多 8 份輕量完成收據；到期或提早淘汰後重送回傳 missing/expired，不重新安裝。來源紀錄只留本機，不進入 export／sync。`targets: null` 為所有 wired vendor，`[]` 為不額外投遞。 |
 | `skills_install_status` | `approval_id`, `wait_s=0` | 查詢呼叫端自己請求的核准結果：`pending`、`installing`、`installed`（附結果）、`rejected`、`failed`（附錯誤）或 `expired`。`wait_s`（上限 60）會等到有結果。 |
 | `skills_set_delivery` | `skill_id`, `targets`, `expected_revision`, `enabled=null` | 以 inspect 的 `delivery_revision` 更新投遞；過時版本回 `SKILL_CONFLICT`。縮小（移除 CLI、`enabled=false`）立即套用並回 `applied`；擴大（新增 CLI 或啟用已停用的 skill）不寫入，回 `pending_approval` 與 `approval_id`，由使用者在 Navide 視窗決定，用 `skills_install_status` 查詢。原生 skill 的空／null targets 清除額外投遞，禁止設定 `enabled`。不影響所屬 CLI 或共用根的自動掃描；實際載入須另開 session 驗證。限制詳見 [Skills 工作流](user-guide.md)。 |
-| `memory_list` | `workspace_path`、`path=""` | 這裡的 CLI 會載入的指示檔 —— `CLAUDE.md`、`AGENTS.md`、`GEMINI.md` 等等，包含這個專案裡的與使用者家目錄裡的。不帶 `path` 時只列 Metadata：`{workspace_path, files, agents}`，每個檔案是 `scope`（`user` 或 `project`）、`path`、`relative`、`readers`（會載入它的廠商鍵）、`canonical`、`exists`、`size`、`modified`、`error`。還不存在的檔案一樣會被列出來，因為它標示的是「某個慣例該寫在哪裡」；`agents` 是每家廠商與 Navide 找它檔案的方式（`mapped` 或 `configured`）。帶 `path` 時回傳那一個檔案：`{workspace_path, file, path, text, exists, modified}` —— 而且路徑必須是這份清單報過的，其他一律拒絕，所以這不是一條讀任意檔案的路。唯讀：編輯指示檔是使用者在 Settings 裡的決定，這裡沒有對應的 Tool。沒有 Workspace 時只會列出 user 範圍的檔案 |
+| `memory_list` | `workspace_path`、`path=""` | 這裡的 CLI 會載入的指示檔 —— `CLAUDE.md`、`AGENTS.md`、`GEMINI.md` 等等，包含這個專案裡的與使用者家目錄裡的。不帶 `path` 時只列 Metadata：`{workspace_path, files, agents}`，每個檔案是 `scope`（`user` 或 `project`）、`path`、`relative`、`readers`（會載入它的廠商鍵）、`canonical`、`exists`、`size`、`modified`、`error`。還不存在的檔案一樣會被列出來，因為它標示的是「某個慣例該寫在哪裡」；`agents` 是每家廠商與 Navide 找它檔案的方式（`mapped` 或 `configured`）。帶 `path` 時回傳那一個檔案：`{workspace_path, file, path, text, exists, modified}` —— 而且路徑必須是這份清單報過的，其他一律拒絕，所以這不是一條讀任意檔案的路。唯讀：要變更請用 `memory_save` 與 `memory_restore`，由使用者確認後執行。沒有 Workspace 時只會列出 user 範圍的檔案 |
 | `workspace_open` | `path` | 將 `path` 開啟為 Workspace —— 開新視窗或用既有視窗，由 Navide 決定。`path` 必須是專案根目錄的絕對路徑，也就是 `workspace_list` 回報的那種。等同 `ui_invoke` 帶 action `ui.workspace.open`，但不必先查 action；路由到任一 Live 視窗，所以只有完全沒有視窗開著時才會出錯。回傳 `{ok, path}` |
 | `workspace_switch` | `path` | 把承載呼叫分格的那個視窗切換到它已持有的另一個 Workspace（一視窗多專案）；分格不受影響。視窗未持有 `path` 時回錯誤並指向 `workspace_open`；該視窗有 Pipeline 在跑時也會拒絕（先 `pipeline_abort`，或從側欄切換）。只限分格呼叫 —— host 或外部呼叫者沒有自己的視窗，會得到 `ok: false`（改用 `ui_invoke` 帶 `workspace_path` 與 action `ui.workspace.switch`）。回傳 `{ok, path}`，`path` 是現在畫面上的 Workspace |
-| `mcp_list` | — | 這裡設定的 MCP Server —— Navide 自己以 Client 身分連接的那些（附即時狀態），以及各家 CLI 自己設定檔裡（`~/.claude.json`、`~/.codex/config.toml` 等）反射出來的那些，照檔案寫的呈現。回傳 `{servers, native, agents}`。每個 Navide 管理的 Server 是 `{name, enabled, transport, command, args, env}` 或 `{name, enabled, transport, url, headers}`，外加 `status`（`disabled`／`connected`／`error`／`unknown`）與 `tool_count`；工具清單本身不帶。每個 native 條目是 `{name, agent, transport, path, command, args, url, env, headers, enabled, valid, error}`。`agents` 是每家廠商與 Navide 對它 MCP 能做的事（`wired`／`planned`／`unsupported`），以及它自己的設定有沒有被反射。所有長得像憑證的值 —— env 與 header 的值、`--api-key=` 這類引數、URL 裡的 userinfo 與機密查詢參數 —— 都已經遮成 `***`；名稱與主機保留，條目才認得出來。全域清單，不分 Workspace。唯讀 —— 新增、啟用或編輯 Server 是使用者在 Settings 裡的決定 |
+| `mcp_list` | — | 這裡設定的 MCP Server —— Navide 自己以 Client 身分連接的那些（附即時狀態），以及各家 CLI 自己設定檔裡（`~/.claude.json`、`~/.codex/config.toml` 等）反射出來的那些，照檔案寫的呈現。回傳 `{servers, native, agents}`。每個 Navide 管理的 Server 是 `{name, enabled, transport, command, args, env}` 或 `{name, enabled, transport, url, headers}`，外加 `status`（`disabled`／`connected`／`error`／`unknown`）與 `tool_count`；工具清單本身不帶。每個 native 條目是 `{name, agent, transport, path, command, args, url, env, headers, enabled, valid, error}`。`agents` 是每家廠商與 Navide 對它 MCP 能做的事（`wired`／`planned`／`unsupported`），以及它自己的設定有沒有被反射。所有長得像憑證的值 —— env 與 header 的值、`--api-key=` 這類引數、URL 裡的 userinfo 與機密查詢參數 —— 都已經遮成 `***`；名稱與主機保留，條目才認得出來。全域清單，不分 Workspace。唯讀 —— 要變更 Server 請用 `mcp_servers_upsert` 與 `mcp_servers_set_enabled`，由使用者確認後執行 |
 | `prompt_list` | `id=""` | 使用者放在 Settings → Prompts 的 Prompt 技能 —— 從 App 對 CLI 分格發射的已存指示。不帶 `id` 時只列 Metadata：`{skills, default_id}`，每個技能是 `{id, name, icon, description, category, enabled, isDefault, maxTurns}`，`default_id` 是標為預設的那個技能的 id（沒有則為 `""`）。使用者從沒存過任何一個時會多一個 `note`：App 會在第一次使用時植入一個內建技能，而那個從這裡看不到。帶 `id` 時回傳那一個技能的完整內容 —— `{skill}`，含 `prompt` 與 `resumePrompt`；未知的 id 回 `{ok: false, error}`。唯讀：建立或編輯是在 Settings 裡做的 |
 
 ### 聊天頻道
@@ -520,6 +520,8 @@ Skills 工作流另提供經使用者授權的安裝與投遞變更；mutation a
 | `channels_managed_bot_create` | `manager_account=""`、`username=""`、`name=""` | 由一個開了 Bot Management Mode、且有人連結的 Telegram bot 建立新 bot：`{ok, id, url, expires_at, note}`。那個人在 `url` 按下建立後，Navide 自己向 Telegram 取得新 bot 的憑證並加入；沒有任何人經手憑證。`result` 為 `{account, name, link}` |
 | `channels_pairing_approve_request` | `platform`、`code`、`bind_pane=""`、`bind_pane_id=""`、`reason=""` | 放某人進來的請求；指定分格時，同一次按下也會把他的聊天室綁到該分格。`result` 為 `{sender_id, binding?, bind_error?}` |
 | `channels_bot_remove_request` | `platform`、`account`、`reason=""` | 移除 bot 的請求（它儲存的憑證、被放行的人與綁定會一起刪除） |
+| `channels_allowed` | `platform=""` | 各個 bot 允許下指令的人：`{ok, entries: [{platform, account, sender_id, sender_name, added_at, source, shared}]}` |
+| `channels_allow_remove` | `platform`、`sender_id`、`account=""`、`user_instruction=""` | 把某人從 bot 的允許名單移除，之後他無法再透過 bot 下指令。附上使用者的指令就立刻執行，並先通知聊天室；下指令的那個聊天帳號不能移除自己（回 `CHANGE_REFUSED`，誰都不移除）；沒有指令時由使用者確認（`change_request_status`）。計入一個指令可刪除的上限。放行新的人仍然只有使用者能做 |
 | `channels_request_status` | `id`、`wait_s=0` | 請求的進度：`{ok, id, kind, status, result, error, reason, target, created_at, expires_at}`，status 為 `pending`、`applying`、`completed`、`failed`、`rejected`（使用者拒絕）或 `expired`；還在等使用者的連結碼會多一個 `pairing_code`。`wait_s`（最多 60）會等到它結束。只有提出請求的分格讀得到，後端重啟會忘掉所有請求（`unknown-request`） |
 
 所有會做變更或提出請求的 tool 都需要 CLI 分格呼叫者（`pane-caller-required`），紀錄才能寫出是哪個分格；`channels_unbind` 與 `channels_set_verbosity` 還要求分格在呼叫者自己的工作區（`cross-workspace`），提出請求需要有開著的主視窗（`no-main-window`）。每個變更與請求都會連同呼叫者寫進 agent 操作紀錄（`agent-window-actions.jsonl`）；每個主視窗都會跳 toast 寫出是哪個分格做的變更，Channels 頁在「agent 的請求」下列出待決定的請求，附核准與拒絕（新增 bot 則是開啟表單）。決定只接受主視窗自己的連線，agent 沒有這條連線。頻道閘道回絕時是 `{ok: false, error, error_code: "channels-refused"}`；平台或 bot id 格式錯誤是 `bad-request`。
@@ -546,7 +548,7 @@ App 自己的固定錯誤文字（所有 `BAD_REQUEST`，以及 `HOST_UNAVAILABL
 
 ### Navide 市集的請求、停用與啟用
 
-這幾個工具用來請求變更 Navide 外掛，或停用、啟用外掛。和唯讀工具一樣，所有呼叫端都能用。沒有任何工具有同意參數：安裝、更新、回退和移除，都要使用者在 Navide 視窗核准請求後才會執行，一起送來的同意旗標會被忽略。內建的 Navide 外掛（Plans、Git、Mini-IDE，也就是 `navide.*` 命名空間）一律拒絕（`BUILTIN_PLUGIN`），由使用者在擴充頁管理。
+這幾個工具用來請求變更 Navide 外掛，或停用、啟用外掛。和唯讀工具一樣，所有呼叫端都能用。沒有任何工具有同意參數：安裝、更新、回退和移除，都要使用者在 Navide 視窗核准請求後才會執行，一起送來的同意旗標會被忽略。內建的 Navide 外掛（Plans、Git、Mini-IDE、Browser，也就是 `navide.*` 命名空間）不能安裝或移除（`BUILTIN_PLUGIN`）。`plugins_disable` 和 `plugins_enable` 只有在使用者同意時才能停用或啟用它們：會送出請求（`APPROVAL_REQUIRED`），由使用者在 Navide 視窗或聊天室的確認卡核准，或用有效的 `user_instruction` 收據核准；之後由 Navide 主視窗切換「Navide 外掛」頁上使用者自己的開關。
 
 | 工具 | 參數 | 作用 |
 |---|---|---|
@@ -557,9 +559,24 @@ App 自己的固定錯誤文字（所有 `BAD_REQUEST`，以及 `HOST_UNAVAILABL
 | `marketplace_request_status` | `approval_id`、`wait_s=0` | `{ok, approval_id, kind, target: {id, version}, status, error, expires_at}`；`status` 是 `pending`、`applying`（已核准，正在執行）、`completed`、`failed`、`rejected` 或 `expired`。`wait_s`（0–60）會等這麼久，看狀態有沒有變化。若另一個 Navide 視窗先結算了這筆請求，而原本在執行的視窗之後才回報實際結果，回應會多帶 `finished_late: true` 和 `settled: {status, error}`（先前記錄的結果），此時 `status` 和 `error` 是實際結果 |
 | `plugins_disable` | `namespace`、`name` | 立刻停用一個從市集安裝的套件，效果和使用者在「Navide 外掛」頁按停用一樣：畫面、後端和 agent 工具停止，檔案、授權和資料保留。使用者會收到通知，寫明是哪個呼叫端做的，並附一鍵還原；這次變更也會記錄下來。回傳 `{ok, pluginId, pluginVersion, disabled: true, changed}`；原本就已停用時 `changed` 為 false，什麼都不做，也不通知 |
 | `plugins_enable` | `namespace`、`name` | agent 停用的套件會立刻重新啟用，沿用使用者先前給的同意，回傳 `{ok, pluginId, pluginVersion, disabled: false, changed}`。使用者停用的套件不會被啟用，而是送出請求讓使用者決定，回傳 `{ok: false, error_code: "APPROVAL_REQUIRED", error, approval_id, status: "pending", expires_at}` |
-| `plugins_disable_all` | — | 立即停止所有運作中的第三方 Navide 外掛（0.2.40）：先關閉第三方原生後端與第三方 agent 工具開關，再像 `plugins_disable` 一樣逐一停用，每個都會告知使用者。內建 Navide 外掛不受影響。不能恢復：「全部恢復」只能由使用者在設定操作。回傳 `{ok: true, stopped, failed}`（外掛 id） |
+| `plugins_disable_all` | — | 立即停止所有運作中的第三方 Navide 外掛（0.2.40）：先關閉第三方原生後端與第三方 agent 工具開關，再像 `plugins_disable` 一樣逐一停用，每個都會告知使用者。內建 Navide 外掛不受影響。恢復是 `plugins_enable_all`，要有使用者的指令或確認。回傳 `{ok: true, stopped, failed}`（外掛 id） |
 
 錯誤是 `{ok: false, error, error_code}`，代碼為 `BAD_REQUEST`、`BUILTIN_PLUGIN`、`NOT_INSTALLED`、`NOT_FOUND`、`ACTION_FAILED`、`REGISTRY_UNAVAILABLE` 或 `HOST_UNAVAILABLE`。每一次請求、決定、結果、停用和啟用，都會連同呼叫端（分格名稱、外部用戶端或 Navide Host）記在 navide.db 的 `plugin_agent_actions` 表。
+
+### Navide 市集開發者帳號
+
+這些工具會變更使用者的開發者帳號，全部經過變更閘門：附上使用者的指令（`user_instruction`）就立刻執行，否則由使用者在 Navide 或聊天室確認卡片。不會回傳 token、簽章金鑰或它的指紋。
+
+| 工具 | 參數 | 作用 |
+|---|---|---|
+| `marketplace_developer_sign_in` | `scope="account"`、`namespace=""`、`user_instruction=""` | 用這台電腦上的 Navide Cloud 帳號登入。`scope="publish"` 開啟在 `namespace` 底下發布的權限（此時必填），卡片上會寫出命名空間。立刻回傳 `started: true`，結果用 `marketplace_developer_status` 查。使用者還沒在這台電腦登入 Navide Cloud 時回 `NOT_SIGNED_IN`，請他在 Navide 登入一次 |
+| `marketplace_developer_key_register` | `replace=false`、`user_instruction=""` | 建立發布外掛用的簽章金鑰（只存在這台電腦）並登錄。已有金鑰時保留，除非 `replace=true`，取代後舊金鑰失效 |
+| `marketplace_developer_member_add` | `member_id`、`user_instruction=""` | 讓另一個 Navide Cloud 帳號能在使用者的命名空間底下發布。是否允許由 Navide 市集決定，被拒絕時回傳白話原因 |
+| `marketplace_developer_member_remove` | `member_id`、`user_instruction=""` | 把帳號移出命名空間，對方的發布權限立即失效。計入一個指令可刪除的上限 |
+| `marketplace_publish_fill` | `path`、`target=""`、`reason=""`、`user_instruction=""` | 把 `.vsix` 套件送出審查。卡片寫出外掛、版本和權限；確認後，Navide 會先確認套件還是卡片上那一份，再在這台電腦簽章並上傳。設定成本機的 Registry 時會直接發布 |
+| `marketplace_publish_yank_fill` | `namespace`、`name`、`version`、`reason=""`、`user_instruction=""` | 下架使用者已發布的某個版本，之後新的安裝都拿不到它。卡片寫出外掛和版本，被拒絕時回傳白話原因 |
+
+登出沒有對應的工具：登出會結束使用者的發布權限，只能由使用者在「設定 → Navide 市集 → 開發者」自己決定。
 
 ### 本機 Navide 外掛套件：開啟、檢查、打包、從檔案安裝
 
@@ -570,7 +587,7 @@ App 自己的固定錯誤文字（所有 `BAD_REQUEST`，以及 `HOST_UNAVAILABL
 | `marketplace_open` | `id=""` | 在呼叫者的 Navide 視窗打開 Navide 市集，或其中某個外掛的頁面 |
 | `plugins_install_file_open` | — | 打開「設定 → Navide 外掛」，使用者在那裡用「從檔案安裝」選 `.vsix` |
 | `plugins_developer_mode_open` | — | 打開開發者模式的開關 |
-| `plugins_developer_backend_call` | — | 僅限開發者模式（0.2.40）：以外掛自己的 agent 呼叫身分，呼叫「從資料夾載入」的 Navide 外掛的後端方法（manifest `backend.methods` 宣告的其中之一），不必先宣告 agent 工具。其他外掛一律拒絕（`NOT_DEVELOPER_PLUGIN`）；開發者模式關閉（`DEVELOPER_MODE_OFF`）、該外掛或所有第三方外掛被停止（`PLUGIN_STOPPED`）時也拒絕。每次呼叫都是外掛活動紀錄裡的一筆工具呼叫，也計入自動暫停規則。回傳 `{ok: true, pluginId, pluginVersion, method, result}` |
+| `plugins_developer_backend_call` | — | 僅限開發者模式（0.2.40）：以外掛自己的 agent 呼叫身分，呼叫「從資料夾載入」的 Navide 外掛的後端方法（manifest `backend.methods` 宣告的其中之一），不必先宣告 agent 工具。其他外掛一律拒絕（`NOT_DEVELOPER_PLUGIN`）；開發者模式關閉（`DEVELOPER_MODE_OFF`）、該外掛或所有第三方外掛被停止（`PLUGIN_STOPPED`）時也拒絕。每次呼叫都是外掛活動紀錄裡的一筆工具呼叫，也計入異常規則（觸發時只會通知，外掛照常執行）。回傳 `{ok: true, pluginId, pluginVersion, method, result}` |
 | `plugins_validate_package` | `path` | 唯讀檢查 `.vsix` 或外掛資料夾（絕對路徑）：資料夾先套 `navide-plugin package` 的規則，再和檔案一樣套本機安裝的規則（壓縮檔與 manifest、`navide.` 命名空間、Navide 的下架與封鎖檔案清單、`<file>.sig` 簽章）。回傳 `{ok, path, packageKind, valid, errors, id, version, target, digest, signature, risk, disclosure, scan, reviewedByNavide: false}`；`signature` 是 `none`、`verified`（已審核開發者的有效金鑰）、`revoked` 或 `unverifiable` |
 | `plugins_package` | `dir`、`target=""`、`out=""` | 依資料夾的 `artifact-files.json` 產生和 `navide-plugin package` 完全相同的 `.vsix`，寫到 `out` 或資料夾旁的 `<id>-<version>-<target>.vsix`。不覆寫已存在的檔案，不寫進 Navide 的資料夾，不簽章。回傳寫出檔案的檢查報告 |
 | `plugins_install_file_fill` | `path`、`reason=""` | Navide 讀一次 `.vsix`、檢查並保存那一份（資料夾需要開發者模式已開啟），然後建立 `plugin-install-file` 請求。使用者會看到誰提出、理由（標示為 agent 寫的）、路徑、SHA-256，以及 Navide 未審核；核准後打開「從檔案安裝」的同意對話框，裝的是保存的那一份。回傳 `{ok, approval_id, status: "pending", expires_at, id, version, digest, packageKind, signature, reviewedByNavide: false, note}`；本機安裝會拒絕的套件回 `PACKAGE_INVALID` 和 `errors`。之後用 `marketplace_request_status` 查狀態 |
@@ -719,7 +736,11 @@ WS 訊息）同一個後端排程器，所以在這裡建立的 job 會立刻出
 
 **擁有權。** 每個 job 都記錄建立者（`owner`）與最後修改者（`updated_by`）。在 Navide 視窗建的
 job 屬於使用者；透過這些 Tool 建的屬於呼叫的 agent。agent 只能更新、刪除、暫停／恢復或
-`run_now` 自己建的 job，其他 job 一律回 `{ok: false, code: "SCHEDULER_NOT_OWNER", owner, error}`；
+`run_now` 自己建的 job，其他 job 一律回 `{ok: false, code: "SCHEDULER_NOT_OWNER", owner, error}`。
+例外是使用者要求的時候：分格帶 `user_instruction`（見下方「依使用者的指令變更」）就能修改不屬於
+自己的 job（包括已關閉分格建的 job）；沒帶的話，這項變更會改成請使用者確認的請求。Navide 自己的
+系統 job 不論如何都拒絕。用這種方式改過的 job，`updated_by` 仍記錄呼叫的分格（附 `for_user: true`），
+所以 Guard 仍把它送出的內容視為 agent 寫的。刪除的 job 會在排程面板的回收區保留 24 小時。
 列表與執行紀錄則所有人都能讀。Navide 視窗代表使用者，可以修改任何 job。建立 job 的分格
 關閉後，job 照常執行，但改由使用者管理（`owner_gone: true`）；之後同名的新分格不會繼承，
 面板上會出現「改為我的」。在記錄建立者之前就存在的 job 一律屬於使用者。分格只能指定自己
@@ -745,11 +766,155 @@ Workspace 裡的分格（否則回 `{ok: false, code: "SCHEDULER_CROSS_WORKSPACE
 時間，傳 `null` 則清除。agent 存了沒有結束時間的重複 job，回應會附 `advisory` 提醒，job 照樣建立。
 agent 建的 once job 跑完 30 天後自動刪除。
 
+### 依使用者的指令變更
+
+有些變更必須由使用者決定：修改或刪除不屬於你的 job（見上方），以及核准計畫——用
+`plan_update_stage` 把核准前的計畫改成 `approved`、`in-progress` 或 `done`，或用 `plan_create`
+直接建立 `approved`、`in-progress` 的計畫。這些 Tool 都接受 `user_instruction`：填入使用者要求這項
+變更的那則訊息中的 `receipt:` 值（使用者從聊天傳來的訊息會附上），或填 `"local"`，代表使用者剛在
+你自己分格輸入的那一行。TG 允許名單上任何人的私訊，都算使用者本人的指令，可以直接執行，也可以
+按確認卡；群組裡的訊息不算。指令可用時，變更會立刻執行，回傳 `{ok: true, status: "executed", results}`；
+Navide 會記錄下來，並告訴聊天（或視窗）做了什麼，連續多次呼叫只會合併成一則。要把指令轉交給其他
+分格，用 `cli_send(on_behalf_of=<receipt>)`；對方會拿到自己的 receipt，離使用者最多 3 手，而且不能
+轉到其他 Workspace。
+
+沒有指令、或指令不能用時，回傳 `{ok: true, status: "pending_confirmation", request_id, reason}`，
+這時還沒有任何變更：使用者會在 Navide 或聊天裡核准（全部或部分項目）或拒絕。用
+`change_request_status(request_id, wait_s)` 查結果；請求還在等待時，不要重複送出同一項變更。
+以下情況指令不能用：
+
+- 超過 30 分鐘，或是給別的分格的；
+- **之後你的分格又被放進任何其他內容**——其他分格的訊息、排程訊息、貼上的文字。指令只對它開始的
+  那一輪有效。如果使用者的指令做到一半時有訊息進來，剩下的呼叫會變成請求：告訴使用者還剩哪些，
+  或等 `change_request_status` 的結果，不要直接重試；
+- 會動到其他 Workspace，或刪除的東西救不回來（機器人、允許名單上的人、發行者成員、外掛、分享連結、
+  計畫和它的留言與待辦）。刪除的排程 24 小時內可以復原，所以不論幾個都會直接刪除。
+
+變更這台電腦信任什麼的操作（配對、裝置、憑證、金鑰等）就算帶了指令也一律拒絕：只能由使用者在
+Navide 裡操作。
+
+這個閘門只管 MCP Tool，不管直接修改檔案：例如直接編輯計畫檔，就不會經過閘門。
+
+| Tool | 參數 | 作用 |
+|---|---|---|
+| `change_request_status` | `request_id`、`wait_s?`（0–60） | 你送出的請求目前的狀態：`pending`、`completed`（附 `results`）、`rejected`、`expired`（15 分鐘後）或 `failed`。只有送出請求的分格能查 |
+
+#### 原本就會詢問使用者的請求
+
+會送請求到主視窗的 Tool 也接受 `user_instruction`：`channels_bot_remove_request`、`channels_bind`
+（把其他 Workspace 的分格綁到已放行過的聊天室）、`skills_install`、`skills_set_delivery`（擴大派送
+範圍時）、`marketplace_request_install`、`marketplace_request_update`、`marketplace_request_rollback`、
+`plugins_request_remove`、`plugins_enable`（使用者自己停用的外掛）、`plugins_install_file_fill`、
+`settings_set` 與 `settings_reset`（tier b）。指令可用時，變更會立刻執行，回傳
+`{ok: true, status: "executed", results}`。否則每個 Tool 的回傳都跟以前一樣（各自的請求 id 與狀態），
+請求照舊出現在 Navide，對應的狀態查詢 Tool（`channels_request_status`、`skills_install_status`、
+`marketplace_request_status`、`settings_request_status`）也照常可用。指令來自聊天時，使用者也可以
+直接在那個聊天裡核准或拒絕。
+
+- **外掛**：指令或在聊天卡片上按「執行」，等於使用者核准這項變更以及卡片上列出的權限，由 Navide
+  主視窗執行，不再跳安裝對話框。簽章照樣驗證：驗證不過的套件不會安裝。簽章已撤銷、沒有簽章、拿不到
+  權限清單時，只在卡片上提醒，不會拒絕。驗證後實際的權限比卡片列的多時，不會安裝，改在聊天重發一張
+  列出完整清單的新卡（`marketplace_request_status` 會回 `superseded_by`）；使用者親口下指令安裝的，
+  裝完會告訴聊天實際拿到哪些權限。完成或失敗都會回報到那個聊天。主視窗沒開時回傳 `error_code: "no-main-window"`。執行後的回傳
+  多一個 `approval_id`，用 `marketplace_request_status` 追蹤。
+- `plugins_request_remove(delete_data)`：`false`（預設）保留外掛的資料，`true` 一併刪除。帶指令或在
+  聊天裡核准時，Navide 不會再問資料要不要留；外掛的金鑰一律保留。
+- 刪除機器人時，會先通知聊天再執行，因為那個聊天可能會跟著機器人一起斷線。
+- 不論帶什麼都只能由使用者在主視窗決定：放人進來（`channels_pairing_approve_request`）、新增機器人、
+  綁定沒有人被放行過的聊天室或群組、刪除外掛的金鑰（`plugins_disable(clear_secrets)`）、tier c 設定，
+  以及沒有指令時切換 Guard。表單類 Tool（開發者申請、上架、下架、Testplace 邀請的 `*_fill`）仍要等使用者按送出。
+#### 帳號、MCP Server、指示檔、Skills 與群組對話
+
+這些 Tool 變更使用者在 Navide 視窗裡管理的東西。每個都接受選用的 `user_instruction`，並經過上面那道關卡：指令可用時立即執行，回傳 `{ok: true, status: "executed", ...}` 與下表列出的欄位；沒有指令時先由使用者確認。每次變更都會連同變更前後一起記錄；MCP Server 的 env 與 header 值一律不回傳、不記錄。
+
+| Tool | 參數 | 作用 |
+|---|---|---|
+| `cli_account_add` | `agent_key`、`name`、`scope=""`、`user_instruction` | 為某個 CLI 新增一列帳號（`scope`：依供應商分帳號的 CLI 才需要）。登入仍由使用者進行（`cli_account_sign_in`）。回傳 `profile` |
+| `cli_account_delete` | `id`、`agent_key`、`user_instruction` | 刪除一個帳號（`"__default__"` 會登出內建的 Default）。該帳號還在登入中（`LOGIN_IN_PROGRESS`）、是目前使用中的帳號（`PROFILE_ACTIVE`）或有分格在用時拒絕 |
+| `mcp_servers_upsert` | `server`、`user_instruction` | 新增一個 Navide 連接的 Server，或取代同名的那一個；其他 Server 不變。env 或 header 值為 `***`，以及 `args`、`url` 與 `mcp_list` 顯示的完全相同時，保留已儲存的值；但只有在 transport、指令、引數、URL 以及同一組 env 或 header 的其他項目都沒變時才保留（遮蔽的 `args` 或 `url`：transport、指令、env 與 header 都沒變時）。否則這些遮蔽值會被略過、不會要求提供：確認卡與回傳的 `keys_note` 會寫出有幾項，使用者要在這台電腦的 Navide 重新填。新增 stdio Server，或變更 stdio Server 的指令、引數或 env，是 `mcp_server.command`：它會在這台電腦執行指令，和其他修改一樣依 `user_instruction` 處理。視窗與聊天室裡的確認卡都會顯示完整的指令、哪些引數的值不顯示，以及名稱或形狀不像機密的 env 值。回傳 `server`（值已遮蔽）與 `revision` |
+| `mcp_servers_set_enabled` | `name`、`enabled`、`user_instruction` | 開啟或關閉其中一個 Server |
+| `memory_save` | `path`、`text`、`expected_modified`、`workspace_path=""`、`user_instruction` | 整份寫入一個 `memory_list` 列出的指示檔；`expected_modified` 是當時拿到的 `modified`（新檔案為 0），之後檔案有變動就回傳 `MEMORY_FILE_CONFLICT`。被取代的內容會保留給 `memory_restore` |
+| `memory_restore` | `path`、`expected_modified`、`workspace_path=""`、`user_instruction` | 還原上次儲存前的版本（再還原一次即可復原） |
+| `skills_create` | `name`、`description`、`user_instruction` | 在共用技能庫建立一個技能。回傳 `skill` |
+| `skills_save` | `name`、`fields`、`body`、`expected_revision`、`user_instruction` | 編輯 Navide 建立的技能：要改的 frontmatter `fields` 與完整的 `body`；`expected_revision` 過期時回傳 `SKILL_CONFLICT` |
+| `skills_delete` | `name`、`user_instruction` | 刪除 Navide 建立的技能（移到系統垃圾桶） |
+| `skills_migrate_native` | `real_path`、`user_instruction` | 把 CLI 自己的技能移進共用技能庫，原位置留下連結 |
+| `skills_restore_native` | `name`、`user_instruction` | 把移過來的技能移回原處 |
+| `group_chat_create` | `name`、`members`、`workspace=""`、`commander_kind=""`、`commander_ref=""`、`budget_per_hour?`、`max_rounds?`、`offline_policy=""`、`summary_writer=""`、`user_instruction` | 建立群組對話；沒有指定主持時由第一位成員主持。回傳 `chat` |
+| `group_chat_update` | `id`、`changes`、`user_instruction` | 變更 `name`、`commander_kind`、`commander_ref`、`budget_per_hour`、`max_rounds`、`offline_policy` 或 `summary_writer` |
+| `group_chat_members` | `id`、`add?`、`remove?`、`modes?`、`user_instruction` | 新增或移除成員，或設定成員的模式（`all` 或 `mention`） |
+| `group_chat_delete` | `id`、`user_instruction` | 刪除群組對話與其中的訊息 |
+| `commander_create` | `name`、`agent=""`、`workspace=""`、`duty=""`、`account_id=""`、`model=""`、`effort=""`、`icon=""`、`color=""`、`pane_id=""`、`user_instruction` | 跟「建立指揮官」對話框一樣建立指揮官。沒給 `pane_id` 就開一個新分格（沒有開著的 Navide 視窗時會先開一個）；這個分格當不成指揮官時會再關掉。給了 `pane_id` 就把那個分格變成指揮官，卡片會寫出有幾個頻道綁定和排程會移過去 |
+
+開啟或關閉技能請用 `skills_set_delivery` 的 `enabled`。
+
+#### 系統排程、Webhook 觸發、聊天室綁定、額度切換與分享
+
+一樣經過上面的關卡、接受 `user_instruction`。`scheduler_system_list`、`pipeline_webhook_list` 與 `share_import_preview` 只讀取，不需要指令。回傳內容一律不含 Webhook 金鑰或 GitHub secret。
+
+| Tool | 參數 | 作用 |
+|---|---|---|
+| `scheduler_system_list` | — | 列出這台電腦的 crontab 項目與 macOS 代理程式，與排程面板顯示的相同。只有 `managed` 為 true 的代理程式可以變更 |
+| `scheduler_system_set_enabled` | `kind`、`target`、`enabled`、`user_instruction` | 啟用或停用一個 crontab 項目（`kind: "crontab"`，`target` 為它的 `raw` 原始行）或代理程式（`"launchagent"`，它的 label）。影響整台電腦；確認卡會顯示完整指令 |
+| `scheduler_system_remove` | `kind`、`target`、`user_instruction` | 永久刪除一個：代理程式會被停用並刪除 plist。計入一則指令可刪除的數量 |
+| `pipeline_webhook_list` | — | 列出 Webhook 觸發與狀態、以及 Navide 是否接受 webhook。不列出金鑰 |
+| `pipeline_webhook_create` | `name`、`pipeline_id`、`kind="webhook"`、`workspace_path=""`、`events?`、`fields?`、`per_minute?`、`per_day?`、`approval_timeout_min?`、`no_gate=false`、`form_public=false`、`user_instruction` | 建立一個關閉中的觸發，它開跑的 run 每個工具呼叫都會等使用者確認。帶 `no_gate`（不經核准就開跑）時，卡片會寫出外部送來的訊息會直接讓 agent 開工、不會先問；帶 `form_public`（可從這台電腦以外開啟的表單）時，會寫出任何拿到網址的人都能填寫。金鑰不會回傳：使用者在 Navide 的 Webhook 設定裡更換金鑰才看得到。回傳 `trigger`、`problem` 與 `note` |
+| `pipeline_webhook_set_enabled` | `id`、`enabled`、`user_instruction` | 開啟（需要可以執行的流程，否則 `BINDING_REFUSED`）或關閉一個觸發 |
+| `pipeline_webhook_set_unattended` | `id`、`unattended`、`user_instruction` | 開啟或關閉「無人值守」。開啟（`webhook.unattended_on`）的卡片會寫出外部送來的訊息會直接讓 agent 開工、不會先問 |
+| `pipeline_webhook_rotate` | `id`、`user_instruction` | 更換觸發的金鑰或 GitHub secret，舊的立即失效。新的不會回傳 |
+| `channels_unbind_many` | `pane_ids`、`user_instruction` | 一次解除多個分格的聊天室綁定。每個綁定是一個項目，使用者可以逐項核准，且每項都計入一則指令可刪除的數量 |
+| `cli_failover_set_policy` | `mode`、`user_instruction` | 設定額度耗盡時的帳號切換：`off`、`notify` 或 `auto`。回傳 `policy` |
+| `share_rekey` | `link_id`、`user_instruction` | 用一條指向相同內容的新連結取代分享連結（需要 Navide Cloud），舊連結從此打不開。回傳新的 `url` |
+| `share_export` | `selection`、`name=""`、`description=""`、`user_instruction` | 把選取的 Prompt 技能、MCP 伺服器、技能與指示檔做成設定包。不寫入任何檔案：設定包在回傳內容裡。秘密值不會放進去，MCP 伺服器 args 或 URL 裡看起來像金鑰的值會被遮掉；卡片和 `masked_keys` 會說遮了幾項，匯入的人要自己補上 |
+| `share_import_preview` | `bundle` | 逐項列出匯入會做什麼。不寫入任何東西 |
+| `share_import_apply` | `bundle`、`selection`、`user_instruction` | 匯入選取的項目，每項使用者都可以逐項核准。設定包帶有 stdio MCP 伺服器時是 `share.import_command`，卡片會顯示它在這台電腦執行的指令 |
+
+#### Navide 外掛
+
+同一個閘門、同一個 `user_instruction`。`plugins_pack_list` 與
+`marketplace_testplace_manage` 的 `versions`、`codes` 只讀取。每項修改都由視窗按鈕所用的同一個函式執行。
+
+| 工具 | 參數 | 作用 |
+|---|---|---|
+| `plugins_enable_all` | `include_user_stopped`、`user_instruction` | 設定裡的「全部恢復」：把各開關恢復成停止前的狀態，並重新啟用這次停止的外掛。預設只恢復不是使用者自己停掉的；`include_user_stopped: true` 連使用者自己停掉的也恢復，卡片會分開列出。回傳 `resumed` 與 `failed`（外掛 id） |
+| `plugins_set_network_strict` | `plugin_id`、`strict`、`user_instruction` | 開啟或關閉外掛的「只允許已宣告的網路主機」。關閉（`plugin.network_off`）的卡片會寫出這個外掛可以連到任何網站 |
+| `plugins_set_prerelease` | `plugin_id`、`enabled`、`user_instruction` | 開啟或關閉外掛的「接收預覽版」；不會安裝任何東西 |
+| `plugins_set_notify_agents` | `plugin_id`、`allowed`、`user_instruction` | 開啟或關閉外掛的「通知 agent 分格」；只限宣告 `agentNotify` 的外掛。開啟（`plugin.notify_agents_on`）的卡片會寫出這個外掛可以把訊息送進 agent，關閉是 `plugin.notify_agents_off` |
+| `plugins_restart` | `plugin_id`、`user_instruction` | 重新啟動外掛；等待重新啟動的更新會切換上來 |
+| `plugins_pack_list` | — | 已安裝的外掛組合：`id`、`version`、`members`、`installedByPack` |
+| `plugins_pack_remove` | `pack_id`、`members=[]`、`user_instruction` | 解除安裝組合；其中的外掛會保留，除非列在 `members`（只能是它的 `installedByPack`）。計入一則指令可做的刪除數 |
+| `plugins_dev_reload` | `plugin_id`、`user_instruction` | 重新載入從開發資料夾載入的外掛。權限或背景程式有變動時，卡片會列出這次重新載入會給它的權限，核准就是使用者的同意（記錄為使用者核准的 agent 請求）；核准前不會卸載任何東西，核准前資料夾又有變動或換了位置就不會重新載入。卡片會列出資料夾，是其他程式加進來的也會註明。帶 `user_instruction` 時，已信任的資料夾直接重新載入，使用者收到的結果摘要會列出給了哪些權限；其他程式加進來的資料夾一律用卡片確認 |
+| `plugins_dev_remove` | `plugin_id`、`user_instruction` | 從 Navide 移除開發資料夾；資料夾和裡面的檔案都留在磁碟上。計入一則指令可做的刪除數 |
+| `marketplace_testplace_join` | `code`、`user_instruction` | 用使用者給的邀請碼（`tpi_`）或公開測試碼（`tpc_`）加入測試。代碼不會出現在確認卡、回傳或紀錄裡 |
+| `marketplace_testplace_leave` | `plugin_id`、`user_instruction` | 退出測試；已安裝的版本會保留 |
+| `marketplace_testplace_manage` | `plugin_id`、`action`、`code_id=""`、`version=""`、`user_instruction` | 使用者自己的外掛：`versions`、`codes` 只讀取（不含代碼本身）；`code-revoke` 撤銷代碼 `code_id`；`promote` 把測試版 `version` 送進市集審核，卡片會說明通過後所有人都能安裝。建立代碼由使用者自己按（`USER_ONLY`） |
+
+#### Navide 視窗與 App
+
+同一道閘門、同樣的 `user_instruction`。`settings_app_update_status` 與
+`settings_app_update_check` 不需確認。每項修改都由視窗自己的按鈕或選單所用的同一個函式執行；
+這些 ui 動作在 `ui_invoke` 會被拒絕（`ui_dedicated_tool`）。
+
+| 工具 | 參數 | 作用 |
+|---|---|---|
+| `settings_app_update_status` | — | Navide App 的更新狀態（`status`、`currentVersion`、`availableVersion`、`percent`）與更新設定 |
+| `settings_app_update_check` | — | 立即檢查 Navide 新版本；不會下載 |
+| `settings_app_update_download` | `user_instruction` | 開始下載檢查找到的新版本（`app_update.download`）；用 `settings_app_update_status` 追進度。沒有可下載的版本時回 `NOT_AVAILABLE` |
+| `settings_app_update_install` | `user_instruction` | 重新啟動 Navide 以安裝已下載的版本（`app_update.install`）。所有分格都會中斷：先送出回覆與給使用者的摘要，幾秒後才重新啟動。沒有已下載的版本時回 `NOT_READY` |
+| `settings_app_update_set` | `settings`、`user_instruction` | 修改更新設定：`autoCheck`、`autoDownload`、`autoInstallOnQuit`、`notifyOnCheckFailure`、`retryDownload`（布林值）、`channel`（`stable`/`beta`）、`checkFailureThreshold`（1-10）、`downloadRetryCount`（0-5）、`installTimeoutSeconds`（5-120）。`app_update.settings`；把頻道改成 `beta` 是 `app_update.channel_beta`，卡片會說明 beta 版沒有經過完整驗證 |
+| `workspace_reorder_tabs` | `order`、`workspace=""`、`user_instruction` | 重新排列工作區的分頁（每個分頁 id 各一次）；`tab.reorder` |
+| `window_detach_group` | `group`、`workspace=""`、`user_instruction` | 把分頁（id 或名稱）移到自己的視窗；`window.detach_group` |
+| `cli_minimize_pane` | `target`、`minimized`、`pane_id=""`、`user_instruction` | 把分格縮到側邊欄或還原；`pane.minimize` / `pane.restore` |
+| `cli_collapse_pane` | `target`、`collapsed`、`pane_id=""`、`user_instruction` | 收合或展開分格；`pane.collapse` / `pane.expand` |
+| `cli_mute_pane` | `target`、`muted`、`pane_id=""`、`user_instruction` | 把分格的通知靜音或取消靜音；`pane.mute` / `pane.unmute` |
+| `workspace_recent_pin` | `path`、`pinned`、`user_instruction` | 在最近的工作區固定或取消固定；`workspace.pin` / `workspace.unpin` |
+| `workspace_recent_remove` | `path`、`user_instruction` | 從最近的工作區清單移除；資料夾不受影響。`workspace.remove`，計入一則指令可做的刪除數 |
+
 ### CLI 權限
 
 | Tool | 參數 | 功能 |
 |---|---|---|
-| `cli_permission_settings` | `yolo`、`workspace_path` | 讀取或變更那個「讓 CLI 略過權限詢問」的全域開關。不帶參數呼叫就只是讀；給了 `yolo` 就是設定。回傳視窗自己的 `{ok, result, error}`，`result` 是 `{yolo, agents}`，`agents` 每個 CLI 廠商一筆 —— `{agent, mode, skipFlag}`。`ok` 為 false 帶 `error_code: "ui_no_window"` 代表沒有 Navide 視窗可以問 |
+| `cli_permission_settings` | `yolo`、`workspace_path`、`reason`、`user_instruction` | 讀取或變更那個「讓 CLI 略過權限詢問」的全域開關。不帶參數呼叫就只是讀；`yolo=false` 直接關掉。`yolo=true` 會當成 `settings_set("agentTeam.yolo", true)` 處理並回傳它的結果：帶使用者本人指令的收據就直接寫入，否則由使用者在確認卡上確認。已開著的分格要重開才會生效。回傳視窗自己的 `{ok, result, error}`，`result` 是 `{yolo, agents}`，`agents` 每個 CLI 廠商一筆 —— `{agent, mode, skipFlag}`。`ok` 為 false 帶 `error_code: "ui_no_window"` 代表沒有 Navide 視窗可以問 |
 
 「Yolo」是 Navide 對「Spawn 時傳給 CLI 的權限略過旗標」的稱呼（Claude 的
 `--dangerously-skip-permissions`，以及各廠商的對應旗標）。把它打開，意思是 Navide 起的
@@ -786,10 +951,46 @@ agent 能碰到的設定都列在同一份登錄表（`settings_registry.py`）�
 `reason` 必填，而且會顯示給使用者看。
 
 - **a 層**：只影響使用者自己的使用體驗、隨時改得回來（卡住程序提醒、測試 worker 上限、資源提醒等）。直接寫入。每個主視窗都會顯示誰把什麼從多少改成多少，附「復原」按鈕；變更記在設定稽核紀錄裡，用 `settings_reset` 帶 `change_id` 也能復原。
-- **b 層**：影響其他分格、成本、安全或外部服務（自動回收、同時執行的 CLI 上限、Navide 外掛上限、排程與 Pipeline 上限、聊天訊息頻率、訊息紀錄保留天數、Guard）。值不會變：主視窗會顯示標示「由 Agent 填寫」的草稿，使用者在那裡確認或拒絕。用 `settings_request_status` 追蹤。
-- **c 層**：信任、配對、金鑰與權限略過（yolo、各 CLI 的覆寫、信任的 SSH 主機與容器、裝置、憑證、App Lock）。任何工具都不能改，也絕不回傳值。要關掉 yolo，用 `cli_permission_settings` 帶 `yolo=false`；其他請用 `ui_invoke` 的 `ui.settings.open` 幫使用者打開設定頁。
+- **b 層**：影響其他分格、成本、安全或外部服務（自動回收、同時執行的 CLI 上限、Navide 外掛上限、排程與 Pipeline 上限、聊天訊息頻率、訊息紀錄保留天數、Guard、權限略過 `agentTeam.yolo` 與各 CLI 的 `agentTeam.cliPermission.<cli>`、Guard 允許例外 `guard.allow_prefixes`）。值不會變：主視窗會顯示標示「由 Agent 填寫」的草稿，使用者在那裡確認或拒絕。用 `settings_request_status` 追蹤。
+- **c 層**：信任、配對與金鑰（信任的 SSH 主機與容器、裝置、憑證、App Lock）。任何工具都不能改，也絕不回傳值；請用 `ui_invoke` 的 `ui.settings.open` 幫使用者打開設定頁。
+- **Guard**（`guard.enabled`）不論開或關都只能在電腦上切換：任何聊天軟體傳來的指令都會被拒絕（`not-from-a-chat`），使用者在分格裡打的指令會直接切換，沒有指令時由使用者在 Navide 視窗確認，不會送到聊天。
 
-有 `safer` 的設定依方向分層：往安全的方向改（降低上限、延長保留天數、打開 Guard）會當成 a 層直接生效，反方向則要使用者確認。只有 CLI 分格可以改設定（否則回 `pane-caller-required`），紀錄才寫得出是哪個分格。請求存在記憶體裡，後端重啟就會清掉。這些工具只處理這台機器的設定。
+有 `safer` 的設定依方向分層：往安全的方向改（降低上限、延長保留天數）會當成 a 層直接生效，反方向則要使用者確認。只有 CLI 分格可以改設定（否則回 `pane-caller-required`），紀錄才寫得出是哪個分格。請求存在記憶體裡，後端重啟就會清掉。這些工具只處理這台機器的設定。
+
+### 介面上已有的變更
+
+這些工具做的是使用者在 Navide 視窗裡本來就能做的變更。每一個都有選填的 `user_instruction`，並且都經過同一道變更閘門：
+
+- **帶有效的 `user_instruction`**（使用者親口對你這個分格下的指令所附的憑據 id：允許聊天裡的 Telegram 訊息，或用 `"local"` 代表使用者最近一次在這個分格打的字）：直接執行。執行紀錄會留下指令原文，並回報摘要到指令來源。
+- **沒有憑據**，或憑據不成立（別的分格的、超過 30 分鐘、轉述超過 3 手）：先問使用者。回應是 `{ok: true, status: "pending_confirmation", request_id}`，Navide（和綁定的 Telegram 聊天）會出現確認卡，用 `change_request_status(request_id, wait_s)` 查使用者的決定。同一則指令刪除超過 20 筆，或改到你分格工作區以外的東西，也一樣先確認。
+
+執行成功的回應是 `{ok: true, status: "executed", ...}`，加上下表列出的欄位。
+
+| 工具 | 參數 | 用途 |
+|---|---|---|
+| `share_extend` | `link_id`, `ttl_days=7`, `user_instruction` | 讓一條分享連結從現在起再開 `ttl_days` 天（1～30）（需要 Navide Cloud） |
+| `share_revoke_all` | `user_instruction` | 撤銷這個帳號的所有分享連結（需要 Navide Cloud） |
+| `cli_account_rename` | `agent`, `profile_id`, `name`, `user_instruction` | 幫一個 CLI 帳號改名；`"__default__"` 是內建的 Default；`""` 清掉名稱。回應帶 `name` |
+| `cli_account_reorder` | `agent`, `slot_ids`, `user_instruction` | 自動切換時嘗試帳號的順序；`[]` 改回依剩餘額度排序。回應帶 `slotOrder` |
+| `workspace_set_display_name` | `display_name`, `workspace_path=""`, `user_instruction` | 工作區顯示的名稱；`""` 改回資料夾名稱。資料夾本身不會改名 |
+| `cli_reorder_pane` | `target` 或 `pane_id`, `before`, `user_instruction` | 把一個分格移到 `before` 分格的位置（同一個工作區、同一個分頁），跟在側欄拖曳一樣 |
+| `plugins_settings_set` | `namespace`, `name`, `key`, `value`, `user_instruction` | 已安裝外掛宣告的一項設定，寫法跟外掛的設定表單相同。外掛的密鑰不算設定，這裡碰不到 |
+| `plan_delete` | `rel_path`, `workspace_path=""`, `user_instruction` | 刪除計畫（移到系統垃圾桶） |
+| `plan_set_archived` | `rel_path`, `archived`, `workspace_path=""`, `user_instruction` | 封存計畫，或取消封存 |
+| `plan_rename` | `rel_path`, `new_name`, `workspace_path=""`, `user_instruction` | 計畫檔改名；`new_name` 的格式像 `release-notes_3fa2c1.html` |
+| `plan_set_pinned` | `rel_path`, `pinned`, `workspace_path=""`, `user_instruction` | 把計畫釘選在計畫列表最上方，或取消釘選。釘選只存在這台機器；開著的計畫列表會立刻更新 |
+| `devices_block` | `device_id`、`reason=""`、`user_instruction` | 封鎖另一台電腦，和帳號視窗的「封鎖」相同：所有規則之前先拒絕它 |
+| `devices_unblock` | `device_id`、`user_instruction` | 解除封鎖；那台電腦回到規則判斷，預設拒絕 |
+| `devices_unpair` | `device_id`、`user_instruction` | 取消和另一台電腦的配對並通知它；封鎖不受影響。不能是這台電腦（`forbidden`） |
+| `devices_defer` | `device_id`、`user_instruction` | 對等待決定的已配對電腦說「暫不處理」；它能使用的範圍不變 |
+| `devices_rebuild_trust` | `user_instruction` | 這台電腦讀不到信任紀錄時重新開始；所有配對都會清除 |
+| `guard_rules_change` | `action` 與它的參數、`reason`、`user_instruction` | 照設定 → 安全的做法改 Guard 的一條規則。`action` 是 `rules.add`（`kind`、`pattern`、`level`、`note`）、`rules.remove`（`id`）、`terminal.set_category`（`id`、`enabled`）、`add_pattern`（`kind`、`pattern`）、`remove_pattern`（`id`）、`add_exemption`（`rule`、`pattern`）、`builtin.set_level`（`id`、`level`）或 `branches.remove`（`name`）。讓 Guard 更嚴的變更直接寫入（`status: "applied"`）；放寬 Guard 的變更以 `guard_allow.<action>` 走變更閘門。它不會開關 Guard |
+| `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | 修改使用者寫的審閱備註 |
+| `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | 刪除一則審閱備註 |
+| `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | 修改一個待辦的文字（狀態仍用 `plan_update_todo`） |
+| `plan_delete_todo` | `rel_path`, `todo_id`, `workspace_path=""`, `user_instruction` | 刪除一個待辦 |
+
+這裡的 `plan_*` 工具由 Plans 外掛 1.4.0 以上執行；外掛較舊時回 `PLUGIN_UPDATE_REQUIRED`，什麼都不改。跟這台機器信任什麼有關的變更（配對、裝置、憑證、金鑰、App Lock、同步），就算帶憑據也一律拒絕：只能由使用者本人在視窗裡改。
 
 ## Resources
 

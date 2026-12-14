@@ -11,6 +11,12 @@ import pytest
 
 from agent_team_backend import agent_messaging
 from agent_team_backend.channels.manager import ChannelManager
+from agent_team_backend import prompt_skills
+
+
+async def _app_lang(ui_settings: Any) -> str:
+    """The fake manager's chat language: none chosen, so the App's."""
+    return prompt_skills.language(await ui_settings())
 
 PANES = {"org-cmd": "/ws/navide-org", "org-dev": "/ws/navide-org", "client": "/ws/client",
          "nav-cmd": "/ws/agent-team", "nav-dev": "/ws/agent-team", "child": "/ws/b"}
@@ -22,7 +28,7 @@ def _binding(chat: str, pane_id: str, kind: str = "direct") -> Any:
 
 
 def _manager(bindings: list[Any], sent: list[tuple[str, str]]) -> Any:
-    async def send(location: Any, text: str) -> None:
+    async def send(location: Any, text: str, **_: Any) -> None:
         sent.append((location.name, text))
 
     async def ui_settings() -> dict[str, Any]:
@@ -31,13 +37,13 @@ def _manager(bindings: list[Any], sent: list[tuple[str, str]]) -> Any:
     fake = SimpleNamespace(
         store=SimpleNamespace(bindings=lambda: bindings),
         _chat_kind=lambda b: b.kind,
-        _ui_settings=ui_settings,
+        _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings),
         _seams=SimpleNamespace(resolve_pane=lambda p: p if p in PANES else "",
                                pane_workspace=lambda p: PANES.get(p, "")),
         mirror=SimpleNamespace(send=send),
     )
     for name in ("notify_mcp_never_connected", "notify_mcp_disconnected", "_notify_mcp_connection",
-                 "_notify_pane_chats", "notify_routing_fallback"):
+                 "_notify_pane_chats", "_send_notice", "notify_routing_fallback"):
         setattr(fake, name, MethodType(getattr(ChannelManager, name), fake))
     return fake
 

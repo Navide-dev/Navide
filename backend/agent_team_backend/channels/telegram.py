@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import logging
+import os
 import random
 import time
 from dataclasses import dataclass
@@ -63,9 +65,13 @@ redact.install()
 
 DEFAULT_BASE_URL = "https://api.telegram.org"
 # https://core.telegram.org/bots/api#sending-files: "Post the file using multipart/form-data
-# ... 10 MB max size for photos, 50 MB for other files." Everything goes as a document.
+# ... 10 MB max size for photos, 50 MB for other files."
 UPLOAD_MAX_BYTES = 50 * 1024 * 1024
 CAPTION_LIMIT = 1024  # sendDocument caption, characters
+# Sent inline (send_file): sendPhoto takes pictures up to 10 MB, sendVideo MPEG4 videos.
+PHOTO_MAX_BYTES = 10 * 1024 * 1024
+PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+VIDEO_EXTENSIONS = (".mp4", ".m4v", ".mov")
 # The file kinds a Message may carry that are taken as attachments (stickers are not).
 # An animation also fills ``document`` "for backward compatibility", so it comes first.
 _FILE_KINDS = ("animation", "document", "video", "audio", "voice", "video_note")
@@ -106,8 +112,12 @@ BOT_COMMANDS = [
     {"command": "model", "description": "切換分格的模型"},
     {"command": "account", "description": "切換 CLI 帳號"},
     {"command": "cli", "description": "把分格換成另一種 CLI"},
+    {"command": "verbosity", "description": "鏡像詳細度"},
+    {"command": "diff", "description": "尚未提交的變更"},
     {"command": "shipped", "description": "最近上線了什麼"},
     {"command": "update", "description": "換到已下載的新版"},
+    {"command": "restart_tools", "description": "重新啟動 Navide 工具服務"},
+    {"command": "reconnect", "description": "讓分格重新連上 Navide 工具"},
 ]
 # BOT_COMMANDS's descriptions in each Navide language (zh-TW is BOT_COMMANDS itself).
 BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
@@ -124,8 +134,12 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "model": "Switch the pane's model",
         "account": "Switch the CLI account",
         "cli": "Switch the pane to another CLI",
+        "verbosity": "Mirror detail",
+        "diff": "Uncommitted changes",
         "shipped": "What shipped recently",
         "update": "Install the downloaded update",
+        "restart_tools": "Restart Navide's tool service",
+        "reconnect": "Reconnect a pane to the Navide tools",
     },
     "ja-JP": {
         "pending": "確認待ちの pane を一覧表示",
@@ -139,8 +153,12 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "model": "pane のモデルを切り替え",
         "account": "CLI のアカウントを切り替え",
         "cli": "pane を別の CLI に切り替え",
+        "verbosity": "ミラーの詳細度",
+        "diff": "未コミットの変更",
         "shipped": "最近リリースされた変更",
         "update": "ダウンロード済みの新バージョンに更新",
+        "restart_tools": "Navide のツールサービスを再起動",
+        "reconnect": "ペインを Navide ツールに再接続",
     },
     "zh-CN": {
         "pending": "列出等待确认的分格",
@@ -154,8 +172,12 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "model": "切换分格的模型",
         "account": "切换 CLI 账号",
         "cli": "把分格换成另一种 CLI",
+        "verbosity": "镜像详细度",
+        "diff": "尚未提交的变更",
         "shipped": "最近上线了什么",
         "update": "更新到已下载的新版本",
+        "restart_tools": "重启 Navide 工具服务",
+        "reconnect": "让分格重新连上 Navide 工具",
     },
     "ko-KR": {
         "pending": "확인 대기 중인 pane 목록",
@@ -169,8 +191,12 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "model": "pane 모델 전환",
         "account": "CLI 계정 전환",
         "cli": "pane을 다른 CLI로 전환",
+        "verbosity": "미러링 상세도",
+        "diff": "커밋하지 않은 변경 사항",
         "shipped": "최근 배포된 변경",
         "update": "다운로드한 새 버전으로 업데이트",
+        "restart_tools": "Navide 도구 서비스 다시 시작",
+        "reconnect": "창을 Navide 도구에 다시 연결",
     },
     "es-ES": {
         "pending": "Panes en espera de confirmación",
@@ -184,8 +210,12 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "model": "Cambiar el modelo del pane",
         "account": "Cambiar la cuenta de la CLI",
         "cli": "Cambiar el pane a otra CLI",
+        "verbosity": "Detalle del reflejo",
+        "diff": "Cambios sin confirmar",
         "shipped": "Qué se ha publicado últimamente",
         "update": "Instalar la actualización descargada",
+        "restart_tools": "Reiniciar el servicio de herramientas de Navide",
+        "reconnect": "Reconectar un panel a las herramientas de Navide",
     },
     "fr-FR": {
         "pending": "Lister les panes en attente de confirmation",
@@ -199,8 +229,12 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "model": "Changer le modèle du pane",
         "account": "Changer le compte de la CLI",
         "cli": "Passer le pane à une autre CLI",
+        "verbosity": "Niveau de détail du miroir",
+        "diff": "Modifications non validées",
         "shipped": "Ce qui a été mis en production récemment",
         "update": "Installer la mise à jour téléchargée",
+        "restart_tools": "Redémarrer le service d’outils de Navide",
+        "reconnect": "Reconnecter un panneau aux outils Navide",
     },
     "de-DE": {
         "pending": "Panes auflisten, die auf Bestätigung warten",
@@ -214,8 +248,12 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "model": "Das Modell des pane wechseln",
         "account": "Das CLI-Konto wechseln",
         "cli": "Den pane auf eine andere CLI umstellen",
+        "verbosity": "Detailgrad der Spiegelung",
+        "diff": "Nicht committete Änderungen",
         "shipped": "Was zuletzt ausgeliefert wurde",
         "update": "Das heruntergeladene Update installieren",
+        "restart_tools": "Navides Werkzeugdienst neu starten",
+        "reconnect": "Einen Bereich neu mit den Navide-Werkzeugen verbinden",
     },
     "pt-BR": {
         "pending": "Panes aguardando confirmação",
@@ -229,8 +267,12 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "model": "Trocar o modelo do pane",
         "account": "Trocar a conta da CLI",
         "cli": "Trocar o pane para outra CLI",
+        "verbosity": "Detalhe do espelhamento",
+        "diff": "Alterações sem commit",
         "shipped": "O que foi entregue recentemente",
         "update": "Instalar a atualização baixada",
+        "restart_tools": "Reiniciar o serviço de ferramentas do Navide",
+        "reconnect": "Reconectar um painel às ferramentas do Navide",
     },
     "ru-RU": {
         "pending": "Pane, ожидающие подтверждения",
@@ -244,8 +286,12 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "model": "Сменить модель pane",
         "account": "Сменить аккаунт CLI",
         "cli": "Переключить pane на другую CLI",
+        "verbosity": "Подробность зеркалирования",
+        "diff": "Незафиксированные изменения",
         "shipped": "Что недавно выпущено",
         "update": "Установить загруженное обновление",
+        "restart_tools": "Перезапустить службу инструментов Navide",
+        "reconnect": "Переподключить панель к инструментам Navide",
     },
     "vi-VN": {
         "pending": "Liệt kê các pane đang chờ xác nhận",
@@ -259,8 +305,12 @@ BOT_COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "model": "Đổi mô hình của pane",
         "account": "Đổi tài khoản CLI",
         "cli": "Chuyển pane sang CLI khác",
+        "verbosity": "Mức chi tiết khi phản chiếu",
+        "diff": "Thay đổi chưa commit",
         "shipped": "Những gì vừa được phát hành",
         "update": "Cài bản cập nhật đã tải",
+        "restart_tools": "Khởi động lại dịch vụ công cụ của Navide",
+        "reconnect": "Kết nối lại một khung với công cụ Navide",
     },
 }
 # Errors shown in Navide's channel settings, in the Navide language; the English
@@ -558,6 +608,12 @@ class TelegramAdapter:
         except Exception as exc:  # noqa: BLE001
             log.info("telegram: updating the bot's commands failed: %s", exc)
 
+    async def refresh_commands(self) -> None:
+        """Reword ours in the "/" menu now (the chat language changed); before connecting, the
+        connect itself writes them."""
+        if self.status.connected:
+            await self._add_commands()
+
     async def _navide_language(self) -> str:
         """The Navide language from ``command_language``; "" (zh-TW) when unset or unreadable."""
         if self.command_language is None:
@@ -730,6 +786,8 @@ class TelegramAdapter:
             reply_to_text=reply_quote[0], reply_to_sender=reply_quote[1],
             reply_to_sender_id=reply_quote[2], reply_to_self=reply_quote[3],
             attachments=attachments or [], unsupported_kind=unsupported_kind,
+            sender_username=str(sender.get("username") or ""),
+            sender_display=" ".join(str(p) for p in (sender.get("first_name"), sender.get("last_name")) if p),
         ))
 
     def _remember_chat(self, chat: dict[str, Any]) -> None:
@@ -770,8 +828,9 @@ class TelegramAdapter:
 
     async def send_text(
         self, loc: Location, text: str, *, buttons: list[tuple[str, str]] | None = None,
-        reply_to: str = "",
+        reply_to: str = "", plain: bool = False,
     ) -> list[str]:
+        """``plain``: no parse_mode, so the text shows exactly as given."""
         ids: list[str] = []
         chunks = chunk_text(text, self.capabilities.text_limit) or [text or "…"]
         for i, chunk in enumerate(chunks):
@@ -781,7 +840,10 @@ class TelegramAdapter:
                 params["reply_parameters"] = {"message_id": int(reply_to), "allow_sending_without_reply": True}
             if buttons and i == len(chunks) - 1:
                 params["reply_markup"] = self._keyboard(self._button_rows(buttons))
-            result = await self._send_rich("sendMessage", params, chunk)
+            if plain:
+                result = await self._send_call("sendMessage", {**params, "text": chunk})
+            else:
+                result = await self._send_rich("sendMessage", params, chunk)
             ids.append(str(result.get("message_id", "")))
         return ids
 
@@ -907,11 +969,29 @@ class TelegramAdapter:
 
     async def send_file(self, loc: Location, fh: BinaryIO, filename: str,
                         caption: Caption | None = None) -> list[str]:
+        """A picture goes as a photo and a video as a video, so the chat shows them
+        inline; anything else, or one Telegram refuses that way, as a document."""
         data = {key: str(value) for key, value in self._target(loc).items()}
         if caption is not None:
             # Plain text: no parse_mode, so nothing in a title can fail to parse.
             data["caption"] = caption.plain()[:CAPTION_LIMIT]
-        return await self._upload("sendDocument", "document", data, fh, filename)
+        content = await asyncio.to_thread(fh.read)
+        ext = os.path.splitext(filename)[1].lower()
+        inline = (("sendPhoto", "photo") if ext in PHOTO_EXTENSIONS and len(content) <= PHOTO_MAX_BYTES
+                  else ("sendVideo", "video") if ext in VIDEO_EXTENSIONS else None)
+        if inline is not None:
+            try:
+                extra = {"supports_streaming": "true"} if inline[0] == "sendVideo" else {}
+                return await self._upload(inline[0], inline[1], {**data, **extra}, io.BytesIO(content), filename)
+            except ChannelSendError as exc:
+                # A timeout or a dropped connection after the upload left may have delivered it:
+                # sending it again as a document could post it twice.
+                cause = exc.__cause__
+                if isinstance(cause, httpx.HTTPError) and not isinstance(cause, (httpx.ConnectError,
+                                                                                  httpx.ConnectTimeout)):
+                    raise
+                log.info("telegram: %s refused %s, sending it as a document: %s", inline[0], filename, exc)
+        return await self._upload("sendDocument", "document", data, io.BytesIO(content), filename)
 
     async def send_photo(self, loc: Location, fh: BinaryIO, filename: str) -> list[str]:
         """Post the already-open PNG ``fh`` as an inline photo (a report's first figure)."""

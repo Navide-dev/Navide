@@ -226,6 +226,8 @@ interface WebViewEntry {
   state: WebViewState
   note: string | undefined
   host: WebHostSurface | null
+  /** Attached to a host at least once: such a view may be moving between views. */
+  everAttached: boolean
   rect: WebViewRect | null
   /** In-flight CDP Input.* calls: input observed meanwhile is the agent's. */
   agentInput: number
@@ -327,6 +329,7 @@ export class PluginWebViewRegistry {
       state: owner === 'agent' ? 'running' : 'idle',
       note: undefined,
       host: null,
+      everAttached: false,
       rect: null,
       agentInput: 0,
       agentScriptSinceLoad: false,
@@ -347,16 +350,33 @@ export class PluginWebViewRegistry {
   }
 
   /** Stack the view on the caller's plugin view at its own rect; several
-   *  views may be attached at once, up to the user's limit per plugin. */
-  attach(pluginId: string, viewId: string, rect: WebViewRect, host: WebHostSurface): void {
+   *  views may be attached at once, up to the user's limit per plugin. When
+   *  the caller's view cannot host one (`host` throws CAPABILITY_DENIED), a
+   *  user view never attached anywhere is closed, so it does not load in the
+   *  background with nothing showing it. An agent's view runs unattached by
+   *  design and is kept. */
+  attach(pluginId: string, viewId: string, rect: WebViewRect, host: WebHostSurface | (() => WebHostSurface)): void {
+    let surface: WebHostSurface
+    try {
+      surface = typeof host === 'function' ? host() : host
+    } catch (error) {
+      const orphan = this.views.get(viewId)
+      if (error instanceof WebViewError && error.code === 'CAPABILITY_DENIED'
+        && orphan?.pluginId === pluginId && orphan.owner === 'user' && !orphan.everAttached) {
+        this.destroyEntry(orphan)
+        this.changed(pluginId)
+      }
+      throw error
+    }
     const entry = this.entry(pluginId, viewId)
     const most = this.limits().attachedViews
     if (!entry.host && most !== null && this.countViews(pluginId, true) >= most) throw new WebViewError('LIMIT_REACHED')
     entry.usedAt = this.now()
-    if (entry.host && entry.host.key !== host.key) this.detachEntry(entry)
+    if (entry.host && entry.host.key !== surface.key) this.detachEntry(entry)
     if (!entry.host) {
-      host.addChildView(entry.view)
-      entry.host = host
+      surface.addChildView(entry.view)
+      entry.host = surface
+      entry.everAttached = true
     }
     entry.rect = { ...rect }
     this.layout(entry)

@@ -216,7 +216,6 @@ async def env(tmp_path, monkeypatch):
 
     db = Database(tmp_path / "navide.db")
     monkeypatch.setattr(app_module, "database", db)
-    monkeypatch.setattr(webhook_ws, "_guard_on", lambda: True)
     monkeypatch.setattr(ks, "protection", lambda: "keychain")
     store = webhook_triggers.WebhookStore(db)
     keys = Keys()
@@ -379,10 +378,9 @@ async def server():
     import urllib.request
 
     host = Host()
-    guard = {"on": True}
     listener = webhook_listener.WebhookListener(
         port=0, public_host="", accept=host.accept, on_audit=host.audit.extend,
-        loop=asyncio.get_running_loop(), guard_enabled=lambda: guard["on"],
+        loop=asyncio.get_running_loop(),
     )
     trigger = {
         "id": TRIGGER_ID, "kind": "github", "secret": SECRET, "github_events": ["push"], "token_hash": "",
@@ -408,7 +406,7 @@ async def server():
             # or ConnectionAbortedError (Windows 10053).
             return RESET
 
-    yield SimpleNamespace(host=host, listener=listener, trigger=trigger, guard=guard, post=lambda *a, **k: asyncio.to_thread(post, *a, **k))
+    yield SimpleNamespace(host=host, listener=listener, trigger=trigger, post=lambda *a, **k: asyncio.to_thread(post, *a, **k))
     await asyncio.to_thread(listener.stop)
 
 
@@ -485,10 +483,12 @@ class TestDelivery:
         assert await server.post(over) in (413, RESET)
         assert len(server.host.calls) == 1
 
-    async def test_guard_off_is_503_only_after_the_signature(self, server) -> None:
-        server.guard["on"] = False
+    async def test_a_delivery_is_taken_while_guard_is_off(self, server, monkeypatch) -> None:
+        from agent_team_backend.guard import runtime
+
+        monkeypatch.setattr(runtime, "enabled_cached", lambda: False)
         assert await server.post(GOOD, signature="sha256=00") == 404
-        assert await server.post(GOOD) == 503
+        assert await server.post(GOOD) == 202
 
     async def test_a_key_that_cannot_be_read_is_503(self, server) -> None:
         server.trigger["secret"] = None

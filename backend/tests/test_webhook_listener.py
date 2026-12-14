@@ -34,7 +34,6 @@ class Host:
         self.accepted = []
         self.audit = []
         self.answer = (202, 0, "accepted")
-        self.guard_on = True
 
     async def accept(self, trigger, text, body_sha256):
         self.accepted.append((trigger["id"], text, body_sha256))
@@ -60,7 +59,7 @@ def host():
 def listener(host):
     server = wl.WebhookListener(
         port=0, public_host="hooks.example.com", accept=host.accept, on_audit=host.on_audit,
-        loop=host.loop, guard_enabled=lambda: host.guard_on,
+        loop=host.loop,
     )
     server.update({TRIGGER_ID: record()})
     server.start()
@@ -97,13 +96,13 @@ def test_it_binds_loopback_only_and_offers_no_way_not_to(listener):
 
 def test_no_thread_or_socket_exists_until_started(host):
     before = {t.name for t in threading.enumerate()}
-    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     assert {t.name for t in threading.enumerate()} == before
     assert server.port == 0
 
 
 def test_stop_releases_the_port_and_ends_the_thread(host):
-    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     server.start()
     port = server.port
     server.stop()
@@ -116,7 +115,7 @@ def test_a_port_in_use_is_an_error_not_another_port(host):
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
-        server = wl.WebhookListener(port=taken.getsockname()[1], public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+        server = wl.WebhookListener(port=taken.getsockname()[1], public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
         with pytest.raises(wl.ListenerError):
             server.start()
     assert wl.THREAD_NAME not in {t.name for t in threading.enumerate()}
@@ -176,11 +175,13 @@ def test_a_request_from_a_web_page_is_refused(listener, host):
     assert host.accepted == []
 
 
-def test_guard_off_answers_503_after_the_key_check(listener, host):
-    host.guard_on = False
-    assert request(listener.port)[0] == 503
+def test_a_request_is_taken_while_guard_is_off(listener, host, monkeypatch):
+    from agent_team_backend.guard import runtime
+
+    monkeypatch.setattr(runtime, "enabled_cached", lambda: False)
+    assert request(listener.port)[0] == 202
     assert request(listener.port, token="")[0] == 404
-    assert host.accepted == []
+    assert len(host.accepted) == 1
 
 
 def status_or_reset(call):
@@ -232,7 +233,7 @@ def test_the_wrong_type_is_415_and_bad_json_is_400(listener, host):
 
 def test_a_slow_body_is_cut_off(host, monkeypatch):
     monkeypatch.setattr(wl, "BODY_TIMEOUT_S", 0.3)
-    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     server.update({TRIGGER_ID: record()})
     server.start()
     try:
@@ -249,7 +250,7 @@ def test_a_slow_body_is_cut_off(host, monkeypatch):
 
 def test_a_connection_that_never_finishes_its_headers_is_closed(host, monkeypatch):
     monkeypatch.setattr(wl, "HEADER_TIMEOUT_S", 0.3)
-    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     server.start()
     try:
         with socket.create_connection(("127.0.0.1", server.port), timeout=5) as s:
@@ -268,7 +269,7 @@ def test_oversized_headers_are_refused(listener, host):
 
 
 def test_the_per_minute_limit_answers_429_with_retry_after(host):
-    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     server.update({TRIGGER_ID: record(per_minute=2)})
     server.start()
     try:
@@ -282,7 +283,7 @@ def test_the_per_minute_limit_answers_429_with_retry_after(host):
 
 
 def test_no_per_minute_limit_takes_more_than_the_old_ceiling(host):
-    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     server.update({TRIGGER_ID: record(per_minute=0, per_day=0)})
     server.start()
     try:
@@ -301,7 +302,7 @@ def test_a_flood_pauses_the_trigger_and_tells_the_main_loop(host, monkeypatch):
 
     server = wl.WebhookListener(
         port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop,
-        guard_enabled=lambda: True, on_burst=on_burst,
+        on_burst=on_burst,
     )
     server.update({TRIGGER_ID: record(per_minute=0)})
     server.start()
@@ -326,7 +327,7 @@ def test_a_flood_pauses_the_trigger_and_tells_the_main_loop(host, monkeypatch):
 
 def test_a_limited_caller_still_counts_toward_a_flood(host, monkeypatch):
     monkeypatch.setattr(wt, "BURST_MIN", 4)
-    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     server.update({TRIGGER_ID: record(per_minute=1)})
     server.start()
     try:
@@ -338,7 +339,7 @@ def test_a_limited_caller_still_counts_toward_a_flood(host, monkeypatch):
 
 def test_the_global_limit_covers_requests_for_any_id(host, monkeypatch):
     monkeypatch.setattr(wl, "GLOBAL_PER_MINUTE", 3)
-    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     server.start()
     try:
         statuses = [request(server.port, path="/webhook/" + "ee" * 16)[0] for _ in range(5)]
@@ -349,7 +350,7 @@ def test_the_global_limit_covers_requests_for_any_id(host, monkeypatch):
 
 def test_failed_keys_have_their_own_limit(host, monkeypatch):
     monkeypatch.setattr(wl, "FAILED_PER_MINUTE", 2)
-    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     server.update({TRIGGER_ID: record()})
     server.start()
     try:
@@ -360,7 +361,7 @@ def test_failed_keys_have_their_own_limit(host, monkeypatch):
 
 
 def test_forged_forwarding_headers_do_not_get_around_a_limit(host):
-    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     server.update({TRIGGER_ID: record(per_minute=1)})
     server.start()
     try:
@@ -385,7 +386,7 @@ def test_a_host_that_does_not_answer_is_503(host, monkeypatch):
     async def never(trigger, text, body_sha256):
         await asyncio.sleep(30)
 
-    server = wl.WebhookListener(port=0, public_host="", accept=never, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=never, on_audit=host.on_audit, loop=host.loop)
     server.update({TRIGGER_ID: record()})
     server.start()
     try:
@@ -395,7 +396,7 @@ def test_a_host_that_does_not_answer_is_503(host, monkeypatch):
 
 
 def test_audit_holds_the_outcome_and_never_the_key_or_body(host):
-    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     server.update({TRIGGER_ID: record()})
     server.start()
     body = b'{"secret": "payload-marker"}'
@@ -413,7 +414,7 @@ def test_audit_holds_the_outcome_and_never_the_key_or_body(host):
 
 def test_a_flood_becomes_one_audit_row_with_a_count(host, monkeypatch):
     monkeypatch.setattr(wl, "GLOBAL_PER_MINUTE", 1)
-    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=0, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     server.start()
     for _ in range(6):
         request(server.port, path="/nothing")
@@ -470,7 +471,7 @@ def test_a_listener_that_timed_out_never_serves_and_frees_its_port(host, monkeyp
     released at once and that thread never takes a request."""
     port = free_port()
     release = stall_listener_thread(monkeypatch)
-    server = wl.WebhookListener(port=port, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop, guard_enabled=lambda: True)
+    server = wl.WebhookListener(port=port, public_host="", accept=host.accept, on_audit=host.on_audit, loop=host.loop)
     with pytest.raises(wl.ListenerError):
         server.start()
     with socket.socket() as probe:

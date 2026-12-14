@@ -42,7 +42,7 @@
     "project-plugins": "提案された Navide プラグイン",
     "project-layout": "レイアウト: {mode}",
     "project-apply": "適用",
-    "project-open-plugin": "Navide Marketplace で開く",
+    "project-open-plugin": "Navide マーケットプレイスで開く",
     "project-accept": "承認",
     "project-revoke": "適用を停止",
     "project-refused": "実行できません",
@@ -703,6 +703,9 @@
       "close-idle-confirm-title": "このペインを閉じますか？",
       "close-idle-confirm-body": "閉じると、この CLI が終了し、ターミナルの履歴が破棄されます。閉じますか？",
       "minimize-tooltip": "サイドバーに最小化",
+      "more-menu": {
+        "label": "ペインのその他の操作"
+      },
       "muted-tooltip": "このペインの通知はミュートされています。クリックで解除します",
       "drag-to-tab-tooltip": "上のタブにドラッグすると、このペインを別のタブに移動できます",
       "commander-tooltip": "全体管理者 — ステージをまたいで調整し、各ステージの完了を判断します（---STAGE-DONE--- を送信）",
@@ -849,13 +852,12 @@
       },
       "prompt": {
         "title": "回答を待っています",
-        "hint": "選択肢をクリックするか、Terminal と同じく ↑ ↓ と Enter で選びます。Esc は「いいえ」です。",
+        "hint": "選択肢をクリックするか、↑ ↓ で選んで Enter で確定します。Esc は「いいえ」です。",
         "submit": "送信",
         "text-placeholder": "回答を入力",
         "send-text": "送信",
         "yes": "はい",
-        "no": "いいえ",
-        "raw": "キーボードで答えてください（↑ ↓ と Enter など）。"
+        "no": "いいえ"
       },
       "live": {
         "title": "ライブ画面",
@@ -902,6 +904,7 @@
       },
       "model": {
         "default": "デフォルトのモデル",
+        "default-is": "デフォルト（{model}）",
         "switching": "切り替え中…",
         "title": "モデルを切り替え",
         "wait": "このターンが終わってから切り替えてください",
@@ -911,6 +914,7 @@
         "effort": "推論の強さ",
         "effort-default": "変更しない",
         "effort-restart": "強さを変えるとペインが再起動します。会話はそのまま続きます。",
+        "restart": "モデルを変えるとペインが再起動します。会話はそのまま続きます。",
         "error": "{model} に切り替えられませんでした",
         "error-busy": "ペインが作業中です。このターンの後に切り替えてください",
         "error-unsupported": "この CLI では {model} を使えません"
@@ -1957,7 +1961,7 @@
         },
         "intro": {
           "title": "検証済みの Navide プラグインで、Navide を自分好みに。",
-          "signed": "Registry 署名済みパッケージ",
+          "signed": "すべてのバージョンに署名",
           "permissions": "インストール前に権限を表示",
           "inApp": "インストールは必ず Navide 内で確認"
         },
@@ -3346,7 +3350,7 @@
           "title": "セキュリティ：Navide Guard とターミナルのコマンド保護",
           "p1": "設定 ▸ {nav} は 2 つの関門を管理します。どちらも<strong>固定のプログラムによる判定で、AI は使いません</strong>。",
           "h1": "Navide Guard",
-          "p2": "Guard は CLI の危険な操作を {critical}・{high}・通常の 3 段階に分け、リクエストが<strong>どこから来たか</strong>で扱いを決めます：このコンピューターの前のあなた、チャットアプリ、ほかのペインや端末、外部の内容を取り込んだペイン。上部の判定表は固定で、チャットから承認されたリクエストは高以上なら必ず拒否されます。",
+          "p2": "Guard は CLI の危険な操作を {critical}・{high}・通常の 3 段階に分け、リクエストが<strong>どこから来たか</strong>で扱いを決めます：このコンピューターの前のあなた、チャットアプリ、ほかのペインや端末、外部の内容を取り込んだペイン。上部の判定表は固定で、Guard がオンのときだけ適用されます：個別チャットで承認されたリクエストはどのレベルでも許可でき（自分で設定した禁止ルールを除く）、グループチャットで承認されたリクエストは高以上なら必ず拒否されます。Guard がオフのときは、どこからでも許可できます。",
           "items": {
             "builtin": "<strong>{builtin}</strong>：各ルールを {critical}、{high}、「{off}」に設定できます。引き上げは即座に反映され、引き下げやオフには確認が必要です。10 個の安全の下限ルール（認証情報の読み取り・送信・パイプ経由のアップロード、キーチェーン、ダウンロードしてそのまま実行、ルートやホームの削除、フォーマット、ディスクへの直接書き込み、Navide プラグインの保存領域への書き込み）は {high} より下げられません。",
             "branches": "<strong>{branches}</strong>：これらのブランチへの force-push や削除は {critical} です。ターミナルのコマンド保護の force-push チェックも同じ一覧を使います。ブランチの削除には確認が必要です。",
@@ -4858,7 +4862,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong>（新しい紐付けの既定）：チャットから届いたメッセージへの返信だけを送り、コンピューターで入力した内容は送りません。",
             "minimal": "<strong>{minimal}</strong>：各ターンの結果と確認プロンプトも送ります。",
-            "standard": "<strong>{standard}</strong>：さらにローカルコマンドの通知、進行状況、サブエージェントの要約も送ります。",
+            "standard": "<strong>{standard}</strong>：さらにローカルコマンドの通知、進行状況、子ペインの結果全文も送ります。",
             "full": "<strong>{full}</strong>：すべて送ります。"
           },
           "p3": "以前同じチャットに紐付けていたペインは、前回のレベルを引き継ぎます。マスクされるのはこの bot 自身の認証情報だけで、それ以外はそのまま送られます（ダイアログにもそう書かれています）。紐付け後はヘッダーにレベルを示すチップが表示され、そのメニューでレベルの変更と子ペインの確認ができます。そのペインが開いた子ペインは同じチャットの下に自動でトピックを作り、ペインを別のチャットに移すと子トピックも一緒に移ります。",
@@ -4866,8 +4870,8 @@
           "answer": {
             "bare": "権限確認や質問は 1 件ずつチャットに投稿されます。未回答が 1 件だけなら <code>1</code>–<code>9</code>、<code>yes</code>、<code>no</code> だけで答えられます。複数あるときは答えの後に ID を付けます（例：<code>yes &lt;id&gt;</code>）。それ以外のテキストにはすぐにヒントが返り、キューで待たされることはありません。",
             "which": "チャットから代わりに答えられるのは Claude Code、Codex、Aider、Grok Build だけです。ほかの CLI や、複数選択・自由入力の質問では、押しても何も起きないボタンを出す代わりに、コンピューターの前で答えるよう案内します。",
-            "never": "「今後確認しない」「常に許可」「このセッション中は許可」のような恒久的な選択肢は、<strong>チャットから押されることはありません</strong>。",
-            "guard": "チャットで承認したリクエストも Navide Guard を通ります。重大・高と判定されたものはすべて拒否され、Guard が判断できないものも拒否されます。チャットには、コンピューターの前で確認が必要だと返信されます。"
+            "never": "「今後確認しない」「常に許可」「このセッション中は許可」のような恒久的な選択肢は、あなたとの個別チャットで、しかも CLI 自身のプロンプトにその選択肢があるときだけ表示されます。各ボタンには何を許可するかが書かれます。グループチャットでは<strong>決して押されません</strong>。",
+            "guard": "チャットで承認したリクエストも Navide Guard を通ります。個別チャットではどのレベルでも許可でき、ブロックされるのは自分で設定した禁止ルールだけです。カードには先に危険度、コマンドの先頭が切れていないか、ペインが外部の内容を読んだかが表示されます。グループチャットでは、重大・高と判定されたものや Guard が判断できないものは、コンピューターの前で確認する必要があります。以上は Guard がオンのときだけ適用されます。Guard がオフのときは、どこからでも許可できます。"
           },
           "h4": "タイトルバーの監視ボタン",
           "p4": "タイトルバーの「{monitor}」ボタンには状態の点が付きます。bot がブロックされていれば赤、再接続中なら黄、正常なら緑で、有効な bot がなければ点は表示されません。開くと、チャットに紐付いたすべてのペインが一覧表示され、そのペインへ移動したり切断したりできます。自動で作られた子トピックは親の紐付けの下にまとめられます。",
@@ -5327,7 +5331,14 @@
             "plan_add_todo": "既存のプランにタスクを追加します",
             "plan_set_block": "id を指定して図（グラフ・フロー・タイムラインなど）を追加または置き換え",
             "plan_remove_block": "id を指定して図を削除",
-            "plan_check_blocks": "書き込まずに図のデータを検証"
+            "plan_check_blocks": "書き込まずに図のデータを検証",
+            "plan_delete": "プランを削除します",
+            "plan_set_archived": "プランをアーカイブ、またはアーカイブから戻します",
+            "plan_rename": "プランの名前を変更します",
+            "plan_edit_note": "レビューコメントを編集します",
+            "plan_delete_note": "レビューコメントを削除します（誰のコメントでも可）",
+            "plan_edit_todo": "タスクの内容を編集します",
+            "plan_delete_todo": "タスクを削除します"
           },
           "note1": "プランは、これらのツールでエージェントが書く HTML 文書です。ユーザーは Navide のプランビューで読み、承認します。エージェントがコードを書き始めるのは、「承認済み」に進んでからです。",
           "h2": "ワークスペース、パイプラインの制御と設定",
@@ -5380,7 +5391,7 @@
             "cli_get_status": "他のペインが処理中か、最終動作時刻はいつかを確認します。さらに、<strong>起動時</strong>の情報（CLI、モデル、推論の深さ、ログインの期限切れや利用枠上限の有無）と、利用枠のスナップショットを返します。利用枠は<strong>更新しないキャッシュ値</strong>であり、取得時刻と古さを示すフラグで鮮度を確認します。最新値には利用枠ツールが必要です。起動時の情報のため、CLI 内で入力して切り替えたモデルは反映されません",
             "cli_wait_idle": "他のペインがアイドルになるか、待機がタイムアウトするまで待ちます（最大 120 秒）。タイムアウト時は、権限確認で止まっているか、まだ作業中か、到達不能かを返します",
             "cli_interrupt": "ローカルのペインへ、その CLI の割り込みキーを送ります。停止とは異なり、入力欄を消すだけの場合もあるため、結果を確認してください",
-            "cli_answer_prompt": "ローカルのペインの権限確認や選択肢メニューに、選択肢をひとつ押して答えます。恒久的な許可、Guard が危険と判定した承認、画面が変わった後の回答は拒否し、代理回答はそのペインの Guard 監査ログに記録します",
+            "cli_answer_prompt": "ローカルのペインの権限確認や選択肢メニューに、選択肢をひとつ押して答えます。複数選択のチェックや自由入力欄への入力もできます（複数選択は Claude Code のみ、自由入力は Claude Code と Antigravity）。恒久的な許可、Guard が危険と判定した承認、画面が変わった後の回答は拒否し、AI による代理回答はそのペインの Guard 監査ログに記録します",
             "cli_close_agent": "別のペインを閉じます。cli_open_agent に対応する終了操作です。作業中の処理も終了し、元に戻せないため、先に cli_get_status で処理中でないことを確認してください",
             "cli_reclaim_agent": "作業を終えたペインを回収します。CLI プロセスは終了し、ペインはクリックで再開できるカードとして残ります（ステータスバーの「今すぐ回収」と同じ）。ビジー・フォーカス中・再開不可のペインは理由付きで拒否され、v0.2.16 より古いウィンドウは reclaim-unsupported を返します",
             "cli_message_log": "自分が送受信したメッセージの履歴です。配信後は inbox_summary と pending_incoming から消えるため、後から確認できるのはここだけです",
@@ -5413,7 +5424,7 @@
             "preview_clear": "変更記録を空にします。プレビューパネルに表示される行を、ファイル監視やユーザー自身の記録も含めて削除し、元には戻せません。指定時点より古いものだけを消すこともできます"
           },
           "note9": "<strong>デバイス間で使えるツールは 4 つだけです</strong>。送信、送信して待機、状態の取得、アイドル待機です。会話記録の読み取り、割り込みキーの送信、ペインを閉じる操作は、そのペインがあるマシンで実行する必要があり、リモートでは拒否されます。リモートペインには<strong>ローカル ID もない</strong>ため、3 要素の名前だけが識別手段です。状態は相手のウィンドウが Navide Cloud に最後に送った情報で、リアルタイムに近いものの完全な即時情報ではありません。利用枠のスナップショットもありません。このマシンのキャッシュはこのマシンのログイン情報に対応し、別の場所で動くペインには適さないためです。",
-          "note10": "ここには載せていませんが、次のツールも同梱されています：チャットチャンネル（<code>channels_*</code>）、Navide Marketplace と Navide プラグインの管理（<code>marketplace_*</code>、<code>plugins_*</code>）、ウィンドウ（<code>window_*</code>、<code>workspace_close</code>）、共有リンク（<code>share_*</code>）、<code>evolve_report</code> / <code>evolve_retro</code>、<code>pipeline_import_n8n</code>。各ツールの役割は agent のツール一覧にある説明に書かれています。"
+          "note10": "ここには載せていませんが、次のツールも同梱されています：チャットチャンネル（<code>channels_*</code>）、Navide マーケットプレイスと Navide プラグインの管理（<code>marketplace_*</code>、<code>plugins_*</code>）、ウィンドウ（<code>window_*</code>、<code>workspace_close</code>）、共有リンク（<code>share_*</code>）、<code>evolve_report</code> / <code>evolve_retro</code>、<code>pipeline_import_n8n</code>。各ツールの役割は agent のツール一覧にある説明に書かれています。"
         },
         "s2": {
           "title": "方向 2：Navide が外部 MCP を利用",
@@ -7274,7 +7285,7 @@
       "approval-changed": "実行内容が変更",
       "approval-downloading": "承認済み — ファイルをダウンロード中",
       "approval-cwd": "実行場所：{path}",
-      "approval-undisplayable": "この項目はここで全体を表示できないため、承認できません。拒否してください。",
+      "approval-undisplayable": "この項目の内容は全体を表示できません。承認すると全体が適用されます。",
       "approval-cut": "… プレビューはここまで。ファイルには続きがあります",
       "approval-expand": "全体を表示",
       "approval-deletes": "このデバイスのプロンプト {name} を削除します。",
@@ -8742,7 +8753,8 @@
     "region-unavailable": "{title} は利用できません",
     "view-mode-persona": "ペルソナ — 各ペインがオフィスの人物になり、動作で状態がわかります",
     "plugin-backend-crash-loop": "Navide プラグイン「{name}」がクラッシュを繰り返しています。Navide は再起動を続けます。",
-    "all-types": "全種類"
+    "all-types": "全種類",
+    "confirm-title": "確認"
   },
   "layout": {
     "expand": "パネルを展開",
@@ -9569,15 +9581,27 @@
     "dont-ask": "{label} について今後確認しない"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "前のカードより多くの権限を求めています。これが全一覧です",
+      "revoked": "この発行者の署名は取り消されています。出所を確認できません",
+      "unsigned": "署名がありません。誰が公開したか確認できません",
+      "unlisted": "このバージョンの権限一覧を取得できませんでした",
+      "unlisted-rollback": "以前のバージョンの権限一覧を取得できなかったため、比較できません"
+    },
+    "replaces": {
+      "local": "インストール済みの {name} を置き換えます（入手元: ローカルファイル）",
+      "marketplace": "インストール済みの {name} を置き換えます（入手元: Navide マーケットプレイス）",
+      "staged": "再起動待ちのローカルファイル版 {version} を置き換えます"
+    },
     "file": {
       "path": "ファイル",
       "folder": "フォルダー",
       "digest": "ファイルの SHA-256",
-      "unreviewed": "agent がこのファイルのインストールを求めています。Navide はこのファイルを審査していません。承認すると「ファイルからインストール」と同じダイアログが開き、インストールされるのは agent が求めた時点で Navide が読み込んだもの（上の SHA-256）です。",
+      "unreviewed": "agent がこのファイルのインストールを求めています。Navide はこのファイルを審査していません。承認するとインストールされるのは、agent が求めた時点で Navide が読み込んだもの（上の SHA-256）です。",
       "unreviewed-folder": "agent がこの開発者フォルダーの読み込みを求めています。Navide は審査しておらず、内容はいつでも変わる可能性があります。承認すると、自分でフォルダーを読み込むときと同じダイアログが開きます。",
       "digestChanged": "このリクエストのために Navide が保持しているファイルが、リクエストに表示されたものと一致しないため、インストールしませんでした。agent にもう一度送ってもらってください。",
-      "card": "このパッケージの申告内容（ローカルファイルより。Navide Marketplace ではありません）",
-      "no-card": "このローカルパッケージには開示情報がありません。Navide Marketplace ではなくローカルファイルからのもので、Navide は審査していません。"
+      "card": "このパッケージの申告内容（ローカルファイルより。Navide マーケットプレイスではありません）",
+      "no-card": "このローカルパッケージには開示情報がありません。Navide マーケットプレイスではなくローカルファイルからのもので、Navide は審査していません。"
     },
     "kicker": "Navide プラグインのリクエスト",
     "title": {
@@ -9587,6 +9611,7 @@
       "rollback": "Navide プラグイン {plugin} を {from} から {version} に戻しますか？",
       "remove": "Navide プラグイン {plugin} を削除しますか？",
       "enable": "Navide プラグイン {plugin} を再び有効にしますか？",
+      "disable": "Navide プラグイン {plugin} を無効にしますか？",
       "clear-secrets": "Navide プラグイン {plugin} が保存したシークレットを削除しますか？"
     },
     "desc": "agent がこの変更を求めています。ここで承認するまで何も変わりません。agent が代わりに承認することはできません。",
@@ -9602,8 +9627,8 @@
     "not-recorded": "記録なし",
     "reason": "理由（agent が書いたもの）",
     "diff": "インストール済みのバージョンからの変化",
-    "card": "このバージョンの申告内容（Navide Marketplace より。まだ検証されていません）",
-    "no-card": "Navide Marketplace にこのバージョンの開示情報がありません。パッケージ自体は、ダウンロード時、インストールの前に検証されます。",
+    "card": "このバージョンの申告内容（Navide マーケットプレイスより。まだ検証されていません）",
+    "no-card": "Navide マーケットプレイスにこのバージョンの開示情報がありません。パッケージ自体は、ダウンロード時、インストールの前に検証されます。",
     "expired": "このリクエストは期限切れです。",
     "approve": "承認",
     "reject": "拒否",
@@ -9614,7 +9639,41 @@
     "failed": "完了しませんでした：{error}",
     "not-appliable": "このバージョンの Navide ではまだこの種類のリクエストを実行できません。拒否はできます。",
     "clear-secrets-note": "Navide プラグイン {plugin} がこのデバイスに暗号化して保存している API キーとトークンを削除します。元に戻せません。{plugin} は再び入力を求めます。",
-    "unavailable": "このウィンドウでは Navide プラグインの操作を実行できません。"
+    "unavailable": "このウィンドウでは Navide プラグインの操作を実行できません。",
+    "auto": {
+      "done": {
+        "install": "Navide プラグイン「{plugin}」をインストールしました",
+        "update": "Navide プラグイン「{plugin}」を更新しました",
+        "rollback": "Navide プラグイン「{plugin}」を以前のバージョンに戻しました",
+        "remove": "Navide プラグイン「{plugin}」を削除しました",
+        "enable": "Navide プラグイン「{plugin}」を有効にしました",
+        "disable": "Navide プラグイン「{plugin}」を無効にしました",
+        "install-file": "Navide プラグイン「{plugin}」をローカルファイルからインストールしました",
+        "clear-secrets": "Navide プラグイン「{plugin}」が保存したキーを削除しました"
+      },
+      "failed": {
+        "install": "Navide プラグイン「{plugin}」をインストールできませんでした：{reason}",
+        "update": "Navide プラグイン「{plugin}」を更新できませんでした：{reason}",
+        "rollback": "Navide プラグイン「{plugin}」を以前のバージョンに戻せませんでした：{reason}",
+        "remove": "Navide プラグイン「{plugin}」を削除できませんでした：{reason}",
+        "enable": "Navide プラグイン「{plugin}」を有効にできませんでした：{reason}",
+        "disable": "Navide プラグイン「{plugin}」を無効にできませんでした：{reason}",
+        "install-file": "Navide プラグイン「{plugin}」をローカルファイルからインストールできませんでした：{reason}",
+        "clear-secrets": "Navide プラグイン「{plugin}」が保存したキーを削除できませんでした：{reason}"
+      },
+      "reason": {
+        "cancelled": "Navide でキャンセルされました",
+        "interrupted": "完了する前に Navide が閉じられました",
+        "consent-required": "そのバージョンに戻すには Navide でもう一度同意が必要です",
+        "version-gone": "保持されているバージョンが承認したものではなくなりました",
+        "incomplete": "リクエストに必要な情報がありません",
+        "download-failed": "ダウンロードに失敗しました。しばらくしてからもう一度お試しください",
+        "signature": "署名または内容を確認できませんでした",
+        "disclosure-changed": "カードに示した内容より多くの権限を求めているため、新しいカードを送りました",
+        "disclosure-unconfirmed": "権限を確認できなかったため、新しいカードを送りました",
+        "unknown": "問題が発生し、完了しませんでした"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "スキルのインストール要求",
@@ -10239,6 +10298,20 @@
     "limit": {
       "meter": "agent 有効 {n}",
       "create-burst": "{name} が 10 分間に {n} 件のジョブを作成しました（{time}）"
+    },
+    "tab": {
+      "jobs": "スケジュール",
+      "deleted": "削除済み"
+    },
+    "deleted": {
+      "empty": "削除したスケジュールはありません",
+      "restore": "元に戻す",
+      "hours-left": "あと {n} 時間は元に戻せます",
+      "minutes-left": "あと {n} 分は元に戻せます",
+      "toast-one": "スケジュール「{name}」を削除しました",
+      "toast-many": "{n} 件のスケジュールを削除しました",
+      "restore-failed": "「{name}」を元に戻せませんでした",
+      "restore-failed-many": "{n} 件のスケジュールを元に戻せませんでした"
     }
   },
   "turn-stats": {
@@ -10669,6 +10742,12 @@
       "no-cap": "上限なし",
       "save-failed": "設定を保存できませんでした"
     },
+    "chatLanguage": {
+      "title": "チャットメッセージの言語",
+      "desc": "Bot がチャットで送るメッセージ、ボタン、メニューの言語です。",
+      "same-as-app": "App と同じ（{language}）",
+      "save-failed": "設定を保存できませんでした"
+    },
     "nav": "チャット連携",
     "platform": {
       "telegram": "Telegram",
@@ -10883,7 +10962,7 @@
       "verbosity-full": "完全",
       "verbosity-replies-hint": "チャットから送られたメッセージへの返信のみ。このマシンでの操作は一切送らない",
       "verbosity-minimal-hint": "さらに各ターンの結果と確認プロンプトも送る（このマシンで始めたターンを含む）",
-      "verbosity-standard-hint": "さらにローカルで入力があったことを知らせ、進捗と子エージェントの要約も送る",
+      "verbosity-standard-hint": "さらにローカルで入力があったことを知らせ、進捗と子ペインの結果全文も送る",
       "verbosity-full-hint": "すべてチャットに送る：このマシンで入力した内容、各結果、委任内容",
       "redact-note": "ミラーの内容はそのまま送信されます。マスクされるのはこのチャンネル自身のボット認証情報だけで、プロンプトや結果に含まれる API キーなどの秘密情報はマスクされません。",
       "children": "サブエージェント",
@@ -10932,7 +11011,6 @@
     },
     "monitor": {
       "title": "チャンネル接続",
-      "tagline": "チャットに接続されているペインを一覧します。状態は bot のもので、接続済みは bot がオンラインであることを示し、すべてのチャットに届くことを保証するものではありません。",
       "open": "チャンネル接続",
       "close": "閉じる",
       "empty": "チャンネルに接続されているペインはありません。",
@@ -10959,7 +11037,7 @@
     "unavailable": "このバックエンドにはまだ Navide Guard がありません。更新後に Navide を再起動してください。",
     "enabled": {
       "title": "Navide Guard",
-      "desc": "危険度と依頼元にもとづく固定ルール（AI は使いません）で、危険な CLI 操作を止めるか実行前に確認します。オフにしても、チャットチャンネルからの高リスク操作の承認は拒否されたままで、ターミナルコマンド保護と MCP 経由のプロンプト回答のチェックも働き続けます。"
+      "desc": "危険度と依頼元にもとづく固定ルール（AI は使いません）で、危険な CLI 操作を止めるか実行前に確認します。オフにしても、ターミナルコマンド保護は働き続けます。"
     },
     "counts": {
       "critical": "重大 {n}",
@@ -10974,7 +11052,8 @@
       "levels": "重大：ワークスペースやホーム外の削除、ディスク・システム操作、sudo、curl {'|'} sh、認証情報の読み書き、main への強制プッシュ、クラウドリソースの削除。高：ワークスペース内の rm -rf、git push／reset --hard、パッケージ公開、CI や git hooks の変更。",
       "row": {
         "local": "このコンピューターのあなた",
-        "relay": "チャットアプリで承認",
+        "relay_dm": "個別チャットで承認",
+        "relay": "グループチャットで承認",
         "remote": "リモート端末・他のペイン・エージェント",
         "tainted": "外部の影響を受けたペイン"
       }
@@ -10994,20 +11073,23 @@
     "source": {
       "local": "ローカル",
       "relay": "チャットアプリ",
+      "relay_group": "グループチャット",
+      "relay_dm": "個別チャット",
+      "mcp_answer": "AI による代理回答",
       "remote": "リモート",
       "agent": "他のエージェント",
       "plugin": "Navide プラグインのツール"
     },
     "vendors": {
       "title": "Guard がブロックできる CLI",
-      "hint": "Guard が操作を止められるのは、実行前に Navide が各操作を確認できる CLI だけです。それ以外の CLI は、チャットから届く承認依頼を拒否し、権限の確認をオンのままにすることでしか守れません。",
+      "hint": "Guard が操作を止められるのは、実行前に Navide が各操作を確認できる CLI だけです。それ以外の CLI は、その CLI 自身の権限の確認で守られます。確認はオンのままにしてください。Guard がオンのときは、グループチャットから承認されたリクエストや AI が代わりに回答したリクエストも引き続き審査されます。",
       "block": "ブロック可能",
       "none": "ブロック不可",
       "unknown": "不明"
     },
     "builtin": {
       "title": "組み込みルール",
-      "hint": "Guard が認識する各パターンの判定レベルです。上げる変更はすぐに反映されます。下げる・オフにするときは確認が必要です。安全の下限が付いたルールは「高」までしか下げられません。上の判定表（確認するもの・拒否するもの）は固定です。",
+      "hint": "Guard が認識する各パターンの判定レベルです。上げる変更はすぐに反映されます。下げる・オフにするときは確認が必要です。安全の下限が付いたルールは「高」までしか下げられません。上の判定表（確認するもの・拒否するもの）は固定です。レベルは Guard が確認するかどうかを決めます。個別チャットでは、どのレベルでも許可できますが、自分で設定した禁止ルールは引き続きブロックされます。",
       "group": {
         "critical": "既定で重大",
         "high": "既定で高",
@@ -12047,9 +12129,8 @@
     },
     "monitor": {
       "headless": "非表示ビューがバックグラウンドで実行中（{count}）",
-      "title": "Activity 一覧",
-      "intro": "インストール済みのすべての Navide プラグインを 1 つの表に表示し、数秒ごとに更新します。記録のみで、ここで Navide プラグインにできることは変わりません。行を開くと詳細な Activity を表示します。",
-      "empty": "Navide プラグインはインストールされていません。",
+      "title": "アクティビティ一覧",
+      "intro": "インストール済みの Navide プラグインが最近したこと。行をクリックすると詳しい記録を表示します。",
       "open": "{id} の Activity を表示",
       "builtin": "組み込み",
       "noHosts": "なし",
@@ -12071,7 +12152,7 @@
       }
     },
     "autoPauses": {
-      "heading": "自動一時停止の記録",
+      "heading": "異常のお知らせの記録",
       "item": "{date} {rule}（{reason}）：{value}、しきい値 {threshold} · {detail} · {version}"
     }
   },
@@ -12084,7 +12165,7 @@
     "failed": "{id} を停止できませんでした：{error}",
     "column": "停止",
     "via": {
-      "settings": "設定の Activity 一覧",
+      "settings": "設定のアクティビティ一覧",
       "status-bar": "ステータスバー",
       "telegram": "チャットのコマンド",
       "mcp": "エージェント（plugins_disable）",
@@ -12124,9 +12205,9 @@
       "R5": "エージェントへの通知が多すぎる"
     },
     "autoPause": {
-      "label": "Navide プラグインの動きがおかしいときに自動で一時停止する",
-      "thresholds": "R1 1 分間にツール呼び出し {toolCallsPerMinute} 回または機能呼び出し {capabilityCallsPerMinute} 回を超える · R2 ビューが未宣言または拒否されたホストに接続 · R3 ツール呼び出しが {consecutiveFailures} 回連続で失敗、または 10 分間にバックエンドが {restartsInTenMinutes} 回再起動 · R4 バックエンドがリソースのしきい値を超える · R5 1 分間に {notificationsPerMinute} 件を超える通知。一時停止は停止と同じです。ここで Navide プラグインを再び有効にします。",
-      "toast": "Navide が Navide プラグイン {id} を一時停止しました：{reason}。設定 → Navide プラグイン で確認してください。",
+      "label": "Navide プラグインの動きがおかしいときに知らせる",
+      "thresholds": "R1 1 分間にツール呼び出し {toolCallsPerMinute} 回または機能呼び出し {capabilityCallsPerMinute} 回を超える · R2 ビューが未宣言または拒否されたホストに接続 · R3 ツール呼び出しが {consecutiveFailures} 回連続で失敗、または 10 分間にバックエンドが {restartsInTenMinutes} 回再起動 · R4 バックエンドがリソースのしきい値を超える · R5 1 分間に {notificationsPerMinute} 件を超える通知。知らせるだけで、Navide プラグインは動き続けます。同じ Navide プラグインの同じルールは 10 分に 1 回まで知らせます。",
+      "toast": "Navide プラグイン {id} の動きがおかしいです：{reason}。動作は続いています。設定 → Navide プラグイン で確認し、必要なら無効にしてください。",
       "badge": "一時停止（{rule}）",
       "because": "ルール {rule} で一時停止：{reason}"
     },
@@ -12134,7 +12215,7 @@
       "label": "Navide プラグイン {running}",
       "title": "Navide プラグイン：1 つをすぐに停止",
       "heading": "サードパーティの Navide プラグイン",
-      "openSettings": "Activity 一覧を開く",
+      "openSettings": "アクティビティ一覧を開く",
       "allStopped": "Navide プラグイン停止中",
       "allStoppedTitle": "サードパーティの Navide プラグインはすべて停止しています。設定で再開してください",
       "resumeInSettings": "サードパーティの Navide プラグインはすべて停止しています。設定の「すべて再開」で再開します。"
@@ -12455,7 +12536,7 @@
       "back": "{version} に戻す"
     },
     "source": {
-      "marketplace": "Navide Marketplace",
+      "marketplace": "Navide マーケットプレイス",
       "local": "ローカルファイル"
     }
   },
@@ -12586,6 +12667,7 @@
     },
     "application": {
       "title": "開発者の申請",
+      "terms": "Navide マーケットプレイスの開発者規約",
       "open": "申請を記入",
       "reclaimed": {
         "title": "このアカウントから回収された名前空間",
@@ -12610,7 +12692,7 @@
         "country": "国（ISO コード、例: TW）",
         "intended_namespace": "希望する名前空間",
         "description": "公開する予定の内容",
-        "agreed_terms": "Navide マーケットプレイスの開発者規約に同意します",
+        "agreed_terms": "{terms}に同意します",
         "organization_name": "組織名",
         "organization_id": "組織の登録番号",
         "website": "ウェブサイト",
@@ -12861,7 +12943,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "先に「設定 → セキュリティ」で Navide Guard をオンにしてください。オフの間は Webhook を有効にできず、届いたリクエストも拒否されます。",
     "portTaken": "待ち受けを開始できません：{error}。このポートを空けてから、もう一度オンにしてください。呼び出し側が使っているポートなので、Navide は別のポートに移りません。",
     "enabled": {
       "title": "Webhook を受け付ける",
@@ -12954,7 +13035,8 @@
       "external": "エージェントは外部の内容を扱い、その内容がエージェントを操ろうとする場合があります。",
       "scripts": "Guard は「重大」と判定したコマンドをすぐには拒否しません。コマンドは承認を待ち、誰も応答しないので実行されず、実行全体はこのトリガーの待ち時間（既定 30 分）が過ぎると停止します。Guard が認識できないコマンドはそのまま実行されます。エージェントがスクリプトを書いてから実行する場合も同じです。",
       "hook": "Guard のフックが応答できないときは呼び出しを拒否します。ただし、フックのプロセス自体が強制終了されたり固まったりすると、呼び出しは通ります。",
-      "tick": "エージェントが確認なしで外部の内容を処理することを理解しました。"
+      "tick": "エージェントが確認なしで外部の内容を処理することを理解しました。",
+      "guardOff": "Guard がオフのとき、Webhook で始まった作業はどのチェックも受けません"
     },
     "weakKey": {
       "title": "Linux ではこのシークレットの保護が弱くなります",
@@ -12971,7 +13053,6 @@
       "pipeline-missing": "このトリガーの Pipeline はもうありません。"
     },
     "error": {
-      "GUARD_OFF": "先に Navide Guard をオンにしてください。",
       "KEY_UNAVAILABLE": "システムのキー保管場所に接続できません。ロックを解除してからもう一度お試しください。",
       "UNATTENDED_UNSUPPORTED": "Windows ではまだ使えません。",
       "NOT_FOUND": "このトリガーはもうありません。",
@@ -14078,7 +14159,8 @@
       "update-prompt": "更新の案内",
       "trust-folder": "フォルダ信頼の確認",
       "hung-busy": "長時間出力なし",
-      "quota": "使用量切れ、リセット待ち"
+      "quota": "使用量切れ、リセット待ち",
+      "resume-menu": "メニューで回答待ち"
     },
     "fail": {
       "no-conversation": "元の会話が見つかりません",
@@ -14103,6 +14185,8 @@
   },
   "paneCliSwitch": {
     "menu": "CLI を切り替え…",
+    "button": "CLI を切り替え",
+    "button-tooltip": "このペインを別の CLI に引き継ぎます",
     "title": "CLI の切り替え · {name}",
     "current": "現在：{agent}",
     "current-chip": "{label}（現在）",
@@ -14134,5 +14218,16 @@
     "reason-fresh": "元の会話を再開できませんでした",
     "reason-failed-detail": "起動できませんでした：{detail}",
     "reason-failed": "起動できませんでした"
+  },
+  "change-card": {
+    "approve-count": "実行（{n} 件）",
+    "reject": "やめる",
+    "hide-list": "リストを閉じる",
+    "show-list": "リストを開く",
+    "just-now": "たった今",
+    "minutes-ago": "{n} 分前",
+    "error-failed": "実行できませんでした。",
+    "error-send": "送信できませんでした。もう一度お試しください。",
+    "open-document": "ドキュメントを開く"
   }
 }

@@ -131,6 +131,25 @@ def add_stuck_listener(listener: Callable[[dict[str, Any]], Any]) -> Callable[[]
     return remove
 
 
+# Told when a manual switch starts waiting for the user to accept a new
+# conversation (state "awaiting-confirmation"), and once more when it stops
+# waiting, whoever answered (the event's state is then the one it moved to).
+# channels asks the same question in the bound chats. A notice only.
+_confirmation_listeners: list[Callable[[dict[str, Any]], Any]] = []
+
+
+def add_confirmation_listener(listener: Callable[[dict[str, Any]], Any]) -> Callable[[], None]:
+    """Call ``listener(event)`` (a coroutine function) when a switch starts or
+    stops waiting for its new conversation; returns the function that removes it."""
+    _confirmation_listeners.append(listener)
+
+    def remove() -> None:
+        if listener in _confirmation_listeners:
+            _confirmation_listeners.remove(listener)
+
+    return remove
+
+
 def _poll_report_done(task: asyncio.Task[Any]) -> None:
     if not task.cancelled() and task.exception() is not None:
         log.warning("quota_failover: opening an incident from the usage poll failed: %s", task.exception())
@@ -1233,6 +1252,8 @@ class QuotaFailoverService:
         self._epochs: dict[str, int] = {}
         self.incidents: dict[str, Incident] = {}
         self.transactions: dict[str, Transaction] = {}
+        # Transactions the confirmation listeners were told are waiting.
+        self._awaiting_told: set[str] = set()
         self._idempotency: dict[str, str] = {}
         self._timers: dict[str, asyncio.TimerHandle] = {}
         # Set when a post-swap audit write failed: the budget can no longer be
@@ -1518,6 +1539,7 @@ class QuotaFailoverService:
 
     async def _broadcast_changed(self) -> None:
         self._watch_stuck()
+        self._tell_confirmations()
         try:
             from . import app
             from .ipc import make_event
@@ -1525,6 +1547,33 @@ class QuotaFailoverService:
             await app.broadcast(make_event("quota_failover.changed", self.state()))
         except Exception:  # noqa: BLE001 — a broadcast failure never breaks the authority
             log.exception("quota_failover: broadcast failed")
+
+    def _tell_confirmations(self) -> None:
+        """Tell the confirmation listeners about each switch that started or
+        stopped waiting for its new conversation since the last broadcast."""
+        changed: list[Transaction] = []
+        for tx_id in list(self._awaiting_told):
+            tx = self.transactions.get(tx_id)
+            if tx is None or tx.state != "awaiting-confirmation":
+                self._awaiting_told.discard(tx_id)
+                if tx is not None:
+                    changed.append(tx)
+        for tx in self.transactions.values():
+            if tx.state == "awaiting-confirmation" and tx.id not in self._awaiting_told:
+                self._awaiting_told.add(tx.id)
+                changed.append(tx)
+        for tx in changed:
+            event = {
+                "transactionId": tx.id, "agentKey": tx.agent_key,
+                "fromSlotId": tx.from_slot_id, "toSlotId": tx.to_slot_id,
+                "automatic": tx.automatic, "state": tx.state,
+                "paneIds": sorted({str(p.get("paneId") or "") for p in tx.panes.values()} - {""}),
+            }
+            for listener in list(_confirmation_listeners):
+                try:
+                    asyncio.ensure_future(listener(dict(event))).add_done_callback(_listener_done)
+                except Exception:  # noqa: BLE001 — a notice must never reach the switch
+                    log.exception("quota_failover: a confirmation listener could not start")
 
     # ── reports → incidents ───────────────────────────────────────────────
 
@@ -1980,6 +2029,22 @@ class QuotaFailoverService:
             login_states=login_states, tried=tried, now=self._now(), ledger_vetoes=vetoes,
             slot_order=doc.get("slotOrder", {}).get(agent_key),
         )
+
+    async def holds_limit_notice(self, agent_key: str) -> bool:
+        """Whether a chat should hold its "wait for the reset" notice for a pane of
+        ``agent_key``: a switch is under way (an open incident that has not stopped),
+        or the policy switches automatically and the candidate ranking has an account
+        to switch to. A stopped incident, another policy or no candidate: False."""
+        for incident in self.incidents.values():
+            if incident.open and incident.agent_key == agent_key:
+                return incident.state != "notify-stopped"
+        if self.policy_mode() != "auto" or capability(agent_key)["switchMode"] not in ("hot", "restart"):
+            return False
+        try:
+            ranked = await self.candidates(agent_key)
+        except FailoverRefused:
+            return False
+        return any(c["excluded"] is None for c in ranked)
 
     def _ledger_vetoes(self, agent_key: str, slot_ids: list[str]) -> set[str]:
         """Slots whose quota ledger holds an open cycle that ran out and has
@@ -2555,6 +2620,17 @@ class QuotaFailoverService:
         self._withdraw(tx, reason, now)
         await self._broadcast_changed()
         return tx
+
+    async def cancel_confirmation(self, transaction_id: str) -> Transaction:
+        """A "no" to the new-conversation question. It cancels only while the question is
+        still open: once another side (the window's dialog or a chat card) said yes, a late
+        no is refused instead of undoing a switch already under way."""
+        tx = self.transactions.get(transaction_id)
+        if tx is None:
+            raise FailoverRefused("NOT_FOUND", "unknown transaction")
+        if tx.state != "awaiting-confirmation":
+            raise FailoverRefused("BAD_STATE", f"transaction is {tx.state}, not awaiting confirmation")
+        return await self.cancel(transaction_id)
 
     def _withdraw(self, tx: Transaction, reason: str, now: float) -> None:
         """Cancel an un-committed transaction AND settle its incident: an
@@ -3385,14 +3461,20 @@ class QuotaFailoverService:
         withdrawn and the epoch moves, so a stale proposal cannot commit
         later against the account the user chose."""
         now = self._now()
+        target = to_slot_id or DEFAULT_SLOT_ID
         self._bump_epoch(agent_key)
         for tx in list(self.transactions.values()):
             if tx.agent_key == agent_key and tx.open:
                 self._withdraw(tx, "manual-switch", now)
         for incident in self.incidents.values():
-            if incident.open and incident.agent_key == agent_key and incident.state in (
-                "waiting-safe", "switching", "detected",
-            ):
+            if not incident.open or incident.agent_key != agent_key:
+                continue
+            if incident.outgoing_slot_id != target:
+                # The user moved off the exhausted account: nothing is left
+                # for the incident to do, and left open it would keep
+                # reminding about an account nobody is on (12-12).
+                self._close_incident(incident, "notify-stopped", "manual-switch", now)
+            elif incident.state in ("waiting-safe", "switching", "detected"):
                 incident.state = "notify-stopped"
                 incident.reason = "manual-switch"
                 incident.updated_at = now

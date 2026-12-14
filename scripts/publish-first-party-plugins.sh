@@ -9,6 +9,7 @@
 #       --version <version> [--id <plugin id>]
 #   scripts/publish-first-party-plugins.sh --from-run <run id> --version <version> \
 #       [--repo <owner/name>] [--id <plugin id>] [--target "<target> <target> ..."] [--yes]
+#   either form also takes [--allow-permission-change]
 #
 # navide.git, navide.mini-ide, navide.browser and navide.plans live in their
 # own repositories (Navide-dev/navide-<name>), whose CI builds and packs them.
@@ -31,6 +32,13 @@
 # are read from the environment and never printed; the token reaches the CLI
 # through NAVIDE_PLUGIN_TOKEN rather than argv.
 #
+# Before signing, scripts/first-party-permission-gate.mjs refuses a plugin the
+# App bundles (official-plugins.lock.json) whose disclosure, views, permissions
+# or engines differ from the bundled version or the previous Registry version,
+# and prints the difference: older Apps would hold that update as
+# needs-approval. Pass
+# --allow-permission-change, with the user's go-ahead, to publish it anyway.
+#
 # The `navide` publisher must be registered on the Registry first (one-off
 # admin step, see marketplace/registry/README.md "Publishing first-party
 # plugins").
@@ -46,6 +54,7 @@ RUN_REPO="Navide-dev/navide-plans"
 EXPECT_ID="navide.plans"
 EXPECT_VERSION=""
 YES=0
+ALLOW_PERMISSION_CHANGE=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --package) PACKAGE="${2:?--package needs a vsix path}"; shift ;;
@@ -55,6 +64,7 @@ while [ $# -gt 0 ]; do
     --id) EXPECT_ID="${2:?--id needs a plugin id}"; shift ;;
     --version) EXPECT_VERSION="${2:?--version needs a version}"; shift ;;
     --yes) YES=1 ;;
+    --allow-permission-change) ALLOW_PERMISSION_CHANGE=(--allow-permission-change) ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -93,6 +103,13 @@ publish_vsix() {
     --signature "$sig" --target "$target"
 }
 
+# permission_gate <vsix> ...: refuse a bundled plugin the App would hold as
+# needs-approval, or whose permissions or engines changed, unless
+# --allow-permission-change.
+permission_gate() {
+  node "$ROOT/scripts/first-party-permission-gate.mjs" ${ALLOW_PERMISSION_CHANGE[@]+"${ALLOW_PERMISSION_CHANGE[@]}"} "$@"
+}
+
 # check_vsix <vsix> <target>: refuse an unknown target, or a package whose
 # manifest is not the expected id and version.
 check_vsix() {
@@ -121,6 +138,7 @@ fi
 if [ -n "$PACKAGE" ]; then
   [ -n "$TARGET" ] || { echo "--package needs --target" >&2; exit 2; }
   check_vsix "$PACKAGE" "$TARGET"
+  permission_gate "$PACKAGE"
   require_publish_env
   publish_vsix "$PACKAGE" "$TARGET"
   exit 0
@@ -133,6 +151,7 @@ if [ -n "$RUN_ID" ]; then
   fi
   RUN_TARGETS="${TARGET:-$KNOWN_TARGETS}"
   echo "==> Run $RUN_ID of $RUN_REPO will publish to ${NAVIDE_REGISTRY_URL:-<NAVIDE_REGISTRY_URL unset>}:"
+  RUN_PACKAGES=()
   for target in $RUN_TARGETS; do
     name="$EXPECT_ID-$EXPECT_VERSION-$target.vsix"
     check_vsix "$RUN_DIR/$name/$name" "$target"
@@ -141,7 +160,9 @@ if [ -n "$RUN_ID" ]; then
       exit 1
     }
     echo "    $target  $name"
+    RUN_PACKAGES+=("$RUN_DIR/$name/$name")
   done
+  permission_gate "${RUN_PACKAGES[@]}"
   if [ "$YES" -ne 1 ]; then
     echo "Nothing published. Re-run with --yes to publish the targets above." >&2
     exit 1

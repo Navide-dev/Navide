@@ -787,8 +787,11 @@ export type CliAccountSwitchHandler = (
      *  `restartRunning` answers instead of the restart confirm, and a live
      *  login only the user could vouch for is refused (LIVE_DRIFT).
      *  `asClick` (a chat button press) restarts working panes as the click
-     *  does, instead of leaving them until they are idle. */
-    unattended?: { restartRunning: (count: number) => Promise<boolean>; asClick?: boolean }
+     *  does, instead of leaving them until they are idle. `liveIsCurrent` (a
+     *  chat button only) is the account the user confirmed on a chat card the
+     *  live login still is: an unverifiable LIVE_DRIFT naming that account is
+     *  resent with the assumption, as the dialog's yes would. */
+    unattended?: { restartRunning: (count: number) => Promise<boolean>; asClick?: boolean; liveIsCurrent?: string }
   },
 ) => Promise<SetDefaultResult>
 
@@ -853,6 +856,14 @@ export function createCliAccountSwitchHandler(
       ? await api.setDefault(agentKey, profileId, { restoreLive })
       : await api.setDefault(agentKey, profileId)
     const unattended = opts?.unattended
+    const drift = !first.ok && first.code === 'LIVE_DRIFT' && first.liveDrift?.verified === false ? first.liveDrift : undefined
+    if (drift && unattended?.liveIsCurrent && drift.currentSlotId === unattended.liveIsCurrent &&
+      drift.epoch !== null && drift.liveFingerprint !== null) {
+      // The user's yes, given on a chat card for this same account: the dialog's answer.
+      return afterSwitch(agentKey, await api.setDefault(agentKey, profileId, {
+        assumeLiveIsCurrent: { expectedCurrentSlotId: drift.currentSlotId, expectedEpoch: drift.epoch, liveFingerprint: drift.liveFingerprint },
+      }))
+    }
     if (!first.ok && first.code === 'LIVE_DRIFT' && first.liveDrift?.verified === false && !unattended) {
       // The live credential changed and the vendor stores no identity to
       // check it against: only the user can say whether it is still the

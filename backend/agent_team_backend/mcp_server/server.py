@@ -34,6 +34,7 @@ import os
 import re
 import secrets
 import time
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -178,11 +179,15 @@ server = NavideMCP(
         "nothing to reach, which covers an unlinked machine and a linked one "
         "whose other machines simply have no pane open; cli_whoami's `cloud` "
         "key is what tells those two apart, so read it before telling the "
-        "user anything about why. Linking itself — signing in, pairing a "
-        "device, trusting or blocking one — moves trust state and is on no "
-        "tool by design: it is the user's to do in Navide's account window, "
-        "and saying so is the answer, not hunting for a tool that would do "
-        "it for them.\n"
+        "user anything about why. Signing in and pairing a device are on no "
+        "tool by design: they are the user's to do in Navide's account "
+        "window, and saying so is the answer. Blocking, unblocking, "
+        "unpairing or setting aside another machine, and rebuilding the "
+        "trust record, are devices_block, devices_unblock, devices_unpair, "
+        "devices_defer and devices_rebuild_trust: the user confirms each on "
+        "a card unless you pass the receipt of their own instruction. "
+        "devices_unpair and devices_rebuild_trust cannot be undone, so they "
+        "always ask on the card.\n"
         "\n"
         "Your own Navide connection versus your window: two different links, "
         "so say which one you mean. If the navide tools disappear or fail with "
@@ -253,7 +258,7 @@ server = NavideMCP(
         "read the bots, chats, bindings and pairing requests and make the "
         "changes within your reach; what only the user can grant — letting a "
         "person in, adding or removing a bot, a bind outside your reach — they "
-        "file as a request the user decides in the main window "
+        "file as a request the user decides on a confirmation card "
         "(channels_request_status follows it). A bot's credential never goes "
         "through a tool: if the user pastes one to you, ask them to paste it "
         "into the form channels_bot_add_open or channels_bot_add_fill opens."
@@ -664,7 +669,7 @@ def _target_view(entry: Any, same_workspace: bool) -> dict[str, Any]:
         # False for a cold-restore placeholder: the window holds the saved pane
         # but no CLI is running behind it, so it reads as busy forever and a
         # message for it parks until someone opens it. Open it with ui.pane.open
-        # (ui_invoke) or cli_send(open_target=True).
+        # (ui_invoke) or cli_send (which opens it first unless open_target=False).
         "realized": entry.realized,
     }
     # Absent, not null, when nothing is queued for the pane: a target with no
@@ -878,10 +883,12 @@ async def cli_list_targets(ctx: Context) -> dict[str, Any]:
     That key being absent covers two situations that are not the same: this
     machine has no server link at all, or it has one and no other machine has a
     pane open. cli_whoami's `cloud` key tells them apart, and only the first is
-    something the user can go do anything about. Linking itself — signing in,
-    pairing a device, trusting or blocking one — moves trust state and is on no
-    tool by design: it is the user's to do in Navide's account window, so say
-    that rather than looking for a tool that would do it for them.
+    something the user can go do anything about. Signing in and pairing a device
+    are on no tool by design: they are the user's to do in Navide's account
+    window, so say that rather than looking for a tool that would do it for
+    them. Blocking, unblocking, unpairing or setting aside another machine are
+    devices_block, devices_unblock, devices_unpair and devices_defer, which the
+    user confirms on a card.
     """
     from agent_team_backend import agent_messaging, remote_roster
 
@@ -981,9 +988,10 @@ async def cli_whoami(ctx: Context) -> dict[str, Any]:
     key is ABSENT when no link is configured. Read it when cli_list_targets
     came back with no `remote_targets`: that absence means "no server" and "a
     server, but no pane open on any other machine" alike, and this is what
-    tells the two apart. Nothing here is a control: signing in, pairing a
-    device, trusting or blocking one all move trust state, so they are the
-    user's to do in Navide's account window and are deliberately on no tool.
+    tells the two apart. Nothing here is a control: signing in and pairing a
+    device are the user's to do in Navide's account window and are
+    deliberately on no tool; blocking or unpairing another machine is
+    devices_block / devices_unpair, which the user confirms on a card.
 
     `commander` says where you stand with a commander (a named, long-lived
     agent identity the user set up in the window; see commander_list):
@@ -1095,6 +1103,42 @@ _SPAWN_VERDICT_TIMEOUT_S = 40.0
 _KICKOFF_VERDICT_TIMEOUT_S = 240.0
 _pending_spawns: dict[str, asyncio.Future[dict[str, Any]]] = {}
 _pending_kickoffs: dict[str, asyncio.Future[dict[str, Any]]] = {}
+
+
+async def request_spawn(
+    request_id: str, payload: dict[str, Any]
+) -> tuple[dict[str, Any] | None, asyncio.Future[dict[str, Any]]]:
+    """Send one agent_spawn.request and wait for the window's verdict: the
+    window opens the pane as its own spawn does. Returns (verdict, kickoff
+    future); the verdict is None when no window answered in time. The kickoff
+    future stays registered only after an ok verdict, for the caller to wait
+    on or drop (``_pending_kickoffs.pop(request_id)``)."""
+    from agent_team_backend import app
+    from agent_team_backend.ipc import make_event
+
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future[dict[str, Any]] = loop.create_future()
+    _pending_spawns[request_id] = future
+    # Registered BEFORE the broadcast: the standalone path types the task
+    # before it answers the spawn, so its kickoff verdict can arrive first.
+    kickoff_future: asyncio.Future[dict[str, Any]] = loop.create_future()
+    _pending_kickoffs[request_id] = kickoff_future
+    try:
+        await app.broadcast(make_event("agent_spawn.request", {"request_id": request_id, **payload}))
+        verdict = await asyncio.wait_for(future, timeout=_SPAWN_VERDICT_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        _pending_kickoffs.pop(request_id, None)
+        return None, kickoff_future
+    except BaseException:
+        # Nobody is left to answer the kickoff either (a broadcast that threw,
+        # a cancelled call) — drop it with the spawn rather than leaking it.
+        _pending_kickoffs.pop(request_id, None)
+        raise
+    finally:
+        _pending_spawns.pop(request_id, None)
+    if not verdict.get("ok"):
+        _pending_kickoffs.pop(request_id, None)
+    return verdict, kickoff_future
 
 
 def resolve_spawn(request_id: str, verdict: dict[str, Any]) -> bool:
@@ -1590,7 +1634,7 @@ async def cli_open_agent(
     opens a second pane called `<name>-2` and leaves the first one closed.
     `agent`, `name` and `task` are ignored on this path — the pane keeps its
     own, and nothing is injected; send the task with cli_send afterwards (or
-    use cli_send(open_target=True) to do both at once). Answers {ok, pane_id,
+    use cli_send, which opens it first by default, to do both at once). Answers {ok, pane_id,
     name, address, realized, reason, reopened: true}; `reason: "fresh"` means
     a new session with no memory of the earlier conversation. A pane that is
     already open answers reopened: false, reason "already-open" and is left
@@ -1815,83 +1859,63 @@ async def cli_open_agent(
             _record_cross_spawn(caller, cross_workspace, choice, not_ready)
         return not_ready
     request_id = f"{me or caller.kind}:spawn:{secrets.token_hex(8)}"
-    loop = asyncio.get_running_loop()
-    future: asyncio.Future[dict[str, Any]] = loop.create_future()
-    _pending_spawns[request_id] = future
-    # Registered BEFORE the broadcast: the standalone path types the task
-    # before it answers the spawn, so its kickoff verdict can arrive first.
-    kickoff_future: asyncio.Future[dict[str, Any]] = loop.create_future()
-    _pending_kickoffs[request_id] = kickoff_future
-    try:
-        spawn_payload: dict[str, Any] = {
-            "request_id": request_id,
-            "requester_pane_id": me,
-            "agent_key": agent_key,
-            "name": pane_name,
-            "task": task,
-        }
-        # Only sent when asked for: a window on an older build ignores keys it
-        # does not know, and an empty one would be indistinguishable anyway.
-        if (model or "").strip():
-            spawn_payload["model"] = model.strip()
-        if (effort or "").strip():
-            spawn_payload["effort"] = effort.strip()
-        if run_group_id is not None:
-            spawn_payload["run_group_id"] = run_group_id
-        # Only for a prefill: an older window ignores the key, and the backend's
-        # terminal.input guard still refuses whatever this refused.
-        if not submit:
-            spawn_payload["submit"] = False
-        # The explicit pin the window hands to spawnPane, the same pin a 📌
-        # pinned pane is spawned with. Absent when the pane runs on the live
-        # login: the payload is then exactly what it was before `account`.
-        if account_choice.pin:
-            spawn_payload["profile_id"] = account_choice.pin
-        if _spawn_routing.get():
-            spawn_payload["routing"] = _spawn_routing.get()
-        # The window turns this into the vendor's own resume command; absent
-        # means a fresh conversation, which is what every older build does with
-        # a key it does not know.
-        if resume_id:
-            spawn_payload["session_id"] = resume_id
-            # Sent even when empty: "" for resume_spawned_by is the real answer
-            # for a conversation that was a root pane, and the window must put
-            # it back at the root rather than fall through to parenting it on
-            # the caller. Only the presence of session_id enables the branch.
-            spawn_payload["resume_spawned_by"] = lineage.get("spawned_by", "")
-            spawn_payload["resume_run_group_id"] = lineage.get("run_group_id", "")
-        if target_workspace:
-            # No parent pane owns this request — the owning window is decided
-            # by workspace match instead (see App.vue's agent_spawn.request
-            # handler).
-            spawn_payload["target_workspace"] = target_workspace
-        if cross_workspace:
-            # A parent that lives in another workspace (possibly another
-            # window): the window holding target_workspace creates the pane,
-            # parents it on requester_pane_id, and has it report to this
-            # qualified address, the only form that reaches across workspaces.
-            spawn_payload["cross_workspace"] = True
-            spawn_payload["parent_address"] = _caller_address(caller)
-        await app.broadcast(make_event("agent_spawn.request", spawn_payload))
-        verdict = await asyncio.wait_for(future, timeout=_SPAWN_VERDICT_TIMEOUT_S)
-    except asyncio.TimeoutError:
-        _pending_kickoffs.pop(request_id, None)
+    spawn_payload: dict[str, Any] = {
+        "requester_pane_id": me,
+        "agent_key": agent_key,
+        "name": pane_name,
+        "task": task,
+    }
+    # Only sent when asked for: a window on an older build ignores keys it
+    # does not know, and an empty one would be indistinguishable anyway.
+    if (model or "").strip():
+        spawn_payload["model"] = model.strip()
+    if (effort or "").strip():
+        spawn_payload["effort"] = effort.strip()
+    if run_group_id is not None:
+        spawn_payload["run_group_id"] = run_group_id
+    # Only for a prefill: an older window ignores the key, and the backend's
+    # terminal.input guard still refuses whatever this refused.
+    if not submit:
+        spawn_payload["submit"] = False
+    # The explicit pin the window hands to spawnPane, the same pin a 📌
+    # pinned pane is spawned with. Absent when the pane runs on the live
+    # login: the payload is then exactly what it was before `account`.
+    if account_choice.pin:
+        spawn_payload["profile_id"] = account_choice.pin
+    if _spawn_routing.get():
+        spawn_payload["routing"] = _spawn_routing.get()
+    # The window turns this into the vendor's own resume command; absent
+    # means a fresh conversation, which is what every older build does with
+    # a key it does not know.
+    if resume_id:
+        spawn_payload["session_id"] = resume_id
+        # Sent even when empty: "" for resume_spawned_by is the real answer
+        # for a conversation that was a root pane, and the window must put
+        # it back at the root rather than fall through to parenting it on
+        # the caller. Only the presence of session_id enables the branch.
+        spawn_payload["resume_spawned_by"] = lineage.get("spawned_by", "")
+        spawn_payload["resume_run_group_id"] = lineage.get("run_group_id", "")
+    if target_workspace:
+        # No parent pane owns this request — the owning window is decided
+        # by workspace match instead (see App.vue's agent_spawn.request
+        # handler).
+        spawn_payload["target_workspace"] = target_workspace
+    if cross_workspace:
+        # A parent that lives in another workspace (possibly another
+        # window): the window holding target_workspace creates the pane,
+        # parents it on requester_pane_id, and has it report to this
+        # qualified address, the only form that reaches across workspaces.
+        spawn_payload["cross_workspace"] = True
+        spawn_payload["parent_address"] = _caller_address(caller)
+    verdict, kickoff_future = await request_spawn(request_id, spawn_payload)
+    if verdict is None:
         return {
             "ok": False,
             "error": "no answer from the window that owns your pane — it may have "
             "closed. Check cli_list_targets before retrying: the pane may exist "
             "already, in which case reopening it would duplicate the work",
         }
-    except BaseException:
-        # Nobody is left to answer the kickoff either (a broadcast that threw,
-        # a cancelled call) — drop it with the spawn rather than leaking it.
-        _pending_kickoffs.pop(request_id, None)
-        raise
-    finally:
-        _pending_spawns.pop(request_id, None)
-
     if not verdict.get("ok"):
-        _pending_kickoffs.pop(request_id, None)
         refused_spawn = {"ok": False, "error": str(verdict.get("error") or "spawn refused")}
         if cross_workspace:
             _record_cross_spawn(caller, cross_workspace, choice, {**refused_spawn, "prepared": prepared})
@@ -2585,7 +2609,9 @@ async def _send_to_device(
     }
 
 
-async def _open_placeholder(entry: Any, *, require_resume: bool = False) -> dict[str, Any]:
+async def _open_placeholder(
+    entry: Any, *, require_resume: bool = False, throttle: bool = False
+) -> dict[str, Any]:
     """Ask the window holding *entry* to open it (ui.pane.open) and re-read it.
 
     Returns {ok, realized, reason, pane} — `pane` is the registry entry the
@@ -2597,13 +2623,18 @@ async def _open_placeholder(entry: Any, *, require_resume: bool = False) -> dict
     "never", or the user chose start-fresh — so the agent does not remember
     its earlier conversation), or why it stayed closed. With `require_resume`
     the window opens it only onto the saved conversation and otherwise leaves
-    it closed ("fresh-refused" / "resume-unavailable").
+    it closed ("fresh-refused" / "resume-unavailable"). With `throttle` (a
+    message's open, which can arrive for many placeholders at once) the window
+    queues it behind its cold-restore starting limit instead of starting it
+    at once.
     """
     from agent_team_backend import agent_messaging
 
     args: dict[str, Any] = {"paneId": entry.pane_id}
     if require_resume:
         args["requireResume"] = True
+    if throttle:
+        args["throttle"] = True
     ui = await _ui_request(
         entry.workspace_path,
         "invoke",
@@ -2617,7 +2648,9 @@ async def _open_placeholder(entry: Any, *, require_resume: bool = False) -> dict
         # with the old id as a former id is on the way; open it by that id.
         successor = await _await_successor(entry.pane_id)
         if successor is not None:
-            return await _open_placeholder(successor, require_resume=require_resume)
+            return await _open_placeholder(
+                successor, require_resume=require_resume, throttle=throttle
+            )
     outcome = (ui.get("result") or {}) if ui.get("ok") else {}
     if not ui.get("ok") or not outcome.get("realized"):
         return {
@@ -2827,9 +2860,14 @@ async def _dispatch_delivery(
     entry: Any, text: str, *, caller: "_Caller", me: str, cross_workspace: bool,
     reply_to: str = "", kind: str = "", from_display: str = "",
     origin: str = "", taint_detail: str = "", taint_source: str = "agent",
-    prefill: bool = False, msg_key: str = "",
+    prefill: bool = False, msg_key: str = "", receipt: str = "",
 ) -> str:
     """Hand one message to the windows and record it; returns its msg_key.
+
+    ``receipt`` is a user-command receipt (:mod:`user_commands`) issued to the
+    target for this message; it rides the payload so the envelope shows it.
+    Any message but an ack voids the target's "local" receipt: the agent's
+    next turn may be acting on this message rather than on what the user typed.
 
     ``msg_key`` reuses a key the message was handed over under before (a chat message
     replayed after a backend restart): a window that already took that key does not
@@ -2873,6 +2911,10 @@ async def _dispatch_delivery(
     # receiving window can report back before this call resumes, and a report
     # for a key not yet recorded is dropped (the send would stay "queued").
     _record_message_sent(msg_key, entry.qualified_name, me or caller.kind, text)
+    if kind != "ack":
+        from agent_team_backend import user_commands
+
+        user_commands.forget_local(entry.pane_id, keep=receipt)
     await app.broadcast(
         make_event(
             "agent_msg.deliver",
@@ -2908,6 +2950,8 @@ async def _dispatch_delivery(
                 # Only for a terminal prefill (cli_send submit: false): typed
                 # without Enter. Absent otherwise.
                 **({"submit": False} if prefill else {}),
+                # A user-command receipt for this message; absent otherwise.
+                **({"receipt": receipt} if receipt else {}),
             },
         )
     )
@@ -2923,10 +2967,20 @@ async def cli_send(
     pane_id: str = "",
     reply_to: str = "",
     kind: str = "message",
-    open_target: bool = False,
+    open_target: bool = True,
     submit: bool = True,
+    on_behalf_of: str = "",
 ) -> dict[str, Any]:
     """Send an instruction to another CLI pane, in this or another workspace.
+
+    `on_behalf_of` passes on an instruction the user gave you in person: the
+    `receipt:` value from the message that carried it (or "local" for what the
+    user typed into your pane). The recipient's envelope then shows a receipt
+    of its own, which lets it make the change the user asked for without a
+    confirmation. An instruction may be passed on at most 3 times and expires
+    30 minutes after the user gave it; a receipt that does not hold still sends
+    the message, without one, and the answer says why under `receipt_refused`.
+    Single-target sends on this machine only.
 
     `to` is a pane name for a pane in your own workspace, or `<folder>/<pane>`
     for one in another workspace window — cli_list_targets shows both forms. A
@@ -3111,20 +3165,24 @@ async def cli_send(
     The send still succeeds, and the answer says so with
     `target_state: "not-opened"`, `delivered: false`, `parked: "placeholder"`
     and a `warning`; cli_check_message reports its hold as "not-opened", and
-    the user is told if it is still parked after 10 minutes. `open_target: true` opens it
-    first — the same restore the user's click would do, without the "resume
+    the user is told if it is still parked after 10 minutes. That is what
+    `open_target: false` does. By default (`open_target: true`) the send opens
+    it first — the same restore the user's click would do, without the "resume
     which?" modal — and only then delivers; the answer then carries
     `opened: {realized: true, reason}`. `reason: "fresh"` means the pane came
     up on a NEW session (resume behavior "never", or the user had chosen start
     fresh for that workspace): the agent does not remember its earlier
     conversation, so say what it needs to know. If the open does not finish
     (a loaded host can outlast the wait) or fails, the message is parked on the
-    placeholder exactly as without the flag — `target_state: "not-opened"`,
+    placeholder exactly as with `open_target: false` — `target_state: "not-opened"`,
     `parked: "placeholder"` — plus `open: {realized: false, reason}`; an open
     still running in the window delivers it once the pane is up, so do not
     resend it. Only a pane its window no longer holds refuses the send:
     {ok: false, error_code: "open-failed", open: {realized: false, reason:
     "unknown-pane-id"}}. A target that is already open is unaffected by the flag.
+    Many placeholders woken at once open a few at a time — the window's own
+    cold-restore limit — so a send can wait its turn; one that outlasts the
+    wait is parked as above and goes in once its pane is up.
 
     `open_target` applies to ONE named pane only. It is ignored — never
     forwarded, never acted on — for `to: "group"` and for a cross-device
@@ -3146,6 +3204,7 @@ async def cli_send(
         kind=kind,
         open_target=open_target,
         submit=submit,
+        on_behalf_of=on_behalf_of,
     )
 
 
@@ -3161,6 +3220,7 @@ async def _send(
     open_target: bool = False,
     taint_detail: str = "",
     submit: bool = True,
+    on_behalf_of: str = "",
 ) -> dict[str, Any]:
     """cli_send once its caller is resolved.
 
@@ -3287,7 +3347,7 @@ async def _send(
     opened: dict[str, Any] | None = None
     open_failed: dict[str, Any] | None = None
     if not target.realized and open_target:
-        open_result = await _open_placeholder(target)
+        open_result = await _open_placeholder(target, throttle=True)
         if open_result["ok"]:
             opened = {"realized": True, "reason": open_result["reason"]}
             target = open_result["pane"]
@@ -3329,6 +3389,16 @@ async def _send(
             )
         if refused:
             return refused
+    receipt = ""
+    receipt_refused = ""
+    if on_behalf_of and send_kind != "ack":
+        from agent_team_backend import user_commands
+
+        relayed = user_commands.relay(on_behalf_of, me, target.pane_id)
+        if isinstance(relayed, user_commands.Receipt):
+            receipt = relayed.receipt_id
+        else:
+            receipt_refused = relayed.detail
     msg_key = await _dispatch_delivery(
         target,
         text,
@@ -3339,6 +3409,7 @@ async def _send(
         kind=send_kind,
         taint_detail=taint_detail,
         prefill=not submit,
+        receipt=receipt,
     )
     answer: dict[str, Any] = {
         "ok": True,
@@ -3346,6 +3417,8 @@ async def _send(
         "cross_workspace": result.cross_workspace,
         "msg_key": msg_key,
     }
+    if receipt_refused:
+        answer["receipt_refused"] = receipt_refused
     if not submit:
         answer["submit"] = False
         if guard_refused:
@@ -3363,7 +3436,7 @@ async def _send(
         _mark_parked(msg_key)
         answer["warning"] = (
             "the target is a restore placeholder with no CLI running; the message "
-            "waits until someone opens it (ui.pane.open, or open_target=True)"
+            "waits until someone opens it (ui.pane.open, or cli_send without open_target=false)"
         )
     if target.agent_key == _TERMINAL_AGENT and not _TERMINAL_PROMPT_CHECK:
         answer["prompt_check"] = "unavailable"
@@ -5512,17 +5585,24 @@ def _caller_label(caller: _Caller) -> str:
     return caller.kind
 
 
-def _record_agent_answer(pane: Any, who: str, what: str, decision: Any, action: str) -> None:
+#: The most text cli_answer_prompt types into a free-text row.
+ANSWER_TEXT_MAX = 2000
+
+
+def _record_agent_answer(pane: Any, who: str, what: str, decision: Any, action: str, *,
+                         typed: str = "", note: str = "") -> None:
     """Write an agent's answer into the pane's Navide Guard audit trail — who
-    answered, what it pressed, and Guard's verdict — so it can be traced back
-    to an agent rather than passing for the user's own keypress."""
+    answered, what it pressed (and the text it typed, up to 500 characters),
+    and Guard's verdict — so it can be traced back to an agent rather than
+    passing for the user's own keypress."""
     from agent_team_backend.guard import runtime as guard_runtime
 
     try:
         guard_runtime.store().audit_add({
             "ts": time.time(), "pane_id": pane.pane_id, "vendor": pane.agent_key or "",
             "source": "agent", "tool": "answer_prompt",
-            "excerpt": f"answered by agent {who} via MCP: {what}"[:500],
+            "excerpt": f"answered by agent {who} via MCP: {what}"[:500]
+            + (f' with text "{typed[:500]}"' if typed else "") + note,
             "level": decision.level if decision is not None else "normal",
             "action": action,
             "rule_ids": list(decision.rule_ids) if decision is not None else [],
@@ -5532,6 +5612,11 @@ def _record_agent_answer(pane: Any, who: str, what: str, decision: Any, action: 
         _log.warning("cli_answer_prompt: audit write failed", exc_info=True)
 
 
+def _shown(text: str, limit: int = 80) -> str:
+    """``text`` cut for the disclosure line, marked when it was cut."""
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
 def _answer_refusal(pane: Any, code: str, error: str, **extra: Any) -> dict[str, Any]:
     return {"ok": False, "target": pane.qualified_name, "sent": False,
             "error": error, "error_code": code, **extra}
@@ -5539,7 +5624,8 @@ def _answer_refusal(pane: Any, code: str, error: str, **extra: Any) -> dict[str,
 
 @server.tool()
 async def cli_answer_prompt(
-    target: PaneAddress, answer: str, prompt_fingerprint: str, ctx: Context, pane_id: str = ""
+    target: PaneAddress, answer: str, prompt_fingerprint: str, ctx: Context, pane_id: str = "",
+    options: list[int] | None = None, text: str = "",
 ) -> dict[str, Any]:
     """Answer another CLI pane's permission prompt or option menu, as an agent.
 
@@ -5552,8 +5638,17 @@ async def cli_answer_prompt(
 
     `answer` is "allow" (the menu's "Yes", option 1), "deny" (its "No"), or
     an option number "1".."9" from `ui.awaitingOptions`. aider takes only
-    allow / deny. `prompt_fingerprint` must be the one cli_get_status gave
-    for the prompt you decided on; when the screen has moved on since, the
+    allow / deny. A free-text row ("Other", "Type something", antigravity's
+    "Write-in...") is answered
+    with its number and `text`, the words to type there (one line; control
+    and invisible characters are dropped). A multi-select menu (rows with
+    boxes) is answered with `answer` "submit" and `options`, the numbers of
+    every box to leave ticked (the others are unticked), plus `text` when its
+    free-text box is one of them. Text goes into the free-text rows of
+    claude, antigravity, kimi and mcode; boxes are ticked on the menus of
+    claude, kimi and mcode.
+    `prompt_fingerprint` must be the one cli_get_status gave for the prompt
+    you decided on; when the screen has moved on since, the
     answer is refused with `error_code` "prompt-changed" and the reply
     carries the current `prompt`, `options` and `prompt_fingerprint` to
     decide again with.
@@ -5572,8 +5667,9 @@ async def cli_answer_prompt(
       - "guard-veto" — Navide Guard rates the prompt high or critical (or
         cannot screen it); approving needs the user. `guard` says why.
         Refusing ("deny", or a "No …" option) is never vetoed.
-      - "computer-only" — a multi-select menu or a free-text row.
-      - "unsupported-cli" — only claude, codex and aider have mapped keys.
+      - "computer-only" — a multi-select menu of any CLI but claude, kimi
+        and mcode, or a free-text row of any CLI but those and antigravity.
+      - "unsupported-cli" — a CLI Navide has no answer keys for.
       - "not-awaiting", "prompt-changed", "invalid-answer".
       - "answer-local-only" — a pane on another device: there is no relay.
     The raw key action (ui_invoke "ui.pane.sendKeys") stays refused for
@@ -5613,10 +5709,24 @@ async def cli_answer_prompt(
         return refused
 
     word = (answer or "").strip().lower()
-    choice = _ANSWER_WORDS.get(word) or (word if len(word) == 1 and word in "123456789" else "")
-    if not choice:
-        return _answer_refusal(pane, "invalid-answer",
-                               f'answer must be "allow", "deny" or an option number 1-9, not {answer!r}')
+    picks = sorted(set(options or []))
+    typed = relay.answer_text(text or "")
+    if text and not typed:
+        return _answer_refusal(pane, "invalid-answer", "text is empty once control characters are dropped")
+    if len(typed) > ANSWER_TEXT_MAX:
+        return _answer_refusal(pane, "invalid-answer", f"text is longer than {ANSWER_TEXT_MAX} characters")
+    if word == "submit":
+        choice = ",".join(str(n) for n in picks) if picks and all(1 <= n <= 9 for n in picks) else ""
+        if not choice:
+            return _answer_refusal(pane, "invalid-answer",
+                                   'answer "submit" takes options: the numbers 1-9 of the boxes to tick')
+    else:
+        choice = _ANSWER_WORDS.get(word) or (word if len(word) == 1 and word in "123456789" else "")
+        if not choice:
+            return _answer_refusal(pane, "invalid-answer",
+                                   f'answer must be "allow", "deny", "submit" or an option number 1-9, not {answer!r}')
+        if picks:
+            return _answer_refusal(pane, "invalid-answer", 'options goes with answer "submit", for a multi-select menu')
     if pane.agent_key not in relay.ANSWERABLE_AGENTS:
         return _answer_refusal(
             pane, "unsupported-cli",
@@ -5624,7 +5734,7 @@ async def cli_answer_prompt(
             f"{', '.join(sorted(relay.ANSWERABLE_AGENTS))} can be answered. Answer it at the computer.")
 
     reply = await _ui_request(pane.workspace_path, "invoke", caller=_pane_caller(pane.pane_id),
-                              action="ui.pane.getStatus", args={"paneId": pane.pane_id})
+                              action="ui.pane.getStatus", args={"paneId": pane.pane_id, "withCommand": True})
     if not reply.get("ok") or not isinstance(reply.get("result"), dict):
         return _answer_refusal(pane, str(reply.get("error_code") or "ui_action_failed"),
                                str(reply.get("error") or "the window owning this pane did not answer"))
@@ -5642,46 +5752,77 @@ async def cli_answer_prompt(
             "the prompt on screen is not the one prompt_fingerprint names; read it and decide again",
             prompt=prompt, options=options, prompt_fingerprint=current)
 
+    multi = any(relay.is_multi_select(o) for o in options)
     request = relay.RelayRequest(
-        id="", pane_id=pane.pane_id, kind="question" if choice.isdigit() else "permission",
-        options=options, loc=relay.Location("mcp", "", ""), prompt=prompt, agent_key=pane.agent_key or "")
-    if any(relay.is_multi_select(o) for o in options):
+        id="", pane_id=pane.pane_id, kind="question" if picks or choice.isdigit() else "permission",
+        options=options, loc=relay.Location("mcp", "", ""), prompt=prompt, agent_key=pane.agent_key or "",
+        multi=multi,
+        # The whole permission box, read from its start, as the chat relay screens it.
+        command=str(screen.get("awaitingCommand") or ""), cut=bool(screen.get("awaitingCommandCut")),
+        scopes=relay.option_scopes(screen.get("awaitingOptionScopes"), options))
+    free_row = choice.isdigit() and int(choice) <= len(options) and relay.is_free_text(options[int(choice) - 1])
+    if ((multi and pane.agent_key not in relay.TEXT_MENU_AGENTS)
+            or ((free_row or typed) and pane.agent_key not in relay.FREE_TEXT_AGENTS)):
         return _answer_refusal(pane, "computer-only", relay.COMPUTER_ONLY)
-    if relay.refuses_permanent(request, choice):
+    if multi != bool(picks):
+        return _answer_refusal(
+            pane, "invalid-answer",
+            'a multi-select menu is answered with answer "submit" and options' if multi
+            else 'answer "submit" is for a multi-select menu; this one takes one choice', options=options)
+    if picks and picks[-1] > len(options):
+        return _answer_refusal(pane, "invalid-answer", f"option {picks[-1]} is not on the menu (1-{len(options)})",
+                               options=options)
+    if any(relay.permanent_row(request, n) for n in picks) or relay.refuses_permanent(request, choice):
         return _answer_refusal(pane, "permanent-allow-refused",
                                "that choice allows more than this one prompt; only the user can make it")
-    if choice.isdigit() and int(choice) <= len(options) and relay.is_free_text(options[int(choice) - 1]):
-        return _answer_refusal(pane, "computer-only", relay.COMPUTER_ONLY)
-    payload = relay.answer_payload(request, choice)
+    if free_row and not typed:
+        return _answer_refusal(pane, "invalid-answer", f"option {choice} is a free-text row: pass text to type there")
+    free_box = next((n for n in picks if relay.is_free_text(options[n - 1])), 0)
+    if free_box and not typed:
+        return _answer_refusal(pane, "invalid-answer", f"box {free_box} is a free-text box: pass text to type there")
+    payload = relay.answer_payload(request, choice, typed)
     if payload is None:
-        return _answer_refusal(pane, "invalid-answer",
-                               f"option {choice} is not on the menu (1-{len(options)})", options=options)
-    chosen = options[int(choice) - 1] if choice.isdigit() and options else ""
-    what = (f"option {choice} — {chosen}" if chosen else f"option {choice}") if choice.isdigit() else word
+        return _answer_refusal(
+            pane, "invalid-answer",
+            "text goes with a free-text row, and only there" if typed
+            else f"option {choice} is not on the menu (1-{len(options)})", options=options)
+    chosen = _shown(relay.option_text(options[int(choice) - 1])) if choice.isdigit() and options else ""
+    if picks:
+        what = "boxes " + ", ".join(f"{n} — {_shown(relay.option_text(options[n - 1]))}" for n in picks)
+    else:
+        what = (f"option {choice} — {chosen}" if chosen else f"option {choice}") if choice.isdigit() else word
+    shown_text = f' with text "{_shown(typed)}"' if typed else ""
     who = _caller_label(caller)
 
     decision = None
     if not relay.is_deny(request, payload):
-        decision = relay.screen_approval(pane.pane_id, prompt, pane.workspace_path)
+        if request.cut:
+            # Guard cannot see the start of the command: an agent's approval needs the user.
+            return _answer_refusal(pane, "guard-veto",
+                                   "Navide Guard: the start of this command is off screen; approving it needs the user")
+        # The text typed into a free-text row is screened with the box: it goes into the pane too.
+        decision = relay.screen_approval(pane.pane_id, relay.screened_text(request, typed), pane.workspace_path,
+                                         source="mcp_answer")
         if decision.action != "allow":
-            _record_agent_answer(pane, who, f"{what} (refused by Navide Guard)", decision, "deny")
+            _record_agent_answer(pane, who, what, decision, "deny", typed=typed, note=" (refused by Navide Guard)")
             return _answer_refusal(
                 pane, "guard-veto", "Navide Guard: approving this prompt needs the user at the computer",
                 guard={"level": decision.level, "reason": decision.reason, "rule_ids": list(decision.rule_ids)})
 
     sent_reply = await _ui_request(pane.workspace_path, "invoke", caller=_pane_caller(pane.pane_id),
                                    action="ui.pane.sendKeys",
-                                   # The window presses only while this same prompt is on screen: Guard
-                                   # screened it, and one that has replaced it since must not be answered.
+                                   # The window presses only while this same prompt (and box) is on screen:
+                                   # Guard screened it, and one that has replaced it since must not be answered.
                                    args={"paneId": pane.pane_id, "answer": payload,
-                                         "expected": {"prompt": prompt, "options": options}})
+                                         "expected": relay.expected_screen(request)})
     keys = sent_reply.get("result") if isinstance(sent_reply.get("result"), dict) else {}
     sent = bool(sent_reply.get("ok")) and keys.get("ok", True) is not False and bool(keys.get("sent"))
-    _record_agent_answer(pane, who, what if sent else f"{what} (not sent)", decision, "allow" if sent else "error")
+    _record_agent_answer(pane, who, what, decision, "allow" if sent else "error", typed=typed,
+                         note="" if sent else " (not sent)")
     out: dict[str, Any] = {
         "ok": sent, "target": pane.qualified_name, "sent": sent, "answer": payload,
         "answered_by_agent": True,
-        "disclosure": f"{pane.qualified_name}'s prompt was answered by agent {who}, not the user: {what}",
+        "disclosure": f"{pane.qualified_name}'s prompt was answered by agent {who}, not the user: {what}{shown_text}",
     }
     if chosen:
         out["chosen"] = chosen
@@ -6926,6 +7067,13 @@ _DEDICATED_CLOSE_ACTIONS = {
     # Types a question into panes for a run cli_multi_ask started; cli_multi_ask is
     # what checks the caller asks as itself, in its own workspace.
     "ui.arena.dispatchAnswerRun": "cli_multi_ask",
+    # Changes the user confirms through the change gate (window_admin_tools);
+    # a raw invoke would skip the confirmation and its record.
+    "ui.tab.reorder": "workspace_reorder_tabs",
+    "ui.tab.detach": "window_detach_group",
+    "ui.pane.minimize": "cli_minimize_pane",
+    "ui.pane.collapse": "cli_collapse_pane",
+    "ui.pane.mute": "cli_mute_pane",
 }
 
 
@@ -6954,7 +7102,7 @@ def _human_only_refusal(action: str, args: dict[str, Any] | None) -> dict[str, A
         # panes, from the backend (webhook_service._stop_run).
         error = "ui.pane.reclaim with force is the backend's, for a stopped webhook run's panes"
     elif action == "ui.settings.yolo" and (args or {}).get("yolo") is True:
-        error = "請在 Settings 由使用者切換: turning the permission bypass on is the user's call"
+        error = "turning the permission bypass on goes through cli_permission_settings(yolo=true), which asks the user"
     else:
         return None
     return {"ok": False, "result": None, "error": error, "error_code": "ui_human_only"}
@@ -9050,8 +9198,8 @@ async def memory_list(
     vendor reads at startup, in this project and in the user's home. Read them
     before writing something that has to live alongside them — a convention the
     project already states, or the reason another vendor behaves differently
-    from you. Read-only: editing an instruction file is the user's decision,
-    made in Settings, and there is no tool here for it.
+    from you. Read-only: memory_save and memory_restore change one, after the
+    user confirms.
 
     Called with no path this lists metadata only — {workspace_path, files,
     agents}. Each file is {scope (user / project), path, relative, readers (the
@@ -9105,9 +9253,9 @@ async def mcp_list(ctx: Context) -> dict[str, Any]:
     keeps in its own config (`~/.claude.json`, `~/.codex/config.toml`, ...)
     are reflected as that file states them. Read it to learn what a server is
     called, whether it is up, and how many tools it exposes before telling the
-    user a capability is missing. Read-only — adding, enabling or editing a
-    server is the user's decision, made in Settings; there is no tool here for
-    it.
+    user a capability is missing. Read-only — mcp_servers_upsert and
+    mcp_servers_set_enabled add, change or turn a server on or off, after the
+    user confirms.
 
     Returns {servers, native, agents}. Each managed server is {name, enabled,
     transport, command, args, env} or {name, enabled, transport, url, headers},
@@ -9552,10 +9700,11 @@ async def cli_reclaim_agent(target: PaneAddress, ctx: Context, pane_id: str = ""
         "error_code": "reclaim-refused",
         **(_stuck_pane_hint(pane) if refused.get("reason") == "preparing" else {}),
         # not-idle only: whether the pane is busy or its finished turn's output
-        # is still arriving.
+        # is still arriving, and whether that output was only the CLI's working
+        # spinner (the CLI is in a turn, a hook or a background task).
         **{
             key: refused[key]
-            for key in ("output_after_turn_end_ms", "last_clean_age_ms")
+            for key in ("output_after_turn_end_ms", "last_clean_age_ms", "last_output_spinner")
             if key in refused
         },
     }
@@ -9651,6 +9800,11 @@ async def _start_pipeline_run(
             # Adopted by the run if it started; a leftover arming must not
             # taint the next run someone starts at the computer.
             guard_taint.disarm_pipeline_run(workspace_path)
+    if result.get("ok") and caller.kind == "pane":
+        # The run's notices go to this pane's chats (pipeline_notices).
+        from .. import pipeline_notices
+
+        pipeline_notices.note_starter(workspace_path, caller.pane_id)
     return result
 
 
@@ -10736,6 +10890,106 @@ def _scheduler_actor(caller: _Caller) -> dict[str, Any]:
     }
 
 
+def _job_snapshot(job: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What an audit row keeps of a job: its definition, not its run state."""
+    if job is None:
+        return None
+    return {k: job.get(k) for k in ("id", "name", "enabled", "schedule", "action", "policy", "owner")}
+
+
+async def _gated_job_change(
+    caller: _Caller, job_id: str, kind: str, user_instruction: str,
+    do: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]],
+    detail: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run ``do(actor)`` as the calling agent; a job that is not the agent's
+    (and not Navide's) goes through the change gate instead, where the user's
+    instruction or confirmation lets ``do`` run on the user's behalf."""
+    from agent_team_backend import change_gate, scheduler
+
+    actor = _scheduler_actor(caller)
+    result = await do(actor)
+    if result.get("code") != scheduler.NOT_OWNER or caller.kind != "pane":
+        return result
+    service = _scheduler_service()
+    job = await service.store.get_job(job_id)
+    if job is None or scheduler.is_system(job.get("owner")):
+        return result
+    action = job.get("action") or {}
+    target_ws = str(action.get("workspace") or (job.get("owner") or {}).get("workspace") or "")
+    # Still the agent (Guard marks what it wrote), let through for the user.
+    on_behalf = {**actor, "for_user": True}
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for item in items:
+            before = _job_snapshot(await service.store.get_job(item["id"]))
+            res = await do(on_behalf)
+            after = res.get("job")
+            out.append({"id": item["id"], "ok": bool(res.get("ok")), "before": before,
+                        "after": _job_snapshot(after) if isinstance(after, dict) else None,
+                        **({"error": res.get("error")} if not res.get("ok") else {})})
+        if any(r["ok"] for r in out):
+            await _announce_scheduler()
+        return out
+
+    hint = await _job_hint(service, job, target_ws)
+    return await change_gate.run(
+        actor, kind, "", [{"id": job_id, "label": job.get("name") or "",
+                           **({} if job.get("name") else {"label_key": "unnamed"}), "workspace": target_ws,
+                           **({"hint": hint} if hint else {}), **({"detail": detail} if detail else {})}],
+        str(actor.get("workspace") or ""), user_instruction, apply,
+    )
+
+
+#: How many jobs a card looks through for a same-named one, and how long.
+_JOB_HINT_SCAN_MAX = 500
+_JOB_HINT_TIMEOUT_S = 2.0
+
+
+async def _job_hint(service: Any, job: dict[str, Any], workspace: str) -> Any:
+    """What tells a job apart from a same-named one aimed at the same
+    workspace, as the Schedule panel shows it: the target pane when that
+    differs, else the next run time; ``{"same_name": True}`` when neither
+    does. Never an id. None when no other job has its name or the jobs
+    cannot be read in time (the card then shows the plain name)."""
+    import asyncio
+
+    from agent_team_backend import agent_messaging
+    from agent_team_backend.change_gate_text import clean
+
+    name = clean(job.get("name") or "")
+    if not name:
+        return None
+    try:
+        jobs = await asyncio.wait_for(service.store.list_jobs(), _JOB_HINT_TIMEOUT_S)
+    except Exception:  # noqa: BLE001 - display-only
+        return None
+
+    def ws(j: dict[str, Any]) -> str:
+        target = (j.get("action") or {}).get("workspace") or (j.get("owner") or {}).get("workspace") or ""
+        return agent_messaging._normalize_workspace(str(target))
+
+    mine = agent_messaging._normalize_workspace(workspace)
+    twins = [j for j in jobs[:_JOB_HINT_SCAN_MAX] if isinstance(j, dict) and j.get("id") != job.get("id")
+             and clean(j.get("name") or "") == name and ws(j) == mine]
+    if not twins:
+        return None
+
+    def pane(j: dict[str, Any]) -> str:
+        return clean((j.get("action") or {}).get("pane_name") or "")
+
+    def next_run(j: dict[str, Any]) -> Any:
+        value = (j.get("state") or {}).get("next_run_at")
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    if pane(job) and all(pane(t) != pane(job) for t in twins):
+        return {"pane": pane(job)}
+    if next_run(job) is not None and all(next_run(t) != next_run(job) for t in twins):
+        return {"next_run": next_run(job)}
+    return {"same_name": True}
+
+
 _CROSS_WORKSPACE = "SCHEDULER_CROSS_WORKSPACE"
 
 #: What a pane caller still sees of a job in another workspace's state: timing
@@ -10912,7 +11166,7 @@ async def scheduler_list(
 
 
 @server.tool()
-async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
+async def scheduler_upsert(job: dict[str, Any], ctx: Context, user_instruction: str = "") -> dict[str, Any]:
     """Create a scheduled job, or update one (pass its `id`). Returns {ok, job},
     plus `advisory` when your repeating job has no end (it is saved anyway).
 
@@ -11030,6 +11284,14 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
         and runs once memory recovers; run_now never waits. Off by default.
       state — owned by Navide (next_run_at, running_at, last_status, last_error,
         consecutive_errors, backoff_until, ...); anything sent there is ignored.
+
+    USER INSTRUCTION. When the user asked for this in person, pass
+    user_instruction: the `receipt:` value of the message that carried it, or
+    "local" for what the user typed into your pane. A job that is not yours
+    (another agent's, a closed pane's, the user's) is then changed for the user
+    at once. Without one — or outside your workspace — the answer is {ok: true, status: "pending_confirmation",
+    request_id}: the user confirms in Navide, and change_request_status tells
+    you the outcome. Navide's own jobs stay refused either way.
     """
     from agent_team_backend import agent_messaging
     from agent_team_backend.scheduler import JobInvalid
@@ -11061,54 +11323,92 @@ async def scheduler_upsert(job: dict[str, Any], ctx: Context) -> dict[str, Any]:
                 "error": f'a pane may only schedule panes in its own workspace ("{own}"), '
                 f'not "{target}" — ask the user, or a pane in that workspace, to schedule it',
             }
-    try:
-        result = await _scheduler_service().upsert(job, _scheduler_actor(caller))
-    except JobInvalid as err:
-        return {"ok": False, "error": str(err), **({"error_code": err.code} if err.code else {})}
-    if result.get("ok"):
+    async def do(actor: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return await _scheduler_service().upsert(job, actor)
+        except JobInvalid as err:
+            return {"ok": False, "error": str(err), **({"error_code": err.code} if err.code else {})}
+
+    job_id = str(job.get("id") or "")
+    if not job_id:
+        result = await do(_scheduler_actor(caller))
+    else:
+        changes = {k: v for k, v in job.items() if k not in ("id", "state", "owner", "updated_by")}
+        result = await _gated_job_change(caller, job_id, "scheduler.update", user_instruction, do, changes)
+    if result.get("ok") and result.get("job") is not None:
         await _announce_scheduler()
     return result
 
 
 @server.tool()
-async def scheduler_remove(id: str, ctx: Context) -> dict[str, Any]:
-    """Delete a scheduled job and its run history. Returns {ok} or {ok: false, error}.
+async def scheduler_remove(id: str, ctx: Context, user_instruction: str = "") -> dict[str, Any]:
+    """Delete a scheduled job and its run history. Returns {ok, note} or {ok: false, error}.
 
-    Only a job you created (see scheduler_upsert, OWNERSHIP).
+    Your own jobs (see scheduler_upsert, OWNERSHIP), or another's with the
+    user's instruction. The user can restore a deleted job for 24 hours.
+
+    USER INSTRUCTION. When the user asked for this in person, pass
+    user_instruction: the `receipt:` value of the message that carried it, or
+    "local" for what the user typed into your pane. A job that is not yours
+    (another agent's, a closed pane's, the user's) is then changed for the user
+    at once. Without one — or outside your workspace — the answer is {ok: true, status: "pending_confirmation",
+    request_id}: the user confirms in Navide, and change_request_status tells
+    you the outcome. Navide's own jobs stay refused either way.
     """
     try:
         caller = _resolve_caller(ctx)
     except CallerUnknown as err:
         return {"ok": False, "error": str(err)}
-    result = await _scheduler_service().remove(str(id or ""), _scheduler_actor(caller))
-    if result.get("ok"):
+    job_id = str(id or "")
+
+    async def do(actor: dict[str, Any]) -> dict[str, Any]:
+        return await _scheduler_service().remove(job_id, actor, trash=True)
+
+    result = await _gated_job_change(caller, job_id, "scheduler.remove", user_instruction, do)
+    if result.get("ok") and "status" not in result:
         await _announce_scheduler()
+    if result.get("ok") and result.get("status", "executed") == "executed":
+        result = {**result, "note": "The user can restore this schedule from the Deleted tab of the "
+                                    "Schedule panel for 24 hours."}
     return result
 
 
 @server.tool()
-async def scheduler_set_enabled(id: str, enabled: bool, ctx: Context) -> dict[str, Any]:
+async def scheduler_set_enabled(id: str, enabled: bool, ctx: Context, user_instruction: str = "") -> dict[str, Any]:
     """Pause (enabled=false) or resume a scheduled job. Returns {ok}.
 
     Resuming never fires a slot that passed while the job was paused; it waits
     for the next one. Resuming a once job whose moment has passed answers
-    {ok: false, error} — set a new time with scheduler_upsert instead. Only a
-    job you created (see scheduler_upsert, OWNERSHIP).
+    {ok: false, error} — set a new time with scheduler_upsert instead. Your own
+    jobs (see scheduler_upsert, OWNERSHIP), or another's with the user's
+    instruction.
+
+    USER INSTRUCTION. When the user asked for this in person, pass
+    user_instruction: the `receipt:` value of the message that carried it, or
+    "local" for what the user typed into your pane. A job that is not yours
+    (another agent's, a closed pane's, the user's) is then changed for the user
+    at once. Without one — or outside your workspace — the answer is {ok: true, status: "pending_confirmation",
+    request_id}: the user confirms in Navide, and change_request_status tells
+    you the outcome. Navide's own jobs stay refused either way.
     """
     try:
         caller = _resolve_caller(ctx)
     except CallerUnknown as err:
         return {"ok": False, "error": str(err)}
-    result = await _scheduler_service().set_enabled(
-        str(id or ""), bool(enabled), _scheduler_actor(caller)
-    )
-    if result.get("ok"):
+    job_id = str(id or "")
+
+    async def do(actor: dict[str, Any]) -> dict[str, Any]:
+        return await _scheduler_service().set_enabled(job_id, bool(enabled), actor)
+
+    kind = "scheduler.enable" if enabled else "scheduler.disable"
+    result = await _gated_job_change(caller, job_id, kind, user_instruction, do)
+    if result.get("ok") and "status" not in result:
         await _announce_scheduler()
     return result
 
 
 @server.tool()
-async def scheduler_run_now(id: str, ctx: Context) -> dict[str, Any]:
+async def scheduler_run_now(id: str, ctx: Context, user_instruction: str = "") -> dict[str, Any]:
     """Run a job once, right now, outside its timetable. Returns {ok, enqueued}.
 
     Answers as soon as the run has started, not when it ends — read
@@ -11117,13 +11417,26 @@ async def scheduler_run_now(id: str, ctx: Context) -> dict[str, Any]:
     The run does not move the job's next scheduled slot. Only a job you created
     (see scheduler_upsert, OWNERSHIP). A pipeline_start job whose workspace no
     window holds is refused before anything runs, with error_code "no_window":
-    open the workspace first.
+    open the workspace first. Another's job runs with the user's instruction.
+
+    USER INSTRUCTION. When the user asked for this in person, pass
+    user_instruction: the `receipt:` value of the message that carried it, or
+    "local" for what the user typed into your pane. A job that is not yours
+    (another agent's, a closed pane's, the user's) is then changed for the user
+    at once. Without one — or outside your workspace — the answer is {ok: true, status: "pending_confirmation",
+    request_id}: the user confirms in Navide, and change_request_status tells
+    you the outcome. Navide's own jobs stay refused either way.
     """
     try:
         caller = _resolve_caller(ctx)
     except CallerUnknown as err:
         return {"ok": False, "error": str(err)}
-    return await _scheduler_service().run_now(str(id or ""), _scheduler_actor(caller))
+    job_id = str(id or "")
+
+    async def do(actor: dict[str, Any]) -> dict[str, Any]:
+        return await _scheduler_service().run_now(job_id, actor)
+
+    return await _gated_job_change(caller, job_id, "scheduler.run_now", user_instruction, do)
 
 
 @server.tool()
@@ -11203,7 +11516,8 @@ async def evolve_report(
 
 @server.tool()
 async def cli_permission_settings(
-    ctx: Context, yolo: bool | None = None, workspace_path: str = ""
+    ctx: Context, yolo: bool | None = None, workspace_path: str = "", reason: str = "",
+    user_instruction: str = "",
 ) -> dict[str, Any]:
     """Read, or change, the global switch that lets CLIs skip their permission prompts.
 
@@ -11219,10 +11533,14 @@ async def cli_permission_settings(
     already running keep the flags they were launched with, so turning it off
     does not reach back into a pane that is already going.
 
-    `yolo=true` is REFUSED (ok false, error_code "ui_human_only"): with it on,
-    the CLIs Navide starts stop asking before they edit files, run shell
-    commands or make network calls in the user's workspace. Only the user can
-    switch it on, in Settings. Ask them if your work needs it.
+    `yolo=true` is the user's call: with it on, the CLIs Navide starts stop
+    asking before they edit files, run shell commands or make network calls in
+    the user's workspace. It is filed as settings_set("agentTeam.yolo", true)
+    and returns what settings_set returns: with `user_instruction` (the receipt
+    of the user's own message asking for it) it is written at once, otherwise
+    the user gets a confirmation card (status "needs-user"; follow it with
+    settings_request_status). `reason` is shown to them. Panes already open
+    keep their flags until they are restarted.
 
     Returns {ok, result, error}; `result` is {yolo, agents}. `yolo` is the
     global switch. `agents` is one entry per CLI vendor — {agent, mode,
@@ -11258,10 +11576,13 @@ async def cli_permission_settings(
     # Read-only unless the caller actually passed a value: an args dict that
     # always carried the key would turn every read into a write of whatever
     # the default happened to serialise to.
+    if yolo:
+        from . import settings_tools
+
+        return await settings_tools.settings_set(
+            "agentTeam.yolo", True, reason, ctx, user_instruction=user_instruction,
+        )
     args: dict[str, Any] = {} if yolo is None else {"yolo": bool(yolo)}
-    refusal = _human_only_refusal("ui.settings.yolo", args)
-    if refusal is not None:
-        return refusal
     # Soft resolve: unlike the pipeline tools this must not refuse a caller who
     # has no workspace, because the setting does not belong to one. With
     # nothing to address, is_global sends it to any one open window.
@@ -12008,8 +12329,8 @@ async def plugins_list_installed(ctx: Context) -> dict[str, Any]:
         "kind": "installed",
         "items": [
             _mq_known_keys_only(item) if _mq_first_party(item) else _fence_untrusted(item, _mq_label(item), fenced)
-            for item in items
-            if isinstance(item, dict)
+            # The manifest's own name is for approval cards, not this answer.
+            for item in ({k: v for k, v in raw.items() if k != "name"} for raw in items if isinstance(raw, dict))
         ],
     }
     if fenced[0]:
@@ -12038,7 +12359,7 @@ _MQ_NAME_PART = re.compile(r"[a-z0-9][a-z0-9-]*")
 #: Failure words this Navide writes itself for a plugin request (the window's
 #: applyApprovedRequest / recovery): anything else may quote a package or the
 #: Registry and reaches the agent fenced.
-_REQUEST_OWN_ERRORS = frozenset({"interrupted", "not-applied"})
+_REQUEST_OWN_ERRORS = frozenset({"interrupted", "not-applied", "disclosure-changed", "disclosure-unconfirmed"})
 #: The Host's fixed refusals of plugins_disable / plugins_enable
 #: (pluginAgentAction.ts, handlePluginAgentActionRequest).
 _AGENT_ACTION_OWN_ERRORS = frozenset({
@@ -12177,8 +12498,288 @@ async def _registry_card(
     return (card if isinstance(card, dict) else None), None
 
 
+#: Plugin request kinds -> the change gate's kinds (a remove that deletes the
+#: plugin's data is "plugin.purge").
+_PLUGIN_GATE_KINDS = {
+    "plugin-install": "plugin.install", "plugin-update": "plugin.update", "plugin-rollback": "plugin.rollback",
+    "plugin-remove": "plugin.remove", "plugin-enable": "plugin.enable", "plugin-install-file": "plugin.install_file",
+    "plugin-disable": "plugin.disable",
+}
+
+
+#: The longest plugin name a card shows (a manifest's name is at most 80).
+def _fold_name(value: Any) -> str:
+    """A name as same-name checks compare it: cleaned, NFKC, case-folded."""
+    from agent_team_backend.change_gate_text import clean
+
+    return unicodedata.normalize("NFKC", clean(value) if isinstance(value, str) else "").casefold()
+
+
+async def _plugin_shown(caller: _Caller, plugin_id: str, version: str | None,
+                        listing: dict[str, Any] | None = None) -> tuple[str, str]:
+    """(label, qualifier) for a plugin on a card: its display name and version,
+    and "publisher · namespace" when another installed plugin goes by the same name.
+    ``listing`` is the Registry's item when the caller already has it."""
+    if listing is None:
+        try:  # the name, whatever version the Registry lists (a local file's may be none)
+            answer = await request_host_marketplace_query({"kind": "detail", "id": plugin_id}, caller=caller)
+        except Exception:  # noqa: BLE001 — a card without the display name still works
+            answer = {}
+        result = answer.get("result") if isinstance(answer, dict) else None
+        listing = result.get("item") if isinstance(result, dict) and isinstance(result.get("item"), dict) else {}
+    from agent_team_backend.change_gate_text import clean
+
+    namespace, _, short = plugin_id.partition(".")
+    raw = listing.get("name")
+    name = clean(raw) if isinstance(raw, str) else ""
+    name = name or short
+    publisher = listing.get("publisher") if isinstance(listing.get("publisher"), dict) else {}
+    qualifier = ""
+    try:
+        answer = await request_host_marketplace_query({"kind": "installed"}, caller=caller)
+        result = answer.get("result") if isinstance(answer, dict) else None
+        items = result.get("items") if isinstance(result, dict) else None
+        # Same-named: the same short id, or the same display name once folded
+        # (NFKC, case-insensitive), so "Ｎｏｔｅｓ" cannot pass for "notes".
+        folded = _fold_name(name)
+        if any(isinstance(i, dict) and i.get("id") != plugin_id
+               and (str(i.get("id") or "").partition(".")[2] == short or _fold_name(i.get("name")) == folded)
+               for i in items or []):
+            # The namespace is the Registry's to give, so it cannot be borrowed
+            # the way a publisher name (the manifest's own text) can.
+            qualifier = f"{publisher['name']} · {namespace}" if publisher.get("name") else namespace
+    except Exception:  # noqa: BLE001
+        pass
+    return (f"{name} {version}" if version else name), qualifier
+
+
+def _label_name(label: str, version: str | None) -> str:
+    """The display name in a _plugin_shown label, without its version: what
+    the window's notice names the plugin by once it carried the request out."""
+    return label[: -len(version) - 1] if version and label.endswith(f" {version}") else label
+
+
+def _plugin_gate_detail(card: Any, path: str = "") -> dict[str, Any] | None:
+    """What a chat card discloses of a package: its permissions, as the
+    install card lists them, and for a local file its path."""
+    manifest = card.get("manifest") if isinstance(card, dict) else None
+    if not isinstance(manifest, dict):
+        # The card says so: approving it installs what the package declares.
+        return {"capabilities": [], "unlisted": True, **({"path": path} if path else {})}
+    summary = manifest.get("summary") if isinstance(manifest.get("summary"), dict) else {}
+    risk = manifest.get("risk") if isinstance(manifest.get("risk"), dict) else {}
+    clauses = [c for c in summary.get("clauses") or [] if isinstance(c, dict)]
+    return {"capabilities": clauses, "risk": risk.get("level"), **({"path": path} if path else {})}
+
+
+#: Installed sources that came from a local file (the Host's ``source``).
+_LOCAL_SOURCES = frozenset({"local-unsigned", "local-signed"})
+
+
+def _replaced(installed: dict[str, Any] | None, *, local_only: bool) -> dict[str, Any]:
+    """``{"replaces": ...}`` for a card when the change puts a package from
+    another source in place of the installed one, as the window then does
+    without asking (replacesAnother in usePluginInstallFlow.ts): a
+    Marketplace version over a local file (``local_only``) or over a local
+    file version waiting for a restart (the Host's ``stagedLocalVersion``,
+    stagedLocalCandidate in pluginIpc.ts), or a local file over any install.
+    Empty otherwise."""
+    if installed is None:
+        return {}
+    local = installed.get("source") in _LOCAL_SOURCES
+    staged = installed.get("stagedLocalVersion")
+    if local_only and not local and isinstance(staged, str):
+        return {"replaces": {"version": staged, "source": "staged"}}
+    if local_only and not local:
+        return {}
+    name = installed.get("name") if isinstance(installed.get("name"), str) else ""
+    return {"replaces": {"name": name or str(installed.get("id") or ""), "version": installed.get("version"),
+                         "source": "local" if local else "marketplace"}}
+
+
+def _record_notices(detail: Any) -> dict[str, Any] | None:
+    """What the window's request dialog says of a request besides its card:
+    the same warnings and replace line the chat card shows for ``detail``."""
+    from agent_team_backend.change_gate_text import warning_keys
+
+    if not isinstance(detail, dict):
+        return None
+    notices: dict[str, Any] = {}
+    if warnings := warning_keys(detail):
+        notices["warnings"] = warnings
+    if isinstance(detail.get("replaces"), dict):
+        notices["replaces"] = dict(detail["replaces"])
+    return notices or None
+
+
+def _clause_key(clause: Any) -> str:
+    return json.dumps(clause, sort_keys=True, ensure_ascii=False)
+
+
+def _added_clauses(before: Any, after: Any) -> list[dict[str, Any]]:
+    """The permission clauses ``after`` (a disclosure) lists that ``before`` does not."""
+    old = {_clause_key(c) for c in ((_plugin_gate_detail({"manifest": before}) or {}).get("capabilities") or [])}
+    return [c for c in (_plugin_gate_detail({"manifest": after}) or {}).get("capabilities") or []
+            if _clause_key(c) not in old]
+
+
+async def _rollback_changes(caller: _Caller, plugin_id: str, from_version: str, card: Any) -> dict[str, Any]:
+    """How the older version's listed permissions differ from the installed
+    one's, for a rollback card: ``{compared, added, removed}``, or
+    ``{uncompared: True}`` when either list is missing."""
+    older = card.get("manifest") if isinstance(card, dict) else None
+    current_card, _ = await _registry_card(caller, plugin_id, from_version)
+    current = current_card.get("manifest") if isinstance(current_card, dict) else None
+    if not isinstance(older, dict) or not isinstance(current, dict):
+        return {} if not isinstance(older, dict) else {"uncompared": True}
+    return {"compared": True, "added": _added_clauses(current, older), "removed": _added_clauses(older, current)}
+
+
+async def _plugin_gate(
+    caller: _Caller, kind: str, plugin_id: str, label: str, user_instruction: str,
+    file_record: Callable[[], dict[str, Any]], detail: dict[str, Any] | None = None, delete_data: bool = False,
+    qualifier: str = "", *, card: Any = None, refile: Callable[[Any, Any], dict[str, Any]] | None = None,
+    chat_ref: dict[str, Any] | None = None,
+) -> tuple[Any, dict[str, Any] | None]:
+    """Put a plugin request through the change gate (gate_bridge).
+
+    ``(routed, answer)``: ``answer`` set means the agent is answered with it
+    (the user's own instruction approved it: a main window now carries it
+    out, as if the user had pressed approve). Otherwise the caller files the
+    request as before and links it to ``routed`` (None without an instruction).
+
+    ``card`` is the listing card the request showed and ``refile(card,
+    detail)`` files the same request with another card and its detail: when the verified package
+    asks for more than a chat card listed, the chat gets a new card with
+    the full list (``chat_ref``: that chat), and the first request ends.
+    """
+    from agent_team_backend import app, change_gate, gate_bridge, skills_approvals
+    from agent_team_backend.ipc import make_event
+    from agent_team_backend.plugins import agent_tools_contract as contract
+
+    gate_kind = "plugin.purge" if kind == "plugin-remove" and delete_data else _PLUGIN_GATE_KINDS[kind]
+    if qualifier:
+        detail = {**(detail or {}), "qualifier": qualifier}
+
+    def watch(approval_id: str, how: str) -> None:
+        key = f"{skills_approvals.PLUGIN_AREA}:{approval_id}"
+
+        async def outcome(status: str, error: str | None, verified: Any) -> bool:
+            # The card listed permissions the package has nothing to confirm them by.
+            unconfirmed = status == "failed" and error == "disclosure-unconfirmed"
+            if not unconfirmed and (not isinstance(verified, dict) or not isinstance(verified.get("plugin"), dict)):
+                return False
+            listed = card.get("manifest") if isinstance(card, dict) else None
+            added = [] if unconfirmed else _added_clauses(listed, verified)
+            entry = change_gate.deferred(key)
+            if status == "completed" and how == "instruction" and entry is not None:
+                # Approved in their own words: what it was granted, with what the listing left out.
+                entry["item"]["granted"] = {**(_plugin_gate_detail({"manifest": verified}) or {}), "added": added}
+                return False
+            if (status != "failed" or error not in ("disclosure-changed", "disclosure-unconfirmed") or how != "card"
+                    or refile is None):
+                return False
+            receipt = entry.get("receipt") if entry else None
+            ref = dict(receipt.chat_ref) if receipt is not None and receipt.chat_ref else chat_ref
+            if unconfirmed:
+                # Shown with the list it cannot be held to, and filed with none: approved
+                # again, it is approved knowing nothing on the list could be confirmed.
+                fresh = {**(card if isinstance(card, dict) else {}), "manifest": None}
+                shown = {**(_plugin_gate_detail({"manifest": listed}) or {}), "unconfirmed": True}
+            else:
+                fresh = {**(card if isinstance(card, dict) else {}), "manifest": verified}
+                shown = {**(_plugin_gate_detail(fresh) or {}), "widened": True, "added": added}
+            again = {**shown,
+                     **({"path": detail["path"]} if detail and detail.get("path") else {}),
+                     **({"signature": detail["signature"]} if detail and detail.get("signature") else {}),
+                     **({"replaces": detail["replaces"]} if detail and detail.get("replaces") else {})}
+            routed, _ = await _plugin_gate(
+                caller, kind, plugin_id, label, "", lambda: refile(fresh, again), again, delete_data, qualifier,
+                card=fresh, refile=refile, chat_ref=ref,
+            )
+            try:
+                record = await _filed(routed, lambda: refile(fresh, again))
+            except skills_approvals.SkillApprovalError:
+                return False
+            await app.broadcast_main_windows(make_event(contract.PLUGIN_APPROVAL_REQUEST_EVENT, record))
+            skills_approvals.registry.supersede(approval_id, record["approval_id"])
+            await change_gate.finish_deferred(key, "superseded")
+            return True
+
+        gate_bridge.on_finish(skills_approvals.PLUGIN_AREA, approval_id, outcome)
+
+    async def approve(approval_id: str, how: str) -> dict[str, Any]:
+        skills_approvals.registry.set_consent(approval_id, how)
+        watch(approval_id, how)
+        key = f"{skills_approvals.PLUGIN_AREA}:{approval_id}"
+        # A main window may carry it out before decide_plugin returns.
+        change_gate.defer(key, plugin_id)
+        final = await skills_approvals.decide_plugin(approval_id, True, auto=True)
+        # A main window carries it out; the chat hears how it went then.
+        return {"id": plugin_id, "ok": True, "deferred": key,
+                "after": {"approval_id": approval_id, "status": final["status"]}}
+
+    async def direct(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not app.has_main_window():
+            return [{"id": plugin_id, "ok": False, "error_code": "no-main-window",
+                     "error": "no Navide main window is open to carry it out"}]
+        try:
+            record = file_record()
+        except skills_approvals.SkillApprovalError as err:
+            return [{"id": plugin_id, "ok": False, "error_code": err.code, "error": str(err)}]
+        return [await approve(record["approval_id"], "instruction")]
+
+    async def via_area(approval_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not app.has_main_window():
+            return [{"id": plugin_id, "ok": False, "error": "no Navide main window is open to carry it out"}]
+        try:
+            return [await approve(approval_id, "card")]
+        except skills_approvals.SkillApprovalError as err:
+            return [{"id": plugin_id, "ok": False, "error": str(err)}]
+
+    async def reject_area(approval_id: str) -> None:
+        try:
+            await skills_approvals.decide_plugin(approval_id, False)
+        except skills_approvals.SkillApprovalError:
+            pass
+
+    actor = _scheduler_actor(caller)
+    routed = await gate_bridge.route(
+        actor, gate_kind, "", [{"id": plugin_id, "label": label, **({"detail": detail} if detail else {})}],
+        str(actor.get("workspace") or ""), user_instruction, area=skills_approvals.PLUGIN_AREA,
+        direct=direct, via_area=via_area, reject_area=reject_area, chat_ref=chat_ref,
+    )
+    if routed is None or routed.answer is None:
+        return routed, None
+    answer = dict(routed.answer)
+    first = (answer.get("results") or [{}])[0]
+    if first.get("ok"):
+        answer["approval_id"] = first["after"]["approval_id"]
+        answer["note"] = ("Approved by the user's instruction; a Navide main window carries it out. "
+                          "Poll marketplace_request_status.")
+    elif first.get("error_code"):
+        # Nothing was carried out (no main window, or the request was refused).
+        answer.pop("status", None)
+        answer.update(error_code=first["error_code"], error=first.get("error"))
+    return routed, answer
+
+
+async def _filed(routed: Any, file_record: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """File the request as before; tie it to the gate's when there is one."""
+    try:
+        record = file_record()
+    except Exception as err:
+        if routed is not None:
+            await routed.abandon(str(err))
+        raise
+    if routed is not None:
+        routed.link(record["approval_id"])
+    return record
+
+
 async def _file_plugin_request(
     ctx: Context, kind: str, namespace: Any, name: Any, version: Any, reason: Any,
+    user_instruction: str = "", delete_data: bool = False,
 ) -> dict[str, Any]:
     """Resolve the target from the Host, file the request, tell the windows."""
     from agent_team_backend import app, skills_approvals
@@ -12205,6 +12806,9 @@ async def _file_plugin_request(
         return refuse("BAD_REQUEST", "version must be a SemVer version such as 1.2.0")
     if not isinstance(reason, str):
         return refuse("BAD_REQUEST", "reason must be a string")
+    if _is_builtin_id(plugin_id) and kind == "plugin-remove":
+        return refuse("BUILTIN_PLUGIN", "the bundled Navide plugins can only be turned off, not removed; "
+                                        "ask with plugins_disable to turn one off")
     if _is_builtin_id(plugin_id):
         return refuse("BUILTIN_PLUGIN", "the bundled Navide plugins are managed by the user in Extensions")
     installed, error = await _installed_item(caller, plugin_id)
@@ -12224,18 +12828,49 @@ async def _file_plugin_request(
         if applied is not None:
             return applied
     card = None
+    delisted = False
     if kind != "plugin-remove":
         card, error = await _registry_card(caller, plugin_id, version)
-        if error is not None:
+        # The kept version a rollback restores need not be listed any more,
+        # as on the desktop: the card says so (rule 9), never refuses it.
+        delisted = kind == "plugin-rollback" and error is not None and error.get("error_code") == "NOT_FOUND"
+        if error is not None and not delisted:
             return refuse(str(error.get("error_code") or "HOST_UNAVAILABLE"), str(error.get("error")))
     target = {
         "id": plugin_id, "namespace": namespace, "name": name,
         "version": version if kind != "plugin-remove" else None, "fromVersion": from_version,
+        **({"deleteData": delete_data} if kind == "plugin-remove" else {}),
     }
-    try:
-        record = skills_approvals.registry.request_plugin(
-            kind=kind, requester=requester, reason=reason, target=target, card=card, diff=None,
+
+    def file_with(shown: Any, shown_detail: Any = None) -> dict[str, Any]:
+        return skills_approvals.registry.request_plugin(
+            kind=kind, requester=requester, reason=reason, target=target, card=shown, diff=None,
+            notices=_record_notices(detail if shown_detail is None else shown_detail),
         )
+
+    def file_record() -> dict[str, Any]:
+        return file_with(card)
+
+    label, qualifier = await _plugin_shown(caller, plugin_id, target["version"]) if user_instruction else ("", "")
+    if label:
+        target["displayName"] = _label_name(label, target["version"])
+    detail = _plugin_gate_detail(card) if kind != "plugin-remove" else None
+    if kind == "plugin-update" and detail is not None:
+        detail = {**detail, **_replaced(installed, local_only=True)}
+    if kind == "plugin-rollback" and user_instruction and detail is not None:
+        detail = {**detail, **await _rollback_changes(caller, plugin_id, from_version, card),
+                  **({"delisted": True} if delisted else {})}
+    routed, executed = await _plugin_gate(
+        caller, kind, plugin_id, label, user_instruction, file_record, detail, delete_data, qualifier,
+        card=card, refile=file_with,
+    )
+    if executed is not None:
+        _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=target["version"] or "",
+                            action=action, outcome="allowed" if executed.get("ok") else "denied",
+                            approval_id=str(executed.get("approval_id") or ""))
+        return executed
+    try:
+        record = await _filed(routed, file_record)
     except skills_approvals.SkillApprovalError as err:
         return refuse(err.code, str(err))
     _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=target["version"] or "",
@@ -12321,7 +12956,7 @@ async def _unchanged_update(
 
 @server.tool()
 async def marketplace_request_install(
-    ctx: Context, namespace: str, name: str, version: str, reason: str = "",
+    ctx: Context, namespace: str, name: str, version: str, reason: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
     """Ask the user to install a Navide plugin from the Navide Marketplace.
 
@@ -12334,13 +12969,22 @@ async def marketplace_request_install(
 
     Returns {ok, approval_id, status: "pending", expires_at, note}; requests
     expire after 15 minutes. Follow it with marketplace_request_status.
+
+    `user_instruction`: the receipt of the user's own instruction to do this
+    (see change_request_status). A valid one counts as the user's approval:
+    {ok, status: "executed", results, approval_id, note}, and a Navide main
+    window carries it out; follow it with marketplace_request_status. The
+    approval covers the permissions this version discloses, so no install
+    dialog asks again; a package whose signature does not verify is not
+    installed. The user may also approve it on a card in their chat, which
+    lists those permissions, with the same effect.
     """
-    return await _file_plugin_request(ctx, "plugin-install", namespace, name, version, reason)
+    return await _file_plugin_request(ctx, "plugin-install", namespace, name, version, reason, user_instruction)
 
 
 @server.tool()
 async def marketplace_request_update(
-    ctx: Context, namespace: str, name: str, version: str, reason: str = "",
+    ctx: Context, namespace: str, name: str, version: str, reason: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
     """Update an installed Navide plugin to a newer version, or ask the user to.
 
@@ -12354,13 +12998,22 @@ async def marketplace_request_update(
     files a request for the user's decision in Navide instead, like
     marketplace_request_install: {ok, approval_id, status: "pending",
     expires_at, note}.
+
+    `user_instruction`: the receipt of the user's own instruction to do this
+    (see change_request_status). A valid one counts as the user's approval:
+    {ok, status: "executed", results, approval_id, note}, and a Navide main
+    window carries it out; follow it with marketplace_request_status. The
+    approval covers the permissions this version discloses, so no install
+    dialog asks again; a package whose signature does not verify is not
+    installed. The user may also approve it on a card in their chat, which
+    lists those permissions, with the same effect.
     """
-    return await _file_plugin_request(ctx, "plugin-update", namespace, name, version, reason)
+    return await _file_plugin_request(ctx, "plugin-update", namespace, name, version, reason, user_instruction)
 
 
 @server.tool()
 async def marketplace_request_rollback(
-    ctx: Context, namespace: str, name: str, version: str, reason: str = "",
+    ctx: Context, namespace: str, name: str, version: str, reason: str = "", user_instruction: str = "",
 ) -> dict[str, Any]:
     """Ask the user to roll an installed Navide plugin back to an older version.
 
@@ -12369,21 +13022,38 @@ async def marketplace_request_rollback(
     than the installed one and listed in the Navide Marketplace.
 
     Returns {ok, approval_id, status: "pending", expires_at, note}.
+
+    `user_instruction`: the receipt of the user's own instruction to do this
+    (see change_request_status). A valid one counts as the user's approval:
+    {ok, status: "executed", results, approval_id, note}, and a Navide main
+    window carries it out; follow it with marketplace_request_status.
     """
-    return await _file_plugin_request(ctx, "plugin-rollback", namespace, name, version, reason)
+    return await _file_plugin_request(ctx, "plugin-rollback", namespace, name, version, reason, user_instruction)
 
 
 @server.tool()
-async def plugins_request_remove(ctx: Context, namespace: str, name: str, reason: str = "") -> dict[str, Any]:
+async def plugins_request_remove(
+    ctx: Context, namespace: str, name: str, reason: str = "", user_instruction: str = "",
+    delete_data: bool = False,
+) -> dict[str, Any]:
     """Ask the user to remove an installed Navide plugin.
 
     Files a request for the user's decision in Navide and removes nothing by
-    itself. The bundled Navide plugins (Plans, Git, Mini-IDE) cannot be
-    removed.
+    itself. The bundled Navide plugins (Plans, Git, Mini-IDE, Browser) cannot
+    be removed, only turned off (plugins_disable).
 
     Returns {ok, approval_id, status: "pending", expires_at, note}.
+
+    `user_instruction`: the receipt of the user's own instruction to do this
+    (see change_request_status). A valid one counts as the user's approval:
+    {ok, status: "executed", results, approval_id, note}, and a Navide main
+    window carries it out; follow it with marketplace_request_status. `delete_data`
+    (default false: keep it) says whether the plugin's data goes too; it is
+    what the user approves, so Navide does not ask about the data again.
+    Approved in the main window instead, the user chooses there.
     """
-    return await _file_plugin_request(ctx, "plugin-remove", namespace, name, None, reason)
+    return await _file_plugin_request(ctx, "plugin-remove", namespace, name, None, reason, user_instruction,
+                                      delete_data is True)
 
 
 @server.tool()
@@ -12432,6 +13102,11 @@ async def marketplace_request_status(ctx: Context, approval_id: str, wait_s: int
         "error": request_error(record["error"]),
         "expires_at": record["expires_at"],
     }
+    if isinstance(record.get("superseded_by"), str):
+        answer["superseded_by"] = record["superseded_by"]
+        answer["note"] = (("The permissions could not be confirmed" if record.get("error") == "disclosure-unconfirmed"
+                           else "The permissions differ from the listing")
+                          + "; a new confirmation card was sent. Follow superseded_by with marketplace_request_status.")
     settled = record.get("settled")
     if record.get("finished_late") is True and isinstance(settled, dict):
         # Added only for a late result; every other answer is unchanged.
@@ -12442,6 +13117,7 @@ async def marketplace_request_status(ctx: Context, approval_id: str, wait_s: int
 
 async def _plugin_agent_action(
     ctx: Context, action: str, namespace: Any, name: Any, *, clear_secrets: bool = False,
+    user_instruction: str = "",
 ) -> dict[str, Any]:
     """Ask the Host to disable or enable one installed Marketplace package."""
     from agent_team_backend import app
@@ -12468,9 +13144,15 @@ async def _plugin_agent_action(
     if plugin_id is None:
         return finish(_marketplace_error("BAD_REQUEST", "namespace and name must be a Navide plugin id <namespace>.<name>"))
     if _is_builtin_id(plugin_id):
-        return finish(_marketplace_error(
-            "BUILTIN_PLUGIN", "the bundled Navide plugins are disabled and enabled by the user in Extensions",
-        ))
+        if plugin_id not in app.DISABLEABLE_BUILTIN_PLUGINS:
+            return finish(_marketplace_error("BUILTIN_PLUGIN", f"{plugin_id} is not one of the bundled Navide plugins"))
+        if (plugin_id in app.host_disabled_plugins()) == (action == "disable"):
+            # Already in that state: nothing is filed and nobody is told.
+            return finish({"ok": True, "pluginId": plugin_id, "disabled": action == "disable", "changed": False})
+        # A bundled plugin keeps its secrets: clear_secrets is ignored, and the card says so.
+        return await _file_builtin_switch_request(caller, requester, action, plugin_id, str(namespace), str(name),
+                                                  user_instruction,
+                                                  keeps_secrets=action == "disable" and clear_secrets)
     request_id = f"pa:{secrets.token_hex(16)}"
     future = _agent_action_pending.register(request_id)
     try:
@@ -12498,7 +13180,8 @@ async def _plugin_agent_action(
     code = result.get("error_code")
     code = code if code in contract.PLUGIN_AGENT_ACTION_ERROR_CODES else "ACTION_FAILED"
     if code == "APPROVAL_REQUIRED" and action == "enable" and isinstance(result.get("pluginVersion"), str):
-        return await _file_enable_request(caller, requester, plugin_id, str(namespace), str(name), result)
+        return await _file_enable_request(caller, requester, plugin_id, str(namespace), str(name), result,
+                                          user_instruction)
     # A failure may quote a package: it gets Navide's own words. A refusal is
     # passed on only when it is one of the Host's fixed sentences; any other
     # text reaches the agent fenced, and the reader is tainted.
@@ -12551,6 +13234,7 @@ async def _file_clear_secrets_request(
 
 async def _file_enable_request(
     caller: _Caller, requester: dict[str, Any], plugin_id: str, namespace: str, name: str, result: dict[str, Any],
+    user_instruction: str = "",
 ) -> dict[str, Any]:
     """The user disabled this package (B2-c option B): file a plugin-enable
     request for the user's decision instead of enabling it."""
@@ -12572,11 +13256,25 @@ async def _file_enable_request(
     # The disclosure card of the installed version, when the Registry lists it.
     card, _ = await _registry_card(caller, plugin_id, version)
     target = {"id": plugin_id, "namespace": namespace, "name": name, "version": version, "fromVersion": None}
-    try:
-        record = skills_approvals.registry.request_plugin(
+
+    def file_record() -> dict[str, Any]:
+        return skills_approvals.registry.request_plugin(
             kind="plugin-enable", requester=requester, reason="", target=target, card=card, diff=None,
             disabled=disabled_by,
         )
+
+    label, qualifier = await _plugin_shown(caller, plugin_id, version) if user_instruction else ("", "")
+    if label:
+        target["displayName"] = _label_name(label, version)
+    routed, executed = await _plugin_gate(caller, "plugin-enable", plugin_id, label, user_instruction, file_record,
+                                          qualifier=qualifier)
+    if executed is not None:
+        _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=version, action="request-enable",
+                            outcome="allowed" if executed.get("ok") else "denied",
+                            approval_id=str(executed.get("approval_id") or ""))
+        return executed
+    try:
+        record = await _filed(routed, file_record)
     except skills_approvals.SkillApprovalError as err:
         _audit_agent_action(caller, requester, plugin_id=plugin_id, plugin_version=version, action="request-enable",
                             outcome="denied", error_code=err.code)
@@ -12597,14 +13295,89 @@ async def _file_enable_request(
     }
 
 
+#: The bundled Navide plugins by the name Navide shows them under.
+_BUILTIN_PLUGIN_NAMES = {"navide.plans": "Plans", "navide.git": "Git", "navide.mini-ide": "Mini-IDE",
+                         "navide.browser": "Browser"}
+
+
+async def _file_builtin_switch_request(
+    caller: _Caller, requester: dict[str, Any], action: str, plugin_id: str, namespace: str, name: str,
+    user_instruction: str, *, keeps_secrets: bool = False,
+) -> dict[str, Any]:
+    """Turning a bundled Navide plugin off or on is the user's: file a
+    plugin-disable or plugin-enable request through the change gate, which a
+    main window carries out with the user's own Extensions switch once the
+    user approved it (their instruction, a chat card or the window)."""
+    from agent_team_backend import app, skills_approvals
+    from agent_team_backend.ipc import make_event
+    from agent_team_backend.plugins import agent_tools_contract as contract
+
+    kind = f"plugin-{action}"
+    audited = f"request-{action}"
+    label = _BUILTIN_PLUGIN_NAMES[plugin_id]
+    target = {"id": plugin_id, "namespace": namespace, "name": name, "version": None, "fromVersion": None,
+              "displayName": label}
+    # Only the user turns a bundled plugin off (the Host refuses agents).
+    disabled = {"by": "user", "at": None, "agent": None} if action == "enable" else None
+
+    def file_record() -> dict[str, Any]:
+        return skills_approvals.registry.request_plugin(
+            kind=kind, requester=requester, reason="", target=target, card=None, diff=None, disabled=disabled,
+        )
+
+    routed, executed = await _plugin_gate(caller, kind, plugin_id, label, user_instruction, file_record,
+                                          {"builtin": True, **({"keepsSecrets": True} if keeps_secrets else {})})
+    if executed is not None:
+        _audit_agent_action(caller, requester, plugin_id=plugin_id, action=audited,
+                            outcome="allowed" if executed.get("ok") else "denied",
+                            approval_id=str(executed.get("approval_id") or ""))
+        return executed
+    try:
+        record = await _filed(routed, file_record)
+    except skills_approvals.SkillApprovalError as err:
+        _audit_agent_action(caller, requester, plugin_id=plugin_id, action=audited, outcome="denied",
+                            error_code=err.code)
+        return _marketplace_error(err.code, str(err))
+    _audit_agent_action(caller, requester, plugin_id=plugin_id, action=audited, outcome="allowed",
+                        approval_id=record["approval_id"])
+    await app.broadcast_main_windows(make_event(contract.PLUGIN_APPROVAL_REQUEST_EVENT, record))
+    verb = "turning it off" if action == "disable" else "turning it on"
+    return {
+        "ok": False,
+        "error_code": "APPROVAL_REQUIRED",
+        "error": (
+            f"{plugin_id} is a bundled Navide plugin, so {verb} needs the user's approval. "
+            "A request was filed for their decision in Navide; poll marketplace_request_status."
+        ),
+        "approval_id": record["approval_id"],
+        "status": record["status"],
+        "expires_at": record["expires_at"],
+    }
+
+
 @server.tool()
-async def plugins_disable(ctx: Context, namespace: str, name: str, clear_secrets: bool = False) -> dict[str, Any]:
+async def plugins_disable(
+    ctx: Context, namespace: str, name: str, clear_secrets: bool = False, user_instruction: str = "",
+) -> dict[str, Any]:
     """Disable an installed Navide plugin from the Navide Marketplace.
 
     Takes effect at once: the plugin stops and its views, backend and agent
     tools go away; its files, grants and data stay. The user is told which
-    agent did it, with a one-click undo, and the change is recorded. The
-    bundled Navide plugins (Plans, Git, Mini-IDE) cannot be disabled here.
+    agent did it, with a one-click undo, and the change is recorded.
+
+    The bundled Navide plugins (navide.plans, navide.git, navide.mini-ide,
+    navide.browser) are turned off only with the user's approval: a request
+    is filed for their decision in Navide, {ok: false, error_code:
+    "APPROVAL_REQUIRED", error, approval_id, status: "pending", expires_at};
+    follow it with marketplace_request_status. `user_instruction`: the
+    receipt of the user's own instruction to turn it off (see
+    change_request_status); a valid one counts as the user's approval: {ok,
+    status: "executed", results, approval_id, note}, and a Navide main
+    window turns it off. The user may also approve it on a card in their
+    chat. A bundled plugin keeps its secrets: clear_secrets is ignored for
+    one, which is turned off as usual, and the card says its secrets stay.
+    One already off answers {ok: true, pluginId, disabled: true, changed:
+    false} and files nothing.
 
     The plugin's own encrypted secrets (`secrets`: its API keys and tokens)
     stay, so enabling it again finds them. `clear_secrets=true` asks to delete
@@ -12622,11 +13395,12 @@ async def plugins_disable(ctx: Context, namespace: str, name: str, clear_secrets
     disabled: the switch is then left alone and the user is not notified of
     it.
     """
-    return await _plugin_agent_action(ctx, "disable", namespace, name, clear_secrets=clear_secrets is True)
+    return await _plugin_agent_action(ctx, "disable", namespace, name, clear_secrets=clear_secrets is True,
+                                      user_instruction=user_instruction)
 
 
 @server.tool()
-async def plugins_enable(ctx: Context, namespace: str, name: str) -> dict[str, Any]:
+async def plugins_enable(ctx: Context, namespace: str, name: str, user_instruction: str = "") -> dict[str, Any]:
     """Enable a disabled Navide plugin from the Navide Marketplace again.
 
     A plugin an agent disabled (plugins_disable) comes back at once, under the
@@ -12635,12 +13409,21 @@ async def plugins_enable(ctx: Context, namespace: str, name: str) -> dict[str, A
     user's decision in Navide instead, and the answer is {ok: false,
     error_code: "APPROVAL_REQUIRED", error, approval_id, status: "pending",
     expires_at}; follow it with marketplace_request_status. The change is
-    recorded. The bundled Navide plugins cannot be enabled here.
+    recorded. A bundled Navide plugin (navide.plans, navide.git,
+    navide.mini-ide, navide.browser) is only ever turned off by the user, so
+    turning one on files a request the same way; one already on answers
+    {ok: true, pluginId, disabled: false, changed: false}.
 
     Returns {ok, pluginId, pluginVersion, disabled: false, changed} or {ok:
     false, error, error_code}; `changed` is false when it was already enabled.
+
+    `user_instruction`: the receipt of the user's own instruction to enable
+    it (see change_request_status). For a plugin the user disabled, a valid
+    one counts as the user's approval: {ok, status: "executed", results,
+    approval_id, note}, and a Navide main window enables it. The user may
+    also approve it on a card in their chat.
     """
-    return await _plugin_agent_action(ctx, "enable", namespace, name)
+    return await _plugin_agent_action(ctx, "enable", namespace, name, user_instruction=user_instruction)
 
 
 @server.tool()
@@ -12655,9 +13438,10 @@ async def plugins_disable_all(ctx: Context) -> dict[str, Any]:
     that every third-party plugin is stopped. The bundled Navide plugins are
     not touched.
 
-    This can only stop. Turning the switches back on ("Resume all") is the
-    user's alone, in Navide's Settings; plugins_enable can enable again only a
-    plugin an agent stopped, and none the user stopped.
+    Turning the switches back on ("Resume all") is plugins_enable_all: an
+    agent cannot decide it by itself; with the user's instruction it runs,
+    without one the user is asked in Navide. plugins_enable can enable again
+    only a plugin an agent stopped, and none the user stopped.
 
     Returns {ok: true, stopped: [plugin ids], failed: [plugin ids]} or {ok:
     false, error, error_code} (HOST_UNAVAILABLE, ACTION_FAILED).
@@ -12942,10 +13726,10 @@ async def cli_account_sign_in(
 
     It is the same sign-in Settings → Accounts starts: Navide opens a sign-in
     pane running the CLI's own login command in your window, in your own
-    workspace. Your window first asks the user, naming which agent asked and
-    showing your `reason` (required; cut at 300 characters); nothing opens
-    until they agree, and a no or no answer in time is a refusal. If this
-    call is cancelled or times out, the window closes the question unanswered. You never
+    workspace. The user is asked on a confirmation card (in Navide or their
+    chat), naming which agent asked and showing your `reason` (required; cut
+    at 300 characters); nothing opens until they allow it, and a no or no
+    answer within 15 minutes opens nothing. You never
     see the login: no token, code or URL comes back,
     and what the sign-in pane prints cannot be read by any pane (cli_read_log
     refuses it, cli_get_status leaves its text out).
@@ -12962,15 +13746,16 @@ async def cli_account_sign_in(
 
     Only a CLI pane can call it, and only for the project its window shows.
 
-    Returns {ok: true, status: "started", agent, profile_id, mode,
-    login_pane_id} once the sign-in pane is up; whether the user then signed
-    in is not known here. Otherwise {ok: false, error, error_code}:
-    "pane-only", "bad-request", "reason-required", "needs-user",
-    "unknown-profile", "unsupported", "no-workspace", "wrong-workspace",
-    "declined" (the user said no), "confirm-timeout" (the user did not answer
-    in time), "busy" (another agent's sign-in is waiting for the user),
-    "workspace-changed" (the window left your workspace while the user was
-    asked), "spawn-failed" or "window-unavailable".
+    Returns {ok: true, status: "pending_confirmation", request_id, agent,
+    profile_id, mode}: change_request_status(request_id, wait_s) tells you how
+    it ended; once allowed, its result carries the sign-in pane's
+    login_pane_id, and whether the user then signed in is not known here.
+    A sign-in the window would refuse is refused at once, before the user is
+    asked: {ok: false, error, error_code}: "pane-only", "bad-request",
+    "reason-required", "needs-user", "unknown-profile", "unsupported",
+    "no-workspace", "wrong-workspace" or "window-unavailable". What the
+    window answers when the user allows it ("workspace-changed",
+    "spawn-failed", ...) is the request's error.
     """
     try:
         caller = _resolve_caller(ctx)
@@ -13008,47 +13793,59 @@ async def cli_account_sign_in(
     from agent_team_backend import agent_messaging
 
     pane = agent_messaging.get(caller.pane_id)
-    # The window asks the user before it opens anything (review #433 LOW-3).
-    # The answer is due within this action's slow wait; the user's yes must
-    # come one ordinary action's wait before that, so the window can still
-    # open the pane while this tool is waiting. Epoch ms, one machine's clock.
-    confirm_by = int((time.time() + _UI_INVOKE_SLOW_TIMEOUT_S - _UI_INVOKE_TIMEOUT_S) * 1000)
-    answer = await _ui_request(
-        pane.workspace_path if pane else "",
-        "invoke",
-        caller=caller,
-        action="ui.accounts.signIn",
-        args={
-            "agentKey": agent, "profileId": profile_id, "mode": mode, "reason": reason,
-            "reasonTruncated": reason_truncated, "confirmBy": confirm_by,
-        },
+    workspace = pane.workspace_path if pane else ""
+    sign_in = {"agentKey": agent, "profileId": profile_id, "mode": mode, "reason": reason,
+               "reasonTruncated": reason_truncated}
+
+    async def window(**extra: Any) -> tuple[str, dict[str, Any]]:
+        # The window's answer is due within this action's slow wait. Epoch ms,
+        # one machine's clock.
+        confirm_by = int((time.time() + _UI_INVOKE_SLOW_TIMEOUT_S - _UI_INVOKE_TIMEOUT_S) * 1000)
+        answer = await _ui_request(workspace, "invoke", caller=caller, action="ui.accounts.signIn",
+                                   args={**sign_in, "confirmBy": confirm_by, **extra})
+        result = answer.get("result") if isinstance(answer.get("result"), dict) else {}
+        status = str(result.get("status") or "") if answer.get("ok") else ""
+        _log.info(
+            "cli_account_sign_in from pane %s: agent=%s profile=%s mode=%s %s -> %s",
+            caller.pane_id, agent, profile_id, mode, ",".join(extra), status or "window-unavailable",
+        )
+        return status, result
+
+    def refusal(status: str, result: dict[str, Any]) -> dict[str, Any]:
+        if not status:
+            return {"ok": False, "error": "the Navide window did not answer", "error_code": "window-unavailable"}
+        return {"ok": False, "error": str(result.get("message") or "the window refused the sign-in"),
+                "error_code": status}
+
+    # T12: what the window would refuse is refused now, before the user is
+    # asked; then the user answers on the confirmation card (desktop or chat),
+    # and their Allow opens the sign-in pane, the dialog skipped.
+    status, result = await window(check=True)
+    if status != "ok":
+        return refusal(status, result)
+    from agent_team_backend import change_gate
+    from agent_team_backend.change_gate_text import clean
+
+    label = clean(str(result.get("accountLabel") or "")) or profile_id
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        status, result = await window(confirmed=True)
+        done = status == "started"
+        error = None if done else refusal(status, result)["error"]
+        return [{"id": item["id"], "ok": done, **({"error": error} if error else {}),
+                 **({"after": {"login_pane_id": str(result.get("loginPaneId") or "")}} if done else {})}
+                for item in items]
+
+    actor = {"kind": "pane", "pane_id": caller.pane_id, "pane_name": pane.name if pane else "",
+             "workspace": workspace}
+    detail = {"text_lines": [reason]}
+    decision = await change_gate.authorize(
+        actor, "account.sign_in", label, [{"id": profile_id, "label": label, "detail": detail}],
+        workspace, "", apply=apply,
     )
-    result = answer.get("result") if isinstance(answer.get("result"), dict) else {}
-    status = str(result.get("status") or "") if answer.get("ok") else ""
-    _log.info(
-        "cli_account_sign_in from pane %s: agent=%s profile=%s mode=%s -> %s",
-        caller.pane_id, agent, profile_id, mode, status or "window-unavailable",
-    )
-    if not answer.get("ok"):
-        return {
-            "ok": False,
-            "error": "the Navide window did not answer",
-            "error_code": "window-unavailable",
-        }
-    if status != "started":
-        return {
-            "ok": False,
-            "error": str(result.get("message") or "the window refused the sign-in"),
-            "error_code": status or "refused",
-        }
-    return {
-        "ok": True,
-        "status": "started",
-        "agent": agent,
-        "profile_id": profile_id,
-        "mode": mode,
-        "login_pane_id": str(result.get("loginPaneId") or ""),
-    }
+    if decision.decision == "refuse":
+        return decision.answer()
+    return {**decision.answer(), "agent": agent, "profile_id": profile_id, "mode": mode}
 
 
 # ── CLI account switch (plan mcp_614482 P3) ─────────────────────────────────
@@ -13113,6 +13910,8 @@ async def request_account_switch(
     caller: "_Caller | None" = None,
     workspace_path: str = "",
     on_done: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    follow: bool = False,
+    live_is_current: str = "",
 ) -> dict[str, Any]:
     """Switch a CLI account exactly as the user's own click in the window does.
 
@@ -13128,6 +13927,14 @@ async def request_account_switch(
 
     Every request is written to account_switch_log and the window shows a
     non-modal notice when it lands; neither waits on or holds the switch.
+
+    `follow` (with `pane_id`) puts a pane fixed to an account back on the
+    CLI's live login, as the pane header's unpin does: `profile_id` is then the
+    live account, for the record only.
+
+    `live_is_current` (a chat's switch only) is the account the user confirmed,
+    on a chat card, the live sign-in still is: where the window would have asked
+    that (status "needs-window"), it switches with that answer instead.
 
     `expected_from` (an account id, "__default__" for Default) makes the
     window answer "stale" without switching when the CLI's active account is
@@ -13184,6 +13991,8 @@ async def request_account_switch(
 
     if not agent_key or not profile_id:
         return {**await settle("bad-request"), "error": "agent and profile_id are required"}
+    if follow and not target_pane:
+        return {**await settle("bad-request"), "error": "follow moves one pane: pane_id is required"}
     from agent_team_backend.remote_devcontainer_ws import is_remote_pane
 
     if target_pane and is_remote_pane(target_pane):
@@ -13208,6 +14017,10 @@ async def request_account_switch(
     }
     if target_pane:
         switch_args["paneId"] = target_pane
+    if follow:
+        switch_args["follow"] = True
+    if live_is_current:
+        switch_args["liveIsCurrent"] = str(live_is_current)
     if expected_from is not None:
         switch_args["expectedFrom"] = str(expected_from)
     if caller is not None and caller.kind == "pane":
@@ -13236,6 +14049,11 @@ async def request_account_switch(
         # The backend's refusal code only; its message is unreviewed text.
         code = str(result.get("code") or "unknown")
         return {**await settle("refused", code=code), "error": f"the switch was refused: {code}"}
+    if status == "needs-window":
+        # The window would have asked the user; a chat asks on a card instead.
+        code = str(result.get("code") or "")
+        return {**await settle("needs-window", code=code or None),
+                "error": "the switch needs the user's confirmation"}
     if status in _SWITCH_DONE:
         # A pane's answer to a CLI-wide request: not a switch of the CLI.
         return {**await settle("refused", code="unexpected-result"), "error": "the window answered for something else"}
@@ -13735,3 +14553,26 @@ from . import pane_rebuild_tool as _pane_rebuild_tool  # noqa: E402,F401
 from . import pane_rescue_tool as _pane_rescue_tool  # noqa: E402,F401
 # Registered after the rescue tools (0.2.55): switching a running pane to another CLI.
 from . import pane_cli_tool as _pane_cli_tool  # noqa: E402,F401
+# Registered after them (0.2.58): change_request_status for the shared change gate.
+from . import change_tools as _change_tools  # noqa: E402,F401
+# Registered last (0.2.58, plan mcp-agent_fb0090 P3): changes the window
+# already offers, through the change gate.
+from . import ui_parity_tools as _ui_parity_tools  # noqa: E402,F401
+# Registered after those (0.2.57): accounts, MCP servers, instruction files, skills
+# and group chats the window manages, through the change gate.
+from . import gated_admin_tools as _gated_admin_tools  # noqa: E402,F401
+# Right after them: system scheduled jobs, webhook triggers, chat bindings, the
+# quota account switch, share links and settings bundles.
+from . import gated_system_tools as _gated_system_tools  # noqa: E402,F401
+# Right after them: what the user manages about Navide plugins (resume all,
+# a plugin's switches, packs, developer folders, Testplace).
+from . import plugin_admin_tools as _plugin_admin_tools  # noqa: E402,F401
+# Right after them: Navide app updates, a workspace's tabs, a pane's minimize,
+# collapse and mute, the recent workspaces list and detaching a tab group.
+from . import window_admin_tools as _window_admin_tools  # noqa: E402,F401
+# Registered after those (0.2.57 T9): the account window's trust actions on
+# other machines, through the change gate.
+from . import device_tools as _device_tools  # noqa: E402,F401
+# Registered after them (0.2.57 item 46b): Guard's rules, as Settings → Security
+# changes them.
+from . import guard_tools as _guard_tools  # noqa: E402,F401

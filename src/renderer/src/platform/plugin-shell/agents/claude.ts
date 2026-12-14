@@ -120,6 +120,10 @@ export const SPEC = {
   // on one read as idle and a delivered message's Enter picked an option
   // (/compact or /clear) for the user. Anchored on the option rows, taken from
   // the strings in the 2.1.304 binary; not yet seen on a live pane.
+  // 2.1.339 draws the stale-session one with two options only ("Resume from
+  // summary (instant, recommended)" / "Resume full session as-is", no "Don't
+  // ask me again"), so it has an anchor of its own on the two numbered rows.
+  // Seen live on Windows (qa-bloomtap, 12-12): the pane read idle and busy.
   //
   // The last anchor is AskUserQuestion's review step: a box of several
   // questions ends on "Review your answers … Ready to submit your answers?"
@@ -141,7 +145,7 @@ export const SPEC = {
   // ("enter to confirm · esc to exit", Twin Spark Lab 12-10).
   awaitingInput: {
     pattern:
-      /(?:No, and tell Claude what to do differently(?: \(esc\))?|Enter to select ·.{0,80}?Esc to cancel|Esc to cancel ·.{0,20}?Tab to amend|Tab to amend ·.{0,120}?Esc to cancel|Resume this conversation\?.{0,600}?Start a new conversation|Resume full session as-is.{0,40}?Don't ask me again|Ready to submit your answers\?.{0,80}?Submit answers.{0,40}?Cancel|Yes, add it Enter to confirm · Esc to cancel|and continue [Ee]nter to confirm · [Ee]sc to exit|Go Back [Ee]nter to confirm · [Ee]sc to cancel)(?<![─-╿] ?(?:[❯>](?! ?\d+[.)])|!(?= ))(?:[^─-╿]|[─-╿](?![─-╿]{15}))*)(?!.*[─-╿] ?(?:[❯>]|!(?= )))(?:[─-╿]*[^─-╿]){0,300}[─-╿]*$/,
+      /(?:No, and tell Claude what to do differently(?: \(esc\))?|Enter to select ·.{0,80}?Esc to cancel|Esc to cancel ·.{0,20}?Tab to amend|Tab to amend ·.{0,120}?Esc to cancel|Resume this conversation\?.{0,600}?Start a new conversation|Resume full session as-is.{0,40}?Don't ask me again|\d\. Resume from summary(?: \([^)]{0,40}\))?.{0,300}?\d\. Resume full session as-is|Ready to submit your answers\?.{0,80}?Submit answers.{0,40}?Cancel|Yes, add it Enter to confirm · Esc to cancel|and continue [Ee]nter to confirm · [Ee]sc to exit|Go Back [Ee]nter to confirm · [Ee]sc to cancel)(?<![─-╿] ?(?:[❯>](?! ?\d+[.)])|!(?= ))(?:[^─-╿]|[─-╿](?![─-╿]{15}))*)(?!.*[─-╿] ?(?:[❯>]|!(?= )))(?:[─-╿]*[^─-╿]){0,300}[─-╿]*$/,
     // Additive to the hook, never authoritative over it: an MCP elicitation
     // draws no option box, so a non-match here says nothing about a wait the
     // hook raised. See the field's own doc comment.

@@ -189,6 +189,11 @@ USER: dict[str, Any] = {"kind": "user"}
 NOT_OWNER = "SCHEDULER_NOT_OWNER"
 #: The owner kind of a job Navide itself keeps for one of its features.
 SYSTEM = "system"
+#: How long a job an agent deleted stays restorable.
+TRASH_KEEP_MS = 24 * 60 * 60 * 1000
+#: Sent to the main windows for each job that goes to the trash, so they can
+#: offer to bring it back: {id, name}.
+TRASHED_EVENT = "scheduler.trashed"
 #: The refusal code for any change to a system job made through the public API.
 SYSTEM_JOB = "SCHEDULER_SYSTEM_JOB"
 LIMIT = "SCHEDULER_LIMIT"
@@ -582,7 +587,10 @@ def normalize_job(raw: Any, existing: dict[str, Any] | None, now_ms: int) -> dic
 def owner_of(actor: dict[str, Any]) -> dict[str, Any]:
     """The owner record of a job ``actor`` creates."""
     if actor.get("kind") == "pane":
-        return {key: actor.get(key, "") for key in ("kind", "pane_id", "pane_name", "workspace")}
+        record = {key: actor.get(key, "") for key in ("kind", "pane_id", "pane_name", "workspace")}
+        # An agent changing the user's job on the user's instruction or
+        # confirmation (change_gate): still the agent's edit for Guard.
+        return {**record, "for_user": True} if actor.get("for_user") is True else record
     if actor.get("kind") == SYSTEM:
         return {key: actor.get(key, "") for key in ("kind", "feature", "workspace")}
     return {"kind": actor.get("kind") or "external"}
@@ -628,7 +636,8 @@ def may_change(actor: dict[str, Any], job: dict[str, Any]) -> bool:
         return is_system(actor) and owner_of(actor) == owner_of(owner)
     if is_system(actor):
         return False  # a feature acts only on its own job
-    if not is_agent(actor):
+    if not is_agent(actor) or (actor.get("kind") == "pane" and actor.get("for_user") is True):
+        # for_user: an agent the change gate let through on the user's say-so.
         return True
     if owner.get("kind") == "pane":
         return actor.get("kind") == "pane" and _owner_pane(owner) == actor.get("pane_id")
@@ -968,6 +977,7 @@ class LiveBridge:
         if manager is not None:
             owner = job.get("owner") or USER
             await manager.notify_schedule_not_sent(
+                job_id=str(notice["id"] or ""),
                 name=str(notice["name"]), target_pane_id=str(notice["pane_id"]),
                 workspace=str(notice["workspace"]), wake_code=str(notice["wake_code"]),
                 owner_pane_id=str(owner.get("pane_id") or "") if owner.get("kind") == "pane" else "",
@@ -1031,6 +1041,7 @@ class LiveBridge:
         name = job.get("name") or job.get("id")
         target = (job.get("action") or {}).get("pane_id") or ""
         count = (job.get("state") or {}).get("consecutive_target_gone") or TARGET_GONE_DISABLE_AFTER
+        await _chat_notice("notify_schedule_disabled", job, count=int(count))
         pane = _owner_pane(owner) if owner.get("kind") == "pane" else None
         if pane is not None:
             text = (
@@ -1072,6 +1083,7 @@ class LiveBridge:
         from .mcp_server import server as mcp
 
         owner = job.get("owner") or USER
+        await _chat_notice("notify_schedule_runaway", job, count=used)
         pane = _owner_pane(owner) if owner.get("kind") == "pane" else None
         if pane is None:
             return
@@ -1085,6 +1097,26 @@ class LiveBridge:
         answer = await mcp._send(mcp._Caller(kind="host"), "", text, pane_id=pane, open_target=False)
         if not answer.get("ok"):
             log.warning("scheduler: could not tell owner pane %s: %s", pane, answer.get("error"))
+
+
+async def _chat_notice(method: str, job: dict[str, Any], **fields: Any) -> None:
+    """The same chats a not-sent notice reaches hear ``job``'s news, with its buttons
+    (channels manager ``method``). Never raises: the job is held or disabled either way."""
+    from .channels import get_manager
+
+    manager = get_manager()
+    if manager is None:
+        return
+    owner = job.get("owner") or USER
+    action = job.get("action") or {}
+    try:
+        await getattr(manager, method)(
+            job_id=str(job.get("id") or ""), name=str(job.get("name") or job.get("id") or ""),
+            target_pane_id=str(action.get("pane_id") or ""),
+            owner_pane_id=str(owner.get("pane_id") or "") if owner.get("kind") == "pane" else "", **fields,
+        )
+    except Exception as err:  # noqa: BLE001
+        log.warning("scheduler: the chat notice %s failed: %s", method, err)
 
 
 # ── commanders (0.2.51) ────────────────────────────────────────────────────
@@ -1193,13 +1225,24 @@ class CommanderJobs:
         self._changed = changed
         self._clock = clock
 
-    def upgrade(self, commander_id: str, pane_id: str) -> list[tuple[str, dict[str, Any]]]:
-        """Jobs aimed at ``pane_id`` (by id or by name) now go to the commander."""
+    @staticmethod
+    def _pane(pane_id: str) -> Any:
         from . import agent_messaging
 
         pane = agent_messaging.current(pane_id)
         if pane is None:
             pane = type("Pane", (), {"pane_id": pane_id, "name": "", "workspace_path": ""})()
+        return pane
+
+    def count(self, pane_id: str) -> int:
+        """How many jobs ``upgrade`` would move, changing nothing."""
+        pane = self._pane(pane_id)
+        return sum(1 for job in self.store._list_jobs()
+                   if not is_system(job.get("owner")) and _aims_at(job.get("action") or {}, pane))
+
+    def upgrade(self, commander_id: str, pane_id: str) -> list[tuple[str, dict[str, Any]]]:
+        """Jobs aimed at ``pane_id`` (by id or by name) now go to the commander."""
+        pane = self._pane(pane_id)
         moved: list[tuple[str, dict[str, Any]]] = []
         for job in self.store._list_jobs():
             action = job.get("action") or {}
@@ -1358,6 +1401,13 @@ async def _broadcast_jobs(jobs: list[dict[str, Any]], exclude: Any = None) -> No
     await app.broadcast(make_event("scheduler.changed", {"jobs": jobs}), exclude=exclude)
 
 
+async def _broadcast_trashed(job: dict[str, Any]) -> None:
+    from . import app
+    from .ipc import make_event
+
+    await app.broadcast_main_windows(make_event(TRASHED_EVENT, {"id": job["id"], "name": job.get("name") or ""}))
+
+
 class SchedulerService:
     def __init__(
         self,
@@ -1435,7 +1485,8 @@ class SchedulerService:
         self._commander_jobs = CommanderJobs(self.store, changed, self.clock)
         commander_service.register_migrator(commander_service.Migrator(
             kind=COMMANDER_MIGRATION_KIND, upgrade=self._commander_jobs.upgrade,
-            restore=self._commander_jobs.restore, set_paused=self._commander_jobs.set_paused))
+            restore=self._commander_jobs.restore, set_paused=self._commander_jobs.set_paused,
+            count=self._commander_jobs.count))
         commander_service.register_binding_summary(self._commander_jobs.summaries)
 
     def _unregister_commander_hooks(self) -> None:
@@ -1632,8 +1683,10 @@ class SchedulerService:
         return None
 
     async def _runaway_starts(self, job: dict[str, Any], now: int) -> int | None:
-        """The job's starts in the window when they make it a runaway, else None."""
-        used = await self.store.count_dispatched_since(job["id"], now - RUNAWAY_WINDOW_MS)
+        """The job's starts in the window when they make it a runaway, else None.
+        Starts before the user lifted a hold (release_hold) no longer count."""
+        since = max(now - RUNAWAY_WINDOW_MS, int(job["state"].get("runaway_released_at") or -1) + 1)
+        used = await self.store.count_dispatched_since(job["id"], since)
         return used if used >= runaway_bound(job["schedule"]) else None
 
     async def _hold_runaway(self, job_id: str, now: int, used: int) -> None:
@@ -2020,19 +2073,68 @@ class SchedulerService:
             answer["advisory"] = UNTIL_ADVISORY
         return answer
 
-    async def remove(self, job_id: str, actor: dict[str, Any] = USER) -> dict[str, Any]:
+    async def remove(self, job_id: str, actor: dict[str, Any] = USER, *, trash: bool = False) -> dict[str, Any]:
+        """Delete a job. ``trash`` keeps it (with its runs) for TRASH_KEEP_MS,
+        where :meth:`restore` can bring it back."""
         async with self._lock:
             job = await self.store.get_job(job_id)
             if job is None:
                 return {"ok": False, "error": f'unknown job id "{job_id}"'}
             if not may_change(actor, job):
                 return _not_owner(job)
-            await self.store.delete_job(job_id)
+            if trash:
+                await self.store.trash_job(job_id, self.now_ms(), owner_of(actor))
+            else:
+                await self.store.delete_job(job_id)
             entry = self._runs.pop(job_id, None)
         if entry is not None:
             entry[0].cancel()
         self.wake()
+        if trash:
+            try:
+                await _broadcast_trashed(job)
+            except Exception as err:  # noqa: BLE001 — the job is in the trash either way
+                log.warning("scheduler: trashed notice failed: %s", err)
         return {"ok": True}
+
+    async def trashed(self) -> list[dict[str, Any]]:
+        """Jobs deleted into the trash in the last TRASH_KEEP_MS, newest first;
+        older ones are purged on the way."""
+        rows = await self.store.list_trash(self.now_ms() - TRASH_KEEP_MS)
+        return [{**row, "job": view(row["job"]), "restore_until": row["deleted_at"] + TRASH_KEEP_MS}
+                for row in rows]
+
+    async def restore(self, job_id: str) -> dict[str, Any]:
+        """Bring a trashed job back as it was, its run history included. A
+        restored job does not fire for slots that passed while it was deleted:
+        its next run is recomputed, and a once job whose moment passed comes
+        back disabled."""
+        if not isinstance(job_id, str) or not job_id.strip():
+            return {"ok": False, "error": "restore needs a job id"}
+        async with self._lock:
+            # Checked before anything leaves the trash: a refused restore keeps it there.
+            if await self.store.get_job(job_id) is not None:
+                return {"ok": False, "error": "a job with that id exists again"}
+            taken = await self.store.untrash(job_id, self.now_ms() - TRASH_KEEP_MS)
+            if taken is None:
+                return {"ok": False, "error": "that job is not in the trash (kept for 24 hours)"}
+            job, runs = taken
+            now = self.now_ms()
+            state = job.setdefault("state", {})
+            state["running_at"] = None
+            if job.get("enabled"):
+                if job["schedule"].get("kind") == "once":
+                    try:
+                        state["next_run_at"] = _once_rearm(job["schedule"], now)
+                    except JobInvalid:
+                        job["enabled"] = False
+                else:
+                    state["next_run_at"] = next_run_after(job["schedule"], now)
+            job["updated_at"] = now
+            await self.store.put_job(job)
+            await self.store.restore_runs(job_id, runs)
+        self.wake()
+        return {"ok": True, "job": view(job)}
 
     async def adopt(self, job_id: str) -> dict[str, Any]:
         """Make a job the user's ("make it mine"); only a window calls this."""
@@ -2081,6 +2183,25 @@ class SchedulerService:
             )
         self.wake()
         return {"ok": True}
+
+    async def release_hold(self, job_id: str, actor: dict[str, Any] = USER) -> dict[str, Any]:
+        """Let a job held as a runaway run on its schedule again now, instead of after
+        RUNAWAY_BACKOFF_MS (the chat notice's Re-enable). Nothing is started here."""
+        async with self._lock:
+            job = await self.store.get_job(job_id)
+            if job is None:
+                return {"ok": False, "error": f'unknown job id "{job_id}"'}
+            if not may_change(actor, job):
+                return _not_owner(job)
+            state = job["state"]
+            if state.get("last_skip_reason") != SKIP_RUNAWAY or state.get("backoff_until") is None:
+                return {"ok": True, "released": False}
+            state["backoff_until"] = None
+            state["runaway_released_at"] = self.now_ms()
+            await self.store.set_state(job_id, state)
+        self.wake()
+        await self._changed()
+        return {"ok": True, "released": True}
 
     async def run_now(self, job_id: str, actor: dict[str, Any] = USER) -> dict[str, Any]:
         """Start one run immediately, outside the schedule; answers before it ends.

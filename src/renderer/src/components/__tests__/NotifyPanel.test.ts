@@ -6,11 +6,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { i18n } from '@navide/plugin-ui/foundation'
 import NotifyPanel from '../NotifyPanel.vue'
+import type { ChangeRequestActions, ChangeRequestEntry } from '../../composables/useChangeRequests'
 
 function mountPanel(props: Partial<{
   systemNotify: boolean
   notifySound: boolean
   permissionStatus: string
+  changeRequests: ChangeRequestEntry[]
+  changeRequestActions: ChangeRequestActions
 }> = {}): VueWrapper {
   return mount(NotifyPanel, {
     props: { systemNotify: true, notifySound: true, permissionStatus: 'granted', ...props },
@@ -69,5 +72,29 @@ describe('NotifyPanel', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await wrapper.get('[data-act="close"]').trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(2)
+  })
+
+  it('lists the changes waiting for an answer above its settings', () => {
+    const entry: ChangeRequestEntry = {
+      request: {
+        request_id: 'r1', kind: 'scheduler.remove', status: 'pending', created_at: Date.now() / 1000,
+        expires_at: Date.now() / 1000 + 600, items: [{ id: 'a' }],
+        card: { en: { title: 'lead wants to delete a schedule. Go ahead?', lines: [], items: [{ id: 'a', lines: ['Nightly'] }] } },
+      },
+      selected: ['a'], expanded: true, busy: false, error: '',
+    }
+    const actions = { toggleItem: () => {}, toggleList: () => {}, decide: async () => {} }
+    wrapper = mountPanel({ changeRequests: [entry], changeRequestActions: actions })
+    expect(wrapper.get('[data-testid="notify-request-count"]').text()).toBe('1')
+    const list = wrapper.get('[data-testid="notify-requests"]')
+    expect(list.findAll('[data-testid="change-request-card"]')).toHaveLength(1)
+    // The settings stay below it, unchanged.
+    expect(wrapper.findAll('[role="switch"]')).toHaveLength(2)
+  })
+
+  it('shows no list or count while nothing waits', () => {
+    wrapper = mountPanel({ changeRequests: [] })
+    expect(wrapper.find('[data-testid="notify-requests"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="notify-request-count"]').exists()).toBe(false)
   })
 })

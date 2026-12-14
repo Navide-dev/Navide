@@ -10,6 +10,12 @@ from typing import Any
 
 from agent_team_backend.channels import notices
 from agent_team_backend.channels.manager import ChannelManager
+from agent_team_backend import prompt_skills
+
+
+async def _app_lang(ui_settings: Any) -> str:
+    """The fake manager's chat language: none chosen, so the App's."""
+    return prompt_skills.language(await ui_settings())
 
 LIVE = {"owner-1", "other-2"}
 
@@ -19,8 +25,8 @@ def _binding(chat: str, pane_id: str) -> Any:
     return SimpleNamespace(location=lambda: loc, platform="telegram", pane_id=pane_id)
 
 
-def _manager(bindings: list[Any], owner_chats: list[Any], sent: list[tuple[str, str]]) -> Any:
-    async def send(location: Any, text: str) -> None:
+def _manager(bindings: list[Any], main_bot_chats: list[Any], sent: list[tuple[str, str]]) -> Any:
+    async def send(location: Any, text: str, **_: Any) -> None:
         sent.append((location.name, text))
 
     async def ui_settings() -> dict[str, Any]:
@@ -28,12 +34,14 @@ def _manager(bindings: list[Any], owner_chats: list[Any], sent: list[tuple[str, 
 
     fake = SimpleNamespace(
         store=SimpleNamespace(bindings=lambda: bindings),
-        _owner_chats=lambda: owner_chats,
-        _ui_settings=ui_settings,
+        _main_bot_chats=lambda: main_bot_chats,
+        _ui_settings=ui_settings, _lang=lambda: _app_lang(ui_settings),
         _seams=SimpleNamespace(resolve_pane=lambda p: p if p in LIVE else ""),
         mirror=SimpleNamespace(send=send),
     )
     fake.notify_schedule_not_sent = MethodType(ChannelManager.notify_schedule_not_sent, fake)
+    fake._schedule_chats = MethodType(ChannelManager._schedule_chats, fake)
+    fake._send_notice = MethodType(ChannelManager._send_notice, fake)
     return fake
 
 

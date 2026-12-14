@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   COLD_RESTORE_SETTLE_TIMEOUT_MS,
   COLD_RESTORE_STARTING_LIMIT,
+  createStartingSlots,
   runWithConcurrency,
   waitUntil,
 } from '../resumeBehavior'
@@ -36,6 +37,38 @@ describe('cold restore starting limit', () => {
     for (const id of ids) ready.get(id)?.()
     await run
     expect(started).toEqual(ids)
+  })
+})
+
+// 0.2.57: a message to a reclaimed pane opens it, and many such messages can
+// arrive at once. Those opens come one by one, so they queue on these slots.
+describe('starting slots for opens that arrive one by one', () => {
+  it('lets four start and the fifth only when one releases, in arrival order', async () => {
+    const slots = createStartingSlots(COLD_RESTORE_STARTING_LIMIT)
+    const started: number[] = []
+    const releases: Array<() => void> = []
+    for (let i = 0; i < 6; i++) {
+      void slots.acquire().then((release) => { started.push(i); releases[i] = release })
+    }
+    await new Promise((r) => setTimeout(r, 0))
+    expect(started).toEqual([0, 1, 2, 3])
+    releases[2]()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(started).toEqual([0, 1, 2, 3, 4])
+    releases[2]()  // a second call releases nothing
+    await new Promise((r) => setTimeout(r, 0))
+    expect(started).toEqual([0, 1, 2, 3, 4])
+    releases[0]()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(started).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
+  it('gives a released slot back once nobody waits', async () => {
+    const slots = createStartingSlots(1)
+    const first = await slots.acquire()
+    first()
+    const second = await Promise.race([slots.acquire(), new Promise((r) => setTimeout(() => r('blocked'), 10))])
+    expect(second).not.toBe('blocked')
   })
 })
 

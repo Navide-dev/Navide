@@ -83,6 +83,12 @@ describe('plugins_package', () => {
     expect(report.disclosure).not.toBeNull()
   })
 
+  it("reports the manifest's own name, for an approval card", async () => {
+    expect((await validateLocalPackage(folder, deps())).name).toBe(manifest().name)
+    const file = await packageLocalFolder(folder, {}, deps())
+    expect((await validateLocalPackage(file.path, deps())).name).toBe(manifest().name)
+  })
+
   it('writes nothing for a folder the SDK rules refuse, and says why', async () => {
     writeFileSync(join(folder, 'frontend', 'left', 'secret.pem'), 'x')
     writeFolder(folder, manifest(), ['manifest.json', 'frontend/left/index.html', 'frontend/left/secret.pem'])

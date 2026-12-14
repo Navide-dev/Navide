@@ -20,7 +20,9 @@ import {
   shouldContinueAfterFailoverRestart,
   shouldResumeLoopAfterFailover,
 } from '../../lib/loopFailoverResume'
-import { leaveLimitMenuAndResume, paneParkedOnLimitMenu } from '../../lib/claudeLimitMenu'
+import { leaveLimitMenuAndResume, paneParkedOnLimitMenu, typeContinueWhenReady } from '../../lib/claudeLimitMenu'
+import { createPaneContinueRegistry } from '../../lib/paneContinueRegistry'
+import { accountUsageFor } from '../../composables/useUsage'
 
 // Execute the actual App functions, with IO replaced at their boundaries.
 // Mounting App would start terminal/backend lifecycles; copying the functions
@@ -42,10 +44,18 @@ const appDefaults: Record<string, unknown> = {
   resumeAfterQuotaReset: async () => {},
   leaveLimitMenuOnly: async () => true,
   limitMenuShown: () => false,
+  // Real implementations App.vue's continue and limit paths reach (12-12).
+  accountUsageFor,
+  typeContinueWhenReady,
+  get paneContinues() { return createPaneContinueRegistry() },
+  get paneContinueTimer() { return { id: null } },
 }
+/** App helpers compiled alongside every selection unless a scope gives its own. */
+const appHelpers = ['paneOwnReading', 'paneQuotaReading']
 
 function appFunctions(names: string[], scope: Record<string, unknown>) {
-  const selected = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ''))
+  const helpers = appHelpers.filter((name) => !names.includes(name) && !(name in scope))
+  const selected = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && (names.includes(node.name?.text ?? '') || helpers.includes(node.name?.text ?? '')))
   const missing = names.filter((name) => !selected.some((node) => (node as ts.FunctionDeclaration).name?.text === name))
   if (missing.some((name) => !['paneQuotaReading', 'verifiedHotSwitchedPanes'].includes(name))) throw new Error('Missing App quota/loop declaration')
   const js = ts.transpileModule(selected.map((node) => node.getText(ast)).join('\n'), {

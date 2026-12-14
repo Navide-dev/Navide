@@ -5,6 +5,7 @@ backend tool, so the tools/list order before it stays unchanged."""
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import Context
@@ -180,10 +181,51 @@ async def switch_pane_model(
     return answer
 
 
+# How far back from a session log's end running_model looks for the last answer.
+_RUNNING_TAIL_BYTES = 256 * 1024
+
+
+def running_model(pane_id: str) -> str:
+    """The model id a claude pane last answered on: its session log's newest assistant
+    message ("" before its first answer, or when its log is not tracked). What a pane
+    opened on an alias or on no model actually runs; right after a switch it names the
+    model before the switch until the next answer."""
+    import json
+
+    from agent_team_backend import app
+
+    paths = [Path(str(state.get("session_file") or "")) for state in list(app._live_scans.values())
+             if state.get("vendor") == "claude" and state.get("session_file")
+             and app._holds_pane(state, pane_id)]
+    paths = [p for p in paths if p.is_file()]
+    if not paths:
+        return ""
+    path = max(paths, key=lambda p: p.stat().st_mtime)
+    try:
+        with path.open("rb") as fh:
+            fh.seek(max(0, path.stat().st_size - _RUNNING_TAIL_BYTES))
+            tail = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+    for line in reversed(tail.splitlines()):
+        if '"assistant"' not in line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        msg = rec.get("message") if isinstance(rec, dict) and rec.get("type") == "assistant" else None
+        model = str(msg.get("model") or "") if isinstance(msg, dict) else ""
+        if model.startswith("claude-"):
+            return model
+    return ""
+
+
 def pane_model_info(pane_id: str) -> dict[str, Any]:
     """A pane's model as Navide knows it: its CLI, the model and effort it was
     opened or switched on, the efforts its CLI takes, and `known`, the models
-    this workspace's panes of the same CLI used (most recent first). {} for a
+    this workspace's panes of the same CLI used (most recent first), and
+    `running`, the model a claude pane last answered on. {} for a
     pane that is gone. Shared by the chat /model menu and the window's model
     chip (pane_model_ws)."""
     from agent_team_backend import agent_messaging, app
@@ -208,4 +250,5 @@ def pane_model_info(pane_id: str) -> dict[str, Any]:
         "supports_model": bool(spec and spec.supports_model),
         "efforts": list(spec.known_efforts) if spec and spec.supports_effort else [],
         "known": known,
+        "running": running_model(pane.pane_id) if pane.agent_key == "claude" else "",
     }

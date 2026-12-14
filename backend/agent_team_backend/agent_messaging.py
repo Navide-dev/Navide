@@ -496,6 +496,29 @@ def add_aliases(pane_id: str, former_pane_ids: list[str], workspace_path: str) -
     return accepted
 
 
+def adopt_status(pane_id: str, former_pane_ids: list[str]) -> str:
+    """Carry a vacated former id's busy flag and status word onto the pane that
+    replaced it. Returns the former id it came from, or "".
+
+    A reload registers the pane fresh — idle, no word — and its window reports
+    what it sees only on its next poll; until then a pane mid-turn would read
+    idle. Only an id nothing live holds gives its state up (as
+    push_delivery.adopt), and only to a pane that has reported none of its own.
+    """
+    entry = _PANES.get(pane_id)
+    if entry is None or entry.busy or entry.display_status:
+        return ""
+    for former in former_pane_ids:
+        previous = _PANES.get(former)
+        if previous is None or not is_vacated(former):
+            continue
+        entry.busy = previous.busy
+        entry.display_status = previous.display_status
+        _notify_pane("status", pane_id)
+        return former
+    return ""
+
+
 def is_vacated(pane_id: str) -> bool:
     """Whether nothing live is still holding this pane id.
 

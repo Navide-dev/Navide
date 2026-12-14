@@ -182,8 +182,8 @@ class TestAccept:
             events.append(event)
 
         class Manager:
-            async def notify_owner(self, key, **fields):
-                owner.append((key, fields))
+            async def notify_webhook_paused(self, **fields):
+                owner.append(fields)
 
         monkeypatch.setattr(app, "broadcast", broadcast)
         monkeypatch.setattr(channels, "get_manager", lambda: Manager())
@@ -194,7 +194,8 @@ class TestAccept:
         assert env.store.events(env.trigger["id"])[0]["outcome"] == "burst-paused"
         assert [e["payload"] for e in events] == [{"id": env.trigger["id"], "name": "CI", "count": 100}]
         assert events[0]["type"] == "webhook.trigger_paused"
-        assert owner == [("webhook_burst_paused", {"name": "CI", "count": 100})]
+        assert owner == [{"trigger_id": env.trigger["id"], "name": "CI", "kind": env.trigger["kind"], "count": 100,
+                          "weak_key": False}]
         # Already off: a second report changes nothing and tells no one again.
         await env.service.pause_for_burst(env.trigger["id"], 100)
         assert len(events) == 1

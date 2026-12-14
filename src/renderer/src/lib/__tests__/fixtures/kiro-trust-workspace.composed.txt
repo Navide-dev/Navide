@@ -1,0 +1,5 @@
+ Trust this workspace?
+ {{TMP}}/project
+
+ ❯ Trust, continue
+   Don't trust, exit

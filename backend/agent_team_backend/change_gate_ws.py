@@ -1,0 +1,116 @@
+"""The change gate's app side: where requests and summaries go, and the main
+window's own messages for deciding requests and the scheduler trash.
+
+Only a main window's own WS session can decide a request or restore a job;
+an agent reaches Navide through MCP alone and has no such session.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from . import change_gate, change_gate_text, host_consent
+from .ipc import make_error, make_event, make_response
+
+
+def install() -> None:
+    """Point the gate's hooks at the windows and the chat channels."""
+    from . import app, channels
+
+    async def announce(request: dict[str, Any]) -> None:
+        await app.broadcast_main_windows(make_event(change_gate.REQUEST_EVENT, with_card(request)))
+
+    async def to_chat(chat_ref: dict[str, Any], request: dict[str, Any]) -> bool:
+        manager = channels.get_manager()
+        return manager is not None and await manager.post_change_request(chat_ref, request)
+
+    async def summary(chat_ref: dict[str, Any], text: str, items: list[dict[str, Any]]) -> None:
+        manager = channels.get_manager()
+        if manager is not None:
+            await manager.post_change_summary(chat_ref, text, items)
+
+    async def window(payload: dict[str, Any]) -> None:
+        await app.broadcast_main_windows(make_event(change_gate.EXECUTED_EVENT, with_text(payload)))
+
+    change_gate.announce_request = announce
+    change_gate.post_request_to_chat = to_chat
+    change_gate.post_summary_to_chat = summary
+    async def user_chat(actor: dict[str, Any], prefer: dict[str, Any] | None) -> dict[str, Any] | None:
+        manager = channels.get_manager()
+        return await manager.find_change_chat(actor, prefer) if manager is not None else None
+
+    change_gate.notify_window = window
+    change_gate.find_user_chat = user_chat
+
+
+def with_card(request: dict[str, Any]) -> dict[str, Any]:
+    """A request as a window receives it: with the confirmation card in the
+    chat card's own words, in both languages that card has."""
+    card = {lang: change_gate_text.window_card(request, lang) for lang in ("zh-TW", "en")}
+    return {**request, "card": card}
+
+
+def with_text(payload: dict[str, Any]) -> dict[str, Any]:
+    """A summary as a window receives it: in the chat summary's own words, in
+    both languages."""
+    text = {lang: change_gate_text.summary_text(payload, lang) for lang in ("zh-TW", "en")}
+    return {**payload, "text": text}
+
+
+async def _main_only(session: Any, msg_id: str, msg_type: str) -> bool:
+    from . import app
+
+    if app.is_main_window(session):
+        return True
+    await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only a Navide main window can do this"))
+    return False
+
+
+async def ws_request_list(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    if not await _main_only(session, msg_id, msg_type):
+        return
+    items = [with_card(rec.public()) for rec in change_gate.requests.pending() if rec.window]
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "requests": items}))
+
+
+async def ws_request_decide(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """{request_id, approve, selected?: [item id]} — selected limits an
+    approval to the ticked items; left out, every item is approved."""
+    if not await _main_only(session, msg_id, msg_type):
+        return
+    selected = payload.get("selected")
+    result = await change_gate.decide(
+        str(payload.get("request_id") or ""), payload.get("approve") is True,
+        [str(i) for i in selected] if isinstance(selected, list) else None,
+    )
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
+async def ws_trash_list(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import scheduler
+
+    if not await _main_only(session, msg_id, msg_type):
+        return
+    jobs = await scheduler.get_service().trashed()
+    await session.send_json(make_response(msg_id, msg_type, {"ok": True, "trash": jobs}))
+
+
+async def ws_trash_restore(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    from . import scheduler
+
+    if not await _main_only(session, msg_id, msg_type):
+        return
+    result = await scheduler.get_service().restore(str(payload.get("id") or ""))
+    if result.get("ok"):
+        await scheduler.broadcast_changed()
+    await session.send_json(make_response(msg_id, msg_type, result))
+
+
+HANDLERS = {
+    host_consent.ASK_EVENT: host_consent.ws_ask,
+    host_consent.WITHDRAW: host_consent.ws_withdraw,
+    "change_gate.request.list": ws_request_list,
+    "change_gate.request.decide": ws_request_decide,
+    "scheduler.trash.list": ws_trash_list,
+    "scheduler.trash.restore": ws_trash_restore,
+}

@@ -40,6 +40,7 @@ import {
   BUILD_FOR_NAVIDE_URL,
   DEVELOPER_DOC_URLS,
   DEVELOPERS_URL,
+  DEVELOPER_TERMS_URL,
   PLUGIN_CHECK_COMMAND,
   PLUGIN_INIT_COMMAND,
   PLUGIN_TEMPLATE_URL,
@@ -591,7 +592,8 @@ onMounted(() => {
         <p class="dev-notice">{{ $t('marketplace-developer.application.notice') }}</p>
         <div v-for="field in shownApplicationFields" :key="field" class="dev-field">
           <label :for="`dev-app-${field}`">
-            {{ $t(`marketplace-developer.application.field.${field}`) }}
+            <i18n-t v-if="field === 'agreed_terms'" keypath="marketplace-developer.application.field.agreed_terms" tag="span" scope="global"><template #terms><a :href="DEVELOPER_TERMS_URL" class="dev-link" data-testid="developer-terms-link" @click.prevent.stop="openLink(DEVELOPER_TERMS_URL)">{{ $t('marketplace-developer.application.terms') }}</a></template></i18n-t>
+            <template v-else>{{ $t(`marketplace-developer.application.field.${field}`) }}</template>
             <span v-if="writtenByAgent(field)" class="dev-chip dev-chip--agent">{{ $t('marketplace-developer.form.by-agent') }}</span>
           </label>
           <select v-if="field === 'applicant_type'" :id="`dev-app-${field}`" v-model="appFields[field]" class="nv-select">
@@ -705,6 +707,19 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* The same look as the Navide Marketplace page's links (.mkt-link). */
+.dev-link {
+  color: var(--accent-fg);
+  text-decoration: none;
+}
+.dev-link:hover {
+  text-decoration: underline;
+}
+.dev-link:focus-visible {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
 .dev-busy-spinner {
   width: 11px;
   height: 11px;

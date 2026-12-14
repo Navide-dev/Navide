@@ -393,6 +393,31 @@ describe('plugins:installFromFile', () => {
     expect(existsSync(localTrustRecordPath(pluginsRoot, 'acme.todo'))).toBe(false)
   })
 
+  it("tells the approval cards of a local file version waiting for a restart over a Marketplace install", async () => {
+    const manager = new FrontendPluginManager()
+    const install = vi.spyOn(manager, 'setMarketplaceQueryHandler')
+    registerPluginIpc(manager, pluginsRoot, () => true, TRUST_CONFIG, undefined, {
+      cleanupPluginStorage: async () => undefined,
+      preflightCandidateFrontend: async () => undefined,
+      preflightCandidateBackend: async () => undefined,
+      pickLocalPackageFile: pick,
+      forgetBackendConsent,
+    })
+    const query = install.mock.calls[0]![0] as (q: unknown) => Promise<{ ok: true; result: { items: Array<Record<string, unknown>> } }>
+    installRegistryFetch('acme.todo', '1.0.0')
+    await call('plugins:prepareInstall', { namespace: 'acme', name: 'todo' })
+    await call('plugins:commitInstall', { id: 'acme.todo', publisherConfirmed: true, riskConfirmed: true })
+    await call('plugins:restart', { id: 'acme.todo' })
+    expect((await query({ kind: 'installed' })).result.items[0]).not.toHaveProperty('stagedLocalVersion')
+
+    writeFileSync(picked, vsix('acme.todo', '1.1.0-local'))
+    await call('plugins:installFromFile')
+    await call('plugins:commitLocalInstall', { id: 'acme.todo', riskConfirmed: true, replaceConfirmed: true })
+    expect((await query({ kind: 'installed' })).result.items[0]).toMatchObject({
+      id: 'acme.todo', version: '1.0.0', source: 'marketplace', stagedLocalVersion: '1.1.0-local',
+    })
+  })
+
   it('never offers a local install an automatic update', async () => {
     register()
     await installLocal(vsix('acme.todo', '1.0.0'))

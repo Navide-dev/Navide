@@ -127,6 +127,23 @@ describe('runAgentAccountSwitch', () => {
     expect((await runAgentAccountSwitch(args, d)).status).toBe('switched-signed-out')
   })
 
+  it('asks a chat press to confirm an unverifiable live drift, and passes its yes on', async () => {
+    const drift: SetDefaultResult = { ok: false, code: 'LIVE_DRIFT', message: 'drift', liveDrift: { verified: false, currentSlotId: 'p-a', epoch: 4, liveFingerprint: 'fp-1' } }
+    const pressed = { ...args, requester: { source: 'telegram', name: 'telegram:alice' } }
+    const seen: Array<string | undefined> = []
+    const { d } = deps({ result: drift })
+    const inner = d.switchAccount
+    d.switchAccount = async (agentKey, profileId, opts) => {
+      seen.push((opts.unattended as { liveIsCurrent?: string }).liveIsCurrent)
+      return inner(agentKey, profileId, opts)
+    }
+    expect(await runAgentAccountSwitch(pressed, d)).toEqual({ status: 'needs-window', code: 'LIVE_DRIFT' })
+    await runAgentAccountSwitch({ ...pressed, liveIsCurrent: 'p-a' }, d)
+    // An agent's request never vouches for the live login.
+    expect(await runAgentAccountSwitch({ ...args, liveIsCurrent: 'p-a' }, d)).toEqual({ status: 'refused', code: 'LIVE_DRIFT' })
+    expect(seen).toEqual([undefined, 'p-a', undefined])
+  })
+
   it('passes a refusal on as its code only', async () => {
     const { d } = deps({ result: { ok: false, code: 'LIVE_DRIFT', message: 'secret detail' } })
     expect(await runAgentAccountSwitch(args, d)).toEqual({ status: 'refused', code: 'LIVE_DRIFT' })

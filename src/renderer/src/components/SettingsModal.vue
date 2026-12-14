@@ -10,7 +10,7 @@ import type { useStages } from '../composables/useStages'
 import type { useAnalyzer } from '../composables/useAnalyzer'
 import type { usePipelines } from '../composables/usePipelines'
 import { MCP_CATALOG, isMcpInstalled, type McpCatalogEntry } from '../data/mcpCatalog'
-import { AVAILABLE_UI_LOCALES, isBetaUiLocale, useTheme, vTruncate } from '@navide/plugin-ui/foundation'
+import { AVAILABLE_UI_LOCALES, isBetaUiLocale, useNotify, useTheme, vTruncate } from '@navide/plugin-ui/foundation'
 import { useSettings } from '../composables/useSettings'
 import { usePairingState } from '../composables/usePairingState'
 import { settingsGet, settingsSet } from '@navide/plugin-ui/shared'
@@ -868,11 +868,16 @@ const cliPanelRef = ref<InstanceType<typeof CliManagementPanel> | null>(null)
 const memoryPaneRef = ref<InstanceType<typeof MemoryPane> | null>(null)
 
 /** Close Settings, unless the Memory editor holds a draft the user keeps. */
-function requestCloseSettings(): void {
+async function requestCloseSettings(): Promise<void> {
   // Optional call: a shallow-mounted pane is a stub without the method.
-  if (memoryPaneRef.value?.confirmDiscard?.() === false) return
+  // With nothing to ask, close in the same tick, as before the question moved
+  // into the window's own dialog.
+  const asked = memoryPaneRef.value?.confirmDiscard?.()
+  if (asked && (await asked) === false) return
   emit('close')
 }
+// A confirmation on screen takes Esc itself (T26: it no longer blocks the window).
+const { dialog: notifyDialog } = useNotify()
 const cliInstallOpen = ref(false)
 let cliDrawerTrigger: HTMLElement | null = null
 const selectedCli = computed(() => cliAgentRows.value.find((row) => row.agentKey === selectedCliKey.value))
@@ -929,7 +934,7 @@ async function closeCliDrawer(restoreFocus = true): Promise<void> {
 function closeSettingsLayer(): void {
   if (cliInstallOpen.value) { cliPanelRef.value?.closeInstallDialog(); return }
   if (selectedCliKey.value) { void closeCliDrawer(); return }
-  requestCloseSettings()
+  void requestCloseSettings()
 }
 
 async function openCliSection(section: string, query = ''): Promise<void> {
@@ -2703,7 +2708,8 @@ function onKeyDown(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
   if (e.defaultPrevented) return
   if (settingsInstallOpen.value) return
-  requestCloseSettings()
+  if (notifyDialog.value) return
+  void requestCloseSettings()
 }
 // Pending Registry plugin updates (pushed by the main process's periodic
 // check) badge the Extensions nav item.

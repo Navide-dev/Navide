@@ -1,8 +1,10 @@
 """group_* MCP tools: a member pane speaking in the group chats it belongs to.
 
 Every tool acts as the calling pane only, in chats it is a member of. Creating
-a chat, choosing its members and commander, and changing its budget are the
-user's to do in the window (group_chat_ws); none of it is on a tool.
+a chat, choosing its members and commander, and changing its budget are done
+in the window (group_chat_ws), or through the change gate with
+group_chat_create / group_chat_update / group_chat_members / group_chat_delete
+(gated_admin_tools) once the user confirms; none of it is on these tools.
 
 Registered on the core server from its own module, after the commander tools,
 so the tools/list before it stays main's.
@@ -56,7 +58,7 @@ async def group_list(ctx: Context) -> dict[str, Any]:
     """The group chats you are a member of. Read-only.
 
     A group chat is a thread several panes share, set up by the user in
-    Navide's window. Messages reach you as packets starting with "[群組頻道]"
+    Navide's window or with group_chat_create once the user confirmed it. Messages reach you as packets starting with "[群組頻道]"
     (the rules, the rolling summary and what you have not seen yet); answer
     with group_say, or group_pass when you have nothing new to add.
 

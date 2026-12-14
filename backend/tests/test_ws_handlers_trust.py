@@ -976,6 +976,11 @@ def test_no_mcp_tool_can_address_a_trust_changing_type() -> None:
     of how the package is wired rather than a rule anyone wrote down, which is
     exactly the kind that gets undone by a later commit adding one convenient
     tool. This fails on the day that happens.
+
+    0.2.57 (T9): the devices_* tools (mcp_server/device_tools.py) reach the
+    block, unblock, unpair, defer and rebuild bodies, and only through the
+    change gate: after the user's Allow on the confirmation card, or with the
+    receipt of their own instruction. They still dispatch none of these types.
     """
     import pathlib
 

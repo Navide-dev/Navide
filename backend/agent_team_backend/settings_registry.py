@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
@@ -36,7 +37,7 @@ from . import prompt_skills
 MISSING = object()
 
 TIERS = ("a", "b", "c")
-TYPES = ("int", "bool", "enum", "limit", "hidden")
+TYPES = ("int", "bool", "enum", "limit", "list", "hidden")
 
 #: Where each Settings page is, for the agent to point the user at.
 _RESOURCES = "Settings → General → Resource limits"
@@ -50,6 +51,9 @@ _AGENTS = "Settings → CLI Agents"
 _DEVICES = "Settings → Account → Devices"
 _CREDENTIALS = "Settings → Credentials & Keys"
 _LANGUAGE = "Settings → Language"
+_BEHAVIOR = "Settings → General → General behavior"
+_NOTIFICATIONS = "Settings → Notifications"
+_VOICE = "Settings → Voice Input"
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,9 @@ class Store:
     #: The UI settings key when the value lives in that document (the write is
     #: then broadcast as ui.settings_changed so open windows repaint).
     ui_key: str = ""
+    #: For a list: writes only what changed from the value a change was asked
+    #: against to the new one, so what the user changed meanwhile stays.
+    change: Callable[[Any, Any], Awaitable[None]] | None = None
 
 
 @dataclass(frozen=True)
@@ -84,7 +91,8 @@ class Spec:
     enum: tuple[str, ...] = ()
     #: A "limit" type also takes these words.
     words: tuple[str, ...] = ()
-    #: "lower" / "higher" for numbers, True / False for a switch: the safer end.
+    #: "lower" / "higher" for numbers, True / False for a switch, the enum
+    #: values from the safest on, or "fewer" for a list: the safer end.
     safer: Any = None
     #: Unit of an integer, for the agent: "minutes", "ms", "MB"...
     unit: str = ""
@@ -133,6 +141,49 @@ def _live_cli_mode() -> Store:
         return "manual" if doc.get("agentTeam.resources.maxLiveClis") is not None else "auto"
 
     return Store(read=read, write=base.write, ui_key=base.ui_key)
+
+
+def _ui_flag(key: str) -> Store:
+    """A switch the Settings page stores as '1' / '0' rather than a JSON
+    boolean; read the way the window reads it (anything but an explicit off is
+    on), and written the way its toggle writes it."""
+    base = _ui(key)
+
+    async def read() -> Any:
+        raw = await base.read()
+        if raw is MISSING or isinstance(raw, bool):
+            return raw
+        return not (raw == 0 or raw in ("0", "false"))
+
+    async def write(value: Any) -> None:
+        await base.write(None if value is None else ("1" if value else "0"))
+
+    return Store(read=read, write=write, ui_key=key)
+
+
+def _share_open_notify() -> Store:
+    async def read() -> Any:
+        from . import app
+        from .channels.store import KV_SHARE_OPEN_NOTIFY
+        from .db_executor import run_in_db_thread
+
+        return bool(await run_in_db_thread(app.database.kv_get, KV_SHARE_OPEN_NOTIFY, True))
+
+    async def write(value: Any) -> None:
+        from . import app
+        from .channels import get_manager
+        from .channels.store import KV_SHARE_OPEN_NOTIFY
+        from .db_executor import run_in_db_thread
+
+        manager = get_manager()
+        if manager is not None:
+            await run_in_db_thread(manager.store.set_share_open_notify, bool(value))
+        else:
+            await run_in_db_thread(
+                lambda: app.database.kv_set(KV_SHARE_OPEN_NOTIFY, bool(value), now=int(time.time()))
+            )
+
+    return Store(read=read, write=write)
 
 
 def _scheduler(name: str) -> Store:
@@ -217,6 +268,85 @@ def _retention() -> Store:
     return Store(read=read, write=write)
 
 
+def _yolo() -> Store:
+    """The permission bypass switch, stored as "1" / "0" as the Settings page
+    writes it; unset it is on."""
+    base = _ui("agentTeam.yolo")
+
+    async def read() -> Any:
+        raw = await base.read()
+        return raw if raw is MISSING else raw != "0"
+
+    async def write(value: Any) -> None:
+        await base.write("1" if value else "0")
+
+    return Store(read=read, write=write, ui_key=base.ui_key)
+
+
+#: The CLIs a per-CLI permission key may name (agentTeam.cliPermission.<cli>).
+_CLI_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+
+
+def _cli_permission(key: str) -> Store:
+    """One CLI's own permission mode; "inherit" is no override, so it is
+    stored as no key at all, as the Settings page does."""
+    base = _ui(key)
+
+    async def read() -> Any:
+        return await base.read()
+
+    async def write(value: Any) -> None:
+        await base.write(None if value == "inherit" else value)
+
+    return Store(read=read, write=write, ui_key=key)
+
+
+def _no_cli() -> Store:
+    async def read() -> Any:
+        return MISSING
+
+    async def write(value: Any) -> None:
+        raise ValueError("name the CLI: agentTeam.cliPermission.<cli>")
+
+    return Store(read=read, write=write)
+
+
+def _guard_allow_prefixes() -> Store:
+    """Guard's terminal allow prefixes. A change adds the ones it added and
+    drops the ones it dropped; any other prefix is left as it is."""
+
+    async def read() -> Any:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        return list(await run_in_db_thread(lambda: runtime.store().terminal_settings().allow_prefixes))
+
+    async def change(before: Any, after: Any) -> None:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        added = [p for p in after if p not in before]
+        removed = {p for p in before if p not in after}
+
+        def apply() -> None:
+            store = runtime.store()
+            rows = [r for r in store.terminal_patterns() if r["kind"] == "allow"]
+            for row in rows:
+                if row["pattern"] in removed:
+                    store.terminal_remove_pattern(row["id"])
+            have = {r["pattern"] for r in rows}
+            for pattern in added:
+                if pattern not in have:
+                    store.terminal_add_pattern("allow", pattern)
+
+        await run_in_db_thread(apply)
+
+    async def write(value: Any) -> None:
+        await change(await read(), value)
+
+    return Store(read=read, write=write, change=change)
+
+
 def _guard() -> Store:
     async def read() -> Any:
         from .db_executor import run_in_db_thread
@@ -259,6 +389,7 @@ def _plugin_limit(name: str, title: str, default: Any, low: int, high: int, *,
 def _build() -> list[Spec]:
     from . import pipeline_graph, scheduler
     from .agent_message_log import DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS
+    from .disk_monitor import DISK_FREE_DEFAULT_GB, DISK_FREE_MAX_GB, DISK_FREE_MIN_GB
     from .resource_limits import (
         ARENA_MAX_CANDIDATES_DEFAULT,
         EVOLVE_RECLAIM_DEFAULT_MINUTES,
@@ -295,7 +426,31 @@ def _build() -> list[Spec]:
                   FILE_TREE_BATCH_DEFAULT,
                   "Entries one file-tree listing loads at a time. 0 loads a folder whole.",
                   low=0, high=2**31 - 1),
+        Spec("agentTeam.voiceInputEnabled", "Voice input", "voice", "a", "bool", False,
+             "Hold the dictation shortcut to speak into the focused pane; speech is transcribed on this "
+             "computer and nothing is sent until the user presses Enter.",
+             _VOICE, _ui("agentTeam.voiceInputEnabled")),
+        Spec("agentTeam.voiceRecordingMode", "Recording mode", "voice", "a", "enum", "hold-tap",
+             "How the dictation shortcut records: hold-tap (hold to talk, a quick tap keeps recording "
+             "until the next press), hold (hold only) or toggle (press to start, press again to stop).",
+             _VOICE, _ui("agentTeam.voiceRecordingMode"), enum=("hold-tap", "hold", "toggle")),
+        Spec("agentTeam.voiceChineseScript", "Chinese output", "voice", "a", "enum", "hant-tw",
+             "Script dictated Chinese is converted to: hant-tw (Traditional, Taiwan), hans (Simplified) "
+             "or none (as transcribed).",
+             _VOICE, _ui("agentTeam.voiceChineseScript"), enum=("hant-tw", "hans", "none")),
         # ── tier b: other panes, cost, security ───────────────────────────
+        # Each turns off a reminder or an alert, so the user confirms it.
+        _resource("agentTeam.resources.diskFreeGb", "Low disk space alert", "b", "limit", DISK_FREE_DEFAULT_GB,
+                  "Free space, in GB, below which a workspace or temp disk is reported. "
+                  '"unlimited" turns the alert off.',
+                  low=DISK_FREE_MIN_GB, high=DISK_FREE_MAX_GB, words=("unlimited",), unlimited=("unlimited",),
+                  unit="GB"),
+        Spec("agentTeam.systemNotifyEnabled", "System notifications", "notifications", "b", "bool", True,
+             "Show a system notification when a pane finishes or needs an answer while Navide is in "
+             "the background.", _NOTIFICATIONS, _ui("agentTeam.systemNotifyEnabled")),
+        Spec("agentTeam.voiceReadbackEnabled", "Read replies aloud", "voice", "b", "bool", False,
+             "Speak a short notice when a pane marked for read-aloud finishes or needs an answer.",
+             _VOICE, _ui("agentTeam.voiceReadbackEnabled")),
         _resource("agentTeam.limits.arenaMaxCandidates", "Models per comparison", "b", "int",
                   ARENA_MAX_CANDIDATES_DEFAULT,
                   "Most models one comparison (and one cli_multi_ask) may line up; each gets its own pane. "
@@ -322,6 +477,39 @@ def _build() -> list[Spec]:
         _resource("agentTeam.limits.focusedReclaimHours", "Reclaim idle focused panes", "b", "int", 0,
                   "Hours a focused pane may stay idle before it is reclaimed. 0 is never.",
                   low=0, high=48, unit="hours"),
+        _resource("agentTeam.resources.autoReclaimIdlePanes", "Reclaim idle panes automatically", "b", "bool",
+                  True,
+                  "Master switch over both automatic reclaims (the timed idle sweep and the memory reclaim). "
+                  "It acts on every pane, not only yours."),
+        replace(
+            _resource("agentTeam.idleReclaim", "Reclaim idle CLIs", "b", "bool", True,
+                      "End CLIs idle past the threshold to free memory, leaving a click-to-resume placeholder. "
+                      "It acts on every pane, not only yours."),
+            store=_ui_flag("agentTeam.idleReclaim"),
+        ),
+        _resource("agentTeam.idleReclaimMinutes", "Reclaim idle CLIs after", "b", "enum", "30",
+                  "Minutes a CLI must be idle before the timed sweep ends it, or never.",
+                  enum=("15", "30", "60", "180", "480", "never"), unit="minutes"),
+        Spec("agentTeam.resumeBehavior", "Resume conversations on open", "resume", "b", "enum", "always",
+             "What CLI panes do when a workspace opens: always resume their conversations, never "
+             "(start fresh) or ask.", _BEHAVIOR, _ui("agentTeam.resumeBehavior"),
+             enum=("always", "never", "ask")),
+        Spec("agentTeam.restoreScope", "Resume scope", "resume", "b", "enum", "single",
+             "Which CLIs reopen when resume is always: single (one CLI), page (the current grid page), "
+             "tab (the active tab), all, or auto (the ones running at last close).",
+             _BEHAVIOR, _ui("agentTeam.restoreScope"), enum=("single", "page", "tab", "all", "auto")),
+        Spec("agentTeam.resumeInterruptedOnLaunch", "Resume working panes after a restart", "resume", "b", "bool",
+             True, "After Navide restarts, bring back the panes that were working when it closed.",
+             _BEHAVIOR, _ui("agentTeam.resumeInterruptedOnLaunch")),
+        Spec("agentTeam.resumeConcurrency", "Concurrent resume limit", "resume", "b", "int", 3,
+             "Most resumed CLIs started at once; the rest wait. Lowering it is applied at once.",
+             _BEHAVIOR, _ui("agentTeam.resumeConcurrency"), low=1, high=10, safer="lower"),
+        Spec("agentTeam.quotaResetResume", "Continue when the quota is back", "resume", "b", "bool", True,
+             "A pane stopped by its usage limit continues its task once the limit resets.",
+             _BEHAVIOR, _ui("agentTeam.quotaResetResume")),
+        Spec("agentTeam.paneRescue.auto", "Bring stopped panes back automatically", "resume", "b", "bool", True,
+             "A pane that stops is brought back and told to continue. It acts on every pane, not only yours.",
+             _BEHAVIOR, _ui("agentTeam.paneRescue.auto")),
         _plugin_limit("webViewsPerPlugin", "Web views per Navide plugin", "auto", 1, 10_000, auto=True),
         _plugin_limit("webViewsAttached", "Web views attached at once", "auto", 1, 10_000, auto=True),
         _plugin_limit("uploadFiles", "Files per upload", 100, 1, 100_000),
@@ -352,6 +540,9 @@ def _build() -> list[Spec]:
         Spec("channels.chat_rate_max", "Chat messages per minute", "channels", "b", "int", None,
              "Lines one chat sender may send into one pane per minute. null is no cap.",
              _CHANNELS, _chat_rate(), low=1, high=1000, nullable=True, safer="lower"),
+        Spec("channels.share_open_notify", "Share link opened notices", "channels", "b", "bool", True,
+             "When a new device opens a share link made on this computer, tell the bound chats.",
+             _CHANNELS, _share_open_notify()),
         *[
             Spec(f"pipeline.limits.{name}", title, "pipelines", "b", "int", pipeline_graph.DEFAULT_LIMITS[name],
                  f"{title}. null is no limit.", _PIPELINES, _pipeline(name), low=low, high=2**31 - 1,
@@ -371,21 +562,29 @@ def _build() -> list[Spec]:
              _MESSAGES, _retention(), low=1, high=MAX_RETENTION_DAYS, nullable=True, safer="higher",
              unit="days"),
         Spec("guard.enabled", "Guard", "security", "b", "bool", True,
-             "Guard checks the commands agents run. Turning it on is applied at once; turning it off "
-             "needs the user's confirmation.",
-             _SECURITY, _guard(), safer=True),
+             "Guard checks the commands agents run. It can only be switched on this computer, on or off: "
+             "an instruction from a chat is refused; the user's instruction typed into your pane here "
+             "switches it at once; without one the user confirms it in Navide's window.",
+             _SECURITY, _guard()),
         Spec(prompt_skills.LANGUAGE_KEY, "Display language", "appearance", "a", "enum", None,
              "The language of Navide's screens and its Telegram and channel messages. null follows "
              "the system language (the Settings button of that name).",
              _LANGUAGE, _ui(prompt_skills.LANGUAGE_KEY), nullable=True, enum=prompt_skills.LANGUAGES),
+        Spec("agentTeam.yolo", "Skip permission prompts (all CLIs)", "permissions", "b", "bool", True,
+             "Whether the CLIs Navide starts skip their permission prompts. Turning it on waits for the "
+             "user's confirmation; turning it off is written at once. A pane takes it when it starts.",
+             _AGENTS, _yolo(), safer=False),
+        Spec("agentTeam.cliPermission", "Skip permission prompts (per CLI)", "permissions", "b", "enum", "inherit",
+             "One CLI's own override of the switch above, as agentTeam.cliPermission.<cli>: inherit, "
+             "force-on (always skip) or force-off (never skip). force-off is written at once; the rest "
+             "wait for the user. A pane takes it when it starts.",
+             _AGENTS, _no_cli(), enum=("inherit", "force-on", "force-off"),
+             safer=("force-off", "inherit", "force-on")),
+        Spec("guard.allow_prefixes", "Guard allow prefixes", "security", "b", "list", [],
+             "Command prefixes Guard's terminal check lets through, as a list. Adding one waits for the "
+             "user's confirmation; removing one is written at once.",
+             _SECURITY, _guard_allow_prefixes(), safer="fewer"),
         # ── tier c: never through a tool; no value is ever returned ───────
-        Spec("agentTeam.yolo", "Skip permission prompts (all CLIs)", "permissions", "c", "hidden", None,
-             "Only the user turns the permission bypass on, in Settings. To turn it off, use "
-             "cli_permission_settings with yolo=false.", _AGENTS),
-        Spec("agentTeam.cliPermission", "Skip permission prompts (per CLI)", "permissions", "c", "hidden", None,
-             "Per-CLI permission overrides; only the user changes them in Settings.", _AGENTS),
-        Spec("guard.allow_prefixes", "Guard allow prefixes", "security", "c", "hidden", None,
-             "Commands Guard lets through; only the user adds them in Settings.", _SECURITY),
         Spec("sshRemoteTrusted", "Trusted SSH hosts", "trust", "c", "hidden", None,
              "Hosts the user trusted for SSH Remote panes.", _AGENTS),
         Spec("remoteDevcontainerTrusted", "Trusted remote containers", "trust", "c", "hidden", None,
@@ -442,7 +641,25 @@ _LABELS = {
     "pipeline.limits.max_subpipeline_depth": "settings.pipelineLimits.max-depth",
     "agent_message_log.retention_days": "settings.message-log.retention",
     "guard.enabled": "guard.enabled.title",
+    "agentTeam.resources.diskFreeGb": "settings.limits.disk-free",
+    "agentTeam.systemNotifyEnabled": "settings.general.system-notify",
+    "agentTeam.voiceInputEnabled": "settings.voice.enabled",
+    "agentTeam.voiceRecordingMode": "settings.voice.mode",
+    "agentTeam.voiceChineseScript": "settings.voice.script",
+    "agentTeam.voiceReadbackEnabled": "settings.voice.readback",
+    "agentTeam.resources.autoReclaimIdlePanes": "settings.limits.auto-reclaim",
+    "agentTeam.idleReclaim": "settings.general.idle-reclaim",
+    "agentTeam.idleReclaimMinutes": "settings.general.idle-reclaim-after",
+    "agentTeam.resumeBehavior": "settings.appearance.resume-behavior",
+    "agentTeam.restoreScope": "settings.appearance.restore-scope",
+    "agentTeam.resumeInterruptedOnLaunch": "settings.general.resume-interrupted-on-launch",
+    "agentTeam.resumeConcurrency": "settings.appearance.resume-concurrency",
+    "agentTeam.quotaResetResume": "usage.quota-reset-resume-title",
+    "agentTeam.paneRescue.auto": "rescue.setting.auto",
+    "channels.share_open_notify": "channels.shareOpenNotify.title",
     "agentTeam.yolo": "settings.cliPermission.global-label",
+    "agentTeam.cliPermission": "settings.cliPermission.title",
+    "guard.allow_prefixes": "guard.terminal.allow.title",
     "agent-team:language": "settings.appearance.language-display",
 }
 
@@ -475,7 +692,9 @@ def lookup(key: str) -> Spec | None:
         return found
     # A per-CLI permission key names the CLI after the prefix.
     if key.startswith("agentTeam.cliPermission."):
-        return registry()["agentTeam.cliPermission"]
+        if not _CLI_NAME.fullmatch(key.removeprefix("agentTeam.cliPermission.")):
+            return None
+        return replace(registry()["agentTeam.cliPermission"], key=key, store=_cli_permission(key))
     return None
 
 
@@ -492,6 +711,8 @@ def _range_text(spec: Spec) -> str:
         return "true or false"
     if spec.type == "enum":
         return " | ".join(spec.enum)
+    if spec.type == "list":
+        return "a list of command prefixes"
     if spec.low is not None:
         parts.append(f"a whole number {spec.low}–{spec.high}")
     parts.extend(f'"{word}"' for word in spec.words)
@@ -514,6 +735,19 @@ def coerce(spec: Spec, value: Any) -> Any:
         if isinstance(value, str) and value in spec.enum:
             return value
         raise InvalidValue(f"must be one of {_range_text(spec)}")
+    if spec.type == "list":
+        from .guard import terminal_policy
+
+        if not isinstance(value, (list, tuple)) or not all(isinstance(v, str) for v in value):
+            raise InvalidValue(f"must be {_range_text(spec)}")
+        out: list[str] = []
+        for item in (v.strip() for v in value):
+            problem = terminal_policy.validate_pattern(item)
+            if problem:
+                raise InvalidValue(f"{item!r}: {problem}")
+            if item not in out:
+                out.append(item)
+        return out
     if isinstance(value, str) and value.strip() in spec.words:
         return value.strip()
     if isinstance(value, str):
@@ -552,6 +786,12 @@ def is_safer_or_equal(spec: Spec, old: Any, new: Any) -> bool:
     """Whether moving from ``old`` to ``new`` is toward the safer end."""
     if spec.safer is True or spec.safer is False:
         return new is spec.safer
+    if isinstance(spec.safer, tuple):
+        if old not in spec.safer or new not in spec.safer:
+            return False
+        return spec.safer.index(new) <= spec.safer.index(old)
+    if spec.safer == "fewer":
+        return isinstance(old, list) and isinstance(new, list) and set(new) <= set(old)
     if spec.safer not in ("lower", "higher"):
         return False
     a, b = _rank(spec, old), _rank(spec, new)
@@ -603,3 +843,120 @@ def describe(spec: Spec, value: Any = MISSING) -> dict[str, Any]:
     else:
         entry["agent_access"] = "direct" if spec.tier == "a" else "user confirms"
     return entry
+
+
+# ── how a confirmation card in a chat words a setting ─────────────────────
+
+#: zh-TW and en names of the tier b settings an instruction may change, as
+#: the Settings page labels them (without the unit, which the value carries).
+#: A tier b setting added later needs its names here (test_settings_names).
+NAMES: dict[str, tuple[str, str]] = {
+    "guard.enabled": ("Guard", "Guard"),
+    "agentTeam.yolo": ("預設略過權限提示", "Skip permission prompts by default"),
+    "agentTeam.cliPermission": ("權限略過", "Permission bypass"),
+    "guard.allow_prefixes": ("Guard 允許例外", "Guard allow exceptions"),
+    "agentTeam.limits.arenaMaxCandidates": ("模型擂台最多幾個模型", "Most models per arena"),
+    "agentTeam.resources.autoReclaim": ("記憶體吃緊時回收閒置分格", "Reclaim idle panes when memory runs short"),
+    "agentTeam.resources.idleMinutes": ("閒置多久才回收", "Idle time before reclaiming"),
+    "agentTeam.resources.maxLiveClisMode": ("同時執行的 CLI 上限方式", "How the running CLI cap is set"),
+    "agentTeam.resources.maxLiveClis": ("同時執行的 CLI 上限", "Most CLIs running at once"),
+    "agentTeam.limits.evolveTimeoutReclaimMinutes": ("回收逾時的自我進化分格", "Reclaim self-evolution panes that time out"),
+    "agentTeam.limits.focusedReclaimHours": ("被聚焦的分格久未動也一併回收", "Also reclaim the focused pane when it sits untouched"),
+    "agentTeam.plugins.webViewsPerPlugin": ("每個 Navide 外掛的網頁數", "Web pages per Navide plugin"),
+    "agentTeam.plugins.webViewsAttached": ("每個 Navide 外掛同時顯示的網頁數", "Web pages a Navide plugin shows at once"),
+    "agentTeam.plugins.uploadFiles": ("Navide 外掛每次上傳的檔案數", "Files per Navide plugin upload"),
+    "agentTeam.plugins.uploadTotalMb": ("Navide 外掛每次上傳的大小", "Size of one Navide plugin upload"),
+    "agentTeam.plugins.backendRestarts": ("Navide 外掛後端當掉時的重新啟動次數（每 10 分鐘）",
+                                         "Restarts of a crashing Navide plugin backend (per 10 minutes)"),
+    "agentTeam.plugins.networkResponseMb": ("Navide 外掛下載的大小", "Navide plugin download size"),
+    "agentTeam.plugins.networkTimeoutSeconds": ("Navide 外掛請求等待時間", "Navide plugin request wait"),
+    "agentTeam.plugins.networkRequests": ("Navide 外掛同時發出的請求數", "Navide plugin requests at once"),
+    "agentTeam.plugins.networkWebSockets": ("Navide 外掛同時開啟的即時連線數", "Navide plugin live connections at once"),
+    "scheduler.settings.max_runs_per_day": ("每個排程每天最多幾次", "Runs a day per job"),
+    "scheduler.settings.agent_max_runs_per_day": ("分格建立的排程每天最多幾次", "Runs a day per job a pane created"),
+    "scheduler.settings.agent_min_every_ms": ("分格建立的排程最短間隔", "Shortest interval for jobs a pane created"),
+    "scheduler.settings.max_every_ms": ("排程週期最長", "Longest interval"),
+    "channels.chat_rate_max": ("每分鐘訊息上限", "Messages per minute"),
+    "pipeline.limits.max_loops": ("退回迴圈最多幾次", "Most send-backs per loop"),
+    "pipeline.limits.max_tries": ("每個步驟最多試幾次", "Most tries per step"),
+    "pipeline.limits.max_retry_wait_ms": ("重試前最長等待", "Longest wait between tries"),
+    "pipeline.limits.max_subpipeline_depth": ("子流程最多幾層", "Deepest sub-pipeline nesting"),
+    "agent_message_log.retention_days": ("訊息保留", "Keep messages for"),
+    "agentTeam.resources.diskFreeGb": ("磁碟空間不足提醒", "Low disk space alert"),
+    "agentTeam.systemNotifyEnabled": ("系統通知", "System notifications"),
+    "agentTeam.voiceReadbackEnabled": ("朗讀回覆", "Read replies aloud"),
+    "agentTeam.resources.autoReclaimIdlePanes": ("自動回收閒置分格", "Reclaim idle panes automatically"),
+    "agentTeam.idleReclaim": ("回收閒置的 CLI", "Reclaim idle CLIs"),
+    "agentTeam.idleReclaimMinutes": ("閒置多久後回收", "Reclaim after"),
+    "agentTeam.resumeBehavior": ("開啟工作區時恢復對話", "Resume conversations on open"),
+    "agentTeam.restoreScope": ("恢復範圍", "Resume scope"),
+    "agentTeam.resumeInterruptedOnLaunch": ("重開 Navide 後自動接回工作中的分格", "Resume working panes after restarting Navide"),
+    "agentTeam.resumeConcurrency": ("同時恢復上限", "Concurrent resume limit"),
+    "agentTeam.quotaResetResume": ("額度恢復後自動繼續", "Continue when the quota is back"),
+    "agentTeam.paneRescue.auto": ("自動接回停住的分格", "Bring stopped panes back automatically"),
+    "channels.share_open_notify": ("分享連結開啟通知", "Share link opened notices"),
+}
+#: An enum setting's values in the window's words (zh-TW, en).
+_ENUM_WORDS: dict[str, dict[str, tuple[str, str]]] = {
+    "agentTeam.idleReclaimMinutes": {"never": ("永不回收", "Never")},
+    "agentTeam.resumeBehavior": {"always": ("總是恢復", "Always resume"), "never": ("一律開新對話", "Always start fresh"),
+                                 "ask": ("每次詢問", "Ask each time")},
+    "agentTeam.restoreScope": {"single": ("單一 CLI", "One CLI"), "page": ("目前 Grid 頁面", "Current Grid page"),
+                               "tab": ("目前分頁", "Active tab"), "all": ("全部 CLI", "All CLIs"), "auto": ("自動", "Auto")},
+}
+#: Settings where 0 turns the feature off ("0 is never").
+_ZERO_IS_OFF = ("agentTeam.limits.evolveTimeoutReclaimMinutes", "agentTeam.limits.focusedReclaimHours")
+_WORDS = {
+    "zh-TW": {True: "開啟", False: "關閉", None: "不限", "unlimited": "不限", "auto": "自動", "manual": "手動",
+              "inherit": "跟隨全域", "force-on": "一律略過", "force-off": "一律不略過"},
+    "en": {True: "On", False: "Off", None: "No limit", "unlimited": "No limit", "auto": "Automatic", "manual": "Manual",
+           "inherit": "Follow global", "force-on": "Always bypass", "force-off": "Never bypass"},
+}
+_UNITS = {
+    "zh-TW": {"minutes": "{n} 分鐘", "hours": "{n} 小時", "seconds": "{n} 秒", "days": "{n} 天", "MB": "{n} MB",
+              "ms": "{n} 毫秒"},
+    "en": {"minutes": "{n} min", "hours": "{n} h", "seconds": "{n} s", "days": "{n} days", "MB": "{n} MB", "ms": "{n} ms"},
+}
+
+
+def display_name(key: str, lang: str) -> str:
+    if key.startswith("agentTeam.cliPermission."):
+        cli = key.removeprefix("agentTeam.cliPermission.")
+        base = display_name("agentTeam.cliPermission", lang)
+        return f"{base}（{cli}）" if lang == "zh-TW" else f"{base} ({cli})"
+    names = NAMES.get(key)
+    if names is None:
+        spec = lookup(key)
+        return spec.title if spec else key
+    return names[0] if lang == "zh-TW" else names[1]
+
+
+def display_value(key: str, value: Any, lang: str) -> str:
+    """A setting's value as a person reads it: On/Off, No limit, with its unit."""
+    words = _WORDS["zh-TW" if lang == "zh-TW" else "en"]
+    spec = lookup(key)
+    if isinstance(value, bool) or value is None:
+        return words[value]
+    if isinstance(value, list):
+        return ("、" if lang == "zh-TW" else ", ").join(str(v) for v in value) or ("（無）" if lang == "zh-TW" else "(none)")
+    enum_words = _ENUM_WORDS.get(key, {}).get(value) if isinstance(value, str) else None
+    if enum_words:
+        return enum_words[0] if lang == "zh-TW" else enum_words[1]
+    if isinstance(value, str) and value.isdigit() and spec is not None and spec.type == "enum" and spec.unit:
+        value = int(value)
+    elif isinstance(value, str):
+        return words.get(value, value)
+    if spec is not None and value in spec.unlimited:
+        return words["unlimited"]
+    if key in _ZERO_IS_OFF and value == 0:
+        return words[False]
+    if not isinstance(value, int) or spec is None or not spec.unit:
+        return str(value)
+    unit, n = spec.unit, value
+    if unit == "ms":
+        for size, name in ((86_400_000, "days"), (3_600_000, "hours"), (60_000, "minutes"), (1000, "seconds")):
+            if n and n % size == 0:
+                unit, n = name, n // size
+                break
+    units = _UNITS["zh-TW" if lang == "zh-TW" else "en"]
+    return units.get(unit, "{n} " + unit).format(n=n)

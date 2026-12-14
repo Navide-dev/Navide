@@ -130,6 +130,14 @@ async def _dispatch(m: ChannelManager, msg_type: str, p: dict) -> dict[str, Any]
             return {"ok": False, "error": f"max must be null or a whole number from 1 to {CHAT_RATE_SETTING_MAX}"}
         await run_in_db_thread(m.store.set_chat_rate_max, value)
         return {"ok": True, "max": m.store.chat_rate_max()}
+    if msg_type == "channels.get_chat_language":
+        return {"ok": True, "language": m.store.chat_language()}
+    if msg_type == "channels.set_chat_language":
+        try:
+            await m.set_chat_language(p.get("language"))
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "language": m.store.chat_language()}
     if msg_type == "channels.set_share_open_notify":
         await run_in_db_thread(m.store.set_share_open_notify, bool(p.get("enabled")))
         return await _share_open_notify(m)
@@ -146,6 +154,7 @@ MESSAGE_TYPES = (
     "channels.overview", "channels.unbind_many", "channels.focus_pane",
     "channels.get_share_open_notify", "channels.set_share_open_notify", "channels.share_targets",
     "channels.get_chat_rate", "channels.set_chat_rate",
+    "channels.get_chat_language", "channels.set_chat_language",
     "channels.agent_request.list", "channels.agent_request.decide", "channels.agent_request.finish",
 )
 

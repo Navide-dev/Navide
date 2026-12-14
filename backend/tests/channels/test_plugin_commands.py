@@ -1,4 +1,4 @@
-"""/plugins status and /plugins stop <id> in a bound chat (plan P2): list and stop, never start."""
+"""/plugins status and /plugins stop <id> in a bound chat (plan P2): list, and stop with a Resume button."""
 
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ async def test_a_bare_plugins_command_stays_the_panes(env: Env, host: FakeHost) 
 
 def test_every_language_has_the_plugin_strings() -> None:
     keys = {key for key in qm.STRINGS["en-US"] if key.startswith("plugins_")}
-    assert len(keys) == 19
+    assert len(keys) == 20
     for lang, strings in qm.STRINGS.items():
         assert keys <= set(strings), lang
 

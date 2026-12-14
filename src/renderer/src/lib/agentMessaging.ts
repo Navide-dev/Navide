@@ -478,10 +478,23 @@ export function neutralizeExternalBoundary(content: string): string {
  * cannot fake its way out: any copy of a boundary line inside it is broken the
  * same way marker tokens are.
  */
+/** Navide's line under a message the user wrote in person (a chat channel):
+ *  the receipt id an agent passes back to act on it without a confirmation. */
+export function receiptNote(receipt: string): string {
+  return `receipt: ${receipt}（這則是使用者本人的指令；依它做變更時，把這個值填進工具的 user_instruction 參數）`
+}
+
 export function renderEnvelope(
   sender: string,
   content: string,
-  opts: { includeReplyHint?: boolean; correlationId?: string; external?: boolean; noReplyRoute?: boolean; restored?: boolean } = {},
+  opts: {
+    includeReplyHint?: boolean
+    correlationId?: string
+    external?: boolean
+    noReplyRoute?: boolean
+    restored?: boolean
+    receipt?: string
+  } = {},
 ): string {
   const body = sanitizeMessageContent(content)
   const lines = opts.external
@@ -489,6 +502,7 @@ export function renderEnvelope(
     : [`${MSG_ENVELOPE_PREFIX} ${sender}`, body]
   // Outside the fence: Navide's own word, not the sender's.
   if (opts.restored) lines.push(RESTORED_DELIVERY_NOTE)
+  if (opts.receipt) lines.push(receiptNote(opts.receipt))
   if (opts.includeReplyHint !== false && opts.noReplyRoute) {
     lines.push(lastOutputReplyHint(opts.correlationId))
   } else if (opts.includeReplyHint !== false) {
@@ -806,6 +820,31 @@ export function quietTurnInFlight(t: {
   return t.now - t.lastActiveAt < QUIET_TURN_STALE_MS
 }
 
+/** The last activity the backend holds for a pane, as agent_msg.register
+ *  answers it for a pane rebuilt around a still-running CLI (a window reload). */
+export interface RegisteredPaneActivity {
+  event_type: string
+  age_ms: number
+  turn_started_age_ms?: number | null
+}
+
+/** Turn clocks to refill from {@link RegisteredPaneActivity}: a reload loses
+ *  the window's own (they are keyed by pane id and live in memory), and a pane
+ *  mid-turn then read idle until its CLI's next event. Only what the record
+ *  says is returned: a turn end, or the last activity and when its turn began. */
+export function turnClocksFromActivity(
+  activity: RegisteredPaneActivity | null | undefined,
+  now: number,
+): { lastActiveAt?: number; turnStartedAt?: number; turnCompleteAt?: number } | null {
+  if (!activity?.event_type || !(activity.age_ms >= 0)) return null
+  const at = now - activity.age_ms
+  if (activity.event_type === 'turn_complete') return { turnCompleteAt: at }
+  const started = activity.turn_started_age_ms
+  return typeof started === 'number' && started >= 0
+    ? { lastActiveAt: at, turnStartedAt: now - started }
+    : { lastActiveAt: at }
+}
+
 /**
  * The pane status the messaging gate judges. The STOP badge ('stopped') is the
  * record of an interrupt and stays until a person types into the pane, so read
@@ -872,6 +911,27 @@ export function relaunchReplayCutoff(
 ): number | undefined {
   if (!pane || pane.remote || pane.sshRemote || pane.agentKey === 'cursor') return undefined
   return pane.relaunchInterrupted?.resumedAt
+}
+
+/**
+ * Whether an agent_active record belongs to the turn whose end the window
+ * already has: written before that turn end was received (`lastTurnEndAt`, a
+ * receive time). Claude's Stop hook reports the turn end straight away while
+ * the log reader can deliver the turn's last records after it; stamped with
+ * their receive time they read as activity after the turn end, and the pane
+ * stayed "mid-turn" for up to QUIET_TURN_STALE_MS. A record without a time of
+ * its own (a hook), or from a clock that is not ours (the panes
+ * relaunchReplayCutoff leaves out), still counts as work.
+ */
+export function isRecordOfEndedTurn(
+  timestamp: string | undefined,
+  lastTurnEndAt: number,
+  pane: { remote?: unknown; sshRemote?: unknown; agentKey?: string } | undefined,
+): boolean {
+  if (!timestamp || lastTurnEndAt <= 0) return false
+  if (!pane || pane.remote || pane.sshRemote || pane.agentKey === 'cursor') return false
+  const at = Date.parse(timestamp)
+  return !Number.isNaN(at) && at < lastTurnEndAt
 }
 
 export function agentTurnActivityAt(timestamp: string | undefined, now: number): number {

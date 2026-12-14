@@ -1,0 +1,29 @@
+
+    __( O)>  ● new session · openai mock-model
+   \____)    20261213_2 · {{TMP}}/gws
+     L L     goose is ready
+  ⏳ loading extensions in background...
+  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ 0% 0/128k
+> list the files here
+  ✓ extensions ready
+
+
+  ────────────────────────────────────────
+  ▸ shell
+    command: ls
+
+
+  Tool approval request
+    {
+      "tool_name": "shell",
+      "arguments": {
+        "command": "ls"
+      }
+    }
+
+◆  Goose would like to call the above tool, do you allow?
+│  ● Allow (Allow the tool call once)
+│  ○ Always Allow
+│  ○ Deny
+│  ○ Cancel
+└

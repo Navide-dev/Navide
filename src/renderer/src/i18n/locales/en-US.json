@@ -703,6 +703,9 @@
       "close-idle-confirm-title": "Close this pane?",
       "close-idle-confirm-body": "Closing ends this CLI and discards its terminal history. Close it?",
       "minimize-tooltip": "Minimize to Sidebar",
+      "more-menu": {
+        "label": "More pane controls"
+      },
       "muted-tooltip": "Notifications muted for this pane — click to unmute",
       "drag-to-tab-tooltip": "Drag onto a tab above to move this pane to another tab",
       "commander-tooltip": "Global Manager — coordinates across stages and decides when each stage is finished (by sending ---STAGE-DONE---)",
@@ -849,13 +852,12 @@
       },
       "prompt": {
         "title": "Waiting for your answer",
-        "hint": "Click an option, or use ↑ ↓ and Enter as in Terminal. Esc answers No.",
+        "hint": "Click an option, or pick with ↑ ↓ and confirm with Enter; Esc answers No.",
         "submit": "Submit",
         "text-placeholder": "Type your answer",
         "send-text": "Send",
         "yes": "Yes",
-        "no": "No",
-        "raw": "Answer with the keyboard, such as ↑ ↓ and Enter."
+        "no": "No"
       },
       "live": {
         "title": "Live screen",
@@ -902,6 +904,7 @@
       },
       "model": {
         "default": "Default model",
+        "default-is": "Default ({model})",
         "switching": "Switching…",
         "title": "Switch model",
         "wait": "Wait for this turn to finish to switch",
@@ -911,6 +914,7 @@
         "effort": "Effort",
         "effort-default": "Unchanged",
         "effort-restart": "Changing the effort restarts the pane; the conversation continues.",
+        "restart": "Changing the model restarts the pane; the conversation continues.",
         "error": "Didn't switch to {model}",
         "error-busy": "The pane is busy; switch after this turn",
         "error-unsupported": "This CLI can't use {model}"
@@ -1957,7 +1961,7 @@
         },
         "intro": {
           "title": "Make Navide yours, one verified Navide plugin at a time.",
-          "signed": "Registry-signed packages",
+          "signed": "Every version is signed",
           "permissions": "Permissions shown before install",
           "inApp": "Every install is confirmed in Navide"
         },
@@ -3346,7 +3350,7 @@
           "title": "Security: Navide Guard and terminal command protection",
           "p1": "Settings ▸ {nav} manages two gates. Both are <strong>fixed code, never an AI</strong>.",
           "h1": "Navide Guard",
-          "p2": "Guard grades each risky CLI action as {critical}, {high} or normal, then handles it by <strong>where the request came from</strong>: you at this computer, a chat app, another pane or device, or a pane that has taken in outside content. The decision table at the top is fixed; requests approved from a chat are refused at high and above.",
+          "p2": "Guard grades each risky CLI action as {critical}, {high} or normal, then handles it by <strong>where the request came from</strong>: you at this computer, a chat app, another pane or device, or a pane that has taken in outside content. The decision table at the top is fixed and applies only while Guard is on: a request approved in a private chat can be allowed at every level (except where a block rule you set yourself applies), and one approved in a group chat is refused at high and above. With Guard off, a request can be allowed from anywhere.",
           "items": {
             "builtin": "<strong>{builtin}</strong>: each rule can be set to {critical}, {high} or \"{off}\". Raising takes effect at once; lowering or turning off needs a confirmation, and ten floor rules (reading, sending or pipe-uploading credentials, Keychain, download-and-run, deleting root or home, formatting, raw disk writes, writing into the Navide plugin store) can go no lower than {high}.",
             "branches": "<strong>{branches}</strong>: force-pushing or deleting these branches is {critical}; terminal command protection's force-push check uses the same list. Removing a branch needs a confirmation.",
@@ -4858,7 +4862,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong> (preselected for a new binding): only answers messages sent from the chat; nothing you type at the computer is sent.",
             "minimal": "<strong>{minimal}</strong>: adds each turn's result and confirmation prompts.",
-            "standard": "<strong>{standard}</strong>: also adds notices of local commands, progress and subagent summaries.",
+            "standard": "<strong>{standard}</strong>: also adds notices of local commands, progress and the full results of child panes.",
             "full": "<strong>{full}</strong>: sends everything."
           },
           "p3": "A pane that was bound to the same chat before reuses its last level. Redaction only masks this bot's own credentials; everything else is sent as is, and the dialog says so. Once bound, the header shows a chip with the level, whose menu changes the level and lists child panes. Child panes it opens get their own topic under the same chat automatically, and moving the pane to another chat moves its child topics with it.",
@@ -4866,8 +4870,8 @@
           "answer": {
             "bare": "Permission prompts and questions are posted to the chat one at a time. When only one is open, a bare <code>1</code>–<code>9</code>, <code>yes</code> or <code>no</code> answers it; with several open, add the id after the answer (for example <code>yes &lt;id&gt;</code>). Any other text gets an immediate hint instead of waiting in a queue.",
             "which": "Only Claude Code, Codex, Aider and Grok Build can be answered from the chat; other CLIs, multi-select and free-text questions ask you to answer at the computer instead of showing buttons that do nothing.",
-            "never": "Permanent choices such as \"don't ask again\", \"always allow\" or \"allow for this session\" are <strong>never pressed from a chat</strong>.",
-            "guard": "Requests approved from a chat still go through Navide Guard: anything graded critical or high is refused, and so is anything Guard cannot judge; the chat is told the action needs confirming at the computer."
+            "never": "Permanent choices such as \"don't ask again\", \"always allow\" or \"allow for this session\" are offered only in a private chat with you, and only when the CLI's own prompt has them; each button says what it lets through. A group chat <strong>never presses them</strong>.",
+            "guard": "Requests approved from a chat still go through Navide Guard. In a private chat every level can be allowed; only block rules you set yourself still block. The card first says how risky it is, whether the start of the command is cut off, and whether the pane has read outside content. In a group chat, anything graded critical or high, or that Guard cannot judge, has to be confirmed at the computer. All of this applies only while Guard is on; with Guard off, a request can be allowed from anywhere."
           },
           "h4": "The titlebar monitor",
           "p4": "The titlebar's \"{monitor}\" button carries a status dot: red when a bot is blocked, yellow while one is reconnecting, green when they are fine, and no dot when no bot is enabled. It opens a list of every pane bound to a chat, where you can jump to the pane or disconnect it; automatic child topics are grouped under their parent binding.",
@@ -5327,7 +5331,14 @@
             "plan_add_todo": "Add a todo to an existing plan",
             "plan_set_block": "Add or replace one figure (chart, flow, timeline…) by id",
             "plan_remove_block": "Remove one figure by id",
-            "plan_check_blocks": "Check figure data without writing"
+            "plan_check_blocks": "Check figure data without writing",
+            "plan_delete": "Delete a plan",
+            "plan_set_archived": "Archive or unarchive a plan",
+            "plan_rename": "Rename a plan",
+            "plan_edit_note": "Edit a review note",
+            "plan_delete_note": "Delete a review note (anyone's)",
+            "plan_edit_todo": "Edit what a todo says",
+            "plan_delete_todo": "Delete a todo"
           },
           "note1": "Plans are HTML the agent writes with these tools; you read and approve them in Navide's Plans view. The agent only starts writing code once the stage has advanced to \"Approved\".",
           "h2": "Workspace, pipeline orchestration and settings",
@@ -5380,7 +5391,7 @@
             "cli_get_status": "Check whether another pane is busy and when it was last active, plus two more things: the identity it was <strong>launched with</strong> (which CLI, which model, which reasoning effort, whether its login has expired or it has hit a usage limit), and that CLI's quota snapshot. The quota is a <strong>cached read that is never refreshed</strong> — the returned fetch time and stale flag are exactly how old it is, and a fresh number needs the quota tool. The identity describes launch time: a model switched by typing inside the CLI is invisible here",
             "cli_wait_idle": "Wait until another pane goes idle or the wait times out (120 seconds at most); a timeout says whether it is stuck on a permission prompt, still working, or unreachable",
             "cli_interrupt": "Send that CLI's interrupt key to a local pane; this is not the same as stopping it — it may only clear the input box, so check the result yourself",
-            "cli_answer_prompt": "Answer a local pane's permission prompt or option menu by pressing one choice; refuses permanent allows, Guard-flagged approvals and a changed prompt, and records the answer in the pane's Guard audit",
+            "cli_answer_prompt": "Answer a local pane's permission prompt or option menu by pressing one choice, and can also tick boxes on a multi-select menu or fill in a free-text row (boxes: Claude Code; free text: Claude Code and Antigravity); refuses permanent allows, Guard-flagged approvals and a changed prompt, and records the AI's answer in the pane's Guard audit",
             "cli_close_agent": "Close another pane, the other half of cli_open_agent; this kills whatever it was doing and cannot be undone, so check with cli_get_status that it is not busy first",
             "cli_reclaim_agent": "Reclaim a finished pane: its CLI process ends and the pane stays as a click-to-resume card, the status bar's \"reclaim now\". A busy, focused or not-yet-resumable pane is refused with the reason; a window older than v0.2.16 answers reclaim-unsupported",
             "cli_message_log": "The history of messages I sent and received; once delivered a message disappears from inbox_summary and pending_incoming, and this is the only place left to find it",
@@ -7274,7 +7285,7 @@
       "approval-changed": "what runs changed",
       "approval-downloading": "approved — files downloading",
       "approval-cwd": "runs in: {path}",
-      "approval-undisplayable": "This record cannot be displayed in full here, so it cannot be approved. Reject it.",
+      "approval-undisplayable": "This item can't be shown in full; approving applies all of it.",
       "approval-cut": "… preview cut here; the file goes on",
       "approval-expand": "Show It Whole",
       "approval-deletes": "Would delete the prompt {name} here.",
@@ -8742,7 +8753,8 @@
     "region-unavailable": "{title} unavailable",
     "view-mode-persona": "Persona — each pane is a person in an office; their pose shows what it is doing",
     "plugin-backend-crash-loop": "The Navide plugin “{name}” keeps crashing. Navide keeps restarting it.",
-    "all-types": "all types"
+    "all-types": "all types",
+    "confirm-title": "Confirm"
   },
   "layout": {
     "expand": "Expand Panel",
@@ -9569,11 +9581,23 @@
     "dont-ask": "Stop asking about {label}"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "It asks for more than the last card listed. This is the full list",
+      "revoked": "This publisher's signature was revoked: where it comes from can't be confirmed",
+      "unsigned": "Not signed: who published it can't be confirmed",
+      "unlisted": "This version's permissions couldn't be listed",
+      "unlisted-rollback": "The older version's permissions couldn't be listed, so they can't be compared"
+    },
+    "replaces": {
+      "local": "Replaces the installed {name} (from a local file)",
+      "marketplace": "Replaces the installed {name} (from the Navide Marketplace)",
+      "staged": "Replaces the local-file version {version} waiting for a restart"
+    },
     "file": {
       "path": "File",
       "folder": "Folder",
       "digest": "File SHA-256",
-      "unreviewed": "An agent asked to install this file. Navide has not reviewed it. Approving opens the same install dialog as \"Install from file\", and what installs is the copy Navide read when the agent asked, with the SHA-256 above.",
+      "unreviewed": "An agent asked to install this file. Navide has not reviewed it. Approving installs the copy Navide read when the agent asked, with the SHA-256 above.",
       "unreviewed-folder": "An agent asked to load this developer folder. Navide has not reviewed it and its contents can change at any time. Approving opens the same dialog as loading a folder yourself.",
       "digestChanged": "The file Navide holds for this request is not the one shown on the request; nothing was installed. Ask the agent to send it again.",
       "card": "What this package declares (from a local file, not the Navide Marketplace)",
@@ -9587,6 +9611,7 @@
       "rollback": "Roll the Navide plugin {plugin} back from {from} to {version}?",
       "remove": "Remove the Navide plugin {plugin}?",
       "enable": "Enable the Navide plugin {plugin} again?",
+      "disable": "Turn off the Navide plugin {plugin}?",
       "clear-secrets": "Delete the secrets the Navide plugin {plugin} saved?"
     },
     "desc": "An agent asked for this change. Nothing changes until you approve it here; the agent cannot approve it for you.",
@@ -9614,7 +9639,41 @@
     "failed": "Not done: {error}",
     "not-appliable": "This version of Navide cannot carry out this kind of request yet; you can reject it.",
     "clear-secrets-note": "This deletes the API keys and tokens the Navide plugin {plugin} keeps encrypted on this device. It cannot be undone, and {plugin} will ask for them again.",
-    "unavailable": "Navide plugin actions are not available in this window."
+    "unavailable": "Navide plugin actions are not available in this window.",
+    "auto": {
+      "done": {
+        "install": "Installed Navide plugin “{plugin}”",
+        "update": "Updated Navide plugin “{plugin}”",
+        "rollback": "Rolled Navide plugin “{plugin}” back",
+        "remove": "Removed Navide plugin “{plugin}”",
+        "enable": "Turned on Navide plugin “{plugin}”",
+        "disable": "Turned off Navide plugin “{plugin}”",
+        "install-file": "Installed Navide plugin “{plugin}” from a local file",
+        "clear-secrets": "Deleted the keys Navide plugin “{plugin}” kept"
+      },
+      "failed": {
+        "install": "Couldn’t install Navide plugin “{plugin}”: {reason}",
+        "update": "Couldn’t update Navide plugin “{plugin}”: {reason}",
+        "rollback": "Couldn’t roll Navide plugin “{plugin}” back: {reason}",
+        "remove": "Couldn’t remove Navide plugin “{plugin}”: {reason}",
+        "enable": "Couldn’t turn on Navide plugin “{plugin}”: {reason}",
+        "disable": "Couldn’t turn off Navide plugin “{plugin}”: {reason}",
+        "install-file": "Couldn’t install Navide plugin “{plugin}” from a local file: {reason}",
+        "clear-secrets": "Couldn’t delete the keys Navide plugin “{plugin}” kept: {reason}"
+      },
+      "reason": {
+        "cancelled": "you cancelled it in Navide",
+        "interrupted": "Navide closed before it finished",
+        "consent-required": "going back to that version needs your consent again in Navide",
+        "version-gone": "the kept version is no longer the one you approved",
+        "incomplete": "the request is missing details it needs",
+        "download-failed": "the download failed, try again later",
+        "signature": "its signature or contents didn’t verify",
+        "disclosure-changed": "it asks for more than the card listed; a new card was sent",
+        "disclosure-unconfirmed": "its permissions couldn’t be confirmed; a new card was sent",
+        "unknown": "something went wrong, so it wasn’t finished"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "Skill install request",
@@ -10239,6 +10298,20 @@
     "limit": {
       "meter": "Agent jobs enabled {n}",
       "create-burst": "{name} created {n} jobs within 10 minutes ({time})"
+    },
+    "tab": {
+      "jobs": "Schedules",
+      "deleted": "Deleted"
+    },
+    "deleted": {
+      "empty": "No deleted schedules",
+      "restore": "Restore",
+      "hours-left": "{n} h left to restore",
+      "minutes-left": "{n} min left to restore",
+      "toast-one": "Deleted schedule \"{name}\"",
+      "toast-many": "Deleted {n} schedules",
+      "restore-failed": "Couldn’t restore \"{name}\"",
+      "restore-failed-many": "Couldn’t restore {n} schedules"
     }
   },
   "turn-stats": {
@@ -10669,6 +10742,12 @@
       "no-cap": "No limit",
       "save-failed": "Could not save the setting"
     },
+    "chatLanguage": {
+      "title": "Chat message language",
+      "desc": "Language of the messages, buttons and menus bots send in chats.",
+      "same-as-app": "Same as App ({language})",
+      "save-failed": "Could not save the setting"
+    },
     "nav": "Channels",
     "platform": {
       "telegram": "Telegram",
@@ -10883,7 +10962,7 @@
       "verbosity-full": "Full",
       "verbosity-replies-hint": "Only answers to messages sent from the chat. Nothing you do on this machine is sent.",
       "verbosity-minimal-hint": "Also sends every turn's result and confirmation prompts, including turns you start on this machine",
-      "verbosity-standard-hint": "Also says when you type locally, plus progress and sub-agent summaries",
+      "verbosity-standard-hint": "Also says when you type locally, plus progress and the full results of child panes",
       "verbosity-full-hint": "Sends everything to the chat: what you type on this machine, every result and delegation text",
       "redact-note": "Mirrored text is sent as is: redaction only masks this channel's own bot credentials, not API keys or other secrets in prompts or results.",
       "children": "Sub-agents",
@@ -10932,7 +11011,6 @@
     },
     "monitor": {
       "title": "Channel connections",
-      "tagline": "Every pane linked to a chat. The status is the bot's: Connected means the bot is online, not that every chat can be reached.",
       "open": "Channel Connections",
       "close": "Close",
       "empty": "No pane is linked to a channel yet.",
@@ -10959,7 +11037,7 @@
     "unavailable": "Navide Guard is not available from this backend yet. Restart Navide after updating.",
     "enabled": {
       "title": "Navide Guard",
-      "desc": "Stops or asks before dangerous CLI actions, judged by fixed rules (never an AI) on how risky each one is and who asked for it. Even when this is off, high-risk approvals from a chat channel stay refused, and terminal command protection and the check on prompts answered through MCP keep working."
+      "desc": "Stops or asks before dangerous CLI actions, judged by fixed rules (never an AI) on how risky each one is and who asked for it. Even when this is off, terminal command protection keeps working."
     },
     "counts": {
       "critical": "Critical {n}",
@@ -10974,7 +11052,8 @@
       "levels": "Critical: deleting outside the workspace or home, disk/system commands, sudo, curl {'|'} sh, touching credentials, force-push to main, cloud teardown. High: rm -rf inside the workspace, git push / reset --hard, publishing packages, editing CI or git hooks.",
       "row": {
         "local": "You, on this computer",
-        "relay": "Approved from a chat app",
+        "relay_dm": "Approved in a private chat",
+        "relay": "Approved in a group chat",
         "remote": "Remote device, other pane or agent",
         "tainted": "Pane with external influence"
       }
@@ -10994,20 +11073,23 @@
     "source": {
       "local": "Local",
       "relay": "Chat app",
+      "relay_group": "Group chat",
+      "relay_dm": "Private chat",
+      "mcp_answer": "AI answering for you",
       "remote": "Remote",
       "agent": "Other agent",
       "plugin": "Navide plugin tool"
     },
     "vendors": {
       "title": "Which CLIs Guard can block",
-      "hint": "Guard can stop an action only in CLIs that let Navide check each action before it runs. For the others, the only protection is to refuse approval requests that come from chat and to keep their permission prompts on.",
+      "hint": "Guard can stop an action only in CLIs that let Navide check each action before it runs. The others rely on their own permission prompts, so keep those prompts on. While Guard is on, requests approved from a group chat or answered by AI for you are still checked.",
       "block": "Can be blocked",
       "none": "Cannot be blocked",
       "unknown": "Unknown"
     },
     "builtin": {
       "title": "Built-in rules",
-      "hint": "How Guard grades each pattern it recognises. Raising a level applies at once; lowering one or turning it off needs confirmation. Rules marked as a safety floor go down to High at most. The table above (what asks, what is denied) stays fixed.",
+      "hint": "How Guard grades each pattern it recognises. Raising a level applies at once; lowering one or turning it off needs confirmation. Rules marked as a safety floor go down to High at most. The table above (what asks, what is denied) stays fixed. A level decides what Guard asks about; in a private chat you can allow any level, but block rules you set yourself still block.",
       "group": {
         "critical": "Critical by default",
         "high": "High by default",
@@ -12048,8 +12130,7 @@
     "monitor": {
       "headless": "Hidden view running ({count})",
       "title": "Activity monitor",
-      "intro": "Every installed Navide plugin on one table, refreshed every few seconds. Records only; nothing here changes what a Navide plugin may do. Open a row for its full activity.",
-      "empty": "No Navide plugins are installed.",
+      "intro": "What your installed Navide plugins did recently. Click any row for the full record.",
       "open": "Show the activity of {id}",
       "builtin": "built-in",
       "noHosts": "None",
@@ -12071,7 +12152,7 @@
       }
     },
     "autoPauses": {
-      "heading": "Automatic pauses",
+      "heading": "Unusual-behavior notices",
       "item": "{date} {rule} ({reason}): {value}, threshold {threshold} · {detail} · {version}"
     }
   },
@@ -12124,9 +12205,9 @@
       "R5": "too many notifications to agent panes"
     },
     "autoPause": {
-      "label": "Pause a Navide plugin on its own when it behaves unusually",
-      "thresholds": "R1 more than {toolCallsPerMinute} tool calls or {capabilityCallsPerMinute} capability calls a minute · R2 a view reaching an undeclared or refused host · R3 {consecutiveFailures} failed tool calls in a row, or {restartsInTenMinutes} backend restarts in 10 minutes · R4 a backend over a resource threshold · R5 more than {notificationsPerMinute} notifications a minute. A pause is a stop; enable the Navide plugin again here.",
-      "toast": "Navide paused the Navide plugin {id}: {reason}. Check it in Settings → Navide Plugins.",
+      "label": "Tell me when a Navide plugin behaves unusually",
+      "thresholds": "R1 more than {toolCallsPerMinute} tool calls or {capabilityCallsPerMinute} capability calls a minute · R2 a view reaching an undeclared or refused host · R3 {consecutiveFailures} failed tool calls in a row, or {restartsInTenMinutes} backend restarts in 10 minutes · R4 a backend over a resource threshold · R5 more than {notificationsPerMinute} notifications a minute. You are only told; the Navide plugin keeps running. The same rule for the same Navide plugin is told at most once every 10 minutes.",
+      "toast": "The Navide plugin {id} is behaving unusually: {reason}. It is still running; check it in Settings → Navide Plugins and disable it if needed.",
       "badge": "Paused ({rule})",
       "because": "Paused on rule {rule}: {reason}"
     },
@@ -12586,6 +12667,7 @@
     },
     "application": {
       "title": "Developer application",
+      "terms": "Navide Marketplace developer terms",
       "open": "Fill In the Application",
       "reclaimed": {
         "title": "Namespaces taken back from this account",
@@ -12610,7 +12692,7 @@
         "country": "Country (ISO code, e.g. TW)",
         "intended_namespace": "Namespace you want",
         "description": "What you plan to publish",
-        "agreed_terms": "I agree to the Navide Marketplace developer terms",
+        "agreed_terms": "I agree to the {terms}",
         "organization_name": "Organization name",
         "organization_id": "Organization registration number",
         "website": "Website",
@@ -12861,7 +12943,6 @@
   },
   "webhooks": {
     "nav": "Webhooks",
-    "guardOff": "Turn on Navide Guard in Settings → Security first. Webhooks stay off without it, and a request that arrives while it is off is refused.",
     "portTaken": "Navide could not start listening: {error}. Free that port, then turn this on again. Navide does not move to another port, because your callers use this one.",
     "enabled": {
       "title": "Accept webhooks",
@@ -12954,7 +13035,8 @@
       "external": "It works on external content, and that content can try to steer it.",
       "scripts": "Guard does not refuse a command it rates Critical at once. The command waits for an approval nobody gives, so it does not run, and the run stops after this trigger's wait (30 minutes by default). Commands Guard does not recognise go through, including a script the agent writes and then runs.",
       "hook": "If Guard's hook cannot answer, the call is refused. If the hook process itself is killed or hangs, the call goes through.",
-      "tick": "I understand the agent runs without confirmation on content from outside."
+      "tick": "I understand the agent runs without confirmation on content from outside.",
+      "guardOff": "While Guard is off, work a webhook starts goes through no checks"
     },
     "weakKey": {
       "title": "On Linux this secret has weaker protection",
@@ -12971,7 +13053,6 @@
       "pipeline-missing": "This trigger's pipeline no longer exists."
     },
     "error": {
-      "GUARD_OFF": "Turn on Navide Guard first.",
       "KEY_UNAVAILABLE": "The system's key store could not be reached. Unlock it and try again.",
       "UNATTENDED_UNSUPPORTED": "Not available on Windows yet.",
       "NOT_FOUND": "This trigger no longer exists.",
@@ -14078,7 +14159,8 @@
       "update-prompt": "Update prompt",
       "trust-folder": "Folder trust prompt",
       "hung-busy": "No output for a long time",
-      "quota": "Out of usage, waiting for reset"
+      "quota": "Out of usage, waiting for reset",
+      "resume-menu": "Stopped on a menu, waiting for an answer"
     },
     "fail": {
       "no-conversation": "The original conversation was not found",
@@ -14103,6 +14185,8 @@
   },
   "paneCliSwitch": {
     "menu": "Switch CLI…",
+    "button": "Switch CLI",
+    "button-tooltip": "Hand this pane over to another CLI",
     "title": "Switch CLI · {name}",
     "current": "Now: {agent}",
     "current-chip": "{label} (current)",
@@ -14134,5 +14218,16 @@
     "reason-fresh": "its conversation could not be reopened",
     "reason-failed-detail": "could not start: {detail}",
     "reason-failed": "could not start"
+  },
+  "change-card": {
+    "approve-count": "Go ahead ({n})",
+    "reject": "Don't",
+    "hide-list": "Hide list",
+    "show-list": "Show list",
+    "just-now": "Just now",
+    "minutes-ago": "{n} min ago",
+    "error-failed": "This change didn't go through.",
+    "error-send": "Couldn't send. Try again.",
+    "open-document": "Open document"
   }
 }

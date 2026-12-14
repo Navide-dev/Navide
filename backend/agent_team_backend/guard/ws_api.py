@@ -40,10 +40,14 @@ class ConfirmationRequired(Exception):
     without a live confirmation from the main process (see confirm_token)."""
 
 
-def _require_confirm(msg_type: str, payload: dict, subject: str) -> None:
+def _require_confirm(msg_type: str, payload: dict, subject: str, confirmed: bool = False) -> None:
     """Loosening Guard or terminal command protection is a trust change: only
     a person's window can mint the confirmation, so MCP and the plugin broker
-    — which reach these handlers over the same socket — cannot."""
+    — which reach these handlers over the same socket — cannot. ``confirmed``
+    is the backend's own: guard_rules_change after the change gate's yes; a
+    ws request never passes it."""
+    if confirmed:
+        return
     reason = confirm_token.check(payload.get("confirm"), action=msg_type, device_id="", subject=subject)
     if reason:
         raise ConfirmationRequired(reason)
@@ -66,7 +70,7 @@ def _terminal_state() -> dict[str, Any]:
     }
 
 
-def _terminal(msg_type: str, payload: dict) -> dict[str, Any]:
+def _terminal(msg_type: str, payload: dict, confirmed: bool = False) -> dict[str, Any]:
     store = runtime.store()
     if msg_type == "guard.terminal.get":
         return _terminal_state()
@@ -77,7 +81,7 @@ def _terminal(msg_type: str, payload: dict) -> dict[str, Any]:
         if category not in terminal_policy.CATEGORY_IDS:
             raise ValueError(f"unknown category: {category}")
         if not payload["enabled"]:
-            _require_confirm(msg_type, payload, f"{category}:off")
+            _require_confirm(msg_type, payload, f"{category}:off", confirmed)
         store.terminal_set_category(category, payload["enabled"])
         return _terminal_state()
     if msg_type == "guard.terminal.add_pattern":
@@ -89,7 +93,7 @@ def _terminal(msg_type: str, payload: dict) -> dict[str, Any]:
         if problem:
             raise ValueError(problem)
         if kind == "allow":
-            _require_confirm(msg_type, payload, f"allow:{pattern}")
+            _require_confirm(msg_type, payload, f"allow:{pattern}", confirmed)
         store.terminal_add_pattern(kind, pattern)
         return _terminal_state()
     if msg_type == "guard.terminal.remove_pattern":
@@ -101,7 +105,7 @@ def _terminal(msg_type: str, payload: dict) -> dict[str, Any]:
         if row is None:
             raise ValueError("no such pattern")
         if row["kind"] == "block":
-            _require_confirm(msg_type, payload, str(pattern_id))
+            _require_confirm(msg_type, payload, str(pattern_id), confirmed)
         store.terminal_remove_pattern(pattern_id)
         return _terminal_state()
     if msg_type == "guard.terminal.add_exemption":
@@ -113,7 +117,7 @@ def _terminal(msg_type: str, payload: dict) -> dict[str, Any]:
         if problem:
             raise ValueError(problem)
         # An exemption loosens protection: only a person's window can confirm it.
-        _require_confirm(msg_type, payload, f"{rule}:{pattern}")
+        _require_confirm(msg_type, payload, f"{rule}:{pattern}", confirmed)
         store.terminal_add_exemption(rule, pattern)
         return _terminal_state()
     if msg_type == "guard.terminal.remove_exemption":
@@ -149,7 +153,7 @@ def _builtin_state() -> dict[str, Any]:
     }
 
 
-def _builtin(msg_type: str, payload: dict) -> dict[str, Any]:
+def _builtin(msg_type: str, payload: dict, confirmed: bool = False) -> dict[str, Any]:
     """Built-in rule levels and the protected-branch list. Tightening is free;
     lowering a rule or dropping a branch needs the main process's token."""
     store = runtime.store()
@@ -166,7 +170,7 @@ def _builtin(msg_type: str, payload: dict) -> dict[str, Any]:
             raise ValueError(f"{rule_id} can be lowered to high at most")
         current = policy.rule_level(rule_id, store.rule_overrides(), RULES_BY_ID[rule_id].level)[1]
         if LEVEL_ORDER[level] < LEVEL_ORDER[current]:
-            _require_confirm(msg_type, payload, f"{rule_id}:{level}")
+            _require_confirm(msg_type, payload, f"{rule_id}:{level}", confirmed)
         store.set_rule_level(rule_id, level)
         return _builtin_state()
     if msg_type == "guard.branches.add":
@@ -176,7 +180,7 @@ def _builtin(msg_type: str, payload: dict) -> dict[str, Any]:
         name = str(payload.get("name") or "")
         if name not in store.protected_branches():
             raise ValueError("no such branch")
-        _require_confirm(msg_type, payload, name)
+        _require_confirm(msg_type, payload, name, confirmed)
         store.remove_protected_branch(name)
         return _builtin_state()
     return {"ok": False, "error": f"unknown request {msg_type}"}
@@ -190,7 +194,7 @@ _WRITES = frozenset({
 })
 
 
-def _dispatch(msg_type: str, payload: dict) -> dict[str, Any]:
+def _dispatch(msg_type: str, payload: dict, confirmed: bool = False) -> dict[str, Any]:
     store = runtime.store()
     if msg_type == "guard.status":
         return {
@@ -217,7 +221,7 @@ def _dispatch(msg_type: str, payload: dict) -> dict[str, Any]:
         if not pattern:
             raise ValueError("pattern is empty")
         if kind == "allow":
-            _require_confirm(msg_type, payload, f"allow:{pattern}")
+            _require_confirm(msg_type, payload, f"allow:{pattern}", confirmed)
         store.rules_add(kind, pattern, str(payload.get("note") or ""), level)
         return {"ok": True, "rules": store.rules_list()}
     if msg_type == "guard.rules.remove":
@@ -229,7 +233,7 @@ def _dispatch(msg_type: str, payload: dict) -> dict[str, Any]:
         if row is None:
             raise ValueError("no such rule")
         if row["kind"] == "deny":
-            _require_confirm(msg_type, payload, str(rule_id))
+            _require_confirm(msg_type, payload, str(rule_id), confirmed)
         store.rules_remove(rule_id)
         return {"ok": True, "rules": store.rules_list()}
     if msg_type == "guard.audit.list":
@@ -252,9 +256,9 @@ def _dispatch(msg_type: str, payload: dict) -> dict[str, Any]:
     if msg_type == "guard.test":
         return _test(payload)
     if msg_type.startswith("guard.terminal."):
-        return _terminal(msg_type, payload)
+        return _terminal(msg_type, payload, confirmed)
     if msg_type.startswith(("guard.builtin.", "guard.branches.")):
-        return _builtin(msg_type, payload)
+        return _builtin(msg_type, payload, confirmed)
     return {"ok": False, "error": f"unknown request {msg_type}"}
 
 

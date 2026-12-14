@@ -95,6 +95,10 @@ describe('ui.pane.reclaim wiring', () => {
     expect(timing).toContain('paneRefs[paneId]?.turnEndOutputStats?.()')
     expect(timing).toContain('output_after_turn_end_ms: stats?.outputAfterTurnEndMs ?? null')
     expect(timing).toContain('last_clean_age_ms: stats?.lastCleanAgeMs ?? null')
+    // 0.2.57: and whether that output was only the CLI's working spinner.
+    expect(timing).toContain('last_output_spinner: stats?.lastOutputSpinner ?? null')
+    expect(cmd).toContain("r.reason === 'not-idle' && notIdleOutputTiming(r.paneId).last_output_spinner")
+    expect(cmd).toContain('its CLI is still drawing its working spinner')
   })
 })
 

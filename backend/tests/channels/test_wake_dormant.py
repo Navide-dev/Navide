@@ -74,7 +74,7 @@ def test_v9_gives_old_bindings_an_active_state_and_parks_keep_a_known_target(tmp
                     " created_at, workspace_path, session_id) VALUES ('p1', 'telegram', 'default', '-1', '5',"
                     " 't', 9, '/known', 's-known')")
     s = ChannelStore(db)
-    assert db.schema_version("channels") == 10
+    assert db.schema_version("channels") == 12
     [b] = s.bindings()
     assert (b.state, b.agent, b.closed_at, b.dormant) == ("active", "", 0, False)
     parked = s.park("p1", workspace_path="/other", session_id="s-other", agent="codex")
@@ -219,7 +219,9 @@ async def test_a_conversation_open_in_a_pane_another_chat_drives_is_not_taken(en
                  "open_pane_id": "live-2", "open_pane_name": "api-2"}
     await _close(env)
     await env.inbound("", callback=WAKE_CALLBACK)
-    assert env.tg.texts()[-1].startswith(_zh("open_elsewhere"))
+    # Not followed there: the person is asked on a card whether to wake it anyway
+    # (test_wake_from_chat).
+    assert env.tg.texts()[-1] == _zh("elsewhere_confirm")
     assert next(b for b in env.store.bindings() if b.chat_id == "-100").pane_id == "pane-1"
 
 

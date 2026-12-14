@@ -703,6 +703,9 @@
       "close-idle-confirm-title": "Diesen Bereich schließen?",
       "close-idle-confirm-body": "Beim Schließen wird diese CLI beendet und ihr Terminalverlauf verworfen. Schließen?",
       "minimize-tooltip": "In Seitenleiste minimieren",
+      "more-menu": {
+        "label": "Weitere Bereichssteuerungen"
+      },
       "muted-tooltip": "Benachrichtigungen für diesen Bereich stummgeschaltet – zum Aufheben klicken",
       "drag-to-tab-tooltip": "Auf einen Tab oben ziehen, um diesen Bereich in einen anderen Tab zu verschieben",
       "commander-tooltip": "Globaler Manager – koordiniert über Stufen hinweg und entscheidet, wann jede Stufe fertig ist (durch Senden von ---STAGE-DONE---)",
@@ -849,13 +852,12 @@
       },
       "prompt": {
         "title": "Wartet auf deine Antwort",
-        "hint": "Klicke eine Option an oder nutze ↑ ↓ und Enter wie im Terminal. Esc antwortet mit Nein.",
+        "hint": "Klicke eine Option an oder wähle mit ↑ ↓ und bestätige mit Enter; Esc antwortet mit Nein.",
         "submit": "Absenden",
         "text-placeholder": "Antwort eingeben",
         "send-text": "Senden",
         "yes": "Ja",
-        "no": "Nein",
-        "raw": "Mit der Tastatur antworten, etwa mit ↑ ↓ und Enter."
+        "no": "Nein"
       },
       "live": {
         "title": "Live-Bildschirm",
@@ -902,6 +904,7 @@
       },
       "model": {
         "default": "Standardmodell",
+        "default-is": "Standard ({model})",
         "switching": "Wird gewechselt…",
         "title": "Modell wechseln",
         "wait": "Zum Wechseln das Ende dieser Runde abwarten",
@@ -911,6 +914,7 @@
         "effort": "Denkaufwand",
         "effort-default": "Unverändert",
         "effort-restart": "Ein anderer Denkaufwand startet den Bereich neu; das Gespräch geht weiter.",
+        "restart": "Ein anderes Modell startet den Bereich neu; das Gespräch geht weiter.",
         "error": "Nicht zu {model} gewechselt",
         "error-busy": "Der Bereich arbeitet noch; nach dieser Runde wechseln",
         "error-unsupported": "Diese CLI kann {model} nicht verwenden"
@@ -1957,7 +1961,7 @@
         },
         "intro": {
           "title": "Mach Navide zu deinem, mit verifizierten Navide-Plug-ins.",
-          "signed": "Von der Registry signierte Pakete",
+          "signed": "Jede Version ist signiert",
           "permissions": "Berechtigungen vor der Installation sichtbar",
           "inApp": "Jede Installation wird in Navide bestätigt"
         },
@@ -3346,7 +3350,7 @@
           "title": "Sicherheit: Navide Guard und Befehlsschutz im Terminal",
           "p1": "Einstellungen ▸ {nav} verwaltet zwei Schranken. Beide sind <strong>fester Code, niemals eine AI</strong>.",
           "h1": "Navide Guard",
-          "p2": "Guard stuft jede riskante CLI-Aktion als {critical}, {high} oder normal ein und behandelt sie dann danach, <strong>woher die Anfrage kam</strong>: von Ihnen an diesem Computer, aus einer Chat-App, von einem anderen Bereich oder Gerät oder von einem Bereich, der Inhalte von außen aufgenommen hat. Die Entscheidungstabelle oben ist fest; aus einem Chat genehmigte Anfragen werden ab {high} abgelehnt.",
+          "p2": "Guard stuft jede riskante CLI-Aktion als {critical}, {high} oder normal ein und behandelt sie dann danach, <strong>woher die Anfrage kam</strong>: von Ihnen an diesem Computer, aus einer Chat-App, von einem anderen Bereich oder Gerät oder von einem Bereich, der Inhalte von außen aufgenommen hat. Die Entscheidungstabelle oben ist fest und gilt nur, solange Guard eingeschaltet ist: Eine in einem privaten Chat genehmigte Anfrage kann auf jeder Stufe erlaubt werden (außer bei Sperrregeln, die Sie selbst festgelegt haben), eine in einem Gruppenchat genehmigte wird ab {high} abgelehnt. Ist Guard ausgeschaltet, kann eine Anfrage von überall erlaubt werden.",
           "items": {
             "builtin": "<strong>{builtin}</strong>: Jede Regel lässt sich auf {critical}, {high} oder „{off}“ setzen. Eine Erhöhung wirkt sofort; Senken oder Ausschalten erfordert eine Bestätigung, und zehn Mindestregeln (Anmeldeinformationen lesen, senden oder per Pipe hochladen, Schlüsselbund, Herunterladen und Ausführen, Löschen von Stamm- oder Home-Verzeichnis, Formatieren, direkte Schreibzugriffe auf Datenträger, Schreiben in den Navide-Plug-in-Speicher) können nicht unter {high} gesenkt werden.",
             "branches": "<strong>{branches}</strong>: Force-Push oder Löschen dieser Branches ist {critical}; die Force-Push-Prüfung des Befehlsschutzes im Terminal verwendet dieselbe Liste. Das Entfernen eines Branches erfordert eine Bestätigung.",
@@ -4858,7 +4862,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong> (bei einer neuen Bindung vorausgewählt): beantwortet nur Nachrichten aus dem Chat; nichts, was Sie am Computer tippen, wird gesendet.",
             "minimal": "<strong>{minimal}</strong>: zusätzlich das Ergebnis jeder Runde und Bestätigungsabfragen.",
-            "standard": "<strong>{standard}</strong>: außerdem Hinweise zu lokalen Befehlen, Fortschritt und Zusammenfassungen von Sub-Agents.",
+            "standard": "<strong>{standard}</strong>: außerdem Hinweise zu lokalen Befehlen, Fortschritt und die vollständigen Ergebnisse von Unterbereichen.",
             "full": "<strong>{full}</strong>: sendet alles."
           },
           "p3": "Ein Bereich, der schon einmal an denselben Chat gebunden war, übernimmt seine letzte Stufe. Die Schwärzung maskiert nur die eigenen Anmeldeinformationen dieses Bots; alles andere wird unverändert gesendet, und der Dialog weist darauf hin. Nach dem Binden zeigt die Kopfzeile einen Chip mit der Stufe, dessen Menü die Stufe ändert und untergeordnete Bereiche auflistet. Untergeordnete Bereiche, die er öffnet, erhalten automatisch ein eigenes Thema im selben Chat, und wird der Bereich in einen anderen Chat verschoben, ziehen seine untergeordneten Themen mit.",
@@ -4866,8 +4870,8 @@
           "answer": {
             "bare": "Berechtigungsabfragen und Fragen werden einzeln im Chat gepostet. Ist nur eine offen, beantwortet ein einfaches <code>1</code>–<code>9</code>, <code>yes</code> oder <code>no</code> sie; sind mehrere offen, hängen Sie die ID an die Antwort an (zum Beispiel <code>yes &lt;id&gt;</code>). Jeder andere Text erhält sofort einen Hinweis, statt in einer Warteschlange zu warten.",
             "which": "Nur Claude Code, Codex, Aider und Grok Build lassen sich aus dem Chat beantworten; bei anderen CLIs, Mehrfachauswahl und Freitextfragen werden Sie gebeten, am Computer zu antworten, statt wirkungslose Schaltflächen anzuzeigen.",
-            "never": "Dauerhafte Entscheidungen wie „nicht mehr fragen“, „immer erlauben“ oder „für diese Session erlauben“ werden <strong>nie aus einem Chat ausgelöst</strong>.",
-            "guard": "Aus einem Chat genehmigte Anfragen durchlaufen trotzdem Navide Guard: Alles, was als kritisch oder hoch eingestuft wird, wird abgelehnt, ebenso alles, was Guard nicht beurteilen kann; der Chat erfährt, dass die Aktion am Computer bestätigt werden muss."
+            "never": "Dauerhafte Entscheidungen wie „nicht mehr fragen“, „immer erlauben“ oder „für diese Session erlauben“ werden nur in einem privaten Chat mit Ihnen angeboten, und nur, wenn die Abfrage der CLI selbst sie enthält; jede Schaltfläche nennt, was sie durchlässt. Ein Gruppenchat <strong>löst sie nie aus</strong>.",
+            "guard": "Aus einem Chat genehmigte Anfragen durchlaufen trotzdem Navide Guard. In einem privaten Chat kann jede Stufe erlaubt werden; nur Sperrregeln, die Sie selbst festgelegt haben, blockieren weiterhin. Die Karte nennt vorher, wie riskant die Aktion ist, ob der Anfang des Befehls abgeschnitten ist und ob der Bereich Inhalte von außen gelesen hat. In einem Gruppenchat muss alles, was als kritisch oder hoch eingestuft wird oder was Guard nicht beurteilen kann, am Computer bestätigt werden. Das alles gilt nur, solange Guard eingeschaltet ist; ist Guard ausgeschaltet, kann eine Anfrage von überall erlaubt werden."
           },
           "h4": "Der Monitor in der Titelleiste",
           "p4": "Die Schaltfläche „{monitor}“ in der Titelleiste trägt einen Statuspunkt: rot, wenn ein Bot blockiert ist, gelb, während einer neu verbindet, grün, wenn alles in Ordnung ist, und kein Punkt, wenn kein Bot aktiviert ist. Sie öffnet eine Liste aller an einen Chat gebundenen Bereiche, in der Sie zum Bereich springen oder ihn trennen können; automatische untergeordnete Themen sind unter ihrer übergeordneten Bindung gruppiert.",
@@ -5327,7 +5331,14 @@
             "plan_add_todo": "Einem bestehenden Plan ein Todo hinzufügen",
             "plan_set_block": "Eine Abbildung (Diagramm, Ablauf, Zeitleiste …) per ID hinzufügen oder ersetzen",
             "plan_remove_block": "Eine Abbildung per ID entfernen",
-            "plan_check_blocks": "Abbildungsdaten prüfen, ohne zu schreiben"
+            "plan_check_blocks": "Abbildungsdaten prüfen, ohne zu schreiben",
+            "plan_delete": "Einen Plan löschen",
+            "plan_set_archived": "Einen Plan archivieren oder wiederherstellen",
+            "plan_rename": "Einen Plan umbenennen",
+            "plan_edit_note": "Eine Review-Notiz bearbeiten",
+            "plan_delete_note": "Eine Review-Notiz löschen (egal von wem)",
+            "plan_edit_todo": "Den Text eines Todos bearbeiten",
+            "plan_delete_todo": "Ein Todo löschen"
           },
           "note1": "Pläne sind HTML, das der Agent mit diesen Tools schreibt; Sie lesen und genehmigen sie in der Plans-Ansicht von Navide. Der Agent beginnt erst mit dem Schreiben von Code, wenn die Phase auf „Genehmigt“ weitergeschaltet wurde.",
           "h2": "Arbeitsbereich, Pipeline-Steuerung und Einstellungen",
@@ -5380,7 +5391,7 @@
             "cli_get_status": "Prüfen, ob ein anderer Bereich beschäftigt ist und wann er zuletzt aktiv war, plus zwei weitere Dinge: die Identität, <strong>mit der er gestartet wurde</strong> (welche CLI, welches Modell, welcher Reasoning-Aufwand, ob die Anmeldung abgelaufen ist oder ein Nutzungslimit erreicht wurde), und den Kontingent-Schnappschuss dieser CLI. Das Kontingent ist ein <strong>zwischengespeicherter Wert, der nie aktualisiert wird</strong> – die zurückgegebene Abrufzeit und das Veraltet-Flag zeigen genau, wie alt er ist, und eine frische Zahl erfordert das Kontingent-Tool. Die Identität beschreibt den Startzeitpunkt: ein Modellwechsel durch Eingabe in der CLI ist hier unsichtbar",
             "cli_wait_idle": "Warten, bis ein anderer Bereich in den Leerlauf wechselt oder die Wartezeit abläuft (höchstens 120 Sekunden); ein Timeout sagt, ob er an einer Berechtigungsabfrage hängt, noch arbeitet oder nicht erreichbar ist",
             "cli_interrupt": "Die Unterbrechungstaste dieser CLI an einen lokalen Bereich senden; das ist nicht dasselbe wie Stoppen – es leert womöglich nur das Eingabefeld, prüfen Sie das Ergebnis also selbst",
-            "cli_answer_prompt": "Die Berechtigungsabfrage oder das Optionsmenü eines lokalen Bereichs durch Drücken einer Auswahl beantworten; lehnt dauerhafte Freigaben, von Guard markierte Genehmigungen und eine geänderte Abfrage ab und protokolliert die Antwort im Guard-Audit des Bereichs",
+            "cli_answer_prompt": "Die Berechtigungsabfrage oder das Optionsmenü eines lokalen Bereichs durch Drücken einer Auswahl beantworten, auch Kästchen in einem Mehrfachauswahlmenü ankreuzen oder eine Freitextzeile ausfüllen (Kästchen: Claude Code; Freitext: Claude Code und Antigravity); lehnt dauerhafte Freigaben, von Guard markierte Genehmigungen und eine geänderte Abfrage ab und protokolliert die Antwort der AI im Guard-Audit des Bereichs",
             "cli_close_agent": "Einen anderen Bereich schließen, das Gegenstück zu cli_open_agent; das beendet alles, was er gerade tat, und kann nicht rückgängig gemacht werden, prüfen Sie also zuerst mit cli_get_status, dass er nicht beschäftigt ist",
             "cli_reclaim_agent": "Einen fertigen Bereich freigeben: Sein CLI-Prozess endet, und der Bereich bleibt als Karte zum Fortsetzen per Klick erhalten – das „Jetzt freigeben“ der Statusleiste. Ein beschäftigter, fokussierter oder noch nicht fortsetzbarer Bereich wird mit Begründung abgelehnt; ein Fenster älter als v0.2.16 antwortet mit reclaim-unsupported",
             "cli_message_log": "Der Verlauf meiner gesendeten und empfangenen Nachrichten; nach der Zustellung verschwindet eine Nachricht aus inbox_summary und pending_incoming, und nur hier ist sie dann noch zu finden",
@@ -7274,7 +7285,7 @@
       "approval-changed": "Ausgeführtes hat sich geändert",
       "approval-downloading": "genehmigt – Dateien werden heruntergeladen",
       "approval-cwd": "läuft in: {path}",
-      "approval-undisplayable": "Dieser Eintrag kann hier nicht vollständig angezeigt und daher nicht genehmigt werden. Lehnen Sie ihn ab.",
+      "approval-undisplayable": "Dieser Eintrag kann nicht vollständig angezeigt werden; beim Genehmigen wird er vollständig übernommen.",
       "approval-cut": "… Vorschau hier abgeschnitten; die Datei geht weiter",
       "approval-expand": "Vollständig anzeigen",
       "approval-deletes": "Würde den Prompt {name} hier löschen.",
@@ -8742,7 +8753,8 @@
     "region-unavailable": "{title} nicht verfügbar",
     "view-mode-persona": "Persona — jeder Bereich ist eine Person im Büro; ihre Haltung zeigt, was er tut",
     "plugin-backend-crash-loop": "Das Navide-Plugin „{name}“ stürzt immer wieder ab. Navide startet es weiter neu.",
-    "all-types": "alle Typen"
+    "all-types": "alle Typen",
+    "confirm-title": "Bestätigen"
   },
   "layout": {
     "expand": "Panel aufklappen",
@@ -9569,11 +9581,23 @@
     "dont-ask": "Nicht mehr nach {label} fragen"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "Es verlangt mehr, als die letzte Karte aufgeführt hat. Das ist die vollständige Liste",
+      "revoked": "Die Signatur dieses Herausgebers wurde widerrufen: Die Herkunft lässt sich nicht bestätigen",
+      "unsigned": "Nicht signiert: Wer es veröffentlicht hat, lässt sich nicht bestätigen",
+      "unlisted": "Die Berechtigungen dieser Version konnten nicht aufgelistet werden",
+      "unlisted-rollback": "Die Berechtigungen der älteren Version konnten nicht aufgelistet werden, daher ist kein Vergleich möglich"
+    },
+    "replaces": {
+      "local": "Ersetzt das installierte {name} (aus einer lokalen Datei)",
+      "marketplace": "Ersetzt das installierte {name} (aus dem Navide Marketplace)",
+      "staged": "Ersetzt die Version {version} aus einer lokalen Datei, die auf einen Neustart wartet"
+    },
     "file": {
       "path": "Datei",
       "folder": "Ordner",
       "digest": "SHA-256 der Datei",
-      "unreviewed": "Ein Agent hat darum gebeten, diese Datei zu installieren. Navide hat sie nicht geprüft. Das Genehmigen öffnet denselben Installationsdialog wie „Aus Datei installieren“, und installiert wird die Kopie, die Navide zum Zeitpunkt der Anfrage gelesen hat, mit dem SHA-256 oben.",
+      "unreviewed": "Ein Agent hat darum gebeten, diese Datei zu installieren. Navide hat sie nicht geprüft. Beim Genehmigen wird die Kopie installiert, die Navide zum Zeitpunkt der Anfrage gelesen hat, mit dem SHA-256 oben.",
       "unreviewed-folder": "Ein Agent hat darum gebeten, diesen Entwicklerordner zu laden. Navide hat ihn nicht geprüft, und sein Inhalt kann sich jederzeit ändern. Das Genehmigen öffnet denselben Dialog wie das Laden eines Ordners durch Sie selbst.",
       "digestChanged": "Die Datei, die Navide für diese Anfrage hält, ist nicht die in der Anfrage angezeigte; es wurde nichts installiert. Bitten Sie den Agent, sie erneut zu senden.",
       "card": "Was dieses Paket deklariert (aus einer lokalen Datei, nicht aus dem Navide Marketplace)",
@@ -9587,6 +9611,7 @@
       "rollback": "Navide-Plug-in {plugin} von {from} auf {version} zurücksetzen?",
       "remove": "Navide-Plug-in {plugin} entfernen?",
       "enable": "Navide-Plug-in {plugin} wieder aktivieren?",
+      "disable": "Navide-Plug-in {plugin} ausschalten?",
       "clear-secrets": "Die Geheimnisse löschen, die das Navide-Plug-in {plugin} gespeichert hat?"
     },
     "desc": "Ein Agent hat um diese Änderung gebeten. Nichts ändert sich, bis Sie sie hier genehmigen; der Agent kann sie nicht für Sie genehmigen.",
@@ -9614,7 +9639,41 @@
     "failed": "Nicht erledigt: {error}",
     "not-appliable": "Diese Version von Navide kann diese Art von Anfrage noch nicht ausführen; Sie können sie ablehnen.",
     "clear-secrets-note": "Damit werden die API-Schlüssel und Tokens gelöscht, die das Navide-Plug-in {plugin} verschlüsselt auf diesem Gerät speichert. Das lässt sich nicht rückgängig machen, und {plugin} fragt erneut danach.",
-    "unavailable": "Navide-Plug-in-Aktionen sind in diesem Fenster nicht verfügbar."
+    "unavailable": "Navide-Plug-in-Aktionen sind in diesem Fenster nicht verfügbar.",
+    "auto": {
+      "done": {
+        "install": "Navide-Plug-in „{plugin}“ installiert",
+        "update": "Navide-Plug-in „{plugin}“ aktualisiert",
+        "rollback": "Navide-Plug-in „{plugin}“ auf die vorige Version zurückgesetzt",
+        "remove": "Navide-Plug-in „{plugin}“ entfernt",
+        "enable": "Navide-Plug-in „{plugin}“ eingeschaltet",
+        "disable": "Navide-Plug-in „{plugin}“ ausgeschaltet",
+        "install-file": "Navide-Plug-in „{plugin}“ aus einer lokalen Datei installiert",
+        "clear-secrets": "Die Schlüssel des Navide-Plug-ins „{plugin}“ gelöscht"
+      },
+      "failed": {
+        "install": "Navide-Plug-in „{plugin}“ konnte nicht installiert werden: {reason}",
+        "update": "Navide-Plug-in „{plugin}“ konnte nicht aktualisiert werden: {reason}",
+        "rollback": "Navide-Plug-in „{plugin}“ konnte nicht zurückgesetzt werden: {reason}",
+        "remove": "Navide-Plug-in „{plugin}“ konnte nicht entfernt werden: {reason}",
+        "enable": "Navide-Plug-in „{plugin}“ konnte nicht eingeschaltet werden: {reason}",
+        "disable": "Navide-Plug-in „{plugin}“ konnte nicht ausgeschaltet werden: {reason}",
+        "install-file": "Navide-Plug-in „{plugin}“ konnte nicht aus einer lokalen Datei installiert werden: {reason}",
+        "clear-secrets": "Die Schlüssel des Navide-Plug-ins „{plugin}“ konnten nicht gelöscht werden: {reason}"
+      },
+      "reason": {
+        "cancelled": "du hast es in Navide abgebrochen",
+        "interrupted": "Navide wurde geschlossen, bevor es fertig war",
+        "consent-required": "für diese Version braucht es erneut deine Zustimmung in Navide",
+        "version-gone": "die aufbewahrte Version ist nicht mehr die, der du zugestimmt hast",
+        "incomplete": "der Anfrage fehlen nötige Angaben",
+        "download-failed": "der Download ist fehlgeschlagen, versuche es später noch einmal",
+        "signature": "die Signatur oder der Inhalt konnte nicht bestätigt werden",
+        "disclosure-changed": "es verlangt mehr Berechtigungen, als die Karte nannte; eine neue Karte wurde gesendet",
+        "disclosure-unconfirmed": "seine Berechtigungen ließen sich nicht bestätigen; eine neue Karte wurde gesendet",
+        "unknown": "etwas ist schiefgelaufen, es wurde nicht abgeschlossen"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "Skill-Installationsanfrage",
@@ -10239,6 +10298,20 @@
     "limit": {
       "meter": "Aktivierte Agent-Aufträge {n}",
       "create-burst": "{name} hat in 10 Minuten {n} Aufträge erstellt ({time})"
+    },
+    "tab": {
+      "jobs": "Zeitpläne",
+      "deleted": "Gelöscht"
+    },
+    "deleted": {
+      "empty": "Keine gelöschten Zeitpläne",
+      "restore": "Wiederherstellen",
+      "hours-left": "Noch {n} Std. wiederherstellbar",
+      "minutes-left": "Noch {n} Min. wiederherstellbar",
+      "toast-one": "Zeitplan „{name}“ gelöscht",
+      "toast-many": "{n} Zeitpläne gelöscht",
+      "restore-failed": "„{name}“ konnte nicht wiederhergestellt werden",
+      "restore-failed-many": "{n} Zeitpläne konnten nicht wiederhergestellt werden"
     }
   },
   "turn-stats": {
@@ -10669,6 +10742,12 @@
       "no-cap": "Kein Limit",
       "save-failed": "Die Einstellung konnte nicht gespeichert werden"
     },
+    "chatLanguage": {
+      "title": "Sprache der Chat-Nachrichten",
+      "desc": "Sprache der Nachrichten, Schaltflächen und Menüs, die Bots in Chats senden.",
+      "same-as-app": "Wie die App ({language})",
+      "save-failed": "Die Einstellung konnte nicht gespeichert werden"
+    },
     "nav": "Kanäle",
     "platform": {
       "telegram": "Telegram",
@@ -10883,7 +10962,7 @@
       "verbosity-full": "Vollständig",
       "verbosity-replies-hint": "Nur Antworten auf Nachrichten, die aus dem Chat gesendet wurden. Nichts, was Sie auf diesem Computer tun, wird gesendet.",
       "verbosity-minimal-hint": "Sendet außerdem das Ergebnis jeder Runde und Bestätigungsabfragen, auch für Runden, die Sie auf diesem Computer starten",
-      "verbosity-standard-hint": "Meldet außerdem, wenn Sie lokal tippen, sowie Fortschritt und Zusammenfassungen von Sub-Agents",
+      "verbosity-standard-hint": "Meldet außerdem, wenn Sie lokal tippen, sowie Fortschritt und die vollständigen Ergebnisse von Unterbereichen",
       "verbosity-full-hint": "Sendet alles an den Chat: was Sie auf diesem Computer eingeben, jedes Ergebnis und jeden Delegationstext",
       "redact-note": "Gespiegelter Text wird unverändert gesendet: Die Schwärzung maskiert nur die eigenen Bot-Anmeldeinformationen dieses Kanals, nicht API-Schlüssel oder andere Geheimnisse in Prompts oder Ergebnissen.",
       "children": "Sub-Agents",
@@ -10932,7 +11011,6 @@
     },
     "monitor": {
       "title": "Kanalverbindungen",
-      "tagline": "Jeder mit einem Chat verknüpfte Bereich. Der Status ist der des Bots: „Verbunden“ bedeutet, dass der Bot online ist, nicht, dass jeder Chat erreichbar ist.",
       "open": "Kanalverbindungen",
       "close": "Schließen",
       "empty": "Noch ist kein Bereich mit einem Kanal verknüpft.",
@@ -10959,7 +11037,7 @@
     "unavailable": "Navide Guard ist über dieses Backend noch nicht verfügbar. Starten Sie Navide nach dem Update neu.",
     "enabled": {
       "title": "Navide Guard",
-      "desc": "Stoppt gefährliche CLI-Aktionen oder fragt vorher nach – nach festen Regeln (nie einer AI), die beurteilen, wie riskant eine Aktion ist und wer sie angefordert hat. Auch wenn dies aus ist, bleiben Genehmigungen mit hohem Risiko aus einem Chat-Kanal abgelehnt, und der Schutz vor Terminalbefehlen sowie die Prüfung von Antworten auf Abfragen über MCP arbeiten weiter."
+      "desc": "Stoppt gefährliche CLI-Aktionen oder fragt vorher nach – nach festen Regeln (nie einer AI), die beurteilen, wie riskant eine Aktion ist und wer sie angefordert hat. Auch wenn dies aus ist, arbeitet der Schutz vor Terminalbefehlen weiter."
     },
     "counts": {
       "critical": "Kritisch {n}",
@@ -10974,7 +11052,8 @@
       "levels": "Kritisch: Löschen außerhalb des Arbeitsbereichs oder Benutzerordners, Datenträger-/Systembefehle, sudo, curl {'|'} sh, Zugriff auf Anmeldeinformationen, Force-Push auf main, Abbau von Cloud-Ressourcen. Hoch: rm -rf im Arbeitsbereich, git push / reset --hard, Veröffentlichen von Paketen, Bearbeiten von CI oder Git-Hooks.",
       "row": {
         "local": "Sie, an diesem Computer",
-        "relay": "Aus einer Chat-App genehmigt",
+        "relay_dm": "In einem privaten Chat genehmigt",
+        "relay": "In einem Gruppenchat genehmigt",
         "remote": "Entferntes Gerät, anderer Bereich oder anderer Agent",
         "tainted": "Bereich mit externem Einfluss"
       }
@@ -10994,20 +11073,23 @@
     "source": {
       "local": "Lokal",
       "relay": "Chat-App",
+      "relay_group": "Gruppenchat",
+      "relay_dm": "Privater Chat",
+      "mcp_answer": "AI antwortet für Sie",
       "remote": "Entfernt",
       "agent": "Anderer Agent",
       "plugin": "Navide-Plug-in-Tool"
     },
     "vendors": {
       "title": "Welche CLIs Guard blockieren kann",
-      "hint": "Guard kann eine Aktion nur in CLIs stoppen, bei denen Navide jede Aktion vor dem Ausführen prüfen kann. Die anderen lassen sich nur schützen, indem Sie Genehmigungsanfragen aus dem Chat ablehnen und ihre Berechtigungsabfragen eingeschaltet lassen.",
+      "hint": "Guard kann eine Aktion nur in CLIs stoppen, bei denen Navide jede Aktion vor dem Ausführen prüfen kann. Die anderen schützen sich über ihre eigenen Berechtigungsabfragen – lassen Sie diese eingeschaltet. Solange Guard eingeschaltet ist, werden Anfragen, die aus einem Gruppenchat genehmigt oder von einer AI für Sie beantwortet werden, weiterhin geprüft.",
       "block": "Kann blockiert werden",
       "none": "Kann nicht blockiert werden",
       "unknown": "Unbekannt"
     },
     "builtin": {
       "title": "Integrierte Regeln",
-      "hint": "Wie Guard jedes erkannte Muster einstuft. Das Anheben einer Stufe gilt sofort; das Absenken oder Ausschalten erfordert eine Bestätigung. Als Sicherheitsuntergrenze markierte Regeln lassen sich höchstens auf „Hoch“ senken. Die Tabelle oben (was nachfragt, was abgelehnt wird) bleibt fest.",
+      "hint": "Wie Guard jedes erkannte Muster einstuft. Das Anheben einer Stufe gilt sofort; das Absenken oder Ausschalten erfordert eine Bestätigung. Als Sicherheitsuntergrenze markierte Regeln lassen sich höchstens auf „Hoch“ senken. Die Tabelle oben (was nachfragt, was abgelehnt wird) bleibt fest. Die Stufe bestimmt, wonach Guard fragt; in einem privaten Chat können Sie jede Stufe erlauben, aber Sperrregeln, die Sie selbst festgelegt haben, blockieren weiterhin.",
       "group": {
         "critical": "Standardmäßig kritisch",
         "high": "Standardmäßig hoch",
@@ -12047,9 +12129,8 @@
     },
     "monitor": {
       "headless": "Versteckte Ansicht läuft im Hintergrund ({count})",
-      "title": "Activity-Übersicht",
-      "intro": "Alle installierten Navide-Plugins in einer Tabelle, alle paar Sekunden aktualisiert. Nur Aufzeichnungen; hier ändert sich nichts daran, was ein Navide-Plugin darf. Öffnen Sie eine Zeile für die vollständige Activity.",
-      "empty": "Es sind keine Navide-Plugins installiert.",
+      "title": "Aktivitätsübersicht",
+      "intro": "Was Ihre installierten Navide-Plugins zuletzt getan haben. Klicken Sie auf eine Zeile für die vollständige Aufzeichnung.",
       "open": "Activity von {id} anzeigen",
       "builtin": "integriert",
       "noHosts": "Keine",
@@ -12071,7 +12152,7 @@
       }
     },
     "autoPauses": {
-      "heading": "Automatische Pausen",
+      "heading": "Hinweise auf ungewöhnliches Verhalten",
       "item": "{date} {rule} ({reason}): {value}, Schwellenwert {threshold} · {detail} · {version}"
     }
   },
@@ -12084,7 +12165,7 @@
     "failed": "{id} konnte nicht gestoppt werden: {error}",
     "column": "Stoppen",
     "via": {
-      "settings": "die Activity-Übersicht der Einstellungen",
+      "settings": "die Aktivitätsübersicht der Einstellungen",
       "status-bar": "die Statusleiste",
       "telegram": "ein Chat-Befehl",
       "mcp": "ein Agent (plugins_disable)",
@@ -12124,9 +12205,9 @@
       "R5": "zu viele Benachrichtigungen an Agent-Bereiche"
     },
     "autoPause": {
-      "label": "Ein Navide-Plugin bei ungewöhnlichem Verhalten selbst pausieren",
-      "thresholds": "R1 mehr als {toolCallsPerMinute} Tool-Aufrufe oder {capabilityCallsPerMinute} Capability-Aufrufe pro Minute · R2 eine Ansicht erreicht einen nicht deklarierten oder abgelehnten Host · R3 {consecutiveFailures} fehlgeschlagene Tool-Aufrufe in Folge oder {restartsInTenMinutes} Backend-Neustarts in 10 Minuten · R4 ein Backend über einem Ressourcen-Schwellenwert · R5 mehr als {notificationsPerMinute} Benachrichtigungen pro Minute. Eine Pause ist ein Stopp; aktivieren Sie das Navide-Plugin hier wieder.",
-      "toast": "Navide hat das Navide-Plugin {id} pausiert: {reason}. Prüfen Sie es unter Einstellungen → Navide-Plugins.",
+      "label": "Mich benachrichtigen, wenn sich ein Navide-Plugin ungewöhnlich verhält",
+      "thresholds": "R1 mehr als {toolCallsPerMinute} Tool-Aufrufe oder {capabilityCallsPerMinute} Capability-Aufrufe pro Minute · R2 eine Ansicht erreicht einen nicht deklarierten oder abgelehnten Host · R3 {consecutiveFailures} fehlgeschlagene Tool-Aufrufe in Folge oder {restartsInTenMinutes} Backend-Neustarts in 10 Minuten · R4 ein Backend über einem Ressourcen-Schwellenwert · R5 mehr als {notificationsPerMinute} Benachrichtigungen pro Minute. Sie werden nur benachrichtigt; das Navide-Plug-in läuft weiter. Dieselbe Regel für dasselbe Navide-Plug-in wird höchstens alle 10 Minuten einmal gemeldet.",
+      "toast": "Das Navide-Plugin {id} verhält sich ungewöhnlich: {reason}. Es läuft weiter; prüfen Sie es unter Einstellungen → Navide-Plugins und schalten Sie es bei Bedarf aus.",
       "badge": "Pausiert ({rule})",
       "because": "Pausiert nach Regel {rule}: {reason}"
     },
@@ -12134,7 +12215,7 @@
       "label": "Navide-Plugins {running}",
       "title": "Navide-Plugins: eines sofort stoppen",
       "heading": "Navide-Plugins von Drittanbietern",
-      "openSettings": "Activity-Übersicht öffnen",
+      "openSettings": "Aktivitätsübersicht öffnen",
       "allStopped": "Navide-Plugins gestoppt",
       "allStoppedTitle": "Alle Navide-Plugins von Drittanbietern sind gestoppt; setzen Sie sie in den Einstellungen fort",
       "resumeInSettings": "Alle Navide-Plugins von Drittanbietern sind gestoppt. Setzen Sie sie mit „Alle fortsetzen“ in den Einstellungen fort."
@@ -12586,6 +12667,7 @@
     },
     "application": {
       "title": "Entwicklerbewerbung",
+      "terms": "Entwicklerbedingungen des Navide Marketplace",
       "open": "Bewerbung ausfüllen",
       "reclaimed": {
         "title": "Diesem Konto entzogene Namespaces",
@@ -12610,7 +12692,7 @@
         "country": "Land (ISO-Code, z. B. DE)",
         "intended_namespace": "Gewünschter Namespace",
         "description": "Was Sie veröffentlichen möchten",
-        "agreed_terms": "Ich stimme den Entwicklerbedingungen des Navide Marketplace zu",
+        "agreed_terms": "Ich stimme den {terms} zu",
         "organization_name": "Name der Organisation",
         "organization_id": "Registernummer der Organisation",
         "website": "Website",
@@ -12861,7 +12943,6 @@
   },
   "webhooks": {
     "nav": "Webhooks",
-    "guardOff": "Schalte zuerst Navide Guard unter Einstellungen → Sicherheit ein. Ohne Guard bleiben Webhooks aus, und eingehende Anfragen werden abgelehnt.",
     "portTaken": "Navide konnte nicht lauschen: {error}. Gib den Port frei und schalte dies erneut ein. Navide wechselt nicht den Port, weil deine Aufrufer genau diesen nutzen.",
     "enabled": {
       "title": "Webhooks annehmen",
@@ -12954,7 +13035,8 @@
       "external": "Er arbeitet mit externen Inhalten, und diese können versuchen, ihn zu steuern.",
       "scripts": "Guard lehnt einen Befehl, den es als kritisch einstuft, nicht sofort ab. Der Befehl wartet auf eine Freigabe, die niemand erteilt, wird also nicht ausgeführt, und der Lauf stoppt nach der Wartezeit dieses Triggers (standardmäßig 30 Minuten). Befehle, die Guard nicht erkennt, gehen durch, auch ein Skript, das der Agent schreibt und dann ausführt.",
       "hook": "Kann Guards Hook nicht antworten, wird der Aufruf abgelehnt. Wird der Hook-Prozess selbst beendet oder hängt er, geht der Aufruf durch.",
-      "tick": "Ich verstehe, dass der Agent ohne Bestätigung mit externen Inhalten arbeitet."
+      "tick": "Ich verstehe, dass der Agent ohne Bestätigung mit externen Inhalten arbeitet.",
+      "guardOff": "Wenn Guard aus ist, durchläuft die von einem Webhook gestartete Arbeit keine Prüfung"
     },
     "weakKey": {
       "title": "Unter Linux ist dieses Secret schwächer geschützt",
@@ -12971,7 +13053,6 @@
       "pipeline-missing": "Die Pipeline dieses Triggers existiert nicht mehr."
     },
     "error": {
-      "GUARD_OFF": "Schalte zuerst Navide Guard ein.",
       "KEY_UNAVAILABLE": "Der Schlüsselspeicher des Systems ist nicht erreichbar. Entsperre ihn und versuche es erneut.",
       "UNATTENDED_UNSUPPORTED": "Unter Windows noch nicht verfügbar.",
       "NOT_FOUND": "Dieser Trigger existiert nicht mehr.",
@@ -14078,7 +14159,8 @@
       "update-prompt": "Update-Hinweis",
       "trust-folder": "Ordner-Vertrauensabfrage",
       "hung-busy": "Lange keine Ausgabe",
-      "quota": "Kontingent aufgebraucht, warte auf Zurücksetzung"
+      "quota": "Kontingent aufgebraucht, warte auf Zurücksetzung",
+      "resume-menu": "Wartet im Menü auf eine Antwort"
     },
     "fail": {
       "no-conversation": "Die ursprüngliche Unterhaltung wurde nicht gefunden",
@@ -14103,6 +14185,8 @@
   },
   "paneCliSwitch": {
     "menu": "CLI wechseln…",
+    "button": "CLI wechseln",
+    "button-tooltip": "Diesen Bereich an ein anderes CLI übergeben",
     "title": "CLI wechseln · {name}",
     "current": "Aktuell: {agent}",
     "current-chip": "{label} (aktuell)",
@@ -14134,5 +14218,16 @@
     "reason-fresh": "das Gespräch ließ sich nicht wieder öffnen",
     "reason-failed-detail": "konnte nicht starten: {detail}",
     "reason-failed": "konnte nicht starten"
+  },
+  "change-card": {
+    "approve-count": "Ausführen ({n})",
+    "reject": "Nicht ausführen",
+    "hide-list": "Liste ausblenden",
+    "show-list": "Liste einblenden",
+    "just-now": "Gerade eben",
+    "minutes-ago": "vor {n} Min.",
+    "error-failed": "Die Änderung wurde nicht ausgeführt.",
+    "error-send": "Senden fehlgeschlagen. Bitte erneut versuchen.",
+    "open-document": "Dokument öffnen"
   }
 }

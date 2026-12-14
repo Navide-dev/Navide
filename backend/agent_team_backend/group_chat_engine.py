@@ -117,7 +117,8 @@ class Seams:
     deliver: Callable[[str, str, str], Awaitable[dict[str, Any]]]
     #: (msg_key, timeout) -> "delivered" | "failed" | "queued" | ...
     delivered: Callable[[str, float], Awaitable[str]]
-    #: pane_id -> {name, online, agent_key} | None (closed / unknown)
+    #: pane_id -> {name, online, placeholder, agent_key} | None (closed / unknown);
+    #: placeholder: a restore placeholder, which an @-mention opens (``open``)
     pane: Callable[[str], dict[str, Any] | None]
     #: pane_id -> the id that superseded it, or ""
     alias: Callable[[str], str]
@@ -126,6 +127,8 @@ class Seams:
     #: an event for the windows
     emit: Callable[[dict[str, Any]], Awaitable[None]]
     clock: Callable[[], float] = time.time
+    #: pane_id -> whether the restore placeholder came up (opened as a message's open)
+    open: Callable[[str], Awaitable[bool]] | None = None
 
 
 @dataclass
@@ -154,6 +157,8 @@ class ChatState:
     pending: dict[str, Pending] = field(default_factory=dict)
     #: Members that have messages waiting for their current packet to finish.
     dirty: set[str] = field(default_factory=set)
+    #: @-mentioned placeholders being opened; each gets what it missed once up.
+    opening: set[str] = field(default_factory=set)
     warned_budget: bool = False
     budget_spent: bool = False
     summary_requested_at: float | None = None
@@ -465,10 +470,31 @@ class GroupChatEngine:
                     continue
                 if m.pass_streak >= PASS_DEMOTE_AFTER and chat.summary_seq <= m.seen_seq:
                     continue
+            if mentioned and self.seams.open is not None and (self.seams.pane(m.pane_id) or {}).get("placeholder"):
+                # Named in the post, so it is a message to that member: open it
+                # (as cli_send does) and hand it everything it missed once up.
+                if m.pane_id not in st.opening:
+                    st.opening.add(m.pane_id)
+                    self._spawn(self._open_then_deliver(chat_id, m.pane_id))
+                continue
             if m.pane_id in st.pending:
                 st.dirty.add(m.pane_id)
                 continue
             await self._deliver_new(chat_id, m.pane_id, force=mentioned or hinted)
+
+    async def _open_then_deliver(self, chat_id: str, pane_id: str) -> None:
+        st = self._st(chat_id)
+        try:
+            opened = await self.seams.open(pane_id) if self.seams.open is not None else False
+        except Exception:  # noqa: BLE001 — a failed open leaves the member as it was
+            log.exception("group chat %s: opening %s failed", chat_id, pane_id)
+            opened = False
+        finally:
+            st.opening.discard(pane_id)
+        if not opened:
+            log.info("group chat %s: %s was mentioned but did not open", chat_id, pane_id)
+            return
+        await self._deliver_new(chat_id, pane_id, force=True)
 
     def rules(self, chat: GroupChat, member_name: str) -> str:
         return cut_tokens(

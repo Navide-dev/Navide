@@ -136,3 +136,59 @@ async def test_a_stopped_continuation_reminder_reaches_the_direct_chat(env: Env)
                                              expires_in="", final=True) == 1
     assert _said(env, am.text("zh-TW", "failover_stuck_expired", agent="Claude",
                               reason="credential-override"))
+
+
+async def test_a_stopped_continuation_carries_a_switch_account_button(env: Env) -> None:
+    _direct(env)
+    env.fake.agents["pane-2"] = "claude"
+    await env.m.notify_failover_stuck(agent_key="claude", pane_ids=["pane-2"], reason="credential-override",
+                                      minutes=15, expires_in="5h45m", final=False)
+    body = am.text("zh-TW", "failover_stuck", agent="Claude", reason="credential-override",
+                   minutes=15, expires="5h45m")
+    assert env.tg.buttons[body] == [(am.text("zh-TW", "open"), am.OPEN_CALLBACK)]
+    await env.m.notify_failover_stuck(agent_key="claude", pane_ids=["pane-2"], reason="credential-override",
+                                      minutes=360, expires_in="", final=True)
+    expired = am.text("zh-TW", "failover_stuck_expired", agent="Claude", reason="credential-override")
+    assert env.tg.buttons[expired] == [(am.text("zh-TW", "open"), am.OPEN_CALLBACK)]
+
+
+async def test_the_switch_account_button_opens_the_account_menu(env: Env) -> None:
+    _direct(env)
+    env.fake.agents["pane-2"] = "claude"
+    asked: list[str] = []
+
+    async def menu(pane_id: str) -> dict[str, Any]:
+        asked.append(pane_id)
+        return {"status": "unsupported", "agentKey": "claude"}
+
+    env.m._seams.account_menu = menu
+    await env.m.notify_failover_stuck(agent_key="claude", pane_ids=["pane-2"], reason="x",
+                                      minutes=15, expires_in="1h", final=False)
+    body = am.text("zh-TW", "failover_stuck", agent="Claude", reason="x", minutes=15, expires="1h")
+    await env.inbound("", callback=env.tg.buttons[body][0][1], sender=ME, chat=ME, thread="", direct=True)
+    assert asked == ["pane-2"]
+
+
+async def test_an_interrupted_switch_carries_a_continue_button_that_types_continue(env: Env) -> None:
+    _direct(env)
+    env.fake.agents["pane-2"] = "claude"
+    assert await env.m.notify_switch_interrupted(pane_ids=["pane-2"], pane="Builder", to_label="Home") == 1
+    row = am.AccountRow(id="", label="Home", builtin=False)
+    body = am.text("zh-TW", "switch_interrupted", pane="Builder", to=row.name("zh-TW"))
+    [(label, data)] = env.tg.buttons[body]
+    assert label == am.text("zh-TW", "continue_button") and data.startswith("nv7:")
+    # The text points at the button, not at the window.
+    assert "繼續" in body and "Navide 視窗" not in body
+    await env.inbound("", callback=data, sender=ME, chat=ME, thread="", direct=True)
+    assert [(p, t) for p, t, _ in env.fake.delivered] == [("pane-2", am.text("zh-TW", "continue_text"))]
+    # Once only.
+    await env.inbound("", callback=data, sender=ME, chat=ME, thread="", direct=True)
+    assert len(env.fake.delivered) == 1
+
+
+def test_the_interrupted_notice_points_at_the_button_in_every_language() -> None:
+    for lang in am.STRINGS:
+        body = am.text(lang, "switch_interrupted", pane="P", to="T")
+        button = am.text(lang, "continue_button").replace("▶️", "").strip()
+        assert button in body, lang
+        assert "Navide" not in body, lang

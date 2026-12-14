@@ -22,14 +22,15 @@ import type { PluginCommandEntry, PluginCommandRunResult, PluginCommandTarget, P
 import { recordMainFault } from '../error-ledger'
 import { PDF_RENDER_REQUEST, handlePdfRenderRequest } from '../channel-pdf'
 import { PROXY_RESOLVE_REQUEST, handleProxyResolveRequest } from '../channel-proxy'
-import { APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateInstallRequest } from '../app-update-host'
-import type { UpdateActionResult, UpdateState } from '../../shared/updater'
+import { APP_UPDATE_ACTION_REQUEST, APP_UPDATE_INSTALL_REQUEST, APP_UPDATE_REQUEST, APP_UPDATE_STATE, appUpdateStatePayload, handleAppUpdateActionRequest, handleAppUpdateInstallRequest, handleAppUpdateRequest, type AppUpdateActions, type AppUpdateHost } from '../app-update-host'
+import { WINDOW_OPEN_REQUEST, handleWindowOpenRequest } from '../window-open-host'
 import { validateSupportedLocale, type SupportedLocale } from '../hostLocale'
 import { webPolicyDeniedMessage } from '../browserAgentStrings'
 import { composePluginFrameQuery } from './pluginContributionQuery'
 import { systemFrameUnlessMac } from '../window-controls'
 import { createHash, randomUUID } from 'node:crypto'
 import { CHANNEL_BRIDGE_INITIATOR, CHANNEL_BRIDGE_REQUEST, ChannelBridge } from './channelBridge'
+import { HOST_CONSENT_DECIDED, HostConsentCards, type HostConsentAnswer, type HostConsentRequest } from './hostConsentCard'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -1461,6 +1462,9 @@ export interface ThirdPartyReviewHost {
     /** The document, for the dialog's Open document: the workspace and the
      *  path under its plans root, as ui.openPlansWindow passes them. */
     document: { workspacePath: string; relPath: string }
+    /** What is published: the masked text the preview's checksum is of, or
+     *  null from a backend that does not send it. */
+    content?: string | null
   }): Promise<'publish' | 'cancel' | 'unconfirmed'>
   confirmShareChat(prompt: {
     pluginId: string
@@ -1838,6 +1842,9 @@ export class FrontendPluginManager {
   /** Main-process-only bearer used to authenticate this Host WS session. */
   private backendHostToken: string | null = null
   private hostSessionRegistered = false
+  private readonly consentCards = new HostConsentCards(
+    () => (this.wsClient && this.hostSessionRegistered ? this.wsClient : null),
+  )
   /** The `plans_backend_v2` feature the current registration advertised. */
   private hostSessionPlansBackendV2: boolean | null = null
   /** The `disabled_plugins` feature the current registration advertised. */
@@ -3327,7 +3334,7 @@ export class FrontendPluginManager {
     this.agentNotifyLimitHandler = handler
   }
 
-  /** Plan P5: tell the backend a plugin was paused on an anomaly rule, over
+  /** Plan P5: tell the backend a plugin tripped an anomaly rule, over
    *  this Host's authenticated session (recorded in Activity, told to the
    *  bound chats). Never throws and never waits. */
   reportPluginAutoPause(payload: {
@@ -3335,13 +3342,13 @@ export class FrontendPluginManager {
   }): void {
     const client = this.wsClient
     if (!client || !this.hostSessionRegistered) {
-      console.warn(`[plugins] automatic pause of ${payload.plugin_id} not recorded: Navide Host session is not ready`)
+      console.warn(`[plugins] anomaly notice for ${payload.plugin_id} not recorded: Navide Host session is not ready`)
       return
     }
     void client.send(PLUGIN_AUTO_PAUSED_MESSAGE, payload, 10_000).then((response) => {
-      if (!response.ok) console.warn(`[plugins] automatic pause of ${payload.plugin_id} not recorded: ${response.error?.message ?? 'refused'}`)
+      if (!response.ok) console.warn(`[plugins] anomaly notice for ${payload.plugin_id} not recorded: ${response.error?.message ?? 'refused'}`)
     }).catch((error: unknown) => {
-      console.warn(`[plugins] automatic pause of ${payload.plugin_id} not recorded: ${error instanceof Error ? error.message : String(error)}`)
+      console.warn(`[plugins] anomaly notice for ${payload.plugin_id} not recorded: ${error instanceof Error ? error.message : String(error)}`)
     })
   }
 
@@ -3579,6 +3586,7 @@ export class FrontendPluginManager {
     this.hostRegistrationTask = null
     this.backendHostToken = token
     this.hostSessionRegistered = false
+    this.consentCards.dropAll()
     const client = this.wsClient
     const url = this.backendWsUrl
     if (token && client && url && client.isHealthyFor(url)) {
@@ -3605,10 +3613,10 @@ export class FrontendPluginManager {
     this.plansBackendFailureHandler = handler
   }
 
-  private appUpdateHost: { getState: () => UpdateState | null; install: () => UpdateActionResult } | null = null
+  private appUpdateHost: (AppUpdateHost & AppUpdateActions) | null = null
 
   /** The updater, for restart to update from the owner's chat (app-update-host.ts). */
-  setAppUpdateHost(host: { getState: () => UpdateState | null; install: () => UpdateActionResult } | null): void {
+  setAppUpdateHost(host: (AppUpdateHost & AppUpdateActions) | null): void {
     this.appUpdateHost = host
   }
 
@@ -7091,11 +7099,13 @@ export class FrontendPluginManager {
       }
       this.hostRegistrationTask = null
       this.hostSessionRegistered = false
+      this.consentCards.dropAll()
       client.reset('backend changed')
       client.connect(url)
     } else if (client) {
       this.hostRegistrationTask = null
       this.hostSessionRegistered = false
+      this.consentCards.dropAll()
       client.reset('backend stopped')
       client.markErrored()
       // reset()/markErrored() deliberately emit no status transition, so tell
@@ -7976,7 +7986,7 @@ export class FrontendPluginManager {
           ...(typeof args.url === 'string' ? { url: args.url } : {}),
         }, 'user')
       case 'web.attach':
-        registry.attach(pluginId, viewId, args.rect as WebViewRect, this.webHostSurface(plugin))
+        registry.attach(pluginId, viewId, args.rect as WebViewRect, () => this.webHostSurface(plugin))
         return { ok: true }
       case 'web.detach':
         registry.detach(pluginId, viewId)
@@ -8023,7 +8033,7 @@ export class FrontendPluginManager {
   private webHostSurface(plugin: RunningPlugin): WebHostSurface {
     const native = plugin.view.nativeView
     if (plugin.carrier === 'frame' || !native) {
-      throw new WebViewError('CAPABILITY_DENIED', { message: 'this view cannot host a web view' })
+      throw new WebViewError('CAPABILITY_DENIED', { message: 'only a window view can host a web view; open one with ui.openPluginWindow' })
     }
     const hostWindow = plugin.hostWindow
     return {
@@ -9987,6 +9997,8 @@ export class FrontendPluginManager {
       const preview = await client.send('share.preview', {
         path: payload.path,
         kind: 'plan',
+        // T4: the masked text the checksum is of, for the card to show.
+        withText: true,
         ...(typeof payload.ttlSeconds === 'number' ? { ttlSeconds: payload.ttlSeconds } : {}),
       }, 60_000, { beforeDispatch })
       if (!preview.ok) return this.shareBackendError(preview)
@@ -10014,6 +10026,7 @@ export class FrontendPluginManager {
         ...(typeof payload.requireLogin === 'boolean' ? { requireLogin: payload.requireLogin } : {}),
         expiresAt: new Date(Date.now() + ttlSeconds * 1000).toISOString(),
         document,
+        content: typeof seen.text === 'string' ? seen.text : null,
       })
       if (answer === 'unconfirmed') {
         declined = true
@@ -10954,6 +10967,7 @@ export class FrontendPluginManager {
         onStatus: (s) => {
           if (s !== 'connected') {
             this.hostSessionRegistered = false
+            this.consentCards.dropAll()
             // Pieces belong to the session that sent them.
             for (const held of this.agentRequestPieces.values()) clearTimeout(held.idle)
             this.agentRequestPieces.clear()
@@ -11017,6 +11031,9 @@ export class FrontendPluginManager {
         if (this.wsClient !== client || !this.hostSessionRegistered) return
         void this.channelBridge.handleRequest(payload)
       })
+      client.on(HOST_CONSENT_DECIDED, (payload) => {
+        if (this.wsClient === client) this.consentCards.decided(payload)
+      })
       client.on(PDF_RENDER_REQUEST, (payload) => {
         // Only the live client answers: a replaced one's backend is gone.
         if (this.wsClient === client) void handlePdfRenderRequest(client, payload)
@@ -11030,6 +11047,24 @@ export class FrontendPluginManager {
         const host = this.appUpdateHost
         if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
         void handleAppUpdateInstallRequest(client, payload, host.getState, host.install)
+      })
+      client.on(APP_UPDATE_ACTION_REQUEST, (payload) => {
+        // The same rule: only the backend this Host authenticated to.
+        const host = this.appUpdateHost
+        if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
+        void handleAppUpdateActionRequest(client, payload, host.getState, host)
+      })
+      client.on(APP_UPDATE_REQUEST, (payload) => {
+        // Same rule: only the backend this Host authenticated to may drive the updater.
+        const host = this.appUpdateHost
+        if (this.wsClient !== client || !this.hostSessionRegistered || !host) return
+        void handleAppUpdateRequest(client, payload, host)
+      })
+      client.on(WINDOW_OPEN_REQUEST, (payload) => {
+        // Only the backend this Host authenticated to may open a window.
+        const shell = this.hostShellHandlers
+        if (this.wsClient !== client || !this.hostSessionRegistered || !shell) return
+        handleWindowOpenRequest(payload, (workspacePath) => shell.openWorkspace(workspacePath))
       })
       client.connect(this.backendWsUrl)
     }
@@ -11443,6 +11478,13 @@ export class FrontendPluginManager {
     const response = await client.send(PLUGIN_ACTIVITY_OVERVIEW_MESSAGE, { plugin_ids: pluginIds }, 15_000)
     if (!response.ok) throw new Error(response.error?.message ?? 'the backend did not answer the activity overview')
     return response.payload
+  }
+
+  /** Ask the user, on the desktop card and in a chat, for a consent a native
+   *  dialog used to ask for: true allowed, false the user said no, null no
+   *  answer (never to be remembered as the user's "no"). */
+  askConsentCard(request: HostConsentRequest): Promise<HostConsentAnswer> {
+    return this.consentCards.ask(request)
   }
 
   /** 0.2.43 #2b: the Navide Cloud account the backend's server link is signed
@@ -14371,6 +14413,33 @@ export class FrontendPluginManager {
     )
   }
 
+  /** The names the confirmation card of an agent's setting change shows:
+   *  the package's display name ('' when it has none) and the declared
+   *  setting's title and type; the manifest's publisher ('' when it names
+   *  none) and whether another installed package goes by the same display
+   *  name, so the card can tell the two apart. Never reads the value. */
+  describePluginSetting(pluginId: string, key: string): {
+    pluginName: string
+    settingTitle: string
+    type: PluginManifestV2Setting['type']
+    publisher: string
+    nameShared: boolean
+  } | null {
+    const setting = this.pluginSettingsTarget(pluginId)?.settings.find((candidate) => candidate.key === key)
+    if (!setting) return null
+    const descriptor = this.descriptors.get(pluginId)
+    const pluginName = descriptor?.displayName ?? ''
+    // Compared as a person reads them: case, full-width and compatibility
+    // characters do not make another plugin's name a different one.
+    const folded = (name: string | undefined): string => (name ?? '').normalize('NFKC').toLowerCase().trim()
+    const nameShared = folded(pluginName) !== '' && [...this.descriptors.values()]
+      .some((other) => other.id !== pluginId && folded(other.displayName) === folded(pluginName))
+    return {
+      pluginName, settingTitle: setting.title, type: setting.type,
+      publisher: descriptor?.publisher ?? '', nameShared,
+    }
+  }
+
   /** One package's declared settings with the values in its own storage
    *  (scope `plugin`, key `settings.<key>`); a key never written reads as its
    *  default. Null when the package declares none or has no active snapshot. */
@@ -14398,8 +14467,14 @@ export class FrontendPluginManager {
 
   /** Write one setting the user changed into the package's own storage and
    *  tell its live views (`ui.pluginStorageChanged`). Refuses a key the
-   *  package does not declare or a value its declaration does not allow. */
-  async writePluginSetting(pluginId: string, key: string, value: unknown): Promise<boolean> {
+   *  package does not declare or a value its declaration does not allow.
+   *  `initiator` is who changed it: the user, or the agent that asked. */
+  async writePluginSetting(
+    pluginId: string,
+    key: string,
+    value: unknown,
+    initiator: AuthenticatedInitiator = HOST_USER_INITIATOR,
+  ): Promise<boolean> {
     const target = this.pluginSettingsTarget(pluginId)
     const setting = target?.settings.find((candidate) => candidate.key === key)
     if (!target || !setting || !this.publicStorageHandler || !pluginSettingAccepts(setting, value)) return false
@@ -14410,7 +14485,7 @@ export class FrontendPluginManager {
       args: { scope: 'plugin', key: storageKey, value },
       partition,
       snapshot: target.snapshot,
-      initiator: HOST_USER_INITIATOR,
+      initiator,
     })
     const payload = { scope: 'plugin' as const, key: storageKey, value: value as JsonValue, deleted: false }
     for (const receiver of this.running.values()) {
@@ -14426,6 +14501,32 @@ export class FrontendPluginManager {
       }
     }
     return true
+  }
+
+  /** Tell the live views of one plugin version bound to `workspaceId` that
+   *  the Host wrote a key of their workspace storage themselves
+   *  (`ui.pluginStorageChanged`), as writePluginSetting does for settings. */
+  notifyWorkspaceStorageChanged(
+    pluginId: string,
+    packageVersion: string,
+    workspaceId: string,
+    key: string,
+    value: JsonValue,
+  ): void {
+    const payload = { scope: 'workspace' as const, key, value, deleted: false }
+    for (const receiver of this.running.values()) {
+      const context = receiver.capabilityContext
+      const binding = context?.runtimeBinding
+      if (
+        !context || !binding || binding.pluginId !== pluginId ||
+        binding.packageVersion !== packageVersion ||
+        context.storageSnapshotTier !== 'active' ||
+        binding.workspaceId !== workspaceId
+      ) continue
+      if (this.isPublicEventAllowedForInstance(receiver, 'ui.pluginStorageChanged', payload, binding)) {
+        this.emitToInstance(receiver.instanceId, 'ui.pluginStorageChanged', payload)
+      }
+    }
   }
 
   private pluginSettingsTarget(pluginId: string): {

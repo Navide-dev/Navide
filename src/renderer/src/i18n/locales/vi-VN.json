@@ -703,6 +703,9 @@
       "close-idle-confirm-title": "Đóng pane này?",
       "close-idle-confirm-body": "Đóng sẽ kết thúc CLI này và bỏ lịch sử terminal của nó. Đóng chứ?",
       "minimize-tooltip": "Thu nhỏ vào thanh bên",
+      "more-menu": {
+        "label": "Thêm điều khiển của pane"
+      },
       "muted-tooltip": "Thông báo của pane này đang tắt — nhấp để bật",
       "drag-to-tab-tooltip": "Kéo vào một tab phía trên để chuyển pane này sang tab khác",
       "commander-tooltip": "Quản lý chung — điều phối giữa các giai đoạn và quyết định khi nào mỗi giai đoạn hoàn tất (bằng cách gửi ---STAGE-DONE---)",
@@ -849,13 +852,12 @@
       },
       "prompt": {
         "title": "Đang chờ bạn trả lời",
-        "hint": "Nhấn vào một lựa chọn, hoặc dùng ↑ ↓ và Enter như trong Terminal. Esc là chọn Không.",
+        "hint": "Nhấn vào một lựa chọn, hoặc chọn bằng ↑ ↓ và xác nhận bằng Enter; Esc là chọn Không.",
         "submit": "Gửi",
         "text-placeholder": "Nhập câu trả lời",
         "send-text": "Gửi",
         "yes": "Có",
-        "no": "Không",
-        "raw": "Trả lời bằng bàn phím, ví dụ ↑ ↓ và Enter."
+        "no": "Không"
       },
       "live": {
         "title": "Màn hình trực tiếp",
@@ -902,6 +904,7 @@
       },
       "model": {
         "default": "Mô hình mặc định",
+        "default-is": "Mặc định ({model})",
         "switching": "Đang chuyển…",
         "title": "Đổi mô hình",
         "wait": "Chờ lượt này xong rồi đổi",
@@ -911,6 +914,7 @@
         "effort": "Mức suy luận",
         "effort-default": "Giữ nguyên",
         "effort-restart": "Đổi mức suy luận sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
+        "restart": "Đổi mô hình sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
         "error": "Chưa đổi sang {model}",
         "error-busy": "Pane đang bận; đổi sau lượt này",
         "error-unsupported": "CLI này không dùng được {model}"
@@ -1957,7 +1961,7 @@
         },
         "intro": {
           "title": "Biến Navide thành của bạn, với các plugin Navide đã xác minh.",
-          "signed": "Gói được Registry ký",
+          "signed": "Mọi phiên bản đều được ký",
           "permissions": "Hiển thị quyền trước khi cài",
           "inApp": "Mọi lần cài đặt đều được xác nhận trong Navide"
         },
@@ -3346,7 +3350,7 @@
           "title": "Bảo mật: Navide Guard và bảo vệ lệnh terminal",
           "p1": "Cài đặt ▸ {nav} quản lý hai lớp chặn. Cả hai đều là <strong>mã cố định, không bao giờ là AI</strong>.",
           "h1": "Navide Guard",
-          "p2": "Guard xếp mỗi thao tác rủi ro của CLI vào mức {critical}, {high} hoặc bình thường, rồi xử lý theo <strong>nguồn gốc của yêu cầu</strong>: chính bạn tại máy tính này, một ứng dụng trò chuyện, một pane hay thiết bị khác, hoặc một pane đã nhận nội dung từ bên ngoài. Bảng quyết định ở trên cùng là cố định; các yêu cầu được chấp thuận từ cuộc trò chuyện sẽ bị từ chối từ mức {high} trở lên.",
+          "p2": "Guard xếp mỗi thao tác rủi ro của CLI vào mức {critical}, {high} hoặc bình thường, rồi xử lý theo <strong>nguồn gốc của yêu cầu</strong>: chính bạn tại máy tính này, một ứng dụng trò chuyện, một pane hay thiết bị khác, hoặc một pane đã nhận nội dung từ bên ngoài. Bảng quyết định ở trên cùng là cố định và chỉ áp dụng khi Guard bật: yêu cầu được chấp thuận trong trò chuyện riêng có thể được cho phép ở mọi mức (trừ khi bị quy tắc chặn do bạn tự đặt chặn lại), còn yêu cầu được chấp thuận trong nhóm trò chuyện sẽ bị từ chối từ mức {high} trở lên. Khi Guard tắt, có thể cho phép từ bất kỳ đâu.",
           "items": {
             "builtin": "<strong>{builtin}</strong>: mỗi quy tắc có thể đặt là {critical}, {high} hoặc “{off}”. Nâng mức có hiệu lực ngay; hạ mức hoặc tắt cần xác nhận, và mười quy tắc sàn (đọc, gửi hoặc tải lên qua pipe thông tin xác thực, chuỗi khóa, tải về rồi chạy, xóa thư mục gốc hoặc thư mục chính, định dạng ổ đĩa, ghi thẳng vào đĩa, ghi vào kho plugin Navide) không thể hạ dưới {high}.",
             "branches": "<strong>{branches}</strong>: force-push hoặc xóa các nhánh này là {critical}; bước kiểm tra force-push của bảo vệ lệnh terminal dùng cùng danh sách này. Gỡ một nhánh khỏi danh sách cần xác nhận.",
@@ -4858,7 +4862,7 @@
           "levels": {
             "replies": "<strong>{replies}</strong> (chọn sẵn khi gắn mới): chỉ trả lời tin nhắn gửi từ cuộc chat; không gửi bất cứ gì bạn gõ trên máy tính.",
             "minimal": "<strong>{minimal}</strong>: thêm kết quả của mỗi lượt và các yêu cầu xác nhận.",
-            "standard": "<strong>{standard}</strong>: thêm cả thông báo về lệnh cục bộ, tiến độ và tóm tắt của sub-agent.",
+            "standard": "<strong>{standard}</strong>: thêm cả thông báo về lệnh cục bộ, tiến độ và toàn bộ kết quả của khung con.",
             "full": "<strong>{full}</strong>: gửi tất cả."
           },
           "p3": "Pane từng được gắn với cùng cuộc chat sẽ dùng lại mức trước đó. Việc che chỉ ẩn thông tin xác thực của chính bot này; mọi thứ khác được gửi nguyên văn, và hộp thoại có nói rõ điều đó. Sau khi gắn, phần đầu pane hiện một nhãn ghi mức, menu của nhãn này đổi mức và liệt kê các pane con. Các pane con nó mở sẽ tự có chủ đề riêng trong cùng cuộc chat, và khi chuyển pane sang cuộc chat khác, các chủ đề con cũng đi theo.",
@@ -4866,8 +4870,8 @@
           "answer": {
             "bare": "Các yêu cầu cấp quyền và câu hỏi được đăng lên cuộc chat từng cái một. Khi chỉ có một cái đang mở, chỉ cần gõ <code>1</code>–<code>9</code>, <code>yes</code> hoặc <code>no</code> là trả lời; khi có nhiều cái, thêm id sau câu trả lời (ví dụ <code>yes &lt;id&gt;</code>). Mọi văn bản khác sẽ nhận gợi ý ngay thay vì nằm chờ trong hàng đợi.",
             "which": "Chỉ Claude Code, Codex, Aider và Grok Build mới trả lời được từ cuộc chat; với CLI khác, câu hỏi chọn nhiều và câu hỏi văn bản tự do, bạn sẽ được nhờ trả lời trên máy tính, thay vì hiện những nút không làm gì cả.",
-            "never": "Các lựa chọn lâu dài như “không hỏi lại”, “luôn cho phép” hay “cho phép trong session này” <strong>không bao giờ được nhấn từ cuộc chat</strong>.",
-            "guard": "Yêu cầu được duyệt từ cuộc chat vẫn đi qua Navide Guard: mọi thứ bị xếp mức nghiêm trọng hoặc cao đều bị từ chối, cả những gì Guard không đánh giá được cũng vậy; cuộc chat sẽ được báo rằng hành động cần xác nhận trên máy tính."
+            "never": "Các lựa chọn lâu dài như “không hỏi lại”, “luôn cho phép” hay “cho phép trong session này” chỉ được đưa ra trong trò chuyện riêng với bạn, và chỉ khi lời nhắc của chính CLI có các lựa chọn đó; mỗi nút đều ghi rõ nó cho phép điều gì. Nhóm trò chuyện <strong>không bao giờ nhấn chúng</strong>.",
+            "guard": "Yêu cầu được duyệt từ cuộc chat vẫn đi qua Navide Guard. Trong trò chuyện riêng, mọi mức đều có thể được cho phép; chỉ các quy tắc chặn do bạn tự đặt vẫn chặn như thường. Thẻ sẽ cho biết trước mức rủi ro, phần đầu lệnh có bị cắt không và pane đã đọc nội dung bên ngoài hay chưa. Trong nhóm trò chuyện, mọi thứ bị xếp mức nghiêm trọng hoặc cao, hoặc Guard không đánh giá được, đều phải xác nhận trên máy tính. Những điều trên chỉ áp dụng khi Guard bật; khi Guard tắt, có thể cho phép từ bất kỳ đâu."
           },
           "h4": "Bộ theo dõi trên thanh tiêu đề",
           "p4": "Nút “{monitor}” trên thanh tiêu đề có một chấm trạng thái: đỏ khi có bot bị chặn, vàng khi có bot đang kết nối lại, xanh khi mọi thứ ổn, và không có chấm khi không bot nào được bật. Nó mở danh sách mọi pane đang gắn với cuộc chat, từ đó bạn có thể chuyển tới pane hoặc ngắt kết nối; các chủ đề con tự động được nhóm dưới liên kết cha của chúng.",
@@ -5327,7 +5331,14 @@
             "plan_add_todo": "Thêm việc cần làm vào Plan có sẵn",
             "plan_set_block": "Thêm hoặc thay một hình (biểu đồ, lưu đồ, dòng thời gian…) theo id",
             "plan_remove_block": "Xóa một hình theo id",
-            "plan_check_blocks": "Kiểm tra dữ liệu hình mà không ghi"
+            "plan_check_blocks": "Kiểm tra dữ liệu hình mà không ghi",
+            "plan_delete": "Xóa một Plan",
+            "plan_set_archived": "Lưu trữ hoặc bỏ lưu trữ một Plan",
+            "plan_rename": "Đổi tên một Plan",
+            "plan_edit_note": "Sửa một ghi chú đánh giá",
+            "plan_delete_note": "Xóa một ghi chú đánh giá (của bất kỳ ai)",
+            "plan_edit_todo": "Sửa nội dung một việc cần làm",
+            "plan_delete_todo": "Xóa một việc cần làm"
           },
           "note1": "Plan là HTML mà agent viết bằng các công cụ này; bạn đọc và duyệt chúng trong chế độ xem Plans của Navide. Agent chỉ bắt đầu viết code khi giai đoạn đã chuyển sang “Đã duyệt”.",
           "h2": "Workspace, điều phối pipeline và cài đặt",
@@ -5380,7 +5391,7 @@
             "cli_get_status": "Kiểm tra pane khác có đang bận không và lần hoạt động gần nhất, cùng hai điều khác: danh tính <strong>lúc nó được khởi chạy</strong> (CLI nào, model nào, mức nỗ lực nào, đăng nhập đã hết hạn chưa hay đã chạm giới hạn sử dụng chưa), và ảnh chụp hạn mức của CLI đó. Hạn mức là <strong>giá trị đọc từ bộ nhớ đệm, không bao giờ được làm mới</strong> — thời điểm lấy và cờ cũ trả về cho biết chính xác nó cũ đến đâu, còn muốn có số mới thì cần công cụ hạn mức. Danh tính mô tả lúc khởi chạy: model được đổi bằng cách gõ trong CLI sẽ không thấy ở đây",
             "cli_wait_idle": "Chờ đến khi pane khác rảnh hoặc hết thời gian chờ (tối đa 120 giây); khi hết giờ sẽ cho biết nó đang kẹt ở yêu cầu cấp quyền, vẫn đang làm, hay không liên lạc được",
             "cli_interrupt": "Gửi phím ngắt của CLI đó tới một pane cục bộ; việc này không giống dừng hẳn — có thể nó chỉ xóa ô nhập, nên hãy tự kiểm tra kết quả",
-            "cli_answer_prompt": "Trả lời yêu cầu cấp quyền hoặc menu lựa chọn của một pane cục bộ bằng cách nhấn một lựa chọn; từ chối quyền vĩnh viễn, phê duyệt bị Guard gắn cờ và yêu cầu đã thay đổi, đồng thời ghi câu trả lời vào nhật ký kiểm tra Guard của pane",
+            "cli_answer_prompt": "Trả lời yêu cầu cấp quyền hoặc menu lựa chọn của một pane cục bộ bằng cách nhấn một lựa chọn, cũng có thể đánh dấu các ô trong menu chọn nhiều hoặc điền chữ vào dòng nhập tự do (chọn nhiều: Claude Code; nhập tự do: Claude Code và Antigravity); từ chối quyền vĩnh viễn, phê duyệt bị Guard gắn cờ và yêu cầu đã thay đổi, đồng thời ghi câu trả lời của AI vào nhật ký kiểm tra Guard của pane",
             "cli_close_agent": "Đóng một pane khác, phần đối ứng của cli_open_agent; việc này dừng mọi thứ nó đang làm và không thể hoàn tác, nên hãy dùng cli_get_status kiểm tra trước rằng nó không bận",
             "cli_reclaim_agent": "Thu hồi một pane đã xong việc: tiến trình CLI của nó kết thúc và pane ở lại dưới dạng thẻ nhấp để tiếp tục, tức “thu hồi ngay” trên thanh trạng thái. Pane đang bận, đang được chọn hoặc chưa thể tiếp tục sẽ bị từ chối kèm lý do; cửa sổ cũ hơn v0.2.16 sẽ trả lời reclaim-unsupported",
             "cli_message_log": "Lịch sử tin nhắn tôi đã gửi và nhận; khi đã chuyển, tin nhắn biến khỏi inbox_summary và pending_incoming, và đây là nơi duy nhất còn tìm thấy nó",
@@ -7274,7 +7285,7 @@
       "approval-changed": "nội dung chạy đã thay đổi",
       "approval-downloading": "đã phê duyệt — đang tải tệp",
       "approval-cwd": "chạy trong: {path}",
-      "approval-undisplayable": "Không hiển thị đầy đủ được bản ghi này ở đây, nên không phê duyệt được. Hãy từ chối nó.",
+      "approval-undisplayable": "Không thể hiển thị đầy đủ mục này; khi phê duyệt, toàn bộ nội dung sẽ được áp dụng.",
       "approval-cut": "… bản xem trước dừng ở đây; tệp còn tiếp",
       "approval-expand": "Hiện toàn bộ",
       "approval-deletes": "Sẽ xóa prompt {name} ở đây.",
@@ -8742,7 +8753,8 @@
     "region-unavailable": "{title} không khả dụng",
     "view-mode-persona": "Nhân vật — mỗi ô là một người trong văn phòng; tư thế cho biết ô đang làm gì",
     "plugin-backend-crash-loop": "Plugin Navide “{name}” liên tục bị lỗi. Navide vẫn tiếp tục khởi động lại nó.",
-    "all-types": "mọi loại"
+    "all-types": "mọi loại",
+    "confirm-title": "Xác nhận"
   },
   "layout": {
     "expand": "Mở rộng bảng",
@@ -9569,11 +9581,23 @@
     "dont-ask": "Đừng hỏi về {label} nữa"
   },
   "plugin-request": {
+    "warning": {
+      "widened": "Yêu cầu nhiều hơn thẻ trước đã liệt kê. Đây là danh sách đầy đủ",
+      "revoked": "Chữ ký của nhà phát hành này đã bị thu hồi: không xác nhận được nguồn gốc",
+      "unsigned": "Không có chữ ký: không xác nhận được ai đã phát hành",
+      "unlisted": "Không lấy được danh sách quyền của phiên bản này",
+      "unlisted-rollback": "Không lấy được danh sách quyền của phiên bản cũ nên không thể so sánh"
+    },
+    "replaces": {
+      "local": "Sẽ thay thế {name} đang cài đặt (từ tệp cục bộ)",
+      "marketplace": "Sẽ thay thế {name} đang cài đặt (từ Navide Marketplace)",
+      "staged": "Sẽ thay thế phiên bản {version} từ tệp cục bộ đang chờ khởi động lại"
+    },
     "file": {
       "path": "Tệp",
       "folder": "Thư mục",
       "digest": "SHA-256 của tệp",
-      "unreviewed": "Một agent đã yêu cầu cài tệp này. Navide chưa xem xét nó. Phê duyệt sẽ mở cùng hộp thoại cài đặt như “Cài từ tệp”, và thứ được cài là bản sao Navide đã đọc lúc agent yêu cầu, có SHA-256 ở trên.",
+      "unreviewed": "Một agent đã yêu cầu cài tệp này. Navide chưa xem xét nó. Phê duyệt sẽ cài bản sao Navide đã đọc lúc agent yêu cầu, có SHA-256 ở trên.",
       "unreviewed-folder": "Một agent đã yêu cầu tải thư mục nhà phát triển này. Navide chưa xem xét nó và nội dung của nó có thể thay đổi bất cứ lúc nào. Phê duyệt sẽ mở cùng hộp thoại như khi bạn tự tải một thư mục.",
       "digestChanged": "Tệp Navide giữ cho yêu cầu này không phải tệp hiển thị trên yêu cầu; không cài gì cả. Hãy nhờ agent gửi lại.",
       "card": "Những gì gói này khai báo (từ tệp cục bộ, không phải từ Navide Marketplace)",
@@ -9587,6 +9611,7 @@
       "rollback": "Đưa plugin Navide {plugin} từ {from} về lại {version}?",
       "remove": "Gỡ plugin Navide {plugin}?",
       "enable": "Bật lại plugin Navide {plugin}?",
+      "disable": "Tắt plugin Navide {plugin}?",
       "clear-secrets": "Xóa các bí mật plugin Navide {plugin} đã lưu?"
     },
     "desc": "Một agent đã yêu cầu thay đổi này. Không có gì thay đổi cho đến khi bạn phê duyệt ở đây; agent không thể phê duyệt thay bạn.",
@@ -9614,7 +9639,41 @@
     "failed": "Chưa xong: {error}",
     "not-appliable": "Phiên bản Navide này chưa thực hiện được loại yêu cầu này; bạn có thể từ chối nó.",
     "clear-secrets-note": "Thao tác này xóa khóa API và token mà plugin Navide {plugin} lưu ở dạng mã hóa trên thiết bị này. Không thể hoàn tác, và {plugin} sẽ hỏi lại chúng.",
-    "unavailable": "Các thao tác plugin Navide không có trong cửa sổ này."
+    "unavailable": "Các thao tác plugin Navide không có trong cửa sổ này.",
+    "auto": {
+      "done": {
+        "install": "Đã cài plugin Navide “{plugin}”",
+        "update": "Đã cập nhật plugin Navide “{plugin}”",
+        "rollback": "Đã đưa plugin Navide “{plugin}” về phiên bản trước",
+        "remove": "Đã gỡ plugin Navide “{plugin}”",
+        "enable": "Đã bật plugin Navide “{plugin}”",
+        "disable": "Đã tắt plugin Navide “{plugin}”",
+        "install-file": "Đã cài plugin Navide “{plugin}” từ tệp cục bộ",
+        "clear-secrets": "Đã xóa các khóa plugin Navide “{plugin}” lưu"
+      },
+      "failed": {
+        "install": "Không cài được plugin Navide “{plugin}”: {reason}",
+        "update": "Không cập nhật được plugin Navide “{plugin}”: {reason}",
+        "rollback": "Không đưa được plugin Navide “{plugin}” về phiên bản trước: {reason}",
+        "remove": "Không gỡ được plugin Navide “{plugin}”: {reason}",
+        "enable": "Không bật được plugin Navide “{plugin}”: {reason}",
+        "disable": "Không tắt được plugin Navide “{plugin}”: {reason}",
+        "install-file": "Không cài được plugin Navide “{plugin}” từ tệp cục bộ: {reason}",
+        "clear-secrets": "Không xóa được các khóa plugin Navide “{plugin}” lưu: {reason}"
+      },
+      "reason": {
+        "cancelled": "bạn đã hủy trong Navide",
+        "interrupted": "Navide đã đóng trước khi xong",
+        "consent-required": "quay về phiên bản đó cần bạn đồng ý lại trong Navide",
+        "version-gone": "phiên bản được giữ không còn là phiên bản bạn đã duyệt",
+        "incomplete": "yêu cầu thiếu thông tin cần thiết",
+        "download-failed": "tải xuống thất bại, hãy thử lại sau",
+        "signature": "không xác minh được chữ ký hoặc nội dung",
+        "disclosure-changed": "yêu cầu nhiều quyền hơn thẻ đã liệt kê; đã gửi thẻ mới",
+        "disclosure-unconfirmed": "không xác nhận được quyền; đã gửi thẻ mới",
+        "unknown": "đã xảy ra lỗi nên chưa hoàn tất"
+      }
+    }
   },
   "skill-approval": {
     "kicker": "Yêu cầu cài skill",
@@ -10239,6 +10298,20 @@
     "limit": {
       "meter": "Tác vụ agent đang bật {n}",
       "create-burst": "{name} đã tạo {n} tác vụ trong 10 phút ({time})"
+    },
+    "tab": {
+      "jobs": "Lịch chạy",
+      "deleted": "Đã xóa"
+    },
+    "deleted": {
+      "empty": "Không có lịch chạy nào đã xóa",
+      "restore": "Khôi phục",
+      "hours-left": "Còn {n} giờ để khôi phục",
+      "minutes-left": "Còn {n} phút để khôi phục",
+      "toast-one": "Đã xóa lịch chạy \"{name}\"",
+      "toast-many": "Đã xóa {n} lịch chạy",
+      "restore-failed": "Không thể khôi phục \"{name}\"",
+      "restore-failed-many": "Không thể khôi phục {n} lịch chạy"
     }
   },
   "turn-stats": {
@@ -10669,6 +10742,12 @@
       "no-cap": "Không giới hạn",
       "save-failed": "Không lưu được cài đặt"
     },
+    "chatLanguage": {
+      "title": "Ngôn ngữ tin nhắn trò chuyện",
+      "desc": "Ngôn ngữ của tin nhắn, nút và menu mà bot gửi trong cuộc trò chuyện.",
+      "same-as-app": "Giống App ({language})",
+      "save-failed": "Không lưu được cài đặt"
+    },
     "nav": "Kênh",
     "platform": {
       "telegram": "Telegram",
@@ -10883,7 +10962,7 @@
       "verbosity-full": "Đầy đủ",
       "verbosity-replies-hint": "Chỉ các câu trả lời cho tin nhắn gửi từ cuộc trò chuyện. Không gửi gì về những việc bạn làm trên máy này.",
       "verbosity-minimal-hint": "Gửi thêm kết quả của mỗi lượt và các lời nhắc xác nhận, kể cả lượt bạn bắt đầu trên máy này",
-      "verbosity-standard-hint": "Báo thêm khi bạn gõ tại máy, cùng tiến độ và tóm tắt sub-agent",
+      "verbosity-standard-hint": "Báo thêm khi bạn gõ tại máy, cùng tiến độ và toàn bộ kết quả của khung con",
       "verbosity-full-hint": "Gửi mọi thứ vào cuộc trò chuyện: những gì bạn gõ trên máy này, mọi kết quả và nội dung giao việc",
       "redact-note": "Văn bản phản chiếu được gửi nguyên trạng: việc che chỉ che thông tin xác thực bot của chính kênh này, không che khóa API hay bí mật khác trong prompt hoặc kết quả.",
       "children": "Sub-agent",
@@ -10932,7 +11011,6 @@
     },
     "monitor": {
       "title": "Kết nối kênh",
-      "tagline": "Mọi pane đã liên kết với một cuộc trò chuyện. Trạng thái là của bot: Đã kết nối nghĩa là bot đang trực tuyến, không có nghĩa mọi cuộc trò chuyện đều liên lạc được.",
       "open": "Kết nối kênh",
       "close": "Đóng",
       "empty": "Chưa có pane nào liên kết với kênh.",
@@ -10959,7 +11037,7 @@
     "unavailable": "Backend này chưa có Navide Guard. Hãy khởi động lại Navide sau khi cập nhật.",
     "enabled": {
       "title": "Navide Guard",
-      "desc": "Dừng hoặc hỏi trước các hành động nguy hiểm của CLI, theo quy tắc cố định (không bao giờ là AI) dựa trên mức rủi ro và ai đã yêu cầu. Kể cả khi mục này tắt, việc phê duyệt hành động rủi ro cao từ kênh trò chuyện vẫn bị từ chối, còn bảo vệ lệnh terminal và việc kiểm tra câu trả lời lời nhắc qua MCP vẫn hoạt động."
+      "desc": "Dừng hoặc hỏi trước các hành động nguy hiểm của CLI, theo quy tắc cố định (không bao giờ là AI) dựa trên mức rủi ro và ai đã yêu cầu. Kể cả khi mục này tắt, bảo vệ lệnh terminal vẫn hoạt động."
     },
     "counts": {
       "critical": "Nghiêm trọng {n}",
@@ -10974,7 +11052,8 @@
       "levels": "Nghiêm trọng: xóa bên ngoài workspace hoặc thư mục chính, lệnh ổ đĩa/hệ thống, sudo, curl {'|'} sh, động tới thông tin xác thực, force-push lên main, gỡ bỏ hạ tầng đám mây. Cao: rm -rf bên trong workspace, git push / reset --hard, phát hành gói, sửa CI hoặc git hook.",
       "row": {
         "local": "Bạn, trên máy tính này",
-        "relay": "Được phê duyệt từ ứng dụng trò chuyện",
+        "relay_dm": "Được phê duyệt trong trò chuyện riêng",
+        "relay": "Được phê duyệt trong nhóm trò chuyện",
         "remote": "Thiết bị từ xa, pane khác hoặc agent khác",
         "tainted": "Pane chịu ảnh hưởng bên ngoài"
       }
@@ -10994,20 +11073,23 @@
     "source": {
       "local": "Cục bộ",
       "relay": "Ứng dụng trò chuyện",
+      "relay_group": "Nhóm trò chuyện",
+      "relay_dm": "Trò chuyện riêng",
+      "mcp_answer": "AI trả lời thay bạn",
       "remote": "Từ xa",
       "agent": "Agent khác",
       "plugin": "Công cụ của plugin Navide"
     },
     "vendors": {
       "title": "Guard chặn được những CLI nào",
-      "hint": "Guard chỉ dừng được hành động trong các CLI cho phép Navide kiểm tra từng hành động trước khi chạy. Các CLI khác chỉ được bảo vệ bằng cách từ chối yêu cầu phê duyệt gửi từ trò chuyện và giữ bật lời nhắc cấp quyền của chúng.",
+      "hint": "Guard chỉ dừng được hành động trong các CLI cho phép Navide kiểm tra từng hành động trước khi chạy. Các CLI khác được bảo vệ bằng lời nhắc cấp quyền của chính chúng: hãy giữ lời nhắc bật. Khi Guard bật, các yêu cầu được phê duyệt từ nhóm trò chuyện hoặc do AI trả lời thay bạn vẫn được kiểm tra.",
       "block": "Chặn được",
       "none": "Không chặn được",
       "unknown": "Không rõ"
     },
     "builtin": {
       "title": "Quy tắc tích hợp sẵn",
-      "hint": "Cách Guard chấm mức cho từng mẫu nó nhận ra. Nâng mức có hiệu lực ngay; hạ mức hoặc tắt cần xác nhận. Các quy tắc được đánh dấu là mức sàn an toàn chỉ hạ được tối đa xuống Cao. Bảng ở trên (điều gì được hỏi, điều gì bị từ chối) giữ cố định.",
+      "hint": "Cách Guard chấm mức cho từng mẫu nó nhận ra. Nâng mức có hiệu lực ngay; hạ mức hoặc tắt cần xác nhận. Các quy tắc được đánh dấu là mức sàn an toàn chỉ hạ được tối đa xuống Cao. Bảng ở trên (điều gì được hỏi, điều gì bị từ chối) giữ cố định. Mức quyết định Guard sẽ hỏi điều gì; trong trò chuyện riêng, bạn có thể cho phép mọi mức, nhưng các quy tắc chặn do bạn tự đặt vẫn chặn như thường.",
       "group": {
         "critical": "Mặc định là Nghiêm trọng",
         "high": "Mặc định là Cao",
@@ -12047,9 +12129,8 @@
     },
     "monitor": {
       "headless": "Chế độ xem ẩn đang chạy nền ({count})",
-      "title": "Tổng quan Activity",
-      "intro": "Mọi plugin Navide đã cài trong một bảng, cập nhật vài giây một lần. Chỉ là bản ghi; ở đây không thay đổi những gì một plugin Navide được làm. Mở một hàng để xem toàn bộ Activity.",
-      "empty": "Chưa cài plugin Navide nào.",
+      "title": "Tổng quan hoạt động",
+      "intro": "Những gì các plugin Navide đã cài làm gần đây. Nhấp vào một hàng để xem toàn bộ bản ghi.",
       "open": "Hiện Activity của {id}",
       "builtin": "tích hợp sẵn",
       "noHosts": "Không có",
@@ -12071,7 +12152,7 @@
       }
     },
     "autoPauses": {
-      "heading": "Các lần tự tạm dừng",
+      "heading": "Thông báo hoạt động bất thường",
       "item": "{date} {rule} ({reason}): {value}, ngưỡng {threshold} · {detail} · {version}"
     }
   },
@@ -12084,7 +12165,7 @@
     "failed": "Không thể dừng {id}: {error}",
     "column": "Dừng",
     "via": {
-      "settings": "tổng quan Activity trong Cài đặt",
+      "settings": "tổng quan hoạt động trong Cài đặt",
       "status-bar": "thanh trạng thái",
       "telegram": "một lệnh trong chat",
       "mcp": "một agent (plugins_disable)",
@@ -12124,9 +12205,9 @@
       "R5": "thông báo cho khung agent quá nhiều"
     },
     "autoPause": {
-      "label": "Tự tạm dừng plugin Navide khi nó hoạt động bất thường",
-      "thresholds": "R1 hơn {toolCallsPerMinute} lệnh gọi công cụ hoặc {capabilityCallsPerMinute} lệnh gọi capability mỗi phút · R2 một view kết nối tới máy chủ chưa khai báo hoặc bị từ chối · R3 {consecutiveFailures} lệnh gọi công cụ lỗi liên tiếp, hoặc backend khởi động lại {restartsInTenMinutes} lần trong 10 phút · R4 backend vượt ngưỡng tài nguyên · R5 hơn {notificationsPerMinute} thông báo mỗi phút. Tạm dừng cũng là dừng; bật lại plugin Navide tại đây.",
-      "toast": "Navide đã tạm dừng plugin Navide {id}: {reason}. Xem trong Cài đặt → Plugin Navide.",
+      "label": "Báo cho tôi khi plugin Navide hoạt động bất thường",
+      "thresholds": "R1 hơn {toolCallsPerMinute} lệnh gọi công cụ hoặc {capabilityCallsPerMinute} lệnh gọi capability mỗi phút · R2 một view kết nối tới máy chủ chưa khai báo hoặc bị từ chối · R3 {consecutiveFailures} lệnh gọi công cụ lỗi liên tiếp, hoặc backend khởi động lại {restartsInTenMinutes} lần trong 10 phút · R4 backend vượt ngưỡng tài nguyên · R5 hơn {notificationsPerMinute} thông báo mỗi phút. Chỉ báo cho bạn; plugin Navide vẫn tiếp tục chạy. Cùng một quy tắc của cùng một plugin Navide chỉ được báo tối đa một lần mỗi 10 phút.",
+      "toast": "Plugin Navide {id} đang hoạt động bất thường: {reason}. Nó vẫn đang chạy; hãy xem trong Cài đặt → Plugin Navide và tắt nếu cần.",
       "badge": "Đã tạm dừng ({rule})",
       "because": "Tạm dừng theo quy tắc {rule}: {reason}"
     },
@@ -12134,7 +12215,7 @@
       "label": "Plugin Navide {running}",
       "title": "Plugin Navide: dừng ngay một plugin Navide",
       "heading": "Plugin Navide bên thứ ba",
-      "openSettings": "Mở tổng quan Activity",
+      "openSettings": "Mở tổng quan hoạt động",
       "allStopped": "Plugin Navide đã dừng",
       "allStoppedTitle": "Mọi plugin Navide bên thứ ba đều đã dừng; tiếp tục chúng trong Cài đặt",
       "resumeInSettings": "Mọi plugin Navide bên thứ ba đều đã dừng. Tiếp tục bằng \"Tiếp tục tất cả\" trong Cài đặt."
@@ -12586,6 +12667,7 @@
     },
     "application": {
       "title": "Đơn đăng ký nhà phát triển",
+      "terms": "điều khoản nhà phát triển của Navide Marketplace",
       "open": "Điền đơn đăng ký",
       "reclaimed": {
         "title": "Các không gian tên đã bị thu hồi khỏi tài khoản này",
@@ -12610,7 +12692,7 @@
         "country": "Quốc gia (mã ISO, ví dụ TW)",
         "intended_namespace": "Không gian tên bạn muốn",
         "description": "Bạn định phát hành gì",
-        "agreed_terms": "Tôi đồng ý với điều khoản nhà phát triển của Navide Marketplace",
+        "agreed_terms": "Tôi đồng ý với {terms}",
         "organization_name": "Tên tổ chức",
         "organization_id": "Số đăng ký tổ chức",
         "website": "Trang web",
@@ -12861,7 +12943,6 @@
   },
   "webhooks": {
     "nav": "Webhook",
-    "guardOff": "Hãy bật Navide Guard trong Cài đặt → Bảo mật trước. Nếu không, webhook vẫn tắt và các yêu cầu đến sẽ bị từ chối.",
     "portTaken": "Navide không thể bắt đầu lắng nghe: {error}. Hãy giải phóng cổng này rồi bật lại. Navide không đổi cổng vì bên gọi đang dùng cổng này.",
     "enabled": {
       "title": "Nhận webhook",
@@ -12954,7 +13035,8 @@
       "external": "Nó làm việc với nội dung bên ngoài, và nội dung đó có thể tìm cách điều khiển nó.",
       "scripts": "Guard không từ chối ngay một lệnh mà nó xếp mức Nghiêm trọng. Lệnh sẽ chờ phê duyệt mà không ai đưa ra, nên không chạy, và cả lượt chạy dừng sau thời gian chờ của trình kích hoạt này (mặc định 30 phút). Lệnh Guard không nhận ra vẫn được cho qua, kể cả script do agent viết rồi chạy.",
       "hook": "Nếu hook của Guard không trả lời được, lệnh gọi bị từ chối. Nếu chính tiến trình hook bị kill hoặc treo, lệnh gọi sẽ được cho qua.",
-      "tick": "Tôi hiểu agent xử lý nội dung bên ngoài mà không cần xác nhận."
+      "tick": "Tôi hiểu agent xử lý nội dung bên ngoài mà không cần xác nhận.",
+      "guardOff": "Khi Guard tắt, công việc do webhook khởi chạy sẽ không qua bất kỳ bước kiểm tra nào"
     },
     "weakKey": {
       "title": "Trên Linux, secret này được bảo vệ yếu hơn",
@@ -12971,7 +13053,6 @@
       "pipeline-missing": "Pipeline của trigger này không còn tồn tại."
     },
     "error": {
-      "GUARD_OFF": "Hãy bật Navide Guard trước.",
       "KEY_UNAVAILABLE": "Không kết nối được kho khóa của hệ thống. Hãy mở khóa rồi thử lại.",
       "UNATTENDED_UNSUPPORTED": "Chưa có trên Windows.",
       "NOT_FOUND": "Trigger này không còn tồn tại.",
@@ -14078,7 +14159,8 @@
       "update-prompt": "Thông báo cập nhật",
       "trust-folder": "Hỏi tin cậy thư mục",
       "hung-busy": "Lâu không có đầu ra",
-      "quota": "Hết hạn mức, chờ đặt lại"
+      "quota": "Hết hạn mức, chờ đặt lại",
+      "resume-menu": "Dừng ở menu, chờ trả lời"
     },
     "fail": {
       "no-conversation": "Không tìm thấy cuộc trò chuyện ban đầu",
@@ -14103,6 +14185,8 @@
   },
   "paneCliSwitch": {
     "menu": "Đổi CLI…",
+    "button": "Đổi CLI",
+    "button-tooltip": "Chuyển pane này cho CLI khác",
     "title": "Đổi CLI · {name}",
     "current": "Hiện tại: {agent}",
     "current-chip": "{label} (hiện tại)",
@@ -14134,5 +14218,16 @@
     "reason-fresh": "không mở lại được cuộc trò chuyện cũ",
     "reason-failed-detail": "không khởi động được: {detail}",
     "reason-failed": "không khởi động được"
+  },
+  "change-card": {
+    "approve-count": "Thực hiện ({n})",
+    "reject": "Không",
+    "hide-list": "Ẩn danh sách",
+    "show-list": "Hiện danh sách",
+    "just-now": "Vừa xong",
+    "minutes-ago": "{n} phút trước",
+    "error-failed": "Thay đổi chưa được thực hiện.",
+    "error-send": "Không gửi được. Hãy thử lại.",
+    "open-document": "Mở tài liệu"
   }
 }

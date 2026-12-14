@@ -15,6 +15,7 @@ import type {
   DisclosurePermissions,
   DisclosureRiskLevel,
   DisclosureSummary,
+  DisclosureSummaryClause,
 } from './pluginDisclosure'
 
 // ── manifest: backend.agentTools[] ──────────────────────────────────────────
@@ -66,57 +67,64 @@ export function agentToolViewId(method: unknown): string | null {
 /** Prefixes no plugin may derive. `navide_` is reserved on top of the design list (impersonation), and so
  *  are the prefixes the built-in packages derive (`git_`, `plans_`, `miniide_`). */
 export const RESERVED_TOOL_PREFIXES = [
-  'channels_', 'cli_', 'commander_', 'credentials_', 'evolve_', 'git_', 'group_', 'marketplace_', 'mcp_', 'memory_', 'miniide_', 'navide_', 'pipeline_',
+  'change_', 'channels_', 'cli_', 'commander_', 'credentials_', 'devices_', 'evolve_', 'git_', 'group_', 'guard_', 'marketplace_', 'mcp_', 'memory_', 'miniide_', 'navide_', 'pipeline_',
   'plan_', 'plans_', 'plugins_', 'preview_', 'prompt_', 'role_', 'scheduler_', 'settings_', 'share_', 'ship_', 'skills_', 'stage_', 'ui_',
   'window_', 'workspace_',
 ] as const
 
 /** tools/list of the core navide MCP server on origin/main 72c4c2e33, pinned. */
 export const CORE_TOOL_NAMES = [
+  'cli_account_add', 'cli_account_delete', 'cli_account_rename',
+  'cli_account_reorder',
   'cli_account_sign_in',
   'cli_account_switch',
   'cli_accounts_list',
-  'cli_answer_prompt', 'cli_cancel_message', 'cli_check_message', 'cli_close_agent', 'cli_extensions_list',
-  'cli_failover_state',
+  'cli_answer_prompt', 'cli_cancel_message', 'cli_check_message', 'cli_close_agent', 'cli_collapse_pane', 'cli_extensions_list',
+  'cli_failover_set_policy', 'cli_failover_state',
   'cli_get_status', 'cli_inbox_summary', 'cli_interrupt', 'cli_list_sessions', 'cli_list_targets',
-  'cli_message_log', 'cli_multi_ask', 'cli_open_agent', 'cli_pending_incoming', 'cli_permission_settings', 'cli_place_pane',
-  'cli_read_incoming', 'cli_read_log', 'cli_rebuild_pane', 'cli_reclaim_agent', 'cli_rename_pane', 'cli_rescue_pane', 'cli_rescue_scan', 'cli_send', 'cli_send_and_wait', 'cli_set_cli', 'cli_set_model', 'cli_token_stats',
+  'cli_message_log', 'cli_minimize_pane', 'cli_multi_ask', 'cli_mute_pane', 'cli_open_agent', 'cli_pending_incoming', 'cli_permission_settings', 'cli_place_pane',
+  'cli_read_incoming', 'cli_read_log', 'cli_rebuild_pane', 'cli_reclaim_agent', 'cli_rename_pane', 'cli_reorder_pane', 'cli_rescue_pane', 'cli_rescue_scan', 'cli_send', 'cli_send_and_wait', 'cli_set_cli', 'cli_set_model', 'cli_token_stats',
   'cli_usage', 'cli_wait_idle', 'cli_whoami',
-  'channels_bind', 'channels_bindings', 'channels_bot_add_fill', 'channels_bot_add_open', 'channels_bot_remove_request',
+  'change_request_status', 'channels_allow_remove', 'channels_allowed', 'channels_bind', 'channels_bindings', 'channels_bot_add_fill', 'channels_bot_add_open', 'channels_bot_remove_request',
   'channels_bot_rename', 'channels_bot_set_enabled', 'channels_chats', 'channels_link_code', 'channels_managed_bot_create',
   'channels_pairing_approve_request', 'channels_pairing_reject', 'channels_pairing_requests', 'channels_request_status', 'channels_set_verbosity',
   'channels_status', 'channels_unbind',
-  'commander_get', 'commander_list', 'commander_memory_append', 'commander_tree',
-  'credentials_findings', 'credentials_list', 'evolve_report', 'evolve_retro',
-  'group_intervene', 'group_list', 'group_moderate_converge', 'group_moderate_end',
-  'group_moderate_next', 'group_moderate_start', 'group_pass', 'group_read', 'group_say', 'group_summary',
+  'channels_unbind_many',
+  'commander_create', 'commander_get', 'commander_list', 'commander_memory_append', 'commander_tree',
+  'credentials_findings', 'credentials_list', 'devices_block', 'devices_defer', 'devices_rebuild_trust', 'devices_unblock', 'devices_unpair',
+  'evolve_report', 'evolve_retro',
+  'group_chat_create', 'group_chat_delete', 'group_chat_members', 'group_chat_update', 'group_intervene', 'group_list', 'group_moderate_converge', 'group_moderate_end',
+  'group_moderate_next', 'group_moderate_start', 'group_pass', 'group_read', 'group_say', 'group_summary', 'guard_rules_change',
   'marketplace_detail',
   'marketplace_developer_application_fill', 'marketplace_developer_application_open',
+  'marketplace_developer_key_register', 'marketplace_developer_member_add',
+  'marketplace_developer_member_remove', 'marketplace_developer_sign_in',
   'marketplace_developer_status', 'marketplace_open', 'marketplace_publish_fill', 'marketplace_publish_open',
   'marketplace_publish_status', 'marketplace_publish_yank_fill', 'marketplace_publish_yank_open',
   'marketplace_request_install', 'marketplace_request_rollback',
   'marketplace_request_status', 'marketplace_request_update', 'marketplace_search',
-  'marketplace_testplace_invite_fill', 'marketplace_testplace_invite_open', 'mcp_list', 'memory_list',
+  'marketplace_testplace_invite_fill', 'marketplace_testplace_invite_open', 'marketplace_testplace_join', 'marketplace_testplace_leave', 'marketplace_testplace_manage', 'mcp_list', 'mcp_servers_set_enabled', 'mcp_servers_upsert', 'memory_list', 'memory_restore', 'memory_save',
   'pipeline_abort', 'pipeline_define', 'pipeline_gate', 'pipeline_graph', 'pipeline_import_n8n',
   'pipeline_list', 'pipeline_next', 'pipeline_reset', 'pipeline_restart', 'pipeline_restart_from',
-  'pipeline_resume', 'pipeline_start', 'pipeline_status', 'plan_add_note', 'plan_add_todo',
-  'plan_check_blocks', 'plan_create', 'plan_list', 'plan_read', 'plan_remove_block', 'plan_set_block',
+  'pipeline_resume', 'pipeline_start', 'pipeline_status', 'pipeline_webhook_create', 'pipeline_webhook_list', 'pipeline_webhook_rotate', 'pipeline_webhook_set_enabled', 'pipeline_webhook_set_unattended', 'plan_add_note', 'plan_add_todo',
+  'plan_check_blocks', 'plan_create', 'plan_delete', 'plan_delete_note', 'plan_delete_todo', 'plan_edit_note', 'plan_edit_todo', 'plan_list', 'plan_read', 'plan_remove_block', 'plan_rename', 'plan_set_archived', 'plan_set_block', 'plan_set_pinned',
   'plan_update_stage', 'plan_update_todo',
-  'plugins_developer_backend_call', 'plugins_developer_mode_open',
+  'plugins_dev_reload', 'plugins_dev_remove', 'plugins_developer_backend_call', 'plugins_developer_mode_open',
   'plugins_disable', 'plugins_disable_all', 'plugins_enable',
-  'plugins_install_file_fill', 'plugins_install_file_open',
+  'plugins_enable_all', 'plugins_install_file_fill', 'plugins_install_file_open',
   'plugins_list_installed',
-  'plugins_package',
+  'plugins_pack_list', 'plugins_pack_remove', 'plugins_package',
   'plugins_request_remove',
+  'plugins_restart', 'plugins_set_network_strict', 'plugins_set_notify_agents', 'plugins_set_prerelease', 'plugins_settings_set',
   'plugins_validate_package',
   'preview_clear', 'preview_list',
   'preview_record', 'preview_show', 'prompt_list', 'role_define', 'scheduler_list', 'scheduler_remove',
-  'scheduler_run_now', 'scheduler_runs', 'scheduler_set_enabled', 'scheduler_upsert', 'settings_get', 'settings_list', 'settings_request_status', 'settings_reset', 'settings_set', 'share_create',
-  'share_list', 'share_revoke', 'ship_log_config_list', 'ship_log_config_register', 'ship_log_record', 'ship_log_report', 'skills_inspect', 'skills_install', 'skills_install_status', 'skills_list',
-  'skills_prepare_install', 'skills_set_delivery', 'stage_define', 'ui_diagnostics', 'ui_invoke', 'ui_invoke_result',
-  'ui_list_actions', 'ui_snapshot', 'window_close', 'window_focus', 'window_list', 'window_move_pane',
+  'scheduler_run_now', 'scheduler_runs', 'scheduler_set_enabled', 'scheduler_system_list', 'scheduler_system_remove', 'scheduler_system_set_enabled', 'scheduler_upsert', 'settings_app_update_check', 'settings_app_update_download', 'settings_app_update_install', 'settings_app_update_set', 'settings_app_update_status', 'settings_get', 'settings_list', 'settings_request_status', 'settings_reset', 'settings_set', 'share_create', 'share_export', 'share_extend',
+  'share_import_apply', 'share_import_preview', 'share_list', 'share_rekey', 'share_revoke', 'share_revoke_all', 'ship_log_config_list', 'ship_log_config_register', 'ship_log_detection', 'ship_log_record', 'ship_log_report', 'skills_create', 'skills_delete', 'skills_inspect', 'skills_install', 'skills_install_status', 'skills_list',
+  'skills_migrate_native', 'skills_prepare_install', 'skills_restore_native', 'skills_save', 'skills_set_delivery', 'stage_define', 'ui_diagnostics', 'ui_invoke', 'ui_invoke_result',
+  'ui_list_actions', 'ui_snapshot', 'window_close', 'window_detach_group', 'window_focus', 'window_list', 'window_move_pane',
   'workspace_close',
-  'workspace_list', 'workspace_open', 'workspace_switch',
+  'workspace_list', 'workspace_open', 'workspace_recent_pin', 'workspace_recent_remove', 'workspace_reorder_tabs', 'workspace_set_display_name', 'workspace_switch',
 ] as const
 
 /**
@@ -140,6 +148,13 @@ export const FIRST_PARTY_CORE_TOOL_NAMES: Readonly<Record<string, readonly strin
     'plan_set_block',
     'plan_remove_block',
     'plan_check_blocks',
+    'plan_delete',
+    'plan_set_archived',
+    'plan_rename',
+    'plan_edit_note',
+    'plan_delete_note',
+    'plan_edit_todo',
+    'plan_delete_todo',
   ],
 }
 
@@ -767,6 +782,12 @@ export interface MarketplaceInstalledItem {
   source?: string
   /** A local file whose publisher key the Registry has since revoked. */
   signatureRevoked?: boolean
+  /** The manifest's own name, for the backend's approval cards only: the
+   * backend leaves it out of what plugins_list_installed answers. */
+  name?: string
+  /** A local file version installed but waiting for a restart, which a
+   * Marketplace update replaces; for the approval cards only, like `name`. */
+  stagedLocalVersion?: string
   enabled: boolean
   quarantined: boolean
   hasBackend: boolean
@@ -796,6 +817,8 @@ export interface LocalPackageQueryReport {
   scan: unknown
   /** localStage only: the Host's handle on the held copy, for the approval. */
   stagingId?: string
+  /** The manifest's own name, for the approval card (package-chosen text). */
+  name?: string
 }
 
 export type MarketplaceQueryResponse =
@@ -824,10 +847,12 @@ export type ApprovalKind = 'skill' | 'plugin-install' | 'plugin-update' | 'plugi
   | 'plugin-install-file'
   /** plugins_disable with clear_secrets: delete the package's own secrets, only on the user's approval. */
   | 'plugin-clear-secrets'
+  /** plugins_disable of a bundled Navide plugin: turned off only on the user's approval. */
+  | 'plugin-disable'
   | FormApprovalKind
 export const APPROVAL_KINDS: readonly ApprovalKind[] = [
   'skill', 'plugin-install', 'plugin-update', 'plugin-rollback', 'plugin-remove', 'plugin-enable',
-  'plugin-install-file', 'plugin-clear-secrets',
+  'plugin-install-file', 'plugin-clear-secrets', 'plugin-disable',
   'developer-application', 'plugin-publish', 'plugin-yank', 'testplace-invite',
 ]
 /** Requests that are a draft for a main-window form (P4 *_fill), not an approval
@@ -857,6 +882,16 @@ export type MarketplaceDeveloperQuery =
   | { kind: 'publish-status'; id: string }
   /** O3: publish at once when the Host's Registry is this computer's; else `{loopback: false}`. */
   | { kind: 'publish-direct'; path: string; target: string }
+  | { kind: 'publish-inspect'; path: string; target: string }
+  | { kind: 'publish-checked'; path: string; target: string; digest: string }
+  /** Change-gated developer actions: the gate already has the user's yes. */
+  | { kind: 'developer-sign-in'; scope: 'account' | 'publish'; namespace?: string }
+  | { kind: 'developer-key-register'; replace: boolean }
+  | { kind: 'developer-member-add'; member_id: string }
+  | { kind: 'developer-member-remove'; member_id: string }
+  /** The application the user confirmed on its card; who wrote each field (field_sources). */
+  | { kind: 'developer-application-submit'; fields: Record<string, string | boolean>; field_sources: Record<string, FormFieldSource> }
+  | { kind: 'publish-yank'; namespace: string; name: string; version: string }
 export const DEVELOPER_ERROR_CODES = ['NOT_SIGNED_IN', 'QUALIFICATION_REQUIRED'] as const
 /** Which side wrote a form field (the Registry's field_sources spelling). */
 export type FormFieldSource = 'user' | 'agent-draft'
@@ -874,6 +909,15 @@ export const DEVELOPER_APPLICATION_FIELDS = [
 ] as const
 
 export type PluginApprovalStatus = 'pending' | 'applying' | 'completed' | 'rejected' | 'failed' | 'expired'
+
+/** A warning a plugin request's card shows (backend change_gate_text.warning_keys). */
+export type PluginRequestWarning = 'widened' | 'revoked' | 'unsigned' | 'unlisted'
+
+export interface PluginRequestNotices {
+  warnings?: PluginRequestWarning[]
+  /** `name` is the installed plugin's own name (package text); `staged` has a version only. */
+  replaces?: { name?: string; version?: string | null; source: 'local' | 'marketplace' | 'staged' }
+}
 
 export interface PluginApprovalRequest {
   approval_id: string
@@ -903,6 +947,10 @@ export interface PluginApprovalRequest {
   draft?: FormDraft | null
   /** plugin-enable: who disabled the package (`at` in Unix seconds, null when not recorded); null for every other kind. */
   disabled: { by: 'user' | 'agent'; at: number | null; agent: PluginDisabledBy['agent'] } | null
+  /** What the dialog says besides the card, as the chat card does: its
+   *  warnings, and the installed plugin (or the local-file version waiting
+   *  for a restart) this request replaces. Absent when there is none. */
+  notices?: PluginRequestNotices
   status: PluginApprovalStatus
   error: string | null
   created_at: number
@@ -922,6 +970,9 @@ export const PLUGIN_APPROVAL_DECIDE_ACTION = 'plugins.agent_request.decide'
 export const PLUGIN_APPROVAL_FINISH_ACTION = 'plugins.agent_request.finish'
 /** Window -> backend: the plugin requests the registry holds (pending and applying). */
 export const PLUGIN_APPROVAL_LIST_MESSAGE = 'plugins.agent_requests.list'
+/** Window -> backend: take an approved `auto` request (the user's own
+ *  instruction, or a press in a chat) to carry out; one main window gets it. */
+export const PLUGIN_APPROVAL_CLAIM_MESSAGE = 'plugins.agent_request.claim'
 /** Backend -> windows: a plugin request was filed, or a pending one was asked for again. */
 export const PLUGIN_APPROVAL_REQUEST_EVENT = 'plugins.agent_request'
 /** Backend -> windows: a plugin request was decided, finished or expired. */
@@ -934,8 +985,15 @@ export const PLUGIN_APPROVAL_RECOVER_EVENT = 'plugins.agent_requests.recover'
 export const PLUGIN_AGENT_ACTION_REQUEST_EVENT = 'plugins.agent_action.request'
 export const PLUGIN_AGENT_ACTION_RESULT_MESSAGE = 'plugins.agent_action.result'
 /** `update`: marketplace_request_update, carried out at once only when the
- *  new version discloses exactly what the installed one does (O1). */
-export type PluginAgentActionKind = 'disable' | 'enable' | 'update'
+ *  new version discloses exactly what the installed one does (O1).
+ *  `setting`: plugins_settings_set, one declared setting of a package, after
+ *  the backend's change gate let it through.
+ *  `planPin`: plan_set_pinned, one plan's pin in the Plans list of a
+ *  workspace, after the backend's change gate let it through.
+ *  `settingInfo`: what the confirmation card of plugins_settings_set names,
+ *  read-only: the package's name, the setting's title and type, never its value. */
+export type PluginAgentActionKind =
+  | 'disable' | 'enable' | 'update' | 'setting' | 'planPin' | 'settingInfo' | PluginAdminActionKind
 export type PluginAgentActionErrorCode =
   | 'BAD_REQUEST' | 'NOT_INSTALLED' | 'BUILTIN_PLUGIN' | 'ACTION_FAILED' | 'HOST_UNAVAILABLE' | 'APPROVAL_REQUIRED'
 
@@ -952,6 +1010,13 @@ export interface PluginAgentActionRequest {
   plugin_id: string
   /** `update` only: the version to update to. */
   version?: string
+  /** `setting` only: the declared setting and its new value; `settingInfo`: the setting. */
+  key?: string
+  value?: boolean | string | number
+  /** `planPin` only: the workspace, the plan and whether it is pinned. */
+  workspace_path?: string
+  rel_path?: string
+  pinned?: boolean
   requester: PluginApprovalRequest['requester']
 }
 
@@ -967,4 +1032,102 @@ export type PluginAgentActionAnswer =
   | { ok: true; updated: true; switched: false; switchError: string; pluginId: string; fromVersion: string; pluginVersion: string }
   /** update (O1): something changed or could not be compared; the backend files a plugin-update request. */
   | { ok: false; error: string; error_code: 'APPROVAL_REQUIRED'; pluginId: string; pluginVersion: string }
+  /** setting: written; `before` is the value it had (its default when never written). */
+  | { ok: true; setting: true; pluginId: string; key: string; before: boolean | string | number | null; value: boolean | string | number }
+  /** planPin: written; the workspace's pinned plans before and after. */
+  | { ok: true; planPin: true; relPath: string; pinned: boolean; before: string[]; after: string[] }
+  /** settingInfo: names only, never the setting's value. `pluginName` is ''
+   *  when the package has no display name; `nameShared` says another
+   *  installed package has the same one, and `publisher` tells them apart. */
+  | {
+    ok: true; settingInfo: true; pluginName: string; settingTitle: string; type: 'boolean' | 'string' | 'number' | 'enum'
+    publisher: string; nameShared: boolean
+  }
+  /** A plugins admin action (PLUGIN_ADMIN_ACTION_KINDS), carried out through the window's own handler. */
+  | PluginAdminActionAnswer
+
+// ── plugins admin actions: the change gate already decided ──────────────────
+
+/** Actions the backend sends only after its change gate decided; each one runs
+ *  the same function as the window's own handler. `plugin_id` is "" for the
+ *  global ones (resumeAll, globalStopState, packList, testplaceJoin). */
+export const PLUGIN_ADMIN_ACTION_KINDS = [
+  'resumeAll', 'globalStopState', 'networkStrict', 'prerelease', 'notifyAgents', 'restart', 'packList', 'packRemove',
+  'devReloadPreview', 'devReload', 'devRemove', 'testplaceJoin', 'testplaceLeave', 'testplaceManage',
+] as const
+export type PluginAdminActionKind = (typeof PLUGIN_ADMIN_ACTION_KINDS)[number]
+
+/** The `args` object of each admin action, with exactly these keys. */
+export interface PluginAdminActionArgs {
+  /** false: only the plugins an agent stopped; true: the user's stops as well. */
+  resumeAll: { includeUserStopped: boolean }
+  /** Read-only: what the current global stop would resume. */
+  globalStopState: Record<string, never>
+  networkStrict: { strict: boolean }
+  prerelease: { enabled: boolean }
+  notifyAgents: { allowed: boolean }
+  restart: Record<string, never>
+  packList: Record<string, never>
+  packRemove: { members: string[] }
+  devReloadPreview: Record<string, never>
+  /** The permissions digest the confirmation card showed (devReloadPreview). */
+  devReload: { expectedDigest: string; expectedFolder: string }
+  devRemove: Record<string, never>
+  testplaceJoin: { code: string }
+  testplaceLeave: Record<string, never>
+  /** `code-create` is never accepted: a created code is shown only once, to
+   *  the user. `promote` comes only after the user approved its card. */
+  testplaceManage:
+    | { op: 'versions' | 'codes' }
+    | { op: 'code-revoke'; codeId: string | number }
+    | { op: 'promote'; version: string }
+}
+
+export interface PluginAdminActionRequest {
+  request_id: string
+  action: PluginAdminActionKind
+  /** A plugin id, or "" for a global action. */
+  plugin_id: string
+  args: PluginAdminActionArgs[PluginAdminActionKind]
+  requester: PluginApprovalRequest['requester']
+}
+
+/** One public test code as an agent sees it: never the code itself. */
+export interface PluginAdminTestplaceCode {
+  id: unknown
+  state: unknown
+  max_testers: unknown
+  testers: unknown
+  created_at: unknown
+}
+
+/** The `result` of each admin action. */
+export interface PluginAdminActionResults {
+  resumeAll: { resumed: string[]; failed: string[] }
+  /** Empty when no global stop is in effect. */
+  globalStopState: { stopped: Array<{ id: string; byUser: boolean }> }
+  networkStrict: { before: boolean; networkStrict: boolean }
+  prerelease: { before: boolean; enabled: boolean }
+  notifyAgents: { before: boolean; notifyAgents: boolean }
+  restart: { packageVersion: string | null }
+  packList: { packs: Array<{ id: string; displayName?: string; version: string; members: string[]; installedByPack: string[] }> }
+  packRemove: { removed: boolean }
+  /** changed: the folder's permissions or backend differ from what the user
+   *  consented to, so the reload gives it what `capabilities` lists. */
+  devReloadPreview: {
+    changed: boolean; permissionsDigest: string; folder: string; trusted: boolean
+    capabilities: DisclosureSummaryClause[]; risk: DisclosureRiskLevel
+  }
+  devReload: { reloaded: true }
+  devRemove: Record<string, never>
+  testplaceJoin: { id: string }
+  testplaceLeave: Record<string, never>
+  /** versions: the Registry body as is; codes: `{ codes: PluginAdminTestplaceCode[] }`;
+   *  code-revoke: `{ id, state }`. */
+  testplaceManage: unknown
+}
+
+export type PluginAdminActionAnswer = {
+  [K in PluginAdminActionKind]: { ok: true; admin: true; action: K; pluginId: string; result: PluginAdminActionResults[K] }
+}[PluginAdminActionKind]
 export const PLUGIN_APPROVAL_TTL_MS = 15 * 60_000

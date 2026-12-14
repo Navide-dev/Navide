@@ -63,6 +63,10 @@ export interface PaneInputBridge {
   readonly continueAvailable?: Readonly<Ref<boolean>>
   /** The title bar's ↻ Continue: send the restore's continue. */
   continueResume?(): void
+  /** Whether the pane offers "Switch CLI" (App.vue's paneCanSwitchCli). */
+  readonly canSwitchCli?: Readonly<Ref<boolean>>
+  /** Open the window's Switch CLI dialog for this pane. */
+  switchCli?(): void
 }
 
 export const paneInputKey: InjectionKey<PaneInputBridge> = Symbol('paneInput')

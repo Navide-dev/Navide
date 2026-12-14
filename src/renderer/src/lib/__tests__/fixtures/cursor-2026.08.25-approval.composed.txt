@@ -1,0 +1,15 @@
+ Cursor Agent
+ ~/Desktop/project · main
+
+ > run the shell command: echo navide-probe
+
+ ⬢ Waiting for approval...
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────
+ $  echo navide-probe in {{HOME}}/Desktop/project
+
+ Run this command?
+  → Run (once) (y)
+    Add Shell(echo) to allowlist? (tab)
+    Run Everything (shift+tab)
+    Skip & tell the agent what to do instead (esc or n)

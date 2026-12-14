@@ -87,6 +87,7 @@
   --attention-on-subtle: #7d4e00; /* ~6.6:1 on attention-subtle */
   --warning-fg: #bc4c00;
   --manager-fg: #8a6d3b;     /* darker tan, AA on light bg */
+  --commander-accent: #d97706;
 
   /* Done (purple) */
   --done-fg: #8250df;        /* ~4.5:1 */

@@ -97,6 +97,10 @@ class InboundMessage:
     # A message of a kind Navide cannot hand to a pane (a poll, a dice roll, ...): its kind,
     # for the chat to be told so; "" for everything else. It carries no text.
     unsupported_kind: str = ""
+    # The sender's handle and full name apart, where the platform has both (Telegram's
+    # @username and first/last name); "" elsewhere. A pairing card names them by both.
+    sender_username: str = ""
+    sender_display: str = ""
     # The channel_inbound rows this message stands for (several once debounced lines join);
     # set by the manager, deleted when the message is settled.
     inbound_ids: tuple[int, ...] = ()

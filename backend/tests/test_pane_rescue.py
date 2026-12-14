@@ -11,17 +11,20 @@ import pytest
 
 from agent_team_backend import pane_rescue
 
+_REAL_LANGUAGE = pane_rescue._language  # the fixture below stubs it
+
 
 @pytest.fixture(autouse=True)
 def _data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_TEAM_DATA_DIR", str(tmp_path))
-    sent: dict[str, list] = {"commander": [], "chats": []}
+    sent: dict[str, list] = {"commander": [], "chats": [], "buttons": []}
 
     async def to_commander(pane_id: str, text: str) -> None:
         sent["commander"].append((pane_id, text))
 
-    async def to_chats(text: str, pane_id: str, workspace_path: str) -> None:
+    async def to_chats(text: str, pane_id: str, workspace_path: str, buttons=None) -> None:
         sent["chats"].append((pane_id, text))
+        sent["buttons"].append([label for label, _data in buttons or []])
 
     monkeypatch.setattr(pane_rescue, "_send_to_commander", to_commander)
     monkeypatch.setattr(pane_rescue, "_send_to_chats", to_chats)
@@ -159,3 +162,40 @@ def test_every_language_names_every_rescue_problem():
 def test_an_unknown_problem_falls_back_to_the_windows_text(_data_dir):
     asyncio.run(pane_rescue.record(_entry(problems=["something-new"], problems_text="新的原因")))
     assert "新的原因" in _data_dir["chats"][0][1]
+
+
+def test_a_rescue_keeps_whether_its_continue_went_in():
+    asyncio.run(pane_rescue.record(_entry(pane_id="sent", done=["leave-menu"], continued=True)))
+    asyncio.run(pane_rescue.record(_entry(pane_id="not-sent", done=["leave-menu"], continued=False)))
+    asyncio.run(pane_rescue.record(_entry(pane_id="no-menu")))
+    rows = {r["pane_id"]: r for r in pane_rescue.recent()}
+    assert rows["sent"]["continued"] is True
+    assert rows["not-sent"]["continued"] is False
+    # No continue was tried: nothing is claimed either way.
+    assert rows["no-menu"]["continued"] is None
+
+
+def test_the_notice_is_in_the_chat_language(monkeypatch):
+    # The notice goes to the chats, so it follows Settings → Channels → "Chat message language".
+    from agent_team_backend import channels
+
+    class Manager:
+        async def _lang(self) -> str:
+            return "en-US"
+
+    monkeypatch.setattr(channels, "get_manager", lambda: Manager())
+    assert asyncio.run(_REAL_LANGUAGE()) == "en-US"
+
+
+def test_a_pane_not_brought_back_offers_to_try_again_or_reclaim_it(_data_dir):
+    from agent_team_backend.channels import notice_text
+
+    asyncio.run(pane_rescue.record(_entry(name="a", ok=False, done=[], reason="spawn-failed")))
+    asyncio.run(pane_rescue.record(_entry(name="b", done=[], suggest_close=True, missed_sent=0)))
+    asyncio.run(pane_rescue.record(_entry(name="c")))
+    t = lambda key: notice_text.text("zh-TW", key)  # noqa: E731
+    assert _data_dir["buttons"] == [
+        [t("rescue_again_button"), t("reclaim_button")],
+        [t("rescue_button"), t("reclaim_button")],
+        [],
+    ]

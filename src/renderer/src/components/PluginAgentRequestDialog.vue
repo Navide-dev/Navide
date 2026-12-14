@@ -21,9 +21,13 @@ import { useNotify } from '@navide/plugin-ui/foundation'
 import type { useBackend } from '../composables/useBackend'
 import { usePluginAgentRequests } from '../composables/usePluginAgentRequests'
 import { usePluginInventory } from '../composables/usePluginInventory'
-import { askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow } from '../composables/usePluginInstallFlow'
+import {
+  APPROVED_DISCLOSURE_DIFFERS, APPROVED_DISCLOSURE_UNCONFIRMED, askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow, type ApprovedConsent,
+} from '../composables/usePluginInstallFlow'
 import {
   applyApprovedRequest,
+  autoFailureReason,
+  autoNoticeKind,
   isAppliableKind,
   type FinishStatus,
   type PluginRequestApplyDeps,
@@ -133,6 +137,33 @@ const disabledAtText = computed(() => {
 const expiresText = computed(() =>
   current.value ? new Date(current.value.expires_at * 1000).toLocaleTimeString() : '',
 )
+/** The warnings and the replace line the chat card shows for this request,
+ *  in the same words (the backend's notices). */
+const noticeLines = computed(() => {
+  const r = current.value
+  const notices = r?.notices
+  if (!r || !notices) return []
+  const lines: Array<{ key: string; text: string; strong: boolean }> = (notices.warnings ?? []).map((key) => ({
+    key,
+    text: t(key === 'unlisted' && r.kind === 'plugin-rollback'
+      ? 'plugin-request.warning.unlisted-rollback'
+      : `plugin-request.warning.${key}`),
+    strong: key === 'widened' || key === 'revoked',
+  }))
+  const replaces = notices.replaces
+  if (replaces) {
+    lines.push({
+      key: 'replaces',
+      text: t(`plugin-request.replaces.${replaces.source}`, {
+        name: revealInvisibleText(replaces.name ?? ''),
+        version: replaces.version ?? '',
+      }),
+      strong: false,
+    })
+  }
+  return lines
+})
+
 // Agent-written text is shown as plain text, with invisible characters spelled out.
 const reasonText = computed(() => (current.value?.reason ? revealInvisibleText(current.value.reason) : ''))
 
@@ -193,7 +224,7 @@ function installSettled(): Promise<void> {
   })
 }
 
-function applyDeps(): PluginRequestApplyDeps {
+function applyDeps(forRecord?: PluginAgentRequest): PluginRequestApplyDeps {
   const plugins = () => {
     const api = window.agentTeam?.plugins
     if (!api) throw new Error(t('plugin-request.unavailable'))
@@ -208,13 +239,32 @@ function applyDeps(): PluginRequestApplyDeps {
     // W1 (S2): the copy the Host staged when the agent asked, through the same
     // consent dialog as the user's own "Install from file".
     async installStaged(stagingId: string, digest: string | null): Promise<void> {
-      const requester = current.value?.requester
+      const requester = (forRecord ?? current.value)?.requester
       await flow.prepareAgentFile(stagingId, digest, requesterText.value, requester ? {
         callerKind: requester.callerKind ?? 'unknown',
         ...(requester.paneName ? { paneName: requester.paneName } : {}),
       } : undefined)
       await installSettled()
       if (flow.error.value) throw new Error(flow.error.value)
+    },
+    // An `auto` request: approving its card was the consent to what it
+    // listed; the signatures are still verified when the package is prepared.
+    installApproved(
+      namespace: string, name: string, version: string, approved: ManifestDisclosure | null, consent: ApprovedConsent,
+    ): Promise<ManifestDisclosure | null> {
+      return flow.installApproved(namespace, name, version, approved, consent)
+    },
+    installStagedApproved(
+      stagingId: string, digest: string | null, approved: ManifestDisclosure | null, consent: ApprovedConsent,
+    ): Promise<ManifestDisclosure | null> {
+      const requester = (forRecord ?? current.value)?.requester
+      return flow.installAgentFileApproved(stagingId, digest, approved, consent, requester ? {
+        callerKind: requester.callerKind ?? 'unknown',
+        ...(requester.paneName ? { paneName: requester.paneName } : {}),
+      } : undefined)
+    },
+    rollbackApproved(pluginId: string, approved: ManifestDisclosure | null, consent: ApprovedConsent): Promise<ManifestDisclosure | null> {
+      return flow.rollbackApproved(pluginId, approved, consent)
     },
     async rollback(pluginId: string): Promise<void> {
       const row = (await plugins().listInstalled()).find((p) => p.id === pluginId)
@@ -251,9 +301,20 @@ function applyDeps(): PluginRequestApplyDeps {
       await removeWithAnswer(plugins(), pluginId, answer)
       await inventory.refresh()
     },
+    // An `auto` request: the user already said whether the data goes; its
+    // secrets stay (deleting those is only ever the user's own choice).
+    async removeAnswered(pluginId: string, deleteData: boolean): Promise<void> {
+      await removeWithAnswer(plugins(), pluginId, { nativeBackendData: deleteData ? 'delete' : 'keep', secrets: 'keep' })
+      await inventory.refresh()
+    },
     // Used for a plugin-enable request (the user's own Disabled switch).
     async enable(pluginId: string): Promise<void> {
       await plugins().setDisabled(pluginId, false)
+      await inventory.refresh()
+    },
+    // Used for a plugin-disable request (a bundled plugin's Disabled switch).
+    async disable(pluginId: string): Promise<void> {
+      await plugins().setDisabled(pluginId, true)
       await inventory.refresh()
     },
     // A plugin-clear-secrets request: the user pressed "Delete secrets".
@@ -305,7 +366,24 @@ async function decide(approve: boolean): Promise<void> {
       return
     }
     const record = (res.payload?.approval ?? request) as unknown as PluginRequestRecord
-    const result = await applyApprovedRequest(record, applyDeps())
+    // Item 14: approving here is the consent to the card above, as pressing
+    // 執行 in a chat is: no second dialog. Only a package that asks for more
+    // than the card listed goes through the dialog, with its full list.
+    const deps = applyDeps()
+    const widened = (r: FinishStatus) => r.status === 'failed'
+      && (r.error === APPROVED_DISCLOSURE_DIFFERS || r.error === APPROVED_DISCLOSURE_UNCONFIRMED)
+    // A removal still asks whether the data goes: this card does not say.
+    // With no permission list above, the dialog shows the package's own.
+    const once = record.kind !== 'plugin-remove' && record.kind !== 'plugin-clear-secrets'
+      && Boolean(record.card?.manifest)
+    let result = once
+      ? await applyApprovedRequest({ ...record, auto: true, consent: 'card' }, {
+        ...deps,
+        // Not finished yet: the dialog below asks with the full list.
+        finish: (id, r) => (widened(r) ? Promise.resolve() : deps.finish(id, r)),
+      })
+      : await applyApprovedRequest(record, deps)
+    if (once && widened(result)) result = await applyApprovedRequest(record, deps)
     if (result.status === 'completed') {
       notify.toast(
         t(finishedLate.value ? 'plugin-request.completed-late' : 'plugin-request.completed', { plugin: label.value }),
@@ -326,6 +404,45 @@ async function decide(approve: boolean): Promise<void> {
   }
 }
 
+/** Carry out the approved `auto` requests (the user's own instruction to an
+ *  agent, or approved in a chat) no other main window is carrying out: the
+ *  same flows as approving here, without asking again; an install or update
+ *  shows no install dialog either (the approved card listed its permissions).
+ *  One at a time. */
+let autoRunning = false
+let autoAgain = false
+async function runAuto(): Promise<void> {
+  if (autoRunning) {
+    autoAgain = true
+    return
+  }
+  autoRunning = true
+  try {
+    do {
+      autoAgain = false
+      // The backend connection may be gone (the window unmounting): nothing to claim.
+      for (const record of await requests.claimAuto().catch(() => [])) {
+        drop(record.approval_id)
+        // The display name (the backend cleaned it), never the id.
+        const plugin = record.target.displayName || record.target.name
+        const kind = autoNoticeKind(record.kind)
+        const failed = (error: string) => notify.toast(t(`plugin-request.auto.failed.${kind}`, {
+          plugin, reason: t(`plugin-request.auto.reason.${autoFailureReason(error)}`),
+        }), { type: 'error' })
+        try {
+          const result = await applyApprovedRequest(record, applyDeps(record as unknown as PluginAgentRequest))
+          if (result.status === 'completed') notify.toast(t(`plugin-request.auto.done.${kind}`, { plugin }), { type: 'success' })
+          else failed(result.error)
+        } catch (err) {
+          failed(ipcErrorMessage(err))
+        }
+      }
+    } while (autoAgain)
+  } finally {
+    autoRunning = false
+  }
+}
+
 const offs: (() => void)[] = []
 let clock: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
@@ -341,17 +458,23 @@ onMounted(() => {
     }
     // The request this window is carrying out stays until its own result shows,
     // and a shown failed result stays until dismissed; any other request goes.
+    if (status === 'applying' && approvalId !== busyId.value) void runAuto()
     if (approvalId === busyId.value) return
     if (outcome.value !== null && approvalId === current.value?.approval_id) return
     drop(approvalId)
   }))
   void refresh()
+  void runAuto()
 })
 onBeforeUnmount(() => {
   offs.forEach((off) => off())
   clearInterval(clock)
 })
-watch(() => props.backend.status.value, (status) => { if (status === 'connected') void refresh() })
+watch(() => props.backend.status.value, (status) => {
+  if (status !== 'connected') return
+  void refresh()
+  void runAuto()
+})
 </script>
 
 <template>
@@ -388,6 +511,14 @@ watch(() => props.backend.status.value, (status) => { if (status === 'connected'
           </template>
           <dt>{{ $t('plugin-request.expires') }}</dt><dd>{{ expiresText }}</dd>
         </dl>
+        <ul v-if="noticeLines.length" class="pr-notices" role="note" data-testid="plugin-request-notices">
+          <li
+            v-for="line in noticeLines"
+            :key="line.key"
+            :class="{ 'pr-notice-strong': line.strong }"
+            :data-notice="line.key"
+          >{{ line.text }}</li>
+        </ul>
         <p v-if="current.kind === 'plugin-clear-secrets'" class="pr-note pr-unreviewed" role="note" data-testid="plugin-request-clear-secrets">
           {{ $t('plugin-request.clear-secrets-note', { plugin: label }) }}
         </p>
@@ -447,7 +578,8 @@ watch(() => props.backend.status.value, (status) => { if (status === 'connected'
             data-testid="plugin-request-approve"
             @click="decide(true)"
           >
-            {{ busy ? $t('plugin-request.applying') : $t(current.kind === 'plugin-clear-secrets' ? 'settings.extensions.marketplace.uninstallSecretsDelete' : 'plugin-request.approve') }}
+            <template v-if="busy"><span class="ext-busy-spinner" aria-hidden="true"></span>{{ $t('plugin-request.applying') }}</template>
+            <template v-else>{{ $t(current.kind === 'plugin-clear-secrets' ? 'settings.extensions.marketplace.uninstallSecretsDelete' : 'plugin-request.approve') }}</template>
           </button>
         </template>
       </footer>
@@ -508,6 +640,9 @@ h1 { margin: 6px 0 0; color: var(--text-bright); font-size: 20px; overflow-wrap:
 .pr-reason p { margin: 0; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-section { margin: 0 0 14px; }
 .pr-note { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.pr-notices { margin: 0 0 14px; padding: 8px 12px 8px 28px; border-radius: 8px; background: var(--bg-subtle); color: var(--text-primary); font-size: 12px; line-height: 1.5; }
+.pr-notices li { overflow-wrap: anywhere; }
+.pr-notice-strong { color: var(--danger-fg); font-weight: 600; }
 .pr-unreviewed { margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; background: var(--bg-subtle); color: var(--danger-fg); }
 .pr-error {
   margin: 8px 0 0; padding: 10px 12px; max-height: 120px; overflow: auto;
@@ -522,6 +657,24 @@ h1 { margin: 6px 0 0; color: var(--text-bright); font-size: 20px; overflow-wrap:
 .pr-btn:hover:not(:disabled) { background: var(--bg-hover-strong); border-color: var(--border-strong); }
 .pr-btn.primary:hover:not(:disabled) { background: var(--accent-focus); border-color: var(--accent-focus); }
 .pr-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ext-busy-spinner {
+  width: 11px;
+  height: 11px;
+  border: 1.6px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ext-busy-spin 0.8s linear infinite;
+}
+@keyframes ext-busy-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ext-busy-spinner {
+    animation: none;
+    border-right-color: currentColor;
+    opacity: 0.6;
+  }
+}
 @media (max-width: 620px) {
   .pr-page { padding: 14px; }
   .pr-dialog { width: calc(100vw - 28px); }

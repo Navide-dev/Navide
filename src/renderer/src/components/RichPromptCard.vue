@@ -332,7 +332,6 @@ function onKeydown(e: KeyboardEvent): void {
     </template>
     <template v-else>
       <pre class="rpc-text raw" data-testid="rich-prompt-raw">{{ prompt.text }}</pre>
-      <p class="rpc-note">{{ $t('pane.rich.prompt.raw') }}</p>
     </template>
     <p class="rpc-hint">{{ $t('pane.rich.prompt.hint') }}</p>
   </div>
@@ -340,23 +339,55 @@ function onKeydown(e: KeyboardEvent): void {
 
 <style scoped>
 .rich-prompt-card {
-  margin: 8px 16px;
-  padding: 10px 12px;
-  border: 1px solid var(--accent-focus);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
+  position: relative;
+  margin: 8px 0;
+  padding: 12px 14px 12px 18px;
+  border: 1px solid color-mix(in srgb, var(--accent-fg) 22%, var(--bg-base));
+  border-radius: var(--radius-tile);
+  background: color-mix(in srgb, var(--accent-fg) 3%, var(--bg-base));
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent-fg) 6%, transparent);
   outline: none;
+}
+/* The brand bar down the left edge. */
+.rich-prompt-card::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: -1px;
+  bottom: -1px;
+  width: 4px;
+  border-radius: var(--radius-tile) 0 0 var(--radius-tile);
+  background: var(--brand-gradient-v);
 }
 .rich-prompt-card:focus-visible,
 .rich-prompt-card:focus { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-focus) 35%, transparent); }
 .rpc-title {
-  margin-bottom: 6px;
-  font-size: var(--font-2xs);
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: var(--font-xs);
+  font-weight: 700;
   color: var(--accent-fg);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+/* A brand dot that glows out once every 2s; still with reduced motion. */
+.rpc-title::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand-gradient);
+  animation: rpc-ask 2s ease-out infinite;
+}
+@keyframes rpc-ask {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand-indigo) 45%, transparent); }
+  70% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--brand-indigo) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand-indigo) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .rpc-title::before { animation: none; } }
 .rpc-text {
   unicode-bidi: isolate;
   margin: 0 0 8px;
@@ -369,9 +400,12 @@ function onKeydown(e: KeyboardEvent): void {
 .rpc-text.raw {
   max-height: 220px;
   overflow-y: auto;
-  padding: 6px 8px;
-  border-radius: var(--radius-xs);
-  background: var(--bg-inset, var(--bg-subtle));
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent-fg) 10%, var(--border-muted));
+  border-radius: var(--radius-md);
+  background: var(--bg-base);
+  font-size: 12.5px;
+  line-height: 1.7;
 }
 .rpc-options { display: flex; flex-direction: column; gap: 4px; }
 .rpc-option {
@@ -424,10 +458,10 @@ function onKeydown(e: KeyboardEvent): void {
 .rpc-btn.primary { border-color: var(--accent-focus); color: var(--accent-fg); }
 .rpc-btn:hover:not(:disabled) { border-color: var(--accent-focus); }
 .rpc-btn:disabled { opacity: 0.6; cursor: default; }
-.rpc-note,
 .rpc-hint {
-  margin: 6px 0 0;
+  margin: 0;
   font-size: var(--font-2xs);
-  color: var(--text-secondary);
+  line-height: 1.5;
+  color: var(--text-muted);
 }
 </style>

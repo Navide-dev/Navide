@@ -6,12 +6,17 @@
 import { onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ToggleSwitch from './settings/ToggleSwitch.vue'
+import ChangeRequestCard from './ChangeRequestCard.vue'
+import type { ChangeRequestActions, ChangeRequestEntry } from '../composables/useChangeRequests'
 
 defineProps<{
   systemNotify: boolean
   notifySound: boolean
   /** usePermissions' notifications status; 'not-applicable' hides the row. */
   permissionStatus: string
+  /** Changes waiting for the user whose pane this window does not show. */
+  changeRequests?: ChangeRequestEntry[]
+  changeRequestActions?: ChangeRequestActions
 }>()
 const emit = defineEmits<{
   'update:systemNotify': [value: boolean]
@@ -32,10 +37,23 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
 <template>
   <div class="nt-backdrop" @click="emit('close')" />
-  <div class="nt-pop nv-popover" @click.stop>
+  <div class="nt-pop nv-popover" :class="{ 'nt-wide': changeRequests?.length }" @click.stop>
     <div class="nt-head">
-      <span class="nt-head-title">{{ t('settings.nav.notifications') }}</span>
+      <span class="nt-head-title">{{ t('settings.nav.notifications') }}<span
+        v-if="changeRequests?.length"
+        class="nt-count"
+        data-testid="notify-request-count"
+      >{{ changeRequests.length }}</span></span>
       <button class="nt-btn" data-act="close" :title="t('notifyBar.close')" @click="emit('close')">✕</button>
+    </div>
+    <div v-if="changeRequests?.length && changeRequestActions" class="nt-requests" data-testid="notify-requests">
+      <ChangeRequestCard
+        v-for="entry in changeRequests"
+        :key="entry.request.request_id"
+        :entry="entry"
+        :actions="changeRequestActions"
+        variant="bell"
+      />
     </div>
     <div class="nt-rows">
       <div class="nt-row" data-row="system-notify">
@@ -88,6 +106,27 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   box-shadow: var(--shadow-popover);
   font-size: var(--font-xs);
   color: var(--text-secondary);
+}
+.nt-pop.nt-wide {
+  width: 340px;
+}
+.nt-count {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--attention-subtle);
+  color: var(--attention-fg);
+  font-size: var(--font-3xs);
+  font-weight: 600;
+}
+.nt-requests {
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+  border-bottom: 1px solid var(--border-muted);
+}
+.nt-requests > :deep(.cr-card:last-child) {
+  border-bottom: 0;
 }
 .nt-head {
   display: flex;

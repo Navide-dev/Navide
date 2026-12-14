@@ -28,6 +28,14 @@ async def _call(message: str, *, main: bool = True, **payload: Any) -> dict[str,
     return session.sent[-1]
 
 
+@pytest.fixture(autouse=True)
+def _no_picker_rows_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The picker rows a chat /model read are kept per process: start every test without.
+    from agent_team_backend.channels import model_menu
+
+    monkeypatch.setattr(model_menu, "_picker_rows", {})
+
+
 def test_every_message_is_registered() -> None:
     for name, fn in pane_model_ws.HANDLERS.items():
         assert ws_handlers._REGISTRY[name] is fn
@@ -52,6 +60,53 @@ async def test_options_for_claude_are_its_picker_families(monkeypatch: pytest.Mo
     assert (await _call("pane.model_options", pane_id="gone"))["error"]["code"] == "NOT_FOUND"
 
 
+async def test_options_name_the_model_as_the_chat_menu_does(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_team_backend.channels import model_menu
+
+    monkeypatch.setattr(agent_messaging, "current", lambda pid: SimpleNamespace(pane_id=pid))
+    info = {"agent_key": "claude", "model": "opus", "effort": "high", "supports_model": True,
+            "efforts": ["high"], "known": [], "running": "claude-opus-5-5"}
+    monkeypatch.setattr(pane_model_tool, "pane_model_info", lambda pid: info)
+    payload = (await _call("pane.model_options", pane_id="p1"))["payload"]
+    # Never read the picker yet: the families, with the version the pane answered on.
+    assert payload["label"] == "Opus 5.5" and payload["current"] == "opus"
+    assert {"id": "opus", "label": "Opus 5.5"} in payload["models"]
+    # The rows the chat's /model last read off claude's picker, word for word.
+    rows = (("default", "Default (recommended)"), ("claude-opus-5-5", "Opus 5.5"), ("claude-fable-5-2", "Fable 5.2"))
+    model_menu.remember_picker_rows("claude", rows)
+    try:
+        payload = (await _call("pane.model_options", pane_id="p1"))["payload"]
+        assert payload["models"] == [{"id": m, "label": label} for m, label in rows]
+        assert payload["current"] == "claude-opus-5-5"
+        # On no model: the default, named after the model it answered on.
+        info.update(model="")
+        payload = (await _call("pane.model_options", pane_id="p1"))["payload"]
+        assert payload["label"] == "" and payload["default_label"] == "Opus 5.5"
+        assert payload["current"] == "default"
+    finally:
+        model_menu.remember_picker_rows("claude", ())
+
+
+def test_running_model_is_the_last_answer_in_the_panes_log(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from agent_team_backend import app
+
+    log = tmp_path / "s.jsonl"
+    lines = [
+        {"type": "assistant", "message": {"model": "claude-sonnet-5-5"}},
+        {"type": "assistant", "message": {"model": "claude-opus-5-5"}},
+        {"type": "assistant", "message": {"model": "<synthetic>"}},
+        {"type": "user", "message": {"content": "hi"}},
+    ]
+    log.write_text("".join(json.dumps(x) + "\n" for x in lines) + '{"type": "assist')
+    monkeypatch.setattr(app, "_live_scans", {
+        (str(tmp_path), "s"): {"vendor": "claude", "session_id": "s", "session_file": str(log), "panes": {"p1"}},
+    })
+    assert pane_model_tool.running_model("p1") == "claude-opus-5-5"
+    assert pane_model_tool.running_model("p2") == ""
+
+
 async def test_options_for_another_cli_are_the_models_used(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(agent_messaging, "current", lambda pid: SimpleNamespace(pane_id=pid))
     monkeypatch.setattr(pane_model_tool, "pane_model_info", lambda pid: {
@@ -61,6 +116,32 @@ async def test_options_for_another_cli_are_the_models_used(monkeypatch: pytest.M
     payload = (await _call("pane.model_options", pane_id="p1"))["payload"]
     assert payload["listed"] is False
     assert payload["models"] == [{"id": "gpt-x", "label": "gpt-x"}, {"id": "gpt-y", "label": "gpt-y"}]
+
+
+@pytest.mark.parametrize(("agent", "restarts"), [("claude", False), ("codex", False), ("qwen", True), ("grok", True)])
+async def test_options_say_whether_a_switch_restarts_the_pane(
+    monkeypatch: pytest.MonkeyPatch, agent: str, restarts: bool,
+) -> None:
+    monkeypatch.setattr(agent_messaging, "current", lambda pid: SimpleNamespace(pane_id=pid))
+    monkeypatch.setattr(pane_model_tool, "pane_model_info", lambda pid: {
+        "agent_key": agent, "model": "m", "effort": "", "supports_model": True, "efforts": [], "known": [],
+    })
+    assert (await _call("pane.model_options", pane_id="p1"))["payload"]["restarts"] is restarts
+
+
+def test_the_live_switch_clis_match_the_renderers() -> None:
+    # The window switches claude and codex in place (liveModelSwitch.ts, read by
+    # ui.pane.setModel) and restarts every other CLI; `restarts` must say the same.
+    import re
+    from pathlib import Path
+
+    from agent_team_backend.cli_vendors import registry
+
+    source = (Path(__file__).resolve().parents[2] / "src/renderer/src/lib/liveModelSwitch.ts").read_text(encoding="utf-8")
+    listed = re.search(r"LIVE_MODEL_SWITCH_CLIS[^=]*= new Set\(\[([^\]]*)\]\)", source)
+    assert listed is not None
+    assert sorted(re.findall(r"'([a-z]+)'", listed.group(1))) == sorted(
+        k for k, spec in registry.VENDORS.items() if spec.live_model_switch)
 
 
 async def test_switch_goes_through_cli_set_model(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,0 +1,12 @@
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ?  Shell touch navide-probe.txt                                              │
+│                                                                              │
+│    touch navide-probe.txt                                                    │
+│                                                                              │
+│ Allow execution of: 'touch'?                                                 │
+│                                                                              │
+│ › 1. Yes, allow once                                                         │
+│   2. Always allow in this project                                            │
+│   3. Always allow for this user                                              │
+│   4. No, suggest changes (esc)                                               │
+╰──────────────────────────────────────────────────────────────────────────────╯

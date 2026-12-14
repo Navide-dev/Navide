@@ -1,0 +1,276 @@
+import { computed, reactive, watch, type Ref } from 'vue'
+import { i18n, useNotify } from '@navide/plugin-ui/foundation'
+import type { useBackend } from './useBackend'
+
+/**
+ * Changes an agent asked to make that wait for the user (the backend's change
+ * gate). Every request the backend announces is shown, whatever its kind: on
+ * top of the asking pane while this window shows that pane, otherwise in the
+ * status-bar bell. A request leaves when it is decided anywhere (this window,
+ * another window, a chat button) or when it expires; expiry is not announced,
+ * so each request is dropped here at its own `expires_at`.
+ */
+
+export const CHANGE_REQUEST_EVENT = 'change_gate.request.changed'
+/** A change carried out on the user's instruction (backend change_gate.flush_summary). */
+export const CHANGE_EXECUTED_EVENT = 'change_gate.executed'
+/** How long the notice that a change was carried out stays on screen. */
+export const EXECUTED_NOTICE_MS = 8_000
+
+/** The executed summary as a window receives it (backend change_gate_ws.with_text). */
+export interface ChangeExecuted {
+  kind?: string
+  pane_id?: string
+  /** The chat summary's own words, in both languages it has. */
+  text?: { 'zh-TW'?: string; en?: string }
+}
+
+/** The card in the chat card's own words (backend change_gate_text.window_card). */
+export interface ChangeCardItem {
+  id: string
+  lines: string[]
+  /** The sub-line this item sits under when a card holds two ways (pin and unpin). */
+  group?: string
+}
+export interface ChangeCard {
+  /** Lines above the title (a card that takes another's place says so). */
+  lead?: string[]
+  title: string
+  lines: string[]
+  items: ChangeCardItem[]
+  /** Lines after the items (a note the chat card ends with). */
+  notes?: string[]
+}
+
+export interface ChangeRequest {
+  request_id: string
+  kind: string
+  summary?: string
+  requester?: { kind?: string; pane_id?: string; pane_name?: string; workspace?: string }
+  items?: {
+    id: string
+    label?: string
+    checked?: boolean
+    /** The plan document an item is about (a share publish): "Open document". */
+    detail?: { open_document?: { workspace_path: string; rel_path: string } }
+  }[]
+  status: string
+  created_at: number
+  expires_at: number
+  card?: { 'zh-TW'?: ChangeCard; en?: ChangeCard }
+}
+
+export type ChangeRequestError = '' | 'failed' | 'send'
+
+export interface ChangeRequestEntry {
+  request: ChangeRequest
+  /** Ticked item ids. */
+  selected: string[]
+  expanded: boolean
+  busy: boolean
+  error: ChangeRequestError
+}
+
+/** What a card can ask of the list (callbacks, so a pane can pass them through). */
+export interface ChangeRequestActions {
+  toggleItem(requestId: string, itemId: string): void
+  toggleList(requestId: string): void
+  decide(requestId: string, approve: boolean): Promise<void>
+}
+
+/** How long a change that could not be carried out stays on screen to say so. */
+export const FAILED_NOTICE_MS = 10_000
+
+const OPEN = new Set(['pending', 'deciding'])
+
+/** The card in the UI language: Traditional Chinese for any zh locale, else
+ *  English (the two languages the chat card has). Without a card (an older
+ *  backend) the request's own summary and item names stand in. */
+export function cardFor(request: ChangeRequest, locale: string): ChangeCard {
+  const card = request.card?.[locale.startsWith('zh') ? 'zh-TW' : 'en'] ?? request.card?.en
+  if (card) return card
+  return {
+    title: request.summary ?? '',
+    lines: [],
+    items: (request.items ?? []).map((item) => ({ id: item.id, lines: [item.label || item.id] })),
+  }
+}
+
+/** The pane a request shows on, or null for an outside caller. */
+export function requestPaneId(request: ChangeRequest): string | null {
+  const who = request.requester
+  return who?.kind === 'pane' && who.pane_id ? who.pane_id : null
+}
+
+export function useChangeRequests(
+  backend: Pick<ReturnType<typeof useBackend>, 'send' | 'on' | 'status'>,
+  /** Panes this window shows right now with room for a card. */
+  shownPanes: Ref<Set<string>>,
+) {
+  const byId = reactive(new Map<string, ChangeRequestEntry>())
+  const timers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  function clearTimer(id: string): void {
+    const timer = timers.get(id)
+    if (timer !== undefined) clearTimeout(timer)
+    timers.delete(id)
+  }
+
+  function drop(id: string): void {
+    clearTimer(id)
+    byId.delete(id)
+  }
+
+  function dropLater(id: string, ms: number): void {
+    clearTimer(id)
+    timers.set(id, setTimeout(() => drop(id), Math.max(0, ms)))
+  }
+
+  function upsert(request: ChangeRequest): void {
+    const id = request.request_id
+    const known = byId.get(id)
+    if (!OPEN.has(request.status)) {
+      // A change this window asked for that could not be carried out says so
+      // for a moment; anything else decided or ended simply goes.
+      if (known && request.status === 'failed' && (known.busy || known.error === 'failed')) {
+        known.request = request
+        known.busy = false
+        known.error = 'failed'
+        dropLater(id, FAILED_NOTICE_MS)
+      } else {
+        drop(id)
+      }
+      return
+    }
+    if (request.expires_at * 1000 <= Date.now()) {
+      drop(id)
+      return
+    }
+    if (known) {
+      known.request = request
+    } else {
+      byId.set(id, {
+        request,
+        selected: (request.items ?? []).filter((i) => i.checked !== false).map((i) => i.id),
+        expanded: true,
+        busy: false,
+        error: '',
+      })
+    }
+    dropLater(id, request.expires_at * 1000 - Date.now())
+  }
+
+  async function refresh(): Promise<void> {
+    let res
+    try {
+      res = await backend.send<{ ok?: boolean; requests?: ChangeRequest[] }>('change_gate.request.list')
+    } catch {
+      return
+    }
+    const list = res.ok && Array.isArray(res.payload?.requests) ? res.payload.requests : null
+    if (!list) return
+    const live = new Set(list.map((r) => r.request_id))
+    for (const [id, entry] of byId) {
+      if (!live.has(id) && entry.error !== 'failed') drop(id)
+    }
+    for (const request of list) upsert(request)
+  }
+
+  const actions: ChangeRequestActions = {
+    toggleItem(requestId, itemId) {
+      const entry = byId.get(requestId)
+      if (!entry || entry.busy) return
+      entry.selected = entry.selected.includes(itemId)
+        ? entry.selected.filter((i) => i !== itemId)
+        : [...entry.selected, itemId]
+    },
+    toggleList(requestId) {
+      const entry = byId.get(requestId)
+      if (entry) entry.expanded = !entry.expanded
+    },
+    async decide(requestId, approve) {
+      const entry = byId.get(requestId)
+      if (!entry || entry.busy || entry.error === 'failed') return
+      if (approve && entry.selected.length === 0) return
+      entry.busy = true
+      entry.error = ''
+      const payload: Record<string, unknown> = { request_id: requestId, approve }
+      if (approve) payload.selected = [...entry.selected]
+      let reply: { ok?: boolean; error_code?: string } | undefined
+      try {
+        const res = await backend.send<{ ok?: boolean; error_code?: string }>('change_gate.request.decide', payload)
+        reply = res.ok ? (res.payload ?? undefined) : undefined
+      } catch {
+        reply = undefined
+      }
+      const current = byId.get(requestId)
+      if (!current) return
+      current.busy = false
+      if (reply?.ok) {
+        drop(requestId)
+      } else if (reply?.error_code === 'unknown-request' || reply?.error_code === 'not-pending') {
+        // Already decided elsewhere, or gone.
+        drop(requestId)
+      } else if (reply?.error_code === 'no-apply' || reply?.error_code === 'apply-failed') {
+        current.error = 'failed'
+        dropLater(requestId, FAILED_NOTICE_MS)
+      } else {
+        current.error = 'send'
+      }
+    },
+  }
+
+  const entries = computed(() =>
+    [...byId.values()].sort((a, b) => b.request.created_at - a.request.created_at),
+  )
+  /** Shown on its pane while this window shows that pane. */
+  function onPane(entry: ChangeRequestEntry): string | null {
+    const paneId = requestPaneId(entry.request)
+    return paneId && shownPanes.value.has(paneId) ? paneId : null
+  }
+  const byPane = computed(() => {
+    const out: Record<string, ChangeRequestEntry[]> = {}
+    for (const entry of entries.value) {
+      const paneId = onPane(entry)
+      if (paneId) (out[paneId] ??= []).push(entry)
+    }
+    return out
+  })
+  const inBell = computed(() => entries.value.filter((entry) => onPane(entry) === null))
+  /** The bell's dot: something there still waits for an answer. */
+  const bellWaiting = computed(() => inBell.value.some((entry) => entry.error !== 'failed'))
+
+  const offChanged = backend.on(CHANGE_REQUEST_EVENT, (raw) => {
+    const request = raw as ChangeRequest | null
+    if (request && typeof request.request_id === 'string') upsert(request)
+  })
+  const notify = useNotify()
+  const offExecuted = backend.on(CHANGE_EXECUTED_EVENT, (raw) => {
+    const done = raw as ChangeExecuted | null
+    const text = done?.text?.[String(i18n.global.locale.value).startsWith('zh') ? 'zh-TW' : 'en'] ?? done?.text?.en
+    if (!text) return
+    notify.toast(text, {
+      type: 'success',
+      key: `gate-done:${done?.pane_id ?? ''}:${done?.kind ?? ''}`,
+      duration: EXECUTED_NOTICE_MS,
+    })
+  })
+  const stopWatch = watch(
+    () => backend.status.value,
+    (status, previous) => {
+      if (status === 'connected' && previous !== 'connected') void refresh()
+    },
+    { immediate: true },
+  )
+
+  function dispose(): void {
+    offChanged()
+    offExecuted()
+    stopWatch()
+    for (const id of [...timers.keys()]) clearTimer(id)
+  }
+
+  return { entries, byPane, inBell, bellWaiting, actions, refresh, dispose }
+}
+
+export type ChangeRequestsApi = ReturnType<typeof useChangeRequests>

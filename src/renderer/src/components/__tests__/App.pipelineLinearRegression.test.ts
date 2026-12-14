@@ -421,7 +421,7 @@ describe('a run that loses every slot', () => {
   })
 })
 
-const abortSource = block("async function onPipelineAbort(reason: PipelineAbortReason = 'user'): Promise<void> {", '\nasync function onPipelineGateApprove(')
+const abortSource = block("async function onPipelineAbort(reason: PipelineAbortReason = 'user', chatNotice = true): Promise<void> {", '\nasync function onPipelineGateApprove(')
 const resumeSource = block('async function runPipelineResume(): Promise<void> {', '\n// Orders every project.set_ui_state')
 
 describe('a run aborted while paused at a gate', () => {

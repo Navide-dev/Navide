@@ -104,7 +104,7 @@ export interface AgentAccountSwitchDeps {
   switchAccount: (
     agentKey: string,
     profileId: string | null,
-    opts: { unattended: { restartRunning: (count: number) => Promise<boolean>; asClick?: boolean } },
+    opts: { unattended: { restartRunning: (count: number) => Promise<boolean>; asClick?: boolean; liveIsCurrent?: string } },
   ) => Promise<SetDefaultResult>
   /** Panes of `agentKey` working now, in EVERY window (the backend's view
    *  joined with this window's): a forced switch restarts them all. */
@@ -136,6 +136,8 @@ export async function runAgentAccountSwitch(
   // A queued run switches only from the account the request was made against.
   const fromAtRequest = plan.fromId ?? DEFAULT_SLOT_ID
   const pressed = chatPress(args)
+  // The account a chat card's yes vouches is live; never taken from an agent.
+  const liveIsCurrent = pressed && typeof args.liveIsCurrent === 'string' && args.liveIsCurrent ? args.liveIsCurrent : undefined
 
   const attempt = async (): Promise<SwitchOutcome> => {
     const now = planAgentAccountSwitch({ ...request, expectedFrom: fromAtRequest }, deps.accounts)
@@ -149,6 +151,7 @@ export async function runAgentAccountSwitch(
         // that click answered yes; an agent's request restarts them only once
         // none of them is working, and otherwise waits.
         asClick: pressed,
+        ...(liveIsCurrent ? { liveIsCurrent } : {}),
         restartRunning: async () => {
           if (pressed || (await deps.busyPanes(now.agentKey)) === 0) return true
           deferred = true
@@ -161,6 +164,12 @@ export async function runAgentAccountSwitch(
     }
     if (deferred && res.code === 'PANES_RUNNING') {
       return { status: 'queued', waiting: Math.max(1, await deps.busyPanes(now.agentKey)), from, to, fromProfileId: fromAtRequest }
+    }
+    const drift = res.code === 'LIVE_DRIFT' ? res.liveDrift : undefined
+    if (pressed && !liveIsCurrent && drift?.verified === false && drift.currentSlotId !== null &&
+      drift.epoch !== null && drift.liveFingerprint !== null) {
+      // The question the user's click would get: a chat asks it on a card.
+      return { status: 'needs-window', code: 'LIVE_DRIFT' }
     }
     // The code only: a backend message is unreviewed text.
     return { status: 'refused', code: res.code ?? 'unknown' }

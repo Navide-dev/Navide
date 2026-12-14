@@ -16,6 +16,46 @@
  *   hotkey alone, no Enter. "No, quit" exits the CLI — that is the prompt's
  *   own No. It has no other prompt Navide can see. Its "Yes" is refused:
  *   Grok keeps the folder trusted for good, so it is a permanent allow.
+ * - antigravity: its ask_question list ("> 1. …", "3. Write-in...") moves
+ *   with the arrows and takes Enter. The write-in row opens a text box and is
+ *   left to the computer.
+ * - copilot, qwen: numbered approval boxes ("❯ 1. Yes", "› 1. Yes, allow
+ *   once") moved with the arrows and taken with Enter; Esc is their "No".
+ * - opencode, kilo: a row of three choices without numbers ("Allow once
+ *   Allow always   Reject"), the selected one shown only by its colour.
+ *   "allow" arrows from the highlighted choice (read by the caller) to
+ *   "Allow once", checking the highlight before each key, then Enter; Esc is
+ *   Reject. Enter on "Allow always" would only open its own confirmation.
+ * - goose: its tool approval is a cliclack select without numbers
+ *   ("● Allow (Allow the tool call once)", "○ Always Allow", "○ Deny",
+ *   "○ Cancel"). The
+ *   arrows move ● and Enter picks; "allow" is the one-time row only.
+ * - cursor: an unnumbered approval menu, "→" on the selected row, each option
+ *   naming its own key ("Run (once) (y)", "Skip & tell the agent what to do
+ *   instead (esc or n)"). The key named is pressed; allowlisting (tab) and
+ *   "Run Everything" (shift+tab) are permanent allows.
+ * - muse: a numbered approval box under a "⟩" cursor whose options name their
+ *   keys ("1. Allow this stage once (y)", "2. Abort the entire command (esc)"):
+ *   the key named is pressed, as for cursor.
+ * - pi: its project-trust menu at launch, unnumbered under a "→" cursor with
+ *   no keys of its own: the arrows move to the option, Enter selects; Esc
+ *   cancels, which trusts nothing and stores nothing. "Trust" and "Trust
+ *   parent folder" are stored for good; "(this session only)" is this run's.
+ * - droid: a boxed menu ("Yes, allow" / "Yes, and always allow …" / "No,
+ *   cancel") with no numbers and no character keys, the selected row drawn
+ *   only in bold: the arrows from the bold row to the one asked for, the bold
+ *   row read again before each key, then Enter; Esc cancels. Without exactly
+ *   one bold row, only the refusal is sent.
+ * - kimi: a numbered approval panel ("▶ 1. Approve once" … "3. Reject",
+ *   "4. Reject with feedback"): the digit, Esc for a refusal; "Approve for this
+ *   session" is a permanent allow. Its question dialog is answered a page at
+ *   a time: a row's digit (which moves on to the next page), "Other"'s digit,
+ *   the text and Enter, a multi-select page's digits for the boxes that
+ *   differ and Tab to leave it, and the Submit tab's "1" or "2". Never Esc,
+ *   which would throw every answer away.
+ * - mcode: a boxed approval menu, "› 1 Allow for this conversation", "2 Always
+ *   allow matching actions", "3 Deny and guide MCode": the digit, Esc for the
+ *   refusal. Both allows hold past this prompt; it has no allow-once.
  *
  * - claude's AskUserQuestion box also takes free text and multi-select answers
  *   (Claude Code 2.1.304's components): its "Other" row ("Type something.")
@@ -38,39 +78,109 @@
  * the text box the question offered, as one line with no control characters.
  *
  * A permanent-allow option ("don't ask again", "always allow", "for this
- * session" …) is never pressed from here: that choice is made at the computer.
+ * session" …) is pressed from here only with `allowPermanent`: the chat relay
+ * sets it for the user's own answer in a private chat; an agent's never does.
  */
 
 
+import { matchAwaitingInput } from './cliAwaitingInput'
 import { ADD_DIR_OPTIONS, decideStartupPrompt, readStartupPrompt, type StartupPrompt } from './startupPrompts'
+import { AGENT_SPECS } from '../platform/plugin-shell/agents'
+import type { OptionScope } from '../platform/plugin-shell/agents/types'
 export type PaneAnswer =
   | { kind: 'permission'; choice: 'allow' | 'deny' }
   | { kind: 'question'; option: number; text?: string }
   | { kind: 'multi'; options: number[]; text?: string }
+  /** mcode only: clear what was left typed behind its "Other…" row (`option`). */
+  | { kind: 'clear-draft'; option: number }
+
+/** What a step needs on screen before it goes in: `boldRow`, the boxed menu
+ *  row drawn bold (droid's cursor), or `ticked`, the boxes ticked on mcode's
+ *  multi-select page (0-based, ascending), besides the same menu; or `screen`, the
+ *  screen a row opened, in its place: matched (whitespace collapsed) on the
+ *  last SCREEN_CHECK_LINES lines, with the menu it came from (`gone`) no
+ *  longer there, and with `empty` its input row ("> ") empty too: text left
+ *  there stops the answer with 'draft-present' after the `back` key. */
+export type StepCheck =
+  | { boldRow: number }
+  | { screen: RegExp; gone: RegExp; empty?: { back: string } }
+  | { ticked: number[] }
 
 export type AnswerKeys =
-  | { ok: true; keys: string; steps?: string[] }
-  | { ok: false; error: string; errorCode?: 'prompt-changed' }
+  /** `selected`: for opencode/kilo's choice row, the highlighted choice
+   *  (CHOICE_ROW_LABELS) each step expects before it goes in. */
+  | { ok: true; keys: string; steps?: string[]; selected?: number[]; checks?: (StepCheck | null)[] }
+  | { ok: false; error: string; errorCode?: 'prompt-changed' | 'other-alone' }
 
 const MENU_VENDORS = new Set(['claude', 'codex'])
 // Vendors whose menus take free text and multi-select answers (see above).
 const TEXT_MENU_VENDORS = new Set(['claude'])
 const LINE_PROMPT_VENDORS = new Set(['aider'])
 const HOTKEY_VENDORS = new Set(['grok'])
+// Vendors whose numbered menus are answered by moving the cursor and pressing
+// Enter; Esc is their "No".
+const CURSOR_MENU_VENDORS = new Set(['antigravity', 'copilot', 'qwen'])
+// Vendors whose permission prompt is a row of choices without numbers or a
+// text cursor ("Allow once   Allow always   Reject"): "allow" moves the
+// highlight to "Allow once" and presses Enter; Esc is its Reject.
+const CHOICE_ROW_VENDORS = new Set(['opencode', 'kilo'])
+/** opencode/kilo's choices, left to right; which one is highlighted is read
+ *  from the screen's colours (platform/terminal/lib/selectedChoice). */
+export const CHOICE_ROW_LABELS = ['Allow once', 'Allow always', 'Reject'] as const
+const RIGHT = '\x1b[C'
+const LEFT = '\x1b[D'
+
+/** Whether `agentKey` answers on a choice row, whose highlight the caller reads. */
+export function isChoiceRowVendor(agentKey: string | undefined): boolean {
+  return CHOICE_ROW_VENDORS.has(agentKey ?? '')
+}
+const CHOICE_ROW = /┃ Allow once Allow always Reject (?:┃|ctrl\+f|⇆)/
+// Vendors whose approval is an unnumbered cliclack select ("● Allow", "○ Deny").
+const SELECT_VENDORS = new Set(['goose'])
 // Vendors whose "allow" is always permanent. Keep in sync with
 // PERMANENT_ALLOW_AGENTS in backend/agent_team_backend/channels/relay.py.
 const PERMANENT_ALLOW_VENDORS = new Set(['grok'])
+// Vendors whose menu names each option's own key after its label ("Run (once)
+// (y)", "Skip … (esc or n)"): an answer presses that key, never a guessed digit.
+const HINTED_MENU_VENDORS = new Set(['cursor', 'muse'])
+// Vendors whose menu draws no numbers and marks the selected row with "→".
+const ARROW_ROW_VENDORS = new Set(['cursor', 'pi'])
+// Of those, the ones whose options name no key: the arrows move from the "→"
+// row to the one asked for and Enter selects it.
+const ARROW_MENU_VENDORS = new Set(['pi'])
+// Vendors whose menu sits in a box and marks the selected row only by drawing
+// it bold (droid): the terminal's cells say which row that is (boldMenuRow).
+const BOXED_ROW_VENDORS = new Set(['droid'])
+// Vendors whose numbered menu takes the digits, with no "Yes"/"No" wording to
+// go by: "allow" is option 1 and a refusing option is answered with Esc, the
+// menu's own refusal (a digit there may open a box for a reason).
+const NUMBERED_MENU_VENDORS = new Set(['kimi', 'mcode'])
+// Vendors with kimi's question dialog, read by parseQuestionTabs.
+const QUESTION_TAB_VENDORS = new Set(['kimi'])
+// Every vendor answered by one of the menu readers above.
+const SCREEN_PROMPT_VENDORS = new Set(['cursor', 'muse', 'droid', 'kimi', 'mcode', 'pi'])
+// Vendors whose numbered rows carry no dot ("› 1 Allow …"), inside a box.
+const BARE_NUMBER_VENDORS = new Set(['mcode'])
+// Copilot's folder-trust box: its "Yes" trusts the folder, only the user's to
+// give, as Grok's. Keep in sync with _COPILOT_FOLDER_TRUST_RE in
+// backend/agent_team_backend/channels/relay.py.
+// Read with the box frame and line breaks collapsed to one space (as
+// accountMismatch reads its dialog): a narrow pane wraps the question across
+// the frame, and the title alone says what it is.
+const COPILOT_FOLDER_TRUST = /do\s+you\s+trust\s+the\s+files\s+in\s+this\s+folder|confirm\s+folder\s+trust/i
+const BOX_FRAME = /[─-╿▔]/g
 
 const ESC = '\x1b'
 const UP = '\x1b[A'
 const DOWN = '\x1b[B'
-const MENU_LINE = /^\s*(?:[❯›>]\s*)?(\d)\.\s+(.+?)\s*$/
-const CURSOR_LINE = /^\s*[❯›>]/
+// A box frame ("│ ❯ 1. Yes … │", copilot and qwen) is not part of the row.
+const MENU_LINE = /^\s*(?:│\s*)?(?:[❯›>▶⟩]\s*)?(\d)\.\s+(.+?)\s*(?:│\s*)?$/
+const CURSOR_LINE = /^\s*(?:│\s*)?[❯›>▶⟩]/
 const MENU_HEADING_LINES = 3
 // Keep in sync with _MULTI_SELECT_RE and _FREE_TEXT_RE in backend/agent_team_backend/channels/relay.py.
 const CHECKBOX = /^\s*(?:\[[^\]]?\]|[☐☑☒□■◻◼✓✔✗])/
 const CHECKED = /^\s*(?:\[[^\s\]]\]|[☑☒■◼✓✔✗])/
-const FREE_TEXT = /^\s*(?:type something|type here|something else|other\b|自行輸入|自由輸入|其他)/i
+const FREE_TEXT = /^\s*(?:type something|type here|something else|other\b|write-in\b|自行輸入|自由輸入|其他)/i
 // Keep in sync with _PERMANENT_ALLOW_RE in backend/agent_team_backend/channels/relay.py.
 const PERMANENT_ALLOW = new RegExp(
   [
@@ -83,6 +193,8 @@ const PERMANENT_ALLOW = new RegExp(
     '\\bauto mode\\b',
     '\\ballow all\\b',
     '\\bpermanent',
+    // copilot's folder trust: "Yes, and remember this folder for future sessions".
+    '\\bremember (?:this|the) folder\\b',
     '不再詢問|不再询问|一律允許|一律允许|自動核准|自动批准|總是允許|总是允许|始終允許|始终允许',
     '本次工作階段|此工作階段|本次会话|此会话',
     '今後|以降|常に許可|次回から|このセッション',
@@ -95,11 +207,612 @@ export function isPermanentAllow(option: string): boolean {
   return PERMANENT_ALLOW.test(option)
 }
 
+/** The scope the vendor's spec gives each option (AgentSpec.optionScopes), row
+ *  for row; null for a row it gives none, and for every row when it has no
+ *  classifier or its answer does not line up with `options`. */
+export function optionScopesFor(agentKey: string | undefined, options: readonly string[]): (OptionScope | null)[] {
+  let scopes: unknown
+  try {
+    scopes = AGENT_SPECS.find((s) => s.agentKey === agentKey)?.optionScopes?.(options)
+  } catch {
+    scopes = undefined
+  }
+  if (!Array.isArray(scopes) || scopes.length !== options.length) return options.map(() => null)
+  return scopes.map((s) => (s === 'permanent' || s === 'once' ? s : null))
+}
+
+/** Whether a row allows more than this one prompt: the vendor's own scope
+ *  when it gives one, else the wording. */
+function permanentRow(scope: OptionScope | null | undefined, option: string): boolean {
+  // Either the CLI's own mark or the row's wording saying it lasts is enough.
+  return scope === 'permanent' || isPermanentAllow(option)
+}
+
 /** Numbered options at the bottom of the screen: the last run 1, 2, 3 … */
 export function parseMenuOptions(screen: string): string[] {
+  // A vendor's own menu shape first, while its prompt is on screen: a numbered
+  // list higher up in the conversation is not that menu.
+  const shaped = vendorShapedMenu(screen)
+  if (shaped.length) return shaped
+  const classic = classicMenu(screen)
+  if (classic.length) return classic
+  // goose's approval is a select with no numbers: its rows, top to bottom.
+  return readSelect(screen).rows
+}
+
+/** claude's and codex's menus: the last numbered run, or Claude's unnumbered
+ *  "Adding a new directory" dialog. */
+function classicMenu(screen: string): string[] {
   const options = parseMenu(screen).options
-  // Claude's "Adding a new directory" dialog draws its two options unnumbered.
   return options.length ? options : (readStartupPrompt('claude', screen)?.options ?? [])
+}
+
+/** The rows of an arrow, boxed, bare-number or question-tab menu on screen,
+ *  [] for none. */
+function vendorShapedMenu(screen: string): string[] {
+  for (const read of [
+    () => parseQuestionTabs(screen)?.options ?? [],
+    () => parseArrowMenu(screen).options,
+    () => parseBoxedMenu(screen),
+    () => parseMcodeMulti(screen)?.options ?? [],
+    () => parseBareNumberMenu(screen),
+  ]) {
+    const options = read()
+    if (options.length) return options
+  }
+  return []
+}
+
+/** The menu an answer to `agentKey` is worked out on: that vendor's own reader
+ *  only, never another vendor's shape. */
+function vendorMenu(agentKey: string, screen: string): string[] {
+  if (ARROW_ROW_VENDORS.has(agentKey)) return parseArrowMenu(screen).options
+  if (BOXED_ROW_VENDORS.has(agentKey)) return parseBoxedMenu(screen)
+  const multi = agentKey === 'mcode' ? parseMcodeMulti(screen) : null
+  if (multi) return multi.options
+  if (BARE_NUMBER_VENDORS.has(agentKey)) return parseBareNumberMenu(screen)
+  const page = QUESTION_TAB_VENDORS.has(agentKey) ? parseQuestionTabs(screen) : null
+  if (page) return page.options
+  if (HINTED_MENU_VENDORS.has(agentKey) || NUMBERED_MENU_VENDORS.has(agentKey)) return parseMenu(screen).options
+  return classicMenu(screen)
+}
+
+const BARE_NUMBER_ROW = /^(?:›\s*)?(\d)\s+(\S.*?)$/
+
+/** The last run 1, 2, 3 … of BARE_NUMBER_VENDORS rows, their box sides cut off;
+ *  the hint a row draws under the cursor is skipped. */
+function parseBareNumberMenu(screen: string): string[] {
+  if (!vendorPromptOnScreen(BARE_NUMBER_VENDORS, screen)) return []
+  let run: string[] = []
+  let best: string[] = []
+  for (const line of screen.split('\n')) {
+    const m = BARE_NUMBER_ROW.exec(line.trim().replace(/^│|│$/g, '').trim())
+    if (!m) continue
+    const n = Number(m[1])
+    if (n === 1) run = [m[2]]
+    else if (n === run.length + 1) run.push(m[2])
+    else continue
+    best = run
+  }
+  return best.length >= 2 ? [...best] : []
+}
+
+/** Whether one of `vendors`' prompts is on screen. */
+const vendorPromptOnScreen = (vendors: Set<string>, screen: string): boolean => {
+  const flat = screen.replace(/\s+/g, ' ')
+  return AGENT_SPECS.some((s) => vendors.has(s.agentKey) && !!s.awaitingInput?.pattern.test(flat))
+}
+
+// mcode 0.4.12's multi-select Ask page, from its launcher chunk: rows
+// "→ ● 1  label" ("○" unticked, "→" the cursor) and an "o  Other…" row, in a
+// box over "↑↓ move · Space toggle · Enter send" ("next" before the last step).
+const MCODE_MULTI_FOOTER = /↑↓ move · Space toggle · Enter (?:send|next)\b/
+const MCODE_MULTI_ROW = /^(?:→\s+)?([●○])\s+(\d)\s+(\S.*?)$/
+const MCODE_MULTI_OTHER = /^(?:→\s+)?o\s+Other…$/
+const MCODE_PROMPT_LINE = /◆ Approval required|↑\/↓ choose · Enter confirm|↑↓ move · 1-\d+ select/
+
+/** The mcode multi-select page at the bottom of the screen, or null: its rows
+ *  as "[✓] label" / "[ ] label" (the shape the chat relay reads as a
+ *  multi-select menu), then "[ ] Other…" when it draws one (the relay's
+ *  free-text row), and the ticked ones.
+ *  A page with rows scrolled out of view ("… n more below") is not read, nor
+ *  one under another mcode prompt. */
+export function parseMcodeMulti(screen: string): { options: string[]; ticked: number[]; other: boolean } | null {
+  const lines = screen.split('\n')
+  let at = lines.length - 1
+  while (at >= 0 && !MCODE_MULTI_FOOTER.test(lines[at])) at--
+  if (at < 0 || lines.slice(at + 1).some((l) => MCODE_PROMPT_LINE.test(l))) return null
+  const rows: { tick: boolean; n: number; label: string }[] = []
+  let top = false
+  let other = false
+  for (let i = at - 1; i >= 0; i--) {
+    const line = lines[i].trim()
+    if (line.startsWith('╭')) {
+      top = true
+      break
+    }
+    const row = line.replace(/^│|│$/g, '').trim()
+    if (/^… \d+ more (?:above|below)$/.test(row)) return null
+    if (MCODE_MULTI_OTHER.test(row)) {
+      other = true
+      continue
+    }
+    const m = MCODE_MULTI_ROW.exec(row)
+    if (m) rows.unshift({ tick: m[1] === '●', n: Number(m[2]), label: m[3] })
+  }
+  if (!top || !rows.length || rows.some((r, i) => r.n !== i + 1)) return null
+  return {
+    options: [...rows.map((r) => `${r.tick ? '[✓]' : '[ ]'} ${r.label}`), ...(other ? ['[ ] Other…'] : [])],
+    ticked: rows.flatMap((r, i) => (r.tick ? [i] : [])),
+    other,
+  }
+}
+
+/** Between the toggles on mcode's multi-select page: the same rows and the
+ *  same prompt around them, the boxes and the cursor aside. */
+function sameMcodeMulti(before: string, screen: string): boolean {
+  const now = parseMcodeMulti(screen)
+  const was = parseMcodeMulti(before)
+  if (!now || !was) return false
+  const label = (o: string) => squash(o.replace(CHECKBOX, ''))
+  const prompt = (text: string) => squash(awaitingPromptText(text).replace(/→ /g, '  ').replace(/[●○](?= \d )/g, '○'))
+  return (
+    now.options.length === was.options.length &&
+    was.options.every((o, i) => label(o) === label(now.options[i])) &&
+    prompt(before) === prompt(screen)
+  )
+}
+
+/** The rows of the last box drawn above a BOXED_ROW_VENDORS menu's help line
+ *  ("↑↓ navigate · Enter select"), a row wrapped onto the next one rejoined. */
+function parseBoxedMenu(screen: string): string[] {
+  if (!vendorPromptOnScreen(BOXED_ROW_VENDORS, screen)) return []
+  const lines = screen.split('\n')
+  let at = lines.length - 1
+  while (at >= 0 && !/↑↓ navigate · Enter select/.test(lines[at])) at--
+  while (at >= 0 && !lines[at].trimStart().startsWith('╰')) at--
+  const options: string[] = []
+  for (let i = at - 1; i >= 0 && lines[i].trimStart().startsWith('│'); i--) {
+    const row = lines[i].trim().replace(/^│|│$/g, '').trim()
+    if (!row) continue
+    if (!/^[A-Z]/.test(row) && options.length) options[0] = `${row} ${options[0]}`
+    else options.unshift(row)
+  }
+  return options.length >= 2 && options.length <= 9 ? options : []
+}
+
+/** One page of kimi's question dialog: its tab bar (which question, and which
+ *  are answered), its question (or the Submit tab's title), its rows (a
+ *  multi-select page's with their "[✓]" / "[ ]" box) and the "→" row. */
+interface QuestionTabs {
+  tabs: string
+  question: string
+  options: string[]
+  cursor: number
+  multi: boolean
+  submit: boolean
+}
+
+const QUESTION_HINT = /^\s*(?:↑↓ select\s+1(?:-\d)?\s+\/\s+↵ (choose|toggle)|type answer\s+↵ save|↑↓ select\s+1\/2 choose\s+↵ confirm)\b/
+// kimi's approval panel: its "▶ n." cursor row or its help line.
+const APPROVAL_PANEL_LINE = /^\s*▶ \d\. |↑\/↓ select · [\d/]+ choose · ↵ confirm/
+const QUESTION_ROW = /^\s*(?:→\s+)?\[(\d)\]\s+(\S.*?)\s*$/
+const QUESTION_BOX = /^\s*(\[[✓ ]\])\s+(\S.*?)\s*$/
+
+/** The last page of a QUESTION_TAB_VENDORS question dialog on screen: the
+ *  " question" line under a rule, the tab bar, the question, the rows down to
+ *  the page's help line and the rule closing it. Null for anything else, and
+ *  when an approval panel is drawn below it. */
+function parseQuestionTabs(screen: string): QuestionTabs | null {
+  if (!vendorPromptOnScreen(QUESTION_TAB_VENDORS, screen)) return null
+  const lines = screen.split('\n')
+  let hint = lines.length - 1
+  while (hint >= 0 && !QUESTION_HINT.test(lines[hint])) hint--
+  if (hint < 0 || !/^─+$/.test(lines[hint + 1]?.trim() ?? '')) return null
+  // A page left higher up is not the prompt when kimi's approval panel is
+  // drawn under it: the lowest prompt on screen is the live one.
+  if (lines.slice(hint + 1).some((l) => APPROVAL_PANEL_LINE.test(l))) return null
+  let top = hint
+  while (top > 0 && !(lines[top].trim() === 'question' && /^─+$/.test(lines[top - 1].trim()))) top--
+  if (top <= 0) return null
+  const body = lines.slice(top + 1, hint).filter((l) => l.trim())
+  const [tabs, question] = [body[0], body[1]]
+  if (!tabs || !question) return null
+  const submit = /1\/2 choose/.test(lines[hint])
+  const options: string[] = []
+  let cursor = -1
+  let multi = false
+  for (const line of body.slice(2)) {
+    const box = QUESTION_BOX.exec(line)
+    const row = box ? null : QUESTION_ROW.exec(line)
+    if (box) {
+      multi = true
+      options.push(`${box[1]} ${box[2]}`)
+    } else if (row && Number(row[1]) === options.length + 1) {
+      if (line.trimStart().startsWith('→')) cursor = options.length
+      options.push(row[2])
+    }
+  }
+  if (options.length < 2 || options.length > 9 || (!multi && cursor < 0)) return null
+  return { tabs: squash(tabs), question: squash(question), options, cursor, multi, submit }
+}
+
+/** A QUESTION_TAB_VENDORS page, answered from a chat. A row's digit picks it
+ *  and the dialog moves on; "Other" takes its digit, the text, Enter; a
+ *  multi-select page takes the digits of the boxes that differ, then Tab to
+ *  the next page; the Submit tab takes "1" (Submit) or "2" (Cancel). Esc is
+ *  never pressed: it would throw every answer given so far away. */
+function questionTabKeys(agentKey: string, page: QuestionTabs, answer: PaneAnswer, allowPermanent = false): AnswerKeys {
+  const { options } = page
+  const digit = (i: number) => String(i + 1)
+  const inRange = (n: number) => Number.isInteger(n) && n >= 1 && n <= options.length
+  if (answer.kind === 'permission') {
+    if (page.multi || page.submit) return { ok: false, error: 'this page takes an option, not allow or deny' }
+    const at = options.findIndex((o) => (answer.choice === 'allow' ? /^yes\b/i : /^no\b/i).test(o))
+    if (at < 0) return { ok: false, error: `no ${answer.choice === 'allow' ? '"Yes"' : '"No"'} row on the menu` }
+    return { ok: true, keys: digit(at) }
+  }
+  if (answer.kind === 'question') {
+    if (page.multi) return { ok: false, error: 'this page takes the boxes to tick' }
+    if (!inRange(answer.option)) return { ok: false, error: `option ${answer.option} is not on the menu (1–${options.length})` }
+    const n = answer.option - 1
+    if (!allowPermanent && allowsPermanently(agentKey, options, n)) return { ok: false, error: `option ${n + 1} allows permanently` }
+    if (!isFreeText(options[n]) || page.submit) {
+      if (answer.text !== undefined) return { ok: false, error: `option ${n + 1} takes no text` }
+      return { ok: true, keys: digit(n) }
+    }
+    const typed = answer.text === undefined ? '' : typedText(answer.text)
+    if (!typed) return { ok: false, error: `option ${n + 1} takes text` }
+    return steps([digit(n), typed, '\r'])
+  }
+  if (answer.kind !== 'multi') return { ok: false, error: 'this page takes an option' }
+  if (!page.multi) return { ok: false, error: 'this page takes one option' }
+  const want = new Set(answer.options)
+  if (!want.size) return { ok: false, error: 'no option picked' }
+  for (const n of want) {
+    if (!inRange(n)) return { ok: false, error: `option ${n} is not a box on the menu` }
+    if (!allowPermanent && allowsPermanently(agentKey, options, n - 1)) return { ok: false, error: `option ${n} allows permanently` }
+  }
+  const free = options.findIndex((o) => isFreeText(o))
+  const typed = answer.text === undefined ? '' : typedText(answer.text)
+  if (answer.text !== undefined && !typed) return { ok: false, error: 'the text is empty' }
+  if (typed ? free < 0 || !want.has(free + 1) : free >= 0 && want.has(free + 1)) {
+    return { ok: false, error: 'free text goes with the "Other" row, and only there' }
+  }
+  const keys: string[] = []
+  options.forEach((o, i) => {
+    const ticked = o.startsWith('[✓]')
+    if (i === free && typed) keys.push(...(ticked ? [digit(i), digit(i)] : [digit(i)]), typed, '\r')
+    else if (want.has(i + 1) !== ticked) keys.push(digit(i))
+  })
+  return steps([...keys, '\t'])
+}
+
+/** Between the steps of a QUESTION_TAB_VENDORS answer: the same question on
+ *  the same tab (the tab bar unchanged), with the same rows; only the boxes
+ *  and the "Other" row's text may differ. */
+function sameQuestionTab(was: QuestionTabs, now: QuestionTabs | null): boolean {
+  const label = (o: string) => squash(o.replace(CHECKBOX, ''))
+  return (
+    !!now &&
+    now.tabs === was.tabs &&
+    now.question === was.question &&
+    now.submit === was.submit &&
+    now.multi === was.multi &&
+    now.options.length === was.options.length &&
+    was.options.every((o, i) => isFreeText(o) || label(o) === label(now.options[i]))
+  )
+}
+
+const ARROW_ROW = /^( *)→ (\S.*?)\s*$/
+
+/** An unnumbered menu with "→" on the selected row and the other rows indented
+ *  under its label: the last such run on screen, and the cursor's row in it.
+ *  Read only while an ARROW_ROW_VENDORS prompt is on screen, so an arrow in
+ *  ordinary output is never taken for a menu. */
+function parseArrowMenu(screen: string): { options: string[]; cursor: number } {
+  const none = { options: [], cursor: -1 }
+  if (!vendorPromptOnScreen(ARROW_ROW_VENDORS, screen)) return none
+  const lines = screen.split('\n')
+  let at = lines.length - 1
+  while (at >= 0 && !ARROW_ROW.test(lines[at])) at--
+  if (at < 0) return none
+  const m = ARROW_ROW.exec(lines[at])!
+  const pad = ' '.repeat(m[1].length + 2)
+  const isRow = (line: string | undefined) => !!line && line.startsWith(pad) && /\S/.test(line[pad.length] ?? '')
+  let start = at
+  while (isRow(lines[start - 1])) start--
+  let end = at
+  while (isRow(lines[end + 1])) end++
+  const options = lines.slice(start, end + 1).map((l, i) => (start + i === at ? m[2] : l.trim()))
+  return options.length >= 2 && options.length <= 9 ? { options, cursor: at - start } : none
+}
+
+/** Whether option `n` (0-based) lets later prompts through too: the CLI's
+ *  own marking or its wording, whichever says so (optionScopesFor). Such a
+ *  row is pressed only with `allowPermanent`, the user's own answer from a
+ *  private chat. */
+function allowsPermanently(agentKey: string, options: readonly string[], n: number): boolean {
+  return permanentRow(optionScopesFor(agentKey, options)[n], options[n])
+}
+
+const HINT = /\(([^()]+)\)\s*$/
+// The only keys an answer from here presses off an option's hint: tab and
+// shift+tab (cursor's allowlist and Run Everything) and any other key are
+// never sent, whatever the screen says.
+const HINT_KEYS: Record<string, string> = { y: 'y', n: 'n', esc: '\x1b' }
+const DENY_OPTION = /^(?:no|skip|abort|reject|deny|decline|cancel)\b/i
+
+/** The key an option names after its label ("(y)", "(esc or n)": the first). */
+function hintKey(option: string): string | null {
+  const key = HINT.exec(option)?.[1].split(/\s+or\s+/)[0].trim().toLowerCase() ?? ''
+  return HINT_KEYS[key] ?? null
+}
+
+/** An ARROW_MENU_VENDORS menu: the arrows from the "→" row to the one asked
+ *  for, then Enter; "deny" is Esc, the menu's own cancel. */
+function arrowMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, allowPermanent = false): AnswerKeys {
+  if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
+    return { ok: false, error: `unsupported for ${agentKey}` }
+  }
+  const { options, cursor } = parseArrowMenu(screen)
+  if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  if (answer.kind === 'permission' && answer.choice === 'deny') return { ok: true, keys: ESC }
+  const n = answer.kind === 'permission' ? 0 : answer.option - 1
+  if (!Number.isInteger(n) || n < 0 || n >= options.length) {
+    return { ok: false, error: `option ${n + 1} is not on the menu (1–${options.length})` }
+  }
+  if (!allowPermanent && allowsPermanently(agentKey, options, n)) {
+    return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
+  }
+  return steps([...moves(cursor, n), '\r'])
+}
+
+// NUMBERED_MENU_VENDORS rows whose digit opens a screen of their own that
+// Enter then confirms, with no text typed (read from each CLI's source): kimi
+// 0.39.0's "Reject with feedback" opens a feedback line (Enter rejects);
+// mcode 0.4.12's "Always allow matching actions" opens "◆ Save permission
+// rule" (Enter saves and allows) and "Deny and guide MCode" "× Deny action"
+// (Enter denies).
+// Enter goes in only once that screen is up.
+const FOLLOW_UP_ROWS: { vendor: string; row: RegExp; screen: RegExp; gone: RegExp }[] = [
+  {
+    vendor: 'kimi',
+    row: /^Reject with feedback$/,
+    screen: /▶ \d\. Reject with feedback\b.{0,400}?Type feedback · ↵ submit/,
+    gone: /↑\/↓ select · [\d/]+ choose · ↵ confirm/,
+  },
+  {
+    vendor: 'mcode',
+    row: /^Always allow matching actions$/,
+    screen: /◆ Save permission rule\b.{0,1200}?Enter save and allow · Esc go back/,
+    gone: /◆ Approval required|↑\/↓ choose · Enter confirm/,
+  },
+  {
+    vendor: 'mcode',
+    row: /^Deny and guide MCode$/,
+    screen: /╭─ × Deny action\b.{0,1200}?Enter deny · Esc go back/,
+    gone: /◆ Approval required|↑\/↓ choose · Enter confirm/,
+  },
+]
+
+/** A NUMBERED_MENU_VENDORS menu: a question's option is its digit, whatever
+ *  it says (and Enter once the screen a FOLLOW_UP_ROWS row opens is up); a
+ *  permission refusal is Esc, the menu's own refusal. */
+function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, allowPermanent = false): AnswerKeys {
+  if (agentKey === 'mcode') {
+    const multi = parseMcodeMulti(screen)
+    if (answer.kind === 'clear-draft') return mcodeClearDraftKeys(screen, multi, answer.option)
+    if (multi || answer.kind === 'multi') return mcodeMultiKeys(multi, answer)
+    if (answer.kind === 'question') {
+      const options = vendorMenu(agentKey, screen)
+      const n = answer.option - 1
+      const isOther = Number.isInteger(n) && n >= 0 && n < options.length && n <= 8 && FREE_TEXT.test(options[n])
+      if (isOther) return answer.text === undefined ? OTHER_NEEDS_TEXT : typedOther(String(n + 1), answer.text)
+      if (answer.text !== undefined) return { ok: false, error: 'only the "Other…" row takes text' }
+    }
+  }
+  if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
+    return { ok: false, error: `unsupported for ${agentKey}` }
+  }
+  const options = vendorMenu(agentKey, screen)
+  if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  if (answer.kind === 'permission' && answer.choice === 'deny') return { ok: true, keys: ESC }
+  const n = answer.kind === 'permission' ? 0 : answer.option - 1
+  if (!Number.isInteger(n) || n < 0 || n >= options.length || n > 8) {
+    return { ok: false, error: `option ${n + 1} is not on the menu (1–${options.length})` }
+  }
+  if (answer.kind === 'permission' && DENY_OPTION.test(options[n])) {
+    return { ok: false, error: 'the first option is not an allow' }
+  }
+  if (!allowPermanent && allowsPermanently(agentKey, options, n)) {
+    return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
+  }
+  const follow = FOLLOW_UP_ROWS.find((f) => f.vendor === agentKey && f.row.test(options[n]))
+  if (follow) return steps([String(n + 1), '\r'], [null, { screen: follow.screen, gone: follow.gone }])
+  return { ok: true, keys: String(n + 1) }
+}
+
+/** mcode's multi-select page: the digit of each box that differs from the
+ *  answer (a digit toggles its box), then Enter. Each key goes in only once
+ *  the boxes show as the keys before it left them: Enter with no box ticked
+ *  would send the cursor's row alone. */
+function mcodeMultiKeys(page: { options: string[]; ticked: number[]; other: boolean } | null, answer: PaneAnswer): AnswerKeys {
+  if (!page) return { ok: false, error: 'this page takes one option' }
+  if (answer.kind !== 'multi') return { ok: false, error: 'this page takes the boxes to tick' }
+  const count = page.options.length - (page.other ? 1 : 0)
+  // "Other…" answers alone: mcode sends its text, not the boxes with it.
+  if (page.other && answer.options.includes(count + 1)) {
+    if (answer.text === undefined) return OTHER_NEEDS_TEXT
+    if (answer.options.length !== 1) {
+      return { ok: false, error: 'mcode takes its "Other…" answer on its own', errorCode: 'other-alone' }
+    }
+    return typedOther('o', answer.text)
+  }
+  if (answer.text !== undefined) return { ok: false, error: 'only the "Other…" row takes text' }
+  const want = [...answer.options].sort((a, b) => a - b)
+  if (!want.length || want.some((o, i) => !Number.isInteger(o) || o < 1 || o > count || o === want[i - 1])) {
+    return { ok: false, error: `options must be different rows of the menu (1–${count})` }
+  }
+  const target = new Set(want.map((o) => o - 1))
+  let now = new Set(page.ticked)
+  const keys: string[] = []
+  const checks: (StepCheck | null)[] = [null]
+  for (let i = 0; i < count; i++) {
+    if (now.has(i) === target.has(i)) continue
+    now = new Set(now)
+    if (now.has(i)) now.delete(i)
+    else now.add(i)
+    keys.push(String(i + 1))
+    checks.push({ ticked: [...now].sort((a, b) => a - b) })
+  }
+  return steps([...keys, '\r'], checks.slice(0, keys.length + 1))
+}
+
+// mcode's typing screen, which "Other…" opens: its help line under the box's
+// rule, with the menu it came from gone.
+const MCODE_TYPING: StepCheck = {
+  // "Esc back" only: with "Esc cancel" (no menu behind it) Esc asks to drop
+  // the whole question.
+  screen: /├─+┤ │ Type your answer · Enter (?:send|next) · Esc back\b/,
+  gone: /↑↓ move · (?:1-\d+ select|Space toggle)\b/,
+}
+const OTHER_NEEDS_TEXT: AnswerKeys = { ok: false, error: 'the "Other…" row takes the text to type' }
+
+/** `key` (the "Other…" row's digit, or "o"), then the text pasted once mcode's
+ *  typing screen is up, then Enter while it still is. One line only: a line
+ *  break or another control character could press a key of its own. */
+function typedOther(key: string, text: string): AnswerKeys {
+  const line = text.trim()
+  if (!line || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(text)) {
+    return { ok: false, error: 'the answer must be one line of text' }
+  }
+  return steps([key, `\x1b[200~${line}\x1b[201~`, '\r'], [null, { ...MCODE_TYPING, empty: { back: ESC } }, MCODE_TYPING])
+}
+
+/** "/cancel <id>" from a chat: the "Other…" row's key opens the typing
+ *  screen, Ctrl+E and Ctrl+U (mcode's line end and delete to line start)
+ *  clear it, and Esc goes back to the menu only once the input row is seen
+ *  empty. */
+function mcodeClearDraftKeys(
+  screen: string,
+  multi: { options: string[]; other: boolean } | null,
+  option: number,
+): AnswerKeys {
+  let key = ''
+  if (multi) key = multi.other && option === multi.options.length ? 'o' : ''
+  else {
+    const options = vendorMenu('mcode', screen)
+    const n = option - 1
+    key = Number.isInteger(n) && n >= 0 && n < options.length && n <= 8 && FREE_TEXT.test(options[n]) ? String(option) : ''
+  }
+  if (!key) return { ok: false, error: `option ${option} is not the "Other…" row` }
+  return steps([key, '\x05', '\x15', ESC], [null, MCODE_TYPING, MCODE_TYPING, { ...MCODE_TYPING, empty: { back: ESC } }])
+}
+
+/** The text in mcode's typing screen's input row, '' when it is empty, null
+ *  when it cannot be read. mcode 0.4.12 draws that input with no prompt mark
+ *  (prompt ""), as the box's last row, right above the "├─┤" rule over the
+ *  help line. */
+function mcodeTypedText(screen: string): string | null {
+  const lines = screen.split('\n')
+  let at = lines.length - 1
+  while (at >= 0 && !/Type your answer · Enter (?:send|next)\b/.test(lines[at])) at--
+  if (at < 2 || !/^├─+┤$/.test(lines[at - 1].trim())) return null
+  const row = lines[at - 2].trim()
+  return /^│.*│$/.test(row) ? row.slice(1, -1).trim() : null
+}
+
+/** A BOXED_ROW_VENDORS menu: the arrows from the bold row (`boldRow`) to the
+ *  one asked for, each later key only while the bold row is where the last
+ *  arrow put it, then Enter; "deny" is Esc, the menu's own cancel. With no
+ *  bold row known, no key goes in but a refusal the user chose. */
+function boldRowKeys(
+  agentKey: string,
+  screen: string,
+  answer: PaneAnswer,
+  boldRow: number | null | undefined,
+  allowPermanent = false,
+): AnswerKeys {
+  if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
+    return { ok: false, error: `unsupported for ${agentKey}` }
+  }
+  const options = vendorMenu(agentKey, screen)
+  if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  if (answer.kind === 'permission' && answer.choice === 'deny') return { ok: true, keys: ESC }
+  const n = answer.kind === 'permission' ? 0 : answer.option - 1
+  if (!Number.isInteger(n) || n < 0 || n >= options.length) {
+    return { ok: false, error: `option ${n + 1} is not on the menu (1–${options.length})` }
+  }
+  if (!allowPermanent && allowsPermanently(agentKey, options, n)) {
+    return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
+  }
+  if (typeof boldRow !== 'number' || boldRow < 0 || boldRow >= options.length) {
+    return { ok: false, error: 'the screen cannot be read safely; nothing was answered' }
+  }
+  if (boldRow === n) return { ok: true, keys: '\r' }
+  const arrows = moves(boldRow, n)
+  const step = n > boldRow ? 1 : -1
+  return steps(
+    [...arrows, '\r'],
+    [null, ...arrows.map((_, i) => ({ boldRow: boldRow + step * (i + 1) }))],
+  )
+}
+
+/** The one BOXED_ROW_VENDORS menu row drawn bold on screen, as an index into
+ *  the menu `screen` shows; null when none or more than one is. `rows` are
+ *  the terminal's styled rows (font-weight:bold marks a bold run). */
+export function boldMenuRow(
+  screen: string,
+  rows: readonly { runs: readonly { text: string; style: string }[] }[],
+): number | null {
+  const options = parseBoxedMenu(screen).map(squash)
+  if (!options.length) return null
+  const bold = new Set<number>()
+  for (const row of rows) {
+    const text = row.runs.map((r) => r.text).join('').trim()
+    if (!text.startsWith('│')) continue
+    if (!row.runs.some((r) => /font-weight:\s*bold/.test(r.style) && /\p{L}/u.test(r.text.replace(/│/g, '')))) continue
+    const inner = squash(text.replace(/^│|│$/g, ''))
+    options.forEach((o, i) => {
+      if (inner && (o === inner || o.startsWith(`${inner} `) || o.endsWith(` ${inner}`))) bold.add(i)
+    })
+  }
+  return bold.size === 1 ? [...bold][0] : null
+}
+
+/** Whether `agentKey`'s menu cursor is read off the terminal's bold cells. */
+export function readsBoldCursor(agentKey: string): boolean {
+  return BOXED_ROW_VENDORS.has(agentKey)
+}
+
+/** A HINTED_MENU_VENDORS menu: "allow" is the first option, "deny" the first
+ *  that refuses, and each answer presses the key its option names. */
+function hintedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, allowPermanent = false): AnswerKeys {
+  if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
+    return { ok: false, error: `unsupported for ${agentKey}` }
+  }
+  const options = vendorMenu(agentKey, screen)
+  if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  const press = (n: number): AnswerKeys => {
+    if (!allowPermanent && allowsPermanently(agentKey, options, n)) {
+      return { ok: false, error: n === 0 ? 'the first option allows permanently' : `option ${n + 1} allows permanently` }
+    }
+    const key = hintKey(options[n])
+    return key ? { ok: true, keys: key } : { ok: false, error: `option ${n + 1} names no key` }
+  }
+  if (answer.kind === 'permission') {
+    if (answer.choice === 'allow') {
+      return hintKey(options[0]) === 'y' ? press(0) : { ok: false, error: 'the first option is not an allow' }
+    }
+    const deny = options.findIndex((o) => DENY_OPTION.test(o))
+    return deny < 0 ? { ok: false, error: 'the menu has no "No" option' } : press(deny)
+  }
+  const n = answer.option
+  if (!Number.isInteger(n) || n < 1 || n > options.length) {
+    return { ok: false, error: `option ${n} is not on the menu (1–${options.length})` }
+  }
+  return press(n - 1)
 }
 
 /** The last numbered run and the index of the row the cursor is on (-1: none). */
@@ -199,7 +912,25 @@ export function moves(from: number, to: number): string[] {
  *  Enter never land outside the box. */
 export function stillOnMenu(before: string, displayStatus: string | undefined, screen: string): boolean {
   if (displayStatus !== 'awaiting') return false
+  const page = parseQuestionTabs(before)
+  if (page) return sameQuestionTab(page, parseQuestionTabs(screen))
+  if (parseMcodeMulti(before)) return sameMcodeMulti(before, screen)
+  // A vendor-shaped menu (arrow, boxed or bare-number rows) has no numbered run
+  // for the check below, which would then pass on any screen: the same rows
+  // and the same prompt around them, the "→" mark aside, are required instead.
+  // Both checks hold where both apply, so a numbered list elsewhere on screen
+  // cannot stand in for the box, nor a quoted box for the numbered menu.
+  const shaped = vendorShapedMenu(before)
+  if (shaped.length) {
+    const prompt = (text: string) => squash(awaitingPromptText(text).replace(/→ /g, '  '))
+    const now = vendorShapedMenu(screen)
+    if (!(now.length === shaped.length && shaped.every((o, i) => squash(o) === squash(now[i])) && prompt(before) === prompt(screen))) {
+      return false
+    }
+  }
   const was = parseMenu(before)
+  // goose's select has no numbers, so the numbered reader sees nothing on it.
+  if (!was.options.length && readSelect(before).rows.length) return stillOnSelect(before, screen)
   const now = parseMenu(screen)
   const label = (o: string) => squash(o.replace(CHECKBOX, ''))
   return (
@@ -209,10 +940,16 @@ export function stillOnMenu(before: string, displayStatus: string | undefined, s
   )
 }
 
+// How many more step gaps a `screen` check waits for that screen to come up,
+// and how many lines at the bottom it reads.
+const SCREEN_CHECK_TRIES = 25
+const SCREEN_CHECK_LINES = 14
+
 /** Writes an answer's steps in order, `gapMs` apart. Every step after the first
  *  (each typed text and each Enter included) goes in only while `stillOnMenu`
  *  holds for the screen `read` returns then; otherwise it stops with
- *  'prompt-changed' and nothing more is written. */
+ *  'prompt-changed' and nothing more is written ('draft-present' for text
+ *  left in mcode's typing box, after the step check's `back` key). */
 export async function writeAnswerSteps<R extends { ok: boolean }>(opts: {
   steps: string[]
   /** The screen the steps were worked out from. */
@@ -222,15 +959,62 @@ export async function writeAnswerSteps<R extends { ok: boolean }>(opts: {
   gapMs: number
   /** The check between steps; `stillOnMenu` unless given. */
   stillOn?: (before: string, displayStatus: string | undefined, screen: string) => boolean
-}): Promise<R | 'prompt-changed'> {
+  /** Checked right before step `index` goes in, the first included (the
+   *  highlight on opencode/kilo's choice row); false stops the rest. */
+  checkStep?: (index: number) => boolean
+  /** Each step's own check (AnswerKeys.checks), made as well. */
+  checks?: (StepCheck | null)[]
+  /** The bold menu row now, for a `boldRow` check. */
+  readBoldRow?: () => number | null
+}): Promise<R | 'prompt-changed' | 'draft-present'> {
   const stillOn = opts.stillOn ?? stillOnMenu
   const [first, ...rest] = opts.steps
+  if (opts.checkStep && !opts.checkStep(0)) return 'prompt-changed'
   let resp = await opts.write(first)
-  for (const data of rest) {
+  for (const [i, data] of rest.entries()) {
     if (!resp.ok) break
     await new Promise((resolve) => setTimeout(resolve, opts.gapMs))
     const { displayStatus, screen } = opts.read()
-    if (!stillOn(opts.menu, displayStatus, screen)) return 'prompt-changed'
+    if (opts.checkStep && !opts.checkStep(i + 1)) return 'prompt-changed'
+    const check = opts.checks?.[i + 1]
+    if (check && 'screen' in check) {
+      // The screen a row opens may take a few redraws to come up; it is the
+      // bottom of the screen, and the menu it came from is gone.
+      const up = (text: string) => {
+        const tail = text.split('\n').slice(-SCREEN_CHECK_LINES).join(' ').replace(/\s+/g, ' ')
+        return check.screen.test(tail) && !check.gone.test(tail)
+      }
+      let last = screen
+      let seen = up(last)
+      for (let t = 0; !seen && t < SCREEN_CHECK_TRIES; t++) {
+        await new Promise((resolve) => setTimeout(resolve, opts.gapMs))
+        last = opts.read().screen
+        seen = up(last)
+      }
+      if (!seen) return 'prompt-changed'
+      if (check.empty) {
+        const typed = mcodeTypedText(last)
+        if (typed !== '') {
+          await opts.write(check.empty.back)
+          return typed === null ? 'prompt-changed' : 'draft-present'
+        }
+      }
+    } else if (check && 'ticked' in check) {
+      // A toggle may take a redraw to show; the page must stay the same one.
+      const shows = (r: { displayStatus: string | undefined; screen: string }) => {
+        const t = stillOn(opts.menu, r.displayStatus, r.screen) ? parseMcodeMulti(r.screen)?.ticked : undefined
+        return !!t && t.length === check.ticked.length && t.every((x, k) => x === check.ticked[k])
+      }
+      let seen = shows({ displayStatus, screen })
+      for (let t = 0; !seen && t < SCREEN_CHECK_TRIES; t++) {
+        await new Promise((resolve) => setTimeout(resolve, opts.gapMs))
+        seen = shows(opts.read())
+      }
+      if (!seen) return 'prompt-changed'
+    } else {
+      if (!stillOn(opts.menu, displayStatus, screen)) return 'prompt-changed'
+      if (check && opts.readBoldRow?.() !== check.boldRow) return 'prompt-changed'
+    }
     resp = await opts.write(data)
   }
   return resp
@@ -437,8 +1221,8 @@ export function modelSwitchDiagnostic(screen: string): Record<'lines' | 'selectM
   }
 }
 
-function steps(keys: string[]): AnswerKeys {
-  return { ok: true, keys: keys.join(''), steps: keys }
+function steps(keys: string[], checks?: (StepCheck | null)[]): AnswerKeys {
+  return { ok: true, keys: keys.join(''), steps: keys, ...(checks ? { checks } : {}) }
 }
 
 /** claude's "Other" row: move to it, type the text, Enter. */
@@ -452,6 +1236,35 @@ function freeTextKeys(screen: string, option: number, text: string): AnswerKeys 
   if (!typed) return { ok: false, error: 'the text is empty' }
   if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
   return steps([...moves(cursor, option - 1), typed, '\r'])
+}
+
+/** From the highlighted choice to `target` on opencode/kilo's row, the shorter
+ *  way (the arrows wrap round it), then Enter, with the highlight each step
+ *  expects before it goes in. */
+function choiceRowKeys(selected: number | null | undefined, target: number): AnswerKeys {
+  const n = CHOICE_ROW_LABELS.length
+  if (typeof selected !== 'number' || !Number.isInteger(selected) || selected < 0 || selected >= n) {
+    return { ok: false, error: 'cannot tell which choice is highlighted' }
+  }
+  const right = (target - selected + n) % n
+  const left = (selected - target + n) % n
+  const [key, count, step] = right <= left ? [RIGHT, right, 1] : [LEFT, left, -1]
+  const keys = [...Array<string>(count).fill(key), '\r']
+  return { ok: true, keys: keys.join(''), steps: keys, selected: keys.map((_, i) => (selected + step * i + n * count) % n) }
+}
+
+/** agy's "Write-in..." row: move to it, Enter opens its text box, type the
+ *  text, Enter submits it. */
+function writeInKeys(screen: string, option: number, text: string): AnswerKeys {
+  const { options, cursor } = parseMenu(screen)
+  if (!Number.isInteger(option) || option < 1 || option > options.length) {
+    return { ok: false, error: `option ${option} is not on the menu (1–${options.length})` }
+  }
+  if (!WRITE_IN.test(options[option - 1])) return { ok: false, error: `option ${option} takes no text` }
+  const typed = typedText(text)
+  if (!typed) return { ok: false, error: 'the text is empty' }
+  if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
+  return steps([...moves(cursor, option - 1), '\r', typed, '\r'])
 }
 
 /** claude's multi-select menu: toggle the boxes that differ, type the "Other"
@@ -511,12 +1324,69 @@ export function awaitingPromptText(screen: string): string {
   return text.length > 800 ? text.slice(-800) : text
 }
 
+/** Screen lines read for awaitingCommandText: enough for a long command's box. */
+export const AWAITING_COMMAND_LINES = 200
+const COMMAND_MAX = 8000
+// Where a menu vendor's permission box starts: a rule drawn across the pane from
+// its first column (Claude Code), or Codex's question above the command. A rule
+// inside the box (a command that prints one) is indented, so it is never a start.
+const BOX_RULE = /^[╭┌]?[─━═]{15,}[╮┐]?$/
+const BOX_QUESTION = /^\s*Would you like to (?:run|make|grant)\b/
+
+/** The permission box at the bottom of the screen, read from its start, for the
+ *  chat card and the Guard check on a chat approval: from the nearest box rule
+ *  (or Codex's question) above the menu to the end of the screen. `cut` when no
+ *  start is within `screen` (the start scrolled off) or the box is too long to
+ *  send; the text is then the part that shows. Other vendors draw no box: their
+ *  prompt reads as awaitingPromptText does. */
+export function awaitingCommandText(agentKey: string | undefined, screen: string): { text: string; cut: boolean } {
+  if (!MENU_VENDORS.has(agentKey ?? '')) return { text: awaitingPromptText(screen), cut: false }
+  const lines = screen.split('\n').map((l) => l.trimEnd())
+  let menu = lines.length
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = MENU_LINE.exec(lines[i])
+    if (m && m[1] === '1') {
+      menu = i
+      break
+    }
+  }
+  const widest = Math.max(0, ...lines.map((l) => l.length))
+  let start = -1
+  for (let i = Math.min(menu, lines.length) - 1; i >= 0; i--) {
+    if (BOX_RULE.test(lines[i]) && lines[i].length >= widest * 0.8) {
+      start = i + 1
+      break
+    }
+    if (BOX_QUESTION.test(lines[i])) {
+      start = i
+      break
+    }
+  }
+  const text = lines.slice(Math.max(start, 0)).filter((l) => l.trim()).join('\n').replace(AUTO_ANSWER_COUNTDOWN, '$1')
+  if (text.length > COMMAND_MAX) return { text: text.slice(-COMMAND_MAX), cut: true }
+  return { text, cut: start < 0 }
+}
+
 // Equal up to whitespace, as relay.same_prompt and the MCP prompt fingerprint
 // compare: a re-rendered screen re-wraps the same prompt.
 const squash = (text: string) => text.split(/\s+/).filter(Boolean).join(' ')
 
-function samePrompt(expected: { prompt: string; options: string[] }, screen: string): boolean {
-  const options = parseMenuOptions(screen)
+/** What the caller checked before answering. `command` (with `commandCut`) is
+ *  the whole box read from its start (awaitingCommandText), when it was read. */
+export interface ExpectedPrompt {
+  prompt: string
+  options: string[]
+  command?: string
+  commandCut?: boolean
+}
+
+function samePrompt(expected: ExpectedPrompt, screen: string, agentKey: string, commandScreen: string): boolean {
+  const options = vendorMenu(agentKey, screen)
+  if (expected.command) {
+    // The prompt's last lines can stay the same while the command above them changed.
+    const box = awaitingCommandText(agentKey, commandScreen)
+    if (squash(box.text) !== squash(expected.command) || box.cut !== (expected.commandCut === true)) return false
+  }
   return (
     squash(expected.prompt) === squash(awaitingPromptText(screen)) &&
     expected.options.length === options.length &&
@@ -533,14 +1403,26 @@ export function resolveAnswerKeys(input: {
   /** The prompt and menu the caller checked the answer against (the MCP
    *  path's Guard screen); when given, the keys go in only while the same
    *  prompt is still on screen, so a prompt that replaced it is never answered. */
-  expected?: { prompt: string; options: string[] }
+  expected?: ExpectedPrompt
+  /** The screen's last AWAITING_COMMAND_LINES lines, where `expected.command`
+   *  is looked for; `screen` when not given. */
+  commandScreen?: string
   /** Folders the spawn handed this pane itself (`navide_dirs`): the only ones
    *  Claude's "Adding a new directory" dialog may be accepted for from here. */
   navideDirs?: readonly string[]
+  /** The user's own answer from a private chat: a permanent-allow option (and
+   *  Grok's folder trust) may be pressed, as at the computer. */
+  allowPermanent?: boolean
+  /** opencode/kilo: the highlighted choice (CHOICE_ROW_LABELS index), as read
+   *  from the screen's colours; null when it cannot be told. */
+  selectedChoice?: number | null
+  /** A BOXED_ROW_VENDORS menu's bold row (boldMenuRow), its cursor. */
+  boldRow?: number | null
 }): AnswerKeys {
   const { agentKey, answer } = input
   if (input.displayStatus !== 'awaiting') return { ok: false, error: 'pane is not awaiting' }
-  if (input.expected && !samePrompt(input.expected, input.screen)) {
+  if (answer.kind === 'clear-draft' && agentKey !== 'mcode') return { ok: false, error: `unsupported for ${agentKey}` }
+  if (input.expected && !samePrompt(input.expected, input.screen, agentKey, input.commandScreen ?? input.screen)) {
     return { ok: false, error: 'the prompt on screen changed since it was checked', errorCode: 'prompt-changed' }
   }
   // A question answer only needs the menu on screen: claude's AskUserQuestion
@@ -555,11 +1437,53 @@ export function resolveAnswerKeys(input: {
   }
   if (HOTKEY_VENDORS.has(agentKey)) {
     if (answer.kind !== 'permission') return { ok: false, error: `unsupported for ${agentKey}` }
-    if (answer.choice === 'allow' && PERMANENT_ALLOW_VENDORS.has(agentKey)) {
+    if (answer.choice === 'allow' && PERMANENT_ALLOW_VENDORS.has(agentKey) && !input.allowPermanent) {
       return { ok: false, error: 'trusting a folder allows permanently' }
     }
     return { ok: true, keys: answer.choice === 'allow' ? 'y' : 'n' }
   }
+  if (SELECT_VENDORS.has(agentKey)) {
+    if (answer.kind === 'permission') return selectKeys(input.screen, answer.choice)
+    if (answer.kind !== 'question' || answer.text !== undefined) return { ok: false, error: `unsupported for ${agentKey}` }
+    return selectRowKeys(input.screen, answer.option, input.allowPermanent === true)
+  }
+  if (CHOICE_ROW_VENDORS.has(agentKey)) {
+    if (answer.kind !== 'permission') return { ok: false, error: `unsupported for ${agentKey}` }
+    // Only the three choices are answered: on the "Always allow" confirmation
+    // that follows them, Esc goes back to them rather than refusing.
+    if (!matchAwaitingInput(agentKey, input.screen) || !CHOICE_ROW.test(squash(input.screen))) {
+      return { ok: false, error: 'no permission prompt on screen' }
+    }
+    if (answer.choice === 'deny') return { ok: true, keys: ESC }
+    return choiceRowKeys(input.selectedChoice, 0)
+  }
+  if (CURSOR_MENU_VENDORS.has(agentKey)) {
+    if (agentKey === 'antigravity' && answer.kind === 'question' && answer.text !== undefined) {
+      return writeInKeys(input.screen, answer.option, answer.text)
+    }
+    if (answer.kind === 'multi' || answer.kind === 'clear-draft' || (answer.kind === 'question' && answer.text !== undefined)) {
+      return { ok: false, error: `unsupported for ${agentKey}` }
+    }
+    if (agentKey === 'copilot' && !input.allowPermanent && COPILOT_FOLDER_TRUST.test(input.screen.replace(BOX_FRAME, ' ').replace(/\s+/g, ' '))) {
+      const yes = answer.kind === 'permission'
+        ? answer.choice === 'allow'
+        : /^yes\b/i.test(parseMenu(input.screen).options[answer.option - 1] ?? '')
+      if (yes) return { ok: false, error: 'trusting a folder is the user\'s own answer, in their private chat' }
+    }
+    return cursorMenuKeys(input.screen, answer)
+  }
+  // These vendors' menus are read by shape alone, so an answer goes in only
+  // while that vendor's own prompt is what the screen shows.
+  if (SCREEN_PROMPT_VENDORS.has(agentKey) && !vendorPromptOnScreen(new Set([agentKey]), input.screen)) {
+    return { ok: false, error: 'no option menu on screen' }
+  }
+  const allowPermanent = input.allowPermanent === true
+  if (HINTED_MENU_VENDORS.has(agentKey)) return hintedMenuKeys(agentKey, input.screen, answer, allowPermanent)
+  if (BOXED_ROW_VENDORS.has(agentKey)) return boldRowKeys(agentKey, input.screen, answer, input.boldRow, allowPermanent)
+  if (ARROW_MENU_VENDORS.has(agentKey)) return arrowMenuKeys(agentKey, input.screen, answer, allowPermanent)
+  const page = QUESTION_TAB_VENDORS.has(agentKey) ? parseQuestionTabs(input.screen) : null
+  if (page) return questionTabKeys(agentKey, page, answer, allowPermanent)
+  if (NUMBERED_MENU_VENDORS.has(agentKey)) return numberedMenuKeys(agentKey, input.screen, answer, allowPermanent)
   if (!MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     if (!TEXT_MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }
@@ -572,12 +1496,13 @@ export function resolveAnswerKeys(input: {
     const addDir = readStartupPrompt('claude', input.screen)
     if (addDir) return addDirKeys(addDir, answer, input.navideDirs ?? [])
   }
-  const options = parseMenuOptions(input.screen)
+  const options = classicMenu(input.screen)
   if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  const scopes = optionScopesFor(agentKey, options)
   if (answer.kind === 'permission') {
     if (answer.choice === 'allow') {
       if (!/^yes\b/i.test(options[0])) return { ok: false, error: 'the first option is not "Yes"' }
-      if (isPermanentAllow(options[0])) return { ok: false, error: 'the first option allows permanently' }
+      if (permanentRow(scopes[0], options[0]) && !input.allowPermanent) return { ok: false, error: 'the first option allows permanently' }
       return { ok: true, keys: '1' }
     }
     if (!options.some((o) => /^no\b/i.test(o))) return { ok: false, error: 'the menu has no "No" option' }
@@ -587,8 +1512,117 @@ export function resolveAnswerKeys(input: {
   if (!Number.isInteger(n) || n < 1 || n > 9 || n > options.length) {
     return { ok: false, error: `option ${n} is not on the menu (1–${options.length})` }
   }
-  if (isPermanentAllow(options[n - 1])) return { ok: false, error: `option ${n} allows permanently` }
+  if (permanentRow(scopes[n - 1], options[n - 1]) && !input.allowPermanent) return { ok: false, error: `option ${n} allows permanently` }
   return { ok: true, keys: String(n) }
+}
+
+// antigravity's last row opens a text box ("3. Write-in..."): answered at the computer.
+const WRITE_IN = /^write-in\b/i
+
+/** A cursor menu (antigravity's ask_question list, copilot's and qwen's
+ *  approval boxes): arrows from the cursor row to the option, then Enter, one
+ *  key per step. "allow" is option 1 when it is a one-time "Yes"; "deny" is
+ *  Esc when the menu has a "No". */
+function cursorMenuKeys(screen: string, answer: PaneAnswer & { kind: 'permission' | 'question' }): AnswerKeys {
+  const { options, cursor } = parseMenu(screen)
+  if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  if (answer.kind === 'permission') {
+    if (answer.choice === 'deny') {
+      if (!options.some((o) => /^no\b/i.test(o))) return { ok: false, error: 'the menu has no "No" option' }
+      return { ok: true, keys: ESC }
+    }
+    if (!/^yes\b/i.test(options[0])) return { ok: false, error: 'the first option is not "Yes"' }
+  }
+  const option = answer.kind === 'permission' ? 1 : answer.option
+  if (!Number.isInteger(option) || option < 1 || option > options.length) {
+    return { ok: false, error: `option ${option} is not on the menu (1–${options.length})` }
+  }
+  if (WRITE_IN.test(options[option - 1])) return { ok: false, error: `option ${option} takes text: answer it with the text` }
+  if (isPermanentAllow(options[option - 1])) return { ok: false, error: `option ${option} allows permanently` }
+  if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
+  return steps([...moves(cursor, option - 1), '\r'])
+}
+
+// A cliclack select row: "│  ● Allow (…)" (the cursor) or "│  ○ Deny", and the
+// question above it, marked ◆ while it waits.
+const SELECT_ROW = /^\s*│?\s*([●○])\s+(.+?)\s*$/
+const SELECT_HEADING = /^\s*◆\s+(.+?)\s*$/
+const TOOL_HEADER = /^\s*─{3,}\s+\S.*\s─{3,}\s*$/
+
+/** The last run of cliclack select rows on screen (goose's tool approval), the
+ *  row the cursor (●) is on (-1: none), and the ◆ question right above it with
+ *  the tool call it asks about above that ('': none). A
+ *  row's hint, shown on the cursor row only ("Allow (Allow the tool call
+ *  once)"), is left out of its label but kept in `raw`. */
+export function readSelect(screen: string): { heading: string; rows: string[]; raw: string[]; cursor: number } {
+  const lines = screen.split('\n')
+  let found = { heading: '', rows: [] as string[], raw: [] as string[], cursor: -1 }
+  for (let at = 0; at < lines.length; at++) {
+    const heading = SELECT_HEADING.exec(lines[at])
+    if (!heading) continue
+    const rows: string[] = []
+    const raw: string[] = []
+    let cursor = -1
+    for (let i = at + 1; i < lines.length; i++) {
+      const m = SELECT_ROW.exec(lines[i])
+      if (!m) break
+      if (m[1] === '●') cursor = rows.length
+      raw.push(m[2])
+      rows.push(m[2].replace(/\s*\([^)]*\)$/, ''))
+    }
+    if (!rows.length) continue
+    // The tool call it asks about: from goose's "─── tool | extension ───"
+    // header down, whole; without one, the lines right above.
+    let header = -1
+    for (let i = at - 1; i >= 0; i--) {
+      if (TOOL_HEADER.test(lines[i])) {
+        header = i
+        break
+      }
+    }
+    const block = lines.slice(Math.max(header, 0), at).filter((l) => l.trim())
+    const above = (header >= 0 ? block : block.slice(-MENU_HEADING_LINES)).map(squash)
+    found = { heading: [...above, squash(heading[1])].join('\n'), rows, raw, cursor }
+  }
+  return found
+}
+
+/** Between the steps of an answer to goose's select: the same question with
+ *  the same rows is still waiting; only the cursor may have moved. */
+export function stillOnSelect(before: string, screen: string): boolean {
+  const was = readSelect(before)
+  const now = readSelect(screen)
+  return (
+    now.heading === was.heading &&
+    now.rows.length === was.rows.length &&
+    was.rows.every((r, i) => squash(r) === squash(now.rows[i]))
+  )
+}
+
+/** goose's tool-approval select: "allow" goes to the one-time "Allow" row,
+ *  "deny" to "Deny"; "Always Allow" is never pressed. */
+/** An option number on goose's select: move to that row and press Enter. A
+ *  row that lasts (Always Allow) only with `allowPermanent`. */
+function selectRowKeys(screen: string, option: number, allowPermanent: boolean): AnswerKeys {
+  const { rows, raw, cursor } = readSelect(screen)
+  if (!rows.length) return { ok: false, error: 'no approval select on screen' }
+  if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
+  if (!Number.isInteger(option) || option < 1 || option > rows.length) {
+    return { ok: false, error: `option ${option} is not on the menu (1–${rows.length})` }
+  }
+  const scope = optionScopesFor('goose', rows)[option - 1]
+  if (permanentRow(scope, raw[option - 1]) && !allowPermanent) return { ok: false, error: `option ${option} allows permanently` }
+  return steps([...moves(cursor, option - 1), '\r'])
+}
+
+function selectKeys(screen: string, choice: 'allow' | 'deny'): AnswerKeys {
+  const { rows, raw, cursor } = readSelect(screen)
+  if (!rows.length) return { ok: false, error: 'no approval select on screen' }
+  if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
+  // The row's whole text, hint included, decides whether it lasts.
+  const target = rows.findIndex((r, i) => (choice === 'allow' ? /^allow\b/i.test(r) && !isPermanentAllow(raw[i]) : /^deny\b/i.test(r)))
+  if (target < 0) return { ok: false, error: choice === 'allow' ? 'the select has no one-time "Allow"' : 'the select has no "Deny"' }
+  return steps([...moves(cursor, target), '\r'])
 }
 
 /** Keys for Claude's "Adding a new directory" dialog: Esc is its "No, exit";

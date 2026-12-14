@@ -14105,6 +14105,8 @@ describe('first-party Git private bridge', () => {
       pluginName: 'Acme Share', packageVersion: '0.1.0', fileName: 'feature.html', title: 'Feature',
       findings: [{ line: 3, category: 'heuristic', action: 'warned' }],
       document: { workspacePath, relPath: '.agent-team/plans/feature.html' },
+      // T4: no text in the preview reply, so the card says what the dialog said.
+      content: null,
     })
     // The dialog names the day the link would expire, from the backend's ttl.
     const expires = Date.parse(String((shown as unknown as { expiresAt: string }).expiresAt))
@@ -14113,7 +14115,7 @@ describe('first-party Git private bridge', () => {
     const doc = resolve(workspacePath, '.agent-team', 'plans', 'feature.html')
     expect(sent).toEqual([
       { type: 'share.caps', payload: {} },
-      { type: 'share.preview', payload: { path: doc, kind: 'plan' } },
+      { type: 'share.preview', payload: { path: doc, kind: 'plan', withText: true } },
       // Recorded as the package's publish, so the Share list can tell.
       { type: 'share.create', payload: { path: doc, kind: 'plan', expectSha256: 'a'.repeat(64), createdByPlugin: PLANS_PLUGIN_ID } },
     ])
@@ -20001,7 +20003,7 @@ describe('web.* view capabilities (Host web view registry)', () => {
     })).rejects.toThrow(/execution policy/)
   })
 
-  it('refuses to attach to a frame-carried view', async () => {
+  it('refuses to attach to a frame-carried view, says how to host one, and closes the never-attached view', async () => {
     const mgr = newManager()
     const a = await openWeb(mgr, 'acme.web-frame')
     const viewId = (await a.call('create', { space: 's' }, gesture)).result!.viewId as string
@@ -20016,11 +20018,15 @@ describe('web.* view capabilities (Host web view registry)', () => {
         scope: 'plugin',
         args: { viewId, rect: { x: 0, y: 0, width: 10, height: 10 } },
         runtime: record.capabilityContext!.runtimeBinding!,
-      })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' })
+      })).rejects.toMatchObject({
+        code: 'CAPABILITY_DENIED',
+        message: 'only a window view can host a web view; open one with ui.openPluginWindow',
+      })
     } finally {
       record.carrier = 'surface'
     }
     expect(a.host.children).toHaveLength(1)
+    await expect(a.call('list')).resolves.toMatchObject({ ok: true, result: { views: [] } })
   })
 
   it('attaches several views at once and answers RESOURCE_LIMIT past a number the user set', async () => {

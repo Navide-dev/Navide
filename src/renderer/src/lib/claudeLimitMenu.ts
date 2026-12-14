@@ -92,3 +92,26 @@ export async function leaveLimitMenuAndResume(deps: LimitMenuDeps): Promise<Limi
 export function paneParkedOnLimitMenu(usageLimitAt: number | null | undefined, screen: string): boolean {
   return usageLimitAt != null && screenShowsLimitMenu(screen)
 }
+
+/** How long, and how often, a continue that did not go in is tried again. */
+export const CONTINUE_RETRY_TIMEOUT_MS = 60_000
+export const CONTINUE_RETRY_POLL_MS = 1_000
+
+/** Type the continue text once the pane is ready, trying again while it is
+ *  not (the prompt still redrawing, a message holding it) or the typing did
+ *  not take — never past the bound. True only when it went in. */
+export async function typeContinueWhenReady(deps: {
+  ready(): boolean
+  send(): Promise<boolean>
+  sleep(ms: number): Promise<void>
+  now(): number
+}): Promise<boolean> {
+  const start = deps.now()
+  const attempts = Math.ceil(CONTINUE_RETRY_TIMEOUT_MS / CONTINUE_RETRY_POLL_MS) + 1
+  for (let i = 0; i < attempts; i++) {
+    if (deps.ready() && await deps.send()) return true
+    if (deps.now() - start >= CONTINUE_RETRY_TIMEOUT_MS) break
+    await deps.sleep(CONTINUE_RETRY_POLL_MS)
+  }
+  return false
+}

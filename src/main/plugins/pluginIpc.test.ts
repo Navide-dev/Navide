@@ -77,6 +77,7 @@ vi.setConfig({ testTimeout: 30_000 })
 
 import { app as electronApp } from 'electron'
 import {
+  ANOMALY_NOTICE_INTERVAL_MS,
   MARKETPLACE_ICON_MAX_BYTES,
   MARKETPLACE_SCREENSHOT_MAX_BYTES,
   OFFICIAL_MARKETPLACE_URL,
@@ -1509,6 +1510,29 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
     expect(result.trustTier).toBe('signed-verified')
   })
 
+  it('trusts the publisher for one install only when the approval says so', async () => {
+    const { bytes, digest } = buildPkg()
+    const root = mkdtempSync(join(tmpdir(), 'navide-plugin-ipc-'))
+    try {
+      const prepare = register(root, new FrontendPluginManager())
+      const commit = handlers.get('plugins:commitInstall')!
+      const remove = handlers.get('plugins:remove')!
+      installFetch(signedDetail(digest), bytes, digest)
+      expect(await prepare(null, { namespace: 'acme', name: 'demo' })).toMatchObject({ requiresPublisherTrust: true })
+      await commit(null, { id: 'acme.demo', publisherConfirmed: true, riskConfirmed: true, publisherTrustOnce: true })
+      await remove(null, { id: 'acme.demo' })
+      // Not remembered: the next install of this publisher asks again.
+      installFetch(signedDetail(digest), bytes, digest)
+      expect(await prepare(null, { namespace: 'acme', name: 'demo' })).toMatchObject({ requiresPublisherTrust: true })
+      await commit(null, { id: 'acme.demo', publisherConfirmed: true, riskConfirmed: true })
+      await remove(null, { id: 'acme.demo' })
+      installFetch(signedDetail(digest), bytes, digest)
+      expect(await prepare(null, { namespace: 'acme', name: 'demo' })).toMatchObject({ requiresPublisherTrust: false })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('requires an explicit commit confirmation for a backend package', async () => {
     const { bytes, digest } = buildBackendPkg()
     const detail = signedDetail(digest)
@@ -1919,7 +1943,7 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
     }
   })
 
-  describe('P5: pausing a plugin on an anomaly rule', () => {
+  describe('P5: telling the user about an anomaly rule', () => {
     const quiet = { pluginId: 'acme.demo', toolCallsLastMinute: 0, capabilityCallsLastMinute: 0, consecutiveFailures: 0, lastToolCallAt: null, backendRestartsLast10Minutes: 0, hosts: [] as unknown[] }
 
     async function watched(row: Record<string, unknown>, extra: Record<string, unknown> = {}) {
@@ -1953,30 +1977,50 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
       return { manager, tick, record, reported, onPluginAutoPaused, overview, limit: () => limit!, agentAction: () => agentAction!, cleanup }
     }
 
-    it('R1: too many tool calls pause it as a stop the user owns, recorded and told', async () => {
+    it('R1: too many tool calls are recorded and told, and the plugin keeps running', async () => {
       const t = await watched({ toolCallsLastMinute: 61 })
-      const requester = { paneId: 'p-7', paneName: 'dev', workspace: '/w', callerKind: 'pane' as const }
       try {
         await t.tick()
-        expect(t.manager.isPluginDisabled('acme.demo')).toBe(true)
-        expect(t.record()).toMatchObject({ via: 'auto', rule: 'R1' })
+        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(t.record()).toBeUndefined()
         expect(t.reported).toHaveBeenCalledWith({ plugin_id: 'acme.demo', plugin_version: '1.0.0', rule: 'R1', value: 61, threshold: 60, detail: 'toolCalls' })
         expect(t.onPluginAutoPaused).toHaveBeenCalledWith({ pluginId: 'acme.demo', rule: 'R1', value: 61, threshold: 60, detail: 'toolCalls' })
-        await expect(t.agentAction()({ request_id: 'pa:1', action: 'enable', plugin_id: 'acme.demo', requester }))
-          .resolves.toMatchObject({ ok: false, error_code: 'APPROVAL_REQUIRED' })
       } finally {
         await t.cleanup()
       }
     })
 
-    it('R2: a new undeclared host pauses it; a declared one does not', async () => {
+    it('tells the same plugin and rule at most once per ten minutes', async () => {
+      const t = await watched({ toolCallsLastMinute: 61 })
+      const start = Date.now()
+      const now = vi.spyOn(Date, 'now').mockReturnValue(start)
+      try {
+        await t.tick()
+        now.mockReturnValue(start + ANOMALY_NOTICE_INTERVAL_MS - 1)
+        await t.tick()
+        expect(t.reported).toHaveBeenCalledTimes(1)
+        // Another rule of the same plugin is its own notice.
+        t.limit()('acme.demo')
+        expect(t.reported).toHaveBeenLastCalledWith(expect.objectContaining({ rule: 'R5' }))
+        now.mockReturnValue(start + ANOMALY_NOTICE_INTERVAL_MS)
+        await t.tick()
+        expect(t.reported).toHaveBeenCalledTimes(3)
+        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
+      } finally {
+        now.mockRestore()
+        await t.cleanup()
+      }
+    })
+
+    it('R2: a new undeclared host is told; a declared one is not', async () => {
       const t = await watched({ hosts: [{ host: 'api.acme.dev', refused: false, lastAt: Date.now() + 1 }] })
       try {
         await t.tick()
-        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(t.reported).not.toHaveBeenCalled()
         t.overview.mockResolvedValue({ schemaVersion: 1, generatedAt: 1, plugins: [{ ...quiet, hosts: [{ host: 'evil.io', refused: false, lastAt: Date.now() + 1 }] }] })
         await t.tick()
         expect(t.reported).toHaveBeenCalledWith(expect.objectContaining({ rule: 'R2', detail: 'evil.io' }))
+        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
       } finally {
         await t.cleanup()
       }
@@ -1986,7 +2030,7 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
       const t = await watched({ consecutiveFailures: 12, lastToolCallAt: 1 })
       try {
         await t.tick()
-        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(t.reported).not.toHaveBeenCalled()
         t.overview.mockResolvedValue({ schemaVersion: 1, generatedAt: 1, plugins: [{ ...quiet, backendRestartsLast10Minutes: 3 }] })
         await t.tick()
         expect(t.reported).toHaveBeenCalledWith(expect.objectContaining({ rule: 'R3', value: 3, threshold: 3, detail: 'restarts' }))
@@ -2007,24 +2051,24 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
       const u = await watched({})
       try {
         u.limit()('acme.demo')
-        await vi.waitFor(() => expect(u.record()).toMatchObject({ via: 'auto', rule: 'R5' }))
-        expect(u.manager.isPluginDisabled('acme.demo')).toBe(true)
+        await vi.waitFor(() => expect(u.reported).toHaveBeenCalledWith(expect.objectContaining({ rule: 'R5', detail: 'notifications' })))
+        expect(u.manager.isPluginDisabled('acme.demo')).toBe(false)
       } finally {
         await u.cleanup()
       }
     })
 
-    it('pauses nothing while the user turned it off, and nothing during a global stop', async () => {
+    it('tells nothing while the user turned it off', async () => {
       const t = await watched({ toolCallsLastMinute: 100 })
       try {
         expect(handlers.get('plugins:autoPauseState')!(null)).toMatchObject({ enabled: true, thresholds: { toolCallsPerMinute: 60 } })
         expect(handlers.get('plugins:setAutoPause')!(null, { enabled: false })).toMatchObject({ enabled: false })
         await t.tick()
-        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(t.reported).not.toHaveBeenCalled()
         expect(handlers.get('plugins:setAutoPause')!(null, { enabled: true })).toMatchObject({ enabled: true })
         await t.tick()
-        expect(t.manager.isPluginDisabled('acme.demo')).toBe(true)
         expect(t.reported).toHaveBeenCalledTimes(1)
+        expect(t.manager.isPluginDisabled('acme.demo')).toBe(false)
       } finally {
         await t.cleanup()
       }
@@ -2120,6 +2164,61 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
         // The user's stop took the agent's over: the agent cannot enable it now.
         await expect(agentAction()({ request_id: 'pa:1', action: 'enable', plugin_id: 'acme.demo', requester }))
           .resolves.toMatchObject({ ok: false, error_code: 'APPROVAL_REQUIRED' })
+      } finally {
+        await manager.closeBackendPlugins()
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
+    const requester = { paneId: 'p-7', paneName: 'dev', workspace: '/w', callerKind: 'pane' as const }
+    const admin = (action: string, args: Record<string, unknown>) => ({ request_id: 'pa:9', action, plugin_id: '', requester, args })
+
+    it('an agent resume without the user\'s stops resumes what an agent stopped and ends the global stop', async () => {
+      const { root, manager, switches, stopRequest, agentAction } = await installedWithSwitches()
+      try {
+        await stopRequest()({ action: 'stop-all', requester })
+        await expect(agentAction()(admin('globalStopState', {})))
+          .resolves.toMatchObject({ ok: true, result: { stopped: [{ id: 'acme.demo', byUser: false }] } })
+        await expect(agentAction()(admin('resumeAll', { includeUserStopped: false })))
+          .resolves.toMatchObject({ ok: true, result: { resumed: ['acme.demo'], failed: [] } })
+        expect(manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(switches.restore).toHaveBeenCalledWith(previous)
+        expect(handlers.get('plugins:globalStopState')!(null)).toBeNull()
+        await expect(agentAction()(admin('globalStopState', {}))).resolves.toMatchObject({ ok: true, result: { stopped: [] } })
+      } finally {
+        await manager.closeBackendPlugins()
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
+    it('an agent resume without the user\'s stops leaves the user\'s global stop; with them it resumes everything', async () => {
+      const { root, manager, switches, agentAction } = await installedWithSwitches()
+      try {
+        await handlers.get('plugins:stopAll')!(null, { via: 'settings' })
+        await expect(agentAction()(admin('globalStopState', {})))
+          .resolves.toMatchObject({ ok: true, result: { stopped: [{ id: 'acme.demo', byUser: true }] } })
+        await expect(agentAction()(admin('resumeAll', { includeUserStopped: false })))
+          .resolves.toMatchObject({ ok: true, result: { resumed: [], failed: [] } })
+        expect(manager.isPluginDisabled('acme.demo')).toBe(true)
+        expect(switches.restore).not.toHaveBeenCalled()
+        expect(handlers.get('plugins:globalStopState')!(null)).toMatchObject({ by: 'user', stopped: ['acme.demo'] })
+        await expect(agentAction()(admin('resumeAll', { includeUserStopped: true })))
+          .resolves.toMatchObject({ ok: true, result: { resumed: ['acme.demo'], failed: [] } })
+        expect(manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(switches.restore).toHaveBeenCalledWith(previous)
+        expect(handlers.get('plugins:globalStopState')!(null)).toBeNull()
+      } finally {
+        await manager.closeBackendPlugins()
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
+    it('the window\'s "Resume all" resumes the user\'s stops too', async () => {
+      const { root, manager } = await installedWithSwitches()
+      try {
+        await handlers.get('plugins:stopAll')!(null, { via: 'settings' })
+        await expect(handlers.get('plugins:resumeAll')!(null)).resolves.toEqual({ resumed: ['acme.demo'], failed: [] })
+        expect(manager.isPluginDisabled('acme.demo')).toBe(false)
       } finally {
         await manager.closeBackendPlugins()
         rmSync(root, { recursive: true, force: true })
@@ -2309,6 +2408,22 @@ describe('plugins:prepareInstall wire → verifier mapping', () => {
         await expect(stopRequest()({ action: 'status' })).resolves.toEqual({
           ok: true, plugins: [{ id: 'acme.demo', version: '1.0.0', disabled: true }],
         })
+      } finally {
+        await manager.closeBackendPlugins()
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
+    it('a chat notice\'s Resume enables a stopped plugin as the user, like the Extensions switch', async () => {
+      const { root, manager, row, stopRequest } = await installed()
+      try {
+        await expect(stopRequest()({ action: 'resume', plugin_id: 'navide.plans' })).resolves.toMatchObject({ ok: false, error_code: 'NOT_INSTALLED' })
+        await expect(stopRequest()({ action: 'resume' })).resolves.toMatchObject({ ok: false, error_code: 'BAD_REQUEST' })
+        await stopRequest()({ action: 'stop', plugin_id: 'acme.demo' })
+        await expect(stopRequest()({ action: 'resume', plugin_id: 'acme.demo' })).resolves.toEqual({ ok: true, pluginId: 'acme.demo', changed: true })
+        expect(manager.isPluginDisabled('acme.demo')).toBe(false)
+        expect(row()).toMatchObject({ disabled: false })
+        await expect(stopRequest()({ action: 'resume', plugin_id: 'acme.demo' })).resolves.toEqual({ ok: true, pluginId: 'acme.demo', changed: false })
       } finally {
         await manager.closeBackendPlugins()
         rmSync(root, { recursive: true, force: true })
@@ -6659,13 +6774,38 @@ describe('built-in Plans, Git and Mini-IDE: disabled, never removed', () => {
         await expect(handlers.get('plugins:remove')!(null, { id })).rejects.toThrow(/cannot be removed/)
         await expect(handlers.get('plugins:remove')!(null, { id, nativeBackendData: 'delete' }))
           .rejects.toThrow(/cannot be removed/)
-        await expect(handlers.get('plugins:restoreFactoryPackage')!(null, { id })).rejects.toThrow(/cannot be removed/)
         expect(existsSync(join(root, id))).toBe(true)
         expect(new PluginCapabilityGrantStore(root).get(id, '1.0.0')).not.toBeNull()
       }
       expect(cleanupPluginStorage).not.toHaveBeenCalled()
       expect(onFactoryPackageRemoved).not.toHaveBeenCalled()
+      // Plans has no factory package to restore.
+      await expect(handlers.get('plugins:restoreFactoryPackage')!(null, { id: 'navide.plans' }))
+        .rejects.toThrow(/cannot be removed or restored/)
       expect(restoreFactoryPackage).not.toHaveBeenCalled()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('passes the Git recovery reinstall through to the Host factory restore, for its factory ids only', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'navide-builtin-restore-'))
+    const restoreFactoryPackage = vi.fn(async () => undefined)
+    try {
+      // The factory ids index.ts registers, which its restore handler accepts.
+      registerPluginIpc(new FrontendPluginManager(), root, () => true, TRUST_CONFIG, undefined, {
+        factoryPackageIds: ['navide.git', 'navide.mini-ide', 'navide.browser'],
+        restoreFactoryPackage,
+      })
+      const restore = handlers.get('plugins:restoreFactoryPackage')!
+      await expect(restore(null, { id: 'navide.git' })).resolves.toEqual({ ok: true })
+      await expect(restore(null, { id: 'navide.mini-ide' })).resolves.toEqual({ ok: true })
+      await expect(restore(null, { id: 'navide.browser' })).resolves.toEqual({ ok: true })
+      expect(restoreFactoryPackage.mock.calls).toEqual([['navide.git'], ['navide.mini-ide'], ['navide.browser']])
+      for (const id of ['navide.plans', 'navide.other']) {
+        await expect(restore(null, { id })).rejects.toThrow(/cannot be removed or restored/)
+      }
+      expect(restoreFactoryPackage).toHaveBeenCalledTimes(3)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

@@ -418,4 +418,25 @@ describe('MarketplaceDeveloperPanel', () => {
       expect(wrapper.find('[data-testid="developer-error-doc"]').exists()).toBe(false)
     })
   })
+
+  it('links the developer terms on the agreement line, opened outside Navide, without ticking the box', async () => {
+    const openExternal = vi.fn(async () => undefined)
+    ;(window as unknown as { agentTeam: unknown }).agentTeam = { developer: { state: vi.fn(async () => state) }, openExternal }
+    showMarketplaceForm({ form: 'developer-application', origin: 'user', prefill: {}, requester: null, request: null } as never)
+    wrapper = mount(MarketplaceDeveloperPanel, { props: { backend: createMockBackend('connected').backend }, global: { plugins: [i18n] } })
+    await flushPromises()
+    const link = wrapper.find('[data-testid="developer-terms-link"]')
+    expect(link.element.tagName).toBe('A')
+    expect(link.attributes('href')).toBe('https://navide.dev/developer-terms/')
+    expect(link.text()).toBe(i18n.global.t('marketplace-developer.application.terms'))
+    // Only those words are the link: the rest of the line stays plain text.
+    const line = link.element.closest('label')!
+    expect(line.textContent!.replace(/\s+/g, ' ').trim()).toBe(
+      i18n.global.t('marketplace-developer.application.field.agreed_terms', { terms: link.text() }))
+    const box = wrapper.find<HTMLInputElement>('#dev-app-agreed_terms')
+    expect(box.element.checked).toBe(false)
+    await link.trigger('click')
+    expect(openExternal).toHaveBeenCalledWith('https://navide.dev/developer-terms/')
+    expect(box.element.checked).toBe(false)
+  })
 })

@@ -233,11 +233,14 @@ export class DeveloperAccount {
 
   /** Sign in: through the Navide Cloud account when it can be used, else
    *  PKCE in the user's browser. One at a time. */
-  signIn(scope: DeveloperSignInScope): Promise<DeveloperPublicState> {
+  /** `approved`: an agent's sign-in the user already said yes to (the change
+   *  gate's card named the namespace), so no dialog asks again, and no browser
+   *  opens: a browser sign-in needs the user at this computer. */
+  signIn(scope: DeveloperSignInScope, approved?: { namespace?: string }): Promise<DeveloperPublicState> {
     if (this.signingIn) return this.signingIn
-    this.signingIn = this.runCloudSignIn(scope)
+    this.signingIn = this.runCloudSignIn(scope, approved?.namespace)
       .catch((error: unknown) => {
-        if (error instanceof CloudUnavailable) return this.runSignIn(scope)
+        if (error instanceof CloudUnavailable && !approved) return this.runSignIn(scope)
         throw error
       })
       .finally(() => {
@@ -320,13 +323,13 @@ export class DeveloperAccount {
     return identity
   }
 
-  private async runCloudSignIn(scope: DeveloperSignInScope): Promise<DeveloperPublicState> {
+  private async runCloudSignIn(scope: DeveloperSignInScope, approvedNamespace?: string): Promise<DeveloperPublicState> {
     const identity = await this.cloudIdentity()
     if (scope === 'account') {
       await this.cloudExchange('account', null, identity.memberId)
       return this.state()
     }
-    if (!this.deps.confirmPublish) throw new CloudUnavailable('no publish confirmation available')
+    if (!approvedNamespace && !this.deps.confirmPublish) throw new CloudUnavailable('no publish confirmation available')
     const state = this.state()
     if (!state.signedIn.account && !state.signedIn.publisher) await this.cloudExchange('account', null, identity.memberId)
     const list = await this.registryFetch<{ namespaces?: unknown }>('/api/developer/me/namespaces', {}, 'account')
@@ -341,7 +344,8 @@ export class DeveloperAccount {
     if (namespaces.length === 0) {
       throw new Error('this Navide Cloud account has no namespace it may publish to yet: apply for developer qualification first, then create or join a namespace')
     }
-    const namespace = await this.deps.confirmPublish({ accountName: identity.name, memberId: identity.memberId, namespaces })
+    const namespace = approvedNamespace
+      ?? await this.deps.confirmPublish!({ accountName: identity.name, memberId: identity.memberId, namespaces })
     if (!namespace) throw new Error('publishing rights were not granted')
     if (!namespaces.includes(namespace)) throw new Error('that namespace was not offered')
     await this.cloudExchange('publish', namespace, identity.memberId)

@@ -1,0 +1,16 @@
+ ✨ ask me two questions before writing the probe
+  🌑
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ question
+
+ (✓) Target   Scope   Submit 
+
+ ? Which checks should run first?
+
+  [ ] Lint
+  [✓] Unit tests
+  [ ] Other
+
+  ↑↓ select  1-3 / ↵ toggle  ←/→/tab switch  esc cancel
+────────────────────────────────────────────────────────────────────────────────────────────────────

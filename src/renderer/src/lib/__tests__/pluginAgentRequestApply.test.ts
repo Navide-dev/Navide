@@ -1,6 +1,11 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import {
   applyApprovedRequest,
+  AUTO_FAILURE_ERRORS,
+  AUTO_FAILURE_REASONS,
+  autoFailureReason,
   recoverApplyingRequests,
   recoveryResult,
   type InstalledPackage,
@@ -25,6 +30,7 @@ function deps(installed: InstalledPackage[]): PluginRequestApplyDeps & {
     rollback: vi.fn(async () => undefined),
     remove: vi.fn(async () => undefined),
     enable: vi.fn(async () => undefined),
+    disable: vi.fn(async () => undefined),
     clearSecrets: vi.fn(async () => undefined),
     listInstalled: vi.fn(async () => installed),
     finish: vi.fn(async () => undefined),
@@ -149,6 +155,31 @@ describe('a plugin-enable request (B2-c option B)', () => {
   })
 })
 
+describe('a plugin-disable request (a bundled Navide plugin)', () => {
+  const builtin = (status = 'applying'): PluginRequestRecord => ({
+    approval_id: 'a-plugin-disable',
+    kind: 'plugin-disable',
+    status,
+    target: { id: 'navide.git', namespace: 'navide', name: 'git', version: null, fromVersion: null },
+  })
+
+  it('turns it off with the Disabled switch and checks it really is off', async () => {
+    const off = deps([{ id: 'navide.git', disabled: true }])
+    await expect(applyApprovedRequest(builtin(), off)).resolves.toEqual({ status: 'completed', error: null })
+    expect(off.disable).toHaveBeenCalledWith('navide.git')
+    expect(off.enable).not.toHaveBeenCalled()
+    expect(off.finish).toHaveBeenCalledWith('a-plugin-disable', { status: 'completed', error: null })
+    const still = deps([{ id: 'navide.git', disabled: false }])
+    await expect(applyApprovedRequest(builtin(), still)).resolves.toEqual({ status: 'failed', error: 'not-applied' })
+  })
+
+  it('is appliable and recovers as completed only when the plugin is off', () => {
+    expect(isAppliableKind('plugin-disable')).toBe(true)
+    expect(recoveryResult(builtin(), [{ id: 'navide.git', disabled: true }])).toEqual({ status: 'completed', error: null })
+    expect(recoveryResult(builtin(), [{ id: 'navide.git', disabled: false }])).toEqual({ status: 'failed', error: 'interrupted' })
+  })
+})
+
 describe('isAppliableKind', () => {
   it('names exactly the kinds applyApprovedRequest carries out', () => {
     expect(['plugin-install', 'plugin-update', 'plugin-rollback', 'plugin-remove', 'plugin-enable'].every(isAppliableKind)).toBe(true)
@@ -202,5 +233,130 @@ describe('plugin-clear-secrets', () => {
       .resolves.toEqual({ status: 'failed', error: 'store unavailable' })
     expect(recoveryResult(record('plugin-clear-secrets', '0.2.0'), [{ id: 'nerdtechnic.devmap', packageVersion: '0.2.0' }]))
       .toEqual({ status: 'failed', error: 'interrupted' })
+  })
+})
+
+describe('an auto request (approved by the user\'s own instruction or in a chat)', () => {
+  it('removes with the data answer the agent gave, without the remove dialog', async () => {
+    const d = { ...deps([]), removeAnswered: vi.fn(async () => undefined) }
+    const auto = { ...record('plugin-remove', null), auto: true, target: { ...record('plugin-remove', null).target, deleteData: true } }
+    const result = await applyApprovedRequest(auto, d)
+    expect(d.removeAnswered).toHaveBeenCalledWith('nerdtechnic.devmap', true)
+    expect(d.remove).not.toHaveBeenCalled()
+    expect(result).toEqual({ status: 'completed', error: null })
+  })
+
+  it('installs and updates with no install dialog: the approved card was the consent', async () => {
+    const d = { ...deps([{ id: 'nerdtechnic.devmap', packageVersion: '0.3.0' }]), installApproved: vi.fn(async () => null) }
+    for (const kind of ['plugin-install', 'plugin-update'] as const) {
+      const result = await applyApprovedRequest({ ...record(kind, '0.3.0'), auto: true }, d)
+      expect(result).toEqual({ status: 'completed', error: null })
+    }
+    expect(d.installApproved).toHaveBeenCalledTimes(2)
+    expect(d.installApproved).toHaveBeenCalledWith('nerdtechnic', 'devmap', '0.3.0', null, 'instruction')
+    expect(d.install).not.toHaveBeenCalled()
+  })
+
+  it('installs an approved file from its staged copy with no dialog, bound to the card\'s digest', async () => {
+    const d = { ...deps([{ id: 'nerdtechnic.devmap', packageVersion: '0.3.0' }]), installStagedApproved: vi.fn(async () => null) }
+    const file = record('plugin-install-file', '0.3.0')
+    const manifest = { plugin: { id: 'nerdtechnic.devmap', version: '0.3.0' } } as never
+    await applyApprovedRequest({ ...file, auto: true, consent: 'card', card: { manifest }, target: { ...file.target, stagingId: 's-1', digest: 'abc' } }, d)
+    expect(d.installStagedApproved).toHaveBeenCalledWith('s-1', 'abc', manifest, 'card')
+    expect(d.installStaged).not.toHaveBeenCalled()
+  })
+
+  it('reports what the verified package discloses, and hands back the full list when a card listed less', async () => {
+    const verified = { plugin: { id: 'nerdtechnic.devmap', version: '0.3.0' } } as never
+    const done = { ...deps([{ id: 'nerdtechnic.devmap', packageVersion: '0.3.0' }]), installApproved: vi.fn(async () => verified) }
+    await applyApprovedRequest({ ...record('plugin-install', '0.3.0'), auto: true }, done)
+    expect(done.finish).toHaveBeenCalledWith('a-plugin-install', { status: 'completed', error: null, disclosure: verified })
+    const widened = Object.assign(new Error('disclosure-changed'), { verified })
+    const again = { ...deps([]), installApproved: vi.fn(async () => { throw widened }) }
+    await applyApprovedRequest({ ...record('plugin-install', '0.3.0'), auto: true, consent: 'card' }, again)
+    expect(again.finish).toHaveBeenCalledWith('a-plugin-install', { status: 'failed', error: 'disclosure-changed', disclosure: verified })
+  })
+
+  it('rolls an approved agent request back with no dialog, reporting what it went back to', async () => {
+    const verified = { plugin: { id: 'nerdtechnic.devmap', version: '0.1.0' } } as never
+    const d = {
+      ...deps([]),
+      listInstalled: vi.fn()
+        .mockResolvedValueOnce([{ id: 'nerdtechnic.devmap', packageVersion: '0.2.0', rollbackToVersion: '0.1.0' }])
+        .mockResolvedValue([{ id: 'nerdtechnic.devmap', packageVersion: '0.1.0' }]),
+      rollbackApproved: vi.fn(async () => verified),
+    }
+    await applyApprovedRequest({ ...record('plugin-rollback', '0.1.0'), auto: true, consent: 'card' }, d)
+    expect(d.rollbackApproved).toHaveBeenCalledWith('nerdtechnic.devmap', null, 'card')
+    expect(d.rollback).not.toHaveBeenCalled()
+    expect(d.finish).toHaveBeenCalledWith('a-plugin-rollback', { status: 'completed', error: null, disclosure: verified })
+  })
+
+  it('finishes failed with the reason when the package does not verify', async () => {
+    const d = { ...deps([]), installApproved: vi.fn(async () => { throw new Error("Error invoking remote method 'plugins:prepareInstall': PluginVerifyError: bad") }) }
+    const result = await applyApprovedRequest({ ...record('plugin-install', '0.3.0'), auto: true }, d)
+    expect(result.status).toBe('failed')
+    expect(autoFailureReason(result.error ?? '')).toBe('signature')
+  })
+
+  it('asks as before when the request was approved in this window', async () => {
+    const d = { ...deps([]), removeAnswered: vi.fn(async () => undefined) }
+    const approvedHere = { ...record('plugin-remove', null), target: { ...record('plugin-remove', null).target, deleteData: false } }
+    await applyApprovedRequest(approvedHere, d)
+    expect(d.remove).toHaveBeenCalledWith('nerdtechnic.devmap')
+    expect(d.removeAnswered).not.toHaveBeenCalled()
+  })
+})
+
+describe('the notice after an auto request', () => {
+  const LOCALES = fileURLToPath(new URL('../../i18n/locales', import.meta.url))
+  const source = readFileSync(fileURLToPath(new URL('../pluginAgentRequestApply.ts', import.meta.url)), 'utf8')
+
+  /** Every error this path finishes a request with, and one of each shape a
+   *  thrown error can take. */
+  const ERRORS: Array<[string, string]> = [
+    ['not-applied', 'cancelled'],
+    ['interrupted', 'interrupted'],
+    ['the request names no staged package', 'incomplete'],
+    ['the request names no version', 'incomplete'],
+    [ROLLBACK_CONSENT_REQUIRED_TEXT, 'consent-required'],
+    ['the version kept for rollback is none, not the approved 1.0.0', 'version-gone'],
+    ['download failed: HTTP 503', 'download-failed'],
+    ['TypeError: fetch failed', 'download-failed'],
+    ['PLUGIN_SIGNATURE_INVALID', 'unknown'],
+    ["Error invoking remote method 'plugins:prepareInstall': PluginVerifyError: package digest x", 'signature'],
+    ['RegistryTrustError: REGISTRY_SIGNATURE_INVALID', 'signature'],
+    ['the file is not the one the request showed', 'signature'],
+    // A revoked file is only warned of on the card: no request finishes with it.
+    ['signature-revoked', 'unknown'],
+    ['disclosure-changed', 'disclosure-changed'],
+    ['disclosure-unconfirmed', 'disclosure-unconfirmed'],
+  ]
+
+  it.each(ERRORS)('reads %j as %s', (error, reason) => {
+    expect(autoFailureReason(error)).toBe(reason)
+  })
+
+  it('maps every error literal the file finishes with', () => {
+    const literals = [...source.matchAll(/(?:failure = |error: )'([^']+)'/g)].map((m) => m[1])
+    expect(literals.length).toBeGreaterThan(0)
+    for (const error of literals) expect(autoFailureReason(error), error).not.toBe('unknown')
+  })
+
+  it('has every reason and every kind worded in each locale, with no internal code', () => {
+    const kinds = [...new Set([...source.matchAll(/'plugin-([a-z-]+)'/g)].map((m) => m[1]))]
+    for (const file of readdirSync(LOCALES).filter((f) => f.endsWith('.json'))) {
+      const auto = JSON.parse(readFileSync(`${LOCALES}/${file}`, 'utf8'))['plugin-request'].auto
+      for (const reason of AUTO_FAILURE_REASONS) {
+        expect(auto.reason[reason], `${file} ${reason}`).toBeTruthy()
+        for (const code of [...Object.keys(AUTO_FAILURE_ERRORS), ...AUTO_FAILURE_REASONS].filter((c) => c.includes('-'))) {
+          expect(auto.reason[reason], `${file} ${reason}`).not.toContain(code)
+        }
+      }
+      for (const kind of kinds) {
+        expect(auto.done[kind], `${file} done.${kind}`).toContain('{plugin}')
+        expect(auto.failed[kind], `${file} failed.${kind}`).toContain('{reason}')
+      }
+    }
   })
 })

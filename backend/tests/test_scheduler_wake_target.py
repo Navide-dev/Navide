@@ -198,7 +198,7 @@ async def test_a_plain_gone_target_is_told_at_once_and_reaches_the_chats(env, mo
     job = await run(env["service"], env["ws"], "gone-1")
     notices = [e for e in env["events"] if e["type"] == "scheduler.job_not_sent"]
     assert [n["payload"]["id"] for n in notices] == [job["id"]]
-    assert told == [{"name": "weekly", "target_pane_id": "gone-1", "workspace": env["ws"],
+    assert told == [{"job_id": job["id"], "name": "weekly", "target_pane_id": "gone-1", "workspace": env["ws"],
                      "wake_code": "", "owner_pane_id": ""}]
 
 

@@ -5,7 +5,10 @@ The goldens below were computed on origin/integration/0.2.53 @ 2b3b6ee5a,
 before this change, with the script in the P2 delivery note: the ten plan_*
 entries of tools/list, the server instructions and initialize's capabilities.
 INSTRUCTIONS_SHA256 was re-pinned in 0.2.54 for the message-log retention
-wording (fix/message-log-persist, 71a369f02).
+wording (fix/message-log-persist, 71a369f02), and in 0.2.57 because a
+channels request is decided on a confirmation card, not only in the main
+window (feat/settings-no-window-0258), and for the devices_* tools named
+where linking was said to be on no tool (T9).
 """
 
 from __future__ import annotations
@@ -29,8 +32,10 @@ from agent_team_backend.mcp_server import (
     wiring as plan_mcp_wiring,
 )
 
-PLAN_ENTRIES_SHA256 = "25753938e7e2145ce099306249d85520033c42bee426986a0ee8fba7c03adabb"
-INSTRUCTIONS_SHA256 = "943e202640eb388736415fcfa918de95e38df3616dc28490f29df8f939a05d17"
+# 0.2.58: plan_update_stage and plan_create gained user_instruction (approval
+# through the change gate).
+PLAN_ENTRIES_SHA256 = "e6c0219b788682235d86323ed9b65e9925d321e2ade4d4f3ac80e29ca8b77edf"
+INSTRUCTIONS_SHA256 = "39549896b6a670c319329a8336f504ae20f1aab537d982ba35a226e77ee30b06"
 CAPABILITIES = {
     "experimental": {},
     "prompts": {"listChanged": False},
@@ -72,10 +77,12 @@ async def test_the_plan_tool_entries_are_byte_identical_to_before() -> None:
 
     probe = FastMCP(name="p")
     plan_tools.install(probe)
-    entries = sorted(
-        (tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in await probe.list_tools()),
-        key=lambda tool: tool["name"],
-    )
+    # 0.2.58 adds the gated plan management tools; the ten before them stay
+    # byte-identical.
+    added = {tool.__name__ for tool in plan_tools._GATED_PLAN_TOOLS}
+    every = [tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in await probe.list_tools()]
+    assert len(every) == 10 + len(added) == 17
+    entries = sorted((tool for tool in every if tool["name"] not in added), key=lambda tool: tool["name"])
     assert len(entries) == 10
     text = json.dumps(entries, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     assert hashlib.sha256(text.encode()).hexdigest() == PLAN_ENTRIES_SHA256

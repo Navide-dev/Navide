@@ -111,10 +111,28 @@ const CLAUDE_TRUST_TITLE = new RegExp(loose('Accessing workspace:'), 'g')
 // builds drew "1. Yes, I trust this folder" first with the cursor on it.
 const CLAUDE_TRUST_OPTIONS = [CLAUDE_TRUST_YES, 'No, exit']
 const CLAUDE_TRUST_OPTION = `(${CLAUDE_TRUST_OPTIONS.map(loose).join('|')})`
+// After a trust menu's footer: the CLI's own status line at most. A menu
+// cursor, an agent's bullet or a tool result there is later output, so the
+// dialog is scrollback.
+const OUTPUT_MARKS = '❯›⏺⎿●'
+const TRUST_TAIL = `[^${OUTPUT_MARKS}]{0,200}`
 const CLAUDE_TRUST_MENU = new RegExp(
   `(❯ ?)?(?:\\d ?\\. ?)?${CLAUDE_TRUST_OPTION} ?(❯ ?)?(?:\\d ?\\. ?)?${CLAUDE_TRUST_OPTION} ?`
-    + `${FOOTER}(.{0,200})$`,
+    + `(?:${FOOTER}(${TRUST_TAIL}))?$`,
 )
+// Any other vendor's trust menu (Codex: "› 1. Trust and continue / 2. Open
+// restricted"): two to nine numbered rows, the cursor on one when it can be
+// read, at the very bottom of the screen, a footer at most after them. Read
+// row by row from the bottom (numberedTrustMenuAt), not as one pattern: a
+// pattern with a repeated row inside backtracks exponentially on a long
+// numbered list that is not a menu.
+const OUTPUT_MARK = new RegExp(`[${OUTPUT_MARKS}]`)
+const TRUST_MENU_END = new RegExp(`(?:${FOOTER}|${loose('Press enter to continue')})${TRUST_TAIL}$`)
+const NUMBERED_ROW = new RegExp(`(?:[❯›>] ?)?\\d ?\\. ?(?=[^\\s${OUTPUT_MARKS}])`, 'g')
+const NUMBERED_ROW_TEXT = 121
+const NUMBERED_MENU_ROWS = 9
+// How far above its menu the trust question may be: the dialog's own body.
+const TRUST_QUESTION_REACH = 600
 /** A menu option as read (a wrapped one has spaces in it), by its own name. */
 const trustOption = (read: string): string => CLAUDE_TRUST_OPTIONS.find((o) => squash(o) === squash(read)) ?? read
 
@@ -274,6 +292,39 @@ function inkBlockNames(rows: string[], target: string): boolean {
 // Whatever an allowlist rule says, these are a person's call.
 const SENSITIVE = /\b(?:sign(?:ed)?[ -]?in|log[ -]?in|logout|api[ -]?key|token|account|billing|payment|purchase|subscri\w*|upgrade|credits?|delete|remove|uninstall|overwrite|bypass|dangerously|permissions?)\b/i
 
+/** Where the numbered menu at the very bottom of `text` (collapsed) starts,
+ *  or -1. One pass over the text: the footer is cut off, then rows are taken
+ *  from the last one up while each is a menu row. */
+function numberedTrustMenuAt(text: string): number {
+  const end = TRUST_MENU_END.exec(text)
+  const body = (end ? text.slice(0, end.index) : text).trimEnd()
+  const rows = [...body.matchAll(NUMBERED_ROW)]
+  let from = body.length
+  let start = -1
+  let count = 0
+  for (let i = rows.length - 1; i >= 0 && count < NUMBERED_MENU_ROWS; i--) {
+    const at = rows[i].index ?? 0
+    const row = body.slice(at + rows[i][0].length, from).trimEnd()
+    if (!row || row.length > NUMBERED_ROW_TEXT || OUTPUT_MARK.test(row)) break
+    start = from = at
+    count++
+  }
+  return count >= 2 ? start : -1
+}
+
+/** Whether `text` (collapsed) ends in a folder-trust menu with its question at
+ *  most TRUST_QUESTION_REACH before it. */
+function trustMenuAtBottom(agentKey: string, text: string): boolean {
+  const claude = agentKey === 'claude' ? CLAUDE_TRUST_MENU.exec(text) : null
+  const menu = claude ? { index: claude.index } : { index: numberedTrustMenuAt(text) }
+  if (menu.index < 0) return false
+  const asked = Math.max(...WORKSPACE_TRUST.map((re) => {
+    const all = [...text.matchAll(new RegExp(re.source, 'gi'))]
+    return all.length ? (all[all.length - 1].index ?? -1) : -1
+  }))
+  return asked >= 0 && asked >= menu.index - TRUST_QUESTION_REACH
+}
+
 /** The known startup prompt live on this pane's screen, or null. */
 export function readStartupPrompt(agentKey: string, screen: string, cols = 0): StartupPrompt | null {
   const text = collapse(screen)
@@ -287,6 +338,10 @@ export function readStartupPrompt(agentKey: string, screen: string, cols = 0): S
   if (!m) {
     if (!WORKSPACE_TRUST.some((re) => re.test(text))) return null
     if (AGENT_SPECS.find((spec) => spec.agentKey === agentKey)?.startupTrust) return null
+    // Only a trust menu at the bottom of the screen, with the question just
+    // above it (or in its rows), is the dialog: the phrase in a tool's output
+    // or a reply, or a dialog that later output follows, is not.
+    if (!trustMenuAtBottom(agentKey, text)) return null
     if (agentKey !== 'claude') {
       return { kind: 'workspace-trust', folder: '', prompt: text, options: [], cursorOn: '', screen, cols }
     }

@@ -10,6 +10,7 @@ import {
   projectLegacyPlansPreferences,
   readPreviousPlansWorkspacePreference,
   runPlansLegacyRecovery,
+  setPlansPinned,
 } from './plansStorageMigration'
 import { retainedPlansLegacyAdapter } from './plansLegacyAdapter'
 
@@ -248,5 +249,133 @@ describe('Plans storage migration', () => {
       partition: { pluginId, workspaceId, key: 'plans.group' },
       snapshot: { pluginId, packageVersion: currentVersion, tier: 'active' },
     })).resolves.toEqual({ found: true, value: 'flat' })
+  })
+
+  describe('setPlansPinned (plan_set_pinned)', () => {
+    const workspaceId = 'workspace-hash'
+
+    async function pinStore(): Promise<PluginStorageStore> {
+      const root = mkdtempSync(join(tmpdir(), 'navide-plans-storage-'))
+      roots.push(root)
+      const store = new PluginStorageStore(root)
+      await migratePlansStorage(store, { packageVersion: currentVersion, sourceSnapshot: null })
+      return store
+    }
+
+    function pinnedExecution(address: 'storage.get' | 'storage.set', value?: unknown): StorageExecution {
+      return {
+        address,
+        args: { scope: 'workspace', key: 'plans.pinned', ...(address === 'storage.set' ? { value } : {}) },
+        partition: { pluginId, workspaceId, key: 'plans.pinned' },
+        snapshot: { pluginId, packageVersion: currentVersion, tier: 'active' },
+      }
+    }
+
+    function pinAs(store: PluginStorageStore, relPath: string, pinned: boolean) {
+      return setPlansPinned(store, { packageVersion: currentVersion, workspaceId, relPath, pinned })
+    }
+
+    it('appends a pin last and stores the JSON string the Plans view reads', async () => {
+      const store = await pinStore()
+      await expect(pinAs(store, 'a.html', true)).resolves.toEqual({ before: [], after: ['a.html'], written: '["a.html"]' })
+      await expect(pinAs(store, 'b.html', true)).resolves.toMatchObject({ before: ['a.html'], after: ['a.html', 'b.html'] })
+      await expect(store.execute(pinnedExecution('storage.get')))
+        .resolves.toEqual({ found: true, value: '["a.html","b.html"]' })
+    })
+
+    it('removes an unpinned plan and keeps the others in order', async () => {
+      const store = await pinStore()
+      await store.execute(pinnedExecution('storage.set', '["a.html","b.html","c.html"]'))
+      await expect(pinAs(store, 'b.html', false)).resolves.toMatchObject({
+        before: ['a.html', 'b.html', 'c.html'], after: ['a.html', 'c.html'],
+      })
+    })
+
+    it('is idempotent: pinning a pinned plan or unpinning an unpinned one changes nothing', async () => {
+      const store = await pinStore()
+      await store.execute(pinnedExecution('storage.set', '["a.html","b.html"]'))
+      await expect(pinAs(store, 'a.html', true)).resolves.toMatchObject({
+        before: ['a.html', 'b.html'], after: ['a.html', 'b.html'],
+      })
+      await expect(pinAs(store, 'z.html', false)).resolves.toMatchObject({
+        before: ['a.html', 'b.html'], after: ['a.html', 'b.html'],
+      })
+    })
+
+    it('treats a stored value that is not a JSON array of strings as no pins', async () => {
+      for (const garbage of ['not json', '{"a":1}', 'true', 42, ['a.html']]) {
+        const store = await pinStore()
+        await store.execute(pinnedExecution('storage.set', garbage))
+        await expect(pinAs(store, 'c.html', true)).resolves.toEqual({
+          before: [], after: ['c.html'], written: '["c.html"]',
+        })
+      }
+      const store = await pinStore()
+      await store.execute(pinnedExecution('storage.set', '["a.html",7,null]'))
+      await expect(pinAs(store, 'c.html', true)).resolves.toMatchObject({ before: ['a.html'], after: ['a.html', 'c.html'] })
+    })
+
+    it('keeps the legacy pins when an agent pinned before the legacy projection ran', async () => {
+      const store = await pinStore()
+      await pinAs(store, 'c.html', true)
+      await expect(projectLegacyPlansPreferences(store, {
+        packageVersion: currentVersion,
+        workspaceId,
+        values: { 'plans.pinned': '["a.html","c.html","b.html"]' } as never,
+      })).resolves.toMatchObject({ completed: true, written: ['plans.pinned'] })
+      await expect(store.execute(pinnedExecution('storage.get')))
+        .resolves.toEqual({ found: true, value: '["a.html","c.html","b.html"]' })
+      // Run again: nothing new to add, so the stored order is left alone.
+      await expect(projectLegacyPlansPreferences(store, {
+        packageVersion: currentVersion,
+        workspaceId,
+        values: { 'plans.pinned': '["a.html"]' } as never,
+      })).resolves.toMatchObject({ completed: true, preserved: ['plans.pinned'] })
+    })
+
+    it('does not pin again what was unpinned after the legacy pins were projected', async () => {
+      const store = await pinStore()
+      const project = () => projectLegacyPlansPreferences(store, {
+        packageVersion: currentVersion,
+        workspaceId,
+        values: { 'plans.pinned': '["x.html"]' } as never,
+      })
+      await expect(project()).resolves.toMatchObject({ completed: true, written: ['plans.pinned'] })
+      await pinAs(store, 'x.html', false)
+      // Every mount and workspace switch projects the same legacy value again.
+      await expect(project()).resolves.toMatchObject({ completed: true, preserved: ['plans.pinned'] })
+      await expect(store.execute(pinnedExecution('storage.get'))).resolves.toEqual({ found: true, value: '[]' })
+    })
+
+    it('merges the legacy pins into an agent\'s first pins once, then leaves unpins alone', async () => {
+      const store = await pinStore()
+      const project = () => projectLegacyPlansPreferences(store, {
+        packageVersion: currentVersion,
+        workspaceId,
+        values: { 'plans.pinned': '["x.html"]' } as never,
+      })
+      await pinAs(store, 'c.html', true)
+      await expect(project()).resolves.toMatchObject({ completed: true, written: ['plans.pinned'] })
+      await expect(store.execute(pinnedExecution('storage.get')))
+        .resolves.toEqual({ found: true, value: '["x.html","c.html"]' })
+      await pinAs(store, 'x.html', false)
+      await expect(project()).resolves.toMatchObject({ completed: true, preserved: ['plans.pinned'] })
+      await expect(store.execute(pinnedExecution('storage.get')))
+        .resolves.toEqual({ found: true, value: '["c.html"]' })
+    })
+
+    it('keeps the pins projected from the legacy renderer when an agent pins another', async () => {
+      const store = await pinStore()
+      await expect(projectLegacyPlansPreferences(store, {
+        packageVersion: currentVersion,
+        workspaceId,
+        values: { 'plans.pinned': '["a.html","b.html"]' } as never,
+      })).resolves.toMatchObject({ completed: true, written: ['plans.pinned'] })
+      await expect(pinAs(store, 'c.html', true)).resolves.toMatchObject({
+        before: ['a.html', 'b.html'], after: ['a.html', 'b.html', 'c.html'],
+      })
+      await expect(store.execute(pinnedExecution('storage.get')))
+        .resolves.toEqual({ found: true, value: '["a.html","b.html","c.html"]' })
+    })
   })
 })

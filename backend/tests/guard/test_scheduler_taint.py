@@ -104,11 +104,17 @@ async def test_user_created_job_does_not_taint(env):
 async def test_agent_cannot_edit_the_users_job_so_it_stays_untainted(env):
     """The coordinator asked that an agent's edit of a user job flip it to
     agent. The scheduler already refuses that edit (an agent may change only its
-    own jobs), so the job can never become agent-edited; pin both facts."""
+    own jobs), so the job can never become agent-edited; pin both facts.
+    0.2.58: without the user's instruction the edit becomes a request for the
+    user to confirm (change_gate); nothing changes until then."""
+    from agent_team_backend import change_gate
+
+    change_gate._reset_for_test()
     created = await env.service.upsert(_job(env.ws))
     job_id = created["job"]["id"]
     refused = await mcp.scheduler_upsert({"id": job_id, "action": _job(env.ws)["action"]}, _pane_ctx("a-1"))
-    assert refused["ok"] is False and refused["code"] == "SCHEDULER_NOT_OWNER"
+    change_gate._reset_for_test()
+    assert refused["ok"] is True and refused["status"] == "pending_confirmation"
     await _fire(env, job_id)
     assert not is_tainted("b-1")
 

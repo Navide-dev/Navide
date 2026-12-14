@@ -324,8 +324,7 @@ onBeforeUnmount(() => clearInterval(poll))
 
 <style scoped>
 .rich-composer {
-  padding: 8px 16px 12px;
-  border-top: 1px solid var(--border-muted);
+  padding: 12px 0 4px;
   background: var(--bg-base);
 }
 .rich-composer-input {
@@ -334,22 +333,28 @@ onBeforeUnmount(() => clearInterval(poll))
   width: 100%;
   max-width: 880px;
   margin: 0 auto;
-  min-height: 36px;
+  /* Room at the bottom for the model chip, which sits inside the box. */
+  min-height: 84px;
   max-height: 40vh;
   field-sizing: content;
   resize: none;
-  padding: 8px 10px;
+  padding: 10px 14px 38px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-tile);
   background: var(--bg-elevated);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 5%, transparent);
   color: var(--text-primary);
   font: inherit;
+  font-size: var(--font-md);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
   outline: none;
 }
-.rich-composer-input:focus { border-color: var(--accent-focus); }
+.rich-composer-input:focus {
+  border-color: var(--brand-indigo);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-indigo) 14%, transparent);
+}
 .rich-composer-input:disabled { opacity: 0.6; cursor: not-allowed; }
 .rich-composer-input::placeholder { color: var(--text-secondary); }
 </style>

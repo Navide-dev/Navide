@@ -2127,6 +2127,7 @@ SPEC = VendorSpec(
     data_dirs=_risk_data_dirs,
     data_dir_env_vars=("CODEX_HOME", "CODEX_SQLITE_HOME"),
     supports_model=True,
+    live_model_switch=True,
     # Verified 2026-08-15: codex resolves its skills from $CODEX_HOME/skills.
     skills_supported=True,
     skills_wiring=SkillsWiring(

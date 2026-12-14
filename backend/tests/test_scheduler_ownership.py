@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging
+from agent_team_backend import agent_messaging, change_gate
 from agent_team_backend import app as app_module
 from agent_team_backend import scheduler as sched_mod
 from agent_team_backend.db import Database
@@ -51,6 +51,7 @@ class _Bridge:
 @pytest.fixture
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     agent_messaging._reset_for_test()
+    change_gate._reset_for_test()
     db = Database(tmp_path / "navide.db")
 
     async def fake_broadcast(event: dict, *, exclude=None) -> None:
@@ -67,6 +68,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         task.cancel()
     db.close()
     agent_messaging._reset_for_test()
+    change_gate._reset_for_test()
 
 
 def job(ws: str, **extra: Any) -> dict[str, Any]:
@@ -117,11 +119,16 @@ async def test_client_cannot_write_owner(env) -> None:
     assert created["owner"]["kind"] == "pane"
 
 
+def asks_the_user(result: dict[str, Any]) -> bool:
+    """Not the agent's job and no instruction from the user: the change waits
+    for the user's confirmation (change_gate) instead of happening."""
+    return result["ok"] is True and result["status"] == "pending_confirmation" and bool(result["request_id"])
+
+
 async def test_agent_may_not_touch_the_users_job_but_the_window_may(env) -> None:
     user_job = await by_user(env)
     for result in await refused_everywhere(user_job["id"], pane("a-1")):
-        assert result["ok"] is False and result["code"] == "SCHEDULER_NOT_OWNER"
-        assert result["owner"] == {"kind": "user"} and "created by the user" in result["error"]
+        assert asks_the_user(result)
     assert (await env.service.store.get_job(user_job["id"]))["name"] == "report"
     assert (await env.service.upsert({"id": user_job["id"], "name": "x"}))["ok"] is True
     assert (await env.service.set_enabled(user_job["id"], False))["ok"] is True
@@ -131,7 +138,8 @@ async def test_agent_may_not_touch_the_users_job_but_the_window_may(env) -> None
 async def test_agent_may_not_touch_another_agents_job(env) -> None:
     theirs = await by_agent(env, "b-1")
     for result in await refused_everywhere(theirs["id"], pane("a-1")):
-        assert result["code"] == "SCHEDULER_NOT_OWNER" and '"beta"' in result["error"]
+        assert asks_the_user(result)
+    assert (await env.service.store.get_job(theirs["id"]))["name"] == "report"
     for result in await refused_everywhere(theirs["id"], host()):
         assert result["code"] == "SCHEDULER_NOT_OWNER"
 
@@ -146,7 +154,7 @@ async def test_agent_manages_its_own_job(env) -> None:
     for task, _manual in list(env.service._runs.values()):  # noqa: SLF001
         await task
     assert (await plan_mcp.scheduler_runs(mine["id"], ctx))["ok"] is True
-    assert await plan_mcp.scheduler_remove(mine["id"], ctx) == {"ok": True}
+    assert (await plan_mcp.scheduler_remove(mine["id"], ctx))["ok"] is True
 
 
 async def test_run_history_is_readable_by_anyone(env) -> None:
@@ -171,7 +179,7 @@ async def test_closed_creator_leaves_the_job_to_the_user(env) -> None:
     # A new pane with the same name in the same workspace inherits nothing.
     agent_messaging.register("a-9", "alpha", env.ws, "claude")
     for result in await refused_everywhere(mine["id"], pane("a-9")):
-        assert result["code"] == "SCHEDULER_NOT_OWNER" and "gone" in result["error"]
+        assert asks_the_user(result)
     listed = await plan_mcp.scheduler_list(pane("a-9"))
     assert listed["jobs"][0]["owner_gone"] is True and listed["jobs"][0]["editable"] is False
     assert (await env.service.list())["jobs"][0]["owner_gone"] is True
@@ -225,7 +233,7 @@ async def test_caller_without_pane_identity_is_one_external_agent(env, tmp_path)
     job_id = created["job"]["id"]
     assert await plan_mcp.scheduler_set_enabled(job_id, False, host()) == {"ok": True}
     for result in await refused_everywhere(job_id, pane("a-1")):
-        assert result["code"] == "SCHEDULER_NOT_OWNER"
+        assert asks_the_user(result)
     user_job = await by_user(env)
     assert (await plan_mcp.scheduler_remove(user_job["id"], host()))["code"] == "SCHEDULER_NOT_OWNER"
 

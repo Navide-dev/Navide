@@ -100,7 +100,7 @@ describe('PluginStopStatusItem (plan P2)', () => {
     expect(w.get('.nv-sbp-global').text()).toContain('Resume all in Settings')
   })
 
-  it('P5: turns orange while a plugin is paused on a rule, and says so when one is', async () => {
+  it('P5: turns orange for a plugin paused on a rule before, and says so when one acts unusually', async () => {
     let told: ((notice: unknown) => void) | undefined
     const paused = { ...THIRD_PARTY[1], stopRecord: { at: 1, via: 'auto', rule: 'R2', summary: { inFlightCalls: 0, toolCallsLastMinute: 0, capabilityCallsLastMinute: 0, consecutiveFailures: 0, undeclaredHosts: ['evil.io'] } } }
     const api = mockPlugins([THIRD_PARTY[0], paused], { onAutoPaused: vi.fn((handler) => { told = handler; return () => {} }) })
@@ -113,7 +113,7 @@ describe('PluginStopStatusItem (plan P2)', () => {
     await flushPromises()
     const toasts = useNotify().toasts.value
     expect(toasts.length).toBe(before + 1)
-    expect(toasts[toasts.length - 1]!.message).toBe('Navide paused the Navide plugin acme.grok: too many tool or capability calls. Check it in Settings → Navide Plugins.')
+    expect(toasts[toasts.length - 1]!.message).toBe('The Navide plugin acme.grok is behaving unusually: too many tool or capability calls. It is still running; check it in Settings → Navide Plugins and disable it if needed.')
     expect(api.listInstalled.mock.calls.length).toBeGreaterThan(1)
   })
 })

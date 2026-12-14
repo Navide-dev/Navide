@@ -183,6 +183,23 @@ describe('answerMarketplaceQuery: installed', () => {
     })
   })
 
+  it("carries each package's own name, for the backend's approval cards", async () => {
+    const src = sources({ installed: vi.fn(() => [{ id: 'acme.notes', name: 'Notes', packageVersion: '1.0.0' }]) })
+    const answer = await answerMarketplaceQuery({ kind: 'installed' }, src)
+    expect(answer.ok && answer.result.kind === 'installed' && answer.result.items[0]).toMatchObject({ id: 'acme.notes', name: 'Notes' })
+  })
+
+  it('carries a local file version waiting for a restart, for the approval cards', async () => {
+    const src = sources({ installed: vi.fn(() => [
+      { id: 'acme.notes', packageVersion: '1.0.0', source: 'marketplace', stagedLocalVersion: '1.1.0' },
+      { id: 'acme.plain', packageVersion: '1.0.0' },
+    ]) })
+    const answer = await answerMarketplaceQuery({ kind: 'installed' }, src)
+    const items = answer.ok && answer.result.kind === 'installed' ? answer.result.items : []
+    expect(items[0]).toMatchObject({ id: 'acme.notes', stagedLocalVersion: '1.1.0' })
+    expect(items[1]).not.toHaveProperty('stagedLocalVersion')
+  })
+
   it('refuses an installed query with fields', async () => {
     expect(await answerMarketplaceQuery({ kind: 'installed', id: 'x' }, sources())).toEqual(
       expect.objectContaining({ ok: false, error_code: 'BAD_REQUEST' }),

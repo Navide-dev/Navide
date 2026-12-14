@@ -320,7 +320,13 @@ export interface MessagingDeps {
     /** Correlation id this message is answering, echoed back to the window that
      *  handed it out. Absent for a message that starts a thread. */
     replyTo?: string
+    /** SendOptions.openTarget: the window holding the target opens it if it is a
+     *  restore placeholder. */
+    openTarget?: boolean
   }) => Promise<RouteResult>
+  /** Open a restore placeholder a message was just queued for (SendOptions.openTarget).
+   *  Called for any target; a pane that is not a placeholder is left alone. */
+  openPlaceholder?: (paneId: string) => void
   /** Tell the sending window how an inbound cross-workspace message ended.
    *  The caller serializes; see encodeReason(). */
   reportDelivery?: (msgKey: string, ok: boolean, reason: MessageReason | null) => void
@@ -1277,6 +1283,10 @@ export interface SendOptions {
    *  'ack' marks a bare acknowledgement: logged for the user to read, never
    *  injected into the recipient's pane. */
   kind?: 'notice' | 'fallback' | 'ack'
+  /** Open the target if it is a restore placeholder (an MSG block naming one
+   *  pane): here through deps.openPlaceholder, in another window through the
+   *  route's `openTarget`. */
+  openTarget?: boolean
 }
 
 /**
@@ -1308,7 +1318,7 @@ function sendMessage(from: string, to: string, content: string, opts: SendOption
     // A `<folder>/<pane>` target this window does not own may live in another
     // workspace window; anything else keeps failing straight away as before.
     if (deps.routeRemote && isQualifiedTarget(to)) {
-      dispatchRemote(msg, from, to, content, now, opts.replyTo)
+      dispatchRemote(msg, from, to, content, now, opts.replyTo, opts.openTarget)
       return msg
     }
     // A reply to a chat sender: the backend posts this turn's chat-addressed
@@ -1373,6 +1383,7 @@ function sendMessage(from: string, to: string, content: string, opts: SendOption
   q.push(msg.id)
   queues.set(targetPane, q)
   noteBacklog(targetPane, msg, q)
+  if (opts.openTarget) deps.openPlaceholder?.(targetPane)
   return msg
 }
 
@@ -1399,6 +1410,7 @@ function dispatchRemote(
   content: string,
   now: number,
   replyTo?: string,
+  openTarget?: boolean,
 ): void {
   const routeRemote = deps?.routeRemote
   if (!routeRemote) {
@@ -1430,7 +1442,9 @@ function dispatchRemote(
 
   void (async () => {
     try {
-      const result = await routeRemote({ fromPaneId, fromName: from, to, content, msgKey, replyTo })
+      const result = await routeRemote({
+        fromPaneId, fromName: from, to, content, msgKey, replyTo, ...(openTarget ? { openTarget } : {}),
+      })
       if (!result.ok) {
         remoteOutbound.delete(msgKey)
         failMessage(msg.id, routeFailureReason(result, to))
@@ -1497,6 +1511,9 @@ function acceptRemoteMessage(args: {
   /** A person's own message (a chat channel): queued in the user lane, ahead
    *  of every agent message — see enqueueUserLane. */
   userInput?: boolean
+  /** A user-command receipt for this message (the user's own words from a
+   *  chat): shown in the envelope for the agent to pass back. */
+  receipt?: string
 }): boolean {
   if (!deps) return false
   const localName = nameByPane.get(args.targetPaneId)
@@ -1581,6 +1598,7 @@ function acceptRemoteMessage(args: {
           correlationId: args.msgKey,
           external: args.external,
           noReplyRoute: args.noReplyRoute,
+          ...(args.receipt ? { receipt: args.receipt } : {}),
         }),
   )
   if (toTerminal && args.prefill) prefills.add(msg.id)
@@ -2533,7 +2551,8 @@ function pauseMessaging(): void {
 function retryMessage(id: number): AgentMessage | null {
   const m = findMessage(id)
   if (!m || (m.status !== 'failed' && m.status !== 'cancelled')) return null
-  return sendMessage(m.from, m.to, m.content)
+  // A person sending it to one pane again: a reclaimed pane is opened for it.
+  return sendMessage(m.from, m.to, m.content, { openTarget: true })
 }
 
 function resumeMessaging(): void {

@@ -559,7 +559,10 @@ class WebhookService:
             await app.broadcast(make_event("webhook.trigger_paused", notice))
             manager = get_manager()
             if manager is not None:
-                await manager.notify_owner("webhook_burst_paused", name=trigger["name"], count=bound)
+                from .webhook_ws import weak_key
+
+                await manager.notify_webhook_paused(trigger_id=trigger_id, name=trigger["name"], kind=trigger["kind"],
+                                                    count=bound, weak_key=weak_key(trigger))
         except Exception:  # noqa: BLE001 - the pause stands even when telling fails
             log.exception("webhook: the pause notice failed")
 

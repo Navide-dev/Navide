@@ -188,3 +188,55 @@ def test_install_registers_once_and_uninstall_removes() -> None:
     finally:
         failover_notice.uninstall()
     assert quota_failover._commit_listeners == before
+
+
+class Asker(Manager):
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked: list[dict[str, Any]] = []
+
+    async def ask_new_conversation(self, **kw: Any) -> list[str]:
+        self.asked.append(kw)
+        return ["req-1", "req-2"]
+
+
+async def test_a_switch_that_starts_new_conversations_is_asked_in_the_chats(wired, monkeypatch) -> None:
+    from agent_team_backend import app, change_gate
+    from agent_team_backend import channels
+
+    asker = Asker()
+    asker.vault = Vault()
+    monkeypatch.setattr(channels, "get_manager", lambda: asker)
+    answered: list[tuple[str, str]] = []
+
+    class Engine:
+        async def confirm(self, tx_id: str) -> None:
+            answered.append(("confirm", tx_id))
+
+        async def cancel(self, tx_id: str, reason: str = "user-cancelled") -> None:
+            answered.append(("cancel", tx_id))
+
+        async def cancel_confirmation(self, tx_id: str) -> None:
+            # Only while still asked: a reject after another side said yes is refused.
+            answered.append(("cancel_confirmation", tx_id))
+
+    monkeypatch.setattr(app, "quota_failover", Engine(), raising=False)
+    settled: list[tuple[str, str]] = []
+
+    async def settle(request_id: str, status: str, error: str | None = None) -> bool:
+        settled.append((request_id, status))
+        return True
+
+    monkeypatch.setattr(change_gate, "settle", settle)
+    await failover_notice.on_confirmation(_event(agentKey="codex", state="awaiting-confirmation",
+                                                 automatic=False, paneIds=["pane-1"]))
+    [kw] = asker.asked
+    assert (kw["agent_key"], kw["pane_ids"], kw["to_label"]) == ("codex", ["pane-1"], "Work")
+    await kw["confirm"]()
+    await kw["cancel"]()
+    assert answered == [("confirm", "tx1"), ("cancel_confirmation", "tx1")]
+    # Answered in the window: the chat cards stop asking.
+    await failover_notice.on_confirmation(_event(agentKey="codex", state="preparing", automatic=False))
+    assert settled == [("req-1", "completed"), ("req-2", "completed")]
+    await failover_notice.on_confirmation(_event(agentKey="codex", state="cancelled", automatic=False))
+    assert len(settled) == 2  # nothing left to settle

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { claudeModelId, claudePickerLabel, liveModelCommand } from '../liveModelSwitch'
+import { LIVE_MODEL_SWITCH_CLIS, claudeModelId, claudePickerLabel, liveModelCommand } from '../liveModelSwitch'
 
 describe('liveModelCommand', () => {
   it('types /model <id> for codex only', () => {
@@ -57,5 +57,17 @@ describe('claudeModelId', () => {
   it('is null for a row no id names', () => {
     expect(claudeModelId('Opus 5.5 (1M context)')).toBeNull()
     expect(claudeModelId('Something else')).toBeNull()
+  })
+})
+
+describe('LIVE_MODEL_SWITCH_CLIS', () => {
+  // ui.pane.setModel switches claude through its picker and the CLIs with a live
+  // command in place; every other CLI restarts (pane.model_options `restarts`).
+  it('is claude and exactly the CLIs with a live /model command', () => {
+    expect([...LIVE_MODEL_SWITCH_CLIS].sort()).toEqual(['claude', 'codex'])
+    for (const key of LIVE_MODEL_SWITCH_CLIS) {
+      if (key !== 'claude') expect(liveModelCommand(key, 'm', '')).not.toBeNull()
+    }
+    for (const key of ['qwen', 'grok', 'kimi', 'copilot']) expect(liveModelCommand(key, 'm', '')).toBeNull()
   })
 })

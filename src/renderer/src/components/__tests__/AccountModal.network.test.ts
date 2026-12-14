@@ -202,7 +202,9 @@ describe('account modal — your network', () => {
     // the network view said "not opened" about the same pane.
     const uses = [...APP.matchAll(/paneDisplayStatus\(/g)].length
     expect(uses, 'paneDisplayStatus should be declared once and called by every reader').toBe(5)
-    expect(APP).toMatch(/reportPaneBusy\(pane\.id, [^,]+, paneDisplayStatus\(pane\)\)/)
+    // The reported status is paneDisplayStatus(pane), either inline or bound to
+    // `status` on the line right before the call and passed through unchanged.
+    expect(APP).toMatch(/reportPaneBusy\(pane\.id, [^,]+, paneDisplayStatus\(pane\)\)|const status = paneDisplayStatus\(pane\)\n\s*reportPaneBusy\(pane\.id, .+, status\)\n/)
     expect(APP).toMatch(/status: paneDisplayStatus\(p\) \|\| 'waiting'/)
     // ui.pane.close reports what closing a pane interrupted, and "was it busy"
     // has to be the same question the sidebar answers — a second expression

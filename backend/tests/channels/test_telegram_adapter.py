@@ -64,6 +64,7 @@ async def test_poll_delivers_messages_and_persists_offset(api: FakeBotApi) -> No
         assert ad.status.display_name == "Navide"  # getMe's first_name, for the app's channel labels
         m = got[0]
         assert (m.chat_id, m.sender_id, m.text, m.is_direct, m.thread_id) == ("42", "7", "hello", True, "")
+        assert (m.sender_username, m.sender_display) == ("alice", "")  # the fake sender has no first name
         assert api.calls_of("deleteWebhook") == [{"drop_pending_updates": False}]
         await _until(lambda: offsets.rows.get(("telegram", "default")) == ("12345", uid + 1))
     finally:
@@ -299,6 +300,15 @@ async def test_send_html_falls_back_to_plain_on_parse_error(api: FakeBotApi) -> 
     first, second = api.calls_of("sendMessage")
     assert first["parse_mode"] == "HTML" and first["text"] == "<b>bold</b> &lt;x&gt;"
     assert "parse_mode" not in second and second["text"] == "**bold** <x>"
+
+
+async def test_send_text_plain_shows_markup_characters_as_they_are(api: FakeBotApi) -> None:
+    ad = _adapter(api)
+    await ad.send_text(Location("telegram", "default", "42"), "**bold** _x_ `y` <z>",
+                       buttons=[("Go", "nv4:cg:t")], plain=True)
+    (sent,) = api.calls_of("sendMessage")
+    assert "parse_mode" not in sent and sent["text"] == "**bold** _x_ `y` <z>"
+    assert sent["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "nv4:cg:t"
 
 
 async def test_long_text_is_chunked_at_4000(api: FakeBotApi) -> None:
@@ -637,7 +647,7 @@ async def test_the_command_menu_is_added_to_an_empty_list(api: FakeBotApi) -> No
     await _one_session(api)
     calls = api.calls_of("setMyCommands")
     assert len(calls) == 1
-    assert [c["command"] for c in calls[0]["commands"]] == ["pending", "prompts", "skills", "mcp", "status", "stop", "cancel", "resume", "model", "account", "cli", "shipped", "update"]
+    assert [c["command"] for c in calls[0]["commands"]] == ["pending", "prompts", "skills", "mcp", "status", "stop", "cancel", "resume", "model", "account", "cli", "verbosity", "diff", "shipped", "update", "restart_tools", "reconnect"]
 
 
 async def test_existing_commands_are_preserved(api: FakeBotApi) -> None:
@@ -647,7 +657,7 @@ async def test_existing_commands_are_preserved(api: FakeBotApi) -> None:
     commands = api.calls_of("setMyCommands")[0]["commands"]
     # The user's commands first, unchanged and in order; "status" was theirs already.
     assert commands[:2] == mine
-    assert [c["command"] for c in commands[2:]] == ["pending", "prompts", "skills", "mcp", "stop", "cancel", "resume", "model", "account", "cli", "shipped", "update"]
+    assert [c["command"] for c in commands[2:]] == ["pending", "prompts", "skills", "mcp", "stop", "cancel", "resume", "model", "account", "cli", "verbosity", "diff", "shipped", "update", "restart_tools", "reconnect"]
 
 
 async def test_a_complete_command_list_is_not_written(api: FakeBotApi) -> None:
@@ -766,6 +776,42 @@ async def test_an_unreadable_language_still_writes_the_default_wording(api: Fake
     finally:
         await ad.stop()
     assert api.calls_of("setMyCommands")[0]["commands"] == BOT_COMMANDS
+
+
+async def test_refreshing_the_commands_rewrites_them_in_the_new_language(api: FakeBotApi) -> None:
+    from agent_team_backend.channels.telegram import bot_commands
+
+    menu: list[dict] = []
+
+    def set_commands(params: dict) -> bool:
+        menu[:] = [dict(c) for c in params["commands"]]
+        return True
+
+    api.handlers["getMyCommands"] = lambda params: [dict(c) for c in menu]
+    api.handlers["setMyCommands"] = set_commands
+    lang = ["zh-TW"]
+    ad = _adapter(api)
+    ad.command_language = lambda: lang[0]
+
+    async def emit(msg: InboundMessage) -> None:
+        pass
+
+    await ad.start(emit)
+    try:
+        await _until(lambda: api.calls_of("getUpdates"))
+        assert menu == bot_commands("zh-TW")
+        lang[0] = "en-US"
+        await ad.refresh_commands()
+        assert menu == bot_commands("en-US")
+    finally:
+        await ad.stop()
+
+
+async def test_refreshing_the_commands_before_connecting_writes_nothing(api: FakeBotApi) -> None:
+    ad = _adapter(api)
+    ad.command_language = lambda: "en-US"
+    await ad.refresh_commands()
+    assert api.calls_of("getMyCommands") == [] and api.calls_of("setMyCommands") == []
 
 
 async def test_every_language_describes_every_command() -> None:

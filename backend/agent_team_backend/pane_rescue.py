@@ -46,6 +46,10 @@ def _clean(entry: dict[str, Any]) -> dict[str, Any]:
     row["suggest_close"] = bool(entry.get("suggest_close"))
     row["ok"] = bool(entry.get("ok"))
     row["missed_sent"] = max(0, int(entry.get("missed_sent") or 0))
+    # Leaving the limit menu: whether the continue text went in. None when no
+    # continue was tried, so a record never claims one either way.
+    continued = entry.get("continued")
+    row["continued"] = None if continued is None else bool(continued)
     return row
 
 
@@ -93,9 +97,10 @@ def recent(limit: int = 20, workspace_path: str = "") -> list[dict[str, Any]]:
 
 
 def notice_text(lang: str, row: dict[str, Any]) -> str:
+    from .change_gate_text import clean
     from .channels import quick_menu
 
-    pane = row.get("name") or (row.get("pane_id") or "")[:8]
+    pane = clean(row.get("name") or (row.get("pane_id") or "")[:8])
     # Translated here, in the notice's own language: the window's
     # problems_text is in its UI language and is only the fallback.
     why = quick_menu.rescue_problems_text(lang, row["problems"]) or row.get("problems_text") or ""
@@ -109,6 +114,43 @@ def notice_text(lang: str, row: dict[str, Any]) -> str:
     return quick_menu.text(lang, "pane_rescued", pane=pane, why=why, missed=missed)
 
 
+def result_row(raw: dict[str, Any]) -> dict[str, Any]:
+    """One pane's answer from the window's ui.pane.rescue, in snake case."""
+    return {
+        "pane_id": str(raw.get("paneId") or ""),
+        "ok": bool(raw.get("ok")),
+        "rescued": bool(raw.get("rescued")),
+        "new_pane_id": str(raw.get("newPaneId") or "") or None,
+        "done": list(raw.get("done") or []),
+        "problems": list(raw.get("problems") or []),
+        "needs_user": list(raw.get("needsUser") or []),
+        "suggest_close": bool(raw.get("suggestClose")),
+        "missed_sent": int(raw.get("missedSent") or 0),
+        "reason": str(raw.get("reason") or "") or None,
+    }
+
+
+async def request(pane_id: str, workspace_path: str, *, trigger: str, by: str, caller: Any = None) -> dict[str, Any]:
+    """Ask the window holding ``pane_id`` to bring it back (ui.pane.rescue), as
+    ``caller`` (Navide itself when None): cli_rescue_pane and a chat notice's
+    button. ``{ok, row}``, or ``{ok: false, error, error_code}`` when the window
+    did not answer."""
+    from .mcp_server import server as mcp
+
+    reply = await mcp._ui_request(
+        workspace_path, "invoke", caller=caller if caller is not None else mcp._Caller(kind="host"),
+        route_pane_id=pane_id, action="ui.pane.rescue",
+        args={"paneIds": [pane_id], "trigger": trigger, "by": by},
+    )
+    if not reply.get("ok"):
+        return {"ok": False, "error": str(reply.get("error") or "the window owning this pane did not answer"),
+                "error_code": str(reply.get("error_code") or "ui_action_failed")}
+    rows = [r for r in (reply.get("result") or {}).get("results") or [] if isinstance(r, dict)]
+    row = next((result_row(r) for r in rows if r.get("paneId") == pane_id), None) or result_row(
+        {"paneId": pane_id, "reason": "no-answer"})
+    return {"ok": True, "row": row}
+
+
 # ── production seams ────────────────────────────────────────────────────────
 
 
@@ -119,9 +161,7 @@ async def _language() -> str:
     manager = channels.get_manager()
     if manager is None:
         return quick_menu.DEFAULT_LANGUAGE
-    from . import prompt_skills
-
-    return prompt_skills.language(await manager._ui_settings())
+    return await manager._lang()
 
 
 async def _send_to_commander(pane_id: str, text: str) -> None:
@@ -138,14 +178,29 @@ async def _send_to_commander(pane_id: str, text: str) -> None:
         log.info("pane rescue: notice to %s not sent: %s", parent, answer.get("error") or answer)
 
 
-async def _send_to_chats(text: str, pane_id: str, workspace_path: str) -> None:
+async def _send_to_chats(text: str, pane_id: str, workspace_path: str,
+                         buttons: list[tuple[str, str]] | None = None) -> None:
     from . import agent_messaging, channels
 
     manager = channels.get_manager()
     if manager is None:
         return
     entry = agent_messaging.current(pane_id)
-    await manager._notify_pane_chats(text, pane_id, workspace_path, entry.spawned_by if entry is not None else "")
+    await manager._notify_pane_chats(text, pane_id, workspace_path, entry.spawned_by if entry is not None else "",
+                                     buttons)
+
+
+def notice_buttons(lang: str, row: dict[str, Any], pane_id: str) -> list[tuple[str, str]] | None:
+    """A stopped pane the watch could not bring back, or a finished one: try again, or
+    reclaim it, from the chat. None for a pane that came back."""
+    from .change_gate_text import clean
+    from .channels import notice_actions
+
+    if row["ok"] and not row["needs_user"] and not row["suggest_close"]:
+        return None
+    pane = clean(row.get("name") or pane_id[:8])
+    return notice_actions.rescue_buttons(lang, pane_id, row.get("workspace_path") or "", pane,
+                                         first=row["suggest_close"])
 
 
 # One notice per pane per gap: the watch already backs off, this keeps a
@@ -173,8 +228,11 @@ async def record(entry: dict[str, Any]) -> dict[str, Any]:
     if key in _last_notice:
         return row
     _last_notice[key] = now
-    text = notice_text(await _language(), row)
-    for send in (_send_to_commander(pane_id, text), _send_to_chats(text, pane_id, row["workspace_path"] or "")):
+    lang = await _language()
+    text = notice_text(lang, row)
+    buttons = notice_buttons(lang, row, pane_id)
+    for send in (_send_to_commander(pane_id, text),
+                 _send_to_chats(text, pane_id, row["workspace_path"] or "", buttons=buttons)):
         try:
             await send
         except Exception:  # noqa: BLE001 — a notice must never fail the record

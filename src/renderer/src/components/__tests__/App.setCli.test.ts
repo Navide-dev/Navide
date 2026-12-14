@@ -100,11 +100,17 @@ describe('switchPaneCli: the same pane on another CLI', () => {
     const item = appSource.slice(appSource.indexOf('data-testid="ctx-switch-cli"') - 200, appSource.indexOf('data-testid="ctx-switch-cli"') + 300)
     expect(item).toContain('v-if="ctxCanSwitchCli"')
     expect(item).toContain('cliSwitchPaneId = paneCtxMenu!.paneId')
+    // The per-pane check lives in lib/paneCanSwitchCli (tested there); the menu asks it.
     const gate = appSource.slice(appSource.indexOf('const ctxCanSwitchCli'), appSource.indexOf('const ctxCanSwitchCli') + 400)
-    expect(gate).toContain("pane.agentKey !== 'terminal'")
-    expect(gate).toContain('!pane.isLogin')
-    expect(gate).toContain('pane.realized !== false')
+    expect(gate).toContain('paneCanSwitchCli(pane)')
+    expect(appSource).toContain("import { paneCanSwitchCli } from './lib/paneCanSwitchCli'")
     expect(appSource).toMatch(/<PaneCliSwitchDialog\s+v-if="cliSwitchPane"/)
+  })
+
+  it('offers it on the pane itself too: the title bar and Formatted chips open the same dialog', () => {
+    const at = appSource.indexOf('<TerminalPane\n')
+    const pane = appSource.slice(at, appSource.indexOf('/>', appSource.indexOf('@pty-lost=', at)))
+    expect(pane).toContain(':switch-cli="paneCanSwitchCli(p) ? () => { cliSwitchPaneId = p.id } : undefined"')
   })
 
   it('keeps the pane name: its own names are carried and the handoff never titles the pane', () => {

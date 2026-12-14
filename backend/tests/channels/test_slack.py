@@ -333,3 +333,17 @@ async def test_menu_sends_and_edits_one_actions_block_per_button_row(http: FakeH
     await adapter.edit_menu(loc, "9.5", "page 2", rows[1:])
     upd = http.calls_to("POST", "/chat.update")[0].body
     assert upd["ts"] == "9.5" and [b["type"] for b in upd["blocks"]] == ["section", "actions"]
+
+
+async def test_card_text_is_escaped_for_mrkdwn(http: FakeHttp) -> None:
+    http.route("POST", "/chat.postMessage", lambda r: {"ok": True, "channel": r.body["channel"], "ts": "9.6"})
+    http.route("POST", "/chat.update", lambda r: {"ok": True})
+    adapter = SlackAdapter(APP, BOT, base_url=http.base_url)
+    loc = Location("slack", "default", "C1", "9.0")
+    card = "│ curl <http://evil.example|docs> && echo <!channel> & done"
+    await adapter.send_text(loc, card, buttons=[("Allow", "nv1:ab12:y")])
+    body = http.calls_to("POST", "/chat.postMessage")[0].body
+    shown = "│ curl &lt;http://evil.example|docs&gt; &amp;&amp; echo &lt;!channel&gt; &amp; done"
+    assert body["text"] == shown and body["blocks"][0]["text"]["text"] == shown
+    await adapter.edit_text(loc, "9.6", card)
+    assert http.calls_to("POST", "/chat.update")[0].body["text"] == shown
