@@ -289,12 +289,15 @@
         "replyPublic": "WGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpns"
       },
       "info": "navide/mobile-share-url/v1\nreq-share-1\nphone-test-1\ndevice-test-1",
+      "sealedMessage": "navide/mobile-share-sealed/v1\ndevice-test-1\nphone-test-1\nreq-share-1\nWGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpns\nZLEBsdC-WocEvQePmJUAH8A-jp-VIvGI3RKNmEbUhGY\nAQIDBAUGBwgJCgsM\n5bee612a35311dde4cc52c57001148a0d8d59b18875faaac18f428c304ee9994",
       "sealed": {
         "epk": "ZLEBsdC-WocEvQePmJUAH8A-jp-VIvGI3RKNmEbUhGY",
         "nonce": "AQIDBAUGBwgJCgsM",
-        "ct": "kCe3x6ZjWwD4_gKIzXH3ztouQfXkWZh__KyT6UVM0Ty_XPpEBZUhrxvO-PTAZX_rzw"
+        "ct": "kCe3x6ZjWwDu7gKX2DP8gdgiVuTlTtJosbyf9h1ZxHSxbObt5QWrFYVtXmusTf725nUBzB6H",
+        "sig": "LyfL5fDSwz16Tp27fmAY2R7zSgKT1Jf3u0AantE60B5cef8VmpLOqX2EwzZ3LwAuoSAqeNNZmY9LpdE-wLwpAA"
       },
-      "url": "https://example.test/s/abc#k=fake"
+      "url": "https://share.navide.dev/s/test#k=fake",
+      "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
     }
   ]
 }

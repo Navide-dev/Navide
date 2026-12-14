@@ -923,27 +923,67 @@ def test_the_sealed_share_vector_opens_with_the_phones_key() -> None:
     case = _seal_case()
     i = case["inputs"]
     private = bytes(range(i["replyPrivateFirstByte"], i["replyPrivateFirstByte"] + 32))  # fake key, built here
+    computer = mobile_pairing.from_b64url(case["publicKey"])
     assert mobile_pairing.share_url_info(i["reqId"], i["phoneId"], i["deviceId"]).decode() == case["info"]
-    assert mobile_pairing.open_share_url(case["sealed"], private, i["reqId"], i["phoneId"], i["deviceId"]) == case["url"]
+    message = mobile_pairing.sealed_share_message(
+        i["deviceId"], i["phoneId"], i["reqId"], i["replyPublic"], case["sealed"]["epk"], case["sealed"]["nonce"],
+        mobile_pairing.from_b64url(case["sealed"]["ct"]))
+    assert message.decode() == case["sealedMessage"]
+    ids = {"req_id": i["reqId"], "phone_id": i["phoneId"], "device_id": i["deviceId"]}
+    assert mobile_pairing.open_share_url(case["sealed"], private, computer_key=computer, **ids) == case["url"]
     for wrong in ({"req_id": "other"}, {"phone_id": "phone-test-2"}, {"device_id": "device-test-2"}):
-        args = {"req_id": i["reqId"], "phone_id": i["phoneId"], "device_id": i["deviceId"], **wrong}
-        with pytest.raises(Exception):
-            mobile_pairing.open_share_url(case["sealed"], private, **args)
+        assert mobile_pairing.open_share_url(case["sealed"], private, computer_key=computer, **{**ids, **wrong}) is None
+    sig = case["sealed"]["sig"]
+    bad = {**case["sealed"], "sig": ("B" if sig[0] == "A" else "A") + sig[1:]}
+    assert mobile_pairing.open_share_url(bad, private, computer_key=computer, **ids) is None
 
 
-def test_this_computer_seals_what_the_phone_opens() -> None:
+def test_this_computer_signs_the_sealed_vector(monkeypatch) -> None:
+    """The desktop's signer, given the vectors' fake seed, signs the sealed
+    vector byte for byte (Ed25519 is deterministic)."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as Key
+
+    from agent_team_backend import device_signing
+
+    case = _seal_case()
+    fake = Key.from_private_bytes(bytes(range(1, 33)))  # the vectors' test-only seed, built here
+    monkeypatch.setattr(device_signing, "private_key", lambda: fake)
+    signed = mobile_pairing.b64url(fake.sign(case["sealedMessage"].encode()))
+    assert signed == case["sealed"]["sig"]
+
+
+def _phone_pair() -> tuple[str, bytes]:
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
-    from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat, NoEncryption
+    from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 
     phone = X25519PrivateKey.generate()
-    reply = mobile_pairing.b64url(phone.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
-    url = "https://example.test/s/" + "x" * 8 + "#k=" + "y" * 8  # built here, never a real link
+    return (mobile_pairing.b64url(phone.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)),
+            phone.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption()))
+
+
+def test_this_computer_seals_and_signs_what_the_phone_opens() -> None:
+    reply, raw = _phone_pair()
+    computer = mobile_pairing.desktop_key_raw()
+    url = "https://share.navide.dev/s/" + "x" * 8 + "#k=" + "y" * 8  # built here, never a real link
     sealed = mobile_pairing.seal_share_url(url, reply, "a-1", PHONE, DEVICE)
-    assert url not in json.dumps(sealed)
-    raw = phone.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
-    assert mobile_pairing.open_share_url(sealed, raw, "a-1", PHONE, DEVICE) == url
-    with pytest.raises(Exception):
-        mobile_pairing.open_share_url(sealed, raw, "a-2", PHONE, DEVICE)
+    assert set(sealed) == {"epk", "nonce", "ct", "sig"} and url not in json.dumps(sealed)
+    assert mobile_pairing.open_share_url(sealed, raw, "a-1", PHONE, DEVICE, computer) == url
+    assert mobile_pairing.open_share_url(sealed, raw, "a-2", PHONE, DEVICE, computer) is None
+    assert mobile_pairing.open_share_url(sealed, raw, "a-1", OTHER, DEVICE, computer) is None
+    # Sealed for this phone by someone without the pairing key (a relay knows replyKey).
+    stranger = Ed25519PrivateKey.generate()
+    forged = {**sealed, "sig": mobile_pairing.b64url(stranger.sign(b"anything"))}
+    assert mobile_pairing.open_share_url(forged, raw, "a-1", PHONE, DEVICE, computer) is None
+
+
+@pytest.mark.parametrize("url", [
+    "https://evil.test/s/abc", "http://share.navide.dev/s/abc", "https://share.navide.dev.evil.test/s/abc",
+    "https://share.navide.dev:8443/s/abc", "https://user@share.navide.dev/s/abc", "https://share.navide.dev/x/abc",
+])
+def test_a_sealed_link_off_the_share_site_is_dropped(url: str) -> None:
+    reply, raw = _phone_pair()
+    sealed = mobile_pairing.seal_share_url(url, reply, "a-1", PHONE, DEVICE)
+    assert mobile_pairing.open_share_url(sealed, raw, "a-1", PHONE, DEVICE, mobile_pairing.desktop_key_raw()) is None
 
 
 @pytest.fixture
@@ -961,7 +1001,7 @@ def share_env(env, tmp_path, monkeypatch):
     monkeypatch.setattr(app, "plans_plugin_disabled", lambda: False)
     monkeypatch.setattr(server_link, "link_state", lambda: server_link.STATE_CONNECTED)
     made: list[tuple] = []
-    url = "https://example.test/s/" + "q" * 6 + "#k=" + "z" * 6
+    url = "https://share.navide.dev/s/" + "q" * 6 + "#k=" + "z" * 6
 
     async def create_share(client, path, kind, **kwargs):
         made.append((path, kind, kwargs))
@@ -1003,7 +1043,8 @@ async def test_a_share_link_comes_back_sealed_after_its_card(link, phone_key, sh
     answer = _sent(link, "mobile.confirm.answer.result")[-1]
     assert answer["state"] == "approved" and share_env.made[0][:2] == (share_env.plan, "plan")
     assert share_env.url not in json.dumps(link.sent)
-    assert mobile_pairing.open_share_url(answer["sealed"], private, "a-1", PHONE, DEVICE) == share_env.url
+    assert mobile_pairing.open_share_url(answer["sealed"], private, "a-1", PHONE, DEVICE,
+                                         mobile_pairing.desktop_key_raw()) == share_env.url
 
 
 @pytest.mark.parametrize("args", [

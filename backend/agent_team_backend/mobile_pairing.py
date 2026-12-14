@@ -61,6 +61,7 @@ _SETTINGS_ACTION_DOMAIN = "navide/mobile-settings-action/v1"
 _CONFIRM_DOMAIN = "navide/mobile-confirm/v1"
 _SETTINGS_VIEW_DOMAIN = "navide/mobile-settings-view/v1"
 _SHARE_URL_DOMAIN = "navide/mobile-share-url/v1"
+_SHARE_SEALED_DOMAIN = "navide/mobile-share-sealed/v1"
 _SIGNATURE_LEN = 64
 _KEY_LEN = 32
 _MAX_NAME = 80
@@ -602,10 +603,19 @@ def _share_url_key(shared: bytes, epk: bytes, reply_key: bytes, info: bytes) -> 
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=epk + reply_key, info=info).derive(shared)
 
 
+def sealed_share_message(device_id: str, phone_id: str, req_id: str, reply_key: str, epk: str, nonce: str,
+                         ct: bytes) -> bytes:
+    """The exact bytes this computer signs over a sealed link: without the
+    signature a relay, which sees the public ``reply_key``, could seal its own."""
+    return "\n".join([_SHARE_SEALED_DOMAIN, device_id, phone_id, req_id, reply_key, epk, nonce,
+                      hashlib.sha256(ct).hexdigest()]).encode("utf-8")
+
+
 def seal_share_url(url: str, reply_key: str, req_id: str, phone_id: str, device_id: str) -> dict[str, str]:
-    """``url`` sealed to the phone's one-request X25519 key (protocol.md
-    "Creating a share link"): {epk, nonce, ct}, base64url. The one-time
-    private key is dropped on return; ValueError for a bad ``reply_key``."""
+    """``url`` sealed to the phone's one-request X25519 key and signed with the
+    pairing key (protocol.md "Creating a share link"): {epk, nonce, ct, sig},
+    base64url. The one-time private key is dropped on return; ValueError for a
+    bad ``reply_key``, device_signing.SigningError when it cannot sign."""
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -621,21 +631,53 @@ def seal_share_url(url: str, reply_key: str, req_id: str, phone_id: str, device_
     key = _share_url_key(mine.exchange(peer), epk, peer_raw, info)
     nonce = secrets.token_bytes(12)
     ct = AESGCM(key).encrypt(nonce, url.encode("utf-8"), info)
-    return {"epk": b64url(epk), "nonce": b64url(nonce), "ct": b64url(ct)}
+    sealed = {"epk": b64url(epk), "nonce": b64url(nonce), "ct": b64url(ct)}
+    message = sealed_share_message(device_id, phone_id, req_id, reply_key, sealed["epk"], sealed["nonce"], ct)
+    try:
+        sealed["sig"] = b64url(device_signing.private_key().sign(message))
+    except Exception as exc:  # noqa: BLE001 - never leak the reason
+        raise device_signing.SigningError("could not sign") from exc
+    return sealed
 
 
-def open_share_url(sealed: dict[str, str], reply_private: bytes, req_id: str, phone_id: str, device_id: str) -> str:
-    """The phone's side, for tests and the reference: raises when anything differs."""
+def is_share_link(url: str) -> bool:
+    """https, host exactly the share site's (share_links.SHARE_BASE), path under /s/."""
+    from urllib.parse import urlsplit
+
+    from .share_links import SHARE_BASE
+
+    try:
+        got, base = urlsplit(url), urlsplit(SHARE_BASE)
+        port = got.port
+    except ValueError:
+        return False
+    return (got.scheme == "https" and got.netloc == base.netloc and port is None
+            and got.path.startswith("/s/"))
+
+
+def open_share_url(sealed: dict[str, str], reply_private: bytes, req_id: str, phone_id: str, device_id: str,
+                   computer_key: bytes) -> str | None:
+    """The phone's side, for tests and the reference: the signature checked
+    against the pinned ``computer_key`` first, then opened, then kept only as
+    a share-site link. None (dropped) when anything fails."""
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-    mine = X25519PrivateKey.from_private_bytes(reply_private)
-    epk = from_b64url(sealed["epk"])
-    info = share_url_info(req_id, phone_id, device_id)
-    reply_key = mine.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    key = _share_url_key(mine.exchange(X25519PublicKey.from_public_bytes(epk)), epk, reply_key, info)
-    return AESGCM(key).decrypt(from_b64url(sealed["nonce"]), from_b64url(sealed["ct"]), info).decode("utf-8")
+    try:
+        mine = X25519PrivateKey.from_private_bytes(reply_private)
+        reply_key = mine.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        ct = from_b64url(sealed["ct"])
+        message = sealed_share_message(device_id, phone_id, req_id, b64url(reply_key), sealed["epk"],
+                                       sealed["nonce"], ct)
+        Ed25519PublicKey.from_public_bytes(computer_key).verify(from_b64url(sealed["sig"]), message)
+        epk = from_b64url(sealed["epk"])
+        info = share_url_info(req_id, phone_id, device_id)
+        key = _share_url_key(mine.exchange(X25519PublicKey.from_public_bytes(epk)), epk, reply_key, info)
+        url = AESGCM(key).decrypt(from_b64url(sealed["nonce"]), ct, info).decode("utf-8")
+    except Exception:  # noqa: BLE001 - every failure is a drop
+        return None
+    return url if is_share_link(url) else None
 
 
 def confirm_digest(title: str, body: str, items: list[dict[str, str]], expires_at: int) -> str:
