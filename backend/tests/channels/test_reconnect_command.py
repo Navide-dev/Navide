@@ -214,3 +214,16 @@ async def test_a_name_in_two_workspaces_reconnects_neither_and_lists_them(env: E
     assert "b/API" in text and "b/Build" in text
     await asyncio.sleep(0.05)
     assert ui["calls"] == []
+
+
+# Bare, only the whole message is the command: a sentence that starts with the word is
+# still a message for the pane.
+async def test_a_sentence_starting_with_the_bare_word_still_goes_to_the_pane(env: Env, ui) -> None:
+    at = await _mattermost(env)
+    env.store.bind("pane-mm", Location("mattermost", "default", "c1", "", "c1"), verbosity="full")
+    for text in ("reconnect the db first", "restart_tools after lunch"):
+        await env.inbound(text, **at)
+        await _until(lambda: any(text in d for d in env.fake.delivered))
+    await env.inbound("reconnect b/build", **at)
+    await _until(lambda: ui["calls"] == [("/ws/b", "ui.pane.reconnectMcp", "p-build")])
+    assert not any("b/build" in d for d in env.fake.delivered)

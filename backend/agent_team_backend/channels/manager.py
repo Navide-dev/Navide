@@ -4657,24 +4657,19 @@ class ChannelManager:
         """``/reconnect`` lists the panes whose connection to Navide's tools dropped (a button
         each where the chat has buttons); ``/reconnect <n|name>`` reconnects one in place
         (notice_actions.reconnect_pane), any chat."""
-        from .. import agent_messaging, mcp_connect_watch
         from ..change_gate_text import clean
 
         lang = await self._lang()
-        rows = [e for e in agent_messaging.list_panes() if mcp_connect_watch.state(e.pane_id)]
+        rows = _reconnect_rows()
         if not rows:
             await self._reply(msg, notice_text.text(lang, "reconnect_none"))
             return
-        def where(e: Any) -> str:
-            # "workspace/pane": the same name can be open in two workspaces.
-            return os.path.basename(e.workspace_path.rstrip("/\\")) + "/" + e.name
-
+        where = _reconnect_where
         matches: list[Any] = []
         if choice.isdigit():
             matches = [rows[int(choice) - 1]] if 1 <= int(choice) <= len(rows) else []
         elif choice:
-            want = choice.casefold()
-            matches = [e for e in rows if want in (e.name.casefold(), where(e).casefold())]
+            matches = _reconnect_named(rows, choice)
         if len(matches) != 1:
             cmd = next(iter(_words(msg.platform, RECONNECT_WORDS) - RECONNECT_WORDS), "/reconnect")
             lines = [notice_text.text(lang, "reconnect_ambiguous" if matches else "reconnect_unknown",
@@ -6916,7 +6911,31 @@ def _reconnect_arg(text: str, platform: str, identity: str) -> str | None:
     """What follows /reconnect ("" for none; the bare word too where "/" cannot be typed
     first, as _words), or None when ``text`` is not /reconnect."""
     head, _, rest = quick_menu.strip_mention(text, identity).partition(" ")
-    return rest.strip() if _command_word(head) in _words(platform, RECONNECT_WORDS) else None
+    word, rest = _command_word(head), rest.strip()
+    if word in RECONNECT_WORDS:
+        return rest
+    if word not in _words(platform, RECONNECT_WORDS):
+        return None
+    # Bare, only the whole message is the command ("reconnect", "reconnect 2", "reconnect
+    # <a pane to reconnect>"): "reconnect the db first" is still a message for the pane.
+    return rest if not rest or rest.isdigit() or _reconnect_named(_reconnect_rows(), rest) else None
+
+
+def _reconnect_rows() -> list[Any]:
+    """The panes /reconnect lists: those whose connection to Navide's tools dropped."""
+    from .. import agent_messaging, mcp_connect_watch
+
+    return [e for e in agent_messaging.list_panes() if mcp_connect_watch.state(e.pane_id)]
+
+
+def _reconnect_where(e: Any) -> str:
+    """"workspace/pane": the same name can be open in two workspaces."""
+    return os.path.basename(e.workspace_path.rstrip("/\\")) + "/" + e.name
+
+
+def _reconnect_named(rows: list[Any], choice: str) -> list[Any]:
+    want = choice.casefold()
+    return [e for e in rows if want in (e.name.casefold(), _reconnect_where(e).casefold())]
 
 
 def _wake_words(platform: str) -> set[str]:
