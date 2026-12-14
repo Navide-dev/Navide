@@ -904,6 +904,7 @@
       },
       "model": {
         "default": "Mô hình mặc định",
+        "default-is": "Mặc định ({model})",
         "switching": "Đang chuyển…",
         "title": "Đổi mô hình",
         "wait": "Chờ lượt này xong rồi đổi",
@@ -913,6 +914,7 @@
         "effort": "Mức suy luận",
         "effort-default": "Giữ nguyên",
         "effort-restart": "Đổi mức suy luận sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
+        "restart": "Đổi mô hình sẽ khởi động lại pane; cuộc trò chuyện vẫn tiếp tục.",
         "error": "Chưa đổi sang {model}",
         "error-busy": "Pane đang bận; đổi sau lượt này",
         "error-unsupported": "CLI này không dùng được {model}"

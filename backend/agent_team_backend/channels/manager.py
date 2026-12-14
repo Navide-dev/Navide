@@ -4367,7 +4367,8 @@ class ChannelManager:
             rows.append(model_menu.PaneRow(
                 pane_id=pid, name=str((directory.get(pid) or {}).get("name") or fallback),
                 agent_key=agent, model=current, efforts=tuple(info.get("efforts") or ()),
-                models=model_menu.model_options(agent, current, list(info.get("known") or [])),
+                models=model_menu.model_options(agent, current, list(info.get("known") or []),
+                                                running=str(info.get("running") or "")),
             ))
         return rows
 
@@ -4419,6 +4420,7 @@ class ChannelManager:
         if not models:
             return
         row.models = tuple((str(m["id"]), str(m.get("label") or m["id"])) for m in models)
+        model_menu.remember_picker_rows(row.agent_key, row.models)
         current = next((str(m["id"]) for m in models if m.get("current")), "")
         if current:
             row.model = current

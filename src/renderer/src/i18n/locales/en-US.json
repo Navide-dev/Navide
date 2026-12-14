@@ -904,6 +904,7 @@
       },
       "model": {
         "default": "Default model",
+        "default-is": "Default ({model})",
         "switching": "Switching…",
         "title": "Switch model",
         "wait": "Wait for this turn to finish to switch",
@@ -913,6 +914,7 @@
         "effort": "Effort",
         "effort-default": "Unchanged",
         "effort-restart": "Changing the effort restarts the pane; the conversation continues.",
+        "restart": "Changing the model restarts the pane; the conversation continues.",
         "error": "Didn't switch to {model}",
         "error-busy": "The pane is busy; switch after this turn",
         "error-unsupported": "This CLI can't use {model}"

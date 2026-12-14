@@ -41,8 +41,10 @@ _CALLBACK_RE = re.compile(rf"^nv5:([{TOKEN_ALPHABET}]{{{TOKEN_LENGTH}}})$")
 # claude's /model picker rows, by the alias the picker matches to one row of each family.
 # Mirrors claudePickerLabel's families in src/renderer/src/lib/liveModelSwitch.ts (a guard
 # test keeps the two in step).
-CLAUDE_MODELS: tuple[tuple[str, str], ...] = (
-    ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"), ("fable", "Fable"),
+CLAUDE_MODELS: tuple[tuple[str, str, str], ...] = (
+    # (alias, family, the family's current model: the row the alias picks)
+    ("opus", "Opus", "claude-opus-5-5"), ("sonnet", "Sonnet", "claude-sonnet-5-5"),
+    ("haiku", "Haiku", "claude-haiku-5-5"), ("fable", "Fable", "claude-fable-5-2"),
 )
 MODELS_PER_ROW = 2
 EFFORTS_PER_ROW = 3
@@ -412,12 +414,73 @@ class PaneRow:
     supports_model: bool = True
 
 
-def model_options(agent_key: str, current: str, known: list[str]) -> tuple[tuple[str, str], ...]:
-    """What the model step offers: claude's picker families; for any other CLI, the
+# A claude model id as claude's /model picker names its row: "claude-opus-5-5" is "Opus 5.5"
+# (claudePickerLabel in src/renderer/src/lib/liveModelSwitch.ts; a dated id names the same row).
+_CLAUDE_ID_RE = re.compile(r"^claude-(opus|sonnet|haiku|fable)-(\d+)-(\d+)(?:-\d{8})?$")
+
+
+def _claude_name(model: str) -> str | None:
+    hit = _CLAUDE_ID_RE.match((model or "").strip().lower())
+    return f"{hit.group(1).title()} {hit.group(2)}.{hit.group(3)}" if hit else None
+
+
+def model_label(agent_key: str, model: str, hints: list[str] | tuple[str, ...] = ()) -> str:
+    """A model's name, version included, as /model and the window's model chip show it:
+    a claude id as its picker row. An alias takes the version of the first hint of its
+    family (the model the pane answered on, the ones this workspace used), else its
+    family's current model (CLAUDE_MODELS). Any other name is shown as it is."""
+    m = (model or "").strip()
+    if agent_key != "claude":
+        return m
+    named = _claude_name(m)
+    if named:
+        return named
+    row = next((r for r in CLAUDE_MODELS if r[0] == m.lower()), None)
+    if row is None:
+        return m
+    _, family, latest = row
+    for hint in hints:
+        named = _claude_name(hint)
+        if named and named.startswith(family + " "):
+            return named
+    return _claude_name(latest) or family
+
+
+# The rows a CLI's own /model picker listed when last read (the chat's /model reads them),
+# by CLI, in memory only: the window's model chip offers them without opening the picker.
+_picker_rows: dict[str, tuple[tuple[str, str], ...]] = {}
+
+
+def remember_picker_rows(agent_key: str, rows: tuple[tuple[str, str], ...]) -> None:
+    _picker_rows[agent_key] = tuple(rows)
+
+
+def picker_rows(agent_key: str) -> tuple[tuple[str, str], ...]:
+    return _picker_rows.get(agent_key, ())
+
+
+def current_row(rows: tuple[tuple[str, str], ...], model: str, running: str) -> str:
+    """The row id a pane runs on: its recorded model's row, the Default row for a pane
+    opened on none, or the row named like an alias resolved by the model it answered on."""
+    ids = [i for i, _ in rows]
+    m = (model or "").strip()
+    if m in ids:
+        return m
+    if not m or m.lower() == "default":
+        return "default" if "default" in ids else m
+    want = model_label("claude", m, [running])
+    return next((i for i, label in rows if label == want), m)
+
+
+def model_options(agent_key: str, current: str, known: list[str],
+                  running: str = "") -> tuple[tuple[str, str], ...]:
+    """What the model step offers: claude's picker families, each named with the version
+    the pane answered on or this workspace used, else its current one; for any other CLI, the
     models this workspace's panes of the same CLI were opened or switched on (no
     maintained per-vendor list — it would go stale). The current one is kept first."""
     if agent_key == "claude":
-        return CLAUDE_MODELS
+        hints = [running, current, *known]
+        return tuple((m, model_label(agent_key, m, hints)) for m, _, _ in CLAUDE_MODELS)
     seen: list[str] = []
     for m in [current, *known]:
         m = (m or "").strip()

@@ -19,6 +19,14 @@ interface ModelOptions {
   efforts: string[]
   models: { id: string; label: string }[]
   listed: boolean
+  /** The model's name as the chat /model shows it, version included; "" on the default. */
+  label?: string
+  /** On the default: the model it is, named the same way; "" when not known yet. */
+  default_label?: string
+  /** The row the pane runs on. */
+  current?: string
+  /** A switch restarts the pane (the CLI cannot switch in place). */
+  restarts?: boolean
 }
 interface SwitchAnswer { ok: boolean; error_code?: string; error?: string }
 
@@ -28,8 +36,8 @@ const ERROR_KEYS: Record<string, string> = {
 }
 
 const props = defineProps<{
-  /** In the pane's title bar instead of under the input: labelled "Switch
-   *  model", shown only where the CLI can switch, its menu opening below. */
+  /** In the pane's title bar instead of under the input: shown only where the
+   *  CLI can switch, its name cut short to fit, its menu opening below. */
   inTitleBar?: boolean
 }>()
 
@@ -62,9 +70,13 @@ const switchable = computed(() => !!options.value?.supports_model)
 const rows = computed(() => {
   const o = options.value
   if (!o) return []
-  return o.listed ? [{ id: 'default', label: t('pane.rich.model.default') }, ...o.models] : o.models
+  // Rows read off the picker carry its own Default row.
+  return o.listed && !o.models.some((m) => m.id === 'default')
+    ? [{ id: 'default', label: t('pane.rich.model.default') }, ...o.models]
+    : o.models
 })
-const currentId = computed(() => options.value?.model || (options.value?.listed ? 'default' : ''))
+const currentId = computed(() =>
+  options.value?.current || options.value?.model || (options.value?.listed ? 'default' : ''))
 
 function labelFor(id: string): string {
   return rows.value.find((m) => m.id === id)?.label ?? id
@@ -74,8 +86,9 @@ const label = computed(() => {
   const o = options.value
   if (!o) return ''
   if (switching.value) return t('pane.rich.model.switching')
-  if (props.inTitleBar) return t('pane.rich.model.title')
-  const name = o.model ? labelFor(o.model) : t('pane.rich.model.default')
+  const name = o.model && o.model !== 'default'
+    ? o.label || labelFor(o.model)
+    : o.default_label ? t('pane.rich.model.default-is', { model: o.default_label }) : t('pane.rich.model.default')
   return o.effort ? `${name} · ${o.effort}` : name
 })
 const title = computed(() => {
@@ -164,7 +177,7 @@ onBeforeUnmount(close)
 </script>
 
 <template>
-  <div v-if="shown" ref="root" class="rich-model" :data-testid="inTitleBar ? 'pane-model' : 'rich-model'" @keydown="onMenuKeydown">
+  <div v-if="shown" ref="root" class="rich-model" :class="{ 'in-title-bar': inTitleBar }" :data-testid="inTitleBar ? 'pane-model' : 'rich-model'" @keydown="onMenuKeydown">
     <ComposerChip
       :label="label"
       :title="title"
@@ -212,6 +225,7 @@ onBeforeUnmount(close)
           autocomplete="off"
         />
       </form>
+      <p v-if="options.restarts" class="rich-model-note" data-testid="rich-model-restart-note">{{ $t('pane.rich.model.restart') }}</p>
       <template v-if="options.efforts.length">
         <p class="rich-model-head">{{ $t('pane.rich.model.effort') }}</p>
         <div class="rich-model-efforts" role="radiogroup" :aria-label="$t('pane.rich.model.effort')">
@@ -226,7 +240,7 @@ onBeforeUnmount(close)
             @click="effort = e"
           >{{ e || $t('pane.rich.model.effort-default') }}</button>
         </div>
-        <p v-if="effort !== (options.effort ?? '')" class="rich-model-note">{{ $t('pane.rich.model.effort-restart') }}</p>
+        <p v-if="!options.restarts && effort !== (options.effort ?? '')" class="rich-model-note">{{ $t('pane.rich.model.effort-restart') }}</p>
       </template>
     </div>
     </Teleport>
@@ -241,6 +255,8 @@ onBeforeUnmount(close)
   gap: 8px;
   min-width: 0;
 }
+/* A long name is cut short (the chip's v-truncate) rather than widening the title bar. */
+.rich-model.in-title-bar { flex: 0 1 auto; max-width: 160px; }
 .rich-model-error {
   min-width: 0;
   overflow: hidden;

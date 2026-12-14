@@ -904,6 +904,7 @@
       },
       "model": {
         "default": "默认模型",
+        "default-is": "默认（{model}）",
         "switching": "切换中…",
         "title": "切换模型",
         "wait": "等这一轮结束再切换",
@@ -913,6 +914,7 @@
         "effort": "推理强度",
         "effort-default": "不变",
         "effort-restart": "更改强度会重新启动分格，对话会接着进行。",
+        "restart": "更换模型会重新启动分格，对话会接着进行。",
         "error": "没有切换到 {model}",
         "error-busy": "分格正在忙，等这一轮结束再切换",
         "error-unsupported": "这个 CLI 不能用 {model}"

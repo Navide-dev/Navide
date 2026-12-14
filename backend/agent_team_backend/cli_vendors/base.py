@@ -1165,6 +1165,11 @@ class VendorSpec:
     # Effort values this CLI accepts, mirroring the frontend's knownEfforts.
     # Empty tuple = no closed vocabulary (or no effort support at all).
     known_efforts: tuple[str, ...] = ()
+    # Whether a running session switches its model in place (claude's picker,
+    # codex's /model <id>); any other CLI restarts the pane onto --model.
+    # Mirrors LIVE_MODEL_SWITCH_CLIS in src/renderer/src/lib/liveModelSwitch.ts,
+    # which ui.pane.setModel follows (a guard test keeps the two in step).
+    live_model_switch: bool = False
 
     # --- push delivery ---
     # How an inter-CLI message reaches this CLI without being typed into its

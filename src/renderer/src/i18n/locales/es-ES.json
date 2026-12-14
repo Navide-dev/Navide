@@ -904,6 +904,7 @@
       },
       "model": {
         "default": "Modelo predeterminado",
+        "default-is": "Predeterminado ({model})",
         "switching": "Cambiando…",
         "title": "Cambiar de modelo",
         "wait": "Espera a que termine este turno para cambiar",
@@ -913,6 +914,7 @@
         "effort": "Esfuerzo",
         "effort-default": "Sin cambios",
         "effort-restart": "Cambiar el esfuerzo reinicia el panel; la conversación continúa.",
+        "restart": "Cambiar el modelo reinicia el panel; la conversación continúa.",
         "error": "No se cambió a {model}",
         "error-busy": "El panel está ocupado; cambia cuando termine este turno",
         "error-unsupported": "Esta CLI no puede usar {model}"

@@ -904,6 +904,7 @@
       },
       "model": {
         "default": "預設模型",
+        "default-is": "預設（{model}）",
         "switching": "切換中…",
         "title": "切換模型",
         "wait": "等這一輪結束再換",
@@ -913,6 +914,7 @@
         "effort": "推理強度",
         "effort-default": "不變",
         "effort-restart": "換強度會重新啟動分格，對話會接著進行。",
+        "restart": "換模型會重新啟動分格，對話會接著進行。",
         "error": "沒有換成 {model}",
         "error-busy": "分格正在忙，等這一輪結束再換",
         "error-unsupported": "這個 CLI 不能用 {model}"

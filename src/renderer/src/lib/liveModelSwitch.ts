@@ -14,6 +14,13 @@ const LIVE_MODEL_COMMANDS: Readonly<Record<string, (model: string) => string>> =
   codex: (m) => `/model ${m}`,
 }
 
+/** The CLIs whose running session switches its model in place: claude through
+ *  its picker, the rest through LIVE_MODEL_COMMANDS. Every other CLI restarts
+ *  (ui.pane.setModel). Mirrored by the backend's VendorSpec.live_model_switch,
+ *  which says so in the model chip's menu and the chat /model; a guard test
+ *  (test_pane_model_ws) keeps the two in step. */
+export const LIVE_MODEL_SWITCH_CLIS: ReadonlySet<string> = new Set(['claude', 'codex'])
+
 /** The command to type into the pane, or null when the switch needs a
  *  restart (or, for claude, the picker). An effort always restarts: neither
  *  command takes one. */

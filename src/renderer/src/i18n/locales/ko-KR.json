@@ -904,6 +904,7 @@
       },
       "model": {
         "default": "기본 모델",
+        "default-is": "기본 ({model})",
         "switching": "전환 중…",
         "title": "모델 전환",
         "wait": "이번 턴이 끝난 뒤 전환하세요",
@@ -913,6 +914,7 @@
         "effort": "추론 강도",
         "effort-default": "변경 안 함",
         "effort-restart": "강도를 바꾸면 패널이 다시 시작되고 대화는 이어집니다.",
+        "restart": "모델을 바꾸면 패널이 다시 시작되고 대화는 이어집니다.",
         "error": "{model}(으)로 전환하지 못했습니다",
         "error-busy": "패널이 작업 중입니다. 이번 턴이 끝난 뒤 전환하세요",
         "error-unsupported": "이 CLI에서는 {model}을(를) 쓸 수 없습니다"

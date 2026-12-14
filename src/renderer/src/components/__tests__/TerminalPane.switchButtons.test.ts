@@ -112,11 +112,13 @@ describe('TerminalPane – Switch model chip', () => {
   })
 
   it('shows after the Switch CLI chip for a pane whose CLI can switch models', async () => {
-    wrapper = mountPane({ switchCli: vi.fn() })
+    wrapper = mountPane({ switchCli: vi.fn() }, { ...CLAUDE, model: 'claude-opus-5-5', label: 'Opus 5.5' })
     await flushPromises()
     const chip = wrapper.find('[data-testid="pane-model-chip"]')
     expect(chip.exists()).toBe(true)
-    expect(chip.text()).toContain('Switch model')
+    // Named as the chat /model names it; "Switch model" is its tooltip.
+    expect(chip.find('.composer-chip-label').text()).toBe('Opus 5.5')
+    expect(chip.attributes('title')).toBe('Switch model')
     const order = wrapper.findAll('.header-main > *').map((e) => e.element)
     const cli = wrapper.find('[data-testid="pane-switch-cli"]').element
     expect(order.indexOf(cli) + 1).toBe(order.indexOf(wrapper.find('[data-testid="pane-model"]').element))
