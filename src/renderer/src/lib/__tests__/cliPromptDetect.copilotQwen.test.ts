@@ -96,6 +96,29 @@ describe('copilot', () => {
     expect(resolve('copilot', { kind: 'permission', choice: 'allow' }, onThird)).toEqual({ ok: true, keys: `${UP}${UP}\r`, steps: [UP, UP, '\r'] })
   })
 
+  it('leaves the folder-trust "Yes" to the user\'s own answer in a private chat', () => {
+    const screen = fixture('copilot-folder-trust.txt')
+    expect(resolve('copilot', { kind: 'permission', choice: 'allow' }, screen).ok).toBe(false)
+    expect(resolve('copilot', { kind: 'question', option: 1 }, screen).ok).toBe(false)
+    expect(resolve('copilot', { kind: 'permission', choice: 'deny' }, screen)).toEqual({ ok: true, keys: ESC })
+    const mine = resolveAnswerKeys({
+      agentKey: 'copilot', displayStatus: 'awaiting', awaitingKind: 'permission', screen,
+      answer: { kind: 'permission', choice: 'allow' }, allowPermanent: true,
+    })
+    expect(mine).toEqual({ ok: true, keys: '\r', steps: ['\r'] })
+  })
+
+  it('knows the folder-trust box in a narrow pane, where its question wraps, or by its title alone', () => {
+    const screen = fixture('copilot-folder-trust.txt')
+    const question = screen.split('\n').find((line) => line.includes('Do you trust the files in this folder?'))!
+    const wrapped = screen.replace(question, '│ Do you trust the files in │\n│ this folder?              │')
+    const titleOnly = screen.replace(question, '│                           │')
+    for (const narrow of [wrapped, titleOnly]) {
+      expect(resolve('copilot', { kind: 'permission', choice: 'allow' }, narrow).ok).toBe(false)
+      expect(resolve('copilot', { kind: 'question', option: 1 }, narrow).ok).toBe(false)
+    }
+  })
+
   it('never presses a "don\'t ask again" or "remember this folder" option', () => {
     expect(resolve('copilot', { kind: 'question', option: 2 }, fixture('copilot-permission.txt')).ok).toBe(false)
     expect(resolve('copilot', { kind: 'question', option: 2 }, fixture('copilot-folder-trust.txt')).ok).toBe(false)

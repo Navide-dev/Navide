@@ -240,7 +240,7 @@ export async function recoverApplyingRequests(
  *  as is. Keys are under `plugin-request.auto.reason`. */
 export const AUTO_FAILURE_REASONS = [
   'cancelled', 'interrupted', 'consent-required', 'version-gone', 'incomplete', 'download-failed',
-  'signature', 'disclosure-changed', 'unknown',
+  'signature', 'disclosure-changed', 'disclosure-unconfirmed', 'unknown',
 ] as const
 export type AutoFailureReason = (typeof AUTO_FAILURE_REASONS)[number]
 
@@ -252,6 +252,7 @@ export const AUTO_FAILURE_ERRORS: Readonly<Record<string, AutoFailureReason>> = 
   'the request names no version': 'incomplete',
   'the file is not the one the request showed': 'signature',
   'disclosure-changed': 'disclosure-changed',
+  'disclosure-unconfirmed': 'disclosure-unconfirmed',
 }
 
 export function autoFailureReason(error: string): AutoFailureReason {

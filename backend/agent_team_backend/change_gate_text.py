@@ -17,6 +17,15 @@ CONTINUED_INDENT = "  "
 #: Kinds from the older request registries (gate_bridge): what the summary
 #: says once done, and a line the user must know first.
 _AREA_VERBS = {
+    # guard_rules_change: the changes that loosen Guard (mcp_server/guard_tools.py).
+    "guard_allow.rules.add": {"zh-TW": "已新增 Guard 允許規則", "en": "Added Guard allow rules"},
+    "guard_allow.rules.remove": {"zh-TW": "已移除 Guard 封鎖規則", "en": "Removed Guard deny rules"},
+    "guard_allow.terminal.set_category": {"zh-TW": "已關閉終端機指令檢查", "en": "Turned off terminal command checks"},
+    "guard_allow.add_pattern": {"zh-TW": "已新增終端機允許指令", "en": "Added terminal allow patterns"},
+    "guard_allow.remove_pattern": {"zh-TW": "已移除終端機封鎖指令", "en": "Removed terminal block patterns"},
+    "guard_allow.add_exemption": {"zh-TW": "已新增終端機例外", "en": "Added terminal exemptions"},
+    "guard_allow.builtin.set_level": {"zh-TW": "已調低 Guard 內建規則等級", "en": "Lowered built-in Guard rules"},
+    "guard_allow.branches.remove": {"zh-TW": "已移除受保護分支", "en": "Removed protected branches"},
     "channel_bot.remove": {"zh-TW": "即將刪除機器人", "en": "Removing bot"},
     "channel.bind": {"zh-TW": "已綁定聊天室", "en": "Bound chat"},
     "channel.bind_group": {"zh-TW": "已綁定群組聊天室", "en": "Bound group chat"},
@@ -238,6 +247,7 @@ _FAILURE_REASONS = {
         "version-gone": "保留的舊版已經不是你同意的那一版", "incomplete": "請求缺少必要的資料",
         "download-failed": "下載失敗，請稍後再試", "signature": "簽章或內容驗證沒有通過",
         "disclosure-changed": "實際的權限比卡片上多，已重新送出確認卡",
+        "disclosure-unconfirmed": "這個版本的權限沒辦法確認，已重新送出確認卡",
         "unknown": "發生問題，沒有完成",
     },
     "en": {
@@ -249,6 +259,7 @@ _FAILURE_REASONS = {
         "download-failed": "the download failed, try again later",
         "signature": "its signature or contents didn’t verify",
         "disclosure-changed": "it asks for more than the card listed; a new card was sent",
+        "disclosure-unconfirmed": "its permissions couldn’t be confirmed; a new card was sent",
         "unknown": "something went wrong, so it wasn’t finished",
     },
 }
@@ -281,6 +292,9 @@ _VERBS = {
         "skill.migrate": "已移入共用庫",
         "skill.restore": "已將技能移回原本的 CLI 資料夾",
         "group_chat.create": "已建立群組頻道",
+        "commander.create": "已建立指揮官",
+        "ship_log.detection_confirm": "AI 已依你的回覆記進上線紀錄",
+        "ship_log.detection_dismiss": "已忽略偵測到的部署指令",
         "group_chat.update": "已修改群組頻道",
         "group_chat.members": "已調整群組頻道成員",
         "group_chat.delete": "已刪除群組頻道",
@@ -359,6 +373,9 @@ _VERBS = {
         "skill.migrate": "Moved skills into the shared library",
         "skill.restore": "Moved skills back to their CLI folder",
         "group_chat.create": "Created group chats",
+        "commander.create": "Created commanders",
+        "ship_log.detection_confirm": "AI added it to the shipped log from your reply",
+        "ship_log.detection_dismiss": "Ignored detected deploy commands",
         "group_chat.update": "Changed group chats",
         "group_chat.members": "Changed group chat members",
         "group_chat.delete": "Deleted group chats",
@@ -427,6 +444,10 @@ _STRINGS = {
         "part": "（{i}/{n}）", "continued": "（接上則）",
         "resend_hint": "卡片沒送完整，回覆「重送」就會重新送一次。",
         "decided_failed": "沒有套用：{reason}", "not_applied": "沒有套用。",
+        "elsewhere_completed": "這項變更已經在電腦上核准並套用。",
+        "elsewhere_failed": "這項變更已經在電腦上核准，但沒能套用。",
+        "elsewhere_rejected": "這項變更已經在電腦上拒絕。",
+        "still_working": "電腦還在處理，有結果會再通知你。",
     },
     "en": {
         "fallback": "Done", "count": " ({n})", "more": "and {n} more", "by": " · {pane}",
@@ -444,6 +465,10 @@ _STRINGS = {
         "part": "({i}/{n}) ", "continued": "(continued)",
         "resend_hint": "The card was not sent in full. Reply \"resend\" to have it sent again.",
         "decided_failed": "Not applied: {reason}", "not_applied": "Not applied.",
+        "elsewhere_completed": "This change was approved and applied on the computer.",
+        "elsewhere_failed": "This change was approved on the computer but could not be applied.",
+        "elsewhere_rejected": "This change was turned down on the computer.",
+        "still_working": "The computer is still working on this; you'll get the result when it's done.",
     },
 }
 
@@ -467,6 +492,44 @@ def s(key: str, lang: str = "", **kw: Any) -> str:
     return _STRINGS[_lang(lang)][key].format(**kw)
 
 
+# What a carried-out change means, said once under the summary the user reads.
+_SETTING_DONE: dict[tuple[str, Any], dict[str, str]] = {
+    ("guard.enabled", False): {"zh-TW": "Guard 已關閉，之後 agent 執行的指令不會再經過 Guard 檢查。",
+                               "en": "Guard is off; commands agents run are no longer checked by Guard."},
+    ("agentTeam.yolo", True): {"zh-TW": "已開啟 YOLO，所有 CLI 之後都不會再詢問權限。",
+                               "en": "YOLO is on; no CLI will ask for permission from now on."},
+}
+#: One CLI's permission bypass turned on, said with that CLI's name.
+_CLI_FORCE_ON = {"zh-TW": "已讓 {cli} 一律略過權限詢問，之後不會再詢問。",
+                 "en": "{cli} now skips permission prompts."}
+_CLI_PERMISSION = "agentTeam.cliPermission."
+
+
+def discloses(key: str, value: Any) -> bool:
+    """Whether the summary after setting ``key`` to ``value`` says what it
+    means, so it is shown as a disclosure. One CLI's permission bypass turned
+    on is disclosed as YOLO is."""
+    if key.startswith(_CLI_PERMISSION) and value == "force-on":
+        return True
+    return (key, value) in _SETTING_DONE
+
+
+def _setting_done_lines(items: list[Any], code: str) -> list[str]:
+    lines: list[str] = []
+    for item in items:
+        detail = item.get("detail") if isinstance(item, dict) else None
+        if not isinstance(detail, dict) or not detail.get("setting"):
+            continue
+        key = str(detail["setting"])
+        done = _SETTING_DONE.get((key, detail.get("to")))
+        line = done[code] if done else ""
+        if key.startswith(_CLI_PERMISSION) and detail.get("to") == "force-on":
+            line = _CLI_FORCE_ON[code].format(cli=clean(key.removeprefix(_CLI_PERMISSION)))
+        if line and line not in lines:
+            lines.append(line)
+    return lines
+
+
 def summary_text(payload: dict[str, Any], lang: str = "") -> str:
     code = _lang(lang)
     kind = str(payload.get("kind") or "")
@@ -487,6 +550,7 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
                 # Approved in the user's own words, never on a card: what it was given.
                 lines.extend(CONTINUED_INDENT + line for line in capability_lines(item["granted"], code))
             lines.extend(_elsewhere_lines(item, code))
+            lines.extend(_moved_lines(item, code))
     if not lines:
         lines.append((_VERBS[code].get(kind) or _STRINGS[code]["fallback"])
                      + (s("by", code, pane=pane) if pane else ""))
@@ -496,6 +560,8 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
         lines.append(s("restore", code))
     if kind in _NOTES and kind not in _CARD_ONLY_NOTES:
         lines.append(_NOTES[kind][code])
+    if kind == "setting.set":
+        lines.extend(_setting_done_lines(items, code))
     return "\n".join(lines)
 
 
@@ -526,7 +592,7 @@ def failure_reason(error: str) -> str:
              "the request names no staged package": "incomplete",
              "the request names no version": "incomplete",
              "the file is not the one the request showed": "signature",
-             "disclosure-changed": "disclosure-changed"}
+             "disclosure-changed": "disclosure-changed", "disclosure-unconfirmed": "disclosure-unconfirmed"}
     error = str(error or "")
     if error in known:
         return known[error]
@@ -541,7 +607,7 @@ def failure_reason(error: str) -> str:
     return "unknown"
 
 
-def failure_text(kind: str, item: dict[str, Any], error: str, lang: str = "") -> str:
+def change_failure_text(kind: str, item: dict[str, Any], error: str, lang: str = "") -> str:
     """What the chat is told when a change it approved could not be carried out."""
     code = _lang(lang)
     head = (_AREA_FAILED.get(kind) or {}).get(code) or ("沒能完成變更" if code == "zh-TW" else "Could not make the change")
@@ -558,7 +624,7 @@ def correction_text(kind: str, item: dict[str, Any], status: str, error: str = "
     otherwise (``status``: completed or failed)."""
     code = _lang(lang)
     body = (summary_text({"kind": kind, "items": [item]}, code) if status == "completed"
-            else failure_text(kind, item, error, code))
+            else change_failure_text(kind, item, error, code))
     return _CORRECTION[code] + body
 
 
@@ -569,6 +635,25 @@ def _elsewhere_lines(item: dict[str, Any], code: str) -> list[str]:
     if not detail.get("elsewhere"):
         return []
     return [CONTINUED_INDENT + line for line in _field_lines({"elsewhere": detail["elsewhere"]}, code)]
+#: What making an existing pane a commander moves: (on the card, in the summary after).
+_MOVES = {
+    "zh-TW": ("會把這個分格的 {b} 個頻道綁定和 {s} 個排程移到指揮官名下。",
+              "已把這個分格的 {b} 個頻道綁定和 {s} 個排程移到指揮官名下。"),
+    "en": ("Moves this pane's {b} chat bindings and {s} schedules to the commander.",
+           "Moved this pane's {b} chat bindings and {s} schedules to the commander."),
+}
+
+
+def _moves_line(moves: Any, code: str, done: bool) -> list[str]:
+    if not isinstance(moves, dict):
+        return []
+    return [_MOVES[code][done].format(b=int(moves.get("bindings") or 0), s=int(moves.get("schedules") or 0))]
+
+
+def _moved_lines(item: dict[str, Any], code: str) -> list[str]:
+    """What making an existing pane a commander moved, under its name in the summary."""
+    detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
+    return [CONTINUED_INDENT + line for line in _moves_line(detail.get("moves"), code, True)]
 
 
 def card_text(request: dict[str, Any], lang: str = "") -> str:
@@ -861,6 +946,24 @@ def _verb(kind: str, item: dict[str, Any], code: str) -> str:
 #: ways (pin and unpin). An empty measure word is a change that is never
 #: counted (an account order).
 _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
+    "guard_allow.rules.add": {"zh-TW": ("新增", "條", "Guard 允許規則", "", ""),
+                              "en": ("add", "a", "Guard allow rule", "Guard allow rules", "", "")},
+    "guard_allow.rules.remove": {"zh-TW": ("移除", "條", "Guard 封鎖規則", "", ""),
+                                 "en": ("remove", "a", "Guard deny rule", "Guard deny rules", "", "")},
+    "guard_allow.terminal.set_category": {
+        "zh-TW": ("關閉", "項", "終端機指令檢查", "", ""),
+        "en": ("turn off", "a", "terminal command check", "terminal command checks", "", "")},
+    "guard_allow.add_pattern": {"zh-TW": ("新增", "條", "終端機允許指令", "", ""),
+                                "en": ("add", "a", "terminal allow pattern", "terminal allow patterns", "", "")},
+    "guard_allow.remove_pattern": {"zh-TW": ("移除", "條", "終端機封鎖指令", "", ""),
+                                   "en": ("remove", "a", "terminal block pattern", "terminal block patterns", "", "")},
+    "guard_allow.add_exemption": {"zh-TW": ("新增", "條", "終端機例外", "", ""),
+                                  "en": ("add", "a", "terminal exemption", "terminal exemptions", "", "")},
+    "guard_allow.builtin.set_level": {
+        "zh-TW": ("調低", "條", "Guard 內建規則的等級", "", ""),
+        "en": ("lower", "a", "built-in Guard rule", "built-in Guard rules", "", "")},
+    "guard_allow.branches.remove": {"zh-TW": ("移除", "個", "受保護分支", "", ""),
+                                    "en": ("remove", "a", "protected branch", "protected branches", "", "")},
     "share.extend": {"zh-TW": ("延長", "個", "分享連結", "的期限", ""),
                      "en": ("extend", "a", "share link", "share links", "", "")},
     "share.purge": {"zh-TW": ("撤銷", "個", "分享連結", "", ""),
@@ -1019,6 +1122,13 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                      "en": ("move", "a", "skill", "skills", " back out of the shared library", "")},
     "group_chat.create": {"zh-TW": ("新增", "個", "群組頻道", "", ""),
                          "en": ("create", "a", "group chat", "group chats", "", "")},
+    "commander.create": {"zh-TW": ("建立", "位", "指揮官", "", ""),
+                         "en": ("create", "a", "commander", "commanders", "", "")},
+    "ship_log.detection_confirm": {"zh-TW": ("把", "筆", "偵測到的部署指令", "記進上線紀錄", ""),
+                                   "en": ("add", "a", "detected deploy command", "detected deploy commands",
+                                          " to the shipped log", "")},
+    "ship_log.detection_dismiss": {"zh-TW": ("忽略", "筆", "偵測到的部署指令", "", ""),
+                                   "en": ("ignore", "a", "detected deploy command", "detected deploy commands", "", "")},
     "group_chat.update": {"zh-TW": ("修改", "個", "群組頻道", "的設定", ""),
                          "en": ("change", "a", "group chat", "group chats", "", "")},
     "group_chat.members": {"zh-TW": ("調整", "個", "群組頻道", "的成員", ""),
@@ -1130,14 +1240,14 @@ _NAMES = {
               "pane_hint": "分格「{name}」", "next_run_hint": "下次執行：{time}",
               "developer_account": "開發者帳號", "developer_application": "開發者申請", "developer_publish": "發布外掛的權限，命名空間 {id}",
               "developer_key_new": "新的金鑰", "developer_key_replace": "取代目前的金鑰，舊金鑰會失效",
-              "cloud_account": "Navide Cloud 帳號 {id}"},
+              "cloud_account": "Navide Cloud 帳號 {id}", "detected_deploy": "偵測到的部署指令"},
     "en": {"default_account": "Default account", "untitled_link": "Untitled share link",
            "outside": "An outside tool", "unnamed": "(untitled)",
            "note_pos": "note {n}", "todo_pos": "todo {n}", "same_name": "another has this name",
            "pane_hint": "pane \u201c{name}\u201d", "next_run_hint": "next run: {time}",
            "developer_account": "Developer account", "developer_application": "Developer application", "developer_publish": "Rights to publish plugins, namespace {id}",
            "developer_key_new": "A new key", "developer_key_replace": "Replaces the current key; the old key stops working",
-           "cloud_account": "Navide Cloud account {id}"},
+           "cloud_account": "Navide Cloud account {id}", "detected_deploy": "Detected deploy command"},
 }
 _DETAIL = {
     "zh-TW": {
@@ -1276,6 +1386,30 @@ _BIND_ON_APPROVE = {"zh-TW": "允許後也會把對方的聊天室綁到分格�
                     "en": "Once allowed, their chat is also bound to the pane \u201c{pane}\u201d ({asker} asked)"}
 
 
+#: What a setting's new value means, under its line: (key, new value) -> words.
+_SETTING_NOTES: dict[tuple[str, Any], dict[str, str]] = {
+    ("agentTeam.yolo", True): {"zh-TW": "開啟後，所有 CLI 都不再詢問權限。",
+                               "en": "Once on, no CLI asks for permission."},
+    ("agentTeam.cliPermission", "force-on"): {"zh-TW": "開啟後，這個 CLI 不再詢問權限。",
+                                              "en": "Once on, this CLI no longer asks for permission."},
+}
+#: A permission setting is fixed into a pane's command when it starts.
+_RESTART_NOTE = {"zh-TW": "已開著的分格要重開才會生效。", "en": "Panes already open take it when they restart."}
+_SETTING_ADDED = {"zh-TW": "新增：", "en": "Added: "}
+
+
+def _setting_note_lines(key: str, old: Any, new: Any, code: str) -> list[str]:
+    """What a setting's new value means, under its line."""
+    if isinstance(new, list):
+        added = [clean(v) for v in new if not isinstance(old, list) or v not in old]
+        return [_SETTING_ADDED[code] + ("、" if code == "zh-TW" else ", ").join(added)] if added else []
+    base = "agentTeam.cliPermission" if key.startswith("agentTeam.cliPermission.") else key
+    lines = [note[code]] if isinstance(new, (bool, str)) and (note := _SETTING_NOTES.get((base, new))) else []
+    if base in ("agentTeam.yolo", "agentTeam.cliPermission"):
+        lines.append(_RESTART_NOTE[code])
+    return lines
+
+
 def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
     """The lines under an item: a plugin's disclosure, or what would change
     (nothing more when the item's own line already words it)."""
@@ -1283,6 +1417,8 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
         return []
     # The desktop card's "Open document" button, never a line of the card.
     detail = {k: v for k, v in detail.items() if k != "open_document"}
+    if detail.get("setting"):
+        return _setting_note_lines(str(detail["setting"]), detail.get("from"), detail.get("to"), code)
     if set(detail) == {"namespace"}:
         return [_NAMESPACE_LINE[code].format(ns=clean(detail["namespace"]))]
     if detail.get("bind_pane"):
@@ -1467,6 +1603,8 @@ def _worded(detail: dict[str, Any], code: str, kind: str) -> tuple[list[str], di
         for said in ("pane", "chat", "chat_kind", "bot", "qualifier", "same_name"):
             rest.pop(said, None)
         lines.extend(_field_lines(rest, code))
+    if "moves" in rest:
+        lines.extend(_moves_line(rest.pop("moves"), code, False))
     return lines, rest
 
 
@@ -1487,7 +1625,7 @@ _FIELDS = {
               "keys_dropped_unstored": "有 {v} 項金鑰沒有存過，不會儲存；要用的話請在這台電腦的 Navide 填入。",
               "hidden_args": "第 {v} 個參數的值不顯示", "publisher": "發佈者：{v}",
               "version": "版本：{v}", "folder": "資料夾：{v}", "plugin_source": "來源：{v}", "turn": "改成：{v}", "uninstall_members": "一併解除安裝：{v}",
-              "keep_members": "保留：{v}", "code_id": "公開測試代碼：#{v}", "masked_keys": "已遮掉 {v} 項金鑰，匯入的人要自己補上。", "unattended_warning": "外部送來的訊息會直接讓 agent 開工，不會先問你。",
+              "keep_members": "保留：{v}", "code_id": "公開測試代碼：#{v}", "duty": "職責：{v}", "account": "帳號：{v}", "model": "模型：{v}", "effort": "推理強度：{v}", "body_pane": "當成指揮官的分格：{v}", "shipped_line": "上線說明：{v}", "detected_at": "時間：{v}", "masked_keys": "已遮掉 {v} 項金鑰，匯入的人要自己補上。", "unattended_warning": "外部送來的訊息會直接讓 agent 開工，不會先問你。",
               "public_warning": "任何拿到網址的人都能填寫並觸發。", "network_warning": "這個外掛可以連到任何網站。",
               "notify_warning": "這個外掛可以把訊息送進 agent。", "resume": "會恢復：{v}",
               "also_resume": "也會恢復你自己停掉的：{v}", "current_version": "目前版本：{v}", "update_settings": "{v}",
@@ -1514,7 +1652,7 @@ _FIELDS = {
            "hidden_args": "hidden_args", "publisher": "Publisher: {v}",
            "version": "Version: {v}", "folder": "Folder: {v}", "plugin_source": "Source: {v}", "turn": "Change to: {v}",
            "uninstall_members": "Also uninstall: {v}", "keep_members": "Keep: {v}",
-           "code_id": "Public test code: #{v}", "masked_keys": "{v} keys were masked; whoever imports it adds them back.",
+           "code_id": "Public test code: #{v}", "duty": "Duty: {v}", "account": "Account: {v}", "model": "Model: {v}", "effort": "Effort: {v}", "body_pane": "Pane that becomes the commander: {v}", "shipped_line": "What shipped: {v}", "detected_at": "Time: {v}", "masked_keys": "{v} keys were masked; whoever imports it adds them back.",
            "unattended_warning": "Messages sent from outside start the agent right away, without asking you.",
            "public_warning": "Anyone who has the URL can fill in the form and trigger it.",
            "network_warning": "This plugin can connect to any website.",
@@ -1583,7 +1721,7 @@ _LABEL_VALUES = {"failover.policy": "mode", "share.export": "label", "plugin.res
                  "testplace.join": "label", "app_update.settings": "label", "app_update.channel_beta": "label"}
 #: Kinds whose detail is read through _FIELDS (gated_admin_tools,
 #: gated_system_tools, plugin_admin_tools, window_admin_tools).
-_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "testplace.promote", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
+_FIELD_KINDS = frozenset({"account.add", "account.delete", "mcp_server.add", "mcp_server.update", "mcp_server.command", "mcp_server.enable", "mcp_server.disable", "memory.update", "memory.restore", "skill.create", "skill.update", "skill.delete", "skill.migrate", "skill.restore", "group_chat.create", "commander.create", "ship_log.detection_confirm", "ship_log.detection_dismiss", "group_chat.update", "group_chat.members", "group_chat.delete", "execution.enable", "execution.disable", "execution.remove", "webhook.create", "webhook.create_unguarded", "webhook.enable", "webhook.disable", "webhook.attended", "webhook.unattended_on", "webhook.rotate", "channel.remove", "failover.policy", "share.rekey", "share.export", "share.import", "share.import_command", "plugin.resume_all", "plugin.network_on", "plugin.network_off", "plugin.prerelease", "plugin.notify_agents_on", "plugin.notify_agents_off", "plugin.restart", "plugin_pack.remove", "plugin_dev.reload", "plugin_dev.remove", "testplace.join", "testplace.leave", "testplace.code_revoke", "testplace.promote", "app_update.download", "app_update.install", "app_update.settings", "app_update.channel_beta", "tab.reorder", "window.detach_group", "pane.minimize", "pane.restore", "pane.collapse", "pane.expand", "pane.mute", "pane.unmute", "workspace.pin", "workspace.unpin", "workspace.remove"})
 #: What a masked value reads as (mcp_settings.REDACTED_SECRET).
 REDACTED = "***"
 
@@ -1889,6 +2027,8 @@ _REPLACES_STAGED = {"zh-TW": "會取代等待重新啟動才生效的本機檔�
 _WARNINGS = {
     "widened": {"zh-TW": "\u26a0\ufe0f 實際的權限比剛才多，這是完整清單",
                 "en": "\u26a0\ufe0f It asks for more than the last card listed. This is the full list"},
+    "unconfirmed": {"zh-TW": "\u26a0\ufe0f 這個版本的權限沒辦法確認，實際能做的事可能跟清單不同",
+                    "en": "\u26a0\ufe0f This version's permissions can't be confirmed: what it can do may differ from the list"},
     "revoked": {"zh-TW": "\u26a0\ufe0f 這個發布者的簽章已被撤銷，無法確認來源",
                 "en": "\u26a0\ufe0f This publisher's signature was revoked: where it comes from can't be confirmed"},
 }
@@ -1910,7 +2050,8 @@ def card_warnings(items: list[dict[str, Any]], lang: str = "") -> list[str]:
     """The lines a card shows first, once each, for what its items carry."""
     code = _lang(lang)
     details = [i["detail"] for i in items if isinstance(i.get("detail"), dict)]
-    found = {str(d.get("signature")) for d in details} | {"widened" for d in details if d.get("widened")}
+    found = ({str(d.get("signature")) for d in details} | {"widened" for d in details if d.get("widened")}
+             | {"unconfirmed" for d in details if d.get("unconfirmed")})
     return [_WARNINGS[w][code] for w in _WARNINGS if w in found]
 
 
@@ -2189,12 +2330,27 @@ def _sync_item_lines(item: dict[str, Any], code: str) -> list[str]:
     return lines
 
 
+#: The error of an item a chat approved after the computer had turned it down.
+REJECTED_ELSEWHERE = "rejected-elsewhere"
+#: The error of an item a chat approved while the computer, deciding it
+#: first, had not finished yet: the chat hears the result once it has.
+STILL_WORKING = "still-working"
+
+
+def decided_elsewhere_text(status: str, lang: str = "") -> str:
+    """What a chat whose answer came too late is told once the computer's
+    decision is done (``status``: completed, failed or rejected)."""
+    return s(f"elsewhere_{status}", lang)
+
+
 def failure_text(error: Any, lang: str = "") -> str:
     """What a chat is told when an approved change was not carried out. A
     synced record's reason comes as a code (``sync:<why>``) and is worded;
     any other error is told only as not applied, never in its own words."""
     code = _lang(lang)
     text = str(error or "")
+    if text == REJECTED_ELSEWHERE:
+        return decided_elsewhere_text("rejected", code)
     if not text.startswith("sync:"):
         return s("not_applied", code)
     reason = _SYNC_TEXT[code].get(text[len("sync:"):]) or _SYNC_TEXT[code]["not_written"]
@@ -2208,6 +2364,8 @@ def result_text(out: dict[str, Any], lang: str = "") -> str:
     code = _lang(lang)
     if out.get("error_code") == "apply-failed":
         return s("not_applied", code)  # it crashed: not "cancelled", and not its error text
+    if out.get("status") == "waiting":
+        return s("still_working", code)
     if out.get("status") != "completed":
         return s("decided_no", code)
     results = [r for r in out.get("results") or [] if isinstance(r, dict)]

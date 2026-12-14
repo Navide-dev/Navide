@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from . import user_commands
-from .change_gate_text import IRREVERSIBLE_DELETES
+from .change_gate_text import IRREVERSIBLE_DELETES, STILL_WORKING
 
 log = logging.getLogger(__name__)
 
@@ -55,8 +55,7 @@ _COMPONENT = "change_audit"
 #: Kind prefixes that are the user's alone. A kind is ``<area>.<verb>``;
 #: anything under these areas is refused before a receipt is even read.
 TRUST_KINDS = (
-    "pairing", "device", "credential", "password", "key", "app_lock", "yolo",
-    "sync", "bot_credential", "guard_allow",
+    "pairing", "device", "credential", "password", "key", "app_lock", "sync", "bot_credential",
 )
 #: Kinds whose card goes to a direct chat only, never a group: the one the
 #: instruction came from when it is direct, else the user's (find_user_chat);
@@ -224,8 +223,15 @@ class _Request:
     #: itself (gate_bridge): it only carries the chat buttons, so it is neither
     #: announced to the window nor listed there.
     window: bool = True
-    #: async () -> None, run when the user turns the request down here.
-    on_reject: Callable[[], Awaitable[None]] | None = None
+    #: async () -> None, run when the user turns the request down here; False:
+    #: it was already being carried out elsewhere, so the turning down did not take.
+    on_reject: Callable[[], Awaitable[bool | None]] | None = None
+    #: Turned down in its chat while the computer was carrying it out: that
+    #: chat hears how it went once it is settled.
+    rejected_too_late: bool = False
+    #: Approved in its chat while the computer, deciding it first, was still
+    #: carrying it out: that chat hears how it went once it is settled.
+    awaiting_outcome: bool = False
 
     def public(self) -> dict[str, Any]:
         return {
@@ -372,7 +378,7 @@ def _cross_workspace(actor: dict[str, Any], workspace: str, targets: list[dict[s
 async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
                     workspace: str = "", user_instruction: str = "", *, apply: Apply | None = None,
                     chat_ref: dict[str, Any] | None = None, window: bool = True,
-                    on_reject: Callable[[], Awaitable[None]] | None = None,
+                    on_reject: Callable[[], Awaitable[bool | None]] | None = None,
                     ttl_s: float | None = None, ask_why: str = "") -> Decision:
     """Decide what happens to a change. On "request", the request is filed and
     announced; ``apply`` runs later for the items the user ticks. ``ttl_s``
@@ -438,7 +444,9 @@ _SUMMARY_WORDED = ("setting", "from", "to", "qualifier", "same_name", "pane", "c
                    # how many keys an exported settings bundle had masked (gated_system_tools)
                    "masked_keys",
                    # group chat panes from another workspace (gated_admin_tools)
-                   "elsewhere")
+                   "elsewhere",
+                   # what making an existing pane a commander moved (gated_admin_tools)
+                   "moves")
 
 
 def _summary_detail(item: dict[str, Any]) -> dict[str, Any]:
@@ -464,7 +472,9 @@ def _item(target: dict[str, Any]) -> dict[str, Any]:
             **({"label_key": target["label_key"]} if named else {}),
             **({"hint": copy.deepcopy(target["hint"])} if target.get("hint") else {}),
             **({"workspace": target["workspace"]} if target.get("workspace") else {}),
-            **({"detail": copy.deepcopy(target["detail"])} if target.get("detail") else {})}
+            **({"detail": copy.deepcopy(target["detail"])} if target.get("detail") else {}),
+            # The summary after it is a disclosure (change_gate.executed).
+            **({"disclose": True} if target.get("disclose") is True else {})}
 
 
 #: Kinds whose old value is kept for the audit only. A plugin setting may be
@@ -475,7 +485,7 @@ AUDIT_ONLY_BEFORE = frozenset({"plugin.setting"})
 
 async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
               workspace: str, user_instruction: str, apply: Apply, *, window: bool = True,
-              on_reject: Callable[[], Awaitable[None]] | None = None, ask_why: str = "",
+              on_reject: Callable[[], Awaitable[bool | None]] | None = None, ask_why: str = "",
               chat_ref: dict[str, Any] | None = None) -> dict[str, Any]:
     """Authorize, then carry the change out at once or file it for the user.
 
@@ -526,6 +536,8 @@ async def _carry_out(kind: str, actor: dict[str, Any], items: list[dict[str, Any
 
     for item in items:
         res = by_id.get(item["id"]) or {"id": item["id"], "ok": False, "error": "not applied"}
+        if res.get("error") == STILL_WORKING:
+            continue  # its outcome is audited when it is settled
         if not res.get("ok"):
             await run_in_db_thread(lambda item=item, res=res: audit().add(
                 kind=kind, target_id=item["id"], label=labels[item["id"]], before=res.get("before"),
@@ -562,6 +574,7 @@ def _shown(item: dict[str, Any]) -> dict[str, Any]:
     return {"id": item["id"], "label": item["label"],
             **({"label_key": item["label_key"]} if item.get("label_key") else {}),
             **({"hint": copy.deepcopy(item["hint"])} if item.get("hint") else {}),
+            **({"disclose": True} if item.get("disclose") is True else {}),
             **_summary_detail(item)}
 
 _pending_summaries: dict[str, dict[str, Any]] = {}
@@ -641,10 +654,10 @@ async def finish_deferred(key: str, status: str, error: str | None = None, *,
     ref = dict(receipt.chat_ref) if receipt else {}
     if not ref.get("channel") or post_summary_to_chat is None:
         return  # the window that carried it out already says so
-    from .change_gate_text import failure_text
+    from .change_gate_text import change_failure_text
 
     try:
-        await post_summary_to_chat(ref, failure_text(entry["kind"], item, str(error or ""), ref.get("lang", "")),
+        await post_summary_to_chat(ref, change_failure_text(entry["kind"], item, str(error or ""), ref.get("lang", "")),
                                    [item])
     except Exception as err:  # noqa: BLE001 — only the notice failed
         log.warning("change_gate: failure notice failed: %s", err)
@@ -754,14 +767,21 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
     from .db_executor import run_in_db_thread
 
     if not approve:
+        # Recorded as turned down only once the side carrying it out agrees.
+        if rec.on_reject is not None:
+            try:
+                taken = await rec.on_reject()
+            except Exception as err:  # noqa: BLE001 — the request is turned down either way
+                log.warning("change_gate: on_reject failed for %s: %s", rec.request_id, err)
+                taken = None
+            if taken is False:
+                # Its buttons stay spent; the side carrying it out settles it.
+                rec.status = "pending"
+                rec.rejected_too_late = True
+                return {"ok": False, "error_code": "not-pending", "error": "the request is being carried out"}
         rec.status = "rejected"
         await run_in_db_thread(_audit_items, rec, "rejected")
         await _announce(rec)
-        if rec.on_reject is not None:
-            try:
-                await rec.on_reject()
-            except Exception as err:  # noqa: BLE001 — the request is turned down either way
-                log.warning("change_gate: on_reject failed for %s: %s", rec.request_id, err)
         return {"ok": True, "status": "rejected"}
     chosen = rec.items if selected is None else [i for i in rec.items if i["id"] in set(selected)]
     for item in rec.items:
@@ -787,6 +807,11 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
         await run_in_db_thread(_audit_items, rec, "failed", chosen)
         await _announce(rec)
         return {"ok": False, "error_code": "apply-failed", "error": str(err)}
+    if any(r.get("error") == STILL_WORKING for r in results):
+        # Still being carried out elsewhere: settled from there, as a request
+        # still pending (its buttons stay spent).
+        rec.status, rec.result, rec.awaiting_outcome = "pending", results, True
+        return {"ok": True, "status": "waiting", "results": results}
     rec.status, rec.result = "completed", results
     await _announce(rec)
     return {"ok": True, "status": "completed", "results": results}
@@ -804,6 +829,16 @@ async def settle(request_id: str, status: str, error: str | None = None) -> bool
 
     await run_in_db_thread(_audit_items, rec, "confirmed" if status == "completed" else status)
     await _announce(rec)
+    ref = dict(rec.chat_ref or {})
+    if (rec.rejected_too_late or rec.awaiting_outcome) and status in ("completed", "failed") and ref.get("channel") \
+            and post_summary_to_chat is not None:
+        from .change_gate_text import decided_elsewhere_text
+
+        try:
+            await post_summary_to_chat(ref, decided_elsewhere_text(status, ref.get("lang", "")),
+                                       [_shown(i) for i in rec.items])
+        except Exception as err:  # noqa: BLE001 — only the notice failed
+            log.warning("change_gate: outcome notice failed: %s", err)
     return True
 
 

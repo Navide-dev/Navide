@@ -50,6 +50,14 @@ export class ApprovedDisclosureWidened extends Error {
     super(APPROVED_DISCLOSURE_DIFFERS)
   }
 }
+/** The chat card listed permissions the package has nothing to confirm them
+ *  by: nothing is installed, and the chat is sent a card that says so. */
+export const APPROVED_DISCLOSURE_UNCONFIRMED = 'disclosure-unconfirmed'
+export class ApprovedDisclosureUnconfirmed extends Error {
+  constructor() {
+    super(APPROVED_DISCLOSURE_UNCONFIRMED)
+  }
+}
 
 /** How the user approved an agent's request: on a chat card that listed its
  *  permissions, or in their own words (no card). */
@@ -61,6 +69,9 @@ function checkApproved(
   prepared: PreparedInstallSummary, approved: ManifestDisclosure | null, consent: ApprovedConsent,
 ): ManifestDisclosure | null {
   const verified = (prepared.disclosure ?? null) as ManifestDisclosure | null
+  // A card that said nothing could be listed was approved knowing so; one
+  // that listed permissions was not, when nothing confirms them.
+  if (consent === 'card' && approved && !verified) throw new ApprovedDisclosureUnconfirmed()
   if (consent === 'card' && verified && approved && (verified.plugin.id !== approved.plugin.id
     || verified.plugin.version !== approved.plugin.version || diffDisclosure(approved, verified).widened)) {
     throw new ApprovedDisclosureWidened(verified)

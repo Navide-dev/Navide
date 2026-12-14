@@ -914,8 +914,8 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
   です。
 - 何を渡してもメインウィンドウでユーザーだけが決めるもの：人の受け入れ
   （`channels_pairing_approve_request`）、ボットの追加、誰も許可されていないチャットやグループへの
-  結び付け、プラグインのシークレットの削除（`plugins_disable(clear_secrets)`）、tier c の設定、Guard を
-  オフにすること。フォームの Tool（開発者申請・公開・取り下げ・Testplace 招待の `*_fill`）は、引き続き
+  結び付け、プラグインのシークレットの削除（`plugins_disable(clear_secrets)`）、tier c の設定、指示のない
+  Guard の切り替え。フォームの Tool（開発者申請・公開・取り下げ・Testplace 招待の `*_fill`）は、引き続き
   ユーザーが送信を押すのを待ちます。
 #### アカウント、MCP サーバー、指示ファイル、Skills、グループチャット
 
@@ -938,6 +938,7 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 | `group_chat_update` | `id`、`changes`、`user_instruction` | `name`、`commander_kind`、`commander_ref`、`budget_per_hour`、`max_rounds`、`offline_policy`、`summary_writer` を変更します |
 | `group_chat_members` | `id`、`add?`、`remove?`、`modes?`、`user_instruction` | メンバーを追加・削除するか、メンバーのモード（`all` または `mention`）を設定します |
 | `group_chat_delete` | `id`、`user_instruction` | グループチャットをメッセージごと削除します |
+| `commander_create` | `name`、`agent=""`、`workspace=""`、`duty=""`、`account_id=""`、`model=""`、`effort=""`、`icon=""`、`color=""`、`pane_id=""`、`user_instruction` | 「指揮官を作成」ダイアログと同じように指揮官を作ります。`pane_id` がなければ新しいペインを開き（Navide のウィンドウがなければ先に開きます）、指揮官にできなかった場合はそのペインを閉じます。`pane_id` があればそのペインを指揮官にし、移るチャットのバインドとスケジュールの数をカードに示します |
 
 スキルのオン・オフは `skills_set_delivery` の `enabled` で行います。
 
@@ -1007,7 +1008,7 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 
 | Tool | パラメータ | 動作 |
 |---|---|---|
-| `cli_permission_settings` | `yolo`, `workspace_path` | CLI に権限プロンプトをスキップさせるグローバルスイッチを読む、または変更します。引数なしで呼べば読むだけ、`yolo` を渡せば設定します。ウィンドウ自身の応答 `{ok, result, error}` を返し、`result` は `{yolo, agents}`。`agents` は CLI ベンダーごとに一件で `{agent, mode, skipFlag}` です。`ok` が false で `error_code: "ui_no_window"` は、尋ねられる Navide ウィンドウが開いていなかったことを意味します |
+| `cli_permission_settings` | `yolo`, `workspace_path`, `reason`, `user_instruction` | CLI に権限プロンプトをスキップさせるグローバルスイッチを読む、または変更します。引数なしで呼べば読むだけ、`yolo=false` はすぐに切ります。`yolo=true` は `settings_set("agentTeam.yolo", true)` として扱われ、その応答を返します。ユーザー自身の指示のレシートがあればすぐ書き込み、なければユーザーがカードで確定します。開いているペインは再起動したときに反映されます。ウィンドウ自身の応答 `{ok, result, error}` を返し、`result` は `{yolo, agents}`。`agents` は CLI ベンダーごとに一件で `{agent, mode, skipFlag}` です。`ok` が false で `error_code: "ui_no_window"` は、尋ねられる Navide ウィンドウが開いていなかったことを意味します |
 
 「Yolo」は、Navide が Spawn 時に CLI へ渡す権限バイパスのフラグ（claude の
 `--dangerously-skip-permissions` と、各ベンダーの相当品）に対する Navide 側の呼び名です。
@@ -1050,10 +1051,11 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 `reason` は必須で、ユーザーに表示されます。
 
 - **tier a** — ユーザー自身の使い勝手だけに関わり、すぐ戻せるもの（停止したプロセスの通知、テスト worker の上限、リソースの通知など）。すぐに書き込みます。すべてのメインウィンドウに、誰が何をどの値からどの値に変えたかが「元に戻す」ボタン付きで表示され、変更は設定の監査記録に残ります。`settings_reset` に `change_id` を渡しても元に戻せます。
-- **tier b** — 他のペイン、コスト、セキュリティ、外部サービスに関わるもの（自動回収、同時に動かす CLI の上限、Navide プラグインの上限、スケジューラと Pipeline の上限、チャットのメッセージ頻度、メッセージログの保存期間、Guard）。値は変わりません。メインウィンドウに「エージェントが入力」と示した下書きが表示され、ユーザーがそこで確定か却下を選びます。`settings_request_status` で追ってください。
-- **tier c** — 信頼、ペアリング、鍵、権限のバイパス（yolo、CLI ごとの上書き、信頼済みの SSH ホストとコンテナ、デバイス、認証情報、App Lock）。どのツールも変更できず、値も一切返しません。yolo を切るには `cli_permission_settings` に `yolo=false` を渡します。それ以外は `ui_invoke` の `ui.settings.open` でユーザーのためにページを開いてください。
+- **tier b** — 他のペイン、コスト、セキュリティ、外部サービスに関わるもの（自動回収、同時に動かす CLI の上限、Navide プラグインの上限、スケジューラと Pipeline の上限、チャットのメッセージ頻度、メッセージログの保存期間、Guard、権限のバイパス `agentTeam.yolo` と CLI ごとの `agentTeam.cliPermission.<cli>`、Guard の許可プレフィックス `guard.allow_prefixes`）。値は変わりません。メインウィンドウに「エージェントが入力」と示した下書きが表示され、ユーザーがそこで確定か却下を選びます。`settings_request_status` で追ってください。
+- **tier c** — 信頼、ペアリング、鍵（信頼済みの SSH ホストとコンテナ、デバイス、認証情報、App Lock）。どのツールも変更できず、値も一切返しません。`ui_invoke` の `ui.settings.open` でユーザーのためにページを開いてください。
+- **Guard**（`guard.enabled`）はオンもオフもこのコンピューターでしか切り替えられません。どのチャットからの指示も断られ（`not-from-a-chat`）、ユーザーがペインに入力した指示ならすぐ切り替わり、指示がなければユーザーが Navide のウィンドウで確定します。チャットには送られません。
 
-`safer` を持つ設定は方向で階層が決まります。安全側への変更（上限を下げる、保存期間を延ばす、Guard をオンにする）は tier a としてすぐ反映し、逆方向はユーザーの確認が必要です。変更できるのは CLI ペインだけで（それ以外は `pane-caller-required`）、記録にそのペインが残ります。依頼はメモリ上にあり、バックエンドを再起動すると消えます。これらのツールが扱うのはこのマシンの設定だけです。
+`safer` を持つ設定は方向で階層が決まります。安全側への変更（上限を下げる、保存期間を延ばす）は tier a としてすぐ反映し、逆方向はユーザーの確認が必要です。変更できるのは CLI ペインだけで（それ以外は `pane-caller-required`）、記録にそのペインが残ります。依頼はメモリ上にあり、バックエンドを再起動すると消えます。これらのツールが扱うのはこのマシンの設定だけです。
 
 ### ウィンドウですでにできる変更
 
@@ -1082,12 +1084,13 @@ Telegram の許可リストにいる人からの個別メッセージは、誰�
 | `devices_unpair` | `device_id`、`user_instruction` | 別のマシンとのペアリングを解除して相手に伝える。ブロックはそのまま。このマシン自身は不可（`forbidden`） |
 | `devices_defer` | `device_id`、`user_instruction` | 判断待ちのペアリング済みマシンを「今はしない」にする。使える範囲は変わらない |
 | `devices_rebuild_trust` | `user_instruction` | このマシンが信頼の記録を読めなくなったときにやり直す。ペアリングはすべて失われる |
+| `guard_rules_change` | `action` とその引数、`reason`、`user_instruction` | 設定 → セキュリティと同じように Guard のルールを 1 つ変える。`action` は `rules.add`（`kind`、`pattern`、`level`、`note`）、`rules.remove`（`id`）、`terminal.set_category`（`id`、`enabled`）、`add_pattern`（`kind`、`pattern`）、`remove_pattern`（`id`）、`add_exemption`（`rule`、`pattern`）、`builtin.set_level`（`id`、`level`）、`branches.remove`（`name`）のいずれか。厳しくする変更はすぐ書き込み（`status: "applied"`）、Guard をゆるめる変更は `guard_allow.<action>` として変更ゲートを通る。Guard のオン・オフは変えない |
 | `plan_edit_note` | `rel_path`, `note_id`, `text`, `workspace_path=""`, `user_instruction` | ユーザーが書いたレビューノートの本文を変える |
 | `plan_delete_note` | `rel_path`, `note_id`, `workspace_path=""`, `user_instruction` | レビューノートを 1 つ削除する |
 | `plan_edit_todo` | `rel_path`, `todo_id`, `content`, `workspace_path=""`, `user_instruction` | Todo 1 つの本文を変える（状態は引き続き `plan_update_todo`） |
 | `plan_delete_todo` | `rel_path`, `todo_id`, `workspace_path=""`, `user_instruction` | Todo を 1 つ削除する |
 
-ここの `plan_*` ツールは Plans プラグイン 1.4.0 以降が実行する。古いプラグインでは `PLUGIN_UPDATE_REQUIRED` を返し、何も変えない。このマシンが何を信頼するかに関わる変更（ペアリング、デバイス、認証情報、鍵、App Lock、同期、Guard の許可プレフィックス）は、指示があっても拒否される：ユーザー本人がウィンドウで行う。
+ここの `plan_*` ツールは Plans プラグイン 1.4.0 以降が実行する。古いプラグインでは `PLUGIN_UPDATE_REQUIRED` を返し、何も変えない。このマシンが何を信頼するかに関わる変更（ペアリング、デバイス、認証情報、鍵、App Lock、同期）は、指示があっても拒否される：ユーザー本人がウィンドウで行う。
 
 ## Resources
 

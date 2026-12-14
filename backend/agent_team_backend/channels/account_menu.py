@@ -38,6 +38,7 @@ from .. import prompt_skills
 CALLBACK_PREFIX = "nv6:"
 # The usage-limit notice's button: opens a fresh menu for whoever presses it.
 OPEN_CALLBACK = "nv6:open"
+WORDS = {"/account", "/accounts"}
 TOKEN_ALPHABET = quick_menu.TOKEN_ALPHABET
 TOKEN_LENGTH = 10
 MENU_TTL_S = 600.0
@@ -73,7 +74,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "open": "🔁 切換帳號",
         "title": "🔁 {agent} 帳號（目前：{current}）\n按一下切換；每個分格下一次請求就會用新帳號",
         "title_pane": "🔁 {agent} 帳號（目前：{current}）\n按一下，只有這一格會換過去",
-        "title_group": "🔁 {agent} 帳號（目前：{current}）\n群組聊天室不能切換，請私訊 bot 傳 /account",
+        "title_group": "🔁 {agent} 帳號（目前：{current}）\n群組聊天室不能切換，請私訊 bot 傳 {cmd}",
         "fixed": "有 {count} 個分格固定在帳號自己的資料夾，切換後不會跟著換",
         "signed_out": "尚未登入",
         "default": "Default（內建）",
@@ -81,8 +82,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "api_key": "API 金鑰，依用量計費",
         "cancel": "✖ 取消",
         "cancelled": "已取消切換帳號。",
-        "not_owner": "只有開這份選單的人能按。要切換請自己傳 /account。",
-        "expired": "這份選單已過期，或目前帳號已經變了。請重傳 /account。",
+        "not_owner": "只有開這份選單的人能按。要切換請自己傳 {cmd}。",
+        "expired": "這份選單已過期，或目前帳號已經變了。請重傳 {cmd}。",
         "unsupported": "{agent} 不支援切換帳號。",
         "no_accounts": "{agent} 只有一個帳號，沒有可以切換的。請到 Navide 視窗的「Add / Manage Accounts…」新增。",
         "no_window": "Navide 視窗沒有回應，沒有切換帳號。",
@@ -94,14 +95,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_below": "切換到 {to} 之前需要你確認，請看下一則訊息。",
         "failed": "❌ 沒有切換帳號：{error}",
         "audited": "已寫入 Navide Guard 稽核。",
-        "list_hint": "回覆 /account <編號> 切換，例如：/account 2",
+        "list_hint": "回覆 {cmd} <編號> 切換，例如：{cmd} 2",
         "queued": "⏳ 已排入：等 {count} 個分格閒置後，{agent} 會切到 {to}，完成後會再通知。",
         "superseded": "↪ 切到 {to} 的請求已被較新的切換取代，沒有執行。",
         "unavailable": "這個版本還沒接上從聊天室切換帳號，請到 Navide 視窗操作。",
         "needs_user": "這次切換需要你到 Navide 視窗處理（{code}），沒有切換。",
         "model_link": "🧠 切換模型",
         "failover_done": "🔄 額度用完，已自動接續：Claude 從 {from} 換到 {to}。",
-        "failover_carry_on": "🔄 已換到 {to}，繼續處理。",
+        "failover_carry_on": "🔄 已換到另一個帳號，繼續處理。",
         "failover_needs_login": "⚠️ 額度用完，Claude 已自動換到 {to}，但這個帳號沒有可用的登入，請到 Navide 視窗登入。",
         "failover_stuck": "⏸ {agent} 額度用完後的自動接續停住了（{reason}），已經 {minutes} 分鐘沒有處理。請到 Navide 視窗切換帳號；{expires} 後會自動結束這次接續。",
         "failover_stuck_expired": "⌛ {agent} 停住的自動接續已到期結束（{reason}）。下次額度用完時會重新嘗試自動接續。",
@@ -134,7 +135,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "open": "🔁 Switch account",
         "title": "🔁 {agent} accounts (now: {current})\nTap one to switch; every pane uses it from its next request",
         "title_pane": "🔁 {agent} accounts (now: {current})\nTap one to move only this pane",
-        "title_group": "🔁 {agent} accounts (now: {current})\nA group chat cannot switch; message the bot directly and send /account",
+        "title_group": "🔁 {agent} accounts (now: {current})\nA group chat cannot switch; message the bot directly and send {cmd}",
         "fixed": "{count} pane(s) are fixed to an account's own folder and stay put when you switch",
         "signed_out": "Not signed in",
         "default": "Default (built-in)",
@@ -142,8 +143,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "api_key": "API key, billed per use",
         "cancel": "✖ Cancel",
         "cancelled": "Account switch cancelled.",
-        "not_owner": "Only the person who opened this menu can use it. Send /account to open your own.",
-        "expired": "This menu expired or the active account changed. Send /account again.",
+        "not_owner": "Only the person who opened this menu can use it. Send {cmd} to open your own.",
+        "expired": "This menu expired or the active account changed. Send {cmd} again.",
         "unsupported": "{agent} does not support switching accounts.",
         "no_accounts": "{agent} has only one account, nothing to switch to. Add one under Add / Manage Accounts… in the Navide window.",
         "no_window": "The Navide window did not answer; no account was switched.",
@@ -155,14 +156,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_below": "Switching to {to} needs your confirmation; see the next message.",
         "failed": "❌ No account was switched: {error}",
         "audited": "Recorded in the Navide Guard audit.",
-        "list_hint": "Reply /account <number> to switch, e.g. /account 2",
+        "list_hint": "Reply {cmd} <number> to switch, e.g. {cmd} 2",
         "queued": "⏳ Queued: {agent} switches to {to} once {count} pane(s) go idle; you will be told when it is done.",
         "superseded": "↪ The switch to {to} was replaced by a newer switch and did not run.",
         "unavailable": "This version cannot switch accounts from a chat yet; use the Navide window.",
         "needs_user": "This switch needs you in the Navide window ({code}); nothing was switched.",
         "model_link": "🧠 Switch model",
         "failover_done": "🔄 Quota ran out, so Navide continued on another account: Claude switched from {from} to {to}.",
-        "failover_carry_on": "🔄 Switched to {to}; carrying on.",
+        "failover_carry_on": "🔄 Switched to another account; carrying on.",
         "failover_needs_login": "⚠️ Quota ran out and Claude switched to {to}, but that account has no usable sign-in; sign in from the Navide window.",
         "failover_stuck": "⏸ Automatic continuation for {agent} stopped after the quota ran out ({reason}) and has waited {minutes} min. Switch accounts in the Navide window; this run ends on its own in {expires}.",
         "failover_stuck_expired": "⌛ The stopped continuation for {agent} expired ({reason}). The next time the quota runs out, Navide tries to continue automatically again.",
@@ -195,7 +196,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "open": "🔁 アカウント切替",
         "title": "🔁 {agent} アカウント（現在：{current}）\nタップで切り替え。各ペインは次のリクエストから使います",
         "title_pane": "🔁 {agent} アカウント（現在：{current}）\nタップするとこのペインだけ切り替わります",
-        "title_group": "🔁 {agent} アカウント（現在：{current}）\nグループでは切り替えできません。bot に直接 /account を送ってください",
+        "title_group": "🔁 {agent} アカウント（現在：{current}）\nグループでは切り替えできません。bot に直接 {cmd} を送ってください",
         "fixed": "{count} 個のペインはアカウント専用フォルダに固定されており、切り替えても移りません",
         "signed_out": "未ログイン",
         "default": "既定（組み込み）",
@@ -203,8 +204,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "api_key": "API キー（従量課金）",
         "cancel": "✖ キャンセル",
         "cancelled": "アカウントの切り替えをキャンセルしました。",
-        "not_owner": "このメニューを開いた人だけが押せます。自分で /account を送ってください。",
-        "expired": "このメニューは期限切れか、現在のアカウントが変わりました。/account をもう一度送ってください。",
+        "not_owner": "このメニューを開いた人だけが押せます。自分で {cmd} を送ってください。",
+        "expired": "このメニューは期限切れか、現在のアカウントが変わりました。{cmd} をもう一度送ってください。",
         "unsupported": "{agent} はアカウントの切り替えに対応していません。",
         "no_accounts": "{agent} のアカウントが 1 つしかなく、切り替え先がありません。Navide の「Add / Manage Accounts…」で追加してください。",
         "no_window": "Navide のウィンドウが応答しません。アカウントは切り替わっていません。",
@@ -216,14 +217,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_below": "{to} に切り替える前に確認が必要です。次のメッセージを見てください。",
         "failed": "❌ アカウントを切り替えられませんでした：{error}",
         "audited": "Navide Guard の監査に記録しました。",
-        "list_hint": "/account <番号> で切り替え。例：/account 2",
+        "list_hint": "{cmd} <番号> で切り替え。例：{cmd} 2",
         "queued": "⏳ 予約しました：{count} 個のペインが待機状態になったら {agent} を {to} に切り替え、完了したらお知らせします。",
         "superseded": "↪ {to} への切り替えは新しい切り替えに置き換えられ、実行されませんでした。",
         "unavailable": "このバージョンではまだチャットからアカウントを切り替えられません。Navide のウィンドウで操作してください。",
         "needs_user": "この切り替えは Navide のウィンドウでの操作が必要です（{code}）。切り替えていません。",
         "model_link": "🧠 モデル切替",
         "failover_done": "🔄 クォータが切れたため自動で継続しました：Claude を {from} から {to} に切り替えました。",
-        "failover_carry_on": "🔄 {to} に切り替えました。続けて処理します。",
+        "failover_carry_on": "🔄 別のアカウントに切り替えました。続けて処理します。",
         "failover_needs_login": "⚠️ クォータが切れ、Claude は {to} に切り替わりましたが、このアカウントには使えるログインがありません。Navide のウィンドウでログインしてください。",
         "failover_stuck": "⏸ {agent} のクォータ切れ後の自動継続が止まったまま {minutes} 分経過しました（{reason}）。Navide のウィンドウでアカウントを切り替えてください。{expires} 後にこの継続は自動で終了します。",
         "failover_stuck_expired": "⌛ 止まっていた {agent} の自動継続は期限切れで終了しました（{reason}）。次にクォータが切れたときは、改めて自動継続を試みます。",
@@ -256,7 +257,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "open": "🔁 切换账号",
         "title": "🔁 {agent} 账号（当前：{current}）\n点一下切换；每个分格下一次请求就会用新账号",
         "title_pane": "🔁 {agent} 账号（当前：{current}）\n按一下，只有这一格会换过去",
-        "title_group": "🔁 {agent} 账号（当前：{current}）\n群组聊天不能切换，请私聊 bot 发送 /account",
+        "title_group": "🔁 {agent} 账号（当前：{current}）\n群组聊天不能切换，请私聊 bot 发送 {cmd}",
         "fixed": "有 {count} 个分格固定在账号自己的文件夹，切换后不会跟着换",
         "signed_out": "尚未登录",
         "default": "Default（内置）",
@@ -264,8 +265,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "api_key": "API 密钥，按用量计费",
         "cancel": "✖ 取消",
         "cancelled": "已取消切换账号。",
-        "not_owner": "只有打开这份菜单的人能按。要切换请自己发 /account。",
-        "expired": "这份菜单已过期，或当前账号已经变了。请重新发送 /account。",
+        "not_owner": "只有打开这份菜单的人能按。要切换请自己发 {cmd}。",
+        "expired": "这份菜单已过期，或当前账号已经变了。请重新发送 {cmd}。",
         "unsupported": "{agent} 不支持切换账号。",
         "no_accounts": "{agent} 只有一个账号，没有可以切换的。请在 Navide 窗口的“Add / Manage Accounts…”添加。",
         "no_window": "Navide 窗口没有响应，没有切换账号。",
@@ -277,14 +278,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_below": "切换到 {to} 之前需要你确认，请看下一条消息。",
         "failed": "❌ 没有切换账号：{error}",
         "audited": "已写入 Navide Guard 审计。",
-        "list_hint": "回复 /account <编号> 切换，例如：/account 2",
+        "list_hint": "回复 {cmd} <编号> 切换，例如：{cmd} 2",
         "queued": "⏳ 已排入：等 {count} 个分格空闲后，{agent} 会切到 {to}，完成后会再通知。",
         "superseded": "↪ 切到 {to} 的请求已被较新的切换取代，没有执行。",
         "unavailable": "这个版本还没接上从聊天切换账号，请到 Navide 窗口操作。",
         "needs_user": "这次切换需要你到 Navide 窗口处理（{code}），没有切换。",
         "model_link": "🧠 切换模型",
         "failover_done": "🔄 额度用完，已自动接续：Claude 从 {from} 换到 {to}。",
-        "failover_carry_on": "🔄 已换到 {to}，继续处理。",
+        "failover_carry_on": "🔄 已换到另一个账号，继续处理。",
         "failover_needs_login": "⚠️ 额度用完，Claude 已自动换到 {to}，但这个账号没有可用的登录，请到 Navide 窗口登录。",
         "failover_stuck": "⏸ {agent} 额度用完后的自动接续停住了（{reason}），已经 {minutes} 分钟没有处理。请到 Navide 窗口切换账号；{expires} 后会自动结束这次接续。",
         "failover_stuck_expired": "⌛ {agent} 停住的自动接续已到期结束（{reason}）。下次额度用完时会重新尝试自动接续。",
@@ -317,7 +318,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "open": "🔁 계정 전환",
         "title": "🔁 {agent} 계정 (현재: {current})\n눌러서 전환하면 모든 창이 다음 요청부터 사용해요",
         "title_pane": "🔁 {agent} 계정 (현재: {current})\n누르면 이 창만 바뀌어요",
-        "title_group": "🔁 {agent} 계정 (현재: {current})\n그룹 채팅에서는 전환할 수 없어요. bot에게 직접 /account를 보내 주세요",
+        "title_group": "🔁 {agent} 계정 (현재: {current})\n그룹 채팅에서는 전환할 수 없어요. bot에게 직접 {cmd}를 보내 주세요",
         "fixed": "{count}개 창은 계정 전용 폴더에 고정되어 있어 전환해도 그대로예요",
         "signed_out": "로그인 안 됨",
         "default": "기본값(기본 제공)",
@@ -325,8 +326,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "api_key": "API 키, 사용량 과금",
         "cancel": "✖ 취소",
         "cancelled": "계정 전환을 취소했어요.",
-        "not_owner": "이 메뉴를 연 사람만 누를 수 있어요. 직접 /account를 보내 주세요.",
-        "expired": "메뉴가 만료되었거나 현재 계정이 바뀌었어요. /account를 다시 보내 주세요.",
+        "not_owner": "이 메뉴를 연 사람만 누를 수 있어요. 직접 {cmd}를 보내 주세요.",
+        "expired": "메뉴가 만료되었거나 현재 계정이 바뀌었어요. {cmd}를 다시 보내 주세요.",
         "unsupported": "{agent}은(는) 계정 전환을 지원하지 않아요.",
         "no_accounts": "{agent} 계정이 하나뿐이라 전환할 곳이 없어요. Navide 창의 Add / Manage Accounts…에서 추가하세요.",
         "no_window": "Navide 창이 응답하지 않아 계정을 전환하지 않았어요.",
@@ -338,14 +339,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_below": "{to}(으)로 전환하기 전에 확인이 필요해요. 다음 메시지를 확인하세요.",
         "failed": "❌ 계정을 전환하지 못했어요: {error}",
         "audited": "Navide Guard 감사 기록에 남겼어요.",
-        "list_hint": "/account <번호>로 답하면 전환돼요. 예: /account 2",
+        "list_hint": "{cmd} <번호>로 답하면 전환돼요. 예: {cmd} 2",
         "queued": "⏳ 예약됨: {count}개 창이 유휴 상태가 되면 {agent}를 {to}(으)로 전환하고, 끝나면 알려 드려요.",
         "superseded": "↪ {to}(으)로의 전환은 더 새로운 전환으로 대체되어 실행되지 않았어요.",
         "unavailable": "이 버전은 아직 채팅에서 계정을 전환할 수 없어요. Navide 창에서 해 주세요.",
         "needs_user": "이 전환은 Navide 창에서 처리해야 해요({code}). 전환하지 않았어요.",
         "model_link": "🧠 모델 전환",
         "failover_done": "🔄 할당량이 소진되어 자동으로 이어갑니다: Claude를 {from}에서 {to}(으)로 전환했습니다.",
-        "failover_carry_on": "🔄 {to}(으)로 전환했어요. 계속 진행할게요.",
+        "failover_carry_on": "🔄 다른 계정으로 전환했어요. 계속 진행할게요.",
         "failover_needs_login": "⚠️ 할당량이 소진되어 Claude가 {to}(으)로 전환됐지만 이 계정에 사용할 수 있는 로그인이 없습니다. Navide 창에서 로그인하세요.",
         "failover_stuck": "⏸ {agent} 할당량 소진 후 자동 이어가기가 멈춘 지 {minutes}분이 지났습니다({reason}). Navide 창에서 계정을 전환하세요. {expires} 후 이번 이어가기는 자동으로 종료됩니다.",
         "failover_stuck_expired": "⌛ 멈춰 있던 {agent} 자동 이어가기가 만료되어 종료됐습니다({reason}). 다음에 할당량이 소진되면 다시 자동으로 이어가기를 시도합니다.",
@@ -378,7 +379,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "open": "🔁 Cambiar cuenta",
         "title": "🔁 Cuentas de {agent} (ahora: {current})\nToca una para cambiar; cada panel la usa desde su siguiente petición",
         "title_pane": "🔁 Cuentas de {agent} (ahora: {current})\nToca una para cambiar solo este panel",
-        "title_group": "🔁 Cuentas de {agent} (ahora: {current})\nUn grupo no puede cambiar; escribe al bot en privado y envía /account",
+        "title_group": "🔁 Cuentas de {agent} (ahora: {current})\nUn grupo no puede cambiar; escribe al bot en privado y envía {cmd}",
         "fixed": "{count} panel(es) están fijados a la carpeta propia de una cuenta y no cambian",
         "signed_out": "Sin sesión iniciada",
         "default": "Predeterminada (integrada)",
@@ -386,8 +387,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "api_key": "clave de API, pago por uso",
         "cancel": "✖ Cancelar",
         "cancelled": "Cambio de cuenta cancelado.",
-        "not_owner": "Solo quien abrió este menú puede usarlo. Envía /account para abrir el tuyo.",
-        "expired": "Este menú caducó o la cuenta activa cambió. Envía /account de nuevo.",
+        "not_owner": "Solo quien abrió este menú puede usarlo. Envía {cmd} para abrir el tuyo.",
+        "expired": "Este menú caducó o la cuenta activa cambió. Envía {cmd} de nuevo.",
         "unsupported": "{agent} no permite cambiar de cuenta.",
         "no_accounts": "{agent} solo tiene una cuenta; no hay a cuál cambiar. Añade una en Add / Manage Accounts… en la ventana de Navide.",
         "no_window": "La ventana de Navide no respondió; no se cambió de cuenta.",
@@ -399,14 +400,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_below": "Cambiar a {to} necesita tu confirmación; mira el siguiente mensaje.",
         "failed": "❌ No se cambió de cuenta: {error}",
         "audited": "Registrado en la auditoría de Navide Guard.",
-        "list_hint": "Responde /account <número> para cambiar, p. ej. /account 2",
+        "list_hint": "Responde {cmd} <número> para cambiar, p. ej. {cmd} 2",
         "queued": "⏳ En cola: {agent} cambiará a {to} cuando {count} panel(es) queden inactivos; te avisaremos al terminar.",
         "superseded": "↪ El cambio a {to} fue reemplazado por uno más reciente y no se hizo.",
         "unavailable": "Esta versión aún no puede cambiar de cuenta desde un chat; usa la ventana de Navide.",
         "needs_user": "Este cambio necesita que vayas a la ventana de Navide ({code}); no se cambió nada.",
         "model_link": "🧠 Cambiar modelo",
         "failover_done": "🔄 Se agotó la cuota y Navide siguió con otra cuenta: Claude cambió de {from} a {to}.",
-        "failover_carry_on": "🔄 Cambiado a {to}; sigo con la tarea.",
+        "failover_carry_on": "🔄 Cambiado a otra cuenta; sigo con la tarea.",
         "failover_needs_login": "⚠️ Se agotó la cuota y Claude cambió a {to}, pero esa cuenta no tiene un inicio de sesión válido; inicia sesión en la ventana de Navide.",
         "failover_stuck": "⏸ La continuación automática de {agent} se detuvo al agotarse la cuota ({reason}) y lleva {minutes} min esperando. Cambia de cuenta en la ventana de Navide; este intento termina solo en {expires}.",
         "failover_stuck_expired": "⌛ La continuación detenida de {agent} caducó ({reason}). La próxima vez que se agote la cuota, Navide volverá a intentar continuar automáticamente.",
@@ -439,7 +440,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "open": "🔁 Changer de compte",
         "title": "🔁 Comptes {agent} (actuel : {current})\nTouchez-en un pour changer ; chaque panneau l’utilise dès sa prochaine requête",
         "title_pane": "🔁 Comptes {agent} (actuel : {current})\nTouchez-en un pour changer seulement ce panneau",
-        "title_group": "🔁 Comptes {agent} (actuel : {current})\nUn groupe ne peut pas changer ; écrivez au bot en privé et envoyez /account",
+        "title_group": "🔁 Comptes {agent} (actuel : {current})\nUn groupe ne peut pas changer ; écrivez au bot en privé et envoyez {cmd}",
         "fixed": "{count} panneau(x) fixé(s) au dossier propre d’un compte ne suivent pas le changement",
         "signed_out": "Non connecté",
         "default": "Par défaut (intégré)",
@@ -447,8 +448,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "api_key": "clé d’API, facturée à l’usage",
         "cancel": "✖ Annuler",
         "cancelled": "Changement de compte annulé.",
-        "not_owner": "Seule la personne qui a ouvert ce menu peut s’en servir. Envoyez /account pour ouvrir le vôtre.",
-        "expired": "Ce menu a expiré ou le compte actif a changé. Renvoyez /account.",
+        "not_owner": "Seule la personne qui a ouvert ce menu peut s’en servir. Envoyez {cmd} pour ouvrir le vôtre.",
+        "expired": "Ce menu a expiré ou le compte actif a changé. Renvoyez {cmd}.",
         "unsupported": "{agent} ne permet pas de changer de compte.",
         "no_accounts": "{agent} n’a qu’un compte, rien vers quoi changer. Ajoutez-en un via Add / Manage Accounts… dans la fenêtre Navide.",
         "no_window": "La fenêtre Navide n’a pas répondu ; aucun compte n’a été changé.",
@@ -460,14 +461,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_below": "Passer à {to} demande votre confirmation\u00a0; voyez le message suivant.",
         "failed": "❌ Aucun compte n’a été changé : {error}",
         "audited": "Consigné dans l’audit Navide Guard.",
-        "list_hint": "Répondez /account <numéro> pour changer, par ex. /account 2",
+        "list_hint": "Répondez {cmd} <numéro> pour changer, par ex. {cmd} 2",
         "queued": "⏳ En file : {agent} passera à {to} quand {count} panneau(x) seront inactifs ; vous serez prévenu à la fin.",
         "superseded": "↪ Le passage à {to} a été remplacé par un changement plus récent et n’a pas eu lieu.",
         "unavailable": "Cette version ne peut pas encore changer de compte depuis un chat ; utilisez la fenêtre Navide.",
         "needs_user": "Ce changement demande votre intervention dans la fenêtre Navide ({code}) ; rien n’a été changé.",
         "model_link": "🧠 Changer de modèle",
         "failover_done": "🔄 Quota épuisé, Navide a continué sur un autre compte : Claude est passé de {from} à {to}.",
-        "failover_carry_on": "🔄 Passé à {to}, la tâche continue.",
+        "failover_carry_on": "🔄 Passé à un autre compte, la tâche continue.",
         "failover_needs_login": "⚠️ Quota épuisé et Claude est passé à {to}, mais ce compte n'a pas de connexion utilisable ; connectez-vous depuis la fenêtre Navide.",
         "failover_stuck": "⏸ La reprise automatique de {agent} s'est arrêtée après l'épuisement du quota ({reason}) et attend depuis {minutes} min. Changez de compte dans la fenêtre Navide ; cette tentative se termine seule dans {expires}.",
         "failover_stuck_expired": "⌛ La reprise arrêtée de {agent} a expiré ({reason}). La prochaine fois que le quota sera épuisé, Navide réessaiera de reprendre automatiquement.",
@@ -500,7 +501,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "open": "🔁 Konto wechseln",
         "title": "🔁 {agent}-Konten (aktuell: {current})\nTippe eines an, um zu wechseln; jeder Bereich nutzt es ab seiner nächsten Anfrage",
         "title_pane": "🔁 {agent}-Konten (aktuell: {current})\nTippe auf eines, um nur diesen Bereich zu wechseln",
-        "title_group": "🔁 {agent}-Konten (aktuell: {current})\nIn einer Gruppe kann nicht gewechselt werden; schreib dem Bot direkt und sende /account",
+        "title_group": "🔁 {agent}-Konten (aktuell: {current})\nIn einer Gruppe kann nicht gewechselt werden; schreib dem Bot direkt und sende {cmd}",
         "fixed": "{count} Bereich(e) sind an den eigenen Ordner eines Kontos gebunden und wechseln nicht mit",
         "signed_out": "Nicht angemeldet",
         "default": "Standard (integriert)",
@@ -508,8 +509,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "api_key": "API-Schlüssel, nutzungsbasiert abgerechnet",
         "cancel": "✖ Abbrechen",
         "cancelled": "Kontowechsel abgebrochen.",
-        "not_owner": "Nur wer dieses Menü geöffnet hat, kann es benutzen. Sende /account für ein eigenes.",
-        "expired": "Dieses Menü ist abgelaufen oder das aktive Konto hat sich geändert. Sende /account erneut.",
+        "not_owner": "Nur wer dieses Menü geöffnet hat, kann es benutzen. Sende {cmd} für ein eigenes.",
+        "expired": "Dieses Menü ist abgelaufen oder das aktive Konto hat sich geändert. Sende {cmd} erneut.",
         "unsupported": "{agent} unterstützt keinen Kontowechsel.",
         "no_accounts": "{agent} hat nur ein Konto, es gibt nichts zu wechseln. Füge eines über Add / Manage Accounts… im Navide-Fenster hinzu.",
         "no_window": "Das Navide-Fenster hat nicht geantwortet; kein Konto wurde gewechselt.",
@@ -521,14 +522,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_below": "Der Wechsel zu {to} braucht deine Bestätigung; siehe die nächste Nachricht.",
         "failed": "❌ Kein Konto gewechselt: {error}",
         "audited": "Im Navide-Guard-Protokoll vermerkt.",
-        "list_hint": "Antworte /account <Nummer> zum Wechseln, z. B. /account 2",
+        "list_hint": "Antworte {cmd} <Nummer> zum Wechseln, z. B. {cmd} 2",
         "queued": "⏳ Eingereiht: {agent} wechselt zu {to}, sobald {count} Bereich(e) untätig sind; du bekommst danach Bescheid.",
         "superseded": "↪ Der Wechsel zu {to} wurde durch einen neueren ersetzt und nicht ausgeführt.",
         "unavailable": "Diese Version kann das Konto noch nicht aus einem Chat wechseln; nutze das Navide-Fenster.",
         "needs_user": "Dieser Wechsel braucht dich im Navide-Fenster ({code}); nichts wurde gewechselt.",
         "model_link": "🧠 Modell wechseln",
         "failover_done": "🔄 Kontingent aufgebraucht, Navide macht mit einem anderen Konto weiter: Claude wechselte von {from} zu {to}.",
-        "failover_carry_on": "🔄 Zu {to} gewechselt; es geht weiter.",
+        "failover_carry_on": "🔄 Zu einem anderen Konto gewechselt; es geht weiter.",
         "failover_needs_login": "⚠️ Kontingent aufgebraucht und Claude wechselte zu {to}, aber dieses Konto hat keine gültige Anmeldung; melde dich im Navide-Fenster an.",
         "failover_stuck": "⏸ Die automatische Fortsetzung für {agent} ist nach dem aufgebrauchten Kontingent stehen geblieben ({reason}) und wartet seit {minutes} Min. Wechsle das Konto im Navide-Fenster; dieser Versuch endet von selbst in {expires}.",
         "failover_stuck_expired": "⌛ Die stehengebliebene Fortsetzung für {agent} ist abgelaufen ({reason}). Wenn das Kontingent das nächste Mal aufgebraucht ist, versucht Navide wieder automatisch fortzusetzen.",
@@ -561,7 +562,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "open": "🔁 Trocar conta",
         "title": "🔁 Contas do {agent} (agora: {current})\nToque em uma para trocar; cada painel a usa a partir da próxima requisição",
         "title_pane": "🔁 Contas do {agent} (agora: {current})\nToque em uma para trocar só este painel",
-        "title_group": "🔁 Contas do {agent} (agora: {current})\nUm grupo não pode trocar; fale com o bot no privado e envie /account",
+        "title_group": "🔁 Contas do {agent} (agora: {current})\nUm grupo não pode trocar; fale com o bot no privado e envie {cmd}",
         "fixed": "{count} painel(is) estão fixos na pasta própria de uma conta e não trocam",
         "signed_out": "Sem login",
         "default": "Padrão (integrada)",
@@ -569,8 +570,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "api_key": "chave de API, cobrança por uso",
         "cancel": "✖ Cancelar",
         "cancelled": "Troca de conta cancelada.",
-        "not_owner": "Só quem abriu este menu pode usá-lo. Envie /account para abrir o seu.",
-        "expired": "Este menu expirou ou a conta ativa mudou. Envie /account de novo.",
+        "not_owner": "Só quem abriu este menu pode usá-lo. Envie {cmd} para abrir o seu.",
+        "expired": "Este menu expirou ou a conta ativa mudou. Envie {cmd} de novo.",
         "unsupported": "{agent} não permite trocar de conta.",
         "no_accounts": "O {agent} só tem uma conta; não há para qual trocar. Adicione uma em Add / Manage Accounts… na janela do Navide.",
         "no_window": "A janela do Navide não respondeu; nenhuma conta foi trocada.",
@@ -582,14 +583,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_below": "Trocar para {to} precisa da sua confirmação; veja a próxima mensagem.",
         "failed": "❌ Nenhuma conta foi trocada: {error}",
         "audited": "Registrado na auditoria do Navide Guard.",
-        "list_hint": "Responda /account <número> para trocar, por exemplo /account 2",
+        "list_hint": "Responda {cmd} <número> para trocar, por exemplo {cmd} 2",
         "queued": "⏳ Na fila: o {agent} troca para {to} quando {count} painel(is) ficarem ociosos; você será avisado ao terminar.",
         "superseded": "↪ A troca para {to} foi substituída por uma mais recente e não aconteceu.",
         "unavailable": "Esta versão ainda não troca de conta por um chat; use a janela do Navide.",
         "needs_user": "Esta troca precisa de você na janela do Navide ({code}); nada foi trocado.",
         "model_link": "🧠 Trocar modelo",
         "failover_done": "🔄 A cota acabou e o Navide continuou em outra conta: o Claude trocou de {from} para {to}.",
-        "failover_carry_on": "🔄 Trocado para {to}; continuando.",
+        "failover_carry_on": "🔄 Trocado para outra conta; continuando.",
         "failover_needs_login": "⚠️ A cota acabou e o Claude trocou para {to}, mas essa conta não tem um login válido; entre pela janela do Navide.",
         "failover_stuck": "⏸ A continuação automática do {agent} parou depois que a cota acabou ({reason}) e está esperando há {minutes} min. Troque de conta na janela do Navide; esta tentativa termina sozinha em {expires}.",
         "failover_stuck_expired": "⌛ A continuação parada do {agent} expirou ({reason}). Na próxima vez que a cota acabar, o Navide tentará continuar automaticamente de novo.",
@@ -622,7 +623,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "open": "🔁 Сменить аккаунт",
         "title": "🔁 Аккаунты {agent} (сейчас: {current})\nНажмите, чтобы переключить; каждая панель использует его со следующего запроса",
         "title_pane": "🔁 Аккаунты {agent} (сейчас: {current})\nНажмите, чтобы переключить только эту панель",
-        "title_group": "🔁 Аккаунты {agent} (сейчас: {current})\nВ группе переключать нельзя; напишите боту лично и отправьте /account",
+        "title_group": "🔁 Аккаунты {agent} (сейчас: {current})\nВ группе переключать нельзя; напишите боту лично и отправьте {cmd}",
         "fixed": "Панелей, закреплённых за папкой аккаунта: {count}; при переключении они не меняются",
         "signed_out": "Вход не выполнен",
         "default": "По умолчанию (встроенный)",
@@ -630,8 +631,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "api_key": "API-ключ, оплата по использованию",
         "cancel": "✖ Отмена",
         "cancelled": "Смена аккаунта отменена.",
-        "not_owner": "Пользоваться меню может только тот, кто его открыл. Отправьте /account, чтобы открыть своё.",
-        "expired": "Меню устарело или активный аккаунт сменился. Отправьте /account ещё раз.",
+        "not_owner": "Пользоваться меню может только тот, кто его открыл. Отправьте {cmd}, чтобы открыть своё.",
+        "expired": "Меню устарело или активный аккаунт сменился. Отправьте {cmd} ещё раз.",
         "unsupported": "{agent} не поддерживает смену аккаунта.",
         "no_accounts": "У {agent} только один аккаунт, переключаться не на что. Добавьте аккаунт через Add / Manage Accounts… в окне Navide.",
         "no_window": "Окно Navide не ответило; аккаунт не сменён.",
@@ -643,14 +644,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_below": "Переход на {to} нужно подтвердить; см. следующее сообщение.",
         "failed": "❌ Аккаунт не сменён: {error}",
         "audited": "Записано в аудит Navide Guard.",
-        "list_hint": "Ответьте /account <номер>, например /account 2",
+        "list_hint": "Ответьте {cmd} <номер>, например {cmd} 2",
         "queued": "⏳ В очереди: {agent} переключится на {to}, когда освободятся панели ({count}); по завершении придёт уведомление.",
         "superseded": "↪ Переключение на {to} заменено более новым и не выполнено.",
         "unavailable": "Эта версия пока не умеет менять аккаунт из чата; используйте окно Navide.",
         "needs_user": "Для этого переключения нужно ваше действие в окне Navide ({code}); ничего не изменено.",
         "model_link": "🧠 Сменить модель",
         "failover_done": "🔄 Квота закончилась, Navide продолжил на другом аккаунте: Claude переключён с {from} на {to}.",
-        "failover_carry_on": "🔄 Переключено на {to}, продолжаю.",
+        "failover_carry_on": "🔄 Переключено на другой аккаунт, продолжаю.",
         "failover_needs_login": "⚠️ Квота закончилась, Claude переключён на {to}, но у этого аккаунта нет рабочего входа; войдите в окне Navide.",
         "failover_stuck": "⏸ Автоматическое продолжение для {agent} остановилось после исчерпания квоты ({reason}) и ждёт уже {minutes} мин. Переключите аккаунт в окне Navide; эта попытка завершится сама через {expires}.",
         "failover_stuck_expired": "⌛ Остановленное продолжение для {agent} истекло ({reason}). Когда квота закончится в следующий раз, Navide снова попробует продолжить автоматически.",
@@ -683,7 +684,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "open": "🔁 Đổi tài khoản",
         "title": "🔁 Tài khoản {agent} (hiện tại: {current})\nBấm để đổi; mọi pane dùng nó từ yêu cầu kế tiếp",
         "title_pane": "🔁 Tài khoản {agent} (hiện tại: {current})\nChạm để chỉ đổi pane này",
-        "title_group": "🔁 Tài khoản {agent} (hiện tại: {current})\nNhóm không đổi được; hãy nhắn riêng cho bot và gửi /account",
+        "title_group": "🔁 Tài khoản {agent} (hiện tại: {current})\nNhóm không đổi được; hãy nhắn riêng cho bot và gửi {cmd}",
         "fixed": "{count} pane được gắn vào thư mục riêng của một tài khoản và không đổi theo",
         "signed_out": "Chưa đăng nhập",
         "default": "Mặc định (tích hợp sẵn)",
@@ -691,8 +692,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "api_key": "Khóa API, tính phí theo mức dùng",
         "cancel": "✖ Hủy",
         "cancelled": "Đã hủy đổi tài khoản.",
-        "not_owner": "Chỉ người mở menu này mới bấm được. Hãy gửi /account để mở menu của bạn.",
-        "expired": "Menu đã hết hạn hoặc tài khoản đang dùng đã đổi. Hãy gửi lại /account.",
+        "not_owner": "Chỉ người mở menu này mới bấm được. Hãy gửi {cmd} để mở menu của bạn.",
+        "expired": "Menu đã hết hạn hoặc tài khoản đang dùng đã đổi. Hãy gửi lại {cmd}.",
         "unsupported": "{agent} không hỗ trợ đổi tài khoản.",
         "no_accounts": "{agent} chỉ có một tài khoản, không có gì để đổi. Thêm tài khoản ở Add / Manage Accounts… trong cửa sổ Navide.",
         "no_window": "Cửa sổ Navide không phản hồi; chưa đổi tài khoản.",
@@ -704,14 +705,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "confirm_below": "Cần bạn xác nhận trước khi đổi sang {to}; xem tin nhắn tiếp theo.",
         "failed": "❌ Chưa đổi tài khoản: {error}",
         "audited": "Đã ghi vào nhật ký Navide Guard.",
-        "list_hint": "Trả lời /account <số> để đổi, ví dụ /account 2",
+        "list_hint": "Trả lời {cmd} <số> để đổi, ví dụ {cmd} 2",
         "queued": "⏳ Đã xếp hàng: {agent} sẽ đổi sang {to} khi {count} pane rảnh; sẽ báo khi xong.",
         "superseded": "↪ Yêu cầu đổi sang {to} đã được thay bằng yêu cầu mới hơn và không chạy.",
         "unavailable": "Phiên bản này chưa đổi tài khoản từ chat được; hãy dùng cửa sổ Navide.",
         "needs_user": "Lần đổi này cần bạn xử lý trong cửa sổ Navide ({code}); chưa đổi gì.",
         "model_link": "🧠 Đổi mô hình",
         "failover_done": "🔄 Hết hạn mức, Navide đã tiếp tục bằng tài khoản khác: Claude đổi từ {from} sang {to}.",
-        "failover_carry_on": "🔄 Đã chuyển sang {to}, tiếp tục xử lý.",
+        "failover_carry_on": "🔄 Đã chuyển sang tài khoản khác, tiếp tục xử lý.",
         "failover_needs_login": "⚠️ Hết hạn mức và Claude đã đổi sang {to}, nhưng tài khoản này chưa có đăng nhập dùng được; hãy đăng nhập trong cửa sổ Navide.",
         "failover_stuck": "⏸ Việc tự động tiếp tục cho {agent} đã dừng sau khi hết hạn mức ({reason}) và đã chờ {minutes} phút. Hãy đổi tài khoản trong cửa sổ Navide; lượt này sẽ tự kết thúc sau {expires}.",
         "failover_stuck_expired": "⌛ Lượt tiếp tục bị dừng của {agent} đã hết hạn ({reason}). Lần tới khi hết hạn mức, Navide sẽ thử tự động tiếp tục lại.",
@@ -746,6 +747,8 @@ STRINGS: dict[str, dict[str, str]] = {
 def text(lang: str, key: str, **kw: Any) -> str:
     table = STRINGS.get(lang) or STRINGS[prompt_skills.DEFAULT_LANGUAGE]
     template = table.get(key) or STRINGS[prompt_skills.DEFAULT_LANGUAGE][key]
+    if "{cmd}" in template:
+        kw.setdefault("cmd", "/account")
     return template.format(**kw) if kw else template
 
 
@@ -892,16 +895,17 @@ def parse_callback(data: str) -> str | None:
     return m.group(1) if m else None
 
 
-def parse_command(body: str) -> int | None | bool:
+def parse_command(body: str, words: set[str] = WORDS) -> int | None | bool:
     """``/account [n]`` (``body`` already stripped of an @mention): the 1-based row to
-    switch to, None to open the menu, False when it is not /account."""
+    switch to, None to open the menu, False when it is not /account. ``words`` may add
+    the bare word (Mattermost)."""
     parts = (body or "").strip().split()
     if not parts:
         return False
     head = parts[0].lower()
     if "@" in head:
         head = head.split("@", 1)[0]
-    if head not in ("/account", "/accounts") or len(parts) > 2:
+    if head not in words or len(parts) > 2:
         return False
     if len(parts) == 1:
         return None
@@ -1004,7 +1008,7 @@ class AccountMenus:
         self._menus.pop(menu.id, None)
 
     def body(self, menu: Menu, *, group: bool = False, numbered: bool = False,
-             now: datetime | None = None) -> str:
+             now: datetime | None = None, cmd: str = "/account") -> str:
         """The menu's text: every account's quota line (the current one too). A group chat
         gets the lines numbered and no way to switch; a chat without buttons gets them
         numbered and how to switch by typing. Cut to BODY_MAX with a "N more" line, never
@@ -1013,7 +1017,8 @@ class AccountMenus:
         now = now or _now()
         only_pane = bool(menu.pane_name) and menu.scope == "pane" and not group and not numbered
         title = "title_group" if group else "title_pane" if only_pane else "title"
-        lines = [text(lang, title, current=_label(menu.current_label(group=group)), agent=menu.agent_label)]
+        lines = [text(lang, title, current=_label(menu.current_label(group=group)), agent=menu.agent_label,
+                      cmd=cmd)]
         if menu.fixed_count:
             lines.append(text(lang, "fixed", count=menu.fixed_count))
         if menu.pane_name and not group and not numbered:
@@ -1021,7 +1026,7 @@ class AccountMenus:
                          else text(lang, "scope_all"))
         accounts = [(f"{i}. " if group or numbered else "") + r.detail(lang, now, group=group)
                     for i, r in enumerate(menu.rows, 1)]
-        tail = [text(lang, "list_hint")] if numbered and not group else []
+        tail = [text(lang, "list_hint", cmd=cmd)] if numbered and not group else []
         keep = list(range(len(accounts)))
         while True:
             more = [text(lang, "q_more", count=len(accounts) - len(keep))] if len(keep) < len(accounts) else []

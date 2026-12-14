@@ -54,6 +54,29 @@ export const SPEC = {
   // back by finding it in the recorded prompt.
   needsSessionMarker: true,
   supportsRebuild: true,
+  // Muse's approval box, captured from a real pane (muse 1.4.28 started with
+  // `--approval-judge off`; with the judge on, Muse's own model answers most
+  // prompts before one is drawn):
+  //   Would you like to run the following command?
+  //     $ echo navide-probe > /tmp/muse-probe.txt
+  //     Stage 1/1
+  //   ⟩ 1. Allow this stage once (y)
+  //     2. Abort the entire command (esc)
+  //   Change approval defaults in /permissions
+  // Anchored on the option rows, each naming its key, and the "⟩" cursor on
+  // one of them: prose quoting the options draws no cursor.
+  awaitingInput: {
+    pattern: /(?:⟩ 1\. Allow [^()]{1,160}\(y\)|\b1\. Allow [^()]{1,160}\(y\).{0,400}?⟩ \d\. ).{0,800}?\((?:esc|n)\)/,
+  },
+  // "Allow this stage once" and every refusal last for this prompt only; an
+  // allow that names a session, project or always is remembered. The hint in
+  // brackets is dropped first, so "(y)" never reads as part of the wording.
+  optionScopes: (options) =>
+    options.map((o) => {
+      const row = o.replace(/\s*\([^()]*\)$/, '')
+      if (/^(?:Abort|Deny|Reject|Skip)\b/.test(row) || /^Allow\b.*\bonce$/.test(row)) return 'once'
+      return /^Allow\b.*\b(?:session|project|always)\b/i.test(row) ? 'permanent' : null
+    }),
   hint: 'generalist',
   // Quota failover, from muse 1.3.0's binary strings (vendor-owner source
   // read, not reproduced live): "usage limit reached" is its own error class,

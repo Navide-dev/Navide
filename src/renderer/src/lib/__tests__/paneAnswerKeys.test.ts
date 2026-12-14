@@ -97,9 +97,9 @@ describe('resolveAnswerKeys', () => {
   })
 
   it('refuses a vendor with no known mapping', () => {
-    expect(resolve('kimi', { kind: 'permission', choice: 'allow' }, CLAUDE_PERMISSION)).toEqual({
+    expect(resolve('not-a-real-cli', { kind: 'permission', choice: 'allow' }, CLAUDE_PERMISSION)).toEqual({
       ok: false,
-      error: 'unsupported for kimi',
+      error: 'unsupported for not-a-real-cli',
     })
   })
 

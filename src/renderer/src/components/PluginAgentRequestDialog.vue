@@ -22,7 +22,7 @@ import type { useBackend } from '../composables/useBackend'
 import { usePluginAgentRequests } from '../composables/usePluginAgentRequests'
 import { usePluginInventory } from '../composables/usePluginInventory'
 import {
-  APPROVED_DISCLOSURE_DIFFERS, askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow, type ApprovedConsent,
+  APPROVED_DISCLOSURE_DIFFERS, APPROVED_DISCLOSURE_UNCONFIRMED, askUninstall, ipcErrorMessage, removeWithAnswer, usePluginInstallFlow, type ApprovedConsent,
 } from '../composables/usePluginInstallFlow'
 import {
   applyApprovedRequest,
@@ -370,7 +370,8 @@ async function decide(approve: boolean): Promise<void> {
     // 執行 in a chat is: no second dialog. Only a package that asks for more
     // than the card listed goes through the dialog, with its full list.
     const deps = applyDeps()
-    const widened = (r: FinishStatus) => r.status === 'failed' && r.error === APPROVED_DISCLOSURE_DIFFERS
+    const widened = (r: FinishStatus) => r.status === 'failed'
+      && (r.error === APPROVED_DISCLOSURE_DIFFERS || r.error === APPROVED_DISCLOSURE_UNCONFIRMED)
     // A removal still asks whether the data goes: this card does not say.
     // With no permission list above, the dialog shows the package's own.
     const once = record.kind !== 'plugin-remove' && record.kind !== 'plugin-clear-secrets'

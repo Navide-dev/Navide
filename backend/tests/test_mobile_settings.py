@@ -621,10 +621,11 @@ async def test_a_dispatch_is_recorded_for_its_phone(link, phone_key, monkeypatch
 async def test_an_agents_guard_request_sends_no_card(link, phone_key) -> None:
     out = await changes.propose("guard.enabled", False, actor={"kind": "pane", "pane": "lead"}, reason="r")
     assert out["status"] == "needs-user"
-    refused = await changes.propose("agentTeam.yolo", True, actor={"kind": "pane", "pane": "lead"}, reason="r")
-    assert refused["error_code"] == "settings_human_only"
+    # The permission bypass is tier b now; on the phone it is only shown.
+    yolo = await changes.propose("agentTeam.yolo", False, actor={"kind": "pane", "pane": "lead"}, reason="r")
+    assert yolo.get("status") in ("needs-user", "unchanged", "applied"), yolo
     assert _sent(link, "mobile.confirm") == []
-    assert [r["key"] for r in changes.requests.pending()] == ["guard.enabled"]
+    assert {r["key"] for r in changes.requests.pending()} <= {"guard.enabled", "agentTeam.yolo"}
 
 
 async def test_a_forged_phone_answer_to_a_guard_request_is_refused(link, phone_key) -> None:
@@ -1042,3 +1043,98 @@ async def test_reclaim_now_runs_the_chat_buttons_call(link, phone_key, monkeypat
     assert calls == ["phone"]
     assert _sent(link, "mobile.settings.action.result")[-1] == {
         "phoneId": PHONE, "reqId": "a-1", "state": "done", "message": "Reclaimed 2 panes"}
+
+
+# ── one decision wins (requests.claim) ────────────────────────────────────
+
+
+def _slow_apply(monkeypatch) -> None:
+    """Writing the setting takes a while, so a second decider arrives mid-apply."""
+    real = changes._apply
+
+    async def slow(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(0.05)
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(changes, "_apply", slow)
+
+
+async def test_a_phone_approving_while_the_window_rejects_one_wins(link, phone_key, monkeypatch) -> None:
+    _slow_apply(monkeypatch)
+    await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
+    approval_id = changes.requests.pending()[0]["approval_id"]
+    card = _sent(link, "mobile.confirm")[-1]
+    phone, window = await asyncio.gather(
+        link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve")),
+        changes.decide(approval_id, False),
+    )
+    await link._mobile_settings.drain()
+    status = changes.requests.get(approval_id)["status"]
+    answer = _sent(link, "mobile.confirm.answer.result")[-1]["state"]
+    cleared = _sent(link, "mobile.confirm.cleared")
+    assert len(cleared) == 1
+    if status == "completed":  # the phone claimed it first
+        assert window["error_code"] == "not-pending"
+        assert answer == "approved" and cleared[0]["outcome"] == "approved"
+        assert await _value("quota_failover.policy") == "auto"
+    else:
+        assert status == "rejected" and window["status"] == "rejected"
+        assert answer == "gone" and cleared[0]["outcome"] == "decided_elsewhere"
+        assert await _value("quota_failover.policy") == "notify"
+
+
+async def test_the_window_rejecting_first_beats_a_phone_mid_answer(link, phone_key, monkeypatch) -> None:
+    # The window's turn-down is claimed while the phone's answer is still
+    # being checked: the phone loses whole, nothing is applied.
+    await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
+    approval_id = changes.requests.pending()[0]["approval_id"]
+    card = _sent(link, "mobile.confirm")[-1]
+    real_check = link._mobile_settings._check
+
+    async def window_meanwhile(*args: Any, **kwargs: Any) -> str:
+        assert (await changes.decide(approval_id, False))["status"] == "rejected"
+        return await real_check(*args, **kwargs)
+
+    monkeypatch.setattr(link._mobile_settings, "_check", window_meanwhile)
+    await link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve"))
+    assert _sent(link, "mobile.confirm.answer.result")[-1]["state"] == "gone"
+    assert _sent(link, "mobile.confirm.cleared") == [{"confirmId": card["confirmId"], "outcome": "decided_elsewhere"}]
+    assert await _value("quota_failover.policy") == "notify"
+
+
+async def test_two_phones_answering_one_card_at_once_one_wins(link, phone_key, monkeypatch) -> None:
+    _slow_apply(monkeypatch)
+    other_key = _trust(OTHER, "iPad")
+    await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
+    approval_id = changes.requests.pending()[0]["approval_id"]
+    card = _sent(link, "mobile.confirm")[-1]
+    await asyncio.gather(
+        link._mobile_settings.on_confirm_answer(_answer_frame(phone_key, card, "approve")),
+        link._mobile_settings.on_confirm_answer(_answer_frame(other_key, card, "reject", phone_id=OTHER)),
+    )
+    await link._mobile_settings.drain()
+    status = changes.requests.get(approval_id)["status"]
+    answers = {r["phoneId"]: r["state"] for r in _sent(link, "mobile.confirm.answer.result")}
+    cleared = _sent(link, "mobile.confirm.cleared")
+    assert len(cleared) == 1
+    if status == "completed":
+        assert answers == {PHONE: "approved", OTHER: "gone"}
+        assert cleared[0]["outcome"] == "approved" and await _value("quota_failover.policy") == "auto"
+    else:
+        assert status == "rejected"
+        assert answers == {PHONE: "gone", OTHER: "rejected"}
+        assert cleared[0]["outcome"] == "rejected" and await _value("quota_failover.policy") == "notify"
+
+
+async def test_a_claimed_request_is_not_withdrawn(env) -> None:
+    await changes.propose("quota_failover.policy", "auto", actor={"kind": "pane", "pane": "lead"}, reason="r")
+    approval_id = changes.requests.pending()[0]["approval_id"]
+    assert changes.requests.claim(approval_id) is not None
+    assert await changes.withdraw(approval_id, "x") is False
+    assert changes.requests.get(approval_id)["status"] == "applying"
+
+
+async def test_a_phone_cannot_set_or_decide_the_permission_bypass(link, phone_key) -> None:
+    await link._mobile_settings.on_set(_set_frame(phone_key, "agentTeam.yolo", "false"))
+    assert _results(link)[-1]["reason"] == "read_only"
+    assert not mobile_settings.phone_decidable("agentTeam.yolo")

@@ -139,7 +139,8 @@ DIFF_TEXT_MAX = 3500
 #: The /verbosity menu's buttons: "nv4:verb:<level>", typed as "/verbosity <level>".
 VERBOSITY_CALLBACK_PREFIX = "nv4:verb:"
 # Typed bare on Mattermost, as MATTERMOST_WAKE_WORD is.
-_MATTERMOST_BARE = {WAKE_CALLBACK, FRESH_CALLBACK, UNLINK_CALLBACK, UNLINK_CONFIRM_CALLBACK}
+_MATTERMOST_BARE = {WAKE_CALLBACK, FRESH_CALLBACK, UNLINK_CALLBACK, UNLINK_CONFIRM_CALLBACK,
+                    model_menu.OPEN_CALLBACK, account_menu.OPEN_CALLBACK, cli_menu.OPEN_CALLBACK}
 _CALLBACK_COMMANDS = {CANCEL_CALLBACK: "/cancel", STOP_CALLBACK: "stop", RESUME_CALLBACK: "/resume",
                       PROMPTS_CALLBACK: "/prompts", SKILLS_CALLBACK: "/skills", MCP_CALLBACK: "/mcp",
                       WAKE_CALLBACK: "/wake", model_menu.OPEN_CALLBACK: "/model",
@@ -2490,6 +2491,12 @@ class ChannelManager:
             self._changed_soon()
         return moved
 
+    def commander_upgrade_count(self, pane_id: str) -> int:
+        """How many bindings commander_upgrade would move, changing nothing."""
+        bindings = self.store.bindings()
+        ids = {pane_id} | {b.pane_id for b in bindings if self._seams.resolve_pane(b.pane_id) == pane_id}
+        return sum(1 for b in bindings if b.pane_id in ids and not b.commander_id and not b.paused)
+
     def commander_restore(self, commander_id: str, _ref_id: str, before: dict[str, Any], pane_id: str) -> None:
         if self.store.restore_from_commander(commander_id, before, pane_id):
             self._changed_soon()
@@ -2514,7 +2521,8 @@ class ChannelManager:
 
         commander_service.register_migrator(commander_service.Migrator(
             kind=COMMANDER_MIGRATION_KIND, upgrade=self.commander_upgrade,
-            restore=self.commander_restore, set_paused=self.commander_set_paused))
+            restore=self.commander_restore, set_paused=self.commander_set_paused,
+            count=self.commander_upgrade_count))
         commander_service.register_binding_summary(self.commander_bindings)
 
     def _unregister_commander_hooks(self) -> None:
@@ -2694,6 +2702,11 @@ class ChannelManager:
             if answer is not None:
                 self._not_to_pane(msg, f"an answer to prompt {answer.request_id}")
                 await self._handle_relay_answer(msg, answer)
+                return
+            draft_of = _clear_draft_request_id(msg.text) if not msg.callback_data else ""
+            if draft_of and self.relay.get(draft_of) is not None:
+                self._not_to_pane(msg, f"a draft clear for prompt {draft_of}")
+                await self._relay_clear_draft(msg, draft_of)
                 return
         if msg.callback_data.startswith(quick_menu.CALLBACK_PREFIX):
             self._not_to_pane(msg, "a quick menu button")
@@ -2908,17 +2921,17 @@ class ChannelManager:
             self._not_to_pane(msg, "a verbosity command")
             await self._verbosity_command(msg, binding, pane_id, arg.strip().lower())
             return
-        model_cmd = model_menu.parse_command(command)
+        model_cmd = model_menu.parse_command(command, _words(msg.platform, model_menu.WORDS))
         if model_cmd is not None:
             self._not_to_pane(msg, "a model command")
             await self._model_command(msg, binding, pane_id, model_cmd)
             return
-        cli_cmd = cli_menu.parse_command(command)
+        cli_cmd = cli_menu.parse_command(command, _words(msg.platform, cli_menu.WORDS))
         if cli_cmd is not None:
             self._not_to_pane(msg, "a cli command")
             await self._cli_command(msg, pane_id, cli_cmd)
             return
-        account_cmd = account_menu.parse_command(command)
+        account_cmd = account_menu.parse_command(command, _words(msg.platform, account_menu.WORDS))
         if account_cmd is not False:
             self._not_to_pane(msg, "an account command")
             await self._account_command(msg, binding, pane_id, account_cmd)
@@ -3634,6 +3647,14 @@ class ChannelManager:
         if result.get("error_code") == "prompt-changed":
             await self._relay_prompt_changed(msg, request)
             return
+        if result.get("error_code") == "draft-present":
+            # Nothing was typed: the pane went back to the menu, the draft left as it was.
+            await self._reply(msg, notices.text(lang, "relay_draft_present", id=request.id))
+            return
+        if result.get("error_code") == "other-alone":
+            # Nothing was pressed: the prompt stays answerable with "Other" alone.
+            await self._reply(msg, notices.text(lang, "relay_other_alone"))
+            return
         if result.get("ok"):
             self.relay.take(request.id)  # used up only once the keys went in
             self._spawn(self._settle_prompt(request, "relay_answered_in_chat", payload))
@@ -3709,6 +3730,40 @@ class ChannelManager:
             card.message_id = ids[-1]
             card.message_text = text if len(ids) == 1 else ""
         await self._reply(msg, notices.text(lang, "relay_sent_to_dm"))
+
+    async def _relay_clear_draft(self, msg: InboundMessage, request_id: str) -> None:
+        """``/cancel <id>``: clear what was left typed behind the prompt's free-text
+        row in the pane, so the chat's answer is not mixed with it."""
+        request = self.relay.get(request_id)
+        lang = await self._lang()
+        if request is None or request.loc.key() != msg.location_key():
+            await self._reply(msg, notices.text(lang, "relay_expired"))
+            return
+        free = relay._free_text_option(request)
+        if not free:
+            await self._reply(msg, relay.invalid_reply(request, lang))
+            return
+        try:
+            info = await self._seams.awaiting_info(request.pane_id)
+        except Exception:  # noqa: BLE001
+            info = {}
+        if not (relay.same_prompt(str(info.get("prompt") or ""), request.prompt)
+                and relay.same_options([str(o) for o in info.get("options") or []], request.options)):
+            await self._relay_prompt_changed(msg, request)
+            return
+        try:
+            result = await self._seams.answer(request.pane_id, {"kind": "clear-draft", "option": free},
+                                              relay.expected_screen(request))
+        except Exception as exc:  # noqa: BLE001
+            result = {"ok": False, "error": str(exc)}
+        if result.get("error_code") == "prompt-changed":
+            await self._relay_prompt_changed(msg, request)
+        elif result.get("ok"):
+            await self._reply(msg, notices.text(lang, "relay_draft_cleared"))
+        elif result.get("error_code") == "draft-present":
+            await self._reply(msg, notices.text(lang, "relay_draft_not_cleared"))
+        else:
+            await self._reply(msg, notices.text(lang, "answer_failed", error=result.get("error") or "not sent"))
 
     async def _relay_toggle(self, msg: InboundMessage, request: relay.RelayRequest, n: int) -> None:
         """A box button: tick or untick it and redraw the request's buttons. Nothing
@@ -3924,7 +3979,7 @@ class ChannelManager:
         if self._kind_at(loc) != "direct":
             # As /account: a group chat sees the accounts, never switches them.
             self.accounts.close(menu)
-            await self._reply(msg, redact.redact_text(self.accounts.body(menu, group=True)))
+            await self._reply(msg, redact.redact_text(self.accounts.body(menu, group=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
             return
         try:
             ranked = await self._seams.failover_candidates(menu.agent_key)
@@ -4649,12 +4704,12 @@ class ChannelManager:
             return
         if model:
             if index is not None and not 1 <= index <= len(rows):
-                await self._reply(msg, self._model_list(rows, lang))
+                await self._reply(msg, self._model_list(rows, lang, msg.platform))
                 return
             await self._model_switch(msg, rows[(index or 1) - 1], model, effort, lang, root_pane_id=pane_id)
             return
         if not self._menu_buttons(msg):
-            await self._reply(msg, self._model_list(rows, lang))
+            await self._reply(msg, self._model_list(rows, lang, msg.platform))
             return
         menu = self.models.create(location_key=msg.location_key(), sender_id=msg.sender_id, lang=lang,
                                   root_pane_id=pane_id, panes=rows)
@@ -4686,13 +4741,13 @@ class ChannelManager:
             row.model = current
 
     @staticmethod
-    def _model_list(rows: list[model_menu.PaneRow], lang: str) -> str:
+    def _model_list(rows: list[model_menu.PaneRow], lang: str, platform: str) -> str:
         lines = [model_menu.text(lang, "pick_pane")]
         for i, r in enumerate(rows, 1):
             models = ", ".join(m for m, _ in r.models)
             lines.append(f"{i}. {r.name} · {r.agent_key} · {r.model or model_menu.text(lang, 'default')}"
                          + (f" — {models}" if models else ""))
-        lines.append(model_menu.text(lang, "list_hint"))
+        lines.append(model_menu.text(lang, "list_hint", cmd=_typed_command(model_menu.OPEN_CALLBACK, platform)))
         return "\n".join(lines)
 
     async def _model_show(self, msg: InboundMessage, menu: model_menu.Menu, body: str | None = None) -> None:
@@ -4920,7 +4975,8 @@ class ChannelManager:
                     continue
                 # Up to 15 minutes may have passed: the switch is made only on what holds now.
                 if not await self._model_still_allowed(msg, pane_id):
-                    await self._reply(msg, model_menu.text(lang, "expired"))
+                    await self._reply(msg, model_menu.text(
+                        lang, "expired", cmd=_typed_command(model_menu.OPEN_CALLBACK, msg.platform)))
                     return
                 result = await self._seams.set_model(pane_id, model, effort, self._model_who(msg),
                                                      restart=restart)
@@ -4929,7 +4985,8 @@ class ChannelManager:
                 if not result.get("ok") and result.get("error_code") == "needs-restart":
                     # Never agreed to a restart and nobody is there to ask: the chat says how to.
                     await self._reply(msg, model_menu.text(lang, "needs_restart_retry", pane=row.name,
-                                                           model=self._model_name(row, model)))
+                                                           model=self._model_name(row, model),
+                                                           cmd=_typed_command(model_menu.OPEN_CALLBACK, msg.platform)))
                     return
                 await self._model_report(msg, row, model, effort, result, lang)
                 return
@@ -4999,7 +5056,8 @@ class ChannelManager:
             return
         if group or row is None:
             head = [cli_menu.text(lang, "unknown")] if choice and row is None else []
-            await self._reply(msg, "\n".join([*head, cli_menu.body(lang, current, rows, group=group)]))
+            cmd = _typed_command(cli_menu.OPEN_CALLBACK, msg.platform)
+            await self._reply(msg, "\n".join([*head, cli_menu.body(lang, current, rows, group=group, cmd=cmd)]))
             return
         key, label = row
         await self._reply(msg, cli_menu.text(lang, "working", label=label))
@@ -5105,18 +5163,18 @@ class ChannelManager:
         loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
         if self._kind_at(loc) != "direct":
             self.accounts.close(menu)
-            await self._reply(msg, redact.redact_text(self.accounts.body(menu, group=True)))
+            await self._reply(msg, redact.redact_text(self.accounts.body(menu, group=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
             return
         if index is not None:
             if not 1 <= index <= len(rows) or rows[index - 1].id == menu.active_id:
                 self.accounts.close(menu)
-                await self._reply(msg, redact.redact_text(self.accounts.body(menu, numbered=True)))
+                await self._reply(msg, redact.redact_text(self.accounts.body(menu, numbered=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
                 return
             await self._account_switch(msg, pane_id, menu, rows[index - 1].id)
             return
         if not self._menu_buttons(msg):
             self.accounts.close(menu)
-            await self._reply(msg, redact.redact_text(self.accounts.body(menu, numbered=True)))
+            await self._reply(msg, redact.redact_text(self.accounts.body(menu, numbered=True, cmd=_typed_command(account_menu.OPEN_CALLBACK, msg.platform))))
             return
         await self._account_show(msg, menu)
 
@@ -6614,8 +6672,9 @@ class ChannelManager:
         if needs_login:
             return told
         # Every other chat with an open run on a moved pane (a group, say) hears it carries
-        # on: the correction of a "wait for the reset" it may have been told.
-        line = redact.redact_text(account_menu.text(lang, "failover_carry_on", to=shown_to))
+        # on: the correction of a "wait for the reset" it may have been told. It names no
+        # account: a group's members are not the account's owner.
+        line = account_menu.text(lang, "failover_carry_on")
         for pane_id, pending in list(self._pending.items()):
             if pane_id not in moved:
                 continue
@@ -7520,6 +7579,12 @@ def _offer_buttons(lang: str, binding: Binding) -> list[tuple[str, str]]:
     if binding.workspace_path and binding.agent:
         return fresh_buttons(lang)
     return unlink_buttons(lang)
+
+
+def _clear_draft_request_id(text: str) -> str:
+    """The prompt id in ``/cancel <id>``, or ''."""
+    parts = (text or "").split()
+    return parts[1].lower() if len(parts) == 2 and _command_word(parts[0]) in CANCEL_WORDS else ""
 
 
 def _command_word(text: str) -> str:

@@ -68,3 +68,36 @@ def test_goose_always_allow_is_refused_unless_permanent_is_ok() -> None:
     assert relay.refuses_permanent(request, "2")
     assert not relay.refuses_permanent(request, "2", permanent_ok=True)
     assert not relay.refuses_permanent(request, "y")
+
+
+_COPILOT_TRUST_OPTIONS = ["Yes", "Yes, and remember this folder for future sessions", "No (Esc)"]
+
+
+def _copilot(prompt: str, *, direct: bool = False) -> relay.RelayRequest:
+    return relay.RelayRequest(
+        id="", pane_id="p1", kind="permission", options=list(_COPILOT_TRUST_OPTIONS),
+        loc=relay.Location("mcp", "", ""), prompt=prompt, agent_key="copilot", direct=direct,
+    )
+
+
+def test_trusting_a_folder_in_copilot_is_the_users_own_answer_in_a_private_chat() -> None:
+    # As Grok's folder trust: no agent (cli_answer_prompt) and no group may press its "Yes".
+    trust = _copilot("Do you trust the files in this folder?")
+    assert relay.refuses_permanent(trust, "y")
+    assert relay.refuses_permanent(trust, "1")
+    assert not relay.refuses_permanent(trust, "n")
+    # The user's own answer in their private chat may, and carries the right to press it.
+    mine = _copilot("Do you trust the files in this folder?", direct=True)
+    assert not relay.refuses_permanent(mine, "y", permanent_ok=True)
+    assert relay.presses_permanent(mine, "y")
+
+
+def test_a_copilot_tool_approval_still_takes_an_agents_yes() -> None:
+    approval = _copilot("Do you want to run this command?")
+    approval.options = ["Yes", "Yes, and don't ask again for this command", "No, and tell Copilot what to do (Esc)"]
+    assert not relay.refuses_permanent(approval, "y")
+
+
+def test_copilots_folder_trust_is_known_when_a_narrow_pane_wraps_it_or_by_its_title() -> None:
+    for prompt in ("Do you trust the files in │\n│ this folder?", "Confirm folder trust"):
+        assert relay.refuses_permanent(_copilot(prompt), "y"), prompt

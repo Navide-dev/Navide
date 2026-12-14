@@ -44,24 +44,32 @@ _CALLBACK_RE = re.compile(rf"^nv1:([{ID_ALPHABET}]{{{ID_LENGTH}}}):(y|n|[1-9]|t[
 _BARE_ANSWER_RE = re.compile(rf"^\s*({_CHOICE})(?:\s+(.+?))?\s*$", re.IGNORECASE | re.DOTALL)
 
 # Vendors whose prompts Navide can answer with keys. Keep in sync with MENU_VENDORS,
-# LINE_PROMPT_VENDORS, HOTKEY_VENDORS, CURSOR_MENU_VENDORS, CHOICE_ROW_VENDORS and
-# SELECT_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
+# LINE_PROMPT_VENDORS, HOTKEY_VENDORS, CURSOR_MENU_VENDORS, CHOICE_ROW_VENDORS,
+# SELECT_VENDORS, HINTED_MENU_VENDORS, BOXED_ROW_VENDORS, NUMBERED_MENU_VENDORS and
+# ARROW_MENU_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
 ANSWERABLE_AGENTS = frozenset({
-    "claude", "codex", "aider", "grok", "antigravity", "goose", "copilot", "qwen", "opencode", "kilo",
+    "claude", "codex", "aider", "grok", "antigravity", "goose", "copilot", "qwen", "opencode",
+    "kilo", "cursor", "droid", "kimi", "muse", "mcode", "pi",
 })
 
-# Vendors that ask only through a numbered menu, so a screen with no menu on it
-# holds nothing to answer. Keep in sync with MENU_VENDORS and CURSOR_MENU_VENDORS
+# Vendors that ask only through a menu, so a screen with no menu on it holds
+# nothing to answer. Keep in sync with MENU_VENDORS, CURSOR_MENU_VENDORS,
+# HINTED_MENU_VENDORS, BOXED_ROW_VENDORS, NUMBERED_MENU_VENDORS and ARROW_MENU_VENDORS
 # in paneAnswerKeys.ts.
-MENU_AGENTS = frozenset({"claude", "codex", "antigravity", "copilot", "qwen"})
+MENU_AGENTS = frozenset({
+    "claude", "codex", "antigravity", "copilot", "qwen", "cursor", "droid", "kimi", "muse",
+    "mcode", "pi",
+})
 
-# Vendors whose multi-select menus and free-text rows Navide can fill in.
-# Keep in sync with TEXT_MENU_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
-TEXT_MENU_AGENTS = frozenset({"claude"})
+# Vendors whose multi-select menus and free-text rows Navide can fill in:
+# claude's (TEXT_MENU_VENDORS), kimi's question dialog (questionTabKeys) and
+# mcode's Ask pages (mcodeMultiKeys), in src/renderer/src/lib/paneAnswerKeys.ts.
+TEXT_MENU_AGENTS = frozenset({"claude", "kimi", "mcode"})
 
-# Vendors whose free-text rows Navide can type into: claude's, and agy's
-# "Write-in..." row (src/renderer/src/lib/paneAnswerKeys.ts writeInKeys).
-FREE_TEXT_AGENTS = frozenset({"claude", "antigravity"})
+# Vendors whose free-text rows Navide can type into: claude's, agy's
+# "Write-in..." row (writeInKeys), kimi's "Other" (questionTabKeys) and mcode's
+# "Other…" (typedOther), in src/renderer/src/lib/paneAnswerKeys.ts.
+FREE_TEXT_AGENTS = frozenset({"claude", "antigravity", "kimi", "mcode"})
 
 # Vendors whose one answerable prompt grants for good: Grok Build keeps a
 # trusted folder in its trust store, which grok.folder-trust shares with every
@@ -69,6 +77,16 @@ FREE_TEXT_AGENTS = frozenset({"claude", "antigravity"})
 # rule); Navide's own acceptance of a pane's workspace at launch is separate.
 # Keep in sync with PERMANENT_ALLOW_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
 PERMANENT_ALLOW_AGENTS = frozenset({"grok"})
+
+# Copilot's folder-trust box: its "Yes" trusts the folder, only the user's to
+# give, as Grok's. Keep in sync with COPILOT_FOLDER_TRUST in
+# src/renderer/src/lib/paneAnswerKeys.ts.
+# Read with the box frame and line breaks collapsed to one space: a narrow pane
+# wraps the question across the frame, and the title alone says what it is.
+_COPILOT_FOLDER_TRUST_RE = re.compile(
+    r"do\s+you\s+trust\s+the\s+files\s+in\s+this\s+folder|confirm\s+folder\s+trust", re.IGNORECASE)
+_BOX_RE = re.compile(r"[\u2500-\u257f\u2594]")
+_YES_RE = re.compile(r"^\s*yes\b", re.IGNORECASE)
 
 # Keep in sync with PERMANENT_ALLOW in src/renderer/src/lib/paneAnswerKeys.ts.
 _PERMANENT_ALLOW_RE = re.compile(
@@ -639,14 +657,23 @@ def refuses_permanent(request: RelayRequest, choice: str, *, permanent_ok: bool 
     return not permanent_ok and presses_permanent(request, choice)
 
 
+def trusts_folder(request: RelayRequest) -> bool:
+    """Its "yes" trusts a folder: Grok's one prompt, Copilot's folder-trust box."""
+    return request.agent_key in PERMANENT_ALLOW_AGENTS or (
+        request.agent_key == "copilot"
+        and bool(_COPILOT_FOLDER_TRUST_RE.search(_BOX_RE.sub(" ", f"{request.prompt}\n{request.command}"))))
+
+
 def presses_permanent(request: RelayRequest, choice: str) -> bool:
-    """``choice`` presses a permanent-allow option (``yes`` presses option 1)."""
+    """``choice`` presses a permanent-allow option (``yes`` presses option 1), or
+    a "yes" that trusts a folder."""
     if request.kind == "permission" and choice in ("y", "n"):
         return choice == "y" and (
-            request.agent_key in PERMANENT_ALLOW_AGENTS
+            trusts_folder(request)
             or (bool(request.options) and permanent_row(request, 1))
         )
-    return any(permanent_row(request, n) for n in choice_numbers(choice) if 1 <= n <= len(request.options))
+    return any(permanent_row(request, n) or (trusts_folder(request) and bool(_YES_RE.match(request.options[n - 1])))
+               for n in choice_numbers(choice) if 1 <= n <= len(request.options))
 
 
 _DENY_OPTION_RE = re.compile(r"^\s*(no|deny|reject|decline|cancel|abort|拒絕|取消|否)\b", re.IGNORECASE)

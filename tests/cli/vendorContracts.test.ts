@@ -5,7 +5,7 @@ import { CLI_AGENT_SPECS } from '../../src/renderer/src/platform/plugin-shell/ag
 import { agentUsesBracketedPaste, encodeShiftEnter } from '../../src/renderer/src/platform/plugin-shell/agentProfile'
 import { buildResumeCommand, normalizeResumeSessionId, paneRebuildVisible, sessionHomeIdFor } from '../../src/renderer/src/platform/plugin-shell/lib/resume-command'
 import { modelArgsFor } from '../../src/renderer/src/platform/plugin-shell/lib/cliModel'
-import { awaitingClearsOnMiss, hasAwaitingPattern, matchAwaitingInput } from '../../src/renderer/src/lib/cliAwaitingInput'
+import { awaitingClearsOnMiss, matchAwaitingInput } from '../../src/renderer/src/lib/cliAwaitingInput'
 
 declare module 'vitest' {
   interface TaskMeta {
@@ -129,14 +129,18 @@ describe('vendor specific frontend session and prompt contracts', () => {
     ['qwen', "Allow execution of: 'touch'?\n› 1. Yes, allow once\n  4. No, suggest changes (esc)", false],
     ['opencode', '  ┃  △ Permission required\n  ┃   Allow once   Allow always   Reject   ⇆ select  enter confirm', true],
     ['kilo', '  ┃  △ Permission required\n  ┃   Allow once   Allow always   Reject   ⇆ select  enter confirm', true],
+    // The approval menus below are read from each CLI's own source (cursor-agent
+    // 2026.08.25, droid 0.204.0, kimi 0.39.0, mcode 0.4.12) or captured from a
+    // real pane (muse 1.4.28, pi 0.84.0's project trust).
+    ['cursor', 'Run this command?\n  → Run (once) (y)\n    Skip & tell the agent what to do instead (esc or n)', true],
+    ['droid', '│  Yes, allow  │\n│  No, cancel  │\n╰──╯\n  ↑↓ navigate · Enter select · Esc cancel', true],
+    ['kimi', '  ▶ 1. Approve once\n    2. Approve for this session\n    3. Reject\n  ↑/↓ select · 1/2/3 choose · ↵ confirm', true],
+    ['muse', '⟩ 1. Allow this stage once (y)\n  2. Abort the entire command (esc)', true],
+    ['mcode', '╭─ ◆ Approval required ── Bash ─╮\n│ › 1 Allow for this conversation │\n│   3 Deny and guide MCode │', true],
+    ['pi', 'Trust project folder?\n/work\n → Trust\n   Do not trust\n ↑↓ navigate  enter select  escape/ctrl+c cancel', true],
   ] as const)('recognizes %s awaiting input without treating completed prose as a live prompt', (key, screen, clearsOnMiss) => {
     expect(matchAwaitingInput(key, screen)).toBe(true)
     expect(matchAwaitingInput(key, 'Task completed.')).toBe(false)
     expect(awaitingClearsOnMiss(key)).toBe(clearsOnMiss)
-  })
-
-  it.each(['cursor', 'droid', 'kimi', 'pi', 'muse', 'mcode'])('does not invent a screen permission signal for %s', (key) => {
-    expect(hasAwaitingPattern(key)).toBe(false)
-    expect(matchAwaitingInput(key, 'Would you like to run the following command?')).toBe(false)
   })
 })

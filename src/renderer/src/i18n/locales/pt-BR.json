@@ -9699,6 +9699,7 @@
         "download-failed": "o download falhou, tente novamente mais tarde",
         "signature": "não foi possível verificar a assinatura ou o conteúdo",
         "disclosure-changed": "pede mais permissões do que o cartão mostrava; um novo cartão foi enviado",
+        "disclosure-unconfirmed": "não foi possível confirmar as permissões; um novo cartão foi enviado",
         "unknown": "algo deu errado e não foi concluído"
       }
     }

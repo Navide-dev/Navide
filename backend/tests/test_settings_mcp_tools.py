@@ -7,12 +7,13 @@ are never written by any path and never show a value.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
 import pytest
 
-from agent_team_backend import agent_messaging, change_gate, pipeline_graph
+from agent_team_backend import agent_messaging, change_gate, change_gate_text, pipeline_graph, user_commands
 from agent_team_backend import settings_changes as changes
 from agent_team_backend import settings_registry as reg
 from agent_team_backend.agent_message_log import AgentMessageLog
@@ -22,7 +23,7 @@ from agent_team_backend.guard.store import GuardStore
 from agent_team_backend.mcp_server import server as mcp
 from agent_team_backend.mcp_server import settings_tools as tools
 from agent_team_backend.ui_settings import UiSettingsStore
-from tests.gate_hooks_support import button, gate_hooks, move_pane, receipt, where  # noqa: F401 — gate_hooks is a fixture
+from tests.gate_hooks_support import TG, button, gate_hooks, move_pane, receipt, where  # noqa: F401 — gate_hooks is a fixture
 
 STUCK = "agentTeam.resources.stuckChildTimeout"
 RECLAIM = "agentTeam.resources.autoReclaim"
@@ -200,7 +201,6 @@ async def test_only_a_main_window_decides_or_undoes(env: Env) -> None:
 
 
 @pytest.mark.parametrize(("key", "old", "safer", "looser"), [
-    ("guard.enabled", False, True, None),
     ("channels.chat_rate_max", 50, 10, 100),
     ("pipeline.limits.max_loops", 100, 10, None),
     ("agent_message_log.retention_days", 30, 90, 7),
@@ -213,8 +213,6 @@ async def test_direction_decides_the_tier(env: Env, key: str, old: Any, safer: A
     applied = await tools.settings_set(key, safer, "safer", None)
     assert applied["status"] == "applied", applied
     assert await reg.read(spec) == safer
-    if key == "guard.enabled":
-        looser = False
     draft = await tools.settings_set(key, looser, "looser", None)
     assert draft["status"] == "needs-user", draft
     assert await reg.read(spec) == safer
@@ -245,12 +243,110 @@ async def test_c_tier_is_refused_on_every_path_and_shows_no_value(env: Env, spec
     assert "recent_changes" not in got
 
 
-async def test_yolo_on_is_refused_and_the_switch_is_untouched(env: Env) -> None:
+async def test_yolo_on_needs_the_user_and_off_is_written_at_once(env: Env) -> None:
+    # The switch is stored as "1" / "0", as the Settings page writes it.
     env.ui.set({"agentTeam.yolo": "0"})
-    for key in ("agentTeam.yolo", "agentTeam.cliPermission.claude"):
-        out = await tools.settings_set(key, True, "long batch", None)
-        assert out["error_code"] == "settings_human_only"
+    out = await tools.settings_set("agentTeam.yolo", True, "long batch", None)
+    assert out["status"] == "needs-user" and out["value"] is True and out["previous"] is False, out
     assert env.ui.get()["agentTeam.yolo"] == "0"
+    env.ui.set({"agentTeam.yolo": "1"})
+    out = await tools.settings_set("agentTeam.yolo", False, "the user asked", None)
+    assert out["status"] == "applied", out
+    assert env.ui.get()["agentTeam.yolo"] == "0"
+
+
+async def test_a_clis_own_permission_mode_is_a_setting_of_its_own(env: Env) -> None:
+    key = "agentTeam.cliPermission.claude"
+    out = await tools.settings_set(key, "force-on", "long batch", None)
+    assert out["status"] == "needs-user" and out["key"] == key and out["previous"] == "inherit", out
+    assert key not in env.ui.get()
+    out = await tools.settings_set(key, "force-off", "the user asked", None)
+    assert out["status"] == "applied" and env.ui.get()[key] == "force-off", out
+    assert (await tools.settings_set(key, "always", "r", None))["error_code"] == "invalid-value"
+    assert (await tools.settings_set("agentTeam.cliPermission.no such cli", "force-off", "r", None)
+            )["error_code"] == "unknown-setting"
+
+
+async def test_guard_allow_prefixes_widen_with_the_user_and_narrow_at_once(env: Env) -> None:
+    from agent_team_backend.guard import runtime
+
+    out = await tools.settings_set("guard.allow_prefixes", ["git status"], "the user asked", None)
+    assert out["status"] == "needs-user" and out["previous"] == [] and out["value"] == ["git status"], out
+    assert runtime.store().terminal_settings().allow_prefixes == ()
+    runtime.store().terminal_add_pattern("allow", "git log")
+    out = await tools.settings_set("guard.allow_prefixes", [], "the user asked", None)
+    assert out["status"] == "applied", out
+    assert runtime.store().terminal_settings().allow_prefixes == ()
+
+
+async def test_approving_an_allow_prefix_keeps_one_the_user_added_meanwhile(env: Env) -> None:
+    # The request adds "git push"; meanwhile the user adds "git fetch" in
+    # Settings. Approving it adds only what it asked for.
+    store = guard_runtime.store()
+    store.terminal_add_pattern("allow", "git log")
+    out = await tools.settings_set("guard.allow_prefixes", ["git log", "git push"], "the user asked", None)
+    assert out["status"] == "needs-user", out
+    store.terminal_add_pattern("allow", "git fetch")
+    assert (await changes.decide(out["approval_id"], True))["status"] == "completed"
+    assert set(store.terminal_settings().allow_prefixes) == {"git log", "git push", "git fetch"}
+
+
+async def test_undoing_an_allow_prefix_change_keeps_one_the_user_added_since(env: Env) -> None:
+    store = guard_runtime.store()
+    store.terminal_add_pattern("allow", "git log")
+    out = await tools.settings_set("guard.allow_prefixes", [], "the user asked", None)
+    assert out["status"] == "applied", out
+    store.terminal_add_pattern("allow", "git fetch")
+    assert (await changes.revert_by_user(out["change_id"]))["ok"] is True
+    assert set(store.terminal_settings().allow_prefixes) == {"git log", "git fetch"}
+
+
+async def test_resetting_an_allow_prefix_change_keeps_one_the_user_added_since(env: Env) -> None:
+    # Change X adds "git push"; the user then adds "git fetch" in Settings.
+    # Undoing X through settings_reset takes back only what X added.
+    store = guard_runtime.store()
+    out = await tools.settings_set("guard.allow_prefixes", ["git push"], "the user asked", None)
+    assert (await changes.decide(out["approval_id"], True))["status"] == "completed"
+    [row] = changes.audit().recent("guard.allow_prefixes")
+    store.terminal_add_pattern("allow", "git fetch")
+    out = await tools.settings_reset("the user asked", None, change_id=row["id"])
+    assert out["status"] == "applied", out
+    assert set(store.terminal_settings().allow_prefixes) == {"git fetch"}
+
+
+async def test_turning_yolo_on_is_confirmed_on_a_chat_card(env: Env, gate_hooks, tmp_path) -> None:
+    env.main_window = False
+    env.ui.set({"agentTeam.yolo": "0"})
+    rid = receipt("p-41")
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set("agentTeam.yolo", True, "the user asked", None, user_instruction=rid)
+    assert out["status"] == "needs-user", out
+    await change_gate.cards_sent()  # the card goes out in the background
+    [(_ref, card)] = gate_hooks["chat"]
+    text = change_gate_text.card_text(card, "zh-TW")
+    assert "開啟後，所有 CLI 都不再詢問權限。" in text and "已開著的分格要重開才會生效。" in text, text
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    await change_gate.flush_all_summaries()
+    assert pressed["ok"] is True and pressed["status"] == "completed", pressed
+    assert env.ui.get()["agentTeam.yolo"] == "1"
+    [(_ref, text, _items)] = gate_hooks["summary"]
+    assert YOLO_ON_LINES & set(text.splitlines()), text
+
+
+YOLO_ON_LINES = {"已開啟 YOLO，所有 CLI 之後都不會再詢問權限。", "YOLO is on; no CLI will ask for permission from now on."}
+
+
+async def test_turning_yolo_on_on_the_users_instruction_says_what_it_means(env: Env, gate_hooks) -> None:
+    env.main_window = False
+    env.ui.set({"agentTeam.yolo": "0"})
+    out = await tools.settings_set("agentTeam.yolo", True, "the user asked", None, user_instruction=receipt("p-41"))
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert env.ui.get()["agentTeam.yolo"] == "1"
+    [(_ref, text, items)] = gate_hooks["summary"]
+    assert YOLO_ON_LINES & set(text.splitlines()), text
+    # The summary is a disclosure: the desktop shows it as one.
+    assert [i.get("disclose") for i in items] == [True]
 
 
 async def test_list_never_carries_a_trusted_list_or_key_value(env: Env) -> None:
@@ -308,7 +404,9 @@ def test_every_setting_has_a_tier_a_store_and_a_label() -> None:
     ("agentTeam.quotaResetResume", "b"),
     ("agentTeam.paneRescue.auto", "b"),
     ("channels.share_open_notify", "b"),
-    ("agentTeam.yolo", "c"),
+    ("agentTeam.yolo", "b"),
+    ("agentTeam.cliPermission.claude", "b"),
+    ("guard.allow_prefixes", "b"),
     ("credentials", "c"),
     ("devices.trust", "c"),
 ])
@@ -387,15 +485,119 @@ async def test_a_telegram_instruction_the_gate_asks_about_is_confirmed_by_its_ch
     assert status["status"] == "completed" and status["change_id"] == row["id"]
 
 
-async def test_turning_guard_off_stays_the_main_windows_whatever_the_instruction(env: Env, gate_hooks) -> None:
-    spec = reg.lookup("guard.enabled")
-    await spec.store.write(True)
-    rid = receipt("p-41")
-    out = await tools.settings_set("guard.enabled", False, "the user asked", None, user_instruction=rid)
-    assert set(out) == NEEDS_USER_KEYS and out["status"] == "needs-user", out
-    assert await reg.read(spec) is True
-    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
-    assert change_gate.audit().recent() == []
+GUARD_ON_THIS_COMPUTER = "Guard can only be switched on this computer"
+DISCORD = {"channel": "discord", "account": "default", "chat_id": "9"}
+
+
+def chat_receipt(chat: str) -> str:
+    return receipt("p-41") if chat == "telegram" else user_commands.issue("p-41", "telegram", "do it", DISCORD)
+
+
+@pytest.mark.parametrize("chat", ["telegram", "discord"])
+@pytest.mark.parametrize(("now", "to"), [(True, False), (False, True)])
+async def test_guard_is_never_switched_from_a_chat(env: Env, gate_hooks, chat: str, now: bool, to: bool) -> None:
+    # Off or on, from any chat: refused, with no card and no request.
+    guard_runtime.store().set_enabled(now)
+    out = await tools.settings_set("guard.enabled", to, "the user asked", None, user_instruction=chat_receipt(chat))
+    assert out["ok"] is False and out["error_code"] == "not-from-a-chat", out
+    assert GUARD_ON_THIS_COMPUTER in out["error"], out
+    if to:  # putting it back to its default from a chat is the same change
+        out = await tools.settings_reset("the user asked", None, key="guard.enabled",
+                                         user_instruction=chat_receipt(chat))
+        assert out["error_code"] == "not-from-a-chat", out
+    await change_gate.cards_sent()
+    await change_gate.flush_all_summaries()
+    assert guard_runtime.store().enabled() is now
+    assert change_gate.requests.pending() == [] and changes.requests.pending() == []
+    assert gate_hooks["chat"] == [] and gate_hooks["summary"] == []
+
+
+@pytest.mark.parametrize(("now", "to"), [(True, False), (False, True)])
+async def test_guard_is_switched_at_once_on_what_the_user_typed_here(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, now: bool, to: bool,
+) -> None:
+    shown: list[dict[str, Any]] = []
+
+    async def window(payload: dict[str, Any]) -> None:
+        shown.append(payload)
+
+    monkeypatch.setattr(change_gate, "notify_window", window)
+    env.main_window = False
+    guard_runtime.store().set_enabled(now)
+    rid = user_commands.issue_local("p-41", "turn guard " + ("on" if to else "off"))
+    out = await tools.settings_set("guard.enabled", to, "the user asked", None, user_instruction=rid)
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert guard_runtime.store().enabled() is to
+    assert gate_hooks["chat"] == [] and gate_hooks["summary"] == []
+    [payload] = shown
+    assert [i.get("disclose", False) for i in payload["items"]] == [not to]
+    off_line = "Guard 已關閉，之後 agent 執行的指令不會再經過 Guard 檢查。"
+    assert (off_line in change_gate_text.summary_text(payload, "zh-TW").splitlines()) is (not to)
+    assert ("Guard is off; commands agents run are no longer checked by Guard."
+            in change_gate_text.summary_text(payload, "en").splitlines()) is (not to)
+
+
+@pytest.mark.parametrize(("now", "to", "disclosed"), [("inherit", "force-on", True), ("force-off", "inherit", False)])
+async def test_a_clis_permission_bypass_turned_on_is_disclosed_as_yolo_is(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, now: str, to: str, disclosed: bool,
+) -> None:
+    shown: list[dict[str, Any]] = []
+
+    async def window(payload: dict[str, Any]) -> None:
+        shown.append(payload)
+
+    monkeypatch.setattr(change_gate, "notify_window", window)
+    env.main_window = False
+    key = "agentTeam.cliPermission.claude"
+    env.ui.set({key: now})
+    rid = user_commands.issue_local("p-41", f"set claude's permission bypass to {to}")
+    out = await tools.settings_set(key, to, "the user asked", None, user_instruction=rid)
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert env.ui.get().get(key, "inherit") == to  # inherit is the default: no stored value
+    [payload] = shown
+    assert [i.get("disclose", False) for i in payload["items"]] == [disclosed]
+
+
+async def test_a_clis_permission_bypass_turned_off_is_written_at_once(env: Env) -> None:
+    key = "agentTeam.cliPermission.claude"
+    env.ui.set({key: "force-on"})
+    out = await tools.settings_set(key, "force-off", "the user asked", None)
+    assert out["status"] == "applied" and env.ui.get()[key] == "force-off", out
+
+
+@pytest.mark.parametrize("instruction", ["", "not-a-receipt"])
+@pytest.mark.parametrize(("now", "to"), [(True, False), (False, True)])
+async def test_guard_asked_with_no_instruction_is_a_card_on_this_computer_only(
+    env: Env, gate_hooks, instruction: str, now: bool, to: bool,
+) -> None:
+    guard_runtime.store().set_enabled(now)
+    out = await tools.settings_set("guard.enabled", to, "the user asked", None, user_instruction=instruction)
+    assert out["status"] == "needs-user", out
+    await change_gate.cards_sent()
+    # The card is the window's own: no chat gets one, and no chat button answers it.
+    assert gate_hooks["chat"] == [] and change_gate.requests.pending() == []
+    assert [r["key"] for r in changes.requests.pending()] == ["guard.enabled"]
+    pressed = await change_gate.decide_by_button("any", presser_is_allowed=True, pressed_in=TG)
+    assert pressed["ok"] is False
+    assert guard_runtime.store().enabled() is now
+    assert (await changes.decide(out["approval_id"], True))["status"] == "completed"
+    assert guard_runtime.store().enabled() is to
+
+
+@pytest.mark.parametrize("instruction", ["", "not-a-receipt"])
+async def test_guard_put_back_on_with_no_instruction_is_a_card_too(env: Env, gate_hooks, instruction: str) -> None:
+    # Its default is on, so a reset turns it on: still never at once without the user.
+    guard_runtime.store().set_enabled(False)
+    out = await tools.settings_reset("the user asked", None, key="guard.enabled", user_instruction=instruction)
+    assert out["status"] == "needs-user", out
+    await change_gate.cards_sent()
+    assert gate_hooks["chat"] == [] and guard_runtime.store().enabled() is False
+    env.main_window = False
+    out = await tools.settings_reset("the user asked", None, key="guard.enabled", user_instruction=instruction)
+    assert out["error_code"] == "no-main-window", out
+    assert guard_runtime.store().enabled() is False
 
 
 async def test_the_status_of_a_request_filed_with_an_instruction_keeps_its_keys(
@@ -423,6 +625,247 @@ async def test_deciding_in_the_window_spends_the_chat_buttons(env: Env, gate_hoo
         pressed = await change_gate.decide_by_button(button(gate_hooks, decision), presser_is_allowed=True, pressed_in=where(gate_hooks))
         assert pressed["error_code"] == "spent"
     assert (env.ui.get().get(RECLAIM) is False) is approve
+
+
+# ── two deciders at once: whichever claims the request first wins ─────────
+
+
+def _slow_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reading a setting yields first: a decider applying a request lets the
+    other one run in between."""
+    real = reg.read
+
+    async def slow(spec: reg.Spec) -> Any:
+        await asyncio.sleep(0)
+        return await real(spec)
+
+    monkeypatch.setattr(reg, "read", slow)
+
+
+@pytest.mark.parametrize("approve_first", [True, False])
+async def test_an_approve_and_a_reject_at_once_have_one_winner(
+    env: Env, monkeypatch: pytest.MonkeyPatch, approve_first: bool,
+) -> None:
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None)
+    _slow_read(monkeypatch)
+    aid = out["approval_id"]
+    calls = [changes.decide(aid, True), changes.decide(aid, False)]
+    approved, rejected = await asyncio.gather(*(calls if approve_first else calls[::-1]))
+    if not approve_first:
+        approved, rejected = rejected, approved
+    assert [approved["ok"], rejected["ok"]].count(True) == 1, (approved, rejected)
+    loser = rejected if approved["ok"] else approved
+    assert loser["error_code"] == "not-pending", loser
+    final = changes.requests.get(aid)["status"]
+    assert final == ("completed" if approved["ok"] else "rejected")
+    assert (env.ui.get().get(RECLAIM) is False) is (final == "completed")
+    assert changes.requests.pending() == []
+
+
+@pytest.mark.parametrize("fault", ["spec-gone", "value-error", "crash"])
+async def test_an_approval_that_cannot_be_applied_ends_failed(
+    env: Env, monkeypatch: pytest.MonkeyPatch, fault: str,
+) -> None:
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None)
+    aid = out["approval_id"]
+    if fault == "spec-gone":
+        monkeypatch.setattr(reg, "lookup", lambda key: None)
+        assert (await changes.decide(aid, True))["error_code"] == "unknown-setting"
+    else:
+        async def broken(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            raise (ValueError("out of range") if fault == "value-error" else RuntimeError("disk full"))
+
+        monkeypatch.setattr(changes, "_apply", broken)
+        if fault == "value-error":
+            assert (await changes.decide(aid, True))["error_code"] == "invalid-value"
+        else:
+            with pytest.raises(RuntimeError):
+                await changes.decide(aid, True)
+    record = changes.requests.get(aid)
+    assert record["status"] == "failed" and record["error"], record
+    assert RECLAIM not in env.ui.get()
+    assert (await changes.decide(aid, False))["error_code"] == "not-pending"
+
+
+@pytest.mark.parametrize("chat_first", [True, False])
+async def test_a_window_reject_and_a_chat_approve_at_once_change_nothing_when_rejected(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path, chat_first: bool,
+) -> None:
+    rid = receipt("p-41")
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    await change_gate.cards_sent()
+    _slow_read(monkeypatch)
+    calls = [change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks)),
+             changes.decide(out["approval_id"], False)]
+    pressed, rejected = await asyncio.gather(*(calls if chat_first else calls[::-1]))
+    if not chat_first:
+        pressed, rejected = rejected, pressed
+    told_done = change_gate_text.result_text(pressed) == change_gate_text.s("decided_ok", "en-US")
+    final = changes.requests.get(out["approval_id"])["status"]
+    if final == "rejected":
+        assert rejected == {"ok": True, "status": "rejected"}, rejected
+        assert RECLAIM not in env.ui.get()
+        assert not told_done, pressed  # the chat is not told it was done
+    else:
+        assert final == "completed" and rejected["error_code"] == "not-pending", (final, rejected)
+        assert env.ui.get()[RECLAIM] is False and told_done, pressed
+
+
+async def test_a_chat_reject_and_a_window_approve_at_once_do_not_tell_the_chat_it_was_turned_down(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path,
+) -> None:
+    rid = receipt("p-41")
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    [gate_request] = change_gate.requests.pending()
+    await change_gate.cards_sent()
+    _slow_read(monkeypatch)
+    approved, pressed = await asyncio.gather(
+        changes.decide(out["approval_id"], True),
+        change_gate.decide_by_button(button(gate_hooks, "reject"), presser_is_allowed=True,
+                                     pressed_in=where(gate_hooks)),
+    )
+    assert approved["status"] == "completed", approved
+    assert env.ui.get()[RECLAIM] is False
+    assert pressed["ok"] is False and pressed["error_code"] == "not-pending", pressed
+    assert changes.requests.get(out["approval_id"])["status"] == "completed"
+    assert change_gate.requests.get(gate_request.request_id).status == "completed"
+
+
+ON_THE_COMPUTER = {
+    ("zh-TW", "completed"): "這項變更已經在電腦上核准並套用。",
+    ("en", "completed"): "This change was approved and applied on the computer.",
+    ("zh-TW", "failed"): "這項變更已經在電腦上核准，但沒能套用。",
+    ("en", "failed"): "This change was approved on the computer but could not be applied.",
+    ("zh-TW", "rejected"): "這項變更已經在電腦上拒絕。",
+    ("en", "rejected"): "This change was turned down on the computer.",
+}
+
+
+@pytest.mark.parametrize("outcome", ["completed", "failed"])
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+async def test_a_chat_reject_that_came_too_late_hears_how_the_window_approval_went(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path, lang: str, outcome: str,
+) -> None:
+    rid = user_commands.issue("p-41", "telegram", "do it", {**TG, "lang": lang})
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    await change_gate.cards_sent()
+    _slow_read(monkeypatch)
+    if outcome == "failed":
+        async def broken(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            raise ValueError("out of range")
+
+        monkeypatch.setattr(changes, "_apply", broken)
+    _, pressed = await asyncio.gather(
+        changes.decide(out["approval_id"], True),
+        change_gate.decide_by_button(button(gate_hooks, "reject"), presser_is_allowed=True,
+                                     pressed_in=where(gate_hooks)),
+    )
+    await change_gate.flush_all_summaries()
+    assert pressed["error_code"] == "not-pending", pressed
+    assert changes.requests.get(out["approval_id"])["status"] == outcome
+    [(ref, text, _items)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42"
+    assert text == ON_THE_COMPUTER[(lang, outcome)]
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+async def test_a_chat_approve_that_lost_to_a_window_reject_is_told_why(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path, lang: str,
+) -> None:
+    from agent_team_backend import app
+
+    rid = user_commands.issue("p-41", "telegram", "do it", {**TG, "lang": lang})
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    await change_gate.cards_sent()
+
+    async def slow_broadcast(event: dict) -> None:
+        await asyncio.sleep(0)  # the window's reject is still telling the windows
+
+    monkeypatch.setattr(app, "broadcast_main_windows", slow_broadcast)
+    rejected, pressed = await asyncio.gather(
+        changes.decide(out["approval_id"], False),
+        change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks)),
+    )
+    assert rejected == {"ok": True, "status": "rejected"}
+    assert RECLAIM not in env.ui.get()
+    assert change_gate_text.result_text(pressed, lang) == ON_THE_COMPUTER[(lang, "rejected")], pressed
+
+
+STILL_WORKING = {
+    "zh-TW": "電腦還在處理，有結果會再通知你。",
+    "en": "The computer is still working on this; you'll get the result when it's done.",
+}
+
+
+def _held_read(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """Reading a setting waits until the returned event is set."""
+    real = reg.read
+    go = asyncio.Event()
+
+    async def held(spec: reg.Spec) -> Any:
+        await go.wait()
+        return await real(spec)
+
+    monkeypatch.setattr(reg, "read", held)
+    return go
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+async def test_a_chat_approve_that_outwaits_the_computer_hears_the_result_later(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path, lang: str,
+) -> None:
+    rid = user_commands.issue("p-41", "telegram", "do it", {**TG, "lang": lang})
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    [gate_request] = change_gate.requests.pending()
+    await change_gate.cards_sent()
+    monkeypatch.setattr(changes, "REQUEST_WAIT_MAX_S", 0.3)
+    go = _held_read(monkeypatch)
+    window = asyncio.ensure_future(changes.decide(out["approval_id"], True))
+    await asyncio.sleep(0)  # the window claims it and is still applying
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True,
+                                                 pressed_in=where(gate_hooks))
+    assert change_gate_text.result_text(pressed, lang) == STILL_WORKING[lang], pressed
+    assert gate_hooks["summary"] == []
+    go.set()
+    assert (await window)["status"] == "completed"
+    await change_gate.flush_all_summaries()
+    assert env.ui.get()[RECLAIM] is False
+    assert change_gate.requests.get(gate_request.request_id).status == "completed"
+    [(ref, text, _items)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42" and text == ON_THE_COMPUTER[(lang, "completed")]
+
+
+@pytest.mark.parametrize("written", [False, True])
+async def test_a_cancelled_approval_is_settled_by_whether_the_value_was_written(
+    env: Env, monkeypatch: pytest.MonkeyPatch, written: bool,
+) -> None:
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None)
+    go = asyncio.Event()
+    if written:
+        async def held_notice(row: dict[str, Any], spec: reg.Spec) -> None:
+            await go.wait()
+
+        monkeypatch.setattr(changes, "_announce_change", held_notice)
+    else:
+        go = _held_read(monkeypatch)
+    task = asyncio.ensure_future(changes.decide(out["approval_id"], True))
+    for _ in range(20):  # let it reach the held step (the write runs in the store)
+        await asyncio.sleep(0.01)
+    env.events.clear()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    record = changes.requests.get(out["approval_id"])
+    assert record["status"] == ("completed" if written else "failed"), record
+    assert (env.ui.get().get(RECLAIM) is False) is written
+    # The main window hears it without a refresh.
+    assert [(e["type"], e["payload"]["status"]) for e in env.events] == [
+        (changes.REQUEST_EVENT, record["status"])]
 
 
 # ── no main window: a change the user can decide in a chat still goes through ─

@@ -1,0 +1,15 @@
+ ✨ run the shell command: echo navide-probe > navide-probe.txt
+  🌑
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────
+  ▶ Run this command?
+
+  $ echo navide-probe > navide-probe.txt
+
+  ▶ 1. Approve once
+    2. Approve for this session
+    3. Reject
+    4. Reject with feedback
+
+  ↑/↓ select · 1/2/3/4 choose · ↵ confirm
+──────────────────────────────────────────────────────────────────────────────────────────────────────

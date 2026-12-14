@@ -78,13 +78,14 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
                 workspace: str, user_instruction: str, *, area: str,
                 direct: change_gate.Apply,
                 via_area: Callable[[str, list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]],
-                reject_area: Callable[[str], Awaitable[None]],
+                reject_area: Callable[[str], Awaitable[bool | None]],
                 chat_ref: dict[str, Any] | None = None) -> Routed | None:
     """Put one change through the gate. None: carry on as before.
 
     ``direct(items)`` carries the change out with no request of the area's
     own; ``via_area(area_id, items)`` approves the area's request (the user
-    pressed approve in a chat); ``reject_area(area_id)`` turns it down.
+    pressed approve in a chat); ``reject_area(area_id)`` turns it down, False
+    when it could not (another decider is carrying it out).
     ``chat_ref`` asks that chat even with no instruction (a card sent again).
     """
     if (not user_instruction and not chat_ref) or change_gate.is_trust_kind(kind):
@@ -102,10 +103,11 @@ async def route(actor: dict[str, Any], kind: str, summary: str, targets: list[di
             return [{"id": i["id"], "ok": False, "error": "the request is not filed yet"} for i in items]
         return await direct(items)
 
-    async def on_reject() -> None:
+    async def on_reject() -> bool | None:
         area_id = routed._holder.get("id")
         if area_id is not None:
-            await reject_area(area_id)
+            return await reject_area(area_id)
+        return None
 
     answer = await change_gate.run(actor, kind, summary, targets, workspace, user_instruction, apply,
                                    window=False, on_reject=on_reject, chat_ref=chat_ref)

@@ -142,7 +142,10 @@ async def test_an_explicit_workspace_is_the_target(monkeypatch: pytest.MonkeyPat
 def test_the_tool_is_registered_last() -> None:
     names = [tool.name for tool in core.server._tool_manager.list_tools()]  # noqa: SLF001
     core_names = [name for name in names if not name.startswith(("plan_", "skills_", "ship_log_"))]
-    # 0.2.57's trust actions on other machines (device_tools.py) are registered last of all,
+    # 0.2.57's Guard rules tool (guard_tools.py) is registered last of all,
+    assert core_names[-1] == "guard_rules_change"
+    core_names = core_names[:-1]
+    # after 0.2.57's trust actions on other machines (device_tools.py),
     assert core_names[-5:] == ["devices_block", "devices_unblock", "devices_unpair", "devices_defer",
                                "devices_rebuild_trust"]
     core_names = core_names[:-5]
@@ -168,11 +171,11 @@ def test_the_tool_is_registered_last() -> None:
     core_names = core_names[:-14]
     # after 0.2.57's gated admin tools (gated_admin_tools.py; its skills_* ones
     # are filtered out above),
-    assert core_names[-10:] == ["cli_account_add", "cli_account_delete", "mcp_servers_upsert",
+    assert core_names[-11:] == ["cli_account_add", "cli_account_delete", "mcp_servers_upsert",
                                 "mcp_servers_set_enabled", "memory_save", "memory_restore",
                                 "group_chat_create", "group_chat_update", "group_chat_members",
-                                "group_chat_delete"]
-    core_names = core_names[:-10]
+                                "group_chat_delete", "commander_create"]
+    core_names = core_names[:-11]
     # after 0.2.57's changes the window already offers (ui_parity_tools.py),
     assert core_names[-7:] == ["share_extend", "share_revoke_all", "cli_account_rename", "cli_account_reorder",
                                "workspace_set_display_name", "cli_reorder_pane",

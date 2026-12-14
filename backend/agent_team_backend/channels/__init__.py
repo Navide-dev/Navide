@@ -277,8 +277,9 @@ def default_seams() -> Seams:
             return {"ok": False, "error": str(reply.get("error") or "the window did not answer")}
         result = reply.get("result") or {}
         if not result.get("ok", True) or not result.get("sent"):
+            # ui.pane.sendKeys answers error_code; errorCode is read as well.
             return {"ok": False, "error": str(result.get("error") or "not sent"),
-                    "error_code": str(result.get("errorCode") or "")}
+                    "error_code": str(result.get("error_code") or result.get("errorCode") or "")}
         return {"ok": True}
 
     def resolve_pane(pane_id: str) -> str:

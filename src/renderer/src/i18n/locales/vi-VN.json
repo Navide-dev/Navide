@@ -9699,6 +9699,7 @@
         "download-failed": "tải xuống thất bại, hãy thử lại sau",
         "signature": "không xác minh được chữ ký hoặc nội dung",
         "disclosure-changed": "yêu cầu nhiều quyền hơn thẻ đã liệt kê; đã gửi thẻ mới",
+        "disclosure-unconfirmed": "không xác nhận được quyền; đã gửi thẻ mới",
         "unknown": "đã xảy ra lỗi nên chưa hoàn tất"
       }
     }

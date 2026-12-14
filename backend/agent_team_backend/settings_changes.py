@@ -48,6 +48,26 @@ PHONE_ACTOR = "phone"
 #: Called with (event, record) after every applied change (CHANGED_EVENT) and
 #: every request announcement (REQUEST_EVENT); paired phones listen here.
 listeners: list[Any] = []
+#: Settings never switched from a chat, on or off: an instruction from any
+#: chat is refused, one the user typed into the pane on this computer applies
+#: at once, and with none the card is the main window's only.
+NEVER_FROM_A_CHAT = ("guard.enabled",)
+GUARD_ONLY_HERE = ("Guard can only be switched on this computer: an instruction from a chat cannot "
+                   "switch it. Ask the user to tell you in the pane here, or to switch it in Settings → Security.")
+
+
+def _local_instruction(user_instruction: str, gate_actor: dict[str, Any] | None) -> bool | None:
+    """Whether a usable ``user_instruction`` was typed on this computer (True)
+    or came from a chat (False); None when it vouches for nothing. Anything
+    that is not a local receipt counts as a chat, whatever the platform."""
+    from . import user_commands
+
+    if not user_instruction or gate_actor is None:
+        return None
+    checked = user_commands.verify(user_instruction, str(gate_actor.get("pane_id") or ""))
+    if isinstance(checked, user_commands.Refusal):
+        return None
+    return checked.source == user_commands.LOCAL and not checked.chat_ref
 
 
 def _create_schema(cur: Any) -> None:
@@ -164,12 +184,24 @@ class Requests:
             self._expire()
             return [copy.deepcopy(r) for r in self._records.values() if r["status"] == "pending"]
 
-    def settle(self, approval_id: str, status: str, **fields: Any) -> dict[str, Any] | None:
-        """Move a pending request on; None when it is unknown or already settled."""
+    def claim(self, approval_id: str) -> dict[str, Any] | None:
+        """Take a pending request for applying; None when it is not pending.
+        Claimed under the lock, so of two deciders only the first applies it;
+        an applying request is neither listed nor expired until it is settled."""
         with self._lock:
             self._expire()
             record = self._records.get(approval_id)
             if record is None or record["status"] != "pending":
+                return None
+            record["status"] = "applying"
+            return copy.deepcopy(record)
+
+    def settle(self, approval_id: str, status: str, **fields: Any) -> dict[str, Any] | None:
+        """Move a pending (or claimed) request on; None when it is unknown or already settled."""
+        with self._lock:
+            self._expire()
+            record = self._records.get(approval_id)
+            if record is None or record["status"] not in ("pending", "applying"):
                 return None
             record["status"] = status
             record.update(fields)
@@ -196,7 +228,7 @@ async def wait(approval_id: str, wait_s: float) -> dict[str, Any] | None:
     deadline = time.monotonic() + max(0.0, min(float(wait_s or 0), REQUEST_WAIT_MAX_S))
     while True:
         record = requests.get(approval_id)
-        if record is None or record["status"] != "pending" or time.monotonic() >= deadline:
+        if record is None or record["status"] not in ("pending", "applying") or time.monotonic() >= deadline:
             return record
         await asyncio.sleep(0.25)
 
@@ -252,16 +284,25 @@ def human_only(spec: reg.Spec) -> dict[str, Any]:
     )
 
 
-async def _write(spec: reg.Spec, value: Any) -> None:
+async def _write(spec: reg.Spec, value: Any, base: Any = reg.MISSING) -> None:
+    """``base`` is the value the change was asked against: a list setting
+    then writes only what the change itself adds and drops."""
     assert spec.store is not None and spec.tier != "c"
-    await spec.store.write(value)
+    if spec.store.change is not None and base is not reg.MISSING:
+        await spec.store.change(base, value)
+    else:
+        await spec.store.write(value)
 
 
 async def _apply(spec: reg.Spec, old: Any, new: Any, *, tier: str, actor: dict[str, Any], reason: str,
-                 status: str, request_id: str | None = None, reverts: str | None = None) -> dict[str, Any]:
+                 status: str, request_id: str | None = None, reverts: str | None = None,
+                 base: Any = reg.MISSING, written: dict[str, bool] | None = None) -> dict[str, Any]:
+    """``written["done"]`` is set once the value itself is written."""
     from .db_executor import run_in_db_thread
 
-    await _write(spec, new)
+    await _write(spec, new, base)
+    if written is not None:
+        written["done"] = True
     row = await run_in_db_thread(
         lambda: audit().add(key=spec.key, old=old, new=new, tier=tier, actor=actor, reason=reason,
                             status=status, request_id=request_id, reverts=reverts)
@@ -284,6 +325,12 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
         return _refusal("unknown-setting", f"no setting {key!r}; settings_list shows them")
     if spec.tier == "c" or (actor.get("kind") == PHONE_ACTOR and spec.key in MAIN_WINDOW_ONLY):
         return human_only(spec)
+    if spec.key in NEVER_FROM_A_CHAT:
+        local = _local_instruction(user_instruction, gate_actor)
+        if local is False:
+            return _refusal("not-from-a-chat", GUARD_ONLY_HERE, settings_path=spec.settings_path)
+        if local is None:
+            user_instruction = ""  # vouches for nothing: the main window's card only
     try:
         new = reg.coerce(spec, value)
     except reg.InvalidValue as err:
@@ -301,7 +348,7 @@ async def propose(key: str, value: Any, *, actor: dict[str, Any], reason: str,
         return {"ok": True, "status": "applied", "key": spec.key, "previous": old, "value": new,
                 "change_id": row["id"]}
     routed = None
-    if user_instruction and gate_actor is not None and spec.key not in MAIN_WINDOW_ONLY:
+    if user_instruction and gate_actor is not None:
         routed = await _route(spec, old, new, actor=actor, reason=reason, reverts=reverts,
                               user_instruction=user_instruction, gate_actor=gate_actor)
         if routed.answer is not None:
@@ -340,24 +387,39 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
         current = await reg.read(spec)
         try:
             row = await _apply(spec, current, new, tier="b", actor=actor, reason=reason, status="approved",
-                               reverts=reverts)
+                               reverts=reverts, base=old)
         except ValueError as err:
             return [{"id": spec.key, "ok": False, "error": str(err)}]
         return [{"id": spec.key, "ok": True, "before": current, "after": new, "change_id": row["id"]}]
 
     async def via_area(approval_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out = await decide(approval_id, True, decider=DECIDER_CHAT)
+        if out.get("error_code") == "not-pending":
+            # Decided elsewhere first: the chat hears how that went, once it has.
+            record = await wait(approval_id, REQUEST_WAIT_MAX_S)
+            if record is not None and record["status"] == "completed":
+                out = {"ok": True, "status": "completed", "change_id": record["change_id"]}
+            elif record is not None and record["status"] == "rejected":
+                out = {"ok": False, "error": REJECTED_ELSEWHERE}
+            elif record is not None and record["status"] in ("pending", "applying"):
+                out = {"ok": False, "error": STILL_WORKING}  # the chat hears the result later
+            elif record is not None:
+                out = {"ok": False, "error": f"the request is {record['status']}"}
         if out.get("ok") and out.get("status") == "completed":
             return [{"id": spec.key, "ok": True, "before": old, "after": new, "change_id": out["change_id"]}]
         return [{"id": spec.key, "ok": False, "error": str(out.get("error") or "not applied")}]
 
-    async def reject_area(approval_id: str) -> None:
-        await decide(approval_id, False, decider=DECIDER_CHAT)
+    async def reject_area(approval_id: str) -> bool:
+        # False: another decider is applying it, so this turning down did not take.
+        return (await decide(approval_id, False, decider=DECIDER_CHAT)).get("error_code") != "not-pending"
+
+    from .change_gate_text import REJECTED_ELSEWHERE, STILL_WORKING, discloses
 
     routed = await gate_bridge.route(
         gate_actor, "setting.set", "",
         [{"id": spec.key, "label": f"{spec.title}: {_shown(old)} → {_shown(new)}",
-          "detail": {"setting": spec.key, "from": old, "to": new}}],
+          "detail": {"setting": spec.key, "from": old, "to": new},
+          **({"disclose": True} if discloses(spec.key, new) else {})}],
         str(gate_actor.get("workspace") or ""), user_instruction, area=AREA,
         direct=direct, via_area=via_area, reject_area=reject_area,
     )
@@ -376,7 +438,15 @@ async def reset(key: str = "", change_id: str = "", *, actor: dict[str, Any], re
             return _refusal("unknown-change", "no change with that id (only the newest are kept)")
         if row["reverted_by"]:
             return _refusal("already-reverted", "that change was already undone", reverted_by=row["reverted_by"])
-        return await propose(row["key"], row["old"], actor=actor, reason=reason, reverts=change_id,
+        value = row["old"]
+        spec = reg.lookup(row["key"])
+        if spec is not None and spec.store is not None and spec.store.change is not None and spec.tier != "c":
+            # As the window's undo (base=row["new"]): only what that change
+            # added and dropped is taken back, on top of the value in force.
+            current, before, after = await reg.read(spec), row["old"], row["new"]
+            value = ([v for v in current if v in before or v not in after]
+                     + [v for v in before if v not in after and v not in current])
+        return await propose(row["key"], value, actor=actor, reason=reason, reverts=change_id,
                              user_instruction=user_instruction, gate_actor=gate_actor)
     spec = reg.lookup(key)
     if spec is None:
@@ -403,7 +473,7 @@ async def revert_by_user(change_id: str) -> dict[str, Any]:
     old = await reg.read(spec)
     try:
         undo = await _apply(spec, old, row["old"], tier=row["tier"], actor={"kind": "user"},
-                            reason="undo", status="reverted", reverts=change_id)
+                            reason="undo", status="reverted", reverts=change_id, base=row["new"])
     except ValueError as err:
         return _refusal("invalid-value", str(err))
     return {"ok": True, "change_id": undo["id"], "value": row["old"]}
@@ -419,14 +489,20 @@ DECIDER_PHONE = "phone"
 async def decide(approval_id: str, approve: bool, *, decider: str = DECIDER_WINDOW) -> dict[str, Any]:
     """A main window approves or turns down a tier b request; a chat or a phone
     may too, except for a MAIN_WINDOW_ONLY setting, which only a main window
-    decides (the request stays pending)."""
-    record = requests.get(approval_id)
-    if record is None:
+    decides (the request stays pending). The request is claimed before anything
+    is awaited: of two deciders the first wins and the other is answered
+    not-pending."""
+    known = requests.get(approval_id)
+    if known is None:
         return _refusal("unknown-request", "no such request (a restart forgets them)")
-    if record["status"] != "pending":
-        return _refusal("not-pending", f"the request is {record['status']}")
-    if decider != DECIDER_WINDOW and record["key"] in MAIN_WINDOW_ONLY:
+    if decider != DECIDER_WINDOW and known["key"] in MAIN_WINDOW_ONLY:
         return _refusal("main-window-only", "only the Navide main window decides this change")
+    record = requests.claim(approval_id)
+    if record is None:
+        known = requests.get(approval_id)
+        if known is None:
+            return _refusal("unknown-request", "no such request (a restart forgets them)")
+        return _refusal("not-pending", f"the request is {known['status']}")
     if not approve:
         settled = requests.settle(approval_id, "rejected")
         await _announce_request(settled or record)
@@ -436,15 +512,27 @@ async def decide(approval_id: str, approve: bool, *, decider: str = DECIDER_WIND
         settled = requests.settle(approval_id, "failed", error="setting not available")
         await _announce_request(settled or record)
         return _refusal("unknown-setting", "this setting can no longer be changed here")
-    old = await reg.read(spec)
+    written: dict[str, bool] = {}
     try:
+        old = await reg.read(spec)
         row = await _apply(spec, old, record["value"], tier="b", actor=record["requester"],
                            reason=record["reason"], status="approved", request_id=approval_id,
-                           reverts=record["reverts"])
+                           reverts=record["reverts"], base=record["previous"], written=written)
     except ValueError as err:
         settled = requests.settle(approval_id, "failed", error=str(err))
         await _announce_request(settled or record)
         return _refusal("invalid-value", str(err))
+    except BaseException as err:
+        # Never left applying, and the error goes on up. Cancelled once the
+        # value was written, it is completed: the setting did change.
+        cancelled = isinstance(err, asyncio.CancelledError)
+        if cancelled and written.get("done"):
+            settled = requests.settle(approval_id, "completed")
+        else:
+            settled = requests.settle(approval_id, "failed", error=str(err) or type(err).__name__)
+        if cancelled or isinstance(err, Exception):
+            await _announce_request(settled or record)
+        raise
     settled = requests.settle(approval_id, "completed", change_id=row["id"])
     await _announce_request(settled or record)
     return {"ok": True, "status": "completed", "change_id": row["id"]}
@@ -452,7 +540,10 @@ async def decide(approval_id: str, approve: bool, *, decider: str = DECIDER_WIND
 
 async def withdraw(approval_id: str, error: str) -> bool:
     """Settle a pending request as failed without applying it (its requester
-    could not be shown the card); every window drops it."""
+    could not be shown the card); every window drops it. Only while it is
+    still pending: one a decider has claimed is left to that decider."""
+    if requests.claim(approval_id) is None:
+        return False
     settled = requests.settle(approval_id, "failed", error=error)
     if settled is None:
         return False

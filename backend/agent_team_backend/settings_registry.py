@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
@@ -36,7 +37,7 @@ from . import prompt_skills
 MISSING = object()
 
 TIERS = ("a", "b", "c")
-TYPES = ("int", "bool", "enum", "limit", "hidden")
+TYPES = ("int", "bool", "enum", "limit", "list", "hidden")
 
 #: Where each Settings page is, for the agent to point the user at.
 _RESOURCES = "Settings → General → Resource limits"
@@ -65,6 +66,9 @@ class Store:
     #: The UI settings key when the value lives in that document (the write is
     #: then broadcast as ui.settings_changed so open windows repaint).
     ui_key: str = ""
+    #: For a list: writes only what changed from the value a change was asked
+    #: against to the new one, so what the user changed meanwhile stays.
+    change: Callable[[Any, Any], Awaitable[None]] | None = None
 
 
 @dataclass(frozen=True)
@@ -87,7 +91,8 @@ class Spec:
     enum: tuple[str, ...] = ()
     #: A "limit" type also takes these words.
     words: tuple[str, ...] = ()
-    #: "lower" / "higher" for numbers, True / False for a switch: the safer end.
+    #: "lower" / "higher" for numbers, True / False for a switch, the enum
+    #: values from the safest on, or "fewer" for a list: the safer end.
     safer: Any = None
     #: Unit of an integer, for the agent: "minutes", "ms", "MB"...
     unit: str = ""
@@ -261,6 +266,85 @@ def _retention() -> Store:
         asyncio.create_task(app.purge_expired_messages())
 
     return Store(read=read, write=write)
+
+
+def _yolo() -> Store:
+    """The permission bypass switch, stored as "1" / "0" as the Settings page
+    writes it; unset it is on."""
+    base = _ui("agentTeam.yolo")
+
+    async def read() -> Any:
+        raw = await base.read()
+        return raw if raw is MISSING else raw != "0"
+
+    async def write(value: Any) -> None:
+        await base.write("1" if value else "0")
+
+    return Store(read=read, write=write, ui_key=base.ui_key)
+
+
+#: The CLIs a per-CLI permission key may name (agentTeam.cliPermission.<cli>).
+_CLI_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+
+
+def _cli_permission(key: str) -> Store:
+    """One CLI's own permission mode; "inherit" is no override, so it is
+    stored as no key at all, as the Settings page does."""
+    base = _ui(key)
+
+    async def read() -> Any:
+        return await base.read()
+
+    async def write(value: Any) -> None:
+        await base.write(None if value == "inherit" else value)
+
+    return Store(read=read, write=write, ui_key=key)
+
+
+def _no_cli() -> Store:
+    async def read() -> Any:
+        return MISSING
+
+    async def write(value: Any) -> None:
+        raise ValueError("name the CLI: agentTeam.cliPermission.<cli>")
+
+    return Store(read=read, write=write)
+
+
+def _guard_allow_prefixes() -> Store:
+    """Guard's terminal allow prefixes. A change adds the ones it added and
+    drops the ones it dropped; any other prefix is left as it is."""
+
+    async def read() -> Any:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        return list(await run_in_db_thread(lambda: runtime.store().terminal_settings().allow_prefixes))
+
+    async def change(before: Any, after: Any) -> None:
+        from .db_executor import run_in_db_thread
+        from .guard import runtime
+
+        added = [p for p in after if p not in before]
+        removed = {p for p in before if p not in after}
+
+        def apply() -> None:
+            store = runtime.store()
+            rows = [r for r in store.terminal_patterns() if r["kind"] == "allow"]
+            for row in rows:
+                if row["pattern"] in removed:
+                    store.terminal_remove_pattern(row["id"])
+            have = {r["pattern"] for r in rows}
+            for pattern in added:
+                if pattern not in have:
+                    store.terminal_add_pattern("allow", pattern)
+
+        await run_in_db_thread(apply)
+
+    async def write(value: Any) -> None:
+        await change(await read(), value)
+
+    return Store(read=read, write=write, change=change)
 
 
 def _guard() -> Store:
@@ -529,9 +613,10 @@ def _build() -> list[Spec]:
              _MESSAGES, _retention(), low=1, high=MAX_RETENTION_DAYS, nullable=True, safer="higher",
              unit="days"),
         Spec("guard.enabled", "Guard", "security", "b", "bool", True,
-             "Guard checks the commands agents run. Turning it on is applied at once; turning it off "
-             "needs the user's confirmation.",
-             _SECURITY, _guard(), safer=True),
+             "Guard checks the commands agents run. It can only be switched on this computer, on or off: "
+             "an instruction from a chat is refused; the user's instruction typed into your pane here "
+             "switches it at once; without one the user confirms it in Navide's window.",
+             _SECURITY, _guard()),
         Spec("quota_failover.policy", "Account switch when the quota runs out", "resume", "b", "enum", "notify",
              "What Navide does when a CLI account runs out of quota: off, notify (list accounts to switch "
              "to) or auto (switch automatically).", _BEHAVIOR, _quota_policy(), enum=("off", "notify", "auto")),
@@ -560,14 +645,21 @@ def _build() -> list[Spec]:
              "The language of Navide's screens and its Telegram and channel messages. null follows "
              "the system language (the Settings button of that name).",
              _LANGUAGE, _ui(prompt_skills.LANGUAGE_KEY), nullable=True, enum=prompt_skills.LANGUAGES),
+        Spec("agentTeam.yolo", "Skip permission prompts (all CLIs)", "permissions", "b", "bool", True,
+             "Whether the CLIs Navide starts skip their permission prompts. Turning it on waits for the "
+             "user's confirmation; turning it off is written at once. A pane takes it when it starts.",
+             _AGENTS, _yolo(), safer=False),
+        Spec("agentTeam.cliPermission", "Skip permission prompts (per CLI)", "permissions", "b", "enum", "inherit",
+             "One CLI's own override of the switch above, as agentTeam.cliPermission.<cli>: inherit, "
+             "force-on (always skip) or force-off (never skip). force-off is written at once; the rest "
+             "wait for the user. A pane takes it when it starts.",
+             _AGENTS, _no_cli(), enum=("inherit", "force-on", "force-off"),
+             safer=("force-off", "inherit", "force-on")),
+        Spec("guard.allow_prefixes", "Guard allow prefixes", "security", "b", "list", [],
+             "Command prefixes Guard's terminal check lets through, as a list. Adding one waits for the "
+             "user's confirmation; removing one is written at once.",
+             _SECURITY, _guard_allow_prefixes(), safer="fewer"),
         # ── tier c: never through a tool; no value is ever returned ───────
-        Spec("agentTeam.yolo", "Skip permission prompts (all CLIs)", "permissions", "c", "hidden", None,
-             "Only the user turns the permission bypass on, in Settings. To turn it off, use "
-             "cli_permission_settings with yolo=false.", _AGENTS),
-        Spec("agentTeam.cliPermission", "Skip permission prompts (per CLI)", "permissions", "c", "hidden", None,
-             "Per-CLI permission overrides; only the user changes them in Settings.", _AGENTS),
-        Spec("guard.allow_prefixes", "Guard allow prefixes", "security", "c", "hidden", None,
-             "Commands Guard lets through; only the user adds them in Settings.", _SECURITY),
         Spec("sshRemoteTrusted", "Trusted SSH hosts", "trust", "c", "hidden", None,
              "Hosts the user trusted for SSH Remote panes.", _AGENTS),
         Spec("remoteDevcontainerTrusted", "Trusted remote containers", "trust", "c", "hidden", None,
@@ -641,6 +733,8 @@ _LABELS = {
     "agentTeam.paneRescue.auto": "rescue.setting.auto",
     "channels.share_open_notify": "channels.shareOpenNotify.title",
     "agentTeam.yolo": "settings.cliPermission.global-label",
+    "agentTeam.cliPermission": "settings.cliPermission.title",
+    "guard.allow_prefixes": "guard.terminal.allow.title",
     "agent-team:language": "settings.appearance.language-display",
     "quota_failover.policy": "usage.failover-title",
     "agentTeam.loopFailoverResume": "usage.failover-loop-title",
@@ -680,7 +774,9 @@ def lookup(key: str) -> Spec | None:
         return found
     # A per-CLI permission key names the CLI after the prefix.
     if key.startswith("agentTeam.cliPermission."):
-        return registry()["agentTeam.cliPermission"]
+        if not _CLI_NAME.fullmatch(key.removeprefix("agentTeam.cliPermission.")):
+            return None
+        return replace(registry()["agentTeam.cliPermission"], key=key, store=_cli_permission(key))
     return None
 
 
@@ -697,6 +793,8 @@ def _range_text(spec: Spec) -> str:
         return "true or false"
     if spec.type == "enum":
         return " | ".join(spec.enum)
+    if spec.type == "list":
+        return "a list of command prefixes"
     if spec.low is not None:
         parts.append(f"a whole number {spec.low}–{spec.high}")
     parts.extend(f'"{word}"' for word in spec.words)
@@ -719,6 +817,19 @@ def coerce(spec: Spec, value: Any) -> Any:
         if isinstance(value, str) and value in spec.enum:
             return value
         raise InvalidValue(f"must be one of {_range_text(spec)}")
+    if spec.type == "list":
+        from .guard import terminal_policy
+
+        if not isinstance(value, (list, tuple)) or not all(isinstance(v, str) for v in value):
+            raise InvalidValue(f"must be {_range_text(spec)}")
+        out: list[str] = []
+        for item in (v.strip() for v in value):
+            problem = terminal_policy.validate_pattern(item)
+            if problem:
+                raise InvalidValue(f"{item!r}: {problem}")
+            if item not in out:
+                out.append(item)
+        return out
     if isinstance(value, str) and value.strip() in spec.words:
         return value.strip()
     if isinstance(value, str):
@@ -757,6 +868,12 @@ def is_safer_or_equal(spec: Spec, old: Any, new: Any) -> bool:
     """Whether moving from ``old`` to ``new`` is toward the safer end."""
     if spec.safer is True or spec.safer is False:
         return new is spec.safer
+    if isinstance(spec.safer, tuple):
+        if old not in spec.safer or new not in spec.safer:
+            return False
+        return spec.safer.index(new) <= spec.safer.index(old)
+    if spec.safer == "fewer":
+        return isinstance(old, list) and isinstance(new, list) and set(new) <= set(old)
     if spec.safer not in ("lower", "higher"):
         return False
     a, b = _rank(spec, old), _rank(spec, new)
@@ -816,6 +933,10 @@ def describe(spec: Spec, value: Any = MISSING) -> dict[str, Any]:
 #: the Settings page labels them (without the unit, which the value carries).
 #: A tier b setting added later needs its names here (test_settings_names).
 NAMES: dict[str, tuple[str, str]] = {
+    "guard.enabled": ("Guard", "Guard"),
+    "agentTeam.yolo": ("預設略過權限提示", "Skip permission prompts by default"),
+    "agentTeam.cliPermission": ("權限略過", "Permission bypass"),
+    "guard.allow_prefixes": ("Guard 允許例外", "Guard allow exceptions"),
     "agentTeam.limits.arenaMaxCandidates": ("模型擂台最多幾個模型", "Most models per arena"),
     "agentTeam.resources.autoReclaim": ("記憶體吃緊時回收閒置分格", "Reclaim idle panes when memory runs short"),
     "agentTeam.resources.idleMinutes": ("閒置多久才回收", "Idle time before reclaiming"),
@@ -875,8 +996,10 @@ _ENUM_WORDS: dict[str, dict[str, tuple[str, str]]] = {
 #: Settings where 0 turns the feature off ("0 is never").
 _ZERO_IS_OFF = ("agentTeam.limits.evolveTimeoutReclaimMinutes", "agentTeam.limits.focusedReclaimHours")
 _WORDS = {
-    "zh-TW": {True: "開啟", False: "關閉", None: "不限", "unlimited": "不限", "auto": "自動", "manual": "手動"},
-    "en": {True: "On", False: "Off", None: "No limit", "unlimited": "No limit", "auto": "Automatic", "manual": "Manual"},
+    "zh-TW": {True: "開啟", False: "關閉", None: "不限", "unlimited": "不限", "auto": "自動", "manual": "手動",
+              "inherit": "跟隨全域", "force-on": "一律略過", "force-off": "一律不略過"},
+    "en": {True: "On", False: "Off", None: "No limit", "unlimited": "No limit", "auto": "Automatic", "manual": "Manual",
+           "inherit": "Follow global", "force-on": "Always bypass", "force-off": "Never bypass"},
 }
 _UNITS = {
     "zh-TW": {"minutes": "{n} 分鐘", "hours": "{n} 小時", "seconds": "{n} 秒", "days": "{n} 天", "MB": "{n} MB",
@@ -886,6 +1009,10 @@ _UNITS = {
 
 
 def display_name(key: str, lang: str) -> str:
+    if key.startswith("agentTeam.cliPermission."):
+        cli = key.removeprefix("agentTeam.cliPermission.")
+        base = display_name("agentTeam.cliPermission", lang)
+        return f"{base}（{cli}）" if lang == "zh-TW" else f"{base} ({cli})"
     names = NAMES.get(key)
     if names is None:
         spec = lookup(key)
@@ -899,6 +1026,8 @@ def display_value(key: str, value: Any, lang: str) -> str:
     spec = lookup(key)
     if isinstance(value, bool) or value is None:
         return words[value]
+    if isinstance(value, list):
+        return ("、" if lang == "zh-TW" else ", ").join(str(v) for v in value) or ("（無）" if lang == "zh-TW" else "(none)")
     enum_words = _ENUM_WORDS.get(key, {}).get(value) if isinstance(value, str) else None
     if enum_words:
         return enum_words[0] if lang == "zh-TW" else enum_words[1]

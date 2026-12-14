@@ -279,7 +279,13 @@ pytestmark = pytest.mark.asyncio
 #: what they list. No other tool changed.
 #: Re-pinned for 0.2.57 (previous pin 3d629218…): cli_answer_prompt types
 #: into antigravity's "Write-in..." row too. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "d5dfeb8438dd51964868009ea9e270f6a152e83b406401efa99ec2ff08b7cbb0"
+#: Re-pinned for 0.2.57 (previous pin d5dfeb84…): cli_answer_prompt ticks
+#: kimi's and mcode's boxes and types into their "Other" rows too. No other
+#: tool changed.
+#: Re-pinned for 0.2.57 item 46 (previous pin 944f683c…): cli_permission_settings
+#: takes reason and user_instruction and files yolo=true as settings_set. No
+#: other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "875651dd7a44cae9a5497616c2a51fb0f7bc2747a56be557128f00cf8555bfb8"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -315,6 +321,8 @@ UI_PARITY_CORE_TOOLS = frozenset({"share_extend", "share_revoke_all", "cli_accou
 #: Trust actions on other machines, through the change gate (0.2.57, device_tools.py), registered last.
 DEVICE_CORE_TOOLS = frozenset({"devices_block", "devices_unblock", "devices_unpair", "devices_defer",
                                "devices_rebuild_trust"})
+#: Guard's rules (0.2.57 item 46b, guard_tools.py), registered after the device tools.
+GUARD_CORE_TOOLS = frozenset({"guard_rules_change"})
 SETTINGS_CORE_TOOLS = frozenset({"settings_list", "settings_get", "settings_set", "settings_reset",
                                  "settings_request_status"})
 #: The shared change gate's status tool (0.2.58, change_tools.py), registered last.
@@ -325,6 +333,7 @@ GATED_ADMIN_CORE_TOOLS = frozenset({
     "cli_account_add", "cli_account_delete", "mcp_servers_upsert", "mcp_servers_set_enabled", "memory_save",
     "memory_restore", "skills_create", "skills_save", "skills_delete", "skills_migrate_native",
     "skills_restore_native", "group_chat_create", "group_chat_update", "group_chat_members", "group_chat_delete",
+    "commander_create",
 })
 #: System scheduled jobs, webhook triggers, chat bindings, the quota account
 #: switch and sharing through the change gate (0.2.57, gated_system_tools.py).
@@ -409,7 +418,11 @@ MAIN_PLAN_SKILLS_TOOLS_SHA256 = "9a0cca03248dd6d47af52147fe58ee1bf32544fa5db540c
 #: pin 6b200031…) for the full version: ship_log_config_register and
 #: ship_log_config_list are new, ship_log_record's ref names a registered
 #: setting and ship_log_report reports the hook basis and pending_detections.
-SHIPPED_LOG_TOOLS_SHA256 = "78109418e0170fadef2b35897e3122c8ddc2eea82f2d48a3ab86048fdf172903"
+#: Re-pinned in 0.2.58 (previous pin 78109418…): ship_log_detection is new
+#: (confirm or ignore a detected deploy command through the change gate), and
+#: ship_log_record says a sensitive entry reaches a chat as its time and
+#: setting name only.
+SHIPPED_LOG_TOOLS_SHA256 = "6d5c088421a45592b1e0c147a3247b89142786efa2f1510ed8caaba89a1647d6"
 
 PERMISSIONS = {
     "system": ["fs", "ui"],
@@ -601,7 +614,7 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
              | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
              | UI_PARITY_CORE_TOOLS | DEVICE_CORE_TOOLS
              | GATED_ADMIN_CORE_TOOLS | GATED_SYSTEM_CORE_TOOLS
-             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS)
+             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS | GUARD_CORE_TOOLS)
     assert added <= {t["name"] for t in module_only}
     existing = [t for t in module_only if t["name"] not in added]
     module_text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -659,7 +672,9 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.57 cli_answer_prompt options and text (previous pin 9c6ba19e…).
 #: Re-pinned with MAIN for the 0.2.57 gated admin tools (previous pin 0bb08a22…).
 #: Re-pinned with MAIN for 0.2.57 cli_answer_prompt antigravity Write-in (previous pin edf90694…).
-ACP_ON_TOOLS_LIST_SHA256 = "31a20cf74c88faa64d38e35753be7bc93eef17f5539c1d45497d018ce33fe467"
+#: Re-pinned with MAIN for 0.2.57 cli_answer_prompt kimi and mcode questions (previous pin 31a20cf7…).
+#: Re-pinned with MAIN for 0.2.57 item 46 cli_permission_settings (previous pin 9ae17a13…).
+ACP_ON_TOOLS_LIST_SHA256 = "14af951f0dbd8e5119191704ee65f26aab9523dc57705fe48fcc0853387b4d3d"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:
@@ -674,7 +689,7 @@ async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main
              | REBUILD_CORE_TOOLS | RESCUE_CORE_TOOLS | SET_CLI_CORE_TOOLS | CHANGE_GATE_CORE_TOOLS
              | UI_PARITY_CORE_TOOLS | DEVICE_CORE_TOOLS
              | GATED_ADMIN_CORE_TOOLS | GATED_SYSTEM_CORE_TOOLS
-             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS)
+             | PLUGIN_ADMIN_CORE_TOOLS | WINDOW_ADMIN_CORE_TOOLS | GUARD_CORE_TOOLS)
         existing = [t for t in json.loads(await _tools_list_text()) if t["name"] not in builtin | added]
         text = json.dumps(existing, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(text.encode()).hexdigest()

@@ -66,7 +66,7 @@ import { acceptsRichTurns } from './lib/richTurns'
 import { revealPath } from './composables/hostShell'
 import { useSchedulerJobs } from './composables/useSchedulerJobs'
 import { agentVendorLabel, isAgentVendor } from './lib/agentIdentity'
-import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptText, CHOICE_ROW_LABELS, isChoiceRowVendor, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, optionScopesFor, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type ExpectedPrompt, type PaneAnswer } from './lib/paneAnswerKeys'
+import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptText, boldMenuRow, CHOICE_ROW_LABELS, isChoiceRowVendor, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, optionScopesFor, parseMenuOptions, readsBoldCursor, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type ExpectedPrompt, type PaneAnswer } from './lib/paneAnswerKeys'
 import { readSelectedChoice } from './platform/terminal/lib/selectedChoice'
 import type { ScreenRow } from './platform/terminal/lib/liveScreenRows'
 import { claudeModelId, claudePickerLabel, liveModelCommand } from './lib/liveModelSwitch'
@@ -5292,7 +5292,7 @@ async function setModelViaPicker(paneId: string, model: string): Promise<string 
     gapMs: ANSWER_STEP_GAP_MS,
     stillOn: stillOnModelPicker,
   })
-  if (resp === 'prompt-changed') return cancel('picker-changed')
+  if (typeof resp === 'string') return cancel('picker-changed')
   if (!resp.ok) return cancel('keys-failed')
   let done = await waitFor((text) => onModelSwitchConfirm(text) || sawResult())
   if (!done) return cancel('switch-not-confirmed')
@@ -5308,7 +5308,7 @@ async function setModelViaPicker(paneId: string, model: string): Promise<string 
       gapMs: ANSWER_STEP_GAP_MS,
       stillOn: stillOnModelSwitchConfirm,
     })
-    if (sent === 'prompt-changed') return cancel('confirm-changed', 2)
+    if (typeof sent === 'string') return cancel('confirm-changed', 2)
     if (!sent.ok) return cancel('confirm-keys-failed', 2)
     done = await waitFor(sawResult, MODEL_CONFIRM_WAIT_MS)
     if (!done) return cancel('confirm-not-confirmed', 2)
@@ -15738,6 +15738,12 @@ registerCommand('ui.pane.sendKeys', async (args) => {
   // opencode/kilo show which choice is selected only by its colour.
   const selectedChoiceOf = (): number | null =>
     readSelectedChoice((ref.readStyledScreenRows?.() as ScreenRow[] | undefined) ?? [], CHOICE_ROW_LABELS)
+  // droid's cursor is only its bold row: read off the terminal's cells, again
+  // before each arrow, so a key lands only where the last one was seen to.
+  const boldRow = (): number | null => {
+    const rows = readsBoldCursor(paneScreenAgentKey(pane) ?? pane.agentKey) ? (ref.readStyledScreenRows?.() as Parameters<typeof boldMenuRow>[1] | undefined) : undefined
+    return rows ? boldMenuRow((ref.readScreenTail?.(AWAITING_SCREEN_LINES) as string | undefined) ?? '', rows) : null
+  }
   const resolved = resolveAnswerKeys({
     // The CLI whose box is on screen: a remote or SSH pane draws the one it runs there.
     agentKey: paneScreenAgentKey(pane) ?? pane.agentKey,
@@ -15751,6 +15757,7 @@ registerCommand('ui.pane.sendKeys', async (args) => {
     // Set by the chat relay only, for the user's own answer in a private chat.
     allowPermanent: a.allowPermanent === true,
     selectedChoice: isChoiceRowVendor(pane.agentKey) ? selectedChoiceOf() : undefined,
+    boldRow: boldRow(),
   })
   if (!resolved.ok) {
     return { ok: false, sent: false, error: resolved.error, ...(resolved.errorCode ? { error_code: resolved.errorCode } : {}) }
@@ -15767,9 +15774,14 @@ registerCommand('ui.pane.sendKeys', async (args) => {
     gapMs: ANSWER_STEP_GAP_MS,
     // Each key goes in only while the highlight is where the keys before it put it.
     ...(resolved.selected ? { checkStep: (i: number) => selectedChoiceOf() === resolved.selected?.[i] } : {}),
+    checks: resolved.checks,
+    readBoldRow: boldRow,
   })
   if (resp === 'prompt-changed') {
     return { ok: false, sent: false, error: 'the prompt changed while the answer was going in', error_code: 'prompt-changed' }
+  }
+  if (resp === 'draft-present') {
+    return { ok: false, sent: false, error: 'text was left typed in the answer box', error_code: 'draft-present' }
   }
   // This write goes straight to the PTY, not through the terminal's onData, so
   // tell the pane its held permission box was just answered.

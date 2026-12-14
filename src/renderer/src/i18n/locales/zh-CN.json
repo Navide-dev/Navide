@@ -9699,6 +9699,7 @@
         "download-failed": "下载失败，请稍后再试",
         "signature": "签名或内容验证没有通过",
         "disclosure-changed": "实际的权限比卡片上多，已重新发送确认卡",
+        "disclosure-unconfirmed": "这个版本的权限无法确认，已重新发送确认卡",
         "unknown": "出现问题，没有完成"
       }
     }

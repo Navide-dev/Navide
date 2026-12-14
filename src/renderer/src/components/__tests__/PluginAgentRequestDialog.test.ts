@@ -157,6 +157,7 @@ describe('PluginAgentRequestDialog (B2)', () => {
     })
     plugins.prepareAgentFileInstall = vi.fn(async () => ({
       id: 'acme.indexer', version: '1.2.0', source: 'local-unsigned', digest, sensitive: [], requiresRiskConfirmation: true,
+      disclosure: disclosure('1.2.0', { shell: 'allowlist' }),
     }))
     plugins.commitLocalInstall = vi.fn(async () => ({}))
     const mock = createMockBackend('connected')
@@ -297,7 +298,8 @@ describe('PluginAgentRequestDialog (B2)', () => {
     plugins.prepareAgentFileInstall = vi.fn(async () => ({
       id: 'acme.indexer', version: '1.2.0', trustTier: 'unsigned', sensitive: [], containsBackendExecutable: false,
       requiresConfirmation: true, publisherId: 'acme', requiresPublisherTrust: false, requiresRiskConfirmation: true,
-      disclosure: null, scan: null, registry: null, source: 'local-unsigned', digest: 'ab'.repeat(32),
+      disclosure: disclosure('1.2.0', { shell: 'allowlist' }), scan: null, registry: null, source: 'local-unsigned',
+      digest: 'ab'.repeat(32),
     }))
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
@@ -385,7 +387,10 @@ describe('PluginAgentRequestDialog (B2)', () => {
   })
 
   it('installs with no trust dialog; a package that asks for more than the card listed shows the dialog with its full list', async () => {
-    plugins.prepareInstall.mockResolvedValue({ id: 'acme.indexer', requiresPublisherTrust: true, requiresRiskConfirmation: false })
+    plugins.prepareInstall.mockResolvedValue({
+      id: 'acme.indexer', version: '1.2.0', requiresPublisherTrust: true, requiresRiskConfirmation: false,
+      disclosure: disclosure('1.2.0', { shell: 'allowlist' }),
+    })
     const mock = createMockBackend('connected')
     mock.setResponse('plugins.agent_requests.list', { requests: [request()] })
     mock.setResponse('plugins.agent_request.decide', { approval: { ...request(), status: 'applying' } })
@@ -395,6 +400,18 @@ describe('PluginAgentRequestDialog (B2)', () => {
     await flushPromises()
     expect(wrapper.findComponent({ name: 'PluginTrustDialog' }).exists()).toBe(false)
     expect(plugins.commitInstall).toHaveBeenCalledWith('acme.indexer', expect.objectContaining({ publisherTrustOnce: true }))
+  })
+
+  it('shows the trust dialog when the card listed permissions the package cannot confirm', async () => {
+    plugins.prepareInstall.mockResolvedValue({ id: 'acme.indexer', version: '1.2.0', requiresPublisherTrust: true, requiresRiskConfirmation: false, disclosure: null })
+    const mock = createMockBackend('connected')
+    mock.setResponse('plugins.agent_requests.list', { requests: [request()] })
+    mock.setResponse('plugins.agent_request.decide', { approval: { ...request(), status: 'applying' } })
+    wrapper = await open(mock)
+    await wrapper.find('[data-testid="plugin-request-approve"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'PluginTrustDialog' }).exists()).toBe(true)
+    expect(plugins.commitInstall).not.toHaveBeenCalled()
   })
 
   it('waits for the trust dialog a wider package shows, and reports not-applied when the user cancels it', async () => {
