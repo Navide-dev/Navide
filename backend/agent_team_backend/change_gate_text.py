@@ -495,7 +495,10 @@ _SETTING_DONE: dict[tuple[str, Any], dict[str, str]] = {
 
 def discloses(key: str, value: Any) -> bool:
     """Whether the summary after setting ``key`` to ``value`` says what it
-    means, so it is shown as a disclosure."""
+    means, so it is shown as a disclosure. One CLI's permission bypass turned
+    on is disclosed as YOLO is."""
+    if key.startswith("agentTeam.cliPermission.") and value == "force-on":
+        return True
     return (key, value) in _SETTING_DONE
 
 

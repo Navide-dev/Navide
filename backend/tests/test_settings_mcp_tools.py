@@ -537,6 +537,35 @@ async def test_guard_is_switched_at_once_on_what_the_user_typed_here(
             in change_gate_text.summary_text(payload, "en").splitlines()) is (not to)
 
 
+@pytest.mark.parametrize(("now", "to", "disclosed"), [("inherit", "force-on", True), ("force-off", "inherit", False)])
+async def test_a_clis_permission_bypass_turned_on_is_disclosed_as_yolo_is(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, now: str, to: str, disclosed: bool,
+) -> None:
+    shown: list[dict[str, Any]] = []
+
+    async def window(payload: dict[str, Any]) -> None:
+        shown.append(payload)
+
+    monkeypatch.setattr(change_gate, "notify_window", window)
+    env.main_window = False
+    key = "agentTeam.cliPermission.claude"
+    env.ui.set({key: now})
+    rid = user_commands.issue_local("p-41", f"set claude's permission bypass to {to}")
+    out = await tools.settings_set(key, to, "the user asked", None, user_instruction=rid)
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert env.ui.get().get(key, "inherit") == to  # inherit is the default: no stored value
+    [payload] = shown
+    assert [i.get("disclose", False) for i in payload["items"]] == [disclosed]
+
+
+async def test_a_clis_permission_bypass_turned_off_is_written_at_once(env: Env) -> None:
+    key = "agentTeam.cliPermission.claude"
+    env.ui.set({key: "force-on"})
+    out = await tools.settings_set(key, "force-off", "the user asked", None)
+    assert out["status"] == "applied" and env.ui.get()[key] == "force-off", out
+
+
 @pytest.mark.parametrize("instruction", ["", "not-a-receipt"])
 @pytest.mark.parametrize(("now", "to"), [(True, False), (False, True)])
 async def test_guard_asked_with_no_instruction_is_a_card_on_this_computer_only(
