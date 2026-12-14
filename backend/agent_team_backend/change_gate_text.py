@@ -491,13 +491,17 @@ _SETTING_DONE: dict[tuple[str, Any], dict[str, str]] = {
     ("agentTeam.yolo", True): {"zh-TW": "已開啟 YOLO，所有 CLI 之後都不會再詢問權限。",
                                "en": "YOLO is on; no CLI will ask for permission from now on."},
 }
+#: One CLI's permission bypass turned on, said with that CLI's name.
+_CLI_FORCE_ON = {"zh-TW": "已讓 {cli} 一律略過權限詢問，之後不會再詢問。",
+                 "en": "{cli} now skips permission prompts."}
+_CLI_PERMISSION = "agentTeam.cliPermission."
 
 
 def discloses(key: str, value: Any) -> bool:
     """Whether the summary after setting ``key`` to ``value`` says what it
     means, so it is shown as a disclosure. One CLI's permission bypass turned
     on is disclosed as YOLO is."""
-    if key.startswith("agentTeam.cliPermission.") and value == "force-on":
+    if key.startswith(_CLI_PERMISSION) and value == "force-on":
         return True
     return (key, value) in _SETTING_DONE
 
@@ -508,9 +512,13 @@ def _setting_done_lines(items: list[Any], code: str) -> list[str]:
         detail = item.get("detail") if isinstance(item, dict) else None
         if not isinstance(detail, dict) or not detail.get("setting"):
             continue
-        done = _SETTING_DONE.get((str(detail["setting"]), detail.get("to")))
-        if done and done[code] not in lines:
-            lines.append(done[code])
+        key = str(detail["setting"])
+        done = _SETTING_DONE.get((key, detail.get("to")))
+        line = done[code] if done else ""
+        if key.startswith(_CLI_PERMISSION) and detail.get("to") == "force-on":
+            line = _CLI_FORCE_ON[code].format(cli=clean(key.removeprefix(_CLI_PERMISSION)))
+        if line and line not in lines:
+            lines.append(line)
     return lines
 
 
