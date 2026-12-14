@@ -91,6 +91,10 @@ struct SettingsSectionView: View {
                 Section {
                     ForEach(Array(group.items.enumerated()), id: \.offset) { _, item in
                         SettingRowView(deviceId: deviceId, item: item)
+                        // A link made from this phone: its own row, apart from the one that opens the choices.
+                        if let link = model.shareLinks[settingKey(deviceId, item.actionId ?? item.id)] {
+                            CopyLinkButton(link: link)
+                        }
                     }
                 } header: {
                     if !group.label.isEmpty { Text(group.label) }
@@ -125,9 +129,6 @@ struct SettingRowView: View {
             if let help = item.help { Text(help).font(.footnote).foregroundStyle(.secondary) }
             if let r = model.settingResults[settingKey(deviceId, item.actionId ?? item.id)], let text = settingResultText(r) {
                 Text(text).font(.footnote).foregroundStyle(r.state == "refused" || r.state == "failed" ? NavideColor.danger : .secondary)
-            }
-            if let link = model.shareLinks[settingKey(deviceId, item.actionId ?? item.id)] {
-                CopyLinkButton(link: link)
             }
         }
         .disabled(!item.writable && item.type != .state && item.type != .list)
@@ -421,7 +422,7 @@ struct ShareChoicesView: View {
     }
 }
 
-/// Shown once a share link made from this phone has been opened.
+/// A row shown once a share link made from this phone has been opened: tapping it copies the link.
 struct CopyLinkButton: View {
     let link: String
     @State private var copied = false
@@ -431,8 +432,7 @@ struct CopyLinkButton: View {
             UIPasteboard.general.string = link
             copied = true
         }
-        // Its own tap target, not the row's (the row opens the choices).
-        .buttonStyle(.borderless)
-        .font(.footnote)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
