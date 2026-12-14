@@ -42,7 +42,7 @@
     "project-plugins": "建議的 Navide 外掛",
     "project-layout": "版面：{mode}",
     "project-apply": "套用",
-    "project-open-plugin": "在 Navide Marketplace 開啟",
+    "project-open-plugin": "在 Navide 市集開啟",
     "project-accept": "接受",
     "project-revoke": "停止套用",
     "project-refused": "無法執行",
@@ -5422,7 +5422,7 @@
             "preview_clear": "清空變更記錄軌；刪掉的是使用者在「預覽」面板上看到的那些行，含檔案監看與使用者自己的操作，無法復原。可以只清某個時間點以前的"
           },
           "note9": "<strong>跨裝置只有四個工具走得通</strong>：傳訊、傳訊並等待、查狀態、等對方閒下來。讀對方的對話紀錄、送中斷鍵、關掉對方的分格都需要那台機器自己來，所以一律拒絕。而且遠端分格 <strong>沒有本機 id</strong>，三段式名稱是唯一的把手；它的狀態是對方視窗最後一次上傳給 Navide Cloud 的字，接近即時但不是即時，也沒有額度快照（本機的額度快照講的是本機的登入，對別台機器上的分格是錯的答案）。",
-          "note10": "這裡沒列出、但一樣有內建的還有：聊天頻道（<code>channels_*</code>）、Navide Marketplace 與 Navide 外掛管理（<code>marketplace_*</code>、<code>plugins_*</code>）、視窗（<code>window_*</code>、<code>workspace_close</code>）、分享連結（<code>share_*</code>）、<code>evolve_report</code> / <code>evolve_retro</code>，以及 <code>pipeline_import_n8n</code>。每個工具在 agent 工具清單裡都有自己的說明。"
+          "note10": "這裡沒列出、但一樣有內建的還有：聊天頻道（<code>channels_*</code>）、Navide 市集與 Navide 外掛管理（<code>marketplace_*</code>、<code>plugins_*</code>）、視窗（<code>window_*</code>、<code>workspace_close</code>）、分享連結（<code>share_*</code>）、<code>evolve_report</code> / <code>evolve_retro</code>，以及 <code>pipeline_import_n8n</code>。每個工具在 agent 工具清單裡都有自己的說明。"
         },
         "s2": {
           "title": "方向二：Navide 取用外部 MCP",
@@ -12516,7 +12516,7 @@
       "back": "退回 {version}"
     },
     "source": {
-      "marketplace": "Navide Marketplace",
+      "marketplace": "Navide 市集",
       "local": "本機檔案"
     }
   },
