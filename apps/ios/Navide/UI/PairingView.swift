@@ -122,7 +122,7 @@ struct PairingView: View {
             quiet(L("pairing_cancel"), action: cancel)
         case .enterCode(let code):
             title(L("pairing_enterCode"))
-            TextField("", text: $typed)
+            TextField(L("pairing_codePlaceholder"), text: $typed)
                 .keyboardType(.numberPad)
                 .textContentType(.oneTimeCode)
                 .font(.system(size: 36, weight: .bold).monospacedDigit())

@@ -251,6 +251,23 @@
         }
       }
     },
+    "pairing_codePlaceholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "6 digits"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "6 位數字"
+          }
+        }
+      }
+    },
     "pairing_connecting": {
       "extractionState": "manual",
       "localizations": {
