@@ -100,4 +100,22 @@
     <string name="prompt_key_Escape">Esc</string>
     <string name="prompt_key_Backspace">Delete</string>
     <string name="common_back">Back</string>
+    <string name="settings_local_title">This phone</string>
+    <string name="settings_local_appearance">Appearance</string>
+    <string name="settings_local_appearance_system">System default</string>
+    <string name="settings_local_appearance_light">Light</string>
+    <string name="settings_local_appearance_dark">Dark</string>
+    <string name="settings_local_language">App language</string>
+    <string name="settings_local_language_follow_phone">Follow phone</string>
+    <string name="settings_local_language_en">English</string>
+    <string name="settings_local_language_zh_tw">繁體中文</string>
+    <string name="settings_local_notification_kinds">Notification kinds</string>
+    <string name="settings_local_notify_approvals">Approvals</string>
+    <string name="settings_local_notify_questions">Questions</string>
+    <string name="settings_local_notify_finished">Finished</string>
+    <string name="settings_local_notify_errors">Errors</string>
+    <string name="settings_local_sound">Sound</string>
+    <string name="settings_local_vibration">Vibration</string>
+    <string name="settings_local_text_size">Text size</string>
+    <string name="settings_local_read_replies_aloud">Read replies aloud</string>
 </resources>

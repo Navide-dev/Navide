@@ -192,6 +192,9 @@ for every frame); the answer echoes it. Any of them may be answered with
 deleting an account). A field of a row is set with `id` `"<listId>.<fieldId>"`
 and its `rowId`; the list's own `id` with `rowId` `""` sets the row order. `unit` is one of `minutes`,
 `hours`, `seconds`, `days`, `ms`, `MB`, `GB`; the phone formats it.
+`value` is `null` for `action` and `list`, and for the `fields` of a list:
+each row's values are in its `values`, keyed by the field's own `id` (without
+the list's prefix).
 
 `{type:"mobile.settings.get", reqId, deviceId, ids:[id]}` →
 `{type:"mobile.settings.values", reqId, deviceId, rev, items:[{id, value, writable, rows?}]}`
@@ -213,6 +216,8 @@ Phone → `{type:"mobile.settings.set", reqId, deviceId, id, rowId, valueJson, s
   row r1; `{id:"cli_profiles", rowId:"", valueJson:"[\"r2\",\"r1\"]"}` reorders.
 - `sig` is over
   `navide/mobile-settings-set/v1, reqId, phoneId, deviceId, id, rowId, sentAt, sha256hex(valueJson)`.
+  `valueJson` (and `argsJson` below) is hashed exactly as sent, never
+  re-serialized: `"中"` and `"\u4e2d"` hash differently.
 
 Reply: `{type:"mobile.settings.set.result", reqId, state, value?, confirmId?, reason?}`
 
@@ -260,6 +265,10 @@ with `decision` `"approve"` or `"reject"`, `sig` over
 `expiresAt` is written in decimal milliseconds; with no items the joined part
 is empty and both newlines stay (`title\nbody\n\nexpiresAt`).
 The computer rebuilds the digest from the card it sent and refuses any other.
+
+Test vectors for the three signatures:
+`apps/android/app/src/test/resources/settings-signing-vectors.json`, made by
+the reference `apps/mobile/src/features/settings/signing.ts` with a fake seed.
 
 Reply: `{type:"mobile.confirm.answer.result", reqId, confirmId, state, reason?}`
 with `state` `approved`, `rejected`, `gone` (already decided or expired) or
@@ -314,6 +323,9 @@ switch to this account (b, `cli_profiles.set_default`), delete (b, card always,
 **cliAgents** — list of CLIs: show in menu and order (`agentTeam.cliAgents.*`,
 the all-projects default only), default model and effort
 (`agentTeam.cliModel.<cli>`), push channels (`pushChannelsDisabled`). New, a.
+When projects have their own CLI menu, a read-only `state` item says how many
+(e.g. "1 project has its own setting"); the phone never changes a project's
+own values.
 
 **agents** — name and color (`agent-team:agent-identities`). New, a. The rest
 of the page is not on the phone.
@@ -331,7 +343,7 @@ messages per minute (`channels.chat_rate_max`, b, lower = a), each bot on/off
 bindings list with unbind (b) and mirror detail (a,
 `channels.set_binding_options`).
 
-**crossDevice** (Navide Cloud) — Sync now (action, a, `sync.now`), connection
+**cross-device** (Navide Cloud) — Sync now (action, a, `sync.now`), connection
 (`state`), share links: list, revoke (a, `share.revoke`).
 
 **updates** — Check for updates, Download (actions, a), Install and restart
@@ -343,7 +355,9 @@ CLI), App Lock on/off and auto-lock, external MCP and browser control,
 webhooks accepting outside calls and unattended mode, chat allow lists and
 pairing, credentials and keys (count only), Navide Cloud sync scope, trusted
 devices, Navide plugin permissions. Only a state or a count is ever sent:
-never a list's contents, a key, a token or a rule's text.
+never a list's contents, a key, a token or a rule's text. Each sits in the
+section of the window page that shows it, so `security` (Guard),
+`credentials` and `extensions` (plugin permissions) appear with states only.
 
 Not on the phone: editor, layout, keybindings, terminal, analyzer, MCP and
 skills installs, memory, Navide plugin limits, session archive, experimental,
