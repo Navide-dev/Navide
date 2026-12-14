@@ -795,6 +795,79 @@ async def test_a_chat_approve_that_lost_to_a_window_reject_is_told_why(
     assert change_gate_text.result_text(pressed, lang) == ON_THE_COMPUTER[(lang, "rejected")], pressed
 
 
+STILL_WORKING = {
+    "zh-TW": "電腦還在處理，有結果會再通知你。",
+    "en": "The computer is still working on this; you'll get the result when it's done.",
+}
+
+
+def _held_read(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """Reading a setting waits until the returned event is set."""
+    real = reg.read
+    go = asyncio.Event()
+
+    async def held(spec: reg.Spec) -> Any:
+        await go.wait()
+        return await real(spec)
+
+    monkeypatch.setattr(reg, "read", held)
+    return go
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "en"])
+async def test_a_chat_approve_that_outwaits_the_computer_hears_the_result_later(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path, lang: str,
+) -> None:
+    rid = user_commands.issue("p-41", "telegram", "do it", {**TG, "lang": lang})
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    [gate_request] = change_gate.requests.pending()
+    await change_gate.cards_sent()
+    monkeypatch.setattr(changes, "REQUEST_WAIT_MAX_S", 0.3)
+    go = _held_read(monkeypatch)
+    window = asyncio.ensure_future(changes.decide(out["approval_id"], True))
+    await asyncio.sleep(0)  # the window claims it and is still applying
+    pressed = await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True,
+                                                 pressed_in=where(gate_hooks))
+    assert change_gate_text.result_text(pressed, lang) == STILL_WORKING[lang], pressed
+    assert gate_hooks["summary"] == []
+    go.set()
+    assert (await window)["status"] == "completed"
+    await change_gate.flush_all_summaries()
+    assert env.ui.get()[RECLAIM] is False
+    assert change_gate.requests.get(gate_request.request_id).status == "completed"
+    [(ref, text, _items)] = gate_hooks["summary"]
+    assert ref["chat_id"] == "42" and text == ON_THE_COMPUTER[(lang, "completed")]
+
+
+@pytest.mark.parametrize("written", [False, True])
+async def test_a_cancelled_approval_is_settled_by_whether_the_value_was_written(
+    env: Env, monkeypatch: pytest.MonkeyPatch, written: bool,
+) -> None:
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None)
+    go = asyncio.Event()
+    if written:
+        async def held_notice(row: dict[str, Any], spec: reg.Spec) -> None:
+            await go.wait()
+
+        monkeypatch.setattr(changes, "_announce_change", held_notice)
+    else:
+        go = _held_read(monkeypatch)
+    task = asyncio.ensure_future(changes.decide(out["approval_id"], True))
+    for _ in range(20):  # let it reach the held step (the write runs in the store)
+        await asyncio.sleep(0.01)
+    env.events.clear()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    record = changes.requests.get(out["approval_id"])
+    assert record["status"] == ("completed" if written else "failed"), record
+    assert (env.ui.get().get(RECLAIM) is False) is written
+    # The main window hears it without a refresh.
+    assert [(e["type"], e["payload"]["status"]) for e in env.events] == [
+        (changes.REQUEST_EVENT, record["status"])]
+
+
 # ── no main window: a change the user can decide in a chat still goes through ─
 
 

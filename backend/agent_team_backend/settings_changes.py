@@ -274,10 +274,13 @@ async def _write(spec: reg.Spec, value: Any, base: Any = reg.MISSING) -> None:
 
 async def _apply(spec: reg.Spec, old: Any, new: Any, *, tier: str, actor: dict[str, Any], reason: str,
                  status: str, request_id: str | None = None, reverts: str | None = None,
-                 base: Any = reg.MISSING) -> dict[str, Any]:
+                 base: Any = reg.MISSING, written: dict[str, bool] | None = None) -> dict[str, Any]:
+    """``written["done"]`` is set once the value itself is written."""
     from .db_executor import run_in_db_thread
 
     await _write(spec, new, base)
+    if written is not None:
+        written["done"] = True
     row = await run_in_db_thread(
         lambda: audit().add(key=spec.key, old=old, new=new, tier=tier, actor=actor, reason=reason,
                             status=status, request_id=request_id, reverts=reverts)
@@ -375,6 +378,8 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
                 out = {"ok": True, "status": "completed", "change_id": record["change_id"]}
             elif record is not None and record["status"] == "rejected":
                 out = {"ok": False, "error": REJECTED_ELSEWHERE}
+            elif record is not None and record["status"] in ("pending", "applying"):
+                out = {"ok": False, "error": STILL_WORKING}  # the chat hears the result later
             elif record is not None:
                 out = {"ok": False, "error": f"the request is {record['status']}"}
         if out.get("ok") and out.get("status") == "completed":
@@ -385,7 +390,7 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
         # False: another decider is applying it, so this turning down did not take.
         return (await decide(approval_id, False)).get("error_code") != "not-pending"
 
-    from .change_gate_text import REJECTED_ELSEWHERE, discloses
+    from .change_gate_text import REJECTED_ELSEWHERE, STILL_WORKING, discloses
 
     routed = await gate_bridge.route(
         gate_actor, "setting.set", "",
@@ -470,19 +475,25 @@ async def decide(approval_id: str, approve: bool) -> dict[str, Any]:
         settled = requests.settle(approval_id, "failed", error="setting not available")
         await _announce_request(settled or record)
         return _refusal("unknown-setting", "this setting can no longer be changed here")
+    written: dict[str, bool] = {}
     try:
         old = await reg.read(spec)
         row = await _apply(spec, old, record["value"], tier="b", actor=record["requester"],
                            reason=record["reason"], status="approved", request_id=approval_id,
-                           reverts=record["reverts"], base=record["previous"])
+                           reverts=record["reverts"], base=record["previous"], written=written)
     except ValueError as err:
         settled = requests.settle(approval_id, "failed", error=str(err))
         await _announce_request(settled or record)
         return _refusal("invalid-value", str(err))
     except BaseException as err:
-        # Never left applying: it is failed, and the error goes on up.
-        settled = requests.settle(approval_id, "failed", error=str(err) or type(err).__name__)
-        if isinstance(err, Exception):
+        # Never left applying, and the error goes on up. Cancelled once the
+        # value was written, it is completed: the setting did change.
+        cancelled = isinstance(err, asyncio.CancelledError)
+        if cancelled and written.get("done"):
+            settled = requests.settle(approval_id, "completed")
+        else:
+            settled = requests.settle(approval_id, "failed", error=str(err) or type(err).__name__)
+        if cancelled or isinstance(err, Exception):
             await _announce_request(settled or record)
         raise
     settled = requests.settle(approval_id, "completed", change_id=row["id"])
