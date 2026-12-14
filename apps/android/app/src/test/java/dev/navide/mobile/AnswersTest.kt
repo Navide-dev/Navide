@@ -98,6 +98,9 @@ class AnswersTest {
         assertEquals(listOf("s2", "reply:r1", "s1"), items.map { it.key })
         assertTrue(items[1] is ReplyItem)
         assertTrue(items[0] is SentItem<*>)
+        // A reply stamped earlier than its own question (phone clock ahead) still sorts after it.
+        val skewed = conversation(listOf(Sent("s1", 10), Sent("s2", 30)), listOf(reply("r1", 25).copy(inReplyTo = "s2")), { it.key }, { it.at })
+        assertEquals(listOf("reply:r1", "s2", "s1"), skewed.map { it.key })
         assertEquals(listOf("a"), repliesFor(listOf(reply("a", 1), reply("b", 2, pane = "other")), "d", "w", "n").map { it.replyId })
     }
 }

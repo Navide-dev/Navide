@@ -18,9 +18,17 @@ data class ReplyItem(val reply: PaneReply) : ConversationItem {
     override val at: Long get() = reply.at
 }
 
-/** Newest first. */
-fun <T> conversation(sent: List<T>, replies: List<PaneReply>, key: (T) -> String, at: (T) -> Long): List<ConversationItem> =
-    (sent.map { SentItem(key(it), at(it), it) } + replies.map { ReplyItem(it) }).sortedByDescending { it.at }
+/**
+ * Newest first. A reply never sorts before the message it answers: its time is
+ * the computer's clock and the message's is this phone's, so a quick reply can
+ * otherwise read as older than its question when the two clocks differ.
+ */
+fun <T> conversation(sent: List<T>, replies: List<PaneReply>, key: (T) -> String, at: (T) -> Long): List<ConversationItem> {
+    val sentAt = sent.associate { key(it) to at(it) }
+    fun order(item: ConversationItem): Long =
+        if (item is ReplyItem) maxOf(item.at, (sentAt[item.reply.inReplyTo] ?: Long.MIN_VALUE) + 1) else item.at
+    return (sent.map { SentItem(key(it), at(it), it) } + replies.map { ReplyItem(it) }).sortedByDescending(::order)
+}
 
 /** The replies that belong to one pane. */
 fun repliesFor(replies: List<PaneReply>, deviceId: String, workspace: String, paneName: String): List<PaneReply> =

@@ -17,6 +17,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,6 +97,14 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
             } finally {
                 session = null
             }
+        }
+    }
+
+    // A navide://pair link: the same flow as a scan, unless a pairing is already under way.
+    val linked = vm.linkedOffer
+    LaunchedEffect(linked) {
+        if (linked != null && (step == Step.Start || step == Step.Scan || step is Step.Error)) {
+            vm.takeLinkedOffer()?.let { scanned = true; begin(it) }
         }
     }
 

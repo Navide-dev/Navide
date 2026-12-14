@@ -35,6 +35,7 @@ import dev.navide.mobile.model.paneKey
 import dev.navide.mobile.notifications.PaneEvent
 import dev.navide.mobile.notifications.diffRosters
 import dev.navide.mobile.pairing.PairOffer
+import dev.navide.mobile.pairing.parseOffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -152,6 +153,18 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     private fun deviceName(): String =
         Settings.Global.getString(getApplication<Application>().contentResolver, Settings.Global.DEVICE_NAME)
             ?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Phone"
+
+    /** A pairing offer opened as a navide://pair link, waiting for the pairing screen. */
+    var linkedOffer by mutableStateOf<PairOffer?>(null)
+        private set
+
+    /** Same offer as a scan would produce; ignored once paired or when not an offer. */
+    fun offerLink(link: String?) {
+        if (link == null || phase == Phase.Paired) return
+        linkedOffer = parseOffer(link) ?: return
+    }
+
+    fun takeLinkedOffer(): PairOffer? = linkedOffer.also { linkedOffer = null }
 
     suspend fun startPairing(offer: PairOffer): PairSession = transport.pair(offer, keys(), deviceName())
 
