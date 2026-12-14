@@ -27,6 +27,7 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import unicodedata
 from typing import Any
 
 from mcp.server.fastmcp import Context
@@ -217,9 +218,12 @@ def _carries_a_secret(fields: dict[str, Any]) -> bool:
     from agent_team_backend.guard.engine import redact as guard_redact
 
     for value in fields.values():
-        if isinstance(value, str) and (
-            _SECRET_TEXT.search(value) or guard_redact(value) != value or redact_text(value) != value
-        ):
+        if not isinstance(value, str):
+            continue
+        # Invisible format characters (Unicode Cf, such as U+200B) are dropped,
+        # not turned into spaces, so a key split by one is still seen whole.
+        joined = "".join(ch for ch in value if unicodedata.category(ch) != "Cf")
+        if _SECRET_TEXT.search(joined) or guard_redact(joined) != joined or redact_text(joined) != joined:
             return True
     return False
 
@@ -280,7 +284,8 @@ async def marketplace_developer_application_fill(
     # One cleaned value set, read by both the card and the send: what the card
     # shows is what is sent, one line per value.
     sent = {key: clean(value, None) if isinstance(value, str) else value for key, value in {**kept, **drafted}.items()}
-    if _carries_a_secret(sent):
+    # The raw values too: clean() turns an invisible character inside a key into a space.
+    if _carries_a_secret(kept) or _carries_a_secret(sent):
         return _marketplace_error(
             "BAD_REQUEST", "a field of the earlier application looks like a token or a key; "
                            "the user can change it on the Developer page")

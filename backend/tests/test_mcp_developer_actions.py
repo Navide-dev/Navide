@@ -464,6 +464,26 @@ async def test_an_earlier_field_that_looks_like_a_key_is_refused_before_any_card
     assert gate_hooks["announced"] == [] and _queries(host) == []
 
 
+# A key split by an invisible format character (here U+200B) is still a key.
+SPLIT_KEY = "sk-" + "a" * 6 + "\u200b" + "a" * 34
+
+
+async def test_an_agents_key_split_by_an_invisible_character_is_refused(host, windows, caller, gate_hooks) -> None:
+    _application_host(host)
+    out = await forms.marketplace_developer_application_fill(None, {"description": f"use {SPLIT_KEY} here"}, "")
+    assert out["error_code"] == "BAD_REQUEST" and SPLIT_KEY not in json.dumps(out)
+    assert gate_hooks["announced"] == [] and host.events == []
+
+
+async def test_an_earlier_key_split_by_an_invisible_character_is_refused(host, windows, caller, gate_hooks) -> None:
+    earlier = {"ok": True, "result": {"kind": "developer-status", "application": {
+        "fields": {"website": f"https://ada.example/?k={SPLIT_KEY}"}, "field_sources": {"website": "user"}}}}
+    _application_host(host, status=earlier)
+    out = await forms.marketplace_developer_application_fill(None, {"legal_name": LEGAL}, "")
+    assert out["error_code"] == "BAD_REQUEST"
+    assert gate_hooks["announced"] == [] and _queries(host) == []
+
+
 def test_the_card_and_the_settings_form_link_the_same_terms_page() -> None:
     import re
     from pathlib import Path
