@@ -1831,7 +1831,8 @@ async def test_permanent_allow_option_is_neither_offered_nor_accepted(env: Env) 
     assert "2. Always allow" not in text and "3. Cancel" in text
     await env.inbound(f"2 {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_PERMANENT
+    # Chosen in a group, it goes to a private chat to be confirmed (none yet: write to the bot first).
+    assert env.tg.texts()[-1] == mgr_mod.notices.text("zh-TW", "relay_dm_first")
 
 
 async def test_yes_refused_when_option_one_is_permanent_allow(env: Env) -> None:
@@ -1848,10 +1849,10 @@ async def test_yes_refused_when_option_one_is_permanent_allow(env: Env) -> None:
     await _awaiting(env)
     await _until(lambda: sent_buttons)
     rid = _relay_id(env)
-    assert sent_buttons[0] == [("拒絕", f"nv1:{rid}:n")]
+    assert sent_buttons[0] == [("到私訊確認", f"nv1:{rid}:y"), ("拒絕", f"nv1:{rid}:n")]
     await env.inbound(f"yes {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_PERMANENT
+    assert env.tg.texts()[-1] == mgr_mod.notices.text("zh-TW", "relay_dm_first")
 
 
 # --- MSG blocks addressed to the chat sender ------------------------------------

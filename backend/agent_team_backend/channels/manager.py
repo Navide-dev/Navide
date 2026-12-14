@@ -590,6 +590,22 @@ def _direct_sender(platform: str, chat: dict[str, Any]) -> str:
     return chat_id if platform == "telegram" and chat_id.isdigit() else ""
 
 
+def _block_rule(decision: Any) -> str:
+    """The pattern of the user's own Guard block rule that refused ``decision``, "" if
+    none did."""
+    top = str(getattr(decision, "top_rule", "") or "")
+    if not top.startswith("user-deny:"):
+        return ""
+    from ..guard import runtime as guard_runtime
+
+    rule_id = top.split(":", 1)[1]
+    try:
+        rules = guard_runtime.store().rules_list()
+    except Exception:  # noqa: BLE001
+        rules = []
+    return next((str(r.get("pattern") or "") for r in rules if str(r.get("id")) == rule_id), "") or rule_id
+
+
 def _plugin_cannot_approve(request: relay.RelayRequest) -> bool:
     """A permission prompt mirrored to a Navide plugin's chat is answered at the computer
     (TA-4, shape 1): the plugin is the only witness of who spoke there, so an approval
@@ -3546,6 +3562,16 @@ class ChannelManager:
             if not answer.choice:
                 await self._reply(msg, notices.text(lang, "relay_none_ticked"))
                 return
+        if self._kind_at(request.loc) != "direct" and request.loc.platform in USER_PLATFORMS:
+            # What a group chat may not allow (Guard's refusal, or a choice that allows it
+            # for good) is confirmed in the private chat of whoever asked to, before the
+            # row-by-row checks below: the private chat makes its own.
+            asked = relay.answer_payload(request, answer.choice, answer.text)
+            if asked is not None and not relay.is_deny(request, asked) and (
+                    relay.presses_permanent(request, answer.choice)
+                    or self._guard_vetoes(request, typed=str(asked.get("text") or ""))):
+                await self._confirm_in_dm(msg, request, lang)
+                return
         # A "don't ask again" row is the user's to press, as at the computer: in their
         # private chat only.
         direct = self._direct_answer(msg, request)
@@ -3559,15 +3585,19 @@ class ChannelManager:
             await self._reply(msg, f"⚠️ {relay.answer_hint(request, lang)}" if request.kind == "permission"
                               else relay.invalid_reply(request, lang))
             return
-        # A private chat's allowlisted sender may allow it at any level (the card warned).
+        # A private chat's allowlisted sender may allow it at any level (the card warned),
+        # short of a block rule the user set, which the chat is told about.
         if not relay.is_deny(request, payload) and _plugin_cannot_approve(request):
             await self._reply(msg, notices.text(lang, "relay_plugin_no_allow"))
             return
         # The text typed into a free-text row goes into the pane too: Guard screens it with the box.
-        if not relay.is_deny(request, payload) and self._guard_vetoes(
-                request, direct=direct, typed=str(payload.get("text") or "")):
-            await self._reply(msg, notices.text(lang, "relay_needs_local"))
-            return
+        if not relay.is_deny(request, payload):
+            decision = self._screen(request, direct=direct, typed=str(payload.get("text") or ""))
+            if decision.action != "allow":
+                rule = _block_rule(decision) if direct else ""
+                await self._reply(msg, notices.text(lang, "relay_dm_user_deny", rule=rule) if rule
+                                  else notices.text(lang, "relay_needs_local"))
+                return
         # Bind the answer to the prompt it was requested for: the screen may
         # have moved on to a different prompt since the chat saw it.
         try:
@@ -3590,14 +3620,78 @@ class ChannelManager:
         if result.get("ok"):
             self.relay.take(request.id)  # used up only once the keys went in
             self._spawn(self._settle_prompt(request, "relay_answered_in_chat", payload))
+            answered = {request.id}
+            for other in self.relay.for_pane(request.pane_id):
+                # The same prompt's card in another chat (group or private): the first answer counts.
+                answered.add(other.id)
+                self.relay.take(other.id)
+                self._spawn(self._settle_prompt(other, "relay_answered_in_chat", payload))
             shown = self._awaiting_shown.get(request.pane_id)
-            if shown is not None and shown.request_id == request.id:
+            if shown is not None and shown.request_id in answered:
                 shown.request_id = ""  # answered: only a different prompt is relayed next
             route = self.mirror.route(request.pane_id)
             self._spawn(self._follow_up(request.pane_id, request.loc, route.child if route else ""))
             await self._reply(msg, notices.text(lang, "answer_sent", answer=relay.describe_answer(payload, lang)))
         else:
             await self._reply(msg, notices.text(lang, "answer_failed", error=result.get("error") or "not sent"))
+
+    async def _confirm_in_dm(self, msg: InboundMessage, request: relay.RelayRequest, lang: str) -> None:
+        """A group chat may not allow ``request``: send its card to the private chat of
+        the one who asked to (allowlisted, on a bot whose buttons can be pressed; the
+        caller keeps to platforms whose private chat counts as the user's, ``user_chat``), where
+        their answer counts. The group hears where it went, or what to do first; the
+        group's card stays answerable either way."""
+        adapter = self._adapters.get((msg.platform, msg.account))
+        if not msg.sender_id or not self.gate.is_allowed(msg.platform, msg.sender_id, msg.account):
+            await self._reply(msg, notices.text(lang, "relay_dm_not_allowed"))
+            return
+        if adapter is None or not adapter.capabilities.buttons:
+            await self._reply(msg, notices.text(lang, "relay_dm_no_buttons"))
+            return
+        chats = self.store.chats(msg.platform, _bot_key(adapter))
+        chat = next((c for c in chats if _direct_sender(msg.platform, c) == msg.sender_id), None)
+        if chat is None:
+            # Not yet written to in private (or, on Discord and Slack, not since senders
+            # were kept): the card stays answerable for when they have.
+            await self._reply(msg, notices.text(lang, "relay_dm_first"))
+            return
+        dm = Location(msg.platform, msg.account, str(chat["chat_id"]), "", str(chat.get("title") or ""))
+        for old in self.relay.for_pane(request.pane_id):
+            if old.loc.key() == dm.key():  # asked again: one card in the private chat
+                self.relay.take(old.id)
+                self._spawn(self._settle_prompt(old, "relay_superseded"))
+        card = self.relay.create(request.pane_id, request.kind, request.options, dm, prompt=request.prompt,
+                                 agent_key=request.agent_key, multi=request.multi)
+        card.command, card.cut, card.scopes, card.direct = request.command, request.cut, list(request.scopes), True
+        decision = self._grade(card)
+        if decision is not None and decision.action != "allow":
+            self.relay.take(card.id)
+            rule = _block_rule(decision)
+            if not rule:
+                await self._reply(msg, notices.text(lang, "relay_needs_local"))
+                return
+            text, buttons = notices.text(lang, "relay_dm_user_deny", rule=rule), None
+        else:
+            # A group is remembered by its id; the name the user gave it is its binding's.
+            group = next((b.location().title for b in self.store.bindings()
+                          if b.location().key() == request.loc.key() and b.location().title), "")
+            pane = next((str(p.get("name") or "") for p in self._seams.pane_directory()
+                         if str(p.get("pane_id") or "") == request.pane_id), "")
+            head = notices.text(lang, "relay_from_group", group=group or request.loc.title or request.loc.chat_id,
+                                pane=pane or request.pane_id)
+            text = head + "\n" + relay.prompt_text(card, card.command or card.prompt, lang)
+            buttons = _relay_buttons(adapter, card, lang)
+        try:
+            ids = await self.mirror.send(dm, text, owner=request.pane_id, buttons=buttons or None)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("channels: relay card to %s failed: %s", dm.key(), exc)
+            self.relay.take(card.id)
+            await self._reply(msg, notices.text(lang, "relay_dm_send_failed"))
+            return
+        if ids and buttons:
+            card.message_id = ids[-1]
+            card.message_text = text if len(ids) == 1 else ""
+        await self._reply(msg, notices.text(lang, "relay_sent_to_dm"))
 
     async def _relay_toggle(self, msg: InboundMessage, request: relay.RelayRequest, n: int) -> None:
         """A box button: tick or untick it and redraw the request's buttons. Nothing
@@ -6960,15 +7054,7 @@ class ChannelManager:
         # Offered the "don't ask again" rows only where an answer can count as the
         # user's own (user_chat, as counts_as_user decides it for the answer).
         request.direct = user_chat(loc.platform, self._kind_at(loc) == "direct")
-        if kind == "permission":
-            # An 允許 the guard is bound to refuse would only look like a dead button; a plugin
-            # chat never approves (its plugin alone says who spoke), only denies.
-            decision = self._screen(request, direct=request.direct, record=False)
-            request.local_only = _plugin_cannot_approve(request) or decision.action != "allow"
-            seen = (request.command or request.prompt).strip()
-            request.level = "unknown" if not seen or (request.cut and decision.level == "normal") else decision.level
-            request.top_rule = getattr(decision, "top_rule", "")
-            request.tainted = bool(decision.tainted)
+        self._grade(request)
         text = who + relay.prompt_text(request, request.command or prompt, lang)
         buttons = _relay_buttons(adapter, request, lang)
         try:
@@ -6986,6 +7072,25 @@ class ChannelManager:
         self._awaiting_shown[pane_id] = _Shown(prompt, request.id)
         # Relayed: a run's probe that has not seen it yet must not post it a second time.
         self._awaiting_posted.add(pane_id)
+
+    def _grade(self, request: relay.RelayRequest) -> Any:
+        """What Guard makes of a permission prompt, for its card: the Decision (None
+        for a question). An 允許 the guard is bound to refuse would only look like a
+        dead button; a plugin chat never approves (its plugin alone says who spoke),
+        only denies; a group chat offers to confirm it in a private chat instead."""
+        if request.kind != "permission":
+            return None
+        decision = self._screen(request, direct=request.direct, record=False)
+        request.local_only = _plugin_cannot_approve(request) or decision.action != "allow"
+        # A group on a platform whose private chat can count as the user's: what it
+        # may not allow (Guard's refusal, or an 允許 that lasts for good) goes there.
+        request.confirm_in_dm = (self._kind_at(request.loc) != "direct" and request.loc.platform in USER_PLATFORMS
+                                 and (decision.action != "allow" or relay.presses_permanent(request, "y")))
+        seen = (request.command or request.prompt).strip()
+        request.level = "unknown" if not seen or (request.cut and decision.level == "normal") else decision.level
+        request.top_rule = getattr(decision, "top_rule", "")
+        request.tainted = bool(decision.tainted)
+        return decision
 
     def _retire_relay(self, pane_id: str, note: str) -> None:
         """Expire the pane's relay requests and mark their chat prompts settled, so a

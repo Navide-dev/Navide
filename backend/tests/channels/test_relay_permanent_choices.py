@@ -73,18 +73,20 @@ async def test_private_chat_offers_grok_folder_trust(dm: Env) -> None:
 
 
 async def test_group_chat_never_offers_or_presses_them(env: Env) -> None:
+    """Pressed by name in a group, a row that lasts goes to a private chat to be
+    confirmed (here there is none yet, so it says to write to the bot first)."""
     env.fake.awaiting_extra = {"options": CLAUDE_MENU, "agent": "claude"}
     rid = await _request(env, NORMAL)
     assert [label for label, _ in env.tg.buttons[_card(env, rid)]] == ["允許", "拒絕"]
     await env.inbound(f"2 {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_PERMANENT
+    assert env.tg.texts()[-1] == mgr_mod.notices.text("zh-TW", "relay_dm_first")
 
 
-async def test_group_chat_still_refuses_grok_folder_trust(env: Env) -> None:
+async def test_group_chat_sends_grok_folder_trust_to_a_private_chat(env: Env) -> None:
     env.fake.awaiting_extra = {"agent": "grok"}
     rid = await _request(env, NORMAL)
-    assert [label for label, _ in env.tg.buttons[_card(env, rid)]] == ["拒絕"]
+    assert [label for label, _ in env.tg.buttons[_card(env, rid)]] == ["到私訊確認", "拒絕"]
 
 
 def test_an_agent_answer_still_refuses_permanent_rows() -> None:
@@ -172,7 +174,7 @@ def test_a_first_row_that_lasts_is_named_for_its_scope_in_a_private_chat() -> No
 # --- only a sender who counts as the user in person (counts_as_user) ---------------
 
 
-async def _imessage_request(env: Env):
+async def _imessage_request(env: Env, extra: dict | None = None):
     """pane-1 bound to an iMessage private chat with a number on its list, and a
     "don't ask again" menu relayed there."""
     import time
@@ -189,7 +191,7 @@ async def _imessage_request(env: Env):
     env.fake.prompt = NORMAL
     env.fake.kind = "permission"
     env.fake.options = []
-    env.fake.awaiting_extra = {"options": CLAUDE_MENU, "agent": "claude"}
+    env.fake.awaiting_extra = extra or {"options": CLAUDE_MENU, "agent": "claude"}
     await env.inbound("go", platform="imessage", sender=sms, chat=sms, thread="", direct=True)
     env.fake.verdicts["k1"] = {"status": "delivered"}
     env.fake.states["pane-1"] = {"exists": True, "busy": True, "display_status": "awaiting"}

@@ -8,6 +8,7 @@ import time
 import pytest
 
 from agent_team_backend.channels import manager as mgr_mod
+from agent_team_backend.channels import notices
 from agent_team_backend.channels.base import InboundMessage, Location
 from agent_team_backend.db import Database
 from agent_team_backend.guard import runtime
@@ -54,7 +55,7 @@ async def test_remote_allow_of_dangerous_prompt_is_refused(env: Env, guard_store
     rid = await _request(env, prompt)
     await env.inbound(f"yes {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_NEEDS_LOCAL == "⚠️ Guard 沒有放行這個動作，所以不能從這裡允許；可以回覆 no 拒絕"
+    assert env.tg.texts()[-1] == notices.text("zh-TW", "relay_dm_first") == "⚠️ 請先私訊這個 bot 任一則訊息，再按一次「到私訊確認」"
     (entry,) = guard_store.audit_list()
     assert entry["source"] == "relay" and entry["action"] == "deny" and entry["pane_id"] == "pane-1"
 
@@ -63,7 +64,7 @@ async def test_chat_approval_is_refused_while_guard_is_on(env: Env, guard_store)
     rid = await _request(env, CRITICAL)
     await env.inbound(f"yes {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_NEEDS_LOCAL
+    assert env.tg.texts()[-1] == notices.text("zh-TW", "relay_dm_first")
 
 
 async def test_remote_deny_always_goes_through(env: Env) -> None:
@@ -81,7 +82,7 @@ async def test_remote_allow_of_normal_prompt_goes_through(env: Env) -> None:
 async def test_question_menu_on_dangerous_prompt(env: Env) -> None:
     rid = await _request(env, CRITICAL, kind="question", options=["Run it", "No, cancel"])
     await _press(env, f"nv1:{rid}:1")
-    assert env.fake.answers == [] and env.tg.texts()[-1] == mgr_mod.MSG_RELAY_NEEDS_LOCAL
+    assert env.fake.answers == [] and env.tg.texts()[-1] == notices.text("zh-TW", "relay_dm_first")
     rid = await _request_again(env)
     await _press(env, f"nv1:{rid}:2")
     assert env.fake.answers == [("pane-1", {"kind": "question", "option": 2})]
@@ -123,7 +124,7 @@ async def test_unknown_prompt_cannot_be_approved_remotely(env: Env) -> None:
     refused (relay fails closed), deny still goes through."""
     rid = await _request(env, "")
     await env.inbound(f"yes {rid}")
-    assert env.fake.answers == [] and env.tg.texts()[-1] == mgr_mod.MSG_RELAY_NEEDS_LOCAL
+    assert env.fake.answers == [] and env.tg.texts()[-1] == notices.text("zh-TW", "relay_dm_first")
     rid = await _request_again(env)
     await env.inbound(f"no {rid}")
     assert env.fake.answers == [("pane-1", {"kind": "permission", "choice": "deny"})]
@@ -138,18 +139,18 @@ async def test_guard_error_fails_closed_for_relay(env: Env, monkeypatch) -> None
     monkeypatch.setattr(engine, "classify", boom)
     rid = await _request(env, NORMAL)
     await env.inbound(f"yes {rid}")
-    assert env.fake.answers == [] and env.tg.texts()[-1] == mgr_mod.MSG_RELAY_NEEDS_LOCAL
+    assert env.fake.answers == [] and env.tg.texts()[-1] == notices.text("zh-TW", "relay_dm_first")
 
 
 @pytest.mark.parametrize("prompt", [CRITICAL, HIGH, ""])
-async def test_prompt_guard_would_veto_offers_only_deny(env: Env, guard_store, prompt) -> None:
-    """An 允許 button the guard is bound to refuse looks like a dead button: the
-    prompt offers only 拒絕 and says allowing needs the computer. Screening it
-    for the buttons is not an approval attempt, so nothing is audited."""
+async def test_prompt_guard_would_veto_offers_a_private_chat_not_allow(env: Env, guard_store, prompt) -> None:
+    """An 允許 button the guard is bound to refuse looks like a dead button: in a
+    group the prompt offers to confirm it in a private chat instead, beside 拒絕.
+    Screening it for the buttons is not an approval attempt, so nothing is audited."""
     rid = await _request(env, prompt)
     (text,) = [t for t in env.tg.texts() if rid in t]
-    assert env.tg.buttons[text] == [("拒絕", f"nv1:{rid}:n")]
-    assert f"yes {rid}" not in text and f"回覆 no {rid}（這個動作需要在電腦前允許）" in text
+    assert env.tg.buttons[text] == [("到私訊確認", f"nv1:{rid}:y"), ("拒絕", f"nv1:{rid}:n")]
+    assert f"回覆 yes {rid} / no {rid}（yes 會送到你的私訊確認）" in text
     assert guard_store.audit_list() == []
 
 
