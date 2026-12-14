@@ -150,6 +150,6 @@ func acceptApproval(offer: PairOffer, phoneKey: String, phoneNonce: String, fram
     return Credential(
         phoneId: phoneId,
         token: token,
-        desktops: [PairedDesktop(deviceId: offer.desktopId, deviceName: str(f["deviceName"]) ?? offer.desktopId, signingKey: offer.desktopKey)]
+        desktops: [PairedDesktop(deviceId: offer.desktopId, deviceName: offer.desktopName ?? cleanDesktopName(str(f["deviceName"])) ?? offer.desktopId, signingKey: offer.desktopKey)]
     )
 }

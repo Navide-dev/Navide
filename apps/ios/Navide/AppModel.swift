@@ -52,6 +52,8 @@ final class AppModel {
     private(set) var unconfirmedSettings: Set<String> = []
     /// This phone's own settings reads: an answer to one is taken even with an older rev.
     private var settingsReads: Set<String> = []
+    /// The highest rev taken from each computer: a change at or below it is old or replayed.
+    private var takenRevs: [String: Int64] = [:]
     /// The last result for a setting, an action or a card, by settingKey / confirmId.
     private(set) var settingResults: [String: SettingsResult] = [:]
     /// Changes waiting for the user's decision.
@@ -141,25 +143,29 @@ final class AppModel {
         case .settingsView(let view):
             // Only the key pinned at pairing, never one sent later.
             let key = credential?.desktops.first { $0.deviceId == view.deviceId }?.signingKey
-            guard let key, let opened = view.open(key: key) else {
+            guard let key, let phoneId = credential?.phoneId, let opened = view.open(key: key, phoneId: phoneId) else {
                 if settings[view.deviceId] == nil { unconfirmedSettings.insert(view.deviceId) }
                 return
             }
             unconfirmedSettings.remove(view.deviceId)
             handle(opened)
         case .settingsCatalog(let catalog, let reqId):
-            let own = settingsReads.remove(reqId) != nil
-            if let current = settings[catalog.deviceId], catalog.rev < current.rev, !own { return }
+            // The catalog is never pushed unasked: only an answer to this phone's own read
+            // (a fresh reqId) is taken, so an old signed catalog cannot be replayed.
+            guard settingsReads.remove(reqId) != nil else { return }
             settings[catalog.deviceId] = catalog
+            takenRevs[catalog.deviceId] = max(takenRevs[catalog.deviceId] ?? .min, catalog.rev)
         case .settingsChanged(let deviceId, let rev, let items, let reread, let reqId):
             guard let current = settings[deviceId] else { return }
-            let own = settingsReads.remove(reqId) != nil
-            if !reread && rev != current.rev + 1 && rev > current.rev {
-                // A gap: something was missed, read everything again.
-                loadSettings(deviceId)
-            } else if rev >= current.rev || own {
-                settings[deviceId] = current.applying(items, rev: own ? rev : max(rev, current.rev))
+            if reread {
+                // Values answer a read of this phone's own; anything else may be a replay.
+                guard settingsReads.remove(reqId) != nil else { return }
+            } else {
+                // A change at or below a rev already taken is old or replayed.
+                guard rev > (takenRevs[deviceId] ?? .min) else { return }
             }
+            takenRevs[deviceId] = max(takenRevs[deviceId] ?? .min, rev)
+            settings[deviceId] = current.applying(items, rev: rev)
         case .dispatchStatuses(let reqId, let items):
             statusQueries[reqId] = nil
             for item in items {
@@ -287,6 +293,7 @@ final class AppModel {
         conversationStore.clear()
         settings = [:]
         unconfirmedSettings = []
+        takenRevs = [:]
         settingResults = [:]
         confirms = []
         requestKeys = [:]

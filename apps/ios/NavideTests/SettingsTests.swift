@@ -34,14 +34,14 @@ final class SettingsTests: XCTestCase {
         var content = f
         for k in ["type", "deviceId", "reqId"] { content[k] = nil }
         let body = encodeFrame(content)
-        let sig = toBase64Url(Ed25519.sign(seed: seed, message: settingsViewMessage(verb: verb, deviceId: deviceId, reqId: reqId, body: body)))
+        let sig = toBase64Url(Ed25519.sign(seed: seed, message: settingsViewMessage(verb: verb, deviceId: deviceId, phoneId: "p1", reqId: reqId, body: body)))
         return ["type": verb, "deviceId": deviceId, "reqId": reqId, "body": body, "sig": sig]
     }
 
     /// The verified event for a frame signed by the test computer.
     private func opened(_ f: JSONObject) -> TransportEvent? {
         guard case .settingsView(let v)? = sessionEvent(signed(f)) else { return nil }
-        return v.open(key: key)
+        return v.open(key: key, phoneId: "p1")
     }
 
     func testCatalogKeepsKnownItemsAndMakesUnsafeOnesReadOnly() throws {
@@ -134,22 +134,24 @@ final class SettingsTests: XCTestCase {
     func testOnlyTheComputersSignatureOpensAView() throws {
         var frame = signed(catalogFrame)
         guard case .settingsView(let view)? = sessionEvent(frame) else { return XCTFail() }
-        XCTAssertNotNil(view.open(key: key))
+        XCTAssertNotNil(view.open(key: key, phoneId: "p1"))
         // Another key, a changed body, a changed reqId or verb: nothing is shown.
-        XCTAssertNil(view.open(key: toBase64Url(Ed25519.publicKey(seed: sha256(utf8("other"))))))
+        // Signed for another phone: a view relayed to this one does not open.
+        XCTAssertNil(view.open(key: key, phoneId: "p2"))
+        XCTAssertNil(view.open(key: toBase64Url(Ed25519.publicKey(seed: sha256(utf8("other")))), phoneId: "p1"))
         frame["body"] = (frame["body"] as! String).replacingOccurrences(of: "Accounts", with: "Accountz")
         guard case .settingsView(let tampered)? = sessionEvent(frame) else { return XCTFail() }
-        XCTAssertNil(tampered.open(key: key))
-        XCTAssertNil(SignedView(verb: view.verb, deviceId: view.deviceId, reqId: "other", body: view.body, sig: view.sig).open(key: key))
-        XCTAssertNil(SignedView(verb: "mobile.settings.values", deviceId: view.deviceId, reqId: view.reqId, body: view.body, sig: view.sig).open(key: key))
-        XCTAssertNil(SignedView(verb: view.verb, deviceId: "d2", reqId: view.reqId, body: view.body, sig: view.sig).open(key: key))
+        XCTAssertNil(tampered.open(key: key, phoneId: "p1"))
+        XCTAssertNil(SignedView(verb: view.verb, deviceId: view.deviceId, reqId: "other", body: view.body, sig: view.sig).open(key: key, phoneId: "p1"))
+        XCTAssertNil(SignedView(verb: "mobile.settings.values", deviceId: view.deviceId, reqId: view.reqId, body: view.body, sig: view.sig).open(key: key, phoneId: "p1"))
+        XCTAssertNil(SignedView(verb: view.verb, deviceId: "d2", reqId: view.reqId, body: view.body, sig: view.sig).open(key: key, phoneId: "p1"))
         // A frame without body and sig (the old shape) is not a view at all.
         XCTAssertNil(sessionEvent(catalogFrame))
     }
 
     func testViewMessageLayout() {
-        XCTAssertEqual(String(decoding: settingsViewMessage(verb: "mobile.settings.changed", deviceId: "d", reqId: "", body: "{}"), as: UTF8.self),
-                       "navide/mobile-settings-view/v1\nmobile.settings.changed\nd\n\n" + sha256hex("{}"))
+        XCTAssertEqual(String(decoding: settingsViewMessage(verb: "mobile.settings.changed", deviceId: "d", phoneId: "p", reqId: "", body: "{}"), as: UTF8.self),
+                       "navide/mobile-settings-view/v1\nmobile.settings.changed\nd\np\n\n" + sha256hex("{}"))
     }
 }
 

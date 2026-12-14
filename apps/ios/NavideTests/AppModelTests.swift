@@ -236,7 +236,7 @@ final class AppModelTests: XCTestCase {
         func view(_ reqId: String, rev: Int, label: String, seed s: [UInt8]? = nil) -> TransportEvent {
             let body = encodeFrame(["rev": rev, "sections": [["id": "general", "label": label, "groups": [["id": "g", "label": "", "items": [
                 ["id": "a", "label": "A", "type": "bool", "value": true, "writable": true, "tier": "a"]]]]]]])
-            let sig = toBase64Url(Ed25519.sign(seed: s ?? seed, message: settingsViewMessage(verb: "mobile.settings.catalog", deviceId: "d1", reqId: reqId, body: body)))
+            let sig = toBase64Url(Ed25519.sign(seed: s ?? seed, message: settingsViewMessage(verb: "mobile.settings.catalog", deviceId: "d1", phoneId: "p", reqId: reqId, body: body)))
             return .settingsView(SignedView(verb: "mobile.settings.catalog", deviceId: "d1", reqId: reqId, body: body, sig: sig))
         }
         store.saveCredential(Credential(phoneId: "p", token: "fake-" + "t",
@@ -254,12 +254,27 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.settings["d1"]?.sections.first?.label, "General")
         XCTAssertFalse(model.unconfirmedSettings.contains("d1"))
 
-        // An older rev nobody here asked for is dropped; one answering this phone's read is taken.
+        // A catalog nobody here asked for is dropped, older or newer (a replay); one answering this phone's read is taken.
         model.handle(view("someone-else", rev: 3, label: "Old"))
+        model.handle(view("someone-else", rev: 8, label: "Replayed"))
         XCTAssertEqual(model.settings["d1"]?.rev, 5)
         model.loadSettings("d1")
         model.handle(view(try XCTUnwrap(t.reads.last), rev: 3, label: "Reread"))
         XCTAssertEqual(model.settings["d1"]?.sections.first?.label, "Reread")
+
+        // A change is taken only above every rev taken so far (a replay or an old push is dropped).
+        func change(_ rev: Int, _ value: Bool) -> TransportEvent {
+            let body = encodeFrame(["rev": rev, "items": [["id": "a", "value": value, "writable": true]]])
+            let sig = toBase64Url(Ed25519.sign(seed: seed, message: settingsViewMessage(verb: "mobile.settings.changed", deviceId: "d1", phoneId: "p", reqId: "", body: body)))
+            return .settingsView(SignedView(verb: "mobile.settings.changed", deviceId: "d1", reqId: "", body: body, sig: sig))
+        }
+        model.handle(change(4, false))
+        XCTAssertEqual(model.settings["d1"]?.item("a")?.value, .bool(true))
+        model.handle(change(20, false))
+        XCTAssertEqual(model.settings["d1"]?.item("a")?.value, .bool(false))
+        model.handle(change(20, true))
+        model.handle(change(12, true))
+        XCTAssertEqual(model.settings["d1"]?.item("a")?.value, .bool(false))
 
         // A forged view later never replaces what was verified.
         model.handle(view("q9", rev: 9, label: "Forged", seed: sha256(utf8("relay"))))

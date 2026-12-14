@@ -8,7 +8,7 @@ let mockOffer = PairOffer(desktopId: "mock-desktop", desktopKey: toBase64Url(Ed2
 /// A settings view frame signed as the demo computer signs it.
 private func demoView(_ verb: String, deviceId: String, reqId: String, content: JSONObject) -> JSONObject {
     let body = encodeFrame(content)
-    let sig = toBase64Url(Ed25519.sign(seed: demoSeed, message: settingsViewMessage(verb: verb, deviceId: deviceId, reqId: reqId, body: body)))
+    let sig = toBase64Url(Ed25519.sign(seed: demoSeed, message: settingsViewMessage(verb: verb, deviceId: deviceId, phoneId: mockPhone, reqId: reqId, body: body)))
     return ["type": verb, "deviceId": deviceId, "reqId": reqId, "body": body, "sig": sig]
 }
 

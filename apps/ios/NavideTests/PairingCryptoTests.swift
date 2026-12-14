@@ -69,6 +69,18 @@ final class PairingCryptoTests: XCTestCase {
         XCTAssertNil(acceptApproval(offer: offer, phoneKey: phone.publicKey, phoneNonce: "other-nonce", frame: approved(sig, nil), now: 0))
     }
 
+    func testTheStoredComputerNameIsCleaned() {
+        let sig = desk.sign(approvalMessage(desktopId: "desk-1", phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1"))
+        var frame = approved(sig, nil)
+        frame["deviceName"] = "\u{202E}Evil\nDesk"
+        // The relayed name is cleaned like the link's.
+        XCTAssertEqual(acceptApproval(offer: offer, phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", frame: frame, now: 0)?.desktops.first?.deviceName, "Evil Desk")
+        // The name the user saw on the confirm screen wins.
+        var named = offer
+        named.desktopName = "Studio Mac"
+        XCTAssertEqual(acceptApproval(offer: named, phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", frame: frame, now: 0)?.desktops.first?.deviceName, "Studio Mac")
+    }
+
     func testAcceptsV2ApprovalOnlyBeforeExpiryAndForTheSignedPhoneId() {
         let exp: Int64 = 1_900_000_000_000
         let sig = desk.sign(approvalMessageV2(desktopId: "desk-1", phoneId: "phone-9", phoneKey: phone.publicKey, phoneNonce: "phone-nonce-1", expiresAt: exp))

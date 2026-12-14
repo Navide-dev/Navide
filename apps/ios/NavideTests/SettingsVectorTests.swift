@@ -21,10 +21,22 @@ final class SettingsVectorTests: XCTestCase {
         let seed = bytes(try XCTUnwrap(str(file["seedHex"])))
         XCTAssertEqual(toBase64Url(Ed25519.publicKey(seed: seed)), str(file["publicKey"]))
         let cases = try XCTUnwrap(file["cases"] as? [JSONObject])
-        XCTAssertEqual(cases.count, 12)
+        XCTAssertEqual(cases.count, 15)
         for c in cases {
             let name = str(c["name"]) ?? "?"
             let i = try XCTUnwrap(c["inputs"] as? JSONObject, name)
+            if str(c["kind"]) == "view" {
+                // Signed by the computer: the phone only checks, with the key from the case.
+                let view = SignedView(verb: str(i["verb"])!, deviceId: str(i["deviceId"])!, reqId: str(i["reqId"])!,
+                                      body: str(i["body"])!, sig: str(c["signature"])!)
+                XCTAssertEqual(sha256hex(view.body), str(c["bodySha256"]), name)
+                let phoneId = try XCTUnwrap(str(i["phoneId"]), name)
+                XCTAssertEqual(String(decoding: settingsViewMessage(verb: view.verb, deviceId: view.deviceId, phoneId: phoneId, reqId: view.reqId, body: view.body),
+                                      as: UTF8.self), str(c["message"]), name)
+                let key = str(c["publicKey"]) ?? str(file["publicKey"])!
+                XCTAssertEqual(view.open(key: key, phoneId: phoneId) != nil, (c["valid"] as? Bool) ?? true, name)
+                continue
+            }
             let sentAt = try XCTUnwrap(millis(i["sentAt"]), name)
             let message: [UInt8]
             switch str(c["kind"]) {

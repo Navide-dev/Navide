@@ -317,7 +317,7 @@ struct SettingsResult: Equatable {
 }
 
 /// A catalog, values or changed frame as it arrives: the computer's signed
-/// content, not yet trusted. Nothing in `body` is shown before `open(key:)`.
+/// content, not yet trusted. Nothing in `body` is shown before `open(key:phoneId:)`.
 struct SignedView: Equatable {
     let verb: String
     let deviceId: String
@@ -326,9 +326,9 @@ struct SignedView: Equatable {
     let sig: String
 
     /// The content, or nil when the signature is not the paired computer's
-    /// (`key` is the one pinned at pairing) or the body does not parse.
-    func open(key: String) -> TransportEvent? {
-        guard verifySignature(publicKey: key, message: settingsViewMessage(verb: verb, deviceId: deviceId, reqId: reqId, body: body), signature: sig),
+    /// (`key` is the one pinned at pairing) for this phone, or the body does not parse.
+    func open(key: String, phoneId: String) -> TransportEvent? {
+        guard verifySignature(publicKey: key, message: settingsViewMessage(verb: verb, deviceId: deviceId, phoneId: phoneId, reqId: reqId, body: body), signature: sig),
               var f = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? JSONObject,
               let rev = millis(f["rev"]) else { return nil }
         if verb == "mobile.settings.catalog" {
@@ -339,9 +339,9 @@ struct SignedView: Equatable {
     }
 }
 
-/// What the computer signs for a view: `body` hashed exactly as sent.
-func settingsViewMessage(verb: String, deviceId: String, reqId: String, body: String) -> [UInt8] {
-    utf8(["navide/mobile-settings-view/v1", verb, deviceId, reqId, sha256hex(body)].joined(separator: "\n"))
+/// What the computer signs for a view, for one phone: `body` hashed exactly as sent.
+func settingsViewMessage(verb: String, deviceId: String, phoneId: String, reqId: String, body: String) -> [UInt8] {
+    utf8(["navide/mobile-settings-view/v1", verb, deviceId, phoneId, reqId, sha256hex(body)].joined(separator: "\n"))
 }
 
 /// Settings frames as transport events, or nil for anything else.
