@@ -128,3 +128,37 @@ def test_relay_leaves_commands_identifiers_queries_and_ids_alone() -> None:
 def test_strict_leaves_commands_identifiers_queries_and_ids_alone() -> None:
     for kept in (*_PLAIN_COMMANDS, *_PLAIN_IDENTIFIERS, *_PLAIN_QUERIES, _PLAIN_JSON, *_plain_ids()):
         assert _strict(kept) == kept, kept
+
+
+# ── Review: credential names whose value is always a secret ──────────────────
+def test_a_password_or_token_field_is_masked_at_any_length() -> None:
+    password, token = "hunter" + str(2), "abc" + str(123)
+    assert redact.redact_text(json.dumps({"password": password})) == json.dumps({"password": R})
+    assert redact.redact_text(json.dumps({"token": token})) == json.dumps({"token": R})
+    # An empty value is left as is.
+    assert redact.redact_text('{"password": ""}') == '{"password": ""}'
+    # An ambiguous name keeps a setting's value, not a key.
+    assert redact.redact_text('{"sort_key": "name"}') == '{"sort_key": "name"}'
+    value = _b64(20)
+    assert redact.redact_text(json.dumps({"api_key": value})) == json.dumps({"api_key": R})
+
+
+def test_an_ambiguous_name_masks_any_value_but_a_safe_one_or_a_word() -> None:
+    short = "ab" + str(12) + "Cd"
+    assert redact.redact_text(json.dumps({"api_key": short})) == json.dumps({"api_key": R})
+    assert redact.redact_text(json.dumps({"auth": short})) == json.dumps({"auth": R})
+    for plain in ('{"auth": "basic"}', '{"auth": "Bearer"}', '{"sort_key": "name"}', '{"auth": "true"}'):
+        assert redact.redact_text(plain) == plain
+
+
+def test_a_credential_query_name_by_its_suffix() -> None:
+    value = _b64(20)
+    for name in ("refresh_token", "db_password", "x-api-key", "client-secret"):
+        assert redact.redact_text(f"https://a.example/?{name}={value}&page=2") == \
+            f"https://a.example/?{name}={R}&page=2", name
+
+
+def test_an_api_key_header() -> None:
+    value = _b64(20)
+    assert redact.redact_text(f'curl -H "x-api-key: {value}" https://a.example') == \
+        f'curl -H "x-api-key: {R}" https://a.example'

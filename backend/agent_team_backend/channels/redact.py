@@ -67,31 +67,41 @@ def add_secret(secret: str) -> None:
 _PEM_BLOCK = re.compile(
     r"-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----(?:.*?-----END[A-Z0-9 ]*PRIVATE KEY-----|[A-Za-z0-9+/=\s]*)", re.S)
 #: A JSON (or quoted) key a credential sits under; its value is masked, its quotes kept.
-_SECRET_NAME = (r"(?:[a-z0-9_.-]*(?:api|access|secret|private|client|auth|signing|encryption|master)[_.-]?key"
-                r"|[a-z0-9_.-]*token|[a-z0-9_.-]*secret|[a-z0-9_.-]*pass(?:word|wd)|pwd"
-                r"|[a-z0-9_.-]*credentials?|authorization|auth)")
-_QUOTED_SECRET = re.compile(r"(?i)([\"']" + _SECRET_NAME + r"[\"']\s*:\s*)([\"'])((?:\\.|(?!\2)[^\\])+)\2")
-#: A quoted value that is a key, not a setting: 16+ characters, not one word.
+#: A password, a secret or a token: its value is masked whatever it is.
+_ALWAYS_NAME = re.compile(r"(?i)[a-z0-9_.-]*(?:pass(?:word|wd)|secret|token)|pwd")
+_SECRET_NAME = (r"(?:[a-z0-9_.-]*(?:pass(?:word|wd)|secret|token)|pwd"
+                r"|[a-z0-9_.-]*key|[a-z0-9_.-]*credentials?|authorization|auth)")
+_QUOTED_SECRET = re.compile(r"(?i)([\"'](" + _SECRET_NAME + r")[\"']\s*:\s*)([\"'])((?:\\.|(?!\3)[^\\])+)\3")
+#: Under an ambiguous name (auth, *key), every value but one word or a known
+#: setting is masked.
 _KEY_MIN = 16
 _ONE_WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+")
-#: A URL query value that is a credential by its exact name (?key=, &access_token=).
+_SAFE_VALUES = frozenset({"basic", "bearer", "none", "oauth", "true", "false", "null"})
+#: A URL query value that is a credential by its name: an exact one
+#: (?key=, &access_token=), or one ending in _password, _token, _secret,
+#: _api_key (or with hyphens).
 _SECRET_QUERY = re.compile(
-    r"(?i)([?&;](?:key|api_key|apikey|access_token|token|secret|client_secret|password|sig|signature)=)[^&#\s]+")
+    r"(?i)([?&;](?:key|api_key|apikey|access_token|token|secret|client_secret|password|sig|signature"
+    r"|[a-z0-9_.-]*[_-](?:password|token|secret|api[_-]key))=)[^&#\s]+")
+#: An API key header (``x-api-key: …``).
+_KEY_HEADER = re.compile(r"(?i)((?<![\w-])(?:[a-z0-9-]*-)?api-key\s*:\s*)[^\s\"']+")
 
 
 def _quoted_secret(match: re.Match[str]) -> str:
-    value = match.group(3)
-    if len(value) < _KEY_MIN or _ONE_WORD.fullmatch(value):
+    value = match.group(4)
+    if not _ALWAYS_NAME.fullmatch(match.group(2)) and (
+            _ONE_WORD.fullmatch(value) or value.lower() in _SAFE_VALUES):
         return match.group(0)
-    return match.group(1) + match.group(2) + REDACTED + match.group(2)
+    return match.group(1) + match.group(3) + REDACTED + match.group(3)
 
 
 def redact_text(text: str) -> str:
     """``text`` with every registered secret (and bot-token URL segment) masked,
-    and what looks like one: a private key block, a credential's JSON value or
-    URL query value."""
+    and what looks like one: a private key block, a credential's JSON value,
+    URL query value or API key header."""
     text = _PEM_BLOCK.sub(REDACTED, _filter.redact(text))
     text = _QUOTED_SECRET.sub(_quoted_secret, text)
+    text = _KEY_HEADER.sub(r"\1" + REDACTED, text)
     return _SECRET_QUERY.sub(r"\1" + REDACTED, text)
 
 
