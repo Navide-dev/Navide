@@ -352,14 +352,19 @@ async def test_the_application_is_asked_on_a_card_that_lists_every_field(host, w
         "  打算上架的內容：Map tools（由 agent 填寫）",
         "  網站：https://ada.example",
         "這些資料會送到 Navide Cloud 的開發者審核。按「執行」即表示同意 Navide 市集開發者條款。",
+        "https://navide.dev/developer-terms/",
     ]
     en = change_gate_text.card_text(card, "en").split("\n")
     assert en[0] == "publisher wants to submit a Navide Marketplace developer application. Go ahead?"
     assert f"  Legal name: {LEGAL} (Written by an agent)" in en and "  Country: TW" in en
-    assert en[-1] == ("These details go to Navide Cloud's developer review. "
-                      "Going ahead agrees to the Navide Marketplace developer terms.")
+    assert en[-2:] == ["These details go to Navide Cloud's developer review. "
+                       "Going ahead agrees to the Navide Marketplace developer terms.",
+                       "https://navide.dev/developer-terms/"]
     window = change_gate_text.window_card(card, "zh-TW")
     assert window["items"][0]["lines"][1] == "申請身分：個人（由 agent 填寫）"
+    for code in ("zh-TW", "en"):
+        # The terms page, the same for every language, right after the line that names the terms.
+        assert change_gate_text.window_card(card, code)["notes"][1] == "https://navide.dev/developer-terms/"
 
 
 async def test_going_ahead_sends_the_fields_with_who_wrote_each(host, windows, caller, gate_hooks) -> None:

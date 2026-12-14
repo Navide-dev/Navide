@@ -675,10 +675,17 @@ def window_card(request: dict[str, Any], lang: str = "") -> dict[str, Any]:
             "notes": _closing(request, kind, code)}
 
 
+#: The Navide Marketplace developer terms, the same page for every language.
+DEVELOPER_TERMS_URL = "https://navide.dev/developer-terms/"
+#: A page a card's note names, on the line after it.
+_NOTE_LINKS = {"developer.apply": DEVELOPER_TERMS_URL}
+
+
 def _closing(request: dict[str, Any], kind: str, code: str) -> list[str]:
-    """The lines after a card's items: its kind's note, that the deletion cannot
-    be undone, and that only a press confirms it."""
+    """The lines after a card's items: its kind's note and the page it names,
+    that the deletion cannot be undone, and that only a press confirms it."""
     return ([_NOTES[kind][code]] if kind in _NOTES else []) + (
+        [_NOTE_LINKS[kind]] if kind in _NOTE_LINKS else []) + (
         [s("irreversible", code)] if kind in IRREVERSIBLE_DELETES else []) + (
         [s("button_only", code)] if request.get("button_only") else [])
 
