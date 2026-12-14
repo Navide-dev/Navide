@@ -9,6 +9,11 @@ import dev.navide.mobile.model.DesktopRoster
 import dev.navide.mobile.model.PaneReply
 import dev.navide.mobile.model.Prompt
 import dev.navide.mobile.pairing.PairOffer
+import dev.navide.mobile.settings.ConfirmCard
+import dev.navide.mobile.settings.ConfirmDecision
+import dev.navide.mobile.settings.SealedShareUrl
+import dev.navide.mobile.settings.SettingsViewVerb
+import kotlinx.serialization.json.JsonElement
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.Deferred
 
@@ -39,6 +44,47 @@ sealed interface TransportEvent {
 
     /** `{type:"error", code, reqId}`: a request that carried a reqId was not answered. */
     data class RequestError(val reqId: String, val code: String) : TransportEvent
+
+    /** A settings view as received; [body] is parsed only after [sig] checks out (demo views carry none). */
+    data class SettingsView(val verb: SettingsViewVerb, val deviceId: String, val reqId: String, val body: String, val sig: String?) : TransportEvent
+    data class SettingsSetResult(val reqId: String, val state: String, val value: JsonElement?, val confirmId: String?, val reason: String?) : TransportEvent
+
+    /** [demoUrl] only from the demo computer, which does not seal its links. */
+    data class SettingsActionResult(
+        val reqId: String,
+        val state: String,
+        val confirmId: String?,
+        val reason: String?,
+        val message: String?,
+        val sealed: SealedShareUrl?,
+        val demoUrl: String? = null,
+    ) : TransportEvent
+    data class Confirm(val card: ConfirmCard) : TransportEvent
+    data class ConfirmCleared(val deviceId: String, val confirmId: String, val outcome: String) : TransportEvent
+    data class ConfirmAnswerResult(
+        val reqId: String,
+        val confirmId: String,
+        val state: String,
+        val reason: String?,
+        val sealed: SealedShareUrl?,
+        val demoUrl: String? = null,
+    ) : TransportEvent
+}
+
+data class SettingsSetRequest(val reqId: String, val deviceId: String, val id: String, val rowId: String, val valueJson: String)
+
+data class SettingsActionRequest(val reqId: String, val deviceId: String, val actionId: String, val rowId: String, val argsJson: String) {
+    override fun toString(): String = "SettingsActionRequest($reqId, $actionId)"
+}
+
+data class ConfirmAnswerRequest(val reqId: String, val deviceId: String, val confirmId: String, val decision: ConfirmDecision, val digest: String)
+
+/** The settings frames; results arrive as settings events. */
+interface SettingsLink {
+    fun settingsList(reqId: String, deviceId: String)
+    fun settingsSet(request: SettingsSetRequest, keys: PhoneKeys)
+    fun settingsAction(request: SettingsActionRequest, keys: PhoneKeys)
+    fun confirmAnswer(request: ConfirmAnswerRequest, keys: PhoneKeys)
 }
 
 data class AnswerRequest(
@@ -83,9 +129,10 @@ class PairSession(
     val cancel: () -> Unit,
 )
 
-interface Transport {
+interface Transport : SettingsLink {
     suspend fun pair(offer: PairOffer, keys: PhoneKeys, deviceName: String): PairSession
-    fun connect(credential: Credential)
+    /** [locale] is the app language as a BCP 47 tag, sent in `mobile.hello`. */
+    fun connect(credential: Credential, locale: String)
     fun disconnect()
     fun subscribe(listener: (TransportEvent) -> Unit): () -> Unit
 

@@ -7,6 +7,11 @@ import dev.navide.mobile.model.PaneReply
 import dev.navide.mobile.model.parsePrompt
 import dev.navide.mobile.model.pickPaneSummary
 import dev.navide.mobile.model.str
+import dev.navide.mobile.settings.ConfirmCard
+import dev.navide.mobile.settings.ConfirmItem
+import dev.navide.mobile.settings.SealedShareUrl
+import dev.navide.mobile.settings.SettingsViewVerb
+import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -112,6 +117,51 @@ fun sessionEvent(f: JsonObject, now: Long = System.currentTimeMillis()): Transpo
             }
             TransportEvent.DispatchStatuses(reqId, f["deviceId"].str().orEmpty(), items)
         }
+        type != null && SettingsViewVerb.entries.any { it.wire == type } -> {
+            val verb = SettingsViewVerb.entries.single { it.wire == type }
+            val deviceId = f["deviceId"].str() ?: return null
+            val body = f["body"].str() ?: return null
+            val sig = f["sig"].str() ?: return null
+            TransportEvent.SettingsView(verb, deviceId, f["reqId"].str().orEmpty(), body, sig)
+        }
+        type == "mobile.settings.set.result" -> TransportEvent.SettingsSetResult(
+            f["reqId"].str() ?: return null,
+            f["state"].str() ?: return null,
+            f["value"],
+            f["confirmId"].str(),
+            f["reason"].str(),
+        )
+        type == "mobile.settings.action.result" -> TransportEvent.SettingsActionResult(
+            f["reqId"].str() ?: return null,
+            f["state"].str() ?: return null,
+            f["confirmId"].str(),
+            f["reason"].str(),
+            f["message"].str(),
+            parseSealed(f["sealed"]),
+        )
+        type == "mobile.confirm" -> {
+            val deviceId = f["deviceId"].str() ?: return null
+            val confirmId = f["confirmId"].str() ?: return null
+            val items = (f["items"] as? JsonArray).orEmpty().map { raw ->
+                val o = raw as? JsonObject ?: return null
+                ConfirmItem(o["id"].str() ?: return null, o["label"].str() ?: return null)
+            }
+            TransportEvent.Confirm(
+                ConfirmCard(deviceId, confirmId, f["title"].str() ?: return null, f["body"].str().orEmpty(), items, f["expiresAt"].millis() ?: return null),
+            )
+        }
+        type == "mobile.confirm.cleared" -> TransportEvent.ConfirmCleared(
+            f["deviceId"].str() ?: return null,
+            f["confirmId"].str() ?: return null,
+            f["outcome"].str().orEmpty(),
+        )
+        type == "mobile.confirm.answer.result" -> TransportEvent.ConfirmAnswerResult(
+            f["reqId"].str().orEmpty(),
+            f["confirmId"].str() ?: return null,
+            f["state"].str() ?: return null,
+            f["reason"].str(),
+            parseSealed(f["sealed"]),
+        )
         type == "error" && f["promptId"].str() != null ->
             TransportEvent.Answer(f["promptId"].str()!!, AnswerState.Failed, (f["code"] as? JsonPrimitive)?.content.orEmpty())
         type == "error" && f["msgKey"].str() != null -> {
@@ -172,3 +222,61 @@ fun answerFrame(r: AnswerRequest, sentAt: Long, sig: String): String = buildJson
     put("sig", sig)
 }.toString()
 
+
+private fun parseSealed(raw: JsonElement?): SealedShareUrl? {
+    val o = raw as? JsonObject ?: return null
+    return SealedShareUrl(o["epk"].str() ?: return null, o["nonce"].str() ?: return null, o["ct"].str() ?: return null, o["sig"].str() ?: return null)
+}
+
+/** The app language for `mobile.hello`: a BCP 47 tag of at most 35 characters. */
+fun helloLocale(locale: Locale): String {
+    val tag = locale.toLanguageTag()
+    if (tag.length <= 35) return tag
+    val short = Locale.Builder().setLanguage(locale.language).setScript(locale.script).setRegion(locale.country).build().toLanguageTag()
+    return if (short.length <= 35) short else locale.language.take(35)
+}
+
+fun helloFrame(phoneId: String, token: String, locale: String): String = buildJsonObject {
+    put("type", "mobile.hello")
+    put("phoneId", phoneId)
+    put("token", token)
+    put("locale", locale)
+}.toString()
+
+fun settingsListFrame(reqId: String, deviceId: String): String = buildJsonObject {
+    put("type", "mobile.settings.list")
+    put("reqId", reqId)
+    put("deviceId", deviceId)
+}.toString()
+
+fun settingsSetFrame(r: SettingsSetRequest, sentAt: Long, sig: String): String = buildJsonObject {
+    put("type", "mobile.settings.set")
+    put("reqId", r.reqId)
+    put("deviceId", r.deviceId)
+    put("id", r.id)
+    put("rowId", r.rowId)
+    put("valueJson", r.valueJson)
+    put("sentAt", sentAt)
+    put("sig", sig)
+}.toString()
+
+fun settingsActionFrame(r: SettingsActionRequest, sentAt: Long, sig: String): String = buildJsonObject {
+    put("type", "mobile.settings.action")
+    put("reqId", r.reqId)
+    put("deviceId", r.deviceId)
+    put("actionId", r.actionId)
+    put("rowId", r.rowId)
+    put("argsJson", r.argsJson)
+    put("sentAt", sentAt)
+    put("sig", sig)
+}.toString()
+
+fun confirmAnswerFrame(r: ConfirmAnswerRequest, sentAt: Long, sig: String): String = buildJsonObject {
+    put("type", "mobile.confirm.answer")
+    put("reqId", r.reqId)
+    put("deviceId", r.deviceId)
+    put("confirmId", r.confirmId)
+    put("decision", r.decision.wire)
+    put("sentAt", sentAt)
+    put("sig", sig)
+}.toString()

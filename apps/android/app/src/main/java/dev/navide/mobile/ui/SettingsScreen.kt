@@ -36,6 +36,7 @@ fun SettingsScreen(
     appearance: Appearance,
     onAppearance: (Appearance) -> Unit,
     onUnpair: () -> Unit,
+    computerSettings: @Composable () -> Unit = {},
 ) {
     val c = colors
     val hint = @Composable { text: String -> Text(text, fontSize = 13.sp, color = c.muted) }
@@ -86,6 +87,7 @@ fun SettingsScreen(
             }
         }
         if (demo != null) hint(stringResource(R.string.settings_demoMode))
+        computerSettings()
         Text(stringResource(R.string.settings_pairedWith).uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.muted)
         credential?.desktops?.forEach { row(it.deviceName, c.text, null) }
         hint(stringResource(R.string.settings_unpairHint))

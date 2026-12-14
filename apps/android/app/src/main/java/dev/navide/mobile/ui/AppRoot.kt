@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import dev.navide.mobile.NavideViewModel
@@ -76,6 +77,9 @@ private fun Paired(vm: NavideViewModel) {
     val latest = vm.latest
 
     BackHandler(enabled = openPane != null) { openPane = null }
+
+    val locale = LocalConfiguration.current.locales[0]
+    LaunchedEffect(locale) { vm.localeChanged(locale) }
 
     LaunchedEffect(latest) {
         if (latest != null) {
@@ -134,7 +138,7 @@ private fun Paired(vm: NavideViewModel) {
                     openPane = it
                     tab = Tab.Panes
                 }
-                else -> SettingsScreen(vm.credential, vm.demo, vm.appearance, vm::chooseAppearance, vm::unpair)
+                else -> SettingsScreen(vm.credential, vm.demo, vm.appearance, vm::chooseAppearance, vm::unpair) { ComputerSettingsList(vm) }
             }
             if (banner != null && !paneOpen) Box(Modifier.align(Alignment.TopCenter)) { banner() }
         }

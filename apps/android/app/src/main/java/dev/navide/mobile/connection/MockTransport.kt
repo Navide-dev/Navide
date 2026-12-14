@@ -18,6 +18,29 @@ import dev.navide.mobile.model.PaneSummary
 import dev.navide.mobile.model.Prompt
 import dev.navide.mobile.pairing.PairOffer
 import dev.navide.mobile.pairing.pairingCode
+import dev.navide.mobile.model.str
+import dev.navide.mobile.settings.ConfirmAnswerFields
+import dev.navide.mobile.settings.ConfirmCard
+import dev.navide.mobile.settings.ConfirmDecision
+import dev.navide.mobile.settings.ConfirmItem
+import dev.navide.mobile.settings.SettingsActionFields
+import dev.navide.mobile.settings.SettingsSetFields
+import dev.navide.mobile.settings.SettingsViewVerb
+import dev.navide.mobile.settings.confirmAnswerMessage
+import dev.navide.mobile.settings.settingsActionMessage
+import dev.navide.mobile.settings.settingsSetMessage
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +62,8 @@ val MOCK_OFFER = PairOffer(desktopId = "mock-desktop", desktopKey = "A".repeat(4
 
 private const val DEMO_COMPUTER = "Studio Mac"
 private const val MOCK_PHONE = "mock-phone"
+
+private fun JsonObject.str(key: String): String? = this[key].str()
 
 private fun pane(name: String, agent: String, status: String, kind: AwaitingKind?, workspace: String) =
     PaneSummary(name, agent, status, kind, workspace)
@@ -117,10 +142,19 @@ private val PROMPTS = mapOf(
     ),
 )
 
+/** Demo actions that need a yes on a card, as tier b actions do on the computer. */
+private val DEMO_CARD_ACTIONS = setOf("updates.install", "cli_profiles.set_default", "cli_profiles.delete", "channels.remove", "channels.unbind")
+private val DEMO_REMOVE_ACTIONS = setOf("cli_profiles.delete", "channels.remove", "channels.unbind")
+private val DEMO_MESSAGES = mapOf(
+    "resources.reclaimNow" to "Reclaimed 3; skipped 2: 1 used by a schedule, 1 still running a background program",
+    "usage.refresh" to "Up to date", "updates.check" to "Up to date", "sync.now" to "Synced", "updates.download" to "Downloaded")
+
+private val WORDED_KEYS = setOf("label", "help", "detail", "confirmText")
+
 private const val REPLY = "Got it. I will take care of that next."
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class MockTransport : Transport {
+class MockTransport(private val loadAsset: (String) -> String? = { null }) : Transport {
     private val emitter = Emitter()
 
     /** One thread, like the JavaScript event loop the reference mock ran on. */
@@ -162,14 +196,17 @@ class MockTransport : Transport {
         )
     }
 
-    override fun connect(credential: Credential) {
+    override fun connect(credential: Credential, locale: String) {
         scope.launch {
+            if (locale != this@MockTransport.locale) forgetSettings()
+            this@MockTransport.locale = locale
             stop()
             emitter.emit(TransportEvent.State(ConnectionState.Connecting))
             deviceId = credential.desktops.firstOrNull()?.deviceId ?: "mock-desktop"
             running = scope.launch {
                 delay(300)
                 emitter.emit(TransportEvent.State(ConnectionState.Online))
+                cards.values.forEach { emitter.emit(TransportEvent.Confirm(it.card)) }
                 while (true) {
                     publish()
                     delay(6_000)
@@ -179,7 +216,10 @@ class MockTransport : Transport {
     }
 
     override fun disconnect() {
-        scope.launch { stop() }
+        scope.launch {
+            stop()
+            forgetSettings()
+        }
     }
 
     override fun resume() = Unit
@@ -198,6 +238,13 @@ class MockTransport : Transport {
         running = null
         prompts.clear()
         answered.clear()
+    }
+
+    /** Called on unpair, so the next demo pairing starts from the catalog as shipped. */
+    private fun forgetSettings() {
+        catalog = null
+        words = null
+        cards.clear()
     }
 
     private fun publish() {
@@ -280,6 +327,217 @@ class MockTransport : Transport {
                     PaneReply(newNonce(), deviceId, request.workspace, request.paneName, request.msgKey, REPLY, System.currentTimeMillis()),
                 ),
             )
+        }
+    }
+
+    // Settings: the demo catalog is local and unsigned; changes apply to this copy only.
+
+    private class DemoCard(val card: ConfirmCard, val apply: () -> Unit, val link: String? = null)
+
+    private var catalog: JsonObject? = null
+    private var rev = 0L
+    private var locale = ""
+    private var words: Map<String, String>? = null
+
+    /** The demo computer words its settings in the phone's language, as the real one does (English and zh-TW here). */
+    private fun t(text: String): String {
+        val w = words ?: (if (locale.startsWith("zh")) loadAsset("demo-settings-zh-TW.json") else null)
+            ?.let { raw -> Json.parseToJsonElement(raw).jsonObject.mapValues { it.value.jsonPrimitive.content } }
+            .orEmpty().also { words = it }
+        return w[text] ?: text
+    }
+
+    private fun worded(e: JsonElement): JsonElement = when (e) {
+        is JsonArray -> JsonArray(e.map { worded(it) })
+        is JsonObject -> {
+            val state = e.str("type") == "state"
+            JsonObject(
+                e.mapValues { (k, v) ->
+                    when {
+                        k in WORDED_KEYS && v is JsonPrimitive && v.isString -> JsonPrimitive(t(v.content))
+                        k == "value" && state && v is JsonPrimitive && v.isString -> JsonPrimitive(t(v.content))
+                        else -> worded(v)
+                    }
+                },
+            )
+        }
+        else -> e
+    }
+    private val cards = HashMap<String, DemoCard>()
+
+    private fun catalog(): JsonObject = catalog ?: Json.parseToJsonElement(loadAsset("demo-settings-catalog.json") ?: """{"rev":1,"sections":[]}""").jsonObject.let { o ->
+        rev = o["rev"].millis() ?: 1
+        JsonObject(mapOf("rev" to JsonPrimitive(rev), "sections" to worded(o["sections"] ?: JsonArray(emptyList()))))
+    }.also { catalog = it }
+
+    private fun items(): List<JsonObject> = catalog()["sections"]!!.jsonArray.flatMap { s ->
+        s.jsonObject["groups"]!!.jsonArray.flatMap { g -> g.jsonObject["items"]!!.jsonArray.map { it.jsonObject } }
+    }
+
+    /** Replaces one item in the copy and tells the phone, as the computer would after any change. */
+    private fun edit(id: String, f: (JsonObject) -> JsonObject) {
+        val sections = catalog()["sections"]!!.jsonArray.map { s ->
+            val so = s.jsonObject
+            JsonObject(so + ("groups" to JsonArray(so["groups"]!!.jsonArray.map { g ->
+                val go = g.jsonObject
+                JsonObject(go + ("items" to JsonArray(go["items"]!!.jsonArray.map { i -> if (i.jsonObject.str("id") == id) f(i.jsonObject) else i })))
+            })))
+        }
+        rev++
+        catalog = JsonObject(mapOf("rev" to JsonPrimitive(rev), "sections" to JsonArray(sections)))
+        val item = items().first { it.str("id") == id }
+        val changed = buildJsonObject {
+            put("rev", rev)
+            putJsonArray("items") {
+                add(buildJsonObject {
+                    put("id", id)
+                    put("value", item["value"] ?: JsonNull)
+                    put("writable", item["writable"] ?: JsonPrimitive(false))
+                    item["rows"]?.let { put("rows", it) }
+                })
+            }
+        }
+        emitter.emit(TransportEvent.SettingsView(SettingsViewVerb.Changed, deviceId, "", changed.toString(), null))
+    }
+
+    private fun rows(item: JsonObject) = item["rows"]!!.jsonArray.map { it.jsonObject }
+
+    private fun editRows(listId: String, f: (List<JsonObject>) -> List<JsonObject>) =
+        edit(listId) { JsonObject(it + ("rows" to JsonArray(f(rows(it))))) }
+
+    private fun applySet(r: SettingsSetRequest, value: JsonElement) {
+        val list = items().firstOrNull { it.str("type") == "list" && (it.str("id") == r.id || r.id.startsWith(it.str("id") + ".")) }
+        when {
+            list == null -> edit(r.id) { JsonObject(it + ("value" to value)) }
+            r.rowId.isEmpty() -> {
+                val order = value.jsonArray.map { it.jsonPrimitive.content }
+                editRows(r.id) { rs -> order.mapNotNull { id -> rs.firstOrNull { it.str("rowId") == id } } }
+            }
+            else -> {
+                val field = r.id.removePrefix(list.str("id") + ".")
+                editRows(list.str("id")!!) { rs ->
+                    rs.map { row -> if (row.str("rowId") == r.rowId) JsonObject(row + ("values" to JsonObject(row["values"]!!.jsonObject + (field to value)))) else row }
+                }
+            }
+        }
+    }
+
+    private fun shown(item: JsonObject, value: JsonElement?): String {
+        val p = value as? JsonPrimitive ?: return "—"
+        if (p is JsonNull) return t("No limit")
+        (item["options"] as? JsonArray)?.map { it.jsonObject }?.firstOrNull { it.str("value") == p.content }?.let { return it.str("label")!! }
+        return when (p.content) { "true" -> t("On"); "false" -> t("Off"); else -> p.content }
+    }
+
+    private fun openCard(title: String, body: String, items: List<ConfirmItem>, apply: () -> Unit, link: String? = null): String {
+        val confirmId = newNonce()
+        val card = ConfirmCard(deviceId, confirmId, title, body, items, System.currentTimeMillis() + 5 * 60_000)
+        cards[confirmId] = DemoCard(card, apply, link)
+        emitter.emit(TransportEvent.Confirm(card))
+        return confirmId
+    }
+
+    override fun settingsList(reqId: String, deviceId: String) {
+        scope.launch {
+            delay(300)
+            emitter.emit(TransportEvent.SettingsView(SettingsViewVerb.Catalog, deviceId, reqId, catalog().toString(), null))
+        }
+    }
+
+    override fun settingsSet(request: SettingsSetRequest, keys: PhoneKeys) {
+        scope.launch {
+            keys.sign(settingsSetMessage(SettingsSetFields(request.reqId, MOCK_PHONE, request.deviceId, request.id, request.rowId, System.currentTimeMillis(), request.valueJson)))
+            delay(400)
+            fun result(state: String, value: JsonElement? = null, confirmId: String? = null, reason: String? = null) =
+                emitter.emit(TransportEvent.SettingsSetResult(request.reqId, state, value, confirmId, reason))
+            val all = items()
+            val list = all.firstOrNull { it.str("type") == "list" && request.rowId.isNotEmpty() && request.id.startsWith(it.str("id") + ".") }
+            val target = list?.get("fields")?.jsonArray?.map { it.jsonObject }?.firstOrNull { list.str("id") + "." + it.str("id") == request.id }
+                ?: all.firstOrNull { it.str("id") == request.id }
+            val value = try { Json.parseToJsonElement(request.valueJson) } catch (_: Exception) { null }
+            when {
+                target == null -> result("refused", reason = "unknown")
+                value == null -> result("refused", reason = "invalid_value")
+                target["writable"]?.jsonPrimitive?.content != "true" || target.str("tier") == "c" -> result("refused", reason = "read_only")
+                target.str("tier") == "b" -> {
+                    val old = if (list != null) rows(list).firstOrNull { it.str("rowId") == request.rowId }?.get("values")?.jsonObject?.get(target.str("id")) else target["value"]
+                    val label = target.str("label")!!
+                    val confirmId = openCard(label, t("Approve this change?"), listOf(ConfirmItem(request.id, "$label: ${shown(target, old)} → ${shown(target, value)}")), { applySet(request, value) })
+                    result("needs_confirm", confirmId = confirmId)
+                }
+                else -> {
+                    applySet(request, value)
+                    result("applied", value)
+                }
+            }
+        }
+    }
+
+    override fun settingsAction(request: SettingsActionRequest, keys: PhoneKeys) {
+        scope.launch {
+            keys.sign(settingsActionMessage(SettingsActionFields(request.reqId, MOCK_PHONE, request.deviceId, request.actionId, request.rowId, System.currentTimeMillis(), request.argsJson)))
+            delay(400)
+            fun result(state: String, confirmId: String? = null, reason: String? = null, message: String? = null) =
+                emitter.emit(TransportEvent.SettingsActionResult(request.reqId, state, confirmId, reason, message, null))
+            val all = items()
+            val list = all.firstOrNull { l -> l.str("type") == "list" && rows(l).any { it.str("rowId") == request.rowId } }
+            val row = list?.let { l -> rows(l).first { it.str("rowId") == request.rowId } }
+            val label = row?.get("actions")?.jsonArray?.map { it.jsonObject }?.firstOrNull { it.str("actionId") == request.actionId }?.str("label")
+                ?: all.firstOrNull { it.str("actionId") == request.actionId }?.str("label")
+            fun removeRow() = editRows(list!!.str("id")!!) { rs -> rs.filterNot { it.str("rowId") == request.rowId } }
+            when {
+                label == null -> result("refused", reason = "unknown")
+                request.actionId == "appLock.lockNow" -> result("refused", reason = "no_window")
+                request.actionId == "share.revoke" -> {
+                    removeRow()
+                    result("done")
+                }
+                request.actionId == "share.create" -> {
+                    val target = (Json.parseToJsonElement(request.argsJson).jsonObject["target"] as? JsonPrimitive)?.content
+                    val choice = all.first { it.str("actionId") == "share.create" }["choices"]?.jsonArray?.map { it.jsonObject }?.firstOrNull { it.str("value") == target }
+                    if (choice == null) {
+                        result("refused", reason = "invalid_value")
+                    } else {
+                        val id = newNonce().take(10)
+                        val confirmId = openCard(label, t("Anyone with the link can open it for 7 days."), listOf(ConfirmItem(target!!, choice.str("label")!!)), {
+                            editRows("share.links") { rs ->
+                                rs + buildJsonObject {
+                                    put("rowId", id)
+                                    put("label", choice.str("label")!!)
+                                    put("detail", t("Expires in 7 days"))
+                                    put("values", JsonObject(emptyMap()))
+                                    putJsonArray("actions") { add(buildJsonObject { put("actionId", "share.revoke"); put("label", t("Revoke")); put("confirmText", t("Revoke this link?")) }) }
+                                }
+                            }
+                        }, link = "https://share.navide.dev/s/$id#k=demo")
+                        result("needs_confirm", confirmId = confirmId)
+                    }
+                }
+                request.actionId in DEMO_CARD_ACTIONS -> {
+                    val subject = row?.str("label")
+                    val confirmId = openCard(label, subject ?: t("Approve this?"), emptyList(), {
+                        if (request.actionId in DEMO_REMOVE_ACTIONS) removeRow()
+                    })
+                    result("needs_confirm", confirmId = confirmId)
+                }
+                else -> result("done", message = DEMO_MESSAGES[request.actionId]?.let(::t))
+            }
+        }
+    }
+
+    override fun confirmAnswer(request: ConfirmAnswerRequest, keys: PhoneKeys) {
+        scope.launch {
+            keys.sign(confirmAnswerMessage(ConfirmAnswerFields(request.confirmId, MOCK_PHONE, request.deviceId, request.decision, System.currentTimeMillis(), request.digest)))
+            delay(400)
+            val card = cards.remove(request.confirmId)
+            if (card == null) {
+                emitter.emit(TransportEvent.ConfirmAnswerResult(request.reqId, request.confirmId, "gone", null, null))
+                return@launch
+            }
+            val approved = request.decision == ConfirmDecision.Approve
+            if (approved) card.apply()
+            emitter.emit(TransportEvent.ConfirmAnswerResult(request.reqId, request.confirmId, if (approved) "approved" else "rejected", null, null, if (approved) card.link else null))
+            emitter.emit(TransportEvent.ConfirmCleared(deviceId, request.confirmId, if (approved) "approved" else "rejected"))
         }
     }
 

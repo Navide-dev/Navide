@@ -219,14 +219,12 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     modifier = Modifier.semantics { contentDescription = s.code.toList().joinToString(" ") },
                 )
-                body(stringResource(R.string.pairing_checkDigits), false)
                 body(stringResource(R.string.pairing_waitingBody), false)
                 CircularProgressIndicator(color = c.accent)
                 NavButton(stringResource(R.string.pairing_cancel), ::cancel, quiet = true)
             }
             Step.EnterDigits -> {
-                val prompt = stringResource(R.string.pairing_enterDigits)
-                title(prompt)
+                title(stringResource(R.string.pairing_enterDigits))
                 NavTextField(
                     entry,
                     { typed ->
@@ -236,7 +234,7 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
                             entry = ""
                         }
                     },
-                    prompt,
+                    stringResource(R.string.pairing_digitsField),
                     Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 )

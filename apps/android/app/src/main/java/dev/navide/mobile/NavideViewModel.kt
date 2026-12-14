@@ -40,6 +40,12 @@ import dev.navide.mobile.notifications.PaneEvent
 import dev.navide.mobile.notifications.diffRosters
 import dev.navide.mobile.pairing.PairOffer
 import dev.navide.mobile.pairing.parseOffer
+import dev.navide.mobile.connection.helloLocale
+import dev.navide.mobile.settings.ConfirmCard
+import dev.navide.mobile.settings.ConfirmDecision
+import dev.navide.mobile.settings.SettingsController
+import dev.navide.mobile.settings.SettingsState
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -69,7 +75,7 @@ enum class Phase { Loading, Unpaired, Paired }
 
 /** App-wide state: the credential, the live roster and in-app notifications. */
 class NavideViewModel(app: Application) : AndroidViewModel(app) {
-    val transport = createTransport()
+    val transport = createTransport(app)
     val demo: MockTransport? = transport as? MockTransport
     val statusLabels = StatusLabels(app)
     private val store = SecureStore(app)
@@ -117,6 +123,14 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     var replies by mutableStateOf<List<PaneReply>>(emptyList())
         private set
 
+    /** Each paired computer's settings and open confirmation cards. */
+    var settings by mutableStateOf(SettingsState())
+        private set
+    private val settingsControl = SettingsController(transport, requireSignature = demo == null, onState = { settings = it })
+
+    /** The app language last sent in `mobile.hello`. */
+    private var locale = helloLocale(Locale.getDefault())
+
     private var previous: List<DesktopRoster>? = null
     private val unsubscribe = transport.subscribe { event -> main.post { handle(event) } }
 
@@ -131,7 +145,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
                 keepHistory = true
                 credential = c
                 phase = Phase.Paired
-                transport.connect(c)
+                transport.connect(c, locale)
             } else {
                 phase = Phase.Unpaired
             }
@@ -143,6 +157,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             is TransportEvent.State -> {
                 connection = event.state
                 if (event.state == ConnectionState.Online) askStatuses()
+                if (event.state == ConnectionState.Online) credential?.let(settingsControl::refresh) else settingsControl.offline()
                 if (event.state != ConnectionState.Online) {
                     // A fresh connection starts a fresh baseline, so a reconnect never
                     // replays changes that happened while the phone was away.
@@ -181,11 +196,15 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             }
             is TransportEvent.RequestError -> {
                 val keys = statusAsked.remove(event.reqId)
+                if (keys == null) settingsControl.handle(event)
                 if (keys != null && event.code == "desktop_offline") {
                     sent = markUnknown(sent, keys)
                     saveHistory()
                 }
             }
+            is TransportEvent.SettingsView, is TransportEvent.SettingsSetResult, is TransportEvent.SettingsActionResult,
+            is TransportEvent.Confirm, is TransportEvent.ConfirmCleared, is TransportEvent.ConfirmAnswerResult,
+            -> settingsControl.handle(event)
             TransportEvent.Revoked -> {
                 revoked = true
                 unpair()
@@ -248,7 +267,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             revoked = false
             credential = c
             phase = Phase.Paired
-            transport.connect(c)
+            transport.connect(c, locale)
         }
     }
 
@@ -268,6 +287,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             prompts = emptyList()
             answers = emptyMap()
             replies = emptyList()
+            settingsControl.clear()
             phase = Phase.Unpaired
         }
     }
@@ -296,6 +316,32 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             transport.answer(AnswerRequest(prompt.deviceId, prompt.promptId, choice, prompt.digest), keys())
         }
     }
+
+    /** The app language changed: a new `mobile.hello` so the computer words its settings in it. */
+    fun localeChanged(value: Locale) {
+        val tag = helloLocale(value)
+        if (tag == locale) return
+        locale = tag
+        credential?.let { transport.connect(it, tag) }
+    }
+
+    fun setSetting(deviceId: String, id: String, rowId: String, valueJson: String, noteKey: String) {
+        viewModelScope.launch { settingsControl.set(deviceId, id, rowId, valueJson, noteKey, keys()) }
+    }
+
+    fun runAction(deviceId: String, actionId: String, rowId: String, noteKey: String) {
+        viewModelScope.launch { settingsControl.action(deviceId, actionId, rowId, noteKey, keys()) }
+    }
+
+    fun createShare(deviceId: String, actionId: String, target: String, noteKey: String) {
+        viewModelScope.launch { settingsControl.createShare(deviceId, actionId, target, noteKey, keys()) }
+    }
+
+    fun answerCard(card: ConfirmCard, decision: ConfirmDecision) {
+        viewModelScope.launch { settingsControl.answer(card, decision, keys()) }
+    }
+
+    fun expireCards() = settingsControl.expire(System.currentTimeMillis())
 
     override fun onCleared() {
         unsubscribe()

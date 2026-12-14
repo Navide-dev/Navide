@@ -132,4 +132,20 @@ class SettingsCatalogTest {
             }
         }
     }
+
+    @Test
+    fun theDemoComputerWordsEveryLabelInChinese() {
+        val zh = Json.parseToJsonElement(File("src/main/assets/demo-settings-zh-TW.json").readText()).jsonObject
+        val texts = mutableSetOf<String>()
+        fun walk(o: JsonObject) {
+            for (k in listOf("label", "help", "detail", "confirmText")) o.s(k)?.let(texts::add)
+            if (o.s("type") == "state") o.s("value")?.let(texts::add)
+            for ((_, v) in o) {
+                if (v is JsonObject) walk(v)
+                if (v is kotlinx.serialization.json.JsonArray) v.forEach { (it as? JsonObject)?.let(::walk) }
+            }
+        }
+        sections.forEach(::walk)
+        assertEquals(emptySet<String>(), texts - zh.keys)
+    }
 }

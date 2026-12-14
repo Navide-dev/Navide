@@ -14,6 +14,12 @@ import dev.navide.mobile.pairing.acceptApproval
 import dev.navide.mobile.pairing.codeHash
 import dev.navide.mobile.pairing.codeProof
 import dev.navide.mobile.pairing.pairingCode
+import dev.navide.mobile.settings.ConfirmAnswerFields
+import dev.navide.mobile.settings.SettingsActionFields
+import dev.navide.mobile.settings.SettingsSetFields
+import dev.navide.mobile.settings.confirmAnswerMessage
+import dev.navide.mobile.settings.settingsActionMessage
+import dev.navide.mobile.settings.settingsSetMessage
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -57,6 +63,7 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
     private var socket: WebSocket? = null
     private var socketOpen = false
     private var credential: Credential? = null
+    private var locale = ""
     private var attempt = 0
     private var retry: ScheduledFuture<*>? = null
     private var heartbeat: ScheduledFuture<*>? = null
@@ -139,9 +146,10 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
         )
     }
 
-    override fun connect(credential: Credential) {
+    override fun connect(credential: Credential, locale: String) {
         exec.execute {
             this.credential = credential
+            this.locale = locale
             attempt = 0
             open()
         }
@@ -213,6 +221,57 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
         }
     }
 
+    override fun settingsList(reqId: String, deviceId: String) {
+        exec.execute {
+            val ws = socket
+            if (ws != null && socketOpen) ws.send(settingsListFrame(reqId, deviceId)) else emitter.emit(TransportEvent.RequestError(reqId, "offline"))
+        }
+    }
+
+    override fun settingsSet(request: SettingsSetRequest, keys: PhoneKeys) {
+        exec.execute {
+            val ws = socket
+            val c = credential
+            if (ws == null || !socketOpen || c == null) {
+                emitter.emit(TransportEvent.RequestError(request.reqId, "offline"))
+                return@execute
+            }
+            val sentAt = System.currentTimeMillis()
+            val sig = keys.sign(settingsSetMessage(SettingsSetFields(request.reqId, c.phoneId, request.deviceId, request.id, request.rowId, sentAt, request.valueJson)))
+            ws.send(settingsSetFrame(request, sentAt, sig))
+        }
+    }
+
+    override fun settingsAction(request: SettingsActionRequest, keys: PhoneKeys) {
+        exec.execute {
+            val ws = socket
+            val c = credential
+            if (ws == null || !socketOpen || c == null) {
+                emitter.emit(TransportEvent.RequestError(request.reqId, "offline"))
+                return@execute
+            }
+            val sentAt = System.currentTimeMillis()
+            val sig = keys.sign(
+                settingsActionMessage(SettingsActionFields(request.reqId, c.phoneId, request.deviceId, request.actionId, request.rowId, sentAt, request.argsJson)),
+            )
+            ws.send(settingsActionFrame(request, sentAt, sig))
+        }
+    }
+
+    override fun confirmAnswer(request: ConfirmAnswerRequest, keys: PhoneKeys) {
+        exec.execute {
+            val ws = socket
+            val c = credential
+            if (ws == null || !socketOpen || c == null) {
+                emitter.emit(TransportEvent.RequestError(request.reqId, "offline"))
+                return@execute
+            }
+            val sentAt = System.currentTimeMillis()
+            val sig = keys.sign(confirmAnswerMessage(ConfirmAnswerFields(request.confirmId, c.phoneId, request.deviceId, request.decision, sentAt, request.digest)))
+            ws.send(confirmAnswerFrame(request, sentAt, sig))
+        }
+    }
+
     private fun open() {
         val c = credential ?: return
         teardown()
@@ -225,13 +284,7 @@ class ServerTransport(private val url: String, dev: Boolean) : Transport {
                     if (socket !== ws) return@execute
                     socketOpen = true
                     lastFrameAt = System.currentTimeMillis()
-                    ws.send(
-                        buildJsonObject {
-                            put("type", "mobile.hello")
-                            put("phoneId", c.phoneId)
-                            put("token", c.token)
-                        }.toString(),
-                    )
+                    ws.send(helloFrame(c.phoneId, c.token, locale))
                     heartbeat = exec.scheduleWithFixedDelay(
                         {
                             if (socket === ws) {

@@ -2,6 +2,7 @@ package dev.navide.mobile.settings
 
 import dev.navide.mobile.crypto.sha256hex
 import dev.navide.mobile.crypto.utf8
+import dev.navide.mobile.identity.verify
 
 data class SettingsSetFields(
     val reqId: String,
@@ -86,3 +87,32 @@ fun confirmAnswerMessage(f: ConfirmAnswerFields): ByteArray = utf8(
         f.digest,
     ).joinToString("\n"),
 )
+
+enum class SettingsViewVerb(val wire: String) {
+    Catalog("mobile.settings.catalog"),
+    Values("mobile.settings.values"),
+    Changed("mobile.settings.changed"),
+}
+
+data class SettingsViewFields(
+    val verb: SettingsViewVerb,
+    val deviceId: String,
+    /** The receiving phone's own id: a view signed for another phone fails. */
+    val phoneId: String,
+    /** The phone's own `reqId`; `""` for `mobile.settings.changed`. */
+    val reqId: String,
+    /** The frame's `body`, exactly as received. */
+    val body: String,
+)
+
+/** The exact bytes the computer signs over a settings view it sends. */
+fun settingsViewMessage(f: SettingsViewFields): ByteArray = utf8(
+    listOf("navide/mobile-settings-view/v1", f.verb.wire, f.deviceId, f.phoneId, f.reqId, sha256hex(f.body)).joinToString("\n"),
+)
+
+/**
+ * Checks a settings view against the computer key the phone pinned when it
+ * paired (never a key sent later). Parse `body` only after this returns true.
+ */
+fun verifySettingsView(computerKey: String, f: SettingsViewFields, sig: String): Boolean =
+    verify(computerKey, settingsViewMessage(f), sig)
