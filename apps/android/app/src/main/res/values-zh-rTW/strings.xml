@@ -16,6 +16,8 @@
     <string name="pairing_connecting">正在聯絡你的電腦…</string>
     <string name="pairing_waitingTitle">請在電腦上確認</string>
     <string name="pairing_waitingBody">確認電腦上顯示同樣的六位數字，再在電腦上選「信任這台手機」。</string>
+    <string name="pairing_checkDigits">請確認電腦上顯示的六位數和這裡一樣</string>
+    <string name="pairing_enterDigits">輸入電腦上顯示的六位數</string>
     <string name="pairing_done">已和 %1$s 配對</string>
     <string name="pairing_tryAgain">再試一次</string>
     <string name="pairing_error_rate_limited">嘗試太多次，請稍後再試。</string>

@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -31,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +45,7 @@ import dev.navide.mobile.connection.PairError
 import dev.navide.mobile.connection.PairErrorCode
 import dev.navide.mobile.connection.PairSession
 import dev.navide.mobile.pairing.PairOffer
+import dev.navide.mobile.pairing.PairingGate
 import dev.navide.mobile.pairing.parseOffer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -55,6 +59,12 @@ private sealed interface Step {
     data class Confirm(val offer: PairOffer) : Step
     data object Contacting : Step
     data class Waiting(val code: String) : Step
+
+    /** A pairing from a link: the user types the digits shown on the computer. */
+    data object EnterDigits : Step
+
+    /** The typed digits matched; waiting for Trust on the computer. */
+    data object Confirming : Step
     data class Error(val message: Int) : Step
 }
 
@@ -77,25 +87,38 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
     var step by remember { mutableStateOf<Step>(Step.Start) }
     var session by remember { mutableStateOf<PairSession?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var gate by remember { mutableStateOf<PairingGate?>(null) }
+    var entry by remember { mutableStateOf("") }
     var scanned by remember { mutableStateOf(false) }
     var cameraGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { cameraGranted = it }
 
-    DisposableEffect(Unit) { onDispose { session?.cancel() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            session?.cancel()
+            gate?.end()
+        }
+    }
 
-    fun begin(offer: PairOffer) {
+    // A pairing opened from a link shows no digits: the user types the computer's, and an
+    // approval is only stored once they match (see PairingGate).
+    fun begin(offer: PairOffer, linked: Boolean) {
         job = scope.launch {
             step = Step.Contacting
             try {
                 val s = vm.startPairing(offer)
                 session = s
-                step = Step.Waiting(s.code)
-                vm.paired(s.approved.await())
+                val g = PairingGate(s.code, entryRequired = linked, store = vm::paired)
+                gate = g
+                entry = ""
+                step = if (linked) Step.EnterDigits else Step.Waiting(s.code)
+                g.approved(s.approved.await())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                gate?.end()
                 step = Step.Error(errorText((e as? PairError)?.code ?: PairErrorCode.Network))
             } finally {
                 session = null
@@ -113,6 +136,7 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
     }
 
     fun cancel() {
+        gate?.end()
         session?.cancel()
         job?.cancel()
         step = Step.Start
@@ -128,7 +152,7 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
                             step = Step.Error(R.string.pairing_notNavideCode)
                         } else {
                             scanned = true
-                            begin(offer)
+                            begin(offer, linked = false)
                         }
                     }
                 },
@@ -164,7 +188,7 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
                     scanned = false
                     step = Step.Scan
                 })
-                if (vm.demo != null) NavButton(stringResource(R.string.pairing_demo), { begin(MOCK_OFFER) }, quiet = true)
+                if (vm.demo != null) NavButton(stringResource(R.string.pairing_demo), { begin(MOCK_OFFER, linked = false) }, quiet = true)
             }
             Step.Scan -> {
                 body(stringResource(R.string.pairing_cameraNeeded), false)
@@ -176,7 +200,7 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
                 Text(s.offer.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
                 NavButton(stringResource(R.string.pairing_linkConnect), {
                     scanned = true
-                    begin(s.offer)
+                    begin(s.offer, linked = true)
                 })
                 NavButton(stringResource(R.string.pairing_cancel), { step = Step.Start }, quiet = true)
             }
@@ -195,7 +219,31 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     modifier = Modifier.semantics { contentDescription = s.code.toList().joinToString(" ") },
                 )
+                body(stringResource(R.string.pairing_checkDigits), false)
                 body(stringResource(R.string.pairing_waitingBody), false)
+                CircularProgressIndicator(color = c.accent)
+                NavButton(stringResource(R.string.pairing_cancel), ::cancel, quiet = true)
+            }
+            Step.EnterDigits -> {
+                val prompt = stringResource(R.string.pairing_enterDigits)
+                title(prompt)
+                NavTextField(
+                    entry,
+                    { typed ->
+                        entry = typed.filter(Char::isDigit).take(6)
+                        if (entry.length == 6) {
+                            if (gate?.enter(entry) == true) step = Step.Confirming else cancel()
+                            entry = ""
+                        }
+                    },
+                    prompt,
+                    Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                )
+                NavButton(stringResource(R.string.pairing_cancel), ::cancel, quiet = true)
+            }
+            Step.Confirming -> {
+                title(stringResource(R.string.pairing_waitingTitle))
                 CircularProgressIndicator(color = c.accent)
                 NavButton(stringResource(R.string.pairing_cancel), ::cancel, quiet = true)
             }

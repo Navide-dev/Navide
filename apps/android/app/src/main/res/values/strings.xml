@@ -17,6 +17,8 @@
     <string name="pairing_connecting">Contacting your computer…</string>
     <string name="pairing_waitingTitle">Confirm on your computer</string>
     <string name="pairing_waitingBody">Check that your computer shows the same six digits, then choose Trust this phone there.</string>
+    <string name="pairing_checkDigits">Check that your computer shows the same six digits</string>
+    <string name="pairing_enterDigits">Enter the six digits shown on your computer</string>
     <string name="pairing_done">Paired with %1$s</string>
     <string name="pairing_tryAgain">Try again</string>
     <string name="pairing_error_rate_limited">Too many attempts. Please wait a few minutes and try again.</string>
