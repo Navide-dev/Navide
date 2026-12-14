@@ -77,6 +77,8 @@ async def test_allow_on_a_card_whose_exchange_was_replaced_pairs_nothing(gate, m
         await _until(lambda: device_pairing.get("dev-x") is None)
         await conn.push(_request(relay, "pair-k3"))
         await _until(lambda: device_pairing.get("dev-x") is not None)
+        # Its card comes later, from remote_consent.on_pairing via change_gate.authorize.
+        await _until(lambda: any(r.request_id != old.request_id for r in _cards()), timeout=10.0)
 
         before = len(conn.sent)
         await change_gate.decide(old.request_id, True)

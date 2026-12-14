@@ -62,10 +62,9 @@ async def _ask(session: _Session, payload: dict[str, Any]) -> dict:
     return session.response()
 
 
-async def _decided(session: _Session) -> list[dict]:
-    for _ in range(200):
-        if session.decided():
-            break
+async def _decided(session: _Session, timeout: float = 10.0) -> list[dict]:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not session.decided() and asyncio.get_running_loop().time() < deadline:
         await asyncio.sleep(0.01)
     return session.decided()
 

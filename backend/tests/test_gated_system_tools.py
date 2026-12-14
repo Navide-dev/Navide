@@ -19,8 +19,8 @@ from typing import Any, Awaitable, Callable
 import pytest
 
 from agent_team_backend import (
-    agent_messaging, app, change_gate, change_gate_text, channels, executions_service, quota_failover,
-    settings_bundle, share_links, user_commands, webhook_service, webhook_triggers,
+    agent_messaging, app, change_gate, change_gate_text, channels, executions_service, guard_fail_closed,
+    quota_failover, settings_bundle, share_links, user_commands, webhook_service, webhook_triggers,
 )
 from agent_team_backend.mcp_server import gated_system_tools as tools
 from agent_team_backend.mcp_server import server as mcp
@@ -122,6 +122,7 @@ def env(gate, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     out["jobs"] = jobs
 
     # webhook triggers
+    monkeypatch.setattr(guard_fail_closed, "unattended_supported", lambda: True)
     monkeypatch.setattr(app, "database", gate["db"], raising=False)
     store = webhook_triggers.WebhookStore(gate["db"])
     service = webhook_service.WebhookService(
@@ -469,6 +470,17 @@ async def test_a_rejected_widening_changes_nothing(env, name: str) -> None:
     _pending(out, env, case.kind)
     assert (await change_gate.decide(out["request_id"], False))["status"] == "rejected"
     assert not case.changed()
+
+
+@pytest.mark.parametrize("ui", ["", "receipt"])
+async def test_unattended_is_refused_before_any_card_where_the_platform_lacks_it(env, monkeypatch, ui: str) -> None:
+    monkeypatch.setattr(guard_fail_closed, "unattended_supported", lambda: False)
+    env["store"].set_unattended(env["trigger"]["id"], False)
+    out = await tools.pipeline_webhook_set_unattended(id=env["trigger"]["id"], unattended=True, ctx=None,
+                                                      user_instruction=_receipt() if ui else "")
+    assert out == {"ok": False, "error": "not on this platform yet", "error_code": "UNATTENDED_UNSUPPORTED"}, out
+    assert change_gate.requests.pending() == [] and env["seen"]["announced"] == []
+    assert change_gate.audit().recent() == [] and _trig(env)["unattended"] is False
 
 
 async def test_a_public_form_is_only_for_a_form_trigger(env) -> None:
