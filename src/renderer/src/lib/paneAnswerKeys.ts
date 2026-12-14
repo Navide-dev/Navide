@@ -1451,7 +1451,7 @@ export function resolveAnswerKeys(input: {
     if (agentKey === 'antigravity' && answer.kind === 'question' && answer.text !== undefined) {
       return writeInKeys(input.screen, answer.option, answer.text)
     }
-    if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
+    if (answer.kind === 'multi' || answer.kind === 'clear-draft' || (answer.kind === 'question' && answer.text !== undefined)) {
       return { ok: false, error: `unsupported for ${agentKey}` }
     }
     return cursorMenuKeys(input.screen, answer)

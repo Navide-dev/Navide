@@ -1093,7 +1093,6 @@ defineExpose({
   flushPendingClean: terminal.flushPendingClean,
   readRenderedText: terminal.readRenderedText,
   readScreenTail: terminal.readScreenTail,
-  readStyledScreenRows: terminal.readStyledScreenRows,
   readVisibleScreen: terminal.readVisibleScreen,
   // The screen with its colours: which choice opencode/kilo highlights (chat answers).
   readStyledScreenRows: terminal.readStyledScreenRows,
