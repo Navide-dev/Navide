@@ -234,6 +234,12 @@ def default_seams() -> Seams:
         result = reply.get("result") or {}
         return {"until": result.get("usageLimitUntil"), "buffer": str(result.get("buffer") or "")}
 
+    async def limit_hold(agent_key: str) -> bool:
+        # Whether an automatic quota switch is under way or can still move the CLI's panes.
+        from .. import app
+
+        return await app.quota_failover.holds_limit_notice(agent_key)
+
     async def cli_health(pane_id: str) -> dict[str, Any]:
         # The renderer's loginExpired reading, as cli_get_status reports it; read-only.
         pane = agent_messaging.current(pane_id)
@@ -586,7 +592,7 @@ def default_seams() -> Seams:
     return Seams(
         deliver=deliver, await_verdict=await_verdict, interrupt=interrupt, pane_state=pane_state,
         handed_status=handed_status,
-        awaiting_info=awaiting_info, answer=answer, limit_info=limit_info, cli_health=cli_health, resolve_pane=resolve_pane, broadcast=broadcast,
+        awaiting_info=awaiting_info, answer=answer, limit_info=limit_info, limit_hold=limit_hold, cli_health=cli_health, resolve_pane=resolve_pane, broadcast=broadcast,
         read_secret=read_secret, write_secret=write_secret, pane_workspace=pane_workspace, pane_cwd=pane_cwd,
         pane_directory=pane_directory, inherit_taint=inherit_taint,
         ui_settings=ui_settings, pane_agent=pane_agent, agent_skills=agent_skills, cancel=cancel, resume=resume,

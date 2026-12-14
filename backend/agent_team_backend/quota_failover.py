@@ -2030,6 +2030,22 @@ class QuotaFailoverService:
             slot_order=doc.get("slotOrder", {}).get(agent_key),
         )
 
+    async def holds_limit_notice(self, agent_key: str) -> bool:
+        """Whether a chat should hold its "wait for the reset" notice for a pane of
+        ``agent_key``: a switch is under way (an open incident that has not stopped),
+        or the policy switches automatically and the candidate ranking has an account
+        to switch to. A stopped incident, another policy or no candidate: False."""
+        for incident in self.incidents.values():
+            if incident.open and incident.agent_key == agent_key:
+                return incident.state != "notify-stopped"
+        if self.policy_mode() != "auto" or capability(agent_key)["switchMode"] not in ("hot", "restart"):
+            return False
+        try:
+            ranked = await self.candidates(agent_key)
+        except FailoverRefused:
+            return False
+        return any(c["excluded"] is None for c in ranked)
+
     def _ledger_vetoes(self, agent_key: str, slot_ids: list[str]) -> set[str]:
         """Slots whose quota ledger holds an open cycle that ran out and has
         not reset. The ledger is stamped by the panes' own limit messages, so
