@@ -42,6 +42,8 @@ final class SecureStoreTests: XCTestCase {
         var items: [String: Data] = [:]
         var readStatus: OSStatus?
         var addStatus: OSStatus?
+        /// Runs once just before the first add, to let "another call" store its key first.
+        var beforeAdd: (() -> Void)?
         var deletes = 0, adds = 0, updates = 0
 
         private func account(_ q: [String: Any]) -> String { q[kSecAttrAccount as String] as! String }
@@ -54,6 +56,8 @@ final class SecureStoreTests: XCTestCase {
         }
         func add(_ attributes: [String: Any]) -> OSStatus {
             adds += 1
+            beforeAdd?()
+            beforeAdd = nil
             if let addStatus { return addStatus }
             let a = account(attributes)
             guard items[a] == nil else { return errSecDuplicateItem }
@@ -112,4 +116,30 @@ final class SecureStoreTests: XCTestCase {
         XCTAssertEqual(fake.deletes, 0)
         XCTAssertEqual(store.loadCredential(), c)
     }
+
+    func testWhenAnotherCallMakesTheKeyFirstThatKeyIsUsedAndKept() throws {
+        let fake = FakeKeychain()
+        let first = Data((0..<32).map { UInt8($0) })
+        fake.beforeAdd = { fake.items["navide.phone.secret"] = first }
+        let keys = try SecureStore(service: "s", keychain: fake).loadOrCreateKeys()
+        XCTAssertEqual(keys.publicKey, PhoneKeys(secretKey: [UInt8](first)).publicKey)
+        XCTAssertEqual(fake.items["navide.phone.secret"], first)
+        XCTAssertEqual(fake.updates + fake.deletes, 0)
+    }
+
+    func testTwoFirstUsesAtOnceEndWithOneKey() throws {
+        let store = self.store
+        let lock = NSLock()
+        var keys: [String] = []
+        DispatchQueue.concurrentPerform(iterations: 8) { _ in
+            let k = try? store.loadOrCreateKeys().publicKey
+            lock.lock()
+            if let k { keys.append(k) }
+            lock.unlock()
+        }
+        XCTAssertEqual(keys.count, 8)
+        XCTAssertEqual(Set(keys).count, 1)
+        XCTAssertEqual(try store.loadOrCreateKeys().publicKey, keys.first)
+    }
 }
+

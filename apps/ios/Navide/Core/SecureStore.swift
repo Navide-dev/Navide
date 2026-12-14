@@ -52,7 +52,14 @@ struct SecureStore {
         case .notFound:
             var secret = randomBytes(32)
             defer { wipe(&secret) }
-            let status = write(Self.secretKey, secret)
+            let status = keychain.add(newItem(Self.secretKey, secret))
+            if status == errSecDuplicateItem {
+                // Another call made the key first; use that one, never overwrite it.
+                guard case .found(var existing) = read(Self.secretKey) else { throw KeyUnavailable(status: status) }
+                defer { wipe(&existing) }
+                guard existing.count == 32 else { throw KeyUnavailable(status: errSecDecode) }
+                return PhoneKeys(secretKey: existing)
+            }
             guard status == errSecSuccess else { throw KeyUnavailable(status: status) }
             return PhoneKeys(secretKey: secret)
         }
@@ -85,13 +92,18 @@ struct SecureStore {
         ]
     }
 
-    /// Adds the item, or updates it when it already exists. Never deletes first.
-    private func write(_ account: String, _ value: [UInt8]) -> OSStatus {
+    private func newItem(_ account: String, _ value: [UInt8]) -> [String: Any] {
         var add = base(account)
         add[kSecValueData as String] = Data(value)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         add[kSecAttrSynchronizable as String] = kCFBooleanFalse
-        let status = keychain.add(add)
+        return add
+    }
+
+    /// Adds the item, or updates it when it already exists. Never deletes first.
+    /// (Not for the phone key, which is only ever added.)
+    private func write(_ account: String, _ value: [UInt8]) -> OSStatus {
+        let status = keychain.add(newItem(account, value))
         guard status == errSecDuplicateItem else { return status }
         return keychain.update(base(account), [
             kSecValueData as String: Data(value),
