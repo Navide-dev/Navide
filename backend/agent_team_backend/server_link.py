@@ -255,6 +255,12 @@ RECONCILE_INTERVAL_S = 60.0
 #: well succeed, which is why it is "failed" and not "rejected".
 REASON_RECEIVER_ERROR = "receiver-error"
 
+#: How long a phone dispatch waits for the window's verdict before it is
+#: reported as queued, and then how long for the final one (the receiving
+#: window's own no-report backstop is 30 minutes).
+MOBILE_FIRST_VERDICT_S = 5.0
+MOBILE_LAST_VERDICT_S = 1800.0
+
 #: Hold keys for a relayed message the far side has not answered yet, as
 #: cli_check_message reports them. They tell "its pane is mid-turn, the message
 #: waits for it" apart from "nothing over there has said anything", which were
@@ -693,6 +699,85 @@ def _session_payload(entry: agent_messaging.RegisteredPane) -> dict[str, Any]:
     return payload
 
 
+@dataclass
+class _MobilePrompt:
+    """One pane prompt as published to paired phones."""
+
+    prompt_id: str
+    workspace_path: str
+    #: The relay request the answer is checked against (permanent-allow
+    #: refusal, option mapping, Guard screening), as for a chat button.
+    request: Any
+    #: The free-text row's number, or 0 when the prompt takes no text.
+    free_option: int
+    payload: dict[str, Any]
+
+    def matches(self, entry: agent_messaging.RegisteredPane, info: dict[str, Any]) -> bool:
+        from .channels import relay
+
+        return (
+            self.payload["workspace"] == entry.workspace_label
+            and self.payload["paneName"] == entry.name
+            and relay.same_prompt(str(info.get("prompt") or ""), self.request.prompt)
+            and relay.same_options([str(o) for o in info.get("options") or []], self.request.options)
+        )
+
+
+def _build_mobile_prompt(
+    entry: agent_messaging.RegisteredPane, info: dict[str, Any], seams: Any
+) -> _MobilePrompt | None:
+    """The phone's view of a pane's prompt, read the way the chat relay reads
+    it (channels.manager._relay_awaiting), or None when there is nothing a
+    phone could answer. Blocking (Guard preview, settings read)."""
+    from . import prompt_skills
+    from .channels import redact, relay
+    from .channels.base import Location
+
+    prompt = str(info.get("prompt") or "")
+    kind = str(info.get("kind") or "") or "permission"
+    options = [str(o) for o in info.get("options") or []]
+    agent = str(info.get("agent") or "")
+    if not options and (agent in relay.MENU_AGENTS or kind == "question"):
+        return None  # no menu on screen; a typed reply is a dispatch
+    if options:
+        kind = "permission" if options[0].strip().lower().startswith("yes") else "question"
+    prompt_id = secrets.token_urlsafe(16)
+    request = relay.RelayRequest(
+        prompt_id, entry.pane_id, kind, options, Location("mobile", "", ""),
+        prompt=prompt, agent_key=agent, multi=any(relay.is_multi_select(o) for o in options),
+    )
+    if kind == "permission":
+        request.local_only = (
+            relay.screen_approval(entry.pane_id, prompt, entry.workspace_path, record=False).action
+            != "allow"
+        )
+    answerable = bool(info.get("answerable", True))
+    lang = prompt_skills.language(seams.ui_settings())
+    buttons = relay.buttons_for(request, lang) if answerable else []
+    free = relay._free_text_option(request) if answerable and not request.multi else 0  # noqa: SLF001
+    masked = redact.redact_text(prompt).strip()
+    title, _, body = masked.partition("\n")
+    return _MobilePrompt(
+        prompt_id=prompt_id,
+        workspace_path=entry.workspace_path,
+        request=request,
+        free_option=free,
+        payload={
+            "promptId": prompt_id,
+            "workspace": entry.workspace_label,
+            "paneName": entry.name,
+            "kind": kind,
+            "title": title.strip(),
+            "body": body.strip(),
+            "options": [
+                {"id": data.rsplit(":", 1)[1], "label": redact.redact_text(label)}
+                for label, data in buttons
+            ],
+            "allowText": bool(free),
+        },
+    )
+
+
 def _panel_window(
     raw: dict[str, Any], local: agent_messaging.RegisteredPane | None
 ) -> dict[str, str]:
@@ -946,6 +1031,15 @@ class ServerLink:
         #: The keyring namespace this link bound, or None before identity settled.
         self._sync_namespace: str | None = None
         self._tasks: set[asyncio.Task] = set()
+        # pane_id -> the prompt published to paired phones for it. The id is
+        # kept while the same prompt stays on screen, across reconnects.
+        self._mobile_prompts: dict[str, _MobilePrompt] = {}
+        # Prompt ids this connection has published; cleared on connect so a
+        # new connection gets every open prompt again.
+        self._mobile_prompts_sent: set[str] = set()
+        # The channel relay's seams (delivery, interrupt, prompt reading and
+        # answering), built on first use; tests put a fake here.
+        self._mobile_seams: Any = None
         self._device_id = ""
         #: Whether the id being claimed replaces one the server just refused.
         #: Anything else overwriting a recorded id is how an identity is lost.
@@ -1204,6 +1298,7 @@ class ServerLink:
                 self._sync_refused = None
                 self._sync_backoff_s = 0.0
                 self._sync_cap = SESSIONS_SYNC_MAX
+                self._mobile_prompts_sent.clear()
                 self._roster_dirty.set()
                 # Any policy.changed pushed while this device was away was
                 # missed, so the cached revision cannot be trusted after a
@@ -1341,6 +1436,12 @@ class ServerLink:
             return
         if msg_type == "mobile.pair.request":
             self._spawn(self._on_mobile_pair_request(message.get("payload")))
+            return
+        if msg_type == "mobile.dispatch":
+            self._spawn(self._on_mobile_dispatch(message.get("payload")))
+            return
+        if msg_type == "mobile.prompt.answer":
+            self._spawn(self._on_mobile_prompt_answer(message.get("payload")))
             return
         log.debug("navide-server event %r is not wired yet; ignoring it", msg_type)
 
@@ -2133,6 +2234,11 @@ class ServerLink:
                 await asyncio.wait_for(self._roster_dirty.wait(), wait_s)
             self._roster_dirty.clear()
             await self._report_roster()
+            # Never allowed to end the reporter: that would end the session.
+            try:
+                await self._sync_mobile_prompts()
+            except Exception:  # noqa: BLE001
+                log.exception("publishing pane prompts to paired phones failed")
             await asyncio.sleep(ROSTER_DEBOUNCE_S)
 
     async def _report_roster(self) -> None:
@@ -4608,29 +4714,48 @@ class ServerLink:
             return await self._save_mobile_phone(request, request.phone_id)
         if self._ws is None or not self._authenticated:
             return self._unavailable()
+        v2 = bool(request.offered_phone_id and request.offered_expires_at)
+        if v2 and request.offered_expires_at <= int(time.time() * 1000):
+            mobile_pairing.take_request(request.request_id)
+            await self._announce_mobile_changed()
+            return {"ok": False, "error": {"code": "MOBILE_REQUEST_GONE",
+                                           "message": "that phone request is no longer waiting"}}
         try:
-            signature = await asyncio.to_thread(
-                mobile_pairing.sign_approval,
-                self._device_id,
-                request.phone_key,
-                request.phone_nonce,
-            )
+            if v2:
+                signature = await asyncio.to_thread(
+                    mobile_pairing.sign_approval_v2,
+                    self._device_id,
+                    request.offered_phone_id,
+                    request.phone_key,
+                    request.phone_nonce,
+                    request.offered_expires_at,
+                )
+            else:
+                signature = await asyncio.to_thread(
+                    mobile_pairing.sign_approval,
+                    self._device_id,
+                    request.phone_key,
+                    request.phone_nonce,
+                )
         except device_signing.SigningError as err:
             return {"ok": False, "error": {"code": "SIGNING_FAILED", "message": str(err)}}
-        reply = await self._carry(
-            "mobile.pair.approve",
-            {
-                "requestId": request.request_id,
-                "phoneKey": request.phone_key,
-                "phoneNonce": request.phone_nonce,
-                "signature": signature,
-            },
-        )
+        approval: dict[str, Any] = {
+            "requestId": request.request_id,
+            "phoneKey": request.phone_key,
+            "phoneNonce": request.phone_nonce,
+            "signature": signature,
+        }
+        if v2:
+            approval["signatureVersion"] = 2
+            approval["expiresAt"] = request.offered_expires_at
+        reply = await self._carry("mobile.pair.approve", approval)
         if not reply.get("ok"):
             return reply
         body = reply.get("payload") if isinstance(reply.get("payload"), dict) else {}
-        phone_id = str(body.get("phoneId") or "")
-        if not phone_id:
+        phone_id = str(body.get("phoneId") or request.offered_phone_id)
+        # The v2 signature names the phone id: saving another one would trust a
+        # phone under an id the phone itself will refuse.
+        if not phone_id or (v2 and phone_id != request.offered_phone_id):
             return {"ok": False, "error": {"code": "MOBILE_BAD_REPLY",
                                            "message": "the server did not name the paired phone"}}
         request.phone_id = phone_id
@@ -4688,6 +4813,254 @@ class ServerLink:
         await asyncio.to_thread(mobile_pairing.remove_trusted, phone_id)
         await self._announce_mobile_changed()
         return {"ok": True, "payload": {}}
+
+    # ---- mobile relay ------------------------------------------------------
+    #
+    # A paired phone sends text to a pane and answers a pane's prompt. Every
+    # frame is signed by the phone's pairing key and checked here: the server
+    # relays, it never vouches. Delivery and answering go through the chat
+    # relay's own seams (channels.default_seams), so the idle gate, queue,
+    # Guard taint, permanent-allow refusal and Guard screening apply exactly
+    # as they do for a Telegram message or button.
+
+    def _seams(self) -> Any:
+        if self._mobile_seams is None:
+            from .channels import default_seams
+
+            self._mobile_seams = default_seams()
+        return self._mobile_seams
+
+    async def _on_mobile_dispatch(self, payload: Any) -> None:
+        data = payload if isinstance(payload, dict) else {}
+        msg_key = str(data.get("msgKey") or "")
+        if not msg_key:
+            return
+        try:
+            await self._receive_mobile_dispatch(data, msg_key)
+        except Exception:  # noqa: BLE001 - a spawned task's error is otherwise lost
+            log.exception("could not handle phone dispatch %s", msg_key)
+            await self._mobile_dispatch_result(msg_key, "failed", REASON_RECEIVER_ERROR)
+
+    async def _mobile_dispatch_result(self, msg_key: str, state: str, reason: str = "") -> None:
+        payload: dict[str, Any] = {"msgKey": msg_key, "state": state}
+        if reason:
+            payload["reason"] = reason[:64]  # the server's cap
+        reply = await self._carry("mobile.dispatch.result", payload)
+        if not reply.get("ok"):
+            # CONFLICT after a final result included: nothing to retry.
+            log.debug("navide-server refused mobile.dispatch.result for %s: %s",
+                      msg_key, reply.get("error"))
+
+    async def _receive_mobile_dispatch(self, data: dict[str, Any], msg_key: str) -> None:
+        text = data.get("text")
+        mode = data.get("mode")
+        fields = [data.get(k) for k in ("phoneId", "deviceId", "workspace", "paneName")]
+        if (
+            not isinstance(text, str)
+            or mode not in ("queue", "interrupt")
+            or not all(isinstance(f, str) for f in fields)
+            or len(text.encode("utf-8")) > mobile_pairing.MAX_DISPATCH_TEXT
+        ):
+            await self._mobile_dispatch_result(msg_key, "rejected", "bad_request")
+            return
+        phone_id, device_id, workspace, pane_name = fields
+        sent_at = data.get("sentAt")
+        verdict = await asyncio.to_thread(
+            mobile_pairing.check_signed,
+            phone_id,
+            device_id,
+            self._device_id,
+            sent_at,
+            data.get("sig"),
+            mobile_pairing.dispatch_message(
+                msg_key, phone_id, device_id, workspace, pane_name, mode, sent_at, text
+            ),
+            f"dispatch:{msg_key}",
+        )
+        if verdict:
+            log.warning("refusing phone dispatch %s: %s", msg_key, verdict)
+            await self._mobile_dispatch_result(msg_key, "rejected", verdict)
+            return
+        # The same workspace word and pane name the roster published.
+        matches = [
+            e
+            for e in agent_messaging.list_panes()
+            if e.workspace_label == workspace and e.name == pane_name
+        ]
+        if len(matches) != 1:
+            await self._mobile_dispatch_result(
+                msg_key, "failed", "not_found" if not matches else "ambiguous"
+            )
+            return
+        pane = matches[0]
+        phone = await asyncio.to_thread(mobile_pairing.trusted_phone, phone_id) or {}
+        seams = self._seams()
+        if mode == "interrupt":
+            interrupted = await seams.interrupt(pane.pane_id)
+            if not interrupted.get("ok"):
+                await self._mobile_dispatch_result(
+                    msg_key, "failed", str(interrupted.get("error_code") or "interrupt-failed")
+                )
+                return
+        handed = await seams.deliver(
+            pane.pane_id,
+            text,
+            f"mobile:{phone.get('deviceName') or phone_id}",
+            f"mobile:{msg_key}",
+        )
+        if not handed.get("ok"):
+            await self._mobile_dispatch_result(
+                msg_key, "failed", str(handed.get("error_code") or "refused")
+            )
+            return
+        key = str(handed.get("msg_key") or "")
+        verdict_row = await seams.await_verdict(key, MOBILE_FIRST_VERDICT_S)
+        if verdict_row.get("status") == "queued":
+            # Waiting behind a busy pane: say so now, and the outcome later.
+            await self._mobile_dispatch_result(msg_key, "queued")
+            verdict_row = await seams.await_verdict(key, MOBILE_LAST_VERDICT_S)
+        status = verdict_row.get("status")
+        if status == "delivered":
+            await self._mobile_dispatch_result(msg_key, "delivered")
+        elif status == "unconfirmed":
+            # As note_delivery_result: typed into a resumed CLI that has not
+            # shown it yet; "failed" would have the phone resend running work.
+            await self._mobile_dispatch_result(msg_key, "delivered", "delivery-unconfirmed")
+        elif status != "queued":
+            await self._mobile_dispatch_result(
+                msg_key, "failed", _reason_key(str(verdict_row.get("reason") or "")) or "refused"
+            )
+
+    async def _sync_mobile_prompts(self) -> None:
+        """Publish each awaiting pane's prompt to paired phones, and clear the
+        ones that went away. Runs after every roster pass."""
+        if self._ws is None or not self._authenticated:
+            return
+        if not await asyncio.to_thread(mobile_pairing.load_trusted):
+            for pane_id in list(self._mobile_prompts):
+                await self._clear_mobile_prompt(pane_id)
+            return
+        awaiting = {
+            e.pane_id: e
+            for e in agent_messaging.list_panes()
+            if e.realized and _pane_status(e) == "awaiting"
+        }
+        for pane_id in [p for p in self._mobile_prompts if p not in awaiting]:
+            await self._clear_mobile_prompt(pane_id)
+        seams = self._seams()
+        for pane_id, entry in awaiting.items():
+            try:
+                info = await seams.awaiting_info(pane_id)
+            except Exception as err:  # noqa: BLE001 - the next pass reads it again
+                log.debug("reading the prompt of %s failed: %s", pane_id, err)
+                continue
+            current = self._mobile_prompts.get(pane_id)
+            if current is not None and current.matches(entry, info):
+                if current.prompt_id not in self._mobile_prompts_sent:
+                    await self._publish_mobile_prompt(current)
+                continue
+            if current is not None:
+                await self._clear_mobile_prompt(pane_id)
+            built = await asyncio.to_thread(_build_mobile_prompt, entry, info, seams)
+            if built is not None:
+                self._mobile_prompts[pane_id] = built
+                await self._publish_mobile_prompt(built)
+
+    async def _publish_mobile_prompt(self, prompt: "_MobilePrompt") -> None:
+        reply = await self._carry("mobile.prompt.publish", prompt.payload)
+        if reply.get("ok"):
+            self._mobile_prompts_sent.add(prompt.prompt_id)
+
+    async def _clear_mobile_prompt(self, pane_id: str) -> None:
+        prompt = self._mobile_prompts.pop(pane_id, None)
+        if prompt is not None and prompt.prompt_id in self._mobile_prompts_sent:
+            self._mobile_prompts_sent.discard(prompt.prompt_id)
+            await self._carry("mobile.prompt.clear", {"promptId": prompt.prompt_id})
+
+    async def _on_mobile_prompt_answer(self, payload: Any) -> None:
+        data = payload if isinstance(payload, dict) else {}
+        prompt_id = str(data.get("promptId") or "")
+        if not prompt_id:
+            return
+        try:
+            state = await self._answer_mobile_prompt(data, prompt_id)
+        except Exception:  # noqa: BLE001 - a spawned task's error is otherwise lost
+            log.exception("could not handle a phone's answer to %s", prompt_id)
+            state = "gone"
+        if state in ("delivered", "gone"):
+            # The server drops the prompt on either answer, so this side
+            # forgets it too: a prompt still on screen is published afresh.
+            for pane_id, prompt in list(self._mobile_prompts.items()):
+                if prompt.prompt_id == prompt_id:
+                    del self._mobile_prompts[pane_id]
+                    self._mobile_prompts_sent.discard(prompt_id)
+            self._roster_dirty.set()
+        await self._carry("mobile.prompt.answer.result", {"promptId": prompt_id, "state": state})
+
+    async def _answer_mobile_prompt(self, data: dict[str, Any], prompt_id: str) -> str:
+        fields = [data.get(k) or "" for k in ("phoneId", "deviceId", "optionId", "text")]
+        if not all(isinstance(f, str) for f in fields):
+            return "rejected"
+        phone_id, device_id, option_id, raw_text = fields
+        sent_at = data.get("sentAt")
+        sig = data.get("sig")
+        verdict = await asyncio.to_thread(
+            mobile_pairing.check_signed,
+            phone_id,
+            device_id,
+            self._device_id,
+            sent_at,
+            sig,
+            mobile_pairing.answer_message(prompt_id, phone_id, device_id, option_id, sent_at, raw_text),
+            # Signatures are deterministic: the same answer signed again is the
+            # same signature, which is what a replay is.
+            f"answer:{sig}",
+        )
+        if verdict:
+            log.warning("refusing a phone's answer to %s: %s", prompt_id, verdict)
+            return "rejected"
+        prompt = next((p for p in self._mobile_prompts.values() if p.prompt_id == prompt_id), None)
+        if prompt is None:
+            return "gone"
+        from .channels import relay
+
+        request = prompt.request
+        text = relay.answer_text(raw_text)
+        offered = {o["id"] for o in prompt.payload["options"]}
+        if option_id in offered and not text:
+            choice = option_id
+        elif text and prompt.free_option and option_id in ("", str(prompt.free_option)):
+            choice = str(prompt.free_option)
+        else:
+            return "rejected"
+        if relay.refuses_permanent(request, choice):
+            return "rejected"
+        answer = relay.answer_payload(request, choice, text)
+        if answer is None:
+            return "rejected"
+        if not relay.is_deny(request, answer):
+            screened = await asyncio.to_thread(
+                relay.screen_approval, request.pane_id, request.prompt, prompt.workspace_path
+            )
+            if screened.action != "allow":
+                return "rejected"
+        seams = self._seams()
+        # Bound to the prompt the phone saw: the screen may have moved on.
+        try:
+            info = await seams.awaiting_info(request.pane_id)
+        except Exception:  # noqa: BLE001
+            info = {}
+        if not (
+            relay.same_prompt(str(info.get("prompt") or ""), request.prompt)
+            and relay.same_options([str(o) for o in info.get("options") or []], request.options)
+        ):
+            return "gone"
+        result = await seams.answer(
+            request.pane_id, answer, {"prompt": request.prompt, "options": list(request.options)}
+        )
+        if not result.get("ok"):
+            return "gone" if result.get("error_code") == "prompt-changed" else "rejected"
+        return "delivered"
 
     def pairing_rows(self) -> list[dict[str, Any]]:
         """The in-flight exchanges, as the account view draws them."""

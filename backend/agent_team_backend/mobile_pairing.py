@@ -27,10 +27,14 @@ import logging
 import secrets
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from agent_team_backend import device_signing
 from agent_team_backend.applog import app_data_dir
@@ -47,10 +51,22 @@ REQUEST_TTL_S = 300.0
 _SAS_DOMAIN = b"navide/mobile-pair/v1"
 _PROOF_DOMAIN = b"navide/mobile-proof/v1"
 _APPROVAL_DOMAIN = "navide/mobile-approval/v1"
+_APPROVAL_V2_DOMAIN = "navide/mobile-approval/v2"
+_DISPATCH_DOMAIN = "navide/mobile-dispatch/v1"
+_ANSWER_DOMAIN = "navide/mobile-answer/v1"
 _KEY_LEN = 32
 _MAX_NAME = 80
 
 TRUSTED_FILENAME = "mobile-phones.json"
+
+#: How far a phone frame's ``sentAt`` may be from this machine's clock.
+MAX_SKEW_MS = 5 * 60 * 1000
+#: The most text one dispatch may carry, in UTF-8 bytes.
+MAX_DISPATCH_TEXT = 64 * 1024
+#: How many signed phone frames are remembered for replay checks. Anything
+#: older than MAX_SKEW_MS is refused as stale anyway, so this only has to
+#: cover one skew window of traffic.
+_SEEN_MAX = 4096
 
 
 class MobilePairingError(Exception):
@@ -77,6 +93,10 @@ class PairRequest:
     #: Set once the server accepted the approval but saving the phone here
     #: failed: trusting again only retries the save, declining revokes it.
     phone_id: str = ""
+    #: The phone id the server minted and the request's deadline (ms), both
+    #: present only on a server that asks for a v2 approval signature.
+    offered_phone_id: str = ""
+    offered_expires_at: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -93,6 +113,8 @@ class PairRequest:
 _lock = threading.Lock()
 _offer: Offer | None = None
 _requests: dict[str, PairRequest] = {}
+#: Replay keys of accepted phone frames -> when they were accepted (ms).
+_seen: OrderedDict[str, int] = OrderedDict()
 
 
 # ---- encoding and crypto -------------------------------------------------------
@@ -151,6 +173,17 @@ def approval_message(device_id: str, phone_key: str, phone_nonce: str) -> bytes:
     return f"{_APPROVAL_DOMAIN}\n{device_id}\n{phone_key}\n{phone_nonce}".encode("utf-8")
 
 
+def approval_message_v2(
+    device_id: str, phone_id: str, phone_key: str, phone_nonce: str, expires_at: int
+) -> bytes:
+    """The v2 approval: also binds the phone id the server minted and the
+    request's deadline, so an approval cannot be replayed onto another phone
+    id or after it ran out."""
+    return (
+        f"{_APPROVAL_V2_DOMAIN}\n{device_id}\n{phone_id}\n{phone_key}\n{phone_nonce}\n{expires_at}"
+    ).encode("utf-8")
+
+
 def desktop_key_raw() -> bytes:
     return base64.b64decode(device_signing.public_key())
 
@@ -160,6 +193,18 @@ def sign_approval(device_id: str, phone_key: str, phone_nonce: str) -> str:
     try:
         signature = device_signing.private_key().sign(
             approval_message(device_id, phone_key, phone_nonce)
+        )
+    except Exception as exc:  # noqa: BLE001 - never leak the reason
+        raise device_signing.SigningError("could not sign") from exc
+    return b64url(signature)
+
+
+def sign_approval_v2(
+    device_id: str, phone_id: str, phone_key: str, phone_nonce: str, expires_at: int
+) -> str:
+    try:
+        signature = device_signing.private_key().sign(
+            approval_message_v2(device_id, phone_id, phone_key, phone_nonce, expires_at)
         )
     except Exception as exc:  # noqa: BLE001 - never leak the reason
         raise device_signing.SigningError("could not sign") from exc
@@ -257,6 +302,16 @@ def receive_request(payload: Any, desktop_key: bytes) -> PairRequest | None:
     if not isinstance(proof, str) or not proof:
         return None
     device_name = str(payload.get("deviceName") or "").strip()[:_MAX_NAME]
+    # v2 only when both are there: one without the other is signed as v1.
+    offered_phone_id = payload.get("phoneId")
+    offered_expires_at = payload.get("expiresAt")
+    if not (
+        isinstance(offered_phone_id, str)
+        and offered_phone_id
+        and _is_int(offered_expires_at)
+        and offered_expires_at > 0
+    ):
+        offered_phone_id, offered_expires_at = "", 0
     now = time.time()
     with _lock:
         _purge(now)
@@ -278,6 +333,8 @@ def receive_request(payload: Any, desktop_key: bytes) -> PairRequest | None:
             code=pairing_code(desktop_key, from_b64url(phone_key), offer.nonce, phone_nonce),
             received_at=now,
             expires_at=now + REQUEST_TTL_S,
+            offered_phone_id=offered_phone_id,
+            offered_expires_at=offered_expires_at,
         )
         _requests[request_id] = request
     return request
@@ -350,8 +407,79 @@ def remove_trusted(phone_id: str) -> bool:
     return True
 
 
+# ---- signed phone frames (v2) ----------------------------------------------------
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def sha256hex(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def dispatch_message(
+    msg_key: str, phone_id: str, device_id: str, workspace: str, pane_name: str,
+    mode: str, sent_at: int, text: str,
+) -> bytes:
+    """The exact bytes a phone signs to send text to a pane."""
+    return "\n".join(
+        [_DISPATCH_DOMAIN, msg_key, phone_id, device_id, workspace, pane_name, mode,
+         str(sent_at), sha256hex(text)]
+    ).encode("utf-8")
+
+
+def answer_message(
+    prompt_id: str, phone_id: str, device_id: str, option_id: str, sent_at: int, text: str
+) -> bytes:
+    """The exact bytes a phone signs to answer a pane's prompt."""
+    return "\n".join(
+        [_ANSWER_DOMAIN, prompt_id, phone_id, device_id, option_id, str(sent_at), sha256hex(text)]
+    ).encode("utf-8")
+
+
+def trusted_phone(phone_id: str) -> dict[str, Any] | None:
+    if not phone_id:
+        return None
+    return next((p for p in load_trusted() if p.get("phoneId") == phone_id), None)
+
+
+def check_signed(
+    phone_id: str, device_id: str, own_device_id: str, sent_at: Any, sig: Any,
+    message: bytes, replay_key: str,
+) -> str:
+    """Why a signed phone frame is refused, or "" when it is accepted.
+
+    The replay key is remembered only once the signature checked out, so
+    nobody without the phone's key can use up a key the phone will send.
+    Blocking (reads the trusted list); call it off the event loop.
+    """
+    phone = trusted_phone(phone_id)
+    if phone is None or device_id != own_device_id or not isinstance(sig, str) or not sig:
+        return "bad_signature"
+    try:
+        Ed25519PublicKey.from_public_bytes(from_b64url(str(phone.get("publicKey") or ""))).verify(
+            from_b64url(sig), message
+        )
+    except (InvalidSignature, ValueError, TypeError):
+        return "bad_signature"
+    now_ms = int(time.time() * 1000)
+    if not _is_int(sent_at) or abs(now_ms - sent_at) > MAX_SKEW_MS:
+        return "stale"
+    with _lock:
+        for key in [k for k, at in _seen.items() if now_ms - at > MAX_SKEW_MS]:
+            del _seen[key]
+        if replay_key in _seen:
+            return "replay"
+        _seen[replay_key] = now_ms
+        while len(_seen) > _SEEN_MAX:
+            _seen.popitem(last=False)
+    return ""
+
+
 def _reset_for_test() -> None:
     global _offer
     with _lock:
         _offer = None
         _requests.clear()
+        _seen.clear()
