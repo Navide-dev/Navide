@@ -725,3 +725,123 @@ async def _chat_approve_button(request_id: str) -> str:
     assert await change_gate.resend_in_chat(lambda ref: ref is rec.chat_ref) >= 1
     await change_gate.cards_sent()
     return next(t for t, d in rec.button_tokens.items() if d == "approve")
+
+
+# ── group chat members from another workspace ───────────────────────────────
+
+
+@pytest.fixture
+def elsewhere(env) -> dict[str, Any]:
+    """A pane in another workspace, and a chat it is already in."""
+    other = env["tmp"] / "other"
+    other.mkdir()
+    agent_messaging.register("p-9", "outsider", str(other), agent_key="claude")
+    agent_messaging.register("p-3", "nearby", str(env["ws"]), agent_key="claude")
+    mixed = env["engine"].store.create(name="mixed", members=["p-1", "p-9"], workspace=str(env["ws"]))
+    return {**env, "mixed": mixed}
+
+
+def _outsider_line(lines: list[str]) -> None:
+    assert f"Panes in another workspace: {_pane_name('p-9')} (other)" in [line.strip() for line in lines], lines
+
+
+def _pane_name(pane_id: str) -> str:
+    return tools._pane_name(pane_id)
+
+
+#: Each change that takes in the pane from the other workspace, and whether it
+#: then happened.
+def _takes_in_outsider(e: dict[str, Any]) -> dict[str, tuple[str, Callable[[str], Awaitable[dict[str, Any]]],
+                                                              Callable[[], bool]]]:
+    store, chat, mixed = e["engine"].store, e["chat"], e["mixed"]
+    return {
+        "create": ("group_chat.create",
+                   lambda ui: tools.group_chat_create(name="cross", members=["p-1", "p-9"], ctx=None,
+                                                      user_instruction=ui),
+                   lambda: any(c.name == "cross" for c in store.list())),
+        "add": ("group_chat.members",
+                lambda ui: tools.group_chat_members(id=chat.id, add=["p-9"], ctx=None, user_instruction=ui),
+                lambda: "p-9" in [m.pane_id for m in store.members(chat.id)]),
+        "commander": ("group_chat.update",
+                      lambda ui: tools.group_chat_update(id=mixed.id, changes={"commander_kind": "pane",
+                                                                               "commander_ref": "p-9"},
+                                                         ctx=None, user_instruction=ui),
+                      lambda: store.get(mixed.id).commander_ref == "p-9"),
+        "summary_writer": ("group_chat.update",
+                           lambda ui: tools.group_chat_update(id=mixed.id, changes={"summary_writer": "p-9"},
+                                                              ctx=None, user_instruction=ui),
+                           lambda: store.get(mixed.id).summary_writer == "p-9"),
+    }
+
+
+OUTSIDER_CASES = ["create", "add", "commander", "summary_writer"]
+
+
+@pytest.mark.parametrize("name", OUTSIDER_CASES)
+async def test_without_an_instruction_the_card_names_the_pane_from_another_workspace(elsewhere, name) -> None:
+    kind, call, happened = _takes_in_outsider(elsewhere)[name]
+    request = _pending(await call(""), elsewhere, kind)
+    assert not happened()
+    [item] = request["items"]
+    assert item["detail"]["elsewhere"] == [[_pane_name("p-9"), "other"]], item
+    _outsider_line(change_gate_text._detail_lines(dict(item["detail"]), "en", kind))
+
+
+@pytest.mark.parametrize("name", OUTSIDER_CASES)
+async def test_with_an_instruction_it_runs_and_the_summary_names_the_pane_from_another_workspace(
+        elsewhere, name, monkeypatch: pytest.MonkeyPatch) -> None:
+    told: list[dict[str, Any]] = []
+
+    async def window(payload: dict[str, Any]) -> None:
+        told.append(payload)
+
+    monkeypatch.setattr(change_gate, "notify_window", window)
+    kind, call, happened = _takes_in_outsider(elsewhere)[name]
+    _executed(await call(_receipt()), kind)
+    assert happened()
+    await change_gate.flush_all_summaries()
+    [payload] = told
+    _outsider_line(change_gate_text.summary_text(payload, "en").splitlines())
+
+
+async def test_panes_from_the_same_workspace_still_run_at_once(elsewhere) -> None:
+    store, chat = elsewhere["engine"].store, elsewhere["chat"]
+    out = await tools.group_chat_members(id=chat.id, add=["p-3"], ctx=None, user_instruction=_receipt())
+    assert out["status"] == "executed", out
+    out = await tools.group_chat_update(id=chat.id, changes={"commander_kind": "pane", "commander_ref": "p-2",
+                                                             "summary_writer": "p-3"},
+                                        ctx=None, user_instruction=_receipt())
+    assert out["status"] == "executed", out
+    assert store.get(chat.id).commander_ref == "p-2" and store.get(chat.id).summary_writer == "p-3"
+
+
+async def test_a_pane_whose_workspace_is_not_known_counts_as_elsewhere(elsewhere) -> None:
+    chat = elsewhere["chat"]
+    request = _pending(await tools.group_chat_update(id=chat.id, changes={"summary_writer": "p-gone"}, ctx=None),
+                       elsewhere, "group_chat.update")
+    assert request["items"][0]["detail"]["elsewhere"] == [[_pane_name("p-gone"), ""]]
+
+
+def test_the_card_names_the_pane_and_its_workspace() -> None:
+    detail = {"elsewhere": [["outsider", "other"], ["ghost", ""]]}
+    zh = "\n".join(change_gate_text._detail_lines(dict(detail), "zh-TW", "group_chat.members"))
+    en = "\n".join(change_gate_text._detail_lines(dict(detail), "en", "group_chat.members"))
+    assert "outsider（other）" in zh and "ghost（不明的工作區）" in zh, zh
+    assert "outsider (other)" in en and "ghost (an unknown workspace)" in en, en
+
+
+async def test_two_panes_of_one_name_from_two_other_workspaces_are_both_named(elsewhere) -> None:
+    third = elsewhere["tmp"] / "third"
+    third.mkdir()
+    agent_messaging.register("p-8", "outsider", str(third), agent_key="claude")
+    request = _pending(await tools.group_chat_create(name="cross", members=["p-1", "p-9", "p-8"], ctx=None),
+                       elsewhere, "group_chat.create")
+    assert request["items"][0]["detail"]["elsewhere"] == [[_pane_name("p-9"), "other"], [_pane_name("p-8"), "third"]]
+
+
+async def test_turning_the_commander_into_a_pane_checks_the_pane_already_named(elsewhere) -> None:
+    store, chat = elsewhere["engine"].store, elsewhere["mixed"]
+    store.update(chat.id, {"commander_kind": "commander", "commander_ref": "p-9"})
+    request = _pending(await tools.group_chat_update(id=chat.id, changes={"commander_kind": "pane"}, ctx=None),
+                       elsewhere, "group_chat.update")
+    assert request["items"][0]["detail"]["elsewhere"] == [[_pane_name("p-9"), "other"]]

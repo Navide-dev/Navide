@@ -889,6 +889,23 @@ def _chat_detail(fields: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _elsewhere(actor: dict[str, Any], pane_ids: list[Any]) -> list[list[str]]:
+    """The panes among ``pane_ids`` outside the caller's workspace, as
+    [name, workspace folder] pairs (two of them may share a name); "" for a
+    workspace that is not known, which
+    counts as outside. Named on the card, and in the summary of a change the
+    user's instruction carried out."""
+    from agent_team_backend import agent_messaging, change_gate
+
+    out: list[list[str]] = []
+    for pane_id in dict.fromkeys(str(p) for p in pane_ids if p):
+        pane = agent_messaging.get(pane_id)
+        space = pane.workspace_path if pane else ""
+        if change_gate._cross_workspace(actor, space, []):
+            out.append([_pane_name(pane_id), pane.workspace_label if pane and space else ""])
+    return out
+
+
 @core.server.tool()
 async def group_chat_create(name: str, members: list[str], ctx: Context, workspace: str = "",
                             commander_kind: str = "", commander_ref: str = "", budget_per_hour: int | None = None,
@@ -936,8 +953,11 @@ async def group_chat_create(name: str, members: list[str], ctx: Context, workspa
         return {"ok": True, "chat": view, "before": None,
                 "after": {"id": view["id"], "name": view["name"], "members": list(members)}}
 
+    commander = [commander_ref] if commander_kind == "pane" else []
+    elsewhere = _elsewhere(actor, [*members, *commander, summary_writer])
+    detail = {"workspace": space, **_chat_detail(payload), **({"elsewhere": elsewhere} if elsewhere else {})}
     return await _gated(caller, "group_chat.create", f"Create group chat {name!r}",
-                        {"id": "new", "label": name, "detail": {"workspace": space, **_chat_detail(payload)}}, space,
+                        {"id": "new", "label": name, "detail": detail}, space,
                         user_instruction, apply_one)
 
 
@@ -979,9 +999,15 @@ async def group_chat_update(id: str, changes: dict[str, Any], ctx: Context, user
         await eng.emit_changed(chat.id)
         return {"ok": True, "chat": view, "before": before, "after": {key: view.get(key) for key in changes}}
 
+    commander_kind = changes.get("commander_kind", chat.commander_kind)
+    # Turning the commander into a pane takes in the one already named, too.
+    commander = ([changes.get("commander_ref", chat.commander_ref)]
+                 if commander_kind == "pane" and ({"commander_kind", "commander_ref"} & set(changes)) else [])
+    elsewhere = _elsewhere(_actor(caller), [*commander, changes.get("summary_writer")])
     return await _gated(caller, "group_chat.update", f"Change group chat {chat.name!r}",
                         {"id": chat.id, "label": chat.name,
-                         "detail": {"workspace": chat.workspace, **_chat_detail(changes)}},
+                         "detail": {"workspace": chat.workspace, **_chat_detail(changes),
+                                    **({"elsewhere": elsewhere} if elsewhere else {})}},
                         chat.workspace, user_instruction, apply_one)
 
 
@@ -1024,6 +1050,9 @@ async def group_chat_members(id: str, ctx: Context, add: list[str] | None = None
     detail = {"workspace": chat.workspace, "add": [_pane_name(p) for p in payload["add"]],
               "remove": [_pane_name(p) for p in payload["remove"]],
               "receive": {_pane_name(p): mode for p, mode in payload["modes"].items()}}
+    elsewhere = _elsewhere(_actor(caller), payload["add"])
+    if elsewhere:
+        detail["elsewhere"] = elsewhere
     return await _gated(caller, "group_chat.members", f"Change the members of group chat {chat.name!r}",
                         {"id": chat.id, "label": chat.name, "detail": detail},
                         chat.workspace, user_instruction, apply_one)

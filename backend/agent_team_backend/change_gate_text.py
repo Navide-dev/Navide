@@ -486,6 +486,7 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
             if isinstance(item.get("granted"), dict):
                 # Approved in the user's own words, never on a card: what it was given.
                 lines.extend(CONTINUED_INDENT + line for line in capability_lines(item["granted"], code))
+            lines.extend(_elsewhere_lines(item, code))
     if not lines:
         lines.append((_VERBS[code].get(kind) or _STRINGS[code]["fallback"])
                      + (s("by", code, pane=pane) if pane else ""))
@@ -559,6 +560,15 @@ def correction_text(kind: str, item: dict[str, Any], status: str, error: str = "
     body = (summary_text({"kind": kind, "items": [item]}, code) if status == "completed"
             else failure_text(kind, item, error, code))
     return _CORRECTION[code] + body
+
+
+def _elsewhere_lines(item: dict[str, Any], code: str) -> list[str]:
+    """The panes from another workspace a group chat change took in, under
+    its name in the summary: as the card would have named them."""
+    detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
+    if not detail.get("elsewhere"):
+        return []
+    return [CONTINUED_INDENT + line for line in _field_lines({"elsewhere": detail["elsewhere"]}, code)]
 
 
 def card_text(request: dict[str, Any], lang: str = "") -> str:
@@ -1469,7 +1479,7 @@ _FIELDS = {
               "location": "位置：{v}", "workspace": "工作區：{v}", "description": "說明：{v}", "content": "內容：{v}",
               "members": "成員：{v}", "add": "加入：{v}", "remove": "移出：{v}", "receive": "成員收訊方式：{v}",
               "commander": "指揮：{v}", "budget": "每小時預算（tokens）：{v}", "rounds": "主持輪數上限：{v}", "offline": "指揮離線時：{v}",
-              "summary_writer": "摘要：{v}", "source": "來源：{v}", "pipeline": "Pipeline：{v}", "chat": "聊天室：{v}",
+              "summary_writer": "摘要：{v}", "elsewhere": "其他工作區的分格：{v}", "source": "來源：{v}", "pipeline": "Pipeline：{v}", "chat": "聊天室：{v}",
               "mode": "改成：{v}", "prompts": "Prompt 技能：{v}", "mcp": "MCP 伺服器：{v}", "skills": "技能：{v}",
               "memory": "指示檔：{v}", "env_values": "環境變數：{v}", "keys_dropped_program": "改了要執行的程式，原本存的 {v} 項金鑰不會帶過去；要用的話請在這台電腦的 Navide 重新填。",
               "keys_dropped_destination": "改了連線的位址，原本存的 {v} 項金鑰不會帶過去；要用的話請在這台電腦的 Navide 重新填。",
@@ -1493,7 +1503,8 @@ _FIELDS = {
            "members": "Members: {v}", "add": "Add: {v}", "remove": "Remove: {v}",
            "receive": "What each member receives: {v}", "commander": "Commander: {v}",
            "budget": "Hourly budget (tokens): {v}", "rounds": "Rounds per moderated segment: {v}",
-           "offline": "When the commander is offline: {v}", "summary_writer": "Summary: {v}", "source": "Source: {v}",
+           "offline": "When the commander is offline: {v}", "summary_writer": "Summary: {v}",
+           "elsewhere": "Panes in another workspace: {v}", "source": "Source: {v}",
            "pipeline": "Pipeline: {v}", "chat": "Chat: {v}", "mode": "Change to: {v}", "prompts": "Prompts: {v}",
            "mcp": "MCP servers: {v}", "skills": "Skills: {v}", "memory": "Instruction files: {v}",
            "env_values": "Environment variables: {v}", "keys_dropped_program": "The program to run changed, so the {v} stored keys were not carried over; to use them, enter them again in Navide on this computer.",
@@ -1605,6 +1616,11 @@ def _field_lines(rest: dict[str, Any], code: str) -> list[str]:
         if field_name == "env_values" and isinstance(value, dict):
             hidden = "（值不顯示）" if code == "zh-TW" else "(value hidden)"
             value = [f"{clean(k)}={hidden if v in (REDACTED, '') else clean(v, None)}" for k, v in value.items()]
+        if field_name == "elsewhere" and isinstance(value, list):
+            unknown, opening, closing = ("不明的工作區", "（", "）") if code == "zh-TW" else (
+                "an unknown workspace", " (", ")")
+            value = [f"{clean(pair[0])}{opening}{clean(pair[1]) if pair[1] else unknown}{closing}"
+                     for pair in value if isinstance(pair, (list, tuple)) and len(pair) == 2]
         if isinstance(value, dict):
             pair = "{}：{}" if code == "zh-TW" else "{}: {}"
             names = _VALUES[code]["update_setting"] if field_name == "update_settings" else {}
