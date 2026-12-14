@@ -54,7 +54,7 @@ async def test_remote_allow_of_dangerous_prompt_is_refused(env: Env, guard_store
     rid = await _request(env, prompt)
     await env.inbound(f"yes {rid}")
     assert env.fake.answers == []
-    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_NEEDS_LOCAL == "⚠️ 這個動作需要在電腦前確認"
+    assert env.tg.texts()[-1] == mgr_mod.MSG_RELAY_NEEDS_LOCAL == "⚠️ Guard 沒有放行這個動作，所以不能從這裡允許；可以回覆 no 拒絕"
     (entry,) = guard_store.audit_list()
     assert entry["source"] == "relay" and entry["action"] == "deny" and entry["pane_id"] == "pane-1"
 
@@ -158,3 +158,15 @@ async def test_prompt_guard_allows_keeps_both_buttons(env: Env) -> None:
     (text,) = [t for t in env.tg.texts() if rid in t]
     assert env.tg.buttons[text] == [("允許", f"nv1:{rid}:y"), ("拒絕", f"nv1:{rid}:n")]
     assert f"回覆 yes {rid} / no {rid}" in text
+
+
+_COMPUTER_WORDS = ("電腦", "电脑", "computer", "Computer", "コンピューター", "컴퓨터", "ordenador", "ordinateur",
+                   "computador", "компьютер", "máy tính")
+
+
+@pytest.mark.parametrize("key", ["relay_needs_local", "relay_plugin_no_allow", "awaiting_local"])
+@pytest.mark.parametrize("lang", sorted(mgr_mod.notices.STRINGS))
+def test_a_chat_that_cannot_answer_says_why_not_go_to_the_computer(lang, key) -> None:
+    said = mgr_mod.notices.text(lang, key)
+    assert said != key
+    assert not any(word in said for word in _COMPUTER_WORDS)
