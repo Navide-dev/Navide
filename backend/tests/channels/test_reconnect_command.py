@@ -105,7 +105,7 @@ def test_reconnect_is_in_the_telegram_menu_in_every_language() -> None:
 def test_every_language_has_the_reconnect_words() -> None:
     for lang in quick_menu.STRINGS:
         for key in ("reconnect_started", "reconnect_running", "reconnect_no_window", "reconnect_none",
-                    "reconnect_list", "reconnect_unknown"):
+                    "reconnect_list", "reconnect_unknown", "reconnect_ambiguous"):
             assert notice_text.STRINGS[lang].get(key), (lang, key)
 
 
@@ -202,3 +202,15 @@ def test_no_language_tells_to_type_mcp_in_the_pane() -> None:
         assert "/mcp" not in strings["reconnect_unsupported"], lang
         for key in ("rebuild_button", "rebuild_ok", "rebuild_busy"):
             assert strings.get(key), (lang, key)
+
+
+# A name two workspaces share picks neither: the list says which workspace each pane is in.
+async def test_a_name_in_two_workspaces_reconnects_neither_and_lists_them(env: Env, ui, monkeypatch) -> None:
+    twin = SimpleNamespace(pane_id="p-api2", name="API", workspace_path="/ws/b")
+    monkeypatch.setattr(agent_messaging, "list_panes", lambda workspace_path=None: [*PANES, twin])
+    await _say(env, "/reconnect api")
+    await _until(lambda: "a/api" in _texts(env)[-1])
+    text = _texts(env)[-1]
+    assert "b/API" in text and "b/Build" in text
+    await asyncio.sleep(0.05)
+    assert ui["calls"] == []

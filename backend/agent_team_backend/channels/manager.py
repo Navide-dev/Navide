@@ -4665,21 +4665,28 @@ class ChannelManager:
         if not rows:
             await self._reply(msg, notice_text.text(lang, "reconnect_none"))
             return
-        row = None
+        def where(e: Any) -> str:
+            # "workspace/pane": the same name can be open in two workspaces.
+            return os.path.basename(e.workspace_path.rstrip("/\\")) + "/" + e.name
+
+        matches: list[Any] = []
         if choice.isdigit():
-            row = rows[int(choice) - 1] if 1 <= int(choice) <= len(rows) else None
+            matches = [rows[int(choice) - 1]] if 1 <= int(choice) <= len(rows) else []
         elif choice:
-            row = next((e for e in rows if e.name.casefold() == choice.casefold()), None)
-        if row is None:
+            want = choice.casefold()
+            matches = [e for e in rows if want in (e.name.casefold(), where(e).casefold())]
+        if len(matches) != 1:
             cmd = next(iter(_words(msg.platform, RECONNECT_WORDS) - RECONNECT_WORDS), "/reconnect")
-            lines = [notice_text.text(lang, "reconnect_unknown", pane=clean(choice))] if choice else []
+            lines = [notice_text.text(lang, "reconnect_ambiguous" if matches else "reconnect_unknown",
+                                      pane=clean(choice))] if choice else []
             lines += [notice_text.text(lang, "reconnect_list"),
-                      *(f"{i}. {clean(e.name)}" for i, e in enumerate(rows, 1)),
+                      *(f"{i}. {clean(where(e))}" for i, e in enumerate(rows, 1)),
                       notice_text.text(lang, "reconnect_how", cmd=cmd)]
             buttons = [notice_actions.reconnect_pane_button(e.pane_id, e.workspace_path, clean(e.name))
                        for e in rows]
             await self._reply(msg, "\n".join(lines), buttons)
             return
+        row = matches[0]
         await notice_actions.reconnect_pane(self, msg, lang, row.pane_id, row.workspace_path, clean(row.name))
 
     async def _cli_command(self, msg: InboundMessage, pane_id: str, choice: str) -> None:
