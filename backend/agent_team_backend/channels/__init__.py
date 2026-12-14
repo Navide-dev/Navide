@@ -825,10 +825,11 @@ def wake_paid(workspace_path: str, session_id: str) -> bool:
 
 
 async def wake_pane(pane_id: str, workspace_path: str, session_id: str, *, restore: str = "",
-                    elsewhere: bool = False) -> dict[str, Any]:
+                    elsewhere: bool = False, key_confirmed: bool = False) -> dict[str, Any]:
     """The chat's wake (see _wake_pane), with one log line per outcome. ``restore``: the
     restore scope the user picked in the chat, for the resume setting "ask every time".
-    ``elsewhere``: the user confirmed waking it although it is open in another pane."""
+    ``elsewhere``: the user confirmed waking it although it is open in another pane.
+    ``key_confirmed``: the user confirmed waking it on an API key Navide could not tie to it."""
     successor = await asyncio.to_thread(_successor_chain_end, workspace_path, pane_id)
     if successor is not None:
         # Taken over: the old conversation is never reopened. The successor is woken (or
@@ -846,7 +847,8 @@ async def wake_pane(pane_id: str, workspace_path: str, session_id: str, *, resto
         log.info("channels: wake of %s resumes its latest conversation %s, not %s",
                  pane_id, latest, session_id)
         session_id = latest
-    result = await _wake_pane(pane_id, workspace_path, session_id, restore=restore, elsewhere=elsewhere)
+    result = await _wake_pane(pane_id, workspace_path, session_id, restore=restore, elsewhere=elsewhere,
+                              key_confirmed=key_confirmed)
     log.info("channels: wake of %s in %s: %s", pane_id, workspace_path,
              "ok" if result.get("ok") else result.get("code") or "?")
     return result
@@ -973,7 +975,7 @@ async def _open_onto_session(record: Any, workspace_path: str, session_id: str) 
 
 
 async def _wake_pane(pane_id: str, workspace_path: str, session_id: str, *, restore: str = "",
-                     elsewhere: bool = False) -> dict[str, Any]:
+                     elsewhere: bool = False, key_confirmed: bool = False) -> dict[str, Any]:
     """Bring a pane that is not online back onto its own conversation (the chat's wake).
 
     Refused before anything opens, with ``started`` False: no Navide window, no record of
@@ -984,7 +986,8 @@ async def _wake_pane(pane_id: str, workspace_path: str, session_id: str, *, rest
     opened in place onto that same session: its placeholder when the window restored one,
     otherwise a pane the window opens onto the session. It succeeds only when the pane was
     launched on exactly ``session_id``; a conversation open in another pane is never opened
-    a second time."""
+    a second time. ``key_confirmed``: the user confirmed an unclear key account on a card,
+    so it wakes as a key pane."""
     from .. import api_key_accounts, app, quota_failover
     from ..mcp_server import server as mcp
 
@@ -1000,6 +1003,8 @@ async def _wake_pane(pane_id: str, workspace_path: str, session_id: str, *, rest
     if refusal:
         return {"ok": False, "code": str(refusal.get("error_code") or "no-record"), "started": False}
     key = await asyncio.to_thread(api_key_accounts.wake_verdict, agent_key, getattr(record, "profile_id", "") or "")
+    if key == "unclear" and key_confirmed:
+        key = "key"
     if key == "unclear":
         return {"ok": False, "code": "key-account-unclear", "started": False}
     if key != "key" and quota_failover.snapshot_exhausted(await mcp._cached_usage_snapshot(agent_key)):
@@ -1114,9 +1119,10 @@ async def stop() -> None:
 
 
 async def wake_fresh_pane(pane_id: str, workspace_path: str, agent: str, name: str, *,
-                          restore: str = "") -> dict[str, Any]:
+                          restore: str = "", key_confirmed: bool = False) -> dict[str, Any]:
     """The chat's "new conversation" (see _wake_fresh_pane), with one log line per outcome."""
-    result = await _wake_fresh_pane(pane_id, workspace_path, agent, name, restore=restore)
+    result = await _wake_fresh_pane(pane_id, workspace_path, agent, name, restore=restore,
+                                    key_confirmed=key_confirmed)
     log.info("channels: new conversation for %s in %s: %s", pane_id, workspace_path,
              "ok" if result.get("ok") else result.get("code") or "?")
     return result
@@ -1134,14 +1140,15 @@ def _fresh_agent(pane_id: str, workspace_path: str, agent: str) -> str:
 
 
 async def _wake_fresh_pane(pane_id: str, workspace_path: str, agent: str, name: str, *,
-                           restore: str = "") -> dict[str, Any]:
+                           restore: str = "", key_confirmed: bool = False) -> dict[str, Any]:
     """Open a new conversation for a binding whose own cannot be resumed: a pane of the same
     CLI, in the same workspace, under the binding's name (the same spawn as cli_open_agent).
 
     What the chat names is only "new conversation": the CLI and the folder come from Navide's
     own records of the binding, never from the chat. Refused before anything opens, with
     ``started`` False: no Navide window, the workspace folder gone, no CLI known, an API key
-    that might not be the pane's own, or a CLI out of quota."""
+    that might not be the pane's own (unless ``key_confirmed`` on a card: it opens as a key
+    pane), or a CLI out of quota."""
     from .. import api_key_accounts, app, quota_failover
     from ..mcp_server import server as mcp
 
@@ -1153,6 +1160,8 @@ async def _wake_fresh_pane(pane_id: str, workspace_path: str, agent: str, name: 
     if not agent_key:
         return {"ok": False, "code": "no-agent", "started": False}
     key = await asyncio.to_thread(api_key_accounts.wake_verdict, agent_key, "")
+    if key == "unclear" and key_confirmed:
+        key = "key"
     if key == "unclear":
         return {"ok": False, "code": "key-account-unclear", "started": False}
     if key != "key" and quota_failover.snapshot_exhausted(await mcp._cached_usage_snapshot(agent_key)):

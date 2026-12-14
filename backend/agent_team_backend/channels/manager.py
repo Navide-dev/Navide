@@ -836,8 +836,10 @@ class ChannelManager:
         self._wake_limits = wake.WakeLimits(clock=clock)
         # location -> (kept at, message): what reached a pane that was not online, for its wake
         self._wake_kept: dict[str, list[tuple[float, InboundMessage]]] = {}
-        # Open restore-scope cards: token -> (the card's chat, the wake it answers).
-        self._wake_scopes: dict[str, tuple[str, InboundMessage, float]] = {}
+        # Open restore-scope cards: token -> (the card's chat, the wake it answers, asked at,
+        # whether that wake's unclear key account was already confirmed, and whether waking it
+        # although it is open in another pane was).
+        self._wake_scopes: dict[str, tuple[str, InboundMessage, float, bool, bool]] = {}
         # Messages held, in order, for a pane whose window disconnected (see _hold_for_window).
         self._offline_held: dict[str, list[tuple[InboundMessage, Binding, float]]] = {}  # + held at
         self._offline_retried: set[str] = set()
@@ -3013,10 +3015,11 @@ class ChannelManager:
                           buttons=offer, typed_hint=hint)
 
     async def _wake(self, msg: InboundMessage, binding: Binding, lang: str, *, fresh: bool = False,
-                    restore: str = "", elsewhere: bool = False) -> None:
+                    restore: str = "", elsewhere: bool = False, key_confirmed: bool = False) -> None:
         """Wake the binding's pane back onto its conversation, or (``fresh``) open a new
         conversation in the same CLI and workspace, and drive that pane from the chat.
-        ``restore``: the restore scope picked on the chat's card (resume setting "ask")."""
+        ``restore``: the restore scope picked on the chat's card (resume setting "ask").
+        ``key_confirmed``: an unclear API key account was confirmed on a card."""
         key = binding.location().key()
         refusal = self._wake_limits.refusal(key, lang)
         if refusal:
@@ -3030,6 +3033,8 @@ class ChannelManager:
                 extra: dict[str, Any] = {"restore": restore} if restore else {}
                 if elsewhere:
                     extra["elsewhere"] = True
+                if key_confirmed:
+                    extra["key_confirmed"] = True
                 result = (await self._seams.wake_fresh(binding.pane_id, binding.workspace_path, binding.agent,
                                                        self._binding_name(binding), **extra) if fresh else
                           await self._seams.wake(binding.pane_id, binding.workspace_path, binding.session_id,
@@ -3054,7 +3059,12 @@ class ChannelManager:
                 and await self._ask_wake_elsewhere(msg, binding, lang):
             await self._reply(msg, wake.text(lang, "elsewhere_confirm"))
             return
-        if result.get("code") == "ask-refused" and not restore and await self._ask_wake_scope(msg, lang):
+        if result.get("code") == "key-account-unclear" and not key_confirmed \
+                and await self._ask_wake_key(msg, binding, lang, fresh=fresh, restore=restore):
+            await self._reply(msg, wake.text(lang, "key_account_confirm"))
+            return
+        if result.get("code") == "ask-refused" and not restore \
+                and await self._ask_wake_scope(msg, lang, key_confirmed=key_confirmed, elsewhere=elsewhere):
             return
         if not result.get("ok"):
             code = str(result.get("code") or "")
@@ -3099,7 +3109,8 @@ class ChannelManager:
             return Location(msg.platform, msg.account, msg.chat_id, msg.thread_id, "")
         return Location(msg.platform, msg.account, msg.sender_id, "", "")
 
-    async def _ask_wake_scope(self, msg: InboundMessage, lang: str) -> bool:
+    async def _ask_wake_scope(self, msg: InboundMessage, lang: str, *, key_confirmed: bool = False,
+                              elsewhere: bool = False) -> bool:
         """The resume setting "ask every time": the chat gets the window's question, every
         choice it offers plus Cancel. False when no card could be shown."""
         adapter = self._adapters.get((msg.platform, msg.account))
@@ -3111,7 +3122,7 @@ class ChannelManager:
                    for c in (*WAKE_SCOPE_CHOICES, "cancel")]
         if not await self._notice(adapter, loc, wake.text(lang, "ask_scope"), buttons=buttons):
             return False
-        self._wake_scopes[token] = (loc.key(), msg, self._clock())
+        self._wake_scopes[token] = (loc.key(), msg, self._clock(), key_confirmed, elsewhere)
         return True
 
     async def _ask_wake_elsewhere(self, msg: InboundMessage, binding: Binding, lang: str) -> bool:
@@ -3130,6 +3141,31 @@ class ChannelManager:
             {"kind": "channel", "pane_id": binding.pane_id, "pane_name": name,
              "workspace": binding.workspace_path},
             "pane.wake_elsewhere", "", [{"id": binding.pane_id, "label": name}], apply=apply, window=False,
+            chat_ref={"channel": loc.platform, "account": loc.account, "chat_id": loc.chat_id,
+                      "thread_id": loc.thread_id, "lang": lang})
+        return decision.decision == "request"
+
+    async def _ask_wake_key(self, msg: InboundMessage, binding: Binding, lang: str, *, fresh: bool,
+                            restore: str) -> bool:
+        """Navide cannot confirm the API key account belongs to the pane: a card asks whether
+        to wake it anyway; approving wakes it (or, ``fresh``, opens the new conversation) on
+        the key. False when no card can be posted."""
+        from .. import change_gate
+
+        if change_gate.post_request_to_chat is None:
+            return False
+
+        async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            current = self._binding_for(msg) or binding
+            await self._wake(msg, current, lang, fresh=fresh, restore=restore, key_confirmed=True)
+            return [{"id": i["id"], "ok": True} for i in items]
+
+        name = self._binding_name(binding)
+        loc = self._card_location(msg)
+        decision = await change_gate.authorize(
+            {"kind": "channel", "pane_id": binding.pane_id, "pane_name": name,
+             "workspace": binding.workspace_path},
+            "pane.wake_key_unclear", "", [{"id": binding.pane_id, "label": name}], apply=apply, window=False,
             chat_ref={"channel": loc.platform, "account": loc.account, "chat_id": loc.chat_id,
                       "thread_id": loc.thread_id, "lang": lang})
         return decision.decision == "request"
@@ -3153,7 +3189,8 @@ class ChannelManager:
         binding = self._binding_for(asked)
         if binding is None:
             return
-        await self._wake(asked, binding, lang, fresh=choice == "fresh", restore=choice)
+        await self._wake(asked, binding, lang, fresh=choice == "fresh", restore=choice, key_confirmed=pending[3],
+                         elsewhere=pending[4])
 
     def _set_kept(self, key: str, kept: list[tuple[float, InboundMessage]]) -> None:
         """Keep ``kept`` for ``key`` (none: forget it). Each one's channel_inbound row is parked,

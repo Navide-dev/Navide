@@ -294,6 +294,31 @@ async def test_a_conversation_open_in_another_window_asks_on_a_card(env: Env, ga
     assert w.calls[-1] == {"pane": "pane-1", "elsewhere": True}
 
 
+async def test_a_confirmed_open_elsewhere_wake_does_not_ask_again_after_the_scope_card(
+        env: Env, gate: None) -> None:
+    w = _install(env, windows_open=lambda: True)
+    env.store.bind("other-1", mgr_mod.Location("telegram", "default", "-100", "60", "x"), verbosity="full")
+    w.results = [{"ok": False, "code": "session-open-elsewhere", "started": False,
+                  "open_pane_id": "other-1", "open_pane_name": "Other"},
+                 {"ok": False, "code": "ask-refused", "started": False}]
+    await _press_wake(env)
+    await change_gate.cards_sent()
+
+    def elsewhere_cards() -> list[str]:
+        ask = change_gate_text.ask_line("pane.wake_elsewhere", 1, "api", "zh-TW")
+        return [t for _, t in env.tg.sent if t.split("\n")[0] == ask]
+
+    [card] = elsewhere_cards()
+    await env.inbound("", callback=env.tg.buttons[card][0][1], direct=True, chat="7", thread="")
+    scope = next(t for _, t in reversed(env.tg.sent) if t in env.tg.buttons
+                 and env.tg.buttons[t][0][1].startswith(mgr_mod.WAKE_SCOPE_PREFIX))
+    page = next(data for _, data in env.tg.buttons[scope] if data.endswith(":page"))
+    await env.inbound("", callback=page, direct=True, chat="7", thread="")
+    await change_gate.cards_sent()
+    assert w.calls[-1] == {"pane": "pane-1", "restore": "page", "elsewhere": True}
+    assert len(elsewhere_cards()) == 1 and _zh("woke") in env.tg.texts()
+
+
 async def test_the_seam_wakes_past_another_open_pane_when_told_to(seam) -> None:
     seam.records.append(_Record(pane_id="live-2", agent="claude", session_id="sess-1",
                                 spawn_status="spawned", custom_name="api", auto_name=""))
