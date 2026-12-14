@@ -319,6 +319,22 @@ async def test_a_confirmed_open_elsewhere_wake_does_not_ask_again_after_the_scop
     assert len(elsewhere_cards()) == 1 and _zh("woke") in env.tg.texts()
 
 
+async def test_approving_the_open_elsewhere_card_after_a_rebind_wakes_nothing(env: Env, gate: None) -> None:
+    w = _install(env, windows_open=lambda: True)
+    env.store.bind("other-1", mgr_mod.Location("telegram", "default", "-100", "60", "x"), verbosity="full")
+    w.results = [{"ok": False, "code": "session-open-elsewhere", "started": False,
+                  "open_pane_id": "other-1", "open_pane_name": "Other"}]
+    await _press_wake(env)
+    await change_gate.cards_sent()
+    card = next(t for _, t in reversed(env.tg.sent) if t in env.tg.buttons
+                and env.tg.buttons[t][0][1].startswith("nv4:cg:"))
+    loc = next(b for b in env.store.bindings() if b.pane_id == "pane-1").location()
+    env.store.bind("pane-9", loc, verbosity="full")
+    await env.inbound("", callback=env.tg.buttons[card][0][1], direct=True, chat="7", thread="")
+    assert w.calls == [{"pane": "pane-1"}]
+    assert _zh("card_pane_changed") in env.tg.texts()
+
+
 async def test_the_seam_wakes_past_another_open_pane_when_told_to(seam) -> None:
     seam.records.append(_Record(pane_id="live-2", agent="claude", session_id="sess-1",
                                 spawn_status="spawned", custom_name="api", auto_name=""))
