@@ -602,3 +602,28 @@ async def test_another_cli_free_text_row_stays_computer_only(monkeypatch) -> Non
     result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx(), text="x")
     assert result["ok"] is False and result["error_code"] == "computer-only"
     assert window.sent == []
+
+
+# mcode's Ask pages and kimi's question dialog: their boxes and their "Other"
+# rows take an agent's answer as they take a chat's.
+MCODE_MULTI = ["[✓] Lint", "[ ] Tests", "[ ] Other…"]
+MCODE_SINGLE = ["Lint", "Tests", "Other…"]
+KIMI_MULTI = ["[ ] Lint", "[✓] Tests", "[ ] Other"]
+KIMI_SINGLE = ["Lint", "Tests", "Other"]
+
+
+@pytest.mark.parametrize("agent_key", ["mcode", "kimi"])
+@pytest.mark.parametrize(("options", "answer", "kw", "sent"), [
+    ("multi", "submit", {"options": [1, 2]}, {"kind": "multi", "options": [1, 2]}),
+    ("multi", "submit", {"options": [3], "text": "docs"}, {"kind": "multi", "options": [3], "text": "docs"}),
+    ("single", "3", {"text": "docs"}, {"kind": "question", "option": 3, "text": "docs"}),
+])
+async def test_mcode_and_kimi_questions_take_an_agents_boxes_and_other_text(
+        monkeypatch, agent_key, options, answer, kw, sent) -> None:
+    _seed(agent_key=agent_key)
+    rows = {("mcode", "multi"): MCODE_MULTI, ("mcode", "single"): MCODE_SINGLE,
+            ("kimi", "multi"): KIMI_MULTI, ("kimi", "single"): KIMI_SINGLE}[(agent_key, options)]
+    window = _window(monkeypatch, prompt="Which checks?", options=rows, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", answer, await _fingerprint(), _ctx(), **kw)
+    assert result["ok"] is True, result
+    assert [a["answer"] for a in window.sent] == [sent]

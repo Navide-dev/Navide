@@ -5628,8 +5628,9 @@ async def cli_answer_prompt(
     and invisible characters are dropped). A multi-select menu (rows with
     boxes) is answered with `answer` "submit" and `options`, the numbers of
     every box to leave ticked (the others are unticked), plus `text` when its
-    free-text box is one of them. Text goes into claude's and antigravity's
-    free-text rows; boxes are ticked on claude's menus only.
+    free-text box is one of them. Text goes into the free-text rows of
+    claude, antigravity, kimi and mcode; boxes are ticked on the menus of
+    claude, kimi and mcode.
     `prompt_fingerprint` must be the one cli_get_status gave for the prompt
     you decided on; when the screen has moved on since, the
     answer is refused with `error_code` "prompt-changed" and the reply
@@ -5650,8 +5651,8 @@ async def cli_answer_prompt(
       - "guard-veto" — Navide Guard rates the prompt high or critical (or
         cannot screen it); approving needs the user. `guard` says why.
         Refusing ("deny", or a "No …" option) is never vetoed.
-      - "computer-only" — a multi-select menu of any CLI but claude, or a
-        free-text row of any CLI but claude and antigravity.
+      - "computer-only" — a multi-select menu of any CLI but claude, kimi
+        and mcode, or a free-text row of any CLI but those and antigravity.
       - "unsupported-cli" — a CLI Navide has no answer keys for.
       - "not-awaiting", "prompt-changed", "invalid-answer".
       - "answer-local-only" — a pane on another device: there is no relay.
