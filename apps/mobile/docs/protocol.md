@@ -50,6 +50,9 @@ What the phone sends and expects. JSON text frames over one WebSocket.
    `signature` is the desktop's Ed25519 signature over
    `"navide/mobile-approval/v1\n<desktopId>\n<phoneKey>\n<phoneNonce>"`.
    The phone verifies it with the key from the QR before storing anything.
+   The frame also carries `pairingId`, a value the computer makes for this
+   pairing (base64url, 16 random bytes); the phone stores it with that
+   computer and names it when it unpairs.
    A declined request arrives as `{type:"mobile.pair.rejected"}`. A request
    nobody answers within five minutes ends with `{type:"error", code:"expired"}`
    after `pending`, which the app shows as a timeout ("scan the code again").
@@ -68,17 +71,18 @@ What the phone sends and expects. JSON text frames over one WebSocket.
 - Removal on the desktop: `{type:"mobile.revoked"}` or close code 4401. The
   app deletes its stored credential and returns to the pairing screen.
 - Unpairing on the phone: for each paired computer the phone sends
-  `{type:"mobile.unpair", reqId, deviceId, sentAt, sig}`, `sig` the phone's
-  Ed25519 signature (its pairing key) over
-  `navide/mobile-unpair/v1, reqId, phoneId, deviceId, sentAt` joined with
-  `\n`. The relay answers `{type:"mobile.unpair.accepted", reqId, deviceId}`
+  `{type:"mobile.unpair", reqId, deviceId, pairingId, sentAt, sig}`, `sig`
+  the phone's Ed25519 signature (its pairing key) over
+  `navide/mobile-unpair/v2, reqId, phoneId, deviceId, pairingId, sentAt`
+  joined with `\n`. The relay answers `{type:"mobile.unpair.accepted", reqId, deviceId}`
   once it holds the frame; from then on it routes nothing between that phone
   and that computer, and it forwards the frame (stamped with `phoneId`) when
   the computer is online or the next time it connects, keeping it until the
   computer has it. The computer checks `sig` against the phone key it stored
-  at pairing and the clock (±10 min against `sentAt`, or any age when held
-  by the relay), then removes the phone from Accounts → Mobile app and
-  revokes its key; a bad signature changes nothing.
+  at pairing and takes the frame only when `pairingId` is the one it made
+  for the phone's current pairing (no clock is compared, so a frame from an
+  earlier pairing never removes a later one), then removes the phone from
+  Accounts → Mobile app and revokes its key; anything else changes nothing.
   The phone clears that computer's data right away, whether or not the
   computer is online. If the phone has no connection, it keeps only what it
   needs to send the frame (credential and the signed frame) and sends it on
