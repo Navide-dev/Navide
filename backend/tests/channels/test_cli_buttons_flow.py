@@ -113,8 +113,7 @@ async def test_account_has_a_switch_cli_button_beside_switch_model(env: Env) -> 
 
 async def test_mattermost_account_has_no_switch_cli_link_to_name(env: Env) -> None:
     # Mattermost has no buttons: /account there is the typed list, so the "Switch CLI" link
-    # (and a typed hint naming it) never reaches it; cli_menu.OPEN_CALLBACK needs no bare form
-    # in manager._MATTERMOST_BARE.
+    # (and a typed hint naming it) never reaches it. The list's hint names the bare word.
     from agent_team_backend.channels.base import Location
 
     from .test_wake import _real_capabilities
@@ -133,5 +132,5 @@ async def test_mattermost_account_has_no_switch_cli_link_to_name(env: Env) -> No
     env.m._seams.account_menu = read
     await env.inbound("/account", platform="mattermost", chat="c1", thread="", direct=True)
     reply = env.adapters["mattermost"].texts()[-1]
-    assert "/account 2" in reply
+    assert "account 2" in reply and "/account" not in reply
     assert "/cli" not in reply and cli_menu.text("zh-TW", "open").split(" ", 1)[-1] not in reply

@@ -23,6 +23,7 @@ from . import quick_menu
 from .. import prompt_skills
 
 OPEN_CALLBACK = "nv4:cli"
+WORDS = {"/cli"}
 CALLBACK_PREFIX = "nv4:cli:"
 TOKEN_LENGTH = 10
 MENU_TTL_S = 600.0
@@ -32,7 +33,7 @@ _CALLBACK_RE = re.compile(rf"^nv4:cli:([{quick_menu.TOKEN_ALPHABET}]{{{TOKEN_LEN
 STRINGS: dict[str, dict[str, str]] = {
     "zh-TW": {
         "title": "🔀 切換 CLI（目前：{current}）",
-        "how": "回覆 /cli 加編號切換，例如 /cli 1。對話內容會交接給新的 CLI。",
+        "how": "回覆 {cmd} 加編號切換，例如 {cmd} 1。對話內容會交接給新的 CLI。",
         "group": "在群組裡只能查看；請在私訊中切換。",
         "unknown": "沒有這個選項。",
         "working": "正在切換到 {label}，交接整理好後新的 CLI 會接手…",
@@ -43,12 +44,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "tap": "按一下切換，對話內容會交接給新的 CLI。",
         "cancel": "✖ 取消",
         "cancelled": "已取消切換 CLI。",
-        "not_owner": "只有開這份選單的人能按。要切換請自己傳 /cli。",
-        "expired": "這份選單已過期，或分格的 CLI 已經變了。請重傳 /cli。",
+        "not_owner": "只有開這份選單的人能按。要切換請自己傳 {cmd}。",
+        "expired": "這份選單已過期，或分格的 CLI 已經變了。請重傳 {cmd}。",
     },
     "en-US": {
         "title": "🔀 Switch CLI (now: {current})",
-        "how": "Reply /cli with a number to switch, such as /cli 1. The conversation is handed over to the new CLI.",
+        "how": "Reply {cmd} with a number to switch, such as {cmd} 1. The conversation is handed over to the new CLI.",
         "group": "A group chat can only view this; switch in a direct chat.",
         "unknown": "There is no such option.",
         "working": "Switching to {label}; the new CLI takes over once the handoff is ready…",
@@ -59,12 +60,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "tap": "Tap one to switch; the conversation is handed over to the new CLI.",
         "cancel": "✖ Cancel",
         "cancelled": "CLI switch cancelled.",
-        "not_owner": "Only the person who opened this menu can use it. Send /cli to open your own.",
-        "expired": "This menu expired or the pane's CLI changed. Send /cli again.",
+        "not_owner": "Only the person who opened this menu can use it. Send {cmd} to open your own.",
+        "expired": "This menu expired or the pane's CLI changed. Send {cmd} again.",
     },
     "ja-JP": {
         "title": "🔀 CLI の切り替え（現在：{current}）",
-        "how": "/cli に番号を付けて返信すると切り替わります（例：/cli 1）。会話は新しい CLI に引き継がれます。",
+        "how": "{cmd} に番号を付けて返信すると切り替わります（例：{cmd} 1）。会話は新しい CLI に引き継がれます。",
         "group": "グループでは表示のみです。切り替えは個別チャットで行ってください。",
         "unknown": "その選択肢はありません。",
         "working": "{label} に切り替えています。引き継ぎの準備ができると新しい CLI が引き継ぎます…",
@@ -75,12 +76,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "tap": "タップで切り替えます。会話は新しい CLI に引き継がれます。",
         "cancel": "✖ キャンセル",
         "cancelled": "CLI の切り替えをキャンセルしました。",
-        "not_owner": "このメニューを開いた人だけが押せます。自分で /cli を送ってください。",
-        "expired": "このメニューは期限切れか、ペインの CLI が変わりました。/cli をもう一度送ってください。",
+        "not_owner": "このメニューを開いた人だけが押せます。自分で {cmd} を送ってください。",
+        "expired": "このメニューは期限切れか、ペインの CLI が変わりました。{cmd} をもう一度送ってください。",
     },
     "zh-CN": {
         "title": "🔀 切换 CLI（当前：{current}）",
-        "how": "回复 /cli 加编号切换，例如 /cli 1。对话内容会交接给新的 CLI。",
+        "how": "回复 {cmd} 加编号切换，例如 {cmd} 1。对话内容会交接给新的 CLI。",
         "group": "群组里只能查看；请在私聊中切换。",
         "unknown": "没有这个选项。",
         "working": "正在切换到 {label}，交接整理好后新的 CLI 会接手…",
@@ -91,12 +92,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "tap": "点一下切换，对话内容会交接给新的 CLI。",
         "cancel": "✖ 取消",
         "cancelled": "已取消切换 CLI。",
-        "not_owner": "只有打开这份菜单的人能按。要切换请自己发 /cli。",
-        "expired": "这份菜单已过期，或分格的 CLI 已经变了。请重新发送 /cli。",
+        "not_owner": "只有打开这份菜单的人能按。要切换请自己发 {cmd}。",
+        "expired": "这份菜单已过期，或分格的 CLI 已经变了。请重新发送 {cmd}。",
     },
     "ko-KR": {
         "title": "🔀 CLI 전환 (현재: {current})",
-        "how": "/cli 뒤에 번호를 붙여 답장하면 전환됩니다(예: /cli 1). 대화 내용은 새 CLI에 인계됩니다.",
+        "how": "{cmd} 뒤에 번호를 붙여 답장하면 전환됩니다(예: {cmd} 1). 대화 내용은 새 CLI에 인계됩니다.",
         "group": "그룹 채팅에서는 보기만 할 수 있습니다. 개인 채팅에서 전환하세요.",
         "unknown": "그런 항목이 없습니다.",
         "working": "{label}(으)로 전환 중입니다. 인계가 준비되면 새 CLI가 이어받습니다…",
@@ -107,12 +108,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "tap": "눌러서 전환하세요. 대화 내용은 새 CLI에 인계됩니다.",
         "cancel": "✖ 취소",
         "cancelled": "CLI 전환을 취소했어요.",
-        "not_owner": "이 메뉴를 연 사람만 누를 수 있어요. 직접 /cli를 보내 주세요.",
-        "expired": "메뉴가 만료되었거나 창의 CLI가 바뀌었어요. /cli를 다시 보내 주세요.",
+        "not_owner": "이 메뉴를 연 사람만 누를 수 있어요. 직접 {cmd}를 보내 주세요.",
+        "expired": "메뉴가 만료되었거나 창의 CLI가 바뀌었어요. {cmd}를 다시 보내 주세요.",
     },
     "es-ES": {
         "title": "🔀 Cambiar de CLI (ahora: {current})",
-        "how": "Responde /cli con un número para cambiar, por ejemplo /cli 1. La conversación pasa a la nueva CLI.",
+        "how": "Responde {cmd} con un número para cambiar, por ejemplo {cmd} 1. La conversación pasa a la nueva CLI.",
         "group": "En un grupo solo se puede ver; cambia desde un chat privado.",
         "unknown": "Esa opción no existe.",
         "working": "Cambiando a {label}; la nueva CLI continúa en cuanto el traspaso esté listo…",
@@ -123,12 +124,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "tap": "Toca uno para cambiar; la conversación pasa a la nueva CLI.",
         "cancel": "✖ Cancelar",
         "cancelled": "Cambio de CLI cancelado.",
-        "not_owner": "Solo quien abrió este menú puede usarlo. Envía /cli para abrir el tuyo.",
-        "expired": "Este menú caducó o la CLI del panel cambió. Envía /cli de nuevo.",
+        "not_owner": "Solo quien abrió este menú puede usarlo. Envía {cmd} para abrir el tuyo.",
+        "expired": "Este menú caducó o la CLI del panel cambió. Envía {cmd} de nuevo.",
     },
     "fr-FR": {
         "title": "🔀 Changer de CLI (actuelle : {current})",
-        "how": "Répondez /cli suivi d'un numéro pour changer, par exemple /cli 1. La conversation est transmise à la nouvelle CLI.",
+        "how": "Répondez {cmd} suivi d'un numéro pour changer, par exemple {cmd} 1. La conversation est transmise à la nouvelle CLI.",
         "group": "Dans un groupe, la liste est en lecture seule ; changez dans une conversation privée.",
         "unknown": "Cette option n'existe pas.",
         "working": "Passage à {label} ; la nouvelle CLI prend le relais dès que la passation est prête…",
@@ -139,12 +140,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "tap": "Touchez-en un pour changer\u00a0; la conversation passe à la nouvelle CLI.",
         "cancel": "✖ Annuler",
         "cancelled": "Changement de CLI annulé.",
-        "not_owner": "Seule la personne qui a ouvert ce menu peut s’en servir. Envoyez /cli pour ouvrir le vôtre.",
-        "expired": "Ce menu a expiré ou la CLI du panneau a changé. Renvoyez /cli.",
+        "not_owner": "Seule la personne qui a ouvert ce menu peut s’en servir. Envoyez {cmd} pour ouvrir le vôtre.",
+        "expired": "Ce menu a expiré ou la CLI du panneau a changé. Renvoyez {cmd}.",
     },
     "de-DE": {
         "title": "🔀 CLI wechseln (aktuell: {current})",
-        "how": "Antworte mit /cli und einer Nummer, etwa /cli 1. Das Gespräch wird an die neue CLI übergeben.",
+        "how": "Antworte mit {cmd} und einer Nummer, etwa {cmd} 1. Das Gespräch wird an die neue CLI übergeben.",
         "group": "In einer Gruppe nur zur Ansicht; wechsle in einem Direktchat.",
         "unknown": "Diese Option gibt es nicht.",
         "working": "Wechsel zu {label}; die neue CLI übernimmt, sobald die Übergabe bereit ist…",
@@ -155,12 +156,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "tap": "Tippe eines an, um zu wechseln; das Gespräch geht an die neue CLI über.",
         "cancel": "✖ Abbrechen",
         "cancelled": "CLI-Wechsel abgebrochen.",
-        "not_owner": "Nur wer dieses Menü geöffnet hat, kann es benutzen. Sende /cli für ein eigenes.",
-        "expired": "Dieses Menü ist abgelaufen oder die CLI des Bereichs hat sich geändert. Sende /cli erneut.",
+        "not_owner": "Nur wer dieses Menü geöffnet hat, kann es benutzen. Sende {cmd} für ein eigenes.",
+        "expired": "Dieses Menü ist abgelaufen oder die CLI des Bereichs hat sich geändert. Sende {cmd} erneut.",
     },
     "pt-BR": {
         "title": "🔀 Trocar de CLI (atual: {current})",
-        "how": "Responda /cli com um número para trocar, por exemplo /cli 1. A conversa é passada para a nova CLI.",
+        "how": "Responda {cmd} com um número para trocar, por exemplo {cmd} 1. A conversa é passada para a nova CLI.",
         "group": "Em um grupo só é possível ver; troque em uma conversa privada.",
         "unknown": "Essa opção não existe.",
         "working": "Trocando para {label}; a nova CLI assume assim que a passagem estiver pronta…",
@@ -171,12 +172,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "tap": "Toque em um para trocar; a conversa passa para a nova CLI.",
         "cancel": "✖ Cancelar",
         "cancelled": "Troca de CLI cancelada.",
-        "not_owner": "Só quem abriu este menu pode usá-lo. Envie /cli para abrir o seu.",
-        "expired": "Este menu expirou ou a CLI do painel mudou. Envie /cli de novo.",
+        "not_owner": "Só quem abriu este menu pode usá-lo. Envie {cmd} para abrir o seu.",
+        "expired": "Este menu expirou ou a CLI do painel mudou. Envie {cmd} de novo.",
     },
     "ru-RU": {
         "title": "🔀 Сменить CLI (сейчас: {current})",
-        "how": "Ответьте /cli с номером, например /cli 1. Разговор будет передан новой CLI.",
+        "how": "Ответьте {cmd} с номером, например {cmd} 1. Разговор будет передан новой CLI.",
         "group": "В группе список только для просмотра; переключайтесь в личном чате.",
         "unknown": "Такого варианта нет.",
         "working": "Переключение на {label}; новая CLI продолжит, как только передача будет готова…",
@@ -187,12 +188,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "tap": "Нажмите, чтобы переключить; разговор перейдёт к новому CLI.",
         "cancel": "✖ Отмена",
         "cancelled": "Смена CLI отменена.",
-        "not_owner": "Пользоваться меню может только тот, кто его открыл. Отправьте /cli, чтобы открыть своё.",
-        "expired": "Меню устарело или CLI панели сменился. Отправьте /cli ещё раз.",
+        "not_owner": "Пользоваться меню может только тот, кто его открыл. Отправьте {cmd}, чтобы открыть своё.",
+        "expired": "Меню устарело или CLI панели сменился. Отправьте {cmd} ещё раз.",
     },
     "vi-VN": {
         "title": "🔀 Đổi CLI (hiện tại: {current})",
-        "how": "Trả lời /cli kèm số để đổi, ví dụ /cli 1. Cuộc trò chuyện sẽ được bàn giao cho CLI mới.",
+        "how": "Trả lời {cmd} kèm số để đổi, ví dụ {cmd} 1. Cuộc trò chuyện sẽ được bàn giao cho CLI mới.",
         "group": "Trong nhóm chỉ xem được; hãy đổi trong trò chuyện riêng.",
         "unknown": "Không có lựa chọn này.",
         "working": "Đang đổi sang {label}; CLI mới sẽ tiếp quản khi phần bàn giao sẵn sàng…",
@@ -203,8 +204,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "tap": "Bấm để đổi; cuộc trò chuyện được bàn giao cho CLI mới.",
         "cancel": "✖ Hủy",
         "cancelled": "Đã hủy đổi CLI.",
-        "not_owner": "Chỉ người mở menu này mới bấm được. Hãy gửi /cli để mở menu của bạn.",
-        "expired": "Menu đã hết hạn hoặc CLI của pane đã đổi. Hãy gửi lại /cli.",
+        "not_owner": "Chỉ người mở menu này mới bấm được. Hãy gửi {cmd} để mở menu của bạn.",
+        "expired": "Menu đã hết hạn hoặc CLI của pane đã đổi. Hãy gửi lại {cmd}.",
     },
 }
 
@@ -407,21 +408,25 @@ def reason(lang: str, code: str) -> str:
 def text(lang: str, key: str, **kw: Any) -> str:
     table = STRINGS.get(lang) or STRINGS[prompt_skills.DEFAULT_LANGUAGE]
     template = table.get(key) or STRINGS[prompt_skills.DEFAULT_LANGUAGE][key]
+    if "{cmd}" in template:
+        kw.setdefault("cmd", "/cli")
     return template.format(**kw) if kw else template
 
 
-def parse_command(body: str) -> str | None:
+def parse_command(body: str, words: set[str] = WORDS) -> str | None:
     """``/cli [choice]`` (``body`` already stripped of an @mention): the choice ("" to
-    list), or None when it is not /cli."""
+    list), or None when it is not /cli. ``words`` may add the bare word (Mattermost)."""
     parts = (body or "").strip().split()
     if not parts:
         return None
     head = parts[0].lower()
     if "@" in head:
         head = head.split("@", 1)[0]
-    if head != "/cli" or len(parts) > 2:
+    if head not in words or len(parts) > 2:
         return None
-    return parts[1] if len(parts) == 2 else ""
+    choice = parts[1] if len(parts) == 2 else ""
+    # Bare, only "cli" or "cli <n>": "cli broken" is still a message for the pane.
+    return None if head not in WORDS and choice and not choice.isdigit() else choice
 
 
 def choices(labels: dict[str, str], current: str) -> list[tuple[str, str]]:
@@ -437,10 +442,10 @@ def pick(rows: list[tuple[str, str]], choice: str) -> tuple[str, str] | None:
     return next((r for r in rows if r[0] == choice.lower()), None)
 
 
-def body(lang: str, current: str, rows: list[tuple[str, str]], *, group: bool) -> str:
+def body(lang: str, current: str, rows: list[tuple[str, str]], *, group: bool, cmd: str = "/cli") -> str:
     lines = [text(lang, "title", current=current)]
     lines += [f"{i}. {label}" for i, (_k, label) in enumerate(rows, 1)]
-    lines.append(text(lang, "group" if group else "how"))
+    lines.append(text(lang, "group") if group else text(lang, "how", cmd=cmd))
     return "\n".join(lines)
 
 
