@@ -1,5 +1,8 @@
 package dev.navide.mobile.ui
 
+import android.app.UiModeManager
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -62,6 +65,20 @@ val DarkColors = NavideColors(
 
 /** This phone's theme choice, in the order the Settings screen lists it. */
 enum class Appearance { System, Light, Dark }
+
+/**
+ * Tells the system the app's night mode (API 31+), which it keeps and uses for
+ * the launch screen, so a cold start does not flash the system's theme.
+ */
+fun Appearance.applyNightMode(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val mode = when (this) {
+        Appearance.System -> UiModeManager.MODE_NIGHT_AUTO
+        Appearance.Light -> UiModeManager.MODE_NIGHT_NO
+        Appearance.Dark -> UiModeManager.MODE_NIGHT_YES
+    }
+    context.getSystemService(UiModeManager::class.java).setApplicationNightMode(mode)
+}
 
 val LocalNavideColors = staticCompositionLocalOf { LightColors }
 

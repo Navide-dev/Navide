@@ -31,6 +31,7 @@ import dev.navide.mobile.model.DesktopRoster
 import dev.navide.mobile.model.capPerPane
 import dev.navide.mobile.model.receiveReply
 import dev.navide.mobile.ui.Appearance
+import dev.navide.mobile.ui.applyNightMode
 import dev.navide.mobile.model.PaneReply
 import dev.navide.mobile.model.PaneSummary
 import dev.navide.mobile.model.Prompt
@@ -215,6 +216,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseAppearance(value: Appearance) {
         appearance = value
         local.edit().putString(APPEARANCE, value.name).apply()
+        value.applyNightMode(getApplication())
     }
 
     private suspend fun keys(): PhoneKeys = keyLock.withLock {

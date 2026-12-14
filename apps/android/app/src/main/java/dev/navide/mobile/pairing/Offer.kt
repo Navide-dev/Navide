@@ -9,7 +9,14 @@ import java.net.URLDecoder
  * desktop's id, its public signing key and a nonce. The key arrives out of
  * band (the camera), so the relay cannot substitute it.
  */
-data class PairOffer(val desktopId: String, val desktopKey: String, val desktopNonce: String, val code: String) {
+data class PairOffer(
+    val desktopId: String,
+    val desktopKey: String,
+    val desktopNonce: String,
+    val code: String,
+    /** The computer's name to show, already cleaned by [displayName]; proves nothing. */
+    val name: String = desktopId,
+) {
     override fun toString(): String = "PairOffer(desktopId=$desktopId)"
 }
 
@@ -48,5 +55,34 @@ fun parseOffer(text: String): PairOffer? {
         return null
     }
     if (key.size != 32) return null
-    return PairOffer(desktopId, desktopKey, desktopNonce, code)
+    return PairOffer(desktopId, desktopKey, desktopNonce, code, displayName(q["name"], desktopId))
+}
+
+private const val MAX_NAME = 64
+
+/**
+ * The link's computer name made safe to show: drops control and format
+ * characters (Unicode Cc and Cf, bidi overrides included), collapses
+ * whitespace runs to one space, trims, cuts to 64 code points, and falls back
+ * to the id when nothing is left.
+ */
+fun displayName(raw: String?, desktopId: String): String {
+    if (raw == null) return desktopId
+    val kept = StringBuilder()
+    var space = false
+    raw.codePoints().forEach { cp ->
+        val type = Character.getType(cp)
+        if (Character.isWhitespace(cp) || Character.isSpaceChar(cp)) {
+            space = true
+        } else if (type == Character.CONTROL.toInt() || type == Character.FORMAT.toInt()) {
+            return@forEach
+        } else {
+            if (space && kept.isNotEmpty()) kept.append(' ')
+            space = false
+            kept.appendCodePoint(cp)
+        }
+    }
+    val text = kept.toString()
+    val cut = if (text.codePointCount(0, text.length) > MAX_NAME) text.substring(0, text.offsetByCodePoints(0, MAX_NAME)) else text
+    return cut.trimEnd().ifEmpty { desktopId }
 }

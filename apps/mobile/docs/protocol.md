@@ -10,10 +10,11 @@ What the phone sends and expects. JSON text frames over one WebSocket.
    single use and expires within minutes. The QR carries no credential.
    `name` (optional, URL-encoded, at most 64 characters) is the computer's
    name, shown when the phone asks whether to pair. It proves nothing: before
-   showing it the phone drops control and format characters (Unicode Cc and
-   Cf, bidi overrides included), collapses whitespace runs to one space, trims
-   both ends and cuts it to 64 code points (Unicode scalar values), and falls
-   back to the id when it is empty. It is not part of the code, proof or any
+   showing it the phone treats every whitespace character (newline and tab
+   included) as a space, drops the other control and format characters
+   (Unicode Cc and Cf, bidi overrides included), collapses space runs to one
+   space, trims both ends, cuts it to 64 code points (Unicode scalar values),
+   trims the end again, and falls back to the id when it is empty. It is not part of the code, proof or any
    signature; the six digits are still the check.
 2. The phone sends
    `{type:"mobile.pair.redeem", codeHash, proof, desktopId, phoneKey, phoneNonce, deviceName}`.

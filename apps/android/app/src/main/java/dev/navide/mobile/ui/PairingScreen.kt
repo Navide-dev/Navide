@@ -173,7 +173,7 @@ fun PairingScreen(vm: NavideViewModel, notice: String?) {
             }
             is Step.Confirm -> {
                 title(stringResource(R.string.pairing_title))
-                Text(s.offer.desktopId, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+                Text(s.offer.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
                 NavButton(stringResource(R.string.pairing_linkConnect), {
                     scanned = true
                     begin(s.offer)

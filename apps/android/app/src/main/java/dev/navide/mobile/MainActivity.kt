@@ -2,6 +2,7 @@ package dev.navide.mobile
 
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -13,12 +14,19 @@ import androidx.compose.runtime.DisposableEffect
 import dev.navide.mobile.ui.AppRoot
 import dev.navide.mobile.ui.Appearance
 import dev.navide.mobile.ui.NavideTheme
+import dev.navide.mobile.ui.applyNightMode
 
 class MainActivity : ComponentActivity() {
     private val vm: NavideViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Before the first frame: the window behind the UI takes the app's
+        // theme, not the system's, and the system learns it for next launch.
+        vm.appearance.applyNightMode(this)
+        if (vm.appearance != Appearance.System) {
+            window.setBackgroundDrawable(ColorDrawable(if (vm.appearance == Appearance.Dark) DARK_BG else LIGHT_BG))
+        }
         enableEdgeToEdge()
         setContent {
             val dark = when (vm.appearance) {
@@ -50,6 +58,10 @@ class MainActivity : ComponentActivity() {
         /** The scrims enableEdgeToEdge() uses by default. */
         val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
         val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+
+        /** res/values(-night)/colors.xml `bg`. */
+        val LIGHT_BG = Color.rgb(0xF6, 0xF6, 0xF4)
+        val DARK_BG = Color.rgb(0x11, 0x11, 0x13)
     }
 
     /** Back in the foreground: reconnect now instead of waiting out the backoff. */
