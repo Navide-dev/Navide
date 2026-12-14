@@ -1094,6 +1094,8 @@ defineExpose({
   readRenderedText: terminal.readRenderedText,
   readScreenTail: terminal.readScreenTail,
   readVisibleScreen: terminal.readVisibleScreen,
+  // The screen with its colours: which choice opencode/kilo highlights (chat answers).
+  readStyledScreenRows: terminal.readStyledScreenRows,
   // The pane's scrollback for a replacement pane to replay (quota-failover restart).
   serializeScrollback: terminal.serializeScrollback,
   readLineBeforeCursor: terminal.readLineBeforeCursor,

@@ -16,6 +16,20 @@
  *   hotkey alone, no Enter. "No, quit" exits the CLI — that is the prompt's
  *   own No. It has no other prompt Navide can see. Its "Yes" is refused:
  *   Grok keeps the folder trusted for good, so it is a permanent allow.
+ * - antigravity: its ask_question list ("> 1. …", "3. Write-in...") moves
+ *   with the arrows and takes Enter. The write-in row opens a text box and is
+ *   left to the computer.
+ * - copilot, qwen: numbered approval boxes ("❯ 1. Yes", "› 1. Yes, allow
+ *   once") moved with the arrows and taken with Enter; Esc is their "No".
+ * - opencode, kilo: a row of three choices without numbers ("Allow once
+ *   Allow always   Reject"), the selected one shown only by its colour.
+ *   "allow" arrows from the highlighted choice (read by the caller) to
+ *   "Allow once", checking the highlight before each key, then Enter; Esc is
+ *   Reject. Enter on "Allow always" would only open its own confirmation.
+ * - goose: its tool approval is a cliclack select without numbers
+ *   ("● Allow (Allow the tool call once)", "○ Always Allow", "○ Deny",
+ *   "○ Cancel"). The
+ *   arrows move ● and Enter picks; "allow" is the one-time row only.
  *
  * - claude's AskUserQuestion box also takes free text and multi-select answers
  *   (Claude Code 2.1.304's components): its "Other" row ("Type something.")
@@ -43,6 +57,7 @@
  */
 
 
+import { matchAwaitingInput } from './cliAwaitingInput'
 import { ADD_DIR_OPTIONS, decideStartupPrompt, readStartupPrompt, type StartupPrompt } from './startupPrompts'
 import { AGENT_SPECS } from '../platform/plugin-shell/agents'
 import type { OptionScope } from '../platform/plugin-shell/agents/types'
@@ -52,7 +67,9 @@ export type PaneAnswer =
   | { kind: 'multi'; options: number[]; text?: string }
 
 export type AnswerKeys =
-  | { ok: true; keys: string; steps?: string[] }
+  /** `selected`: for opencode/kilo's choice row, the highlighted choice
+   *  (CHOICE_ROW_LABELS) each step expects before it goes in. */
+  | { ok: true; keys: string; steps?: string[]; selected?: number[] }
   | { ok: false; error: string; errorCode?: 'prompt-changed' }
 
 const MENU_VENDORS = new Set(['claude', 'codex'])
@@ -60,6 +77,26 @@ const MENU_VENDORS = new Set(['claude', 'codex'])
 const TEXT_MENU_VENDORS = new Set(['claude'])
 const LINE_PROMPT_VENDORS = new Set(['aider'])
 const HOTKEY_VENDORS = new Set(['grok'])
+// Vendors whose numbered menus are answered by moving the cursor and pressing
+// Enter; Esc is their "No".
+const CURSOR_MENU_VENDORS = new Set(['antigravity', 'copilot', 'qwen'])
+// Vendors whose permission prompt is a row of choices without numbers or a
+// text cursor ("Allow once   Allow always   Reject"): "allow" moves the
+// highlight to "Allow once" and presses Enter; Esc is its Reject.
+const CHOICE_ROW_VENDORS = new Set(['opencode', 'kilo'])
+/** opencode/kilo's choices, left to right; which one is highlighted is read
+ *  from the screen's colours (platform/terminal/lib/selectedChoice). */
+export const CHOICE_ROW_LABELS = ['Allow once', 'Allow always', 'Reject'] as const
+const RIGHT = '\x1b[C'
+const LEFT = '\x1b[D'
+
+/** Whether `agentKey` answers on a choice row, whose highlight the caller reads. */
+export function isChoiceRowVendor(agentKey: string | undefined): boolean {
+  return CHOICE_ROW_VENDORS.has(agentKey ?? '')
+}
+const CHOICE_ROW = /┃ Allow once Allow always Reject (?:┃|ctrl\+f|⇆)/
+// Vendors whose approval is an unnumbered cliclack select ("● Allow", "○ Deny").
+const SELECT_VENDORS = new Set(['goose'])
 // Vendors whose "allow" is always permanent. Keep in sync with
 // PERMANENT_ALLOW_AGENTS in backend/agent_team_backend/channels/relay.py.
 const PERMANENT_ALLOW_VENDORS = new Set(['grok'])
@@ -67,13 +104,14 @@ const PERMANENT_ALLOW_VENDORS = new Set(['grok'])
 const ESC = '\x1b'
 const UP = '\x1b[A'
 const DOWN = '\x1b[B'
-const MENU_LINE = /^\s*(?:[❯›>]\s*)?(\d)\.\s+(.+?)\s*$/
-const CURSOR_LINE = /^\s*[❯›>]/
+// A box frame ("│ ❯ 1. Yes … │", copilot and qwen) is not part of the row.
+const MENU_LINE = /^\s*(?:│\s*)?(?:[❯›>]\s*)?(\d)\.\s+(.+?)\s*(?:│\s*)?$/
+const CURSOR_LINE = /^\s*(?:│\s*)?[❯›>]/
 const MENU_HEADING_LINES = 3
 // Keep in sync with _MULTI_SELECT_RE and _FREE_TEXT_RE in backend/agent_team_backend/channels/relay.py.
 const CHECKBOX = /^\s*(?:\[[^\]]?\]|[☐☑☒□■◻◼✓✔✗])/
 const CHECKED = /^\s*(?:\[[^\s\]]\]|[☑☒■◼✓✔✗])/
-const FREE_TEXT = /^\s*(?:type something|type here|something else|other\b|自行輸入|自由輸入|其他)/i
+const FREE_TEXT = /^\s*(?:type something|type here|something else|other\b|write-in\b|自行輸入|自由輸入|其他)/i
 // Keep in sync with _PERMANENT_ALLOW_RE in backend/agent_team_backend/channels/relay.py.
 const PERMANENT_ALLOW = new RegExp(
   [
@@ -86,6 +124,8 @@ const PERMANENT_ALLOW = new RegExp(
     '\\bauto mode\\b',
     '\\ballow all\\b',
     '\\bpermanent',
+    // copilot's folder trust: "Yes, and remember this folder for future sessions".
+    '\\bremember (?:this|the) folder\\b',
     '不再詢問|不再询问|一律允許|一律允许|自動核准|自动批准|總是允許|总是允许|始終允許|始终允许',
     '本次工作階段|此工作階段|本次会话|此会话',
     '今後|以降|常に許可|次回から|このセッション',
@@ -122,8 +162,12 @@ function permanentRow(scope: OptionScope | null | undefined, option: string): bo
 /** Numbered options at the bottom of the screen: the last run 1, 2, 3 … */
 export function parseMenuOptions(screen: string): string[] {
   const options = parseMenu(screen).options
+  if (options.length) return options
+  // goose's approval is a select with no numbers: its rows, top to bottom.
+  const select = readSelect(screen).rows
+  if (select.length) return select
   // Claude's "Adding a new directory" dialog draws its two options unnumbered.
-  return options.length ? options : (readStartupPrompt('claude', screen)?.options ?? [])
+  return readStartupPrompt('claude', screen)?.options ?? []
 }
 
 /** The last numbered run and the index of the row the cursor is on (-1: none). */
@@ -224,6 +268,8 @@ export function moves(from: number, to: number): string[] {
 export function stillOnMenu(before: string, displayStatus: string | undefined, screen: string): boolean {
   if (displayStatus !== 'awaiting') return false
   const was = parseMenu(before)
+  // goose's select has no numbers, so the numbered reader sees nothing on it.
+  if (!was.options.length && readSelect(before).rows.length) return stillOnSelect(before, screen)
   const now = parseMenu(screen)
   const label = (o: string) => squash(o.replace(CHECKBOX, ''))
   return (
@@ -246,15 +292,20 @@ export async function writeAnswerSteps<R extends { ok: boolean }>(opts: {
   gapMs: number
   /** The check between steps; `stillOnMenu` unless given. */
   stillOn?: (before: string, displayStatus: string | undefined, screen: string) => boolean
+  /** Checked right before step `index` goes in, the first included (the
+   *  highlight on opencode/kilo's choice row); false stops the rest. */
+  checkStep?: (index: number) => boolean
 }): Promise<R | 'prompt-changed'> {
   const stillOn = opts.stillOn ?? stillOnMenu
   const [first, ...rest] = opts.steps
+  if (opts.checkStep && !opts.checkStep(0)) return 'prompt-changed'
   let resp = await opts.write(first)
-  for (const data of rest) {
+  for (const [i, data] of rest.entries()) {
     if (!resp.ok) break
     await new Promise((resolve) => setTimeout(resolve, opts.gapMs))
     const { displayStatus, screen } = opts.read()
     if (!stillOn(opts.menu, displayStatus, screen)) return 'prompt-changed'
+    if (opts.checkStep && !opts.checkStep(i + 1)) return 'prompt-changed'
     resp = await opts.write(data)
   }
   return resp
@@ -478,6 +529,35 @@ function freeTextKeys(screen: string, option: number, text: string): AnswerKeys 
   return steps([...moves(cursor, option - 1), typed, '\r'])
 }
 
+/** From the highlighted choice to `target` on opencode/kilo's row, the shorter
+ *  way (the arrows wrap round it), then Enter, with the highlight each step
+ *  expects before it goes in. */
+function choiceRowKeys(selected: number | null | undefined, target: number): AnswerKeys {
+  const n = CHOICE_ROW_LABELS.length
+  if (typeof selected !== 'number' || !Number.isInteger(selected) || selected < 0 || selected >= n) {
+    return { ok: false, error: 'cannot tell which choice is highlighted' }
+  }
+  const right = (target - selected + n) % n
+  const left = (selected - target + n) % n
+  const [key, count, step] = right <= left ? [RIGHT, right, 1] : [LEFT, left, -1]
+  const keys = [...Array<string>(count).fill(key), '\r']
+  return { ok: true, keys: keys.join(''), steps: keys, selected: keys.map((_, i) => (selected + step * i + n * count) % n) }
+}
+
+/** agy's "Write-in..." row: move to it, Enter opens its text box, type the
+ *  text, Enter submits it. */
+function writeInKeys(screen: string, option: number, text: string): AnswerKeys {
+  const { options, cursor } = parseMenu(screen)
+  if (!Number.isInteger(option) || option < 1 || option > options.length) {
+    return { ok: false, error: `option ${option} is not on the menu (1–${options.length})` }
+  }
+  if (!WRITE_IN.test(options[option - 1])) return { ok: false, error: `option ${option} takes no text` }
+  const typed = typedText(text)
+  if (!typed) return { ok: false, error: 'the text is empty' }
+  if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
+  return steps([...moves(cursor, option - 1), '\r', typed, '\r'])
+}
+
 /** claude's multi-select menu: toggle the boxes that differ, type the "Other"
  *  text if any, then Down past the last row to Submit / Next and Enter. */
 function multiSelectKeys(screen: string, picked: number[], text: string | undefined): AnswerKeys {
@@ -624,6 +704,9 @@ export function resolveAnswerKeys(input: {
   /** The user's own answer from a private chat: a permanent-allow option (and
    *  Grok's folder trust) may be pressed, as at the computer. */
   allowPermanent?: boolean
+  /** opencode/kilo: the highlighted choice (CHOICE_ROW_LABELS index), as read
+   *  from the screen's colours; null when it cannot be told. */
+  selectedChoice?: number | null
 }): AnswerKeys {
   const { agentKey, answer } = input
   if (input.displayStatus !== 'awaiting') return { ok: false, error: 'pane is not awaiting' }
@@ -646,6 +729,30 @@ export function resolveAnswerKeys(input: {
       return { ok: false, error: 'trusting a folder allows permanently' }
     }
     return { ok: true, keys: answer.choice === 'allow' ? 'y' : 'n' }
+  }
+  if (SELECT_VENDORS.has(agentKey)) {
+    if (answer.kind === 'permission') return selectKeys(input.screen, answer.choice)
+    if (answer.kind !== 'question' || answer.text !== undefined) return { ok: false, error: `unsupported for ${agentKey}` }
+    return selectRowKeys(input.screen, answer.option, input.allowPermanent === true)
+  }
+  if (CHOICE_ROW_VENDORS.has(agentKey)) {
+    if (answer.kind !== 'permission') return { ok: false, error: `unsupported for ${agentKey}` }
+    // Only the three choices are answered: on the "Always allow" confirmation
+    // that follows them, Esc goes back to them rather than refusing.
+    if (!matchAwaitingInput(agentKey, input.screen) || !CHOICE_ROW.test(squash(input.screen))) {
+      return { ok: false, error: 'no permission prompt on screen' }
+    }
+    if (answer.choice === 'deny') return { ok: true, keys: ESC }
+    return choiceRowKeys(input.selectedChoice, 0)
+  }
+  if (CURSOR_MENU_VENDORS.has(agentKey)) {
+    if (agentKey === 'antigravity' && answer.kind === 'question' && answer.text !== undefined) {
+      return writeInKeys(input.screen, answer.option, answer.text)
+    }
+    if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
+      return { ok: false, error: `unsupported for ${agentKey}` }
+    }
+    return cursorMenuKeys(input.screen, answer)
   }
   if (!MENU_VENDORS.has(agentKey)) return { ok: false, error: `unsupported for ${agentKey}` }
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
@@ -677,6 +784,115 @@ export function resolveAnswerKeys(input: {
   }
   if (permanentRow(scopes[n - 1], options[n - 1]) && !input.allowPermanent) return { ok: false, error: `option ${n} allows permanently` }
   return { ok: true, keys: String(n) }
+}
+
+// antigravity's last row opens a text box ("3. Write-in..."): answered at the computer.
+const WRITE_IN = /^write-in\b/i
+
+/** A cursor menu (antigravity's ask_question list, copilot's and qwen's
+ *  approval boxes): arrows from the cursor row to the option, then Enter, one
+ *  key per step. "allow" is option 1 when it is a one-time "Yes"; "deny" is
+ *  Esc when the menu has a "No". */
+function cursorMenuKeys(screen: string, answer: PaneAnswer & { kind: 'permission' | 'question' }): AnswerKeys {
+  const { options, cursor } = parseMenu(screen)
+  if (!options.length) return { ok: false, error: 'no option menu on screen' }
+  if (answer.kind === 'permission') {
+    if (answer.choice === 'deny') {
+      if (!options.some((o) => /^no\b/i.test(o))) return { ok: false, error: 'the menu has no "No" option' }
+      return { ok: true, keys: ESC }
+    }
+    if (!/^yes\b/i.test(options[0])) return { ok: false, error: 'the first option is not "Yes"' }
+  }
+  const option = answer.kind === 'permission' ? 1 : answer.option
+  if (!Number.isInteger(option) || option < 1 || option > options.length) {
+    return { ok: false, error: `option ${option} is not on the menu (1–${options.length})` }
+  }
+  if (WRITE_IN.test(options[option - 1])) return { ok: false, error: `option ${option} takes text: answer it with the text` }
+  if (isPermanentAllow(options[option - 1])) return { ok: false, error: `option ${option} allows permanently` }
+  if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
+  return steps([...moves(cursor, option - 1), '\r'])
+}
+
+// A cliclack select row: "│  ● Allow (…)" (the cursor) or "│  ○ Deny", and the
+// question above it, marked ◆ while it waits.
+const SELECT_ROW = /^\s*│?\s*([●○])\s+(.+?)\s*$/
+const SELECT_HEADING = /^\s*◆\s+(.+?)\s*$/
+const TOOL_HEADER = /^\s*─{3,}\s+\S.*\s─{3,}\s*$/
+
+/** The last run of cliclack select rows on screen (goose's tool approval), the
+ *  row the cursor (●) is on (-1: none), and the ◆ question right above it with
+ *  the tool call it asks about above that ('': none). A
+ *  row's hint, shown on the cursor row only ("Allow (Allow the tool call
+ *  once)"), is left out of its label but kept in `raw`. */
+export function readSelect(screen: string): { heading: string; rows: string[]; raw: string[]; cursor: number } {
+  const lines = screen.split('\n')
+  let found = { heading: '', rows: [] as string[], raw: [] as string[], cursor: -1 }
+  for (let at = 0; at < lines.length; at++) {
+    const heading = SELECT_HEADING.exec(lines[at])
+    if (!heading) continue
+    const rows: string[] = []
+    const raw: string[] = []
+    let cursor = -1
+    for (let i = at + 1; i < lines.length; i++) {
+      const m = SELECT_ROW.exec(lines[i])
+      if (!m) break
+      if (m[1] === '●') cursor = rows.length
+      raw.push(m[2])
+      rows.push(m[2].replace(/\s*\([^)]*\)$/, ''))
+    }
+    if (!rows.length) continue
+    // The tool call it asks about: from goose's "─── tool | extension ───"
+    // header down, whole; without one, the lines right above.
+    let header = -1
+    for (let i = at - 1; i >= 0; i--) {
+      if (TOOL_HEADER.test(lines[i])) {
+        header = i
+        break
+      }
+    }
+    const block = lines.slice(Math.max(header, 0), at).filter((l) => l.trim())
+    const above = (header >= 0 ? block : block.slice(-MENU_HEADING_LINES)).map(squash)
+    found = { heading: [...above, squash(heading[1])].join('\n'), rows, raw, cursor }
+  }
+  return found
+}
+
+/** Between the steps of an answer to goose's select: the same question with
+ *  the same rows is still waiting; only the cursor may have moved. */
+export function stillOnSelect(before: string, screen: string): boolean {
+  const was = readSelect(before)
+  const now = readSelect(screen)
+  return (
+    now.heading === was.heading &&
+    now.rows.length === was.rows.length &&
+    was.rows.every((r, i) => squash(r) === squash(now.rows[i]))
+  )
+}
+
+/** goose's tool-approval select: "allow" goes to the one-time "Allow" row,
+ *  "deny" to "Deny"; "Always Allow" is never pressed. */
+/** An option number on goose's select: move to that row and press Enter. A
+ *  row that lasts (Always Allow) only with `allowPermanent`. */
+function selectRowKeys(screen: string, option: number, allowPermanent: boolean): AnswerKeys {
+  const { rows, raw, cursor } = readSelect(screen)
+  if (!rows.length) return { ok: false, error: 'no approval select on screen' }
+  if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
+  if (!Number.isInteger(option) || option < 1 || option > rows.length) {
+    return { ok: false, error: `option ${option} is not on the menu (1–${rows.length})` }
+  }
+  const scope = optionScopesFor('goose', rows)[option - 1]
+  if (permanentRow(scope, raw[option - 1]) && !allowPermanent) return { ok: false, error: `option ${option} allows permanently` }
+  return steps([...moves(cursor, option - 1), '\r'])
+}
+
+function selectKeys(screen: string, choice: 'allow' | 'deny'): AnswerKeys {
+  const { rows, raw, cursor } = readSelect(screen)
+  if (!rows.length) return { ok: false, error: 'no approval select on screen' }
+  if (cursor < 0) return { ok: false, error: 'no option on screen has the cursor' }
+  // The row's whole text, hint included, decides whether it lasts.
+  const target = rows.findIndex((r, i) => (choice === 'allow' ? /^allow\b/i.test(r) && !isPermanentAllow(raw[i]) : /^deny\b/i.test(r)))
+  if (target < 0) return { ok: false, error: choice === 'allow' ? 'the select has no one-time "Allow"' : 'the select has no "Deny"' }
+  return steps([...moves(cursor, target), '\r'])
 }
 
 /** Keys for Claude's "Adding a new directory" dialog: Esc is its "No, exit";

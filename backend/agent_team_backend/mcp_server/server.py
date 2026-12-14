@@ -5622,12 +5622,14 @@ async def cli_answer_prompt(
 
     `answer` is "allow" (the menu's "Yes", option 1), "deny" (its "No"), or
     an option number "1".."9" from `ui.awaitingOptions`. aider takes only
-    allow / deny. A free-text row ("Other", "Type something") is answered
+    allow / deny. A free-text row ("Other", "Type something", antigravity's
+    "Write-in...") is answered
     with its number and `text`, the words to type there (one line; control
     and invisible characters are dropped). A multi-select menu (rows with
     boxes) is answered with `answer` "submit" and `options`, the numbers of
     every box to leave ticked (the others are unticked), plus `text` when its
-    free-text box is one of them. Only claude's menus take text or boxes.
+    free-text box is one of them. Text goes into claude's and antigravity's
+    free-text rows; boxes are ticked on claude's menus only.
     `prompt_fingerprint` must be the one cli_get_status gave for the prompt
     you decided on; when the screen has moved on since, the
     answer is refused with `error_code` "prompt-changed" and the reply
@@ -5648,8 +5650,8 @@ async def cli_answer_prompt(
       - "guard-veto" — Navide Guard rates the prompt high or critical (or
         cannot screen it); approving needs the user. `guard` says why.
         Refusing ("deny", or a "No …" option) is never vetoed.
-      - "computer-only" — a multi-select menu or a free-text row of a CLI
-        whose menus Navide cannot fill in (all but claude).
+      - "computer-only" — a multi-select menu of any CLI but claude, or a
+        free-text row of any CLI but claude and antigravity.
       - "unsupported-cli" — a CLI Navide has no answer keys for.
       - "not-awaiting", "prompt-changed", "invalid-answer".
       - "answer-local-only" — a pane on another device: there is no relay.
@@ -5742,7 +5744,8 @@ async def cli_answer_prompt(
         command=str(screen.get("awaitingCommand") or ""), cut=bool(screen.get("awaitingCommandCut")),
         scopes=relay.option_scopes(screen.get("awaitingOptionScopes"), options))
     free_row = choice.isdigit() and int(choice) <= len(options) and relay.is_free_text(options[int(choice) - 1])
-    if (multi or free_row or typed) and pane.agent_key not in relay.TEXT_MENU_AGENTS:
+    if ((multi and pane.agent_key not in relay.TEXT_MENU_AGENTS)
+            or ((free_row or typed) and pane.agent_key not in relay.FREE_TEXT_AGENTS)):
         return _answer_refusal(pane, "computer-only", relay.COMPUTER_ONLY)
     if multi != bool(picks):
         return _answer_refusal(

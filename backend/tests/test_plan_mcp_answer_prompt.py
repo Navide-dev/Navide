@@ -537,3 +537,68 @@ async def test_the_disclosure_shows_rows_cleaned_and_cut_and_the_audit_keeps_the
     assert result["ok"] is True and "‮" not in result["disclosure"]
     entry = next(e for e in _clean.audit_list(pane_id="pw") if "z" * 10 in e["excerpt"])
     assert "z" * 500 in entry["excerpt"] and "z" * 501 not in entry["excerpt"]
+GOOSE_ROWS = ["Allow", "Always Allow", "Deny", "Cancel"]
+GOOSE_PROMPT = "─── shell | developer ───\ncommand: npm test\n◆  Do you allow this tool call?"
+AGY_ROWS = ["Unit tests only", "Unit and e2e", "Write-in..."]
+AGY_PROMPT = "Question 1/1: which tests should run?"
+
+
+@pytest.mark.parametrize("kind", ["permission", "question", None])
+async def test_goose_approval_is_answered_whatever_kind_the_window_reports(monkeypatch, kind) -> None:
+    # The window may report goose's select as a question, or as no kind at all.
+    _seed(agent_key="goose")
+    window = _window(monkeypatch, prompt=GOOSE_PROMPT, options=GOOSE_ROWS, kind=kind)
+    result = await plan_mcp.cli_answer_prompt("worker", "allow", await _fingerprint(), _ctx())
+    assert result["ok"] is True, result
+    assert [a["answer"] for a in window.sent] == [{"kind": "permission", "choice": "allow"}]
+
+
+async def test_goose_always_allow_is_refused_for_an_agent(monkeypatch) -> None:
+    _seed(agent_key="goose")
+    window = _window(monkeypatch, prompt=GOOSE_PROMPT, options=GOOSE_ROWS)
+    result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
+    assert result["ok"] is False and result["error_code"] == "permanent-allow-refused"
+    assert window.sent == []
+
+
+async def test_antigravity_question_is_answered_by_number(monkeypatch) -> None:
+    _seed(agent_key="antigravity")
+    window = _window(monkeypatch, prompt=AGY_PROMPT, options=AGY_ROWS, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx())
+    assert result["ok"] is True, result
+    assert [a["answer"] for a in window.sent] == [{"kind": "question", "option": 2}]
+    assert result["chosen"] == "Unit and e2e"
+
+
+async def test_antigravity_write_in_row_takes_the_agents_text(monkeypatch) -> None:
+    _seed(agent_key="antigravity")
+    window = _window(monkeypatch, prompt=AGY_PROMPT, options=AGY_ROWS, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="Lint only")
+    assert result["ok"] is True, result
+    assert [a["answer"] for a in window.sent] == [{"kind": "question", "option": 3, "text": "Lint only"}]
+
+
+async def test_antigravity_write_in_row_needs_text(monkeypatch) -> None:
+    _seed(agent_key="antigravity")
+    window = _window(monkeypatch, prompt=AGY_PROMPT, options=AGY_ROWS, kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx())
+    assert result["ok"] is False and result["error_code"] == "invalid-answer"
+    assert window.sent == []
+
+
+async def test_antigravity_write_in_text_is_screened_and_capped(monkeypatch) -> None:
+    _seed(agent_key="antigravity")
+    window = _window(monkeypatch, prompt=AGY_PROMPT, options=AGY_ROWS, kind="question")
+    vetoed = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="rm -rf ~")
+    assert vetoed["error_code"] == "guard-veto"
+    long = await plan_mcp.cli_answer_prompt("worker", "3", await _fingerprint(), _ctx(), text="x" * 2001)
+    assert long["error_code"] == "invalid-answer"
+    assert window.sent == []
+
+
+async def test_another_cli_free_text_row_stays_computer_only(monkeypatch) -> None:
+    _seed(agent_key="codex")
+    window = _window(monkeypatch, prompt="Which?", options=["Ship it", "Type something."], kind="question")
+    result = await plan_mcp.cli_answer_prompt("worker", "2", await _fingerprint(), _ctx(), text="x")
+    assert result["ok"] is False and result["error_code"] == "computer-only"
+    assert window.sent == []

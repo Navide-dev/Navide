@@ -1,0 +1,9 @@
+  ┃
+  ┃  △ Permission required
+  ┃    # 建立探測檔案並確認
+  ┃
+  ┃  $ touch navide-probe.txt && ls -l navide-probe.txt
+  ┃
+  ┃
+  ┃   Allow once   Allow always   Reject                   ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃

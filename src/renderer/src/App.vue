@@ -66,7 +66,9 @@ import { acceptsRichTurns } from './lib/richTurns'
 import { revealPath } from './composables/hostShell'
 import { useSchedulerJobs } from './composables/useSchedulerJobs'
 import { agentVendorLabel, isAgentVendor } from './lib/agentIdentity'
-import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptText, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, optionScopesFor, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type ExpectedPrompt, type PaneAnswer } from './lib/paneAnswerKeys'
+import { AWAITING_COMMAND_LINES, awaitingCommandText, awaitingPromptText, CHOICE_ROW_LABELS, isChoiceRowVendor, latestModelPicker, MODEL_RESULT_SCREEN_LINES, modelConfirmKeys, modelPickerChoices, modelPickerKeys, modelSwitchDiagnostic, modelSwitchResult, onModelPicker, onModelSwitchConfirm, optionScopesFor, parseMenuOptions, resolveAnswerKeys, stillOnModelPicker, stillOnModelSwitchConfirm, writeAnswerSteps, type ExpectedPrompt, type PaneAnswer } from './lib/paneAnswerKeys'
+import { readSelectedChoice } from './platform/terminal/lib/selectedChoice'
+import type { ScreenRow } from './platform/terminal/lib/liveScreenRows'
 import { claudeModelId, claudePickerLabel, liveModelCommand } from './lib/liveModelSwitch'
 import ResourceSummaryPanel, { type ResourceSummaryRow } from './components/ResourceSummaryPanel.vue'
 import ResourceManagerModal from './components/ResourceManagerModal.vue'
@@ -15731,6 +15733,9 @@ registerCommand('ui.pane.sendKeys', async (args) => {
       accountMismatchInFlight.delete(pane.id)
     }
   }
+  // opencode/kilo show which choice is selected only by its colour.
+  const selectedChoiceOf = (): number | null =>
+    readSelectedChoice((ref.readStyledScreenRows?.() as ScreenRow[] | undefined) ?? [], CHOICE_ROW_LABELS)
   const resolved = resolveAnswerKeys({
     // The CLI whose box is on screen: a remote or SSH pane draws the one it runs there.
     agentKey: paneScreenAgentKey(pane) ?? pane.agentKey,
@@ -15743,6 +15748,7 @@ registerCommand('ui.pane.sendKeys', async (args) => {
     navideDirs: (ref.navideDirs as unknown as string[] | undefined) ?? [],
     // Set by the chat relay only, for the user's own answer in a private chat.
     allowPermanent: a.allowPermanent === true,
+    selectedChoice: isChoiceRowVendor(pane.agentKey) ? selectedChoiceOf() : undefined,
   })
   if (!resolved.ok) {
     return { ok: false, sent: false, error: resolved.error, ...(resolved.errorCode ? { error_code: resolved.errorCode } : {}) }
@@ -15757,6 +15763,8 @@ registerCommand('ui.pane.sendKeys', async (args) => {
     read: () => ({ displayStatus: ref.displayStatus as string | undefined, screen: screenTail() }),
     write: (data) => backend.send('terminal.input', { terminal_session_id: ref.sessionId as string, data }),
     gapMs: ANSWER_STEP_GAP_MS,
+    // Each key goes in only while the highlight is where the keys before it put it.
+    ...(resolved.selected ? { checkStep: (i: number) => selectedChoiceOf() === resolved.selected?.[i] } : {}),
   })
   if (resp === 'prompt-changed') {
     return { ok: false, sent: false, error: 'the prompt changed while the answer was going in', error_code: 'prompt-changed' }

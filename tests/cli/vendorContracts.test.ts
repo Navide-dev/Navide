@@ -118,19 +118,24 @@ describe('vendor specific frontend session and prompt contracts', () => {
   it.each([
     ['claude', 'Enter to select · Tab to switch · Esc to cancel', false],
     ['codex', 'Would you like to run the following command?', true],
-    ['antigravity', 'Question 1/2: choose an option', true],
+    ['antigravity', 'Question 1/2: choose an option\n> 1. First\n  2. Write-in...', true],
     ['aider', 'Run shell command? (Y)es/(N)o [Yes]:', true],
     // Its folder-trust prompt, the one wait Grok Build shows as text (#402).
     ['grok', 'Do you trust the contents of this directory?\n/work\n  Yes, proceed   y\n  No, quit       n', true],
     // Its tool-approval select under GOOSE_MODE=approve, from a 1.55.0 PTY capture.
     ['goose', '◆  Goose would like to call the above tool, do you allow?\n│  ● Allow (Allow the tool call once)\n│  ○ Always Allow\n│  ○ Deny', true],
+    // Their approval boxes; fixtures in src/renderer/src/lib/__tests__/fixtures/cli-prompts.
+    ['copilot', 'Do you want to run this command?\n❯ 1. Yes\n  3. No, and tell Copilot what to do differently (Esc to stop)\n↑/↓ to navigate · enter to select · esc to cancel', false],
+    ['qwen', "Allow execution of: 'touch'?\n› 1. Yes, allow once\n  4. No, suggest changes (esc)", false],
+    ['opencode', '  ┃  △ Permission required\n  ┃   Allow once   Allow always   Reject   ⇆ select  enter confirm', true],
+    ['kilo', '  ┃  △ Permission required\n  ┃   Allow once   Allow always   Reject   ⇆ select  enter confirm', true],
   ] as const)('recognizes %s awaiting input without treating completed prose as a live prompt', (key, screen, clearsOnMiss) => {
     expect(matchAwaitingInput(key, screen)).toBe(true)
     expect(matchAwaitingInput(key, 'Task completed.')).toBe(false)
     expect(awaitingClearsOnMiss(key)).toBe(clearsOnMiss)
   })
 
-  it.each(['copilot', 'cursor', 'droid', 'kimi', 'opencode', 'kilo', 'pi', 'qwen', 'muse', 'mcode'])('does not invent a screen permission signal for %s', (key) => {
+  it.each(['cursor', 'droid', 'kimi', 'pi', 'muse', 'mcode'])('does not invent a screen permission signal for %s', (key) => {
     expect(hasAwaitingPattern(key)).toBe(false)
     expect(matchAwaitingInput(key, 'Would you like to run the following command?')).toBe(false)
   })

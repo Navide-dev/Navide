@@ -277,7 +277,9 @@ pytestmark = pytest.mark.asyncio
 #: Re-pinned again for the 0.2.57 gated admin tools (previous pin c7af0291…):
 #: the mcp_list and memory_list descriptions name the tools that now change
 #: what they list. No other tool changed.
-MAIN_TOOLS_LIST_SHA256 = "3d6292188b5c35873c27851404f84ad32e552968c565b11389f6dbf7833db775"
+#: Re-pinned for 0.2.57 (previous pin 3d629218…): cli_answer_prompt types
+#: into antigravity's "Write-in..." row too. No other tool changed.
+MAIN_TOOLS_LIST_SHA256 = "d5dfeb8438dd51964868009ea9e270f6a152e83b406401efa99ec2ff08b7cbb0"
 #: Core tools added after that digest (B2-c); every other tool must still hash to it.
 B2C_CORE_TOOLS = frozenset({
     "marketplace_request_install", "marketplace_request_update", "marketplace_request_rollback",
@@ -656,7 +658,8 @@ async def test_tools_list_is_byte_identical_to_main_while_the_switch_is_off() ->
 #: Re-pinned with MAIN for 0.2.57 item 57 scheduler_* deletion wording (previous pin 653bae11…).
 #: Re-pinned with MAIN for 0.2.57 cli_answer_prompt options and text (previous pin 9c6ba19e…).
 #: Re-pinned with MAIN for the 0.2.57 gated admin tools (previous pin 0bb08a22…).
-ACP_ON_TOOLS_LIST_SHA256 = "edf90694ec5e1f83229bd3354703ce24a6c3f6be2fe71947c58f0a494f99ecef"
+#: Re-pinned with MAIN for 0.2.57 cli_answer_prompt antigravity Write-in (previous pin edf90694…).
+ACP_ON_TOOLS_LIST_SHA256 = "31a20cf74c88faa64d38e35753be7bc93eef17f5539c1d45497d018ce33fe467"
 
 
 async def test_tools_list_with_the_acp_switch_on_is_pinned_and_off_again_is_main() -> None:

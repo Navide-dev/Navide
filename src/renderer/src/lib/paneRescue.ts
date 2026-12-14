@@ -91,7 +91,9 @@ export function diagnosePane(input: RescueInput): RescueDiagnosis {
       if (input.updatePrompt === 'known') remedies.push('skip-update')
       else needsUser.push('update-prompt')
     }
-    if (input.trustPrompt !== 'none') {
+    // A pane on the dialog reads idle; one that is running is working, and
+    // the words on its screen are its output.
+    if (input.trustPrompt !== 'none' && input.status !== 'running') {
       problems.push('trust-folder')
       if (input.trustPrompt === 'own-folder') remedies.push('accept-trust')
       else needsUser.push('trust-folder')

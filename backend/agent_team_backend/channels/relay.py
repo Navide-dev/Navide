@@ -44,16 +44,24 @@ _CALLBACK_RE = re.compile(rf"^nv1:([{ID_ALPHABET}]{{{ID_LENGTH}}}):(y|n|[1-9]|t[
 _BARE_ANSWER_RE = re.compile(rf"^\s*({_CHOICE})(?:\s+(.+?))?\s*$", re.IGNORECASE | re.DOTALL)
 
 # Vendors whose prompts Navide can answer with keys. Keep in sync with MENU_VENDORS,
-# LINE_PROMPT_VENDORS and HOTKEY_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
-ANSWERABLE_AGENTS = frozenset({"claude", "codex", "aider", "grok"})
+# LINE_PROMPT_VENDORS, HOTKEY_VENDORS, CURSOR_MENU_VENDORS, CHOICE_ROW_VENDORS and
+# SELECT_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
+ANSWERABLE_AGENTS = frozenset({
+    "claude", "codex", "aider", "grok", "antigravity", "goose", "copilot", "qwen", "opencode", "kilo",
+})
 
 # Vendors that ask only through a numbered menu, so a screen with no menu on it
-# holds nothing to answer. Keep in sync with MENU_VENDORS in paneAnswerKeys.ts.
-MENU_AGENTS = frozenset({"claude", "codex"})
+# holds nothing to answer. Keep in sync with MENU_VENDORS and CURSOR_MENU_VENDORS
+# in paneAnswerKeys.ts.
+MENU_AGENTS = frozenset({"claude", "codex", "antigravity", "copilot", "qwen"})
 
 # Vendors whose multi-select menus and free-text rows Navide can fill in.
 # Keep in sync with TEXT_MENU_VENDORS in src/renderer/src/lib/paneAnswerKeys.ts.
 TEXT_MENU_AGENTS = frozenset({"claude"})
+
+# Vendors whose free-text rows Navide can type into: claude's, and agy's
+# "Write-in..." row (src/renderer/src/lib/paneAnswerKeys.ts writeInKeys).
+FREE_TEXT_AGENTS = frozenset({"claude", "antigravity"})
 
 # Vendors whose one answerable prompt grants for good: Grok Build keeps a
 # trusted folder in its trust store, which grok.folder-trust shares with every
@@ -65,7 +73,7 @@ PERMANENT_ALLOW_AGENTS = frozenset({"grok"})
 # Keep in sync with PERMANENT_ALLOW in src/renderer/src/lib/paneAnswerKeys.ts.
 _PERMANENT_ALLOW_RE = re.compile(
     r"\bdon['’]?t ask (?:me )?again\b|\bdo not ask (?:me )?again\b|\balways\b|\b(?:this|the) session\b"
-    r"|\bauto[- ]?accept|\bauto mode\b|\ballow all\b|\bpermanent"
+    r"|\bauto[- ]?accept|\bauto mode\b|\ballow all\b|\bpermanent|\bremember (?:this|the) folder\b"
     r"|不再詢問|不再询问|一律允許|一律允许|自動核准|自动批准|總是允許|总是允许|始終允許|始终允许"
     r"|本次工作階段|此工作階段|本次会话|此会话"
     r"|今後|以降|常に許可|次回から|このセッション",
@@ -79,7 +87,7 @@ _PERMANENT_ALLOW_RE = re.compile(
 _MULTI_SELECT_RE = re.compile(r"^\s*(?:\[[^\]]?\]|[☐☑☒□■◻◼✓✔✗])")
 _CHECKED_RE = re.compile(r"^\s*(?:\[[^\s\]]\]|[☑☒■◼✓✔✗])")
 _FREE_TEXT_RE = re.compile(
-    r"^\s*(?:type something|type here|something else|other\b|自行輸入|自由輸入|其他)", re.IGNORECASE)
+    r"^\s*(?:type something|type here|something else|other\b|write-in\b|自行輸入|自由輸入|其他)", re.IGNORECASE)
 # What cli_answer_prompt says of a menu it cannot answer (the chat relay can).
 COMPUTER_ONLY = "這題需要在電腦上操作（多選／自由輸入）"
 
@@ -117,6 +125,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "信任這個資料夾（之後不再問）",
         "scope_always": "永遠允許",
         "scope_always_row": "永遠允許：{option}",
+        "question_step": "第 {n}／{m} 題",
     },
     "en-US": {
         "allow": "Allow", "deny": "Deny", "option": "Option {n}", "sep": ", ",
@@ -149,6 +158,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Trust this folder (won't ask again)",
         "scope_always": "Always allow",
         "scope_always_row": "Always allow: {option}",
+        "question_step": "Question {n} of {m}",
     },
     "ja-JP": {
         "allow": "許可", "deny": "拒否", "option": "選択肢 {n}", "sep": "、",
@@ -181,6 +191,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "このフォルダーを信頼（以後確認しない）",
         "scope_always": "常に許可",
         "scope_always_row": "常に許可：{option}",
+        "question_step": "{m} 問中 {n} 問目",
     },
     "zh-CN": {
         "allow": "允许", "deny": "拒绝", "option": "选项 {n}", "sep": "、",
@@ -213,6 +224,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "信任这个文件夹（之后不再询问）",
         "scope_always": "始终允许",
         "scope_always_row": "始终允许：{option}",
+        "question_step": "第 {n}／{m} 题",
     },
     "ko-KR": {
         "allow": "허용", "deny": "거부", "option": "옵션 {n}", "sep": ", ",
@@ -245,6 +257,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "이 폴더 신뢰(다시 묻지 않음)",
         "scope_always": "항상 허용",
         "scope_always_row": "항상 허용: {option}",
+        "question_step": "{m}문항 중 {n}번째",
     },
     "es-ES": {
         "allow": "Permitir", "deny": "Rechazar", "option": "Opción {n}", "sep": ", ",
@@ -277,6 +290,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Confiar en esta carpeta (no volverá a preguntar)",
         "scope_always": "Permitir siempre",
         "scope_always_row": "Permitir siempre: {option}",
+        "question_step": "Pregunta {n} de {m}",
     },
     "fr-FR": {
         "allow": "Autoriser", "deny": "Refuser", "option": "Option {n}", "sep": ", ",
@@ -309,6 +323,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Faire confiance à ce dossier (sans redemander)",
         "scope_always": "Toujours autoriser",
         "scope_always_row": "Toujours autoriser : {option}",
+        "question_step": "Question {n} sur {m}",
     },
     "de-DE": {
         "allow": "Erlauben", "deny": "Ablehnen", "option": "Option {n}", "sep": ", ",
@@ -341,6 +356,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Diesem Ordner vertrauen (nicht mehr fragen)",
         "scope_always": "Immer erlauben",
         "scope_always_row": "Immer erlauben: {option}",
+        "question_step": "Frage {n} von {m}",
     },
     "pt-BR": {
         "allow": "Permitir", "deny": "Recusar", "option": "Opção {n}", "sep": ", ",
@@ -373,6 +389,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Confiar nesta pasta (não pergunta de novo)",
         "scope_always": "Sempre permitir",
         "scope_always_row": "Sempre permitir: {option}",
+        "question_step": "Pergunta {n} de {m}",
     },
     "ru-RU": {
         "allow": "Разрешить", "deny": "Отклонить", "option": "Вариант {n}", "sep": ", ",
@@ -405,6 +422,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Доверять этой папке (больше не спрашивать)",
         "scope_always": "Всегда разрешать",
         "scope_always_row": "Всегда разрешать: {option}",
+        "question_step": "Вопрос {n} из {m}",
     },
     "vi-VN": {
         "allow": "Cho phép", "deny": "Từ chối", "option": "Lựa chọn {n}", "sep": ", ",
@@ -437,6 +455,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "scope_trust_folder": "Tin cậy thư mục này (không hỏi lại)",
         "scope_always": "Luôn cho phép",
         "scope_always_row": "Luôn cho phép: {option}",
+        "question_step": "Câu {n}/{m}",
     },
 }
 DEFAULT_LANGUAGE = "zh-TW"
@@ -545,6 +564,19 @@ def choice_numbers(choice: str) -> list[int]:
     if not choice or not all(part.isdigit() for part in choice.split(",")):
         return []
     return sorted({int(part) for part in choice.split(",")})
+
+
+# Vendors whose tool approval opens on an "Allow" row rather than "Yes" (goose's select).
+_ALLOW_FIRST_AGENTS = frozenset({"goose"})
+
+
+def prompt_kind(agent_key: str, options: list[str]) -> str:
+    """"permission" for a tool approval menu, else "question", read from its rows:
+    a first row "Yes", or "Allow" for a vendor whose approval opens on it."""
+    first = options[0].strip().lower() if options else ""
+    if first.startswith("yes") or (agent_key in _ALLOW_FIRST_AGENTS and re.match(r"allow\b", first)):
+        return "permission"
+    return "question"
 
 
 def is_permanent_allow(option: str) -> bool:
@@ -818,8 +850,33 @@ def screen_lines(pasted: str) -> list[str]:
     return out
 
 
+# agy's ask_question numbers its questions ("Question 1/2: …") and shows one at a time.
+_QUESTION_STEP_RE = re.compile(r"\bQuestion (\d+)/(\d+):")
+
+
+def question_step(prompt: str) -> tuple[int, int] | None:
+    """Where ``prompt`` is in a questionnaire of several questions: (n, m), the
+    last "Question n/m:" on it; None for a single question or none."""
+    found = _QUESTION_STEP_RE.findall(prompt or "")
+    if not found:
+        return None
+    n, m = (int(x) for x in found[-1])
+    return (n, m) if m > 1 and 1 <= n <= m else None
+
+
+def expired_note(request: RelayRequest) -> tuple[str, dict[str, Any]]:
+    """The notices key (and its fields) an expired prompt is settled with. agy
+    hands a questionnaire to the agent only after its last question, so one that
+    expired part way was not sent: it says where it stopped."""
+    step = question_step(request.prompt)
+    return ("relay_questionnaire_stopped", {"n": step[0]}) if step else ("relay_expired", {})
+
+
 def prompt_text(request: RelayRequest, prompt: str, lang: str = DEFAULT_LANGUAGE) -> str:
     lines = [*risk_lines(request, lang), text(lang, "prompt_head", kind=request.kind)]
+    step = question_step(request.prompt)
+    if step:
+        lines.append(text(lang, "question_step", n=step[0], m=step[1]))
     if prompt.strip():
         lines.extend(screen_lines(prompt))
     if request.kind == "question":
