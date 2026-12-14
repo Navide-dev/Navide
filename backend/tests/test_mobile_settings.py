@@ -54,7 +54,7 @@ def test_every_shared_vector_verifies(case: dict[str, Any]) -> None:
         message = mobile_pairing.settings_action_message(
             i["reqId"], i["phoneId"], i["deviceId"], i["actionId"], i["rowId"], i["sentAt"], i["argsJson"])
     elif case["kind"] == "view":
-        message = mobile_pairing.settings_view_message(i["verb"], i["deviceId"], i["reqId"], i["body"])
+        message = mobile_pairing.settings_view_message(i["verb"], i["deviceId"], i["phoneId"], i["reqId"], i["body"])
         assert message.decode("utf-8") == case["message"]
         key = Ed25519PublicKey.from_public_bytes(mobile_pairing.from_b64url(case["publicKey"]))
         if case["valid"]:
@@ -167,8 +167,9 @@ VIEW_VERBS = ("mobile.settings.catalog", "mobile.settings.values", "mobile.setti
 def _opened(verb: str, frame: dict) -> dict:
     """A signed view as the phone shows it: the signature checked against this
     computer's pairing key first, then the body opened over the envelope."""
-    assert set(frame) == {"body", "sig", "deviceId", *(("phoneId", "reqId") if verb != VIEW_VERBS[2] else ())}
-    message = mobile_pairing.settings_view_message(verb, frame["deviceId"], frame.get("reqId", ""), frame["body"])
+    assert set(frame) == {"body", "sig", "deviceId", "phoneId", *(("reqId",) if verb != VIEW_VERBS[2] else ())}
+    message = mobile_pairing.settings_view_message(verb, frame["deviceId"], frame["phoneId"], frame.get("reqId", ""),
+                                                   frame["body"])
     desktop = Ed25519PublicKey.from_public_bytes(mobile_pairing.desktop_key_raw())
     desktop.verify(mobile_pairing.from_b64url(frame["sig"]), message)  # raises on mismatch
     return {**{k: v for k, v in frame.items() if k not in ("body", "sig")}, **json.loads(frame["body"])}
@@ -313,9 +314,9 @@ async def test_a_change_anywhere_is_pushed(link, phone_key) -> None:
     app.ui_settings_store.set({"agentTeam.resources.alerts": False})
     await ms.push_changes()
     changed = _sent(link, "mobile.settings.changed")
-    assert changed[-1]["rev"] == rev + 1
+    assert changed[-1]["rev"] > rev
     assert changed[-1]["items"] == [{"id": "agentTeam.resources.alerts", "value": False, "writable": True}]
-    assert "phoneId" not in changed[-1]
+    assert changed[-1]["phoneId"] == PHONE
 
 
 # ── set: checks and tiers ─────────────────────────────────────────────────
@@ -759,4 +760,30 @@ def test_this_computer_signs_a_view_as_the_vectors_do(monkeypatch) -> None:
     monkeypatch.setattr(device_signing, "private_key", lambda: fake)
     for case in (c for c in doc["cases"] if c["kind"] == "view" and c["valid"]):
         i = case["inputs"]
-        assert mobile_pairing.sign_settings_view(i["verb"], i["deviceId"], i["reqId"], i["body"]) == case["signature"]
+        signed = mobile_pairing.sign_settings_view(i["verb"], i["deviceId"], i["phoneId"], i["reqId"], i["body"])
+        assert signed == case["signature"]
+
+
+async def test_each_phone_gets_its_own_signed_change(link, phone_key) -> None:
+    _trust(OTHER, "iPad")
+    ms = link._mobile_settings
+    await ms.push_changes()  # baseline
+    app.ui_settings_store.set({"agentTeam.resources.alerts": False})
+    await ms.push_changes()
+    raw = [p for t, p in link.sent if t == "mobile.settings.changed"]
+    assert sorted(f["phoneId"] for f in raw) == sorted([PHONE, OTHER])
+    assert raw[0]["body"] == raw[1]["body"] and raw[0]["sig"] != raw[1]["sig"]
+    # A view replayed to the other phone does not verify there.
+    with pytest.raises(InvalidSignature):
+        _opened("mobile.settings.changed", {**raw[0], "phoneId": raw[1]["phoneId"]})
+
+
+def test_rev_never_goes_back_across_a_restart(env, monkeypatch) -> None:
+    first = mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
+    # The clock is set back a day before the next start.
+    real = time.time()
+    monkeypatch.setattr(mobile_settings.time, "time", lambda: real - 86400)
+    second = mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
+    assert second.rev > first.rev
+    third = mobile_settings.MobileSettings(carry=None, device_id=lambda: DEVICE)  # type: ignore[arg-type]
+    assert third.rev > second.rev

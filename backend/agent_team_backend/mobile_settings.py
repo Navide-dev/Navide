@@ -801,6 +801,38 @@ class Card:
 Carry = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 
 
+REV_FILENAME = "mobile-settings-rev.json"
+
+
+def _rev_path() -> Any:
+    return mobile_pairing.trusted_path().parent / REV_FILENAME
+
+
+def _stored_rev() -> int:
+    """The newest rev this computer sent, across restarts (0 when none)."""
+    try:
+        rev = json.loads(_rev_path().read_text("utf-8")).get("rev")
+    except (OSError, ValueError, AttributeError):
+        return 0
+    return rev if isinstance(rev, int) and not isinstance(rev, bool) else 0
+
+
+def _store_rev(rev: int) -> None:
+    path = _rev_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"rev": rev}), "utf-8")
+        tmp.replace(path)
+    except OSError:
+        log.warning("the settings rev could not be saved")
+
+
+def _next_rev(last: int) -> int:
+    """A rev never goes back, a restart or a clock set back included."""
+    return max(last + 1, int(time.time() * 1000))
+
+
 def _bad_req_id(value: Any) -> bool:
     return not isinstance(value, str) or not 1 <= len(value) <= REQ_ID_MAX
 
@@ -813,7 +845,10 @@ class MobileSettings:
         self._carry = carry
         self._device_id = device_id
         self._connected = connected
-        self.rev = int(time.time() * 1000)
+        # Kept at once: a catalog sent with it counts as shown, even if
+        # nothing changes before the next restart.
+        self.rev = _next_rev(_stored_rev())
+        _store_rev(self.rev)
         self.cards: dict[str, Card] = {}
         self._last_values: dict[str, dict[str, Any]] | None = None
         # approval id -> why the relay refused the card of a phone's own request.
@@ -865,7 +900,8 @@ class MobileSettings:
         device_id = self._device_id()
         body = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
         try:
-            sig = mobile_pairing.sign_settings_view(verb, device_id, str(envelope.get("reqId") or ""), body)
+            sig = mobile_pairing.sign_settings_view(verb, device_id, str(envelope["phoneId"]),
+                                                    str(envelope.get("reqId") or ""), body)
         except Exception:  # noqa: BLE001 - the reason is never logged
             log.warning("%s not sent: this computer could not sign it", verb)
             return
@@ -1345,8 +1381,12 @@ class MobileSettings:
         changed = [e for i, e in current.items() if previous.get(i) != e]
         if not changed:
             return
-        self.rev += 1
-        await self._send_view("mobile.settings.changed", {}, {"rev": self.rev, "items": changed})
+        self.rev = _next_rev(self.rev)
+        await asyncio.to_thread(_store_rev, self.rev)
+        # One per phone: each is signed for the phone that receives it.
+        for phone in await asyncio.to_thread(mobile_pairing.load_trusted):
+            await self._send_view("mobile.settings.changed", {"phoneId": phone["phoneId"]},
+                                  {"rev": self.rev, "items": changed})
 
     async def run(self) -> None:
         """Push changes until cancelled: on a hint, and every RESCAN_S."""

@@ -102,6 +102,8 @@ export interface SettingsViewFields {
   /** The frame's `type`. */
   verb: SettingsViewVerb
   deviceId: string
+  /** The receiving phone's own id: a view signed for another phone fails. */
+  phoneId: string
   /** The phone's own `reqId`; `""` for `mobile.settings.changed`. */
   reqId: string
   /** The frame's `body`, exactly as received. */
@@ -110,7 +112,7 @@ export interface SettingsViewFields {
 
 /** The exact bytes the computer signs over a settings view it sends. */
 export function settingsViewMessage(f: SettingsViewFields): Uint8Array {
-  return utf8(['navide/mobile-settings-view/v1', f.verb, f.deviceId, f.reqId, sha256hex(f.body)].join('\n'))
+  return utf8(['navide/mobile-settings-view/v1', f.verb, f.deviceId, f.phoneId, f.reqId, sha256hex(f.body)].join('\n'))
 }
 
 /**

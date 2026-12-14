@@ -25,3 +25,8 @@ test('a view under another reqId does not verify', () => {
   const c = views[0]
   assert.equal(verifySettingsView(c.publicKey, { ...c.inputs, reqId: 'other' }, c.signature), false)
 })
+
+test('a view signed for another phone does not verify', () => {
+  const c = views[0]
+  assert.equal(verifySettingsView(c.publicKey, { ...c.inputs, phoneId: 'phone-test-2' }, c.signature), false)
+})

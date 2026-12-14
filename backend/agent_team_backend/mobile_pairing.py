@@ -572,17 +572,19 @@ def settings_action_message(
     ).encode("utf-8")
 
 
-def settings_view_message(verb: str, device_id: str, req_id: str, body: str) -> bytes:
-    """The exact bytes this computer signs over a settings view it sends a
-    phone; ``req_id`` is "" for ``mobile.settings.changed``."""
-    return "\n".join([_SETTINGS_VIEW_DOMAIN, verb, device_id, req_id, sha256hex(body)]).encode("utf-8")
+def settings_view_message(verb: str, device_id: str, phone_id: str, req_id: str, body: str) -> bytes:
+    """The exact bytes this computer signs over a settings view it sends one
+    phone; ``req_id`` is "" for ``mobile.settings.changed``. The phone's id is
+    in it, so a view for one phone is never taken by another."""
+    return "\n".join([_SETTINGS_VIEW_DOMAIN, verb, device_id, phone_id, req_id, sha256hex(body)]).encode("utf-8")
 
 
-def sign_settings_view(verb: str, device_id: str, req_id: str, body: str) -> str:
+def sign_settings_view(verb: str, device_id: str, phone_id: str, req_id: str, body: str) -> str:
     """This machine's Ed25519 signature over a settings view, base64url: the
     key the phone pinned from the pairing link."""
     try:
-        signature = device_signing.private_key().sign(settings_view_message(verb, device_id, req_id, body))
+        signature = device_signing.private_key().sign(
+            settings_view_message(verb, device_id, phone_id, req_id, body))
     except Exception as exc:  # noqa: BLE001 - never leak the reason
         raise device_signing.SigningError("could not sign") from exc
     return b64url(signature)
