@@ -354,8 +354,10 @@ def same_named_links(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(server_link, "link_state", lambda: server_link.STATE_CONNECTED)
 
     async def list_links(client: Any) -> list[dict[str, Any]]:
-        return [{"linkId": LINK_ID, "title": "Report", "createdAt": "2026-12-01T01:00:00Z"},
-                {"linkId": "cd" * 16, "title": "Report", "createdAt": "2026-12-05T01:00:00Z"},
+        # Noon UTC: the card shows local time, and noon stays on the same day
+        # in every zone from UTC-12 to UTC+11 (the Windows runner is UTC-8).
+        return [{"linkId": LINK_ID, "title": "Report", "createdAt": "2026-12-01T12:00:00Z"},
+                {"linkId": "cd" * 16, "title": "Report", "createdAt": "2026-12-05T12:00:00Z"},
                 {"linkId": "ef" * 16, "title": "Other", "createdAt": "2026-12-06T01:00:00Z"}]
 
     monkeypatch.setattr(share_links, "list_links", list_links)
