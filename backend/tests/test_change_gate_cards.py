@@ -785,5 +785,17 @@ def test_a_button_only_card_says_only_a_press_confirms_it() -> None:
     assert change_gate_text.card_text(request, "zh-TW").split("\n")[-1] == "這項只能由你親手確認。"
     assert change_gate_text.card_text(request, "en").split("\n")[-1] == "Only you can confirm this, by tapping."
     # The window says the same.
-    assert change_gate_text.window_card(request, "en")["notes"] == ["Only you can confirm this, by tapping."]
+    assert change_gate_text.window_card(request, "en")["notes"][-1] == "Only you can confirm this, by tapping."
     assert "親手" not in change_gate_text.card_text({**request, "button_only": False}, "zh-TW")
+
+
+def test_a_pairing_card_says_what_letting_someone_in_allows() -> None:
+    # The card's requester is the person who wrote to the bot.
+    assert change_gate_text.ask_line("pairing.approve", 1, "Ann Lee @ann_l", "zh-TW") == (
+        "Ann Lee @ann_l 想透過機器人下指令，要執行嗎？")
+    assert change_gate_text.ask_line("pairing.approve", 1, "Ann Lee @ann_l", "en") == (
+        "Ann Lee @ann_l wants to give commands through the bot. Go ahead?")
+    request = {"kind": "pairing.approve", "requester": {"pane_name": "Ann Lee @ann_l"},
+               "items": [{"id": "telegram/default/1", "label": "Ann Lee @ann_l", "detail": {"qualifier": "Navide bot"}}]}
+    assert change_gate_text.card_text(request, "zh-TW").split("\n")[-1] == (
+        "允許後，對方可以透過這個機器人，對你綁定的分格下指令。")

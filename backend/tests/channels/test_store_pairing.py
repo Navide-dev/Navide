@@ -10,6 +10,7 @@ from agent_team_backend.channels.pairing import (
     MAX_PENDING,
     SenderGate,
     new_code,
+    person_label,
 )
 from agent_team_backend.channels.store import ChannelStore, PairingRequest
 from agent_team_backend.db import Database
@@ -247,3 +248,31 @@ def test_v7_keeps_v6_allowlist_rows_with_no_source(tmp_path) -> None:
                                          "sender_name": "alice", "added_at": 3, "source": None}]
     assert s.is_allowed("telegram", "7")
     db.close()
+
+
+def test_a_pairing_card_names_the_sender_by_name_and_username_never_the_id(store) -> None:
+    gate = SenderGate(store, now=Clock())
+    req = gate.request_pairing("telegram", "70417", "ann_l", "70417", username="ann_l", display="Ann Lee").request
+    assert gate.label(req) == "Ann Lee @ann_l"
+    assert "70417" not in gate.label(req)
+    # No display name: the handle alone; a platform without the split: its name.
+    assert person_label("ann_l", "ann_l") == "@ann_l"
+    plain = gate.request_pairing("discord", "88", "Bo", "88").request
+    assert gate.label(plain) == "Bo"
+    # Settled: the name it was asked under goes with it.
+    gate.approve("telegram", req.code)
+    gate.request_pairing("discord", "89", "Cy", "89")
+    assert ("telegram", req.code) not in gate._names
+
+
+def test_a_self_chosen_name_cannot_pass_for_a_username() -> None:
+    from agent_team_backend.channels.pairing import person_label
+
+    # Only the platform's own username is shown as @handle; a display name or a
+    # first name the person typed loses its "@", so it cannot fake one.
+    assert "@" not in person_label("Neil @neil_real", "", "")
+    assert "@" not in person_label("x", "", "Neil @neil_real")
+    for lookalike in ("\uff20", "\ufe6b"):  # fullwidth and small at signs
+        assert not {"@", lookalike} & set(person_label("x", "", f"Neil {lookalike}neil_real"))
+    label = person_label("x", "ann_l", "Neil @neil_real")
+    assert label.endswith(" @ann_l") and label.count("@") == 1, label

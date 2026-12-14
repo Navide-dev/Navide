@@ -64,6 +64,7 @@ async def test_poll_delivers_messages_and_persists_offset(api: FakeBotApi) -> No
         assert ad.status.display_name == "Navide"  # getMe's first_name, for the app's channel labels
         m = got[0]
         assert (m.chat_id, m.sender_id, m.text, m.is_direct, m.thread_id) == ("42", "7", "hello", True, "")
+        assert (m.sender_username, m.sender_display) == ("alice", "")  # the fake sender has no first name
         assert api.calls_of("deleteWebhook") == [{"drop_pending_updates": False}]
         await _until(lambda: offsets.rows.get(("telegram", "default")) == ("12345", uid + 1))
     finally:

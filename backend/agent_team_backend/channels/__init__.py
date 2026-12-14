@@ -513,6 +513,16 @@ def default_seams() -> Seams:
         card.update(await asyncio.to_thread(_card_account, pane.pane_id, pane.agent_key or ""))
         return card
 
+    async def pairing_card(info: dict[str, Any]) -> None:
+        from ..mcp_server import channel_tools
+
+        await channel_tools.file_pairing_card(info)
+
+    async def pairing_decided(platform: str, code: str, approved: bool) -> None:
+        from ..mcp_server import channel_tools
+
+        await channel_tools.pairing_decided(platform, code, approved)
+
     return Seams(
         deliver=deliver, await_verdict=await_verdict, interrupt=interrupt, pane_state=pane_state,
         handed_status=handed_status,
@@ -527,6 +537,7 @@ def default_seams() -> Seams:
         is_login_pane=login_panes.is_login_pane, pane_model=pane_model, set_model=set_model, list_models=list_models,
         account_menu=account_menu, switch_account=switch_account, pane_card=pane_card,
         failover_candidates=failover_candidates, cli_labels=cli_labels, switch_cli=switch_cli,
+        pairing_card=pairing_card, pairing_decided=pairing_decided,
     )
 
 

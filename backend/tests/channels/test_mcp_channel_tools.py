@@ -177,7 +177,7 @@ def acting(live: Env, tmp_path, monkeypatch):
     # The default bot has seen the group -100 and alice's DM (7); alice is let in.
     seen = _bot_key(live.m._adapters[("telegram", "default")])
     live.store.remember_chat("telegram", seen, "-100", "api", "supergroup", True, 1)
-    live.store.remember_chat("telegram", seen, "7", "alice", "private", False, 1)
+    live.store.remember_chat("telegram", seen, "7", "alice", "direct", False, 1)  # the manager's own word
     yield live, events, caller
     agent_messaging._reset_for_test()
     agent_window_actions._reset_for_test(None)
@@ -279,66 +279,73 @@ def _changed(events: list[dict]) -> list[dict]:
     return [e["payload"] for e in events if e["type"] == agent_requests.CHANGED_EVENT]
 
 
-async def test_binding_another_workspaces_pane_goes_to_the_user(acting) -> None:
-    env, events, _ = acting
+async def test_binding_another_workspaces_pane_goes_to_the_user(acting, gate_hooks) -> None:
+    from agent_team_backend import change_gate
+
+    env, _, _ = acting
     await env.m.unbind("pane-1")
     out = await channel_tools.channels_bind("telegram", "-100", None, pane_id="p-50", reason="ops room")
-    assert out["ok"] is True and out["status"] == "pending" and out["why"] == "The pane is in another workspace."
+    assert out["ok"] is True and out["status"] == "pending_confirmation", out
+    assert out["why"] == "The pane is in another workspace."
     assert env.store.bindings() == []
-    shown = _changed(events)[-1]
-    assert shown["kind"] == "bind" and shown["target"]["pane"] == "far" and "ops room" in shown["reason"]
-    assert shown["requester"]["pane_id"] == "p-41"
-    decided = await agent_requests.decide(env.m, out["id"], True)
-    assert decided["request"]["status"] == "completed"
+    [card] = change_gate.requests.pending()
+    assert card.kind == "channel.bind_group" and "ops room" in card.summary
+    assert card.actor["pane_id"] == "p-41" and "far" in card.items[0]["label"]
+    decided = await change_gate.decide(out["request_id"], True)
+    assert decided["ok"] is True, decided
     assert [b.pane_id for b in env.store.bindings()] == ["p-50"]
 
 
 @pytest.mark.parametrize("chat_id, why", [
     ("-999", "The bot has not seen this chat."),
 ])
-async def test_binding_a_chat_the_bot_does_not_know_goes_to_the_user(acting, chat_id: str, why: str) -> None:
+async def test_binding_a_chat_the_bot_does_not_know_goes_to_the_user(acting, gate_hooks, chat_id: str,
+                                                                    why: str) -> None:
+    from agent_team_backend import change_gate
+
     env, _, _ = acting
     await env.m.unbind("pane-1")
     out = await channel_tools.channels_bind("telegram", chat_id, None, pane="dev")
-    assert out["status"] == "pending" and out["why"] == why
+    assert out["status"] == "pending_confirmation" and out["why"] == why
     assert env.store.bindings() == []
-    assert (await agent_requests.decide(env.m, out["id"], False))["request"]["status"] == "rejected"
+    await change_gate.decide(out["request_id"], False)
     assert env.store.bindings() == []
 
 
-async def test_binding_a_dm_whose_sender_was_not_let_in_goes_to_the_user(acting) -> None:
+async def test_binding_a_dm_whose_sender_was_not_let_in_goes_to_the_user(acting, gate_hooks) -> None:
     env, _, _ = acting
     await env.m.unbind("pane-1")
     env.store.remove_allow("telegram", "7", "default")
     out = await channel_tools.channels_bind("telegram", "7", None, pane="dev")
-    assert out["status"] == "pending" and out["why"] == "Nobody in this chat has been let in yet."
+    assert out["status"] == "pending_confirmation" and out["why"] == "Nobody in this chat has been let in yet."
 
 
-async def test_binding_a_group_goes_to_the_user_at_the_default_verbosity(acting) -> None:
+async def test_binding_a_group_goes_to_the_user_at_the_default_verbosity(acting, gate_hooks) -> None:
+    from agent_team_backend import change_gate
+
     env, _, _ = acting
     await env.m.unbind("pane-1")
     out = await channel_tools.channels_bind("telegram", "-100", None, pane="dev", thread_id="50", verbosity="full")
-    assert out["status"] == "pending" and out["why"] == "Anyone in a group chat would read the pane."
+    assert out["status"] == "pending_confirmation" and out["why"] == "Anyone in a group chat would read the pane."
     assert env.store.bindings() == []
-    await agent_requests.decide(env.m, out["id"], True)
+    await change_gate.decide(out["request_id"], True)
     assert [(b.pane_id, b.verbosity) for b in env.store.bindings()] == [("p-42", "replies")]
 
 
-async def test_approving_a_pairing_can_bind_the_senders_chat(acting) -> None:
+async def test_approving_a_pairing_can_bind_the_senders_chat(acting, gate_hooks) -> None:  # noqa: F811
+    from agent_team_backend import change_gate
+
     env, _, _ = acting
     await env.m.unbind("pane-1")
     code = env.m.gate.request_pairing("telegram", "42", "neil", "42").request.code
     assert (await channel_tools.channels_pairing_requests())["requests"][0]["code"] == code
     out = await channel_tools.channels_pairing_approve_request("telegram", code, None, bind_pane="dev")
-    assert out["ok"] is True and out["status"] == "pending"
+    assert out["ok"] is True and out["status"] == "pending_confirmation", out
     assert not env.m.gate.is_allowed("telegram", "42", "default")
-    decided = await agent_requests.decide(env.m, out["id"], True)
-    assert decided["request"]["status"] == "completed"
+    decided = await change_gate.decide(out["request_id"], True)
+    assert decided["ok"] is True, decided
     assert env.m.gate.is_allowed("telegram", "42", "default")
     assert [(b.pane_id, b.chat_id) for b in env.store.bindings()] == [("p-42", "42")]
-    status = await channel_tools.channels_request_status(out["id"], None)
-    assert status["status"] == "completed" and status["result"]["binding"]["pane_id"] == "p-42"
-    assert "requester" not in status
 
 
 async def test_an_unknown_pairing_code_is_refused(acting) -> None:
@@ -547,7 +554,7 @@ async def test_a_chat_card_is_confirmed_without_a_main_window(acting, gate_hooks
 
 
 @pytest.mark.parametrize("chat_id", ["7", "-100"], ids=["nobody-let-in", "group"])
-async def test_a_bind_that_lets_someone_in_stays_the_main_windows_whatever_the_instruction(
+async def test_a_bind_that_lets_someone_in_is_a_card_no_instruction_presses(
     acting, gate_hooks, chat_id: str,
 ) -> None:
     from agent_team_backend import change_gate
@@ -563,12 +570,11 @@ async def test_a_bind_that_lets_someone_in_stays_the_main_windows_whatever_the_i
             "Anyone in a group chat would read the pane.")
     out = await channel_tools.channels_bind("telegram", chat_id, None, pane_id="p-50",
                                             user_instruction=receipt("p-41"))
-    assert set(out) == PENDING_KEYS and out["status"] == "pending", out
-    assert change_gate.requests.pending() == [] and gate_hooks["chat"] == []
-    # No chat card: the agent is told the card is in Navide.
-    assert "main window" not in out["note"] and "Navide" in out["note"], out["note"]
-    assert out["note"] == channel_tools._REQUEST_NOTE
-    assert agent_requests.registry.get(out["id"])["status"] == "pending"
+    # Master list #3: a card only the user presses (BUTTON_ONLY_KINDS), whatever the instruction.
+    assert out["status"] == "pending_confirmation", out
+    [card] = change_gate.requests.pending()
+    assert card.kind == ("channel.bind_new_chat" if chat_id == "7" else "channel.bind_group")
+    assert [b for b in env.store.bindings() if b.pane_id == "p-50"] == []
 
 
 async def test_the_status_of_a_request_filed_with_an_instruction_keeps_its_keys(acting, gate_hooks) -> None:
@@ -778,3 +784,44 @@ async def test_a_speaker_refusal_is_audited_without_the_sender_id(acting, gate_h
     assert [r["status"] for r in rows] == ["refused"]
     assert "speaker_self" in json.dumps(rows[0], ensure_ascii=False, default=str)
     assert sender not in json.dumps(rows, ensure_ascii=False, default=str)
+
+
+class _Gate:
+    def __init__(self, allowed: set[str]) -> None:
+        self.allowed = allowed
+
+    def is_allowed(self, platform: str, sender_id: str, account: str = "default") -> bool:
+        return sender_id in self.allowed
+
+
+class _Chats:
+    """A manager that has seen one chat."""
+
+    def __init__(self, chat: dict, allowed: set[str]) -> None:
+        self.chat, self.gate = chat, _Gate(allowed)
+
+    def locations(self, platform: str, account: str) -> dict:
+        return {"ok": True, "locations": [self.chat]}
+
+
+@pytest.mark.parametrize("platform", ["slack", "discord"])
+def test_a_direct_chat_on_any_platform_is_not_taken_for_a_group(platform: str) -> None:
+    # A Slack or Discord DM's id is not its sender's (D123, not U9): the chat as the
+    # manager remembered it says who that one sender is.
+    dm = {"chat_id": "D123", "kind": "direct", "sender_id": "U9"}
+    assert channel_tools._bind_needs_user(_Chats(dm, {"U9"}), platform, "default", "D123", False) == ""
+    assert channel_tools._bind_needs_user(_Chats(dm, set()), platform, "default", "D123", False) == (
+        "Nobody in this chat has been let in yet.")
+    group = {"chat_id": "C77", "kind": "group", "sender_id": ""}
+    assert channel_tools._bind_needs_user(_Chats(group, {"U9"}), platform, "default", "C77", False) == (
+        channel_tools._GROUP_WHY)
+
+
+@pytest.mark.parametrize("platform", ["matrix", "some-plugin-bridge"])
+def test_a_direct_chat_that_can_gain_members_stays_the_users_to_bind(platform: str) -> None:
+    # A Matrix "direct" room is a guess from its member count and can be joined
+    # later; a plugin bridge's is whatever the plugin says. Only a platform whose DM
+    # is one to one by its nature skips the user.
+    dm = {"chat_id": "!room", "kind": "direct", "sender_id": "@ann:example.org"}
+    assert channel_tools._bind_needs_user(_Chats(dm, {"@ann:example.org"}), platform, "default", "!room", False) == (
+        channel_tools._GROUP_WHY)

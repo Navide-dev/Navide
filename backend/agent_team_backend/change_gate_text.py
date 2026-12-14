@@ -18,6 +18,8 @@ CONTINUED_INDENT = "  "
 _AREA_VERBS = {
     "channel_bot.remove": {"zh-TW": "即將刪除機器人", "en": "Removing bot"},
     "channel.bind": {"zh-TW": "已綁定聊天室", "en": "Bound chat"},
+    "channel.bind_group": {"zh-TW": "已綁定群組聊天室", "en": "Bound group chat"},
+    "channel.bind_new_chat": {"zh-TW": "已綁定聊天室", "en": "Bound chat"},
     "skill.install": {"zh-TW": "已安裝技能", "en": "Installed skill"},
     "skill.delivery": {"zh-TW": "已把技能提供給更多 CLI", "en": "Gave skill to more CLIs"},
     "plugin.install": {"zh-TW": "已同意安裝外掛", "en": "Approved installing plugin"},
@@ -51,6 +53,7 @@ _AREA_VERBS = {
     "plugin.send_to_pane": {"zh-TW": "已允許外掛把文字送進分格", "en": "Allowed plugin to send text to a pane"},
     "setting.set": {"zh-TW": "已修改設定", "en": "Changed setting"},
     "pairing.remove": {"zh-TW": "即將從允許名單移除", "en": "Removing from the allowed list"},
+    "pairing.approve": {"zh-TW": "已加入允許名單", "en": "Added to the allowed list"},
     "developer.sign_in": {"zh-TW": "已開始登入 Navide 市集", "en": "Started signing in to the Navide Marketplace"},
     "developer_key.register": {"zh-TW": "已登錄發布外掛用的金鑰", "en": "Registered the key for publishing plugins"},
     "developer_member.add": {"zh-TW": "已新增發行者成員", "en": "Added publisher member"},
@@ -139,6 +142,18 @@ _NOTES = {
        for kind in ("webhook.create", "webhook.create_unguarded", "webhook.rotate")},
     "app_update.install": {"zh-TW": "安裝後 Navide 會重新啟動，所有分格都會中斷。",
                            "en": "Navide restarts to install: every pane is interrupted."},
+    "channel.bind_group": {
+        "zh-TW": "綁定後，群組裡的每個人都看得到這個分格的回覆。",
+        "en": "Once bound, everyone in the group reads what the pane says.",
+    },
+    "channel.bind_new_chat": {
+        "zh-TW": "這個聊天室還沒有人被允許；綁定後，在這裡說話的人都看得到分格的回覆。",
+        "en": "Nobody in this chat has been let in yet; once bound, whoever writes here reads what the pane says.",
+    },
+    "pairing.approve": {
+        "zh-TW": "允許後，對方可以透過這個機器人，對你綁定的分格下指令。",
+        "en": "Once allowed, they can give commands through this bot to the panes you bind.",
+    },
     "pairing.remove": {
         "zh-TW": "移除後，這個人無法再透過機器人下指令。",
         "en": "Once removed, this person can no longer give commands through the bot.",
@@ -722,6 +737,10 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
     "channel_bot.remove": {"zh-TW": ("刪除", "個", "機器人", "", ""),
                            "en": ("remove", "a", "bot", "bots", "", "")},
     "channel.bind": {"zh-TW": ("綁定", "個", "聊天室", "", ""), "en": ("bind", "a", "chat", "chats", "", "")},
+    "channel.bind_group": {"zh-TW": ("綁定", "個", "群組聊天室", "", ""),
+                           "en": ("bind", "a", "group chat", "group chats", "", "")},
+    "channel.bind_new_chat": {"zh-TW": ("綁定", "個", "聊天室", "", ""),
+                              "en": ("bind", "a", "chat", "chats", "", "")},
     "skill.install": {"zh-TW": ("安裝", "個", "技能", "", ""), "en": ("install", "a", "skill", "skills", "", "")},
     "skill.delivery": {"zh-TW": ("把", "個", "技能", "提供給更多 CLI", ""),
                        "en": ("give", "a", "skill", "skills", " to more CLIs", "")},
@@ -775,6 +794,9 @@ _ASKS: dict[str, dict[str, tuple[str, ...]]] = {
                                "en": ("change files in", "a", "workspace", "workspaces", "", "")},
     "plugin.agent_write": {"zh-TW": ("讓 agent 使用", "個", "會修改檔案的工具", "", ""),
                            "en": ("let agents use", "a", "tool that changes files", "tools that change files", "", "")},
+    # Asked by the person who wrote to the bot (the card's requester), never by a pane.
+    "pairing.approve": {"zh-TW": ("透過", "", "機器人", "下指令", ""),
+                        "en": ("give commands through", "the", "bot", "bot", "", "")},
     "pairing.remove": {"zh-TW": ("從允許名單移除", "個", "成員", "", ""),
                        "en": ("remove", "a", "member", "members", " from the allowed list", "")},
     "developer.sign_in": {"zh-TW": ("開始登入", "", " Navide 市集", "", ""),
@@ -1065,6 +1087,10 @@ def item_text(item: dict[str, Any], lang: str = "") -> str:
 #: The namespace a publisher member would publish under.
 _NAMESPACE_LINE = {"zh-TW": "命名空間：{ns}", "en": "Namespace: {ns}"}
 
+#: A pairing card that also binds the person's chat: which pane, and who asked.
+_BIND_ON_APPROVE = {"zh-TW": "允許後也會把對方的聊天室綁到分格「{pane}」（{asker} 的請求）",
+                    "en": "Once allowed, their chat is also bound to the pane \u201c{pane}\u201d ({asker} asked)"}
+
 
 def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
     """The lines under an item: a plugin's disclosure, or what would change
@@ -1075,6 +1101,8 @@ def _item_detail_lines(detail: Any, code: str, kind: str) -> list[str]:
     detail = {k: v for k, v in detail.items() if k != "open_document"}
     if set(detail) == {"namespace"}:
         return [_NAMESPACE_LINE[code].format(ns=clean(detail["namespace"]))]
+    if detail.get("bind_pane"):
+        return [_BIND_ON_APPROVE[code].format(pane=clean(detail["bind_pane"]), asker=clean(detail.get("asker") or ""))]
     if "capabilities" in detail:
         return capability_lines(detail, code)
     if set(detail) == {"text_lines"} and isinstance(detail["text_lines"], list):

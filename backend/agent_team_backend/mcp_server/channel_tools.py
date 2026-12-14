@@ -244,10 +244,10 @@ async def channels_bind(
     once. Otherwise — another workspace's pane, a group chat or another
     platform's chat (anyone there would read the pane), a chat the bot has
     not seen, or one whose sender was not let in yet — the bind goes to the
-    user, at the default verbosity whatever you asked (raise it afterwards
-    with channels_set_verbosity): the user gets a confirmation card with `reason`, and the answer is
-    {ok, id, status: "pending", why, expires_at, note}; follow it with
-    channels_request_status. `chat_id` comes from
+    user on a card, at the default verbosity whatever you asked (raise it
+    afterwards with channels_set_verbosity), and the answer is {ok, status:
+    "pending_confirmation", request_id}; follow it with
+    change_request_status. `chat_id` comes from
     channels_chats; `account` is the bot ("default" when omitted). `mode`
     "existing" uses the chat (and `thread_id`'s topic) as it is; "new" makes a
     new topic titled `title` where the platform can. `verbosity` is how much
@@ -256,10 +256,9 @@ async def channels_bind(
 
     Another workspace's pane on a chat someone was already let in from may
     pass `user_instruction` (the receipt of the user's own instruction, see
-    change_request_status): such a bind still asks the user, and the card
-    also goes to the chat the instruction came from, where they can confirm
-    it. A chat nobody was let in from, or a group, stays the user's in
-    Navide whatever you pass.
+    change_request_status) to have it done at once. A group, or a chat
+    nobody was let in from, is a card only the user presses, in their
+    direct messages, whatever you pass.
 
     A chat drives one pane at a time: one bound elsewhere is refused. A pane
     holds one chat: binding it to another moves it. The chat is told which
@@ -280,16 +279,20 @@ async def channels_bind(
             "mode": mode, "title": title, "verbosity": verbosity, "pane_id": target.pane.pane_id,
             "pane": target.pane.name, "workspace_path": target.pane.workspace_path, "why": why,
         }
-        # A chat nobody was let in from (or a group) lets someone in: the user's
-        # alone. A let-in chat, only the pane in another workspace: the gate's.
-        if target.cross_workspace and not _bind_needs_user(manager, platform, account, chat_id, False):
-            return await _gated_request(
-                caller, "channel.bind", "bind", reason=f"{why} {reason}".strip(), target=request_target,
-                label=f"{_pane_label(target.pane)} → {_chat_item(manager, platform, account, chat_id)['chat']}",
-                detail={"pane": _pane_label(target.pane), **_chat_item(manager, platform, account, chat_id)},
-                workspace=target.pane.workspace_path, user_instruction=user_instruction,
-            )
-        return await _file_request(caller, "bind", reason=f"{why} {reason}".strip(), target=request_target)
+        # A group, or a chat nobody was let in from, lets people in: a card only the
+        # user presses, in their direct messages (change_gate.BUTTON_ONLY_KINDS and
+        # DM_ONLY_KINDS). A let-in chat, only the pane in another
+        # workspace: the gate's, which the user's instruction may carry out.
+        local = _bind_needs_user(manager, platform, account, chat_id, False)
+        label = f"{_pane_label(target.pane)} → {_chat_item(manager, platform, account, chat_id)['chat']}"
+        detail = {"pane": _pane_label(target.pane), **_chat_item(manager, platform, account, chat_id)}
+        if local:
+            return await _bind_card(caller, "channel.bind_group" if local == _GROUP_WHY else "channel.bind_new_chat",
+                                    request_target, label, detail, target.pane.workspace_path, why, reason)
+        return await _gated_request(
+            caller, "channel.bind", "bind", reason=f"{why} {reason}".strip(), target=request_target,
+            label=label, detail=detail, workspace=target.pane.workspace_path, user_instruction=user_instruction,
+        )
     pane_entry = target.pane
     return await _act(ctx, "channels_bind",
                       {"platform": platform, "account": account, "chat_id": chat_id,
@@ -470,19 +473,107 @@ async def channels_managed_bot_create(
             "note": "Give the url to the person linked to the managing bot; they press Create in Telegram."}
 
 
+async def _bind_card(caller: Any, kind: str, target: dict[str, Any], label: str, detail: dict[str, Any],
+                     workspace: str, why: str, reason: str) -> dict[str, Any]:
+    """A bind that lets people in (a group, or a chat nobody was let in from): a card
+    only the user presses. No instruction carries it out, so none is passed on."""
+    from agent_team_backend import change_gate
+
+    from .toolkit import caller_actor
+
+    manager = _manager()
+    item_id = f"{target['platform']}/{target['account']}/{target['chat_id']}"
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = await agent_requests.carry_out(manager, "bind", target)
+        return [_item_result(item_id, bool(out.get("ok")), out.get("error"), {"target": _scrub(target)})]
+
+    # kind is in change_gate.DM_ONLY_KINDS and BUTTON_ONLY_KINDS.
+    decision = await change_gate.authorize(caller_actor(caller), kind, f"{why} {reason}".strip(), [
+        {"id": item_id, "label": label, "workspace": workspace, "detail": detail}], workspace, "", apply=apply)
+    return {**decision.answer(), "why": why}
+
+
+async def pairing_decided(platform: str, code: str, approved: bool) -> None:
+    """A pairing request decided in Settings, not on its card: the card stops
+    answering, and a later ask files a new one. The card's own press reaches here
+    too, when the card is no longer pending, so settling it does nothing."""
+    from agent_team_backend import change_gate
+
+    asked = _PAIRING_CARDS.pop((platform, code), None)
+    if asked:
+        await change_gate.settle(asked, "completed" if approved else "rejected")
+
+
+#: (platform, code) -> the change gate request asking the user about that pairing request.
+_PAIRING_CARDS: dict[tuple[str, str], str] = {}
+
+
+async def file_pairing_card(info: dict[str, Any], bind: dict[str, str] | None = None,
+                            asker: str = "") -> dict[str, Any]:
+    """Ask the user, on a card only they can press, to let a person in.
+
+    Filed by the manager when someone writes to a bot (or redeems a link code),
+    and by channels_pairing_approve_request. The person who wrote is the
+    card's requester; ``bind`` ({bind_pane_id, bind_pane, workspace_path})
+    also binds their chat to that pane once approved, which the card names
+    with the pane ``asker`` that asked; it takes the place of a card still
+    waiting for the same request. Answers the gate's decision.
+    """
+    from agent_team_backend import change_gate
+    from agent_team_backend.change_gate_text import clean
+
+    manager = _manager()
+    if manager is None:
+        return dict(_NOT_RUNNING)
+    platform, account, code = str(info["platform"]), str(info.get("account") or DEFAULT_ACCOUNT), str(info["code"])
+    label = clean(info.get("label") or "")
+    bot_name, _ = _bot_item(manager, platform, account)
+    detail: dict[str, Any] = {"qualifier": clean(bot_name) or _PLATFORM_NAMES.get(platform, platform)}
+    if bind:
+        detail = {"bind_pane": bind["bind_pane"], "asker": asker}
+        waiting = _PAIRING_CARDS.get((platform, code))
+        if waiting:
+            # One question per person: the older card stops working (and lets nobody in).
+            await change_gate.settle(waiting, "superseded", "replaced by a card that also binds the chat")
+    target = {"id": f"{platform}/{account}/{code}", "label": label, "detail": detail}
+    request = {"platform": platform, "account": account, "code": code, "chat_id": str(info.get("chat_id") or ""),
+               "sender_name": label, "bind_pane_id": "", "bind_pane": "", **(bind or {})}
+
+    async def apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{"id": item["id"], **await agent_requests.carry_out(manager, "pairing-approve", request)}
+                for item in items]
+
+    async def on_reject() -> None:
+        await manager.pairing_reject(platform, code)
+
+    # "pairing.approve" is in change_gate.DM_ONLY_KINDS and BUTTON_ONLY_KINDS:
+    # the card goes to the user's direct messages only, and no receipt runs it.
+    actor = {"kind": "chat", "pane_id": "", "pane_name": label, "workspace": ""}
+    decision = await change_gate.authorize(actor, "pairing.approve", f"Let {label} give commands through the bot",
+                                           [target], str(request.get("workspace_path") or ""), "",
+                                           apply=apply, on_reject=on_reject)
+    if decision.decision == "request":
+        _PAIRING_CARDS[(platform, code)] = decision.request_id
+    return decision.answer()
+
+
 @core.server.tool()
 async def channels_pairing_approve_request(
     platform: str, code: str, ctx: Context, bind_pane: str = "", bind_pane_id: str = "", reason: str = "",
 ) -> dict[str, Any]:
     """Ask the user to let a person in (a code from channels_pairing_requests).
 
-    Letting someone in lets them drive a pane, so the user decides it on a
-    confirmation card; you cannot. Name `bind_pane` (as in cli_send) or
-    `bind_pane_id` to have the user's approval also bind that person's chat
-    to the pane, in one press. Returns {ok, id, status: "pending",
-    expires_at, note}; channels_request_status(id) reports `result`
-    {sender_id, binding?, bind_error?} once approved.
+    Letting someone in lets them drive a pane, so only the user decides it:
+    on a card in their Telegram direct messages (or in Navide), which no
+    instruction of theirs can press for them. Name `bind_pane` (as in
+    cli_send) or `bind_pane_id` to have the user's approval also bind that
+    person's chat to the pane, in one press. Returns {ok, status:
+    "pending_confirmation", request_id}; follow it with
+    change_request_status.
     """
+    from agent_team_backend import change_gate
+
     caller, failure = _pane_caller(ctx)
     if failure is not None:
         return failure
@@ -494,18 +585,23 @@ async def channels_pairing_approve_request(
     if req is None:
         return {"ok": False, "error": "no pairing request has that code (it may have expired)",
                 "error_code": "unknown-code"}
-    target: dict[str, Any] = {
-        "platform": req.platform, "account": req.account, "code": req.code, "sender_id": req.sender_id,
-        "sender_name": req.sender_name, "chat_id": req.chat_id, "bind_pane_id": "", "bind_pane": "",
-        "workspace_path": "",
-    }
+    bind: dict[str, str] = {}
     if bind_pane or bind_pane_id:
         result, failure = core._resolve_pane_target(caller, caller.pane_id, bind_pane, bind_pane_id)
         if failure is not None:
             return failure
-        target.update(bind_pane_id=result.pane.pane_id, bind_pane=result.pane.name,
-                      workspace_path=result.pane.workspace_path)
-    return await _file_request(caller, "pairing-approve", reason=reason, target=target)
+        bind = {"bind_pane_id": result.pane.pane_id, "bind_pane": result.pane.name,
+                "workspace_path": result.pane.workspace_path}
+    asked = _PAIRING_CARDS.get((req.platform, req.code))
+    waiting = change_gate.requests.get(asked) if asked else None
+    if waiting is not None and waiting.status == "pending" and not bind:
+        # The card the person's message filed is still waiting: that one is the question.
+        return {"ok": True, "status": "pending_confirmation", "request_id": asked,
+                "note": "The user confirms or turns this down on the card; change_request_status "
+                        "(request_id, wait_s) tells you which."}
+    return await file_pairing_card({"platform": req.platform, "account": req.account, "code": req.code,
+                                    "label": manager.gate.label(req), "chat_id": req.chat_id}, bind,
+                                   core._scheduler_actor(caller).get("pane_name") or "")
 
 
 @core.server.tool()
@@ -657,6 +753,15 @@ async def channels_request_status(id: str, ctx: Context, wait_s: float = 0) -> d
     return view
 
 
+_GROUP_WHY = "Anyone in a group chat would read the pane."
+
+
+#: Platforms whose direct chat is one to one by its nature and cannot gain members. A
+#: Matrix "direct" room is a guess from its member count and can be joined later, and a
+#: plugin bridge's is whatever the plugin says: a bind there stays the user's to allow.
+_ONE_TO_ONE_DMS = frozenset({"telegram", "slack", "discord", "mattermost", "feishu", "dingtalk", "imessage"})
+
+
 def _bind_needs_user(manager: Any, platform: str, account: str, chat_id: str, cross_workspace: bool) -> str:
     """Why a bind is the user's to allow, or "" when an agent may make it."""
     if cross_workspace:
@@ -668,11 +773,15 @@ def _bind_needs_user(manager: Any, platform: str, account: str, chat_id: str, cr
     chat = next((c for c in chats if str(c.get("chat_id")) == str(chat_id)), None)
     if chat is None:
         return "The bot has not seen this chat."
-    # Only a Telegram DM names one sender whose approval can be checked; anyone in a
-    # group or on another platform may read what the pane says, so the user decides.
-    if platform != "telegram" or str(chat.get("kind") or "") not in TELEGRAM_DIRECT_KINDS:
-        return "Anyone in a group chat would read the pane."
-    if not manager.gate.is_allowed(platform, str(chat_id), account):
+    # A DM names one sender whose approval can be checked; anyone in a group may read
+    # what the pane says, so the user decides. Each platform's adapter tells a DM from a
+    # group ("direct" as the manager remembers it); the sender is the one the chat was
+    # remembered with, as a Slack or Discord DM's id is not its sender's. A Telegram
+    # DM's id is its sender's.
+    if platform not in _ONE_TO_ONE_DMS or str(chat.get("kind") or "") not in TELEGRAM_DIRECT_KINDS:
+        return _GROUP_WHY
+    sender = str(chat.get("sender_id") or "") or (str(chat_id) if platform == "telegram" else "")
+    if not sender or not manager.gate.is_allowed(platform, sender, account):
         return "Nobody in this chat has been let in yet."
     return ""
 

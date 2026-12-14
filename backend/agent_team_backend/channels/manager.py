@@ -47,7 +47,7 @@ from .base import (RETRY_AFTER_CAP_S, ChannelAdapter, ChannelSendError, InboundM
                    is_shared_sender)
 from .pairing import LinkInvites, SenderGate, normalize_code, parse_link_code
 from .registry import PLATFORMS, all_platforms, is_plugin_platform, load_module, plugin_platform
-from .store import DEFAULT_ACCOUNT, DEFAULT_VERBOSITY, VERBOSITIES, Binding, ChannelStore
+from .store import DEFAULT_ACCOUNT, DEFAULT_VERBOSITY, VERBOSITIES, Binding, ChannelStore, PairingRequest
 from .text import chunk_for, msg_blocks, strip_msg_markers
 
 log = logging.getLogger(__name__)
@@ -417,6 +417,12 @@ class Seams:
     # msg_key -> its settled status after asking the window to withdraw it ("cancelled" when it
     # did; "delivered"/"failed" when too late; "queued" when no window answered; "unknown")
     cancel: Callable[[str], Awaitable[str]] = lambda _msg_key: _no_cancel()
+    # {platform, account, code, label, chat_id}: a new pairing request; its card goes to the
+    # user to press (channel_tools.file_pairing_card)
+    pairing_card: Callable[[dict[str, Any]], Awaitable[None]] = lambda info: _no_card(info)
+    # (platform, code, approved): a pairing request decided here (Settings), not on its
+    # card; the card stops answering (channel_tools.pairing_decided)
+    pairing_decided: Callable[[str, str, bool], Awaitable[None]] = lambda platform, code, approved: _no_decided()
     # pane_id -> {ok, error?}: clear the pane's stopped flag, as the user typing into it does
     resume: Callable[[str], Awaitable[dict[str, Any]]] = lambda _pane_id: _no_resume()
     # /mcp, read-only and allowlisted (channels.mcp_menu). agent_key -> that CLI's own
@@ -512,6 +518,14 @@ async def _no_health() -> dict[str, Any]:
 
 async def _no_cancel() -> str:
     return "unknown"
+
+
+async def _no_card(_info: dict[str, Any]) -> None:
+    return None
+
+
+async def _no_decided() -> None:
+    return None
 
 
 async def _no_rows() -> list[dict[str, Any]]:
@@ -1549,6 +1563,7 @@ class ChannelManager:
                 await self._changed()
             else:
                 await self._complete_link(adapter, link_msg, invite_code)
+            await self._seams.pairing_decided(platform, req.code, True)
             return {"ok": True, "sender_id": req.sender_id}
         # Only the bot the sender wrote to can DM them back (it is stored with the request).
         adapter = self._adapters.get((platform, req.account))
@@ -1570,6 +1585,7 @@ class ChannelManager:
             except Exception:  # noqa: BLE001
                 log.warning("channels: approval notice to %s failed", platform)
         await self._changed()
+        await self._seams.pairing_decided(platform, req.code, True)
         return {"ok": True, "sender_id": req.sender_id}
 
     async def pairing_reject(self, platform: str, code: str) -> dict[str, Any]:
@@ -1578,6 +1594,8 @@ class ChannelManager:
         if pending_link is not None:
             await self._link_failed(platform, pending_link[0], "the link was rejected")
         await self._changed()
+        if req is not None:
+            await self._seams.pairing_decided(platform, req.code, False)
         return {"ok": req is not None, **({} if req else {"error": "unknown code"})}
 
     def link_create(self, platform: str, target: str, account: str = DEFAULT_ACCOUNT) -> dict[str, Any]:
@@ -3513,7 +3531,7 @@ class ChannelManager:
             return
         try:
             outcome = self.gate.request_pairing(msg.platform, msg.sender_id, msg.sender_name, msg.chat_id,
-                                                msg.account)
+                                                msg.account, msg.sender_username, msg.sender_display)
         except Exception as exc:  # noqa: BLE001 — reported to the sender and the UI below
             log.warning("channels: pairing request for linked sender on %s failed: %s", msg.platform, exc)
             await self._reply(msg, notices.text(await self._lang(), "link_failed"))
@@ -3533,6 +3551,7 @@ class ChannelManager:
                 "platform": msg.platform, "account": msg.account, "code": pairing_code,
                 "sender_name": msg.sender_name,
             })
+            await self._pairing_card(outcome.request)
         await self._changed()
 
     async def _complete_link(self, adapter: ChannelAdapter, msg: InboundMessage, code: str) -> None:
@@ -3562,11 +3581,20 @@ class ChannelManager:
             "confirmed": confirmed,
         })
 
+    async def _pairing_card(self, req: PairingRequest) -> None:
+        """Ask the user about a new pairing request on a card they press."""
+        try:
+            await self._seams.pairing_card({"platform": req.platform, "account": req.account, "code": req.code,
+                                            "label": self.gate.label(req), "chat_id": req.chat_id})
+        except Exception as exc:  # noqa: BLE001 — the request still waits in Settings
+            log.warning("channels: pairing card for %s failed: %s", req.platform, exc)
+
     async def _link_failed(self, platform: str, code: str, error: str) -> None:
         await self._seams.broadcast("channels.link_failed", {"platform": platform, "code": code, "error": error})
 
     async def _pairing_reply(self, msg: InboundMessage) -> None:
-        outcome = self.gate.request_pairing(msg.platform, msg.sender_id, msg.sender_name, msg.chat_id, msg.account)
+        outcome = self.gate.request_pairing(msg.platform, msg.sender_id, msg.sender_name, msg.chat_id, msg.account,
+                                            msg.sender_username, msg.sender_display)
         if outcome.full or outcome.request is None:
             return
         code = outcome.request.code
@@ -3575,6 +3603,7 @@ class ChannelManager:
             await self._seams.broadcast("channels.pairing_request", {
                 "platform": msg.platform, "account": msg.account, "code": code, "sender_name": msg.sender_name,
             })
+            await self._pairing_card(outcome.request)
             await self._changed()
 
     async def _interrupt(self, msg: InboundMessage, pane_id: str, ok_text: str = "",
