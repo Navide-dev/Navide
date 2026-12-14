@@ -486,8 +486,8 @@ def s(key: str, lang: str = "", **kw: Any) -> str:
 
 # What a carried-out change means, said once under the summary the user reads.
 _SETTING_DONE: dict[tuple[str, Any], dict[str, str]] = {
-    ("guard.enabled", False): {"zh-TW": "已關閉 Guard，之後所有動作都不會再詢問。",
-                               "en": "Guard is off; nothing will ask first from now on."},
+    ("guard.enabled", False): {"zh-TW": "Guard 已關閉，之後 agent 執行的指令不會再經過 Guard 檢查。",
+                               "en": "Guard is off; commands agents run are no longer checked by Guard."},
     ("agentTeam.yolo", True): {"zh-TW": "已開啟 YOLO，所有 CLI 之後都不會再詢問權限。",
                                "en": "YOLO is on; no CLI will ask for permission from now on."},
 }
@@ -495,7 +495,10 @@ _SETTING_DONE: dict[tuple[str, Any], dict[str, str]] = {
 
 def discloses(key: str, value: Any) -> bool:
     """Whether the summary after setting ``key`` to ``value`` says what it
-    means, so it is shown as a disclosure."""
+    means, so it is shown as a disclosure. One CLI's permission bypass turned
+    on is disclosed as YOLO is."""
+    if key.startswith("agentTeam.cliPermission.") and value == "force-on":
+        return True
     return (key, value) in _SETTING_DONE
 
 

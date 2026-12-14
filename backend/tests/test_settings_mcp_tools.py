@@ -300,6 +300,19 @@ async def test_undoing_an_allow_prefix_change_keeps_one_the_user_added_since(env
     assert set(store.terminal_settings().allow_prefixes) == {"git log", "git fetch"}
 
 
+async def test_resetting_an_allow_prefix_change_keeps_one_the_user_added_since(env: Env) -> None:
+    # Change X adds "git push"; the user then adds "git fetch" in Settings.
+    # Undoing X through settings_reset takes back only what X added.
+    store = guard_runtime.store()
+    out = await tools.settings_set("guard.allow_prefixes", ["git push"], "the user asked", None)
+    assert (await changes.decide(out["approval_id"], True))["status"] == "completed"
+    [row] = changes.audit().recent("guard.allow_prefixes")
+    store.terminal_add_pattern("allow", "git fetch")
+    out = await tools.settings_reset("the user asked", None, change_id=row["id"])
+    assert out["status"] == "applied", out
+    assert set(store.terminal_settings().allow_prefixes) == {"git fetch"}
+
+
 async def test_turning_yolo_on_is_confirmed_on_a_chat_card(env: Env, gate_hooks, tmp_path) -> None:
     env.main_window = False
     env.ui.set({"agentTeam.yolo": "0"})
@@ -518,10 +531,39 @@ async def test_guard_is_switched_at_once_on_what_the_user_typed_here(
     assert gate_hooks["chat"] == [] and gate_hooks["summary"] == []
     [payload] = shown
     assert [i.get("disclose", False) for i in payload["items"]] == [not to]
-    off_line = "已關閉 Guard，之後所有動作都不會再詢問。"
+    off_line = "Guard 已關閉，之後 agent 執行的指令不會再經過 Guard 檢查。"
     assert (off_line in change_gate_text.summary_text(payload, "zh-TW").splitlines()) is (not to)
-    assert ("Guard is off; nothing will ask first from now on."
+    assert ("Guard is off; commands agents run are no longer checked by Guard."
             in change_gate_text.summary_text(payload, "en").splitlines()) is (not to)
+
+
+@pytest.mark.parametrize(("now", "to", "disclosed"), [("inherit", "force-on", True), ("force-off", "inherit", False)])
+async def test_a_clis_permission_bypass_turned_on_is_disclosed_as_yolo_is(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, now: str, to: str, disclosed: bool,
+) -> None:
+    shown: list[dict[str, Any]] = []
+
+    async def window(payload: dict[str, Any]) -> None:
+        shown.append(payload)
+
+    monkeypatch.setattr(change_gate, "notify_window", window)
+    env.main_window = False
+    key = "agentTeam.cliPermission.claude"
+    env.ui.set({key: now})
+    rid = user_commands.issue_local("p-41", f"set claude's permission bypass to {to}")
+    out = await tools.settings_set(key, to, "the user asked", None, user_instruction=rid)
+    await change_gate.flush_all_summaries()
+    assert out["ok"] is True and out["status"] == "executed", out
+    assert env.ui.get().get(key, "inherit") == to  # inherit is the default: no stored value
+    [payload] = shown
+    assert [i.get("disclose", False) for i in payload["items"]] == [disclosed]
+
+
+async def test_a_clis_permission_bypass_turned_off_is_written_at_once(env: Env) -> None:
+    key = "agentTeam.cliPermission.claude"
+    env.ui.set({key: "force-on"})
+    out = await tools.settings_set(key, "force-off", "the user asked", None)
+    assert out["status"] == "applied" and env.ui.get()[key] == "force-off", out
 
 
 @pytest.mark.parametrize("instruction", ["", "not-a-receipt"])

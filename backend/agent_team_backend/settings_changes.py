@@ -388,7 +388,15 @@ async def reset(key: str = "", change_id: str = "", *, actor: dict[str, Any], re
             return _refusal("unknown-change", "no change with that id (only the newest are kept)")
         if row["reverted_by"]:
             return _refusal("already-reverted", "that change was already undone", reverted_by=row["reverted_by"])
-        return await propose(row["key"], row["old"], actor=actor, reason=reason, reverts=change_id,
+        value = row["old"]
+        spec = reg.lookup(row["key"])
+        if spec is not None and spec.store is not None and spec.store.change is not None and spec.tier != "c":
+            # As the window's undo (base=row["new"]): only what that change
+            # added and dropped is taken back, on top of the value in force.
+            current, before, after = await reg.read(spec), row["old"], row["new"]
+            value = ([v for v in current if v in before or v not in after]
+                     + [v for v in before if v not in after and v not in current])
+        return await propose(row["key"], value, actor=actor, reason=reason, reverts=change_id,
                              user_instruction=user_instruction, gate_actor=gate_actor)
     spec = reg.lookup(key)
     if spec is None:
