@@ -21,6 +21,7 @@ struct NavideApp: App {
             ))
         }
         _model = State(initialValue: AppModel(transport: transport, store: store))
+        shareLanguageWithWidgets()
     }
 
     var body: some Scene {

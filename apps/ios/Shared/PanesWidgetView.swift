@@ -6,9 +6,23 @@ struct SnapshotEntry: TimelineEntry {
     let snapshot: WidgetSnapshot
 }
 
-/// Widget text, from Widget.xcstrings (compiled into the app and the widget).
+/// The localization folder for the language picked in the app, or nil to follow the phone.
+func widgetLproj() -> String? {
+    switch UserDefaults(suiteName: WidgetSnapshot.appGroup)?.string(forKey: WidgetSnapshot.languageKey) {
+    case "en-US": return "en"
+    case "zh-TW": return "zh-Hant"
+    default: return nil
+    }
+}
+
+private func widgetBundle() -> Bundle {
+    guard let lproj = widgetLproj(), let path = Bundle.main.path(forResource: lproj, ofType: "lproj"), let b = Bundle(path: path) else { return .main }
+    return b
+}
+
+/// Widget text, from Widget.xcstrings (compiled into the app and the widget), in the app's language.
 func WL(_ key: String, _ args: String...) -> String {
-    let format = NSLocalizedString(key, tableName: "Widget", bundle: .main, comment: "")
+    let format = NSLocalizedString(key, tableName: "Widget", bundle: widgetBundle(), comment: "")
     return args.isEmpty ? format : String(format: format, arguments: args.map { $0 as CVarArg })
 }
 
@@ -38,6 +52,7 @@ extension WidgetSnapshot {
         let f = DateFormatter()
         f.dateStyle = .none
         f.timeStyle = .short
+        if let lproj = widgetLproj() { f.locale = Locale(identifier: lproj) }
         return WL("widget_updated", f.string(from: Date(timeIntervalSince1970: Double(updatedAt) / 1000)))
     }
 }

@@ -2,6 +2,7 @@ import AVFoundation
 import AudioToolbox
 import SwiftUI
 import UIKit
+import WidgetKit
 
 // The phone's own settings ("this phone"): kept in UserDefaults, never sent anywhere
 // (only the language reaches the computer, as the hello's locale).
@@ -44,6 +45,15 @@ func appHelloLocale(_ language: AppLanguage = .current, preferred: [String] = Lo
     language == .system ? helloLocale(preferred) : language.rawValue
 }
 
+/// Hands the picked language to the widgets (they cannot read the app's own
+/// defaults) and redraws them in it.
+func shareLanguageWithWidgets() {
+    let shared = UserDefaults(suiteName: WidgetSnapshot.appGroup)
+    let language = AppLanguage.current
+    if language == .system { shared?.removeObject(forKey: WidgetSnapshot.languageKey) } else { shared?.set(language.rawValue, forKey: WidgetSnapshot.languageKey) }
+    WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
+}
+
 /// The bundle the app's text comes from.
 var textBundle: Bundle {
     guard let lproj = AppLanguage.current.lproj, let path = Bundle.main.path(forResource: lproj, ofType: "lproj"),
@@ -51,8 +61,9 @@ var textBundle: Bundle {
     return bundle
 }
 
+/// "Errors" joins once the phone receives error events; no switch without a source.
 enum NotifyKind: String, CaseIterable {
-    case approval, question, done, error
+    case approval, question, done
 
     var storageKey: String { "navide.notify.\(rawValue)" }
     var label: String { L("settings_local_notify_\(rawValue)") }

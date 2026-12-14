@@ -24,6 +24,8 @@ struct WidgetSnapshot: Codable, Equatable {
 
     static let appGroup = "group.dev.navide.mobile"
     static let widgetKind = "PanesWidget"
+    /// The app language picked in the app (absent: the phone's language), in the app group's defaults.
+    static let languageKey = "navide.language"
     private static let fileName = "widget-snapshot.json"
 
     var waiting: [Pane] { panes.filter { $0.state == .attention } }

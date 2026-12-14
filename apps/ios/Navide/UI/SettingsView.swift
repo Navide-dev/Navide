@@ -29,7 +29,10 @@ struct SettingsView: View {
                 Picker(L("settings_local_language"), selection: $language) {
                     ForEach(AppLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                .onChange(of: language) { _, _ in NotificationCenter.default.post(name: .navideLanguageChanged, object: nil) }
+                .onChange(of: language) { _, _ in
+                    NotificationCenter.default.post(name: .navideLanguageChanged, object: nil)
+                    shareLanguageWithWidgets()
+                }
                 NavigationLink(L("settings_local_notify")) { NotifyKindsView() }
                 Toggle(L("settings_local_sound"), isOn: $sound)
                 Toggle(L("settings_local_vibration"), isOn: $vibration)

@@ -53,4 +53,25 @@ final class WidgetTests: XCTestCase {
         sync.update(.unpaired)
         XCTAssertEqual(reloads, 3)
     }
+
+    func testWidgetsFollowTheLanguagePickedInTheApp() {
+        let defaults = UserDefaults.standard
+        let shared = UserDefaults(suiteName: WidgetSnapshot.appGroup)
+        let before = defaults.string(forKey: AppLanguage.storageKey)
+        defer {
+            defaults.set(before, forKey: AppLanguage.storageKey)
+            shareLanguageWithWidgets()
+        }
+        defaults.set(AppLanguage.english.rawValue, forKey: AppLanguage.storageKey)
+        shareLanguageWithWidgets()
+        XCTAssertEqual(shared?.string(forKey: WidgetSnapshot.languageKey), "en-US")
+        XCTAssertEqual(WL("widget_name"), "Panes")
+        defaults.set(AppLanguage.traditionalChinese.rawValue, forKey: AppLanguage.storageKey)
+        shareLanguageWithWidgets()
+        XCTAssertEqual(WL("widget_name"), "分格狀態")
+        defaults.set(AppLanguage.system.rawValue, forKey: AppLanguage.storageKey)
+        shareLanguageWithWidgets()
+        XCTAssertNil(shared?.string(forKey: WidgetSnapshot.languageKey))
+    }
 }
+

@@ -1866,23 +1866,6 @@
         }
       }
     },
-    "settings_local_notify_error": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Errors"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "錯誤"
-          }
-        }
-      }
-    },
     "settings_local_notify_question": {
       "extractionState": "manual",
       "localizations": {
