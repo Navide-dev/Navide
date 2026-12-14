@@ -117,8 +117,11 @@ Reply: `{type:"mobile.prompt.answer.result", promptId, state, reason?}` with
 When a pane answers something this phone sent it:
 `{type:"mobile.reply", deviceId, workspace, paneName, replyId, inReplyTo, text, at}`
 (`inReplyTo` is the dispatch `msgKey`, or empty). Replies that arrive while the
-phone is offline are pushed and sent after the next `mobile.ready`; each
-`replyId` arrives once.
+phone is offline are pushed and sent after the next `mobile.ready`.
+The phone answers every `mobile.reply` with `{type:"mobile.reply.ack", replyId}`,
+including one it already has: a reply is kept and sent again after each
+`mobile.ready` until it is acknowledged (and pushed if not acknowledged within
+60 s), so the phone keeps only one copy per `replyId`.
 
 ### Quota and recent work
 
