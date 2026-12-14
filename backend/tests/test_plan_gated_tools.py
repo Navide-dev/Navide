@@ -107,7 +107,7 @@ def _backend_sources() -> list[tuple[str, "ast.Module"]]:
     import agent_team_backend
 
     root = Path(agent_team_backend.__file__).resolve().parent
-    return [(str(path.relative_to(root)), ast.parse(path.read_text(encoding="utf-8")))
+    return [(path.relative_to(root).as_posix(), ast.parse(path.read_text(encoding="utf-8")))
             for path in sorted(root.rglob("*.py"))]
 
 
