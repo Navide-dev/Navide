@@ -1,14 +1,33 @@
 """``/cli``: switch the bound pane to another CLI in place, from a chat (0.2.55).
 
-``/cli`` lists the CLIs the pane can move to, numbered; ``/cli <n>`` or
+``/cli`` lists the CLIs the pane can move to: one button each and Cancel in a
+direct chat whose platform has buttons, numbered lines elsewhere; ``/cli <n>`` or
 ``/cli <key>`` switches (direct chat only — a group chat sees the list).
-The switch is pane_cli_switch's, the same as the pane menu's."""
+The switch is pane_cli_switch's, the same as the pane menu's.
+
+A button carries a random token and nothing else (``nv4:cli:<token>``); it counts
+only from the chat it was sent to and from the person who opened the menu, and a
+press closes the menu, so a button works once. OPEN_CALLBACK opens a menu as a
+typed /cli does (the /account menu's link)."""
 
 from __future__ import annotations
 
+import re
+import secrets
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
+from . import quick_menu
 from .. import prompt_skills
+
+OPEN_CALLBACK = "nv4:cli"
+CALLBACK_PREFIX = "nv4:cli:"
+TOKEN_LENGTH = 10
+MENU_TTL_S = 600.0
+MAX_MENUS = 200
+_CALLBACK_RE = re.compile(rf"^nv4:cli:([{quick_menu.TOKEN_ALPHABET}]{{{TOKEN_LENGTH}}})$")
 
 STRINGS: dict[str, dict[str, str]] = {
     "zh-TW": {
@@ -20,6 +39,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "done": "已切換到 {label}，交接已交給新的 CLI。",
         "restored": "切換沒有成功（{reason}），已接回原本的 {current}。",
         "refused": "沒辦法切換：{reason}",
+        "open": "🔀 切換 CLI",
+        "tap": "按一下切換，對話內容會交接給新的 CLI。",
+        "cancel": "✖ 取消",
+        "cancelled": "已取消切換 CLI。",
+        "not_owner": "只有開這份選單的人能按。要切換請自己傳 /cli。",
+        "expired": "這份選單已過期，或分格的 CLI 已經變了。請重傳 /cli。",
     },
     "en-US": {
         "title": "🔀 Switch CLI (now: {current})",
@@ -30,6 +55,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "done": "Switched to {label}; the handoff went to the new CLI.",
         "restored": "The switch did not go through ({reason}); back on {current}.",
         "refused": "Cannot switch: {reason}",
+        "open": "🔀 Switch CLI",
+        "tap": "Tap one to switch; the conversation is handed over to the new CLI.",
+        "cancel": "✖ Cancel",
+        "cancelled": "CLI switch cancelled.",
+        "not_owner": "Only the person who opened this menu can use it. Send /cli to open your own.",
+        "expired": "This menu expired or the pane's CLI changed. Send /cli again.",
     },
     "ja-JP": {
         "title": "🔀 CLI の切り替え（現在：{current}）",
@@ -40,6 +71,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "done": "{label} に切り替えました。引き継ぎを新しい CLI に渡しました。",
         "restored": "切り替えできませんでした（{reason}）。元の {current} に戻しました。",
         "refused": "切り替えできません：{reason}",
+        "open": "🔀 CLI 切替",
+        "tap": "タップで切り替えます。会話は新しい CLI に引き継がれます。",
+        "cancel": "✖ キャンセル",
+        "cancelled": "CLI の切り替えをキャンセルしました。",
+        "not_owner": "このメニューを開いた人だけが押せます。自分で /cli を送ってください。",
+        "expired": "このメニューは期限切れか、ペインの CLI が変わりました。/cli をもう一度送ってください。",
     },
     "zh-CN": {
         "title": "🔀 切换 CLI（当前：{current}）",
@@ -50,6 +87,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "done": "已切换到 {label}，交接已交给新的 CLI。",
         "restored": "切换没有成功（{reason}），已接回原来的 {current}。",
         "refused": "无法切换：{reason}",
+        "open": "🔀 切换 CLI",
+        "tap": "点一下切换，对话内容会交接给新的 CLI。",
+        "cancel": "✖ 取消",
+        "cancelled": "已取消切换 CLI。",
+        "not_owner": "只有打开这份菜单的人能按。要切换请自己发 /cli。",
+        "expired": "这份菜单已过期，或分格的 CLI 已经变了。请重新发送 /cli。",
     },
     "ko-KR": {
         "title": "🔀 CLI 전환 (현재: {current})",
@@ -60,6 +103,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "done": "{label}(으)로 전환했습니다. 인계 내용을 새 CLI에 전달했습니다.",
         "restored": "전환하지 못했습니다({reason}). 원래의 {current}(으)로 돌아왔습니다.",
         "refused": "전환할 수 없습니다: {reason}",
+        "open": "🔀 CLI 전환",
+        "tap": "눌러서 전환하세요. 대화 내용은 새 CLI에 인계됩니다.",
+        "cancel": "✖ 취소",
+        "cancelled": "CLI 전환을 취소했어요.",
+        "not_owner": "이 메뉴를 연 사람만 누를 수 있어요. 직접 /cli를 보내 주세요.",
+        "expired": "메뉴가 만료되었거나 창의 CLI가 바뀌었어요. /cli를 다시 보내 주세요.",
     },
     "es-ES": {
         "title": "🔀 Cambiar de CLI (ahora: {current})",
@@ -70,6 +119,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "done": "Se cambió a {label}; el traspaso se entregó a la nueva CLI.",
         "restored": "No se pudo cambiar ({reason}); se volvió a {current}.",
         "refused": "No se puede cambiar: {reason}",
+        "open": "🔀 Cambiar CLI",
+        "tap": "Toca uno para cambiar; la conversación pasa a la nueva CLI.",
+        "cancel": "✖ Cancelar",
+        "cancelled": "Cambio de CLI cancelado.",
+        "not_owner": "Solo quien abrió este menú puede usarlo. Envía /cli para abrir el tuyo.",
+        "expired": "Este menú caducó o la CLI del panel cambió. Envía /cli de nuevo.",
     },
     "fr-FR": {
         "title": "🔀 Changer de CLI (actuelle : {current})",
@@ -80,6 +135,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "done": "Passé à {label} ; la passation a été remise à la nouvelle CLI.",
         "restored": "Le changement n'a pas abouti ({reason}) ; retour à {current}.",
         "refused": "Impossible de changer : {reason}",
+        "open": "🔀 Changer de CLI",
+        "tap": "Touchez-en un pour changer\u00a0; la conversation passe à la nouvelle CLI.",
+        "cancel": "✖ Annuler",
+        "cancelled": "Changement de CLI annulé.",
+        "not_owner": "Seule la personne qui a ouvert ce menu peut s’en servir. Envoyez /cli pour ouvrir le vôtre.",
+        "expired": "Ce menu a expiré ou la CLI du panneau a changé. Renvoyez /cli.",
     },
     "de-DE": {
         "title": "🔀 CLI wechseln (aktuell: {current})",
@@ -90,6 +151,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "done": "Zu {label} gewechselt; die Übergabe ging an die neue CLI.",
         "restored": "Der Wechsel hat nicht geklappt ({reason}); zurück bei {current}.",
         "refused": "Wechsel nicht möglich: {reason}",
+        "open": "🔀 CLI wechseln",
+        "tap": "Tippe eines an, um zu wechseln; das Gespräch geht an die neue CLI über.",
+        "cancel": "✖ Abbrechen",
+        "cancelled": "CLI-Wechsel abgebrochen.",
+        "not_owner": "Nur wer dieses Menü geöffnet hat, kann es benutzen. Sende /cli für ein eigenes.",
+        "expired": "Dieses Menü ist abgelaufen oder die CLI des Bereichs hat sich geändert. Sende /cli erneut.",
     },
     "pt-BR": {
         "title": "🔀 Trocar de CLI (atual: {current})",
@@ -100,6 +167,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "done": "Trocado para {label}; a passagem foi entregue à nova CLI.",
         "restored": "A troca não deu certo ({reason}); de volta ao {current}.",
         "refused": "Não é possível trocar: {reason}",
+        "open": "🔀 Trocar CLI",
+        "tap": "Toque em um para trocar; a conversa passa para a nova CLI.",
+        "cancel": "✖ Cancelar",
+        "cancelled": "Troca de CLI cancelada.",
+        "not_owner": "Só quem abriu este menu pode usá-lo. Envie /cli para abrir o seu.",
+        "expired": "Este menu expirou ou a CLI do painel mudou. Envie /cli de novo.",
     },
     "ru-RU": {
         "title": "🔀 Сменить CLI (сейчас: {current})",
@@ -110,6 +183,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "done": "Переключено на {label}; передача отправлена новой CLI.",
         "restored": "Переключиться не удалось ({reason}); снова работает {current}.",
         "refused": "Нельзя переключить: {reason}",
+        "open": "🔀 Сменить CLI",
+        "tap": "Нажмите, чтобы переключить; разговор перейдёт к новому CLI.",
+        "cancel": "✖ Отмена",
+        "cancelled": "Смена CLI отменена.",
+        "not_owner": "Пользоваться меню может только тот, кто его открыл. Отправьте /cli, чтобы открыть своё.",
+        "expired": "Меню устарело или CLI панели сменился. Отправьте /cli ещё раз.",
     },
     "vi-VN": {
         "title": "🔀 Đổi CLI (hiện tại: {current})",
@@ -120,6 +199,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "done": "Đã đổi sang {label}; phần bàn giao đã được gửi cho CLI mới.",
         "restored": "Không đổi được ({reason}); đã quay lại {current}.",
         "refused": "Không thể đổi: {reason}",
+        "open": "🔀 Đổi CLI",
+        "tap": "Bấm để đổi; cuộc trò chuyện được bàn giao cho CLI mới.",
+        "cancel": "✖ Hủy",
+        "cancelled": "Đã hủy đổi CLI.",
+        "not_owner": "Chỉ người mở menu này mới bấm được. Hãy gửi /cli để mở menu của bạn.",
+        "expired": "Menu đã hết hạn hoặc CLI của pane đã đổi. Hãy gửi lại /cli.",
     },
 }
 
@@ -357,3 +442,81 @@ def body(lang: str, current: str, rows: list[tuple[str, str]], *, group: bool) -
     lines += [f"{i}. {label}" for i, (_k, label) in enumerate(rows, 1)]
     lines.append(text(lang, "group" if group else "how"))
     return "\n".join(lines)
+
+
+def parse_callback(data: str) -> str | None:
+    """The token of a /cli menu button, or None (OPEN_CALLBACK is not a token)."""
+    m = _CALLBACK_RE.match(data or "")
+    return m.group(1) if m else None
+
+
+@dataclass
+class Menu:
+    id: str
+    location_key: str
+    sender_id: str
+    lang: str
+    pane_id: str
+    current: str  # the label of the CLI the pane ran on when the menu opened
+    rows: list[tuple[str, str]]  # (key, label) of the CLIs it offers
+    created: float
+    message_id: str = ""
+    tokens: list[str] = field(default_factory=list)
+
+
+class CliMenus:
+    """The open /cli button menus and the tokens of their live buttons."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._menus: dict[str, Menu] = {}
+        self._tokens: dict[str, tuple[str, str]] = {}  # token -> (menu id, CLI key | "" for cancel)
+
+    def create(self, *, location_key: str, sender_id: str, lang: str, pane_id: str, current: str,
+               rows: list[tuple[str, str]]) -> Menu:
+        self._prune()
+        while len(self._menus) >= MAX_MENUS:
+            self.close(next(iter(self._menus.values())))
+        menu = Menu(id=secrets.token_hex(6), location_key=location_key, sender_id=sender_id, lang=lang,
+                    pane_id=pane_id, current=current, rows=rows, created=self._clock())
+        self._menus[menu.id] = menu
+        return menu
+
+    def render(self, menu: Menu) -> tuple[str, list[list[tuple[str, str]]]]:
+        """The menu's text and one button per CLI plus Cancel, on fresh tokens."""
+        self.freeze(menu)
+        rows = [[self._button(menu, label, key)] for key, label in menu.rows]
+        body = "\n".join([text(menu.lang, "title", current=menu.current), text(menu.lang, "tap")])
+        return body, [*rows, [self._button(menu, text(menu.lang, "cancel"), "")]]
+
+    def press(self, token: str, location_key: str, sender_id: str) -> tuple[tuple[Menu, str] | None, str]:
+        """((menu, CLI key or "" for cancel), "") for a live button pressed by the menu's
+        owner in its own chat, else (None, "expired" | "not_owner")."""
+        self._prune()
+        hit = self._tokens.get(token)
+        menu = self._menus.get(hit[0]) if hit else None
+        if hit is None or menu is None or menu.location_key != location_key:
+            return None, "expired"
+        if menu.sender_id != sender_id:
+            return None, "not_owner"
+        return (menu, hit[1]), ""
+
+    def freeze(self, menu: Menu) -> None:
+        for t in menu.tokens:
+            self._tokens.pop(t, None)
+        menu.tokens = []
+
+    def close(self, menu: Menu) -> None:
+        self.freeze(menu)
+        self._menus.pop(menu.id, None)
+
+    def _button(self, menu: Menu, label: str, value: str) -> tuple[str, str]:
+        token = "".join(secrets.choice(quick_menu.TOKEN_ALPHABET) for _ in range(TOKEN_LENGTH))
+        self._tokens[token] = (menu.id, value)
+        menu.tokens.append(token)
+        return label, f"{CALLBACK_PREFIX}{token}"
+
+    def _prune(self) -> None:
+        cutoff = self._clock() - MENU_TTL_S
+        for menu in [m for m in self._menus.values() if m.created < cutoff]:
+            self.close(menu)

@@ -142,7 +142,8 @@ _MATTERMOST_BARE = {WAKE_CALLBACK, FRESH_CALLBACK, UNLINK_CALLBACK, UNLINK_CONFI
 _CALLBACK_COMMANDS = {CANCEL_CALLBACK: "/cancel", STOP_CALLBACK: "stop", RESUME_CALLBACK: "/resume",
                       PROMPTS_CALLBACK: "/prompts", SKILLS_CALLBACK: "/skills", MCP_CALLBACK: "/mcp",
                       WAKE_CALLBACK: "/wake", model_menu.OPEN_CALLBACK: "/model",
-                      account_menu.OPEN_CALLBACK: "/account", FRESH_CALLBACK: "/wake_new",
+                      account_menu.OPEN_CALLBACK: "/account", cli_menu.OPEN_CALLBACK: "/cli",
+                      FRESH_CALLBACK: "/wake_new",
                       UNLINK_CALLBACK: "/unlink", UNLINK_CONFIRM_CALLBACK: "/unlink_confirm",
                       QUEUE_SWITCH_CALLBACK: "/switch_send", STATUS_CALLBACK: "/status",
                       **{VERBOSITY_CALLBACK_PREFIX + v: f"/verbosity {v}" for v in VERBOSITIES}}
@@ -787,6 +788,7 @@ class ChannelManager:
         self.quick = quick_menu.QuickMenus(clock=clock)
         self.models = model_menu.ModelMenus(clock=clock)
         self.accounts = account_menu.AccountMenus(clock=clock)
+        self.cli_menus = cli_menu.CliMenus(clock=clock)
         # pane id -> (its wait task, the message that asked, pane name, model shown, lang)
         self._model_waits: dict[str, tuple[asyncio.Task[Any], InboundMessage, str, str, str]] = {}
         self.share_buttons = share_cmds.RevokeButtons(clock=clock)
@@ -2682,6 +2684,10 @@ class ChannelManager:
         if account_menu.parse_callback(msg.callback_data) is not None:
             self._not_to_pane(msg, "an account menu button")
             await self._account_press(msg)
+            return
+        if cli_menu.parse_callback(msg.callback_data) is not None:
+            self._not_to_pane(msg, "a CLI menu button")
+            await self._cli_press(msg)
             return
         if msg.callback_data.startswith(CHANGE_CALLBACK_PREFIX):
             self._not_to_pane(msg, "a change confirmation button")
@@ -4871,21 +4877,86 @@ class ChannelManager:
         row = matches[0]
         await notice_actions.reconnect_pane(self, msg, lang, row.pane_id, row.workspace_path, clean(row.name))
 
-    async def _cli_command(self, msg: InboundMessage, pane_id: str, choice: str) -> None:
-        """``/cli`` lists the CLIs the pane can move to; ``/cli <n|key>`` switches (direct chat)."""
-        lang = await self._lang()
+    async def _cli_choices(self, pane_id: str) -> tuple[str, list[tuple[str, str]]]:
+        """The label of the CLI the pane runs and the (key, label) rows it can move to."""
         labels = await asyncio.to_thread(self._seams.cli_labels)
         agent = self._seams.pane_agent(pane_id) or "claude"
-        current = labels.get(agent, agent)
-        rows = cli_menu.choices(labels, agent)
+        return labels.get(agent, agent), cli_menu.choices(labels, agent)
+
+    async def _cli_command(self, msg: InboundMessage, pane_id: str, choice: str) -> None:
+        """``/cli`` lists the CLIs the pane can move to (buttons in a direct chat that has
+        them); ``/cli <n|key>`` switches (direct chat)."""
+        lang = await self._lang()
+        current, rows = await self._cli_choices(pane_id)
         group = self._kind_at(Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)) != "direct"
         row = cli_menu.pick(rows, choice) if choice else None
+        if not group and not choice and rows and self._menu_buttons(msg):
+            await self._cli_show(msg, pane_id, lang, current, rows)
+            return
         if group or row is None:
             head = [cli_menu.text(lang, "unknown")] if choice and row is None else []
             await self._reply(msg, "\n".join([*head, cli_menu.body(lang, current, rows, group=group)]))
             return
         key, label = row
         await self._reply(msg, cli_menu.text(lang, "working", label=label))
+        await self._cli_switch(msg, pane_id, lang, key, label, current)
+
+    async def _cli_show(self, msg: InboundMessage, pane_id: str, lang: str, current: str,
+                        rows: list[tuple[str, str]]) -> None:
+        adapter = self._adapters.get((msg.platform, msg.account))
+        if adapter is None:
+            return
+        menu = self.cli_menus.create(location_key=msg.location_key(), sender_id=msg.sender_id, lang=lang,
+                                     pane_id=pane_id, current=current, rows=rows)
+        body, buttons = self.cli_menus.render(menu)
+        loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
+        try:
+            menu.message_id = await adapter.send_menu(loc, redact.redact_text(body), buttons)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("channels: sending the CLI menu on %s failed: %s", msg.platform, exc)
+            self.cli_menus.close(menu)
+            await self._reply(msg, quick_menu.text(lang, "send_failed", error=redact.redact_text(str(exc))))
+
+    async def _cli_settle(self, msg: InboundMessage, menu: cli_menu.Menu, body: str) -> None:
+        """The menu's message as plain text, its buttons gone."""
+        adapter = self._adapters.get((msg.platform, msg.account))
+        if adapter is None or not menu.message_id:
+            return
+        loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
+        try:
+            await adapter.edit_menu(loc, menu.message_id, redact.redact_text(body), [])
+        except Exception as exc:  # noqa: BLE001 — its buttons are dead anyway
+            log.warning("channels: closing the CLI menu on %s failed: %s", msg.platform, exc)
+
+    async def _cli_press(self, msg: InboundMessage) -> None:
+        """A /cli menu button: the menu closes first (a second press is expired), then the
+        switch runs as the typed ``/cli <key>`` does."""
+        token = cli_menu.parse_callback(msg.callback_data) or ""
+        hit, why = self.cli_menus.press(token, msg.location_key(), msg.sender_id)
+        if hit is None:
+            await self._reply(msg, cli_menu.text(await self._lang(), why or "expired"))
+            return
+        menu, key = hit
+        self.cli_menus.close(menu)
+        lang = menu.lang
+        if not key:
+            await self._cli_settle(msg, menu, cli_menu.text(lang, "cancelled"))
+            return
+        # Still a bound direct chat on the same pane, and the CLI still one it can move to.
+        binding = self._binding_for(msg)
+        pane_id = self._seams.resolve_pane(binding.pane_id) if binding is not None else ""
+        loc = Location(msg.platform, msg.account, msg.chat_id, msg.thread_id)
+        current, rows = await self._cli_choices(pane_id) if pane_id else ("", [])
+        row = next((r for r in rows if r[0] == key), None)
+        if (not pane_id or self._kind_at(loc) != "direct" or row is None
+                or pane_id != self._seams.resolve_pane(menu.pane_id)):
+            await self._cli_settle(msg, menu, cli_menu.text(lang, "expired"))
+            return
+        await self._cli_settle(msg, menu, cli_menu.text(lang, "working", label=row[1]))
+        await self._cli_switch(msg, pane_id, lang, key, row[1], current)
+
+    async def _cli_switch(self, msg: InboundMessage, pane_id: str, lang: str, key: str, label: str,
+                          current: str) -> None:
         result = await self._seams.switch_cli(pane_id, key, self._model_who(msg))
         if result.get("ok"):
             await self._reply(msg, cli_menu.text(lang, "done", label=label))
@@ -4971,8 +5042,10 @@ class ChannelManager:
 
     def _account_buttons(self, menu: account_menu.Menu) -> tuple[str, list[list[tuple[str, str]]]]:
         body, rows = self.accounts.render(menu)
-        # The two chat menus link to each other: /model is one press away.
-        return body, [*rows[:-1], [(account_menu.text(menu.lang, "model_link"), model_menu.OPEN_CALLBACK)], rows[-1]]
+        # The chat menus link to each other: /model and /cli are one press away.
+        links = [(account_menu.text(menu.lang, "model_link"), model_menu.OPEN_CALLBACK),
+                 (cli_menu.text(menu.lang, "open"), cli_menu.OPEN_CALLBACK)]
+        return body, [*rows[:-1], links, rows[-1]]
 
     async def _account_rescope(self, msg: InboundMessage, menu: account_menu.Menu, scope: str) -> None:
         """The scope toggle: the same message, redrawn for every pane or for the bound one."""

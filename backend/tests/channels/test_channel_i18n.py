@@ -10,7 +10,7 @@ import pytest
 
 from agent_team_backend import prompt_skills as ps
 from agent_team_backend.channels import (
-    account_menu, held, inbound, media, mirror, model_menu, notice_text, notices, quick_menu, relay, resend, status_card,
+    account_menu, cli_menu, held, inbound, media, mirror, model_menu, notice_text, notices, quick_menu, relay, resend, status_card,
     telegram, wake,
 )
 
@@ -22,6 +22,7 @@ TABLES: dict[str, dict[str, dict[str, str]]] = {
     "quick_menu": quick_menu.STRINGS,
     "model_menu": model_menu.STRINGS,
     "account_menu": account_menu.STRINGS,
+    "cli_menu": cli_menu.STRINGS,
     "media": media.STRINGS,
     "mirror": mirror.STRINGS,
     "status_card": status_card.STRINGS,
