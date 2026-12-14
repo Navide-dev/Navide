@@ -13,6 +13,7 @@ import Foundation
 /// `-NavideSettingsSection <id>` opens that section of the computer's settings,
 /// `-NavideSettingsList <id>` opens that list setting inside it,
 /// `-NavideDemoSet <id>=<number>` changes that setting once the settings are loaded (demo computer only).
+/// `-NavidePairLink <url>` opens that navide://pair link at launch, as the Camera app would.
 /// Release builds ignore all of them.
 enum LaunchOptions {
     #if DEBUG
@@ -25,6 +26,7 @@ enum LaunchOptions {
     static let settingsSection = defaults.string(forKey: "NavideSettingsSection")
     static let settingsList = defaults.string(forKey: "NavideSettingsList")
     static let demoSet = defaults.string(forKey: "NavideDemoSet")
+    static let pairLink = defaults.string(forKey: "NavidePairLink").flatMap(URL.init(string:))
     static let tab: Tab? = {
         switch defaults.string(forKey: "NavideTab") {
         case "notifications": return .notifications
@@ -44,6 +46,7 @@ enum LaunchOptions {
     static let settingsSection: String? = nil
     static let settingsList: String? = nil
     static let demoSet: String? = nil
+    static let pairLink: URL? = nil
     static let tab: Tab? = nil
     static var openPane: String?
     static var demoSend: String?

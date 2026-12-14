@@ -199,9 +199,10 @@ final class AppModelTests: XCTestCase {
         let model = AppModel(transport: MockTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
         model.offerLink(try XCTUnwrap(URL(string: "https://example.com/pair")))
         XCTAssertNil(model.linkedOffer)
-        let link = try XCTUnwrap(URL(string: "navide://pair?v=1&d=desk&k=" + String(repeating: "A", count: 43) + "&n=nonce&c=code"))
+        let link = try XCTUnwrap(URL(string: "navide://pair?v=1&d=desk&k=" + String(repeating: "A", count: 43) + "&n=nonce&c=code&name=Studio%20Mac"))
         model.offerLink(link)
         XCTAssertEqual(model.linkedOffer?.desktopId, "desk")
+        XCTAssertEqual(model.linkedOffer?.displayName, "Studio Mac")
         XCTAssertEqual(model.takeLinkedOffer()?.code, "code")
         XCTAssertNil(model.linkedOffer)
 

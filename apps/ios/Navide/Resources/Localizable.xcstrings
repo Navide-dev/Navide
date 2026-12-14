@@ -455,6 +455,23 @@
         }
       }
     },
+    "pairing_linkConnect": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連線"
+          }
+        }
+      }
+    },
     "pairing_noCamera": {
       "extractionState": "manual",
       "localizations": {

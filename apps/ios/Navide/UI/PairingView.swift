@@ -6,6 +6,8 @@ private enum Step: Equatable {
     case start, scan, contacting
     case waiting(String)
     case error(String)
+    /// A navide://pair link waits for the user to choose Connect.
+    case confirm(PairOffer)
 }
 
 private func errorKey(_ code: PairErrorCode) -> String {
@@ -113,6 +115,17 @@ struct PairingView: View {
         case .error(let message):
             para(message, danger: true)
             primary(L("pairing_tryAgain")) { step = .start }
+        case .confirm(let offer):
+            title(L("pairing_title"))
+            Text(offer.displayName)
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+            primary(L("pairing_linkConnect")) {
+                scanned = true
+                begin(offer)
+            }
+            quiet(L("pairing_cancel")) { step = .start }
         }
     }
 
@@ -177,15 +190,14 @@ struct PairingView: View {
         }
     }
 
-    /// A navide://pair link: the same flow as a scan, unless a pairing is already under way.
+    /// A navide://pair link never pairs on its own: it asks first, and only from the start or an
+    /// error, so it cannot take over a scan or a pairing under way (it is dropped then).
     private func takeLink() {
-        switch step {
-        case .start, .scan, .error: break
-        default: return
-        }
         guard let offer = model.takeLinkedOffer() else { return }
-        scanned = true
-        begin(offer)
+        switch step {
+        case .start, .error: step = .confirm(offer)
+        default: break
+        }
     }
 
     private func cancel() {

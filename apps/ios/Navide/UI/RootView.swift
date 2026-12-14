@@ -25,6 +25,7 @@ struct RootView: View {
         }
         // navide://pair (a QR code scanned with the Camera app) pairs like a scan in the app;
         // navide://pane links come from the widgets.
+        .onAppear { if let link = LaunchOptions.pairLink { model.offerLink(link) } }
         .onOpenURL { url in
             if url.host == "pair" {
                 model.offerLink(url)

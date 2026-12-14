@@ -9,8 +9,35 @@ struct PairOffer: Equatable, CustomStringConvertible {
     let desktopKey: String
     let desktopNonce: String
     let code: String
+    /// The computer's name, for showing only (cleaned); not part of any check.
+    var desktopName: String? = nil
 
     var description: String { "PairOffer(desktopId=\(desktopId))" }
+
+    /// What the phone shows for the computer: its name, or its id when it has none.
+    var displayName: String { desktopName ?? desktopId }
+}
+
+/// The query parameter carrying the computer's name.
+let offerNameParam = "name"
+/// The most code points (Unicode scalars) of a computer's name the phone shows.
+let maxDesktopNameLength = 64
+
+/// A name fit to show, in the protocol's order (both apps cut the same): drop
+/// control and format characters (Cc, Cf: bidi overrides and marks included),
+/// turn whitespace runs into one space, trim, cut to 64 code points. Nil when
+/// nothing is left.
+func cleanDesktopName(_ raw: String?) -> String? {
+    guard let raw else { return nil }
+    var kept = String.UnicodeScalarView()
+    for s in raw.unicodeScalars where s.properties.generalCategory != .control && s.properties.generalCategory != .format {
+        kept.append(s)
+    }
+    let words = String(kept).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    var cut = String.UnicodeScalarView()
+    cut.append(contentsOf: words.unicodeScalars.prefix(maxDesktopNameLength))
+    let name = String(cut)
+    return name.isEmpty ? nil : name
 }
 
 private let offerPrefix = "navide://pair?"
@@ -45,7 +72,7 @@ func parseOffer(_ text: String) -> PairOffer? {
     let desktopId = q["d"] ?? "", desktopKey = q["k"] ?? "", desktopNonce = q["n"] ?? "", code = q["c"] ?? ""
     if desktopId.isEmpty || code.isEmpty || desktopNonce.isEmpty { return nil }
     guard let key = fromBase64Url(desktopKey), key.count == 32 else { return nil }
-    return PairOffer(desktopId: desktopId, desktopKey: desktopKey, desktopNonce: desktopNonce, code: code)
+    return PairOffer(desktopId: desktopId, desktopKey: desktopKey, desktopNonce: desktopNonce, code: code, desktopName: cleanDesktopName(q[offerNameParam]))
 }
 
 private let sasDomain = "navide/mobile-pair/v1"

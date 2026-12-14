@@ -89,4 +89,26 @@ final class PairingCryptoTests: XCTestCase {
         XCTAssertEqual(pairErrorCode("expired", accepted: false), .expired)
         XCTAssertEqual(pairErrorCode("expired", accepted: true), .timedOut)
     }
+
+    func testTheComputerNameIsCleanedForShowingOnly() throws {
+        let key = String(repeating: "A", count: 43)
+        let base = "navide://pair?v=1&d=desk-1&k=\(key)&n=nonce&c=code"
+        let plain = try XCTUnwrap(parseOffer(base + "&name=Studio%20Mac"))
+        XCTAssertEqual(plain.displayName, "Studio Mac")
+        XCTAssertEqual(plain.code, "code")
+        XCTAssertEqual(try XCTUnwrap(parseOffer(base)).displayName, "desk-1")
+
+        // Bidi overrides, isolates, marks and control characters go; whitespace runs become one space.
+        let tricky = "\u{202E}Evil\u{2066} \u{200F}\t\n Mac\u{0007}\u{200E}"
+        XCTAssertEqual(cleanDesktopName(tricky), "Evil Mac")
+        XCTAssertNil(cleanDesktopName("\u{202A}\u{202B}  \u{2069}"))
+        XCTAssertEqual(try XCTUnwrap(parseOffer(base + "&name=%E2%80%AE%20%20")).displayName, "desk-1")
+
+        // At most 64 code points, as Android cuts it.
+        let long = String(repeating: "工", count: 70)
+        XCTAssertEqual(cleanDesktopName(long)?.unicodeScalars.count, 64)
+        XCTAssertEqual(cleanDesktopName(String(repeating: "🖥️", count: 40))?.unicodeScalars.count, 64)
+        XCTAssertEqual(cleanDesktopName(String(repeating: "a", count: 63) + "  b"), String(repeating: "a", count: 63) + " ")
+    }
 }
+
