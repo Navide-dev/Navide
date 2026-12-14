@@ -80,6 +80,15 @@ Replies: `{type:"mobile.dispatch.result", msgKey, state, reason?}` with `state`
 `code` `desktop_offline`, `not_found`, `rate_limited` or `bad_request`.
 `{type:"mobile.dispatch.get", msgKey}` asks for the latest result again.
 
+After a restart, the phone asks once about every message it still shows as
+sending: `{type:"mobile.dispatch.status", reqId, deviceId, msgKeys:[msgKey]}`
+(1–50 keys) → `{type:"mobile.dispatch.statuses", reqId, deviceId,
+items:[{msgKey, state, reason?}]}` with `state` `delivered`, `queued`,
+`failed` (with the reason), `rejected` or `unknown` (the computer has no record
+of it, or it was not sent by this phone). The states are the computer's own
+delivery record for the message. The phone shows the state it gets; only
+`unknown`, or `desktop_offline`, makes it "not sure it arrived".
+
 ### Prompts and approvals (A5)
 
 `{type:"mobile.prompt", deviceId, workspace, paneName, promptId, kind, title, body, options:[{id,label}], allowText, multiSelect, allowKeys}`
