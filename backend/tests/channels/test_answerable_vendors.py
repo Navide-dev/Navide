@@ -96,3 +96,8 @@ def test_a_copilot_tool_approval_still_takes_an_agents_yes() -> None:
     approval = _copilot("Do you want to run this command?")
     approval.options = ["Yes", "Yes, and don't ask again for this command", "No, and tell Copilot what to do (Esc)"]
     assert not relay.refuses_permanent(approval, "y")
+
+
+def test_copilots_folder_trust_is_known_when_a_narrow_pane_wraps_it_or_by_its_title() -> None:
+    for prompt in ("Do you trust the files in │\n│ this folder?", "Confirm folder trust"):
+        assert relay.refuses_permanent(_copilot(prompt), "y"), prompt

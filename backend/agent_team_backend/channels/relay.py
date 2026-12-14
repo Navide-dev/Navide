@@ -81,7 +81,11 @@ PERMANENT_ALLOW_AGENTS = frozenset({"grok"})
 # Copilot's folder-trust box: its "Yes" trusts the folder, only the user's to
 # give, as Grok's. Keep in sync with COPILOT_FOLDER_TRUST in
 # src/renderer/src/lib/paneAnswerKeys.ts.
-_COPILOT_FOLDER_TRUST_RE = re.compile(r"do you trust the files in this folder", re.IGNORECASE)
+# Read with the box frame and line breaks collapsed to one space: a narrow pane
+# wraps the question across the frame, and the title alone says what it is.
+_COPILOT_FOLDER_TRUST_RE = re.compile(
+    r"do\s+you\s+trust\s+the\s+files\s+in\s+this\s+folder|confirm\s+folder\s+trust", re.IGNORECASE)
+_BOX_RE = re.compile(r"[\u2500-\u257f\u2594]")
 _YES_RE = re.compile(r"^\s*yes\b", re.IGNORECASE)
 
 # Keep in sync with PERMANENT_ALLOW in src/renderer/src/lib/paneAnswerKeys.ts.
@@ -657,7 +661,7 @@ def trusts_folder(request: RelayRequest) -> bool:
     """Its "yes" trusts a folder: Grok's one prompt, Copilot's folder-trust box."""
     return request.agent_key in PERMANENT_ALLOW_AGENTS or (
         request.agent_key == "copilot"
-        and bool(_COPILOT_FOLDER_TRUST_RE.search(f"{request.prompt}\n{request.command}")))
+        and bool(_COPILOT_FOLDER_TRUST_RE.search(_BOX_RE.sub(" ", f"{request.prompt}\n{request.command}"))))
 
 
 def presses_permanent(request: RelayRequest, choice: str) -> bool:
