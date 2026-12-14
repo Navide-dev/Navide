@@ -436,7 +436,9 @@ _SUMMARY_WORDED = ("setting", "from", "to", "qualifier", "same_name", "pane", "c
                    # what a developer folder's reload gave it (plugin_admin_tools)
                    "new_permissions", "capabilities", "untrusted",
                    # how many keys an exported settings bundle had masked (gated_system_tools)
-                   "masked_keys")
+                   "masked_keys",
+                   # group chat panes from another workspace (gated_admin_tools)
+                   "elsewhere")
 
 
 def _summary_detail(item: dict[str, Any]) -> dict[str, Any]:
