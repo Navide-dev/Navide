@@ -177,7 +177,7 @@ def acting(live: Env, tmp_path, monkeypatch):
     # The default bot has seen the group -100 and alice's DM (7); alice is let in.
     seen = _bot_key(live.m._adapters[("telegram", "default")])
     live.store.remember_chat("telegram", seen, "-100", "api", "supergroup", True, 1)
-    live.store.remember_chat("telegram", seen, "7", "alice", "direct", False, 1)  # the manager's own word
+    live.store.remember_chat("telegram", seen, "7", "alice", "direct", False, 1, sender_id="7")  # the manager's own word
     yield live, events, caller
     agent_messaging._reset_for_test()
     agent_window_actions._reset_for_test(None)
