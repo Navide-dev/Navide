@@ -300,6 +300,19 @@ async def test_undoing_an_allow_prefix_change_keeps_one_the_user_added_since(env
     assert set(store.terminal_settings().allow_prefixes) == {"git log", "git fetch"}
 
 
+async def test_resetting_an_allow_prefix_change_keeps_one_the_user_added_since(env: Env) -> None:
+    # Change X adds "git push"; the user then adds "git fetch" in Settings.
+    # Undoing X through settings_reset takes back only what X added.
+    store = guard_runtime.store()
+    out = await tools.settings_set("guard.allow_prefixes", ["git push"], "the user asked", None)
+    assert (await changes.decide(out["approval_id"], True))["status"] == "completed"
+    [row] = changes.audit().recent("guard.allow_prefixes")
+    store.terminal_add_pattern("allow", "git fetch")
+    out = await tools.settings_reset("the user asked", None, change_id=row["id"])
+    assert out["status"] == "applied", out
+    assert set(store.terminal_settings().allow_prefixes) == {"git fetch"}
+
+
 async def test_turning_yolo_on_is_confirmed_on_a_chat_card(env: Env, gate_hooks, tmp_path) -> None:
     env.main_window = False
     env.ui.set({"agentTeam.yolo": "0"})
