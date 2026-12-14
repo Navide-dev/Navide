@@ -1105,6 +1105,42 @@ _pending_spawns: dict[str, asyncio.Future[dict[str, Any]]] = {}
 _pending_kickoffs: dict[str, asyncio.Future[dict[str, Any]]] = {}
 
 
+async def request_spawn(
+    request_id: str, payload: dict[str, Any]
+) -> tuple[dict[str, Any] | None, asyncio.Future[dict[str, Any]]]:
+    """Send one agent_spawn.request and wait for the window's verdict: the
+    window opens the pane as its own spawn does. Returns (verdict, kickoff
+    future); the verdict is None when no window answered in time. The kickoff
+    future stays registered only after an ok verdict, for the caller to wait
+    on or drop (``_pending_kickoffs.pop(request_id)``)."""
+    from agent_team_backend import app
+    from agent_team_backend.ipc import make_event
+
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future[dict[str, Any]] = loop.create_future()
+    _pending_spawns[request_id] = future
+    # Registered BEFORE the broadcast: the standalone path types the task
+    # before it answers the spawn, so its kickoff verdict can arrive first.
+    kickoff_future: asyncio.Future[dict[str, Any]] = loop.create_future()
+    _pending_kickoffs[request_id] = kickoff_future
+    try:
+        await app.broadcast(make_event("agent_spawn.request", {"request_id": request_id, **payload}))
+        verdict = await asyncio.wait_for(future, timeout=_SPAWN_VERDICT_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        _pending_kickoffs.pop(request_id, None)
+        return None, kickoff_future
+    except BaseException:
+        # Nobody is left to answer the kickoff either (a broadcast that threw,
+        # a cancelled call) — drop it with the spawn rather than leaking it.
+        _pending_kickoffs.pop(request_id, None)
+        raise
+    finally:
+        _pending_spawns.pop(request_id, None)
+    if not verdict.get("ok"):
+        _pending_kickoffs.pop(request_id, None)
+    return verdict, kickoff_future
+
+
 def resolve_spawn(request_id: str, verdict: dict[str, Any]) -> bool:
     """Hand a window's verdict to the waiting cli_open_agent call."""
     future = _pending_spawns.get(request_id)
@@ -1823,83 +1859,63 @@ async def cli_open_agent(
             _record_cross_spawn(caller, cross_workspace, choice, not_ready)
         return not_ready
     request_id = f"{me or caller.kind}:spawn:{secrets.token_hex(8)}"
-    loop = asyncio.get_running_loop()
-    future: asyncio.Future[dict[str, Any]] = loop.create_future()
-    _pending_spawns[request_id] = future
-    # Registered BEFORE the broadcast: the standalone path types the task
-    # before it answers the spawn, so its kickoff verdict can arrive first.
-    kickoff_future: asyncio.Future[dict[str, Any]] = loop.create_future()
-    _pending_kickoffs[request_id] = kickoff_future
-    try:
-        spawn_payload: dict[str, Any] = {
-            "request_id": request_id,
-            "requester_pane_id": me,
-            "agent_key": agent_key,
-            "name": pane_name,
-            "task": task,
-        }
-        # Only sent when asked for: a window on an older build ignores keys it
-        # does not know, and an empty one would be indistinguishable anyway.
-        if (model or "").strip():
-            spawn_payload["model"] = model.strip()
-        if (effort or "").strip():
-            spawn_payload["effort"] = effort.strip()
-        if run_group_id is not None:
-            spawn_payload["run_group_id"] = run_group_id
-        # Only for a prefill: an older window ignores the key, and the backend's
-        # terminal.input guard still refuses whatever this refused.
-        if not submit:
-            spawn_payload["submit"] = False
-        # The explicit pin the window hands to spawnPane, the same pin a 📌
-        # pinned pane is spawned with. Absent when the pane runs on the live
-        # login: the payload is then exactly what it was before `account`.
-        if account_choice.pin:
-            spawn_payload["profile_id"] = account_choice.pin
-        if _spawn_routing.get():
-            spawn_payload["routing"] = _spawn_routing.get()
-        # The window turns this into the vendor's own resume command; absent
-        # means a fresh conversation, which is what every older build does with
-        # a key it does not know.
-        if resume_id:
-            spawn_payload["session_id"] = resume_id
-            # Sent even when empty: "" for resume_spawned_by is the real answer
-            # for a conversation that was a root pane, and the window must put
-            # it back at the root rather than fall through to parenting it on
-            # the caller. Only the presence of session_id enables the branch.
-            spawn_payload["resume_spawned_by"] = lineage.get("spawned_by", "")
-            spawn_payload["resume_run_group_id"] = lineage.get("run_group_id", "")
-        if target_workspace:
-            # No parent pane owns this request — the owning window is decided
-            # by workspace match instead (see App.vue's agent_spawn.request
-            # handler).
-            spawn_payload["target_workspace"] = target_workspace
-        if cross_workspace:
-            # A parent that lives in another workspace (possibly another
-            # window): the window holding target_workspace creates the pane,
-            # parents it on requester_pane_id, and has it report to this
-            # qualified address, the only form that reaches across workspaces.
-            spawn_payload["cross_workspace"] = True
-            spawn_payload["parent_address"] = _caller_address(caller)
-        await app.broadcast(make_event("agent_spawn.request", spawn_payload))
-        verdict = await asyncio.wait_for(future, timeout=_SPAWN_VERDICT_TIMEOUT_S)
-    except asyncio.TimeoutError:
-        _pending_kickoffs.pop(request_id, None)
+    spawn_payload: dict[str, Any] = {
+        "requester_pane_id": me,
+        "agent_key": agent_key,
+        "name": pane_name,
+        "task": task,
+    }
+    # Only sent when asked for: a window on an older build ignores keys it
+    # does not know, and an empty one would be indistinguishable anyway.
+    if (model or "").strip():
+        spawn_payload["model"] = model.strip()
+    if (effort or "").strip():
+        spawn_payload["effort"] = effort.strip()
+    if run_group_id is not None:
+        spawn_payload["run_group_id"] = run_group_id
+    # Only for a prefill: an older window ignores the key, and the backend's
+    # terminal.input guard still refuses whatever this refused.
+    if not submit:
+        spawn_payload["submit"] = False
+    # The explicit pin the window hands to spawnPane, the same pin a 📌
+    # pinned pane is spawned with. Absent when the pane runs on the live
+    # login: the payload is then exactly what it was before `account`.
+    if account_choice.pin:
+        spawn_payload["profile_id"] = account_choice.pin
+    if _spawn_routing.get():
+        spawn_payload["routing"] = _spawn_routing.get()
+    # The window turns this into the vendor's own resume command; absent
+    # means a fresh conversation, which is what every older build does with
+    # a key it does not know.
+    if resume_id:
+        spawn_payload["session_id"] = resume_id
+        # Sent even when empty: "" for resume_spawned_by is the real answer
+        # for a conversation that was a root pane, and the window must put
+        # it back at the root rather than fall through to parenting it on
+        # the caller. Only the presence of session_id enables the branch.
+        spawn_payload["resume_spawned_by"] = lineage.get("spawned_by", "")
+        spawn_payload["resume_run_group_id"] = lineage.get("run_group_id", "")
+    if target_workspace:
+        # No parent pane owns this request — the owning window is decided
+        # by workspace match instead (see App.vue's agent_spawn.request
+        # handler).
+        spawn_payload["target_workspace"] = target_workspace
+    if cross_workspace:
+        # A parent that lives in another workspace (possibly another
+        # window): the window holding target_workspace creates the pane,
+        # parents it on requester_pane_id, and has it report to this
+        # qualified address, the only form that reaches across workspaces.
+        spawn_payload["cross_workspace"] = True
+        spawn_payload["parent_address"] = _caller_address(caller)
+    verdict, kickoff_future = await request_spawn(request_id, spawn_payload)
+    if verdict is None:
         return {
             "ok": False,
             "error": "no answer from the window that owns your pane — it may have "
             "closed. Check cli_list_targets before retrying: the pane may exist "
             "already, in which case reopening it would duplicate the work",
         }
-    except BaseException:
-        # Nobody is left to answer the kickoff either (a broadcast that threw,
-        # a cancelled call) — drop it with the spawn rather than leaking it.
-        _pending_kickoffs.pop(request_id, None)
-        raise
-    finally:
-        _pending_spawns.pop(request_id, None)
-
     if not verdict.get("ok"):
-        _pending_kickoffs.pop(request_id, None)
         refused_spawn = {"ok": False, "error": str(verdict.get("error") or "spawn refused")}
         if cross_workspace:
             _record_cross_spawn(caller, cross_workspace, choice, {**refused_spawn, "prepared": prepared})

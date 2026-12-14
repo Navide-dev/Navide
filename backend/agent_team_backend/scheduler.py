@@ -1225,13 +1225,24 @@ class CommanderJobs:
         self._changed = changed
         self._clock = clock
 
-    def upgrade(self, commander_id: str, pane_id: str) -> list[tuple[str, dict[str, Any]]]:
-        """Jobs aimed at ``pane_id`` (by id or by name) now go to the commander."""
+    @staticmethod
+    def _pane(pane_id: str) -> Any:
         from . import agent_messaging
 
         pane = agent_messaging.current(pane_id)
         if pane is None:
             pane = type("Pane", (), {"pane_id": pane_id, "name": "", "workspace_path": ""})()
+        return pane
+
+    def count(self, pane_id: str) -> int:
+        """How many jobs ``upgrade`` would move, changing nothing."""
+        pane = self._pane(pane_id)
+        return sum(1 for job in self.store._list_jobs()
+                   if not is_system(job.get("owner")) and _aims_at(job.get("action") or {}, pane))
+
+    def upgrade(self, commander_id: str, pane_id: str) -> list[tuple[str, dict[str, Any]]]:
+        """Jobs aimed at ``pane_id`` (by id or by name) now go to the commander."""
+        pane = self._pane(pane_id)
         moved: list[tuple[str, dict[str, Any]]] = []
         for job in self.store._list_jobs():
             action = job.get("action") or {}
@@ -1474,7 +1485,8 @@ class SchedulerService:
         self._commander_jobs = CommanderJobs(self.store, changed, self.clock)
         commander_service.register_migrator(commander_service.Migrator(
             kind=COMMANDER_MIGRATION_KIND, upgrade=self._commander_jobs.upgrade,
-            restore=self._commander_jobs.restore, set_paused=self._commander_jobs.set_paused))
+            restore=self._commander_jobs.restore, set_paused=self._commander_jobs.set_paused,
+            count=self._commander_jobs.count))
         commander_service.register_binding_summary(self._commander_jobs.summaries)
 
     def _unregister_commander_hooks(self) -> None:

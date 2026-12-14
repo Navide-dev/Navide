@@ -2,8 +2,9 @@
 
 Creating, upgrading, downgrading, editing and archiving a commander are the
 user's to do in a Navide main window: those messages are refused from any
-other session (a plugin, editor or other WS client). There is deliberately no
-MCP route to them. Reading (list / get / tree) is main-window only too: an
+other session (a plugin, editor or other WS client). The one MCP route is
+creating one: commander_create (mcp_server.gated_admin_tools) calls the same
+service through the change gate, once the user confirms. Reading (list / get / tree) is main-window only too: an
 answer carries the commander's memory, pane ids and workspaces, and the events
 go to main windows only for the same reason.
 

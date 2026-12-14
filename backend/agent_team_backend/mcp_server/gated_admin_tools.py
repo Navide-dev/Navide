@@ -1092,3 +1092,181 @@ async def group_chat_delete(id: str, ctx: Context, user_instruction: str = "") -
                          "detail": {"workspace": chat.workspace, "members": [_pane_name(p) for p in members]}},
                         chat.workspace,
                         user_instruction, apply_one)
+
+
+#: How long a commander's new body pane has to reach the backend after the
+#: window opened it, as a wake from the chat waits for a pane.
+_BODY_WAIT_S = 30.0
+_BODY_POLL_S = 0.5
+_NO_WINDOW = "Navide has no open window, so the commander's pane could not be opened"
+
+
+def _account_name(agent_key: str, account_id: str) -> str:
+    """The name the user gave a CLI account, as the create dialog shows it."""
+    from agent_team_backend import account_switch_verify, app
+
+    try:
+        return account_switch_verify._account_label(app, agent_key, account_id)
+    except Exception:  # noqa: BLE001 - the card still reads without it
+        return ""
+
+
+async def _close_pane(workspace: str, pane_id: str) -> bool:
+    """Close a pane the way cli_close_agent does; False when the window did not."""
+    try:
+        reply = await core._ui_request(workspace, "invoke", route_pane_id=pane_id, action="ui.pane.close",
+                                       args={"paneId": pane_id})
+    except Exception:  # noqa: BLE001 - reported to the caller as not closed
+        return False
+    return bool(reply.get("ok"))
+
+
+async def _open_body(workspace: str, agent_key: str, name: str, model: str, effort: str,
+                     pin: str) -> tuple[Any, dict[str, Any] | None]:
+    """Open the commander's body pane as the create dialog's spawn does (no
+    task, no parent pane), and wait until the backend knows it."""
+    import secrets
+
+    from agent_team_backend import agent_messaging, channels
+
+    # With no window open, the app is asked for one first, as a wake from the
+    # chat does (one ask per workspace at a time).
+    if not await channels.open_window(workspace) or not await core._wait_window_ready(workspace):
+        return None, _bad(_NO_WINDOW, "NO_WINDOW")
+    payload: dict[str, Any] = {"requester_pane_id": "", "agent_key": agent_key, "name": name, "task": "",
+                               "target_workspace": workspace}
+    if model:
+        payload["model"] = model
+    if effort:
+        payload["effort"] = effort
+    if pin:
+        payload["profile_id"] = pin
+    request_id = f"commander:spawn:{secrets.token_hex(8)}"
+    verdict, _kickoff = await core.request_spawn(request_id, payload)
+    # An empty task has no kickoff to wait for.
+    core._pending_kickoffs.pop(request_id, None)
+    if verdict is None:
+        return None, _bad(_NO_WINDOW, "NO_WINDOW")
+    if not verdict.get("ok"):
+        return None, _bad(str(verdict.get("error") or "the window did not open the pane"), "SPAWN_REFUSED")
+    pane_id = str(verdict.get("pane_id") or "")
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + _BODY_WAIT_S
+    while pane_id:
+        pane = agent_messaging.current(pane_id)
+        if pane is not None:
+            return pane, None
+        if loop.time() >= deadline:
+            break
+        await asyncio.sleep(_BODY_POLL_S)
+    closed = bool(pane_id) and await _close_pane(workspace, pane_id)
+    return None, _bad("the new pane did not come up in time"
+                      + ("; it was closed" if closed else "; it could not be closed, close it in Navide"),
+                      "BODY_TIMEOUT")
+
+
+@core.server.tool()
+async def commander_create(name: str, ctx: Context, agent: str = "", workspace: str = "", duty: str = "",
+                           account_id: str = "", model: str = "", effort: str = "", icon: str = "",
+                           color: str = "", pane_id: str = "", user_instruction: str = "") -> dict:
+    """Create a commander, as Navide's Create commander dialog does.
+
+    Without pane_id a new pane is opened for it (agent: the CLI, e.g.
+    "claude"; workspace defaults to your pane's; account_id, model and
+    effort only when given, else the CLI's defaults) and made the
+    commander; with no Navide window open, one is opened first. With pane_id (cli_list_targets) that existing pane becomes
+    the commander, and its chat bindings and schedules move to the
+    commander; the card says how many. duty, icon and color as in the
+    dialog. Returns {ok, status: "executed", commander} or {ok: false,
+    error, error_code}; if the new pane cannot become the commander it is
+    closed again.
+
+    user_instruction: the receipt id of the user's instruction that asked
+    for this ("local" for what the user last typed into this pane). With a valid one it runs at once; without one the user is
+    asked to confirm in Navide and the answer is {ok: true, status:
+    "pending_confirmation", request_id}: follow it with change_request_status.
+    """
+    from agent_team_backend import agent_messaging, change_gate, commander_service, commander_ws
+    from agent_team_backend.commander_store import CommanderInvalid
+
+    caller, failure = _caller(ctx)
+    if failure:
+        return failure
+    actor = _actor(caller)
+    svc = commander_service.current()
+    body = None
+    if pane_id:
+        body = agent_messaging.current(pane_id)
+        if body is None:
+            return _bad("no such pane", "NOT_FOUND")
+    agent_key = (agent or "").strip() or (body.agent_key if body is not None else "")
+    if body is not None:
+        # The pane's own workspace, never one the caller names: that is where
+        # its bindings and schedules live, and the gate checks it as such.
+        space = body.workspace_path
+        if (workspace or "").strip() and change_gate._normalize_ws(workspace.strip()) != change_gate._normalize_ws(space):
+            return _bad("workspace must be the pane's own workspace when pane_id is given")
+    else:
+        space = (workspace or "").strip() or str(actor.get("workspace") or "")
+    if not agent_key:
+        return _bad("agent is required to open the commander's pane (e.g. \"claude\")")
+    if not space:
+        return _bad("workspace is required")
+    refusal = core._refuse_unsupported_model(agent_key, model.strip(), effort.strip())
+    if refusal:
+        return _bad(refusal)
+    fields = {"name": name.strip(), "icon": icon, "color": color, "duty": duty.strip(), "workspaces": [space],
+              "agent_key": agent_key, "account_id": account_id, "model": model.strip()}
+    try:
+        checked = svc.store._validated(fields)
+    except CommanderInvalid as err:
+        return _bad(str(err))
+    if any(c.name.lower() == checked["name"].lower() for c in await asyncio.to_thread(svc.store.list)):
+        return _bad(f"a commander named {checked['name']!r} already exists")
+    if body is not None and await asyncio.to_thread(svc.store.commander_of_body, body.pane_id):
+        return _bad("that pane already is a commander")
+    pin = ""
+    if body is None:
+        # The account a new pane runs on, checked as cli_open_agent checks it
+        # (an API key the user has not allowed agents to use is refused).
+        from . import open_agent_account
+
+        caller_entry = agent_messaging.get(caller.pane_id) if caller.kind == "pane" else None
+        account_choice = await asyncio.to_thread(
+            open_agent_account.resolve, agent_key, account_id, caller.pane_id if caller.kind == "pane" else "",
+            caller_entry.agent_key if caller_entry else "")
+        if isinstance(account_choice, dict):
+            return account_choice
+        pin = account_choice.pin
+
+    detail: dict[str, Any] = {"duty": checked["duty"], "workspace": space, "cli": agent_key,
+                              "account": _account_name(agent_key, pin or account_id) if (pin or account_id) else "",
+                              "model": checked["model"], "effort": effort.strip()}
+    if body is not None:
+        counts = await asyncio.to_thread(svc.upgrade_counts, body.pane_id)
+        detail.update(body_pane=_pane_name(body.pane_id),
+                      moves={"bindings": counts.get("channel_binding", 0), "schedules": counts.get("scheduler_job", 0)})
+
+    async def apply_one() -> dict[str, Any]:
+        pane, opened = body, False
+        if pane is None:
+            pane, err = await _open_body(space, agent_key, checked["name"], checked["model"], effort.strip(), pin)
+            if err:
+                return err
+            opened = True
+        try:
+            made = await asyncio.to_thread(svc.upgrade_pane, pane, fields)
+        except (CommanderInvalid, TypeError) as err:
+            if not opened:
+                return _bad(str(err))
+            closed = await _close_pane(space, pane.pane_id)
+            return _bad(f"{err}; the pane opened for it was "
+                        + ("closed" if closed else "left open and could not be closed, close it in Navide"))
+        summary = await asyncio.to_thread(svc.summary, made)
+        await commander_ws.broadcast_changed(made.id)
+        await commander_ws._apply_model(pane.pane_id, checked["model"])
+        return {"ok": True, "commander": summary, "before": None, "after": {"id": made.id, "name": made.name}}
+
+    return await _gated(caller, "commander.create", f"Create commander {checked['name']!r}",
+                        {"id": "new", "label": checked["name"], "workspace": space, "detail": detail}, space,
+                        user_instruction, apply_one)
