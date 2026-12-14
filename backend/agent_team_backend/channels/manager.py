@@ -837,8 +837,9 @@ class ChannelManager:
         # location -> (kept at, message): what reached a pane that was not online, for its wake
         self._wake_kept: dict[str, list[tuple[float, InboundMessage]]] = {}
         # Open restore-scope cards: token -> (the card's chat, the wake it answers, asked at,
-        # whether that wake's unclear key account was already confirmed).
-        self._wake_scopes: dict[str, tuple[str, InboundMessage, float, bool]] = {}
+        # whether that wake's unclear key account was already confirmed, and whether waking it
+        # although it is open in another pane was).
+        self._wake_scopes: dict[str, tuple[str, InboundMessage, float, bool, bool]] = {}
         # Messages held, in order, for a pane whose window disconnected (see _hold_for_window).
         self._offline_held: dict[str, list[tuple[InboundMessage, Binding, float]]] = {}  # + held at
         self._offline_retried: set[str] = set()
@@ -3063,7 +3064,7 @@ class ChannelManager:
             await self._reply(msg, wake.text(lang, "key_account_confirm"))
             return
         if result.get("code") == "ask-refused" and not restore \
-                and await self._ask_wake_scope(msg, lang, key_confirmed=key_confirmed):
+                and await self._ask_wake_scope(msg, lang, key_confirmed=key_confirmed, elsewhere=elsewhere):
             return
         if not result.get("ok"):
             code = str(result.get("code") or "")
@@ -3108,7 +3109,8 @@ class ChannelManager:
             return Location(msg.platform, msg.account, msg.chat_id, msg.thread_id, "")
         return Location(msg.platform, msg.account, msg.sender_id, "", "")
 
-    async def _ask_wake_scope(self, msg: InboundMessage, lang: str, *, key_confirmed: bool = False) -> bool:
+    async def _ask_wake_scope(self, msg: InboundMessage, lang: str, *, key_confirmed: bool = False,
+                              elsewhere: bool = False) -> bool:
         """The resume setting "ask every time": the chat gets the window's question, every
         choice it offers plus Cancel. False when no card could be shown."""
         adapter = self._adapters.get((msg.platform, msg.account))
@@ -3120,7 +3122,7 @@ class ChannelManager:
                    for c in (*WAKE_SCOPE_CHOICES, "cancel")]
         if not await self._notice(adapter, loc, wake.text(lang, "ask_scope"), buttons=buttons):
             return False
-        self._wake_scopes[token] = (loc.key(), msg, self._clock(), key_confirmed)
+        self._wake_scopes[token] = (loc.key(), msg, self._clock(), key_confirmed, elsewhere)
         return True
 
     async def _ask_wake_elsewhere(self, msg: InboundMessage, binding: Binding, lang: str) -> bool:
@@ -3187,7 +3189,8 @@ class ChannelManager:
         binding = self._binding_for(asked)
         if binding is None:
             return
-        await self._wake(asked, binding, lang, fresh=choice == "fresh", restore=choice, key_confirmed=pending[3])
+        await self._wake(asked, binding, lang, fresh=choice == "fresh", restore=choice, key_confirmed=pending[3],
+                         elsewhere=pending[4])
 
     def _set_kept(self, key: str, kept: list[tuple[float, InboundMessage]]) -> None:
         """Keep ``kept`` for ``key`` (none: forget it). Each one's channel_inbound row is parked,
