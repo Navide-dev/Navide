@@ -484,6 +484,27 @@ async def test_an_earlier_key_split_by_an_invisible_character_is_refused(host, w
     assert gate_hooks["announced"] == [] and _queries(host) == []
 
 
+def _b64(n: int, start: int = 0) -> str:
+    chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    return "".join(chars[(i * 37 + 11 + start) % 62] for i in range(n))
+
+
+# Shapes only the strict redaction knows, assembled at run time.
+STRICT_SHAPES = {
+    "json-api-key": '{"apiKey": "' + _b64(20) + '"}',
+    "url-safe-base64": "blob " + "_".join(_b64(14, i * 5) for i in range(3)) + "-" + _b64(8, 40),
+    "short-k": "runner -k " + _b64(24) + " --port 1",
+}
+
+
+@pytest.mark.parametrize("text", STRICT_SHAPES.values(), ids=STRICT_SHAPES.keys())
+async def test_a_field_with_a_strict_secret_shape_is_refused(host, windows, caller, gate_hooks, text) -> None:
+    _application_host(host)
+    out = await forms.marketplace_developer_application_fill(None, {"description": text}, "")
+    assert out["error_code"] == "BAD_REQUEST" and text not in json.dumps(out)
+    assert gate_hooks["announced"] == [] and host.events == []
+
+
 def test_the_card_and_the_settings_form_link_the_same_terms_page() -> None:
     import re
     from pathlib import Path

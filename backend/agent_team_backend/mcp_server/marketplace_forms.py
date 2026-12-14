@@ -212,9 +212,10 @@ async def marketplace_developer_application_open(ctx: Context) -> dict[str, Any]
 
 def _carries_a_secret(fields: dict[str, Any]) -> bool:
     """Whether any value looks like a token or a key: Navide's own, a private
-    key block, or any the guard or the chat redaction would mask (sk-, ghp_,
-    AKIA and the like). Such an application never leaves the machine."""
-    from agent_team_backend.channels.redact import redact_text
+    key block, or any the guard or the strict redaction would mask (sk-, ghp_,
+    AKIA, a JSON apiKey, -k's value, a long base64 run and the like). Such an
+    application never leaves the machine."""
+    from agent_team_backend.channels.redact import redact_secret_strict
     from agent_team_backend.guard.engine import redact as guard_redact
 
     for value in fields.values():
@@ -223,7 +224,7 @@ def _carries_a_secret(fields: dict[str, Any]) -> bool:
         # Invisible format characters (Unicode Cf, such as U+200B) are dropped,
         # not turned into spaces, so a key split by one is still seen whole.
         joined = "".join(ch for ch in value if unicodedata.category(ch) != "Cf")
-        if _SECRET_TEXT.search(joined) or guard_redact(joined) != joined or redact_text(joined) != joined:
+        if _SECRET_TEXT.search(joined) or guard_redact(joined) != joined or redact_secret_strict(joined) != joined:
             return True
     return False
 
