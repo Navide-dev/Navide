@@ -482,6 +482,30 @@ describe('resolveAnswerKeys with the command the caller checked', () => {
   })
 })
 
+describe('codex marks which rows of its menus last', () => {
+  it('trusting a folder lasts; opening it restricted or quitting does not', () => {
+    expect(optionScopesFor('codex', ['Trust and continue', 'Open restricted'])).toEqual(['permanent', 'once'])
+    expect(optionScopesFor('codex', ['Trust and continue', 'Quit'])).toEqual(['permanent', 'once'])
+  })
+
+  it('skipping until the next version lasts; updating now and skipping once do not', () => {
+    expect(optionScopesFor('codex', ['Update now (runs `npm install -g @openai/codex`)', 'Skip', 'Skip until next version']))
+      .toEqual(['once', 'once', 'permanent'])
+  })
+
+  it('counts a row it does not know on either menu as lasting', () => {
+    expect(optionScopesFor('codex', ['Trust this folder and continue', 'Open restricted'])).toEqual(['permanent', 'once'])
+    expect(optionScopesFor('codex', ['Update now', 'Skip', 'Never remind me'])).toEqual(['once', 'once', 'permanent'])
+    expect(optionScopesFor('codex', ['Continue here', 'Open restricted'])).toEqual(['permanent', 'once'])
+    expect(optionScopesFor('codex', ['Yes, trust this folder', 'No, quit'])).toEqual(['permanent', 'once'])
+  })
+
+  it('leaves an approval dialog to its wording', () => {
+    expect(optionScopesFor('codex', ['Yes, just this once', "Yes, and don't ask again for this command in this session",
+      'No, and tell Codex what to do differently'])).toEqual([null, null, null])
+  })
+})
+
 describe('optionScopesFor and the CLI\'s own scope for each row', () => {
   const claude = AGENT_SPECS.find((s) => s.agentKey === 'claude')!
   const saved = claude.optionScopes
