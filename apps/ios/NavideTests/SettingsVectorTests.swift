@@ -21,7 +21,7 @@ final class SettingsVectorTests: XCTestCase {
         let seed = bytes(try XCTUnwrap(str(file["seedHex"])))
         XCTAssertEqual(toBase64Url(Ed25519.publicKey(seed: seed)), str(file["publicKey"]))
         let cases = try XCTUnwrap(file["cases"] as? [JSONObject])
-        XCTAssertGreaterThanOrEqual(cases.count, 15)
+        XCTAssertEqual(cases.count, 16)
         for c in cases {
             let name = str(c["name"]) ?? "?"
             let i = try XCTUnwrap(c["inputs"] as? JSONObject, name)
@@ -34,9 +34,11 @@ final class SettingsVectorTests: XCTestCase {
                 let (reqId, phoneId, deviceId) = (str(i["reqId"])!, str(i["phoneId"])!, str(i["deviceId"])!)
                 XCTAssertEqual(String(decoding: shareUrlInfo(reqId: reqId, phoneId: phoneId, deviceId: deviceId), as: UTF8.self), str(c["info"]), name)
                 XCTAssertEqual(key.decrypt(sealed, reqId: reqId, phoneId: phoneId, deviceId: deviceId), str(c["url"]), name)
-                if !sealed.sig.isEmpty {
-                    XCTAssertEqual(key.open(sealed, reqId: reqId, phoneId: phoneId, deviceId: deviceId, signingKey: str(file["publicKey"])!), str(c["url"]), name)
-                }
+                let signed = shareSealedMessage(deviceId: deviceId, phoneId: phoneId, reqId: reqId, replyKey: key.publicKey,
+                                                epk: sealed.epk, nonce: sealed.nonce, ct: sealed.ct)
+                XCTAssertEqual(String(decoding: signed, as: UTF8.self), str(c["sealedMessage"]), name)
+                let computerKey = str(c["publicKey"]) ?? str(file["publicKey"])!
+                XCTAssertEqual(key.open(sealed, reqId: reqId, phoneId: phoneId, deviceId: deviceId, signingKey: computerKey), str(c["url"]), name)
                 continue
             }
             if str(c["kind"]) == "view" {
