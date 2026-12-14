@@ -1099,6 +1099,11 @@ async def group_chat_delete(id: str, ctx: Context, user_instruction: str = "") -
 _BODY_WAIT_S = 30.0
 _BODY_POLL_S = 0.5
 _NO_WINDOW = "Navide has no open window, so the commander's pane could not be opened"
+#: The window took the spawn request but did not answer in time: the pane
+#: may still open (cli_open_agent's own no-verdict case, in its words).
+_NO_SPAWN_ANSWER = ("no answer from the window about the commander's pane. Check cli_list_targets "
+                    "before retrying: the pane may exist already, in which case creating it again "
+                    "would open a second one")
 
 
 def _account_name(agent_key: str, account_id: str) -> str:
@@ -1146,7 +1151,7 @@ async def _open_body(workspace: str, agent_key: str, name: str, model: str, effo
     # An empty task has no kickoff to wait for.
     core._pending_kickoffs.pop(request_id, None)
     if verdict is None:
-        return None, _bad(_NO_WINDOW, "NO_WINDOW")
+        return None, _bad(_NO_SPAWN_ANSWER, "SPAWN_NO_ANSWER")
     if not verdict.get("ok"):
         return None, _bad(str(verdict.get("error") or "the window did not open the pane"), "SPAWN_REFUSED")
     pane_id = str(verdict.get("pane_id") or "")
@@ -1262,6 +1267,12 @@ async def commander_create(name: str, ctx: Context, agent: str = "", workspace: 
             closed = await _close_pane(space, pane.pane_id)
             return _bad(f"{err}; the pane opened for it was "
                         + ("closed" if closed else "left open and could not be closed, close it in Navide"))
+        except BaseException:
+            # Any other failure (a database error, a migrator's) or a
+            # cancellation: the pane opened for it is closed, the error stands.
+            if opened:
+                await asyncio.shield(_close_pane(space, pane.pane_id))
+            raise
         summary = await asyncio.to_thread(svc.summary, made)
         await commander_ws.broadcast_changed(made.id)
         await commander_ws._apply_model(pane.pane_id, checked["model"])

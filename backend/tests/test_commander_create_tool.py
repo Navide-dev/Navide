@@ -6,6 +6,7 @@ cannot become the commander is closed again."""
 
 from __future__ import annotations
 
+import sqlite3
 from types import SimpleNamespace
 from typing import Any
 
@@ -131,6 +132,27 @@ async def test_a_new_pane_that_cannot_become_the_commander_is_closed(env, monkey
     out = await tools.commander_create(name="Ops", agent="claude", ctx=None, user_instruction=_receipt())
     assert out["ok"] is False and "closed" in out["error"], out
     assert env["closed"] == ["p-new"] and _names(env["svc"]) == []
+
+
+async def test_any_other_failure_closes_the_new_pane_and_still_says_what_went_wrong(env, monkeypatch) -> None:
+    def broken(*_a: Any, **_k: Any) -> Any:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(env["svc"], "upgrade_pane", broken)
+    out = await tools.commander_create(name="Ops", agent="claude", ctx=None, user_instruction=_receipt())
+    assert out["ok"] is False and "database is locked" in str(out), out
+    assert env["closed"] == ["p-new"] and _names(env["svc"]) == []
+
+
+async def test_a_window_that_never_answers_the_spawn_says_to_check_before_retrying(env, monkeypatch) -> None:
+    async def silent(request_id: str, payload: dict[str, Any]) -> tuple[None, None]:
+        env["spawns"].append(payload)
+        return None, None
+
+    monkeypatch.setattr(mcp, "request_spawn", silent)
+    out = await tools.commander_create(name="Ops", agent="claude", ctx=None, user_instruction=_receipt())
+    assert out["ok"] is False and out["error_code"] == "SPAWN_NO_ANSWER", out
+    assert "cli_list_targets" in out["error"] and env["closed"] == [] and _names(env["svc"]) == []
 
 
 async def test_with_no_window_one_is_opened_and_the_pane_becomes_the_commander(env, monkeypatch) -> None:
