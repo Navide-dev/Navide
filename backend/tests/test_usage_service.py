@@ -1228,6 +1228,52 @@ async def test_fetch_antigravity_cli_timeout_and_missing_binary(monkeypatch):
     assert (snap["status"], snap["error"]) == ("unavailable", "agy CLI not found")
 
 
+async def test_fetch_antigravity_cli_flags_every_read_that_started_agy(monkeypatch):
+    _fake_agy_usage(monkeypatch, b"Error: Please sign in to view account usage.\n", returncode=1)
+    assert (await us.fetch_antigravity(Path("/x")))["costlyRead"] is True
+    _fake_agy_usage(monkeypatch, asyncio.TimeoutError())
+    assert (await us.fetch_antigravity(Path("/x")))["costlyRead"] is True
+    monkeypatch.setattr(antigravity_vendor.osplat.paths, "resolve_program", lambda name: None)
+    assert "costlyRead" not in await us.fetch_antigravity(Path("/x"))
+
+
+async def test_poll_once_waits_the_cli_read_interval_after_agy_usage(tmp_path, monkeypatch):
+    calls = {"antigravity": 0}
+
+    async def fake_agy(home):
+        calls["antigravity"] += 1
+        snap = us._snapshot("antigravity", "ok", windows=[])
+        snap["costlyRead"] = True
+        return snap
+
+    async def fake_ok(provider):
+        return us._snapshot(provider, "no-credentials")
+
+    monkeypatch.setattr(us, "_get_profiles_store", lambda: None)
+    monkeypatch.setattr(us, "fetch_claude", lambda home: fake_ok("claude"))
+    monkeypatch.setattr(codex_vendor, "fetch_codex", lambda home: fake_ok("codex"))
+    monkeypatch.setattr(kimi_vendor, "fetch_kimi", lambda home: fake_ok("kimi"))
+    monkeypatch.setattr(grok_vendor, "fetch_grok", lambda home: fake_ok("grok"))
+    monkeypatch.setattr(antigravity_vendor, "fetch_antigravity", fake_agy)
+    monkeypatch.setattr(opencode_vendor, "fetch_opencode", lambda home: fake_ok("opencode"))
+    monkeypatch.setattr(qwen_vendor, "fetch_qwen", lambda home: fake_ok("qwen"))
+    monkeypatch.setattr(kilo_vendor, "fetch_kilo", lambda home: fake_ok("kilo"))
+    monkeypatch.setattr(pi_vendor, "fetch_pi", lambda home: fake_ok("pi"))
+    monkeypatch.setattr(copilot_vendor, "fetch_copilot", lambda home: fake_ok("copilot"))
+    monkeypatch.setattr(cursor_vendor, "fetch_cursor", lambda home: fake_ok("cursor"))
+
+    svc = us.UsageService()
+    before = time.monotonic()
+    payload = await svc.poll_once(tmp_path)
+    assert "costlyRead" not in payload["providers"]["antigravity"]
+    assert svc._blocked_until["antigravity"] - before >= us.CLI_USAGE_READ_INTERVAL
+    await svc.poll_once(tmp_path)
+    assert calls["antigravity"] == 1
+    svc.request_refresh("antigravity")
+    await svc.poll_once(tmp_path)
+    assert calls["antigravity"] == 2
+
+
 def _with_antigravity_oauth_config(monkeypatch):
     monkeypatch.setattr(antigravity_vendor, "ANTIGRAVITY_CLIENT_ID", "cid")
     monkeypatch.setattr(antigravity_vendor, "ANTIGRAVITY_CLIENT_SECRET", "csec")

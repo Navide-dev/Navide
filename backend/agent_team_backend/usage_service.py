@@ -112,6 +112,9 @@ log = logging.getLogger(__name__)
 # read costs a full Claude Code start, so it deliberately does not follow the
 # poll interval; the badge's refresh button clears it via `request_refresh`.
 CLAUDE_CLI_READ_INTERVAL = 900.0
+# The same for another CLI whose usage read starts the CLI (``agy usage``): a
+# snapshot flagged ``costlyRead`` waits this long before the next read.
+CLI_USAGE_READ_INTERVAL = 900.0
 # Claude OAuth tokens are never minted here. Anthropic rotates refresh tokens,
 # so every exchange invalidates the previous one: whenever this app refreshed a
 # credential the CLI also owns, one of the two ended up holding a dead token and
@@ -1622,8 +1625,11 @@ class UsageService:
                 log.warning("usage poll failed for %s: %s", provider, err)
                 snap = _snapshot(provider, "error", error=str(err))
             retry_after = snap.pop("retryAfterSec", None)
+            costly = snap.pop("costlyRead", False)
             cooldown = retry_after if snap["status"] == "rate-limited" else \
                 (RATE_LIMIT_COOLDOWN if snap["status"] == "unavailable" else None)
+            if costly:
+                cooldown = max(cooldown or 0, CLI_USAGE_READ_INTERVAL)
             if cooldown:
                 self._blocked_until[provider] = time.monotonic() + cooldown
             if self._agent_epochs.get(provider, 0) != agent_epochs.get(provider, 0):

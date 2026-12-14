@@ -864,10 +864,18 @@ def antigravity_cli_quota(payload: object) -> dict:
 
 async def fetch_antigravity_cli() -> dict:
     """Quota as the CLI itself reports it: no conversation, no tokens spent.
-    The CLI uses its own sign-in, so no credential is read here."""
+    The CLI uses its own sign-in, so no credential is read here. A read that
+    started ``agy`` carries the transient ``costlyRead`` flag, so the usage
+    poller waits its CLI read interval before starting it again."""
     binary = osplat.paths.resolve_program("agy")
     if not binary:
         return _snapshot("antigravity", "unavailable", error="agy CLI not found")
+    snap = await _read_agy_usage(binary)
+    snap["costlyRead"] = True
+    return snap
+
+
+async def _read_agy_usage(binary: str) -> dict:
     try:
         proc = await asyncio.create_subprocess_exec(
             *osplat.paths.launch_argv(binary, ("usage", "--json")),

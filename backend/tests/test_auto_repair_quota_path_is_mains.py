@@ -180,9 +180,13 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: claude's weekly-model. usage_service: only the docstring and comments about
 #: the antigravity fetcher changed. Detection, the ranking order, the budget
 #: and the swap are unchanged.
+#: usage_service: a reading flagged ``costlyRead`` by a vendor other than
+#: claude (``agy usage`` starts the CLI) now waits CLI_USAGE_READ_INTERVAL
+#: before the next read, as claude's panel read already does. The poll order,
+#: what is read and the failover notices are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
-        "0a728e201564e5e2992514084973b6788e1b132a5fb1184f26feb8733828b366", D7_LOGIN_FUNCTIONS,
+        "46e269c9b88402dfbb2c27df56b8cc180e6c757a601d08effd8f78d98f194762", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
         "f767fd3d5ec9073d89ffb75ac0dc3236fe20ba9c82d0ea912059cbd2aff3fc58", frozenset(),
