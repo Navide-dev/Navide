@@ -12666,6 +12666,7 @@
     },
     "application": {
       "title": "开发者申请",
+      "terms": "Navide 市场开发者条款",
       "open": "填写申请",
       "reclaimed": {
         "title": "已被收回的命名空间",
@@ -12690,7 +12691,7 @@
         "country": "国家（ISO 代码，例如 TW）",
         "intended_namespace": "想使用的命名空间",
         "description": "打算上架的内容",
-        "agreed_terms": "我同意 Navide 市场开发者条款",
+        "agreed_terms": "我同意 {terms}",
         "organization_name": "组织名称",
         "organization_id": "组织登记编号",
         "website": "网站",

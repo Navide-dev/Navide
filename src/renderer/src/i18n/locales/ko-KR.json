@@ -12666,6 +12666,7 @@
     },
     "application": {
       "title": "개발자 신청",
+      "terms": "Navide 마켓플레이스 개발자 약관",
       "open": "신청서 작성",
       "reclaimed": {
         "title": "이 계정에서 회수된 네임스페이스",
@@ -12690,7 +12691,7 @@
         "country": "국가(ISO 코드, 예: TW)",
         "intended_namespace": "원하는 네임스페이스",
         "description": "게시할 계획인 것",
-        "agreed_terms": "Navide 마켓플레이스 개발자 약관에 동의해요",
+        "agreed_terms": "{terms}에 동의해요",
         "organization_name": "단체 이름",
         "organization_id": "단체 등록 번호",
         "website": "웹사이트",

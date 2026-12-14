@@ -12666,6 +12666,7 @@
     },
     "application": {
       "title": "Developer application",
+      "terms": "Navide Marketplace developer terms",
       "open": "Fill In the Application",
       "reclaimed": {
         "title": "Namespaces taken back from this account",
@@ -12690,7 +12691,7 @@
         "country": "Country (ISO code, e.g. TW)",
         "intended_namespace": "Namespace you want",
         "description": "What you plan to publish",
-        "agreed_terms": "I agree to the Navide Marketplace developer terms",
+        "agreed_terms": "I agree to the {terms}",
         "organization_name": "Organization name",
         "organization_id": "Organization registration number",
         "website": "Website",

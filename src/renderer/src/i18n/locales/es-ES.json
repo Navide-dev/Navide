@@ -12666,6 +12666,7 @@
     },
     "application": {
       "title": "Solicitud de desarrollador",
+      "terms": "condiciones para desarrolladores del Navide Marketplace",
       "open": "Rellenar la solicitud",
       "reclaimed": {
         "title": "Espacios de nombres retirados a esta cuenta",
@@ -12690,7 +12691,7 @@
         "country": "País (código ISO, p. ej., TW)",
         "intended_namespace": "Espacio de nombres que quieres",
         "description": "Qué piensas publicar",
-        "agreed_terms": "Acepto las condiciones para desarrolladores del Navide Marketplace",
+        "agreed_terms": "Acepto las {terms}",
         "organization_name": "Nombre de la organización",
         "organization_id": "Número de registro de la organización",
         "website": "Sitio web",

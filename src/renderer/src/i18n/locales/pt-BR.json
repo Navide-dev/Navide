@@ -12666,6 +12666,7 @@
     },
     "application": {
       "title": "Candidatura de desenvolvedor",
+      "terms": "termos para desenvolvedores do Navide Marketplace",
       "open": "Preencher a candidatura",
       "reclaimed": {
         "title": "Namespaces retomados desta conta",
@@ -12690,7 +12691,7 @@
         "country": "País (código ISO, ex.: BR)",
         "intended_namespace": "Namespace desejado",
         "description": "O que você pretende publicar",
-        "agreed_terms": "Concordo com os termos para desenvolvedores do Navide Marketplace",
+        "agreed_terms": "Concordo com os {terms}",
         "organization_name": "Nome da organização",
         "organization_id": "Número de registro da organização",
         "website": "Site",

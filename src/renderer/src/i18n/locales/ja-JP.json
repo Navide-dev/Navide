@@ -12666,6 +12666,7 @@
     },
     "application": {
       "title": "開発者の申請",
+      "terms": "Navide マーケットプレイスの開発者規約",
       "open": "申請を記入",
       "reclaimed": {
         "title": "このアカウントから回収された名前空間",
@@ -12690,7 +12691,7 @@
         "country": "国（ISO コード、例: TW）",
         "intended_namespace": "希望する名前空間",
         "description": "公開する予定の内容",
-        "agreed_terms": "Navide マーケットプレイスの開発者規約に同意します",
+        "agreed_terms": "{terms}に同意します",
         "organization_name": "組織名",
         "organization_id": "組織の登録番号",
         "website": "ウェブサイト",

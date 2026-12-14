@@ -12666,6 +12666,7 @@
     },
     "application": {
       "title": "Đơn đăng ký nhà phát triển",
+      "terms": "điều khoản nhà phát triển của Navide Marketplace",
       "open": "Điền đơn đăng ký",
       "reclaimed": {
         "title": "Các không gian tên đã bị thu hồi khỏi tài khoản này",
@@ -12690,7 +12691,7 @@
         "country": "Quốc gia (mã ISO, ví dụ TW)",
         "intended_namespace": "Không gian tên bạn muốn",
         "description": "Bạn định phát hành gì",
-        "agreed_terms": "Tôi đồng ý với điều khoản nhà phát triển của Navide Marketplace",
+        "agreed_terms": "Tôi đồng ý với {terms}",
         "organization_name": "Tên tổ chức",
         "organization_id": "Số đăng ký tổ chức",
         "website": "Trang web",

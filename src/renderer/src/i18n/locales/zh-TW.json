@@ -12666,6 +12666,7 @@
     },
     "application": {
       "title": "開發者申請",
+      "terms": "Navide 市集開發者條款",
       "open": "填寫申請",
       "reclaimed": {
         "title": "已被收回的命名空間",
@@ -12690,7 +12691,7 @@
         "country": "國家（ISO 代碼，例如 TW）",
         "intended_namespace": "想使用的命名空間",
         "description": "打算上架的內容",
-        "agreed_terms": "我同意 Navide 市集開發者條款",
+        "agreed_terms": "我同意 {terms}",
         "organization_name": "組織名稱",
         "organization_id": "組織登記編號",
         "website": "網站",

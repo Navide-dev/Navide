@@ -462,3 +462,12 @@ async def test_an_earlier_field_that_looks_like_a_key_is_refused_before_any_card
     out = await forms.marketplace_developer_application_fill(None, {"legal_name": LEGAL}, "")
     assert out["error_code"] == "BAD_REQUEST" and key not in json.dumps(out)
     assert gate_hooks["announced"] == [] and _queries(host) == []
+
+
+def test_the_card_and_the_settings_form_link_the_same_terms_page() -> None:
+    import re
+    from pathlib import Path
+
+    shared = Path(__file__).resolve().parents[2] / "src" / "shared" / "marketplaceDeveloper.ts"
+    [url] = re.findall(r"export const DEVELOPER_TERMS_URL = '([^']+)'", shared.read_text(encoding="utf-8"))
+    assert url == change_gate_text.DEVELOPER_TERMS_URL

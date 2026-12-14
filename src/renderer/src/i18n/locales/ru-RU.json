@@ -12666,6 +12666,7 @@
     },
     "application": {
       "title": "Заявка разработчика",
+      "terms": "условия для разработчиков Navide Marketplace",
       "open": "Заполнить заявку",
       "reclaimed": {
         "title": "Пространства имён, изъятые у этого аккаунта",
@@ -12690,7 +12691,7 @@
         "country": "Страна (код ISO, например RU)",
         "intended_namespace": "Желаемое пространство имён",
         "description": "Что вы планируете публиковать",
-        "agreed_terms": "Я принимаю условия для разработчиков Navide Marketplace",
+        "agreed_terms": "Я принимаю {terms}",
         "organization_name": "Название организации",
         "organization_id": "Регистрационный номер организации",
         "website": "Веб-сайт",
