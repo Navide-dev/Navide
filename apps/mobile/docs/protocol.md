@@ -239,13 +239,17 @@ their other fields, `body` and `sig`:
   catalog, `{rev, items}` for values and changed.
 - `sig` is the computer's Ed25519 signature (the key from the pairing link,
   base64url) over
-  `navide/mobile-settings-view/v1, verb, deviceId, reqId, sha256hex(body)`
-  joined with `\n`, where `verb` is the frame's `type` and `reqId` is `""`
-  for `changed`. `body` is hashed exactly as received.
+  `navide/mobile-settings-view/v1, verb, deviceId, phoneId, reqId, sha256hex(body)`
+  joined with `\n`, where `verb` is the frame's `type`, `phoneId` is the
+  receiving phone's own id and `reqId` is `""` for `changed`. `body` is hashed
+  exactly as received.
+- `rev` never goes back, across restarts of the computer too (it is at least
+  the computer's clock in milliseconds).
 
-The phone verifies `sig` before parsing `body`, and drops a frame that fails,
-or whose `rev` is lower than the newest it has shown for that computer
-(a lower `rev` in an answer to its own `reqId` is still taken). Labels,
+The phone verifies `sig` (with its own `phoneId`) before parsing `body`, and
+drops a frame that fails. It takes a catalog or values only as the answer to
+a `reqId` it is still waiting for, and a `changed` only when its `rev` is
+higher than any `rev` it has taken from that computer. Labels,
 `confirmText`, options and read-only state are shown only from a verified
 `body`; when nothing verified is at hand the settings of that computer are not
 shown, only "Can't confirm this computer's settings" (zh-TW
