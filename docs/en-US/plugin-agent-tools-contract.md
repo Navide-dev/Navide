@@ -182,7 +182,8 @@ settings and changing them for the user).
 group chats it belongs to).
 
 `ship_` holds the `ship_log_*` tools of the core Shipped Log (0.2.44;
-`ship_log_config_register` and `ship_log_config_list` joined in 0.2.46; a
+`ship_log_config_register` and `ship_log_config_list` joined in 0.2.46,
+`ship_log_detection` in 0.2.58; a
 built-in backend plugin until 0.2.53).
 
 Every core tool name is also refused (`AGENT_TOOL_NAME_RESERVED`). The list is

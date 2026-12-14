@@ -68,7 +68,7 @@ async def test_shipped_lists_the_bound_workspace_and_hides_sensitive_details(env
     reply = env.tg.texts()[-1]
     assert "b***@dealpilot.tw" in reply and "billing@dealpilot.tw" not in reply
     assert "SMTP relay switched" not in reply and "ops-42" not in reply
-    assert messages.text("zh-TW", "sensitive_count", count=1) in reply
+    assert "｜正式機設定變更｜config" in reply
     assert env.fake.delivered == []  # answered by the backend; the pane never woke
 
 

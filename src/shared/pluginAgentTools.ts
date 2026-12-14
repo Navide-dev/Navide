@@ -120,7 +120,7 @@ export const CORE_TOOL_NAMES = [
   'preview_clear', 'preview_list',
   'preview_record', 'preview_show', 'prompt_list', 'role_define', 'scheduler_list', 'scheduler_remove',
   'scheduler_run_now', 'scheduler_runs', 'scheduler_set_enabled', 'scheduler_system_list', 'scheduler_system_remove', 'scheduler_system_set_enabled', 'scheduler_upsert', 'settings_app_update_check', 'settings_app_update_download', 'settings_app_update_install', 'settings_app_update_set', 'settings_app_update_status', 'settings_get', 'settings_list', 'settings_request_status', 'settings_reset', 'settings_set', 'share_create', 'share_export', 'share_extend',
-  'share_import_apply', 'share_import_preview', 'share_list', 'share_rekey', 'share_revoke', 'share_revoke_all', 'ship_log_config_list', 'ship_log_config_register', 'ship_log_record', 'ship_log_report', 'skills_create', 'skills_delete', 'skills_inspect', 'skills_install', 'skills_install_status', 'skills_list',
+  'share_import_apply', 'share_import_preview', 'share_list', 'share_rekey', 'share_revoke', 'share_revoke_all', 'ship_log_config_list', 'ship_log_config_register', 'ship_log_detection', 'ship_log_record', 'ship_log_report', 'skills_create', 'skills_delete', 'skills_inspect', 'skills_install', 'skills_install_status', 'skills_list',
   'skills_migrate_native', 'skills_prepare_install', 'skills_restore_native', 'skills_save', 'skills_set_delivery', 'stage_define', 'ui_diagnostics', 'ui_invoke', 'ui_invoke_result',
   'ui_list_actions', 'ui_snapshot', 'window_close', 'window_detach_group', 'window_focus', 'window_list', 'window_move_pane',
   'workspace_close',
