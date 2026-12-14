@@ -238,6 +238,7 @@ _FAILURE_REASONS = {
         "version-gone": "保留的舊版已經不是你同意的那一版", "incomplete": "請求缺少必要的資料",
         "download-failed": "下載失敗，請稍後再試", "signature": "簽章或內容驗證沒有通過",
         "disclosure-changed": "實際的權限比卡片上多，已重新送出確認卡",
+        "disclosure-unconfirmed": "這個版本的權限沒辦法確認，已重新送出確認卡",
         "unknown": "發生問題，沒有完成",
     },
     "en": {
@@ -249,6 +250,7 @@ _FAILURE_REASONS = {
         "download-failed": "the download failed, try again later",
         "signature": "its signature or contents didn’t verify",
         "disclosure-changed": "it asks for more than the card listed; a new card was sent",
+        "disclosure-unconfirmed": "its permissions couldn’t be confirmed; a new card was sent",
         "unknown": "something went wrong, so it wasn’t finished",
     },
 }
@@ -533,7 +535,7 @@ def failure_reason(error: str) -> str:
              "the request names no staged package": "incomplete",
              "the request names no version": "incomplete",
              "the file is not the one the request showed": "signature",
-             "disclosure-changed": "disclosure-changed"}
+             "disclosure-changed": "disclosure-changed", "disclosure-unconfirmed": "disclosure-unconfirmed"}
     error = str(error or "")
     if error in known:
         return known[error]
@@ -1924,6 +1926,8 @@ _REPLACES_STAGED = {"zh-TW": "會取代等待重新啟動才生效的本機檔�
 _WARNINGS = {
     "widened": {"zh-TW": "\u26a0\ufe0f 實際的權限比剛才多，這是完整清單",
                 "en": "\u26a0\ufe0f It asks for more than the last card listed. This is the full list"},
+    "unconfirmed": {"zh-TW": "\u26a0\ufe0f 這個版本的權限沒辦法確認，實際能做的事可能跟清單不同",
+                    "en": "\u26a0\ufe0f This version's permissions can't be confirmed: what it can do may differ from the list"},
     "revoked": {"zh-TW": "\u26a0\ufe0f 這個發布者的簽章已被撤銷，無法確認來源",
                 "en": "\u26a0\ufe0f This publisher's signature was revoked: where it comes from can't be confirmed"},
 }
@@ -1945,7 +1949,8 @@ def card_warnings(items: list[dict[str, Any]], lang: str = "") -> list[str]:
     """The lines a card shows first, once each, for what its items carry."""
     code = _lang(lang)
     details = [i["detail"] for i in items if isinstance(i.get("detail"), dict)]
-    found = {str(d.get("signature")) for d in details} | {"widened" for d in details if d.get("widened")}
+    found = ({str(d.get("signature")) for d in details} | {"widened" for d in details if d.get("widened")}
+             | {"unconfirmed" for d in details if d.get("unconfirmed")})
     return [_WARNINGS[w][code] for w in _WARNINGS if w in found]
 
 

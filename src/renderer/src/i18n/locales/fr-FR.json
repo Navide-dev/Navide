@@ -9670,6 +9670,7 @@
         "download-failed": "le téléchargement a échoué, réessayez plus tard",
         "signature": "la signature ou le contenu n’a pas pu être vérifié",
         "disclosure-changed": "il demande plus d’autorisations que la carte n’en indiquait ; une nouvelle carte a été envoyée",
+        "disclosure-unconfirmed": "ses autorisations n’ont pas pu être confirmées ; une nouvelle carte a été envoyée",
         "unknown": "un problème est survenu, l’opération n’a pas abouti"
       }
     }

@@ -1319,6 +1319,33 @@ async def test_a_card_that_listed_less_than_the_package_asks_for_is_sent_again_i
     assert record["status"] == "applying" and record["auto"] is True and record["consent"] == "card"
 
 
+async def test_a_card_whose_list_the_package_cannot_confirm_is_sent_again_with_a_warning(
+    host, broadcasts, audit, caller, gate_hooks, monkeypatch, tmp_path,
+) -> None:
+    from agent_team_backend import change_gate, change_gate_text
+
+    approval_id = await _pressed_install(gate_hooks, monkeypatch, tmp_path)
+    await _window_finished(approval_id, "failed", "disclosure-unconfirmed", None)
+    await change_gate.flush_all_summaries()
+    assert gate_hooks["summary"] == []  # not a failure: asked again
+    await change_gate.cards_sent()
+    assert len(gate_hooks["chat"]) == 2
+    ref, again = gate_hooks["chat"][-1]
+    assert ref["chat_id"] == "42" and again["kind"] == "plugin.install"
+    assert again["items"][0]["detail"]["unconfirmed"] is True
+    lines = change_gate_text.card_text(again, "zh-TW").split("\n")
+    assert lines[0] == "\u26a0\ufe0f 這個版本的權限沒辦法確認，實際能做的事可能跟清單不同"
+    status = await mcp.marketplace_request_status(None, approval_id)
+    assert status["error"] == "disclosure-unconfirmed" and status["superseded_by"]
+    fresh = skills_approvals.registry.get(status["superseded_by"])
+    # Approved again, it is approved knowing nothing could be confirmed: no list to hold it to.
+    assert fresh["status"] == "pending" and fresh["card"]["manifest"] is None
+    await change_gate.cards_sent()
+    await change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks))
+    record = skills_approvals.registry.get(fresh["approval_id"])
+    assert record["status"] == "applying" and record["auto"] is True and record["consent"] == "card"
+
+
 async def test_an_install_in_the_users_own_words_lists_what_it_was_given(
     host, broadcasts, audit, caller, gate_hooks, monkeypatch,
 ) -> None:
