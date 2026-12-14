@@ -106,3 +106,39 @@ def test_every_language_has_the_reconnect_words() -> None:
         for key in ("reconnect_started", "reconnect_running", "reconnect_no_window", "reconnect_none",
                     "reconnect_list", "reconnect_unknown"):
             assert notice_text.STRINGS[lang].get(key), (lang, key)
+
+
+# Mattermost's client keeps a leading "/" for its own slash commands: there both commands
+# are read bare too, the way /wake is (manager._words).
+async def _mattermost(env: Env) -> dict[str, Any]:
+    assert (await env.m.configure("mattermost", {}, {"token": "tok-" + "mm"}))["ok"]
+    env.store.add_allow("mattermost", "7", "alice", 1)
+    return {"platform": "mattermost", "chat": "c1", "thread": "", "direct": True, "sender": "7"}
+
+
+async def test_reconnect_is_read_bare_on_mattermost(env: Env, ui) -> None:
+    at = await _mattermost(env)
+    await env.inbound("reconnect Build", **at)
+    await _until(lambda: ui["calls"] == [("/ws/b", "ui.pane.reconnectMcp", "p-build")])
+
+
+async def test_restart_tools_is_read_bare_on_mattermost(env: Env, ui, monkeypatch) -> None:
+    from agent_team_backend.mcp_server import health
+
+    calls: list[str] = []
+
+    async def soft_restart(trigger: str) -> dict[str, Any]:
+        calls.append(trigger)
+        return {"ok": True}
+
+    monkeypatch.setattr(health, "soft_restart", soft_restart)
+    at = await _mattermost(env)
+    await env.inbound("restart_tools", **at)
+    await _until(lambda: calls == ["chat"])
+
+
+async def test_a_bare_word_elsewhere_is_still_just_a_message(env: Env, ui) -> None:
+    await _say(env, "reconnect Build")
+    await asyncio.sleep(0.05)
+    assert ui["calls"] == []
+

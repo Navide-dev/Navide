@@ -2718,7 +2718,9 @@ class ChannelManager:
             # Its own task, as /restart_tools: a second /reconnect meanwhile is told so.
             self._spawn(self._reconnect_command(msg, reconnect_arg))
             return
-        if (not msg.callback_data and _command_word(msg.text) in RESTART_TOOLS_WORDS
+        if (not msg.callback_data
+                and _command_word(quick_menu.strip_mention(msg.text, self._identity(msg)))
+                in _words(msg.platform, RESTART_TOOLS_WORDS)
                 and self.gate.is_allowed(msg.platform, msg.sender_id, msg.account)):
             self._not_to_pane(msg, "/restart_tools")
             # Its own task, so the chat is not held while the service restarts and a second
@@ -4669,7 +4671,7 @@ class ChannelManager:
         elif choice:
             row = next((e for e in rows if e.name.casefold() == choice.casefold()), None)
         if row is None:
-            cmd = "/reconnect"
+            cmd = next(iter(_words(msg.platform, RECONNECT_WORDS) - RECONNECT_WORDS), "/reconnect")
             lines = [notice_text.text(lang, "reconnect_unknown", pane=clean(choice))] if choice else []
             lines += [notice_text.text(lang, "reconnect_list"),
                       *(f"{i}. {clean(e.name)}" for i, e in enumerate(rows, 1)),
@@ -6904,9 +6906,10 @@ def _words(platform: str, words: set[str]) -> set[str]:
 
 
 def _reconnect_arg(text: str, platform: str, identity: str) -> str | None:
-    """What follows /reconnect ("" for none), or None when ``text`` is not /reconnect."""
+    """What follows /reconnect ("" for none; the bare word too where "/" cannot be typed
+    first, as _words), or None when ``text`` is not /reconnect."""
     head, _, rest = quick_menu.strip_mention(text, identity).partition(" ")
-    return rest.strip() if _command_word(head) in RECONNECT_WORDS else None
+    return rest.strip() if _command_word(head) in _words(platform, RECONNECT_WORDS) else None
 
 
 def _wake_words(platform: str) -> set[str]:
