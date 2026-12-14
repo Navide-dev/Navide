@@ -5,6 +5,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,3 +49,60 @@ fun NavButton(label: String, onClick: () -> Unit, quiet: Boolean = false, modifi
 /** The bordered card every list row uses. */
 fun Modifier.card(colors: NavideColors, border: BorderStroke = BorderStroke(1.dp, colors.border)): Modifier =
     this.clip(CardShape).background(colors.card).border(border, CardShape)
+
+val FieldShape = RoundedCornerShape(10.dp)
+
+/** A bordered text field on the page background, with a muted placeholder. */
+@Composable
+fun NavTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    singleLine: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
+    val c = colors
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        singleLine = singleLine,
+        maxLines = if (singleLine) 1 else 6,
+        keyboardOptions = keyboardOptions,
+        textStyle = TextStyle(color = c.text, fontSize = 15.sp),
+        cursorBrush = SolidColor(c.accent),
+        modifier = modifier
+            .heightIn(min = 44.dp, max = 140.dp)
+            .clip(FieldShape)
+            .background(c.bg)
+            .border(1.dp, c.border, FieldShape)
+            .semantics { contentDescription = placeholder },
+        decorationBox = { inner ->
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text(placeholder, color = c.muted, fontSize = 15.sp)
+                inner()
+            }
+        },
+    )
+}
+
+/** A compact button: filled accent, or outlined in accent when [secondary]. */
+@Composable
+fun SmallButton(label: String, onClick: () -> Unit, enabled: Boolean = true, secondary: Boolean = false, modifier: Modifier = Modifier) {
+    val c = colors
+    Box(
+        modifier
+            .heightIn(min = 44.dp)
+            .alpha(if (enabled) 1f else 0.4f)
+            .clip(FieldShape)
+            .background(if (secondary) c.card else c.accent)
+            .let { if (secondary) it.border(1.dp, c.accent, FieldShape) else it }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (secondary) c.accent else Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+    }
+}

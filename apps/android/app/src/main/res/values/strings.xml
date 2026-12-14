@@ -99,4 +99,5 @@
     <string name="prompt_key_Tab">Tab</string>
     <string name="prompt_key_Escape">Esc</string>
     <string name="prompt_key_Backspace">Delete</string>
+    <string name="common_back">Back</string>
 </resources>

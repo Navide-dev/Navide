@@ -51,21 +51,27 @@ private val WAITING_EXTRAS = listOf(
 
 private val SCRIPT: List<List<PaneSummary>> = listOf(
     listOf(
-        pane("Docs writer", "claude", "running", null, "sample-app"),
         pane("API tests", "codex", "idle", null, "sample-app"),
         pane("Refactor", "claude", "running", null, "demo-site"),
     ) + WAITING_EXTRAS,
     listOf(
-        pane("Docs writer", "claude", "idle", null, "sample-app"),
         pane("API tests", "codex", "running", null, "sample-app"),
         pane("Refactor", "claude", "awaiting", AwaitingKind.Permission, "demo-site"),
     ) + WAITING_EXTRAS,
     listOf(
-        pane("Docs writer", "claude", "running", null, "sample-app"),
         pane("API tests", "codex", "awaiting", AwaitingKind.Question, "sample-app"),
         pane("Refactor", "claude", "running", null, "demo-site"),
     ) + WAITING_EXTRAS,
 )
+
+/** Steps (6 s each) per "Docs writer finished" cycle, so its banner shows about every 48 s. */
+private const val DOCS_CYCLE = 8
+
+/** The demo panes at one step of the script. Docs writer works most of the time and finishes once a cycle. */
+private fun scriptAt(step: Int): List<PaneSummary> {
+    val docs = pane("Docs writer", "claude", if (step % DOCS_CYCLE == DOCS_CYCLE - 1) "idle" else "running", null, "sample-app")
+    return listOf(docs) + SCRIPT[step % SCRIPT.size]
+}
 
 private class PromptTemplate(
     val kind: AwaitingKind,
@@ -99,6 +105,7 @@ private val PROMPTS = mapOf(
         "Which sections should the release notes include?",
         "",
         opts("1" to "New features", "2" to "Bug fixes", "3" to "Breaking changes", "4" to "Contributors"),
+        allowText = true,
         multiSelect = true,
     ),
     "Migrations" to PromptTemplate(
@@ -185,7 +192,7 @@ class MockTransport : Transport {
     }
 
     private fun publish() {
-        val panes = SCRIPT[step % SCRIPT.size].map(::withPrompt)
+        val panes = scriptAt(step).map(::withPrompt)
         step++
         emitter.emit(TransportEvent.Roster(listOf(DesktopRoster(deviceId, DEMO_COMPUTER, panes))))
     }
@@ -248,7 +255,7 @@ class MockTransport : Transport {
             )
             fun emit(state: DispatchState) = emitter.emit(TransportEvent.Dispatch(request.msgKey, state))
             emit(DispatchState.Pending)
-            val pane = SCRIPT[(step + SCRIPT.size - 1) % SCRIPT.size].firstOrNull { it.name == request.paneName }
+            val pane = scriptAt(maxOf(step - 1, 0)).firstOrNull { it.name == request.paneName }
             val queued = pane?.status == "running" && request.mode == DispatchMode.Queue
             if (queued) {
                 delay(600)

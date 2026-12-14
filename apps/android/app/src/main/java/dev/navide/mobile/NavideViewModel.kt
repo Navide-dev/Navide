@@ -27,6 +27,7 @@ import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.SecureStore
 import dev.navide.mobile.model.AnswerState
 import dev.navide.mobile.model.DesktopRoster
+import dev.navide.mobile.model.addReply
 import dev.navide.mobile.model.PaneReply
 import dev.navide.mobile.model.PaneSummary
 import dev.navide.mobile.model.Prompt
@@ -42,7 +43,6 @@ import kotlinx.coroutines.withContext
 
 private const val MAX_EVENTS = 100
 private const val MAX_SENT = 50
-private const val MAX_REPLIES = 100
 
 /** Text the phone sent to a pane, with what became of it. */
 data class SentMessage(
@@ -137,9 +137,7 @@ class NavideViewModel(app: Application) : AndroidViewModel(app) {
             is TransportEvent.PromptOpened -> prompts = prompts.filter { it.promptId != event.prompt.promptId } + event.prompt
             is TransportEvent.PromptCleared -> prompts = prompts.filterNot { it.promptId == event.promptId && it.deviceId == event.deviceId }
             is TransportEvent.Answer -> answers = answers + (event.promptId to AnswerStatus(event.state, event.reason))
-            is TransportEvent.Reply -> if (replies.none { it.replyId == event.reply.replyId }) {
-                replies = (listOf(event.reply) + replies).take(MAX_REPLIES)
-            }
+            is TransportEvent.Reply -> replies = addReply(replies, event.reply)
             TransportEvent.Revoked -> {
                 revoked = true
                 unpair()

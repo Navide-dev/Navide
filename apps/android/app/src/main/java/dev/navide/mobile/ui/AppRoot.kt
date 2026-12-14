@@ -3,9 +3,13 @@ package dev.navide.mobile.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
@@ -36,6 +40,7 @@ import dev.navide.mobile.NavideViewModel
 import dev.navide.mobile.Phase
 import dev.navide.mobile.R
 import dev.navide.mobile.model.paneKey
+import dev.navide.mobile.model.repliesFor
 import dev.navide.mobile.notifications.PaneEventKind
 import kotlinx.coroutines.delay
 
@@ -61,6 +66,7 @@ fun AppRoot(vm: NavideViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Paired(vm: NavideViewModel) {
     val c = colors
@@ -82,58 +88,84 @@ private fun Paired(vm: NavideViewModel) {
         vm.roster.firstNotNullOfOrNull { d -> d.panes.firstOrNull { paneKey(d.deviceId, it) == key }?.let { d to it } }
     }
 
-    Column(Modifier.fillMaxSize().background(c.bg)) {
+    val banner: (@Composable () -> Unit)? = latest?.takeIf { tab != Tab.Notifications }?.let { event ->
+        {
+            EventBanner(event) {
+                vm.dismissLatest()
+                if (event.kind == PaneEventKind.Done) {
+                    tab = Tab.Notifications
+                } else {
+                    openPane = event.paneKey
+                    tab = Tab.Panes
+                }
+            }
+        }
+    }
+    val paneOpen = tab == Tab.Panes && openPane != null
+
+    Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
         Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) {
             when {
                 tab == Tab.Panes && openPane == null ->
                     PanesScreen(vm.roster, vm.connection, vm.statusLabels) { openPane = it }
-                tab == Tab.Panes ->
-                    PaneScreen(open?.second, open?.first?.deviceName ?: "", vm.connection, vm.statusLabels) { openPane = null }
+                tab == Tab.Panes -> {
+                    val desk = open?.first
+                    val pane = open?.second
+                    PaneScreen(
+                        pane = pane,
+                        deviceName = desk?.deviceName ?: "",
+                        connection = vm.connection,
+                        labels = vm.statusLabels,
+                        sent = vm.sent.filter { it.paneKey == openPane },
+                        replies = if (desk != null && pane != null) repliesFor(vm.replies, desk.deviceId, pane.workspace, pane.name) else emptyList(),
+                        prompts = if (desk != null && pane != null) {
+                            vm.prompts.filter { it.deviceId == desk.deviceId && it.workspace == pane.workspace && it.paneName == pane.name }
+                        } else {
+                            emptyList()
+                        },
+                        answers = vm.answers,
+                        onSend = { text, mode -> if (desk != null && pane != null) vm.send(desk.deviceId, pane, text, mode) },
+                        onAnswer = vm::answer,
+                        onBack = { openPane = null },
+                        banner = banner,
+                    )
+                }
                 tab == Tab.Notifications -> NotificationsScreen(vm.events) {
                     openPane = it
                     tab = Tab.Panes
                 }
                 else -> SettingsScreen(vm.credential, vm.demo, vm::unpair)
             }
-            if (latest != null && tab != Tab.Notifications) {
-                Box(Modifier.align(Alignment.TopCenter)) {
-                    EventBanner(latest) {
-                        vm.dismissLatest()
-                        if (latest.kind == PaneEventKind.Done) {
-                            tab = Tab.Notifications
-                        } else {
-                            openPane = latest.paneKey
-                            tab = Tab.Panes
-                        }
-                    }
-                }
-            }
+            if (banner != null && !paneOpen) Box(Modifier.align(Alignment.TopCenter)) { banner() }
         }
-        HorizontalDivider(color = c.border)
-        NavigationBar(containerColor = c.card) {
-            for (t in Tab.entries) {
-                val selected = tab == t
-                NavigationBarItem(
-                    selected = selected,
-                    onClick = { tab = t },
-                    icon = {
-                        if (t == Tab.Notifications && vm.events.isNotEmpty()) {
-                            BadgedBox(badge = { Badge(containerColor = c.accent) { Text(vm.events.size.toString()) } }) {
+        // The tab bar steps aside while the keyboard is up, so the composer stays above it.
+        if (!WindowInsets.isImeVisible) {
+            HorizontalDivider(color = c.border)
+            NavigationBar(containerColor = c.card) {
+                for (t in Tab.entries) {
+                    val selected = tab == t
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { tab = t },
+                        icon = {
+                            if (t == Tab.Notifications && vm.events.isNotEmpty()) {
+                                BadgedBox(badge = { Badge(containerColor = c.accent) { Text(vm.events.size.toString()) } }) {
+                                    Icon(t.icon, contentDescription = null)
+                                }
+                            } else {
                                 Icon(t.icon, contentDescription = null)
                             }
-                        } else {
-                            Icon(t.icon, contentDescription = null)
-                        }
-                    },
-                    label = { Text(stringResource(t.label), fontWeight = FontWeight.SemiBold) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = c.accent,
-                        selectedTextColor = c.accent,
-                        unselectedIconColor = c.muted,
-                        unselectedTextColor = c.muted,
-                        indicatorColor = c.bg,
-                    ),
-                )
+                        },
+                        label = { Text(stringResource(t.label), fontWeight = FontWeight.SemiBold) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = c.accent,
+                            selectedTextColor = c.accent,
+                            unselectedIconColor = c.muted,
+                            unselectedTextColor = c.muted,
+                            indicatorColor = c.bg,
+                        ),
+                    )
+                }
             }
         }
     }
