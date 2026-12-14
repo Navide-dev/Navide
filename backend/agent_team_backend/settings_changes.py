@@ -174,12 +174,24 @@ class Requests:
             self._expire()
             return [copy.deepcopy(r) for r in self._records.values() if r["status"] == "pending"]
 
-    def settle(self, approval_id: str, status: str, **fields: Any) -> dict[str, Any] | None:
-        """Move a pending request on; None when it is unknown or already settled."""
+    def claim(self, approval_id: str) -> dict[str, Any] | None:
+        """Take a pending request for applying; None when it is not pending.
+        Claimed under the lock, so of two deciders only the first applies it;
+        an applying request is neither listed nor expired until it is settled."""
         with self._lock:
             self._expire()
             record = self._records.get(approval_id)
             if record is None or record["status"] != "pending":
+                return None
+            record["status"] = "applying"
+            return copy.deepcopy(record)
+
+    def settle(self, approval_id: str, status: str, **fields: Any) -> dict[str, Any] | None:
+        """Move a pending (or claimed) request on; None when it is unknown or already settled."""
+        with self._lock:
+            self._expire()
+            record = self._records.get(approval_id)
+            if record is None or record["status"] not in ("pending", "applying"):
                 return None
             record["status"] = status
             record.update(fields)
@@ -206,7 +218,7 @@ async def wait(approval_id: str, wait_s: float) -> dict[str, Any] | None:
     deadline = time.monotonic() + max(0.0, min(float(wait_s or 0), REQUEST_WAIT_MAX_S))
     while True:
         record = requests.get(approval_id)
-        if record is None or record["status"] != "pending" or time.monotonic() >= deadline:
+        if record is None or record["status"] not in ("pending", "applying") or time.monotonic() >= deadline:
             return record
         await asyncio.sleep(0.25)
 
@@ -356,12 +368,20 @@ async def _route(spec: reg.Spec, old: Any, new: Any, *, actor: dict[str, Any], r
 
     async def via_area(approval_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out = await decide(approval_id, True)
+        if out.get("error_code") == "not-pending":
+            # Decided elsewhere first: the chat hears how that went, once it has.
+            record = await wait(approval_id, REQUEST_WAIT_MAX_S)
+            if record is not None and record["status"] == "completed":
+                out = {"ok": True, "status": "completed", "change_id": record["change_id"]}
+            elif record is not None:
+                out = {"ok": False, "error": f"the request is {record['status']}"}
         if out.get("ok") and out.get("status") == "completed":
             return [{"id": spec.key, "ok": True, "before": old, "after": new, "change_id": out["change_id"]}]
         return [{"id": spec.key, "ok": False, "error": str(out.get("error") or "not applied")}]
 
-    async def reject_area(approval_id: str) -> None:
-        await decide(approval_id, False)
+    async def reject_area(approval_id: str) -> bool:
+        # False: another decider is applying it, so this turning down did not take.
+        return (await decide(approval_id, False)).get("error_code") != "not-pending"
 
     from .change_gate_text import discloses
 
@@ -430,12 +450,15 @@ async def revert_by_user(change_id: str) -> dict[str, Any]:
 
 
 async def decide(approval_id: str, approve: bool) -> dict[str, Any]:
-    """A main window approves or turns down a tier b request."""
-    record = requests.get(approval_id)
+    """A main window approves or turns down a tier b request. The request is
+    claimed before anything is awaited: of two deciders the first wins and the
+    other is answered not-pending."""
+    record = requests.claim(approval_id)
     if record is None:
-        return _refusal("unknown-request", "no such request (a restart forgets them)")
-    if record["status"] != "pending":
-        return _refusal("not-pending", f"the request is {record['status']}")
+        known = requests.get(approval_id)
+        if known is None:
+            return _refusal("unknown-request", "no such request (a restart forgets them)")
+        return _refusal("not-pending", f"the request is {known['status']}")
     if not approve:
         settled = requests.settle(approval_id, "rejected")
         await _announce_request(settled or record)
@@ -445,8 +468,8 @@ async def decide(approval_id: str, approve: bool) -> dict[str, Any]:
         settled = requests.settle(approval_id, "failed", error="setting not available")
         await _announce_request(settled or record)
         return _refusal("unknown-setting", "this setting can no longer be changed here")
-    old = await reg.read(spec)
     try:
+        old = await reg.read(spec)
         row = await _apply(spec, old, record["value"], tier="b", actor=record["requester"],
                            reason=record["reason"], status="approved", request_id=approval_id,
                            reverts=record["reverts"], base=record["previous"])
@@ -454,6 +477,12 @@ async def decide(approval_id: str, approve: bool) -> dict[str, Any]:
         settled = requests.settle(approval_id, "failed", error=str(err))
         await _announce_request(settled or record)
         return _refusal("invalid-value", str(err))
+    except BaseException as err:
+        # Never left applying: it is failed, and the error goes on up.
+        settled = requests.settle(approval_id, "failed", error=str(err) or type(err).__name__)
+        if isinstance(err, Exception):
+            await _announce_request(settled or record)
+        raise
     settled = requests.settle(approval_id, "completed", change_id=row["id"])
     await _announce_request(settled or record)
     return {"ok": True, "status": "completed", "change_id": row["id"]}

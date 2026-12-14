@@ -223,8 +223,9 @@ class _Request:
     #: itself (gate_bridge): it only carries the chat buttons, so it is neither
     #: announced to the window nor listed there.
     window: bool = True
-    #: async () -> None, run when the user turns the request down here.
-    on_reject: Callable[[], Awaitable[None]] | None = None
+    #: async () -> None, run when the user turns the request down here; False:
+    #: it was already being carried out elsewhere, so the turning down did not take.
+    on_reject: Callable[[], Awaitable[bool | None]] | None = None
 
     def public(self) -> dict[str, Any]:
         return {
@@ -371,7 +372,7 @@ def _cross_workspace(actor: dict[str, Any], workspace: str, targets: list[dict[s
 async def authorize(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
                     workspace: str = "", user_instruction: str = "", *, apply: Apply | None = None,
                     chat_ref: dict[str, Any] | None = None, window: bool = True,
-                    on_reject: Callable[[], Awaitable[None]] | None = None,
+                    on_reject: Callable[[], Awaitable[bool | None]] | None = None,
                     ttl_s: float | None = None, ask_why: str = "") -> Decision:
     """Decide what happens to a change. On "request", the request is filed and
     announced; ``apply`` runs later for the items the user ticks. ``ttl_s``
@@ -478,7 +479,7 @@ AUDIT_ONLY_BEFORE = frozenset({"plugin.setting"})
 
 async def run(actor: dict[str, Any], kind: str, summary: str, targets: list[dict[str, Any]],
               workspace: str, user_instruction: str, apply: Apply, *, window: bool = True,
-              on_reject: Callable[[], Awaitable[None]] | None = None, ask_why: str = "",
+              on_reject: Callable[[], Awaitable[bool | None]] | None = None, ask_why: str = "",
               chat_ref: dict[str, Any] | None = None) -> dict[str, Any]:
     """Authorize, then carry the change out at once or file it for the user.
 
@@ -758,14 +759,20 @@ async def decide(request_id: str, approve: bool, selected: list[str] | None = No
     from .db_executor import run_in_db_thread
 
     if not approve:
+        # Recorded as turned down only once the side carrying it out agrees.
+        if rec.on_reject is not None:
+            try:
+                taken = await rec.on_reject()
+            except Exception as err:  # noqa: BLE001 — the request is turned down either way
+                log.warning("change_gate: on_reject failed for %s: %s", rec.request_id, err)
+                taken = None
+            if taken is False:
+                # Its buttons stay spent; the side carrying it out settles it.
+                rec.status = "pending"
+                return {"ok": False, "error_code": "not-pending", "error": "the request is being carried out"}
         rec.status = "rejected"
         await run_in_db_thread(_audit_items, rec, "rejected")
         await _announce(rec)
-        if rec.on_reject is not None:
-            try:
-                await rec.on_reject()
-            except Exception as err:  # noqa: BLE001 — the request is turned down either way
-                log.warning("change_gate: on_reject failed for %s: %s", rec.request_id, err)
         return {"ok": True, "status": "rejected"}
     chosen = rec.items if selected is None else [i for i in rec.items if i["id"] in set(selected)]
     for item in rec.items:

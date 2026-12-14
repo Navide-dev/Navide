@@ -7,6 +7,7 @@ are never written by any path and never show a value.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -624,6 +625,112 @@ async def test_deciding_in_the_window_spends_the_chat_buttons(env: Env, gate_hoo
         pressed = await change_gate.decide_by_button(button(gate_hooks, decision), presser_is_allowed=True, pressed_in=where(gate_hooks))
         assert pressed["error_code"] == "spent"
     assert (env.ui.get().get(RECLAIM) is False) is approve
+
+
+# ── two deciders at once: whichever claims the request first wins ─────────
+
+
+def _slow_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reading a setting yields first: a decider applying a request lets the
+    other one run in between."""
+    real = reg.read
+
+    async def slow(spec: reg.Spec) -> Any:
+        await asyncio.sleep(0)
+        return await real(spec)
+
+    monkeypatch.setattr(reg, "read", slow)
+
+
+@pytest.mark.parametrize("approve_first", [True, False])
+async def test_an_approve_and_a_reject_at_once_have_one_winner(
+    env: Env, monkeypatch: pytest.MonkeyPatch, approve_first: bool,
+) -> None:
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None)
+    _slow_read(monkeypatch)
+    aid = out["approval_id"]
+    calls = [changes.decide(aid, True), changes.decide(aid, False)]
+    approved, rejected = await asyncio.gather(*(calls if approve_first else calls[::-1]))
+    if not approve_first:
+        approved, rejected = rejected, approved
+    assert [approved["ok"], rejected["ok"]].count(True) == 1, (approved, rejected)
+    loser = rejected if approved["ok"] else approved
+    assert loser["error_code"] == "not-pending", loser
+    final = changes.requests.get(aid)["status"]
+    assert final == ("completed" if approved["ok"] else "rejected")
+    assert (env.ui.get().get(RECLAIM) is False) is (final == "completed")
+    assert changes.requests.pending() == []
+
+
+@pytest.mark.parametrize("fault", ["spec-gone", "value-error", "crash"])
+async def test_an_approval_that_cannot_be_applied_ends_failed(
+    env: Env, monkeypatch: pytest.MonkeyPatch, fault: str,
+) -> None:
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None)
+    aid = out["approval_id"]
+    if fault == "spec-gone":
+        monkeypatch.setattr(reg, "lookup", lambda key: None)
+        assert (await changes.decide(aid, True))["error_code"] == "unknown-setting"
+    else:
+        async def broken(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            raise (ValueError("out of range") if fault == "value-error" else RuntimeError("disk full"))
+
+        monkeypatch.setattr(changes, "_apply", broken)
+        if fault == "value-error":
+            assert (await changes.decide(aid, True))["error_code"] == "invalid-value"
+        else:
+            with pytest.raises(RuntimeError):
+                await changes.decide(aid, True)
+    record = changes.requests.get(aid)
+    assert record["status"] == "failed" and record["error"], record
+    assert RECLAIM not in env.ui.get()
+    assert (await changes.decide(aid, False))["error_code"] == "not-pending"
+
+
+@pytest.mark.parametrize("chat_first", [True, False])
+async def test_a_window_reject_and_a_chat_approve_at_once_change_nothing_when_rejected(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path, chat_first: bool,
+) -> None:
+    rid = receipt("p-41")
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    await change_gate.cards_sent()
+    _slow_read(monkeypatch)
+    calls = [change_gate.decide_by_button(button(gate_hooks), presser_is_allowed=True, pressed_in=where(gate_hooks)),
+             changes.decide(out["approval_id"], False)]
+    pressed, rejected = await asyncio.gather(*(calls if chat_first else calls[::-1]))
+    if not chat_first:
+        pressed, rejected = rejected, pressed
+    told_done = change_gate_text.result_text(pressed) == change_gate_text.s("decided_ok", "en-US")
+    final = changes.requests.get(out["approval_id"])["status"]
+    if final == "rejected":
+        assert rejected == {"ok": True, "status": "rejected"}, rejected
+        assert RECLAIM not in env.ui.get()
+        assert not told_done, pressed  # the chat is not told it was done
+    else:
+        assert final == "completed" and rejected["error_code"] == "not-pending", (final, rejected)
+        assert env.ui.get()[RECLAIM] is False and told_done, pressed
+
+
+async def test_a_chat_reject_and_a_window_approve_at_once_do_not_tell_the_chat_it_was_turned_down(
+    env: Env, gate_hooks, monkeypatch: pytest.MonkeyPatch, tmp_path,
+) -> None:
+    rid = receipt("p-41")
+    move_pane("p-41", "lead", tmp_path / "elsewhere")
+    out = await tools.settings_set(RECLAIM, False, "the user asked", None, user_instruction=rid)
+    [gate_request] = change_gate.requests.pending()
+    await change_gate.cards_sent()
+    _slow_read(monkeypatch)
+    approved, pressed = await asyncio.gather(
+        changes.decide(out["approval_id"], True),
+        change_gate.decide_by_button(button(gate_hooks, "reject"), presser_is_allowed=True,
+                                     pressed_in=where(gate_hooks)),
+    )
+    assert approved["status"] == "completed", approved
+    assert env.ui.get()[RECLAIM] is False
+    assert pressed["ok"] is False and pressed["error_code"] == "not-pending", pressed
+    assert changes.requests.get(out["approval_id"])["status"] == "completed"
+    assert change_gate.requests.get(gate_request.request_id).status == "completed"
 
 
 # ── no main window: a change the user can decide in a chat still goes through ─
