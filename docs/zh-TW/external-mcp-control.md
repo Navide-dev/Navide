@@ -861,7 +861,7 @@ Navide 裡操作。
 | `channels_unbind_many` | `pane_ids`、`user_instruction` | 一次解除多個分格的聊天室綁定。每個綁定是一個項目，使用者可以逐項核准，且每項都計入一則指令可刪除的數量 |
 | `cli_failover_set_policy` | `mode`、`user_instruction` | 設定額度耗盡時的帳號切換：`off`、`notify` 或 `auto`。回傳 `policy` |
 | `share_rekey` | `link_id`、`user_instruction` | 用一條指向相同內容的新連結取代分享連結（需要 Navide Cloud），舊連結從此打不開。回傳新的 `url` |
-| `share_export` | `selection`、`name=""`、`description=""`、`user_instruction` | 把選取的 Prompt 技能、MCP 伺服器、技能與指示檔做成設定包。不寫入任何檔案：設定包在回傳內容裡。秘密值不會放進去；args 或 URL 看起來含有金鑰的 MCP 伺服器會被拒絕（`ITEM_MAY_CARRY_KEY`） |
+| `share_export` | `selection`、`name=""`、`description=""`、`user_instruction` | 把選取的 Prompt 技能、MCP 伺服器、技能與指示檔做成設定包。不寫入任何檔案：設定包在回傳內容裡。秘密值不會放進去，MCP 伺服器 args 或 URL 裡看起來像金鑰的值會被遮掉；卡片和 `masked_keys` 會說遮了幾項，匯入的人要自己補上 |
 | `share_import_preview` | `bundle` | 逐項列出匯入會做什麼。不寫入任何東西 |
 | `share_import_apply` | `bundle`、`selection`、`user_instruction` | 匯入選取的項目，每項使用者都可以逐項核准。設定包帶有 stdio MCP 伺服器時是 `share.import_command`，卡片會顯示它在這台電腦執行的指令 |
 

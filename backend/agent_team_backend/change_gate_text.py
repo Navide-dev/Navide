@@ -410,6 +410,7 @@ def summary_text(payload: dict[str, Any], lang: str = "") -> str:
         for item in group:
             lines.append(f"\u2022 {_name(item, code)}")
             lines.extend(_gave_lines(item, code))
+            lines.extend(_masked_lines(item, code))
     if not lines:
         lines.append((_VERBS[code].get(kind) or _STRINGS[code]["fallback"])
                      + (s("by", code, pane=pane) if pane else ""))
@@ -431,6 +432,14 @@ def _gave_lines(item: dict[str, Any], code: str) -> list[str]:
     shown = capability_lines({"capabilities": detail.get("capabilities") or []}, code)
     lines = [_GAVE_PERMISSIONS[code], *shown] + ([_UNTRUSTED_FOLDER[code]] if detail.get("untrusted") else [])
     return [CONTINUED_INDENT + line for line in lines]
+
+
+def _masked_lines(item: dict[str, Any], code: str) -> list[str]:
+    """How many keys an exported settings bundle had masked, told to the user
+    under its name in the summary, as the card tells it."""
+    detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
+    n = detail.get("masked_keys")
+    return [CONTINUED_INDENT + _FIELDS[code]["masked_keys"].format(v=n)] if isinstance(n, int) and n > 0 else []
 
 
 def card_text(request: dict[str, Any], lang: str = "") -> str:
@@ -1267,7 +1276,7 @@ _FIELDS = {
               "keys_dropped_unstored": "有 {v} 項金鑰沒有存過，不會儲存；要用的話請在這台電腦的 Navide 填入。",
               "hidden_args": "第 {v} 個參數的值不顯示", "publisher": "發佈者：{v}",
               "version": "版本：{v}", "folder": "資料夾：{v}", "plugin_source": "來源：{v}", "turn": "改成：{v}", "uninstall_members": "一併解除安裝：{v}",
-              "keep_members": "保留：{v}", "code_id": "公開測試代碼：#{v}", "unattended_warning": "外部送來的訊息會直接讓 agent 開工，不會先問你。",
+              "keep_members": "保留：{v}", "code_id": "公開測試代碼：#{v}", "masked_keys": "已遮掉 {v} 項金鑰，匯入的人要自己補上。", "unattended_warning": "外部送來的訊息會直接讓 agent 開工，不會先問你。",
               "public_warning": "任何拿到網址的人都能填寫並觸發。", "network_warning": "這個外掛可以連到任何網站。",
               "notify_warning": "這個外掛可以把訊息送進 agent。", "resume": "會恢復：{v}",
               "also_resume": "也會恢復你自己停掉的：{v}", "current_version": "目前版本：{v}", "update_settings": "{v}",
@@ -1293,7 +1302,7 @@ _FIELDS = {
            "hidden_args": "hidden_args", "publisher": "Publisher: {v}",
            "version": "Version: {v}", "folder": "Folder: {v}", "plugin_source": "Source: {v}", "turn": "Change to: {v}",
            "uninstall_members": "Also uninstall: {v}", "keep_members": "Keep: {v}",
-           "code_id": "Public test code: #{v}",
+           "code_id": "Public test code: #{v}", "masked_keys": "{v} keys were masked; whoever imports it adds them back.",
            "unattended_warning": "Messages sent from outside start the agent right away, without asking you.",
            "public_warning": "Anyone who has the URL can fill in the form and trigger it.",
            "network_warning": "This plugin can connect to any website.",

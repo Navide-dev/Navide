@@ -1099,7 +1099,7 @@ instruction. No answer carries a webhook key or GitHub secret.
 | `channels_unbind_many` | `pane_ids`, `user_instruction` | Unbind several panes from their chats. Each binding is one item the user may approve or not, and each counts toward the deletions one instruction may make |
 | `cli_failover_set_policy` | `mode`, `user_instruction` | Set the account switch when quota runs out: `off`, `notify` or `auto`. Answers `policy` |
 | `share_rekey` | `link_id`, `user_instruction` | Replace a share link with a new one to the same content (requires Navide Cloud); the old link stops opening. Answers the new `url` |
-| `share_export` | `selection`, `name=""`, `description=""`, `user_instruction` | Build a settings bundle of the selected Prompts, MCP servers, Skills and instruction files. Nothing is written to disk: the bundle is in the answer. Secret values are left out; an MCP server whose args or URL look like they carry a key is refused (`ITEM_MAY_CARRY_KEY`) |
+| `share_export` | `selection`, `name=""`, `description=""`, `user_instruction` | Build a settings bundle of the selected Prompts, MCP servers, Skills and instruction files. Nothing is written to disk: the bundle is in the answer. Secret values are left out, and what looks like a key in an MCP server's args or URL is masked; the card and `masked_keys` say how many, and whoever imports it adds them back |
 | `share_import_preview` | `bundle` | What importing would do, item by item. Writes nothing |
 | `share_import_apply` | `bundle`, `selection`, `user_instruction` | Import the selected items; each is one item the user may approve or not. A bundle that brings a stdio MCP server is `share.import_command`; its card shows the command it runs on this computer |
 
