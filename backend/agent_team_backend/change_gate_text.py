@@ -63,7 +63,7 @@ _AREA_VERBS = {
     "plugin_version.publish_changed": {"zh-TW": "已送出外掛版本審查", "en": "Sent plugin version for review"},
 }
 #: Deletions there is no getting back: every card for one says so.
-UNDOABLE_DELETES = frozenset({
+IRREVERSIBLE_DELETES = frozenset({
     "channel_bot.remove", "pairing.remove", "developer_member.remove", "plugin.remove", "plugin.purge",
     "share.purge", "plan.delete", "plan_note.delete", "plan_todo.delete",
 })
@@ -99,6 +99,14 @@ _NOTES = {
     "device.unpair": {
         "zh-TW": "取消後，這台裝置要重新配對才能再連線；封鎖不受影響。這些做了不能復原。",
         "en": "Once unpaired, the device has to be paired again to connect; a block stays. This can't be undone.",
+    },
+    "device.block": {
+        "zh-TW": "封鎖後，這台裝置的所有要求都會被拒絕，等待中的要求也會清掉。",
+        "en": "Once blocked, everything it asks is refused and its waiting requests are cleared.",
+    },
+    "device.unblock": {
+        "zh-TW": "解除封鎖不會給它任何權限，它的要求照規則判斷，預設拒絕。",
+        "en": "Unblocking grants nothing: what it asks goes by the rules, which refuse by default.",
     },
     "device.defer": {
         "zh-TW": "這台裝置能使用的範圍不變，只是它下次連線前不會再問你。",
@@ -340,7 +348,7 @@ _STRINGS = {
         "unasked": "這不是你下的指令，是 {pane} 自己提出的。",
         "unasked_outside": "這不是你下的指令，是外部工具自己提出的。",
         "button_only": "這項只能由你親手確認。",
-        "undoable": "這些刪了不能復原。",
+        "irreversible": "刪了就不能復原。",
         "card_title": "{pane} 想做一項修改，要執行嗎？", "approve": "執行", "reject": "不要",
         "decided_ok": "已執行。", "decided_no": "已取消。", "spent": "這個按鈕已經用過或已過期。",
         "press_in_dm": "這張卡片要在和機器人的私訊裡按。",
@@ -355,7 +363,7 @@ _STRINGS = {
         "unasked": "You didn't ask for this \u2014 {pane} did.",
         "unasked_outside": "You didn't ask for this \u2014 an outside tool did.",
         "button_only": "Only you can confirm this, by tapping.",
-        "undoable": "These can't be undone once deleted.",
+        "irreversible": "Once deleted, this can't be undone.",
         "card_title": "{pane} wants to make this change. Go ahead?", "approve": "Go ahead",
         "reject": "Don't", "decided_ok": "Done.", "decided_no": "Cancelled.",
         "spent": "This button was already used or has expired.",
@@ -554,7 +562,7 @@ def _closing(request: dict[str, Any], kind: str, code: str) -> list[str]:
     """The lines after a card's items: its kind's note, that the deletion cannot
     be undone, and that only a press confirms it."""
     return ([_NOTES[kind][code]] if kind in _NOTES else []) + (
-        [s("undoable", code)] if kind in UNDOABLE_DELETES else []) + (
+        [s("irreversible", code)] if kind in IRREVERSIBLE_DELETES else []) + (
         [s("button_only", code)] if request.get("button_only") else [])
 
 

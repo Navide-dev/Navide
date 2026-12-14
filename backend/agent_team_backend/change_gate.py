@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from . import user_commands
-from .change_gate_text import UNDOABLE_DELETES
+from .change_gate_text import IRREVERSIBLE_DELETES
 
 log = logging.getLogger(__name__)
 
@@ -91,7 +91,8 @@ DELETE_VERBS = ("remove", "delete", "purge")
 #: and removing a person can be removing the one who gave the instruction.
 #: Changes that cannot be undone: asked on the card even with the user's own
 #: instruction, so the person sees that before it happens.
-ALWAYS_ASK = ("device.unpair", "device.rebuild_trust", *sorted(UNDOABLE_DELETES))
+#: A yanked plugin version is not brought back: new installs never get it again.
+ALWAYS_ASK = ("device.unpair", "device.rebuild_trust", "plugin_version.yank", *sorted(IRREVERSIBLE_DELETES))
 NOTICE_FIRST = ("channel_bot.remove", "pairing.remove")
 
 Apply = Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]

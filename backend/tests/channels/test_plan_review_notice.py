@@ -138,7 +138,11 @@ async def test_a_discord_direct_chat_is_checked_by_who_it_is_with(env: Env, monk
 
 
 async def test_a_direct_chat_whose_sender_is_unknown_hears_nothing(env: Env, monkeypatch, tmp_path) -> None:
-    # Seen before its sender was kept (an older database): not sent, as before.
-    env.store.remember_chat("telegram", mgr_mod._bot_key(env.tg), "7", "me", "direct", False, 50)  # noqa: SLF001
+    # Seen before its sender was kept (an older database), off Telegram: a Discord
+    # direct chat's id is a channel's, so it waits for the next message.
+    assert (await env.m.configure("discord", {}, {"token": "tok-" + "D"}))["ok"]
+    env.store.remember_chat("discord", mgr_mod._bot_key(env.adapters["discord"]), "7", "me", "direct", False,  # noqa: SLF001
+                            50)
+    env.store.add_allow("discord", "7", "me", 1)
     assert await env.m.notify_plan_in_review("pane-x", title="Beta", summary="", html=b"",
                                              stem="beta") == 0

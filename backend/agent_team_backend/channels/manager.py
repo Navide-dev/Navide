@@ -560,6 +560,19 @@ def _relay_buttons(adapter: ChannelAdapter, request: relay.RelayRequest, lang: s
     return relay.buttons_for(request, lang)
 
 
+def _direct_sender(platform: str, chat: dict[str, Any]) -> str:
+    """Who a remembered direct chat is with; "" for a group or an unknown sender. A
+    Telegram private chat's id is the person's own, so a row remembered before
+    senders were kept still names them; on Discord and Slack the id is a channel's,
+    and such a row waits for the next message to learn its sender."""
+    if chat.get("kind") != "direct":
+        return ""
+    if chat.get("sender_id"):
+        return str(chat["sender_id"])
+    chat_id = str(chat.get("chat_id") or "")
+    return chat_id if platform == "telegram" and chat_id.isdigit() else ""
+
+
 def _plugin_cannot_approve(request: relay.RelayRequest) -> bool:
     """A permission prompt mirrored to a Navide plugin's chat is answered at the computer
     (TA-4, shape 1): the plugin is the only witness of who spoke there, so an approval
@@ -3361,13 +3374,16 @@ class ChannelManager:
             self._spawn(self._settle_prompt(old, "pending_relisted"))
 
     async def _list_pending_elsewhere(self, msg: InboundMessage, lang: str) -> int:
-        """The global /pending's change cards (sent here again) and pairing requests
-        (named; answered on their own card). How many it listed."""
+        """The global /pending's change cards (sent here again, only where their
+        buttons can be pressed: a card is answered by them alone) and pairing
+        requests (named; answered on their own card). How many it listed."""
         from .. import change_gate
 
         chat_ref = {"channel": msg.platform, "account": msg.account, "chat_id": msg.chat_id,
                     "thread_id": msg.thread_id, "lang": lang}
-        cards = await change_gate.resend_all_to(chat_ref)
+        adapter = self._adapters.get((msg.platform, msg.account))
+        buttons = adapter is not None and adapter.capabilities.buttons
+        cards = await change_gate.resend_all_to(chat_ref) if buttons else 0
         self.gate.prune()
         pairings = self.store.list_pairing(None)
         for r in pairings:
@@ -5501,10 +5517,15 @@ class ChannelManager:
         """Where the card of a request no chat asked for goes: ``prefer`` (the chat
         the instruction came from), else a chat bound to the pane that asked, else
         to the pane above it (and up), else the main bot's chat that last had a
-        message in. Each is taken only as a card chat (:meth:`_card_chat`), and a
-        pane's (or the one above's) only on the main bot: a client's bot is not the
-        user's. None: only the window shows it. An outside tool has no pane: the
-        main bot's straight away."""
+        message in. Each is taken only as a card chat (:meth:`_card_chat`).
+
+        The chat the instruction came from may be any bot's: the user is in it.
+        A pane's chat (or the one above's) is taken only on the main bot: a pane
+        can be bound to a client's bot, whose direct chat is the client's, and no
+        bot is marked as the user's own -- Navide does not sort people into
+        owners, so the main bot is the one bot known to be the user's. None:
+        only the window shows it. An outside tool has no pane: the main bot's
+        straight away."""
         if prefer and prefer.get("channel"):
             at = Location(str(prefer["channel"]), str(prefer.get("account") or DEFAULT_ACCOUNT),
                           str(prefer.get("chat_id") or ""), str(prefer.get("thread_id") or ""))
@@ -5532,11 +5553,16 @@ class ChannelManager:
         return self._chat_ref(min(mains, key=recency))
 
     def _card_chat(self, loc: Location) -> bool:
-        """Whether a change card may go to ``loc``: a direct chat, of someone on the
-        bot's allowed list, on a platform whose card buttons can be pressed."""
+        """Whether a change card may go to ``loc``: a direct chat, with someone on the
+        bot's allowed list, on a platform whose card buttons can be pressed. Who the
+        chat is with is :func:`_direct_sender`; one whose sender is unknown takes no card."""
         adapter = self._adapters.get((loc.platform, loc.account))
-        return (adapter is not None and adapter.capabilities.buttons and self._kind_at(loc) == "direct"
-                and self.gate.is_allowed(loc.platform, loc.chat_id, loc.account))
+        if adapter is None or not adapter.capabilities.buttons:
+            return False
+        chat = next((c for c in self.store.chats(loc.platform, _bot_key(adapter))
+                     if c["chat_id"] == loc.chat_id), None)
+        who = _direct_sender(loc.platform, chat) if chat is not None else ""
+        return bool(who) and self.gate.is_allowed(loc.platform, who, loc.account)
 
     @staticmethod
     def _chat_ref(b: Binding) -> dict[str, Any]:
@@ -5643,9 +5669,8 @@ class ChannelManager:
                 continue
             # Checked against who the direct chat is with (on Discord and Slack its id is a
             # channel's); one whose sender is unknown or no longer allowed hears nothing.
-            chat = next((c for c in self.store.chats(platform, _bot_key(adapter)) if c.get("kind") == "direct"
-                         and c.get("sender_id")
-                         and self.gate.is_allowed(platform, str(c["sender_id"]), DEFAULT_ACCOUNT)), None)
+            chat = next((c for c in self.store.chats(platform, _bot_key(adapter)) if _direct_sender(platform, c)
+                         and self.gate.is_allowed(platform, _direct_sender(platform, c), DEFAULT_ACCOUNT)), None)
             if chat is not None and (latest is None or int(chat.get("last_seen") or 0) > latest[0]):
                 latest = (int(chat.get("last_seen") or 0),
                           Location(platform, DEFAULT_ACCOUNT, str(chat["chat_id"]), "", str(chat.get("title") or "")))

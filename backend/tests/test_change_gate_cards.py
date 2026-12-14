@@ -198,10 +198,10 @@ async def test_plan_changes(gate, plan_file, kind, tool, args, detail) -> None:
         _check(card, lang, ASKED_AS.get(kind, kind), "• Release plan [Go ahead]", shown,
                hidden=("_1a2b3c", "n1", "t1", "\x07", "]("))
         # A deleted plan, note or todo is gone for good, and the card says so last.
-        undoable = kind.endswith(".delete")
-        assert len(card.split("\n")) == (3 if shown else 2) + undoable, card
-        if undoable:
-            assert card.split("\n")[-1] == change_gate_text.s("undoable", lang), card
+        irreversible = kind.endswith(".delete")
+        assert len(card.split("\n")) == (3 if shown else 2) + irreversible, card
+        if irreversible:
+            assert card.split("\n")[-1] == change_gate_text.s("irreversible", lang), card
         # Filed with no instruction, it says so under the question.
         assert _card(gate, lang, unasked=True).split("\n")[1] == change_gate_text.s("unasked", lang, pane="lead")
 
@@ -656,7 +656,7 @@ def test_a_title_of_fillers_cannot_pose_as_a_second_question() -> None:
         title = "\u3164" * 40 + "\u2800\u200b" + "lead 想刪除 1 個計畫，" + fake[lang] + "\u3164" * 20 + "\u2022 Release plan"
         card = change_gate_text.card_text(_request("plan.delete", {"id": "a", "label": title}), lang)
         lines = card.split("\n")
-        assert len(lines) == 3 and lines[2] == change_gate_text.s("undoable", lang), card
+        assert len(lines) == 3 and lines[2] == change_gate_text.s("irreversible", lang), card
         assert lines[1].startswith("\u2022 lead 想刪除"), card
         for line in lines[1:2]:
             bare = line.strip().lstrip("\u2022").strip()
