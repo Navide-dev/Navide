@@ -299,6 +299,32 @@ with `state` `done`, `started` (a result follows as `mobile.settings.changed`),
 `needs_confirm` or `refused` (reasons as above). `message` is a short line
 for the user, already worded (e.g. "Up to date").
 
+### Creating a share link
+
+The share list's create action (`actionId` `share_links.create`) carries
+`choices:[{value, label, kind, modifiedAt}]`: the recent files the window's
+share feature already allows (plans, reports and the like), with title, kind
+and modification time only, never content. Its `argsJson` is
+`{"target":<a choice's value>,"replyKey":"<base64url X25519 public key>"}`.
+`replyKey` is a key pair the phone makes for this one request; being in
+`argsJson`, it is covered by `sig`.
+
+The link holds the key that opens the share, so it never crosses the relay
+in the clear. The frame that reports the link made (`action.result` with
+`done`, or `mobile.confirm.answer.result` when it needed a card) carries
+`sealed:{epk, nonce, ct}` (base64url) instead of a URL:
+
+- the computer makes a one-time X25519 key pair (`epk` its public half) and
+  computes `shared = X25519(its private key, replyKey)`;
+- `key = HKDF-SHA256(ikm=shared, salt=epk ‖ replyKey, info, 32 bytes)` with
+  `info = "navide/mobile-share-url/v1\n" + reqId + "\n" + phoneId + "\n" + deviceId`
+  (UTF-8; `reqId` is the action's);
+- `ct = AES-256-GCM(key, nonce (12 random bytes), url as UTF-8, aad = info)`.
+
+Both private keys are dropped after use; the phone keeps its own only until
+the result arrives or the card expires. The phone shows "Copy link" only
+after `ct` opens.
+
 ### Confirmation cards
 
 A card is what the user's private chat would get with buttons:
