@@ -145,3 +145,12 @@ async def test_a_failing_card_still_answers_status(env: Env) -> None:  # noqa: F
     env.m._seams.pane_card = card
     await env.inbound("/status")
     assert any(t.startswith("📋") for t in env.tg.texts())
+
+
+async def test_an_unwired_pane_card_seam_answers_an_empty_card() -> None:
+    import dataclasses
+
+    from agent_team_backend.channels.manager import Seams
+
+    default = {f.name: f.default for f in dataclasses.fields(Seams)}["pane_card"]
+    assert await default("p1") == {}

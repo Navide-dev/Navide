@@ -163,12 +163,21 @@ D7_LOGIN_FUNCTIONS = frozenset({
 #: outgoing slot) — the end stuck-expired would reach hours later. A manual
 #: switch back onto the exhausted account keeps the old behaviour (open,
 #: notify-stopped). Detection, ranking, the budget and the swap are unchanged.
+#: quota_failover was updated deliberately in 0.2.57 by three reviewed and
+#: merged commits (Navide指揮 confirmed, 12-15 fullsuite fix): 3655f982c adds
+#: add_confirmation_listener / _tell_confirmations, a notice when a manual
+#: switch starts or stops waiting for its new conversation (the chat asks the
+#: same question); 2bc690174 adds cancel_confirmation, which refuses a late no
+#: once the switch was confirmed; f36a981d8 adds holds_limit_notice, a
+#: read-only check whether a chat holds its usage-limit notice while a switch
+#: carries on. No auto-repair change; detection, ranking, the budget, the swap
+#: and the audit row are unchanged.
 MAIN_DIGESTS = {
     "usage_service": (
         "bb38904e5da07461cdcdc00e6637f4a1397e8fc844ca9c69e18e53b004604273", D7_LOGIN_FUNCTIONS,
     ),
     "quota_failover": (
-        "15e06d36eeef23c49963c74badde123b63254d92f3b4681037ab0267e679ce10", frozenset(),
+        "43a3e258f95045d182d9d4d72fcbfd4a2abe7fe76773dc38aad7fee64e309c01", frozenset(),
     ),
 }
 

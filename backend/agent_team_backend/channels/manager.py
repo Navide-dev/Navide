@@ -435,7 +435,7 @@ class Seams:
     cancel: Callable[[str], Awaitable[str]] = lambda _msg_key: _no_cancel()
     # {platform, account, code, label, chat_id}: a new pairing request; its card goes to the
     # user to press (channel_tools.file_pairing_card)
-    pairing_card: Callable[[dict[str, Any]], Awaitable[None]] = lambda info: _no_card(info)
+    pairing_card: Callable[[dict[str, Any]], Awaitable[None]] = lambda info: _no_pairing_card(info)
     # (platform, code, approved): a pairing request decided here (Settings), not on its
     # card; the card stops answering (channel_tools.pairing_decided)
     pairing_decided: Callable[[str, str, bool], Awaitable[None]] = lambda platform, code, approved: _no_decided()
@@ -505,7 +505,7 @@ class Seams:
     # model?, effort?, status?, prompt?, last?: {type, text?, age_seconds}, account?: {name,
     # email?}, quota?: {window, used_percent, resets_at, stale}}; {} when unknown. One window
     # probe plus cached reads, never a quota fetch; a sign-in pane's texts are left out
-    pane_card: Callable[[str], Awaitable[dict[str, Any]]] = lambda _p: _no_card()
+    pane_card: Callable[[str], Awaitable[dict[str, Any]]] = lambda _p: _no_pane_card()
     # agent_key -> the quota failover's ranked accounts (quota_failover.candidates): rows of
     # {slotId, excluded, ...}, eligible first; [] when unknown. Never a quota fetch
     failover_candidates: Callable[[str], Awaitable[list[dict[str, Any]]]] = lambda _a: _no_rows()
@@ -516,7 +516,7 @@ class Seams:
     switch_cli: Callable[[str, str, str], Awaitable[dict[str, Any]]] = lambda *_a: _no_set_model()
 
 
-async def _no_card() -> dict[str, Any]:
+async def _no_pane_card() -> dict[str, Any]:
     return {}
 
 
@@ -548,7 +548,7 @@ async def _no_cancel() -> str:
     return "unknown"
 
 
-async def _no_card(_info: dict[str, Any]) -> None:
+async def _no_pairing_card(_info: dict[str, Any]) -> None:
     return None
 
 
