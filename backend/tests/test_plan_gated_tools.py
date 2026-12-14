@@ -5,6 +5,7 @@ without one the plugin is not called and the user is asked first."""
 
 from __future__ import annotations
 
+import ast
 from typing import Any
 
 from pathlib import Path
@@ -102,8 +103,7 @@ _GATED_METHODS = {"plans.delete", "plans.update_archive", "plans.rename", "plans
                   "plans.review_note_delete", "plans.todo_edit", "plans.todo_delete"}
 
 
-def _backend_sources() -> list[tuple[str, "ast.Module"]]:
-    import ast
+def _backend_sources() -> list[tuple[str, ast.Module]]:
     import agent_team_backend
 
     root = Path(agent_team_backend.__file__).resolve().parent
