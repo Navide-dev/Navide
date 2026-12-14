@@ -96,16 +96,22 @@ async def reconnect_pane(manager: "ChannelManager", msg: "InboundMessage", lang:
         return True
     reason = str(result.get("reason") or "")
     if reason in ("not-running", "not-open"):
-        await manager._reply(msg, notice_text.text(lang, "reconnect_not_running", pane=pane),
-                             [reclaim_button(lang, pane_id, ws, pane)])
+        key, offer = "reconnect_not_running", reclaim_button
     elif reason == "unsupported-cli":
         # Only Claude Code takes `/mcp reconnect navide`; any other CLI dials Navide's tools
         # anew when it restarts on its own conversation (the window's Reconnect does the same).
-        await manager._reply(msg, notice_text.text(lang, "reconnect_unsupported", pane=pane),
-                             [rebuild_button(lang, pane_id, ws, pane)])
+        key, offer = "reconnect_unsupported", rebuild_button
     else:  # busy, held, or the type-in failed: worth another press
-        await manager._reply(msg, notice_text.text(lang, "reconnect_busy", pane=pane),
-                             [reconnect_button(lang, pane_id, ws, pane)])
+        key, offer = "reconnect_busy", reconnect_button
+    text = notice_text.text(lang, key, pane=pane)
+    if msg.is_direct:
+        await manager._reply(msg, text, [offer(lang, pane_id, ws, pane)])
+        return
+    # Typed in a group, where a press is refused: no button, the command for a direct chat.
+    from .manager import RECONNECT_WORDS, _words
+
+    cmd = next(iter(_words(msg.platform, RECONNECT_WORDS) - RECONNECT_WORDS), "/reconnect")
+    await manager._reply(msg, text + "\n" + notice_text.text(lang, "reconnect_in_private", cmd=cmd, pane=pane))
 
 
 async def _refresh_endpoint(manager: "ChannelManager", msg: "InboundMessage", lang: str) -> None:

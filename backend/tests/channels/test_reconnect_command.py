@@ -107,7 +107,7 @@ def test_reconnect_is_in_the_telegram_menu_in_every_language() -> None:
 def test_every_language_has_the_reconnect_words() -> None:
     for lang in quick_menu.STRINGS:
         for key in ("reconnect_started", "reconnect_running", "reconnect_no_window", "reconnect_none",
-                    "reconnect_list", "reconnect_unknown", "reconnect_ambiguous", "reconnect_stale"):
+                    "reconnect_list", "reconnect_unknown", "reconnect_ambiguous", "reconnect_stale", "reconnect_in_private"):
             assert notice_text.STRINGS[lang].get(key), (lang, key)
 
 
@@ -256,3 +256,19 @@ async def test_a_number_before_any_list_lists_first(env: Env, ui) -> None:
     await _say(env, "/reconnect 2")
     await _until(lambda: notice_text.text("zh-TW", "reconnect_stale") in _texts(env)[-1])
     assert ui["calls"] == []
+
+
+# Typed in a group, the answer has no buttons (a press there is refused): it says to send
+# the command in a direct chat for what the buttons would do.
+async def test_in_a_group_the_answer_has_no_buttons_and_points_at_a_direct_chat(env: Env, ui, other_cli) -> None:
+    other_cli["ui.pane.reconnectMcp"] = {"ok": True, "result": {"sent": False, "reason": "unsupported-cli"}}
+    await _say(env, "/reconnect Build", chat="-100", thread="50", direct=False)
+    answer = notice_text.text("zh-TW", "reconnect_unsupported", pane="Build")
+    await _until(lambda: _texts(env)[-1].startswith(answer))
+    assert not env.tg.buttons.get(_texts(env)[-1])
+    assert notice_text.text("zh-TW", "reconnect_in_private", cmd="/reconnect", pane="Build") in _texts(env)[-1]
+
+
+def test_every_language_points_at_a_direct_chat() -> None:
+    for lang, strings in notice_text.STRINGS.items():
+        assert "{cmd} {pane}" in strings["reconnect_in_private"], lang
