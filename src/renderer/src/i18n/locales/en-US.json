@@ -7285,7 +7285,7 @@
       "approval-changed": "what runs changed",
       "approval-downloading": "approved — files downloading",
       "approval-cwd": "runs in: {path}",
-      "approval-undisplayable": "This item can't be shown in full.",
+      "approval-undisplayable": "This item can't be shown in full; approving applies all of it.",
       "approval-cut": "… preview cut here; the file goes on",
       "approval-expand": "Show It Whole",
       "approval-deletes": "Would delete the prompt {name} here.",

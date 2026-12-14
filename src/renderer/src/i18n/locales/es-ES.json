@@ -7285,7 +7285,7 @@
       "approval-changed": "lo que se ejecuta ha cambiado",
       "approval-downloading": "aprobado: descargando archivos",
       "approval-cwd": "se ejecuta en: {path}",
-      "approval-undisplayable": "Este elemento no se puede mostrar completo.",
+      "approval-undisplayable": "Este elemento no se puede mostrar completo; al aprobarlo se aplica entero.",
       "approval-cut": "… la vista previa se corta aquí; el archivo continúa",
       "approval-expand": "Mostrarlo completo",
       "approval-deletes": "Eliminaría aquí el prompt {name}.",

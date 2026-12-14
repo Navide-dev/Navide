@@ -615,3 +615,35 @@ async def test_a_moved_card_takes_its_attachment_along(cards, gate_hooks, monkey
     await _settled(cards)
     assert [ref["chat_id"] for ref, _, _ in manager.sent] == ["7", "8"]
     assert manager.sent[0][1] == manager.sent[1][1]
+
+
+PARTIAL_EN = "Part of this item isn't shown; approving applies all of it."
+PARTIAL_ZH = "部分內容沒有顯示，核准會套用完整內容。"
+
+
+async def test_a_card_cut_short_says_approving_applies_all_of_it(cards, gate_hooks, monkeypatch) -> None:  # noqa: F811
+    from agent_team_backend import channels
+
+    monkeypatch.setattr(channels, "get_manager", lambda: FakeManager(files=True))
+    summary, _ = _long_skill()
+    summary["skillMd"] = f"Auth: Bearer {_fake('ghp_')}\n" + summary["skillMd"]  # cut, and masked: once
+    _hold("skills", "deploy", {"content": "x"}, summary)
+    await _settled(cards)
+    assert _card(gate_hooks).count(PARTIAL_EN) == 1
+    assert _card(gate_hooks, "zh-TW").count(PARTIAL_ZH) == 1
+
+
+async def test_a_card_that_cannot_show_its_item_says_so_too(cards, gate_hooks) -> None:  # noqa: F811
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    digest = sync_approvals.entry("mcp", "i:runner")["digest"]
+    assert sync_approvals.update_summary("mcp", "i:runner", digest, {"name": "runner", "truncated": True})
+    await _settled(cards)
+    assert PARTIAL_EN in _card(gate_hooks)
+
+
+async def test_a_short_unmasked_card_does_not(cards, gate_hooks) -> None:  # noqa: F811
+    payload, summary = _runner()
+    _hold("mcp", "i:runner", payload, summary)
+    await _settled(cards)
+    assert PARTIAL_EN not in _card(gate_hooks) and PARTIAL_ZH not in _card(gate_hooks, "zh-TW")

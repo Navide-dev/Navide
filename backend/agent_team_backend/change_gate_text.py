@@ -2002,6 +2002,7 @@ _SYNC_TEXT = {
         "only_first": "只顯示開頭 {n} 行，全文共 {m} 行，完整內容在附件",
         "hidden": "有 {n} 處像金鑰的內容已遮住，完整內容在這台電腦的設定頁。",
         "hidden_one": "有 1 處像金鑰的內容已遮住，完整內容在這台電腦的設定頁。",
+        "partial": "部分內容沒有顯示，核准會套用完整內容。",
         "runs": "提醒：核准後會在這台電腦執行這個指令。",
         "executable": "提醒：含可執行檔：{v}",
         "offline": "這台電腦沒有連上 Navide Cloud，這一項還在等核准。",
@@ -2028,6 +2029,7 @@ _SYNC_TEXT = {
         "only_first": "Only the first {n} of {m} lines are shown; the full text is attached.",
         "hidden": "{n} parts that look like keys are hidden; the settings page on this computer shows them in full.",
         "hidden_one": "1 part that looks like a key is hidden; the settings page on this computer shows it in full.",
+        "partial": "Part of this item isn't shown; approving applies all of it.",
         "runs": "Note: once approved, this command runs on this computer.",
         "executable": "Note: contains executable files: {v}",
         "offline": "This computer is not connected to Navide Cloud; the item is still waiting.",
@@ -2165,6 +2167,9 @@ def _sync_item_lines(item: dict[str, Any], code: str) -> list[str]:
         lines.append(t["executable"].format(v=", ".join(clean(x) for x in d["executable"])))
     if hidden[0]:
         lines.append(t["hidden_one"] if hidden[0] == 1 else t["hidden"].format(n=hidden[0]))
+    if hidden[0] or d.get("attached") or d.get("displayable") is False:
+        # Cut, masked or not shown in full: once, whichever it is.
+        lines.append(t["partial"])
     return lines
 
 

@@ -884,7 +884,7 @@ describe('SyncSettings', () => {
       wrapper = mount(SyncSettings, { props: { backend }, global: { plugins: [i18n] } })
       await flushPromises()
       const card = wrapper.find('.sync-approval')
-      expect(card.find('.sync-approval-undisplayable').text()).toBe("This item can't be shown in full.")
+      expect(card.find('.sync-approval-undisplayable').text()).toBe("This item can't be shown in full; approving applies all of it.")
       expect(card.find('button.sync-reject').exists()).toBe(true)
       expect(card.find('button.sync-expand').exists()).toBe(false)
       await card.find('button.sync-approve').trigger('click')
@@ -919,7 +919,7 @@ describe('SyncSettings', () => {
       const card = wrapper.find('.sync-approval')
       expect(card.find('button.sync-approve').exists()).toBe(true)
       expect(card.find('.sync-approval-undisplayable').text()).toBe(
-        "This item can't be shown in full. its files could not be downloaded for review: gone",
+        "This item can't be shown in full; approving applies all of it. its files could not be downloaded for review: gone",
       )
     })
 

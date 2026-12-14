@@ -7285,7 +7285,7 @@
       "approval-changed": "nội dung chạy đã thay đổi",
       "approval-downloading": "đã phê duyệt — đang tải tệp",
       "approval-cwd": "chạy trong: {path}",
-      "approval-undisplayable": "Không thể hiển thị đầy đủ mục này.",
+      "approval-undisplayable": "Không thể hiển thị đầy đủ mục này; khi phê duyệt, toàn bộ nội dung sẽ được áp dụng.",
       "approval-cut": "… bản xem trước dừng ở đây; tệp còn tiếp",
       "approval-expand": "Hiện toàn bộ",
       "approval-deletes": "Sẽ xóa prompt {name} ở đây.",

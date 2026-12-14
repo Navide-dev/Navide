@@ -7285,7 +7285,7 @@
       "approval-changed": "実行内容が変更",
       "approval-downloading": "承認済み — ファイルをダウンロード中",
       "approval-cwd": "実行場所：{path}",
-      "approval-undisplayable": "この項目の内容は全体を表示できません。",
+      "approval-undisplayable": "この項目の内容は全体を表示できません。承認すると全体が適用されます。",
       "approval-cut": "… プレビューはここまで。ファイルには続きがあります",
       "approval-expand": "全体を表示",
       "approval-deletes": "このデバイスのプロンプト {name} を削除します。",
