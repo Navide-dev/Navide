@@ -51,14 +51,16 @@ export const SPEC = {
   // and the agent's own question, "› 1  label" rows over
   //   ↑↓ move · 1-N select · Enter send
   // A multi-select question draws "→ ● 1  label" rows ("○" unticked) and an
-  // "o  Other…" row over "↑↓ move · Space toggle · Enter send".
+  // "o  Other…" row over "↑↓ move · Space toggle · Enter send". "Other…"
+  // opens a typing screen, "Type your answer · Enter send · Esc back" under
+  // the box's rule.
   // "3 Deny and guide MCode" opens "× Deny action", a guidance line over
   // "Enter deny · Esc go back": still a wait, answered by Enter.
   // Anchored on the approval box's "╭─ ◆" title and its "│" option rows, or
   // on the question's "› n" cursor row and help line: prose quoting either
   // has no box and no cursor row.
   awaitingInput: {
-    pattern: /× Deny action\b.{0,1200}?Enter deny · Esc go back|╭─ ◆ Approval required\b.{0,2000}?│ (?:› )?\d (?:Allow for this conversation|Deny and guide MCode)\b|› \d \S.{0,1500}?↑↓ move · 1-\d+ select · Enter (?:send|next)\b|→ (?:[●○] \d \S|o Other…).{0,1500}?↑↓ move · Space toggle · Enter (?:send|next)\b/,
+    pattern: /× Deny action\b.{0,1200}?Enter deny · Esc go back|╭─ ◆ Approval required\b.{0,2000}?│ (?:› )?\d (?:Allow for this conversation|Deny and guide MCode)\b|› \d \S.{0,1500}?↑↓ move · 1-\d+ select · Enter (?:send|next)\b|→ (?:[●○] \d \S|o Other…).{0,1500}?↑↓ move · Space toggle · Enter (?:send|next)\b|├─+┤ │ Type your answer · Enter (?:send|next) · Esc (?:back|cancel)\b/,
   },
   // There is no allow-once: "Allow for this conversation" holds until the
   // conversation ends and "Always allow matching actions" saves a rule.

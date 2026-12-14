@@ -104,7 +104,7 @@ export type AnswerKeys =
   /** `selected`: for opencode/kilo's choice row, the highlighted choice
    *  (CHOICE_ROW_LABELS) each step expects before it goes in. */
   | { ok: true; keys: string; steps?: string[]; selected?: number[]; checks?: (StepCheck | null)[] }
-  | { ok: false; error: string; errorCode?: 'prompt-changed' }
+  | { ok: false; error: string; errorCode?: 'prompt-changed' | 'other-alone' }
 
 const MENU_VENDORS = new Set(['claude', 'codex'])
 // Vendors whose menus take free text and multi-select answers (see above).
@@ -299,15 +299,18 @@ const MCODE_PROMPT_LINE = /◆ Approval required|↑\/↓ choose · Enter confir
 
 /** The mcode multi-select page at the bottom of the screen, or null: its rows
  *  as "[✓] label" / "[ ] label" (the shape the chat relay reads as a
- *  multi-select menu) and the ticked ones. A page with rows scrolled out of
- *  view ("… n more below") is not read, nor one under another mcode prompt. */
-export function parseMcodeMulti(screen: string): { options: string[]; ticked: number[] } | null {
+ *  multi-select menu), then "[ ] Other…" when it draws one (the relay's
+ *  free-text row), and the ticked ones.
+ *  A page with rows scrolled out of view ("… n more below") is not read, nor
+ *  one under another mcode prompt. */
+export function parseMcodeMulti(screen: string): { options: string[]; ticked: number[]; other: boolean } | null {
   const lines = screen.split('\n')
   let at = lines.length - 1
   while (at >= 0 && !MCODE_MULTI_FOOTER.test(lines[at])) at--
   if (at < 0 || lines.slice(at + 1).some((l) => MCODE_PROMPT_LINE.test(l))) return null
   const rows: { tick: boolean; n: number; label: string }[] = []
   let top = false
+  let other = false
   for (let i = at - 1; i >= 0; i--) {
     const line = lines[i].trim()
     if (line.startsWith('╭')) {
@@ -316,14 +319,18 @@ export function parseMcodeMulti(screen: string): { options: string[]; ticked: nu
     }
     const row = line.replace(/^│|│$/g, '').trim()
     if (/^… \d+ more (?:above|below)$/.test(row)) return null
-    if (MCODE_MULTI_OTHER.test(row)) continue
+    if (MCODE_MULTI_OTHER.test(row)) {
+      other = true
+      continue
+    }
     const m = MCODE_MULTI_ROW.exec(row)
     if (m) rows.unshift({ tick: m[1] === '●', n: Number(m[2]), label: m[3] })
   }
   if (!top || !rows.length || rows.some((r, i) => r.n !== i + 1)) return null
   return {
-    options: rows.map((r) => `${r.tick ? '[✓]' : '[ ]'} ${r.label}`),
+    options: [...rows.map((r) => `${r.tick ? '[✓]' : '[ ]'} ${r.label}`), ...(other ? ['[ ] Other…'] : [])],
     ticked: rows.flatMap((r, i) => (r.tick ? [i] : [])),
+    other,
   }
 }
 
@@ -581,6 +588,13 @@ function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, 
   if (agentKey === 'mcode') {
     const multi = parseMcodeMulti(screen)
     if (multi || answer.kind === 'multi') return mcodeMultiKeys(multi, answer)
+    if (answer.kind === 'question') {
+      const options = vendorMenu(agentKey, screen)
+      const n = answer.option - 1
+      const isOther = Number.isInteger(n) && n >= 0 && n < options.length && n <= 8 && FREE_TEXT.test(options[n])
+      if (isOther) return answer.text === undefined ? OTHER_NEEDS_TEXT : typedOther(String(n + 1), answer.text)
+      if (answer.text !== undefined) return { ok: false, error: 'only the "Other…" row takes text' }
+    }
   }
   if (answer.kind === 'multi' || (answer.kind === 'question' && answer.text !== undefined)) {
     return { ok: false, error: `unsupported for ${agentKey}` }
@@ -607,12 +621,20 @@ function numberedMenuKeys(agentKey: string, screen: string, answer: PaneAnswer, 
  *  answer (a digit toggles its box), then Enter. Each key goes in only once
  *  the boxes show as the keys before it left them: Enter with no box ticked
  *  would send the cursor's row alone. */
-function mcodeMultiKeys(page: { options: string[]; ticked: number[] } | null, answer: PaneAnswer): AnswerKeys {
+function mcodeMultiKeys(page: { options: string[]; ticked: number[]; other: boolean } | null, answer: PaneAnswer): AnswerKeys {
   if (!page) return { ok: false, error: 'this page takes one option' }
   if (answer.kind !== 'multi') return { ok: false, error: 'this page takes the boxes to tick' }
-  if (answer.text !== undefined) return { ok: false, error: 'this page takes no typed answer with its boxes' }
+  const count = page.options.length - (page.other ? 1 : 0)
+  // "Other…" answers alone: mcode sends its text, not the boxes with it.
+  if (page.other && answer.options.includes(count + 1)) {
+    if (answer.text === undefined) return OTHER_NEEDS_TEXT
+    if (answer.options.length !== 1) {
+      return { ok: false, error: 'mcode takes its "Other…" answer on its own', errorCode: 'other-alone' }
+    }
+    return typedOther('o', answer.text)
+  }
+  if (answer.text !== undefined) return { ok: false, error: 'only the "Other…" row takes text' }
   const want = [...answer.options].sort((a, b) => a - b)
-  const count = page.options.length
   if (!want.length || want.some((o, i) => !Number.isInteger(o) || o < 1 || o > count || o === want[i - 1])) {
     return { ok: false, error: `options must be different rows of the menu (1–${count})` }
   }
@@ -629,6 +651,25 @@ function mcodeMultiKeys(page: { options: string[]; ticked: number[] } | null, an
     checks.push({ ticked: [...now].sort((a, b) => a - b) })
   }
   return steps([...keys, '\r'], checks.slice(0, keys.length + 1))
+}
+
+// mcode's typing screen, which "Other…" opens: its help line under the box's
+// rule, with the menu it came from gone.
+const MCODE_TYPING: StepCheck = {
+  screen: /├─+┤ │ Type your answer · Enter (?:send|next) · Esc (?:back|cancel)\b/,
+  gone: /↑↓ move · (?:1-\d+ select|Space toggle)\b/,
+}
+const OTHER_NEEDS_TEXT: AnswerKeys = { ok: false, error: 'the "Other…" row takes the text to type' }
+
+/** `key` (the "Other…" row's digit, or "o"), then the text pasted once mcode's
+ *  typing screen is up, then Enter while it still is. One line only: a line
+ *  break or another control character could press a key of its own. */
+function typedOther(key: string, text: string): AnswerKeys {
+  const line = text.trim()
+  if (!line || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(text)) {
+    return { ok: false, error: 'the answer must be one line of text' }
+  }
+  return steps([key, `\x1b[200~${line}\x1b[201~`, '\r'], [null, MCODE_TYPING, MCODE_TYPING])
 }
 
 /** A BOXED_ROW_VENDORS menu: the arrows from the bold row (`boldRow`) to the

@@ -6,7 +6,7 @@ import { AGENT_SPECS } from '@navide/plugin-shell'
 
 import { matchAwaitingInput } from '../cliAwaitingInput'
 import { IDLE_RECLAIM_DEFAULT_MINUTES, reclaimBlockedBy, type ReclaimCandidate } from '../idleReclaim'
-import { boldMenuRow, parseMenuOptions, resolveAnswerKeys, stillOnMenu, writeAnswerSteps, type PaneAnswer } from '../paneAnswerKeys'
+import { boldMenuRow, parseMenuOptions, resolveAnswerKeys, stillOnMenu, writeAnswerSteps, type AnswerKeys, type PaneAnswer } from '../paneAnswerKeys'
 
 // A permission prompt nobody detects reads as an idle pane, and an idle pane is
 // reclaimed after IDLE_RECLAIM_DEFAULT_MINUTES: the CLI is closed while it waits
@@ -456,7 +456,7 @@ describe('mcode — approval box (mcode 0.4.12, from its package)', () => {
     const pick = (options: number[]): PaneAnswer => ({ kind: 'multi', options })
 
     it('reads its rows as a multi-select menu, the ticked ones marked', () => {
-      expect(parseMenuOptions(multi)).toEqual(['[ ] Unit tests', '[✓] Lint', '[ ] Type check'])
+      expect(parseMenuOptions(multi)).toEqual(['[ ] Unit tests', '[✓] Lint', '[ ] Type check', '[ ] Other…'])
     })
 
     it('keeps a pane on it waiting, so it is not reclaimed', () => {
@@ -515,6 +515,73 @@ describe('mcode — approval box (mcode 0.4.12, from its package)', () => {
     it('refuses a page whose rows run past the box', () => {
       const cut = multi.replace('│   ○ 3  Type check', '│   … 2 more below ')
       expect(keys('mcode', cut, pick([1]))).toMatchObject({ ok: false })
+    })
+  })
+
+  // "Other…" opens mcode's typing screen ("Type your answer · Enter send"):
+  // its digit on a single-select page, "o" on a multi-select one. The text is
+  // pasted only once that screen is up, and Enter then sends it (mcode 0.4.12's
+  // launcher chunk; its input takes a bracketed paste).
+  describe('the "Other…" row', () => {
+    const single = '  ? Which checks?\n  › 1 Unit tests\n    2 Lint\n    3 Other…\n\n  ↑↓ move · 1-3 select · Enter send\n'
+    const multi = fixture('mcode-0.4.12-ask-multi.composed.txt')
+    const typing = fixture('mcode-0.4.12-ask-typing.composed.txt')
+    const other = (n: number, text?: string): PaneAnswer => ({ kind: 'question', option: n, ...(text !== undefined ? { text } : {}) })
+    const paste = (text: string) => `\x1b[200~${text}\x1b[201~`
+    const run = async (menu: string, answer: AnswerKeys, later: string) => {
+      if (!answer.ok || !answer.steps) throw new Error('no steps')
+      const sent: string[] = []
+      const resp = await writeAnswerSteps({
+        steps: answer.steps,
+        menu,
+        read: () => ({ displayStatus: 'awaiting', screen: later }),
+        write: async (d: string) => {
+          sent.push(d)
+          return { ok: true }
+        },
+        gapMs: 0,
+        checks: answer.checks,
+      })
+      return { resp, sent }
+    }
+
+    it('keeps a pane on the typing screen waiting, so it is not reclaimed', () => {
+      expect(matchAwaitingInput('mcode', typing)).toBe(true)
+      expect(matchAwaitingInput('mcode', 'it said: Type your answer · Enter send · Esc back')).toBe(false)
+    })
+
+    it('refuses "Other…" with no text before any key, so no empty box is left open', () => {
+      expect(keys('mcode', single, other(3))).toMatchObject({ ok: false })
+      expect(keys('mcode', multi, { kind: 'multi', options: [4] })).toMatchObject({ ok: false })
+    })
+
+    it('types a single-select page answer once the typing screen is up', async () => {
+      const answer = keys('mcode', single, other(3, 'ship it'))
+      expect(answer).toMatchObject({ ok: true, steps: ['3', paste('ship it'), '\r'] })
+      expect(await run(single, answer, typing)).toEqual({ resp: { ok: true }, sent: ['3', paste('ship it'), '\r'] })
+      expect(await run(single, answer, single)).toEqual({ resp: 'prompt-changed', sent: ['3'] })
+    })
+
+    it('types a multi-select page answer with "o", when "Other…" is the only row picked', async () => {
+      const answer = keys('mcode', multi, { kind: 'multi', options: [4], text: 'ship it' })
+      expect(answer).toMatchObject({ ok: true, steps: ['o', paste('ship it'), '\r'] })
+      expect(await run(multi, answer, typing)).toEqual({ resp: { ok: true }, sent: ['o', paste('ship it'), '\r'] })
+      expect(await run(multi, answer, multi)).toEqual({ resp: 'prompt-changed', sent: ['o'] })
+    })
+
+    it('says plainly that "Other…" goes on its own on a multi-select page', () => {
+      expect(keys('mcode', multi, { kind: 'multi', options: [1, 4], text: 'ship it' })).toMatchObject({
+        ok: false,
+        errorCode: 'other-alone',
+      })
+    })
+
+    it('takes one line of text, on the "Other…" row only', () => {
+      expect(keys('mcode', single, other(1, 'ship it'))).toMatchObject({ ok: false })
+      for (const text of ['', '   ', 'ship\nit', 'ship\rit', 'ship\x1b[Ait', 'ship\tit']) {
+        expect(keys('mcode', single, other(3, text))).toMatchObject({ ok: false })
+        expect(keys('mcode', multi, { kind: 'multi', options: [4], text })).toMatchObject({ ok: false })
+      }
     })
   })
 

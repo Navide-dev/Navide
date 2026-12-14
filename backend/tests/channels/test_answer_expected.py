@@ -76,6 +76,15 @@ async def test_the_window_refusing_a_changed_prompt_asks_to_pick_again(env: Env)
     await _until(lambda: (mid, f"{text}\n\n{mgr_mod.MSG_RELAY_SUPERSEDED}") in env.tg.edits)
 
 
+async def test_the_window_refusing_other_with_more_rows_says_so_plainly(env: Env) -> None:
+    rid = await _question(env, ["[ ] Lint", "[ ] Tests", "[ ] Other…"])
+    env.fake.answer_result = {"ok": False, "error": "mcode takes its \"Other…\" answer on its own",
+                              "error_code": "other-alone"}
+    await env.inbound(f"1,3 {rid} ship it")
+    assert env.tg.texts()[-1] == "⚠️ mcode 的其他答案只能單獨送出，這個回覆沒有送出；請只選「其他」並附上文字"
+    assert rid in env.m.relay._by_id
+
+
 async def test_another_send_failure_still_leaves_the_prompt_answerable(env: Env) -> None:
     rid = await _question(env, ["Keep", "Discard"])
     env.fake.answer_result = {"ok": False, "error": "the window did not answer"}

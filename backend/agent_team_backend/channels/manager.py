@@ -3618,6 +3618,10 @@ class ChannelManager:
         if result.get("error_code") == "prompt-changed":
             await self._relay_prompt_changed(msg, request)
             return
+        if result.get("error_code") == "other-alone":
+            # Nothing was pressed: the prompt stays answerable with "Other" alone.
+            await self._reply(msg, notices.text(lang, "relay_other_alone"))
+            return
         if result.get("ok"):
             self.relay.take(request.id)  # used up only once the keys went in
             self._spawn(self._settle_prompt(request, "relay_answered_in_chat", payload))
