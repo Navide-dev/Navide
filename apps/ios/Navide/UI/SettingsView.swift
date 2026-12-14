@@ -8,8 +8,10 @@ struct SettingsView: View {
     @AppStorage(TextSize.storageKey) private var textSize: TextSize = .system
     @AppStorage(Feedback.soundKey) private var sound = true
     @AppStorage(Feedback.vibrationKey) private var vibration = true
+    #if DEBUG
     /// Debug only: the section opened by a launch argument.
     @State private var debugSection: String?
+    #endif
 
     var body: some View {
         let desktops = model.credential?.desktops ?? []
@@ -74,6 +76,7 @@ struct SettingsView: View {
         .navigationTitle(L("tabs_settings"))
         .onAppear(perform: loadMissing)
         .onChange(of: model.connection) { _, _ in loadMissing() }
+        #if DEBUG
         .onChange(of: model.settings.isEmpty) { _, empty in
             guard !empty, let d = model.credential?.desktops.first?.deviceId else { return }
             if let set = LaunchOptions.demoSet, model.demo != nil {
@@ -87,6 +90,7 @@ struct SettingsView: View {
                 SettingsSectionView(deviceId: d, sectionId: s, openList: LaunchOptions.settingsList)
             }
         }
+        #endif
     }
 
     /// Asks each computer for its settings the first time they are needed.

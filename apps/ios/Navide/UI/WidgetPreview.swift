@@ -1,6 +1,7 @@
 import SwiftUI
 import WidgetKit
 
+#if DEBUG
 /// Debug only (`-NavideWidgetPreview YES`): the widget faces for the live
 /// demo panes, drawn at their real sizes, so they can be screenshotted
 /// without adding widgets to the home screen.
@@ -38,3 +39,4 @@ struct WidgetPreview: View {
                         in: RoundedRectangle(cornerRadius: accessory ? (family == .accessoryCircular ? 38 : 12) : 22))
     }
 }
+#endif

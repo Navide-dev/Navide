@@ -72,9 +72,11 @@ struct SettingsSectionView: View {
     @Environment(AppModel.self) private var model
     let deviceId: String
     let sectionId: String
+    #if DEBUG
     /// Debug only: a list to open at once.
     var openList: String?
     @State private var listShown = false
+    #endif
 
     var body: some View {
         let section = model.settings[deviceId]?.sections.first { $0.id == sectionId }
@@ -97,10 +99,12 @@ struct SettingsSectionView: View {
         }
         .navigationTitle(section?.label ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        #if DEBUG
         .navigationDestination(isPresented: $listShown) {
             if let openList { SettingListView(deviceId: deviceId, listId: openList) }
         }
         .onAppear { if openList != nil { listShown = true } }
+        #endif
     }
 }
 

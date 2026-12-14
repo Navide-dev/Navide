@@ -10,8 +10,9 @@ struct NavideApp: App {
 
     init() {
         let store = SecureStore()
-        if LaunchOptions.freshStart { store.clearCredential() }
         let transport = createTransport()
+        #if DEBUG
+        if LaunchOptions.freshStart { store.clearCredential() }
         if LaunchOptions.demoStep > 0, let mock = transport as? MockTransport { mock.stepSeconds = LaunchOptions.demoStep }
         if LaunchOptions.demoPaired, transport is MockTransport {
             store.saveCredential(Credential(
@@ -20,6 +21,7 @@ struct NavideApp: App {
                 desktops: [PairedDesktop(deviceId: mockOffer.desktopId, deviceName: "Studio Mac", signingKey: mockOffer.desktopKey)]
             ))
         }
+        #endif
         _model = State(initialValue: AppModel(transport: transport, store: store))
         shareLanguageWithWidgets()
     }

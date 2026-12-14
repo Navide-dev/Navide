@@ -53,7 +53,9 @@ struct PairingView: View {
         .tint(NavideColor.accent)
         .onDisappear { session?.cancel() }
         .onAppear {
+            #if DEBUG
             if LaunchOptions.pairDemo, model.demo != nil, step == .start { begin(mockOffer) }
+            #endif
             takeLink()
         }
         .onChange(of: model.linkedOffer) { _, _ in takeLink() }

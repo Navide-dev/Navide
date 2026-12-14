@@ -107,10 +107,12 @@ struct PaneView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             remember(prompts)
+            #if DEBUG
             if model.demo != nil, let text = LaunchOptions.demoSend, let desk, let pane {
                 LaunchOptions.demoSend = nil
                 model.send(deviceId: desk.deviceId, pane: pane, text: text, mode: .queue)
             }
+            #endif
         }
         .onChange(of: prompts.map(\.promptId)) { _, _ in remember(prompts) }
     }

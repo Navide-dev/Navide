@@ -14,9 +14,9 @@ import Foundation
 /// `-NavideSettingsList <id>` opens that list setting inside it,
 /// `-NavideDemoSet <id>=<number>` changes that setting once the settings are loaded (demo computer only).
 /// `-NavidePairLink <url>` opens that navide://pair link at launch, as the Camera app would.
-/// Release builds ignore all of them.
+/// Compiled into debug builds only: a release build contains none of this, nor any code that reads it.
+#if DEBUG
 enum LaunchOptions {
-    #if DEBUG
     private static let defaults = UserDefaults.standard
     static let demoPaired = defaults.bool(forKey: "NavideDemoPaired")
     static let freshStart = defaults.bool(forKey: "NavideFreshStart")
@@ -37,18 +37,5 @@ enum LaunchOptions {
     }()
     static var openPane: String? = defaults.string(forKey: "NavideOpenPane")
     static var demoSend: String? = defaults.string(forKey: "NavideDemoSend")
-    #else
-    static let demoPaired = false
-    static let freshStart = false
-    static let pairDemo = false
-    static let demoStep = 0.0
-    static let widgetPreview = false
-    static let settingsSection: String? = nil
-    static let settingsList: String? = nil
-    static let demoSet: String? = nil
-    static let pairLink: URL? = nil
-    static let tab: Tab? = nil
-    static var openPane: String?
-    static var demoSend: String?
-    #endif
 }
+#endif

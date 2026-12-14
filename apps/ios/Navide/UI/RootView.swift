@@ -16,16 +16,22 @@ struct RootView: View {
             case .unpaired:
                 PairingView(notice: model.revoked ? L("settings_revoked") : nil)
             case .paired:
+                #if DEBUG
                 if LaunchOptions.widgetPreview {
                     WidgetPreview()
                 } else {
                     PairedView()
                 }
+                #else
+                PairedView()
+                #endif
             }
         }
         // navide://pair (a QR code scanned with the Camera app) pairs like a scan in the app;
         // navide://pane links come from the widgets.
+        #if DEBUG
         .onAppear { if let link = LaunchOptions.pairLink { model.offerLink(link) } }
+        #endif
         .onOpenURL { url in
             if url.host == "pair" {
                 model.offerLink(url)
@@ -39,7 +45,7 @@ struct RootView: View {
 private struct PairedView: View {
     @Environment(AppModel.self) private var model
     // Scene storage, so a language change (which redraws everything) stays on the same tab.
-    @SceneStorage("navide.tab") private var tab: Tab = LaunchOptions.tab ?? .panes
+    @SceneStorage("navide.tab") private var tab: Tab = .panes
     /// The pane open in the panes tab, by paneKey.
     @State private var path: [String] = []
     /// The tab bar steps aside while the keyboard is up, so the composer stays right above it.
@@ -83,7 +89,9 @@ private struct PairedView: View {
             try? await Task.sleep(nanoseconds: bannerSeconds * 1_000_000_000)
             if !Task.isCancelled { model.dismissLatest() }
         }
+        #if DEBUG
         .onAppear { if let t = LaunchOptions.tab { tab = t } }
+        #endif
         .onChange(of: model.openLink) { _, url in
             // A widget was tapped: open its pane, or the overview.
             guard let url else { return }
@@ -91,6 +99,7 @@ private struct PairedView: View {
             tab = .panes
             path = WidgetLink.paneKey(from: url).map { [$0] } ?? []
         }
+        #if DEBUG
         .onChange(of: model.roster) { _, roster in
             // Debug launch option (screenshots): open the named pane once it appears.
             guard path.isEmpty, let name = LaunchOptions.openPane,
@@ -99,6 +108,7 @@ private struct PairedView: View {
             LaunchOptions.openPane = nil
             path = [paneKey(d.deviceId, p)]
         }
+        #endif
     }
 
     private func open(_ event: PaneEvent) {
