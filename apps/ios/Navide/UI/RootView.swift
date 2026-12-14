@@ -15,7 +15,11 @@ struct RootView: View {
         case .unpaired:
             PairingView(notice: model.revoked ? L("settings_revoked") : nil)
         case .paired:
-            PairedView()
+            if LaunchOptions.widgetPreview {
+                WidgetPreview()
+            } else {
+                PairedView()
+            }
         }
     }
 }
@@ -64,6 +68,11 @@ private struct PairedView: View {
             guard model.latest != nil else { return }
             try? await Task.sleep(nanoseconds: bannerSeconds * 1_000_000_000)
             if !Task.isCancelled { model.dismissLatest() }
+        }
+        .onOpenURL { url in
+            // A widget was tapped: open its pane, or the overview.
+            tab = .panes
+            path = WidgetLink.paneKey(from: url).map { [$0] } ?? []
         }
         .onChange(of: model.roster) { _, roster in
             // Debug launch option (screenshots): open the named pane once it appears.

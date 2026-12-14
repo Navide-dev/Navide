@@ -22,7 +22,7 @@ final class AppModelTests: XCTestCase {
     func testDemoPairingRosterPromptsAndRevoke() async throws {
         let mock = MockTransport()
         mock.stepSeconds = 0.2
-        let model = AppModel(transport: mock, store: store)
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}))
         XCTAssertEqual(model.phase, .unpaired)
 
         let session = try await model.startPairing(mockOffer)
@@ -57,7 +57,7 @@ final class AppModelTests: XCTestCase {
 
     func testABusyPaneQueuesOrIsInterrupted() async throws {
         let mock = MockTransport()
-        let model = AppModel(transport: mock, store: store)
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}))
         let session = try await model.startPairing(mockOffer)
         model.paired(try await session.approved())
         await waitUntil { !model.roster.isEmpty }
@@ -80,7 +80,7 @@ final class AppModelTests: XCTestCase {
     func testAnswersArePermanentOptionsAndKeys() async throws {
         let mock = MockTransport()
         mock.stepSeconds = 0.2
-        let model = AppModel(transport: mock, store: store)
+        let model = AppModel(transport: mock, store: store, widgets: WidgetSync(save: { _ in }, reload: {}))
         let session = try await model.startPairing(mockOffer)
         model.paired(try await session.approved())
         await waitUntil { model.prompts.contains { $0.paneName == "Migrations" } }
@@ -98,7 +98,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testPairingErrorsFromTheDemoComputer() async {
-        let model = AppModel(transport: MockTransport(), store: store)
+        let model = AppModel(transport: MockTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}))
         do {
             _ = try await model.startPairing(PairOffer(desktopId: "x", desktopKey: mockOffer.desktopKey, desktopNonce: "n", code: "rate-limited"))
             XCTFail("expected an error")
@@ -116,7 +116,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testALockedPhoneSendsNothingAndSaysSo() async {
-        let model = AppModel(transport: MockTransport(), store: SecureStore(service: "s", keychain: LockedKeychain()))
+        let model = AppModel(transport: MockTransport(), store: SecureStore(service: "s", keychain: LockedKeychain()), widgets: WidgetSync(save: { _ in }, reload: {}))
         do {
             _ = try await model.startPairing(mockOffer)
             XCTFail("paired without a key")

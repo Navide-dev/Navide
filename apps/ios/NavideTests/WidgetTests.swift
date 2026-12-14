@@ -1,0 +1,56 @@
+import XCTest
+@testable import Navide
+
+final class WidgetTests: XCTestCase {
+    private func pane(_ name: String, _ status: String, _ kind: AwaitingKind? = nil) -> PaneSummary {
+        PaneSummary(name: name, agentKey: "claude", status: status, awaitingKind: kind, workspace: "w")
+    }
+
+    func testSnapshotListsWaitingPanesFirstWithTheirKind() {
+        let roster = [DesktopRoster(deviceId: "d", deviceName: "Desk", panes: [
+            pane("a", "running"), pane("b", "awaiting", .question), pane("c", "idle"), pane("e", "running", .permission),
+        ])]
+        let s = widgetSnapshot(roster: roster, paired: true, now: 5)
+        XCTAssertEqual(s.panes.map(\.name), ["b", "e", "a", "c"])
+        XCTAssertEqual(s.waiting.map(\.awaitingKind), [.question, .permission])
+        XCTAssertEqual(s.count(.busy), 1)
+        XCTAssertEqual(s.count(.idle), 1)
+        XCTAssertEqual(s.panes[0].key, paneKey("d", roster[0].panes[1]))
+        XCTAssertEqual(s.updatedAt, 5)
+        XCTAssertEqual(widgetSnapshot(roster: roster, paired: false), .unpaired)
+    }
+
+    func testSnapshotRoundTripsAndHoldsNoSecrets() throws {
+        let s = widgetSnapshot(roster: [DesktopRoster(deviceId: "d", deviceName: "Desk", panes: [pane("a", "idle")])], paired: true, now: 1)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        s.save(to: url)
+        XCTAssertEqual(WidgetSnapshot.load(from: url), s)
+        let json = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertFalse(json.contains("token"))
+        XCTAssertEqual(WidgetSnapshot.load(from: url.appendingPathExtension("missing")), .unpaired)
+    }
+
+    func testLinksOpenTheRightPane() {
+        let key = "d\u{0}my ws\u{0}Docs 中/1"
+        let url = WidgetLink.url(paneKey: key)!
+        XCTAssertEqual(url.scheme, "navide")
+        XCTAssertEqual(WidgetLink.paneKey(from: url), key)
+        XCTAssertNil(WidgetLink.paneKey(from: WidgetLink.home))
+        XCTAssertNil(WidgetLink.paneKey(from: URL(string: "https://example.com/pane/x")!))
+    }
+
+    func testSyncWritesOnlyWhenThePanesChange() {
+        var saved = 0, reloads = 0
+        let sync = WidgetSync(save: { _ in saved += 1 }, reload: { reloads += 1 })
+        let roster = [DesktopRoster(deviceId: "d", deviceName: "Desk", panes: [pane("a", "idle")])]
+        sync.update(widgetSnapshot(roster: roster, paired: true, now: 1))
+        sync.update(widgetSnapshot(roster: roster, paired: true, now: 2))
+        XCTAssertEqual(saved, 1)
+        XCTAssertEqual(reloads, 1)
+        sync.update(widgetSnapshot(roster: [DesktopRoster(deviceId: "d", deviceName: "Desk", panes: [pane("a", "running")])], paired: true, now: 3))
+        XCTAssertEqual(saved, 2)
+        sync.update(.unpaired)
+        XCTAssertEqual(reloads, 3)
+    }
+}

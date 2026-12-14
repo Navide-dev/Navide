@@ -31,6 +31,7 @@ final class AppModel {
     var demo: MockTransport? { transport as? MockTransport }
     let statusLabels = StatusLabels()
     @ObservationIgnored private let store: SecureStore
+    @ObservationIgnored private let widgets: WidgetSync
 
     private(set) var phase: Phase = .loading
     private(set) var credential: Credential?
@@ -48,9 +49,10 @@ final class AppModel {
     @ObservationIgnored private var previous: [DesktopRoster]?
     @ObservationIgnored private var unsubscribe: (() -> Void)?
 
-    init(transport: Transport = createTransport(), store: SecureStore = SecureStore()) {
+    init(transport: Transport = createTransport(), store: SecureStore = SecureStore(), widgets: WidgetSync = WidgetSync()) {
         self.transport = transport
         self.store = store
+        self.widgets = widgets
         unsubscribe = transport.subscribe { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
         }
@@ -60,6 +62,7 @@ final class AppModel {
             transport.connect(c)
         } else {
             phase = .unpaired
+            widgets.update(.unpaired)
         }
     }
 
@@ -78,6 +81,7 @@ final class AppModel {
             let fresh = diffRosters(previous, desktops)
             previous = desktops
             roster = desktops
+            widgets.update(widgetSnapshot(roster: desktops, paired: credential != nil))
             if !fresh.isEmpty {
                 events = Array((fresh.reversed() + events).prefix(maxEvents))
                 latest = fresh.first
@@ -137,6 +141,7 @@ final class AppModel {
         answers = [:]
         replies = []
         phase = .unpaired
+        widgets.update(.unpaired)
     }
 
     func resume() { transport.resume() }

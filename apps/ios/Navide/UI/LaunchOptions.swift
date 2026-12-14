@@ -8,6 +8,7 @@ import Foundation
 /// `-NavideDemoStep <seconds>` speeds up the demo script,
 /// `-NavidePairDemo YES` starts pairing with the demo computer on the pairing screen,
 /// `-NavideFreshStart YES` forgets the stored credential first,
+/// `-NavideWidgetPreview YES` shows the widget faces for the current panes instead of the tabs,
 /// `-NavideDemoSend <text>` sends that text to the pane opened with `-NavideOpenPane` (demo computer only).
 /// Release builds ignore all of them.
 enum LaunchOptions {
@@ -17,6 +18,7 @@ enum LaunchOptions {
     static let freshStart = defaults.bool(forKey: "NavideFreshStart")
     static let pairDemo = defaults.bool(forKey: "NavidePairDemo")
     static let demoStep = defaults.double(forKey: "NavideDemoStep")
+    static let widgetPreview = defaults.bool(forKey: "NavideWidgetPreview")
     static let tab: Tab? = {
         switch defaults.string(forKey: "NavideTab") {
         case "notifications": return .notifications
@@ -32,6 +34,7 @@ enum LaunchOptions {
     static let freshStart = false
     static let pairDemo = false
     static let demoStep = 0.0
+    static let widgetPreview = false
     static let tab: Tab? = nil
     static var openPane: String?
     static var demoSend: String?
