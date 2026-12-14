@@ -6,6 +6,9 @@ import dev.navide.mobile.identity.PairedDesktop
 import dev.navide.mobile.identity.PhoneKeys
 import dev.navide.mobile.identity.verify
 import dev.navide.mobile.model.str
+import dev.navide.mobile.pairing.PairOffer
+import dev.navide.mobile.pairing.acceptApproval
+import dev.navide.mobile.pairing.approvalMessage
 import dev.navide.mobile.unpair.PendingUnpair
 import dev.navide.mobile.unpair.UNPAIR_TIMEOUT_MS
 import dev.navide.mobile.unpair.UnpairOutcome
@@ -18,6 +21,8 @@ import dev.navide.mobile.unpair.unpairFrame
 import dev.navide.mobile.unpair.unpairMessage
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,7 +35,7 @@ class UnpairTest {
     private val credential = Credential(
         "phone-1",
         "token-1",
-        listOf(PairedDesktop("dev-1", "Studio", "key-a"), PairedDesktop("dev-2", "Laptop", "key-b")),
+        listOf(PairedDesktop("dev-1", "Studio", "key-a", "pair-a"), PairedDesktop("dev-2", "Laptop", "key-b")),
     )
     private var n = 0
     private val newReqId = { "req-${++n}" }
@@ -67,9 +72,31 @@ class UnpairTest {
     @Test
     fun signsTheNewlineJoinedString() {
         assertEquals(
-            "navide/mobile-unpair/v1\nreq-1\nphone-1\ndev-1\n1700000000000",
-            unpairMessage("req-1", "phone-1", "dev-1", 1_700_000_000_000).toString(Charsets.UTF_8),
+            "navide/mobile-unpair/v2\nreq-1\nphone-1\ndev-1\npair-a\n1700000000000",
+            unpairMessage("req-1", "phone-1", "dev-1", "pair-a", 1_700_000_000_000).toString(Charsets.UTF_8),
         )
+    }
+
+    @Test
+    fun theApprovalsPairingIdIsKeptWithThatComputer() {
+        val desk = PhoneKeys(ByteArray(32) { (it + 1).toByte() })
+        val offer = PairOffer("desk-1", desk.publicKey, "desk-nonce", "ABCD-1234")
+        val sig = desk.sign(approvalMessage("desk-1", phone.publicKey, "nonce-1"))
+        fun approved(pairingId: String?) = buildJsonObject {
+            put("type", "mobile.pair.approved")
+            put("phoneId", "phone-9")
+            put("token", "fake-token")
+            put("signature", sig)
+            if (pairingId != null) put("pairingId", pairingId)
+        }
+        val c = acceptApproval(offer, phone.publicKey, "nonce-1", approved("pair-9"), now = 0)!!
+        assertEquals("pair-9", c.desktops.single().pairingId)
+        // Sealed with the credential and read back.
+        assertEquals(c, Json.decodeFromString<Credential>(Json.encodeToString(c)))
+        // Paired before computers sent one: none, and a stored credential without it still reads.
+        assertEquals("", acceptApproval(offer, phone.publicKey, "nonce-1", approved(null), now = 0)!!.desktops.single().pairingId)
+        val old = """{"phoneId":"p","token":"t","desktops":[{"deviceId":"d","deviceName":"n","signingKey":"k"}]}"""
+        assertEquals("", Json.decodeFromString<Credential>(old).desktops.single().pairingId)
     }
 
     @Test
@@ -77,13 +104,17 @@ class UnpairTest {
         val p = signUnpair(credential, phone, 1_700_000_000_000, newReqId)
         assertEquals(listOf("dev-1", "dev-2"), p.frames.map { it.deviceId })
         assertEquals(listOf("req-1", "req-2"), p.frames.map { it.reqId })
+        // The pairing each frame ends; "" for a computer paired before pairing ids.
+        assertEquals(listOf("pair-a", ""), p.frames.map { it.pairingId })
+        assertEquals(listOf(1_700_000_000_000L, 1_700_000_000_000L), p.frames.map { it.sentAt })
         for (f in p.frames) {
-            assertTrue(verify(phone.publicKey, unpairMessage(f.reqId, "phone-1", f.deviceId, f.sentAt), f.sig))
+            assertTrue(verify(phone.publicKey, unpairMessage(f.reqId, "phone-1", f.deviceId, f.pairingId, f.sentAt), f.sig))
         }
         val frame = parseFrame(unpairFrame(p.frames[0]))!!
-        assertEquals(setOf("type", "reqId", "deviceId", "sentAt", "sig"), frame.keys)
+        assertEquals(setOf("type", "reqId", "deviceId", "pairingId", "sentAt", "sig"), frame.keys)
         assertEquals("mobile.unpair", frame["type"].str())
         assertEquals("req-1", frame["reqId"].str())
+        assertEquals("pair-a", frame["pairingId"].str())
     }
 
     @Test
@@ -109,6 +140,7 @@ class UnpairTest {
         assertNull(store.history)
         assertEquals(2, store.pending!!.frames.size)
         assertEquals("token-1", store.pending!!.token)
+        assertEquals("pair-a", decodePendingUnpair(encodePendingUnpair(store.pending!!))!!.frames[0].pairingId)
         assertEquals(UNPAIR_TIMEOUT_MS, sender.timeout)
     }
 

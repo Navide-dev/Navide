@@ -13,18 +13,19 @@ import kotlinx.serialization.json.put
 /** How long the phone waits for the relay to take its unpair frames. */
 const val UNPAIR_TIMEOUT_MS = 10_000L
 
-/** The exact bytes the phone signs for `mobile.unpair`. */
-fun unpairMessage(reqId: String, phoneId: String, deviceId: String, sentAt: Long): ByteArray =
-    utf8(listOf("navide/mobile-unpair/v1", reqId, phoneId, deviceId, sentAt.toString()).joinToString("\n"))
+/** The exact bytes the phone signs for `mobile.unpair` (v2). */
+fun unpairMessage(reqId: String, phoneId: String, deviceId: String, pairingId: String, sentAt: Long): ByteArray =
+    utf8(listOf("navide/mobile-unpair/v2", reqId, phoneId, deviceId, pairingId, sentAt.toString()).joinToString("\n"))
 
 /** One signed `mobile.unpair`, ready to send as is. */
 @Serializable
-data class UnpairFrame(val reqId: String, val deviceId: String, val sentAt: Long, val sig: String)
+data class UnpairFrame(val reqId: String, val deviceId: String, val pairingId: String, val sentAt: Long, val sig: String)
 
 fun unpairFrame(f: UnpairFrame): String = buildJsonObject {
     put("type", "mobile.unpair")
     put("reqId", f.reqId)
     put("deviceId", f.deviceId)
+    put("pairingId", f.pairingId)
     put("sentAt", f.sentAt)
     put("sig", f.sig)
 }.toString()
@@ -49,14 +50,14 @@ fun decodePendingUnpair(raw: String?): PendingUnpair? = try {
     null
 }
 
-/** One frame per paired computer, signed with the phone's pairing key. */
+/** One frame per paired computer, naming the pairing it ends, signed with the phone's pairing key at [now]. */
 fun signUnpair(c: Credential, keys: PhoneKeys, now: Long, newReqId: () -> String): PendingUnpair =
     PendingUnpair(
         c.phoneId,
         c.token,
         c.desktops.map { d ->
             val reqId = newReqId()
-            UnpairFrame(reqId, d.deviceId, now, keys.sign(unpairMessage(reqId, c.phoneId, d.deviceId, now)))
+            UnpairFrame(reqId, d.deviceId, d.pairingId, now, keys.sign(unpairMessage(reqId, c.phoneId, d.deviceId, d.pairingId, now)))
         },
     )
 

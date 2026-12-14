@@ -30,6 +30,6 @@ fun acceptApproval(offer: PairOffer, phoneKey: String, phoneNonce: String, f: Js
     return Credential(
         phoneId = phoneId,
         token = token,
-        desktops = listOf(PairedDesktop(offer.desktopId, f["deviceName"].str() ?: offer.desktopId, offer.desktopKey)),
+        desktops = listOf(PairedDesktop(offer.desktopId, f["deviceName"].str() ?: offer.desktopId, offer.desktopKey, f["pairingId"].str().orEmpty())),
     )
 }

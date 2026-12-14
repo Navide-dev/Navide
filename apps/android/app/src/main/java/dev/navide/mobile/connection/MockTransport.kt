@@ -187,7 +187,7 @@ class MockTransport(private val loadAsset: (String) -> String? = { null }) : Tra
                 "rejected" -> approved.completeExceptionally(PairError(PairErrorCode.Rejected))
                 "timed-out" -> approved.completeExceptionally(PairError(PairErrorCode.TimedOut))
                 else -> approved.complete(
-                    Credential(MOCK_PHONE, "mock", listOf(PairedDesktop(offer.desktopId, DEMO_COMPUTER, offer.desktopKey))),
+                    Credential(MOCK_PHONE, "mock", listOf(PairedDesktop(offer.desktopId, DEMO_COMPUTER, offer.desktopKey, newNonce()))),
                 )
             }
         }
