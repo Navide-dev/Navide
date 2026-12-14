@@ -320,6 +320,8 @@ struct SettingsResult: Equatable {
 func settingsEvent(_ f: JSONObject) -> TransportEvent? {
     switch str(f["type"]) {
     case "mobile.settings.catalog":
+        // An error found by the computer comes with an empty result: keep what is shown.
+        guard f["error"] == nil else { return nil }
         return parseCatalog(f).map { .settingsCatalog($0) }
     case "mobile.settings.values", "mobile.settings.changed":
         guard let deviceId = str(f["deviceId"]), let rev = millis(f["rev"]) else { return nil }

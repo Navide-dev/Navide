@@ -101,4 +101,12 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(appHelloLocale(.english, preferred: ["zh-Hant-TW"]), "en-US")
         XCTAssertEqual(appHelloLocale(.traditionalChinese, preferred: ["en-US"]), "zh-TW")
     }
+
+    func testAComputerErrorNeverReplacesTheCatalogShown() {
+        XCTAssertNil(sessionEvent(["type": "mobile.settings.catalog", "reqId": "q", "deviceId": "d", "rev": 0, "sections": [], "error": "failed"]))
+        // A status answer with an error and no items changes no message (asked again on the next connection).
+        XCTAssertEqual(sessionEvent(["type": "mobile.dispatch.statuses", "reqId": "q", "deviceId": "d", "items": [], "error": "bad_request"]),
+                       .dispatchStatuses(reqId: "q", items: []))
+    }
 }
+
