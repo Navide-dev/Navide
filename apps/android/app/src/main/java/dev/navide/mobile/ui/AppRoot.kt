@@ -1,0 +1,140 @@
+package dev.navide.mobile.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import dev.navide.mobile.NavideViewModel
+import dev.navide.mobile.Phase
+import dev.navide.mobile.R
+import dev.navide.mobile.model.paneKey
+import dev.navide.mobile.notifications.PaneEventKind
+import kotlinx.coroutines.delay
+
+private enum class Tab(val label: Int, val icon: ImageVector) {
+    Panes(R.string.tabs_panes, Icons.AutoMirrored.Filled.List),
+    Notifications(R.string.tabs_notifications, Icons.Filled.Notifications),
+    Settings(R.string.tabs_settings, Icons.Filled.Settings),
+}
+
+private const val BANNER_MS = 5_000L
+
+@Composable
+fun AppRoot(vm: NavideViewModel) {
+    val c = colors
+    when (vm.phase) {
+        Phase.Loading -> Box(Modifier.fillMaxSize().background(c.bg), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = c.accent)
+        }
+        Phase.Unpaired -> Box(Modifier.fillMaxSize().background(c.bg).systemBarsPadding()) {
+            PairingScreen(vm, if (vm.revoked) stringResource(R.string.settings_revoked) else null)
+        }
+        Phase.Paired -> Paired(vm)
+    }
+}
+
+@Composable
+private fun Paired(vm: NavideViewModel) {
+    val c = colors
+    var tab by rememberSaveable { mutableStateOf(Tab.Panes) }
+    /** The pane open in the panes tab, by paneKey. */
+    var openPane by rememberSaveable { mutableStateOf<String?>(null) }
+    val latest = vm.latest
+
+    BackHandler(enabled = openPane != null) { openPane = null }
+
+    LaunchedEffect(latest) {
+        if (latest != null) {
+            delay(BANNER_MS)
+            vm.dismissLatest()
+        }
+    }
+
+    val open = openPane?.let { key ->
+        vm.roster.firstNotNullOfOrNull { d -> d.panes.firstOrNull { paneKey(d.deviceId, it) == key }?.let { d to it } }
+    }
+
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) {
+            when {
+                tab == Tab.Panes && openPane == null ->
+                    PanesScreen(vm.roster, vm.connection, vm.statusLabels) { openPane = it }
+                tab == Tab.Panes ->
+                    PaneScreen(open?.second, open?.first?.deviceName ?: "", vm.connection, vm.statusLabels) { openPane = null }
+                tab == Tab.Notifications -> NotificationsScreen(vm.events) {
+                    openPane = it
+                    tab = Tab.Panes
+                }
+                else -> SettingsScreen(vm.credential, vm.demo, vm::unpair)
+            }
+            if (latest != null && tab != Tab.Notifications) {
+                Box(Modifier.align(Alignment.TopCenter)) {
+                    EventBanner(latest) {
+                        vm.dismissLatest()
+                        if (latest.kind == PaneEventKind.Done) {
+                            tab = Tab.Notifications
+                        } else {
+                            openPane = latest.paneKey
+                            tab = Tab.Panes
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = c.border)
+        NavigationBar(containerColor = c.card) {
+            for (t in Tab.entries) {
+                val selected = tab == t
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { tab = t },
+                    icon = {
+                        if (t == Tab.Notifications && vm.events.isNotEmpty()) {
+                            BadgedBox(badge = { Badge(containerColor = c.accent) { Text(vm.events.size.toString()) } }) {
+                                Icon(t.icon, contentDescription = null)
+                            }
+                        } else {
+                            Icon(t.icon, contentDescription = null)
+                        }
+                    },
+                    label = { Text(stringResource(t.label), fontWeight = FontWeight.SemiBold) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = c.accent,
+                        selectedTextColor = c.accent,
+                        unselectedIconColor = c.muted,
+                        unselectedTextColor = c.muted,
+                        indicatorColor = c.bg,
+                    ),
+                )
+            }
+        }
+    }
+}

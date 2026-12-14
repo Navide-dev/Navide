@@ -1,0 +1,291 @@
+package dev.navide.mobile.connection
+
+import dev.navide.mobile.crypto.newNonce
+import dev.navide.mobile.dispatch.AnswerFields
+import dev.navide.mobile.dispatch.DispatchFields
+import dev.navide.mobile.dispatch.answerMessage
+import dev.navide.mobile.dispatch.dispatchMessage
+import dev.navide.mobile.identity.Credential
+import dev.navide.mobile.identity.PhoneKeys
+import dev.navide.mobile.model.AnswerState
+import dev.navide.mobile.model.str
+import dev.navide.mobile.pairing.PairOffer
+import dev.navide.mobile.pairing.acceptApproval
+import dev.navide.mobile.pairing.codeHash
+import dev.navide.mobile.pairing.codeProof
+import dev.navide.mobile.pairing.pairingCode
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+
+/**
+ * Heartbeat interval. It has to stay well under the idle timeout of the load
+ * balancer in front of the server, or a quiet connection is cut silently.
+ */
+private const val HEARTBEAT_MS = 20_000L
+
+/** No frame at all for this long means the socket is dead even if open. */
+private const val STALE_MS = 50_000L
+
+/** Close code the server uses after this phone was removed on a desktop. */
+private const val CLOSE_REVOKED = 4401
+
+/**
+ * The real connection: one WebSocket to the Navide server. All state lives on
+ * one thread ([exec]); socket callbacks from a socket that is no longer
+ * current are ignored.
+ */
+class ServerTransport(private val url: String, dev: Boolean) : Transport {
+    init {
+        require(isAllowedServerUrl(url, dev)) { "the Navide server address must use wss://" }
+    }
+
+    private val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private val exec = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "navide-transport").apply { isDaemon = true } }
+    private val emitter = Emitter()
+
+    private var socket: WebSocket? = null
+    private var socketOpen = false
+    private var credential: Credential? = null
+    private var attempt = 0
+    private var retry: ScheduledFuture<*>? = null
+    private var heartbeat: ScheduledFuture<*>? = null
+    private var lastFrameAt = 0L
+
+    override fun subscribe(listener: (TransportEvent) -> Unit): () -> Unit = emitter.subscribe(listener)
+
+    override suspend fun pair(offer: PairOffer, keys: PhoneKeys, deviceName: String): PairSession {
+        val phoneNonce = newNonce()
+        val accepted = AtomicBoolean(false)
+        val pending = CompletableDeferred<Unit>()
+        val approved = CompletableDeferred<Credential>()
+        fun fail(err: PairError) {
+            pending.completeExceptionally(err)
+            approved.completeExceptionally(err)
+        }
+        val ws = client.newWebSocket(
+            Request.Builder().url(url).build(),
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send(
+                        buildJsonObject {
+                            put("type", "mobile.pair.redeem")
+                            put("codeHash", codeHash(offer.code))
+                            put("proof", codeProof(offer.code, keys.publicKey, phoneNonce))
+                            put("desktopId", offer.desktopId)
+                            put("phoneKey", keys.publicKey)
+                            put("phoneNonce", phoneNonce)
+                            put("deviceName", deviceName)
+                        }.toString(),
+                    )
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    val f = parseFrame(text) ?: return
+                    when (f["type"].str()) {
+                        "mobile.pair.pending" -> {
+                            accepted.set(true)
+                            pending.complete(Unit)
+                        }
+                        "error" -> {
+                            fail(PairError(pairErrorCode(f["code"].str(), accepted.get())))
+                            webSocket.close(1000, null)
+                        }
+                        "mobile.pair.rejected" -> {
+                            fail(PairError(PairErrorCode.Rejected))
+                            webSocket.close(1000, null)
+                        }
+                        "mobile.pair.approved" -> {
+                            val c = acceptApproval(offer, keys.publicKey, phoneNonce, f, System.currentTimeMillis())
+                            if (c == null) fail(PairError(PairErrorCode.BadApproval)) else approved.complete(c)
+                            webSocket.close(1000, null)
+                        }
+                    }
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                    fail(PairError(PairErrorCode.Network))
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = fail(PairError(PairErrorCode.Network))
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = fail(PairError(PairErrorCode.Network))
+            },
+        )
+        try {
+            pending.await()
+        } catch (e: CancellationException) {
+            ws.cancel()
+            throw e
+        } catch (e: PairError) {
+            ws.cancel()
+            throw e
+        }
+        return PairSession(
+            code = pairingCode(offer.desktopKey, keys.publicKey, offer.desktopNonce, phoneNonce),
+            approved = approved,
+            cancel = { ws.close(1000, null) },
+        )
+    }
+
+    override fun connect(credential: Credential) {
+        exec.execute {
+            this.credential = credential
+            attempt = 0
+            open()
+        }
+    }
+
+    override fun disconnect() {
+        exec.execute {
+            credential = null
+            teardown()
+            emitter.emit(TransportEvent.State(ConnectionState.Offline))
+        }
+    }
+
+    /** Called when the app returns to the foreground: skip the backoff wait. */
+    override fun resume() {
+        exec.execute {
+            if (credential != null && !(socket != null && socketOpen)) {
+                attempt = 0
+                open()
+            }
+        }
+    }
+
+    override fun dispatch(request: DispatchRequest, keys: PhoneKeys) {
+        exec.execute {
+            val ws = socket
+            val c = credential
+            if (ws == null || !socketOpen || c == null) {
+                emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Offline))
+                return@execute
+            }
+            val sentAt = System.currentTimeMillis()
+            val sig = keys.sign(
+                dispatchMessage(
+                    DispatchFields(request.msgKey, c.phoneId, request.deviceId, request.workspace, request.paneName, request.mode, sentAt, request.text),
+                ),
+            )
+            ws.send(dispatchFrame(request, sentAt, sig))
+            emitter.emit(TransportEvent.Dispatch(request.msgKey, DispatchState.Pending))
+        }
+    }
+
+    override fun answer(request: AnswerRequest, keys: PhoneKeys) {
+        exec.execute {
+            val ws = socket
+            val c = credential
+            if (ws == null || !socketOpen || c == null) {
+                emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Offline))
+                return@execute
+            }
+            val sentAt = System.currentTimeMillis()
+            val sig = keys.sign(answerMessage(AnswerFields(request.promptId, c.phoneId, request.deviceId, sentAt, request.answer, request.digest)))
+            ws.send(answerFrame(request, sentAt, sig))
+            emitter.emit(TransportEvent.Answer(request.promptId, AnswerState.Pending))
+        }
+    }
+
+    private fun open() {
+        val c = credential ?: return
+        teardown()
+        emitter.emit(TransportEvent.State(if (attempt == 0) ConnectionState.Connecting else ConnectionState.Reconnecting))
+        lateinit var ws: WebSocket
+        ws = client.newWebSocket(
+            Request.Builder().url(url).build(),
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) = exec.execute {
+                    if (socket !== ws) return@execute
+                    socketOpen = true
+                    lastFrameAt = System.currentTimeMillis()
+                    ws.send(
+                        buildJsonObject {
+                            put("type", "mobile.hello")
+                            put("phoneId", c.phoneId)
+                            put("token", c.token)
+                        }.toString(),
+                    )
+                    heartbeat = exec.scheduleWithFixedDelay(
+                        {
+                            if (socket === ws) {
+                                if (System.currentTimeMillis() - lastFrameAt > STALE_MS) scheduleReconnect()
+                                else ws.send("""{"type":"ping"}""")
+                            }
+                        },
+                        HEARTBEAT_MS,
+                        HEARTBEAT_MS,
+                        TimeUnit.MILLISECONDS,
+                    )
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) = exec.execute {
+                    if (socket !== ws) return@execute
+                    lastFrameAt = System.currentTimeMillis()
+                    val f = parseFrame(text) ?: return@execute
+                    when (val event = sessionEvent(f)) {
+                        null -> Unit
+                        TransportEvent.Revoked -> revoked()
+                        is TransportEvent.State -> {
+                            attempt = 0
+                            emitter.emit(event)
+                        }
+                        else -> emitter.emit(event)
+                    }
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = exec.execute {
+                    if (socket !== ws) return@execute
+                    if (code == CLOSE_REVOKED) revoked() else scheduleReconnect()
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = exec.execute {
+                    if (socket !== ws) return@execute
+                    if (code == CLOSE_REVOKED) revoked() else scheduleReconnect()
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = exec.execute {
+                    if (socket === ws) scheduleReconnect()
+                }
+            },
+        )
+        socket = ws
+        socketOpen = false
+    }
+
+    private fun revoked() {
+        credential = null
+        teardown()
+        emitter.emit(TransportEvent.Revoked)
+    }
+
+    private fun scheduleReconnect() {
+        teardown()
+        if (credential == null) return
+        emitter.emit(TransportEvent.State(ConnectionState.Reconnecting))
+        retry = exec.schedule({ open() }, reconnectDelay(attempt++), TimeUnit.MILLISECONDS)
+    }
+
+    private fun teardown() {
+        retry?.cancel(false)
+        heartbeat?.cancel(false)
+        retry = null
+        heartbeat = null
+        val ws = socket
+        socket = null
+        socketOpen = false
+        if (ws != null && !ws.close(1000, null)) ws.cancel()
+    }
+}
