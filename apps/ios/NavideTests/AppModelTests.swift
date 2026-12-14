@@ -222,12 +222,49 @@ final class AppModelTests: XCTestCase {
         func resume() {}
         func dispatch(_ request: DispatchRequest, keys: PhoneKeys) {}
         func answer(_ request: AnswerRequest, keys: PhoneKeys) {}
-        func settings(_ request: SettingsRequest, keys: PhoneKeys?) {}
+        var reads: [String] = []
+        func settings(_ request: SettingsRequest, keys: PhoneKeys?) { if case .list(let reqId, _) = request { reads.append(reqId) } }
         func dispatchStatus(reqId: String, deviceId: String, msgKeys: [String]) { asked.append((reqId, deviceId, msgKeys)) }
     }
 
     private func sending(_ key: String, _ device: String, _ state: DispatchState = .pending) -> SentMessage {
         SentMessage(msgKey: key, paneKey: "\(device)\u{0}w\u{0}p", text: key, mode: .queue, state: state, at: 1)
+    }
+
+    func testSettingsAreShownOnlyWhenSignedByThePairedComputer() throws {
+        let seed = sha256(utf8("app-model-tests-" + String(7)))
+        func view(_ reqId: String, rev: Int, label: String, seed s: [UInt8]? = nil) -> TransportEvent {
+            let body = encodeFrame(["rev": rev, "sections": [["id": "general", "label": label, "groups": [["id": "g", "label": "", "items": [
+                ["id": "a", "label": "A", "type": "bool", "value": true, "writable": true, "tier": "a"]]]]]]])
+            let sig = toBase64Url(Ed25519.sign(seed: s ?? seed, message: settingsViewMessage(verb: "mobile.settings.catalog", deviceId: "d1", reqId: reqId, body: body)))
+            return .settingsView(SignedView(verb: "mobile.settings.catalog", deviceId: "d1", reqId: reqId, body: body, sig: sig))
+        }
+        store.saveCredential(Credential(phoneId: "p", token: "fake-" + "t",
+                                        desktops: [PairedDesktop(deviceId: "d1", deviceName: "A", signingKey: toBase64Url(Ed25519.publicKey(seed: seed)))]))
+        let t = StatusTransport()
+        let model = AppModel(transport: t, store: store, widgets: WidgetSync(save: { _ in }, reload: {}), conversation: conversationStore)
+
+        // Signed by another key, with nothing verified yet: nothing shown, only that it can't be confirmed.
+        model.handle(view("q0", rev: 5, label: "Forged", seed: sha256(utf8("relay"))))
+        XCTAssertNil(model.settings["d1"])
+        XCTAssertTrue(model.unconfirmedSettings.contains("d1"))
+
+        model.loadSettings("d1")
+        model.handle(view(try XCTUnwrap(t.reads.last), rev: 5, label: "General"))
+        XCTAssertEqual(model.settings["d1"]?.sections.first?.label, "General")
+        XCTAssertFalse(model.unconfirmedSettings.contains("d1"))
+
+        // An older rev nobody here asked for is dropped; one answering this phone's read is taken.
+        model.handle(view("someone-else", rev: 3, label: "Old"))
+        XCTAssertEqual(model.settings["d1"]?.rev, 5)
+        model.loadSettings("d1")
+        model.handle(view(try XCTUnwrap(t.reads.last), rev: 3, label: "Reread"))
+        XCTAssertEqual(model.settings["d1"]?.sections.first?.label, "Reread")
+
+        // A forged view later never replaces what was verified.
+        model.handle(view("q9", rev: 9, label: "Forged", seed: sha256(utf8("relay"))))
+        XCTAssertEqual(model.settings["d1"]?.sections.first?.label, "Reread")
+        XCTAssertFalse(model.unconfirmedSettings.contains("d1"))
     }
 
     func testAfterARestartTheComputerSaysWhatBecameOfSendingMessages() throws {

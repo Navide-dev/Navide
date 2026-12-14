@@ -2597,6 +2597,23 @@
         }
       }
     },
+    "settings_unconfirmed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't confirm this computer's settings"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法確認這台電腦的設定內容"
+          }
+        }
+      }
+    },
     "settings_unit_GB": {
       "extractionState": "manual",
       "localizations": {

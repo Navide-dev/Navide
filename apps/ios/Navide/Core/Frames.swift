@@ -35,9 +35,12 @@ enum TransportEvent: Equatable {
     case promptCleared(deviceId: String, promptId: String)
     case answer(promptId: String, state: AnswerState, reason: String?)
     case reply(PaneReply)
-    case settingsCatalog(SettingsCatalog)
+    /// A settings view as received: verified with the paired key before use.
+    case settingsView(SignedView)
+    /// A verified catalog; `reqId` is the read it answers.
+    case settingsCatalog(SettingsCatalog, reqId: String)
     /// Pushed changes, or the answer to a re-read (`reread`).
-    case settingsChanged(deviceId: String, rev: Int64, items: [SettingUpdate], reread: Bool)
+    case settingsChanged(deviceId: String, rev: Int64, items: [SettingUpdate], reread: Bool, reqId: String)
     case settingsResult(SettingsResult)
     case confirmOpened(ConfirmCard)
     case confirmCleared(deviceId: String, confirmId: String, outcome: String)

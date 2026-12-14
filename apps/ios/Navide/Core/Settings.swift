@@ -316,16 +316,43 @@ struct SettingsResult: Equatable {
     var message: String?
 }
 
+/// A catalog, values or changed frame as it arrives: the computer's signed
+/// content, not yet trusted. Nothing in `body` is shown before `open(key:)`.
+struct SignedView: Equatable {
+    let verb: String
+    let deviceId: String
+    let reqId: String
+    let body: String
+    let sig: String
+
+    /// The content, or nil when the signature is not the paired computer's
+    /// (`key` is the one pinned at pairing) or the body does not parse.
+    func open(key: String) -> TransportEvent? {
+        guard verifySignature(publicKey: key, message: settingsViewMessage(verb: verb, deviceId: deviceId, reqId: reqId, body: body), signature: sig),
+              var f = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? JSONObject,
+              let rev = millis(f["rev"]) else { return nil }
+        if verb == "mobile.settings.catalog" {
+            f["deviceId"] = deviceId
+            return parseCatalog(f).map { .settingsCatalog($0, reqId: reqId) }
+        }
+        return .settingsChanged(deviceId: deviceId, rev: rev, items: parseSettingUpdates(f["items"]), reread: verb == "mobile.settings.values", reqId: reqId)
+    }
+}
+
+/// What the computer signs for a view: `body` hashed exactly as sent.
+func settingsViewMessage(verb: String, deviceId: String, reqId: String, body: String) -> [UInt8] {
+    utf8(["navide/mobile-settings-view/v1", verb, deviceId, reqId, sha256hex(body)].joined(separator: "\n"))
+}
+
 /// Settings frames as transport events, or nil for anything else.
 func settingsEvent(_ f: JSONObject) -> TransportEvent? {
     switch str(f["type"]) {
-    case "mobile.settings.catalog":
+    case "mobile.settings.catalog", "mobile.settings.values", "mobile.settings.changed":
         // An error found by the computer comes with an empty result: keep what is shown.
-        guard f["error"] == nil else { return nil }
-        return parseCatalog(f).map { .settingsCatalog($0) }
-    case "mobile.settings.values", "mobile.settings.changed":
-        guard let deviceId = str(f["deviceId"]), let rev = millis(f["rev"]) else { return nil }
-        return .settingsChanged(deviceId: deviceId, rev: rev, items: parseSettingUpdates(f["items"]), reread: str(f["type"]) == "mobile.settings.values")
+        guard f["error"] == nil, let verb = str(f["type"]), let deviceId = str(f["deviceId"]),
+              let body = f["body"] as? String, let sig = str(f["sig"]) else { return nil }
+        let reqId = verb == "mobile.settings.changed" ? "" : (str(f["reqId"]) ?? "")
+        return .settingsView(SignedView(verb: verb, deviceId: deviceId, reqId: reqId, body: body, sig: sig))
     case "mobile.settings.set.result", "mobile.settings.action.result", "mobile.confirm.answer.result":
         guard let reqId = str(f["reqId"]), let state = str(f["state"]) else { return nil }
         return .settingsResult(SettingsResult(reqId: reqId, state: state, value: f["value"] == nil ? nil : SettingValue(json: f["value"]),

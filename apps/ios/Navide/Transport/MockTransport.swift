@@ -1,7 +1,16 @@
 import Foundation
 
 /// The offer behind "Use the demo computer".
-let mockOffer = PairOffer(desktopId: "mock-desktop", desktopKey: String(repeating: "A", count: 43), desktopNonce: "mock-nonce", code: "mock")
+/// The demo computer's signing seed. Not a secret: it only signs the demo's own settings.
+private let demoSeed = sha256(utf8("navide demo computer"))
+let mockOffer = PairOffer(desktopId: "mock-desktop", desktopKey: toBase64Url(Ed25519.publicKey(seed: demoSeed)), desktopNonce: "mock-nonce", code: "mock")
+
+/// A settings view frame signed as the demo computer signs it.
+private func demoView(_ verb: String, deviceId: String, reqId: String, content: JSONObject) -> JSONObject {
+    let body = encodeFrame(content)
+    let sig = toBase64Url(Ed25519.sign(seed: demoSeed, message: settingsViewMessage(verb: verb, deviceId: deviceId, reqId: reqId, body: body)))
+    return ["type": verb, "deviceId": deviceId, "reqId": reqId, "body": body, "sig": sig]
+}
 
 private let demoComputer = "Studio Mac"
 private let mockPhone = "mock-phone"
@@ -303,7 +312,7 @@ final class MockTransport: Transport {
         }
         catalog = catalog.applying([update], rev: settingsRev)
         settingsFrame = settingsFrameJSON(catalog)
-        emitter.emit(.settingsChanged(deviceId: deviceId, rev: settingsRev, items: [update], reread: false))
+        emitFrame(demoView("mobile.settings.changed", deviceId: deviceId, reqId: "", content: ["rev": settingsRev, "items": [updateJSON(update)]]))
     }
 
     func settings(_ request: SettingsRequest, keys: PhoneKeys?) {
@@ -311,9 +320,8 @@ final class MockTransport: Transport {
             _ = request.frame(phoneId: mockPhone, sentAt: nowMillis()) { keys?.sign($0) ?? "" }
             switch request {
             case .list(let reqId, _):
-                var f = self.demoCatalog()
-                f["reqId"] = reqId
-                f["rev"] = self.settingsRev
+                let f = demoView("mobile.settings.catalog", deviceId: self.deviceId, reqId: reqId,
+                                 content: ["rev": self.settingsRev, "sections": self.demoCatalog()["sections"] ?? []])
                 self.after(0.3) { self.emitFrame(f) }
             case .set(let reqId, _, let id, let rowId, let value):
                 let listId = rowId.isEmpty ? id : String(id.split(separator: ".").dropLast().joined(separator: "."))
@@ -379,21 +387,30 @@ private func demoText(_ v: SettingValue, _ item: SettingItem) -> String {
 }
 
 /// A catalog back as the frame the demo keeps (so a later list returns the changed values).
+private func rowJSON(_ r: SettingRow) -> JSONObject {
+    var row: JSONObject = ["rowId": r.rowId, "label": r.label, "values": r.values.mapValues { $0.jsonObject },
+                           "actions": r.actions.map { a -> JSONObject in
+                               var o: JSONObject = ["actionId": a.actionId, "label": a.label]
+                               if let c = a.confirmText { o["confirmText"] = c }
+                               return o
+                           }]
+    if let detail = r.detail { row["detail"] = detail }
+    return row
+}
+
+/// One pushed change as the computer sends it.
+private func updateJSON(_ u: SettingUpdate) -> JSONObject {
+    var d: JSONObject = ["id": u.id, "value": u.value.jsonObject, "writable": u.writable]
+    if let rows = u.rows { d["rows"] = rows.map(rowJSON) }
+    return d
+}
+
 private func settingsFrameJSON(_ c: SettingsCatalog) -> JSONObject {
     func opts(_ o: [SettingOption]) -> [JSONObject] { o.map { var d: JSONObject = ["value": $0.value, "label": $0.label]; if let h = $0.hex { d["hex"] = h }; return d } }
     func item(_ i: SettingItem) -> JSONObject {
         var d: JSONObject = ["id": i.id, "label": i.label, "type": i.type.rawValue, "value": i.value.jsonObject, "writable": i.writable, "tier": i.tier.rawValue,
                              "options": opts(i.options), "words": opts(i.words), "nullable": i.nullable, "reorder": i.reorder, "fields": i.fields.map(item),
-                             "rows": i.rows.map { r -> JSONObject in
-                                 var row: JSONObject = ["rowId": r.rowId, "label": r.label, "values": r.values.mapValues { $0.jsonObject },
-                                                        "actions": r.actions.map { a -> JSONObject in
-                                                            var o: JSONObject = ["actionId": a.actionId, "label": a.label]
-                                                            if let c = a.confirmText { o["confirmText"] = c }
-                                                            return o
-                                                        }]
-                                 if let detail = r.detail { row["detail"] = detail }
-                                 return row
-                             }]
+                             "rows": i.rows.map(rowJSON)]
         if let h = i.help { d["help"] = h }
         if let m = i.min { d["min"] = m }
         if let m = i.max { d["max"] = m }

@@ -48,6 +48,10 @@ final class AppModel {
     private(set) var replies: [PaneReply] = []
     /// Each computer's settings, by deviceId, once asked for.
     private(set) var settings: [String: SettingsCatalog] = [:]
+    /// Computers whose settings failed verification with nothing verified to show.
+    private(set) var unconfirmedSettings: Set<String> = []
+    /// This phone's own settings reads: an answer to one is taken even with an older rev.
+    private var settingsReads: Set<String> = []
     /// The last result for a setting, an action or a card, by settingKey / confirmId.
     private(set) var settingResults: [String: SettingsResult] = [:]
     /// Changes waiting for the user's decision.
@@ -134,15 +138,27 @@ final class AppModel {
             replies = addReply(replies, reply)
             saveConversation()
             if isNew && ReplyReader.enabled { ReplyReader.shared.speak(reply.text) }
-        case .settingsCatalog(let catalog):
+        case .settingsView(let view):
+            // Only the key pinned at pairing, never one sent later.
+            let key = credential?.desktops.first { $0.deviceId == view.deviceId }?.signingKey
+            guard let key, let opened = view.open(key: key) else {
+                if settings[view.deviceId] == nil { unconfirmedSettings.insert(view.deviceId) }
+                return
+            }
+            unconfirmedSettings.remove(view.deviceId)
+            handle(opened)
+        case .settingsCatalog(let catalog, let reqId):
+            let own = settingsReads.remove(reqId) != nil
+            if let current = settings[catalog.deviceId], catalog.rev < current.rev, !own { return }
             settings[catalog.deviceId] = catalog
-        case .settingsChanged(let deviceId, let rev, let items, let reread):
+        case .settingsChanged(let deviceId, let rev, let items, let reread, let reqId):
             guard let current = settings[deviceId] else { return }
+            let own = settingsReads.remove(reqId) != nil
             if !reread && rev != current.rev + 1 && rev > current.rev {
                 // A gap: something was missed, read everything again.
                 loadSettings(deviceId)
-            } else if rev >= current.rev || reread {
-                settings[deviceId] = current.applying(items, rev: max(rev, current.rev))
+            } else if rev >= current.rev || own {
+                settings[deviceId] = current.applying(items, rev: own ? rev : max(rev, current.rev))
             }
         case .dispatchStatuses(let reqId, let items):
             statusQueries[reqId] = nil
@@ -210,7 +226,9 @@ final class AppModel {
     // MARK: - Settings
 
     func loadSettings(_ deviceId: String) {
-        transport.settings(.list(reqId: newNonce(), deviceId: deviceId), keys: nil)
+        let reqId = newNonce()
+        settingsReads.insert(reqId)
+        transport.settings(.list(reqId: reqId, deviceId: deviceId), keys: nil)
     }
 
     private func sendSigned(_ request: SettingsRequest, key: String) {
@@ -268,6 +286,7 @@ final class AppModel {
         replies = []
         conversationStore.clear()
         settings = [:]
+        unconfirmedSettings = []
         settingResults = [:]
         confirms = []
         requestKeys = [:]

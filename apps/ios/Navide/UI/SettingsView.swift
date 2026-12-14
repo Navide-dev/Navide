@@ -49,6 +49,8 @@ struct SettingsView: View {
                         ForEach(Array(catalog.sections.enumerated()), id: \.offset) { _, s in
                             NavigationLink(s.label) { SettingsSectionView(deviceId: d.deviceId, sectionId: s.id) }
                         }
+                    } else if model.unconfirmedSettings.contains(d.deviceId) {
+                        Text(L("settings_unconfirmed")).foregroundStyle(.secondary)
                     } else {
                         Text(model.connection == .online ? L("settings_loading") : L("settings_offline"))
                             .foregroundStyle(.secondary)
