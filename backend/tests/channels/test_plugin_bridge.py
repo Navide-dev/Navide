@@ -190,7 +190,7 @@ async def test_a_permission_prompt_cannot_be_approved_from_a_plugin_chat(penv: E
     assert penv.m.relay.get(rid).local_only
     await _plugin_in(penv, f"yes {rid}")
     assert penv.fake.answers == []
-    assert ad.texts()[-1] == mgr_mod.MSG_RELAY_NEEDS_LOCAL
+    assert ad.texts()[-1] == mgr_mod.MSG_RELAY_PLUGIN_NO_ALLOW
     await _plugin_in(penv, f"no {rid}")
     assert penv.fake.answers == [("pane-1", {"kind": "permission", "choice": "deny"})]
 

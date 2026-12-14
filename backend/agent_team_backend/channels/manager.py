@@ -293,6 +293,7 @@ MSG_RELAY_PERMANENT = _ZH["relay_permanent"]
 MSG_RELAY_NONE_TICKED = _ZH["relay_none_ticked"]
 MSG_RELAY_NEEDS_LOCAL = _ZH["relay_needs_local"]
 MSG_AWAITING_LOCAL = _ZH["awaiting_local"]
+MSG_RELAY_PLUGIN_NO_ALLOW = _ZH["relay_plugin_no_allow"]
 MSG_PENDING_NONE = _ZH["pending_none"]
 MSG_PENDING_RELISTED = _ZH["pending_relisted"]
 MSG_HELD_BY_PROMPT = _ZH["held_by_prompt"]
@@ -3429,10 +3430,12 @@ class ChannelManager:
                               else relay.invalid_reply(request, lang))
             return
         # A private chat's allowlisted sender may allow it at any level (the card warned).
-        if not relay.is_deny(request, payload) and (
-                _plugin_cannot_approve(request)
-                # The text typed into a free-text row goes into the pane too: Guard screens it with the box.
-                or self._guard_vetoes(request, direct=direct, typed=str(payload.get("text") or ""))):
+        if not relay.is_deny(request, payload) and _plugin_cannot_approve(request):
+            await self._reply(msg, notices.text(lang, "relay_plugin_no_allow"))
+            return
+        # The text typed into a free-text row goes into the pane too: Guard screens it with the box.
+        if not relay.is_deny(request, payload) and self._guard_vetoes(
+                request, direct=direct, typed=str(payload.get("text") or "")):
             await self._reply(msg, notices.text(lang, "relay_needs_local"))
             return
         # Bind the answer to the prompt it was requested for: the screen may
