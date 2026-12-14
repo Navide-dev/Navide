@@ -1076,14 +1076,15 @@ async def test_reclaim_now_runs_the_chat_buttons_call(link, phone_key, monkeypat
 
     async def reclaim(source: str) -> dict:
         calls.append(source)
-        return {"ok": True, "reclaimed": ["a", "b"]}
+        return {"ok": True, "reclaimed": 2, "names": ["a", "b"], "skipped": [{"reason": "background", "count": 1}]}
 
     monkeypatch.setattr(resource_monitor, "_reclaim_idle", reclaim)
     assert _find(await _catalog(link), "resources.reclaimNow")["tier"] == "a"
     await link._mobile_settings.on_action(_action_frame(phone_key, "resources.reclaimNow"))
     assert calls == ["phone"]
     assert _sent(link, "mobile.settings.action.result")[-1] == {
-        "phoneId": PHONE, "reqId": "a-1", "state": "done", "message": "Reclaimed 2 panes"}
+        "phoneId": PHONE, "reqId": "a-1", "state": "done",
+        "message": "Reclaimed 2 panes\nSkipped 1: 1 still running something"}
 
 
 # ── one decision wins (requests.claim) ────────────────────────────────────

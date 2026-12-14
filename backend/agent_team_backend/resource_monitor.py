@@ -24,10 +24,12 @@ Interface for the other 0.2.51 branches (R2, R3):
 - ``add_listener(fn)`` -> an unsubscribe callable. ``fn(level, previous,
   sample_dict)`` runs on the event loop each time the level changes; it may be
   a coroutine function. A listener that raises is logged and kept.
-- ``set_reclaim_idle(fn)``: R2 registers the action behind the chat's
-  "reclaim idle panes" button, ``async fn(source: str) -> {ok, reclaimed:
-  [names], error?}``. ``reclaim_idle(source)`` calls it; until R2 registers
-  one it answers ``{ok: False, error: "unavailable"}``.
+- ``set_reclaim_idle(fn)``: R2 registers "reclaim now", behind the window's
+  button, the phone and the chat's "reclaim idle panes" button, ``async
+  fn(source: str) -> {ok, reclaimed: n, names, skipped: [{reason, count}],
+  error?}``. ``reclaim_idle(source)`` calls it; until R2 registers one it
+  answers ``{ok: False, error: "unavailable"}``. ``set_reclaim_now_count`` /
+  ``reclaim_now_count()`` give the count the buttons show, by the same rule.
 - ``set_reclaimable(fn)``: R2 registers which panes it would reclaim,
   ``fn() -> [{pane_id, name, bytes}]``; ``reclaimable_panes()`` lists them
   (heaviest first) for the chat notices; [] until R2 registers one.
@@ -57,7 +59,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from . import osplat
-from .ipc import make_event, make_response
+from .ipc import make_error, make_event, make_response
 
 log = logging.getLogger(__name__)
 
@@ -183,12 +185,32 @@ def set_reclaim_idle(fn: Callable[[str], Awaitable[dict[str, Any]]] | None) -> N
 
 async def reclaim_idle(source: str) -> dict[str, Any]:
     if _reclaim_idle is None:
-        return {"ok": False, "reclaimed": [], "error": "unavailable"}
+        return {"ok": False, "reclaimed": 0, "names": [], "skipped": [], "error": "unavailable"}
     try:
         return await _reclaim_idle(source)
     except Exception as err:  # noqa: BLE001 — a button press must get an answer
         log.warning("resource monitor: reclaim idle failed: %s", err)
-        return {"ok": False, "reclaimed": [], "error": str(err)}
+        return {"ok": False, "reclaimed": 0, "names": [], "skipped": [], "error": str(err)}
+
+
+_reclaim_now_count: Callable[[], Awaitable[dict[str, Any]]] | None = None
+
+
+def set_reclaim_now_count(fn: Callable[[], Awaitable[dict[str, Any]]] | None) -> None:
+    global _reclaim_now_count
+    _reclaim_now_count = fn
+
+
+async def reclaim_now_count() -> dict[str, Any]:
+    """How many panes "reclaim now" (reclaim_idle) would take right now:
+    {ok, count, skipped}. The one count every reclaim-now button shows."""
+    if _reclaim_now_count is None:
+        return {"ok": False, "count": 0, "skipped": [], "error": "unavailable"}
+    try:
+        return await _reclaim_now_count()
+    except Exception as err:  # noqa: BLE001 — a count must get an answer
+        log.warning("resource monitor: reclaim-now count failed: %s", err)
+        return {"ok": False, "count": 0, "skipped": [], "error": str(err)}
 
 
 def set_reclaimable(fn: Callable[[], list[dict[str, Any]]] | None) -> None:
@@ -477,19 +499,45 @@ async def handle_current(session: Any, msg_id: str, msg_type: str, payload: dict
     await session.send_json(make_response(msg_id, msg_type, current()))
 
 
-HANDLERS = {"resource.current": handle_current}
+async def _main_window(session: Any, msg_id: str, msg_type: str) -> bool:
+    from . import app
+
+    if app.is_main_window(session):
+        return True
+    await session.send_json(make_error(msg_id, msg_type, "FORBIDDEN", "only a Navide main window can do this"))
+    return False
+
+
+async def handle_reclaim_now_count(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """The count on the window's "reclaim now" button: the same rule the
+    button's press runs (reclaim_idle)."""
+    if await _main_window(session, msg_id, msg_type):
+        await session.send_json(make_response(msg_id, msg_type, await reclaim_now_count()))
+
+
+async def handle_reclaim_now(session: Any, msg_id: str, msg_type: str, payload: dict) -> None:
+    """The window's "reclaim now" button: {ok, reclaimed, names, skipped}."""
+    if await _main_window(session, msg_id, msg_type):
+        await session.send_json(make_response(msg_id, msg_type, await reclaim_idle("window")))
+
+
+HANDLERS = {
+    "resource.current": handle_current,
+    "resource.reclaim_now_count": handle_reclaim_now_count,
+    "resource.reclaim_now": handle_reclaim_now,
+}
 
 
 def _reset_for_tests() -> None:
-    global _level, _since, _sample, _enabled, _reclaim_idle, _reclaimable, _lower_streak, _alerted_at, _snapshot_at
+    global _level, _since, _sample, _enabled, _reclaim_idle, _reclaimable, _reclaim_now_count, _lower_streak, _alerted_at, _snapshot_at
     _listeners.clear()
     _level, _since, _sample, _enabled = NORMAL, 0.0, None, True
-    _reclaim_idle = _reclaimable = None
+    _reclaim_idle = _reclaimable = _reclaim_now_count = None
     _lower_streak = 0
     _alerted_at = _snapshot_at = None
 
 
 __all__ = [
     "CRITICAL", "LEVELS", "NORMAL", "WARNING", "Sample", "add_listener", "classify", "current", "current_level",
-    "pane_usage", "reclaim_idle", "reclaimable_panes", "set_reclaim_idle", "set_reclaimable", "start", "stop",
+    "pane_usage", "reclaim_idle", "reclaim_now_count", "reclaimable_panes", "set_reclaim_idle", "set_reclaimable", "start", "stop",
 ]

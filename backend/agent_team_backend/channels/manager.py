@@ -6527,12 +6527,15 @@ class ChannelManager:
         from .. import resource_monitor
 
         lang = await self._lang()
+        # Reclaim now: the same call as the window's button and the phone.
         result = await resource_monitor.reclaim_idle(f"chat:{msg.platform}")
-        names = [str(n) for n in result.get("reclaimed") or []]
+        names = [str(n) for n in result.get("names") or []]
+        skipped = _reclaim_skipped_text(lang, result.get("skipped") or [])
         if result.get("ok") and names:
             text = quick_menu.text(lang, "resource_reclaimed", count=len(names), names=", ".join(names))
+            text = f"{text}\n{skipped}" if skipped else text
         elif result.get("ok"):
-            text = quick_menu.text(lang, "resource_reclaim_none")
+            text = skipped or quick_menu.text(lang, "resource_reclaim_none")
         elif result.get("error") == "unavailable":
             text = quick_menu.text(lang, "resource_reclaim_unavailable")
         else:
@@ -7615,6 +7618,16 @@ def _size(n: Any) -> str:
     if n >= 1 << 30:
         return f"{n / (1 << 30):.1f} GB"
     return f"{n / (1 << 20):.0f} MB"
+
+
+def _reclaim_skipped_text(lang: str, skipped: list[dict[str, Any]]) -> str:
+    """'Skipped 3: 2 used by a schedule, 1 still running something'; "" for none."""
+    rows = [r for r in skipped if isinstance(r, dict) and r.get("count")]
+    if not rows:
+        return ""
+    reasons = quick_menu.text(lang, "reclaim_skip_separator").join(
+        quick_menu.text(lang, f"reclaim_skip_{r['reason']}", count=r["count"]) for r in rows)
+    return quick_menu.text(lang, "resource_reclaim_skipped", count=sum(r["count"] for r in rows), reasons=reasons)
 
 
 def _pane_lines(rows: list[dict[str, Any]]) -> str:

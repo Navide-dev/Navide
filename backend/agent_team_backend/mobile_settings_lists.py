@@ -841,14 +841,20 @@ async def create_share(ctx: Any) -> tuple[str, str, str]:
 
 
 async def reclaim_now(ctx: Any) -> tuple[str, str, str]:
-    """Every idle, done pane, now: the same call as the chat notice's button
-    (resource_monitor.reclaim_idle), judged by the window holding each pane."""
+    """Reclaim now: the same call as the window's button and the chat
+    notice's (resource_monitor.reclaim_idle), judged by the window holding
+    each pane; says what was left and why."""
     from . import resource_monitor
+
+    from .channels import manager, quick_menu
 
     out = await resource_monitor.reclaim_idle("phone")
     if not out.get("ok"):
         return "refused", "failed", ""
-    return "done", "", own_text("reclaimed", ctx.lang, count=len(out.get("reclaimed") or []))
+    lang = ctx.lang if ctx.lang in quick_menu.STRINGS else quick_menu.DEFAULT_LANGUAGE
+    message = own_text("reclaimed", ctx.lang, count=int(out.get("reclaimed") or 0))
+    skipped = manager._reclaim_skipped_text(lang, out.get("skipped") or [])  # noqa: SLF001 - the chat's own wording
+    return "done", "", f"{message}\n{skipped}" if skipped else message
 
 
 # ── row actions, and which list each acts on ──────────────────────────────
