@@ -690,6 +690,8 @@ class ChannelManager:
         self._app_errors: dict[tuple[str, str], float] = {}  # notify_app_error: last told
         # A change card's message that carries its buttons, by request id (_drop_card_buttons).
         self._card_buttons_at: dict[str, tuple[Location, str]] = {}
+        # The panes /reconnect last listed in each chat, in order: a typed number is one of these.
+        self._reconnect_lists: dict[str, list[str]] = {}
         self._started_at = clock()
         self._adapters: dict[BotKey, ChannelAdapter] = {}
         self._lease: dict[str, BotKey] = {}  # token fingerprint -> bot
@@ -4666,19 +4668,26 @@ class ChannelManager:
             return
         where = _reconnect_where
         matches: list[Any] = []
+        stale = False
         if choice.isdigit():
-            matches = [rows[int(choice) - 1]] if 1 <= int(choice) <= len(rows) else []
+            # The number in the list this chat was shown; that list out of date picks nothing.
+            shown = self._reconnect_lists.get(msg.location_key(), [])
+            pane_id = shown[int(choice) - 1] if 1 <= int(choice) <= len(shown) else ""
+            matches = [e for e in rows if pane_id and e.pane_id == pane_id]
+            stale = not matches and [e.pane_id for e in rows] != shown
         elif choice:
             matches = _reconnect_named(rows, choice)
         if len(matches) != 1:
             cmd = next(iter(_words(msg.platform, RECONNECT_WORDS) - RECONNECT_WORDS), "/reconnect")
-            lines = [notice_text.text(lang, "reconnect_ambiguous" if matches else "reconnect_unknown",
-                                      pane=clean(choice))] if choice else []
+            head = "reconnect_stale" if stale else "reconnect_ambiguous" if matches else "reconnect_unknown"
+            lines = [notice_text.text(lang, head, pane=clean(choice))] if choice else []
             lines += [notice_text.text(lang, "reconnect_list"),
                       *(f"{i}. {clean(where(e))}" for i, e in enumerate(rows, 1)),
                       notice_text.text(lang, "reconnect_how", cmd=cmd)]
+            # A group gets no buttons (a press there is refused): it picks by number.
             buttons = [notice_actions.reconnect_pane_button(e.pane_id, e.workspace_path, clean(e.name))
-                       for e in rows]
+                       for e in rows] if msg.is_direct else []
+            self._reconnect_lists[msg.location_key()] = [e.pane_id for e in rows]
             await self._reply(msg, "\n".join(lines), buttons)
             return
         row = matches[0]

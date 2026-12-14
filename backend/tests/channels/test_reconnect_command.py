@@ -58,6 +58,8 @@ async def test_reconnect_by_name_reconnects_that_pane_and_says_how_it_went(env: 
 
 
 async def test_reconnect_by_number_and_in_a_group(env: Env, ui) -> None:
+    await _say(env, "/reconnect", chat="-100", thread="50", direct=False)
+    await _until(lambda: "a/api" in _texts(env)[-1])
     await _say(env, "/reconnect 1", chat="-100", thread="50", direct=False)
     await _until(lambda: ui["calls"] == [("/ws/a", "ui.pane.reconnectMcp", "p-api")])
 
@@ -105,7 +107,7 @@ def test_reconnect_is_in_the_telegram_menu_in_every_language() -> None:
 def test_every_language_has_the_reconnect_words() -> None:
     for lang in quick_menu.STRINGS:
         for key in ("reconnect_started", "reconnect_running", "reconnect_no_window", "reconnect_none",
-                    "reconnect_list", "reconnect_unknown", "reconnect_ambiguous"):
+                    "reconnect_list", "reconnect_unknown", "reconnect_ambiguous", "reconnect_stale"):
             assert notice_text.STRINGS[lang].get(key), (lang, key)
 
 
@@ -227,3 +229,30 @@ async def test_a_sentence_starting_with_the_bare_word_still_goes_to_the_pane(env
     await env.inbound("reconnect b/build", **at)
     await _until(lambda: ui["calls"] == [("/ws/b", "ui.pane.reconnectMcp", "p-build")])
     assert not any("b/build" in d for d in env.fake.delivered)
+
+
+# In a group the list has no buttons (a press there is refused): it says how to pick by number.
+async def test_in_a_group_the_list_has_no_buttons(env: Env, ui) -> None:
+    await _say(env, "/reconnect", chat="-100", thread="50", direct=False)
+    await _until(lambda: "b/Build" in _texts(env)[-1])
+    assert not env.tg.buttons.get(_texts(env)[-1])
+
+
+# A typed number is the one in the list this chat was shown: once that list is out of date
+# it reconnects nothing and lists again, rather than whatever pane holds that number now.
+async def test_a_number_from_an_out_of_date_list_reconnects_nothing(env: Env, ui, monkeypatch) -> None:
+    await _say(env, "/reconnect")
+    await _until(lambda: "a/api" in _texts(env)[-1])
+    monkeypatch.setattr(mcp_connect_watch, "state",
+                        lambda pane_id, now=None: "" if pane_id in ("p-ok", "p-api") else mcp_connect_watch.STATE_DISCONNECTED)
+    await _say(env, "/reconnect 1")
+    await _until(lambda: notice_text.text("zh-TW", "reconnect_stale") in _texts(env)[-1])
+    assert "b/Build" in _texts(env)[-1] and ui["calls"] == []
+    await _say(env, "/reconnect 1")
+    await _until(lambda: ui["calls"] == [("/ws/b", "ui.pane.reconnectMcp", "p-build")])
+
+
+async def test_a_number_before_any_list_lists_first(env: Env, ui) -> None:
+    await _say(env, "/reconnect 2")
+    await _until(lambda: notice_text.text("zh-TW", "reconnect_stale") in _texts(env)[-1])
+    assert ui["calls"] == []
