@@ -643,10 +643,10 @@ async def finish_deferred(key: str, status: str, error: str | None = None, *,
     ref = dict(receipt.chat_ref) if receipt else {}
     if not ref.get("channel") or post_summary_to_chat is None:
         return  # the window that carried it out already says so
-    from .change_gate_text import failure_text
+    from .change_gate_text import change_failure_text
 
     try:
-        await post_summary_to_chat(ref, failure_text(entry["kind"], item, str(error or ""), ref.get("lang", "")),
+        await post_summary_to_chat(ref, change_failure_text(entry["kind"], item, str(error or ""), ref.get("lang", "")),
                                    [item])
     except Exception as err:  # noqa: BLE001 — only the notice failed
         log.warning("change_gate: failure notice failed: %s", err)

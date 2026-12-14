@@ -544,7 +544,7 @@ def failure_reason(error: str) -> str:
     return "unknown"
 
 
-def failure_text(kind: str, item: dict[str, Any], error: str, lang: str = "") -> str:
+def change_failure_text(kind: str, item: dict[str, Any], error: str, lang: str = "") -> str:
     """What the chat is told when a change it approved could not be carried out."""
     code = _lang(lang)
     head = (_AREA_FAILED.get(kind) or {}).get(code) or ("沒能完成變更" if code == "zh-TW" else "Could not make the change")
@@ -561,7 +561,7 @@ def correction_text(kind: str, item: dict[str, Any], status: str, error: str = "
     otherwise (``status``: completed or failed)."""
     code = _lang(lang)
     body = (summary_text({"kind": kind, "items": [item]}, code) if status == "completed"
-            else failure_text(kind, item, error, code))
+            else change_failure_text(kind, item, error, code))
     return _CORRECTION[code] + body
 
 
