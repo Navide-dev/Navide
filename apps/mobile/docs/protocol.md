@@ -228,6 +228,27 @@ whenever a value changes anywhere (the window, an agent, another phone).
 `rev` increases with every change; a phone that sees a gap, or reconnects,
 sends `mobile.settings.list` again. The catalog is not pushed unasked.
 
+### Signed views
+
+The relay forwards the catalog and values without checking them, so the
+computer signs what the phone will show. `mobile.settings.catalog`,
+`mobile.settings.values` and `mobile.settings.changed` carry, instead of
+their other fields, `body` and `sig`:
+
+- `body` is the frame's content as JSON text: `{rev, sections}` for the
+  catalog, `{rev, items}` for values and changed.
+- `sig` is the computer's Ed25519 signature (the key from the pairing link,
+  base64url) over
+  `navide/mobile-settings-view/v1, verb, deviceId, reqId, sha256hex(body)`
+  joined with `\n`, where `verb` is the frame's `type` and `reqId` is `""`
+  for `changed`. `body` is hashed exactly as received.
+
+The phone verifies `sig` before parsing `body`, and drops a frame that fails,
+or whose `rev` is lower than the newest it has shown for that computer
+(a lower `rev` in an answer to its own `reqId` is still taken). Labels,
+`confirmText`, options and read-only state are shown only from a verified
+`body`.
+
 ### Changing a setting
 
 Phone → `{type:"mobile.settings.set", reqId, deviceId, id, rowId, valueJson, sentAt, sig}`
