@@ -2852,23 +2852,6 @@
         }
       }
     },
-    "settings_unpairHint": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "To remove this phone from a computer, use Account → Mobile App on that computer."
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "要從電腦移除這台手機，請在那台電腦的「帳號 → 行動 App」操作。"
-          }
-        }
-      }
-    },
     "settings_version": {
       "extractionState": "manual",
       "localizations": {

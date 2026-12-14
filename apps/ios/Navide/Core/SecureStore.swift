@@ -31,6 +31,7 @@ struct SecureStore {
 
     private static let secretKey = "navide.phone.secret"
     private static let credentialKey = "navide.phone.credential"
+    private static let unpairKey = "navide.phone.unpair"
 
     private enum Read {
         case found([UInt8])
@@ -78,10 +79,25 @@ struct SecureStore {
     /// Used on unpair and when a desktop removes this phone. The phone key stays.
     func clearCredential() { _ = keychain.delete(base(Self.credentialKey)) }
 
+    /// Unpair notices not yet held by the relay, with the credential needed to send them.
+    func loadPendingUnpair() -> PendingUnpair? {
+        guard case .found(let raw) = read(Self.unpairKey) else { return nil }
+        return try? JSONDecoder().decode(PendingUnpair.self, from: Data(raw))
+    }
+
+    func savePendingUnpair(_ pending: PendingUnpair?) {
+        guard let pending, !pending.notices.isEmpty, let data = try? JSONEncoder().encode(pending) else {
+            _ = keychain.delete(base(Self.unpairKey))
+            return
+        }
+        _ = write(Self.unpairKey, [UInt8](data))
+    }
+
     /// Removes everything this store holds (tests only).
     func clearAll() {
         _ = keychain.delete(base(Self.secretKey))
         _ = keychain.delete(base(Self.credentialKey))
+        _ = keychain.delete(base(Self.unpairKey))
     }
 
     private func base(_ account: String) -> [String: Any] {

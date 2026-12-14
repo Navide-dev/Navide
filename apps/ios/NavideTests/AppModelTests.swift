@@ -245,8 +245,8 @@ final class AppModelTests: XCTestCase {
         var listener: ((TransportEvent) -> Void)?
         var asked: [(reqId: String, deviceId: String, msgKeys: [String])] = []
         func pair(offer: PairOffer, keys: PhoneKeys, deviceName: String) async throws -> PairSession { throw PairErrorCode.network }
-        func connect(_ credential: Credential) {}
-        func disconnect() {}
+        func connect(_ credential: Credential) { connectedWith = credential }
+        func disconnect() { disconnected = true }
         func subscribe(_ listener: @escaping (TransportEvent) -> Void) -> () -> Void { self.listener = listener; return {} }
         func resume() {}
         func dispatch(_ request: DispatchRequest, keys: PhoneKeys) {}
@@ -254,10 +254,53 @@ final class AppModelTests: XCTestCase {
         var reads: [String] = []
         func settings(_ request: SettingsRequest, keys: PhoneKeys?) { if case .list(let reqId, _) = request { reads.append(reqId) } }
         func dispatchStatus(reqId: String, deviceId: String, msgKeys: [String]) { asked.append((reqId, deviceId, msgKeys)) }
+        var connectedWith: Credential?
+        var disconnected = false
+        var signedSent: [String] = []
+        func sendSigned(_ frames: [String]) { signedSent += frames }
     }
 
     private func sending(_ key: String, _ device: String, _ state: DispatchState = .pending) -> SentMessage {
         SentMessage(msgKey: key, paneKey: "\(device)\u{0}w\u{0}p", text: key, mode: .queue, state: state, at: 1)
+    }
+
+    func testUnpairingTellsEveryComputerEvenAfterARestart() throws {
+        let old = Credential(phoneId: "p", token: "fake-" + "t", desktops: [PairedDesktop(deviceId: "d1", deviceName: "A", signingKey: "k"),
+                                                                            PairedDesktop(deviceId: "d2", deviceName: "B", signingKey: "k")])
+        store.saveCredential(old)
+        var senders: [StatusTransport] = []
+        let make: () -> Transport = { let t = StatusTransport(); senders.append(t); return t }
+        let model = AppModel(transport: StatusTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}),
+                             conversation: conversationStore, makeTransport: make)
+        model.unpairFromPhone()
+
+        // Cleared at once; only the old credential and the signed notices are kept.
+        XCTAssertNil(model.credential)
+        XCTAssertNil(store.loadCredential())
+        let pending = try XCTUnwrap(store.loadPendingUnpair())
+        XCTAssertEqual(pending.credential, old)
+        XCTAssertEqual(pending.notices.map(\.deviceId), ["d1", "d2"])
+        let sender = try XCTUnwrap(senders.last)
+        XCTAssertEqual(sender.connectedWith, old)
+        XCTAssertTrue(sender.signedSent.isEmpty)
+
+        // Sent once the session is ready; each one the relay accepts is dropped.
+        sender.listener?(.state(.online))
+        XCTAssertEqual(sender.signedSent, pending.notices.map(\.frame))
+        sender.listener?(.unpairAccepted(reqId: pending.notices[0].reqId))
+        XCTAssertEqual(store.loadPendingUnpair()?.notices.map(\.deviceId), ["d2"])
+
+        // A restart sends what is left, then keeps nothing.
+        let restarted = AppModel(transport: StatusTransport(), store: store, widgets: WidgetSync(save: { _ in }, reload: {}),
+                                 conversation: conversationStore, makeTransport: make)
+        let again = try XCTUnwrap(senders.last)
+        XCTAssertFalse(again === sender)
+        again.listener?(.state(.online))
+        XCTAssertEqual(again.signedSent, [pending.notices[1].frame])
+        again.listener?(.unpairAccepted(reqId: pending.notices[1].reqId))
+        XCTAssertNil(store.loadPendingUnpair())
+        XCTAssertTrue(again.disconnected)
+        withExtendedLifetime(restarted) {}
     }
 
     func testSettingsAreShownOnlyWhenSignedByThePairedComputer() throws {

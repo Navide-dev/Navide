@@ -135,5 +135,21 @@ final class SigningTests: XCTestCase {
         // The phone-only state never comes from the computer.
         XCTAssertNil(sessionEvent(["type": "mobile.dispatch.result", "msgKey": "a", "state": "unsure"]))
     }
+
+    func testUnpairNoticeIsSignedByThePhoneKey() throws {
+        let seed = sha256(utf8("unpair-tests-" + String(5)))
+        let keys = PhoneKeys(secretKey: seed)
+        let c = Credential(phoneId: "p1", token: "fake-" + "t", desktops: [PairedDesktop(deviceId: "d1", deviceName: "A", signingKey: "k")])
+        let notice = try XCTUnwrap(unpairNotices(c, keys: keys, sentAt: 1_700_000_000_000).first)
+        let f = try XCTUnwrap(parseFrame(notice.frame))
+        XCTAssertEqual(str(f["type"]), "mobile.unpair")
+        XCTAssertEqual(str(f["deviceId"]), "d1")
+        XCTAssertEqual(str(f["reqId"]), notice.reqId)
+        XCTAssertEqual(millis(f["sentAt"]), 1_700_000_000_000)
+        let message = unpairMessage(reqId: notice.reqId, phoneId: "p1", deviceId: "d1", sentAt: 1_700_000_000_000)
+        XCTAssertEqual(String(decoding: message, as: UTF8.self), "navide/mobile-unpair/v1\n\(notice.reqId)\np1\nd1\n1700000000000")
+        XCTAssertTrue(verifySignature(publicKey: keys.publicKey, message: message, signature: try XCTUnwrap(str(f["sig"]))))
+        XCTAssertEqual(sessionEvent(["type": "mobile.unpair.accepted", "reqId": notice.reqId, "deviceId": "d1"]), .unpairAccepted(reqId: notice.reqId))
+    }
 }
 

@@ -63,11 +63,12 @@ struct SettingsView: View {
                 }
             } header: {
                 Text(L("settings_pairedWith"))
-            } footer: {
-                Text(L("settings_unpairHint"))
             }
             Section {
-                Button(L("settings_unpair"), role: .destructive) { model.unpair() }
+                Button(L("settings_unpair"), role: .destructive) { model.unpairFromPhone() }
+                if model.unpairFailed {
+                    Text(L("pane_reason_key_unavailable")).font(.footnote).foregroundStyle(NavideColor.danger)
+                }
                 if let demo = model.demo {
                     Button(L("settings_demoRevoke")) { demo.simulateRevoke() }
                 }

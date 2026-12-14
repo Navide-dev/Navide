@@ -185,6 +185,13 @@ final class ServerTransport: Transport {
         }
     }
 
+    func sendSigned(_ frames: [String]) {
+        queue.async {
+            guard let ws = self.socket, self.socketOpen else { return }
+            for f in frames { ws.send(.string(f)) { _ in } }
+        }
+    }
+
     func settings(_ request: SettingsRequest, keys: PhoneKeys?) {
         queue.async {
             guard let ws = self.socket, self.socketOpen, let c = self.credential, keys != nil || !request.signed else {

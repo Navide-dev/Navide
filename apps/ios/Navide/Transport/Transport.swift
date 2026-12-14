@@ -34,6 +34,8 @@ protocol Transport: AnyObject {
     func settings(_ request: SettingsRequest, keys: PhoneKeys?)
     /// Ask a computer what became of messages sent before a restart. Unsigned (read-only).
     func dispatchStatus(reqId: String, deviceId: String, msgKeys: [String])
+    /// Send frames already signed (unpair notices) on the open session; dropped when offline.
+    func sendSigned(_ frames: [String])
 }
 
 /// Fans events out to listeners on the main queue.

@@ -30,6 +30,8 @@ enum TransportEvent: Equatable {
     case roster([DesktopRoster])
     /// A desktop removed this phone. The app forgets its credential.
     case revoked
+    /// The relay holds this phone's unpair notice for that computer.
+    case unpairAccepted(reqId: String)
     case dispatch(msgKey: String, state: DispatchState, reason: String?)
     case promptOpened(Prompt)
     case promptCleared(deviceId: String, promptId: String)
@@ -134,6 +136,8 @@ func sessionEvent(_ f: JSONObject, now: Int64 = nowMillis()) -> TransportEvent? 
         return .roster(parseRoster(f["desktops"]))
     case "mobile.revoked":
         return .revoked
+    case "mobile.unpair.accepted":
+        return str(f["reqId"]).map { .unpairAccepted(reqId: $0) }
     case "mobile.dispatch.result":
         guard let msgKey = str(f["msgKey"]),
               let state = DispatchState(rawValue: str(f["state"]) ?? ""), state != .offline, state != .unsure else { return nil }

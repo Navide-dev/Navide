@@ -317,6 +317,16 @@ final class MockTransport: Transport {
         emitFrame(demoView("mobile.settings.changed", deviceId: deviceId, reqId: "", content: ["rev": settingsRev, "items": [updateJSON(update)]]))
     }
 
+    /// The demo relay holds every unpair notice at once.
+    func sendSigned(_ frames: [String]) {
+        queue.async {
+            for f in frames.compactMap(parseFrame) where str(f["type"]) == "mobile.unpair" {
+                guard let reqId = str(f["reqId"]) else { continue }
+                self.after(0.2) { self.emitter.emit(.unpairAccepted(reqId: reqId)) }
+            }
+        }
+    }
+
     func settings(_ request: SettingsRequest, keys: PhoneKeys?) {
         queue.async {
             _ = request.frame(phoneId: mockPhone, sentAt: nowMillis()) { keys?.sign($0) ?? "" }

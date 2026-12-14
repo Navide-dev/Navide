@@ -47,6 +47,11 @@ final class AppModel {
     private(set) var answers: [String: AnswerStatus] = [:]
     private(set) var replies: [PaneReply] = []
     /// Each computer's settings, by deviceId, once asked for.
+    /// The phone key could not be read to sign the unpair notices (the phone is locked).
+    private(set) var unpairFailed = false
+    private let makeTransport: () -> Transport
+    private var unpairSender: Transport?
+    private var unpairUnsubscribe: (() -> Void)?
     private(set) var settings: [String: SettingsCatalog] = [:]
     /// Computers whose settings failed verification with nothing verified to show.
     private(set) var unconfirmedSettings: Set<String> = []
@@ -75,8 +80,9 @@ final class AppModel {
     @ObservationIgnored private var unsubscribe: (() -> Void)?
 
     init(transport: Transport = createTransport(), store: SecureStore = SecureStore(), widgets: WidgetSync = WidgetSync(),
-         conversation: ConversationStore = ConversationStore()) {
+         conversation: ConversationStore = ConversationStore(), makeTransport: @escaping () -> Transport = createTransport) {
         self.transport = transport
+        self.makeTransport = makeTransport
         self.store = store
         self.widgets = widgets
         self.conversationStore = conversation
@@ -95,6 +101,7 @@ final class AppModel {
             phase = .unpaired
             widgets.update(.unpaired)
         }
+        if let pending = store.loadPendingUnpair() { sendUnpair(pending) }
     }
 
     func handle(_ event: TransportEvent) {
@@ -199,6 +206,8 @@ final class AppModel {
         case .revoked:
             revoked = true
             unpair()
+        case .unpairAccepted:
+            break // Only on the unpair sender's own connection.
         }
     }
 
@@ -317,6 +326,58 @@ final class AppModel {
         credential = c
         phase = .paired
         transport.connect(c)
+    }
+
+    /// The user unpairs this phone: every paired computer is told (signed by this phone's key),
+    /// and the phone's data is cleared at once, online or not. Until the relay holds each notice
+    /// the phone keeps only the old credential and the signed frames, and sends them when it can.
+    func unpairFromPhone() {
+        guard let c = credential else { return unpair() }
+        guard let keys = try? phoneKeys() else {
+            unpairFailed = true
+            return
+        }
+        unpairFailed = false
+        let pending = PendingUnpair(credential: c, notices: unpairNotices(c, keys: keys))
+        store.savePendingUnpair(pending)
+        unpair()
+        sendUnpair(pending)
+    }
+
+    /// Opens a connection of its own with the old credential (a new pairing may use the main one)
+    /// and sends the notices each time it is ready, until the relay has accepted them all.
+    private func sendUnpair(_ pending: PendingUnpair) {
+        stopUnpairSender()
+        var left = pending
+        let sender = makeTransport()
+        unpairSender = sender
+        unpairUnsubscribe = sender.subscribe { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, self.unpairSender === sender else { return }
+                switch event {
+                case .state(.online):
+                    sender.sendSigned(left.notices.map(\.frame))
+                case .unpairAccepted(let reqId):
+                    left.notices.removeAll { $0.reqId == reqId }
+                    self.store.savePendingUnpair(left)
+                    if left.notices.isEmpty { self.stopUnpairSender() }
+                case .revoked:
+                    // The phone is already removed there: nothing left to tell.
+                    self.store.savePendingUnpair(nil)
+                    self.stopUnpairSender()
+                default:
+                    break
+                }
+            }
+        }
+        sender.connect(pending.credential)
+    }
+
+    private func stopUnpairSender() {
+        unpairUnsubscribe?()
+        unpairUnsubscribe = nil
+        unpairSender?.disconnect()
+        unpairSender = nil
     }
 
     func unpair() {
